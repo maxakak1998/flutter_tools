@@ -38,3 +38,19 @@ outputs:
     format: file
     schema: examples/gate.schema.yaml
     trigger: "an agent or a person runs kg pr export"
+  - id: epic_goal
+    label: "Epic goal"
+    to: M09
+    stage: 6
+    step: 52
+    format: file
+    schema: examples/epic_goal.schema.yaml
+    trigger: "a person runs kg pr approve, or an agent runs kg pr new on an approved bead"
+  - id: handover_row
+    label: "hand-over row"
+    to: M05
+    stage: 6
+    step: 53
+    format: http
+    schema: examples/handover_row.schema.yaml
+    trigger: "an agent or a person runs kg pr export without --draft"

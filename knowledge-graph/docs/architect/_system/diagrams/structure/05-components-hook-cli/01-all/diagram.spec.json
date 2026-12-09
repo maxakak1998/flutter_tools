@@ -50,8 +50,14 @@
   {
    "from": "M10",
    "to": "M09",
-   "label": "lint report\ngate decision\nhand-over folder",
+   "label": "lint report\ngate decision\nhand-over folder\nEpic goal",
    "technology": "in-process call"
+  },
+  {
+   "from": "M10",
+   "to": "daemon",
+   "label": "hand-over row",
+   "technology": "HTTP, JSON-RPC"
   },
   {
    "from": "M09",

@@ -20,12 +20,15 @@ Does:
 - Gate opening, readying and pushing of a change: local gate, Bash hook
 - Write the hand-over folder from the packet
 - Record who wrote each slot (provenance)
+- Write the root session goal from an approved Epic
+- Record a ready hand-over in the session state
 
 Does not:
 
 - Call a git host, a model or CI
 - Write a bead's text; M05 does
 - Decide a merge
+- Write a goal from an agent claim or for teammates
 
 ## Owns
 
@@ -48,6 +51,7 @@ Does not:
 - `src/pr/hook-commands.ts`
 - `src/pr/stamp.ts`
 - `src/pr/export.ts`
+- `src/pr/epic-goal.ts`
 
 ## Inputs
 
@@ -61,6 +65,8 @@ Does not:
 | 49 | 6 | lint_report | lint report | M09 | file |
 | 50 | 6 | gate_decision | gate decision | M09 | file |
 | 51 | 6 | handover_folder | hand-over folder | M09 | file |
+| 52 | 6 | epic_goal | Epic goal | M09 | file |
+| 53 | 6 | handover_row | hand-over row | M05 | http |
 
 ## Decisions
 
@@ -69,6 +75,7 @@ Does not:
 | [D001](decisions/D001-templates-are-data.yaml) | Templates are data | DECIDED |  |
 | [D002](decisions/D002-the-hook-blocks-the-author-s-own-gaps-and-opens-what-it-cannot-judge.yaml) | The hook blocks the author's own gaps and opens what it cannot judge | DECIDED |  |
 | [D003](decisions/D003-an-approval-is-a-hashed-mark-that-only-the-daemon-writes.yaml) | An approval is a hashed mark that only the daemon writes | DECIDED |  |
+| [D004](decisions/D004-the-epic-goal-is-written-by-the-harness-from-a-valid-approval.yaml) | The Epic goal is written by the harness from a valid approval | DECIDED |  |
 
 ## Diagrams
 

@@ -42,6 +42,7 @@ Does not:
 | 49 | lint_report | M10 | file |
 | 50 | gate_decision | M10 | file |
 | 51 | handover_folder | M10 | file |
+| 52 | epic_goal | M10 | file |
 
 ## Outputs
 

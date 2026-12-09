@@ -12,7 +12,7 @@ import { packetHash } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { readBead } from '../src/pr/bead.js';
 import { runLint } from '../src/pr/lint.js';
-import { runExport, HANDOVER_DIR, HANDOVER_MARK } from '../src/pr/export.js';
+import { runExport, HANDOVER_DIR, HANDOVER_MARK, handOverRow, handOverCallLine, recordHandOver } from '../src/pr/export.js';
 
 let passed = 0;
 let failed = 0;
@@ -184,6 +184,43 @@ console.error('\n📋 bypass, scope, hotfix, approval footers, --out (task C1)')
     r = exportCli(g, ['--out', fresh]);
     assert(r.status === 0 && mdIn(fresh).length === 4, 'an export may empty a folder an export wrote', r.out + r.err);
   } finally { g.cleanup(); }
+}
+
+console.error('\n📋 W4: the hand-over row (workflow-tools design 7; task T4)');
+{
+  const g = await makeGoodPacket();
+  try {
+    let r = await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
+    assert(r.exitCode === 0 && !r.lines.some(l => l.includes('state_set_context')), 'a draft export records no hand-over and prints no call', r.lines.join('\n'));
+    r = await runExport({ root: g.root, draft: false, url: URL, sessionId: '', userFile: userFileOf(g), env: {} });
+    const row = handOverRow(g.id, g.beadRef, URL);
+    assert(row.focus === `Handed over ${g.id} for ${g.beadRef}` && row.next_step === 'wait for review; then kg pr feedback <file>' && JSON.stringify(row.refs) === JSON.stringify([URL]), 'the row holds the packet, the bead and the change address', JSON.stringify(row));
+    assert(r.exitCode === 0 && r.lines[r.lines.length - 1] === handOverCallLine(row) && handOverCallLine(row).startsWith('next: record the hand-over: state_set_context {'), 'a ready export without a daemon or session prints the ready call last', r.lines.join('\n'));
+    assert(JSON.stringify(handOverRow('p', 'r', '').refs) === '[]', 'no address recorded yet: refs is empty');
+    const secret = 'https://oauth2:TOKEN@host.example/x/-/merge_requests/1';
+    r = await runExport({ root: g.root, draft: false, url: secret, sessionId: '', userFile: userFileOf(g), env: {} });
+    assert(!r.lines.join('\n').includes('TOKEN') && handOverRow('p', 'r', secret).refs[0] === 'https://host.example/x/-/merge_requests/1', 'a change address with userinfo: the printed call and the row never hold the credentials', r.lines.join('\n'));
+    assert(handOverRow('p', 'r', 'not a url').refs[0] === 'not a url', 'a non-URL address is left unchanged');
+  } finally { g.cleanup(); }
+}
+
+// needs `npm run build`: a temp daemon of a scratch project (fake Ollama)
+{
+  if (!existsSync(join(new globalThis.URL('..', import.meta.url).pathname, 'dist', 'cli.js'))) assert(false, 'dist/cli.js exists (run npm run build)');
+  else {
+    const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
+    const { makePrProject } = await import('./fixtures/pr-fixture.js');
+    const fx = makePrProject({ prefix: 'kg-w4-' });
+    const d = await startTempDaemon(fx.root);
+    try {
+      const row = handOverRow('bulk-export', 'upcozm-fix0001', URL);
+      assert(await recordHandOver(fx.project(), d.sessionId, row), 'a healthy daemon and a session id: the row is recorded');
+      const ctx = await d.rpc('state_get_context', { session_id: d.sessionId }) as { latest: { focus: string; next_step: string | null; refs: string[] } | null };
+      assert(ctx.latest?.focus === row.focus && ctx.latest?.next_step === row.next_step && (ctx.latest?.refs ?? []).includes(URL), 'state_get_context returns the hand-over row', JSON.stringify(ctx.latest));
+      assert(JSON.stringify(await d.rpc('state_resume', {})).includes(row.focus), 'state_resume (what the next session reads) returns it');
+      assert(!(await recordHandOver(fx.project(), '', row)), 'no session id: nothing recorded (the call is printed instead)');
+    } finally { await d.stop(); fx.cleanup(); }
+  }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

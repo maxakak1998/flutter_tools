@@ -128,19 +128,20 @@ export function readGoal(kgDir: string, sessionId: string): GoalRecord | null {
 }
 
 /**
- * Write a session's goal file. Latest wins: an existing goal is archived first as `replaced`
- * (spec 5.3). The input is validated before anything is archived. Returns the stored record.
+ * Write a session's goal file. Latest wins: an existing goal is archived first as `replacedReason`
+ * (default `replaced`, spec 5.3). The input is validated before anything is archived. Returns the stored record.
  */
 export function writeGoal(
   kgDir: string,
   sessionId: string,
   input: GoalInput,
   origin: GoalOrigin = { kind: 'agent' },
+  replacedReason = 'replaced',
 ): GoalRecord {
   const s = sanitizeSessionId(sessionId);
   if (!s) throw new Error('writeGoal: empty/invalid session_id');
   const normalized = normalizeGoalInput(input);
-  if (readGoal(kgDir, s)) archiveGoal(kgDir, s, 'replaced');
+  if (readGoal(kgDir, s)) archiveGoal(kgDir, s, replacedReason);
   const record: GoalRecord = {
     ...normalized,
     origin,
@@ -181,8 +182,12 @@ export function archiveGoal(kgDir: string, sessionId: string, reason: string): A
   }
 }
 
+/** The two fixed replacement reasons; a goal_clear reason that merely starts with `replaced` is a real ending. */
+export const EPIC_REPLACED_REASON = 'replaced by the approved Epic';
+const isReplacement = (r: unknown): boolean => r === 'replaced' || r === EPIC_REPLACED_REASON;
+
 /**
- * The newest ending of a session's goal not yet reported (`replaced` never counts), so
+ * The newest ending of a session's goal not yet reported (a replacement, reason `replaced` or the Epic one, never counts), so
  * `kg prime` can print `Last goal ended: ...` once. Marks every such archive reported.
  */
 export function takeLastEnding(kgDir: string, sessionId: string): ArchivedGoal | null {
@@ -196,7 +201,7 @@ export function takeLastEnding(kgDir: string, sessionId: string): ArchivedGoal |
       const path = join(dir, f);
       try {
         const rec = JSON.parse(readFileSync(path, 'utf-8')) as ArchivedGoal;
-        if (rec.session_id !== s || rec.reported || rec.end_reason === 'replaced') continue;
+        if (rec.session_id !== s || rec.reported || isReplacement(rec.end_reason)) continue;
         pending.push({ path, rec });
       } catch { /* unreadable archive: skip */ }
     }
@@ -294,6 +299,34 @@ export function goalMismatchLine(goalRef: string, anchorRef: string, where: 'anc
 /** WT-2: `kg goal set` writes `manual` only when a person typed it (stdin is a terminal). */
 export function originForCliSet(stdinIsTTY: boolean | undefined): GoalOrigin {
   return { kind: stdinIsTTY === true ? 'manual' : 'agent' };
+}
+
+/** W3 (design 5.2): what an approved Epic does to the root's current goal. */
+export type EpicGoalDecision = { action: 'write' } | { action: 'same' } | { action: 'keep'; line: string };
+
+/**
+ * No goal, or a goal for the same bead -> write (the approved Epic replaces an agent or manual goal,
+ * and an older epic goal of other content or another packet). The same Epic again (same hash, and no
+ * other packet named) -> same. A goal for another bead, or one tied to no bead, is kept (5.4).
+ */
+export function decideEpicGoal(
+  current: GoalRecord | null,
+  epic: { issue_ref: string; content_sha256: string; packet?: string },
+): EpicGoalDecision {
+  if (!current) return { action: 'write' };
+  if (current.issue_ref !== epic.issue_ref) return { action: 'keep', line: epicGoalKeptLine(current, epic.issue_ref) };
+  const o = current.origin;
+  if (o?.kind === 'epic' && o.content_sha256 === epic.content_sha256 && (epic.packet === undefined || epic.packet === o.packet)) {
+    return { action: 'same' };
+  }
+  return { action: 'write' };
+}
+
+/** The line printed when the root's goal is kept (mech 2: names the ready calls). */
+export function epicGoalKeptLine(current: GoalRecord, ref: string): string {
+  const owner = current.issue_ref ? `belongs to bead ${current.issue_ref}` : 'is not tied to a bead';
+  return `Goal kept: the session goal ${owner}. To make the approved Epic ${ref} the goal: ` +
+    `goal_clear {reason: "switching to ${ref}"}, then kg pr new or kg pr approve ${ref} again.`;
 }
 
 // ============================================================

@@ -10,6 +10,10 @@
   [
    "M09",
    "Hooks, goal and sessions"
+  ],
+  [
+   "M05",
+   "Work tracking"
   ]
  ],
  "stages": [
@@ -40,6 +44,22 @@
      "label": "hand-over folder",
      "message": "async",
      "trigger": "an agent or a person runs kg pr export"
+    },
+    {
+     "n": 52,
+     "from": "M10",
+     "to": "M09",
+     "label": "Epic goal",
+     "message": "async",
+     "trigger": "a person runs kg pr approve, or an agent runs kg pr new on an approved bead"
+    },
+    {
+     "n": 53,
+     "from": "M10",
+     "to": "M05",
+     "label": "hand-over row",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr export without --draft"
     }
    ]
   }

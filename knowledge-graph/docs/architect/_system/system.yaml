@@ -18,12 +18,12 @@ component_views:
   daemon:
     - {id: start-and-ask, title: "Start a session and ask", stages: [0, 1]}
     - {id: store-and-track, title: "Store knowledge and track work", stages: [2, 3]}
-    - {id: sync-and-browse, title: "Sync with the team and browse", stages: [4, 5]}
+    - {id: sync-and-browse, title: "Sync, browse and hand over", stages: [4, 5, 6]}
 diagrams:
   - dir: flow/01-master-flow
     source_sha256: bf7290c387a154a54e4aa5189437a3b767078d3bf84f6d392d4b890fb4f61011
   - dir: sequence/01-module-dependencies
-    source_sha256: 0679be432ffa411411d6d43ebb03a2e077b7b40dabd31cf670b779403900eb6e
+    source_sha256: c0701bfb38d6cde65faadc75e49b3f795018a3cd182b06cf4c69d24f0bf72e53
   - dir: structure/01-system-context
     source_sha256: 253764558555c2d38a93e883eba46ca6f91e51c7f42aa8ddae50913ad7580fda
   - dir: structure/02-containers
@@ -35,9 +35,9 @@ diagrams:
   - dir: structure/04-components-daemon/02-store-and-track
     source_sha256: 4e9b7ec28614d4eb37b30ec915107bafef786bac7ee3630f13d25518f406c486
   - dir: structure/04-components-daemon/03-sync-and-browse
-    source_sha256: 6136719f6095a84b011b2e7a33675910caa26da38326cd03a0bb89de39f8b9fc
+    source_sha256: a657f1b3b7e27bccff5359a20052bd2b9a79a2796aa14f06f40b798eee401436
   - dir: structure/05-components-hook-cli/01-all
-    source_sha256: f5c5d29efe6f22da70fe849eb06b6a8e48bba3ddef530b7c529b2abb6b0213f4
+    source_sha256: 3de07f5a6f4149c53dab6bd57a2c2bff2a2d11a6301799e868fac2873172c790
   - dir: sequence/02-stage-0
     source_sha256: 74d7cbd1d30327da8492523690df228481166ef4d3e835f6906540a6e97ed820
   - dir: sequence/03-stage-1
@@ -51,4 +51,4 @@ diagrams:
   - dir: sequence/07-stage-5
     source_sha256: de3145396b3c351d605e718247fcb366420765f658ca751bcdbfb1b1db4ae126
   - dir: sequence/08-stage-6
-    source_sha256: cf48b0ade58b051558148f5421e23d26950933dc87a0ce20edc7e87f0cda91d9
+    source_sha256: c90b7edc1cd67bdb6df54b70c05d08457561908c2dcfb59e5e7cd7ec2d66336b

@@ -8,6 +8,7 @@ lifecycle:
   final: [archived]
   transitions:
     - {from: no_goal, to: goal_set, event: "root sets goal"}
+    - {from: no_goal, to: goal_set, event: "approved Epic"}
     - {from: goal_set, to: injected, event: "prompt hook injects"}
     - {from: injected, to: goal_set, event: "goal changes"}
     - {from: goal_set, to: archived, event: "closed, cleared, replaced"}
@@ -28,6 +29,10 @@ inputs:
   - id: handover_folder
     from: M10
     step: 51
+    format: file
+  - id: epic_goal
+    from: M10
+    step: 52
     format: file
 outputs:
   - id: briefing_request

@@ -20,6 +20,7 @@ import { createInterface } from 'readline/promises';
 import { captureRun, recordManual, addClaim, syncEvidence, DirtyTreeError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead, approvalLabel, approveBead, waitForSyncApproval, approvalValid } from './bead.js';
+import { applyEpicGoal } from './epic-goal.js';
 import { cliSessionId } from '../session-store.js';
 import { runExport } from './export.js';
 import { architectDocFolders, globMatch, readModules, mapPaths } from './modules.js';
@@ -144,9 +145,15 @@ export async function runApprove(o: ApproveOptions): Promise<number> {
   const text = epicText(set.roles[set.set.bead], bead.title, bead.description);
   const v = checkEpic(set, text, `bead ${o.ref}`);
   if (v.length) { for (const x of v) o.print(formatViolation(x)); o.print('not approved: the Epic fails the role check'); return EXIT.NEGATIVE; }
-  if (approvalValid(bead)) { o.print(`already approved by ${bead.approval!.by} ${bead.approval!.at.slice(0, 10)}`); return EXIT.OK; }
+  if (approvalValid(bead)) {
+    o.print(`already approved by ${bead.approval!.by} ${bead.approval!.at.slice(0, 10)}`);
+    // W3 (design 5.2): an approved Epic becomes the root's goal; re-running approve is the way back after a kept goal
+    for (const l of applyEpicGoal({ kgDir: project.kgDir, sessionId: o.sessionId, bead, approval: bead.approval!, set, scope: [], by: 'person' })) o.print(l);
+    return EXIT.OK;
+  }
   if (!(await o.confirm(text))) { o.print('not approved'); return EXIT.NEGATIVE; }
   const a = await approveBead(project, { ref: o.ref, by: o.by, expectedVersion: bead.version, expectedContentSha256: bead.contentSha256, sessionId: o.sessionId });
+  for (const l of applyEpicGoal({ kgDir: project.kgDir, sessionId: o.sessionId, bead, approval: a, set, scope: [], by: 'person' })) o.print(l);
   if (await waitForSyncApproval(project.kgDir, o.ref, a.content_sha256, o.waitMs)) {
     o.print(`approved ${o.ref} by ${a.by}; the bead's sync file carries it`);
     return EXIT.OK;
@@ -262,15 +269,21 @@ const PR_COMMANDS: Record<string, Handler> = {
     for (const l of info) err(l);
     if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg pr new --bead <ref>`); return EXIT.NEGATIVE; }
     const modeFiles = effectiveModes(active.set, modesSetting)[mode];
+    const scope = typeof flags.scope === 'string' ? flags.scope.split(',').map(s => s.trim()).filter(Boolean) : [];
     try {
       const r = createPacket(project.kgDir, {
         id, mode, branch, target, bead, set: active.set, modeFiles,
-        scope: typeof flags.scope === 'string' ? flags.scope.split(',').map(s => s.trim()).filter(Boolean) : [],
+        scope,
         architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
       });
       out(`created packet ${id} (${mode}) for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
       out(`folder: ${r.dir}`);
       for (const f of r.files) out(`  ${f}`);
+      // W3 (design 5.2): on an approved Epic the packet's scope becomes the root's goal; a hotfix's free-text bead says nothing
+      const goalLines = bead.approval && approvalValid(bead)
+        ? applyEpicGoal({ kgDir: project.kgDir, sessionId: cliSessionId(), bead, approval: bead.approval, set: active.set, scope, packet: id, by: 'agent' })
+        : mode === 'full' ? [`info: no goal written: bead ${bead.ref} has no valid approval (kg pr approve ${bead.ref})`] : [];
+      for (const l of goalLines) (l.startsWith('info:') ? err : out)(l);
       return EXIT.OK;
     } catch (e) {
       if (e instanceof PacketLookupError) throw new UsageError(e.message);

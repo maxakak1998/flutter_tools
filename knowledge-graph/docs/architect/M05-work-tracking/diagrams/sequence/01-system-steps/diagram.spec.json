@@ -14,6 +14,10 @@
   [
    "M07",
    "Storage"
+  ],
+  [
+   "M10",
+   "PR packet"
   ]
  ],
  "stages": [
@@ -82,6 +86,20 @@
      "to": "M02",
      "label": "work answer",
      "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "6. SHIP A CHANGE",
+   "color": "#fff9db",
+   "steps": [
+    {
+     "n": 53,
+     "from": "M10",
+     "to": "M05",
+     "label": "hand-over row",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr export without --draft"
     }
    ]
   }

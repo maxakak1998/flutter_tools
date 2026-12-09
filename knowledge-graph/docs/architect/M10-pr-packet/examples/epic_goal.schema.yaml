@@ -1,0 +1,7 @@
+# Example record shapes of the Epic goal (workflow-tools design 5.1, 5.2).
+epic_goal:
+  goal: {type: "string", key: true, description: "the bead title plus (ref)"}
+  done_criteria: {type: "string", description: "ids and lines of the packet's scoped acceptance criteria, joined with '; '; all when the scope is empty"}
+  non_goals: {type: "string", description: "the first 300 characters of the keyed section out_of_scope"}
+  issue_ref: {type: "string", description: "the Epic bead; never a step bead"}
+  origin: {type: "object", description: "kind epic, bead_version, content_sha256, approved_by, approved_at, packet (kg pr new only)"}

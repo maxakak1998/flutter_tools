@@ -1,12 +1,14 @@
 /**
  * `kg pr export` (spec 7.8, 8.6): the hand-over folder. Records the change's address, syncs the
  * evidence file, runs the gate, writes one Markdown file per slot and records the hashes in
- * `handed_over`. The `ci/` part is sub-project 6 (spec 16.2). Calls no host: the agent attaches the
+ * `handed_over`; a ready export also records the hand-over row in the session state (workflow-tools W4).
+ * The `ci/` part is sub-project 6 (spec 16.2). Calls no host: the agent attaches the
  * files itself (D12, D14). Prints nothing.
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { approvalValid, type BeadRead } from './bead.js';
+import { approvalValid, healthyDaemonUrl, type BeadProject, type BeadRead } from './bead.js';
+import { cliSessionId, resolveRoot } from '../session-store.js';
 import { syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
 import { openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
@@ -36,6 +38,47 @@ export function renderEpicFile(roles: RolesFile, bead: BeadRead, packet: Pick<Pa
     for (const r of packet.related) if (r.carries.length) lines.push(`${r.carries.join(', ')}: ${r.ref} (${r.relation})`);
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** Workflow-tools W4 (design 7): the session-state row a ready export leaves. */
+export interface HandOverRow { focus: string; next_step: string; refs: string[] }
+
+export function handOverRow(packetId: string, beadRef: string, changeUrl: string): HandOverRow {
+  let ref = changeUrl;
+  try {
+    const u = new URL(changeUrl);
+    if (u.username || u.password) { u.username = ''; u.password = ''; ref = u.toString(); }
+  } catch { /* not a URL: left as it is */ }
+  return { focus: `Handed over ${packetId} for ${beadRef}`, next_step: 'wait for review; then kg pr feedback <file>', refs: ref ? [ref] : [] };
+}
+
+/** mech 2: the ready call printed when the row cannot be recorded. */
+export function handOverCallLine(row: HandOverRow): string {
+  return `next: record the hand-over: state_set_context ${JSON.stringify(row)}`;
+}
+
+/**
+ * mech 1: append the row through a healthy daemon of THIS project (never starts one), keyed by the
+ * root of `sessionId` like every MCP call (the row carries no current_issue, so the anchor stays).
+ * False when there is no session id, no healthy daemon, or the daemon refused.
+ */
+export async function recordHandOver(project: BeadProject, sessionId: string, row: HandOverRow): Promise<boolean> {
+  if (!sessionId) return false;
+  const url = await healthyDaemonUrl(project);
+  if (!url) return false;
+  let root = sessionId;
+  try { root = resolveRoot(sessionId); } catch { /* fail open: the id itself */ }
+  try {
+    const res = await fetch(`${url}/rpc`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'state_set_context', params: { ...row, session_id: root, client_session_id: sessionId }, id: 1 }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = await res.json() as { result?: unknown; error?: unknown };
+    return !body.error && !!body.result;
+  } catch {
+    return false;
+  }
 }
 
 export async function runExport(eo: ExportOptions): Promise<ExportRun> {
@@ -95,5 +138,11 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   writeFileSync(join(dir, HANDOVER_MARK), `${JSON.stringify({ packet: o.packet.id, at, draft: eo.draft })}\n`);
   const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} written to ${dir}`, ...files.map(f => `  ${f}`)];
   if (gate.exitCode !== 0) lines.push(`draft: the gate is not passed (${gate.lines.length} problems); the files hold what exists`, ...gate.lines);
+  // workflow-tools W4 (design 7): a ready export records the hand-over in the session state, else prints the call
+  if (!eo.draft) {
+    const row = handOverRow(o.packet.id, o.packet.bead.ref, o.packet.change.url);
+    const sid = eo.sessionId ?? cliSessionId(undefined, eo.env ?? process.env);
+    lines.push(await recordHandOver(o.project, sid, row) ? 'recorded the hand-over in the session state (state_set_context)' : handOverCallLine(row));
+  }
   return { exitCode: 0, dir, files, lines, info };
 }

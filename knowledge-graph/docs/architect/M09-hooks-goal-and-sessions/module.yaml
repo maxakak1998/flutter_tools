@@ -34,11 +34,11 @@ diagrams:
   - dir: sequence/01-system-steps
     title: "system steps"
     shows: []
-    source_sha256: 29cc28fb8ecff68780fe37e5373b5ab9d62dd6481d1028d8bbef836ab5629dde
+    source_sha256: 68eb0723d79b1a29028abe987739367585cb67ca51e4b9e6f0ea10ff8d00c8a9
   - dir: state/01-lifecycle
     title: "lifecycle"
     shows: []
-    source_sha256: 47cbdc460e1926861b6203af3658face84fb6c4fd754a268ca80513501850b79
+    source_sha256: 4960b84af71fcb20d8f363189864bc05600861d4e80c92cbee9dafa78ac57352
   - dir: flow/01-main-path
     title: "main path"
     shows: []

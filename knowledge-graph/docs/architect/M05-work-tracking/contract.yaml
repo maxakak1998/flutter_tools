@@ -31,6 +31,10 @@ inputs:
     from: M07
     step: 32
     format: row
+  - id: handover_row
+    from: M10
+    step: 53
+    format: http
 outputs:
   - id: task_rows_request
     label: "open tasks to read"

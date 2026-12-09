@@ -6,7 +6,7 @@ container: hook_cli
 technology: "Node.js, TypeScript"
 status: PROPOSED
 build: PARTIAL
-build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook, hand-over"
+build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook, hand-over; workflow tools W3 (goal from the approved Epic) and W4's hand-over row"
 purpose: "Checks that a change's packet of files is complete and true before hand-over."
 responsibilities:
   does:
@@ -18,10 +18,13 @@ responsibilities:
     - "Gate opening, readying and pushing of a change: local gate, Bash hook"
     - "Write the hand-over folder from the packet"
     - "Record who wrote each slot (provenance)"
+    - "Write the root session goal from an approved Epic"
+    - "Record a ready hand-over in the session state"
   does_not:
     - "Call a git host, a model or CI"
     - "Write a bead's text; M05 does"
     - "Decide a merge"
+    - "Write a goal from an agent claim or for teammates"
 icon: null
 owns:
   - "src/pr/cli.ts"
@@ -43,11 +46,12 @@ owns:
   - "src/pr/hook-commands.ts"
   - "src/pr/stamp.ts"
   - "src/pr/export.ts"
+  - "src/pr/epic-goal.ts"
 diagrams:
   - dir: sequence/01-lint-a-packet
     title: "lint a packet"
     shows: []
-    source_sha256: 7db5f8788c66e7bdfbf9491e63bcec2cf1cf2bf282ea070019cf1a503aa58584
+    source_sha256: 4b0e1d5ee576aadc0585f067f1c333aa292f38c5022dee5ef6e5e57be7f00c1f
   - dir: state/01-packet-lifecycle
     title: "packet lifecycle"
     shows: []
