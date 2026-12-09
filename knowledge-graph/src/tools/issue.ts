@@ -86,7 +86,11 @@ export async function autoLinkToIssue(
     return null;
   }
   try {
-    await storage.createRelation(newChunkId, issue.id, 'RELATES_TO', { auto_created: 'true' });
+    // A recorded fact (this chunk was written while working on this bead), not a similarity:
+    // 'false' makes it sync (exportEdge skips auto edges) and survive relinkChunk.
+    // Set NOTHING else: RELATES_TO has no description column (storage/kuzu.ts:210), and a
+    // failed write here is only logged by the catch below.
+    await storage.createRelation(newChunkId, issue.id, 'RELATES_TO', { auto_created: 'false' });
     log('auto-linked chunk', newChunkId, '→ issue', issueRef);
     return issue.id;
   } catch (e) {

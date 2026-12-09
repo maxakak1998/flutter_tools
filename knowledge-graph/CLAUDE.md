@@ -76,6 +76,13 @@ npx tsx scripts/activity-log-test.ts
 # Goal test — per-session anti-drift north star. Part A pure (goal-store);
 # Part B spawns built dist/ goal hooks + injectors (no daemon). Run `npm run build` first.
 npx tsx scripts/goal-test.ts
+
+# Links L1 anchor edge — autoLinkToIssue writes a manual (synced, relink-proof) edge; backfill dry-run
+# selection + guards. Source, temp KuzuDB, no Ollama.
+npx tsx scripts/links-anchor-test.ts
+
+# Links L1 prime Refs line — Part A pure; Part B temp daemon + `kg prime`. Run `npm run build` first.
+npx tsx scripts/links-format-test.ts
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)
@@ -94,7 +101,7 @@ npx tsx scripts/goal-test.ts
 | `doctor` | Check dependencies (Ollama, DB, Node, daemon, port) |
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall` | Remove installed files, config, and MCP registration |
-| `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). Default injects a short rules block (~1K chars total); `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K) |
+| `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). Default injects a short rules block (~1K chars total); `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K). Also prints `Commits on this branch end with: Refs: <ref>` when the session has a `current_issue` |
 | `context` | Auto-query KG with user prompt (UserPromptSubmit hook); also re-injects the session goal when needed (first prompt, goal changed, context shrank or grew >= `KG_GOAL_REFRESH_TOKENS`=100k; `KG_GOAL_EVERY_TURN=1` = every prompt) |
 | `session` | Machine-wide session dictionary: `list [--all]`/`show <id>`/`set <id> key=value...` (manual) + `audit` (PostToolUse hook) |
 | `goal` | Per-session north star: `set`/`get`/`clear`/`list` (manual) + `bind`/`pre-edit` (hooks) |
@@ -864,6 +871,10 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `scripts/build-artifact-test.ts` | Verifies `dist/` contains expected compiled outputs and copied assets |
 | `scripts/envelope-test.ts` | Verifies `classifyError`/`wrapSuccess`/`wrapError` map real handler messages to the right code+retryable (pure, no daemon) |
 | `scripts/goal-test.ts` | Verifies the per-session goal store + CLI goal hooks/injectors (bind, pre-edit, context, prime clear); Part A pure, Part B against dist/ |
+| `src/links/format.ts` | Output shapes of KG links; L1 holds the `kg prime` `Refs:` line (`refsPrimeLine`) |
+| `scripts/links-anchor-test.ts` | Links L1: anchor edge is manual/synced/relink-proof, backfill dry-run selection + guards (source, temp KuzuDB, no Ollama) |
+| `scripts/links-format-test.ts` | Links L1: prime `Refs:` line; Part A pure, Part B temp daemon + `kg prime` (needs `npm run build`) |
+| `scripts/backfill-bead-edges.ts` | One-time backfill of lost anchor edges: dry run on a COPY of a database by default; `--apply` is owner only |
 | `scripts/setup-hooks.sh` | Installs KG enforcement hooks into `.claude/hooks/` |
 | `scripts/remove-hooks.sh` | Removes KG enforcement hooks from `.claude/hooks/` |
 | `docs/architecture.md` | 4-layer architecture overview, data flows, config, limitations |

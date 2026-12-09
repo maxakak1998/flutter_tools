@@ -52,7 +52,15 @@ export async function getCurrentIssue(
     session_id: sessionId,
   });
   const sorted = rows.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
-  for (const row of sorted) {
+  return currentIssueFromRows(sorted);
+}
+
+/**
+ * The anchor named by the newest `current_issue:<ref>` marker in rows given NEWEST FIRST.
+ * An explicit empty marker clears the anchor. Pure: shared by getCurrentIssue and `kg prime`.
+ */
+export function currentIssueFromRows(rowsNewestFirst: Array<{ refs?: string[] | null }>): string | null {
+  for (const row of rowsNewestFirst) {
     const marker = (row.refs ?? []).find(r => r.startsWith(CURRENT_ISSUE_PREFIX));
     if (marker) {
       const ref = marker.slice(CURRENT_ISSUE_PREFIX.length).trim();

@@ -1,0 +1,293 @@
+#!/usr/bin/env npx tsx
+
+/**
+ * KG links L1 (spec docs/superpowers/specs/2026-12-09-kg-links-design.md 6.3, 6.4, 11).
+ * Source, temp KuzuDB, fake embeddings, no Ollama, no daemon.
+ *
+ *  1. autoLinkToIssue writes chunk -> bead RELATES_TO with auto_created 'false', the write succeeds,
+ *     the edge is exported, and a second machine imports it
+ *  2. knowledge_evolve of the chunk keeps the anchor edge (relink removes only auto edges)
+ *  3. a closed bead gets no anchor edge (unchanged behaviour)
+ */
+
+import { copyFileSync, existsSync, linkSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'fs';
+import { createHash } from 'crypto';
+import { spawnSync } from 'child_process';
+import { dirname, join, resolve } from 'path';
+import { fileURLToPath } from 'url';
+import { tmpdir } from 'os';
+import { createStorage, type IStorage } from '../src/storage/interface.js';
+import { EMBEDDING_DIMENSIONS, type GraphEdge } from '../src/types.js';
+import { exportAll } from '../src/sync/export.js';
+import * as importer from '../src/sync/import.js';
+import { handleEvolve } from '../src/tools/evolve.js';
+import { autoLinkToIssue } from '../src/tools/issue.js';
+import { Linker } from '../src/engine/linker.js';
+import { listBackfillCandidates, isInsideKgDir, parseKeptEdges } from './backfill-bead-edges.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT = join(ROOT, 'scripts', 'backfill-bead-edges.ts');
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ok   ${name}`); passed++; }
+  else { console.error(`  FAIL ${name}${detail ? ` -- ${detail}` : ''}`); failed++; }
+}
+
+const ZERO = new Array(EMBEDDING_DIMENSIONS).fill(0);
+const embedder = { embed: async () => ZERO } as any;
+/** The REAL relinkChunk (deleteAutoRelations, then autoLink) with autoLink stubbed: no vectors needed. */
+function makeLinker(storage: IStorage): Linker {
+  const linker = new Linker(storage, embedder);
+  (linker as any).autoLink = async () => [];
+  return linker;
+}
+
+async function seedChunk(storage: IStorage, id: string, extra: Record<string, unknown> = {}): Promise<void> {
+  await storage.createChunk({
+    id, sync_id: `sync-${id}`, content: `content of ${id}`, summary: `summary ${id}`,
+    embedding: ZERO, source: null, category: 'fact', domain: 'test', importance: 'medium',
+    layer: 'core-knowledge', keywords: ['links'], entities: [], tags: [], version: 1,
+    confidence: 0.5, validation_count: 0, refutation_count: 0, last_validated_at: '',
+    lifecycle: 'active', access_count: 0, ...extra,
+  } as any);
+}
+
+async function seedBead(storage: IStorage, id: string, ref: string, status: string, extra: Record<string, unknown> = {}): Promise<void> {
+  await seedChunk(storage, id, {
+    category: 'issue', issue_ref: ref, issue_status: status, issue_priority: 'medium', blocked_by: [], ...extra,
+  });
+}
+
+async function relatesTo(storage: IStorage, from: string, to: string): Promise<GraphEdge[]> {
+  return (await storage.getAllEdges()).filter((e) => e.from === from && e.to === to && e.relation === 'relates_to');
+}
+
+function edgeFiles(syncDir: string): Array<Record<string, string>> {
+  const dir = join(syncDir, 'edges');
+  return readdirSync(dir).map((f) => JSON.parse(readFileSync(join(dir, f), 'utf-8')));
+}
+
+async function withEnv(name: string, fn: (storage: IStorage, syncDir: string) => Promise<void>): Promise<void> {
+  console.error(`\n[case] ${name}`);
+  const dir = mkdtempSync(join(tmpdir(), 'kg-links-anchor-'));
+  const syncDir = join(dir, 'sync');
+  mkdirSync(syncDir, { recursive: true });
+  const storage = await createStorage('kuzu', join(dir, 'data', 'knowledge'));
+  try {
+    await fn(storage, syncDir);
+  } catch (e) {
+    console.error(`  CRASH ${name}: ${e instanceof Error ? e.stack : e}`);
+    failed++;
+  } finally {
+    await storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const REF = 'kgt-aaaaaaa';
+
+// ---------------------------------------------------------------- 1
+async function anchorEdgeSyncs(storage: IStorage, syncDir: string): Promise<void> {
+  await seedBead(storage, 'b1', REF, 'open');
+  await seedChunk(storage, 'c1');
+
+  const linked = await autoLinkToIssue(storage, 'c1', REF);
+  assert(linked === 'b1', 'autoLinkToIssue returns the bead id (the write did not fail)', String(linked));
+  const e = await relatesTo(storage, 'c1', 'b1');
+  assert(e.length === 1, 'exactly one RELATES_TO edge chunk -> bead', `got ${e.length}`);
+  assert(e.length === 1 && e[0].auto_created === false, 'the anchor edge is NOT auto-created', JSON.stringify(e));
+
+  await exportAll(storage, syncDir);
+  const files = edgeFiles(syncDir);
+  assert(
+    files.some((f) => f.from_sync_id === 'sync-c1' && f.to_sync_id === 'sync-b1' && f.relation === 'relates_to'),
+    'the anchor edge has a sync file', JSON.stringify(files),
+  );
+
+  // A teammate's machine imports the sync folder into an empty database.
+  const dirB = mkdtempSync(join(tmpdir(), 'kg-links-anchor-b-'));
+  const storageB = await createStorage('kuzu', join(dirB, 'data', 'knowledge'));
+  try {
+    await importer.importAll(syncDir, storageB, embedder, makeLinker(storageB), {} as any);
+    const b1 = await storageB.findChunkBySyncId('sync-b1');
+    const c1 = await storageB.findChunkBySyncId('sync-c1');
+    const eB = b1 && c1 ? await relatesTo(storageB, c1.id, b1.id) : [];
+    assert(eB.length === 1 && eB[0].auto_created === false, 'a second machine imports the anchor edge as a manual edge', JSON.stringify(eB));
+  } finally {
+    await storageB.close();
+    rmSync(dirB, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------- 2
+async function anchorEdgeSurvivesEvolve(storage: IStorage): Promise<void> {
+  await seedBead(storage, 'b1', REF, 'open');
+  await seedChunk(storage, 'c1');
+  await seedChunk(storage, 'c2');
+  await autoLinkToIssue(storage, 'c1', REF);
+  // Control: a similarity link, which relink MUST remove (proves relink really ran).
+  await storage.createRelation('c1', 'c2', 'RELATES_TO', { auto_created: 'true' });
+
+  await handleEvolve(storage, embedder, makeLinker(storage), 'c1', 'evolved content of c1', undefined, 'links-anchor-test');
+
+  assert((await relatesTo(storage, 'c1', 'c2')).length === 0, 'control: evolve removed the auto-created similarity edge');
+  assert((await relatesTo(storage, 'c1', 'b1')).length === 1, 'evolve keeps the anchor edge');
+}
+
+// ---------------------------------------------------------------- 3
+async function closedBeadGetsNoEdge(storage: IStorage): Promise<void> {
+  await seedBead(storage, 'b1', REF, 'closed');
+  await seedChunk(storage, 'c1');
+  const linked = await autoLinkToIssue(storage, 'c1', REF);
+  assert(linked === null && (await relatesTo(storage, 'c1', 'b1')).length === 0, 'a closed bead gets no anchor edge');
+}
+
+// ---------------------------------------------------------------- 4
+async function backfillSelection(storage: IStorage): Promise<void> {
+  const T = (d: string) => `2026-${d}T00:00:00.000Z`;
+  // Open bead B (created 10-01), closed bead C (created 10-01, last write 10-10), open bead D (10-05).
+  await seedBead(storage, 'B', 'kgt-bbbbbbb', 'open', { created_at: T('10-01'), updated_at: T('10-01') });
+  await seedBead(storage, 'C', 'kgt-ccccccc', 'closed', { created_at: T('10-01'), updated_at: T('10-10') });
+  await seedBead(storage, 'D', 'kgt-ddddddd', 'open', { created_at: T('10-05'), updated_at: T('10-05') });
+  const at = (d: string) => ({ created_at: T(d), updated_at: T(d) });
+  await seedChunk(storage, 'old', at('09-01'));          // older than B: a store-time / backward-scan link
+  await seedChunk(storage, 'during', at('10-05'));       // written while B was open: LISTED
+  await seedChunk(storage, 'inwin', at('10-05'));        // written while C was open: LISTED
+  await seedChunk(storage, 'afterclose', at('10-20'));   // written after C's last write
+  await seedChunk(storage, 'reverse', at('10-05'));      // bead -> chunk direction
+  await seedChunk(storage, 'manual', at('10-05'));       // already a manual edge only
+  await seedChunk(storage, 'dual', at('10-05'));         // auto edge + manual edge on the same pair
+  await seedChunk(storage, 'oplayer', { ...at('10-05'), layer: 'operational' });
+  const auto = { auto_created: 'true' };
+  await storage.createRelation('old', 'B', 'RELATES_TO', auto);
+  await storage.createRelation('during', 'B', 'RELATES_TO', auto);
+  await storage.createRelation('inwin', 'C', 'RELATES_TO', auto);
+  await storage.createRelation('afterclose', 'C', 'RELATES_TO', auto);
+  await storage.createRelation('B', 'reverse', 'RELATES_TO', auto);
+  await storage.createRelation('D', 'B', 'RELATES_TO', auto);   // bead-to-bead
+  await storage.createRelation('manual', 'B', 'RELATES_TO', { auto_created: 'false' });
+  await storage.createRelation('dual', 'B', 'RELATES_TO', auto);
+  await storage.createRelation('dual', 'B', 'RELATES_TO', { auto_created: 'false' });
+  await storage.createRelation('oplayer', 'B', 'RELATES_TO', auto);
+
+  const rows = await listBackfillCandidates(storage);
+  const got = rows.map((r) => `${r.chunkId}>${r.beadId}`).sort();
+  assert(JSON.stringify(got) === JSON.stringify(['during>B', 'inwin>C']),
+    'dry run lists only chunk -> bead auto edges written while the bead was open', JSON.stringify(got));
+  const during = rows.find((r) => r.chunkId === 'during');
+  assert(during?.beadRef === 'kgt-bbbbbbb' && during?.beadStatus === 'open', 'a row carries the bead ref and status', JSON.stringify(during));
+}
+
+// ---------------------------------------------------------------- 5
+async function backfillGuards(): Promise<void> {
+  assert(isInsideKgDir('/x/proj/.knowledge-graph/data/knowledge'), 'guard: a path inside .knowledge-graph is refused');
+  assert(!isInsideKgDir('/tmp/kg-backfill/db/knowledge'), 'guard: a copy outside .knowledge-graph is accepted');
+  const kept = parseKeptEdges('# chunk_id\tbead_id\tbead_ref\n\nc1\tb1\tkgt-1\topen\tx\ty\tfact\tsummary\n');
+  assert(JSON.stringify(kept) === JSON.stringify([{ chunkId: 'c1', beadId: 'b1' }]), 'parser: comments and blank lines skipped', JSON.stringify(kept));
+  let threw = false;
+  try { parseKeptEdges('c1 b1 no-tabs\n'); } catch { threw = true; }
+  assert(threw, 'parser: a malformed line is an error, not a silent skip');
+}
+
+// ---------------------------------------------------------------- 6
+async function backfillAnyManualRelation(storage: IStorage): Promise<void> {
+  const T = '2026-10-05T00:00:00.000Z';
+  await seedBead(storage, 'B', 'kgt-bbbbbbb', 'open', { created_at: '2026-10-01T00:00:00.000Z', updated_at: '2026-10-01T00:00:00.000Z' });
+  for (const id of ['plain', 'depends', 'reverse']) await seedChunk(storage, id, { created_at: T, updated_at: T });
+  const auto = { auto_created: 'true' };
+  for (const id of ['plain', 'depends', 'reverse']) await storage.createRelation(id, 'B', 'RELATES_TO', auto);
+  await storage.createRelation('depends', 'B', 'DEPENDS_ON', { auto_created: 'false' }); // manual, other relation
+  await storage.createRelation('B', 'reverse', 'REQUIRES', { auto_created: 'false' });   // manual, other relation, reverse
+  const got = (await listBackfillCandidates(storage)).map((r) => r.chunkId).sort();
+  assert(JSON.stringify(got) === JSON.stringify(['plain']),
+    'a pair already linked manually with ANY relation is not listed', JSON.stringify(got));
+}
+
+// ---------------------------------------------------------------- 7
+async function backfillWindowBoundaries(storage: IStorage): Promise<void> {
+  const START = '2026-10-01T00:00:00.000Z';
+  const END = '2026-10-10T00:00:00.000Z';
+  const plus = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
+  await seedBead(storage, 'C', 'kgt-ccccccc', 'closed', { created_at: START, updated_at: END });
+  const cases: Record<string, string> = {
+    atStart: START, atEnd: END, beforeStart: plus(START, -1), afterEnd: plus(END, 1),
+  };
+  for (const [id, at] of Object.entries(cases)) {
+    await seedChunk(storage, id, { created_at: at, updated_at: at });
+    await storage.createRelation(id, 'C', 'RELATES_TO', { auto_created: 'true' });
+  }
+  const got = (await listBackfillCandidates(storage)).map((r) => r.chunkId).sort();
+  assert(JSON.stringify(got) === JSON.stringify(['atEnd', 'atStart']),
+    'window is inclusive: listed at the bead start and end, not 1 ms before the start or 1 ms after the end', JSON.stringify(got));
+}
+
+// ---------------------------------------------------------------- 8
+function sha256(p: string): string { return createHash('sha256').update(readFileSync(p)).digest('hex'); }
+
+function runDryRun(db: string, out: string): { status: number | null; stderr: string; stdout: string } {
+  const r = spawnSync('npx', ['tsx', SCRIPT, '--db', db, '--out', out], { encoding: 'utf-8', cwd: ROOT });
+  return { status: r.status, stderr: r.stderr, stdout: r.stdout };
+}
+
+async function backfillCliSafety(): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'kg-links-cli-'));
+  try {
+    // Fixture database: the same shape as case 4 (one listed edge), closed cleanly.
+    const fixture = join(dir, 'fixture', 'knowledge');
+    const s = await createStorage('kuzu', fixture);
+    const T = '2026-10-05T00:00:00.000Z';
+    await seedBead(s, 'B', 'kgt-bbbbbbb', 'open', { created_at: '2026-10-01T00:00:00.000Z', updated_at: '2026-10-01T00:00:00.000Z' });
+    await seedChunk(s, 'during', { created_at: T, updated_at: T });
+    await seedChunk(s, 'old', { created_at: '2026-09-01T00:00:00.000Z', updated_at: '2026-09-01T00:00:00.000Z' });
+    await s.createRelation('during', 'B', 'RELATES_TO', { auto_created: 'true' });
+    await s.createRelation('old', 'B', 'RELATES_TO', { auto_created: 'true' });
+    await s.close();
+
+    // (1) a hardlink to the source: a dry run must leave the source bytes and mtime unchanged.
+    const link = join(dir, 'link', 'knowledge');
+    mkdirSync(dirname(link), { recursive: true });
+    linkSync(fixture, link);
+    const before = { sha: sha256(fixture), mtime: statSync(fixture).mtimeMs };
+    const out1 = join(dir, 'out1.tsv');
+    const r1 = runDryRun(link, out1);
+    assert(r1.status === 0, 'dry run via a hardlink exits 0', `${r1.status} ${r1.stderr.slice(0, 300)}`);
+    assert(sha256(fixture) === before.sha && statSync(fixture).mtimeMs === before.mtime,
+      'dry run leaves the source file unchanged (sha256 and mtime)');
+
+    // (3) the list is the same as the in-process list on this fixture.
+    const rows = existsSync(out1) ? readFileSync(out1, 'utf-8').split('\n').filter((l) => l && !l.startsWith('#')) : [];
+    assert(rows.length === 1 && rows[0].startsWith('during\tB\tkgt-bbbbbbb\topen'),
+      'dry run still lists exactly the expected edge', JSON.stringify(rows));
+
+    // (2) a .knowledge-graph segment typed in another case is refused (macOS is case-insensitive).
+    const kgDir = join(dir, 'proj', '.knowledge-graph', 'data');
+    mkdirSync(kgDir, { recursive: true });
+    copyFileSync(fixture, join(kgDir, 'knowledge'));
+    const typed = join(dir, 'proj', '.Knowledge-Graph', 'data', 'knowledge');
+    const r2 = runDryRun(typed, join(dir, 'out2.tsv'));
+    assert(r2.status === 2 && /Refusing/.test(r2.stderr), 'a path with .Knowledge-Graph typed in another case is refused', `${r2.status} ${r2.stderr.slice(0, 300)}`);
+    assert(isInsideKgDir('/x/proj/.Knowledge-Graph/data/knowledge'), 'guard: the segment match ignores case');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function main(): Promise<void> {
+  console.error('KG links L1: anchor edge test');
+  console.error('='.repeat(50));
+  await withEnv('1: anchor edge is manual, exported, imported', anchorEdgeSyncs);
+  await withEnv('2: anchor edge survives knowledge_evolve', anchorEdgeSurvivesEvolve);
+  await withEnv('3: closed bead gets no anchor edge', closedBeadGetsNoEdge);
+  await withEnv('4: backfill dry run selects only anchor-like edges', backfillSelection);
+  console.error('\n[case] 5: backfill guards and parser');
+  await backfillGuards();
+  await withEnv('6: a manual edge of any relation excludes the pair', backfillAnyManualRelation);
+  await withEnv('7: backfill window boundaries', backfillWindowBoundaries);
+  console.error('\n[case] 8: backfill CLI never opens the given path');
+  await backfillCliSafety();
+  console.error('='.repeat(50));
+  console.error(`\nResults: ${passed} passed, ${failed} failed\n`);
+  if (failed > 0) process.exit(1);
+}
+main().catch((e) => { console.error('Fatal error:', e); process.exit(1); });

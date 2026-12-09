@@ -79,7 +79,7 @@ Note: The `note` field is always returned unconditionally with the message "Cont
 4. Create relationship in KuzuDB
 5. Return `{ created: true, source_id, target_id, relation }`
 
-Note: Manual links created via `knowledge_link` do not set any edge properties (no `description`, no `auto_created`). Edge properties are only set by the auto-linker (`auto_created: 'true'` on RELATES_TO) and by `knowledge_evolve` (`reason` on SUPERSEDES).
+Note: Manual links created via `knowledge_link` do not set any edge properties (no `description`, no `auto_created`). Edge properties are only set by the auto-linker (`auto_created: 'true'` on RELATES_TO) and by `knowledge_evolve` (`reason` on SUPERSEDES). The `current_issue` anchor edge (`autoLinkToIssue`) and `issue_link` set `auto_created: 'false'`, so both sync and survive relink.
 
 **Result type**: `LinkResult` — `{ created, source_id, target_id, relation }`
 

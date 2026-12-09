@@ -41,6 +41,7 @@ The anchor (`current_issue`) is the thread stitching memory + chunks back to the
 | User reports a bug / asks to track work | `issue_create` — but only on user request/confirmation, never speculative "resolve later" |
 | You start working an issue | `state_set_context {current_issue: <ref>}` — anchor so chunks auto-link |
 | You commit to a fix decision while working | `decision_record` (auto-links to the anchored issue) |
+| You make a git commit while working an issue | End the message with the trailer `Refs: <ref>` (several issues: `Refs: upcozm-a, upcozm-b`). A ref in the body text does not count. `kg prime` reminds you with `Commits on this branch end with: Refs: <ref>` |
 | Status changes (start/block) | `issue_update {status}` — update in place, do NOT create a new issue |
 | Work is done | `issue_close <ref>` — dedicated close verb (not issue_update) |
 | "What can I pick up?" | `issue_ready` (open issues with no open blockers) |

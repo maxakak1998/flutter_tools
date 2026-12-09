@@ -35,6 +35,7 @@ Does not:
 - `src/tools/state-task.ts`
 - `src/tools/decision.ts`
 - `src/engine/projection.ts`
+- `src/links/format.ts`
 
 ## Inputs
 

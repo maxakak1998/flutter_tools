@@ -27,6 +27,8 @@ import {
   KnowledgeConfig,
 } from './config.js';
 import { log } from './types.js';
+import { refsPrimeLine } from './links/format.js';
+import { currentIssueFromRows, type StateGetContextResult } from './tools/state-context.js';
 import {
   readGoal,
   writeGoal,
@@ -1473,6 +1475,34 @@ async function fetchDaemonOrphanCount(project: ProjectInfo, sessionId: string): 
   }
 }
 
+/**
+ * The bead this session is anchored to (`current_issue`), read from the running daemon,
+ * for the `Refs:` prime line (links spec 7.4). Rows are keyed by the ROOT session.
+ * Returns null silently on any error, like the other prime fetchers.
+ */
+async function fetchDaemonCurrentIssue(project: ProjectInfo, sessionId: string): Promise<string | null> {
+  try {
+    if (!existsSync(project.daemonPortFile)) return null;
+    const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
+    if (!(port > 0)) return null;
+    const rpcRes = await fetch(`http://127.0.0.1:${port}/rpc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'state_get_context',
+        params: { session_id: rootOf(sessionId), limit: 200, client_session_id: sessionId },
+        id: 1,
+      }),
+      signal: AbortSignal.timeout(3000),
+    });
+    const body = await rpcRes.json() as { result?: StateGetContextResult };
+    return body.result ? currentIssueFromRows(body.result.trail) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Subset of StateResumeResult used for prime output formatting */
 interface ResumeData {
   active_context: Array<{
@@ -1758,13 +1788,17 @@ If working on domain tasks:
   let briefingText = '';
   let resumeText = '';
   let orphanText = '';
-  if (project && (source === 'startup' || source === 'compact' || source === 'resume')) {
-    [resumeText, briefingText, orphanText] = await Promise.all([
-      fetchDaemonResume(project, sessionId),
-      fetchDaemonBriefing(project, sessionId),
-      fetchDaemonOrphanCount(project, sessionId),
-    ]);
-  }
+  // Links L1 (spec 7.4): keep the `Refs: <bead>` commit-trailer habit while anchored to a bead.
+  // Fetched in the same Promise.all as the rest, so a hung daemon costs one timeout, not two.
+  let anchorRef: string | null = null;
+  const wantsBriefing = !!project && (source === 'startup' || source === 'compact' || source === 'resume');
+  [resumeText, briefingText, orphanText, anchorRef] = await Promise.all([
+    wantsBriefing ? fetchDaemonResume(project!, sessionId) : Promise.resolve(''),
+    wantsBriefing ? fetchDaemonBriefing(project!, sessionId) : Promise.resolve(''),
+    wantsBriefing ? fetchDaemonOrphanCount(project!, sessionId) : Promise.resolve(''),
+    project && sessionId ? fetchDaemonCurrentIssue(project, sessionId) : Promise.resolve(null),
+  ]);
+  const refsText = anchorRef ? refsPrimeLine(anchorRef) : '';
 
   // Build skill content (short by default; --full / KG_PRIME_FULL=1 = full guide)
   const full = rawArgs.includes('--full') || process.env.KG_PRIME_FULL === '1';
@@ -1779,6 +1813,7 @@ If working on domain tasks:
     if (orphanText) parts.push(orphanText);
     if (briefingText) parts.push(briefingText);
     parts.push(skillContent);
+    if (refsText) parts.push(refsText);
     additionalContext = parts.join('\n\n');
   } else {
     // Fallback: minimal context (same as old kg-session-start.sh)
@@ -1788,6 +1823,7 @@ If working on domain tasks:
     if (orphanText) parts.push(orphanText);
     if (briefingText) parts.push(briefingText);
     parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
+    if (refsText) parts.push(refsText);
     additionalContext = parts.join('\n\n');
   }
 

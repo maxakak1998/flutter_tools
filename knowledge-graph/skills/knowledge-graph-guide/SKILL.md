@@ -96,7 +96,7 @@ description: "Hub skill for Knowledge Graph MCP tools. Use when starting KG work
 ```
 The issue (the work), the attachments (the visual proof), and any decision (what was decided) all orbit one `issue_ref`, and `issue_show` gathers them.
 
-Common mis-routing: a TODO in `state_*` (vanishes, team can't see it) → should be an issue. "Currently fixing X" as an issue (backlog rot) → should be `state_set_context`. Anchor a session to the issue you're working (`state_set_context current_issue:<ref>`) so decisions/insights auto-link back to it — that is the closed loop.
+Common mis-routing: a TODO in `state_*` (vanishes, team can't see it) → should be an issue. "Currently fixing X" as an issue (backlog rot) → should be `state_set_context`. Anchor a session to the issue you're working (`state_set_context current_issue:<ref>`) so decisions/insights auto-link back to it — that is the closed loop. Every commit made while working on an issue ends with a `Refs: <ref>` trailer (several issues: `Refs: upcozm-a, upcozm-b`), so the issue's commits can be found later.
 
 **Runtime signals that keep the loop closed (you don't have to remember it all):**
 - `issue_create` returns a `next_step` telling you to anchor — do it right after creating the issue.
