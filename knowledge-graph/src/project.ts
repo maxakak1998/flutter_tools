@@ -133,6 +133,7 @@ export function ensureGitignoreEntries(targetDir: string): void {
     '.knowledge-graph/daemon.*',
     '.knowledge-graph/sync/.conflicts.json',
     '.knowledge-graph/sync/manifest.json',
+    '.knowledge-graph/settings.local.json',
   ];
   const existing = existsSync(gitignorePath) ? readFileSync(gitignorePath, 'utf-8') : '';
   const missing = requiredEntries.filter(e => !existing.includes(e));

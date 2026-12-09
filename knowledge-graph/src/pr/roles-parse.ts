@@ -1,0 +1,149 @@
+/**
+ * Text + roles -> items with ids, references, parts, table rows and citations
+ * (spec 6.3, 7.2). Neutral seam module: no template word appears here.
+ */
+import { headingPattern, type ListDecl, type RoleSection, type RolesFile } from './templates.js';
+
+export interface Item {
+  id: string; prefix: string; role: string; file: string; line: number;
+  text: string; refs: string[]; checked: boolean | null; phase: number | null;
+}
+export interface BadItem { file: string; line: number; role: string; raw: string; reason: string }
+export interface TableRow { line: number; cells: string[]; byRole: Record<string, string>; id: string | null }
+export interface ParsedTable { role: string; headerLine: number; separatorLine: number | null; endLine: number; headers: string[]; rows: TableRow[] }
+export interface BodyLine { line: number; text: string; fenced: boolean }
+export interface ParsedSection { decl: RoleSection; headingLine: number; repeatIndex: number; phase: number | null; title: string | null; body: BodyLine[] }
+export interface ParsedPart { role: string; section: string; line: number; prefix: string; value: string }
+export interface Citation { kind: 'file' | 'test'; path: string; line?: number; name?: string; at: number; item: string | null }
+export interface ParsedFile {
+  name: string; label: string; lines: string[];
+  sections: ParsedSection[]; items: Item[]; badItems: BadItem[]; parts: ParsedPart[]; tables: ParsedTable[]; citations: Citation[];
+}
+
+export const ID_TAG = /^\[([A-Z]+)-(\d+(?:\.\d+)?)\]\s*(.*)$/;
+const CHECKBOX = /^\[( |x|X)\]\s+(.*)$/;
+const REFS_AT_END = /\s*\(([A-Z]+-\d+(?:\.\d+)?(?:\s*,\s*[A-Z]+-\d+(?:\.\d+)?)*)\)\s*$/;
+const ROW_ID = /^\[([A-Z]+-\d+(?:\.\d+)?)\]/;
+const FENCE = /^\s*```/;
+const TEST_CITE = /\btest:([^\s`|,)]+?)::([^`|,)\n]+)/g;
+const FILE_CITE = /\bfile:([^\s`|,):]+)(?::(\d+))?/g;
+
+export function sectionName(decl: RoleSection): string {
+  return decl.role === 'section' ? (decl.key ?? '') : decl.role;
+}
+
+export function splitRow(line: string): string[] {
+  const inner = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return inner.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+}
+
+export function parseItemLine(raw: string, list: ListDecl, role: string, file: string, line: number, phase: number | null): Item | BadItem {
+  const bad = (reason: string): BadItem => ({ file, line, role, raw, reason });
+  let rest = raw.slice(2);
+  let checked: boolean | null = null;
+  if (list.marker === 'checkbox') {
+    const cb = CHECKBOX.exec(rest);
+    if (!cb) return bad('expected a checkbox item "- [ ] ..."');
+    checked = cb[1] !== ' ';
+    rest = cb[2];
+  }
+  const idm = ID_TAG.exec(rest);
+  if (!idm) return bad(`item has no id (expected prefix ${list.id_prefix})`);
+  const [, prefix, num, after] = idm;
+  if (prefix !== list.id_prefix) return bad(`id ${prefix}-${num} has the wrong prefix (expected ${list.id_prefix})`);
+  if (list.id_scope === 'phase') {
+    if (!/^\d+\.\d+$/.test(num) || (phase !== null && Number(num.split('.')[0]) !== phase)) return bad(`id ${prefix}-${num} must be ${prefix}-${phase ?? 'p'}.<n> in this phase`);
+  } else if (!/^\d+$/.test(num)) return bad(`id ${prefix}-${num} must be ${prefix}-<n>`);
+  const refm = REFS_AT_END.exec(after);
+  const refs = refm ? refm[1].split(',').map(s => s.trim()) : [];
+  const text = refm ? after.slice(0, refm.index).trim() : after.trim();
+  return { id: `${prefix}-${num}`, prefix, role, file, line, text, refs, checked, phase };
+}
+
+export function parseFile(name: string, text: string, roles: RolesFile): ParsedFile {
+  const label = `${name}.md`;
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const fenced: boolean[] = [];
+  let inFence = false;
+  for (const l of lines) { const f = FENCE.test(l); fenced.push(inFence || f); if (f) inFence = !inFence; }
+
+  const decls = roles.sections ?? [];
+  const starts: { idx: number; decl: RoleSection; phase: number | null; title: string | null }[] = [];
+  lines.forEach((l, i) => {
+    if (fenced[i]) return;
+    const t = l.trim();
+    for (const d of decls) {
+      if (d.repeat) {
+        const m = headingPattern(d.heading).exec(t);
+        if (m) { starts.push({ idx: i, decl: d, phase: m.groups?.n ? Number(m.groups.n) : null, title: m.groups?.title ?? null }); return; }
+      } else if (t === d.heading) { starts.push({ idx: i, decl: d, phase: null, title: null }); return; }
+    }
+  });
+
+  const sections: ParsedSection[] = [];
+  const items: Item[] = [];
+  const badItems: BadItem[] = [];
+  const parts: ParsedPart[] = [];
+  const tables: ParsedTable[] = [];
+  const repeatCount = new Map<RoleSection, number>();
+  starts.forEach((s, k) => {
+    const end = k + 1 < starts.length ? starts[k + 1].idx : lines.length;
+    const body: BodyLine[] = [];
+    for (let i = s.idx + 1; i < end; i++) body.push({ line: i + 1, text: lines[i], fenced: fenced[i] });
+    const repeatIndex = repeatCount.get(s.decl) ?? 0;
+    repeatCount.set(s.decl, repeatIndex + 1);
+    sections.push({ decl: s.decl, headingLine: s.idx + 1, repeatIndex, phase: s.phase, title: s.title, body });
+    const sec = sectionName(s.decl);
+
+    const takeList = (list: ListDecl, role: string) => {
+      for (const b of body) {
+        if (b.fenced || !b.text.startsWith('- ')) continue;
+        const r = parseItemLine(b.text, list, role, label, b.line, s.phase);
+        if ('reason' in r) badItems.push(r); else items.push(r);
+      }
+    };
+    if (s.decl.list) takeList(s.decl.list, s.decl.role);
+    for (const p of s.decl.parts ?? []) {
+      if (p.list) takeList(p.list, p.role);
+      if (p.line_prefix) {
+        for (const b of body) {
+          if (b.fenced) continue;
+          const t = b.text.trimStart();
+          if (t.startsWith(p.line_prefix)) parts.push({ role: p.role, section: sec, line: b.line, prefix: p.line_prefix, value: t.slice(p.line_prefix.length).trim() });
+        }
+      }
+    }
+    if (s.decl.table) {
+      const tbl = s.decl.table;
+      const rowsAt = body.filter(b => !b.fenced);
+      const hi = rowsAt.findIndex(b => b.text.trimStart().startsWith('|'));
+      if (hi !== -1) {
+        const headers = splitRow(rowsAt[hi].text);
+        let j = hi + 1;
+        let separatorLine: number | null = null;
+        if (rowsAt[j] && /^\|?\s*:?-{3,}/.test(rowsAt[j].text.trim())) { separatorLine = rowsAt[j].line; j++; }
+        const rows: TableRow[] = [];
+        let endLine = separatorLine ?? rowsAt[hi].line;
+        for (; j < rowsAt.length && rowsAt[j].text.trimStart().startsWith('|'); j++) {
+          const cells = splitRow(rowsAt[j].text);
+          const byRole: Record<string, string> = {};
+          tbl.columns.forEach((c, ci) => { const at = headers.indexOf(c.header); byRole[c.role] = cells[at === -1 ? ci : at] ?? ''; });
+          const idm = ROW_ID.exec(byRole.requirement ?? '');
+          rows.push({ line: rowsAt[j].line, cells, byRole, id: idm ? idm[1] : null });
+          endLine = rowsAt[j].line;
+        }
+        tables.push({ role: s.decl.role, headerLine: rowsAt[hi].line, separatorLine, endLine, headers, rows });
+      }
+    }
+  });
+
+  const itemAtLine = new Map(items.map(i => [i.line, i.id]));
+  const citations: Citation[] = [];
+  lines.forEach((l, i) => {
+    if (fenced[i]) return;
+    for (const m of l.matchAll(TEST_CITE)) citations.push({ kind: 'test', path: m[1], name: m[2].trim(), at: i + 1, item: itemAtLine.get(i + 1) ?? null });
+    for (const m of l.matchAll(FILE_CITE)) citations.push({ kind: 'file', path: m[1], ...(m[2] ? { line: Number(m[2]) } : {}), at: i + 1, item: itemAtLine.get(i + 1) ?? null });
+  });
+
+  return { name, label, lines, sections, items, badItems, parts, tables, citations };
+}

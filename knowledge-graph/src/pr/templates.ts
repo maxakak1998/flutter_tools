@@ -1,0 +1,333 @@
+/**
+ * Template sets as data (spec 6): load a set folder, the declaration vocabulary, the
+ * lookup rule K1 and the template checks (T1 here; T2-T5, T8 in checkTemplateSet;
+ * T6 is added with the linter). Neutral seam module (spec 1B): no template text here.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
+import { basename, dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+import { canonicalJson, git, sha256Hex } from './diff-hash.js';
+
+export interface ListDecl { marker: 'bullet' | 'checkbox'; id_prefix: string; serves?: string[]; id_scope?: 'phase' }
+export interface PartDecl { role: string; line_prefix?: string; required?: boolean; list?: ListDecl }
+export interface ColumnDecl { role: string; header: string }
+export interface TableDecl { columns: ColumnDecl[]; status_words: Record<string, string>; rows_for?: string[]; claim_id_prefix?: string }
+export interface RoleSection {
+  role: string; key?: string; heading: string; required: boolean;
+  list?: ListDecl; repeat?: boolean; min?: number; parts?: PartDecl[]; table?: TableDecl; none_text?: string;
+}
+export interface OutputDecl {
+  verdict?: { heading: string; line_prefix: string; words: Record<string, string> };
+  requirement_table?: { heading: string; columns: ColumnDecl[]; result_words: Record<string, string> };
+  issues?: { heading: string; severities: { key: string; word: string; blocking: boolean }[]; fields: { role: string; line_prefix: string }[]; none_text?: string };
+  missing_evidence?: { heading: string; none_text?: string };
+  summary?: { heading: string };
+}
+export interface RolesFile {
+  file: string; title?: { line: string }; section_order?: 'declared' | 'any';
+  sections?: RoleSection[]; slots?: Record<string, string>; output?: OutputDecl;
+}
+export interface SetJson {
+  name: string; version: number; files: string[]; step_prompts: Record<string, string>;
+  validation_file: string; modes: Record<string, string[]>; bead: string;
+}
+export interface TemplateSet {
+  dir: string; source: 'project' | 'shipped'; set: SetJson;
+  roles: Record<string, RolesFile>; texts: Record<string, string>;
+}
+export interface TemplateProblem { rule: string; file: string; reason: string }
+
+export const formatProblem = (p: TemplateProblem): string => `${p.rule} ${p.file}: ${p.reason}`;
+
+export const PROJECT_TEMPLATES_REL = '.knowledge-graph/pr-templates';
+const SET_FILE = 'set.json';
+const ROLES_SUFFIX = '.roles.json';
+const TEXT_SUFFIX = '.md';
+
+export function shippedTemplatesDir(): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [join(here, 'assets', 'templates'), join(here, '..', '..', 'assets', 'pr', 'templates')];
+  return candidates.find(c => existsSync(c)) ?? candidates[1];
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Load a set folder as it is. T1 problems make `set` null. */
+export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { set: TemplateSet | null; problems: TemplateProblem[] } {
+  const problems: TemplateProblem[] = [];
+  const t1 = (file: string, reason: string) => problems.push({ rule: 'T1', file, reason });
+  if (!existsSync(join(dir, SET_FILE))) { t1(SET_FILE, `does not exist in ${dir}`); return { set: null, problems }; }
+  let raw: unknown;
+  try { raw = JSON.parse(readFileSync(join(dir, SET_FILE), 'utf-8')); } catch (e) { t1(SET_FILE, `does not parse: ${(e as Error).message}`); return { set: null, problems }; }
+  if (!isObj(raw)) { t1(SET_FILE, 'is not a JSON object'); return { set: null, problems }; }
+  for (const k of ['name', 'version', 'files', 'step_prompts', 'validation_file', 'modes', 'bead']) {
+    if (!(k in raw)) t1(SET_FILE, `key ${k} is missing`);
+  }
+  if (problems.length) return { set: null, problems };
+  const set = raw as unknown as SetJson;
+  const names = [...set.files, ...Object.values(set.step_prompts)];
+  const roles: Record<string, RolesFile> = {};
+  const texts: Record<string, string> = {};
+  for (const name of names) {
+    const md = `${name}${TEXT_SUFFIX}`;
+    const rj = `${name}${ROLES_SUFFIX}`;
+    if (!existsSync(join(dir, md))) t1(SET_FILE, `${md} is missing`);
+    else texts[name] = readFileSync(join(dir, md), 'utf-8').replace(/\r\n/g, '\n');
+    if (!existsSync(join(dir, rj))) { t1(SET_FILE, `${rj} is missing`); continue; }
+    try {
+      const r = JSON.parse(readFileSync(join(dir, rj), 'utf-8')) as RolesFile;
+      if (r.file !== name) t1(rj, `"file" is ${JSON.stringify(r.file)}, expected ${JSON.stringify(name)}`);
+      roles[name] = r;
+    } catch (e) { t1(rj, `does not parse: ${(e as Error).message}`); }
+  }
+  const expected = new Set([SET_FILE, ...names.flatMap(nm => [`${nm}${TEXT_SUFFIX}`, `${nm}${ROLES_SUFFIX}`])]);
+  for (const f of readdirSync(dir)) {
+    if (statSync(join(dir, f)).isFile() && !expected.has(f)) t1(SET_FILE, `${f} is not part of the set`);
+  }
+  if (problems.length) return { set: null, problems };
+  return { set: { dir, source, set, roles, texts }, problems };
+}
+
+export const NAMED_ROLES = [
+  'business_rules', 'acceptance_criteria', 'requirements', 'edge_cases', 'evidence_required', 'phases', 'phase_goal',
+  'tasks', 'definition_of_done', 'summary', 'change_ref', 'commit_ref', 'related', 'evidence_table', 'test_result',
+  'reproduce_failure', 'notes',
+];
+export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text'];
+export const FIELD_ROLES = ['evidence', 'expected', 'actual'];
+export const STATUS_KEYS = ['pass', 'fail', 'not_proven'];
+export const VERDICT_KEYS = ['pass', 'fail', 'needs_review'];
+
+const FENCE = /^\s*```/;
+
+/** Lines outside fenced blocks, 1-based numbers. */
+export function unfencedLines(text: string): { n: number; text: string }[] {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const keep: { n: number; text: string }[] = [];
+  let inFence = false;
+  lines.forEach((l, i) => {
+    if (FENCE.test(l)) { inFence = !inFence; return; }
+    if (!inFence) keep.push({ n: i + 1, text: l });
+  });
+  return keep;
+}
+
+/** `## Phase {n}: {title}` -> /^## Phase (?<n>\d+): (?<title>.+)$/ */
+export function headingPattern(heading: string): RegExp {
+  const esc = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace('\\{n\\}', '(?<n>\\d+)').replace('\\{title\\}', '(?<title>.+)');
+  return new RegExp(`^${esc}$`);
+}
+
+function headingHits(lines: { n: number; text: string }[], heading: string, repeat: boolean): number[] {
+  const re = repeat ? headingPattern(heading) : null;
+  return lines.filter(l => (re ? re.test(l.text.trim()) : l.text.trim() === heading)).map(l => l.n);
+}
+function prefixCount(lines: { n: number; text: string }[], prefix: string): number {
+  return lines.filter(l => l.text.trimStart().startsWith(prefix)).length;
+}
+function headerCellsAfter(lines: { n: number; text: string }[], afterLine: number): string[] {
+  const row = lines.find(l => l.n > afterLine && l.text.trimStart().startsWith('|'));
+  if (!row) return [];
+  return row.text.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+}
+
+function checkT2(name: string, roles: RolesFile, text: string, push: (r: string, f: string, why: string) => void): void {
+  const file = `${name}.md`;
+  const lines = unfencedLines(text);
+  const firsts: { heading: string; at: number }[] = [];
+  for (const s of roles.sections ?? []) {
+    const hits = headingHits(lines, s.heading, !!s.repeat);
+    const min = s.min ?? 1;
+    if (s.repeat ? hits.length < min : hits.length !== 1) {
+      push('T2', file, hits.length === 0
+        ? `heading "${s.heading}" is declared but not in the text`
+        : `heading "${s.heading}" occurs ${hits.length} times, declared ${s.repeat ? `at least ${min}` : 'once'}`);
+    }
+    if (hits.length) firsts.push({ heading: s.heading, at: hits[0] });
+    for (const p of s.parts ?? []) {
+      if (!p.line_prefix) continue;
+      const c = prefixCount(lines, p.line_prefix);
+      const want = s.repeat ? Math.max(hits.length, 1) : 1;
+      if (s.repeat ? c < want : c !== 1) push('T2', file, c === 0 ? `line prefix "${p.line_prefix}" is declared but not in the text` : `line prefix "${p.line_prefix}" occurs ${c} times, expected ${s.repeat ? `at least ${want}` : 'once'}`);
+    }
+    if (s.table && hits.length) {
+      const cells = headerCellsAfter(lines, hits[0]);
+      for (const c of s.table.columns) if (!cells.includes(c.header)) push('T2', file, `table header "${c.header}" is declared but not in the text`);
+    }
+  }
+  if ((roles.section_order ?? 'declared') === 'declared') {
+    for (let i = 1; i < firsts.length; i++) {
+      if (firsts[i].at < firsts[i - 1].at) push('T2', file, `heading "${firsts[i].heading}" is out of the declared order`);
+    }
+  }
+  const o = roles.output;
+  if (o) {
+    const once = (what: string, v: string, count: number) => {
+      if (count !== 1) push('T2', file, count === 0 ? `${what} "${v}" is declared but not in the text` : `${what} "${v}" occurs ${count} times, declared once`);
+    };
+    for (const h of [o.verdict?.heading, o.requirement_table?.heading, o.issues?.heading, o.missing_evidence?.heading, o.summary?.heading]) {
+      if (h) once('heading', h, headingHits(lines, h, false).length);
+    }
+    for (const pfx of [o.verdict?.line_prefix, ...(o.issues?.fields ?? []).map(f => f.line_prefix)]) {
+      if (pfx) once('line prefix', pfx, prefixCount(lines, pfx));
+    }
+    if (o.requirement_table) {
+      const at = headingHits(lines, o.requirement_table.heading, false)[0];
+      const cells = at ? headerCellsAfter(lines, at) : [];
+      for (const c of o.requirement_table.columns) if (!cells.includes(c.header)) push('T2', file, `table header "${c.header}" is declared but not in the text`);
+    }
+  }
+}
+
+function checkWords(file: string, what: string, words: Record<string, string> | undefined, keys: string[], push: (r: string, f: string, why: string) => void): void {
+  if (!words) return;
+  for (const k of keys) if (!words[k]) push('T5', file, `${what} has no word for ${k}`);
+  const vals = Object.values(words);
+  if (new Set(vals).size !== vals.length) push('T5', file, `${what} has a word used twice`);
+}
+
+/** T2-T5 and T8 (spec 6.6). T6 is added by task C6. */
+export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[]>): { problems: TemplateProblem[]; info: string[] } {
+  const problems: TemplateProblem[] = [];
+  const push = (rule: string, file: string, reason: string) => problems.push({ rule, file, reason });
+  const names = Object.keys(set.roles);
+  const declaredRoles = new Map<string, string>(); // role -> file that declares it
+  const prefixes = new Map<string, string>();
+  const lists: { file: string; owner: string; list: ListDecl }[] = [];
+
+  for (const name of names) {
+    const roles = set.roles[name];
+    const rf = `${name}.roles.json`;
+    checkT2(name, roles, set.texts[name] ?? '', push);
+    const keys = new Set<string>();
+    for (const s of roles.sections ?? []) {
+      if (s.role === 'section') {
+        if (!s.key) push('T3', rf, `a plain section has no key (heading "${s.heading}")`);
+        else if (keys.has(s.key)) push('T3', rf, `section key "${s.key}" is declared twice`);
+        else keys.add(s.key);
+      } else if (!NAMED_ROLES.includes(s.role)) push('T3', rf, `role "${s.role}" is unknown`);
+      else if (declaredRoles.has(s.role)) push('T3', rf, `role "${s.role}" is declared twice in the set`);
+      else declaredRoles.set(s.role, name);
+      if (s.list) lists.push({ file: rf, owner: s.role, list: s.list });
+      for (const p of s.parts ?? []) {
+        if (!NAMED_ROLES.includes(p.role)) push('T3', rf, `role "${p.role}" is unknown`);
+        else if (declaredRoles.has(p.role)) push('T3', rf, `role "${p.role}" is declared twice in the set`);
+        else declaredRoles.set(p.role, name);
+        if (p.list) lists.push({ file: rf, owner: p.role, list: p.list });
+      }
+      if (s.table) {
+        for (const c of s.table.columns) if (!COLUMN_ROLES.includes(c.role)) push('T3', rf, `column role "${c.role}" is unknown`);
+        checkWords(rf, 'status_words', s.table.status_words, STATUS_KEYS, push);
+      }
+    }
+    const o = roles.output;
+    if (o) {
+      for (const c of o.requirement_table?.columns ?? []) if (!COLUMN_ROLES.includes(c.role)) push('T3', rf, `column role "${c.role}" is unknown`);
+      for (const f of o.issues?.fields ?? []) if (!FIELD_ROLES.includes(f.role)) push('T3', rf, `field role "${f.role}" is unknown`);
+      checkWords(rf, 'verdict words', o.verdict?.words, VERDICT_KEYS, push);
+      checkWords(rf, 'result_words', o.requirement_table?.result_words, STATUS_KEYS, push);
+      const sev = o.issues?.severities ?? [];
+      if (o.issues && sev.length === 0) push('T5', rf, 'severities is empty');
+      if (sev.some(x => !x.key || !x.word)) push('T5', rf, 'a severity has an empty key or word');
+      if (new Set(sev.map(x => x.word)).size !== sev.length || new Set(sev.map(x => x.key)).size !== sev.length) push('T5', rf, 'severities repeat a key or a word');
+    }
+  }
+  if (!declaredRoles.has('evidence_table')) push('T3', 'set.json', 'no file declares evidence_table');
+
+  for (const l of lists) {
+    const other = prefixes.get(l.list.id_prefix);
+    if (other) push('T4', l.file, `id prefix ${l.list.id_prefix} is also used by ${other}`);
+    else prefixes.set(l.list.id_prefix, l.owner);
+    for (const r of l.list.serves ?? []) if (!declaredRoles.has(r)) push('T4', l.file, `${l.owner}.serves names "${r}", declared nowhere`);
+  }
+  for (const name of names) {
+    for (const s of set.roles[name].sections ?? []) {
+      for (const r of s.table?.rows_for ?? []) if (!declaredRoles.has(r)) push('T4', `${name}.roles.json`, `rows_for names "${r}", declared nowhere`);
+    }
+  }
+  const files = new Set(set.set.files);
+  for (const [mode, list] of Object.entries(set.set.modes)) for (const f of list) if (!files.has(f)) push('T4', 'set.json', `mode "${mode}" names ${f}, which is not a file of the set`);
+  if (!files.has(set.set.bead)) push('T4', 'set.json', `bead names ${set.set.bead}, which is not a file of the set`);
+
+  const evidenceFile = declaredRoles.get('evidence_table');
+  const t8 = (source: string, m: Record<string, string[]>) => {
+    for (const [mode, list] of Object.entries(m)) {
+      if (evidenceFile && !list.includes(evidenceFile)) push('T8', source, `mode "${mode}" has no evidence file`);
+      if (source !== 'set.json') for (const f of list) if (!files.has(f)) push('T4', source, `mode "${mode}" names ${f}, which is not a file of the set`);
+    }
+  };
+  t8('set.json', set.set.modes);
+  if (modes !== set.set.modes) t8('settings pr.gate.modes', modes);
+  return { problems, info: [] };
+}
+
+export interface ActiveSet {
+  set: TemplateSet | null;
+  dir: string;
+  source: 'project' | 'shipped';
+  /** Lookup problems and template-check problems, written as K1 lines (empty = usable). */
+  k1: string[];
+  /** The raw T problems (for `kg pr templates check`). */
+  problems: TemplateProblem[];
+  info: string[];
+}
+
+export type SetCheck = (set: TemplateSet, modes: Record<string, string[]>) => { problems: TemplateProblem[]; info: string[] };
+
+/**
+ * Spec 6.1: the project folder when it exists (and is wholly committed), else the shipped set.
+ * `check` defaults to checkTemplateSet; the linter passes its fuller check (T6, task C6), which
+ * keeps templates.ts free of an import of lint.ts (no module cycle).
+ */
+export function activeTemplateSet(root: string, modesSetting: unknown, check: SetCheck = checkTemplateSet): ActiveSet {
+  const projDir = join(root, PROJECT_TEMPLATES_REL);
+  if (!existsSync(projDir)) return finish(shippedTemplatesDir(), 'shipped', modesSetting, [], check);
+  const lookup: string[] = [];
+  const ls = git(root, ['ls-files', '--', PROJECT_TEMPLATES_REL]);
+  if (ls.status !== 0) {
+    lookup.push(`K1 template: ${PROJECT_TEMPLATES_REL}/ is not in a git repository | fix: commit the template folder in the project's repository`);
+  } else {
+    const tracked = new Set(ls.stdout.split('\n').filter(Boolean).map(p => basename(p)));
+    const changed = new Set(git(root, ['status', '--porcelain', '--', PROJECT_TEMPLATES_REL]).stdout.split('\n').filter(Boolean).map(l => basename(l.slice(3).trim())));
+    for (const f of readdirSync(projDir).filter(f => statSync(join(projDir, f)).isFile()).sort()) {
+      if (!tracked.has(f)) lookup.push(`K1 template: ${PROJECT_TEMPLATES_REL}/${f} is not committed | fix: commit the template folder (git add ${PROJECT_TEMPLATES_REL}) or delete it`);
+      else if (changed.has(f)) lookup.push(`K1 template: ${PROJECT_TEMPLATES_REL}/${f} has uncommitted edits | fix: commit or revert the template edit`);
+    }
+  }
+  return finish(projDir, 'project', modesSetting, lookup, check);
+}
+
+function finish(dir: string, source: 'project' | 'shipped', modesSetting: unknown, lookup: string[], check: SetCheck): ActiveSet {
+  if (lookup.length) return { set: null, dir, source, k1: lookup, problems: [], info: [] };
+  const loaded = loadTemplateSet(dir, source);
+  if (!loaded.set) return { set: null, dir, source, k1: loaded.problems.map(p => `K1 template: ${formatProblem(p)}`), problems: loaded.problems, info: [] };
+  const checked = check(loaded.set, effectiveModes(loaded.set, modesSetting));
+  const usable = checked.problems.length === 0;
+  return {
+    set: usable ? loaded.set : null, dir, source,
+    k1: checked.problems.map(p => `K1 template: ${formatProblem(p)}`),
+    problems: checked.problems, info: checked.info,
+  };
+}
+
+/** The locked gate.modes setting when the shared file sets it, else set.json `modes` (spec 5.0). */
+export function effectiveModes(set: TemplateSet, modesSetting: unknown): Record<string, string[]> {
+  if (isObj(modesSetting)) return modesSetting as Record<string, string[]>;
+  return set.set.modes;
+}
+
+/** Spec 6.7: sha256 of the canonical JSON of the roles of `files`, in that order. */
+export function rolesHash(set: TemplateSet, files: string[]): string {
+  return `sha256:${sha256Hex(canonicalJson(files.map(f => set.roles[f])))}`;
+}
+
+/** The name of the file whose roles declare `role` (a section or a part), or null. */
+export function fileDeclaring(set: TemplateSet, role: string): string | null {
+  for (const name of set.set.files) {
+    for (const s of set.roles[name]?.sections ?? []) {
+      if (s.role === role || (s.parts ?? []).some(p => p.role === role)) return name;
+    }
+  }
+  return null;
+}

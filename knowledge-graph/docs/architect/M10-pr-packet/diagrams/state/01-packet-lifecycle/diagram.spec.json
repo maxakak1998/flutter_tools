@@ -1,0 +1,51 @@
+{
+ "title": "M10 PR packet: packet lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "drafting",
+   "label": "Drafting",
+   "initial": true
+  },
+  {
+   "id": "complete",
+   "label": "Complete"
+  },
+  {
+   "id": "handed_over",
+   "label": "Handed over"
+  },
+  {
+   "id": "stale",
+   "label": "Stale"
+  }
+ ],
+ "transitions": [
+  {
+   "from": "drafting",
+   "to": "complete",
+   "event": "gate passes"
+  },
+  {
+   "from": "complete",
+   "to": "drafting",
+   "event": "file or diff changes"
+  },
+  {
+   "from": "complete",
+   "to": "handed_over",
+   "event": "export writes the hand-over"
+  },
+  {
+   "from": "handed_over",
+   "to": "stale",
+   "event": "diff or bead changes"
+  },
+  {
+   "from": "stale",
+   "to": "handed_over",
+   "event": "export runs again"
+  }
+ ]
+}

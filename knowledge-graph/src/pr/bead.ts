@@ -1,0 +1,88 @@
+/**
+ * Read a bead (spec 4.1): through a healthy daemon of THIS project when a session id is
+ * known, never starting one; otherwise from `.knowledge-graph/sync/chunks/`, the file
+ * whose non-empty issue_ref equals the ref. Sub-project 3 adds the approval here.
+ */
+import { existsSync, readdirSync, readFileSync } from 'fs';
+import { join } from 'path';
+import { sha256Hex } from './diff-hash.js';
+import type { ProjectInfo } from '../project.js';
+
+/** The two fields the read path needs; callers pass the full ProjectInfo of discoverProject. */
+export type BeadProject = Pick<ProjectInfo, 'kgDir' | 'projectId'>;
+
+export interface BeadRead {
+  ref: string;
+  title: string;
+  description: string;
+  /** The stored content: title, a blank line, the description (or the title alone). */
+  content: string;
+  version: number;
+  /** Lower-case hex SHA-256 of `content` (UTF-8). */
+  contentSha256: string;
+  /** The chunk's `source` (known from the sync file; '' through the daemon). */
+  source: string;
+  via: 'daemon' | 'sync';
+}
+
+export interface BeadReadResult { bead: BeadRead | null; info: string[] }
+
+export const SYNC_INFO = 'info: bead read from the sync folder; an edit not yet exported is not seen';
+
+export function splitBeadContent(content: string): { title: string; description: string } {
+  const sep = content.indexOf('\n\n');
+  return sep === -1 ? { title: content, description: '' } : { title: content.slice(0, sep), description: content.slice(sep + 2) };
+}
+
+function make(ref: string, content: string, version: number, source: string, via: 'daemon' | 'sync'): BeadRead {
+  const { title, description } = splitBeadContent(content);
+  return { ref, title, description, content, version, contentSha256: sha256Hex(content), source, via };
+}
+
+export function readBeadFromSync(kgDir: string, ref: string): BeadRead | null {
+  const dir = join(kgDir, 'sync', 'chunks');
+  if (!existsSync(dir)) return null;
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue;
+    let f: { issue_ref?: unknown; content?: unknown; version?: unknown; source?: unknown };
+    try { f = JSON.parse(readFileSync(join(dir, name), 'utf-8')); } catch { continue; }
+    if (typeof f.issue_ref === 'string' && f.issue_ref !== '' && f.issue_ref === ref && typeof f.content === 'string') {
+      return make(ref, f.content, Number(f.version ?? 0), typeof f.source === 'string' ? f.source : '', 'sync');
+    }
+  }
+  return null;
+}
+
+/** undefined = no healthy daemon of this project, or a transport / unexpected error: fall back. */
+export async function readBeadFromDaemon(project: BeadProject, ref: string, sessionId: string): Promise<BeadRead | null | undefined> {
+  const portFile = join(project.kgDir, 'daemon.port');
+  if (!existsSync(portFile)) return undefined;
+  const port = parseInt(readFileSync(portFile, 'utf-8').trim(), 10);
+  if (!(port > 0)) return undefined;
+  const url = `http://127.0.0.1:${port}`;
+  try {
+    const health = await (await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) })).json() as { status?: string; project_id?: string };
+    if (health.status !== 'ok' || health.project_id !== project.projectId) return undefined;
+    const res = await fetch(`${url}/rpc`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_show', params: { issue_ref: ref, client_session_id: sessionId }, id: 1 }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = await res.json() as { result?: { issue?: { content?: string; version?: number } }; error?: { message?: string } };
+    if (body.error) return /not found/i.test(body.error.message ?? '') ? null : undefined;
+    const issue = body.result?.issue;
+    if (!issue || typeof issue.content !== 'string') return undefined;
+    return make(ref, issue.content, Number(issue.version ?? 0), '', 'daemon');
+  } catch {
+    return undefined;
+  }
+}
+
+/** `sessionId` defaults to CLAUDE_CODE_SESSION_ID; pass '' to force the sync folder. */
+export async function readBead(project: BeadProject, ref: string, sessionId: string | undefined = process.env.CLAUDE_CODE_SESSION_ID): Promise<BeadReadResult> {
+  if (sessionId) {
+    const viaDaemon = await readBeadFromDaemon(project, ref, sessionId);
+    if (viaDaemon !== undefined) return { bead: viaDaemon, info: [] };
+  }
+  return { bead: readBeadFromSync(project.kgDir, ref), info: [SYNC_INFO] };
+}

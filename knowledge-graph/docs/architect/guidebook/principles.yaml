@@ -11,3 +11,6 @@
 - id: PR4
   principle: nothing writes to stdout in the proxy, because stdout carries the protocol
   enforced_by: not-enforced
+- id: PR5
+  principle: no template heading, word or file name appears as a literal in src/pr; code reads the role files
+  enforced_by: scripts/pr-no-literal-test.ts

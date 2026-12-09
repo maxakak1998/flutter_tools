@@ -1,0 +1,381 @@
+/**
+ * `kg pr ...` and `kg settings ...`: argument parsing and dispatch (spec 4.1).
+ * The ONLY file under src/pr that writes to stdout / stderr. Every other module
+ * returns data. Exit codes (spec 4.1): 0 ok, 1 negative result, 2 usage / config /
+ * not adopted, 3 needs-review, 4 a template or a tool failed.
+ */
+import { discoverProject, type ProjectInfo } from '../project.js';
+import { loadSettings, SettingsError, type LoadedSettings } from './settings.js';
+import { setupSettings } from './setup.js';
+import { cpSync, existsSync } from 'fs';
+import { join, resolve } from 'path';
+import { activeTemplateSet, checkTemplateSet, effectiveModes, formatProblem, loadTemplateSet, rolesHash, fileDeclaring, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
+import { getSetting } from './settings.js';
+import { createPacket, currentBranch, findPacket, PacketLookupError } from './packet-store.js';
+import { diffHash, changedPaths, git } from './diff-hash.js';
+import { runLint, fullTemplateCheck } from './lint.js';
+import { slotStates } from './status.js';
+import { createInterface } from 'readline/promises';
+import { captureRun, recordManual, addClaim, syncEvidence, DirtyTreeError } from './evidence.js';
+import { openPacket, OpenError, type Opened } from './packet-store.js';
+import { readBead } from './bead.js';
+import { architectDocFolders, globMatch, readModules, mapPaths } from './modules.js';
+
+export const EXIT ={ OK: 0, NEGATIVE: 1, USAGE: 2, NEEDS_REVIEW: 3, TOOL: 4 } as const;
+
+export function out(line = ''): void { process.stdout.write(`${line}\n`); }
+export function err(line: string): void { process.stderr.write(`${line}\n`); }
+
+/** The folder project discovery starts from: the session's project dir when a Claude hook sets it, else the cwd (same as cliStartDir() in src/cli.ts, TR1). */
+export function startDir(): string {
+  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
+}
+
+/** A caller mistake: printed as one line, exit 2. */
+export class UsageError extends Error {}
+
+export type FlagKind = 'bool' | 'string';
+export interface ParsedFlags {
+  flags: Record<string, string | boolean>;
+  positional: string[];
+  /** Everything after a bare `--` (the command of `kg pr evidence run -- CMD...`). */
+  rest: string[];
+}
+
+/** Parse `--name value` / `--name` flags by spec; unknown flags are a UsageError. */
+export function parseFlags(args: string[], spec: Record<string, FlagKind>): ParsedFlags {
+  const flags: Record<string, string | boolean> = {};
+  const positional: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') return { flags, positional, rest: args.slice(i + 1) };
+    if (a.startsWith('--')) {
+      const name = a.slice(2);
+      const kind = spec[name];
+      if (!kind) throw new UsageError(`unknown flag ${a}`);
+      if (kind === 'bool') { flags[name] = true; continue; }
+      const v = args[i + 1];
+      if (v === undefined) throw new UsageError(`${a} needs a value`);
+      flags[name] = v;
+      i++;
+      continue;
+    }
+    positional.push(a);
+  }
+  return { flags, positional, rest: [] };
+}
+
+function valueAt(values: Record<string, unknown>, key: string): unknown {
+  let cur: unknown = values;
+  for (const p of key.split('.')) { if (typeof cur !== 'object' || cur === null) return undefined; cur = (cur as Record<string, unknown>)[p]; }
+  return cur;
+}
+
+export interface ProjectContext { project: ProjectInfo; settings: LoadedSettings }
+
+/** Load the settings of the project found from the cwd; print F lines; F1/F3 or a parse error -> UsageError (exit 2). */
+export function loadProjectSettings(flags?: Record<string, unknown>): { project: ProjectInfo | null; settings: LoadedSettings } {
+  const project = discoverProject(startDir());
+  let settings: LoadedSettings;
+  try {
+    settings = loadSettings({ projectRoot: project?.projectDir ?? null, flags });
+  } catch (e) {
+    if (e instanceof SettingsError) throw new UsageError(e.message);
+    throw e;
+  }
+  for (const f of settings.findings) err(f.message);
+  if (settings.findings.some(f => f.fatal)) throw new UsageError('settings refused (see the F lines above)');
+  return { project, settings };
+}
+
+/** Spec 5 "Adoption": every kg pr command except setup needs a project whose shared file has a pr section. */
+export function requireAdopted(flags?: Record<string, unknown>): ProjectContext {
+  const { project, settings } = loadProjectSettings(flags);
+  if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init, then kg pr setup');
+  if (!settings.adopted) throw new UsageError('this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg pr setup');
+  return { project, settings };
+}
+
+/** The packet's target when the current branch has one packet, else pr.target_branch. */
+function targetOf(ctx: ProjectContext): string {
+  try { return findPacket(ctx.project.kgDir, ctx.project.projectDir, {}).packet.target; }
+  catch (e) {
+    if (e instanceof PacketLookupError && e.kind === 'none') return String(getSetting(ctx.settings, 'pr.target_branch'));
+    throw new UsageError((e as Error).message);
+  }
+}
+
+/** openPacket for the cwd; prints notes; OpenError -> its lines and exit code. */
+async function open(flags: Record<string, string | boolean>): Promise<Opened | number> {
+  try {
+    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined });
+    for (const n of o.notes) err(n);
+    return o;
+  } catch (e) {
+    if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
+    throw e;
+  }
+}
+
+type Handler = (args: string[]) => Promise<number>;
+
+// Each task of sub-project 2 adds its handlers inside these blocks (take /tmp/kg-prcli.lock).
+const PR_COMMANDS: Record<string, Handler> = {
+  // <pr-commands>
+  setup: async (args) => {
+    parseFlags(args, {});
+    const project = discoverProject(startDir());
+    if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init first');
+    const r = setupSettings(project.projectDir);
+    out(r.wroteSection ? `wrote the pr section of ${r.settingsPath}` : `${r.settingsPath} already has a pr section; left as it is`);
+    out('ignored: .knowledge-graph/settings.local.json');
+    return EXIT.OK;
+  },
+  templates: async (args) => {
+    const [sub, ...rest] = args;
+    const { project, settings } = requireAdopted();
+    const modesSetting = getSetting(settings, 'pr.gate.modes');
+    if (sub === 'init') {
+      parseFlags(rest, {});
+      const dest = join(project.projectDir, PROJECT_TEMPLATES_REL);
+      if (existsSync(dest)) throw new UsageError(`${PROJECT_TEMPLATES_REL}/ exists (init --force is deferred, spec 16.2) | fix: edit it, or delete it first`);
+      cpSync(shippedTemplatesDir(), dest, { recursive: true });
+      out(`copied the shipped template set to ${PROJECT_TEMPLATES_REL}/`);
+      out(`next: commit it (git add ${PROJECT_TEMPLATES_REL}); until then it is not used (K1)`);
+      return EXIT.OK;
+    }
+    if (sub === 'check') {
+      const { flags } = parseFlags(rest, { dir: 'string' });
+      if (typeof flags.dir === 'string') {
+        const loaded = loadTemplateSet(resolve(process.cwd(), flags.dir), 'project');
+        const full = loaded.set ? fullTemplateCheck(loaded.set, effectiveModes(loaded.set, modesSetting)) : { problems: [], info: [] };
+        const probs = [...loaded.problems, ...full.problems];
+        for (const l of full.info) err(l);
+        for (const p of probs) out(formatProblem(p));
+        if (probs.length) return EXIT.TOOL;
+        out(`ok: ${flags.dir}`);
+        return EXIT.OK;
+      }
+      const a = activeTemplateSet(project.projectDir, modesSetting, fullTemplateCheck);
+      const lines = a.problems.length ? a.problems.map(formatProblem) : a.k1;
+      for (const l of lines) out(l);
+      for (const l of a.info) err(l);
+      if (!a.set) return EXIT.TOOL;
+      out(`ok: ${a.set.set.name} v${a.set.set.version} (${a.source}, ${a.dir})`);
+      return EXIT.OK;
+    }
+    if (sub === 'show') {
+      const { flags } = parseFlags(rest, { json: 'bool' });
+      const a = activeTemplateSet(project.projectDir, modesSetting, fullTemplateCheck);
+      if (!a.set) { for (const l of a.k1) out(l); return EXIT.TOOL; }
+      const s = a.set;
+      const modes = effectiveModes(s, modesSetting);
+      const packet_template = Object.fromEntries(Object.entries(modes).map(([m, files]) => [m, { name: s.set.name, version: s.set.version, files, roles_hash: rolesHash(s, files) }]));
+      if (flags.json) {
+        out(JSON.stringify({ name: s.set.name, version: s.set.version, source: a.source, dir: a.dir, files: s.set.files, modes, bead: s.set.bead, step_prompts: s.set.step_prompts, roles: s.roles, packet_template }, null, 2));
+        return EXIT.OK;
+      }
+      out(`${s.set.name} v${s.set.version} (${a.source}: ${a.dir})`);
+      out(`files: ${s.set.files.join(', ')}; bead: ${s.set.bead}`);
+      for (const [m, files] of Object.entries(modes)) out(`mode ${m}: ${files.join(', ')}`);
+      return EXIT.OK;
+    }
+    throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json]');
+  },
+  new: async (args) => {
+    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', hotfix: 'bool' });
+    const id = positional[0];
+    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--hotfix]');
+    const { project, settings } = requireAdopted();
+    const modesSetting = getSetting(settings, 'pr.gate.modes');
+    const active = activeTemplateSet(project.projectDir, modesSetting);
+    if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
+    const branch = typeof flags.branch === 'string' ? flags.branch : currentBranch(project.projectDir);
+    if (!branch) throw new UsageError('HEAD is detached; pass --branch B');
+    const target = typeof flags.target === 'string' ? flags.target : String(getSetting(settings, 'pr.target_branch'));
+    const remote = String(getSetting(settings, 'pr.remote'));
+    let mode: 'full' | 'hotfix' = 'full';
+    if (flags.hotfix) {
+      const bp = (getSetting(settings, 'pr.hotfix.branch_patterns') as string[]) ?? [];
+      const tp = (getSetting(settings, 'pr.hotfix.target_patterns') as string[]) ?? [];
+      const t = `${remote}/${target}`;
+      if (!bp.some(g => globMatch(g, branch))) out(`hotfix mode refused: branch ${branch} matches no hotfix.branch_patterns (${bp.join(', ')}); the packet is created in full mode`);
+      else if (!tp.some(g => globMatch(g, t))) out(`hotfix mode refused: ${t} matches no hotfix.target_patterns (${tp.length ? tp.join(', ') : 'empty: name the branches hotfixes are cut from in .knowledge-graph/settings.json'}); the packet is created in full mode`);
+      else mode = 'hotfix';
+    }
+    const { bead, info } = await readBead(project, flags.bead);
+    for (const l of info) err(l);
+    if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg pr new --bead <ref>`); return EXIT.NEGATIVE; }
+    const modeFiles = effectiveModes(active.set, modesSetting)[mode];
+    try {
+      const r = createPacket(project.kgDir, {
+        id, mode, branch, target, bead, set: active.set, modeFiles,
+        scope: typeof flags.scope === 'string' ? flags.scope.split(',').map(s => s.trim()).filter(Boolean) : [],
+        architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
+      });
+      out(`created packet ${id} (${mode}) for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
+      out(`folder: ${r.dir}`);
+      for (const f of r.files) out(`  ${f}`);
+      return EXIT.OK;
+    } catch (e) {
+      if (e instanceof PacketLookupError) throw new UsageError(e.message);
+      throw e;
+    }
+  },
+  'diff-hash': async (args) => {
+    const { flags } = parseFlags(args, { base: 'string', head: 'string' });
+    const ctx = requireAdopted();
+    const d = diffHash(ctx.project.projectDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx), {
+      base: typeof flags.base === 'string' ? flags.base : undefined, head: typeof flags.head === 'string' ? flags.head : undefined,
+    });
+    out(d.hash);
+    err(`base ${d.range.targetRef} ${d.range.base} head ${d.range.head}`);
+    return EXIT.OK;
+  },
+  modules: async (args) => {
+    const { flags, positional } = parseFlags(args, { diff: 'bool', paths: 'bool', json: 'bool' });
+    const ctx = requireAdopted();
+    let paths: string[];
+    if (flags.diff) {
+      const d = diffHash(ctx.project.projectDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx));
+      paths = changedPaths(ctx.project.projectDir, d.range.base, d.range.head);
+    } else if (flags.paths) paths = positional;
+    else throw new UsageError('usage: kg pr modules --diff | --paths P... [--json]');
+    const folders = architectDocFolders(ctx.project.projectDir, (getSetting(ctx.settings, 'pr.grounding.architect_docs') as string[]) ?? []);
+    const m = mapPaths(readModules(ctx.project.projectDir, folders), paths);
+    if (flags.json) {
+      out(JSON.stringify({ modules: m.modules.map(x => ({ id: x.module.id, name: x.module.name, module_yaml: x.module.moduleYaml, contract_yaml: x.module.contractYaml, decisions: x.module.decisionsDir, paths: x.paths })), unowned: m.unowned }, null, 2));
+      return EXIT.OK;
+    }
+    for (const x of m.modules) {
+      out(`${x.module.id} ${x.module.name}`);
+      out(`  ${x.module.moduleYaml}`); out(`  ${x.module.contractYaml}`); out(`  ${x.module.decisionsDir}`);
+      out(`  paths: ${x.paths.join(', ')}`);
+    }
+    if (m.unowned.length) out(`unowned: ${m.unowned.join(', ')}`);
+    return EXIT.OK;
+  },
+  evidence: async (args) => {
+    const [sub, ...rest] = args;
+    if (sub === 'run') {
+      const { flags, rest: argv } = parseFlags(rest, { row: 'string', 'allow-dirty': 'bool', packet: 'string' });
+      if (argv.length === 0) throw new UsageError('usage: kg pr evidence run [--row IDS] [--allow-dirty] -- CMD...');
+      const o = await open(flags); if (typeof o === 'number') return o;
+      try {
+        const r = await captureRun({
+          root: o.project.projectDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
+          rows: typeof flags.row === 'string' ? flags.row.split(',').map(s => s.trim()).filter(Boolean) : [],
+          argv, allowDirty: !!flags['allow-dirty'], tailLines: Number(getSetting(o.settings, 'pr.evidence.tail_lines') ?? 20),
+          onOutput: (c, s) => (s === 'out' ? process.stdout : process.stderr).write(c),
+        });
+        err(`kg pr evidence: recorded ${r.record.id} (exit ${r.exitCode})`);
+        return r.exitCode;
+      } catch (e) { if (e instanceof DirtyTreeError) throw new UsageError(e.message); throw e; }
+    }
+    if (sub === 'manual') {
+      const { flags } = parseFlags(rest, { row: 'string', packet: 'string' });
+      if (!process.stdin.isTTY) throw new UsageError('kg pr evidence manual needs a terminal: a person records a manual check');
+      if (typeof flags.row !== 'string') throw new UsageError('usage: kg pr evidence manual --row IDS');
+      const o = await open(flags); if (typeof o === 'number') return o;
+      const rl = createInterface({ input: process.stdin, output: process.stderr });
+      const steps = (await rl.question('Steps you followed: ')).trim();
+      const observed = (await rl.question('What you saw: ')).trim();
+      const held = /^y/i.test((await rl.question('Did it hold? [y/n] ')).trim());
+      const defaultBy = git(o.project.projectDir, ['config', 'user.name']).stdout.trim();
+      const by = (await rl.question(`Your name [${defaultBy}]: `)).trim() || defaultBy;
+      rl.close();
+      const rec = recordManual({ root: o.project.projectDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')), rows: flags.row.split(',').map(s => s.trim()).filter(Boolean), steps, observed, held, by });
+      out(rec.id);
+      return EXIT.OK;
+    }
+    if (sub === 'claim') {
+      const { flags, positional } = parseFlags(rest, { packet: 'string' });
+      const text = positional.join(' ').trim();
+      if (!text) throw new UsageError('usage: kg pr evidence claim "<text>"');
+      const o = await open(flags); if (typeof o === 'number') return o;
+      const evName = fileDeclaring(o.set, 'evidence_table');
+      const table = evName ? (o.set.roles[evName].sections ?? []).find(s => s.table)?.table : undefined;
+      if (!table?.claim_id_prefix) throw new UsageError('the evidence table declares no claim_id_prefix');
+      out(addClaim(o.dir, o.packet, text, table.claim_id_prefix));
+      return EXIT.OK;
+    }
+    if (sub === 'sync') {
+      const { flags } = parseFlags(rest, { packet: 'string' });
+      const o = await open(flags); if (typeof o === 'number') return o;
+      const r = await syncEvidence(o);
+      out(r.changed ? `synced ${r.path}` : `unchanged ${r.path}`);
+      return EXIT.OK;
+    }
+    throw new UsageError('usage: kg pr evidence run | manual | claim | sync');
+  },
+  lint: async (args) => {
+    const { flags } = parseFlags(args, { packet: 'string', 'packet-dir': 'string', complete: 'bool', json: 'bool' });
+    if (flags['packet-dir'] !== undefined) throw new UsageError('--packet-dir is deferred to sub-project 6 (spec 16.2)');
+    const r = await runLint({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, complete: !!flags.complete });
+    if (flags.json) out(JSON.stringify({ exit: r.exitCode, violations: r.violations, info: r.info, lines: r.lines }, null, 2));
+    else { for (const l of r.lines) out(l); for (const l of r.info) err(l); }
+    return r.exitCode;
+  },
+  status: async (args) => {
+    const { flags } = parseFlags(args, { packet: 'string', json: 'bool' });
+    const packetId = typeof flags.packet === 'string' ? flags.packet : undefined;
+    const r = await runLint({ root: startDir(), packetId, complete: true });
+    if (r.exitCode === 2 || r.exitCode === 4) { for (const l of r.lines) out(l); return r.exitCode; }
+    const o = await openPacket({ root: startDir(), packetId, check: fullTemplateCheck });
+    const { slots, other } = slotStates(o, r.violations);
+    if (flags.json) {
+      out(JSON.stringify({ packet: o.packet.id, mode: o.packet.mode, branch: o.packet.branch, target: o.packet.target, bead: o.packet.bead, slots, other, info: r.info }, null, 2));
+      return r.exitCode;
+    }
+    out(`Branch ${o.packet.branch} -> packet ${o.packet.id} (${o.packet.mode}), bead ${o.packet.bead.ref}`);
+    const width = Math.max(...slots.map(s => s.name.length)) + 2;
+    for (const s of slots) out(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
+    if (other) out(`  other: ${other} problems`);
+    out('Next: kg pr lint --complete (lists each problem with its fix).');
+    for (const l of r.info) err(l);
+    return r.exitCode;
+  },
+  // </pr-commands>
+};
+const SETTINGS_COMMANDS: Record<string, Handler> = {
+  // <settings-commands>
+  show: async (args) => {
+    const { flags } = parseFlags(args, { json: 'bool' });
+    const { settings } = loadProjectSettings();
+    const rows = Object.keys(settings.layerOf).sort().map(key => ({ key, value: valueAt(settings.values, key), layer: settings.layerOf[key] }));
+    if (flags.json) { out(JSON.stringify({ settings: rows, findings: settings.findings, overrides: settings.overrides }, null, 2)); return EXIT.OK; }
+    for (const r of rows) out(`${r.key} = ${JSON.stringify(r.value)}  (${r.layer})`);
+    return EXIT.OK;
+  },
+  set: async () => { throw new UsageError('kg settings set is deferred in this version (spec 16.2); edit the settings file by hand'); },
+  unset: async () => { throw new UsageError('kg settings unset is deferred in this version (spec 16.2); edit the settings file by hand'); },
+  // </settings-commands>
+};
+
+function usage(family: string): void {
+  const table = family === 'pr' ? PR_COMMANDS : SETTINGS_COMMANDS;
+  const names = Object.keys(table).sort();
+  err(`usage: kg ${family} <subcommand> [flags]`);
+  err(`subcommands: ${names.length ? names.join(', ') : '(none built yet)'}`);
+}
+
+/** argv = process.argv.slice(2), so argv[0] is 'pr' or 'settings'. Returns the exit code. */
+export async function runPrCli(argv: string[]): Promise<number> {
+  const [family, sub, ...rest] = argv;
+  if (!sub) { usage(family); return EXIT.USAGE; }
+  if (sub === '--help' || sub === '-h') { usage(family); return EXIT.OK; }
+  const table = family === 'pr' ? PR_COMMANDS : SETTINGS_COMMANDS;
+  const handler = table[sub];
+  if (!handler) {
+    err(`kg ${family}: unknown or not yet available subcommand "${sub}"`);
+    usage(family);
+    return EXIT.USAGE;
+  }
+  try {
+    return await handler(rest);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    err(`kg ${family} ${sub}: ${msg}`);
+    return e instanceof UsageError ? EXIT.USAGE : EXIT.TOOL;
+  }
+}

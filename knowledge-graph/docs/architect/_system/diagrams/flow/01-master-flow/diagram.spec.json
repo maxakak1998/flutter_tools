@@ -201,9 +201,16 @@
    "stage": 5
   },
   {
+   "id": "lint",
+   "kind": "send",
+   "label": "Agent sees the lint report",
+   "module": "M10",
+   "stage": 6
+  },
+  {
    "id": "f",
    "kind": "final",
-   "stage": 5
+   "stage": 6
   }
  ],
  "edges": [
@@ -293,6 +300,10 @@
   },
   {
    "from": "see5",
+   "to": "lint"
+  },
+  {
+   "from": "lint",
    "to": "f"
   }
  ]

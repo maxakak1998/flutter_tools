@@ -1,0 +1,15 @@
+id: D001
+title: "Templates are data"
+status: DECIDED
+date: "2026-12-09"
+decided_by: "owner (decision D10)"
+global_ref: null
+context: "Code that knows a template heading, a column name or a status word breaks when a team edits its templates."
+options:
+  - {id: A, summary: "Code matches headings and words of the templates", pros: ["simple"], cons: ["every template edit needs a code change"]}
+  - {id: B, summary: "Code reads roles declared in sibling JSON files", pros: ["teams edit templates freely","one parser for all sets"], cons: ["a role file must be kept in step"]}
+chosen: B
+consequences: ["No heading, word or file name of a template appears as a literal in src/pr","A literal-scan test fails the build when one does"]
+evidence: ["scripts/pr-no-literal-test.ts"]
+supersedes: null
+superseded_by: null

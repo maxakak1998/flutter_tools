@@ -95,6 +95,11 @@ npx tsx scripts/links-format-test.ts
 # kg_find_dir vs the built discoverProject (bash + jq); Part C the CLI from a subfolder (doctor,
 # setup-hooks/skills, prime, serve). Run `npm run build` first for B and C. Optional argument A|B|C.
 npx tsx scripts/project-root-test.ts
+
+# PR flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
+# scratch git repos in temp folders, no daemon, no Ollama. pr-lint, pr-evidence, pr-change-table take minutes.
+for t in pr-cli pr-diff-hash pr-settings pr-bead pr-modules pr-templates pr-parse pr-no-literal \
+         pr-packet pr-evidence pr-lint pr-change-table; do npx tsx scripts/$t-test.ts; done
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)
@@ -117,6 +122,8 @@ npx tsx scripts/project-root-test.ts
 | `context` | Auto-query KG with user prompt (UserPromptSubmit hook); also re-injects the session goal when needed (first prompt, goal changed, context shrank or grew >= `KG_GOAL_REFRESH_TOKENS`=100k; `KG_GOAL_EVERY_TURN=1` = every prompt) |
 | `session` | Machine-wide session dictionary: `list [--all]`/`show <id>`/`set <id> key=value...` (manual) + `audit` (PostToolUse hook) |
 | `goal` | Per-session north star: `set`/`get`/`clear`/`list` (manual) + `bind`/`pre-edit`/`on-close`/`on-anchor` (hooks); `clear` archives |
+| `pr <sub>` | Daemon-less PR-flow family (`src/pr/`, dispatched before the global argument parser): `setup`, `templates init\|check\|show`, `new <slug> --bead REF`, `status`, `lint [--complete] [--packet ID] [--json]`, `diff-hash`, `evidence run\|manual\|claim\|sync`, `modules`. Exit 0 ok, 1 rule violations, 2 usage / not adopted, 3 needs review, 4 template or tool failure. Nothing calls a git host, a model or the network |
+| `settings show [--json]` | Layered settings (default, user, shared, local, `KG_SETTINGS`, flag) with the layer of each key; `set` / `unset` are deferred |
 | `setup-hooks` | Install KG enforcement hooks into current project (requires `jq`) |
 | `remove-hooks` | Remove KG enforcement hooks from current project (requires `jq`) |
 | `import-memory-bank <path>` | Import a flat-file memory-bank (`decisionLog.md`) into the KG as `decision` chunks |
@@ -167,6 +174,7 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
   storage/kuzu.ts     → KuzuDB backend (HNSW vector index, cosine, 1024 dims)
   storage/surreal.ts  → SurrealDB backend (embedded mode via @surrealdb/node)
   tools/*.ts          → 8 tool handlers
+  pr/*.ts             → PR flow (module M10): daemon-less `kg pr` / `kg settings`, no calls to a host or model
   dashboard/          → HTTP + SSE for real-time pipeline visualization
 ```
 
@@ -861,6 +869,15 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `scripts/sync-gate-test.ts` | Import gate vs own exports / pulled add-modify-delete; sync file without sync_id imports once |
 | `scripts/init-gitignore-test.ts` | `kg init` .gitignore entries: project at a repo root, in a subfolder of a repo, under a submodule (`.git` file); idempotent. Pure (temp folders + `git`), `npx tsx scripts/init-gitignore-test.ts` |
 | `scripts/project-root-test.ts` | One project rule: `discoverProject` walk-up and `.git` stop, `kg init` nested check, `kg_find_dir` (kg-lib.sh) parity with the built `discoverProject`, CLI from a subfolder (Part B/C need `npm run build`) |
+| `src/pr/cli.ts` | `kg pr` / `kg settings` argument parsing and dispatch; the only `src/pr` file that prints |
+| `src/pr/config.ts`, `src/pr/settings.ts`, `src/pr/setup.ts` | Setting defaults and key policies; layered settings with F1-F3; `kg pr setup` step 1 |
+| `src/pr/diff-hash.ts`, `src/pr/modules.ts`, `src/pr/bead.ts` | Canonical JSON, diff hash and dirty check; architecture-module map and the one glob matcher; bead read (daemon when healthy, else sync folder) |
+| `src/pr/templates.ts`, `src/pr/roles-parse.ts`, `src/pr/render.ts` | Template set loader, checks T1-T5, T8, K1 lookup, roles hash; text-to-items parser; skeleton and row rendering |
+| `src/pr/packet-store.ts`, `src/pr/evidence.ts` | Packet folder under `state/pr/<id>/`, lookup, `openPacket` (K2) and the parsed model; run ledger, manual checks, claims, row statuses, `evidence sync` |
+| `src/pr/lint.ts`, `src/pr/status.ts` | The deterministic linter (K2, P, I, C, B, G, X, E rules, T6) and `kg pr status` |
+| `assets/pr/templates/` | The shipped template set (data, copied into `dist/` by the build) |
+| `scripts/fixtures/pr-git.ts`, `scripts/fixtures/pr-fixture.ts` | Scratch git repos; a project that adopted the PR flow and a lint-clean packet (`makeGoodPacket`) |
+| `scripts/pr-*-test.ts` | One test per PR-flow area: cli, diff-hash, settings, bead, modules, templates, parse, no-literal (principle PR5), packet, evidence, lint (one mutation per rule), change-table (spec 6.8) |
 | `src/tools/chunk-id.ts` | Chunk-id prefix resolution (unique ≥8-hex-char prefix → full id) applied to every chunk-id RPC param |
 | `src/activity-log.ts` | `.knowledge-graph/activity.log` append + size-based rotation (5 MB, `KG_ACTIVITY_LOG_MAX_BYTES`, keeps one `.1`) |
 | `scripts/chunk-id-test.ts` | Prefix-resolution tests: storage + resolver (temp KuzuDB), daemon RPC end-to-end |

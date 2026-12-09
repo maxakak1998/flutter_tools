@@ -39,6 +39,7 @@ Does not:
 | step | id | from | format |
 |---|---|---|---|
 | 12 | session_briefing | M02 | http |
+| 49 | lint_report | M10 | file |
 
 ## Outputs
 

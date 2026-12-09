@@ -77,6 +77,11 @@ try {
   assert(once.startsWith('node_modules/\n'), 'D: existing lines are kept');
   assert(once.split('.knowledge-graph/data/').length === 2, 'D: an entry already present is not repeated');
   assert(read(d) === once, 'D: a second call changes nothing');
+
+  // E. the PR flow's local settings file is ignored; the shared one stays tracked.
+  assert(read(b).includes('.knowledge-graph/settings.local.json'), 'E: settings.local.json is in the entries');
+  assert(ignored('.knowledge-graph/settings.local.json'), 'E: git ignores settings.local.json');
+  assert(!ignored('.knowledge-graph/settings.json'), 'E: settings.json stays tracked');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

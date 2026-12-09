@@ -1026,7 +1026,7 @@ Definition.
   (section 10) and `kg pr modules --diff` (11.1).
 
 1. Run `git -C <project root> -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --no-renames
-   --diff-algorithm=myers --unified=1 --full-index B H -- . ':(exclude).knowledge-graph/sync'
+   --diff-algorithm=myers --unified=1 --full-index --src-prefix=a/ --dst-prefix=b/ --no-relative --inter-hunk-context=0 -O/dev/null B H -- . ':(exclude).knowledge-graph/sync'
    ':(exclude).knowledge-graph/attachments' ':(exclude).knowledge-graph/reports'
    ':(exclude).knowledge-graph/state'`. `<project root>` is the folder found by 4.1 (the one that holds
    `.knowledge-graph/`), and every pathspec is relative to it. Every git command of this design that takes
@@ -1034,6 +1034,7 @@ Definition.
    modules --diff`, the hook's S2 and S3) runs with `-C <project root>`: pathspecs are relative to git's
    working folder, and a reviewer measured that the same commands run from `lib/` silently dropped a
    `settings.json` change from the hash (`c102481f4c7f` instead of `c7878fd4692a`).
+   The command fixes its diff options (`--src-prefix`, `--dst-prefix`, `--no-relative`, `--inter-hunk-context=0`, an empty order file), so no per-user git config (`diff.noprefix`, `diff.mnemonicPrefix`, `diff.relative`, `diff.interHunkContext`, `diff.orderFile`) can change the hash.
 2. Rewrite the output line by line: keep `diff --git` lines; drop each `index` line, except that for a
    binary file (the next line starts with `Binary files`) the pair is replaced by `binary <new blob id>`;
    replace every hunk header (`@@ -a,b +c,d @@ ...`) by `@@`; keep every other line (file mode lines, `---`

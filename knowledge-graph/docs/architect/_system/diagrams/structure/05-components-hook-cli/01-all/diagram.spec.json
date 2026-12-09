@@ -11,6 +11,13 @@
    "description": "Runs the hook commands that push briefing, goal and session identity into Claude Code."
   },
   {
+   "id": "M10",
+   "name": "PR packet",
+   "c4_type": "component",
+   "technology": "Node.js, TypeScript",
+   "description": "Checks that a change's packet of files is complete and true before hand-over."
+  },
+  {
    "id": "daemon",
    "name": "Daemon",
    "c4_type": "container",
@@ -39,6 +46,12 @@
    "to": "daemon",
    "label": "briefing request",
    "technology": "HTTP, JSON-RPC"
+  },
+  {
+   "from": "M10",
+   "to": "M09",
+   "label": "lint report",
+   "technology": "in-process call"
   },
   {
    "from": "M09",

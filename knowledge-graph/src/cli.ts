@@ -27,6 +27,7 @@ import {
   KnowledgeConfig,
 } from './config.js';
 import { log } from './types.js';
+import { runPrCli } from './pr/cli.js';
 import { refsPrimeLine } from './links/format.js';
 import { currentIssueFromRows, type StateGetContextResult } from './tools/state-context.js';
 import {
@@ -3182,7 +3183,14 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
 // Main dispatcher
 // ============================================================
 
-const parsed = parseArgs();
+// `pr`, `settings`, `goal` and `session` parse their own arguments, so they are
+// dispatched before parseArgs, which reads any positional holding ':' as serve:PORT
+// and exits ("kg goal get \"fix a:b\"" used to die with "Invalid port number").
+const EARLY_COMMANDS = new Set(['pr', 'settings', 'goal', 'session']);
+const wantsHelp = rawArgs.includes('-h') || rawArgs.includes('--help');
+const parsed: ParsedArgs = EARLY_COMMANDS.has(rawArgs[0] ?? '') && !(wantsHelp && (rawArgs[0] === 'goal' || rawArgs[0] === 'session'))
+  ? { command: rawArgs[0], keepData: false, force: false, dryRun: false, help: false, version: false, positionalArgs: rawArgs.slice(1) }
+  : parseArgs();
 
 if (parsed.help) {
   printHelp();
@@ -3316,6 +3324,14 @@ switch (parsed.command) {
 
   case 'context':
     runContext().catch(() => process.exit(0));
+    break;
+
+  case 'pr':
+  case 'settings':
+    runPrCli(rawArgs).then((code) => process.exit(code)).catch((e) => {
+      console.error(`kg ${parsed.command} failed:`, e);
+      process.exit(4);
+    });
     break;
 
   case 'goal':

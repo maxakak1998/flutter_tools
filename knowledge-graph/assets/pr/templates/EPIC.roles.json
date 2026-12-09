@@ -1,0 +1,17 @@
+{
+  "file": "EPIC",
+  "title": { "line": "EPIC: {name}" },
+  "section_order": "declared",
+  "sections": [
+    { "role": "section", "key": "problem", "heading": "# Problem", "required": true },
+    { "role": "section", "key": "goal", "heading": "# Goal", "required": true },
+    { "role": "section", "key": "users", "heading": "# Users", "required": true },
+    { "role": "section", "key": "user_journey", "heading": "# User journey", "required": true },
+    { "role": "business_rules", "heading": "# Business rules", "required": true,
+      "list": { "marker": "bullet", "id_prefix": "BR" } },
+    { "role": "section", "key": "assumptions_constraints", "heading": "# Assumptions & Constraints", "required": true },
+    { "role": "section", "key": "out_of_scope", "heading": "# Out of scope", "required": true },
+    { "role": "acceptance_criteria", "heading": "# Acceptance criteria", "required": true,
+      "list": { "marker": "bullet", "id_prefix": "AC" } }
+  ]
+}

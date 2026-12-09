@@ -18,6 +18,10 @@
   [
    "claude_code",
    "Claude Code"
+  ],
+  [
+   "M10",
+   "PR packet"
   ]
  ],
  "stages": [
@@ -53,6 +57,20 @@
      "to": "claude_code",
      "label": "injects context",
      "message": "async"
+    }
+   ]
+  },
+  {
+   "title": "6. SHIP A CHANGE",
+   "color": "#fff9db",
+   "steps": [
+    {
+     "n": 49,
+     "from": "M10",
+     "to": "M09",
+     "label": "lint report",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr lint"
     }
    ]
   }

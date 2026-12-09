@@ -1,0 +1,24 @@
+module: M10
+version: 1
+states: [drafting, complete, handed_over, stale]
+lifecycle:
+  from: null
+  labels: {drafting: "Drafting", complete: "Complete", handed_over: "Handed over", stale: "Stale"}
+  initial: drafting
+  final: []
+  transitions:
+    - {from: drafting, to: complete, event: "gate passes"}
+    - {from: complete, to: drafting, event: "file or diff changes"}
+    - {from: complete, to: handed_over, event: "export writes the hand-over"}
+    - {from: handed_over, to: stale, event: "diff or bead changes"}
+    - {from: stale, to: handed_over, event: "export runs again"}
+inputs: []
+outputs:
+  - id: lint_report
+    label: "lint report"
+    to: M09
+    stage: 6
+    step: 49
+    format: file
+    schema: examples/packet.schema.yaml
+    trigger: "an agent or a person runs kg pr lint"

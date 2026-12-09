@@ -15,6 +15,8 @@
   meaning: "knowledge graph, the name of this system"
 - term: MCP
   meaning: "Model Context Protocol, how Claude Code talks to tool servers"
+- term: PR
+  meaning: "pull request or merge request: one change to a repository"
 - term: PROPOSED
   meaning: "status of a module or decision that is designed but not yet confirmed by the owner"
 - term: RPC

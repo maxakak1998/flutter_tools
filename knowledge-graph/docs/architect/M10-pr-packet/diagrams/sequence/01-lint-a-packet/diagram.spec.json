@@ -1,0 +1,31 @@
+{
+ "title": "M10 PR packet: lint a packet",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M10",
+   "PR packet"
+  ],
+  [
+   "M09",
+   "Hooks, goal and sessions"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "6. SHIP A CHANGE",
+   "color": "#fff9db",
+   "steps": [
+    {
+     "n": 49,
+     "from": "M10",
+     "to": "M09",
+     "label": "lint report",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr lint"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,161 @@
+#!/usr/bin/env npx tsx
+/** Templates (spec 6.1-6.7, tests 14.2). Temp copies of the shipped set and scratch repos only. */
+import { spawnSync } from 'child_process';
+import { existsSync, readdirSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, cpSync, unlinkSync } from 'fs';
+import { join } from 'path';
+import { tmpdir } from 'os';
+import { makeRepo, gitc, commitAll } from './fixtures/pr-git.js';
+import { fullTemplateCheck } from '../src/pr/lint.js';
+import {
+  shippedTemplatesDir, loadTemplateSet, activeTemplateSet, rolesHash, effectiveModes, checkTemplateSet, formatProblem,
+  type TemplateSet,
+} from '../src/pr/templates.js';
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'kg-pr-templates-')));
+let n = 0;
+/** A temp copy of the shipped set, changed by `edit(dir)`. */
+function copy(edit: (dir: string) => void = () => {}): string {
+  const dir = join(tmp, `set${n++}`);
+  cpSync(shippedTemplatesDir(), dir, { recursive: true });
+  edit(dir);
+  return dir;
+}
+const rd = (dir: string, f: string) => readFileSync(join(dir, f), 'utf-8');
+const wr = (dir: string, f: string, s: string) => writeFileSync(join(dir, f), s);
+const json = (dir: string, f: string) => JSON.parse(rd(dir, f));
+const wjson = (dir: string, f: string, v: unknown) => wr(dir, f, JSON.stringify(v, null, 2));
+/** The rule ids a set produces (load + check). */
+function rules(dir: string): string[] {
+  const loaded = loadTemplateSet(dir, 'project');
+  const probs = [...loaded.problems];
+  if (loaded.set) probs.push(...checkTemplateSet(loaded.set, loaded.set.set.modes).problems);
+  return [...new Set(probs.map(p => p.rule))].sort();
+}
+
+try {
+  // --- B3: loading, T1, roles hash, effective modes
+  const shipped = loadTemplateSet(shippedTemplatesDir(), 'shipped');
+  assert(shipped.problems.length === 0 && shipped.set !== null, 'the shipped set loads with no T1 problem', shipped.problems.map(formatProblem).join('; '));
+  const set = shipped.set as TemplateSet;
+  assert(set.set.name === 'company-2026-12' && set.set.files.join() === 'EPIC,OUTPUT,TODO,EVIDENCE', 'set.json read');
+  assert(Object.keys(set.roles).sort().join() === 'EPIC,EVIDENCE,OUTPUT,TODO,VALIDATION_PROMPT', 'roles of every file and step prompt');
+  assert(set.texts.EPIC.startsWith('EPIC: Bulk Invoice Export'), 'template texts read');
+
+  const full = rolesHash(set, ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE']);
+  assert(/^sha256:[0-9a-f]{64}$/.test(full), 'roles hash format');
+  const renamed = loadTemplateSet(copy(d => { const r = json(d, 'EPIC.roles.json'); r.sections[6].heading = '# Non-goals'; wjson(d, 'EPIC.roles.json', r); }), 'project').set as TemplateSet;
+  assert(rolesHash(renamed, ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE']) !== full, 'renaming an Epic heading changes the full-mode roles hash');
+  assert(rolesHash(renamed, ['EVIDENCE']) === rolesHash(set, ['EVIDENCE']), 'and leaves the hotfix-mode roles hash alone');
+  const reworded = loadTemplateSet(copy(d => wr(d, 'VALIDATION_PROMPT.md', rd(d, 'VALIDATION_PROMPT.md').replace('independent', 'careful'))), 'project').set as TemplateSet;
+  assert(rolesHash(reworded, set.set.files) === rolesHash(set, set.set.files), 'rewording a template text leaves the roles hash alone');
+
+  assert(effectiveModes(set, undefined).hotfix.join() === 'EVIDENCE', 'effective modes default to set.json modes');
+  assert(effectiveModes(set, { full: ['EPIC', 'EVIDENCE'], hotfix: ['TODO', 'EVIDENCE'] }).hotfix.join() === 'TODO,EVIDENCE', 'the gate.modes setting wins');
+
+  assert(rules(copy(d => unlinkSync(join(d, 'OUTPUT.roles.json')))).join() === 'T1', 'T1: a missing roles file');
+  assert(rules(copy(d => wr(d, 'NOTES.md', 'x'))).join() === 'T1', 'T1: a file that is not part of the set');
+  assert(rules(copy(d => wr(d, 'set.json', '{ nope'))).join() === 'T1', 'T1: set.json does not parse');
+
+  // --- B4: T2-T5, T8; one broken copy per rule makes exactly that rule fire
+  assert(rules(shippedTemplatesDir()).length === 0, 'the shipped set passes T1-T5 and T8', rules(shippedTemplatesDir()).join());
+  const broken: Array<[string, (d: string) => void]> = [
+    ['T2', d => wr(d, 'EPIC.md', rd(d, 'EPIC.md').replace('# Out of scope\n', ''))],
+    ['T2', d => wr(d, 'EPIC.md', rd(d, 'EPIC.md').replace('# Goal\n', '').replace('# Users\n', '# Users\n# Goal\n'))],
+    ['T2', d => wr(d, 'EVIDENCE.md', rd(d, 'EVIDENCE.md').replace('| Requirement | Evidence | Status |', '| Requirement | Proof | Status |'))],
+    ['T2', d => wr(d, 'TODO.md', rd(d, 'TODO.md').replace(/^Goal: .*\n/m, ''))],
+    ['T2', d => wr(d, 'VALIDATION_PROMPT.md', rd(d, 'VALIDATION_PROMPT.md').replace('### Missing Evidence\n', ''))],
+    ['T3', d => { const r = json(d, 'EPIC.roles.json'); r.sections[0].role = 'sectoin'; wjson(d, 'EPIC.roles.json', r); }],
+    ['T3', d => { const r = json(d, 'EVIDENCE.roles.json'); r.sections[1].table.columns[2].role = 'statuss'; wjson(d, 'EVIDENCE.roles.json', r); }],
+    ['T4', d => { const r = json(d, 'TODO.roles.json'); r.sections[0].parts[1].list.serves.push('risks'); wjson(d, 'TODO.roles.json', r); }],
+    ['T4', d => { const r = json(d, 'OUTPUT.roles.json'); r.sections[3].list.id_prefix = 'R'; wjson(d, 'OUTPUT.roles.json', r); }],
+    ['T5', d => { const r = json(d, 'EVIDENCE.roles.json'); delete r.sections[1].table.status_words.not_proven; wjson(d, 'EVIDENCE.roles.json', r); }],
+    ['T5', d => { const r = json(d, 'VALIDATION_PROMPT.roles.json'); r.output.verdict.words.fail = 'PASS'; wjson(d, 'VALIDATION_PROMPT.roles.json', r); }],
+    ['T8', d => { const s = json(d, 'set.json'); s.modes.hotfix = ['TODO']; wjson(d, 'set.json', s); }],
+  ];
+  for (const [rule, edit] of broken) {
+    const got = rules(copy(edit));
+    assert(got.join() === rule, `${rule} fires alone for its broken copy`, got.join());
+  }
+  const t8 = checkTemplateSet(set, { full: ['EPIC', 'OUTPUT'], hotfix: ['EVIDENCE'] }).problems;
+  assert(t8.some(p => p.rule === 'T8' && p.reason.includes('"full"')), 'T8 is applied to the effective gate.modes setting too', t8.map(formatProblem).join('; '));
+  const msg = checkTemplateSet(loadTemplateSet(copy(d => wr(d, 'EPIC.md', rd(d, 'EPIC.md').replace('# Out of scope\n', ''))), 'project').set as TemplateSet, set.set.modes).problems[0];
+  assert(formatProblem(msg) === 'T2 EPIC.md: heading "# Out of scope" is declared but not in the text', 'T2 message as spec 6.6', formatProblem(msg));
+
+  // --- C6: T6 and skipped-rule info lines
+  const fullRules = (dir: string) => {
+    const l = loadTemplateSet(dir, 'project');
+    return l.set ? [...new Set(fullTemplateCheck(l.set, l.set.set.modes).problems.map(p => p.rule))].sort().join() : 'T1';
+  };
+  assert(fullRules(shippedTemplatesDir()) === '', 'the shipped set passes T6');
+  const t6 = fullRules(copy(d => wr(d, 'TODO.md', rd(d, 'TODO.md').replace('- [ ] [T-1.1] ', '- [ ] '))));
+  assert(t6 === 'T6', 'T6: an example item without an id', t6);
+  const t6b = fullRules(copy(d => wr(d, 'OUTPUT.md', rd(d, 'OUTPUT.md').replace('(AC-2, BR-2)', '(AC-2, BR-9)'))));
+  assert(t6b === 'T6', 'T6: an example reference to a missing item', t6b);
+  for (const [rule, ed] of broken) assert(fullRules(copy(ed)) === rule, `${rule} broken copy: T6 stays silent`);
+  const info = fullTemplateCheck(set, set.set.modes).info;
+  assert(info.some(l => l.startsWith('info: C1 will not run in mode hotfix')), 'info: C1 will not run in hotfix mode (no acceptance_criteria)', info.join('; '));
+
+  // --- K1 lookup (spec 6.1)
+  const r = makeRepo('kg-pr-k1-');
+  try {
+    const a1 = activeTemplateSet(r.root, undefined);
+    assert(a1.source === 'shipped' && a1.set !== null && a1.k1.length === 0, 'no project folder: the shipped set');
+    const proj = join(r.root, '.knowledge-graph', 'pr-templates');
+    mkdirSync(join(r.root, '.knowledge-graph'), { recursive: true });
+    cpSync(shippedTemplatesDir(), proj, { recursive: true });
+    const a2 = activeTemplateSet(r.root, undefined);
+    assert(a2.set === null && a2.k1.some(l => l.startsWith('K1 template: .knowledge-graph/pr-templates/') && l.includes('is not committed')), 'untracked project folder: K1 naming the folder, no fallback to the shipped set', a2.k1.join('; '));
+    commitAll(r.root, 'templates');
+    const a3 = activeTemplateSet(r.root, undefined);
+    assert(a3.source === 'project' && a3.set !== null && a3.k1.length === 0, 'committed project folder: it is the set');
+    writeFileSync(join(proj, 'EPIC.md'), `${readFileSync(join(proj, 'EPIC.md'), 'utf-8')}\nextra\n`);
+    const a4 = activeTemplateSet(r.root, undefined);
+    assert(a4.set === null && a4.k1.some(l => l === 'K1 template: .knowledge-graph/pr-templates/EPIC.md has uncommitted edits | fix: commit or revert the template edit'), 'an uncommitted edit: K1 with the spec 6.1 line', a4.k1.join('; '));
+    gitc(r.root, 'checkout', '--', '.');
+  } finally { r.cleanup(); }
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+// --- B7: kg pr templates init / check / show (spawned from source through tsx)
+{
+  const REPO = new URL('..', import.meta.url).pathname;
+  const TSX = join(REPO, 'node_modules', '.bin', 'tsx');
+  const CLI = join(REPO, 'src', 'cli.ts');
+  const r = makeRepo('kg-pr-tcli-');
+  const env = { ...process.env, HOME: join(r.tmp, 'home'), KG_SETTINGS: '', CLAUDE_PROJECT_DIR: '' };
+  mkdirSync(join(r.tmp, 'home'), { recursive: true });
+  const kgc = (args: string[]) => { const x = spawnSync(TSX, [CLI, ...args], { cwd: r.root, env, encoding: 'utf-8' }); return { status: x.status, out: x.stdout ?? '', errOut: x.stderr ?? '' }; };
+  try {
+    mkdirSync(join(r.root, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(r.root, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'p', project_name: 'p' }));
+    assert(kgc(['pr', 'templates', 'show']).status === 2, 'not adopted: kg pr templates show exits 2');
+    kgc(['pr', 'setup']);
+    const show = kgc(['pr', 'templates', 'show', '--json']);
+    const sj = JSON.parse(show.out);
+    assert(show.status === 0 && sj.source === 'shipped' && sj.name === 'company-2026-12', 'show --json: the shipped set is active', show.errOut);
+    assert(/^sha256:[0-9a-f]{64}$/.test(sj.packet_template.full.roles_hash) && sj.packet_template.hotfix.files.join() === 'EVIDENCE', 'show --json prints the template value of each mode');
+    assert(kgc(['pr', 'templates', 'check']).status === 0, 'check: the shipped set passes');
+    const init = kgc(['pr', 'templates', 'init']);
+    assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 11, 'init copies the 11 files');
+    assert(kgc(['pr', 'templates', 'init']).status === 2, 'init refuses when the folder exists');
+    const k1 = kgc(['pr', 'templates', 'check']);
+    assert(k1.status === 4 && k1.out.includes('K1 template: .knowledge-graph/pr-templates/'), 'check on the uncommitted folder: K1, exit 4', k1.out + k1.errOut);
+    const dir = kgc(['pr', 'templates', 'check', '--dir', '.knowledge-graph/pr-templates']);
+    assert(dir.status === 0, 'check --dir checks the folder as it is (no git rule)', dir.out + dir.errOut);
+    writeFileSync(join(r.root, '.knowledge-graph', 'pr-templates', 'EPIC.md'), readFileSync(join(r.root, '.knowledge-graph', 'pr-templates', 'EPIC.md'), 'utf-8').replace('# Out of scope\n', ''));
+    const t2 = kgc(['pr', 'templates', 'check', '--dir', '.knowledge-graph/pr-templates']);
+    assert(t2.status === 4 && t2.out.includes('T2 EPIC.md: heading "# Out of scope" is declared but not in the text'), 'check --dir prints T lines, exit 4');
+    assert(existsSync(join(r.root, '.knowledge-graph', 'pr-templates', 'set.json')), 'the folder stays');
+  } finally { r.cleanup(); }
+}
+
+console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
+process.exit(failed > 0 ? 1 : 0);

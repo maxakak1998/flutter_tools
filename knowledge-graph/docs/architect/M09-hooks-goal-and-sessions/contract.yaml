@@ -17,6 +17,10 @@ inputs:
     from: M02
     step: 12
     format: http
+  - id: lint_report
+    from: M10
+    step: 49
+    format: file
 outputs:
   - id: briefing_request
     label: "briefing request"

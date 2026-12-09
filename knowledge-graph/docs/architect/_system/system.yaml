@@ -21,9 +21,9 @@ component_views:
     - {id: sync-and-browse, title: "Sync with the team and browse", stages: [4, 5]}
 diagrams:
   - dir: flow/01-master-flow
-    source_sha256: 16fde3ca40599c9fafed68b8fc24a7382ac7fb1a2272e4a1ff9555416d833813
+    source_sha256: bf7290c387a154a54e4aa5189437a3b767078d3bf84f6d392d4b890fb4f61011
   - dir: sequence/01-module-dependencies
-    source_sha256: f188e010a099cc134501b471c1ce8cb8298a7ad699e8e3a2cdb8285deeb65632
+    source_sha256: 0679be432ffa411411d6d43ebb03a2e077b7b40dabd31cf670b779403900eb6e
   - dir: structure/01-system-context
     source_sha256: 253764558555c2d38a93e883eba46ca6f91e51c7f42aa8ddae50913ad7580fda
   - dir: structure/02-containers
@@ -37,7 +37,7 @@ diagrams:
   - dir: structure/04-components-daemon/03-sync-and-browse
     source_sha256: 6136719f6095a84b011b2e7a33675910caa26da38326cd03a0bb89de39f8b9fc
   - dir: structure/05-components-hook-cli/01-all
-    source_sha256: e2055f477ddff3d61098d947ff9bdc14907d32108b1ec9eabc1790dfe55652ca
+    source_sha256: e2205da62085a5925bcbe1864e23c1e42847fa682a62954d81ea26d575c3e1a0
   - dir: sequence/02-stage-0
     source_sha256: 74d7cbd1d30327da8492523690df228481166ef4d3e835f6906540a6e97ed820
   - dir: sequence/03-stage-1
@@ -50,3 +50,5 @@ diagrams:
     source_sha256: 4b0335b79f7060c57b5d1f3a94b2c73ea5e217a4fc0b9c36d5c99962999eac56
   - dir: sequence/07-stage-5
     source_sha256: de3145396b3c351d605e718247fcb366420765f658ca751bcdbfb1b1db4ae126
+  - dir: sequence/08-stage-6
+    source_sha256: 964aa695f12642cc33e76cdc759763bcd6773456910b42e6fc30369bad3765af

@@ -58,7 +58,10 @@ Zod schemas in `client.ts` validate input before forwarding. The daemon dispatch
 | `uninstall [--keep-data]` | Remove installed files, config, and MCP registration |
 | `import-memory-bank <path>` | Import a flat-file memory-bank (`decisionLog.md`) into the KG as `decision` chunks |
 | `session <sub>` | Machine-wide session dictionary: `list [--all]`, `show <id>`, `set <id> key=value...`, `repair [--dry-run]` (flatten chains to the root) (manual) and `audit` (PostToolUse hook on `mcp__knowledge-graph__.*`; always exits 0). `kg prime` also registers the session and chains `continues_id` (to the previous session's root) on `source=clear` |
+| `pr <sub>`, `settings <sub>` | PR-flow family in `src/pr/cli.ts` (`runPrCli`): daemon-less, no MCP; see `CLAUDE.md` for the subcommands |
 | `goal <sub>` | Per-session goal north star: `set`/`get`/`clear`/`list` (manual) and `bind`/`pre-edit` (hook subcommands, driven by PostToolUse(goal_set) and PreToolUse(Edit/Write)) |
+
+`pr`, `settings`, `goal` and `session` are dispatched early in `cli.ts`, before the global argument parser, so their own arguments (for example `kg goal get "fix a:b"`) are never read as global options.
 
 Note: Running `knowledge-graph` with no command prints help text. `import-memory-bank` accepts either a directory (looks for `decisionLog.md` inside) or a file path directly; it parses `##`-heading decision sections via `parseDecisionLog()` in `src/tools/import-memory-bank.ts`.
 

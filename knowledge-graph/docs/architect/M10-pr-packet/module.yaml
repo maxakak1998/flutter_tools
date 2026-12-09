@@ -1,0 +1,57 @@
+# Read together with M09 (hooks, goal and sessions): M09 and M10 are the harness part of the system (spec 3.1).
+id: M10
+name: "PR packet"
+c4_type: component
+container: hook_cli
+technology: "Node.js, TypeScript"
+status: PROPOSED
+build: PARTIAL
+build_note: "sub-project 2: settings, templates, linter, evidence capture"
+purpose: "Checks that a change's packet of files is complete and true before hand-over."
+responsibilities:
+  does:
+    - "Load layered settings and refuse secrets and team overrides"
+    - "Load and check template sets declared as data"
+    - "Create packets and read their bead without a daemon"
+    - "Capture evidence runs keyed by the diff hash"
+    - "Lint packets for presence, ids, coverage and evidence"
+  does_not:
+    - "Call a git host, a model or CI"
+    - "Write a bead's text; M05 does"
+    - "Decide a merge"
+icon: null
+owns:
+  - "src/pr/cli.ts"
+  - "src/pr/diff-hash.ts"
+  - "src/pr/config.ts"
+  - "src/pr/settings.ts"
+  - "src/pr/setup.ts"
+  - "src/pr/bead.ts"
+  - "src/pr/modules.ts"
+  - "src/pr/templates.ts"
+  - "src/pr/roles-parse.ts"
+  - "src/pr/render.ts"
+  - "src/pr/packet-store.ts"
+  - "src/pr/evidence.ts"
+  - "src/pr/lint.ts"
+  - "src/pr/status.ts"
+diagrams:
+  - dir: sequence/01-lint-a-packet
+    title: "lint a packet"
+    shows: []
+    source_sha256: d66f243a4055b83857952cf318b2fb2a4c11ae9110206d943aa0e6d01cd399e2
+  - dir: state/01-packet-lifecycle
+    title: "packet lifecycle"
+    shows: []
+    source_sha256: ec772cec1b118238d8b5a5b4f01c7227e127ce9e9e1c4b669d8264933bc682cf
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 08c9a0d5a84e4075a93ce446449c629ee7a1f1aadbf7e6339848f38afb8165b7
+  - dir: data/01-packet-and-run
+    title: "packet and run"
+    shows: []
+    entities:
+      - {id: packet, from: "examples/packet.schema.yaml#packet"}
+      - {id: run, from: "examples/packet.schema.yaml#run"}
+    source_sha256: a3fb1ff570d4030e59052b8d348383d178211ad0a2a000eed3d4d1b3736c5c44
