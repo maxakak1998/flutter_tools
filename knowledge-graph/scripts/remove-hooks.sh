@@ -45,6 +45,7 @@ NEW_HOOKS=(
   "kg-nudge-plan-capture.sh"
   "kg-nudge-subagent-learning.sh"
   "kg-mark-state-used.sh"
+  "kg-lib.sh"
 )
 
 info "Removing new hook scripts..."

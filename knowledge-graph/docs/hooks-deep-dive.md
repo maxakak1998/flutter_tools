@@ -378,7 +378,7 @@ Một dòng lệnh. Nhưng impact lớn: tạo "proof of compliance" cho domain 
 **Vấn đề giải quyết**: KG database chỉ lưu state cuối cùng. Không có history: chunk nào bị dedup? Ai store? Domain nào hay dùng? Category nào hay bị evolve? Ai validate/promote/delete? Tại sao confidence thay đổi?
 
 **Cách hoạt động**:
-1. Walk up từ CWD tìm `.knowledge-graph/` directory
+1. Find the project with `kg_find_dir` from `.claude/hooks/kg-lib.sh` (walk up from `$CLAUDE_PROJECT_DIR`, stop after the first `.git`)
 2. Parse tool_name, tool_input và tool_result
 3. Branch theo tool name, extract tool-specific fields:
    - **store**: action=store (hoặc dedup nếu `duplicate_of`), domain/category/source/summary/content_preview
@@ -738,8 +738,8 @@ install.sh
 
 CLI (per project)
   kg setup-hooks                    ← runs ~/.knowledge-graph/scripts/setup-hooks.sh
-                                       from CWD of project
-  → creates .claude/hooks/kg-*.sh   (11 files)
+                                       in the project root (found from the current folder)
+  → creates .claude/hooks/kg-*.sh   (kg-*.sh plus the kg-lib.sh helper)
   → merges .claude/settings.local.json  (6 events)
 
   kg remove-hooks                   ← reverse

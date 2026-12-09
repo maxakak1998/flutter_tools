@@ -94,7 +94,7 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
 ```
 1. CLI parses args and resolves config:
    CLI flags → env vars → knowledge.json → hard defaults (highest priority first)
-2. discoverProject(cwd) → find .knowledge-graph/config.json
+2. discoverProject(cwd) → walk up to the nearest .knowledge-graph/config.json (stop after the first .git)
    └─ If not found: log error, exit with "run kg init first"
 3. ensureDaemon(project, config):
    ├─ Check daemon.port file → health check existing daemon (verifies `status === 'ok'` AND `project_id` matches current project)

@@ -320,8 +320,8 @@ export async function clientMain(
     fillSession(sessionId, {
       started_at: new Date().toISOString(),
       status: 'active',
-      project_dir: process.cwd(),
-      branch: currentGitBranch(process.cwd()),
+      project_dir: project.projectDir, // the folder that holds .knowledge-graph/, wherever the session started
+      branch: currentGitBranch(project.projectDir),
       parent_id: lead && lead !== sessionId ? lead : '',
       agent_id: mate?.agent_id ?? '',
     });

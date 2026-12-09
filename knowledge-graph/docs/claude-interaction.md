@@ -62,9 +62,9 @@ Protocol). The system requires a `.knowledge-graph/` directory (created by
 
 ## Project Discovery
 
-When `cli.ts serve` starts, it checks the current working directory for
-`.knowledge-graph/config.json`. It does NOT walk up the directory tree. If not
-found, the server exits with an error.
+When `cli.ts serve` starts, it walks up from the current working directory to the
+nearest folder holding `.knowledge-graph/config.json`, stopping after the first
+folder that holds `.git` (or at `/`). If none is found, the server exits with an error.
 
 ```
   Current Working Directory
@@ -73,9 +73,9 @@ found, the server exits with an error.
   ┌──────────────────────────────┐
   │ discoverProject(cwd)         │
   │                              │
-  │  cwd/                        │
-  │   └── .knowledge-graph/      │◄── check here only
-  │        └── config.json       │
+  │  cwd/ → parent/ → ...        │◄── walk up
+  │  stop after the first .git   │
+  │  .knowledge-graph/config.json│
   └──────────┬───────────────────┘
              │
         ┌────┴────┐

@@ -83,6 +83,11 @@ npx tsx scripts/links-anchor-test.ts
 
 # Links L1 prime Refs line — Part A pure; Part B temp daemon + `kg prime`. Run `npm run build` first.
 npx tsx scripts/links-format-test.ts
+
+# One project rule — Part A source (discoverProject walk-up, .git stop, kg init); Part B kg-lib.sh
+# kg_find_dir vs the built discoverProject (bash + jq); Part C the CLI from a subfolder (doctor,
+# setup-hooks/skills, prime, serve). Run `npm run build` first for B and C. Optional argument A|B|C.
+npx tsx scripts/project-root-test.ts
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)
@@ -126,7 +131,7 @@ npx tsx scripts/links-format-test.ts
 
 ### Operating Mode
 
-The server requires a `.knowledge-graph/` directory (created by `kg init`). A background daemon owns the database. The MCP client is a thin proxy that forwards tool calls over HTTP. If no `.knowledge-graph/` is found, the server exits with an error instructing the user to run `knowledge-graph init`.
+The server requires a `.knowledge-graph/` directory (created by `kg init`). A background daemon owns the database. The MCP client is a thin proxy that forwards tool calls over HTTP. If no project is found (the start folder or a parent up to the first `.git`, see `discoverProject` below), the server exits with an error instructing the user to run `knowledge-graph init`.
 
 ```
 Claude Code ←stdio MCP→ client.ts ←HTTP JSON-RPC→ daemon.ts ←→ KuzuDB/SurrealDB
@@ -207,11 +212,11 @@ Per-project knowledge graphs via `.knowledge-graph/` directories:
 └── daemon.pid         # Running daemon PID (gitignored)
 ```
 
-- `discoverProject()`: checks CWD for `.knowledge-graph/config.json`
+- `discoverProject(startDir)`: walks up from `startDir` to the nearest folder holding `.knowledge-graph/config.json`; stops after the first folder holding `.git` (folder or file) or at `/`, so a repository never borrows another repository's KG; an unparseable config ends the walk with no project. `ProjectInfo.projectDir` is always the folder that holds `.knowledge-graph/`. One rule everywhere: every CLI command, `kg serve` (the MCP server, which now starts from any subfolder of a project instead of failing with "Connection closed"), and the generated hooks' `kg_find_dir` (`.claude/hooks/kg-lib.sh`, written by `setup-hooks.sh`). CLI discovery starts at `$CLAUDE_PROJECT_DIR` when set (hook processes), else the current folder; shell hooks the same. Hooks, settings, skills and the session `project_dir` use the project root. Hooks registered in `.claude/settings*.json` still load only for sessions started at the project root (Claude Code's rule); `kg doctor` from a subfolder says so. Test: `scripts/project-root-test.ts`
 - `initProject()`: creates `.knowledge-graph/` with config, data dir, appends to `.gitignore`
 - `ensureGitignoreEntries()`: writes the per-machine paths (data, cache, logs, state, `daemon.*`, `sync/manifest.json`, `sync/.conflicts.json`) to the project's own `.gitignore` when the project is inside a git work tree — `.git` in the project folder or any parent, as a folder or a file (subfolder of a repo, submodule, linked worktree). Test: `scripts/init-gitignore-test.ts`
 - Global registry at `~/.knowledge-graph/registry.json` tracks all known projects
-- Nested project prevention: `init` refuses if parent already has `.knowledge-graph/` (use `--force` to override)
+- Nested project prevention: `init` refuses a target inside another project of the same repository (`discoverProject` from the target's parent, so it stops at the first `.git`); a target holding its own `.git` (repository, submodule, worktree), or whose nearest project lies above its repository root, is allowed; `--force` overrides
 
 ### Critical Implementation Details
 
@@ -844,6 +849,7 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `scripts/sync-dataloss-test.ts` | Sync data-loss regressions: unparseable file never deletes, shutdown ordering, pre-export import, evolve archive export |
 | `scripts/sync-gate-test.ts` | Import gate vs own exports / pulled add-modify-delete; sync file without sync_id imports once |
 | `scripts/init-gitignore-test.ts` | `kg init` .gitignore entries: project at a repo root, in a subfolder of a repo, under a submodule (`.git` file); idempotent. Pure (temp folders + `git`), `npx tsx scripts/init-gitignore-test.ts` |
+| `scripts/project-root-test.ts` | One project rule: `discoverProject` walk-up and `.git` stop, `kg init` nested check, `kg_find_dir` (kg-lib.sh) parity with the built `discoverProject`, CLI from a subfolder (Part B/C need `npm run build`) |
 | `src/tools/chunk-id.ts` | Chunk-id prefix resolution (unique ≥8-hex-char prefix → full id) applied to every chunk-id RPC param |
 | `src/activity-log.ts` | `.knowledge-graph/activity.log` append + size-based rotation (5 MB, `KG_ACTIVITY_LOG_MAX_BYTES`, keeps one `.1`) |
 | `scripts/chunk-id-test.ts` | Prefix-resolution tests: storage + resolver (temp KuzuDB), daemon RPC end-to-end |

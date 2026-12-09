@@ -67,12 +67,14 @@ function partB(): void {
   try {
     const kgDir = join(projectDir, '.knowledge-graph');
     mkdirSync(kgDir, { recursive: true });
+    // A real project: the hooks find it through kg-lib.sh's kg_find_dir, which needs config.json.
+    writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ version: 1, project_id: 'activity-log-test', project_name: 'activity-log-test' }) + '\n');
     const setup = spawnSync('bash', [join(__dirname, 'setup-hooks.sh')], { cwd: projectDir, encoding: 'utf-8' });
     assert(setup.status === 0, 'setup-hooks.sh succeeds in a temp project', (setup.stderr || setup.stdout).slice(-300));
     const hooks = join(projectDir, '.claude', 'hooks');
     const log = join(kgDir, 'activity.log');
     const sid = 'activity-log-test-session';
-    const env = { ...process.env, KG_ACTIVITY_LOG_MAX_BYTES: '300' };
+    const env = { ...process.env, KG_ACTIVITY_LOG_MAX_BYTES: '300', CLAUDE_PROJECT_DIR: projectDir };
 
     writeFileSync(log, 'legacy-line\n' + 'q'.repeat(400) + '\n');
     const tracker = spawnSync('bash', [join(hooks, 'kg-activity-tracker.sh')], {

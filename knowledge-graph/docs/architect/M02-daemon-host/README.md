@@ -76,6 +76,7 @@ Does not:
 | id | title | status | global |
 |---|---|---|---|
 | [D001](decisions/D001-one-daemon-owns-the-database-lock.yaml) | One daemon owns the database lock | PROPOSED |  |
+| [D002](decisions/D002-a-folder-belongs-to-the-nearest-project-below-its-repository-root.yaml) | A folder belongs to the nearest project below its repository root | PROPOSED |  |
 
 ## Diagrams
 

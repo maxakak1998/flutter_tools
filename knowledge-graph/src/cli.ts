@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { join, dirname } from 'path';
+import { join, dirname, resolve } from 'path';
 import { homedir } from 'os';
 import {
   readFileSync,
@@ -335,10 +335,12 @@ async function runSetup(parsed: ParsedArgs): Promise<void> {
 async function runDoctor(parsed: ParsedArgs): Promise<void> {
   const config = resolveConfig(parsed);
   // Use project-local DB path if in a project directory
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (project) {
     config.db.path = project.dbPath;
   }
+  // Hooks, settings and skills live beside .knowledge-graph/, not in the folder doctor runs in.
+  const root = project?.projectDir ?? process.cwd();
   const checks: { name: string; status: 'ok' | 'warn' | 'fail'; detail: string }[] = [];
 
   // 1. Node.js version
@@ -396,7 +398,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   }
 
   // 6. Enforcement hooks (existence + staleness)
-  const hooksDir = join(process.cwd(), '.claude', 'hooks');
+  const hooksDir = join(root, '.claude', 'hooks');
   const expectedHooks = [
     'kg-require-domain-check.sh',
     'kg-source-category-check.sh',
@@ -416,6 +418,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     'kg-mark-consulted-bash.sh',
     'kg-collect-plan-findings.sh',
     'kg-clear-plan-reviewed-after-exit.sh',
+    'kg-lib.sh',
   ];
   const foundHooks = expectedHooks.filter((h) => existsSync(join(hooksDir, h)));
   if (foundHooks.length === expectedHooks.length) {
@@ -440,7 +443,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   }
 
   // 6b. Life Knowledge tool registrations in settings.local.json
-  const settingsFile = join(process.cwd(), '.claude', 'settings.local.json');
+  const settingsFile = join(root, '.claude', 'settings.local.json');
   if (existsSync(settingsFile)) {
     try {
       const settings = JSON.parse(readFileSync(settingsFile, 'utf-8'));
@@ -532,7 +535,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   }
 
   // 6d. KG usage skills (existence + staleness via content comparison)
-  const skillsDir = join(process.cwd(), '.claude', 'skills', 'knowledge-graph');
+  const skillsDir = join(root, '.claude', 'skills', 'knowledge-graph');
   const skillsSourceDir = join(homedir(), '.knowledge-graph', 'skills');
   const expectedSkills = [
     'knowledge-graph-guide',
@@ -589,7 +592,13 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   // Print results
   console.log('\nknowledge-graph doctor\n');
   if (project) {
-    console.log(`  Project: ${project.projectName}\n`);
+    console.log(`  Project: ${project.projectName} (${project.projectDir})\n`);
+    if (resolve(cliStartDir()) !== project.projectDir) {
+      // Claude Code reads .claude/settings*.json only from the session's start folder (spec 4, O10).
+      console.log(`  Note: start Claude Code in ${project.projectDir} for the project hooks to load\n`);
+    }
+  } else {
+    console.log(`  Project: none found from ${cliStartDir()} (looked up to the first .git); checking this folder\n`);
   }
   const statusIcon = { ok: '\u2713', warn: '!', fail: '\u2717' };
   const statusColor = { ok: '\x1b[32m', warn: '\x1b[33m', fail: '\x1b[31m' };
@@ -616,7 +625,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
 
 async function runResetDb(parsed: ParsedArgs): Promise<void> {
   // Use project-local DB if in a project directory, else fall back to global
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   let dbPath: string;
   if (project) {
     dbPath = project.dbPath;
@@ -864,7 +873,7 @@ function killExistingServers(dbPath: string): void {
 // ============================================================
 
 async function runServe(parsed: ParsedArgs): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
 
   if (!project) {
     log('No .knowledge-graph/ found. Run `knowledge-graph init` first to initialize this project.');
@@ -915,7 +924,7 @@ async function runInit(parsed: ParsedArgs): Promise<void> {
 
 async function runServeStandalone(parsed: ParsedArgs): Promise<void> {
   // Find project: from CWD or list all
-  let project = discoverProject(process.cwd());
+  let project = discoverProject(cliStartDir());
 
   if (!project) {
     const projects = listProjects();
@@ -1003,7 +1012,7 @@ async function stopProjectDaemon(project: ProjectInfo): Promise<boolean> {
 
 async function runStatus(): Promise<void> {
   const allProjects = listProjects();
-  const currentProject = discoverProject(process.cwd());
+  const currentProject = discoverProject(cliStartDir());
 
   // Deduplicate by path — keep the most recently accessed entry
   const byPath = new Map<string, typeof allProjects[number]>();
@@ -1124,7 +1133,7 @@ async function runStatus(): Promise<void> {
 // ============================================================
 
 async function runLogs(): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run from a project directory.');
     process.exit(1);
@@ -1163,7 +1172,7 @@ async function runLogs(): Promise<void> {
 // ============================================================
 
 async function runStop(): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
 
   if (!project) {
     console.error('No .knowledge-graph/ found in current directory or parents.');
@@ -1187,6 +1196,24 @@ function getScriptsDir(): string {
   return join(kgHome, 'scripts');
 }
 
+/**
+ * Folder where project discovery starts. In a hook process Claude Code sets CLAUDE_PROJECT_DIR
+ * (the session's start folder, which a Bash `cd` does not move), so `kg prime`, `kg context` and
+ * `kg goal` hooks read the same KG as the MCP server and the shell hooks (kg-lib.sh). Elsewhere
+ * (a terminal, an agent's Bash call) it is the current folder.
+ */
+function cliStartDir(): string {
+  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
+}
+
+/** Root for files that live beside .knowledge-graph/ (hooks, settings, skills); without a project, the current folder, said once. */
+function projectRootOrCwd(): string {
+  const project = discoverProject(cliStartDir());
+  if (project) return project.projectDir;
+  console.log(`No knowledge-graph project found from ${process.cwd()} (looked up to the first .git); using this folder.`);
+  return process.cwd();
+}
+
 async function runSetupHooks(): Promise<void> {
   // Check jq is available
   try {
@@ -1208,7 +1235,7 @@ async function runSetupHooks(): Promise<void> {
   console.log('Installing KG enforcement hooks...\n');
   try {
     execSync(`bash "${scriptPath}"`, {
-      cwd: process.cwd(),
+      cwd: projectRootOrCwd(),
       stdio: 'inherit',
     });
   } catch (e) {
@@ -1240,7 +1267,7 @@ async function runRemoveHooks(): Promise<void> {
   console.log('Removing KG enforcement hooks...\n');
   try {
     execSync(`bash "${scriptPath}"`, {
-      cwd: process.cwd(),
+      cwd: projectRootOrCwd(),
       stdio: 'inherit',
     });
   } catch (e) {
@@ -1705,7 +1732,7 @@ async function runPrime(): Promise<void> {
   }
 
   // Discover project early — needed for briefing + activity log
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
 
   // Session dictionary: register this session (fill-empty-only) and chain /clear
   // to the previous session of the SAME Claude Code process. The hook only
@@ -1713,7 +1740,7 @@ async function runPrime(): Promise<void> {
   // procKey). Fail-open: never block session start.
   if (sessionId) {
     try {
-      fillSession(sessionId, { started_at: new Date().toISOString(), status: 'active', project_dir: process.cwd() });
+      fillSession(sessionId, { started_at: new Date().toISOString(), status: 'active', project_dir: project?.projectDir ?? cliStartDir() });
       const prev = swapProcPointer(procKey(), sessionId);
       // Chain ONLY on /clear (new id, same process). /resume REUSES the original id of
       // an old session, so chaining it would make the throwaway session its root.
@@ -1940,7 +1967,7 @@ async function runContext(): Promise<void> {
   requireHookSession(sessionId, 'context');
 
   // 2. Discover project (cheap fs walk). No project → nothing to inject.
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     process.exit(0);
     return;
@@ -2095,7 +2122,7 @@ async function runGoal(): Promise<void> {
       requireHookSession(sessionId, 'goal bind');
       const ti = hook.tool_input || {};
       if (sessionId && ti.goal) {
-        const project = discoverProject(process.cwd());
+        const project = discoverProject(cliStartDir());
         if (project) {
           writeGoal(project.kgDir, rootOf(sessionId), {
             goal: ti.goal,
@@ -2116,7 +2143,7 @@ async function runGoal(): Promise<void> {
       requireHookSession(sessionId, 'goal pre-edit');
       const filePath: string = (hook.tool_input && hook.tool_input.file_path) || '';
       if (sessionId && !isExemptEditPath(filePath)) {
-        const project = discoverProject(process.cwd());
+        const project = discoverProject(cliStartDir());
         const goal = project ? readGoal(project.kgDir, rootOf(sessionId)) : null;
         if (goal) {
           console.log(JSON.stringify({
@@ -2133,7 +2160,7 @@ async function runGoal(): Promise<void> {
   }
 
   // --- Manual subcommands (set/get/clear/list). ---
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2348,7 +2375,7 @@ async function runSetupSkills(): Promise<void> {
     process.exit(1);
   }
 
-  const targetDir = join(process.cwd(), '.claude', 'skills', 'knowledge-graph');
+  const targetDir = join(projectRootOrCwd(), '.claude', 'skills', 'knowledge-graph');
   console.log('Installing KG skills...\n');
   console.log(`  Source: ${sourceDir}`);
   console.log(`  Target: ${targetDir}\n`);
@@ -2391,7 +2418,7 @@ async function runSetupSkills(): Promise<void> {
 }
 
 async function runRemoveSkills(): Promise<void> {
-  const targetDir = join(process.cwd(), '.claude', 'skills', 'knowledge-graph');
+  const targetDir = join(projectRootOrCwd(), '.claude', 'skills', 'knowledge-graph');
 
   if (!existsSync(targetDir)) {
     console.log('No KG skills found in this project.');
@@ -2467,7 +2494,7 @@ function writeMarker(name: string): void {
 
 async function runList(parsed: ParsedArgs): Promise<void> {
   const clientSession = requireCliSession(cliExplicitSession);
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2546,7 +2573,7 @@ async function runList(parsed: ParsedArgs): Promise<void> {
 
 async function runQuery(parsed: ParsedArgs): Promise<void> {
   const clientSession = requireCliSession(cliExplicitSession);
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2628,7 +2655,7 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
 // ============================================================
 
 async function runSyncStatus(): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2681,7 +2708,7 @@ async function runSyncStatus(): Promise<void> {
 
 async function runSyncExport(parsed: ParsedArgs): Promise<void> {
   const clientSession = requireCliSession(cliExplicitSession);
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2737,7 +2764,7 @@ async function runSyncExport(parsed: ParsedArgs): Promise<void> {
 
 async function runSyncImport(): Promise<void> {
   const clientSession = requireCliSession(cliExplicitSession);
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2818,7 +2845,7 @@ async function runSyncImport(): Promise<void> {
 
 async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
   const clientSession = requireCliSession(cliExplicitSession);
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2899,7 +2926,7 @@ async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
  */
 async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
   const clientSession = requireCliSession(cliExplicitSession);
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);

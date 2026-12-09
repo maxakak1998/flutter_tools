@@ -52,34 +52,51 @@ const KG_DIR_NAME = '.knowledge-graph';
 const REGISTRY_PATH = join(homedir(), '.knowledge-graph', 'registry.json');
 
 // ============================================================
-// Project discovery — check CWD for .knowledge-graph/config.json
+// Project discovery — walk up to the nearest .knowledge-graph/config.json, stop at the first .git
 // ============================================================
 
+/**
+ * The project a folder belongs to (team-readiness spec section 4). Start at `startDir`, walk up,
+ * and take the nearest folder that holds `.knowledge-graph/config.json`. Stop after checking the
+ * first folder that holds `.git` (a folder or a file: repository root, submodule, linked worktree)
+ * or the filesystem root, so a repository never borrows another repository's KG. A config that
+ * does not parse is reported and ends the walk with no project: it never falls through to a parent.
+ * `projectDir` is always the folder that holds `.knowledge-graph/`.
+ * The generated hook helper `kg_find_dir` (scripts/setup-hooks.sh -> .claude/hooks/kg-lib.sh)
+ * implements the same rule; scripts/project-root-test.ts checks that both agree.
+ */
 export function discoverProject(startDir: string): ProjectInfo | null {
-  const dir = resolve(startDir);
-  const configPath = join(dir, KG_DIR_NAME, 'config.json');
-  if (existsSync(configPath)) {
-    try {
-      const config = JSON.parse(readFileSync(configPath, 'utf-8')) as ProjectConfig;
-      const kgDir = join(dir, KG_DIR_NAME);
-      log(`Discovered project "${config.project_name}" at ${dir}`);
-      return {
-        projectId: config.project_id,
-        projectName: config.project_name,
-        projectDir: dir,
-        kgDir,
-        dbPath: join(kgDir, 'data', 'knowledge'),
-        configPath,
-        daemonPortFile: join(kgDir, 'daemon.port'),
-        daemonPidFile: join(kgDir, 'daemon.pid'),
-        config,
-      };
-    } catch (e) {
-      log(`Warning: could not parse ${configPath}:`, e);
-      return null;
+  let dir = resolve(startDir);
+  for (;;) {
+    const configPath = join(dir, KG_DIR_NAME, 'config.json');
+    if (existsSync(configPath)) {
+      try {
+        const config = JSON.parse(readFileSync(configPath, 'utf-8')) as ProjectConfig;
+        // kg_find_dir (shell) accepts exactly one JSON object; null, an array or a scalar is no project here too.
+        if (config === null || typeof config !== 'object' || Array.isArray(config)) throw new Error('config is not a JSON object');
+        const kgDir = join(dir, KG_DIR_NAME);
+        log(`Discovered project "${config.project_name}" at ${dir}`);
+        return {
+          projectId: config.project_id,
+          projectName: config.project_name,
+          projectDir: dir,
+          kgDir,
+          dbPath: join(kgDir, 'data', 'knowledge'),
+          configPath,
+          daemonPortFile: join(kgDir, 'daemon.port'),
+          daemonPidFile: join(kgDir, 'daemon.pid'),
+          config,
+        };
+      } catch (e) {
+        log(`Warning: could not parse ${configPath}:`, e);
+        return null;
+      }
     }
+    if (existsSync(join(dir, '.git'))) return null;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
   }
-  return null;
 }
 
 // ============================================================
@@ -136,29 +153,20 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
     }
   }
 
-  // Check if a parent directory already has a .knowledge-graph/ project
-  if (!force) {
-    let checkDir = resolve(dirname(resolve(targetDir)));
-    while (true) {
-      const parentConfig = join(checkDir, KG_DIR_NAME, 'config.json');
-      if (existsSync(parentConfig)) {
-        try {
-          const parentCfg = JSON.parse(readFileSync(parentConfig, 'utf-8')) as ProjectConfig;
-          throw new Error(
-            `A parent directory already has a knowledge-graph project:\n` +
-            `  Parent: ${checkDir} (project: "${parentCfg.project_name}")\n` +
-            `  Target: ${resolve(targetDir)}\n` +
-            `Creating a nested .knowledge-graph/ will shadow the parent and cause data confusion.\n` +
-            `Use --force to override, or run commands from the parent project directory.`
-          );
-        } catch (e) {
-          if (e instanceof Error && e.message.includes('parent directory already has')) throw e;
-          // Could not parse parent config, continue checking
-        }
-      }
-      const parent = dirname(checkDir);
-      if (parent === checkDir) break;
-      checkDir = parent;
+  // Refuse a project nested inside another project of the SAME repository. The check is
+  // discoverProject from the parent folder, so it stops at the same .git boundary: a target
+  // that holds its own .git (repository, submodule, worktree), or whose nearest project lies
+  // above its repository root, is allowed without --force.
+  if (!force && !existsSync(join(resolve(targetDir), '.git'))) {
+    const parent = discoverProject(dirname(resolve(targetDir)));
+    if (parent) {
+      throw new Error(
+        `A parent directory already has a knowledge-graph project:\n` +
+        `  Parent: ${parent.projectDir} (project: "${parent.projectName}")\n` +
+        `  Target: ${resolve(targetDir)}\n` +
+        `Creating a nested .knowledge-graph/ will shadow the parent and cause data confusion.\n` +
+        `Use --force to override; kg commands run anywhere inside the parent project already use it.`
+      );
     }
   }
 
