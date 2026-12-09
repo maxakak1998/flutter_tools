@@ -147,6 +147,14 @@ export async function handleEvolve(
   // Fetch existing chunk
   const existing = await storage.getChunk(id);
   if (!existing) throw new Error(`Chunk not found: ${id}`);
+  // A real bead has an issue_ref. Evolving it would leave an archive chunk (empty ref, still category 'issue').
+  // A category-'issue' chunk without a ref is ordinary knowledge and evolves normally.
+  if (existing.category === 'issue' && existing.issue_ref) {
+    throw new Error(
+      `Cannot evolve an issue chunk (${existing.issue_ref}): evolve would leave an archive chunk beside the bead. ` +
+      `An issue's title and description must be edited with issue_update { issue_ref, title?, description? }.`
+    );
+  }
   onStep?.('fetch', 'Fetched existing chunk', { version: existing.version, summary: existing.summary });
 
   // Archive old version: create a snapshot chunk with SUPERSEDES edge

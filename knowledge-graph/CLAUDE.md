@@ -65,6 +65,10 @@ npx tsx scripts/chunk-id-test.ts
 # open it; a sync file without sync_id imports exactly once. Temp KuzuDB, no Ollama.
 npx tsx scripts/sync-gate-test.ts
 
+# Sync data-loss test — unparseable/empty sync file, shutdown drain-then-flush, flush under the RPC
+# mutex, no export over pulled-but-unimported files, evolve archive export. Temp KuzuDB, no Ollama.
+npx tsx scripts/sync-dataloss-test.ts
+
 # activity.log test — size-based rotation (src/activity-log.ts) + the generated
 # hook scripts (setup-hooks.sh into a temp project; rotation + turn_stop). Needs jq.
 npx tsx scripts/activity-log-test.ts
@@ -157,8 +161,9 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
 - Enforces a shared 1 MB POST body limit via `src/http-utils.ts`
 - Writes port to `.knowledge-graph/daemon.port`, PID to `daemon.pid`
 - **Startup sync delta import runs AFTER listen**, inside the RPC mutex (it used to run before listen and took 48-127s on ~3000 sync files, so clients hit the 15s spawn timeout). RPCs arriving meanwhile queue behind it; `/health` reports `startup_import: pending|running|done`
-- **Shutdown drains**: `/health` reports `status: 'shutting_down'`, new/queued RPCs are refused with "Daemon is shutting down" (client revives + retries), and storage closes only after the in-flight RPC finishes (≤10s); `ensureDaemon()` never adopts a shutting-down daemon — it waits for the pid to exit, then spawns
-- **Import gate ignores own exports**: `checkForNewerSyncFiles` (startup + the 30s-cooldown auto-import) skips files whose mtime matches the self-write ledger (`manifest.json` → `self_writes`, per machine, reset by every import; `src/sync/self-writes.ts`). Without it the AutoExporter's own writes triggered a full ~60s importAll on every restart. A pulled new/modified file, or a subdir mtime change (pulled deletion), still triggers. `importAll` also keys a sync file with no `sync_id` field by its filename and recomputes `content_hash` from content (a hand-written file once produced 2783 duplicate chunks)
+- **Shutdown drains**: `/health` reports `status: 'shutting_down'`, new/queued RPCs are refused with "Daemon is shutting down" (client revives + retries), and storage closes only after the in-flight RPC finishes (≤10s). The auto-exporter is flushed and destroyed AFTER that drain (`drainAndFlush`), never before: a handler finishing later would queue its export into a destroyed exporter and the next import would delete the chunk; `ensureDaemon()` never adopts a shutting-down daemon — it waits for the pid to exit, then spawns
+- **Import gate ignores own exports**: `checkForNewerSyncFiles` (startup + the 30s-cooldown auto-import) skips files whose mtime matches the self-write ledger (`manifest.json` → `self_writes`, per machine, reset by every import; `src/sync/self-writes.ts`). Without it the AutoExporter's own writes triggered a full ~60s importAll on every restart. A pulled new/modified file, or a subdir mtime change (pulled deletion), still triggers. `importAll` also keys a sync file with no `sync_id` field by its filename and recomputes `content_hash` from content (a hand-written file once produced 2783 duplicate chunks).
+- **Import never treats "unreadable" or "not exported yet" as "deleted by a teammate"** (delete-by-absence is only for truly absent files): every `chunks/*.json` filename counts as present even if it fails to parse or has no content, and a file that fails to parse (git conflict markers, truncated write) skips the whole chunk delete pass. Every `importAll` in the daemon goes through `importAllFlushed` (flush pending exports first). The debounced AutoExporter flush runs under the RPC mutex. Before any export write the exporter calls `importIfNewer` (`beforeWrite` hook, gate ignoring the 30s cooldown; chunks about to be exported are protected from the delete pass) so files pulled by git but not yet imported are never overwritten, and the edge refresh never erases pulled edges. `knowledge_evolve` queues export of the archive chunk (`superseded_id`) and an edge refresh alongside the evolved chunk (`queueEvolveExports`). Tests: `scripts/sync-dataloss-test.ts`
 - **Chunk-id prefixes**: every RPC param that holds a chunk id (`tools/chunk-id.ts` `CHUNK_ID_PARAMS`) accepts a unique prefix of ≥8 hex chars, resolved to the full id before the handler runs; an ambiguous prefix is a `validation` error listing the candidates
 - Hosts dashboard on same HTTP server (delegates non-RPC routes)
 - Client tracking: `/rpc/connect` (`{session_id, pid}`) registers, `/rpc/disconnect` removes; a reaper (every 60s, `KG_SESSION_REAP_MS`) drops sessions whose pid is gone — clients usually die without a disconnect, which inflated `clients` and blocked idle shutdown. The client also disconnects on SIGHUP and stdin end/close, not only SIGTERM
@@ -197,6 +202,7 @@ Per-project knowledge graphs via `.knowledge-graph/` directories:
 
 - `discoverProject()`: checks CWD for `.knowledge-graph/config.json`
 - `initProject()`: creates `.knowledge-graph/` with config, data dir, appends to `.gitignore`
+- `ensureGitignoreEntries()`: writes the per-machine paths (data, cache, logs, state, `daemon.*`, `sync/manifest.json`, `sync/.conflicts.json`) to the project's own `.gitignore` when the project is inside a git work tree — `.git` in the project folder or any parent, as a folder or a file (subfolder of a repo, submodule, linked worktree). Test: `scripts/init-gitignore-test.ts`
 - Global registry at `~/.knowledge-graph/registry.json` tracks all known projects
 - Nested project prevention: `init` refuses if parent already has `.knowledge-graph/` (use `--force` to override)
 
@@ -278,10 +284,10 @@ A **machine-wide** registry (all projects, local only, never git-synced) that at
 
 - **Storage** — `~/.knowledge-graph/sessions/<id>.json` (override dir with `KG_SESSIONS_DIR`; tests do). Only `id` is required; unknown fields are preserved; writes are tmp + rename. `root_id` is **computed on read, never stored**. Fields used: `name`, `parent_id`, `continues_id`, `project_dir`, `branch`, `started_at`, `last_seen` (written at most once per 60 s), `status` (`active|archived`), `note`.
 - **Identity (strict)** — `client.ts` uses `CLAUDE_CODE_SESSION_ID`; there is **no fallback**: if it is missing the server still starts but every tool call returns a `validation` error. It injects the **resolved root id** as `session_id` plus `client_session_id` (the caller's real id). The daemon **rejects any tool RPC without a non-blank `client_session_id`** (`validation`); `session_id` alone is a filter, never identity. Hooks without a stdin `session_id` and manual CLI commands without `--session`/`CLAUDE_CODE_SESSION_ID` print an error and exit 1. Full audit table: the spec's "Session id enforcement" section. `state_*` rows and goals therefore key by root. Legacy random-UUID rows become orphans handled by `state_prune`.
-- **Roll-up** — in-process subagents share the parent's MCP process (same id). Pane teammates: on client start the parent process (`process.ppid`, the Claude process) argv is read via `ps`; only if it carries `--agent-id <name>@<team>` is this a teammate — `parent_id` = `leadSessionId` from `~/.claude/teams/<team>/config.json` and `agent_id` is stored (fill-empty-only). No flag = never a teammate. TMUX_PANE matching was dropped: pane ids are reused, so a stale team config falsely adopted a main session. `/clear`: `kg prime` records every session in a per-Claude-process pointer `sessions/.proc/<key>` (key = PID from `CLAUDE_CODE_MESSAGING_SOCKET`, else `TMUX_PANE`, else no chaining) and, **only for `source=clear`**, sets `continues_id` to the previous id. `/resume` reuses the original session id, so it updates the pointer but never chains. `claude -p`/ccs/codex: adopt manually (`kg session set <id> parent_id=<root>`).
-- **Rules** — auto-detection fills **empty fields only**; `resolveRoot` follows `parent_id ?? continues_id`, max 16 hops, visited set; a cycle or dangling link makes the current node root and logs a warning; cycle-creating edits are allowed with a warning. **Dictionary internals fail open** (corrupt file, dangling link, cycle never fail a call). A **missing session id is an error**, never a fallback: the client returns `validation` for every tool, the daemon rejects tool RPCs without `client_session_id`, hooks without a stdin `session_id` exit 1, manual CLI needs `--session <id>` or `CLAUDE_CODE_SESSION_ID`.
+- **Roll-up** — in-process subagents share the parent's MCP process (same id). Pane teammates: on client start the parent process (`process.ppid`, the Claude process) argv is read via `ps`; only if it carries `--agent-id <name>@<team>` is this a teammate — `parent_id` = `leadSessionId` from `~/.claude/teams/<team>/config.json` and `agent_id` is stored (fill-empty-only). No flag = never a teammate. TMUX_PANE matching was dropped: pane ids are reused, so a stale team config falsely adopted a main session. `/clear`: `kg prime` records every session in a per-Claude-process pointer `sessions/.proc/<key>` (key = PID from `CLAUDE_CODE_MESSAGING_SOCKET`, else `TMUX_PANE`, else no chaining) and, **only for `source=clear`**, sets `continues_id` to the previous session's **root** (chains stay one hop deep). `/resume` reuses the original session id, so it updates the pointer but never chains. `claude -p`/ccs/codex: adopt manually (`kg session set <id> parent_id=<root>`).
+- **Rules** — auto-detection fills **empty fields only**; `resolveRoot` follows `parent_id ?? continues_id`, max 1024 hops (`MAX_ROOT_HOPS`), visited set; a cycle or dangling link makes the current node root and logs a warning; cycle-creating edits are allowed with a warning. **Dictionary internals fail open** (corrupt file, dangling link, cycle never fail a call). A **missing session id is an error**, never a fallback: the client returns `validation` for every tool, the daemon rejects tool RPCs without `client_session_id`, hooks without a stdin `session_id` exit 1, manual CLI needs `--session <id>` or `CLAUDE_CODE_SESSION_ID`.
 - **Audit** — `kg session audit` (PostToolUse, matcher `mcp__knowledge-graph__.*`, registered by `setup-hooks.sh`) appends one line (`ts, session_id, root_id, agent_id, agent_type, tool, ok, refs`; <4 KB, `refs` truncated) to `sessions/<root>.audit.jsonl`. Attribution lives here, not on chunks (session ids are meaningless on other machines).
-- **Tools/CLI** — `session_list`, `session_update` (client-side); `kg session list|show|set|audit` (`set <id> key=` with an empty value, or `key=null`, deletes the field — the repair path for bad links).
+- **Tools/CLI** — `session_list`, `session_update` (client-side); `kg session list|show|set|repair|audit` (`set <id> key=` with an empty value, or `key=null`, deletes the field — the repair path for bad links; `repair [--dry-run]` rewrites every `parent_id`/`continues_id` to its resolved root, atomically, skipping cyclic records, and prints each change).
 
 ### Graph Schema
 
@@ -334,7 +340,7 @@ Chunk→Chunk only (12 relation types, focused on domain/business relationships)
 
 Properties: `RELATES_TO` has `auto_created`. `DEPENDS_ON`, `CONTRADICTS` have `auto_created`. `SUPERSEDES` has `reason`. All others have `description` + `auto_created`.
 
-All 12 relations are available via `knowledge_link`. However, `suggested_relations` in metadata accepts only 11 — `supersedes` is excluded because it is system-managed (created automatically by `knowledge_evolve` when archiving old versions).
+All 12 relations are available via `knowledge_link`. However, `suggested_relations` in metadata accepts only 11 — `supersedes` is excluded because it is system-managed (created automatically by `knowledge_evolve` when archiving old versions; never for beads, which `knowledge_evolve` refuses).
 
 Relation mappings defined in `types.ts`: `RELATION_TABLE_MAP`.
 
@@ -487,7 +493,7 @@ When a duplicate is detected (similarity >= 0.88), the store returns the existin
 | `knowledge_query` | Confidence-boosted semantic search with lifecycle filters |
 | `knowledge_list` | Browse with lifecycle/confidence/time filters, effective confidence |
 | `knowledge_link` | Create chunk→chunk relationships |
-| `knowledge_evolve` | Update content with confidence preservation |
+| `knowledge_evolve` | Update content with confidence preservation (refuses beads, i.e. chunks with an `issue_ref`: use `issue_update`) |
 | `knowledge_delete` | Delete chunk (lifecycle guard: validated/promoted/canonical require reason) |
 | `knowledge_validate` | Confirm or refute knowledge (drives lifecycle) |
 | `knowledge_promote` | Graduate knowledge to higher lifecycle status |
@@ -581,7 +587,7 @@ Lifecycle transitions: hypothesis → validated → promoted → canonical (requ
 
 ### knowledge_list (enhanced)
 
-Returns `confidence`, `effective_confidence` (with temporal decay), `lifecycle`, `validation_count`, `access_count`, `last_validated_at`, `layer`. The `min_confidence` filter applies to **effective** (decayed) confidence, not raw stored value. Note: unlike `knowledge_query`, `knowledge_list` does NOT filter out refuted chunks by default.
+Returns `sync_id`, `issue_ref` (empty unless an issue), `confidence`, `effective_confidence` (with temporal decay), `lifecycle`, `validation_count`, `access_count`, `last_validated_at`, `layer`. The `min_confidence` filter applies to **effective** (decayed) confidence, not raw stored value. Note: unlike `knowledge_query`, `knowledge_list` does NOT filter out refuted chunks by default.
 
 ### knowledge_evolve (enhanced)
 
@@ -826,7 +832,11 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `src/tools/link.ts` | Link handler — create chunk→chunk edges |
 | `src/tools/delete.ts` | Delete handler — remove chunk + all edges |
 | `src/sync/self-writes.ts` | Self-write ledger (mtimes of sync files this daemon wrote) so the import gate ignores its own exports |
+| `scripts/issue-ghost-test.ts` | Ghost-issue fix: evolve refuses beads (a no-ref issue-category chunk still evolves), `issue_update` title/description edit in place + sync file, read side ignores empty `issue_ref`, cleanup script dry run/apply (Part B needs `npm run build` + Ollama) |
+| `scripts/cleanup-ghost-issues.ts` | One-off: lists (default / `--dry-run`) or deletes (`--apply`) archive ghosts through the daemon's `knowledge_delete` RPC so their sync files go too |
+| `scripts/sync-dataloss-test.ts` | Sync data-loss regressions: unparseable file never deletes, shutdown ordering, pre-export import, evolve archive export |
 | `scripts/sync-gate-test.ts` | Import gate vs own exports / pulled add-modify-delete; sync file without sync_id imports once |
+| `scripts/init-gitignore-test.ts` | `kg init` .gitignore entries: project at a repo root, in a subfolder of a repo, under a submodule (`.git` file); idempotent. Pure (temp folders + `git`), `npx tsx scripts/init-gitignore-test.ts` |
 | `src/tools/chunk-id.ts` | Chunk-id prefix resolution (unique ≥8-hex-char prefix → full id) applied to every chunk-id RPC param |
 | `src/activity-log.ts` | `.knowledge-graph/activity.log` append + size-based rotation (5 MB, `KG_ACTIVITY_LOG_MAX_BYTES`, keeps one `.1`) |
 | `scripts/chunk-id-test.ts` | Prefix-resolution tests: storage + resolver (temp KuzuDB), daemon RPC end-to-end |

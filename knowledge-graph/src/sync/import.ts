@@ -16,6 +16,7 @@ import {
   computeEdgeHash,
 } from './format.js';
 import { detectLifecycleConflict } from './merge.js';
+import { checkForNewerSyncFiles } from './sync-gate.js';
 import { importAttachments, gcOrphanBytesForRefs } from './attachment-sync.js';
 
 // ============================================================
@@ -39,16 +40,21 @@ function readJsonFile<T>(filePath: string): T | null {
 /**
  * Read all JSON files from a directory. Returns parsed objects keyed by filename (without .json).
  */
-function readJsonDir<T>(dirPath: string): Map<string, T> {
+function readJsonDir<T>(dirPath: string, present?: Set<string>, unparseable?: string[]): Map<string, T> {
   const result = new Map<string, T>();
   if (!existsSync(dirPath)) return result;
 
   const files = readdirSync(dirPath).filter(f => f.endsWith('.json'));
   for (const file of files) {
     const key = file.replace(/\.json$/, '');
+    // A file on disk is "present" even if it cannot be parsed: absence means deleted,
+    // an unreadable file is not a deletion.
+    present?.add(key);
     const data = readJsonFile<T>(join(dirPath, file));
     if (data !== null) {
       result.set(key, data);
+    } else {
+      unparseable?.push(file);
     }
   }
   return result;
@@ -57,6 +63,48 @@ function readJsonDir<T>(dirPath: string): Map<string, T> {
 // ============================================================
 // Delta import
 // ============================================================
+
+export interface ImportOptions {
+  /** sync_ids that must survive the delete pass (chunks whose export is still pending). */
+  protectSyncIds?: Iterable<string>;
+}
+
+/**
+ * importAll preceded by a flush of pending exports, so a chunk written within the
+ * exporter's debounce window (file not on disk yet) is not mistaken for a teammate's
+ * deletion. Call it from inside the RPC mutex.
+ */
+export async function importAllFlushed(
+  exporter: { flush(): Promise<void> },
+  syncDir: string,
+  storage: IStorage,
+  embedder: Embedder,
+  linker: Linker,
+  config: KnowledgeConfig,
+  opts: ImportOptions = {},
+): Promise<ImportResult> {
+  await exporter.flush();
+  return importAll(syncDir, storage, embedder, linker, config, opts);
+}
+
+/**
+ * Run importAll only when the gate says pulled files are waiting (cooldown is the
+ * caller's business). Returns null when nothing was newer.
+ */
+export async function importIfNewer(
+  syncDir: string,
+  storage: IStorage,
+  embedder: Embedder,
+  linker: Linker,
+  config: KnowledgeConfig,
+  opts: ImportOptions = {},
+): Promise<ImportResult | null> {
+  const manifestPath = join(syncDir, 'manifest.json');
+  const manifest = readJsonFile<SyncManifest>(manifestPath);
+  if (!manifest) return null;
+  if (!checkForNewerSyncFiles(syncDir, manifest.last_import_at || '', manifest.self_writes)) return null;
+  return importAll(syncDir, storage, embedder, linker, config, opts);
+}
 
 /**
  * Delta import: read sync files, compare with local DB, apply changes.
@@ -84,6 +132,7 @@ export async function importAll(
   embedder: Embedder,
   linker: Linker,
   config: KnowledgeConfig,
+  opts: ImportOptions = {},
 ): Promise<ImportResult> {
   const result: ImportResult = {
     new_chunks: 0,
@@ -109,11 +158,14 @@ export async function importAll(
   }
 
   // 2. Scan sync/chunks/ — read all chunk files
-  const remoteSyncChunks = readJsonDir<SyncChunkFile>(chunksDir);
+  // Delete-by-absence is only safe for files that are truly absent: every chunks/*.json
+  // filename (= sync_id) is "present" even when it fails to parse (git conflict markers,
+  // truncated write) or has no content, and an unparseable file blocks the delete pass.
+  const remoteSyncIds = new Set<string>(opts.protectSyncIds ?? []);
+  const unparseable: string[] = [];
+  const remoteSyncChunks = readJsonDir<SyncChunkFile>(chunksDir, remoteSyncIds, unparseable);
   log(`importAll: found ${remoteSyncChunks.size} sync chunk files`);
 
-  // Track sync_ids we've seen in remote (for deletion detection)
-  const remoteSyncIds = new Set<string>();
   // Track local chunk IDs of new/changed chunks (for re-linking)
   const chunksToRelink: Array<{ id: string; embedding: number[]; domain: string; layer: string | null }> = [];
 
@@ -164,7 +216,10 @@ export async function importAll(
   }
 
   // 4. Find local chunks not in remote (deleted by teammate)
-  const allLocalChunks = await storage.listChunks({}, 10000);
+  if (unparseable.length > 0) {
+    log(`importAll: ${unparseable.length} chunk file(s) failed to parse — skipping the delete pass: ${unparseable.join(', ')}`);
+  }
+  const allLocalChunks = unparseable.length > 0 ? [] : await storage.listChunks({}, 10000);
   for (const localChunk of allLocalChunks) {
     // Skip chunks without sync_id (legacy or operational)
     if (!localChunk.sync_id) continue;

@@ -47,7 +47,7 @@ export function cliSessionId(explicit?: string, env: NodeJS.ProcessEnv = process
   return (explicit || env.CLAUDE_CODE_SESSION_ID || '').trim();
 }
 
-export const MAX_ROOT_HOPS = 16;
+export const MAX_ROOT_HOPS = 1024;
 export const LAST_SEEN_MIN_INTERVAL_MS = 60_000;
 export const AUDIT_LINE_MAX_BYTES = 4096;
 
@@ -349,4 +349,36 @@ export function swapProcPointer(key: string, newId: string, dir = sessionsDir())
   } catch {
     return '';
   }
+}
+
+export interface RepairChange {
+  id: string;
+  field: 'parent_id' | 'continues_id';
+  from: string;
+  to: string;
+}
+
+/**
+ * Flatten every parent_id / continues_id to its resolved root (one hop deep). Records
+ * whose chain contains a cycle are skipped. With dryRun nothing is written. Writes are
+ * atomic (writeSession: tmp + rename).
+ */
+export function repairSessions(dir = sessionsDir(), dryRun = false): RepairChange[] {
+  const changes: RepairChange[] = [];
+  for (const rec of listSessions(dir)) {
+    const { root, cycle } = resolveRootDetailed(rec.id, dir);
+    if (cycle || root === rec.id) continue;
+    const next: SessionRecord = { ...rec };
+    let touched = false;
+    for (const field of ['parent_id', 'continues_id'] as const) {
+      const v = rec[field];
+      if (typeof v === 'string' && v.trim() && sanitizeSessionId(v) !== root) {
+        changes.push({ id: rec.id, field, from: v, to: root });
+        next[field] = root;
+        touched = true;
+      }
+    }
+    if (touched && !dryRun) writeSession(next, dir);
+  }
+  return changes;
 }

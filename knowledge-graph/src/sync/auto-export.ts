@@ -40,9 +40,21 @@ const EXCLUDED_LAYERS = ['operational', 'entity-index'];
 
 const DEBOUNCE_MS = 250;
 
+export interface AutoExporterOptions {
+  /** Runs a function while holding the daemon's RPC mutex (timer flushes use it). */
+  runExclusive?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /**
+   * Called before a flush writes anything. `protectSyncIds` are the sync_ids of chunks
+   * about to be exported (their files may not exist yet). The daemon wires this to
+   * importIfNewer so pulled-but-unimported files are merged before we overwrite them.
+   */
+  beforeWrite?: (protectSyncIds: Set<string>) => Promise<void>;
+}
+
 export function createAutoExporter(
   storage: IStorage,
   syncDir: string,
+  opts: AutoExporterOptions = {},
 ): AutoExporter {
   const pendingExports = new Set<string>();       // local chunk IDs to export
   const pendingRemovals = new Set<string>();       // sync_ids to remove
@@ -64,7 +76,10 @@ export function createAutoExporter(
     resetTimer();
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
-      void runFlush().catch(e => {
+      // Under the RPC mutex when the daemon supplies one: an unlocked timer flush could
+      // run in the middle of an import (or a handler) and race its deletes/writes.
+      const run = opts.runExclusive ? opts.runExclusive(() => runFlush()) : runFlush();
+      void run.catch(e => {
         log('AutoExporter: flush error:', e);
       });
     }, DEBOUNCE_MS);
@@ -104,7 +119,43 @@ export function createAutoExporter(
     // so the import gate does not mistake our own exports for a git pull.
     const touched: string[] = [];
 
-    // 1. Export pending chunks
+    // 1. Remove pending chunk files. Done BEFORE the pre-write import below, which would
+    // otherwise re-create a locally deleted chunk from its still-present file. Recorded in
+    // the ledger right away so our own removal does not open the import gate.
+    for (const syncId of removalSyncIds) {
+      try {
+        await removeChunkFile(syncId, syncDir);
+        touched.push(chunkRelPath(syncId));
+        removedCount++;
+      } catch (e) {
+        log(`AutoExporter: failed to remove sync file for ${syncId}:`, e);
+      }
+    }
+    if (removalSyncIds.length > 0) recordSelfWrites(syncDir, touched);
+
+    // 2. Merge pulled-but-unimported files first: an export would overwrite them, and the
+    // edge refresh below deletes every edge file. Chunks about to be exported are protected
+    // from the import's delete-by-absence (their files may not exist yet).
+    if (opts.beforeWrite && (chunkIds.length > 0 || doEdgeRefresh || attachExports.length > 0)) {
+      try {
+        const protect = new Set<string>();
+        for (const chunkId of chunkIds) {
+          const c = await storage.getChunk(chunkId);
+          if (c?.sync_id) protect.add(c.sync_id);
+        }
+        await opts.beforeWrite(protect);
+      } catch (e) {
+        // Writing now could clobber pulled files: put the work back and retry on the next flush.
+        log('AutoExporter: pre-write import failed, deferring this flush:', e);
+        for (const id of chunkIds) pendingExports.add(id);
+        for (const sha of attachExports) pendingAttachExports.add(sha);
+        for (const sha of attachRemovals) pendingAttachRemovals.add(sha);
+        if (doEdgeRefresh) edgeRefreshNeeded = true;
+        return;
+      }
+    }
+
+    // 3. Export pending chunks
     for (const chunkId of chunkIds) {
       try {
         const chunk = await storage.getChunk(chunkId);
@@ -127,18 +178,7 @@ export function createAutoExporter(
       }
     }
 
-    // 2. Remove pending chunk files
-    for (const syncId of removalSyncIds) {
-      try {
-        await removeChunkFile(syncId, syncDir);
-        touched.push(chunkRelPath(syncId));
-        removedCount++;
-      } catch (e) {
-        log(`AutoExporter: failed to remove sync file for ${syncId}:`, e);
-      }
-    }
-
-    // 3. Re-export all manual edges if flagged
+    // 4. Re-export all manual edges if flagged
     if (doEdgeRefresh) {
       try {
         // Clear existing edge files
@@ -278,4 +318,38 @@ async function updateManifest(syncDir: string, touched: string[]): Promise<void>
     chunk_count: chunkCount,
     edge_count: edgeCount,
   });
+}
+
+// ============================================================
+// Daemon-facing helpers (exported so they are unit-testable)
+// ============================================================
+
+/**
+ * Shutdown sequence for the exporter: drain the in-flight RPC, flush pending exports, then destroy.
+ * `runExclusive` is the RPC mutex; `timeoutMs` bounds the wait on a hung handler.
+ */
+export async function drainAndFlush(
+  exporter: AutoExporter,
+  runExclusive: <T>(fn: () => Promise<T>) => Promise<T>,
+  timeoutMs: number,
+): Promise<void> {
+  // Drain first: an in-flight write handler queues its export when it finishes, so the
+  // flush must come after it (destroy() makes every later queue call a no-op). Flushing
+  // inside the mutex also keeps it from racing a handler that is queued behind.
+  try {
+    await Promise.race([
+      runExclusive(() => exporter.flush()),
+      new Promise((r) => setTimeout(r, timeoutMs)),
+    ]);
+  } catch (e) {
+    log('drainAndFlush: flush error:', e);
+  }
+  exporter.destroy();
+}
+
+/** Queue everything knowledge_evolve wrote: the evolved chunk, its archive chunk and the SUPERSEDES edge. */
+export function queueEvolveExports(exporter: AutoExporter, evolved: { id: string; superseded_id: string }): void {
+  exporter.queueChunkExport(evolved.id);
+  exporter.queueChunkExport(evolved.superseded_id);
+  exporter.queueEdgeRefresh();
 }

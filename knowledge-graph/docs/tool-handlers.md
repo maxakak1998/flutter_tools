@@ -44,7 +44,7 @@ Each handler lives in `src/tools/` and receives injected dependencies (storage, 
 **Parameters**: `id`, `new_content` (max 5000 Zod hard limit), optional `new_metadata`, `reason`
 
 **Flow**:
-1. Fetch existing chunk — throw if not found
+1. Fetch existing chunk — throw if not found; throw if it is a bead (non-empty `issue_ref`; message names `issue_update`). A category-`issue` chunk with an empty ref is ordinary knowledge and evolves; its archive has an empty ref and is hidden from the issue tools by `listAllIssues`
 2. Create archive chunk:
    - ID: `archive-{uuid8}`
    - Summary: `[ARCHIVED v{N}] {original summary}`
@@ -95,7 +95,7 @@ Note: Manual links created via `knowledge_link` do not set any edge properties (
 1. Strip `min_confidence` from filters, pass remaining filters to `storage.listChunks()`
 2. Compute effective confidence with temporal decay for each chunk
 3. Apply `min_confidence` filter against effective (decayed) confidence
-4. Map results to summary view: id, summary, domain, category, importance, layer, source, version, updated_at, tags, confidence, effective_confidence, lifecycle, validation_count, access_count, last_validated_at
+4. Map results to summary view: id, sync_id, issue_ref, summary, domain, category, importance, layer, source, version, updated_at, tags, confidence, effective_confidence, lifecycle, validation_count, access_count, last_validated_at
 5. Return `{ chunks[], total }`
 
 ---

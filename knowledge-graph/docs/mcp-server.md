@@ -57,7 +57,7 @@ Zod schemas in `client.ts` validate input before forwarding. The daemon dispatch
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall [--keep-data]` | Remove installed files, config, and MCP registration |
 | `import-memory-bank <path>` | Import a flat-file memory-bank (`decisionLog.md`) into the KG as `decision` chunks |
-| `session <sub>` | Machine-wide session dictionary: `list [--all]`, `show <id>`, `set <id> key=value...` (manual) and `audit` (PostToolUse hook on `mcp__knowledge-graph__.*`; always exits 0). `kg prime` also registers the session and chains `continues_id` on `source=clear|resume` |
+| `session <sub>` | Machine-wide session dictionary: `list [--all]`, `show <id>`, `set <id> key=value...`, `repair [--dry-run]` (flatten chains to the root) (manual) and `audit` (PostToolUse hook on `mcp__knowledge-graph__.*`; always exits 0). `kg prime` also registers the session and chains `continues_id` (to the previous session's root) on `source=clear` |
 | `goal <sub>` | Per-session goal north star: `set`/`get`/`clear`/`list` (manual) and `bind`/`pre-edit` (hook subcommands, driven by PostToolUse(goal_set) and PreToolUse(Edit/Write)) |
 
 Note: Running `knowledge-graph` with no command prints help text. `import-memory-bank` accepts either a directory (looks for `decisionLog.md` inside) or a file path directly; it parses `##`-heading decision sections via `parseDecisionLog()` in `src/tools/import-memory-bank.ts`.
@@ -169,8 +169,8 @@ Re-registering the session on revive is required: a freshly respawned daemon sta
 Triggered by `/rpc/shutdown`, SIGTERM, SIGINT, or idle timeout:
 
 1. Set `shuttingDown`: `/health` reports `status: 'shutting_down'`; new and queued RPCs are refused with "Daemon is shutting down" (the client revives + retries)
-2. Flush the auto-exporter
-3. Wait (≤10s) for the in-flight RPC to release the RPC mutex, so a multi-query handler never dies half-way on "Storage is closing"
+2. Wait (≤10s) for the in-flight RPC to release the RPC mutex, so a multi-query handler never dies half-way on "Storage is closing"
+3. Flush the auto-exporter (inside that mutex, AFTER the drain: the in-flight handler queues its export when it finishes), then destroy it
 4. Close DashboardServer (stop SSE connections)
 5. Close KuzuStorage (connection + database)
 6. Close HTTP server

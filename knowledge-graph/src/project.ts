@@ -86,6 +86,45 @@ export function discoverProject(startDir: string): ProjectInfo | null {
 // kg init — create .knowledge-graph/ in a directory
 // ============================================================
 
+/**
+ * Append the local-only / churny paths to `<targetDir>/.gitignore` when targetDir is
+ * inside a git work tree: data+cache+logs+daemon (per-machine runtime), state/
+ * (volatile session-state — plan clones keyed by per-process session_id, never synced
+ * by design), .conflicts.json (local conflict scratch), and sync/manifest.json (an
+ * optimization pointer whose counters + last_export_at change on every export → pure
+ * git noise; import safely falls back to a full "initial import" when it is absent, so
+ * the actual synced data lives in sync/chunks|edges|attachments).
+ *
+ * `.git` is looked for in targetDir AND every parent: a project in a subfolder of a
+ * repo, or under a submodule / linked worktree (where `.git` is a file), used to get no
+ * entries at all, leaving daemon.port, logs/ and state/ trackable.
+ */
+export function ensureGitignoreEntries(targetDir: string): void {
+  let checkDir = resolve(targetDir);
+  while (!existsSync(join(checkDir, '.git'))) {
+    const parent = dirname(checkDir);
+    if (parent === checkDir) return; // not inside a git work tree
+    checkDir = parent;
+  }
+
+  const gitignorePath = join(targetDir, '.gitignore');
+  const requiredEntries = [
+    '.knowledge-graph/data/',
+    '.knowledge-graph/cache/',
+    '.knowledge-graph/logs/',
+    '.knowledge-graph/state/',
+    '.knowledge-graph/daemon.*',
+    '.knowledge-graph/sync/.conflicts.json',
+    '.knowledge-graph/sync/manifest.json',
+  ];
+  const existing = existsSync(gitignorePath) ? readFileSync(gitignorePath, 'utf-8') : '';
+  const missing = requiredEntries.filter(e => !existing.includes(e));
+  if (missing.length > 0) {
+    const prefix = existing ? existing.trimEnd() + '\n' : '';
+    writeFileSync(gitignorePath, prefix + missing.join('\n') + '\n');
+  }
+}
+
 export function initProject(targetDir: string, name?: string, force?: boolean): ProjectInfo {
   const kgDir = join(targetDir, KG_DIR_NAME);
   const configPath = join(kgDir, 'config.json');
@@ -163,32 +202,7 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
   // Register in global registry
   registerProject(projectId, projectName, targetDir);
 
-  // Append to .gitignore if .git exists. These are the local-only / churny paths:
-  // data+cache+logs+daemon (per-machine runtime), state/ (volatile session-state —
-  // plan clones keyed by per-process session_id, never synced by design),
-  // .conflicts.json (local conflict scratch), and sync/manifest.json (an
-  // optimization pointer whose counters + last_export_at change on every export →
-  // pure git noise; import safely falls back to a full "initial import" when it is
-  // absent, so the actual synced data lives in sync/chunks|edges|attachments).
-  const gitignorePath = join(targetDir, '.gitignore');
-  const gitDir = join(targetDir, '.git');
-  if (existsSync(gitDir)) {
-    const requiredEntries = [
-      '.knowledge-graph/data/',
-      '.knowledge-graph/cache/',
-      '.knowledge-graph/logs/',
-      '.knowledge-graph/state/',
-      '.knowledge-graph/daemon.*',
-      '.knowledge-graph/sync/.conflicts.json',
-      '.knowledge-graph/sync/manifest.json',
-    ];
-    const existing = existsSync(gitignorePath) ? readFileSync(gitignorePath, 'utf-8') : '';
-    const missing = requiredEntries.filter(e => !existing.includes(e));
-    if (missing.length > 0) {
-      const prefix = existing ? existing.trimEnd() + '\n' : '';
-      writeFileSync(gitignorePath, prefix + missing.join('\n') + '\n');
-    }
-  }
+  ensureGitignoreEntries(targetDir);
 
   return {
     projectId,

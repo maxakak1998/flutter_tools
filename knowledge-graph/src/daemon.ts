@@ -47,9 +47,9 @@ import { handleStateCheckpoint, handleStateResume } from './tools/state-checkpoi
 import { handleStatePrune, handleStateEvictOrphans } from './tools/state-prune.js';
 import { handleStateCompact } from './tools/state-compact.js';
 import { handleStateProjection, invalidateProjection } from './engine/projection.js';
-import { createAutoExporter } from './sync/auto-export.js';
+import { createAutoExporter, drainAndFlush, queueEvolveExports } from './sync/auto-export.js';
 import { migrateV1toV2 } from './sync/migrate.js';
-import { importAll, removeConflict } from './sync/import.js';
+import { importAllFlushed, importIfNewer, removeConflict } from './sync/import.js';
 import { checkForNewerSyncFiles } from './sync/sync-gate.js';
 import { recordSelfWrites, chunkRelPath } from './sync/self-writes.js';
 import { formatConflictReport } from './sync/merge.js';
@@ -174,7 +174,7 @@ async function daemonMain(): Promise<void> {
 
       log('Sync: detected newer sync files, running delta import...');
       const t0 = Date.now();
-      const importResult = await importAll(syncDir, storage, embedder, linker, config);
+      const importResult = await importAllFlushed(autoExporter, syncDir, storage, embedder, linker, config);
       log(`Sync import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked, ${importResult.new_edges} edges, ${importResult.relinked_chunks} relinked`);
       fileLogger.info('sync', `Delta import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked (${Date.now() - t0}ms, after listen)`);
 
@@ -192,7 +192,16 @@ async function daemonMain(): Promise<void> {
   }
 
   // 3. Create auto-exporter for mutation-driven sync
-  const autoExporter = createAutoExporter(storage, syncDir);
+  //    - runExclusive: the debounced flush takes the RPC mutex (never runs mid-import).
+  //    - beforeWrite: merge files a git pull brought in before any export overwrites them
+  //      (issue_*/decision_record/attachment_* never trigger the knowledge_* auto-import).
+  const autoExporter = createAutoExporter(storage, syncDir, {
+    runExclusive: (fn) => rpcMutex.runExclusive(fn),
+    beforeWrite: async (protectSyncIds) => {
+      const r = await importIfNewer(syncDir, storage, embedder, linker, config, { protectSyncIds });
+      if (r) log(`Sync: pre-export import of pulled files: ${r.new_chunks} new, ${r.updated_chunks} updated, ${r.deleted_chunks} deleted`);
+    },
+  });
 
   const lifecycleOrder: Record<string, number> = {
     refuted: 0,
@@ -447,7 +456,7 @@ async function daemonMain(): Promise<void> {
       log('Sync: auto-import triggered (newer sync files detected)');
       syncImportInFlight = (async () => {
         try {
-          const importResult = await importAll(syncDir, storage, embedder, linker, config);
+          const importResult = await importAllFlushed(autoExporter, syncDir, storage, embedder, linker, config);
           log(`Sync auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
           fileLogger.info('sync', `Auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
           if (importResult.blocked_chunks.length > 0) {
@@ -578,7 +587,8 @@ async function daemonMain(): Promise<void> {
           scheduleCacheRegen();
           onStep('complete', `Evolved to v${eResult.version}`, { duration_ms: Math.round(performance.now() - t0), version: eResult.version });
           // Auto-export: the evolved chunk (id stays the same, content changed)
-          autoExporter.queueChunkExport(eResult.id);
+          // + the archive chunk it created (own sync_id, synced layer) and its SUPERSEDES edge.
+          queueEvolveExports(autoExporter, eResult);
           result = eResult;
           break;
         }
@@ -745,8 +755,10 @@ async function daemonMain(): Promise<void> {
             status: params.status,
             priority: params.priority,
             blocked_by: params.blocked_by,
+            title: params.title,
+            description: params.description,
             expected_version: params.expected_version,
-          });
+          }, embedder);
           scheduleCacheRegen();
           // Re-export the changed issue chunk so status/priority/blocked_by sync.
           const updated = await (async () => {
@@ -1088,7 +1100,7 @@ async function daemonMain(): Promise<void> {
           break;
         }
         case 'sync_import': {
-          const importResult = await importAll(syncDir, storage, embedder, linker, config);
+          const importResult = await importAllFlushed(autoExporter, syncDir, storage, embedder, linker, config);
           result = importResult;
           break;
         }
@@ -1308,22 +1320,11 @@ async function daemonMain(): Promise<void> {
     clearInterval(reapInterval);
     fileLogger.info('daemon', `Shutting down — uptime=${Math.round((Date.now() - startTime) / 1000)}s, clients=${activeClientCount()}`);
     log('Daemon: shutting down...');
-    try {
-      // Flush pending sync exports before closing storage
-      await autoExporter.flush();
-      autoExporter.destroy();
-    } catch (e) {
-      log('Daemon: auto-exporter flush error:', e);
-    }
-    // Let the in-flight RPC finish before closing storage, so a multi-query handler
-    // does not die half-way on "Storage is closing". Queued RPCs see shuttingDown and
-    // fail fast, so this waits for at most one handler; bounded in case it hangs.
-    try {
-      await Promise.race([
-        rpcMutex.runExclusive(async () => {}),
-        new Promise((r) => setTimeout(r, SHUTDOWN_DRAIN_TIMEOUT_MS)),
-      ]);
-    } catch { /* ignore */ }
+    // Drain the in-flight RPC FIRST, then flush pending sync exports, then destroy the
+    // exporter: a write handler finishing after destroy() would queue into the void and
+    // the next import would delete that chunk. Queued RPCs see shuttingDown and fail fast,
+    // so this waits for at most one handler; bounded in case it hangs.
+    await drainAndFlush(autoExporter, (fn) => rpcMutex.runExclusive(fn), SHUTDOWN_DRAIN_TIMEOUT_MS);
     try {
       await dashboard.close();
       await storage.close();

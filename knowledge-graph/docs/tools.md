@@ -154,7 +154,7 @@ Browse stored chunks with optional filters. Returns summary view with effective 
 
 **Returns**: `{ chunks[], total }`
 
-Each chunk summary: `id`, `summary`, `domain`, `category`, `importance`, `layer`, `source`, `version`, `updated_at`, `tags`, `confidence`, `effective_confidence`, `lifecycle`, `validation_count`, `access_count`, `last_validated_at`.
+Each chunk summary: `id`, `sync_id`, `issue_ref` (empty unless an issue), `summary`, `domain`, `category`, `importance`, `layer`, `source`, `version`, `updated_at`, `tags`, `confidence`, `effective_confidence`, `lifecycle`, `validation_count`, `access_count`, `last_validated_at`.
 
 Note: Unlike `knowledge_query`, `knowledge_list` does NOT filter out `lifecycle=refuted` chunks by default. Refuted chunks are included unless explicitly filtered out with `filters.lifecycle`.
 
@@ -182,7 +182,7 @@ Create a manual relationship between two knowledge chunks.
 
 ## 5. knowledge_evolve
 
-Update an existing chunk with new content. Re-embeds, bumps version, re-links. Preserves confidence and lifecycle.
+Update an existing chunk with new content. Re-embeds, bumps version, re-links. Preserves confidence and lifecycle. Refuses a bead, i.e. a chunk with a non-empty `issue_ref` (validation error naming `issue_update`; a category-`issue` chunk with no ref is ordinary knowledge and evolves normally): an issue's title and description are edited with `issue_update`, which replaces the text in place and writes no archive chunk.
 
 **Parameters**:
 

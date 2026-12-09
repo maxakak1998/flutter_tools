@@ -481,7 +481,7 @@ export async function clientMain(
 
   proxyTool(
     'knowledge_evolve',
-    'Update a knowledge chunk: re-embed, version bump, re-link.',
+    'Update a knowledge chunk: re-embed, version bump, re-link. Refuses beads (chunks with an issue_ref): edit those with issue_update.',
     {
       id: z.string().describe(CHUNK_ID_DESCRIBE),
       new_content: z.string().min(1).max(5000),
@@ -804,12 +804,14 @@ export async function clientMain(
 
   proxyTool(
     'issue_update',
-    "Change an existing issue's priority (p0-p3), status (open/in_progress/blocked), or blocked_by list. blocked_by must contain issue_refs (short IDs like 'upcozm-a3f9'), NEVER chunk UUIDs — refs stay stable across team sync. To CLOSE a done issue, use issue_close instead. Pass expected_version (from issue_show/issue_list) for optimistic concurrency — the write is rejected if someone else changed the issue first.",
+    "Change an existing issue's priority (p0-p3), status (open/in_progress/blocked), blocked_by list, title or description. Title/description edits replace the text in place (re-embedded, version raised, no archive chunk); this is the ONLY way to edit an issue's text because knowledge_evolve refuses beads. blocked_by must contain issue_refs (short IDs like 'upcozm-a3f9'), NEVER chunk UUIDs — refs stay stable across team sync. To CLOSE a done issue, use issue_close instead. Pass expected_version (from issue_show/issue_list) for optimistic concurrency — the write is rejected if someone else changed the issue first.",
     {
       issue_ref: z.string().describe('The short issue ref to update'),
       status: issueStatusEnum.optional().describe('New status (use issue_close to close)'),
       priority: issuePriorityEnum.optional().describe('New priority'),
       blocked_by: z.array(z.string()).optional().describe('Replace the blocked_by list (issue_refs)'),
+      title: z.string().min(1).max(200).optional().describe('New title (replaces the old one; the description is kept)'),
+      description: z.string().max(5000).optional().describe('New description (replaces the old one; empty string clears it)'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
     },
     'issue_update',

@@ -48,6 +48,7 @@ import {
   listSessions,
   resolveRoot,
   resolveRootDetailed,
+  repairSessions,
   swapProcPointer,
   procKey,
   appendAudit,
@@ -205,7 +206,7 @@ COMMANDS
   prime [--full]     Output skill context for hook injection (SessionStart); --full or KG_PRIME_FULL=1 = full guide
   context            Auto-query KG with user prompt (UserPromptSubmit hook)
   goal <subcommand>  Per-session north star: set|get|clear|list (bind/pre-edit are hooks)
-  session <subcommand>  Machine-wide session dictionary: list|show|set (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
+  session <subcommand>  Machine-wide session dictionary: list|show|set|repair (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
   logs               View recent daemon logs (last 100 entries)
   reset-db           Delete the database (all chunks, edges, embeddings)
   uninstall          Remove installed files, config, and MCP registration
@@ -1688,7 +1689,7 @@ async function runPrime(): Promise<void> {
       // an old session, so chaining it would make the throwaway session its root.
       if (prev && source === 'clear') {
         fillSession(prev, {}); // make sure the chain target exists (no dangling link)
-        fillSession(sessionId, { continues_id: prev });
+        fillSession(sessionId, { continues_id: rootOf(prev) }); // the ROOT, so chains stay one hop deep
       }
     } catch (e) {
       log('session-dictionary: prime registration failed (non-fatal):', e);
@@ -2148,6 +2149,7 @@ async function runGoal(): Promise<void> {
 //   kg session list [--all]             — sessions, newest first (--all incl. archived)
 //   kg session show <id>                — one record + root_id + chain
 //   kg session set <id> key=value ...   — edit fields (empty value or null deletes the field)
+//   kg session repair [--dry-run]       — point every parent_id/continues_id at its resolved root
 // ============================================================
 
 function extractText(resp: unknown): string {
@@ -2270,8 +2272,15 @@ async function runSession(): Promise<void> {
       console.log(JSON.stringify({ ...record, root_id: resolveRoot(record.id) }, null, 2));
       break;
     }
+    case 'repair': {
+      const dry = after.includes('--dry-run');
+      const changes = repairSessions(sessionsDir(), dry);
+      for (const c of changes) console.log(`${dry ? 'would set' : 'set'} ${c.id}.${c.field}: ${c.from} -> ${c.to}`);
+      console.log(`${changes.length} link(s) ${dry ? 'would be rewritten (dry run, nothing written)' : 'rewritten'} in ${sessionsDir()}`);
+      break;
+    }
     default:
-      console.error('Usage: kg session <list|show|set|audit> [options]');
+      console.error('Usage: kg session <list|show|set|repair|audit> [options]');
       process.exit(1);
   }
 }

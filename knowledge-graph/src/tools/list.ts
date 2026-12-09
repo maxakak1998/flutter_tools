@@ -36,6 +36,8 @@ export async function handleList(
   return {
     chunks: filtered.map(({ chunk: c, effectiveConfidence }) => ({
       id: c.id,
+      sync_id: c.sync_id,
+      issue_ref: c.issue_ref ?? '',
       summary: c.summary,
       domain: c.domain,
       category: c.category,

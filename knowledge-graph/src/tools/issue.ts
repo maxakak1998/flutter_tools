@@ -51,7 +51,11 @@ function refPrefix(projectName: string | undefined): string {
 
 /** List every issue chunk (uncapped by the default-50 limit). */
 async function listAllIssues(storage: IStorage): Promise<StoredChunk[]> {
-  return storage.listChunks({ category: 'issue' }, ISSUE_LIST_CAP);
+  const chunks = await storage.listChunks({ category: 'issue' }, ISSUE_LIST_CAP);
+  // A real issue always has an issue_ref. Category-'issue' chunks without one (archive
+  // ghosts from the old knowledge_evolve, or findings stored with the wrong category)
+  // are not issues: hide them from every issue tool.
+  return chunks.filter(c => !!c.issue_ref);
 }
 
 // ============================================================
@@ -290,7 +294,7 @@ export async function handleIssueCreate(
 }
 
 // ============================================================
-// issue_update — status / priority / blocked_by, with optimistic CAS
+// issue_update — status / priority / blocked_by / title / description, with optimistic CAS
 // ============================================================
 
 export async function handleIssueUpdate(
@@ -300,8 +304,11 @@ export async function handleIssueUpdate(
     status?: IssueStatus;
     priority?: IssuePriority;
     blocked_by?: string[];
+    title?: string;
+    description?: string;
     expected_version?: number;
   },
+  embedder?: Embedder,
 ): Promise<{ issue_ref: string; status: string; priority: string; blocked_by: string[]; version: number }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
@@ -318,7 +325,27 @@ export async function handleIssueUpdate(
   const nextPriority = args.priority ?? (issue.issue_priority as IssuePriority);
   const nextBlockedBy = args.blocked_by !== undefined ? args.blocked_by.filter(Boolean) : issue.blocked_by;
 
+  // Text edit: content is `title` + blank line + `description` (same shape as issue_create).
+  // Replaced in place, never archived: the sync file's git history is the history.
+  const textUpdates: Partial<StoredChunk> = {};
+  if (args.title !== undefined || args.description !== undefined) {
+    const sep = issue.content.indexOf('\n\n');
+    const oldTitle = sep === -1 ? issue.content : issue.content.slice(0, sep);
+    const oldDescription = sep === -1 ? '' : issue.content.slice(sep + 2);
+    const title = args.title !== undefined ? args.title.trim() : oldTitle;
+    if (!title) throw new Error('title must not be empty');
+    const description = args.description !== undefined ? args.description.trim() : oldDescription;
+    const content = description ? `${title}\n\n${description}` : title;
+    if (content !== issue.content) {
+      if (!embedder) throw new Error('issue_update with title/description requires an embedder');
+      textUpdates.content = content;
+      textUpdates.summary = title.slice(0, 200);
+      textUpdates.embedding = await embedder.embed(content);
+    }
+  }
+
   await storage.updateChunk(issue.id, {
+    ...textUpdates,
     issue_status: nextStatus,
     issue_priority: nextPriority,
     blocked_by: nextBlockedBy,

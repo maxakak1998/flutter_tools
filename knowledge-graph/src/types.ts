@@ -266,6 +266,8 @@ export interface DeleteResult {
 export interface ListResult {
   chunks: Array<{
     id: string;
+    sync_id: string;
+    issue_ref: string;
     summary: string;
     domain: string;
     category: string;

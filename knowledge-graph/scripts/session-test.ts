@@ -39,6 +39,7 @@ import {
   cliSessionId,
   sessionFilePath,
   MAX_ROOT_HOPS,
+  repairSessions,
   AUDIT_LINE_MAX_BYTES,
 } from '../src/session-store.js';
 import { readGoal } from '../src/goal-store.js';
@@ -135,9 +136,10 @@ function partA(): void {
   assert(dang.dangling && dang.root === 'D', 'dangling reference: current node is root');
 
   // hop limit
-  for (let i = 0; i < 30; i++) writeSession({ id: `H${i}`, ...(i < 29 ? { parent_id: `H${i + 1}` } : {}) }, dir);
+  const N = MAX_ROOT_HOPS + 30;
+  for (let i = 0; i < N; i++) writeSession({ id: `H${i}`, ...(i < N - 1 ? { parent_id: `H${i + 1}` } : {}) }, dir);
   const hops = resolveRootDetailed('H0', dir);
-  assert(hops.chain.length <= MAX_ROOT_HOPS + 1 && hops.root !== 'H29', `hop limit caps the walk (chain=${hops.chain.length})`);
+  assert(hops.chain.length <= MAX_ROOT_HOPS + 1 && hops.root !== `H${N - 1}`, `hop limit caps the walk (chain=${hops.chain.length})`);
 
   // root_id is never stored
   assert(!('root_id' in (readSession('P2', dir) ?? {})), 'root_id is computed, never stored');
@@ -147,6 +149,31 @@ function partA(): void {
   writeSession({ id: 'L-new', last_seen: '2026-06-01T00:00:00.000Z' }, dir);
   const ids = listSessions(dir).map((r) => r.id);
   assert(ids.indexOf('L-new') < ids.indexOf('L-old') && ids.includes('C'), 'listSessions sorts newest last_seen first');
+
+  // deep /clear chain: every member resolves to the same true root (was capped at 16 hops)
+  const deep = tmp('kg-sess-deep-');
+  writeSession({ id: 'D0' }, deep);
+  for (let i = 1; i <= 40; i++) writeSession({ id: `D${i}`, continues_id: `D${i - 1}` }, deep);
+  let allRoot = true;
+  for (let i = 0; i <= 40; i++) if (resolveRoot(`D${i}`, deep) !== 'D0') allRoot = false;
+  assert(allRoot, 'a chain of 40 /clear successors resolves every member to the same root');
+
+  // repairSessions: dry-run changes nothing, real run flattens, cycles are left alone
+  writeSession({ id: 'CY1', continues_id: 'CY2' }, deep);
+  writeSession({ id: 'CY2', continues_id: 'CY1' }, deep);
+  writeSession({ id: 'P1', parent_id: 'D40', note: 'keep' }, deep);
+  const snap = () => JSON.stringify(listSessions(deep).map((r) => r).sort((x, y) => x.id.localeCompare(y.id)));
+  const beforeSnap = snap();
+  const dry = repairSessions(deep, true);
+  assert(dry.length === 40 && snap() === beforeSnap, 'repair dry-run reports changes (D2..D40 + P1) but writes nothing');
+  const real = repairSessions(deep, false);
+  assert(real.length === dry.length, 'repair applies exactly what dry-run reported');
+  assert(readSession('D40', deep)?.continues_id === 'D0' && readSession('D2', deep)?.continues_id === 'D0', 'repair points continues_id at the root');
+  assert(readSession('P1', deep)?.parent_id === 'D0' && readSession('P1', deep)?.note === 'keep', 'repair flattens parent_id and keeps other fields');
+  assert(readSession('CY1', deep)?.continues_id === 'CY2' && readSession('CY2', deep)?.continues_id === 'CY1', 'repair leaves cyclic records untouched');
+  assert(resolveRoot('CY1', deep) !== '' && resolveRootDetailed('CY1', deep).cycle === true, 'cycle is still detected');
+  assert(repairSessions(deep, false).length === 0, 'repair is idempotent');
+  rmSync(deep, { recursive: true, force: true });
 
   // last_seen throttle (<= 1 write / 60s)
   writeSession({ id: 'T' }, dir);
@@ -300,6 +327,21 @@ function partB(): void {
   assert(readSession('MAN-S', sdir)?.continues_id === 'manual-target', 'prime never overwrites a manually set continues_id');
   run(['prime'], JSON.stringify({ source: 'compact', session_id: 'MAN-S' }));
   assert(readSession('MAN-S', sdir)?.continues_id === 'manual-target', 'prime compact (same id) changes nothing');
+
+  // 20 consecutive /clear in one process: chains stay one hop deep, all pointing at the root
+  run(['prime'], JSON.stringify({ source: 'startup', session_id: 'CH-0' }));
+  for (let i = 1; i <= 20; i++) run(['prime'], JSON.stringify({ source: 'clear', session_id: `CH-${i}` }));
+  assert(readSession('CH-20', sdir)?.continues_id === 'CH-0' && readSession('CH-7', sdir)?.continues_id === 'CH-0', 'every /clear stores the ROOT as continues_id, not the previous id');
+  assert(resolveRootDetailed('CH-20', sdir).chain.length === 2, '/clear chains stay one hop deep');
+
+  // kg session repair: dry-run changes nothing, real run flattens
+  for (let i = 1; i <= 20; i++) run(['session', 'set', `DP-${i}`, `continues_id=DP-${i - 1}`]);
+  run(['session', 'set', 'DP-0', 'name=root']);
+  const dpBefore = readFileSync(join(sdir, 'DP-20.json'), 'utf-8');
+  r = run(['session', 'repair', '--dry-run']);
+  assert(r.code === 0 && r.out.includes('DP-20') && readFileSync(join(sdir, 'DP-20.json'), 'utf-8') === dpBefore, 'kg session repair --dry-run prints changes and writes nothing');
+  r = run(['session', 'repair']);
+  assert(r.code === 0 && readSession('DP-20', sdir)?.continues_id === 'DP-0', 'kg session repair flattens deep chains');
 
   // strict identity — hooks without session_id: stderr error + exit 1 (non-blocking, visible)
   for (const [args, name] of [
