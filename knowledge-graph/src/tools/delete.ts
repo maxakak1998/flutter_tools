@@ -1,5 +1,6 @@
 import { IStorage } from '../storage/interface.js';
 import { DeleteResult, log } from '../types.js';
+import { assertStepWritable } from './step-ref.js';
 import { gcOrphanBytesForRefs } from '../sync/attachment-sync.js';
 
 const GUARDED_LIFECYCLES = new Set(['validated', 'promoted', 'canonical']);
@@ -14,6 +15,7 @@ export async function handleDelete(
   if (!chunk) {
     throw new Error(`Chunk not found: ${id}`);
   }
+  assertStepWritable(chunk);
 
   // Lifecycle guard: validated/promoted/canonical chunks require a reason
   if (GUARDED_LIFECYCLES.has(chunk.lifecycle) && !reason) {

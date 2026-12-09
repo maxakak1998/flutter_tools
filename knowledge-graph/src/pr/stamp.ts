@@ -10,13 +10,14 @@ import { readBead } from './bead.js';
 import { writePacket, type Opened } from './packet-store.js';
 
 export interface ProvenanceEntry {
-  producer: 'session' | 'person';
+  producer: 'session' | 'person' | 'runner';
   runner: string;
   model: string;
-  model_source: 'transcript' | 'self-reported' | 'none';
+  model_source: 'transcript' | 'self-reported' | 'runner' | 'none';
   session_id: string;
   at: string;
   sha256: string;
+  launcher?: string; // only when a runner wrote the file (spec 5.2)
 }
 
 export class StampError extends Error {}

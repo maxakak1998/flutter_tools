@@ -95,6 +95,14 @@
      "label": "Epic goal",
      "message": "async",
      "trigger": "a person runs kg pr approve, or an agent runs kg pr new on an approved bead"
+    },
+    {
+     "n": 54,
+     "from": "M10",
+     "to": "M09",
+     "label": "local verdict",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr validate"
     }
    ]
   }

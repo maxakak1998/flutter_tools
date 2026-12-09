@@ -37,7 +37,7 @@ diagrams:
   - dir: structure/04-components-daemon/03-sync-and-browse
     source_sha256: a657f1b3b7e27bccff5359a20052bd2b9a79a2796aa14f06f40b798eee401436
   - dir: structure/05-components-hook-cli/01-all
-    source_sha256: 3de07f5a6f4149c53dab6bd57a2c2bff2a2d11a6301799e868fac2873172c790
+    source_sha256: 073d2fa1e510f52dd475858862f1c4b86d7e363942e59777eb1cf8b6dd8dd4ec
   - dir: sequence/02-stage-0
     source_sha256: 74d7cbd1d30327da8492523690df228481166ef4d3e835f6906540a6e97ed820
   - dir: sequence/03-stage-1
@@ -51,4 +51,4 @@ diagrams:
   - dir: sequence/07-stage-5
     source_sha256: de3145396b3c351d605e718247fcb366420765f658ca751bcdbfb1b1db4ae126
   - dir: sequence/08-stage-6
-    source_sha256: c90b7edc1cd67bdb6df54b70c05d08457561908c2dcfb59e5e7cd7ec2d66336b
+    source_sha256: cfc37768e1daa70e1e245343a70aa6b92795d9020507d8d90e7f8834aca4110d

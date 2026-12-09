@@ -1,5 +1,6 @@
 import { IStorage } from '../storage/interface.js';
 import { ListFilters, ListResult, StoredChunk } from '../types.js';
+import { isStepBead } from './step-ref.js';
 import { computeDecay } from '../engine/confidence.js';
 
 export async function handleList(
@@ -17,9 +18,11 @@ export async function handleList(
 
   // Exclude operational/entity-index layers by default (cross-layer isolation)
   const isExplicitLayer = storageFilters.layer === 'operational' || storageFilters.layer === 'entity-index';
-  const layerFiltered = isExplicitLayer
+  const layerFiltered = (isExplicitLayer
     ? chunks
-    : chunks.filter((c: StoredChunk) => c.layer !== 'operational' && c.layer !== 'entity-index');
+    : chunks.filter((c: StoredChunk) => c.layer !== 'operational' && c.layer !== 'entity-index'))
+    // step beads (hidden projection of TODO.md) show only when asked for by category=issue
+    .filter((c: StoredChunk) => storageFilters.category === 'issue' || !isStepBead(c));
 
   // Compute effective confidence (with temporal decay) and filter
   const enriched = layerFiltered.map((c: StoredChunk) => {

@@ -18,6 +18,7 @@ responsibilities:
     - "Merge a cross-session task board"
     - "Find related beads by git history, meaning and stored links"
     - "Record bead links: agents propose, a person confirms"
+    - "Keep step beads, a hidden projection of a packet's TODO"
   does_not:
     - "Sync working state to teammates; it is local only"
     - "Rank or search chunks; the search engine does"
@@ -25,6 +26,8 @@ responsibilities:
 icon: null
 owns:
   - "src/tools/issue.ts"
+  - "src/tools/step-ref.ts"
+  - "src/tools/issue-steps.ts"
   - "src/tools/state-checkpoint.ts"
   - "src/tools/state-compact.ts"
   - "src/tools/state-context.ts"
@@ -58,4 +61,4 @@ diagrams:
     entities:
       - {id: issue, from: "examples/issue.schema.yaml#issue"}
       - {id: task, from: "examples/issue.schema.yaml#task"}
-    source_sha256: 866d981c197a8f8de1fc3715aa19fbfe086bf069227c40c6c10da9df43b8c4c8
+    source_sha256: 4228cc1fe51e351872efbe15b06375aef7f615d0af1b1a66da48ee4fb1dffdd8

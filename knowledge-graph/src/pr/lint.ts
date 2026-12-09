@@ -465,7 +465,7 @@ function rulesE(ctx: Ctx): void {
 }
 
 /** Every rule function, in output order. Tasks C7-C10 add theirs here. */
-/** B5 (links 6.1): every non-merge commit in <merge base>..HEAD names the bead in a Refs: trailer. Both modes. */
+/** B5 (links 6.1): every non-merge commit in <merge base>..HEAD names the bead, or one of its step beads (<ref>/<packet>/<T-id>, decision 6c0e065f), in a Refs: trailer. Both modes. */
 function ruleB5(ctx: Ctx): void {
   const { o } = ctx;
   if (getSetting(o.settings, 'pr.gate.require_bead_ref') === false) return;
@@ -477,7 +477,7 @@ function ruleB5(ctx: Ctx): void {
   for (const rec of r.stdout.split('\x1e')) {
     const [sha, refs = ''] = rec.trim().split('\x1f');
     if (!sha) continue;
-    if (!refs.split(/[\s,]+/).some(w => w.replace(/[.,;:!?]+$/, '') === ref)) ctx.v.push({ rule: 'B5', file: `commit ${sha}`, reason: `no Refs: trailer names ${ref}`, fix });
+    if (!refs.split(/[\s,]+/).map(w => w.replace(/[.,;:!?]+$/, '')).some(w => w === ref || w.startsWith(`${ref}/`))) ctx.v.push({ rule: 'B5', file: `commit ${sha}`, reason: `no Refs: trailer names ${ref}`, fix });
   }
 }
 

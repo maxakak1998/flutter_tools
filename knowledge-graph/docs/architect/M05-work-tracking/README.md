@@ -21,6 +21,7 @@ Does:
 - Merge a cross-session task board
 - Find related beads by git history, meaning and stored links
 - Record bead links: agents propose, a person confirms
+- Keep step beads, a hidden projection of a packet's TODO
 
 Does not:
 
@@ -31,6 +32,8 @@ Does not:
 ## Owns
 
 - `src/tools/issue.ts`
+- `src/tools/step-ref.ts`
+- `src/tools/issue-steps.ts`
 - `src/tools/state-checkpoint.ts`
 - `src/tools/state-compact.ts`
 - `src/tools/state-context.ts`
@@ -71,6 +74,7 @@ Does not:
 |---|---|---|---|
 | [D001](decisions/D001-decisions-live-in-chunks-state-stays-local.yaml) | Decisions live in chunks, state stays local | PROPOSED |  |
 | [D002](decisions/D002-links-are-derived-from-git-only-a-person-s-judgment-is-stored.yaml) | Links are derived from git; only a person's judgment is stored | DECIDED |  |
+| [D003](decisions/D003-step-beads-are-a-projection.yaml) | Step beads are a projection | DECIDED |  |
 
 ## Diagrams
 

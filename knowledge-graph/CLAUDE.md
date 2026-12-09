@@ -117,7 +117,15 @@ npx tsx scripts/project-root-test.ts
 # PR flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
 # scratch git repos in temp folders, no daemon, no Ollama. pr-lint, pr-evidence, pr-change-table take minutes.
 for t in pr-cli pr-diff-hash pr-settings pr-bead pr-modules pr-templates pr-parse pr-no-literal \
-         pr-packet pr-evidence pr-lint pr-change-table pr-gate pr-hook pr-stamp pr-export pr-setup pr-prime; do npx tsx scripts/$t-test.ts; done
+         pr-packet pr-evidence pr-lint pr-change-table pr-gate pr-hook pr-stamp pr-export pr-setup pr-prime \
+         pr-steps pr-runner pr-verdict pr-validate; do npx tsx scripts/$t-test.ts; done
+
+# Step beads (decision 6c0e065f, sub-project 4 part 0): ref form, placeholder embedding, sync plan (A, pure);
+# issue_steps_sync (B), hidden from issue_list/ready/stale + listed by issue_show + closed with the Epic (C),
+# import without embedding or relink (D). Temp KuzuDB, fake embedder, no Ollama, no daemon.
+npx tsx scripts/step-beads-test.ts
+# A step names its Epic: B5 and the links code kind / bead files fold a step into its Epic. Scratch repos.
+npx tsx scripts/step-links-test.ts
 
 # Bead as Epic, server side: issue_approval column, its sync file, issue_create source, the 20,000 cap,
 # MAX_EMBED_CHARS, issue_approve. Temp KuzuDB, fake embedder, no Ollama, no daemon.
@@ -141,7 +149,7 @@ npx tsx scripts/goal-epic-test.ts
 | `init [--force]` | Initialize `.knowledge-graph/` in current directory |
 | `serve-standalone` | Start daemon + dashboard without MCP (standalone browsing mode) |
 | `setup` | Write default config + print MCP registration instructions |
-| `doctor` | Check dependencies (Ollama, DB, Node, daemon, port) |
+| `doctor` | Check dependencies (Ollama, DB, Node, daemon, port); also the PR-flow launchers (`Launcher <runner>`, a missing one is a warning with its fix line), runners (`Runner <name>`), the F rules (F1-F4) and every setting whose layer is not the built-in default |
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall` | Remove installed files, config, and MCP registration |
 | `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). Default injects a short rules block (~1K chars total); `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K). Also prints `Commits on this branch end with: Refs: <ref>` when the session has a `current_issue`; with an anchor and no goal it prints the ready goal_set call, with a goal for another bead the mismatch line, and the Refs line only while the anchored bead is open (sync folder). With a `pr` section it also adds the PR packet block (rule, branch, one line per slot); with no anchored bead the packet's bead gives the `Refs:` line. With an anchored or packet bead it also prints `Files of <ref>: ...` (W2, from the commits whose `Refs:` names it, under `links.git_timeout_ms`) and `Full list: kg links <ref>`. |
@@ -150,7 +158,7 @@ npx tsx scripts/goal-epic-test.ts
 | `links confirm <ref> <other> --relation fixes\|fixed_by\|related\|rejected [--by NAME] [--note TEXT] [--session ID]` | A person's link between two beads, terminal only (refused without a TTY), through a running daemon (`issue_relate`) |
 | `session` | Machine-wide session dictionary: `list [--all]`/`show <id>`/`set <id> key=value...` (manual) + `audit` (PostToolUse hook) |
 | `goal` | Per-session north star: `set`/`get`/`clear`/`list` (manual) + `bind`/`pre-edit`/`on-close`/`on-anchor` (hooks); `clear` archives |
-| `pr <sub>` | Daemon-less PR-flow family (`src/pr/`, dispatched before the global argument parser): `setup [--check]`, `remove [--purge]`, `templates init\|check\|show`, `epic check <ref> \| --file F`, `approve <ref> [--by NAME] [--session ID]` (terminal only, through a running daemon), `new <slug> --bead REF` (`approve` and `new` write the session goal from an approved Epic, origin `epic`), `status`, `lint [--complete] [--packet ID] [--json]`, `gate [--packet ID \| --branch B] [--hook] [--json]`, `stamp <SLOT>`, `rebind --branch B` (run as `kg pr rebind --branch B`: moves a packet to a renamed branch), `export [--url URL] [--out DIR] [--draft]` (a ready export records the hand-over row in the session state, `state_set_context`, through a running daemon, else prints the call), `diff-hash`, `evidence run\|manual\|claim\|sync`, `modules`. Exit 0 ok, 1 rule violations, 2 usage / not adopted, 3 needs review, 4 template or tool failure. Nothing calls a git host, a model or the network |
+| `pr <sub>` | Daemon-less PR-flow family (`src/pr/`, dispatched before the global argument parser): `setup [--check]`, `remove [--purge]`, `templates init\|check\|show`, `epic check <ref> \| --file F`, `approve <ref> [--by NAME] [--session ID]` (terminal only, through a running daemon), `new <slug> --bead REF` (`approve` and `new` write the session goal from an approved Epic, origin `epic`), `status`, `lint [--complete] [--packet ID] [--json]`, `gate [--packet ID \| --branch B] [--hook] [--json]`, `stamp <SLOT>`, `rebind --branch B` (run as `kg pr rebind --branch B`: moves a packet to a renamed branch), `export [--url URL] [--out DIR] [--draft]` (a ready export records the hand-over row in the session state, `state_set_context`, through a running daemon, else prints the call), `diff-hash`, `evidence run\|manual\|claim\|sync`, `modules`, `validate [--packet ID] [--runner NAME] [--base REF] [--print-prompt FILE]` (runs the validation prompt through the runner, started by the per-machine launcher; writes `VALIDATION.md` and `verdict.json`; `--packet-dir` is deferred), `todo sync [--packet ID] [--session ID]` (projects TODO.md into step beads through a running daemon; `lint` and `evidence sync` also run it, stderr only), `abandon [--packet ID] --reason TEXT [--session ID]` (drops the packet's steps, moves the folder to `state/pr-abandoned/`). Exit 0 ok, 1 rule violations, 2 usage / not adopted, 3 needs review, 4 template or tool failure. Nothing calls a git host, a model or the network |
 | `settings show [--json]` | Layered settings (default, user, shared, local, `KG_SETTINGS`, flag) with the layer of each key; `set` / `unset` are deferred |
 | `setup-hooks` | Install KG enforcement hooks into current project (requires `jq`) |
 | `remove-hooks` | Remove KG enforcement hooks from current project (requires `jq`) |
@@ -921,14 +929,18 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `scripts/init-gitignore-test.ts` | `kg init` .gitignore entries: project at a repo root, in a subfolder of a repo, under a submodule (`.git` file); idempotent. Pure (temp folders + `git`), `npx tsx scripts/init-gitignore-test.ts` |
 | `scripts/project-root-test.ts` | One project rule: `discoverProject` walk-up and `.git` stop, `kg init` nested check, `kg_find_dir` (kg-lib.sh) parity with the built `discoverProject`, CLI from a subfolder (Part B/C need `npm run build`) |
 | `src/pr/cli.ts` | `kg pr` / `kg settings` argument parsing and dispatch; the only `src/pr` file that prints |
-| `src/pr/config.ts`, `src/pr/settings.ts`, `src/pr/setup.ts` | Setting defaults and key policies; layered settings with F1-F3; `kg pr setup` (settings, ignore line, skill copy), `setup --check`, `kg pr remove [--purge]` |
+| `src/pr/config.ts`, `src/pr/settings.ts`, `src/pr/setup.ts` | Setting defaults and key policies; layered settings with F1-F4 (F4: a `ccs` launcher for the codex or gemini family); `kg pr setup` (settings, ignore line, skill copy), `setup --check` (also launchers and runners), `kg pr remove [--purge]` |
 | `src/pr/diff-hash.ts`, `src/pr/modules.ts`, `src/pr/bead.ts` | Canonical JSON, diff hash and dirty check; architecture-module map and the one glob matcher; bead read (daemon when healthy, else sync folder) with its approval, approve through the daemon, wait for the sync file |
-| `src/pr/templates.ts`, `src/pr/roles-parse.ts`, `src/pr/render.ts` | Template set loader, checks T1-T5, T8, K1 lookup, roles hash; text-to-items parser; skeleton and row rendering |
+| `src/pr/templates.ts`, `src/pr/roles-parse.ts`, `src/pr/render.ts` | Template set loader, checks T1-T5, T7 (prompt slots used = declared), T8, K1 lookup, roles hash; text-to-items parser; skeleton and row rendering |
 | `src/pr/packet-store.ts`, `src/pr/evidence.ts` | Packet folder under `state/pr/<id>/`, lookup, `openPacket` (K2) and the parsed model; run ledger, manual checks, claims, row statuses, `evidence sync` |
 | `src/pr/lint.ts`, `src/pr/status.ts` | The deterministic linter (K2, P, I, C, B (B2 approved, B5 `Refs:` trailers), G, X, E rules, T6), `kg pr epic check`, `kg pr status` (prime block, approve line) |
 | `src/pr/gate.ts` | The local completeness gate `kg pr gate`: S0, S1, V1-V3, the packet hash, the hook decision S2/S3 and the bypass |
 | `src/pr/gate-hook.ts`, `src/pr/hook-commands.ts` | Neutral shell-command splitter (segments, env words, heredocs); the PR trigger words: recognise a change being opened, made ready or pushed |
-| `src/pr/stamp.ts` | `kg pr stamp`: provenance of a slot's file, "edited since stamped" (P4) |
+| `src/pr/stamp.ts` | `kg pr stamp`: provenance of a slot's file, "edited since stamped" (P4); also the provenance of a validation |
+| `src/tools/step-ref.ts`, `src/tools/issue-steps.ts` | Step beads (decision 6c0e065f): pure ref form `<epic>/<packet>/<T-id>`, tags `pr-step` / `pr-step-dropped`, placeholder embedding (SHA-256 chain, no model call) and sync plan; the daemon method `issue_steps_sync` (daemon `/rpc` only, never an MCP tool, so "MCP tools exposed" stays 47). `issue_list` / `issue_ready` hide steps unless `include_steps`, `issue_show` lists them (`steps`), `issue_close` closes leftovers (`closed_steps`), meaning hints skip them, the import gives a step its placeholder vector and never relinks it |
+| `src/pr/steps.ts` | `kg pr todo sync` / `kg pr abandon`: TODO.md to step specs, the call to `issue_steps_sync` (never starts a daemon), packet abandon |
+| `src/pr/runner.ts`, `src/pr/verdict.ts`, `src/pr/validate.ts` | The runner seam (built-in `claude` runner, per-machine launcher, the only place that starts a process from runner settings), the Validation parser and status tightening, `kg pr validate` (prompt assembly, retry, timeout, `VALIDATION.md` + `verdict.json`) |
+| `scripts/fixtures/fake-runner.mjs`, `scripts/fixtures/validation-answer.ts` | A fake runner program (answers from `FAKE_RUNNER_ANSWERS`) and a well-formed Validation answer for the runner / validate tests |
 | `src/pr/export.ts` | `kg pr export`: the hand-over folder, one file per slot, the Epic file with its footer; the W4 hand-over row (`state_set_context`) |
 | `src/pr/epic-goal.ts` | W3: the session goal written from an approved Epic (roles acceptance_criteria and out_of_scope), root only, origin epic |
 | `scripts/goal-epic-test.ts` | W3: decideEpicGoal, epicGoalInput / applyEpicGoal, kg pr new and kg prime, runApprove (temp daemon) |

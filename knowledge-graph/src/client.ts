@@ -882,11 +882,12 @@ export async function clientMain(
 
   proxyTool(
     'issue_list',
-    "List issues (each: issue_ref, title, status, priority, blocked_by, version, updated_at), sorted by priority (p0 first). Closed issues are hidden unless include_closed is true. Answers 'what issues are open / what's the backlog'. For only the unblocked ones, use issue_ready instead.",
+    "List issues (each: issue_ref, title, status, priority, blocked_by, version, updated_at), sorted by priority (p0 first). Closed issues are hidden unless include_closed is true. Answers 'what issues are open / what's the backlog'. For only the unblocked ones, use issue_ready instead. Step beads are hidden unless include_steps is true; issue_show on the Epic lists them.",
     {
       status: issueStatusEnum.optional().describe('Filter to one status'),
       priority: issuePriorityEnum.optional().describe('Filter to one priority'),
       include_closed: z.boolean().optional().describe('Include closed issues (default false)'),
+      include_steps: z.boolean().optional().describe('Also list step beads (tag pr-step: the TODO items of an Epic packet, written by kg pr todo sync); default false'),
     },
     'issue_list',
   );
@@ -973,6 +974,7 @@ export async function clientMain(
     "List ready-to-work issues: open/in_progress issues whose every blocker is closed (like `bd ready`). Priority-sorted (p0 first). Answers 'what can I pick up next that isn't blocked'.",
     {
       priority: issuePriorityEnum.optional().describe('Filter to one priority'),
+      include_steps: z.boolean().optional().describe('Also list step beads (tag pr-step: the TODO items of an Epic packet, written by kg pr todo sync); default false'),
     },
     'issue_ready',
   );

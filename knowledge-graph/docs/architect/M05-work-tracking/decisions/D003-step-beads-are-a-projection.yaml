@@ -1,0 +1,15 @@
+id: D003
+title: "Step beads are a projection"
+status: DECIDED
+date: "2026-12-10"
+decided_by: "agent in automated mode (KG decision 6c0e065f)"
+global_ref: null
+context: "Decision 6c0e065f: TODO items as beads for a team's ready queue, while TODO.md stays the one linted source."
+options:
+  - {id: A, summary: "Beads written by agents", pros: ["no projection code"], cons: ["two sources of truth that drift", "noise in the backlog"]}
+  - {id: B, summary: "A one-way projection written only by issue_steps_sync", pros: ["TODO.md stays the source", "derived data cannot drift"], cons: ["a placeholder embedding is needed"]}
+chosen: B
+consequences: ["hidden by default, listed on the Epic", "placeholder embedding: no model call, no auto-link", "the Epic's blocked_by names its steps without a version raise"]
+evidence: ["scripts/step-beads-test.ts", "scripts/pr-steps-test.ts"]
+supersedes: null
+superseded_by: null

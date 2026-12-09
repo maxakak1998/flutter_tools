@@ -187,7 +187,10 @@ function checkWords(file: string, what: string, words: Record<string, string> | 
   if (new Set(vals).size !== vals.length) push('T5', file, `${what} has a word used twice`);
 }
 
-/** T2-T5 and T8 (spec 6.6). T6 is added by task C6. */
+/** The slots buildPrompt (validate.ts) fills; a declared slot outside this list would reach the runner as raw {{text}} (T7). */
+export const FILLED_SLOTS: readonly string[] = ['branch', 'repo'];
+
+/** T2-T5, T7 and T8 (spec 6.6); T6 is fullTemplateCheck's (lint.ts). */
 export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[]>): { problems: TemplateProblem[]; info: string[] } {
   const problems: TemplateProblem[] = [];
   const push = (rule: string, file: string, reason: string) => problems.push({ rule, file, reason });
@@ -249,6 +252,15 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
   const files = new Set(set.set.files);
   for (const [mode, list] of Object.entries(set.set.modes)) for (const f of list) if (!files.has(f)) push('T4', 'set.json', `mode "${mode}" names ${f}, which is not a file of the set`);
   if (!files.has(set.set.bead)) push('T4', 'set.json', `bead names ${set.set.bead}, which is not a file of the set`);
+
+  // T7 (spec 6.6; sub-project 4, where a step prompt is first read)
+  for (const name of Object.values(set.set.step_prompts)) {
+    const declared = Object.values(set.roles[name]?.slots ?? {});
+    const used = new Set((set.texts[name] ?? '').match(/\{\{[^{}]*\}\}/g) ?? []);
+    for (const tok of used) if (!declared.includes(tok)) push('T7', `${name}.md`, `slot ${tok} is used but not declared`);
+    for (const tok of declared) if (!used.has(tok)) push('T7', `${name}.md`, `slot ${tok} is declared but absent`);
+    for (const [slot, tok] of Object.entries(set.roles[name]?.slots ?? {})) if (!FILLED_SLOTS.includes(slot)) push('T7', `${name}.md`, `slot ${tok} is declared but the validator never fills it`);
+  }
 
   const evidenceFile = declaredRoles.get('evidence_table');
   const t8 = (source: string, m: Record<string, string[]>) => {

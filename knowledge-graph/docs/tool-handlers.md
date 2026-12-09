@@ -202,6 +202,14 @@ Note: The "cannot promote refuted" guard checks confidence (< 0.2), not lifecycl
 
 ---
 
+## issue_steps_sync (`issue-steps.ts`, daemon method only)
+
+`handleIssueStepsSync(storage, {epic_ref, packet_id, steps})` (decision 6c0e065f): `checkStepRequest` refuses a bad Epic ref, packet id, step id or a duplicate (`Cannot sync step beads: ...`); an unknown Epic is `Issue not found`, a step ref as Epic is refused. `planStepSync` (pure, `step-ref.ts`) decides: a step is created only while the Epic's approval is valid; existing steps are still ticked (closed), reopened and dropped (closed + tag `pr-step-dropped`); phase n is blocked_by every step of the highest phase below it; a closed Epic is not synced. The Epic's `blocked_by` names its steps without raising its `version`. A created step is an issue chunk tagged `pr-step`, ref `<epic>/<packet>/<T-id>`, source `todo:<packet>`, with a placeholder embedding (`placeholderEmbedding`): no embedder call, no dedup, no backward scan, no auto-link. The result lists `created`, `updated`, `skipped` and `changed_ids`; the daemon route queues their exports. `/rpc` only (`kg pr todo sync`), never an MCP tool.
+
+`handleIssueClose` also closes the Epic's open steps (`closed_steps`, plus internal `closed_step_ids` the daemon uses for the export queue and strips from the answer); `handleIssueList` / `handleIssueReady` take `include_steps`; `handleIssueShow` returns `steps`; `handleIssueStale` and `beadHintsFromHits` skip steps.
+
+---
+
 ## issue_approve (`issue.ts`, daemon method only)
 
 `handleIssueApprove(storage, {issue_ref, by, expected_version?})`: finds the bead (`not found` otherwise), refuses a stale `expected_version` (`Version conflict`) and an empty `by` (`issue_approve requires by`), then writes `issue_approval` = JSON `{by, at, content_sha256}` where the hash is the SHA-256 of the current content. It does not raise `version`. The daemon route (`case 'issue_approve'`) queues the chunk export so the approval syncs. It is reachable over `/rpc` only (`kg pr approve`), never as an MCP tool. `approvalView(chunk)` (used by `toIssueSummary`, so by `issue_show` and `issue_list`) returns the approval plus `valid`, true only while the stored hash equals the hash of the current content: any edit of the description voids it with no call that clears it.

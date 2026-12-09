@@ -506,6 +506,8 @@ Propose a link: `{issue_ref, other_ref, relation, note?}`, `relation` one of `fi
 
 `issue_create` returns `related_beads` (earlier beads that read alike, meaning hints only, never linked) and a `next_step` sentence naming `issue_relate` and `kg links confirm`. `issue_show` returns `files` (W2: the files of the commits whose `Refs:` trailer names the bead, with commit counts; empty outside a git repository, `missing` says why). `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer.
 
+Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are the TODO items of an approved Epic's packet, written only by `kg pr todo sync` through the daemon method `issue_steps_sync` (`/rpc` only, not an MCP tool: the tool count stays 47). `issue_list` and `issue_ready` take `include_steps` (default false: steps are hidden); `issue_stale` and the meaning hints of `issue_create` / `issue_related` never show them; `issue_show` on the Epic returns `steps` (`issue_ref`, `title`, `status`, `blocked_by`, `dropped`); `issue_close` on the Epic closes its open steps and returns their refs as `closed_steps`.
+
 ## Typical Workflows
 
 ### Search and explore

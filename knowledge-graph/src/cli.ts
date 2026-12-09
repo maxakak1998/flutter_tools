@@ -28,6 +28,8 @@ import {
 } from './config.js';
 import { log } from './types.js';
 import { runPrCli } from './pr/cli.js';
+import { loadSettings as loadPrSettings, SettingsError as PrSettingsError } from './pr/settings.js';
+import { launcherReport } from './pr/runner.js';
 import { runLinksCli } from './links/cli.js';
 import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
 import { beadFiles } from './links/related.js';
@@ -615,6 +617,19 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   } else {
     const missing = expectedSkills.filter((s) => !foundSkills.includes(s));
     checks.push({ name: 'Skills', status: 'warn', detail: `${foundSkills.length}/${expectedSkills.length} — missing: ${missing.join(', ')}. Run: kg setup-skills` });
+  }
+
+  // 6e. Settings and launchers (PR spec 4.1, 5.2): the F lines, the settings not at their built-in default with
+  // their layer, each launcher and whether its program is on PATH, and each step's runner in an adopted project.
+  try {
+    const ps = loadPrSettings({ projectRoot: project?.projectDir ?? null });
+    for (const f of ps.findings) checks.push({ name: `Settings ${f.rule}`, status: f.fatal ? 'fail' : 'warn', detail: f.message });
+    const own = Object.keys(ps.layerOf).filter(k => ps.layerOf[k] !== 'default').sort();
+    const defaults = Object.keys(ps.layerOf).length - own.length;
+    checks.push({ name: 'Settings', status: 'ok', detail: `${own.map(k => `${k} (${ps.layerOf[k]})`).join(', ') || 'none set'}; ${defaults} at their built-in default (kg settings show lists every key)` });
+    for (const l of launcherReport(ps, { adopted: ps.adopted, cwd: root })) checks.push({ name: l.name, status: l.ok ? 'ok' : 'warn', detail: l.detail });
+  } catch (e) {
+    checks.push({ name: 'Settings', status: 'fail', detail: e instanceof PrSettingsError ? e.message : `could not be read: ${(e as Error).message}` });
   }
 
   // 7. Log file

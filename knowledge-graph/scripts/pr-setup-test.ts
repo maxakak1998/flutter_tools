@@ -27,6 +27,7 @@ const home = join(repo.tmp, 'home');
 const skillSrc = join(home, '.knowledge-graph', 'skills', 'kg-pr-flow', 'SKILL.md');
 mkdirSync(join(home, '.knowledge-graph', 'skills', 'kg-pr-flow'), { recursive: true });
 writeFileSync(skillSrc, '---\nname: kg-pr-flow\ndescription: test copy\n---\nWrite the packet.\n');
+writeFileSync(join(home, '.knowledge-graph', 'knowledge.json'), JSON.stringify({ agents: { launchers: { claude: ['node'] } } }));
 const env = { ...process.env, ...GIT_ENV, HOME: home, KG_SETTINGS: '', CLAUDE_CODE_SESSION_ID: '', CLAUDE_PROJECT_DIR: '' };
 const kg = (args: string[]) => {
   const r = spawnSync(TSX, [CLI, ...args], { cwd: root, env, encoding: 'utf-8' });
@@ -59,7 +60,7 @@ try {
   c = check();
   assert(c.status === 0 && c.fails.length === 0, '--check passes after setup and setup-hooks', c.out);
   assert(/^ok: .*settings/m.test(c.out) && /^ok: .*kg-pr-gate\.sh/m.test(c.out) && /^ok: .*settings\.local\.json/m.test(c.out)
-    && /^ok: template set /m.test(c.out) && /^ok: .*SKILL\.md is current/m.test(c.out) && /^info: runners/m.test(c.out), '--check prints one line per item', c.out);
+    && /^ok: template set /m.test(c.out) && /^ok: .*SKILL\.md is current/m.test(c.out) && /^ok: Launcher claude: node \(user\)/m.test(c.out) && /^ok: Runner validate: claude: node -p /m.test(c.out), '--check prints one line per item', c.out);
   writeFileSync(skillDst, `${read(skillDst)}edited\n`);
   c = check();
   assert(c.status === 1 && c.fails.some(l => l.includes('SKILL.md differs')), '--check fails after the skill is edited', c.out);

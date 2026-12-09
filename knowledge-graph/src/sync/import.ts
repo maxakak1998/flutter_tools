@@ -19,6 +19,7 @@ import { detectLifecycleConflict } from './merge.js';
 import { checkForNewerSyncFiles } from './sync-gate.js';
 import { mergeBeadLinks, sameBeadLinks } from '../links/bead-links.js';
 import { exportChunkToFile } from './export.js';
+import { STEP_TAG, placeholderEmbedding } from '../tools/step-ref.js';
 import { importAttachments, gcOrphanBytesForRefs } from './attachment-sync.js';
 
 // ============================================================
@@ -489,7 +490,9 @@ async function importNewChunk(
   embedder: Embedder,
   chunksToRelink: Array<{ id: string; embedding: number[]; domain: string; layer: string | null; bead: boolean }>,
 ): Promise<void> {
-  const embedding = await embedder.embed(remote.content);
+  // A step bead (decision 6c0e065f) carries a placeholder vector: no model call, and never relinked.
+  const step = (remote.tags ?? []).includes(STEP_TAG) && !!remote.issue_ref;
+  const embedding = step ? placeholderEmbedding(remote.issue_ref as string) : await embedder.embed(remote.content);
   const localId = randomUUID();
 
   await storage.createChunk({
@@ -527,7 +530,7 @@ async function importNewChunk(
     bead_links: mergeBeadLinks([], remote.bead_links),
   });
 
-  chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer, bead: !!remote.issue_ref });
+  if (!step) chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer, bead: !!remote.issue_ref });
   log(`importAll: created new chunk ${localId} (sync_id: ${remote.sync_id})`);
 }
 
@@ -577,13 +580,14 @@ async function importUpdatedChunk(
   embedder: Embedder,
   chunksToRelink: Array<{ id: string; embedding: number[]; domain: string; layer: string | null; bead: boolean }>,
 ): Promise<void> {
-  const embedding = await embedder.embed(remote.content);
+  const step = (remote.tags ?? []).includes(STEP_TAG) && !!remote.issue_ref;
+  const embedding = step ? null : await embedder.embed(remote.content);
 
   // Update content and metadata — but NOT learning fields
   await storage.updateChunk(localId, {
     content: remote.content,
     summary: remote.summary,
-    embedding,
+    ...(embedding ? { embedding } : {}),
     domain: remote.domain,
     category: remote.category,
     importance: remote.importance,
@@ -607,7 +611,7 @@ async function importUpdatedChunk(
     //   access_count, last_validated_at — these are local-only
   });
 
-  chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer, bead: !!remote.issue_ref });
+  if (embedding) chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer, bead: !!remote.issue_ref });
   log(`importAll: updated chunk ${localId} (sync_id: ${remote.sync_id})`);
 }
 

@@ -5,6 +5,7 @@ import { Linker } from '../engine/linker.js';
 import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, StepEmitter, StoredChunk, log } from '../types.js';
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
+import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
 import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLinks, parseBeadLink, storingRef, type BeadBrief, type BeadRelation } from '../links/bead-links.js';
 
 /**
@@ -110,7 +111,7 @@ export interface RelatedBeadHint { ref: string; title: string; status: string; k
 export function beadHintsFromHits(hits: Array<{ chunk: StoredChunk; distance: number }>, selfId: string, floor: number, limit = 5): RelatedBeadHint[] {
   const seen = new Set<string>();
   return hits
-    .filter(h => h.chunk.id !== selfId && h.chunk.category === 'issue' && !!h.chunk.issue_ref && 1 - h.distance >= floor)
+    .filter(h => h.chunk.id !== selfId && h.chunk.category === 'issue' && !!h.chunk.issue_ref && !isStepBead(h.chunk) && 1 - h.distance >= floor)
     .sort((a, b) => a.distance - b.distance)
     .filter(h => (seen.has(h.chunk.issue_ref) ? false : (seen.add(h.chunk.issue_ref), true)))
     .slice(0, limit)
@@ -351,6 +352,7 @@ export async function handleIssueUpdate(
 ): Promise<{ issue_ref: string; status: string; priority: string; blocked_by: string[]; version: number }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
+  assertStepWritable(issue);
 
   // Optimistic concurrency: reject if the caller's expected version is stale.
   if (args.expected_version !== undefined && args.expected_version !== issue.version) {
@@ -410,12 +412,26 @@ export async function handleIssueUpdate(
 export async function handleIssueClose(
   storage: IStorage,
   args: { issue_ref: string; expected_version?: number },
-): Promise<{ issue_ref: string; status: string; version: number; already_closed: boolean }> {
+): Promise<{ issue_ref: string; status: string; version: number; already_closed: boolean; closed_steps: string[]; closed_step_ids: string[] }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
+  assertStepWritable(issue);
 
+  // Decision 6c0e065f: closing an Epic closes its leftover step beads (`<ref>/<packet>/<T-id>`).
+  const sweep = async (): Promise<{ refs: string[]; ids: string[] }> => {
+    const out = { refs: [] as string[], ids: [] as string[] };
+    if (isStepBead(issue)) return out;
+    for (const s of await listAllIssues(storage)) {
+      if (!s.issue_ref.startsWith(`${args.issue_ref}/`) || s.issue_status === 'closed') continue;
+      await storage.updateChunk(s.id, { issue_status: 'closed', version: s.version + 1 });
+      out.refs.push(s.issue_ref);
+      out.ids.push(s.id);
+    }
+    return out;
+  };
   if (issue.issue_status === 'closed') {
-    return { issue_ref: args.issue_ref, status: 'closed', version: issue.version, already_closed: true };
+    const s = await sweep();
+    return { issue_ref: args.issue_ref, status: 'closed', version: issue.version, already_closed: true, closed_steps: s.refs, closed_step_ids: s.ids };
   }
 
   const updated = await handleIssueUpdate(storage, {
@@ -423,8 +439,9 @@ export async function handleIssueClose(
     status: 'closed',
     expected_version: args.expected_version,
   });
-  log('Closed issue:', args.issue_ref);
-  return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false };
+  const s = await sweep();
+  log('Closed issue:', args.issue_ref, s.refs.length ? `and ${s.refs.length} step(s)` : '');
+  return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false, closed_steps: s.refs, closed_step_ids: s.ids };
 }
 
 // ============================================================
@@ -433,9 +450,10 @@ export async function handleIssueClose(
 
 export async function handleIssueList(
   storage: IStorage,
-  args: { status?: IssueStatus; priority?: IssuePriority; include_closed?: boolean } = {},
+  args: { status?: IssueStatus; priority?: IssuePriority; include_closed?: boolean; include_steps?: boolean } = {},
 ): Promise<Array<ReturnType<typeof toIssueSummary>>> {
   let issues = await listAllIssues(storage);
+  if (!args.include_steps) issues = issues.filter(i => !isStepBead(i));
 
   if (args.status) issues = issues.filter(i => i.issue_status === args.status);
   else if (!args.include_closed) issues = issues.filter(i => i.issue_status !== 'closed');
@@ -458,6 +476,7 @@ export async function handleIssueShow(
   issue: ReturnType<typeof toIssueSummary> & { content: string; source: string };
   linked: Array<{ id: string; category: string; summary: string }>;
   attachments: Array<{ sha256: string; caption: string; rel_path: string; filename?: string }>;
+  steps: Array<{ issue_ref: string; title: string; status: string; blocked_by: string[]; dropped: boolean }>;
 }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
@@ -485,10 +504,17 @@ export async function handleIssueShow(
     });
   }
 
+  // Decision 6c0e065f: an Epic lists its step beads (hidden from issue_list / issue_ready by default).
+  const steps = isStepBead(issue) ? [] : (await listAllIssues(storage))
+    .filter(c => c.issue_ref.startsWith(`${issue.issue_ref}/`))
+    .sort((a, b) => a.issue_ref.localeCompare(b.issue_ref, undefined, { numeric: true }))
+    .map(c => ({ issue_ref: c.issue_ref, title: c.summary, status: c.issue_status, blocked_by: c.blocked_by, dropped: (c.tags ?? []).includes(DROPPED_TAG) }));
+
   return {
     issue: { ...toIssueSummary(issue), content: issue.content, source: issue.source ?? '' },
     linked,
     attachments,
+    steps,
   };
 }
 
@@ -511,7 +537,7 @@ function extOf(filename: string): string {
  */
 export async function handleIssueReady(
   storage: IStorage,
-  args: { priority?: IssuePriority } = {},
+  args: { priority?: IssuePriority; include_steps?: boolean } = {},
 ): Promise<Array<{ issue_ref: string; title: string; status: string; priority: string; blocked_by: string[]; version: number; updated_at: string }>> {
   const all = await listAllIssues(storage);
 
@@ -527,6 +553,7 @@ export async function handleIssueReady(
   };
 
   let ready = all.filter(i =>
+    (args.include_steps || !isStepBead(i)) &&
     (i.issue_status === 'open' || i.issue_status === 'in_progress') &&
     !(i.blocked_by ?? []).some(isBlocking)
   );
@@ -553,7 +580,7 @@ export async function handleIssueStale(
   const nowMs = args.now ? Date.parse(args.now) : Date.now();
   const cutoffMs = nowMs - days * 24 * 60 * 60 * 1000;
 
-  const all = await listAllIssues(storage);
+  const all = (await listAllIssues(storage)).filter(i => !isStepBead(i));
   const stale = all.filter(i =>
     (i.issue_status === 'open' || i.issue_status === 'in_progress') &&
     Date.parse(i.updated_at) < cutoffMs
@@ -611,6 +638,8 @@ export async function handleIssueRelate(
   const other = all.find(i => i.issue_ref === args.other_ref);
   if (!self) throw new Error(`Issue not found: ${args.issue_ref}`);
   if (!other) throw new Error(`Issue not found: ${args.other_ref}`);
+  assertStepWritable(self);
+  assertStepWritable(other);
   const storing = storingRef(args.issue_ref, args.other_ref) === args.issue_ref ? self : other;
   const otherRef = storing === self ? args.other_ref : args.issue_ref;
   const storedRelation = storing === self ? relation : flipRelation(relation);

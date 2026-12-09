@@ -121,6 +121,21 @@ try {
     assert(a4.set === null && a4.k1.some(l => l === 'K1 template: .knowledge-graph/pr-templates/EPIC.md has uncommitted edits | fix: commit or revert the template edit'), 'an uncommitted edit: K1 with the spec 6.1 line', a4.k1.join('; '));
     gitc(r.root, 'checkout', '--', '.');
   } finally { r.cleanup(); }
+
+  // T7 (spec 6.6; sub-project 4): every {{slot}} of a step prompt is declared, and every declared slot occurs
+  assert(!rules(copy()).includes('T7'), 'T7: the shipped prompt passes');
+  const t7a = loadTemplateSet(copy(d => wr(d, 'VALIDATION_PROMPT.md', rd(d, 'VALIDATION_PROMPT.md').replace(' at repos {{repo}}', ''))), 'project').set as TemplateSet;
+  const pa = checkTemplateSet(t7a, t7a.set.modes).problems.filter(p => p.rule === 'T7');
+  assert(pa.length === 1 && formatProblem(pa[0]) === 'T7 VALIDATION_PROMPT.md: slot {{repo}} is declared but absent', 'T7: a declared slot missing from the text', pa.map(formatProblem).join('; '));
+  const t7b = loadTemplateSet(copy(d => wr(d, 'VALIDATION_PROMPT.md', `${rd(d, 'VALIDATION_PROMPT.md')}Ticket: {{ticket}}\n`)), 'project').set as TemplateSet;
+  assert(checkTemplateSet(t7b, t7b.set.modes).problems.some(p => p.rule === 'T7' && p.reason === 'slot {{ticket}} is used but not declared'), 'T7: an undeclared slot in the text');
+  const t7c = loadTemplateSet(copy(d => wr(d, 'VALIDATION_PROMPT.md', `${rd(d, 'VALIDATION_PROMPT.md')}Repo again: {{ repo }}\n`)), 'project').set as TemplateSet;
+  assert(checkTemplateSet(t7c, t7c.set.modes).problems.some(p => p.rule === 'T7' && p.reason === 'slot {{ repo }} is used but not declared'), 'T7: a {{ spaced }} token is seen too');
+  const t7d = loadTemplateSet(copy(d => {
+    wr(d, 'VALIDATION_PROMPT.md', `${rd(d, 'VALIDATION_PROMPT.md')}Ticket: {{ticket}}\n`);
+    wr(d, 'VALIDATION_PROMPT.roles.json', rd(d, 'VALIDATION_PROMPT.roles.json').replace('"repo": "{{repo}}"', '"repo": "{{repo}}", "ticket": "{{ticket}}"'));
+  }), 'project').set as TemplateSet;
+  assert(checkTemplateSet(t7d, t7d.set.modes).problems.some(p => p.rule === 'T7' && p.reason === 'slot {{ticket}} is declared but the validator never fills it'), 'T7: a declared slot the prompt builder does not fill');
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

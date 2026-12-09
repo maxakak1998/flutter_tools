@@ -1,0 +1,247 @@
+/**
+ * Runners mapped to steps (spec 5.1-5.3; D4, D16, D18): the ONLY file under src/pr that starts a process
+ * from runner settings. A runner is a named command that takes a prompt and returns a result; the
+ * launcher (agents.launchers.<family>) is the per-machine command line of an agent family. A thin
+ * launcher (D17): resolve, start, kill on timeout. No scheduling, no provider SDK, no host (D12). Prints nothing.
+ */
+import { spawn } from 'child_process';
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { basename, delimiter, isAbsolute, join, resolve } from 'path';
+import { getSetting, type Layer, type LoadedSettings } from './settings.js';
+
+export const FAMILIES = ['claude', 'codex', 'gemini'] as const;
+
+export interface RunnerConfig {
+  agent?: string;
+  command?: string[];
+  args: string[];
+  model?: string;
+  budget_usd?: number;
+  prompt: 'stdin' | 'file';
+  result: 'stdout' | 'file';
+  credential_env?: string;
+}
+
+/** 16.2: the claude runner only. Flags as read from `claude --help` 2.1.340 (spec 5.1, 5.2). */
+export const BUILTIN_RUNNERS: Record<string, RunnerConfig> = {
+  claude: {
+    agent: 'claude',
+    args: ['-p', '--model', '{model}', '--output-format', 'text', '--permission-mode', 'dontAsk',
+      '--allowedTools', 'Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)',
+      '--disallowedTools', 'Bash(git diff *--output*) Bash(git diff --output*)',
+      '--no-session-persistence', '--max-budget-usd', '{budget_usd}'],
+    model: 'opus', budget_usd: 5, prompt: 'stdin', result: 'stdout',
+  },
+};
+
+/** A setup error: exit 2, before any start; no verdict is written (spec 5.2, 7.7). */
+export class RunnerError extends Error {}
+
+export interface Placeholders { workdir: string; prompt_file: string; result_file: string }
+
+export interface Resolved {
+  name: string;
+  runner: RunnerConfig;
+  argv: string[];
+  /** Base name of the program only, never its arguments (spec 5.2 provenance). */
+  launcher_program: string;
+  launcher_layer: Layer;
+  /** The runner's model, or 'unknown' (spec 5.1). */
+  model: string;
+}
+
+/** The built-in runner by name, overridden key by key by pr.runners.<name> (spec 5.0 "may add or replace"). */
+export function runnerConfig(name: string, settings: LoadedSettings): RunnerConfig | null {
+  const own = getSetting(settings, `pr.runners.${name}`);
+  const base = BUILTIN_RUNNERS[name];
+  const ownObj = typeof own === 'object' && own !== null && !Array.isArray(own) ? (own as Partial<RunnerConfig>) : null;
+  if (!base && !ownObj) return null;
+  return { ...(base ?? { args: [], prompt: 'stdin', result: 'stdout' }), ...(ownObj ?? {}) } as RunnerConfig;
+}
+
+/** agents.launchers.<family>, else [family] (spec 5.2). */
+export function launcherOf(family: string, settings: LoadedSettings): { argv: string[]; layer: Layer } {
+  const key = `agents.launchers.${family}`;
+  const v = getSetting(settings, key);
+  if (v === undefined) return { argv: [family], layer: 'default' };
+  if (!Array.isArray(v) || v.length === 0 || !v.every(x => typeof x === 'string' && x.length > 0)) {
+    throw new RunnerError(`${key} must be a non-empty array of strings, like ["ccs","claude"]`);
+  }
+  return { argv: v as string[], layer: settings.layerOf[key] ?? 'default' };
+}
+
+/** The setup error of spec 5.2, also printed by kg doctor and kg pr setup --check. */
+export function missingLauncher(family: string, program: string): string {
+  return `launcher "${program}" for ${family} is not on PATH | fix: set agents.launchers.${family} to ["<program>", ...] in ~/.knowledge-graph/knowledge.json (kg settings set is deferred), or install ${program}`;
+}
+
+/** The program's full path (PATH, or a path relative to `cwd`) when it is executable, else null. */
+export function findProgram(program: string, env: NodeJS.ProcessEnv, cwd: string): string | null {
+  const ok = (p: string): boolean => { try { accessSync(p, constants.X_OK); return true; } catch { return false; } };
+  if (program.includes('/')) { const p = isAbsolute(program) ? program : resolve(cwd, program); return ok(p) ? p : null; }
+  for (const dir of (env.PATH ?? '').split(delimiter)) if (dir && ok(join(dir, program))) return join(dir, program);
+  return null;
+}
+
+/** Fill the placeholders; a whole-argument placeholder whose value is unset is left out with the flag right before it (spec 5.1). */
+export function fillArgs(args: string[], r: RunnerConfig, ph: Placeholders): string[] {
+  const values: Record<string, string | undefined> = {
+    model: r.model, budget_usd: r.budget_usd === undefined ? undefined : String(r.budget_usd),
+    workdir: ph.workdir, prompt_file: ph.prompt_file, result_file: ph.result_file,
+  };
+  const out: string[] = [];
+  for (const a of args) {
+    const m = /^\{(\w+)\}$/.exec(a);
+    if (m && m[1] in values && values[m[1]] === undefined) { if (out.length && out[out.length - 1].startsWith('-')) out.pop(); continue; }
+    out.push(a.replace(/\{(\w+)\}/g, (all, k: string) => values[k] ?? all));
+  }
+  return out;
+}
+
+export interface ResolveOptions { env?: NodeJS.ProcessEnv; cwd?: string; placeholders?: Placeholders; checkPath?: boolean }
+
+/** The one resolver (spec 5.2): the launcher (or command) followed by args with the placeholders filled. */
+export function resolveRunnerCommand(name: string, settings: LoadedSettings, o: ResolveOptions = {}): Resolved {
+  const env = o.env ?? process.env;
+  const cwd = o.cwd ?? process.cwd();
+  const r = runnerConfig(name, settings);
+  if (!r) throw new RunnerError(`runner "${name}" is not defined | fix: use a built-in runner (${Object.keys(BUILTIN_RUNNERS).join(', ')}) or add pr.runners.${name} to .knowledge-graph/settings.json`);
+  if (!!r.agent === !!r.command) throw new RunnerError(`runner "${name}" must name exactly one of agent and command`);
+  if (!Array.isArray(r.args) || !r.args.every(a => typeof a === 'string')) throw new RunnerError(`runner "${name}": args must be an array of strings`);
+  if (r.prompt !== 'stdin' && r.prompt !== 'file') throw new RunnerError(`runner "${name}": prompt must be "stdin" or "file"`);
+  if (r.result !== 'stdout' && r.result !== 'file') throw new RunnerError(`runner "${name}": result must be "stdout" or "file"`);
+  let head: string[];
+  let layer: Layer;
+  if (r.agent) {
+    if (!(FAMILIES as readonly string[]).includes(r.agent)) throw new RunnerError(`runner "${name}": agent "${r.agent}" is not one of ${FAMILIES.join(', ')}`);
+    ({ argv: head, layer } = launcherOf(r.agent, settings));
+  } else {
+    const c = r.command;
+    if (!Array.isArray(c) || c.length === 0 || !c.every(x => typeof x === 'string' && x.length > 0)) throw new RunnerError(`runner "${name}": command must be a non-empty array of strings`);
+    head = c;
+    layer = settings.layerOf[`pr.runners.${name}.command`] ?? 'default';
+  }
+  if (o.checkPath !== false && !findProgram(head[0], env, cwd)) {
+    throw new RunnerError(r.agent ? missingLauncher(r.agent, head[0]) : `command "${head[0]}" of runner "${name}" is not found | fix: install it, or correct pr.runners.${name}.command`);
+  }
+  if (r.credential_env && !env[r.credential_env]) {
+    throw new RunnerError(`runner "${name}" needs the environment variable ${r.credential_env} | fix: export ${r.credential_env} before the command (settings name the variable, never its value)`);
+  }
+  const ph = o.placeholders ?? { workdir: cwd, prompt_file: '{prompt_file}', result_file: '{result_file}' };
+  return { name, runner: r, argv: [...head, ...fillArgs(r.args, r, ph)], launcher_program: basename(head[0]), launcher_layer: layer, model: r.model ?? 'unknown' };
+}
+
+export interface StepOptions {
+  settings: LoadedSettings;
+  /** --runner (layer flag); else pr.steps.<step>.runner. */
+  runner?: string;
+  prompt: string;
+  workdir: string;
+  timeoutMs: number;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface StepRun {
+  kind: 'ok' | 'timeout' | 'failed';
+  exitCode: number | null;
+  output: string;
+  stderrTail: string;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  resolved: Resolved;
+}
+
+/** The runner of a step: --runner, else pr.steps.<step>.runner (spec 5.1). */
+export function runnerNameFor(step: string, settings: LoadedSettings, flag?: string): string {
+  const n = flag ?? getSetting(settings, `pr.steps.${step}.runner`);
+  if (typeof n !== 'string' || !n) throw new RunnerError(`no runner for step ${step} | fix: set pr.steps.${step}.runner in .knowledge-graph/settings.json`);
+  return n;
+}
+
+/** Resolve without starting, so a setup error comes out before a prompt is built (spec 5.2). */
+export function checkStep(step: string, o: Pick<StepOptions, 'settings' | 'runner' | 'workdir' | 'env'>): Resolved {
+  return resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env: o.env, cwd: o.workdir });
+}
+
+/** Start the step's runner once: prompt in, result out; SIGTERM after timeoutMs, SIGKILL 5 s later. The only process start from runner settings. */
+export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
+  const env = o.env ?? process.env;
+  const tmp = mkdtempSync(join(tmpdir(), 'kg-runner-'));
+  const ph: Placeholders = { workdir: o.workdir, prompt_file: join(tmp, 'prompt.md'), result_file: join(tmp, 'result.md') };
+  try {
+    const resolved = resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env, cwd: o.workdir, placeholders: ph });
+    if (resolved.runner.prompt === 'file') writeFileSync(ph.prompt_file, o.prompt);
+    const started = Date.now();
+    const r = await new Promise<{ code: number | null; out: string; errTail: string; timedOut: boolean }>((done) => {
+      const childEnv = { ...env };
+      for (const k of Object.keys(childEnv)) if (k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k === 'TMUX_PANE') delete childEnv[k];
+      // detached: the child leads its own process group, so a timeout can stop a wrapper launcher's grandchild too
+      const child = spawn(resolved.argv[0], resolved.argv.slice(1), { cwd: o.workdir, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+      let out = '';
+      let errTail = '';
+      let timedOut = false;
+      let killer: NodeJS.Timeout | undefined;
+      let settled = false;
+      const signal = (sig: NodeJS.Signals): void => {
+        try { if (child.pid) process.kill(-child.pid, sig); else child.kill(sig); } catch { /* already gone */ }
+      };
+      const timer = setTimeout(() => {
+        timedOut = true;
+        signal('SIGTERM');
+        killer = setTimeout(() => signal('SIGKILL'), 5000);
+        child.on('exit', (code) => setTimeout(() => { signal('SIGKILL'); finish(code); }, 200));
+      }, o.timeoutMs);
+      const finish = (code: number | null, extra = ''): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (killer) clearTimeout(killer);
+        child.stdout.destroy();
+        child.stderr.destroy();
+        done({ code, out, errTail: `${errTail}${extra}`, timedOut });
+      };
+      child.stdout.on('data', (c: Buffer) => { out += c.toString('utf-8'); });
+      child.stderr.on('data', (c: Buffer) => { errTail = `${errTail}${c.toString('utf-8')}`.slice(-4000); });
+      child.on('error', (e) => finish(null, e.message));
+      child.on('close', (code) => finish(code));
+      child.stdin.on('error', () => { /* a runner that exits without reading its prompt */ });
+      child.stdin.end(resolved.runner.prompt === 'stdin' ? o.prompt : '');
+    });
+    const finished = Date.now();
+    const output = resolved.runner.result === 'file' ? (existsSync(ph.result_file) ? readFileSync(ph.result_file, 'utf-8') : '') : r.out;
+    return {
+      kind: r.timedOut ? 'timeout' : r.code === 0 ? 'ok' : 'failed', exitCode: r.code, output, stderrTail: r.errTail.slice(-2000),
+      startedAt: new Date(started).toISOString(), finishedAt: new Date(finished).toISOString(), durationMs: finished - started, resolved,
+    };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+export interface ReportLine { name: string; ok: boolean; detail: string }
+
+/** kg doctor and kg pr setup --check (spec 4.2, 5.2): each launcher, its layer and its program; in an adopted project each step's runner. */
+export function launcherReport(settings: LoadedSettings, o: { env?: NodeJS.ProcessEnv; cwd?: string; adopted: boolean }): ReportLine[] {
+  const env = o.env ?? process.env;
+  const cwd = o.cwd ?? process.cwd();
+  const lines: ReportLine[] = [];
+  for (const fam of FAMILIES.filter(f => f === 'claude' || getSetting(settings, `agents.launchers.${f}`) !== undefined)) {
+    const name = `Launcher ${fam}`;
+    let l: { argv: string[]; layer: Layer };
+    try { l = launcherOf(fam, settings); } catch (e) { lines.push({ name, ok: false, detail: (e as Error).message }); continue; }
+    const at = findProgram(l.argv[0], env, cwd);
+    lines.push(at ? { name, ok: true, detail: `${l.argv.join(' ')} (${l.layer}): ${at}` } : { name, ok: false, detail: missingLauncher(fam, l.argv[0]) });
+  }
+  if (!o.adopted) return lines;
+  const steps = getSetting(settings, 'pr.steps');
+  for (const [step, v] of Object.entries(typeof steps === 'object' && steps !== null ? steps as Record<string, { runner?: unknown }> : {})) {
+    const runner = typeof v?.runner === 'string' ? v.runner : '';
+    try {
+      const r = resolveRunnerCommand(runner, settings, { env, cwd, checkPath: false });
+      lines.push({ name: `Runner ${step}`, ok: true, detail: `${runner}: ${r.argv.join(' ')}` });
+    } catch (e) { lines.push({ name: `Runner ${step}`, ok: false, detail: (e as Error).message }); }
+  }
+  return lines;
+}

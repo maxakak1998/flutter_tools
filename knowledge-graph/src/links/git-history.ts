@@ -70,7 +70,8 @@ function parseCommits(out: string): CommitInfo[] {
 
 /** Links 4.1 route 1: before `since` a ref anywhere in the message counts; from `since` on only in a Refs: trailer. */
 export function commitNamesRef(c: CommitInfo, ref: string, since: string): boolean {
-  if (c.date >= since) return c.refs.some(w => w.toLowerCase() === ref.toLowerCase());
+  // A step bead's ref is <epic>/<packet>/<T-id> (decision 6c0e065f): naming a step names its Epic.
+  if (c.date >= since) return c.refs.some(w => { const x = w.toLowerCase(); const r = ref.toLowerCase(); return x === r || x.startsWith(`${r}/`); });
   return namesToken(c.body, ref);
 }
 

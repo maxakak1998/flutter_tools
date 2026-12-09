@@ -25,6 +25,8 @@ import { cliSessionId } from '../session-store.js';
 import { runExport } from './export.js';
 import { architectDocFolders, globMatch, readModules, mapPaths } from './modules.js';
 import { stampSlot, StampError } from './stamp.js';
+import { syncSteps, abandonPacket } from './steps.js';
+import { runValidate, verdictLine } from './validate.js';
 import { runGate, hookDecision } from './gate.js';
 import { homedir } from 'os';
 
@@ -122,6 +124,28 @@ async function open(flags: Record<string, string | boolean>): Promise<Opened | n
     if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
     throw e;
   }
+}
+
+/** openPacket with the parsed model (the step beads need the tasks). */
+async function openParsed(flags: Record<string, string | boolean>, sessionId: string): Promise<Opened | number> {
+  try {
+    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId });
+    for (const n of o.notes) err(n);
+    return o;
+  } catch (e) {
+    if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
+    throw e;
+  }
+}
+
+/** After lint and evidence sync (decision 6c0e065f): project the tasks into step beads; stderr only, the exit code is the command's. */
+async function stepsAfter(flags: Record<string, string | boolean>): Promise<void> {
+  const sid = cliSessionId();
+  try {
+    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId: sid });
+    const r = await syncSteps(o, sid);
+    for (const l of [...r.lines, ...r.info]) err(l);
+  } catch { /* the command itself already said why the packet cannot be read */ }
 }
 
 export interface ApproveOptions {
@@ -372,6 +396,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       const o = await open(flags); if (typeof o === 'number') return o;
       const r = await syncEvidence(o);
       out(r.changed ? `synced ${r.path}` : `unchanged ${r.path}`);
+      await stepsAfter(flags);
       return EXIT.OK;
     }
     throw new UsageError('usage: kg pr evidence run | manual | claim | sync');
@@ -451,6 +476,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     const r = await runLint({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, complete: !!flags.complete });
     if (flags.json) out(JSON.stringify({ exit: r.exitCode, violations: r.violations, info: r.info, lines: r.lines }, null, 2));
     else { for (const l of r.lines) out(l); for (const l of r.info) err(l); }
+    if (r.exitCode !== 2 && r.exitCode !== 4) await stepsAfter(flags);
     return r.exitCode;
   },
   status: async (args) => {
@@ -472,6 +498,10 @@ const PR_COMMANDS: Record<string, Handler> = {
       const { bead } = await readBead(o.project, o.packet.bead.ref);
       if (bead && !approvalValid(bead)) out(approveLine(bead.ref, o.project.projectDir));
     }
+    let sd: ReturnType<typeof diffHash> | null = null;
+    try { sd = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
+    const vl = verdictLine(o, sd, o.packet.mode === 'full' ? (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null : null);
+    if (vl) out(vl);
     out('Next: kg pr lint --complete (lists each problem with its fix).');
     for (const l of r.info) err(l);
     return r.exitCode;
@@ -532,6 +562,39 @@ const PR_COMMANDS: Record<string, Handler> = {
       root: startDir(), draft: !!flags.draft,
       url: typeof flags.url === 'string' ? flags.url : undefined,
       out: typeof flags.out === 'string' ? resolve(process.cwd(), flags.out) : undefined,
+    });
+    for (const l of r.lines) out(l);
+    for (const l of r.info) err(l);
+    return r.exitCode;
+  },
+  todo: async (args) => {
+    const [sub, ...rest] = args;
+    if (sub !== 'sync') throw new UsageError('usage: kg pr todo sync [--packet ID] [--session ID]');
+    const { flags } = parseFlags(rest, { packet: 'string', session: 'string' });
+    const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
+    const o = await openParsed(flags, sid); if (typeof o === 'number') return o;
+    const r = await syncSteps(o, sid);
+    for (const l of r.lines) out(l);
+    for (const l of r.info) err(l);
+    return r.synced ? EXIT.OK : EXIT.USAGE;
+  },
+  abandon: async (args) => {
+    const { flags } = parseFlags(args, { packet: 'string', reason: 'string', session: 'string' });
+    if (typeof flags.reason !== 'string' || !flags.reason.trim()) throw new UsageError('usage: kg pr abandon [--packet ID] --reason TEXT [--session ID]');
+    const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
+    const o = await open(flags); if (typeof o === 'number') return o;
+    const r = await abandonPacket(o, { sessionId: sid, reason: flags.reason.trim() });
+    for (const l of r.lines) out(l);
+    for (const l of r.info) err(l);
+    return r.exitCode;
+  },
+  validate: async (args) => {
+    const { flags } = parseFlags(args, { packet: 'string', 'packet-dir': 'string', runner: 'string', base: 'string', 'print-prompt': 'string' });
+    if (flags['packet-dir'] !== undefined) throw new UsageError('--packet-dir is deferred to sub-project 6 (spec 16.2)');
+    const r = await runValidate({
+      root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined,
+      runner: typeof flags.runner === 'string' ? flags.runner : undefined, base: typeof flags.base === 'string' ? flags.base : undefined,
+      printPrompt: typeof flags['print-prompt'] === 'string' ? resolve(process.cwd(), flags['print-prompt']) : undefined,
     });
     for (const l of r.lines) out(l);
     for (const l of r.info) err(l);

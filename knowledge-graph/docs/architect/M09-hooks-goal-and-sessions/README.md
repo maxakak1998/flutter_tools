@@ -44,6 +44,7 @@ Does not:
 | 50 | gate_decision | M10 | file |
 | 51 | handover_folder | M10 | file |
 | 52 | epic_goal | M10 | file |
+| 54 | local_verdict | M10 | file |
 
 ## Outputs
 

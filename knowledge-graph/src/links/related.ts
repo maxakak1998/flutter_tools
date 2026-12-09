@@ -7,6 +7,7 @@ import { join, posix } from 'path';
 import { globMatch } from '../pr/modules.js';
 import { storedLinksFor, type BeadBrief, type BeadRelation } from './bead-links.js';
 import { findPacket } from '../pr/packet-store.js';
+import { epicOfStep } from '../tools/step-ref.js';
 import { loadSettings, getSetting } from '../pr/settings.js';
 import type { LinksSettings } from './config.js';
 import {
@@ -23,7 +24,7 @@ export interface CodeInput {
   beads: BeadBrief[];
   /** The subject bead, or null for --path / --commit. */
   subjectRef: string | null;
-  /** Refs whose commits make the footprint (the subject; sub-project 4 may add the Epic's step beads). */
+  /** Refs whose commits make the footprint (the subject; a commit naming one of its steps names it, commitNamesRef). */
   footprintRefs: string[];
   /** Ticket keys of the subject (route 2). */
   footprintKeys: string[];
@@ -181,10 +182,11 @@ export function codeKind(i: CodeInput): CodeResult {
   const cand = [...new Set([...blame.keys(), ...hist.keys()])];
   const info = readCommits(i.root, cand);
   const keysOf = new Map(i.beads.map(b => [b.ref, ticketKeys(b.title, b.source, s.ticket_pattern)]));
-  const beadsOf = (c: CommitInfo): string[] => i.beads
-    .filter(b => !i.footprintRefs.includes(b.ref) && b.ref !== i.subjectRef)
+  // A step bead counts for its Epic (decision 6c0e065f); the subject and its footprint never.
+  const beadsOf = (c: CommitInfo): string[] => [...new Set(i.beads
     .filter(b => commitNamesRef(c, b.ref, s.refs_only_since) || (keysOf.get(b.ref) ?? []).some(k => namesToken(c.body, k)))
-    .map(b => b.ref);
+    .map(b => epicOfStep(b.ref) ?? b.ref))]
+    .filter(r => !i.footprintRefs.includes(r) && r !== i.subjectRef);
   const evRank = new Map<string, number>(); // short sha -> rank, to order a bead's evidence
   const byBead = new Map<string, CodeLink>();
   const without: CommitWithoutBead[] = [];

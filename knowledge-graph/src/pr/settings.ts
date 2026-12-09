@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { PR_DEFAULTS, policyOf, overrideKeyOf } from './config.js';
 
 export type Layer = 'default' | 'user' | 'shared' | 'local' | 'env' | 'flag';
@@ -20,7 +20,7 @@ export const SOURCE_OF: Record<Layer, string> = {
   flag: 'command flag',
 };
 
-export interface SettingsFinding { rule: 'F1' | 'F2' | 'F3'; source: string; key: string; message: string; fatal: boolean }
+export interface SettingsFinding { rule: 'F1' | 'F2' | 'F3' | 'F4'; source: string; key: string; message: string; fatal: boolean }
 
 export interface LoadedSettings {
   /** Effective values: `{ pr: {...}, agents: {...} }`. */
@@ -130,7 +130,7 @@ function* walk(o: unknown, path: string, keyName: string): Generator<[string, st
   yield [path, keyName, o];
 }
 
-/** F1 and F3 (both fatal). Every layer but the built-in one. */
+/** F1, F3 and F4 (all fatal). Every layer but the built-in one. */
 function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
   const found: SettingsFinding[] = [];
   const sharedAgents = raw.shared.agents;
@@ -157,6 +157,23 @@ function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
           message: `F3 ${SOURCE_OF[layer]}: ${path} must be an environment variable name (^[A-Z][A-Z0-9_]*$) | fix: name the variable that holds the credential`,
         });
       }
+    }
+  }
+  // F4 (spec 5.0; sub-project 4): a ccs profile starts Claude Code on another model, never the codex or gemini program (5.1).
+  for (const layer of ORDER) {
+    if (layer === 'default') continue;
+    const agents = raw[layer].agents;
+    const launchers = isObj(agents) ? agents.launchers : undefined;
+    if (!isObj(launchers)) continue;
+    for (const fam of ['codex', 'gemini']) {
+      const v = launchers[fam];
+      // the program is v[0] (base name), or the word after a leading npx
+      const prog = Array.isArray(v) ? (basename(String(v[0])) === 'npx' ? v[1] : v[0]) : undefined;
+      if (typeof prog !== 'string' || basename(prog) !== 'ccs') continue;
+      found.push({
+        rule: 'F4', source: SOURCE_OF[layer], key: `agents.launchers.${fam}`, fatal: true,
+        message: `F4 ${SOURCE_OF[layer]}: agents.launchers.${fam} starts ccs, which runs Claude Code | fix: remove agents.launchers.${fam} from ${SOURCE_OF[layer]}; add a runner with "command": ["ccs","${fam}"] and the claude runner's args`,
+      });
     }
   }
   return found;

@@ -1,0 +1,15 @@
+id: D005
+title: "The runner is a thin launcher"
+status: DECIDED
+date: "2026-12-10"
+decided_by: "agent in automated mode (PR flow sub-project 4; D4, D17, D18)"
+global_ref: null
+context: "D4, D17, D18: a runner is an existing agent command named in config; the KG must not become a workflow engine."
+options:
+  - {id: A, summary: "An SDK client per provider", pros: ["typed results"], cons: ["a provider SDK and its keys inside the KG", "grows into a workflow engine"]}
+  - {id: B, summary: "One resolver plus one spawn in runner.ts, the launcher per machine", pros: ["any agent command works", "no keys in the KG"], cons: ["output is text the verdict parser must read"]}
+chosen: B
+consequences: ["runStep is the only process start from runner settings (pr-runner-test Part C)", "a missing launcher is a setup error, exit 2, no verdict", "the verdict records the launcher's base name only"]
+evidence: ["scripts/pr-runner-test.ts", "scripts/pr-validate-test.ts"]
+supersedes: null
+superseded_by: null

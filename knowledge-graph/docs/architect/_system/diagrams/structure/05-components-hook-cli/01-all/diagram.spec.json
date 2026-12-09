@@ -50,7 +50,7 @@
   {
    "from": "M10",
    "to": "M09",
-   "label": "lint report\ngate decision\nhand-over folder\nEpic goal",
+   "label": "lint report\ngate decision\nhand-over folder\nEpic goal\nlocal verdict",
    "technology": "in-process call"
   },
   {

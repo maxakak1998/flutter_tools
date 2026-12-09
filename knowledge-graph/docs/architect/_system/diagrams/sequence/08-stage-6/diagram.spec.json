@@ -60,6 +60,14 @@
      "label": "hand-over row",
      "message": "async",
      "trigger": "an agent or a person runs kg pr export without --draft"
+    },
+    {
+     "n": 54,
+     "from": "M10",
+     "to": "M09",
+     "label": "local verdict",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr validate"
     }
    ]
   }

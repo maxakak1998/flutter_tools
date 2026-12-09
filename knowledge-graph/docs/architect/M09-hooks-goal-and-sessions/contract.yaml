@@ -34,6 +34,10 @@ inputs:
     from: M10
     step: 52
     format: file
+  - id: local_verdict
+    from: M10
+    step: 54
+    format: file
 outputs:
   - id: briefing_request
     label: "briefing request"

@@ -38,7 +38,7 @@ Embedded graph database with vector extension. No external server needed — dat
 | `id` | STRING (PK) | UUID | CREATE |
 | `content` | STRING | Full knowledge text (Zod hard limit 5000 chars; per-category size warnings in `store.ts`) | CREATE |
 | `summary` | STRING | 1-sentence description (max 200 chars) | CREATE |
-| `embedding` | DOUBLE[1024] | bge-m3 vector embedding | CREATE |
+| `embedding` | DOUBLE[1024] | bge-m3 vector embedding (a step bead, tag `pr-step`, holds a placeholder unit vector from the SHA-256 chain of its ref instead: no model call, near-zero cosine to real vectors, never relinked) | CREATE |
 | `source` | STRING | Origin file path or identifier | CREATE |
 | `category` | STRING | fact, rule, insight, question, workflow, decision | CREATE |
 | `domain` | STRING | Topic area (e.g., "dependency-injection") | CREATE |

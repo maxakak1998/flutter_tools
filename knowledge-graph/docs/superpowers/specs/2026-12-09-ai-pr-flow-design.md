@@ -415,6 +415,8 @@ loads them applies F1-F3.)
 
 ### 5.1 Runner config (D4)
 
+The built-in claude runner is read-only: no `git grep` (Grep covers search), `git diff` forms with `--output` are denied through `--disallowedTools`, and the child's environment drops `CLAUDE_CODE_*`, `CLAUDECODE` and `TMUX_PANE` (every other variable stays: the launcher may need its own credentials).
+
 One runner = one name, WHO it starts and WHAT flags the KG adds. Who it starts is either an agent family
 (`agent`: `claude`, `codex` or `gemini`), whose command line comes from the launcher setting (5.2),
 or a fixed `command` the project owns (a script reaching a provider with an API key). The project config
@@ -427,7 +429,7 @@ names runners and steps and never holds one person's launcher. The runner of a s
     "agent": "claude",
     "args": ["-p", "--bare", "--model", "{model}", "--output-format", "text",
              "--permission-mode", "dontAsk",
-             "--allowedTools", "Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *) Bash(git grep *)",
+             "--allowedTools", "Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)",
              "--no-session-persistence", "--max-budget-usd", "{budget_usd}"],
     "model": "opus", "budget_usd": 5, "prompt": "stdin", "result": "stdout",
     "credential_env": "ANTHROPIC_API_KEY"
@@ -499,7 +501,7 @@ which adds to `~/.knowledge-graph/knowledge.json`, beside its existing keys:
 and the validate step's default runner `claude` then starts:
 
 ```
-ccs claude -p --model opus --output-format text --permission-mode dontAsk --allowedTools "Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *) Bash(git grep *)" --no-session-persistence --max-budget-usd 5
+ccs claude -p --model opus --output-format text --permission-mode dontAsk --allowedTools "Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)" --disallowedTools "Bash(git diff *--output*) Bash(git diff --output*)" --no-session-persistence --max-budget-usd 5
 ```
 
 **One resolver.** `resolveRunnerCommand(runnerName, settings)` in

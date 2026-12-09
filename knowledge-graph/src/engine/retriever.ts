@@ -1,6 +1,7 @@
 import { IStorage } from '../storage/interface.js';
 import { Embedder } from './embedder.js';
 import { computeDecay } from './confidence.js';
+import { isStepBead } from '../tools/step-ref.js';
 import {
   QueryResult,
   QueryChunk,
@@ -51,7 +52,7 @@ export class Retriever {
 
     // Step 2: Vector search — fetch generous candidate pool (graph expansion adds more)
     const vectorK = 50;
-    const vectorHits = await this.storage.vectorSearch(queryEmbedding, vectorK, filters);
+    const vectorHits = (await this.storage.vectorSearch(queryEmbedding, vectorK, filters)).filter(h => !isStepBead(h.chunk));
     onStep?.('vector_search', `Found ${vectorHits.length} vector candidates`, {
       hits: vectorHits.map(h => ({ id: h.chunk.id, summary: h.chunk.summary, distance: Math.round(h.distance * 1000) / 1000 }))
     });
@@ -102,7 +103,7 @@ export class Retriever {
         // Fetch the chunk from storage if not already in results
         try {
           const chunk = await this.storage.getChunk(graphId);
-          if (chunk) {
+          if (chunk && !isStepBead(chunk)) {
             scoredChunks.set(graphId, { chunk, score: 0.15 });
           }
         } catch {
@@ -231,6 +232,7 @@ export class Retriever {
     // Deduplicate and score
     const seen = new Map<string, { chunk: StoredChunk; score: number }>();
     for (const chunk of allChunks) {
+      if (isStepBead(chunk)) continue;
       if (filters?.domain && chunk.domain !== filters.domain) continue;
       if (filters?.category && chunk.category !== filters.category) continue;
       if (filters?.importance && chunk.importance !== filters.importance) continue;

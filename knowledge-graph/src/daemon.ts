@@ -36,6 +36,7 @@ import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
 import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueApprove, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue } from './tools/issue.js';
+import { handleIssueStepsSync } from './tools/issue-steps.js';
 import { linksSettings } from './links/config.js';
 import { getCurrentIssue } from './tools/state-context.js';
 import { handleAttachmentAdd, handleAttachmentList, handleAttachmentRemove, handleAttachmentGc } from './tools/attachment.js';
@@ -801,6 +802,16 @@ async function daemonMain(): Promise<void> {
           break;
         }
 
+        // Step beads (KG decision 6c0e065f): the TODO of an approved Epic's packet, written by
+        // `kg pr todo sync`. Daemon method only, never an MCP tool (an agent edits TODO.md instead).
+        case 'issue_steps_sync': {
+          const ssResult = await handleIssueStepsSync(storage, { epic_ref: params.epic_ref, packet_id: params.packet_id, steps: params.steps });
+          if (ssResult.changed_ids.length) scheduleCacheRegen();
+          for (const id of ssResult.changed_ids) autoExporter.queueChunkExport(id); // the team's copy and its ready queue
+          result = ssResult;
+          break;
+        }
+
         case 'issue_close': {
           const closeResult = await handleIssueClose(storage, {
             issue_ref: params.issue_ref,
@@ -813,6 +824,7 @@ async function daemonMain(): Promise<void> {
             return findByRef(storage, params.issue_ref);
           })();
           if (closed) autoExporter.queueChunkExport(closed.id);
+          for (const id of closeResult.closed_step_ids) autoExporter.queueChunkExport(id);
           // Clear the session anchor if it pointed at the issue we just closed, so
           // later captures don't silently attach to a finished issue (blind-spot #6).
           // An empty current_issue marker clears the anchor (state-context.ts:59-60).
@@ -845,7 +857,7 @@ async function daemonMain(): Promise<void> {
                 (held.length > 10 ? `\n(+${held.length - 10} more: issue_show ${ref})` : '');
             }
           }
-          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}) };
+          result = { ...(({ closed_step_ids, ...rest }) => rest)(closeResult), anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}) };
           break;
         }
 
@@ -854,6 +866,7 @@ async function daemonMain(): Promise<void> {
             status: params.status,
             priority: params.priority,
             include_closed: params.include_closed,
+            include_steps: params.include_steps,
           });
           break;
         }
@@ -912,7 +925,7 @@ async function daemonMain(): Promise<void> {
         }
 
         case 'issue_ready': {
-          result = await handleIssueReady(storage, { priority: params.priority });
+          result = await handleIssueReady(storage, { priority: params.priority, include_steps: params.include_steps });
           break;
         }
 

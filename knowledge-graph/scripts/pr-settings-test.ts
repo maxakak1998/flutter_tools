@@ -96,8 +96,21 @@ try {
   assert(s.findings.some(f => f.rule === 'F1' && f.fatal && f.source === '.knowledge-graph/settings.json'), 'F1: agents.launchers in the shared file is fatal');
   files({ shared: { pr: {} }, user: { agents: { launchers: { claude: ['ccs', 'claude'] } } } });
   assert(!load().findings.some(f => f.rule === 'F1'), 'F1: a launcher in the user file is fine');
-  files({ shared: { pr: {} }, user: { agents: { launchers: { codex: ['ccs', 'codex'] } } } });
-  assert(!load().findings.some(f => f.fatal), 'F4 is not built in sub-project 2: a ccs codex launcher is not refused');
+  // F4 (spec 5.0, 14.8; sub-project 4): a codex or gemini launcher that starts ccs runs Claude Code
+  files({ user: { agents: { launchers: { codex: ['ccs', 'codex'] } } } });
+  s = load();
+  const f4 = s.findings.filter(f => f.rule === 'F4');
+  assert(f4.length === 1 && f4[0].fatal && f4[0].message.startsWith('F4 ~/.knowledge-graph/knowledge.json: agents.launchers.codex starts ccs, which runs Claude Code | fix: '), 'F4: agents.launchers.codex = ["ccs","codex"] is refused', JSON.stringify(f4));
+  files({ local: { agents: { launchers: { gemini: ['ccs', 'gemini'] } } } });
+  assert(load().findings.some(f => f.rule === 'F4' && f.fatal && f.source === '.knowledge-graph/settings.local.json'), 'F4 in the local file too');
+  files({ user: { agents: { launchers: { claude: ['ccs', 'claude'], codex: ['codex'] } } } });
+  assert(!load().findings.some(f => f.rule === 'F4'), 'F4: ccs for claude and a plain codex launcher are fine');
+  files({ user: { agents: { launchers: { codex: ['/usr/local/bin/ccs', 'codex'] } } } });
+  assert(load().findings.some(f => f.rule === 'F4' && f.key === 'agents.launchers.codex'), 'F4: an absolute path to ccs is caught');
+  files({ user: { agents: { launchers: { gemini: ['npx', 'ccs', 'gemini'] } } } });
+  assert(load().findings.some(f => f.rule === 'F4' && f.key === 'agents.launchers.gemini'), 'F4: npx ccs is caught');
+  files({ user: { agents: { launchers: { codex: ['npx', 'codex'] } } } });
+  assert(!load().findings.some(f => f.rule === 'F4'), 'F4: npx codex is fine');
 
   // F3: secrets, in any layer
   const secretCases: Array<[string, Parameters<typeof files>[0]]> = [

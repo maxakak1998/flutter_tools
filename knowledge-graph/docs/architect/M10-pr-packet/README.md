@@ -22,6 +22,9 @@ Does:
 - Record who wrote each slot (provenance)
 - Write the root session goal from an approved Epic
 - Record a ready hand-over in the session state
+- Project an approved Epic's TODO into step beads through the daemon
+- Start a step's runner through the launcher, the only process start
+- Run the optional local validation and write the verdict
 
 Does not:
 
@@ -52,6 +55,10 @@ Does not:
 - `src/pr/stamp.ts`
 - `src/pr/export.ts`
 - `src/pr/epic-goal.ts`
+- `src/pr/steps.ts`
+- `src/pr/runner.ts`
+- `src/pr/verdict.ts`
+- `src/pr/validate.ts`
 
 ## Inputs
 
@@ -67,6 +74,7 @@ Does not:
 | 51 | 6 | handover_folder | hand-over folder | M09 | file |
 | 52 | 6 | epic_goal | Epic goal | M09 | file |
 | 53 | 6 | handover_row | hand-over row | M05 | http |
+| 54 | 6 | local_verdict | local verdict | M09 | file |
 
 ## Decisions
 
@@ -76,6 +84,7 @@ Does not:
 | [D002](decisions/D002-the-hook-blocks-the-author-s-own-gaps-and-opens-what-it-cannot-judge.yaml) | The hook blocks the author's own gaps and opens what it cannot judge | DECIDED |  |
 | [D003](decisions/D003-an-approval-is-a-hashed-mark-that-only-the-daemon-writes.yaml) | An approval is a hashed mark that only the daemon writes | DECIDED |  |
 | [D004](decisions/D004-the-epic-goal-is-written-by-the-harness-from-a-valid-approval.yaml) | The Epic goal is written by the harness from a valid approval | DECIDED |  |
+| [D005](decisions/D005-the-runner-is-a-thin-launcher.yaml) | The runner is a thin launcher | DECIDED |  |
 
 ## Diagrams
 

@@ -1,0 +1,126 @@
+#!/usr/bin/env npx tsx
+/**
+ * kg pr validate (spec 10, 7.7; tests 14.6, 14.8). Fixture packets and the fake runner; no model.
+ *   Part A (task C2): the prompt: order, slots, hotfix fact, a diff above max_diff_bytes; --print-prompt needs no runner.
+ *   Part B (task C3): the run: verdicts, retries, timeout, setup errors, provenance, the status line.
+ * Usage: npx tsx scripts/pr-validate-test.ts [A|B]
+ */
+import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, mkdtempSync, symlinkSync } from 'fs';
+import { tmpdir } from 'os';
+import { basename, join } from 'path';
+import { makeGoodPacket, type GoodPacket } from './fixtures/pr-fixture.js';
+import { runValidate } from '../src/pr/validate.js';
+import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
+import { runGate } from '../src/pr/gate.js';
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledge.json');
+
+async function partA(): Promise<void> {
+  console.error('\n📋 Part A: the prompt (task C2)');
+  const g = await makeGoodPacket({ prefix: 'kg-val-a-' });
+  try {
+    const file = join(g.repo.tmp, 'prompt.md');
+    const r = await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {} });
+    const p = existsSync(file) ? readFileSync(file, 'utf-8') : '';
+    assert(r.exitCode === 0 && p.length > 0, '--print-prompt writes the prompt and needs no runner (env has no PATH)', r.lines.join('; '));
+    const order = ['Facts about this change', 'You are an independent Software Validation Agent', '----- EPIC.md -----', '----- OUTPUT.md -----', '----- TODO.md -----', '----- EVIDENCE.md -----', '----- diff -----', 'diff --git'].map(s => p.indexOf(s));
+    assert(order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1])), 'facts, the step prompt, the Epic, the files, the diff, in that order (14.6)', order.join(','));
+    assert(p.includes('on branch feat/bulk-export at repos ') && !p.includes('{{'), 'the slots are filled');
+    assert(p.includes('- mode: full') && p.includes('Bead: upcozm-fix0001') && p.includes('- diff hash: sha256:'), 'the facts and the Epic footer');
+  } finally { g.cleanup(); }
+  const h = await makeGoodPacket({ prefix: 'kg-val-h-', mode: 'hotfix', shared: { validator: { timeout_seconds: 1500, max_diff_bytes: 10 } } });
+  try {
+    const file = join(h.repo.tmp, 'prompt.md');
+    await runValidate({ root: h.root, printPrompt: file, sessionId: '', userFile: userFileOf(h), env: {} });
+    const p = readFileSync(file, 'utf-8');
+    assert(p.includes('- mode: hotfix: there is no output contract') && !p.includes('----- EPIC.md -----'), 'hotfix: the fact, and no Epic file');
+    assert(p.includes('above 10; read each changed file') && !p.includes('diff --git'), 'a diff above max_diff_bytes: the list and the git instruction');
+  } finally { h.cleanup(); }
+}
+
+const REPO = new URL('..', import.meta.url).pathname;
+const FAKE = join(REPO, 'scripts', 'fixtures', 'fake-runner.mjs');
+// A PATH holding only node (a symlink in a temp folder): the node folder itself may hold a real ccs, which a test must never start.
+const NODE_BIN = mkdtempSync(join(tmpdir(), 'kg-val-node-'));
+symlinkSync(process.execPath, join(NODE_BIN, 'node'));
+const NODE_PATH = `${NODE_BIN}:/usr/bin:/bin`;
+
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: the run (task C3)');
+  const g = await makeGoodPacket({ prefix: 'kg-val-b-', shared: { validator: { timeout_seconds: 2, max_diff_bytes: 400000 } } });
+  const log = join(g.repo.tmp, 'fake.log');
+  const answers = join(g.repo.tmp, 'answers.json');
+  const launcher = (argv: string[]) => writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: argv } } }));
+  const starts = () => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0);
+  const verdict = () => JSON.parse(readFileSync(join(g.dir, 'verdict.json'), 'utf-8'));
+  const vmd = join(g.dir, 'VALIDATION.md');
+  const run = async (texts: string[], extra: Record<string, string> = {}, opts: { runner?: string; base?: string } = {}) => {
+    writeFileSync(answers, JSON.stringify(texts));
+    rmSync(log, { force: true });
+    return runValidate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: { PATH: NODE_PATH, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, ...extra }, ...opts });
+  };
+  try {
+    launcher([process.execPath, FAKE]);
+    let r = await run([answer()]);
+    let vd = verdict();
+    assert(r.exitCode === 0 && vd.status === 'pass' && vd.model_status === 'pass' && readFileSync(vmd, 'utf-8') === `${answer().trimEnd()}\n`, 'canned pass: exit 0, VALIDATION.md equals the answer', r.lines.join('; '));
+    assert(vd.runner === 'claude' && vd.launcher === basename(process.execPath) && vd.producer === 'runner' && vd.model === 'opus' && vd.requirements.length === 5 && /^sha256:/.test(vd.diff_hash), 'verdict fields (7.7)');
+    assert(vd.overrides.some((x: { key: string; layer: string }) => x.key === 'agents.launchers.claude' && x.layer === 'user'), 'a user-layer launcher is listed in overrides (14.8)');
+    const prov = JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).provenance.VALIDATION;
+    assert(prov?.producer === 'runner' && prov.launcher === basename(process.execPath) && prov.model_source === 'runner', 'the runner-written file has its provenance');
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { gate: { require_validation: true } } }));
+    const gate = await runGate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: {} });
+    assert(!gate.violations.some(x => /^V[123]$/.test(x.rule)), 'with require_validation the gate accepts this verdict (V1-V3)', gate.lines.join('; '));
+    rmSync(join(g.kgDir, 'settings.local.json'));
+    const st = g.kg(['pr', 'status']);
+    assert(st.out.includes('validation: pass (model said pass)') && !st.out.includes('stale'), 'kg pr status shows the verdict line', st.out);
+
+    r = await run([answer({ rows: [...ALL_ROWS.slice(0, 4), ['[R-5] requirement R-5', 'FAIL', 'no test']] })]);
+    assert(r.exitCode === 1 && verdict().status === 'fail' && verdict().model_status === 'pass', 'pass with a failed row: fail (tightening)');
+    r = await run([answer({ issues: ['* [BLOCKER] Data loss'] })]);
+    assert(r.exitCode === 1 && verdict().issues[0].severity === 'blocker', 'a blocking issue: fail');
+    r = await run([answer({ rows: [...ALL_ROWS.slice(0, 4), ['[R-5] requirement R-5', 'NOT_PROVEN', 'no run']] })]);
+    assert(r.exitCode === 3 && verdict().status === 'needs_review', 'a not_proven row: needs_review, exit 3');
+    r = await run(['garbage', 'garbage again']);
+    assert(r.exitCode === 4 && starts() === 2 && verdict().status === 'error' && verdict().error.code === 'malformed_output' && !existsSync(vmd), 'malformed twice: exit 4, the runner started exactly twice, no VALIDATION.md');
+    r = await run(['garbage', answer()]);
+    assert(r.exitCode === 0 && starts() === 2, 'malformed once, then good: pass on the second start');
+    const t0 = Date.now();
+    r = await run([answer()], { FAKE_RUNNER_SLEEP_MS: '30000' });
+    assert(r.exitCode === 4 && verdict().error.code === 'runner_timeout' && Date.now() - t0 < 12000, 'timeout: killed, error runner_timeout', `${Date.now() - t0}ms`);
+
+    rmSync(join(g.dir, 'verdict.json'), { force: true });
+    r = await run([answer()], {}, { runner: 'nope' });
+    assert(r.exitCode === 2 && starts() === 0 && !existsSync(join(g.dir, 'verdict.json')), 'unknown runner: exit 2 before any start, no verdict');
+    launcher(['ccs', 'claude']);
+    r = await run([answer()]);
+    assert(r.exitCode === 2 && r.lines[0].startsWith('launcher "ccs" for claude is not on PATH') && !existsSync(join(g.dir, 'verdict.json')), 'launcher not on PATH: exit 2, no verdict (14.8)', r.lines.join('; '));
+    const bin = join(g.repo.tmp, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'ccs'), `#!/bin/sh\nshift\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+    chmodSync(join(bin, 'ccs'), 0o755);
+    launcher(['ccs', '--secret-profile']);
+    r = await run([answer()], { PATH: `${bin}:${NODE_PATH}` });
+    const raw = readFileSync(join(g.dir, 'verdict.json'), 'utf-8') + readFileSync(join(g.dir, 'packet.json'), 'utf-8');
+    assert(r.exitCode === 0 && verdict().launcher === 'ccs' && !raw.includes('secret-profile'), 'a launcher argument never reaches the verdict or packet.json (14.8)');
+    r = await run([answer()], { PATH: `${bin}:${NODE_PATH}` }, { base: 'no-such-ref' });
+    assert(r.exitCode === 2 && r.lines[0].includes('cannot compute the diff hash'), 'no diff hash: exit 2 (index deviation 13)');
+    const c = g.kg(['pr', 'validate', '--packet-dir', 'x']);
+    assert(c.status === 2 && c.errOut.includes('deferred'), '--packet-dir is deferred');
+  } finally { g.cleanup(); }
+}
+
+const only = process.argv[2];
+(async () => {
+  if (!only || only === 'A') await partA();
+  if (!only || only === 'B') await partB();
+})().catch(e => { console.error(e); failed++; }).finally(() => {
+  console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
+  process.exit(failed > 0 ? 1 : 0);
+});

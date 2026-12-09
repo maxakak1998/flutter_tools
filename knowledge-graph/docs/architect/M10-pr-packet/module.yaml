@@ -6,7 +6,7 @@ container: hook_cli
 technology: "Node.js, TypeScript"
 status: PROPOSED
 build: PARTIAL
-build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook, hand-over; workflow tools W3 (goal from the approved Epic) and W4's hand-over row"
+build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook, hand-over; workflow tools W3 (goal from the approved Epic) and W4's hand-over row; sub-project 4: step beads (CLI side), the claude runner and launcher, the local validator"
 purpose: "Checks that a change's packet of files is complete and true before hand-over."
 responsibilities:
   does:
@@ -20,6 +20,9 @@ responsibilities:
     - "Record who wrote each slot (provenance)"
     - "Write the root session goal from an approved Epic"
     - "Record a ready hand-over in the session state"
+    - "Project an approved Epic's TODO into step beads through the daemon"
+    - "Start a step's runner through the launcher, the only process start"
+    - "Run the optional local validation and write the verdict"
   does_not:
     - "Call a git host, a model or CI"
     - "Write a bead's text; M05 does"
@@ -47,11 +50,15 @@ owns:
   - "src/pr/stamp.ts"
   - "src/pr/export.ts"
   - "src/pr/epic-goal.ts"
+  - "src/pr/steps.ts"
+  - "src/pr/runner.ts"
+  - "src/pr/verdict.ts"
+  - "src/pr/validate.ts"
 diagrams:
   - dir: sequence/01-lint-a-packet
     title: "lint a packet"
     shows: []
-    source_sha256: 4b0e1d5ee576aadc0585f067f1c333aa292f38c5022dee5ef6e5e57be7f00c1f
+    source_sha256: d78e72886ba2bdbf53fcb95c75b0399fe88990465d9f6f592d37ca2cceacb12a
   - dir: state/01-packet-lifecycle
     title: "packet lifecycle"
     shows: []

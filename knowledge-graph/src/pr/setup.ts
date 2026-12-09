@@ -10,6 +10,7 @@ import { homedir } from 'os';
 import { ensureGitignoreEntries } from '../project.js';
 import { PR_DEFAULTS } from './config.js';
 import { git } from './diff-hash.js';
+import { launcherReport } from './runner.js';
 import { loadSettings, getSetting, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, PROJECT_TEMPLATES_REL } from './templates.js';
 import { fullTemplateCheck } from './lint.js';
@@ -98,12 +99,15 @@ export function setupCheck(projectRoot: string, o: { home?: string; userFile?: s
   catch (e) { lines.push({ status: 'fail', text: `settings: ${(e as Error).message}` }); }
   if (settings) {
     for (const f of settings.findings) lines.push({ status: f.fatal ? 'fail' : 'info', text: f.message });
-    if (!settings.findings.some(f => f.fatal)) lines.push({ status: 'ok', text: 'settings parse; F1 and F3 pass' });
+    if (!settings.findings.some(f => f.fatal)) lines.push({ status: 'ok', text: 'settings parse; F1, F3 and F4 pass' });
     lines.push(settings.adopted
       ? { status: 'ok', text: 'the pr section is in .knowledge-graph/settings.json' }
       : { status: 'fail', text: 'no pr section in .knowledge-graph/settings.json | fix: kg pr setup' });
   }
-  lines.push({ status: 'info', text: 'runners and launchers: checked from sub-project 4 on' });
+  // Spec 4.2, 5.2: each launcher on PATH, each step's runner resolved (a personal value is listed by F2 above).
+  if (settings) for (const l of launcherReport(settings, { env: o.env, cwd: projectRoot, adopted: settings.adopted })) {
+    lines.push({ status: l.ok ? 'ok' : 'fail', text: `${l.name}: ${l.detail}` });
+  }
   lines.push(skillCheck(projectRoot, o.home ?? homedir()));
   lines.push(hookCheck(projectRoot));
   lines.push(git(projectRoot, ['check-ignore', '-q', LOCAL_SETTINGS_REL]).status === 0

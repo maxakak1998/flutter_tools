@@ -54,3 +54,11 @@ outputs:
     format: http
     schema: examples/handover_row.schema.yaml
     trigger: "an agent or a person runs kg pr export without --draft"
+  - id: local_verdict
+    label: "local verdict"
+    to: M09
+    stage: 6
+    step: 54
+    format: file
+    schema: examples/verdict.schema.yaml
+    trigger: "an agent or a person runs kg pr validate"
