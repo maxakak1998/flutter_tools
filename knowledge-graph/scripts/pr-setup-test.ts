@@ -64,8 +64,11 @@ try {
   writeFileSync(skillDst, `${read(skillDst)}edited\n`);
   c = check();
   assert(c.status === 1 && c.fails.some(l => l.includes('SKILL.md differs')), '--check fails after the skill is edited', c.out);
-  kg(['pr', 'setup']);
+  assert(c.fails.some(l => l.includes('.bak')), 'LOW-6: --check\'s fix line says the local edits are kept as .bak', c.out);
+  const edited = read(skillDst);
+  r = kg(['pr', 'setup']);
   assert(check().status === 0, 'setup brings the edited skill back to its source');
+  assert(read(`${skillDst}.bak`) === edited && r.out.includes('SKILL.md.bak'), 'LOW-6: setup keeps the edited skill as SKILL.md.bak and names the overwrite', r.out);
   r = kg(['pr', 'templates', 'init']);
   c = check();
   assert(r.status === 0 && c.status === 1 && c.fails.some(l => l.includes('K1 template')), '--check fails when the template folder is untracked', c.out);
@@ -86,12 +89,12 @@ try {
   assert(r.status === 0 && JSON.parse(readFileSync(join(kgDir, 'settings.json'), 'utf-8')).pr === undefined && local.pr === undefined && local.other === 1, '--purge drops the pr sections and keeps other keys', r.err);
   assert(!existsSync(join(kgDir, 'pr-templates')) && !existsSync(join(kgDir, 'state', 'pr')), '--purge removes the templates and the packets');
 
-  console.error('\n📋 no skill on this machine yet (task C2)');
+  console.error('\n📋 no installed skill on this machine (sub-project 5, task B3)');
   rmSync(skillSrc);
   r = kg(['pr', 'setup']);
-  assert(r.status === 0 && r.out.includes('info: the kg-pr-flow skill is not installed on this machine') && !existsSync(skillDst), 'no skill source: setup says so and copies nothing', r.out);
+  assert(r.status === 0 && r.out.includes('info: the kg-pr-flow skill is not in ~/.knowledge-graph/skills') && !existsSync(skillDst), 'no skill source: setup names the fix and copies nothing', r.out);
   c = check();
-  assert(/^info: skill kg-pr-flow is not installed/m.test(c.out), '--check: an info line, not a FAIL, while the skill does not exist', c.out);
+  assert(/^FAIL: skill kg-pr-flow is not in /m.test(c.out), '--check: a FAIL line now that the skill ships with the KG', c.out);
 } finally { repo.cleanup(); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

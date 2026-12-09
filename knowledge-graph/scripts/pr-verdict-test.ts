@@ -32,6 +32,12 @@ p = parse(answer({ missing: ['R-4 has no download test'] }));
 assert(p.missing_evidence.join() === 'R-4 has no download test' && tighten(p, out) === 'needs_review', 'missing evidence needs review');
 assert(tighten(parse(answer({ status: 'NEEDS_REVIEW' })), out) === 'needs_review' && tighten(parse(answer({ status: 'FAIL' })), out) === 'fail', 'the model status is never loosened');
 
+for (const none of ['None', '- None', 'none.', '* None.', '  NONE  ']) {
+  assert(parse(answer().replace('### Missing Evidence\nNone.', `### Missing Evidence\n${none}`)).missing_evidence.length === 0, `LOW-4: "${none}" under Missing Evidence means none`);
+}
+p = parse(answer().replace('### Missing Evidence\nNone.', '### Missing Evidence\n```\n* R-4 has no test\nSome prose about it\n```'));
+assert(p.missing_evidence.join('|') === 'R-4 has no test', 'LOW-4: only list lines count; fences and prose are not findings', JSON.stringify(p.missing_evidence));
+
 const bad = (t: string, ids = IDS) => { const r = parse(t, ids); return r.ok ? '' : r.problems.join('; '); };
 assert(bad(answer().replace('Status: PASS', 'Verdict: PASS')).includes('status line is missing'), 'malformed: no status line');
 assert(bad(answer({ status: 'PASS / FAIL / NEEDS_REVIEW' })).includes('is not one of'), 'malformed: the template placeholder copied');

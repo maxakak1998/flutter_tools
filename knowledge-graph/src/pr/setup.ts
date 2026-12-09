@@ -4,7 +4,7 @@
  * to `.gitignore` through ensureGitignoreEntries. No local file is created.
  * Sub-project 3: the skill copy (step 2), --check and kg pr remove.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { dirname, join, relative } from 'path';
 import { homedir } from 'os';
 import { ensureGitignoreEntries } from '../project.js';
@@ -44,16 +44,18 @@ export function skillSource(home = homedir()): string { return join(home, '.know
 /** Flat: the only layout Claude Code discovers (spec 4.2 step 2). */
 export function skillTarget(projectRoot: string): string { return join(projectRoot, '.claude', 'skills', SKILL_NAME, 'SKILL.md'); }
 
-/** Step 2: copy the skill when this machine has it (it ships with sub-project 5). */
-export function setupSkill(projectRoot: string, home = homedir()): 'copied' | 'current' | 'no-source' {
+/** Step 2: copy the skill installed with the KG (skills/kg-pr-flow/SKILL.md in the KG source; install.sh copies it to ~/.knowledge-graph/skills). */
+export function setupSkill(projectRoot: string, home = homedir()): 'copied' | 'replaced' | 'current' | 'no-source' {
   const src = skillSource(home);
   if (!existsSync(src)) return 'no-source';
   const dst = skillTarget(projectRoot);
   const text = readFileSync(src, 'utf-8');
-  if (existsSync(dst) && readFileSync(dst, 'utf-8') === text) return 'current';
+  const had = existsSync(dst);
+  if (had && readFileSync(dst, 'utf-8') === text) return 'current';
   mkdirSync(dirname(dst), { recursive: true });
+  if (had) copyFileSync(dst, `${dst}.bak`);
   writeFileSync(dst, text);
-  return 'copied';
+  return had ? 'replaced' : 'copied';
 }
 
 export interface CheckLine { status: 'ok' | 'fail' | 'info'; text: string }
@@ -70,12 +72,12 @@ function skillCheck(projectRoot: string, home: string): CheckLine {
   if (!existsSync(src)) {
     return existsSync(dst)
       ? { status: 'info', text: `${rel} is present; its source ${src} is not installed, so currency is not checked` }
-      : { status: 'info', text: `skill ${SKILL_NAME} is not installed on this machine yet (it ships with sub-project 5)` };
+      : { status: 'fail', text: `skill ${SKILL_NAME} is not in ${dirname(dirname(src))} (a KG install older than PR sub-project 5) | fix: bash install.sh in the knowledge-graph source, then kg pr setup` };
   }
   if (!existsSync(dst)) return { status: 'fail', text: `${rel} is missing | fix: kg pr setup` };
   return readFileSync(src, 'utf-8') === readFileSync(dst, 'utf-8')
     ? { status: 'ok', text: `${rel} is current` }
-    : { status: 'fail', text: `${rel} differs from ${src} | fix: kg pr setup` };
+    : { status: 'fail', text: `${rel} differs from ${src} | fix: kg pr setup (local edits are kept as SKILL.md.bak)` };
 }
 
 function hookCheck(projectRoot: string): CheckLine {

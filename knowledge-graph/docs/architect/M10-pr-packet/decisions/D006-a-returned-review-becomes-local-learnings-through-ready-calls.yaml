@@ -1,0 +1,15 @@
+id: D006
+title: "A returned review becomes local learnings through ready calls"
+status: DECIDED
+date: "2026-12-10"
+decided_by: "agent in automated mode (PR flow sub-project 5; D3, D12, D21)"
+global_ref: null
+context: "Spec 11.3 and workflow-tools W4: a review file that comes back from the host must teach the next packet, without the KG calling the host or storing on its own."
+options:
+  - {id: A, summary: "kg pr feedback stores the learnings itself through the daemon", pros: ["one command"], cons: ["stores text no one rewrote as a class of gap", "needs a daemon to read a file"]}
+  - {id: B, summary: "kg pr feedback lists keyed findings and prints one ready life_store call each; the agent rewrites and runs them, then marks the keys", pros: ["no daemon needed", "the agent states the gap as a class", "marks make re-runs idempotent"], cons: ["two steps for the agent"]}
+chosen: B
+consequences: ["findings are keyed by a hash of their text, so a re-run lists the same keys", "the learnings are layer operational: local, never exported (D3)", "the next Output step finds them only with the layer filter"]
+evidence: ["scripts/pr-feedback-test.ts"]
+supersedes: null
+superseded_by: null

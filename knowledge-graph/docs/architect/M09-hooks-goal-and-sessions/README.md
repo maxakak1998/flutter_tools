@@ -45,6 +45,7 @@ Does not:
 | 51 | handover_folder | M10 | file |
 | 52 | epic_goal | M10 | file |
 | 54 | local_verdict | M10 | file |
+| 55 | review_findings | M10 | file |
 
 ## Outputs
 

@@ -88,6 +88,8 @@ export function findPacket(kgDir: string, root: string, o: { id?: string; branch
 export interface NewPacketInput {
   id: string; mode: 'full' | 'hotfix'; branch: string; target: string;
   bead: BeadRead; scope: string[]; set: TemplateSet; modeFiles: string[]; architectDocs: string[];
+  /** Spec 11.1: what the generator skill found while drafting the Epic; default 'used'. */
+  grounding?: PacketJson['grounding']['kg'];
 }
 
 export function createPacket(kgDir: string, input: NewPacketInput): { dir: string; packet: PacketJson; files: string[] } {
@@ -103,7 +105,7 @@ export function createPacket(kgDir: string, input: NewPacketInput): { dir: strin
     bead: { ref: input.bead.ref, version: input.bead.version, content_sha256: input.bead.contentSha256 },
     scope: input.scope, related: [], claims: [],
     template: { name: input.set.set.name, version: input.set.set.version, files: input.modeFiles, roles_hash: rolesHash(input.set, input.modeFiles) },
-    grounding: { kg: 'used', architect_docs: input.architectDocs },
+    grounding: { kg: input.grounding ?? 'used', architect_docs: input.architectDocs },
     provenance: {}, change: { url: '', opened_at: '' },
     handed_over: { at: '', diff_hash: '', packet_hash: '', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } },
     rebinds: [], feedback_marked: [], gate_bypass: [], created_at: now, updated_at: now,

@@ -68,6 +68,14 @@
      "label": "local verdict",
      "message": "async",
      "trigger": "an agent or a person runs kg pr validate"
+    },
+    {
+     "n": 55,
+     "from": "M10",
+     "to": "M09",
+     "label": "review findings",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr feedback on a review file that came back"
     }
    ]
   }

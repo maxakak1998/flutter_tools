@@ -38,6 +38,10 @@ inputs:
     from: M10
     step: 54
     format: file
+  - id: review_findings
+    from: M10
+    step: 55
+    format: file
 outputs:
   - id: briefing_request
     label: "briefing request"

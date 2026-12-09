@@ -27,6 +27,7 @@ import { architectDocFolders, globMatch, readModules, mapPaths } from './modules
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
+import { runFeedback } from './feedback.js';
 import { runGate, hookDecision } from './gate.js';
 import { homedir } from 'os';
 
@@ -205,8 +206,9 @@ const PR_COMMANDS: Record<string, Handler> = {
     out('ignored: .knowledge-graph/settings.local.json');
     const s = setupSkill(project.projectDir);
     out(s === 'copied' ? 'copied the kg-pr-flow skill to .claude/skills/kg-pr-flow/SKILL.md'
+      : s === 'replaced' ? 'replaced .claude/skills/kg-pr-flow/SKILL.md with the installed skill; the old file is kept as SKILL.md.bak'
       : s === 'current' ? '.claude/skills/kg-pr-flow/SKILL.md is current'
-      : 'info: the kg-pr-flow skill is not installed on this machine yet (it ships with sub-project 5); run kg pr setup again once it is');
+      : 'info: the kg-pr-flow skill is not in ~/.knowledge-graph/skills (a KG install older than PR sub-project 5) | fix: bash install.sh in the knowledge-graph source, then kg pr setup');
     out('next: run kg setup-hooks (installs the gate hook; every teammate runs it on their own machine)');
     return EXIT.OK;
   },
@@ -269,9 +271,11 @@ const PR_COMMANDS: Record<string, Handler> = {
     throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json]');
   },
   new: async (args) => {
-    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', hotfix: 'bool' });
+    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', hotfix: 'bool', grounding: 'string' });
     const id = positional[0];
-    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--hotfix]');
+    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--hotfix] [--grounding used|empty|unavailable]');
+    const grounding = typeof flags.grounding === 'string' ? flags.grounding : 'used';
+    if (grounding !== 'used' && grounding !== 'empty' && grounding !== 'unavailable') throw new UsageError('--grounding takes used, empty or unavailable (spec 11.1)');
     const { project, settings } = requireAdopted();
     const modesSetting = getSetting(settings, 'pr.gate.modes');
     const active = activeTemplateSet(project.projectDir, modesSetting);
@@ -297,7 +301,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     try {
       const r = createPacket(project.kgDir, {
         id, mode, branch, target, bead, set: active.set, modeFiles,
-        scope,
+        scope, grounding,
         architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
       });
       out(`created packet ${id} (${mode}) for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
@@ -595,6 +599,20 @@ const PR_COMMANDS: Record<string, Handler> = {
       root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined,
       runner: typeof flags.runner === 'string' ? flags.runner : undefined, base: typeof flags.base === 'string' ? flags.base : undefined,
       printPrompt: typeof flags['print-prompt'] === 'string' ? resolve(process.cwd(), flags['print-prompt']) : undefined,
+    });
+    for (const l of r.lines) out(l);
+    for (const l of r.info) err(l);
+    return r.exitCode;
+  },
+  feedback: async (args) => {
+    const { flags, positional } = parseFlags(args, { packet: 'string', mark: 'string', json: 'bool' });
+    const file = positional[0];
+    if (!file) throw new UsageError('usage: kg pr feedback <file> [--mark KEYS] [--json] [--packet ID]');
+    const r = await runFeedback({
+      root: startDir(), file: resolve(process.cwd(), file),
+      packetId: typeof flags.packet === 'string' ? flags.packet : undefined,
+      mark: typeof flags.mark === 'string' ? flags.mark.split(',').map(s => s.trim()).filter(Boolean) : [],
+      json: !!flags.json, sessionId: cliSessionId(),
     });
     for (const l of r.lines) out(l);
     for (const l of r.info) err(l);

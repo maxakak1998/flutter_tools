@@ -1836,7 +1836,7 @@ runs `kg pr feedback <file>`:
 
 For each finding the skill stores one learning: `life_store {content: <the gap, as a class of thing to
 cover next time>, metadata: {summary, keywords, domain, category: "insight", importance, tags:
-["life:gotcha", "pr-finding"], source: <the change's address>}}`, then `kg pr feedback <file> --mark <keys>`.
+["life:gotcha", "pr-finding"], source: code-review:<the change's address, or packet:<id> before an export recorded one>}}` (the KG source rule wants a `code-review:` prefix on an insight), then `kg pr feedback <file> --mark <keys>`.
 The Output step of the next packet queries the `pr-finding` tag (with `layer: "operational"`, 11.1). When a
 later change passes on the point a learning named, the skill reports `life_feedback` success.
 

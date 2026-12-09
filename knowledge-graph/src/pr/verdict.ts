@@ -82,7 +82,11 @@ export function parseValidation(raw: string, out: OutputDecl, requiredIds: strin
   }
 
   const me = out.missing_evidence;
-  const missing_evidence = me ? body(me.heading).map(l => l.trim().replace(/^[-*]\s+/, '')).filter(x => x && x !== me.none_text) : [];
+  const noneWord = (x: string): string => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const missing_evidence = me
+    ? body(me.heading).map(l => l.trim()).filter(l => /^[-*]\s/.test(l)).map(l => l.replace(/^[-*]\s+/, '').trim())
+      .filter(x => x && !(me.none_text !== undefined && noneWord(x) === noneWord(me.none_text)))
+    : [];
   return { ok: problems.length === 0, problems, text: lines.join('\n').trimEnd(), model_status, requirements, issues, missing_evidence };
 }
 

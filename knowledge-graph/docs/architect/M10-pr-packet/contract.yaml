@@ -62,3 +62,11 @@ outputs:
     format: file
     schema: examples/verdict.schema.yaml
     trigger: "an agent or a person runs kg pr validate"
+  - id: review_findings
+    label: "review findings"
+    to: M09
+    stage: 6
+    step: 55
+    format: file
+    schema: examples/feedback.schema.yaml
+    trigger: "an agent or a person runs kg pr feedback on a review file that came back"

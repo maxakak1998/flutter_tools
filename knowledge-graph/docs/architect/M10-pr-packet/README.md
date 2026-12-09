@@ -24,6 +24,7 @@ Does:
 - Record a ready hand-over in the session state
 - Project an approved Epic's TODO into step beads through the daemon
 - Start a step's runner through the launcher, the only process start
+- Read a returned review into findings and ready life_store calls
 - Run the optional local validation and write the verdict
 
 Does not:
@@ -59,6 +60,7 @@ Does not:
 - `src/pr/runner.ts`
 - `src/pr/verdict.ts`
 - `src/pr/validate.ts`
+- `src/pr/feedback.ts`
 
 ## Inputs
 
@@ -75,6 +77,7 @@ Does not:
 | 52 | 6 | epic_goal | Epic goal | M09 | file |
 | 53 | 6 | handover_row | hand-over row | M05 | http |
 | 54 | 6 | local_verdict | local verdict | M09 | file |
+| 55 | 6 | review_findings | review findings | M09 | file |
 
 ## Decisions
 
@@ -85,6 +88,7 @@ Does not:
 | [D003](decisions/D003-an-approval-is-a-hashed-mark-that-only-the-daemon-writes.yaml) | An approval is a hashed mark that only the daemon writes | DECIDED |  |
 | [D004](decisions/D004-the-epic-goal-is-written-by-the-harness-from-a-valid-approval.yaml) | The Epic goal is written by the harness from a valid approval | DECIDED |  |
 | [D005](decisions/D005-the-runner-is-a-thin-launcher.yaml) | The runner is a thin launcher | DECIDED |  |
+| [D006](decisions/D006-a-returned-review-becomes-local-learnings-through-ready-calls.yaml) | A returned review becomes local learnings through ready calls | DECIDED |  |
 
 ## Diagrams
 

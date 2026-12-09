@@ -87,6 +87,7 @@ for (const f of walk(join(REPO, 'src', 'pr'))) {
   for (const [line, text] of literals(f)) { const tok = find(text); if (tok) violations.push(`${relative(REPO, f)}:${line}: "${tok}" in ${JSON.stringify(text.slice(0, 60))}`); }
 }
 const skill = join(REPO, 'skills', 'kg-pr-flow', 'SKILL.md');
+assert(existsSync(skill), 'the generator skill ships (sub-project 5), so it is always scanned');
 if (existsSync(skill)) {
   readFileSync(skill, 'utf-8').split('\n').forEach((l, i) => { const tok = find(l); if (tok) violations.push(`skills/kg-pr-flow/SKILL.md:${i + 1}: "${tok}"`); });
 }
