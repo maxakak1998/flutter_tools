@@ -1,0 +1,141 @@
+{
+ "title": "M03 Knowledge tools: system steps",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "M03",
+   "Knowledge tools"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "M04",
+   "Search engine"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "0. START A SESSION",
+   "color": "#f8f0fc",
+   "steps": [
+    {
+     "n": 8,
+     "from": "M02",
+     "to": "M03",
+     "label": "domain briefing request",
+     "message": "sync"
+    },
+    {
+     "n": 9,
+     "from": "M03",
+     "to": "M07",
+     "label": "chunks to summarize",
+     "message": "sync"
+    },
+    {
+     "n": 10,
+     "from": "M07",
+     "to": "M03",
+     "label": "chunk rows",
+     "message": "reply"
+    },
+    {
+     "n": 11,
+     "from": "M03",
+     "to": "M02",
+     "label": "domain briefing",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "1. ASK AND RECALL",
+   "color": "#e7f5ff",
+   "steps": [
+    {
+     "n": 14,
+     "from": "M02",
+     "to": "M03",
+     "label": "query request",
+     "message": "sync"
+    },
+    {
+     "n": 15,
+     "from": "M03",
+     "to": "M04",
+     "label": "search request",
+     "message": "sync"
+    },
+    {
+     "n": 18,
+     "from": "M04",
+     "to": "M03",
+     "label": "ranked chunks",
+     "message": "reply"
+    },
+    {
+     "n": 19,
+     "from": "M03",
+     "to": "M02",
+     "label": "query answer",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "2. STORE KNOWLEDGE",
+   "color": "#fff4e6",
+   "steps": [
+    {
+     "n": 22,
+     "from": "M02",
+     "to": "M03",
+     "label": "store request",
+     "message": "sync"
+    },
+    {
+     "n": 23,
+     "from": "M03",
+     "to": "M04",
+     "label": "text to embed",
+     "message": "sync"
+    },
+    {
+     "n": 24,
+     "from": "M04",
+     "to": "M03",
+     "label": "embedding vector",
+     "message": "reply"
+    },
+    {
+     "n": 25,
+     "from": "M03",
+     "to": "M07",
+     "label": "chunk to save",
+     "message": "sync"
+    },
+    {
+     "n": 26,
+     "from": "M07",
+     "to": "M03",
+     "label": "saved chunk id",
+     "message": "reply"
+    },
+    {
+     "n": 27,
+     "from": "M03",
+     "to": "M02",
+     "label": "store answer",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}

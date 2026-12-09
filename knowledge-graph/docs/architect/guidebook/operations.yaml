@@ -1,0 +1,13 @@
+# Software guidebook: operation and support (logs, alerts, quotas, backups). source = repo path or not-verified.
+- id: OPS1
+  item: daemon health
+  detail: GET /health reports status, client count and startup import state
+  source: src/daemon.ts
+- id: OPS2
+  item: activity log
+  detail: .knowledge-graph/activity.log rotates by size and keeps one old file
+  source: src/activity-log.ts
+- id: OPS3
+  item: health check command
+  detail: the doctor command checks Ollama, the database, Node and the daemon
+  source: src/cli.ts

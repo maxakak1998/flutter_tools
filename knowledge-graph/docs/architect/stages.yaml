@@ -1,0 +1,20 @@
+# Stages = USER ACTIONS in the order a user meets them (plain words, no code names).
+# Steps (contract outputs) are numbered across stages and a later step never sits in an earlier stage (gate C3).
+- id: 0
+  title: "0. START A SESSION"
+  color: "#f8f0fc"
+- id: 1
+  title: "1. ASK AND RECALL"
+  color: "#e7f5ff"
+- id: 2
+  title: "2. STORE KNOWLEDGE"
+  color: "#fff4e6"
+- id: 3
+  title: "3. TRACK WORK"
+  color: "#ebfbee"
+- id: 4
+  title: "4. SYNC WITH THE TEAM"
+  color: "#f3f0ff"
+- id: 5
+  title: "5. BROWSE THE GRAPH"
+  color: "#e3fafc"

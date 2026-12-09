@@ -1,0 +1,299 @@
+{
+ "title": "Knowledge Graph: master flow (user actions)",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial",
+   "stage": 0
+  },
+  {
+   "id": "open",
+   "kind": "accept",
+   "label": "Developer starts Claude Code",
+   "stage": 0
+  },
+  {
+   "id": "wake",
+   "kind": "action",
+   "label": "Proxy wakes the daemon",
+   "module": [
+    "M01",
+    "M02"
+   ],
+   "stage": 0
+  },
+  {
+   "id": "hook",
+   "kind": "action",
+   "label": "Hook asks for a briefing",
+   "module": [
+    "M09",
+    "M02"
+   ],
+   "stage": 0
+  },
+  {
+   "id": "read0",
+   "kind": "action",
+   "label": "Open work and knowledge are read",
+   "module": [
+    "M05",
+    "M03",
+    "M07"
+   ],
+   "stage": 0
+  },
+  {
+   "id": "see0",
+   "kind": "send",
+   "label": "Claude sees the briefing",
+   "module": "M09",
+   "stage": 0
+  },
+  {
+   "id": "ask",
+   "kind": "action",
+   "label": "Claude asks the graph",
+   "module": [
+    "M01",
+    "M02"
+   ],
+   "stage": 1
+  },
+  {
+   "id": "find",
+   "kind": "action",
+   "label": "Search ranks the matches",
+   "module": [
+    "M03",
+    "M04",
+    "M07"
+   ],
+   "stage": 1
+  },
+  {
+   "id": "see1",
+   "kind": "send",
+   "label": "Claude reads the answer",
+   "module": "M01",
+   "stage": 1
+  },
+  {
+   "id": "put",
+   "kind": "action",
+   "label": "Claude stores a fact",
+   "module": [
+    "M01",
+    "M02"
+   ],
+   "stage": 2
+  },
+  {
+   "id": "keep",
+   "kind": "action",
+   "label": "Fact is embedded and saved",
+   "module": [
+    "M03",
+    "M04",
+    "M07"
+   ],
+   "stage": 2
+  },
+  {
+   "id": "see2",
+   "kind": "send",
+   "label": "Claude is told it is saved",
+   "module": "M01",
+   "stage": 2
+  },
+  {
+   "id": "task",
+   "kind": "action",
+   "label": "Claude records work",
+   "module": [
+    "M01",
+    "M02"
+   ],
+   "stage": 3
+  },
+  {
+   "id": "tsave",
+   "kind": "action",
+   "label": "Work item is saved",
+   "module": [
+    "M05",
+    "M07"
+   ],
+   "stage": 3
+  },
+  {
+   "id": "see3",
+   "kind": "send",
+   "label": "Claude sees the work id",
+   "module": "M01",
+   "stage": 3
+  },
+  {
+   "id": "exp",
+   "kind": "action",
+   "label": "Changes are written as files",
+   "module": [
+    "M02",
+    "M06",
+    "M07"
+   ],
+   "stage": 4
+  },
+  {
+   "id": "pull",
+   "kind": "accept",
+   "label": "Teammate pulls new files",
+   "stage": 4
+  },
+  {
+   "id": "imp",
+   "kind": "action",
+   "label": "New files are imported",
+   "module": [
+    "M02",
+    "M06",
+    "M07"
+   ],
+   "stage": 4
+  },
+  {
+   "id": "dash",
+   "kind": "accept",
+   "label": "Developer opens the dashboard",
+   "stage": 5
+  },
+  {
+   "id": "load",
+   "kind": "action",
+   "label": "Dashboard loads the graph",
+   "module": [
+    "M02",
+    "M08",
+    "M07"
+   ],
+   "stage": 5
+  },
+  {
+   "id": "srch",
+   "kind": "action",
+   "label": "Search box finds matches",
+   "module": [
+    "M08",
+    "M04"
+   ],
+   "stage": 5
+  },
+  {
+   "id": "see5",
+   "kind": "send",
+   "label": "Developer sees the graph",
+   "module": [
+    "M08",
+    "M02"
+   ],
+   "stage": 5
+  },
+  {
+   "id": "f",
+   "kind": "final",
+   "stage": 5
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "open"
+  },
+  {
+   "from": "open",
+   "to": "wake"
+  },
+  {
+   "from": "wake",
+   "to": "hook"
+  },
+  {
+   "from": "hook",
+   "to": "read0"
+  },
+  {
+   "from": "read0",
+   "to": "see0"
+  },
+  {
+   "from": "see0",
+   "to": "ask"
+  },
+  {
+   "from": "ask",
+   "to": "find"
+  },
+  {
+   "from": "find",
+   "to": "see1"
+  },
+  {
+   "from": "see1",
+   "to": "put"
+  },
+  {
+   "from": "put",
+   "to": "keep"
+  },
+  {
+   "from": "keep",
+   "to": "see2"
+  },
+  {
+   "from": "see2",
+   "to": "task"
+  },
+  {
+   "from": "task",
+   "to": "tsave"
+  },
+  {
+   "from": "tsave",
+   "to": "see3"
+  },
+  {
+   "from": "see3",
+   "to": "exp"
+  },
+  {
+   "from": "exp",
+   "to": "pull"
+  },
+  {
+   "from": "pull",
+   "to": "imp"
+  },
+  {
+   "from": "imp",
+   "to": "dash"
+  },
+  {
+   "from": "dash",
+   "to": "load"
+  },
+  {
+   "from": "load",
+   "to": "srch"
+  },
+  {
+   "from": "srch",
+   "to": "see5"
+  },
+  {
+   "from": "see5",
+   "to": "f"
+  }
+ ]
+}

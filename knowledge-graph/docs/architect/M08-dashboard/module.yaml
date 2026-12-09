@@ -1,0 +1,45 @@
+id: M08
+name: "Dashboard"
+c4_type: component
+container: daemon
+technology: "Node.js, HTTP, SSE"
+status: PROPOSED
+build: BUILT
+build_note: "dashboard page, API and event stream are built"
+purpose: "Serves a local web page that shows the graph, statistics, search and live events."
+responsibilities:
+  does:
+    - "Serve the dashboard page on the local machine"
+    - "Answer graph, statistics, detail and search requests"
+    - "Stream pipeline events to the browser"
+    - "Accept only local browser origins"
+  does_not:
+    - "Change knowledge; it only reads and searches"
+    - "Run as its own process; the daemon hosts it"
+icon: null
+owns:
+  - "src/dashboard/api.ts"
+  - "src/dashboard/events.ts"
+  - "src/dashboard/server.ts"
+diagrams:
+  - dir: sequence/01-system-steps
+    title: "system steps"
+    shows: []
+    source_sha256: 058c41a7b8f423280cc04a5499f1fe05f1e4d09a6974c2df013a70e138a6ac5b
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: afdfce0a938a4508c319dc24b975f6d00d52adb7c4bced0acd01c58938d1a66b
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 48abef9125e93b630dc51b8e844cf274058db11f9a4ebb815cafd3ea2277623b
+  - dir: data/01-graph-view
+    title: "graph view"
+    shows: []
+    entities:
+      - {id: graph_node, from: "examples/graph_view.schema.yaml#graph_node"}
+      - {id: graph_edge, from: "examples/graph_view.schema.yaml#graph_edge"}
+    relations:
+      - {from: graph_node, to: graph_edge, kind: many, label: "links"}
+    source_sha256: 66385f5e7172655fdda091029431bc007f7068a154a2e0a1d9c6559fe52c97ac

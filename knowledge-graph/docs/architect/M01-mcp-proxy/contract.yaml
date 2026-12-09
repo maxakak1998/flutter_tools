@@ -1,0 +1,61 @@
+module: M01
+version: 1
+states: [idle, forwarding, answered, reviving, failed]
+lifecycle:
+  from: null
+  labels: {idle: "Idle", forwarding: "Forwarding the call", answered: "Answer returned", reviving: "Restarting the daemon", failed: "Error returned"}
+  initial: idle
+  final: [answered, failed]
+  transitions:
+    - {from: idle, to: forwarding, event: "tool call arrives"}
+    - {from: forwarding, to: answered, event: "daemon replies"}
+    - {from: forwarding, to: reviving, event: "daemon unreachable"}
+    - {from: reviving, to: forwarding, event: "daemon restarted"}
+    - {from: reviving, to: failed, event: "restart fails"}
+inputs:
+  - id: daemon_address
+    from: M02
+    step: 2
+    format: json
+  - id: query_result
+    from: M02
+    step: 20
+    format: http
+  - id: store_result
+    from: M02
+    step: 28
+    format: http
+  - id: work_result
+    from: M02
+    step: 34
+    format: http
+outputs:
+  - id: daemon_request
+    label: "daemon start request"
+    to: M02
+    stage: 0
+    step: 1
+    format: http
+    trigger: "Claude Code spawns the proxy"
+  - id: query_call
+    label: "query tool call"
+    to: M02
+    stage: 1
+    step: 13
+    format: http
+    schema: examples/tool_call.schema.yaml
+    trigger: "Claude Code calls a tool"
+  - id: store_call
+    label: "store tool call"
+    to: M02
+    stage: 2
+    step: 21
+    format: http
+    trigger: "Claude Code calls a tool"
+  - id: work_call
+    label: "work tool call"
+    to: M02
+    stage: 3
+    step: 29
+    format: http
+    trigger: "Claude Code calls a tool"

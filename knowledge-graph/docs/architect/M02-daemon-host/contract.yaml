@@ -1,0 +1,160 @@
+module: M02
+version: 1
+states: [starting, importing, serving, draining, stopped]
+lifecycle:
+  from: null
+  labels: {starting: "Starting", importing: "Startup import running", serving: "Serving calls", draining: "Draining calls", stopped: "Stopped"}
+  initial: starting
+  final: [stopped]
+  transitions:
+    - {from: starting, to: importing, event: "server listens"}
+    - {from: importing, to: serving, event: "import ends"}
+    - {from: serving, to: draining, event: "idle timeout"}
+    - {from: serving, to: draining, event: "shutdown requested"}
+    - {from: draining, to: stopped, event: "last call ends"}
+inputs:
+  - id: daemon_request
+    from: M01
+    step: 1
+    format: http
+  - id: briefing_request
+    from: M09
+    step: 3
+    format: http
+  - id: resume_packet
+    from: M05
+    step: 7
+    format: json
+  - id: domain_briefing
+    from: M03
+    step: 11
+    format: json
+  - id: query_call
+    from: M01
+    step: 13
+    format: http
+  - id: query_answer
+    from: M03
+    step: 19
+    format: json
+  - id: store_call
+    from: M01
+    step: 21
+    format: http
+  - id: store_answer
+    from: M03
+    step: 27
+    format: json
+  - id: work_call
+    from: M01
+    step: 29
+    format: http
+  - id: work_answer
+    from: M05
+    step: 33
+    format: json
+  - id: export_result
+    from: M06
+    step: 38
+    format: json
+  - id: import_result
+    from: M06
+    step: 42
+    format: json
+  - id: dashboard_page
+    from: M08
+    step: 48
+    format: json
+outputs:
+  - id: daemon_address
+    label: "daemon address"
+    to: M01
+    stage: 0
+    step: 2
+    format: json
+    schema: examples/daemon_address.schema.yaml
+    reply: true
+    reply_to: daemon_request
+  - id: resume_request
+    label: "resume request"
+    to: M05
+    stage: 0
+    step: 4
+    format: call
+  - id: briefing_query
+    label: "domain briefing request"
+    to: M03
+    stage: 0
+    step: 8
+    format: call
+  - id: session_briefing
+    label: "session briefing"
+    to: M09
+    stage: 0
+    step: 12
+    format: http
+    reply: true
+    reply_to: briefing_request
+  - id: query_request
+    label: "query request"
+    to: M03
+    stage: 1
+    step: 14
+    format: call
+  - id: query_result
+    label: "tool result"
+    to: M01
+    stage: 1
+    step: 20
+    format: http
+    reply: true
+    reply_to: query_call
+  - id: store_request
+    label: "store request"
+    to: M03
+    stage: 2
+    step: 22
+    format: call
+  - id: store_result
+    label: "tool result"
+    to: M01
+    stage: 2
+    step: 28
+    format: http
+    reply: true
+    reply_to: store_call
+  - id: work_request
+    label: "work request"
+    to: M05
+    stage: 3
+    step: 30
+    format: call
+  - id: work_result
+    label: "tool result"
+    to: M01
+    stage: 3
+    step: 34
+    format: http
+    reply: true
+    reply_to: work_call
+  - id: export_request
+    label: "export request"
+    to: M06
+    stage: 4
+    step: 35
+    format: call
+    trigger: "a changed chunk is queued"
+  - id: import_request
+    label: "import request"
+    to: M06
+    stage: 4
+    step: 39
+    format: call
+    trigger: "newer files are found"
+  - id: dashboard_request
+    label: "dashboard request"
+    to: M08
+    stage: 5
+    step: 43
+    format: call
+    trigger: "developer opens the dashboard"

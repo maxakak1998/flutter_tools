@@ -1,0 +1,56 @@
+{
+ "title": "M06 Git sync and attachments: lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "idle",
+   "label": "Idle",
+   "initial": true
+  },
+  {
+   "id": "exporting",
+   "label": "Exporting files"
+  },
+  {
+   "id": "importing",
+   "label": "Importing files"
+  },
+  {
+   "id": "conflict_pending",
+   "label": "Conflict waits for a person"
+  }
+ ],
+ "transitions": [
+  {
+   "from": "idle",
+   "to": "exporting",
+   "event": "change queued"
+  },
+  {
+   "from": "exporting",
+   "to": "idle",
+   "event": "files written"
+  },
+  {
+   "from": "idle",
+   "to": "importing",
+   "event": "newer files found"
+  },
+  {
+   "from": "importing",
+   "to": "idle",
+   "event": "import ends"
+  },
+  {
+   "from": "importing",
+   "to": "conflict_pending",
+   "event": "lifecycle conflict found"
+  },
+  {
+   "from": "conflict_pending",
+   "to": "idle",
+   "event": "conflict resolved"
+  }
+ ]
+}

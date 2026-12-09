@@ -1,0 +1,9 @@
+# Software guidebook: infrastructure and deployment. source = repo path proving it, or not-verified.
+- id: DEP1
+  item: installed copy
+  value: install.sh copies the build to ~/.knowledge-graph/src/dist and Claude Code runs that copy
+  source: install.sh
+- id: DEP2
+  item: daemon address
+  value: local HTTP port chosen by the system, written to .knowledge-graph/daemon.port
+  source: src/daemon.ts

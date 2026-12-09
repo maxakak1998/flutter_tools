@@ -1,0 +1,63 @@
+module: M05
+version: 1
+states: [open, in_progress, blocked, closed]
+lifecycle:
+  from: null
+  labels: {open: "Open", in_progress: "In progress", blocked: "Blocked", closed: "Closed"}
+  initial: open
+  final: [closed]
+  transitions:
+    - {from: open, to: in_progress, event: "work starts"}
+    - {from: open, to: blocked, event: "blocker added"}
+    - {from: in_progress, to: blocked, event: "blocker added"}
+    - {from: blocked, to: in_progress, event: "blocker clears"}
+    - {from: open, to: closed, event: "issue closed"}
+    - {from: in_progress, to: closed, event: "issue closed"}
+    - {from: blocked, to: closed, event: "issue closed"}
+inputs:
+  - id: resume_request
+    from: M02
+    step: 4
+    format: call
+  - id: task_rows
+    from: M07
+    step: 6
+    format: row
+  - id: work_request
+    from: M02
+    step: 30
+    format: call
+  - id: saved_work_id
+    from: M07
+    step: 32
+    format: row
+outputs:
+  - id: task_rows_request
+    label: "open tasks to read"
+    to: M07
+    stage: 0
+    step: 5
+    format: call
+  - id: resume_packet
+    label: "resume packet"
+    to: M02
+    stage: 0
+    step: 7
+    format: json
+    reply: true
+    reply_to: resume_request
+  - id: work_to_save
+    label: "work item to save"
+    to: M07
+    stage: 3
+    step: 31
+    format: call
+    schema: examples/issue.schema.yaml
+  - id: work_answer
+    label: "work answer"
+    to: M02
+    stage: 3
+    step: 33
+    format: json
+    reply: true
+    reply_to: work_request

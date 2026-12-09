@@ -1,0 +1,24 @@
+# Do not copy by hand: `archdocs new module <Mxx> <name>` scaffolds a module from this folder.
+id: M00
+name: "Module name"      # the folder is Mxx- + kebab(name) (gate N1)
+c4_type: component       # every module is a C4 component inside one container
+container: app           # an element id of _system/diagrams/structure/02-containers with c4_type container
+technology: "replace with the main technology"
+status: PROPOSED         # DECIDED | PROPOSED | OPTIONAL | DOC_ONLY
+# build: PARTIAL         # optional: BUILT | PARTIAL | NOT_BUILT (how much of `does` exists in code)
+# build_note: "..."      # optional, needs build: one line, the badge tooltip
+purpose: "One line: what this module is responsible for."
+responsibilities:        # gate C6: does non-empty, every line <= 12 words
+  does:
+    - "One short line per thing this module does"
+  does_not:
+    - "One short line per thing it leaves to another module"
+icon: null               # optional arch-kit library icon for the system diagram
+# Optional C4 L3 extras (gate K6, references/formats.md section 1):
+# uses: [{to: <system.yaml container | external id>, label: "...", technology: "..."}]   # relation no contract carries
+# used_by: [{person: <system.yaml person id>, label: "...", technology: "..."}]   # a C4 L2 person who uses this module directly (K7)
+# parts:                   # inner components drawn in place of this module in its container's C4 L3 diagram
+#   - {id: snake_id, name: "Short name", technology: "Tech, Tech", purpose: "One sentence.", relations: [{to: other_part, label: "...", technology: "..."}]}
+owns: []                 # repo paths or globs this module owns (`!path` excludes); checked when check.ownership is set
+# Add diagrams with `archdocs new diagram <Mxx> <sequence|state|flow|data> <title>`.
+diagrams: []

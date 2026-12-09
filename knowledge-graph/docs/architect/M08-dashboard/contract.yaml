@@ -1,0 +1,48 @@
+module: M08
+version: 1
+states: [idle, page_served, streaming, closed]
+lifecycle:
+  from: null
+  labels: {idle: "Idle", page_served: "Page served", streaming: "Streaming events", closed: "Closed"}
+  initial: idle
+  final: [closed]
+  transitions:
+    - {from: idle, to: page_served, event: "page requested"}
+    - {from: page_served, to: streaming, event: "event stream opens"}
+    - {from: streaming, to: closed, event: "browser disconnects"}
+    - {from: page_served, to: closed, event: "browser disconnects"}
+inputs:
+  - id: dashboard_request
+    from: M02
+    step: 43
+    format: call
+  - id: graph_rows
+    from: M07
+    step: 45
+    format: row
+  - id: dashboard_search_results
+    from: M04
+    step: 47
+    format: json
+outputs:
+  - id: graph_rows_request
+    label: "graph rows request"
+    to: M07
+    stage: 5
+    step: 44
+    format: call
+  - id: dashboard_search_request
+    label: "dashboard search request"
+    to: M04
+    stage: 5
+    step: 46
+    format: call
+  - id: dashboard_page
+    label: "dashboard page"
+    to: M02
+    stage: 5
+    step: 48
+    format: json
+    schema: examples/graph_view.schema.yaml
+    reply: true
+    reply_to: dashboard_request

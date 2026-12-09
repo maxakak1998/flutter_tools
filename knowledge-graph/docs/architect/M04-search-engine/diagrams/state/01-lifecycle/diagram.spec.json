@@ -1,0 +1,56 @@
+{
+ "title": "M04 Search engine: lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "idle",
+   "label": "Idle",
+   "initial": true
+  },
+  {
+   "id": "embedding",
+   "label": "Embedding the question"
+  },
+  {
+   "id": "vector_search",
+   "label": "Searching by vector"
+  },
+  {
+   "id": "keyword_only",
+   "label": "Searching by keywords"
+  },
+  {
+   "id": "ranked",
+   "label": "Results ranked",
+   "final": true
+  }
+ ],
+ "transitions": [
+  {
+   "from": "idle",
+   "to": "embedding",
+   "event": "search arrives"
+  },
+  {
+   "from": "embedding",
+   "to": "vector_search",
+   "event": "embedding ready"
+  },
+  {
+   "from": "embedding",
+   "to": "keyword_only",
+   "event": "embedding fails"
+  },
+  {
+   "from": "vector_search",
+   "to": "ranked",
+   "event": "candidates scored"
+  },
+  {
+   "from": "keyword_only",
+   "to": "ranked",
+   "event": "candidates scored"
+  }
+ ]
+}

@@ -1,0 +1,107 @@
+{
+ "title": "M04 Search engine: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "in",
+   "kind": "accept",
+   "label": "Search request arrives"
+  },
+  {
+   "id": "em",
+   "kind": "action",
+   "label": "Embed the question"
+  },
+  {
+   "id": "ok",
+   "kind": "decision",
+   "label": "Embedding worked?"
+  },
+  {
+   "id": "vs",
+   "kind": "action",
+   "label": "Find similar chunks by vector"
+  },
+  {
+   "id": "kw",
+   "kind": "action",
+   "label": "Search by keywords only"
+  },
+  {
+   "id": "m",
+   "kind": "merge"
+  },
+  {
+   "id": "gx",
+   "kind": "action",
+   "label": "Expand through linked chunks"
+  },
+  {
+   "id": "sc",
+   "kind": "action",
+   "label": "Score and sort candidates"
+  },
+  {
+   "id": "ans",
+   "kind": "send",
+   "label": "Return the top results"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "in"
+  },
+  {
+   "from": "in",
+   "to": "em"
+  },
+  {
+   "from": "em",
+   "to": "ok"
+  },
+  {
+   "from": "ok",
+   "to": "vs",
+   "guard": "yes"
+  },
+  {
+   "from": "ok",
+   "to": "kw",
+   "guard": "else"
+  },
+  {
+   "from": "vs",
+   "to": "m"
+  },
+  {
+   "from": "kw",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "gx"
+  },
+  {
+   "from": "gx",
+   "to": "sc"
+  },
+  {
+   "from": "sc",
+   "to": "ans"
+  },
+  {
+   "from": "ans",
+   "to": "f"
+  }
+ ]
+}

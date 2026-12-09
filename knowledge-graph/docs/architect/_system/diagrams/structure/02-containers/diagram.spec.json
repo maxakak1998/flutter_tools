@@ -1,0 +1,162 @@
+{
+ "title": "Knowledge Graph: containers (C4 level 2)",
+ "generated": false,
+ "notation": "uml-2.5",
+ "elements": [
+  {
+   "id": "developer",
+   "name": "Developer",
+   "c4_type": "person",
+   "description": "Works with Claude Code and wants it to remember the project."
+  },
+  {
+   "id": "teammate",
+   "name": "Teammate",
+   "c4_type": "person",
+   "description": "Receives the shared project knowledge through git."
+  },
+  {
+   "id": "claude_code",
+   "name": "Claude Code",
+   "c4_type": "external",
+   "description": "The coding assistant that calls the knowledge tools."
+  },
+  {
+   "id": "ollama",
+   "name": "Ollama",
+   "c4_type": "external",
+   "description": "Turns text into numbers so similar text can be found."
+  },
+  {
+   "id": "git_remote",
+   "name": "Git remote",
+   "c4_type": "external",
+   "description": "Shares the knowledge files between the team."
+  },
+  {
+   "id": "mcp_proxy",
+   "name": "MCP proxy",
+   "c4_type": "container",
+   "technology": "Node.js, MCP",
+   "description": "Turns Claude Code tool calls into daemon requests."
+  },
+  {
+   "id": "daemon",
+   "name": "Daemon",
+   "c4_type": "container",
+   "technology": "Node.js, HTTP, JSON-RPC",
+   "description": "Runs the graph engine and owns the database lock, one per project."
+  },
+  {
+   "id": "hook_cli",
+   "name": "Hook CLI",
+   "c4_type": "container",
+   "technology": "Node.js, Bash",
+   "description": "Short-lived commands that push briefing and goal into Claude Code."
+  },
+  {
+   "id": "knowledge_db",
+   "name": "Knowledge database",
+   "c4_type": "container",
+   "technology": "KuzuDB, SurrealDB",
+   "description": "Holds chunks, links and work items as an embedded graph.",
+   "store": true
+  },
+  {
+   "id": "sync_folder",
+   "name": "Sync folder",
+   "c4_type": "container",
+   "technology": "JSON files",
+   "description": "Holds JSON copies of the knowledge that the team shares.",
+   "store": true
+  },
+  {
+   "id": "session_dict",
+   "name": "Session dictionary",
+   "c4_type": "container",
+   "technology": "JSON files",
+   "description": "Holds session records for the whole machine and each session goal.",
+   "store": true
+  }
+ ],
+ "relations": [
+  {
+   "from": "developer",
+   "to": "claude_code",
+   "label": "asks questions and gives tasks",
+   "technology": "terminal"
+  },
+  {
+   "from": "developer",
+   "to": "daemon",
+   "label": "opens the dashboard",
+   "technology": "HTTP, browser"
+  },
+  {
+   "from": "developer",
+   "to": "git_remote",
+   "label": "commits and pushes files",
+   "technology": "git"
+  },
+  {
+   "from": "teammate",
+   "to": "git_remote",
+   "label": "pulls shared files",
+   "technology": "git"
+  },
+  {
+   "from": "mcp_proxy",
+   "to": "claude_code",
+   "label": "returns tool results",
+   "technology": "MCP, stdio"
+  },
+  {
+   "from": "hook_cli",
+   "to": "claude_code",
+   "label": "injects context",
+   "technology": "hook output"
+  },
+  {
+   "from": "mcp_proxy",
+   "to": "daemon",
+   "label": "forwards tool calls",
+   "technology": "HTTP, JSON-RPC"
+  },
+  {
+   "from": "hook_cli",
+   "to": "daemon",
+   "label": "asks for briefings",
+   "technology": "HTTP, JSON-RPC"
+  },
+  {
+   "from": "mcp_proxy",
+   "to": "session_dict",
+   "label": "records the session",
+   "technology": "JSON files"
+  },
+  {
+   "from": "hook_cli",
+   "to": "session_dict",
+   "label": "reads and writes goals",
+   "technology": "JSON files"
+  },
+  {
+   "from": "daemon",
+   "to": "knowledge_db",
+   "label": "reads and writes graph",
+   "technology": "KuzuDB, SurrealDB"
+  },
+  {
+   "from": "daemon",
+   "to": "sync_folder",
+   "label": "exports and imports files",
+   "technology": "JSON files"
+  },
+  {
+   "from": "daemon",
+   "to": "ollama",
+   "label": "turns text into embeddings",
+   "technology": "HTTP"
+  }
+ ]
+}

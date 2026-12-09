@@ -1,0 +1,52 @@
+id: M09
+name: "Hooks, goal and sessions"
+c4_type: component
+container: hook_cli
+technology: "Node.js, Bash"
+status: PROPOSED
+build: BUILT
+build_note: "prime, context, goal and session commands are built"
+purpose: "Runs the hook commands that push briefing, goal and session identity into Claude Code."
+responsibilities:
+  does:
+    - "Inject the briefing at session start and after compaction"
+    - "Remind the session goal before edits"
+    - "Keep a per-session goal file"
+    - "Record every session and its root parent"
+    - "Log activity and install or remove the hooks"
+  does_not:
+    - "Store knowledge; it asks the daemon"
+    - "Let Claude pull the goal; hooks push it"
+uses:
+  - {to: session_dict, label: "reads and writes goals", technology: "JSON files", step: 3}
+  - {to: claude_code, label: "injects context", technology: "hook output", step: 12}
+icon: null
+owns:
+  - "src/cli.ts"
+  - "src/goal-store.ts"
+  - "src/session-store.ts"
+  - "src/activity-log.ts"
+  - "src/tools/goal.ts"
+  - "scripts/setup-hooks.sh"
+  - "scripts/remove-hooks.sh"
+  - "install.sh"
+diagrams:
+  - dir: sequence/01-system-steps
+    title: "system steps"
+    shows: []
+    source_sha256: 89af9e9e5614e1bb632765f36ca1304edc03fbffda68cb01f853b4801f577592
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: b81f2d1ca56618e6659d7c16f0a94bacf4f1b98067543d50355e66696f7358f7
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 19c50c9047d92a101021887c30c0cdd8233a4649aea2cfc7b5f34611bb88943e
+  - dir: data/01-hook-request-and-goal
+    title: "hook request and goal"
+    shows: []
+    entities:
+      - {id: hook_request, from: "examples/hook_request.schema.yaml#hook_request"}
+      - {id: goal, from: "examples/hook_request.schema.yaml#goal"}
+    source_sha256: 017221365d56252ca7e1bb69c5f30793927709b02d8c4c95b5e79dffa737a9bb

@@ -1,0 +1,10 @@
+# Example record shapes of this module (source of its data diagram).
+graph_node:
+  id: {type: "uuid", key: true}
+  label: {type: "string"}
+  category: {type: "string"}
+  confidence: {type: "number"}
+graph_edge:
+  source: {type: "uuid"}
+  target: {type: "uuid"}
+  relation: {type: "string"}

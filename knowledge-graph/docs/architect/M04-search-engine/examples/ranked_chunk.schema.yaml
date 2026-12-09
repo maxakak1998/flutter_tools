@@ -1,0 +1,11 @@
+# Example record shapes of this module (source of its data diagram).
+ranked_chunk:
+  chunk_id: {type: "uuid", key: true}
+  score: {type: "number"}
+  vector_score: {type: "number"}
+  keyword_score: {type: "number"}
+  graph_score: {type: "number"}
+  effective_confidence: {type: "number"}
+embedding_cache_entry:
+  text_hash: {type: "string", key: true, description: "SHA-256 of the text"}
+  vector: {type: "list<number>", description: "1024 numbers"}

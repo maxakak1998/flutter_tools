@@ -1,0 +1,13 @@
+# Example record shapes of this module (source of its data diagram).
+issue:
+  issue_ref: {type: "string", key: true, description: "such as upcozm-12"}
+  title: {type: "string"}
+  issue_status: {type: "string", description: "open, in_progress, blocked or closed"}
+  issue_priority: {type: "string"}
+  blocked_by: {type: "list<string>", description: "issue refs, never chunk ids"}
+  version: {type: "integer"}
+task:
+  task_id: {type: "string", key: true}
+  status: {type: "string"}
+  blocked_by: {type: "list<string>"}
+  session_id: {type: "string"}

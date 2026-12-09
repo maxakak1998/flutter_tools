@@ -1,0 +1,63 @@
+module: M04
+version: 1
+states: [idle, embedding, vector_search, keyword_only, ranked]
+lifecycle:
+  from: null
+  labels: {idle: "Idle", embedding: "Embedding the question", vector_search: "Searching by vector", keyword_only: "Searching by keywords", ranked: "Results ranked"}
+  initial: idle
+  final: [ranked]
+  transitions:
+    - {from: idle, to: embedding, event: "search arrives"}
+    - {from: embedding, to: vector_search, event: "embedding ready"}
+    - {from: embedding, to: keyword_only, event: "embedding fails"}
+    - {from: vector_search, to: ranked, event: "candidates scored"}
+    - {from: keyword_only, to: ranked, event: "candidates scored"}
+inputs:
+  - id: search_request
+    from: M03
+    step: 15
+    format: call
+  - id: candidate_chunks
+    from: M07
+    step: 17
+    format: row
+  - id: embed_request
+    from: M03
+    step: 23
+    format: call
+  - id: dashboard_search_request
+    from: M08
+    step: 46
+    format: call
+outputs:
+  - id: vector_search_request
+    label: "vector search request"
+    to: M07
+    stage: 1
+    step: 16
+    format: call
+  - id: ranked_chunks
+    label: "ranked chunks"
+    to: M03
+    stage: 1
+    step: 18
+    format: json
+    schema: examples/ranked_chunk.schema.yaml
+    reply: true
+    reply_to: search_request
+  - id: embedding
+    label: "embedding vector"
+    to: M03
+    stage: 2
+    step: 24
+    format: json
+    reply: true
+    reply_to: embed_request
+  - id: dashboard_search_results
+    label: "search results"
+    to: M08
+    stage: 5
+    step: 47
+    format: json
+    reply: true
+    reply_to: dashboard_search_request

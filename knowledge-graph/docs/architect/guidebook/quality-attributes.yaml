@@ -1,0 +1,13 @@
+# Software guidebook: quality attributes (Simon Brown). verified_by = repo path of a test, a gate id, or not-verified.
+- id: QA1
+  attribute: architecture docs stay consistent with code
+  target: every gate of the architect-docs checker passes
+  verified_by: R1
+- id: QA2
+  attribute: a dead daemon heals without a manual reconnect
+  target: the proxy respawns the daemon and retries the call once
+  verified_by: scripts/self-heal-test.ts
+- id: QA3
+  attribute: a hung embedding call cannot freeze the daemon
+  target: the embedding request times out
+  verified_by: scripts/embed-retry-test.ts

@@ -1,0 +1,113 @@
+{
+ "title": "M01 MCP proxy: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "in",
+   "kind": "accept",
+   "label": "Tool call arrives"
+  },
+  {
+   "id": "fw",
+   "kind": "action",
+   "label": "Forward the call to the daemon"
+  },
+  {
+   "id": "ok",
+   "kind": "decision",
+   "label": "Daemon answered?"
+  },
+  {
+   "id": "rs",
+   "kind": "action",
+   "label": "Restart the daemon"
+  },
+  {
+   "id": "rw",
+   "kind": "decision",
+   "label": "Restart worked?"
+  },
+  {
+   "id": "rt",
+   "kind": "action",
+   "label": "Retry the call once"
+  },
+  {
+   "id": "m",
+   "kind": "merge"
+  },
+  {
+   "id": "res",
+   "kind": "send",
+   "label": "Return the result"
+  },
+  {
+   "id": "er",
+   "kind": "send",
+   "label": "Return an error"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "in"
+  },
+  {
+   "from": "in",
+   "to": "fw"
+  },
+  {
+   "from": "fw",
+   "to": "ok"
+  },
+  {
+   "from": "ok",
+   "to": "m",
+   "guard": "yes"
+  },
+  {
+   "from": "ok",
+   "to": "rs",
+   "guard": "else"
+  },
+  {
+   "from": "rs",
+   "to": "rw"
+  },
+  {
+   "from": "rw",
+   "to": "rt",
+   "guard": "yes"
+  },
+  {
+   "from": "rw",
+   "to": "er",
+   "guard": "else"
+  },
+  {
+   "from": "rt",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "res"
+  },
+  {
+   "from": "res",
+   "to": "f"
+  },
+  {
+   "from": "er",
+   "to": "f"
+  }
+ ]
+}

@@ -1,0 +1,59 @@
+id: M03
+name: "Knowledge tools"
+c4_type: component
+container: daemon
+technology: "TypeScript, Node.js"
+status: PROPOSED
+build: BUILT
+build_note: "all knowledge and life tools are built"
+purpose: "Stores, finds, edits and judges domain knowledge chunks, and records operational learnings."
+responsibilities:
+  does:
+    - "Store a chunk and refuse near duplicates"
+    - "Query, list, link, evolve and delete chunks"
+    - "Confirm, refute and promote knowledge by evidence"
+    - "Brief, export and ingest knowledge"
+    - "Resolve short chunk id prefixes"
+    - "Store operational learnings and draft skills"
+  does_not:
+    - "Compute embeddings or rankings; the search engine does"
+    - "Write database rows directly; storage does"
+icon: null
+owns:
+  - "src/tools/store.ts"
+  - "src/tools/query.ts"
+  - "src/tools/list.ts"
+  - "src/tools/evolve.ts"
+  - "src/tools/validate.ts"
+  - "src/tools/promote.ts"
+  - "src/tools/delete.ts"
+  - "src/tools/link.ts"
+  - "src/tools/briefing.ts"
+  - "src/tools/export.ts"
+  - "src/tools/ingest.ts"
+  - "src/tools/chunk-id.ts"
+  - "src/tools/import-memory-bank.ts"
+  - "src/tools/life-store.ts"
+  - "src/tools/life-feedback.ts"
+  - "src/tools/life-draft-skill.ts"
+  - "src/entity-registry.ts"
+diagrams:
+  - dir: sequence/01-system-steps
+    title: "system steps"
+    shows: []
+    source_sha256: 69a562f85e5228514c864bf9d2292b7ad1f1dff937ac040edcdedabcb46642bb
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: a6308b39176e72f2f1da6af0556fe8ced13094cb77beb4cb713080cacda7e71f
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 86243ac960129fef90aec31eb3c74f22e237fc97bb0015245ece43e531a1f084
+  - dir: data/01-chunk-to-save
+    title: "chunk to save"
+    shows: []
+    entities:
+      - {id: chunk_to_save, from: "examples/chunk_to_save.schema.yaml#chunk_to_save"}
+      - {id: store_answer, from: "examples/chunk_to_save.schema.yaml#store_answer"}
+    source_sha256: 9e8c2780abe646228336a8ec6e881d13ef68bc7e1dbf4df30b7e7c34e951ea46

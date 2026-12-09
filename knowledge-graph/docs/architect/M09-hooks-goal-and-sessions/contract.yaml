@@ -1,0 +1,28 @@
+module: M09
+version: 1
+states: [no_goal, goal_set, injected]
+lifecycle:
+  from: null
+  labels: {no_goal: "No goal", goal_set: "Goal recorded", injected: "Goal injected"}
+  initial: no_goal
+  final: []
+  transitions:
+    - {from: no_goal, to: goal_set, event: "goal confirmed"}
+    - {from: goal_set, to: injected, event: "prompt hook injects"}
+    - {from: injected, to: goal_set, event: "goal changes"}
+    - {from: goal_set, to: no_goal, event: "goal cleared"}
+    - {from: injected, to: no_goal, event: "goal cleared"}
+inputs:
+  - id: session_briefing
+    from: M02
+    step: 12
+    format: http
+outputs:
+  - id: briefing_request
+    label: "briefing request"
+    to: M02
+    stage: 0
+    step: 3
+    format: http
+    schema: examples/hook_request.schema.yaml
+    trigger: "Claude Code runs the start hook"

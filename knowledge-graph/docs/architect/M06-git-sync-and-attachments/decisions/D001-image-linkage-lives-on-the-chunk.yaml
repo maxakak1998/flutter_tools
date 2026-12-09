@@ -1,0 +1,15 @@
+id: D001
+title: "Image linkage lives on the chunk"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "Chunk ids are minted again on every machine, and two machines may attach the same image to different chunks."
+options:
+  - {id: A, summary: "Link table from attachment to chunk id", pros: ["normalized"], cons: ["ids differ per machine","merge conflicts on one shared file"]}
+  - {id: B, summary: "List of hash and caption on each chunk", pros: ["hash is stable everywhere","edits touch one chunk file","deleting a chunk drops its links"], cons: ["orphaned bytes need garbage collection"]}
+chosen: B
+consequences: ["Same-chunk edits merge as a set union on import","Orphaned bytes are removed by reference counting"]
+evidence: ["scripts/attachment-phase3-verify.ts","scripts/sync-gate-test.ts"]
+supersedes: null
+superseded_by: null

@@ -1,0 +1,56 @@
+{
+ "title": "M02 Daemon host: lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "starting",
+   "label": "Starting",
+   "initial": true
+  },
+  {
+   "id": "importing",
+   "label": "Startup import running"
+  },
+  {
+   "id": "serving",
+   "label": "Serving calls"
+  },
+  {
+   "id": "draining",
+   "label": "Draining calls"
+  },
+  {
+   "id": "stopped",
+   "label": "Stopped",
+   "final": true
+  }
+ ],
+ "transitions": [
+  {
+   "from": "starting",
+   "to": "importing",
+   "event": "server listens"
+  },
+  {
+   "from": "importing",
+   "to": "serving",
+   "event": "import ends"
+  },
+  {
+   "from": "serving",
+   "to": "draining",
+   "event": "idle timeout"
+  },
+  {
+   "from": "serving",
+   "to": "draining",
+   "event": "shutdown requested"
+  },
+  {
+   "from": "draining",
+   "to": "stopped",
+   "event": "last call ends"
+  }
+ ]
+}

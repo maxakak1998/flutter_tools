@@ -1,0 +1,27 @@
+module: M00
+version: 1
+states: [idle, done]     # the key lifecycle (screen, entity, request or cache state); non-empty (G5)
+lifecycle:               # what the generated state diagram draws
+  from: null             # optional "<file>#<Enum>": T-STATE ties states[] to code (needs a reader) or an example key
+  labels: {idle: "Idle", done: "Done"}
+  initial: idle
+  final: [done]
+  transitions:
+    - {from: idle, to: done, event: "what happened"}
+# One entry per arrow of the system flow. An output of A to B needs the matching input of B from A (gate C2).
+inputs: []
+#  - id: order_placed     # snake_case, unique in this module (N3)
+#    from: M01            # the module that gives it
+#    step: 1              # the same step number as the output
+#    format: json
+outputs: []
+#  - id: order_saved
+#    label: "order saved"  # the arrow text, at most 6 words, plain words (G4)
+#    to: M02
+#    stage: 1              # stage id from stages.yaml
+#    step: 2               # global step number: unique, gapless from 1 (C3)
+#    format: row
+#    schema: examples/order.schema.yaml   # code type / table path or examples/ file; one output needs it (G5)
+#    trigger: "user saves the order"   # only when nothing calls this module first in the stage: the user action or
+#                                          # event that starts it, drawn as a UML found message (T-SEQ6)
+#    reply: true / reply_to: <input id>   # this output ANSWERS that input (T-SEQ2, T-SEQ5)

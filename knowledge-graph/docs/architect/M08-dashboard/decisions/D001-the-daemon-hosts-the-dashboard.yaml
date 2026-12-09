@@ -1,0 +1,15 @@
+id: D001
+title: "The daemon hosts the dashboard"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "A graph browser needs the live database; a second process cannot open it while the daemon holds the lock."
+options:
+  - {id: A, summary: "A separate dashboard process", pros: ["isolated"], cons: ["cannot open the locked database"]}
+  - {id: B, summary: "Host the dashboard on the daemon HTTP server", pros: ["one lock owner","shares the event bus"], cons: ["dashboard load shares the call lock"]}
+chosen: B
+consequences: ["Only localhost browser origins are accepted","Every request body is limited to 1 MB"]
+evidence: ["scripts/daemon-integration-test.ts"]
+supersedes: null
+superseded_by: null

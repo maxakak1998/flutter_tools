@@ -1,0 +1,15 @@
+id: D001
+title: "Hooks push the goal, Claude never pulls it"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "A tool cannot know which session calls it, and a stale goal that nobody re-reads lets the work drift."
+options:
+  - {id: A, summary: "A goal-get tool that Claude calls when it remembers", pros: ["simple"], cons: ["tool cannot know its session","Claude may never call it"]}
+  - {id: B, summary: "Hooks inject the goal at start, on need, before edits and after compaction", pros: ["always in context when needed","works for subagents through the root session"], cons: ["hooks must be installed"]}
+chosen: B
+consequences: ["Goals live in files under the session root id and are never synced","The prompt hook skips an unchanged goal until the context grows by 100k tokens"]
+evidence: ["scripts/goal-test.ts"]
+supersedes: null
+superseded_by: null

@@ -1,0 +1,104 @@
+{
+ "title": "M07 Storage: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "in",
+   "kind": "accept",
+   "label": "Storage call arrives"
+  },
+  {
+   "id": "w",
+   "kind": "decision",
+   "label": "Read or write?"
+  },
+  {
+   "id": "rd",
+   "kind": "action",
+   "label": "Run the query"
+  },
+  {
+   "id": "vi",
+   "kind": "decision",
+   "label": "Embedding changes?"
+  },
+  {
+   "id": "rc",
+   "kind": "action",
+   "label": "Save links, recreate the node"
+  },
+  {
+   "id": "up",
+   "kind": "action",
+   "label": "Update the fields in place"
+  },
+  {
+   "id": "m",
+   "kind": "merge"
+  },
+  {
+   "id": "ans",
+   "kind": "send",
+   "label": "Return the rows"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "in"
+  },
+  {
+   "from": "in",
+   "to": "w"
+  },
+  {
+   "from": "w",
+   "to": "rd",
+   "guard": "read"
+  },
+  {
+   "from": "w",
+   "to": "vi",
+   "guard": "write"
+  },
+  {
+   "from": "vi",
+   "to": "rc",
+   "guard": "yes"
+  },
+  {
+   "from": "vi",
+   "to": "up",
+   "guard": "else"
+  },
+  {
+   "from": "rd",
+   "to": "m"
+  },
+  {
+   "from": "rc",
+   "to": "m"
+  },
+  {
+   "from": "up",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "ans"
+  },
+  {
+   "from": "ans",
+   "to": "f"
+  }
+ ]
+}

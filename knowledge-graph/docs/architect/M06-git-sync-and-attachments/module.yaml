@@ -1,0 +1,55 @@
+id: M06
+name: "Git sync and attachments"
+c4_type: component
+container: daemon
+technology: "TypeScript, JSON files, git"
+status: PROPOSED
+build: BUILT
+build_note: "export, import, conflicts and attachments are built"
+purpose: "Exports knowledge to JSON files for git, imports teammates' changes and keeps image evidence."
+responsibilities:
+  does:
+    - "Export changed chunks and links as JSON files"
+    - "Import newer files without re-importing its own"
+    - "Detect lifecycle conflicts and skip those chunks"
+    - "Copy image evidence by content hash"
+    - "Remove orphaned image bytes"
+  does_not:
+    - "Run git commands; the developer commits and pulls"
+    - "Sync session state; it is local only"
+uses:
+  - {to: sync_folder, label: "writes JSON files", technology: "JSON files", step: 37}
+  - {to: sync_folder, label: "reads JSON files", technology: "JSON files", step: 40}
+icon: null
+owns:
+  - "src/sync/attachment-sync.ts"
+  - "src/sync/auto-export.ts"
+  - "src/sync/export.ts"
+  - "src/sync/format.ts"
+  - "src/sync/import.ts"
+  - "src/sync/index.ts"
+  - "src/sync/merge.ts"
+  - "src/sync/migrate.ts"
+  - "src/sync/self-writes.ts"
+  - "src/sync/sync-gate.ts"
+  - "src/tools/attachment.ts"
+diagrams:
+  - dir: sequence/01-system-steps
+    title: "system steps"
+    shows: []
+    source_sha256: 89789d2be648f2097fab451d0a257f8fd963bcbf3708f9a9e52d7357e9444289
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: 4d312c4bc210caf4bffc22d7ea5a992e971e09a91c4de203674bf15bae491260
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 3073b56805cb0588098b5618c125fa5178fbca4912b44b01294bcfdf55fd2dcf
+  - dir: data/01-sync-files
+    title: "sync files"
+    shows: []
+    entities:
+      - {id: sync_chunk_file, from: "examples/sync_chunk_file.schema.yaml#sync_chunk_file"}
+      - {id: attachment_meta, from: "examples/sync_chunk_file.schema.yaml#attachment_meta"}
+    source_sha256: 963cdaa86d10a0f306887727716135cf1a1babb6d4d43cc27111df321539374b

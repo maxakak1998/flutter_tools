@@ -1,0 +1,42 @@
+{
+ "title": "M07 Storage: lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "not_opened",
+   "label": "Not opened",
+   "initial": true
+  },
+  {
+   "id": "ready",
+   "label": "Ready"
+  },
+  {
+   "id": "closing",
+   "label": "Closing"
+  },
+  {
+   "id": "closed",
+   "label": "Closed",
+   "final": true
+  }
+ ],
+ "transitions": [
+  {
+   "from": "not_opened",
+   "to": "ready",
+   "event": "database opens"
+  },
+  {
+   "from": "ready",
+   "to": "closing",
+   "event": "shutdown begins"
+  },
+  {
+   "from": "closing",
+   "to": "closed",
+   "event": "last call ends"
+  }
+ ]
+}

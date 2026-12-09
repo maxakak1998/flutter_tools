@@ -1,0 +1,137 @@
+{
+ "title": "M01 MCP proxy: system steps",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M01",
+   "MCP proxy"
+  ],
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "session_dict",
+   "Session dictionary"
+  ],
+  [
+   "claude_code",
+   "Claude Code"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "0. START A SESSION",
+   "color": "#f8f0fc",
+   "steps": [
+    {
+     "n": 1,
+     "from": "M01",
+     "to": "M02",
+     "label": "daemon start request",
+     "message": "sync",
+     "trigger": "Claude Code spawns the proxy"
+    },
+    {
+     "n": 1,
+     "from": "M01",
+     "to": "session_dict",
+     "label": "records the session",
+     "message": "async"
+    },
+    {
+     "n": 2,
+     "from": "M02",
+     "to": "M01",
+     "label": "daemon address",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "1. ASK AND RECALL",
+   "color": "#e7f5ff",
+   "steps": [
+    {
+     "n": 13,
+     "from": "M01",
+     "to": "M02",
+     "label": "query tool call",
+     "message": "sync",
+     "trigger": "Claude Code calls a tool"
+    },
+    {
+     "n": 20,
+     "from": "M02",
+     "to": "M01",
+     "label": "tool result",
+     "message": "reply"
+    },
+    {
+     "n": 20,
+     "from": "M01",
+     "to": "claude_code",
+     "label": "returns tool results",
+     "message": "async"
+    }
+   ]
+  },
+  {
+   "title": "2. STORE KNOWLEDGE",
+   "color": "#fff4e6",
+   "steps": [
+    {
+     "n": 21,
+     "from": "M01",
+     "to": "M02",
+     "label": "store tool call",
+     "message": "sync",
+     "trigger": "Claude Code calls a tool"
+    },
+    {
+     "n": 28,
+     "from": "M02",
+     "to": "M01",
+     "label": "tool result",
+     "message": "reply"
+    },
+    {
+     "n": 28,
+     "from": "M01",
+     "to": "claude_code",
+     "label": "returns tool results",
+     "message": "async"
+    }
+   ]
+  },
+  {
+   "title": "3. TRACK WORK",
+   "color": "#ebfbee",
+   "steps": [
+    {
+     "n": 29,
+     "from": "M01",
+     "to": "M02",
+     "label": "work tool call",
+     "message": "sync",
+     "trigger": "Claude Code calls a tool"
+    },
+    {
+     "n": 34,
+     "from": "M02",
+     "to": "M01",
+     "label": "tool result",
+     "message": "reply"
+    },
+    {
+     "n": 34,
+     "from": "M01",
+     "to": "claude_code",
+     "label": "returns tool results",
+     "message": "async"
+    }
+   ]
+  }
+ ]
+}

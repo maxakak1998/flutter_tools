@@ -1,0 +1,104 @@
+{
+ "title": "M05 Work tracking: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "in",
+   "kind": "accept",
+   "label": "Work request arrives"
+  },
+  {
+   "id": "w",
+   "kind": "decision",
+   "label": "Read or write?"
+  },
+  {
+   "id": "rd",
+   "kind": "action",
+   "label": "Read stored work"
+  },
+  {
+   "id": "cas",
+   "kind": "decision",
+   "label": "Version still current?"
+  },
+  {
+   "id": "sv",
+   "kind": "action",
+   "label": "Save the change"
+  },
+  {
+   "id": "cf",
+   "kind": "send",
+   "label": "Return a version conflict"
+  },
+  {
+   "id": "m",
+   "kind": "merge"
+  },
+  {
+   "id": "ans",
+   "kind": "send",
+   "label": "Return the work answer"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "in"
+  },
+  {
+   "from": "in",
+   "to": "w"
+  },
+  {
+   "from": "w",
+   "to": "rd",
+   "guard": "read"
+  },
+  {
+   "from": "w",
+   "to": "cas",
+   "guard": "write"
+  },
+  {
+   "from": "cas",
+   "to": "sv",
+   "guard": "yes"
+  },
+  {
+   "from": "cas",
+   "to": "cf",
+   "guard": "else"
+  },
+  {
+   "from": "rd",
+   "to": "m"
+  },
+  {
+   "from": "sv",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "ans"
+  },
+  {
+   "from": "ans",
+   "to": "f"
+  },
+  {
+   "from": "cf",
+   "to": "f"
+  }
+ ]
+}

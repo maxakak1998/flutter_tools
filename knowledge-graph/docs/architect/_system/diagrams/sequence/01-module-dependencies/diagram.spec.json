@@ -1,0 +1,184 @@
+{
+ "title": "Knowledge Graph: module dependencies (generated from contracts)",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M01",
+   "MCP proxy"
+  ],
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "session_dict",
+   "Session dictionary"
+  ],
+  [
+   "M09",
+   "Hooks, goal and sessions"
+  ],
+  [
+   "M05",
+   "Work tracking"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "knowledge_db",
+   "Knowledge database"
+  ],
+  [
+   "M03",
+   "Knowledge tools"
+  ],
+  [
+   "claude_code",
+   "Claude Code"
+  ],
+  [
+   "M04",
+   "Search engine"
+  ],
+  [
+   "ollama",
+   "Ollama"
+  ],
+  [
+   "M06",
+   "Git sync and attachments"
+  ],
+  [
+   "sync_folder",
+   "Sync folder"
+  ],
+  [
+   "developer",
+   "Developer"
+  ],
+  [
+   "M08",
+   "Dashboard"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "0. START A SESSION",
+   "color": "#f8f0fc",
+   "refs": [
+    {
+     "ref": "02-stage-0",
+     "name": "Knowledge Graph: 0. START A SESSION",
+     "covers": [
+      "M01",
+      "M02",
+      "session_dict",
+      "M09",
+      "M05",
+      "M07",
+      "knowledge_db",
+      "M03",
+      "claude_code"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "1. ASK AND RECALL",
+   "color": "#e7f5ff",
+   "refs": [
+    {
+     "ref": "03-stage-1",
+     "name": "Knowledge Graph: 1. ASK AND RECALL",
+     "covers": [
+      "M01",
+      "M02",
+      "M03",
+      "M04",
+      "ollama",
+      "M07",
+      "knowledge_db",
+      "claude_code"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "2. STORE KNOWLEDGE",
+   "color": "#fff4e6",
+   "refs": [
+    {
+     "ref": "04-stage-2",
+     "name": "Knowledge Graph: 2. STORE KNOWLEDGE",
+     "covers": [
+      "M01",
+      "M02",
+      "M03",
+      "M04",
+      "ollama",
+      "M07",
+      "knowledge_db",
+      "claude_code"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "3. TRACK WORK",
+   "color": "#ebfbee",
+   "refs": [
+    {
+     "ref": "05-stage-3",
+     "name": "Knowledge Graph: 3. TRACK WORK",
+     "covers": [
+      "M01",
+      "M02",
+      "M05",
+      "M07",
+      "knowledge_db",
+      "claude_code"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "4. SYNC WITH THE TEAM",
+   "color": "#f3f0ff",
+   "refs": [
+    {
+     "ref": "06-stage-4",
+     "name": "Knowledge Graph: 4. SYNC WITH THE TEAM",
+     "covers": [
+      "M02",
+      "M06",
+      "M07",
+      "knowledge_db",
+      "sync_folder"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "5. BROWSE THE GRAPH",
+   "color": "#e3fafc",
+   "refs": [
+    {
+     "ref": "07-stage-5",
+     "name": "Knowledge Graph: 5. BROWSE THE GRAPH",
+     "covers": [
+      "developer",
+      "M02",
+      "M08",
+      "M07",
+      "knowledge_db",
+      "M04",
+      "ollama"
+     ]
+    }
+   ]
+  }
+ ]
+}

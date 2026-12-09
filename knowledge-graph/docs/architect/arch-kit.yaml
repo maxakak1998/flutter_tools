@@ -1,0 +1,25 @@
+# Read by arch-kit (viewer, static site, png generators) and by the architect-docs checker (`check:` section).
+#   view + edit drafts:  node <arch-kit>/bin/arch-kit.mjs serve docs/architect --port 3040
+#   static site:         node <arch-kit>/bin/arch-kit.mjs build docs/architect      (into `site`, gitignore it)
+#   check / generate:    node ~/.claude/skills/architect-docs/scripts/archdocs.mjs check | gen | status
+home: ~/Documents/AC_Project/arch-kit      # where arch-kit lives (env ARCH_KIT_HOME wins)
+title: "Knowledge Graph architecture"
+ignore: [_template]
+site: _site
+render_command: node ~/.claude/skills/architect-docs/scripts/archdocs.mjs render --stale
+check:
+  project: Knowledge Graph
+  png: required                 # set to required once pngs are rendered (arch-kit canvas on 127.0.0.1:3030)
+  formats: [json, http, event, call, row, file, config, secret, prompt]
+  technology_by_format:
+    row: "SQL"
+    event: "in-process event"
+    http: "HTTP, JSON-RPC"
+    config: "in-process call (config values)"
+    secret: "secret store"
+  default_technology: "in-process call"
+  cross_container_technology: "HTTP, JSON-RPC"
+  global_decisions: null        # e.g. docs/decisions: *.md holding `| D-012 |` rows; turns gate X1 on
+  require_global_ref: false
+  ownership: {include: ["src/**/*.ts"], exclude: []}   # gates O1 + O2: every source file belongs to one module
+  readers: {}                   # e.g. {".dart": "~/.claude/skills/architect-docs/assets/readers/dart-drift.mjs"}

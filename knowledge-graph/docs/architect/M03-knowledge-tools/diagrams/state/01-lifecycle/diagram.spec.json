@@ -1,0 +1,88 @@
+{
+ "title": "M03 Knowledge tools: lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "new_chunk",
+   "label": "New chunk",
+   "initial": true
+  },
+  {
+   "id": "hypothesis",
+   "label": "Hypothesis"
+  },
+  {
+   "id": "active",
+   "label": "Active"
+  },
+  {
+   "id": "validated",
+   "label": "Validated"
+  },
+  {
+   "id": "refuted",
+   "label": "Refuted"
+  },
+  {
+   "id": "promoted",
+   "label": "Promoted"
+  },
+  {
+   "id": "canonical",
+   "label": "Canonical"
+  }
+ ],
+ "transitions": [
+  {
+   "from": "new_chunk",
+   "to": "hypothesis",
+   "event": "insight stored"
+  },
+  {
+   "from": "new_chunk",
+   "to": "active",
+   "event": "fact or rule stored"
+  },
+  {
+   "from": "hypothesis",
+   "to": "validated",
+   "event": "three confirmations"
+  },
+  {
+   "from": "hypothesis",
+   "to": "refuted",
+   "event": "confidence falls low"
+  },
+  {
+   "from": "validated",
+   "to": "promoted",
+   "event": "promote with evidence"
+  },
+  {
+   "from": "active",
+   "to": "promoted",
+   "event": "promoted directly"
+  },
+  {
+   "from": "promoted",
+   "to": "canonical",
+   "event": "confidence reaches 0.9"
+  },
+  {
+   "from": "promoted",
+   "to": "refuted",
+   "event": "confidence falls low"
+  },
+  {
+   "from": "canonical",
+   "to": "refuted",
+   "event": "confidence falls low"
+  },
+  {
+   "from": "refuted",
+   "to": "hypothesis",
+   "event": "confirmed again"
+  }
+ ]
+}
