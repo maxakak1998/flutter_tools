@@ -502,6 +502,7 @@ async function importNewChunk(
     blocked_by: remote.blocked_by ?? [],
     // Attachment linkage — new chunk has no local refs, take remote verbatim.
     attachment_refs: remote.attachment_refs ?? [],
+    issue_approval: remote.issue_approval ?? '',
   });
 
   chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer });
@@ -576,6 +577,7 @@ async function importUpdatedChunk(
     blocked_by: remote.blocked_by ?? [],
     // [19] Attachment linkage — SET-UNION local + remote (dedup by sha), never overwrite.
     attachment_refs: unionAttachmentRefs(localAttachmentRefs, remote.attachment_refs),
+    issue_approval: remote.issue_approval ?? '',
     // Do NOT update: confidence, validation_count, refutation_count,
     //   access_count, last_validated_at — these are local-only
   });
@@ -613,6 +615,7 @@ async function importMetadataUpdate(
     // [19] Attachment linkage — SET-UNION so a remote attach + a local attach on the
     // same chunk both survive. NOT last-writer-wins overwrite.
     attachment_refs: unionAttachmentRefs(localAttachmentRefs, remote.attachment_refs),
+    issue_approval: remote.issue_approval ?? '',
   });
 
   log(`importAll: metadata update for chunk ${localId} (sync_id: ${remote.sync_id})`);
@@ -622,7 +625,7 @@ async function importMetadataUpdate(
  * Check if metadata (excluding content and lifecycle) differs between local and remote.
  */
 function hasMetadataChanged(
-  local: { summary: string; domain: string; category: string; importance: string; layer: string | null; keywords: string[]; entities: string[]; tags: string[]; source: string | null; version: number; issue_ref?: string; issue_status?: string; issue_priority?: string; blocked_by?: string[]; attachment_refs?: string[] },
+  local: { summary: string; domain: string; category: string; importance: string; layer: string | null; keywords: string[]; entities: string[]; tags: string[]; source: string | null; version: number; issue_ref?: string; issue_status?: string; issue_priority?: string; blocked_by?: string[]; attachment_refs?: string[]; issue_approval?: string },
   remote: SyncChunkFile,
 ): boolean {
   if (local.summary !== remote.summary) return true;
@@ -640,6 +643,8 @@ function hasMetadataChanged(
   if ((local.issue_status ?? '') !== (remote.issue_status ?? '')) return true;
   if ((local.issue_priority ?? '') !== (remote.issue_priority ?? '')) return true;
   if (JSON.stringify((local.blocked_by ?? []).slice().sort()) !== JSON.stringify((remote.blocked_by ?? []).slice().sort())) return true;
+  // Approved mark (PR spec 8.4): an approval made elsewhere leaves the content unchanged
+  if ((local.issue_approval ?? '') !== (remote.issue_approval ?? '')) return true;
   // [19] Attachment linkage — a change is needed iff the SET-UNION would differ from
   // local (i.e. remote introduces a sha local doesn't have). Comparing against the union
   // (not a raw symmetric diff) avoids caption churn re-importing the same sha every pass.

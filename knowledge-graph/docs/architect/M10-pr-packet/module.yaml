@@ -6,7 +6,7 @@ container: hook_cli
 technology: "Node.js, TypeScript"
 status: PROPOSED
 build: PARTIAL
-build_note: "sub-project 2: settings, templates, linter, evidence capture"
+build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook, hand-over"
 purpose: "Checks that a change's packet of files is complete and true before hand-over."
 responsibilities:
   does:
@@ -15,6 +15,9 @@ responsibilities:
     - "Create packets and read their bead without a daemon"
     - "Capture evidence runs keyed by the diff hash"
     - "Lint packets for presence, ids, coverage and evidence"
+    - "Gate opening, readying and pushing of a change: local gate, Bash hook"
+    - "Write the hand-over folder from the packet"
+    - "Record who wrote each slot (provenance)"
   does_not:
     - "Call a git host, a model or CI"
     - "Write a bead's text; M05 does"
@@ -35,11 +38,16 @@ owns:
   - "src/pr/evidence.ts"
   - "src/pr/lint.ts"
   - "src/pr/status.ts"
+  - "src/pr/gate.ts"
+  - "src/pr/gate-hook.ts"
+  - "src/pr/hook-commands.ts"
+  - "src/pr/stamp.ts"
+  - "src/pr/export.ts"
 diagrams:
   - dir: sequence/01-lint-a-packet
     title: "lint a packet"
     shows: []
-    source_sha256: d66f243a4055b83857952cf318b2fb2a4c11ae9110206d943aa0e6d01cd399e2
+    source_sha256: 7db5f8788c66e7bdfbf9491e63bcec2cf1cf2bf282ea070019cf1a503aa58584
   - dir: state/01-packet-lifecycle
     title: "packet lifecycle"
     shows: []

@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto';
+import { randomBytes, createHash } from 'crypto';
 import { IStorage } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
@@ -231,6 +231,7 @@ export async function handleIssueCreate(
     blocked_by?: string[];
     domain?: string;
     keywords?: string[];
+    source?: string;
   },
   projectName: string | undefined,
   onStep?: StepEmitter,
@@ -260,6 +261,7 @@ export async function handleIssueCreate(
     domain: args.domain ?? 'issues',
     category: 'issue',
     importance: priorityToImportance(priority),
+    ...(args.source?.trim() ? { source: args.source.trim() } : {}),
   };
 
   const content = args.description?.trim()
@@ -399,7 +401,7 @@ export async function handleIssueClose(
 export async function handleIssueList(
   storage: IStorage,
   args: { status?: IssueStatus; priority?: IssuePriority; include_closed?: boolean } = {},
-): Promise<Array<{ issue_ref: string; title: string; status: string; priority: string; blocked_by: string[]; version: number; updated_at: string }>> {
+): Promise<Array<ReturnType<typeof toIssueSummary>>> {
   let issues = await listAllIssues(storage);
 
   if (args.status) issues = issues.filter(i => i.issue_status === args.status);
@@ -420,7 +422,7 @@ export async function handleIssueShow(
   storage: IStorage,
   args: { issue_ref: string },
 ): Promise<{
-  issue: ReturnType<typeof toIssueSummary> & { content: string };
+  issue: ReturnType<typeof toIssueSummary> & { content: string; source: string };
   linked: Array<{ id: string; category: string; summary: string }>;
   attachments: Array<{ sha256: string; caption: string; rel_path: string; filename?: string }>;
 }> {
@@ -451,7 +453,7 @@ export async function handleIssueShow(
   }
 
   return {
-    issue: { ...toIssueSummary(issue), content: issue.content },
+    issue: { ...toIssueSummary(issue), content: issue.content, source: issue.source ?? '' },
     linked,
     attachments,
   };
@@ -598,6 +600,54 @@ export async function handleIssueOrphans(
 // ============================================================
 
 /** Find an issue chunk by its sync-stable ref. */
+// ============================================================
+// The approved mark of a bead (PR spec 8.4)
+// ============================================================
+
+export interface IssueApproval { by: string; at: string; content_sha256: string }
+
+/** The stored JSON, or null when empty or unreadable (an unreadable mark approves nothing). */
+export function parseApproval(raw: string | undefined): IssueApproval | null {
+  if (!raw) return null;
+  try {
+    const a = JSON.parse(raw) as Partial<IssueApproval>;
+    return typeof a.by === 'string' && typeof a.at === 'string' && typeof a.content_sha256 === 'string'
+      ? { by: a.by, at: a.at, content_sha256: a.content_sha256 } : null;
+  } catch { return null; }
+}
+
+/** Valid only while the approved hash equals the hash of the current content: any edit voids it. */
+export function approvalView(c: StoredChunk): (IssueApproval & { valid: boolean }) | null {
+  const a = parseApproval(c.issue_approval);
+  if (!a) return null;
+  return { ...a, valid: a.content_sha256 === createHash('sha256').update(c.content).digest('hex') };
+}
+
+/**
+ * Daemon method only (never an MCP tool, spec 8.2): reached through `kg pr approve`, which
+ * refuses a non-terminal stdin and runs the role check first. Does not raise the version.
+ */
+export async function handleIssueApprove(
+  storage: IStorage,
+  args: { issue_ref: string; by: string; expected_version?: number; expected_content_sha256?: string },
+): Promise<{ issue_ref: string; id: string; approval: IssueApproval }> {
+  const issue = await findByRef(storage, args.issue_ref);
+  if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
+  if (args.expected_version !== undefined && args.expected_version !== issue.version) {
+    throw new Error(`Version conflict for ${args.issue_ref}: expected ${args.expected_version}, current ${issue.version}. Re-read and retry.`);
+  }
+  const currentSha = createHash('sha256').update(issue.content).digest('hex');
+  if (args.expected_content_sha256 !== undefined && args.expected_content_sha256 !== currentSha) {
+    throw new Error(`Content changed for ${args.issue_ref}: the approver confirmed ${args.expected_content_sha256.slice(0, 12)}, current ${currentSha.slice(0, 12)}. Re-read and retry.`);
+  }
+  const by = (args.by ?? '').trim();
+  if (!by) throw new Error('issue_approve requires by (the name of the person approving)');
+  const approval: IssueApproval = { by, at: new Date().toISOString(), content_sha256: currentSha };
+  await storage.updateChunk(issue.id, { issue_approval: JSON.stringify(approval) });
+  log('Approved issue:', args.issue_ref, `by ${by}`);
+  return { issue_ref: args.issue_ref, id: issue.id, approval };
+}
+
 export async function findByRef(storage: IStorage, ref: string): Promise<StoredChunk | null> {
   const issues = await listAllIssues(storage);
   return issues.find(i => i.issue_ref === ref) ?? null;
@@ -612,6 +662,7 @@ function toIssueSummary(c: StoredChunk) {
     blocked_by: c.blocked_by,
     version: c.version,
     updated_at: c.updated_at,
+    approval: approvalView(c),
   };
 }
 

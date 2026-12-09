@@ -22,3 +22,19 @@ outputs:
     format: file
     schema: examples/packet.schema.yaml
     trigger: "an agent or a person runs kg pr lint"
+  - id: gate_decision
+    label: "gate decision"
+    to: M09
+    stage: 6
+    step: 50
+    format: file
+    schema: examples/gate.schema.yaml
+    trigger: "the Bash hook runs kg pr gate --hook before a command that opens, readies or pushes a change"
+  - id: handover_folder
+    label: "hand-over folder"
+    to: M09
+    stage: 6
+    step: 51
+    format: file
+    schema: examples/gate.schema.yaml
+    trigger: "an agent or a person runs kg pr export"

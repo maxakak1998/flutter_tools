@@ -99,7 +99,11 @@ npx tsx scripts/project-root-test.ts
 # PR flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
 # scratch git repos in temp folders, no daemon, no Ollama. pr-lint, pr-evidence, pr-change-table take minutes.
 for t in pr-cli pr-diff-hash pr-settings pr-bead pr-modules pr-templates pr-parse pr-no-literal \
-         pr-packet pr-evidence pr-lint pr-change-table; do npx tsx scripts/$t-test.ts; done
+         pr-packet pr-evidence pr-lint pr-change-table pr-gate pr-hook pr-stamp pr-export pr-setup pr-prime; do npx tsx scripts/$t-test.ts; done
+
+# Bead as Epic, server side: issue_approval column, its sync file, issue_create source, the 20,000 cap,
+# MAX_EMBED_CHARS, issue_approve. Temp KuzuDB, fake embedder, no Ollama, no daemon.
+npx tsx scripts/issue-approval-test.ts
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)
@@ -118,14 +122,15 @@ for t in pr-cli pr-diff-hash pr-settings pr-bead pr-modules pr-templates pr-pars
 | `doctor` | Check dependencies (Ollama, DB, Node, daemon, port) |
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall` | Remove installed files, config, and MCP registration |
-| `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). Default injects a short rules block (~1K chars total); `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K). Also prints `Commits on this branch end with: Refs: <ref>` when the session has a `current_issue`; with an anchor and no goal it prints the ready goal_set call, with a goal for another bead the mismatch line, and the Refs line only while the anchored bead is open (sync folder) |
+| `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). Default injects a short rules block (~1K chars total); `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K). Also prints `Commits on this branch end with: Refs: <ref>` when the session has a `current_issue`; with an anchor and no goal it prints the ready goal_set call, with a goal for another bead the mismatch line, and the Refs line only while the anchored bead is open (sync folder). With a `pr` section it also adds the PR packet block (rule, branch, one line per slot); with no anchored bead the packet's bead gives the `Refs:` line |
 | `context` | Auto-query KG with user prompt (UserPromptSubmit hook); also re-injects the session goal when needed (first prompt, goal changed, context shrank or grew >= `KG_GOAL_REFRESH_TOKENS`=100k; `KG_GOAL_EVERY_TURN=1` = every prompt) |
 | `session` | Machine-wide session dictionary: `list [--all]`/`show <id>`/`set <id> key=value...` (manual) + `audit` (PostToolUse hook) |
 | `goal` | Per-session north star: `set`/`get`/`clear`/`list` (manual) + `bind`/`pre-edit`/`on-close`/`on-anchor` (hooks); `clear` archives |
-| `pr <sub>` | Daemon-less PR-flow family (`src/pr/`, dispatched before the global argument parser): `setup`, `templates init\|check\|show`, `new <slug> --bead REF`, `status`, `lint [--complete] [--packet ID] [--json]`, `diff-hash`, `evidence run\|manual\|claim\|sync`, `modules`. Exit 0 ok, 1 rule violations, 2 usage / not adopted, 3 needs review, 4 template or tool failure. Nothing calls a git host, a model or the network |
+| `pr <sub>` | Daemon-less PR-flow family (`src/pr/`, dispatched before the global argument parser): `setup [--check]`, `remove [--purge]`, `templates init\|check\|show`, `epic check <ref> \| --file F`, `approve <ref> [--by NAME] [--session ID]` (terminal only, through a running daemon), `new <slug> --bead REF`, `status`, `lint [--complete] [--packet ID] [--json]`, `gate [--packet ID \| --branch B] [--hook] [--json]`, `stamp <SLOT>`, `rebind --branch B` (run as `kg pr rebind --branch B`: moves a packet to a renamed branch), `export [--url URL] [--out DIR] [--draft]`, `diff-hash`, `evidence run\|manual\|claim\|sync`, `modules`. Exit 0 ok, 1 rule violations, 2 usage / not adopted, 3 needs review, 4 template or tool failure. Nothing calls a git host, a model or the network |
 | `settings show [--json]` | Layered settings (default, user, shared, local, `KG_SETTINGS`, flag) with the layer of each key; `set` / `unset` are deferred |
 | `setup-hooks` | Install KG enforcement hooks into current project (requires `jq`) |
 | `remove-hooks` | Remove KG enforcement hooks from current project (requires `jq`) |
+| (PR gate hook) | `kg-pr-gate.sh` (PreToolUse, matcher Bash) is installed by `setup-hooks`, removed by `remove-hooks`, and counted by `kg doctor`; it is silent without a `pr` section; exit 2 blocks, any other code lets the command run |
 | `import-memory-bank <path>` | Import a flat-file memory-bank (`decisionLog.md`) into the KG as `decision` chunks |
 
 ### CLI Options
@@ -797,7 +802,10 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | MCP tools exposed | 45 | `client.ts` |
 | Goal size | no hard cap (only `goal` required/non-empty; keep short — re-injected at start, before edits and periodically) | `goal-store.ts` |
 | Chunk categories | 7 (`fact` `rule` `insight` `question` `workflow` `decision` `issue`) | `types.ts` |
-| Issue tools (kg beads) | 9 (`issue_create` `issue_update` `issue_close` `issue_list` `issue_ready` `issue_show` `issue_link` `issue_orphans` `issue_stale`) | `tools/issue.ts` |
+| Issue tools (kg beads) | 9 (`issue_create` `issue_update` `issue_close` `issue_list` `issue_ready` `issue_show` `issue_link` `issue_orphans` `issue_stale`); `issue_create` takes `source`; `issue_show` / `issue_list` return `approval` (`{by, at, content_sha256, valid}` or null), `issue_show` also `source`; `issue_approve` is a daemon RPC method only (not an MCP tool, so the 45 stay), written by `kg pr approve`; an approval does not raise `version` | `tools/issue.ts` |
+| Max issue description | 20,000 chars (`ISSUE_DESCRIPTION_MAX`, `issue_create` and `issue_update`) | `client.ts` |
+| `MAX_EMBED_CHARS` | 5,000: only the first 5,000 characters of a text are embedded | `engine/embedder.ts` |
+| `issue_approval` chunk column | JSON `{by, at, content_sha256}`, `''` when none; synced in the chunk sync file, imported by the metadata-only path; valid only while the hash equals the content's | `types.ts`, `storage/*`, `sync/*` |
 | Session-state artifact types | 4 (`active_context` `task` `event` `plan`) | `types.ts` |
 | Task statuses | 5 (pending/in_progress/blocked/done/deferred) | `client.ts` zod |
 | State compaction keep-recent | 50 events/session | `daemon.ts` |
@@ -870,14 +878,19 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `scripts/init-gitignore-test.ts` | `kg init` .gitignore entries: project at a repo root, in a subfolder of a repo, under a submodule (`.git` file); idempotent. Pure (temp folders + `git`), `npx tsx scripts/init-gitignore-test.ts` |
 | `scripts/project-root-test.ts` | One project rule: `discoverProject` walk-up and `.git` stop, `kg init` nested check, `kg_find_dir` (kg-lib.sh) parity with the built `discoverProject`, CLI from a subfolder (Part B/C need `npm run build`) |
 | `src/pr/cli.ts` | `kg pr` / `kg settings` argument parsing and dispatch; the only `src/pr` file that prints |
-| `src/pr/config.ts`, `src/pr/settings.ts`, `src/pr/setup.ts` | Setting defaults and key policies; layered settings with F1-F3; `kg pr setup` step 1 |
-| `src/pr/diff-hash.ts`, `src/pr/modules.ts`, `src/pr/bead.ts` | Canonical JSON, diff hash and dirty check; architecture-module map and the one glob matcher; bead read (daemon when healthy, else sync folder) |
+| `src/pr/config.ts`, `src/pr/settings.ts`, `src/pr/setup.ts` | Setting defaults and key policies; layered settings with F1-F3; `kg pr setup` (settings, ignore line, skill copy), `setup --check`, `kg pr remove [--purge]` |
+| `src/pr/diff-hash.ts`, `src/pr/modules.ts`, `src/pr/bead.ts` | Canonical JSON, diff hash and dirty check; architecture-module map and the one glob matcher; bead read (daemon when healthy, else sync folder) with its approval, approve through the daemon, wait for the sync file |
 | `src/pr/templates.ts`, `src/pr/roles-parse.ts`, `src/pr/render.ts` | Template set loader, checks T1-T5, T8, K1 lookup, roles hash; text-to-items parser; skeleton and row rendering |
 | `src/pr/packet-store.ts`, `src/pr/evidence.ts` | Packet folder under `state/pr/<id>/`, lookup, `openPacket` (K2) and the parsed model; run ledger, manual checks, claims, row statuses, `evidence sync` |
-| `src/pr/lint.ts`, `src/pr/status.ts` | The deterministic linter (K2, P, I, C, B, G, X, E rules, T6) and `kg pr status` |
+| `src/pr/lint.ts`, `src/pr/status.ts` | The deterministic linter (K2, P, I, C, B (B2 approved, B5 `Refs:` trailers), G, X, E rules, T6), `kg pr epic check`, `kg pr status` (prime block, approve line) |
+| `src/pr/gate.ts` | The local completeness gate `kg pr gate`: S0, S1, V1-V3, the packet hash, the hook decision S2/S3 and the bypass |
+| `src/pr/gate-hook.ts`, `src/pr/hook-commands.ts` | Neutral shell-command splitter (segments, env words, heredocs); the PR trigger words: recognise a change being opened, made ready or pushed |
+| `src/pr/stamp.ts` | `kg pr stamp`: provenance of a slot's file, "edited since stamped" (P4) |
+| `src/pr/export.ts` | `kg pr export`: the hand-over folder, one file per slot, the Epic file with its footer |
 | `assets/pr/templates/` | The shipped template set (data, copied into `dist/` by the build) |
-| `scripts/fixtures/pr-git.ts`, `scripts/fixtures/pr-fixture.ts` | Scratch git repos; a project that adopted the PR flow and a lint-clean packet (`makeGoodPacket`) |
-| `scripts/pr-*-test.ts` | One test per PR-flow area: cli, diff-hash, settings, bead, modules, templates, parse, no-literal (principle PR5), packet, evidence, lint (one mutation per rule), change-table (spec 6.8) |
+| `scripts/fixtures/pr-git.ts`, `scripts/fixtures/pr-fixture.ts`, `scripts/fixtures/pr-daemon.ts` | Scratch git repos; a project that adopted the PR flow and a lint-clean packet (`makeGoodPacket`); a temp daemon for `kg pr approve` |
+| `scripts/issue-approval-test.ts` | Approval column, sync file, `issue_create` source, the 20,000 cap, `MAX_EMBED_CHARS`, `issue_approve` (temp KuzuDB, fake embedder) |
+| `scripts/pr-*-test.ts` | One test per PR-flow area: cli, diff-hash, settings, bead, modules, templates, parse, no-literal (principle PR5), packet, evidence, lint (one mutation per rule), change-table (spec 6.8), gate, hook, stamp, export, setup, prime |
 | `src/tools/chunk-id.ts` | Chunk-id prefix resolution (unique ≥8-hex-char prefix → full id) applied to every chunk-id RPC param |
 | `src/activity-log.ts` | `.knowledge-graph/activity.log` append + size-based rotation (5 MB, `KG_ACTIVITY_LOG_MAX_BYTES`, keeps one `.1`) |
 | `scripts/chunk-id-test.ts` | Prefix-resolution tests: storage + resolver (temp KuzuDB), daemon RPC end-to-end |

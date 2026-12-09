@@ -176,6 +176,7 @@ export class KuzuStorage implements IStorage {
         issue_priority STRING DEFAULT '',
         blocked_by STRING[],
         attachment_refs STRING[],
+        issue_approval STRING DEFAULT '',
         created_at STRING,
         updated_at STRING,
         version INT64,
@@ -205,6 +206,8 @@ export class KuzuStorage implements IStorage {
 
     // Migration: attachment linkage — "<sha256>|<caption>" refs live on the chunk
     await this.run("ALTER TABLE Chunk ADD attachment_refs STRING[]");
+    // Migration: approved mark of a bead (PR spec 8.4) — JSON {by, at, content_sha256}, '' = none
+    await this.run("ALTER TABLE Chunk ADD issue_approval STRING DEFAULT ''");
 
     // Chunk → Chunk relationships
     await this.run('CREATE REL TABLE RELATES_TO (FROM Chunk TO Chunk, auto_created STRING)');
@@ -281,7 +284,7 @@ export class KuzuStorage implements IStorage {
 
   // === Chunk CRUD ===
 
-  async createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs'>>): Promise<string> {
+  async createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval'>>): Promise<string> {
     const now = new Date().toISOString();
     const createdAt = chunk.created_at ?? now;
     const updatedAt = chunk.updated_at ?? now;
@@ -305,6 +308,7 @@ export class KuzuStorage implements IStorage {
         issue_priority: $issue_priority,
         blocked_by: $blocked_by,
         attachment_refs: $attachment_refs,
+        issue_approval: $issue_approval,
         created_at: $created_at,
         updated_at: $updated_at,
         version: $version,
@@ -334,6 +338,7 @@ export class KuzuStorage implements IStorage {
         issue_priority: chunk.issue_priority ?? '',
         blocked_by: chunk.blocked_by ?? [],
         attachment_refs: chunk.attachment_refs ?? [],
+        issue_approval: chunk.issue_approval ?? '',
         created_at: createdAt,
         updated_at: updatedAt,
         version: chunk.version,
@@ -399,6 +404,7 @@ export class KuzuStorage implements IStorage {
         issue_priority: merged.issue_priority,
         blocked_by: merged.blocked_by,
         attachment_refs: merged.attachment_refs,
+        issue_approval: merged.issue_approval,
         created_at: existing.created_at,
         updated_at: merged.updated_at,
         version: merged.version,
@@ -511,6 +517,10 @@ export class KuzuStorage implements IStorage {
       if (updates.attachment_refs !== undefined) {
         setClauses.push('c.attachment_refs = $attachment_refs');
         params.attachment_refs = updates.attachment_refs;
+      }
+      if (updates.issue_approval !== undefined) {
+        setClauses.push('c.issue_approval = $issue_approval');
+        params.issue_approval = updates.issue_approval;
       }
       await this.queryParams(
         `MATCH (c:Chunk) WHERE c.id = $id SET ${setClauses.join(', ')}`,
@@ -788,6 +798,7 @@ export class KuzuStorage implements IStorage {
               node.issue_ref AS issue_ref, node.issue_status AS issue_status,
               node.issue_priority AS issue_priority, node.blocked_by AS blocked_by,
               node.attachment_refs AS attachment_refs,
+              node.issue_approval AS issue_approval,
               distance`,
       { emb: embedding, k },
     );
@@ -846,6 +857,7 @@ export class KuzuStorage implements IStorage {
               node.issue_ref AS issue_ref, node.issue_status AS issue_status,
               node.issue_priority AS issue_priority, node.blocked_by AS blocked_by,
               node.attachment_refs AS attachment_refs,
+              node.issue_approval AS issue_approval,
               distance`,
       { emb: embedding, k },
     );
@@ -1022,6 +1034,7 @@ export class KuzuStorage implements IStorage {
       issue_priority: (row['c.issue_priority'] ?? row['related.issue_priority'] ?? '') as string,
       blocked_by: (row['c.blocked_by'] ?? row['related.blocked_by'] ?? []) as string[],
       attachment_refs: (row['c.attachment_refs'] ?? row['related.attachment_refs'] ?? []) as string[],
+      issue_approval: (row['c.issue_approval'] ?? row['related.issue_approval'] ?? '') as string,
     };
   }
 
@@ -1055,6 +1068,7 @@ export class KuzuStorage implements IStorage {
       issue_priority: (row['issue_priority'] ?? '') as string,
       blocked_by: (row['blocked_by'] ?? []) as string[],
       attachment_refs: (row['attachment_refs'] ?? []) as string[],
+      issue_approval: (row['issue_approval'] ?? '') as string,
     };
   }
 

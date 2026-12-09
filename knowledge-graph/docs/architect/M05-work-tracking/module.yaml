@@ -10,6 +10,7 @@ purpose: "Tracks issues, session working state and recorded decisions, apart fro
 responsibilities:
   does:
     - "Create, update, close and link issues"
+    - "Record a person's approval of a bead (daemon only, no MCP tool)"
     - "Keep session context, plans and tasks"
     - "Fold state into a resume packet"
     - "Record durable decisions as chunks"
@@ -49,4 +50,4 @@ diagrams:
     entities:
       - {id: issue, from: "examples/issue.schema.yaml#issue"}
       - {id: task, from: "examples/issue.schema.yaml#task"}
-    source_sha256: eeacd7f39b7efb3190bf99528cf8b225e04602d6a6d9f66bdcf02200bd4cf099
+    source_sha256: 2fc937dfa9b525d09a97bf33f70d979375d36443dc0258e5089a5f992ac9d925

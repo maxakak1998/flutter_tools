@@ -109,6 +109,11 @@ export interface StoredChunk {
   // live on the CHUNK (synced via the chunk sync file, like blocked_by), NOT on the
   // Attachment row and NOT as a graph edge. Bytes are content-addressed by sha256.
   attachment_refs: string[];
+
+  // === Approved mark of a bead (PR spec 8.4) ===
+  // JSON `{by, at, content_sha256}` written only by the daemon method issue_approve; '' when not
+  // approved. Synced like blocked_by. Valid only while content_sha256 equals the SHA-256 of `content`.
+  issue_approval: string;
 }
 
 // === Attachment types (content-addressed bytes index — no embedding, no vector index) ===

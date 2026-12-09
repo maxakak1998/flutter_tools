@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync, readFileSync, cpSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makeRepo, gitc, commitAll, GIT_ENV, type ScratchRepo } from './pr-git.js';
+import { sha256Hex } from '../../src/pr/diff-hash.js';
 import { setupSettings } from '../../src/pr/setup.js';
 import { discoverProject, type ProjectInfo } from '../../src/project.js';
 import { loadSettings, getSetting, type LoadedSettings } from '../../src/pr/settings.js';
@@ -81,8 +82,13 @@ export function makePrProject(opts: ProjectOptions = {}): PrProjectFixture {
   return fx;
 }
 
-/** A bead as the daemon exports it: `.knowledge-graph/sync/chunks/<ref>.json`. */
-export function writeBead(kgDir: string, ref: string, title: string, description: string, version = 1): void {
+/** The issue_approval JSON the daemon writes (spec 8.4) for `content`. */
+export function approvalFor(content: string, by = 'Kiet'): string {
+  return JSON.stringify({ by, at: '2026-12-09T03:10:00Z', content_sha256: sha256Hex(content) });
+}
+
+/** A bead as the daemon exports it: `.knowledge-graph/sync/chunks/<ref>.json`; `approvedBy` adds a valid approval. */
+export function writeBead(kgDir: string, ref: string, title: string, description: string, version = 1, approvedBy?: string): void {
   mkdirSync(join(kgDir, 'sync', 'chunks'), { recursive: true });
   const content = description.trim() ? `${title}\n\n${description.trim()}` : title;
   writeFileSync(join(kgDir, 'sync', 'chunks', `${ref}.json`), JSON.stringify({
@@ -90,6 +96,7 @@ export function writeBead(kgDir: string, ref: string, title: string, description
     importance: 'medium', layer: 'core-knowledge', keywords: [], entities: [], tags: [], lifecycle: 'active',
     source: 'prompt', created_at: '2026-12-09T00:00:00Z', updated_at: '2026-12-09T00:00:00Z',
     issue_ref: ref, issue_status: 'open', issue_priority: 'p2', blocked_by: [],
+    issue_approval: approvedBy ? approvalFor(content, approvedBy) : '',
   }, null, 2));
 }
 
@@ -100,6 +107,11 @@ import { renderDocument, type FillValue, type ItemSpec } from '../../src/pr/rend
 import { captureRun, syncEvidence, addClaim } from '../../src/pr/evidence.js';
 
 const it = (id: string, text: string, refs: string[] = [], checked?: boolean): ItemSpec => ({ id, text, refs, checked });
+/** A commit message that names the bead in a `Refs:` trailer (links 6.1, rule B5). */
+export function withRefs(subject: string, ref: string): string {
+  return `${subject}\n\nRefs: ${ref}`;
+}
+
 export const FIX_TITLE = 'Bulk invoice export';
 export const BEAD_REF = 'upcozm-fix0001';
 export const HOTFIX_REF = 'upcozm-hot0001';
@@ -155,11 +167,11 @@ export async function makeGoodPacket(opts: GoodOptions = {}): Promise<GoodPacket
   const branch = mode === 'hotfix' ? 'hotfix/login' : 'feat/bulk-export';
   if (mode === 'hotfix') { gitc(fx.root, 'branch', target); gitc(fx.root, 'push', '-q', 'origin', target); gitc(fx.root, 'checkout', '-q', '-b', branch, target); }
   else gitc(fx.root, 'checkout', '-q', '-b', branch);
-  if (!opts.emptyDiff) { writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void exportInvoices() { /* max 500 */ }\n'); commitAll(fx.root, 'feature'); }
-  const set = fx.set();
   const beadRef = mode === 'hotfix' ? HOTFIX_REF : BEAD_REF;
+  if (!opts.emptyDiff) { writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void exportInvoices() { /* max 500 */ }\n'); commitAll(fx.root, withRefs('feature', beadRef)); }
+  const set = fx.set();
   if (mode === 'hotfix') writeBead(fx.kgDir, beadRef, 'Login crash', 'Login crashed on an expired token.');
-  else writeBead(fx.kgDir, beadRef, FIX_TITLE, epicDescription(set));
+  else writeBead(fx.kgDir, beadRef, FIX_TITLE, epicDescription(set), 1, 'Kiet');
   const project = fx.project();
   const bead = (await readBead(project, beadRef, '')).bead;
   if (!bead) throw new Error('fixture bead not readable');

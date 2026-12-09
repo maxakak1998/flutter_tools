@@ -65,4 +65,4 @@ diagrams:
       - {id: edge_row, from: "examples/chunk_row.schema.yaml#edge_row"}
     relations:
       - {from: chunk_row, to: edge_row, kind: many, label: "links"}
-    source_sha256: c34c6675d9e48294339ee8d71f6e51fb0f1a626585b9cab2cf89a61be89ca90b
+    source_sha256: 2d65cf0ad961bf753c192f872cec0559276dd18a8fa59298cc97b3b5e780e80d

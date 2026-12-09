@@ -29,6 +29,7 @@ import {
 import { log } from './types.js';
 import { runPrCli } from './pr/cli.js';
 import { refsPrimeLine } from './links/format.js';
+import { primeBlock } from './pr/status.js';
 import { currentIssueFromRows, type StateGetContextResult } from './tools/state-context.js';
 import {
   readGoal,
@@ -433,6 +434,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     'kg-lib.sh',
     'kg-nudge-plan-capture.sh',
     'kg-nudge-subagent-learning.sh',
+    'kg-pr-gate.sh',
   ];
   const foundHooks = expectedHooks.filter((h) => existsSync(join(hooksDir, h)));
   if (foundHooks.length === expectedHooks.length) {
@@ -532,6 +534,8 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         { event: 'PostToolUse', matcher: 'Task', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
         { event: 'SubagentStop', matcher: '', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg session audit' },
+        // PR-flow gate (PR spec 9.4)
+        { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-pr-gate.sh' },
       ];
       // Match by suffix so a command resolves whether it is bare
       // (".claude/hooks/x.sh") or CWD-anchored ("\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/x.sh").
@@ -1876,7 +1880,16 @@ If working on domain tasks:
       : `(Session: ${sessionId} — no goal set; if this session has a clear objective, set it: goal_set {goal, done_criteria})`;
   }
   if (lastEnded) goalText = [`Last goal ended: ${lastEnded.end_reason}`, goalText].filter(Boolean).join('\n\n');
-  const refsText = anchorOpen ? refsPrimeLine(anchorRef!) : '';
+  let refsText = anchorOpen ? refsPrimeLine(anchorRef!) : '';
+  // PR packet block (PR spec 4.3a): no daemon; silent unless the project adopted the flow; never breaks prime.
+  let prText = '';
+  if (project) {
+    try {
+      const pr = await primeBlock(project.projectDir);
+      prText = pr.lines.join('\n');
+      if (!refsText && pr.beadRef) refsText = refsPrimeLine(pr.beadRef);
+    } catch { /* best effort */ }
+  }
 
   // Build skill content (short by default; --full / KG_PRIME_FULL=1 = full guide)
   const full = rawArgs.includes('--full') || process.env.KG_PRIME_FULL === '1';
@@ -1891,6 +1904,7 @@ If working on domain tasks:
     if (orphanText) parts.push(orphanText);
     if (briefingText) parts.push(briefingText);
     parts.push(skillContent);
+    if (prText) parts.push(prText);
     if (refsText) parts.push(refsText);
     additionalContext = parts.join('\n\n');
   } else {
@@ -1901,6 +1915,7 @@ If working on domain tasks:
     if (orphanText) parts.push(orphanText);
     if (briefingText) parts.push(briefingText);
     parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
+    if (prText) parts.push(prText);
     if (refsText) parts.push(refsText);
     additionalContext = parts.join('\n\n');
   }

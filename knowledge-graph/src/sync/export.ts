@@ -53,6 +53,8 @@ export function exportChunk(chunk: StoredChunk): SyncChunkFile {
     blocked_by: chunk.blocked_by,
     // Attachment linkage — carried so evidence images survive sync (round-trip).
     attachment_refs: chunk.attachment_refs,
+    // Approved mark of a bead — carried like blocked_by (PR spec 8.4).
+    issue_approval: chunk.issue_approval,
   };
 }
 

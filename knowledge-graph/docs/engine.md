@@ -6,6 +6,8 @@ The engine layer (`src/engine/`) contains four modules: Embedder, Retriever, Lin
 
 ## Embedder (`engine/embedder.ts`)
 
+`MAX_EMBED_CHARS` = 5,000: `embed` and `embedBatch` cut every text to its first 5,000 characters before the cache key and the Ollama call, so a 20,000-character bead is embedded (and found) by its first part.
+
 All Ollama settings are injected via constructor from config:
 
 ```typescript

@@ -29,6 +29,8 @@ Embedded graph database with vector extension. No external server needed — dat
 
 15 columns in CREATE TABLE + 6 via ALTER TABLE migrations.
 
+`issue_approval` (STRING DEFAULT '', PR spec 8.4) is a further column: JSON `{by, at, content_sha256}` or `''`. KuzuDB adds it in the CREATE TABLE and an `ALTER TABLE Chunk ADD issue_approval STRING DEFAULT ''` migration; SurrealDB defines it with `DEFINE FIELD IF NOT EXISTS`. It is carried by `createChunk`, the `SET` clauses of `updateChunk`, the delete-and-recreate re-insert of a re-embed, both vector projections and the row mappers (like `attachment_refs`).
+
 | Column | Type | Description | Source |
 |--------|------|-------------|--------|
 | `id` | STRING (PK) | UUID | CREATE |

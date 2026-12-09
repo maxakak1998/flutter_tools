@@ -26,6 +26,10 @@ import {
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 
+/** A bead's description cap (PR spec 8.3): an Epic of any realistic length; a guard against a pasted document. */
+export const ISSUE_DESCRIPTION_MAX = 20000;
+export const issueDescriptionSchema = z.string().max(ISSUE_DESCRIPTION_MAX);
+
 // ============================================================
 // RPC call to daemon
 // ============================================================
@@ -803,7 +807,8 @@ export async function clientMain(
     "Create a durable, team-synced issue/bug/ticket as a first-class graph node (kg beads). Use for actionable work that must be DONE and tracked — NOT for 'what am I doing now' (that's state_set_context) or a design rationale (that's decision_record). Returns a short issue_ref (e.g. 'upcoz-a3f9') to cite in commits/PRs. On creation it backward-scans pre-existing chunks: it auto-links high-similarity orphans (returned as auto_linked_chunks) and returns candidate_orphans (borderline matches) — review those and issue_link the relevant ones, so 'work first, file issue later' chunks are gathered instead of orphaned. Per project policy, create issues on user request/confirmation, not speculatively.",
     {
       title: z.string().min(1).max(200).describe('Short issue title (becomes the summary)'),
-      description: z.string().max(5000).optional().describe('Full issue detail: repro, root cause, scope'),
+      description: issueDescriptionSchema.optional().describe('Full issue detail: repro, root cause, scope; an Epic in its template shape (up to 20,000 characters)'),
+      source: z.string().max(500).optional().describe('Where the issue came from: a ticket address, or "prompt"'),
       priority: issuePriorityEnum.optional().describe('p0 (highest) .. p3. Default p2'),
       blocked_by: z.array(z.string()).optional().describe('issue_ref values (short IDs, NOT UUIDs) this issue is blocked by'),
       domain: z.string().max(50).optional().describe('Topic area (default "issues")'),
@@ -821,7 +826,7 @@ export async function clientMain(
       priority: issuePriorityEnum.optional().describe('New priority'),
       blocked_by: z.array(z.string()).optional().describe('Replace the blocked_by list (issue_refs)'),
       title: z.string().min(1).max(200).optional().describe('New title (replaces the old one; the description is kept)'),
-      description: z.string().max(5000).optional().describe('New description (replaces the old one; empty string clears it)'),
+      description: issueDescriptionSchema.optional().describe('New description (replaces the old one; empty string clears it; up to 20,000 characters)'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
     },
     'issue_update',

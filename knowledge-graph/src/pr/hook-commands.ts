@@ -1,0 +1,234 @@
+/**
+ * Which Bash commands the PR gate hook judges (spec 9.4): the commands that open a change, mark one
+ * ready, or push. These are the PR flow's trigger words (spec 1B); the neutral splitting is gate-hook.ts
+ * and the rules are gate.ts. Pure: no git, no files.
+ */
+import { splitSegments, type Segment } from './gate-hook.js';
+
+/** GitLab 13.12's draft prefixes, which upcoz-mobile's hygiene check also uses (spec 9.4). */
+export const DRAFT_PREFIXES = ['Draft:', '[Draft]', '(Draft)', 'WIP:'];
+
+export function isDraftTitle(title: string | null | undefined): boolean {
+  const t = (title ?? '').trimStart().toLowerCase();
+  return DRAFT_PREFIXES.some(p => t.startsWith(p.toLowerCase()));
+}
+
+export interface Refspec { src: string; dst: string; del: boolean }
+
+export interface HookAction {
+  kind: 'open' | 'ready' | 'push';
+  /** e.g. `glab mr create`, `gh pr ready`, `git push`, `gh api`. */
+  tool: string;
+  draft: boolean;
+  /** The change's branch when the command names one; null = the current branch. */
+  branch: string | null;
+  /** An explicit change number or address (`glab mr update 23`, `gh pr ready <url>`). */
+  changeRef: string | null;
+  /** A repository named by --repo / -R, GH_REPO, or a gh / glab api path; null = this one. */
+  repo: string | null;
+  /** The command pushes the branch itself (glab --push / --fill / -f; any git push). */
+  pushes: boolean;
+  refspecs: Refspec[];
+  remote: string | null;
+  /** Why a push is not judged (--all, --mirror, --tags, a delete), else null. */
+  unjudged: string | null;
+  /** A `cd <dir>` earlier in the line, or `git -C <dir>`; null = the hook's cwd. */
+  dir: string | null;
+  /** Position in the line (segment index). */
+  index: number;
+  /** What a bypass records: this segment's words (KG_PR_GATE_SKIP kept, other env words dropped), one line, at most 300 chars. */
+  text: string;
+}
+
+export interface Analysis { actions: HookAction[]; skipReason: string | null }
+
+/** Value of a flag given as `--long v`, `--long=v`, `-s v` or `-sv`; null when absent. */
+function flagValue(words: string[], names: string[]): string | null {
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    for (const n of names) {
+      if (w === n) return words[i + 1] ?? '';
+      if (n.startsWith('--') && w.startsWith(`${n}=`)) return w.slice(n.length + 1);
+      if (!n.startsWith('--') && n.length === 2 && w.startsWith(n) && w.length > 2 && !w.startsWith('--')) return w.slice(2);
+    }
+  }
+  return null;
+}
+
+/** All values of a repeatable flag (`-o a -o b`, `--push-option=a`). */
+function flagValues(words: string[], names: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    for (const n of names) {
+      if (w === n && i + 1 < words.length) out.push(words[i + 1]);
+      else if (n.startsWith('--') && w.startsWith(`${n}=`)) out.push(w.slice(n.length + 1));
+    }
+  }
+  return out;
+}
+
+const has = (words: string[], names: string[]): boolean => words.some(w => names.includes(w));
+/** A draft flag, bare or `--draft=true`. */
+const draftFlag = (words: string[], names: string[]): boolean => has(words, names) || words.includes('--draft=true');
+
+/** Positional words after `skip` leading words, leaving out flags and the values of `valueFlags`. */
+function positionals(words: string[], skip: number, valueFlags: string[]): string[] {
+  const out: string[] = [];
+  for (let i = skip; i < words.length; i++) {
+    const w = words[i];
+    if (w.startsWith('-')) { if (valueFlags.includes(w)) i++; continue; }
+    out.push(w);
+  }
+  return out;
+}
+
+function fieldsOf(words: string[]): Record<string, string> {
+  const f: Record<string, string> = {};
+  for (const kv of flagValues(words, ['-f', '-F', '--field', '--raw-field'])) {
+    const eq = kv.indexOf('=');
+    if (eq > 0) f[kv.slice(0, eq)] = kv.slice(eq + 1);
+  }
+  return f;
+}
+
+const base = (o: Partial<HookAction> & Pick<HookAction, 'kind' | 'tool' | 'index'>): HookAction => ({
+  draft: false, branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', ...o,
+});
+
+const GLAB_VALUE_FLAGS = ['-t', '--title', '-d', '--description', '-l', '--label', '-a', '--assignee', '-R', '--repo', '-b', '--target-branch', '-s', '--source-branch', '-m', '--milestone', '--reviewer', '--unlabel', '--unassign'];
+const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
+
+function classify(words: string[], env: Record<string, string>, index: number, dir: string | null): HookAction | null {
+  const [w0, w1, w2] = words;
+  if (w0 === 'glab' && w1 === 'mr' && w2 === 'create') {
+    return base({ kind: 'open', tool: 'glab mr create', index, dir,
+      draft: draftFlag(words, ['--draft', '--wip']) || isDraftTitle(flagValue(words, ['--title', '-t'])),
+      branch: flagValue(words, ['--source-branch', '-s']),
+      repo: flagValue(words, ['--repo', '-R']),
+      pushes: has(words, ['--push', '--fill', '-f']) });
+  }
+  if (w0 === 'glab' && w1 === 'mr' && w2 === 'update') {
+    if (!has(words, ['--ready', '-r'])) return null;
+    const id = positionals(words, 3, GLAB_VALUE_FLAGS)[0] ?? null;
+    const isRef = id !== null && (/^!?\d+$/.test(id) || /^https?:\/\//.test(id));
+    return base({ kind: 'ready', tool: 'glab mr update', index, dir, repo: flagValue(words, ['--repo', '-R']),
+      changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
+  }
+  if (w0 === 'gh' && w1 === 'pr' && (w2 === 'create' || w2 === 'new')) {
+    return base({ kind: 'open', tool: `gh pr ${w2}`, index, dir,
+      draft: draftFlag(words, ['--draft', '-d']) || isDraftTitle(flagValue(words, ['--title', '-t'])),
+      branch: flagValue(words, ['--head', '-H']),
+      repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null });
+  }
+  if (w0 === 'gh' && w1 === 'pr' && w2 === 'ready') {
+    if (has(words, ['--undo'])) return null;
+    const id = positionals(words, 3, ['-R', '--repo'])[0] ?? null;
+    const isRef = id !== null && (/^#?\d+$/.test(id) || /^https?:\/\//.test(id));
+    return base({ kind: 'ready', tool: 'gh pr ready', index, dir, repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null,
+      changeRef: isRef ? (id as string).replace(/^#/, '') : null, branch: isRef ? null : id });
+  }
+  if ((w0 === 'glab' || w0 === 'gh') && w1 === 'api') {
+    const path = (positionals(words, 2, ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname'])[0] ?? '').split('?')[0].replace(/\/+$/, '');
+    const fields = fieldsOf(words);
+    const method = (flagValue(words, ['-X', '--method']) ?? (Object.keys(fields).length ? 'POST' : 'GET')).toUpperCase();
+    if (method !== 'POST') return null;
+    if (w0 === 'glab' && path.endsWith('/merge_requests')) {
+      const proj = /^\/?projects\/([^/]+)\/merge_requests$/.exec(path)?.[1] ?? null;
+      return base({ kind: 'open', tool: 'glab api', index, dir,
+        draft: isDraftTitle(fields.title) || fields.draft === 'true', branch: fields.source_branch ?? null,
+        repo: proj && !proj.startsWith(':') ? decodeURIComponent(proj) : null });
+    }
+    if (w0 === 'gh' && path.endsWith('/pulls')) {
+      const m = /^\/?repos\/([^/]+)\/([^/]+)\/pulls$/.exec(path);
+      const named = m && !m[1].startsWith('{') && !m[2].startsWith('{') ? `${m[1]}/${m[2]}` : null;
+      return base({ kind: 'open', tool: 'gh api', index, dir,
+        draft: isDraftTitle(fields.title) || fields.draft === 'true', branch: fields.head ?? null, repo: named ?? env.GH_REPO ?? null });
+    }
+    return null;
+  }
+  if (w0 === 'git') {
+    let k = 1;
+    let gitDir = dir;
+    while (k < words.length && words[k].startsWith('-')) {
+      if (words[k] === '-C') { gitDir = words[k + 1] ?? null; k += 2; continue; }
+      if (words[k] === '-c') { k += 2; continue; }
+      k++;
+    }
+    if (words[k] !== 'push') return null;
+    const args = words.slice(k + 1);
+    if (has(args, ['--dry-run', '-n'])) return null;
+    const opts = flagValues(args, ['-o', '--push-option']);
+    const pos = positionals(args, 0, PUSH_VALUE_FLAGS);
+    const remote = pos[0] ?? null;
+    const del = has(args, ['--delete', '-d']);
+    const refspecs: Refspec[] = pos.slice(1).map(s => {
+      const t = s.replace(/^\+/, '');
+      const c = t.indexOf(':');
+      const src = c === -1 ? t : t.slice(0, c);
+      const dst = (c === -1 ? t : t.slice(c + 1)).replace(/^refs\/heads\//, '');
+      return { src, dst, del: del || (c !== -1 && src === '') };
+    });
+    const whole = ['--all', '--mirror', '--tags'].find(f => args.includes(f));
+    const unjudged = whole ? `git push ${whole} is not judged` : refspecs.some(r => r.del) ? 'a delete refspec is not judged' : null;
+    if (opts.includes('merge_request.create')) {
+      const title = opts.find(o => o.startsWith('merge_request.title='))?.slice('merge_request.title='.length);
+      return base({ kind: 'open', tool: 'git push', index, dir: gitDir, pushes: true, refspecs, remote,
+        draft: opts.includes('merge_request.draft') || isDraftTitle(title), branch: refspecs[0]?.src && refspecs[0].src !== 'HEAD' ? refspecs[0].src : null });
+    }
+    return base({ kind: 'push', tool: 'git push', index, dir: gitDir, pushes: true, refspecs, remote, unjudged });
+  }
+  return null;
+}
+
+/** One line, at most 300 chars: what a packet may hold of a command or reason typed by someone else. */
+export function oneLine(s: string): string {
+  return s.replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+const WRAPPERS = ['env', 'command', 'time', 'nohup'];
+
+const LEADERS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', '(', 'sudo'];
+const SHELLS = ['bash', 'sh', 'zsh', 'dash'];
+const isAssign = (w: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
+
+/** Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. */
+export function analyzeCommand(cmd: string, depth = 0): Analysis {
+  const actions: HookAction[] = [];
+  let skipReason = null as string | null;
+  let dir = null as string | null;
+  const exported: Record<string, string> = {};
+  splitSegments(cmd).forEach((seg: Segment, index) => {
+    const env = { ...exported, ...seg.env };
+    let words = seg.words;
+    let opened = false;
+    for (;;) {
+      if (words.length && LEADERS.includes(words[0])) { opened = opened || words[0] === '('; words = words.slice(1); continue; }
+      if (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); continue; }
+      const m = /^[({]+/.exec(words[0] ?? '');
+      if (m && words[0].length > m[0].length) { words = [words[0].slice(m[0].length), ...words.slice(1)]; opened = true; continue; }
+      break;
+    }
+    if (opened && words.length && words[words.length - 1].endsWith(')')) words = [...words.slice(0, -1), words[words.length - 1].replace(/\)+$/, '')].filter(w => w !== '');
+    if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
+    while (words.length && WRAPPERS.includes(words[0])) {
+      words = words.slice(1);
+      while (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); }
+    }
+    if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
+    if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
+    if (words[0] === 'cd') { dir = words[1] ?? null; return; }
+    if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
+      const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
+      if (at > 0 && words[at + 1]) {
+        const inner = analyzeCommand(words[at + 1], 1);
+        if (inner.skipReason) skipReason = inner.skipReason;
+        for (const x of inner.actions) actions.push({ ...x, index, dir: x.dir ?? dir });
+        return;
+      }
+    }
+    const a = classify(words, env, index, dir);
+    if (a) { a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' ')); actions.push(a); }
+  });
+  return { actions, skipReason };
+}

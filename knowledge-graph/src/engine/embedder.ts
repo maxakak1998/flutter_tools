@@ -48,6 +48,13 @@ class LRUCache<K, V> {
   }
 }
 
+/**
+ * The longest text sent to Ollama (PR spec 8.3). Every embedding path passes embed or
+ * embedBatch (store, the backward scan of issue_create, query, sync re-embed), so one cut
+ * here keeps all paths equal. A bead may hold 20,000 characters; it is found by its first 5,000.
+ */
+export const MAX_EMBED_CHARS = 5000;
+
 export class Embedder {
   private ollamaUrl: string;
   private model: string;
@@ -69,6 +76,7 @@ export class Embedder {
 
   /** Embed a single text string into a number[1024] vector */
   async embed(text: string): Promise<number[]> {
+    text = text.slice(0, MAX_EMBED_CHARS);
     const hash = createHash('sha256').update(text).digest('hex');
     const cached = this.cache.get(hash);
     if (cached) return cached;
@@ -179,6 +187,7 @@ export class Embedder {
 
   /** Embed multiple texts in one call (batch). Returns embeddings in same order as input. */
   async embedBatch(texts: string[]): Promise<number[][]> {
+    texts = texts.map(t => t.slice(0, MAX_EMBED_CHARS));
     const results: number[][] = new Array(texts.length);
     const uncachedIndices: number[] = [];
     const uncachedTexts: string[] = [];

@@ -35,7 +35,7 @@ import { handleIngest } from './tools/ingest.js';
 import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
-import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, autoLinkToIssue } from './tools/issue.js';
+import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueApprove, autoLinkToIssue } from './tools/issue.js';
 import { getCurrentIssue } from './tools/state-context.js';
 import { handleAttachmentAdd, handleAttachmentList, handleAttachmentRemove, handleAttachmentGc } from './tools/attachment.js';
 import { handleLifeFeedback } from './tools/life-feedback.js';
@@ -750,6 +750,7 @@ async function daemonMain(): Promise<void> {
               blocked_by: params.blocked_by,
               domain: params.domain,
               keywords: params.keywords,
+              source: params.source,
             },
             projectName,
             onStep,
@@ -781,6 +782,20 @@ async function daemonMain(): Promise<void> {
           })();
           if (updated) autoExporter.queueChunkExport(updated.id);
           result = iuResult;
+          break;
+        }
+
+        // Approved mark of a bead (PR spec 8.4): daemon method only, never an MCP tool.
+        case 'issue_approve': {
+          const iaResult = await handleIssueApprove(storage, {
+            issue_ref: params.issue_ref,
+            by: params.by,
+            expected_version: params.expected_version,
+            expected_content_sha256: params.expected_content_sha256,
+          });
+          scheduleCacheRegen();
+          autoExporter.queueChunkExport(iaResult.id); // the team's copy carries the approval
+          result = iaResult;
           break;
         }
 

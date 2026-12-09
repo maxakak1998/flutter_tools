@@ -37,6 +37,9 @@ export interface SyncChunkFile {
   // above) — that would silently break attachment round-trip. Linkage lives on the
   // CHUNK (like blocked_by), NOT on the attachment row, NOT as a graph edge.
   attachment_refs?: string[];
+  // Approved mark of a bead (PR spec 8.4): JSON {by, at, content_sha256}, '' = none. MUST be
+  // listed here or it is dropped on export, and an approval never reaches the team.
+  issue_approval?: string;
 }
 
 /**

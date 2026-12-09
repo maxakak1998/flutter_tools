@@ -21,6 +21,14 @@ inputs:
     from: M10
     step: 49
     format: file
+  - id: gate_decision
+    from: M10
+    step: 50
+    format: file
+  - id: handover_folder
+    from: M10
+    step: 51
+    format: file
 outputs:
   - id: briefing_request
     label: "briefing request"

@@ -3,6 +3,8 @@
  * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
  */
 import { diffHash, git, shortHash, type DiffHash } from './diff-hash.js';
+import { approvalValid } from './bead.js';
+import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { getSetting } from './settings.js';
@@ -71,6 +73,18 @@ const stripFence = (lines: string[]): string => {
   if (t.length >= 2 && t[0].startsWith('```') && t[t.length - 1] === '```') return t.slice(1, -1).join('\n');
   return t.join('\n');
 };
+
+/**
+ * The template-role check of an Epic text (spec 8.3): P2, P3 and I1, every violation labelled
+ * `label` (a bead's `bead <ref>`, or a draft file's name). Used by `kg pr epic check` and `kg pr approve`.
+ */
+export function checkEpic(set: TemplateSet, text: string, label: string): Violation[] {
+  const name = set.set.bead;
+  const roles = set.roles[name];
+  const pf = parseFile(name, text, roles);
+  const v = [...checkStructure(pf, roles), ...checkPlaceholders(pf, set.texts[name] ?? ''), ...checkIds([pf], set, () => true)];
+  return v.filter(x => x.rule !== 'I2').map(x => ({ ...x, file: label }));
+}
 
 export function checkStructure(pf: ParsedFile, roles: RolesFile): Violation[] {
   const v: Violation[] = [];
@@ -167,6 +181,7 @@ function rulesK2P(ctx: Ctx): void {
   }
   if (ctx.complete) {
     for (const name of o.modeFiles) if (!(name in o.packet.provenance)) ctx.info.push(`info: P4 ${label(name)}: nobody is recorded as its writer | fix: kg pr stamp ${name}`);
+    ctx.info.push(...stampDrift(o, model.bead?.contentSha256 ?? null));
   }
 }
 
@@ -225,6 +240,11 @@ function rulesB(ctx: Ctx): void {
     return;
   }
   if (o.packet.mode !== 'full') return;
+  // B2 (spec 9.1, 8.4): approved, and the approval is of the bead's current content
+  const b = model.bead;
+  const fixB2 = `kg pr approve ${b.ref}`;
+  if (!b.approval) ctx.v.push({ rule: 'B2', file: `bead ${b.ref}`, reason: 'not approved', fix: fixB2 });
+  else if (!approvalValid(b)) ctx.v.push({ rule: 'B2', file: `bead ${b.ref}`, reason: `edited after ${b.approval.by} approved it on ${b.approval.at.slice(0, 10)}`, fix: fixB2 });
   const epic = model.files[o.set.set.bead];
   if (!epic) return;
   const epicIds = new Set(epic.items.map(i => i.id));
@@ -445,7 +465,23 @@ function rulesE(ctx: Ctx): void {
 }
 
 /** Every rule function, in output order. Tasks C7-C10 add theirs here. */
-export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, rulesG, rulesX, rulesE];
+/** B5 (links 6.1): every non-merge commit in <merge base>..HEAD names the bead in a Refs: trailer. Both modes. */
+function ruleB5(ctx: Ctx): void {
+  const { o } = ctx;
+  if (getSetting(o.settings, 'pr.gate.require_bead_ref') === false) return;
+  const ref = o.packet.bead.ref;
+  if (!ref || !ctx.model.bead || !ctx.diff) return; // B1 and X0 report those
+  const r = git(o.project.projectDir, ['log', '--no-merges', '--format=%h%x1f%(trailers:key=Refs,valueonly,separator=%x20)%x1e', `${ctx.diff.range.base}..${ctx.diff.range.head}`]);
+  if (r.status !== 0) { ctx.info.push(`info: B5 skipped: git log failed (${r.stderr.trim()})`); return; }
+  const fix = `git rebase ${ctx.diff.range.base} --exec 'git log -1 --format="%(trailers:key=Refs,valueonly)" | grep -qw ${ref} || git commit --amend --no-edit --trailer "Refs: ${ref}"', then a force push`;
+  for (const rec of r.stdout.split('\x1e')) {
+    const [sha, refs = ''] = rec.trim().split('\x1f');
+    if (!sha) continue;
+    if (!refs.split(/[\s,]+/).some(w => w.replace(/[.,;:!?]+$/, '') === ref)) ctx.v.push({ rule: 'B5', file: `commit ${sha}`, reason: `no Refs: trailer names ${ref}`, fix });
+  }
+}
+
+export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE];
 
 export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
   const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.dir).records };

@@ -58,7 +58,7 @@ Zod schemas in `client.ts` validate input before forwarding. The daemon dispatch
 | `uninstall [--keep-data]` | Remove installed files, config, and MCP registration |
 | `import-memory-bank <path>` | Import a flat-file memory-bank (`decisionLog.md`) into the KG as `decision` chunks |
 | `session <sub>` | Machine-wide session dictionary: `list [--all]`, `show <id>`, `set <id> key=value...`, `repair [--dry-run]` (flatten chains to the root) (manual) and `audit` (PostToolUse hook on `mcp__knowledge-graph__.*`; always exits 0). `kg prime` also registers the session and chains `continues_id` (to the previous session's root) on `source=clear` |
-| `pr <sub>`, `settings <sub>` | PR-flow family in `src/pr/cli.ts` (`runPrCli`): daemon-less, no MCP; see `CLAUDE.md` for the subcommands |
+| `pr <sub>`, `settings <sub>` | PR-flow family in `src/pr/cli.ts` (`runPrCli`): daemon-less, no MCP. Subcommands: `setup [--check]`, `remove [--purge]`, `templates`, `epic check`, `approve` (terminal only; talks to a running daemon over `/rpc` `issue_approve`, never an MCP tool), `new`, `status`, `lint`, `gate [--hook]`, `stamp`, `rebind`, `export` (a `kg pr export` hand-over folder), `diff-hash`, `evidence`, `modules`. With a `pr` section `kg prime` adds the PR packet block (rule, branch, one line per slot). See `CLAUDE.md` for flags |
 | `goal <sub>` | Per-session goal north star: `set`/`get`/`clear`/`list` (manual) and `bind`/`pre-edit` (hook subcommands, driven by PostToolUse(goal_set) and PreToolUse(Edit/Write)) |
 
 `pr`, `settings`, `goal` and `session` are dispatched early in `cli.ts`, before the global argument parser, so their own arguments (for example `kg goal get "fix a:b"`) are never read as global options.

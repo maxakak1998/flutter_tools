@@ -17,6 +17,9 @@ Does:
 - Create packets and read their bead without a daemon
 - Capture evidence runs keyed by the diff hash
 - Lint packets for presence, ids, coverage and evidence
+- Gate opening, readying and pushing of a change: local gate, Bash hook
+- Write the hand-over folder from the packet
+- Record who wrote each slot (provenance)
 
 Does not:
 
@@ -40,6 +43,11 @@ Does not:
 - `src/pr/evidence.ts`
 - `src/pr/lint.ts`
 - `src/pr/status.ts`
+- `src/pr/gate.ts`
+- `src/pr/gate-hook.ts`
+- `src/pr/hook-commands.ts`
+- `src/pr/stamp.ts`
+- `src/pr/export.ts`
 
 ## Inputs
 
@@ -51,12 +59,16 @@ Does not:
 | step | stage | id | label | to | format | schema |
 |---|---|---|---|---|---|---|
 | 49 | 6 | lint_report | lint report | M09 | file |
+| 50 | 6 | gate_decision | gate decision | M09 | file |
+| 51 | 6 | handover_folder | hand-over folder | M09 | file |
 
 ## Decisions
 
 | id | title | status | global |
 |---|---|---|---|
 | [D001](decisions/D001-templates-are-data.yaml) | Templates are data | DECIDED |  |
+| [D002](decisions/D002-the-hook-blocks-the-author-s-own-gaps-and-opens-what-it-cannot-judge.yaml) | The hook blocks the author's own gaps and opens what it cannot judge | DECIDED |  |
+| [D003](decisions/D003-an-approval-is-a-hashed-mark-that-only-the-daemon-writes.yaml) | An approval is a hashed mark that only the daemon writes | DECIDED |  |
 
 ## Diagrams
 

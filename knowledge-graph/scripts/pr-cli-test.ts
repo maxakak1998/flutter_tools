@@ -43,7 +43,7 @@ try {
 
   const exp = kg(['pr', 'export', '--url', 'https://host/x/-/merge_requests/1']);
   assert(!exp.all.includes('Invalid port number'), 'kg pr export --url https://... is not read as serve:PORT', exp.all);
-  assert(exp.status === 2, 'a kg pr subcommand that is not built exits 2', `status ${exp.status}`);
+  assert(exp.status === 2, 'kg pr export in a project that has not adopted the flow exits 2', `status ${exp.status}`);
 
   const set = kg(['settings', 'set', 'pr.runners.x', '{"a":1}']);
   assert(!set.all.includes('Invalid port number'), 'kg settings set k {"a":1} is not read as serve:PORT', set.all);

@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, cpSync, rmSync } from 'fs';
 import { join } from 'path';
 import { gitc, commitAll } from './fixtures/pr-git.js';
-import { makeGoodPacket, fixFill, FIX_PHASES, writeBead, FIX_TITLE, epicDescription, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacket, withRefs, fixFill, FIX_PHASES, writeBead, FIX_TITLE, epicDescription, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runLint } from '../src/pr/lint.js';
 import { renderDocument } from '../src/pr/render.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
@@ -40,7 +40,7 @@ const ROWS: Array<[string, (d: string) => void, boolean]> = [
 /** The 6.7 manual fix: files and bead in the new shape, template value updated, runs captured again. */
 async function manualFix(g: GoodPacket): Promise<void> {
   const set = g.set();
-  writeBead(g.kgDir, g.beadRef, FIX_TITLE, epicDescription(set), 2);
+  writeBead(g.kgDir, g.beadRef, FIX_TITLE, epicDescription(set), 2, 'Kiet');
   for (const name of ['OUTPUT', 'TODO']) wr(g.dir, `${name}.md`, renderDocument(set.roles[name], FIX_TITLE, fixFill, { phases: FIX_PHASES.length }));
   rmSync(join(g.dir, 'EVIDENCE.md'), { force: true });
   const show = JSON.parse(g.kg(['pr', 'templates', 'show', '--json']).out);
@@ -62,7 +62,7 @@ for (const [name, editSet, changesRoles] of ROWS) {
   const b = await makeGoodPacket({ editTemplates: () => {} });
   try {
     const dir = join(b.root, '.knowledge-graph', 'pr-templates');
-    editSet(dir); commitAll(b.root, `template edit: ${name}`);
+    editSet(dir); commitAll(b.root, withRefs(`template edit: ${name}`, b.beadRef));
     const r1 = await lint(b);
     if (changesRoles) {
       assert(r1.exitCode === 4 && r1.violations.map(v => v.rule).join() === 'K2', `6.8 "${name}": an older packet gives K2`, r1.lines.join('; '));
@@ -94,7 +94,7 @@ for (const [name, editSet, changesRoles] of ROWS) {
     const dir = join(h.root, '.knowledge-graph', 'pr-templates');
     wr(dir, 'EPIC.md', rd(dir, 'EPIC.md').replace('# Out of scope', '# Non-goals'));
     const er = js(dir, 'EPIC.roles.json'); er.sections[6].heading = '# Non-goals'; wj(dir, 'EPIC.roles.json', er);
-    commitAll(h.root, 'rename an Epic heading');
+    commitAll(h.root, withRefs('rename an Epic heading', h.beadRef));
     await h.capture(['H-1'], ['make', 'gate']); await h.resync();
     const r2 = await lint(h);
     assert(r2.exitCode === 0, 'an Epic heading rename gives nothing for a hotfix packet', r2.lines.join('; '));
@@ -108,7 +108,7 @@ for (const [name, editSet, changesRoles] of ROWS) {
     cpSync(shippedTemplatesDir(), join(g.root, '.knowledge-graph', 'pr-templates'), { recursive: true });
     const r = await lint(g);
     assert(r.exitCode === 4 && r.lines.some(l => l.startsWith('K1 template: .knowledge-graph/pr-templates/')) && !r.violations.some(v => v.rule === 'K2'), 'untracked project folder: K1 naming the folder, not K2', r.lines.join('; '));
-    commitAll(g.root, 'templates'); await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']); await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']); await g.resync();
+    commitAll(g.root, withRefs('templates', g.beadRef)); await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']); await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']); await g.resync();
     wr(join(g.root, '.knowledge-graph', 'pr-templates'), 'EPIC.md', rd(join(g.root, '.knowledge-graph', 'pr-templates'), 'EPIC.md') + '\nextra\n');
     const r2 = await lint(g);
     assert(r2.exitCode === 4 && r2.lines.some(l => l.includes('has uncommitted edits')), 'tracked folder with an uncommitted edit: K1', r2.lines.join('; '));

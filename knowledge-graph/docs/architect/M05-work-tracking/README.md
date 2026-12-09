@@ -13,6 +13,7 @@ States: open, in_progress, blocked, closed.
 Does:
 
 - Create, update, close and link issues
+- Record a person's approval of a bead (daemon only, no MCP tool)
 - Keep session context, plans and tasks
 - Fold state into a resume packet
 - Record durable decisions as chunks

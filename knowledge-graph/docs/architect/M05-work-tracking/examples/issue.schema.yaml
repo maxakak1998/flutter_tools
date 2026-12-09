@@ -6,6 +6,8 @@ issue:
   issue_priority: {type: "string"}
   blocked_by: {type: "list<string>", description: "issue refs, never chunk ids"}
   version: {type: "integer"}
+  source: {type: "string", description: "where the bead's text came from (issue_create source)"}
+  issue_approval: {type: "string", description: "JSON {by, at, content_sha256} written only by issue_approve; empty when not approved; valid while content_sha256 is the hash of the content"}
 task:
   task_id: {type: "string", key: true}
   status: {type: "string"}

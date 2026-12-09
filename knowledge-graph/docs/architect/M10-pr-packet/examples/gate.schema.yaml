@@ -1,0 +1,9 @@
+# Example record shapes of the gate and the hand-over (spec 9.4, 7.8).
+gate_run:
+  exit_code: {type: "integer", key: true, description: "0 complete, 1 incomplete, 2 usage or unreadable packet, 4 template set unusable; the hook returns only 0 or 2"}
+  lines: {type: "list<string>", description: "one line per problem: rule, slot, file, reason, then | fix: ..."}
+  info: {type: "list<string>"}
+handover:
+  dir: {type: "string", key: true, description: "default <packet>/handover/, emptied first; holds the mark file .kg-pr-handover"}
+  files: {type: "list<string>", description: "one Markdown file per slot; the Validation file only with a current verdict"}
+  draft: {type: "boolean", description: "a draft export never changes handed_over.ready"}

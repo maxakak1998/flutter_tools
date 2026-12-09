@@ -13,7 +13,7 @@ responsibilities:
     - "Remind the session goal before edits"
     - "Keep a per-session goal file"
     - "Record every session and its root parent"
-    - "Log activity and install or remove the hooks"
+    - "Log activity; install or remove the hooks, PR gate hook included"
   does_not:
     - "Store knowledge; it asks the daemon"
     - "Let Claude pull the goal; hooks push it"
@@ -34,7 +34,7 @@ diagrams:
   - dir: sequence/01-system-steps
     title: "system steps"
     shows: []
-    source_sha256: 29e3310971ace1e318c7a3a8dbf4481fef8ea9b959356a830991471ca785f670
+    source_sha256: 29cc28fb8ecff68780fe37e5373b5ab9d62dd6481d1028d8bbef836ab5629dde
   - dir: state/01-lifecycle
     title: "lifecycle"
     shows: []

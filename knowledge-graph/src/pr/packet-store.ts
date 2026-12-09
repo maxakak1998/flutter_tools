@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { git } from './diff-hash.js';
+import { git, diffHash, shortHash } from './diff-hash.js';
 import { renderSkeleton } from './render.js';
 import { rolesHash, type TemplateSet } from './templates.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
@@ -14,6 +14,7 @@ import { activeTemplateSet, effectiveModes, type SetCheck } from './templates.js
 
 export interface RelatedEntry { ref: string; relation: 'depends_on' | 'follows' | 'related'; carries: string[] }
 export interface Bypass { at: string; kind: string; reason: string; command: string; diff_hash: string }
+export interface Rebind { at: string; from: string; to: string; target: string; diff_hash: string; matched: boolean }
 export interface PacketJson {
   schema: 'kg-pr-packet/1';
   id: string; title: string; mode: 'full' | 'hotfix';
@@ -25,7 +26,7 @@ export interface PacketJson {
   provenance: Record<string, unknown>;
   change: { url: string; opened_at: string };
   handed_over: { at: string; diff_hash: string; packet_hash: string; draft: boolean; ready: { at: string; diff_hash: string; packet_hash: string } };
-  rebinds: unknown[]; feedback_marked: string[]; gate_bypass: Bypass[];
+  rebinds: Rebind[]; feedback_marked: string[]; gate_bypass: Bypass[];
   created_at: string; updated_at: string;
 }
 
@@ -118,9 +119,50 @@ export function createPacket(kgDir: string, input: NewPacketInput): { dir: strin
   return { dir, packet, files };
 }
 
-/** A command cannot go on: print `lines`, exit with `exitCode` (2 usage/config, 4 template). */
+/** A hotfix packet that may not keep its mode on the new branch (spec 4.1, S1): exit 1. */
+export class RebindRefused extends Error {}
+
+export interface RebindInput {
+  root: string; kgDir: string; dir: string; packet: PacketJson; set: TemplateSet; modes: Record<string, string[]>;
+  branch: string; target?: string; remote: string; full: boolean; bypass?: string; command: string;
+}
+
+/** Spec 4.1, 7.1: move a packet to another branch; only branch, target, mode (with --full), rebinds and gate_bypass change. */
+export function rebindPacket(i: RebindInput): { packet: PacketJson; matched: boolean; created: string[] } {
+  const claim = listPackets(i.kgDir).find(e => e.packet?.branch === i.branch && e.id !== i.packet.id);
+  if (claim) throw new PacketLookupError(`branch ${i.branch} already has packet ${claim.id}`, 'ambiguous');
+  const p = i.packet;
+  const target = i.target ?? p.target;
+  const hash = diffHash(i.root, i.remote, target, { head: i.branch }).hash;
+  const matched = p.origin_diff_hashes.includes(hash);
+  const now = new Date().toISOString();
+  const created: string[] = [];
+  if (p.mode === 'hotfix' && !matched) {
+    if (i.full) {
+      const files = i.modes.full ?? [];
+      p.mode = 'full';
+      p.template = { name: i.set.set.name, version: i.set.set.version, files, roles_hash: rolesHash(i.set, files) };
+      for (const name of files) {
+        if (name === i.set.set.bead || existsSync(join(i.dir, `${name}.md`))) continue;
+        writeFileSync(join(i.dir, `${name}.md`), renderSkeleton(i.set.roles[name], p.title));
+        created.push(`${name}.md`);
+      }
+    } else if (i.bypass) {
+      p.gate_bypass.push({ at: now, kind: 'rebind', reason: i.bypass, command: i.command, diff_hash: hash });
+    } else {
+      throw new RebindRefused(`S1 packet: mode is hotfix, and the diff ${shortHash(hash)} of ${i.branch} was never captured on ${p.origin_branch} | fix: kg pr rebind --branch ${i.branch} --full, or --bypass "<reason>"`);
+    }
+  }
+  p.rebinds.push({ at: now, from: p.branch, to: i.branch, target, diff_hash: hash, matched });
+  p.branch = i.branch;
+  p.target = target;
+  writePacket(i.dir, p);
+  return { packet: p, matched, created };
+}
+
+/** A command cannot go on: print `lines`, exit with `exitCode` (2 usage/config, 4 template). `lookup` = why no packet was found. */
 export class OpenError extends Error {
-  constructor(message: string, public exitCode: number, public lines: string[]) { super(message); }
+  constructor(message: string, public exitCode: number, public lines: string[], public lookup?: PacketLookupError['kind']) { super(message); }
 }
 
 export interface OpenOptions {
@@ -149,7 +191,7 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   if (!active.set) throw new OpenError('template set unusable', 4, active.k1);
   let found: { dir: string; packet: PacketJson };
   try { found = findPacket(project.kgDir, project.projectDir, { id: o.packetId, branch: o.branch }); }
-  catch (e) { if (e instanceof PacketLookupError) throw new OpenError(e.message, 2, [`packet: ${e.message}`]); throw e; }
+  catch (e) { if (e instanceof PacketLookupError) throw new OpenError(e.message, 2, [`packet: ${e.message}`], e.kind); throw e; }
   const modes = effectiveModes(active.set, modesSetting);
   const opened: Opened = {
     project, settings, set: active.set, modes, modeFiles: modes[found.packet.mode] ?? [],

@@ -5,8 +5,9 @@
  */
 import { readFileSync, writeFileSync, unlinkSync, readdirSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacket, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
-import { commitAll, gitc } from './fixtures/pr-git.js';
+import { makeGoodPacket, approvalFor, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
+import { commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
+import { spawnSync } from 'child_process';
 import { runLint, type LintRun } from '../src/pr/lint.js';
 
 let passed = 0;
@@ -17,6 +18,12 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 const lint = (g: GoodPacket, complete = true): Promise<LintRun> =>
   runLint({ root: g.root, complete, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+/** Capture every row set of the fixture again and re-sync: after a new commit only the rule under test fires. */
+async function reprove(g: GoodPacket): Promise<void> {
+  if (g.beadRef.includes('hot')) await g.capture(['H-1'], ['make', 'gate']);
+  else { await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']); await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']); }
+  await g.resync();
+}
 const ids = (r: LintRun) => [...new Set(r.violations.map(v => v.rule))].sort().join(',');
 const edit = (g: GoodPacket, file: string, f: (s: string) => string) => writeFileSync(join(g.dir, file), f(readFileSync(join(g.dir, file), 'utf-8')));
 const editJson = (g: GoodPacket, file: string, f: (o: any) => void) => { const o = JSON.parse(readFileSync(join(g.dir, file), 'utf-8')); f(o); writeFileSync(join(g.dir, file), JSON.stringify(o, null, 2)); };
@@ -33,9 +40,9 @@ const CASES: Case[] = [
   { rule: 'I2', mutate: g => edit(g, 'TODO.md', s => s.replace('Enforce the 500 maximum. (R-1, E-1)', 'Enforce the 500 maximum. (R-1, E-9)')) },
   { rule: 'I2', note: 'role', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('Boundary test `test:test/export_test.dart::rejects 501 invoices` (R-1, E-1)', 'Boundary test `test:test/export_test.dart::rejects 501 invoices` (R-1, E-1, BR-2)')) },
   // C7: coverage and bead rules (fixture graph: see makeGoodPacket in scripts/fixtures/pr-fixture.ts)
-  { rule: 'C1', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] A third criterion nobody serves.'; writeFileSync(f, JSON.stringify(b)); } },
+  { rule: 'C1', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] A third criterion nobody serves.'; b.issue_approval = approvalFor(b.content); writeFileSync(f, JSON.stringify(b)); } },
   { rule: 'C2', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('A failed job shows its failure. (R-4)', 'A failed job shows its failure.')) },
-  { rule: 'C3', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('- [BR-3] Audit trail must be preserved.', '- [BR-3] Audit trail must be preserved.\n- [BR-4] A rule nothing implements.'); writeFileSync(f, JSON.stringify(b)); } },
+  { rule: 'C3', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('- [BR-3] Audit trail must be preserved.', '- [BR-3] Audit trail must be preserved.\n- [BR-4] A rule nothing implements.'); b.issue_approval = approvalFor(b.content); writeFileSync(f, JSON.stringify(b)); } },
   { rule: 'C4', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('Regression test for the single download (R-4, E-3)', 'Regression test for the single download (R-4)')) },
   { rule: 'C5', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-4)')) },
   { rule: 'C6', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/(\| \[R-1\][^\n]*\n)/, '$1| [R-7] An extra row. | EV-1 | PASS |\n')) },
@@ -43,6 +50,15 @@ const CASES: Case[] = [
   { rule: 'B1', mutate: g => editJson(g, 'packet.json', p => { p.bead.ref = 'upcozm-gone000'; }), also: r => r.info.some(l => l.includes('skipped')) },
   { rule: 'B3', opts: { scope: ['AC-1', 'AC-2', 'BR-1', 'BR-2', 'BR-3', 'AC-7'] }, mutate: () => {} },
   { rule: 'B4', opts: { scope: ['AC-1', 'BR-1'] }, mutate: () => {} },
+  { rule: 'B2', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.issue_approval = ''; writeFileSync(f, JSON.stringify(b)); },
+    also: r => r.violations[0]?.file === 'bead upcozm-fix0001' && r.violations[0]?.reason === 'not approved' && r.violations[0]?.fix === 'kg pr approve upcozm-fix0001' },
+  { rule: 'B2', note: 'edited after approval', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('Text for problem.', 'Text for problem, reworded.'); writeFileSync(f, JSON.stringify(b)); },
+    also: r => r.violations[0]?.reason === 'edited after Kiet approved it on 2026-12-09' },
+  { rule: 'B5', mutate: async g => { writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'no trailer'); await reprove(g); },
+    also: r => /^commit [0-9a-f]{7,}$/.test(r.violations[0]?.file ?? '') && r.violations[0]?.reason === 'no Refs: trailer names upcozm-fix0001'
+      && (r.violations[0]?.fix ?? '').startsWith('git rebase ') && (r.violations[0]?.fix ?? '').includes('--trailer "Refs: upcozm-fix0001"') },
+  { rule: 'B5', note: 'ref in the body only', mutate: async g => { writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'body names it\n\nThis is for upcozm-fix0001, honestly.'); await reprove(g); } },
+  { rule: 'B5', note: 'hotfix mode too', opts: { mode: 'hotfix' }, mutate: async g => { writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'no trailer'); await reprove(g); } },
   { rule: 'P1', note: 'skip info', mutate: g => unlinkSync(join(g.dir, 'TODO.md')), also: r => r.info.some(l => l.startsWith('info: C5 skipped: TODO.md is missing')) },
   { rule: 'G2', mutate: g => editJson(g, 'sources.json', s => { s['E-2'][0].path = 'docs/architect/M09-nope/contract.yaml'; }) },
   { rule: 'G2', note: 'kind', mutate: g => editJson(g, 'sources.json', s => { s['AC-1'].push({ kind: 'rumour' }); }) },
@@ -58,7 +74,7 @@ const CASES: Case[] = [
   { rule: 'E1', note: 'test result', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/^- run:(r-[0-9a-f]{8}) exit 0/m, '- run:$1 exit 9')) },
   { rule: 'E1', note: 'status cell', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace('| [R-1] User can export up to 500 invoices. | EV-3 | PASS |', '| [R-1] User can export up to 500 invoices. | EV-3 | NOT_PROVEN |').replace(/## 5\. Notes\n/, '## 5. Notes\n- [R-1] not proven: hand edit\n')) },
   { rule: 'X3', note: 'E rules skipped', mutate: g => { const runs = join(g.dir, 'runs'); const f = readdirSync(runs).find(n => n.endsWith('.json')) as string; const rec = JSON.parse(readFileSync(join(runs, f), 'utf-8')); rec.exit_code = 1; writeFileSync(join(runs, f), JSON.stringify(rec)); }, also: r => r.info.some(l => l.startsWith('info: E rules skipped')) },
-  { rule: 'E1,E2', note: 'stale diff: the Diff hash line is stale too (MED-2)', mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, 'after the runs'); } },
+  { rule: 'E1,E2', note: 'stale diff: the Diff hash line is stale too (MED-2)', mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef)); } },
   { rule: 'E3', mutate: async g => { await g.capture(['EV-4'], ['make', 'fail']); await g.resync(); } },
   { rule: 'E4', complete: false, mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
   { rule: 'E5', mutate: g => edit(g, 'TODO.md', s => s.replace('- [x] [T-3.2]', '- [ ] [T-3.2]')) },
@@ -100,12 +116,38 @@ for (const c of CASES) {
   } finally { g.cleanup(); }
 }
 
+// B5: the fix line of links 6.1 makes it pass; the locked key set to false skips it
+{
+  const g = await makeGoodPacket();
+  try {
+    writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'no trailer'); await reprove(g);
+    let r = await lint(g);
+    const fix = (r.violations.find(v => v.rule === 'B5')?.fix ?? '').split(', then a force push')[0];
+    const sh = spawnSync('bash', ['-c', fix], { cwd: g.root, env: { ...process.env, ...GIT_ENV, GIT_EDITOR: 'true' }, encoding: 'utf-8' });
+    assert(fix.length > 0 && sh.status === 0, 'B5 fix line runs', sh.stderr);
+    r = await lint(g);
+    assert(r.exitCode === 0, 'after the fix line the packet lints clean (the content, so the diff hash, is unchanged)', r.lines.join('; '));
+  } finally { g.cleanup(); }
+  const dot = await makeGoodPacket();
+  try {
+    writeFileSync(join(dot.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(dot.root, `trailing dot\n\nRefs: ${dot.beadRef}.`); await reprove(dot);
+    const r = await lint(dot);
+    assert(!r.violations.some(v => v.rule === 'B5'), 'B5: a trailer "Refs: <ref>." (trailing punctuation) passes', r.lines.join('; '));
+  } finally { dot.cleanup(); }
+  const off = await makeGoodPacket({ shared: { gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: false } } });
+  try {
+    writeFileSync(join(off.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(off.root, 'no trailer'); await reprove(off);
+    const r = await lint(off);
+    assert(r.exitCode === 0, 'pr.gate.require_bead_ref false skips B5', r.lines.join('; '));
+  } finally { off.cleanup(); }
+}
+
 // scope: an unscoped criterion without a requirement is not C1; a carried one passes B4
 {
   const g = await makeGoodPacket({ scope: ['AC-1', 'BR-1', 'BR-2', 'BR-3'], related: [{ ref: 'feat/bulk-later', relation: 'follows', carries: ['AC-2'] }] });
   try {
     const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
-    const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] Out of scope here.'; writeFileSync(f, JSON.stringify(b));
+    const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] Out of scope here.'; b.issue_approval = approvalFor(b.content); writeFileSync(f, JSON.stringify(b));
     editJson(g, 'packet.json', p => { p.related[0].carries.push('AC-3'); });
     await g.resync();
     const r = await lint(g);
@@ -160,7 +202,7 @@ for (const c of CASES) {
 {
   const g = await makeGoodPacket();
   try {
-    writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, 'after the runs');
+    writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef));
     gitc(g.root, 'update-ref', '-d', 'refs/remotes/origin/main');
     const r = await lint(g, true);
     assert(r.exitCode !== 0 && r.violations.some(v => v.rule === 'X0' && v.reason.startsWith('cannot compute the diff hash:')), 'HIGH-1: --complete without a diff hash is X0', r.lines.join('; '));

@@ -16,7 +16,7 @@ Does:
 - Remind the session goal before edits
 - Keep a per-session goal file
 - Record every session and its root parent
-- Log activity and install or remove the hooks
+- Log activity; install or remove the hooks, PR gate hook included
 
 Does not:
 
@@ -40,6 +40,8 @@ Does not:
 |---|---|---|---|
 | 12 | session_briefing | M02 | http |
 | 49 | lint_report | M10 | file |
+| 50 | gate_decision | M10 | file |
+| 51 | handover_folder | M10 | file |
 
 ## Outputs
 

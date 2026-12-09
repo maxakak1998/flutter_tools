@@ -110,6 +110,10 @@ Nhiều hooks có thể share cùng một matcher — chúng chạy parallel. Nh
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
+### Hook PR gate: `kg-pr-gate.sh` (PreToolUse, matcher Bash)
+
+Installed by `kg setup-hooks`, removed by `kg remove-hooks`, counted by `kg doctor`. The script first runs a shell `case` on the raw JSON of the call: a command without a trigger word (open / ready a change, push) exits 0 without starting Node. Otherwise it runs `kg pr gate --hook`, whose decision is block (exit 2, with the fix lines on stderr), open (a draft or a change not handed over as ready) or pass. It is silent without a `pr` section. `KG_PR_GATE_SKIP=<reason>` in the command's environment bypasses the gate once and records the reason in the evidence file.
+
 ### Lớp 1: Policy Gates — 4 PreToolUse hooks
 
 Chặn tool call trước khi execute. Dùng exit 2 + stderr feedback. Claude bị block, đọc error, sửa, retry.

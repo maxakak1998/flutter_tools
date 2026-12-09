@@ -24,6 +24,22 @@
      "label": "lint report",
      "message": "async",
      "trigger": "an agent or a person runs kg pr lint"
+    },
+    {
+     "n": 50,
+     "from": "M10",
+     "to": "M09",
+     "label": "gate decision",
+     "message": "async",
+     "trigger": "the Bash hook runs kg pr gate --hook before a command that opens, readies or pushes a change"
+    },
+    {
+     "n": 51,
+     "from": "M10",
+     "to": "M09",
+     "label": "hand-over folder",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr export"
     }
    ]
   }
