@@ -184,6 +184,11 @@ async function partD(): Promise<void> {
     try { await handleIssueApprove(s, { issue_ref: 'kg-nope', by: 'Kiet' }); } catch (e) { err = (e as Error).message; }
     assert(/not found/i.test(err), 'issue_approve on an unknown ref: not found', err);
   });
+  await withStorage('kg-approval-crlf-', async (s) => {
+    const r = await handleIssueCreate(s, embedder, linker, { title: '  Epic with CRLF \r\n', description: '# Problem\r\nSlow.\r\n\r\nMore.\r\n', source: 'prompt' }, 'kg');
+    const c = await s.getChunk(r.id);
+    assert(c?.content === 'Epic with CRLF\n\n# Problem\nSlow.\n\nMore.', 'issue_create: CRLF becomes LF and the title is trimmed (CI recomputes the same hash)', JSON.stringify(c?.content));
+  });
   const repo = new URL('..', import.meta.url).pathname;
   assert(!readFileSync(join(repo, 'src', 'client.ts'), 'utf-8').includes("'issue_approve'"), 'issue_approve is not registered as an MCP tool');
   assert(readFileSync(join(repo, 'src', 'daemon.ts'), 'utf-8').includes("case 'issue_approve':"), 'the daemon routes issue_approve');

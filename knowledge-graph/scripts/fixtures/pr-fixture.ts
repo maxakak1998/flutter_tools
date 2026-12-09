@@ -212,3 +212,19 @@ export async function makeGoodPacket(opts: GoodOptions = {}): Promise<GoodPacket
   await resync();
   return { ...fx, dir, id, branch, target, beadRef, resync, capture };
 }
+
+import { packetHash } from '../../src/pr/gate.js';
+import { diffHash } from '../../src/pr/diff-hash.js';
+
+/** A current local verdict (spec 7.7) and its Validation file in the packet, so V1-V3 pass locally; `extra` overrides fields (e.g. overrides). */
+export async function writeCurrentVerdict(g: GoodPacket, extra: Record<string, unknown> = {}): Promise<void> {
+  const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+  const bead = (await readBead(o.project, g.beadRef, '')).bead;
+  const remote = String(getSetting(o.settings, 'pr.remote'));
+  writeFileSync(join(g.dir, `${o.set.set.validation_file}.md`), 'validation text written by the fixture\n');
+  writeFileSync(join(g.dir, 'verdict.json'), JSON.stringify({
+    schema: 'kg-pr-verdict/1', status: 'pass', model_status: 'pass', mode: o.packet.mode,
+    diff_hash: diffHash(g.root, remote, g.target).hash, packet_hash: packetHash(o, o.packet.mode === 'full' ? bead?.contentSha256 ?? null : null),
+    producer: 'runner', runner: 'claude', overrides: [], requirements: [], issues: [], missing_evidence: [], error: null, ...extra,
+  }, null, 2));
+}

@@ -31,6 +31,24 @@ export interface PacketJson {
 }
 
 export const PACKET_FILE = 'packet.json';
+/** The hand-over's machine part for a project's CI (spec 7.8 step 5, 9.5). */
+export const CI_DIR = 'ci';
+
+import type { Violation } from './lint.js';
+
+/** The fix of every problem found in a hand-over folder: it is regenerated on the author's machine. */
+export const HANDOVER_FIX = "on the author's machine: kg pr export --url <address>, then commit the hand-over folder";
+
+/** Set only by openHandover (spec 9.5): what differs when the packet comes from a hand-over folder. */
+export interface HandoverParts {
+  /** Found while reading the folder (B2 sync approval, B3 footer), reported before the lint rules. */
+  violations: Violation[];
+  /** Why the bead could not be read from the folder; '' when it could. */
+  beadProblem: string;
+  /** The folder holding `runs/` (the hand-over's `ci/`). */
+  ledgerDir: string;
+  verdictPath: string;
+}
 export const SLUG = /^[a-z0-9][a-z0-9._-]*$/;
 
 export function packetsDir(kgDir: string): string { return join(kgDir, 'state', 'pr'); }
@@ -177,6 +195,8 @@ export interface Opened {
   modeFiles: string[]; dir: string; packet: PacketJson; model: PacketModel | null;
   /** F2 lines and info lines for stderr. */
   notes: string[];
+  /** Only for a hand-over folder (kg pr lint|gate --packet-dir). */
+  handover?: HandoverParts;
 }
 
 export async function openPacket(o: OpenOptions): Promise<Opened> {
@@ -210,7 +230,7 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   return opened;
 }
 
-import { readBead, type BeadRead } from './bead.js';
+import { readBead, type BeadRead, type BeadReadResult } from './bead.js';
 import { parseFile, type Item, type ParsedFile } from './roles-parse.js';
 import { epicText } from './render.js';
 import { fileDeclaring, type ListDecl } from './templates.js';
@@ -234,11 +254,11 @@ export function listDeclOf(set: TemplateSet, role: string): ListDecl | null {
   return null;
 }
 
-export async function loadPacketModel(o: Pick<Opened, 'project' | 'set' | 'modeFiles' | 'dir' | 'packet'>, sessionId?: string): Promise<PacketModel> {
+export async function loadPacketModel(o: Pick<Opened, 'project' | 'set' | 'modeFiles' | 'dir' | 'packet'>, sessionId?: string, given?: BeadReadResult): Promise<PacketModel> {
   const info: string[] = [];
   let bead: BeadRead | null = null;
-  if (o.packet.bead.ref) {
-    const r = await readBead(o.project, o.packet.bead.ref, sessionId);
+  if (given || o.packet.bead.ref) {
+    const r = given ?? await readBead(o.project, o.packet.bead.ref, sessionId);
     bead = r.bead;
     info.push(...r.info);
     if (bead && bead.version !== o.packet.bead.version) info.push(`info: bead is v${bead.version}, the packet was written against v${o.packet.bead.version}`);

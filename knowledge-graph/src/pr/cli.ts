@@ -28,7 +28,8 @@ import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
 import { runFeedback } from './feedback.js';
-import { runGate, hookDecision } from './gate.js';
+import { runGate, runGateDir, hookDecision } from './gate.js';
+import { runLintDir } from './handover.js';
 import { homedir } from 'os';
 
 export const EXIT ={ OK: 0, NEGATIVE: 1, USAGE: 2, NEEDS_REVIEW: 3, TOOL: 4 } as const;
@@ -452,7 +453,15 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   gate: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', branch: 'string', hook: 'bool', json: 'bool', 'packet-dir': 'string', base: 'string', head: 'string' });
-    if (flags['packet-dir'] !== undefined) throw new UsageError('--packet-dir is deferred to sub-project 6 (spec 16.2)');
+    if (flags['packet-dir'] !== undefined) {
+      if (typeof flags['packet-dir'] !== 'string') throw new UsageError('usage: kg pr gate --packet-dir DIR --base REF [--head REF] [--json]');
+      if (flags.hook || flags.packet !== undefined || flags.branch !== undefined) throw new UsageError('--packet-dir excludes --hook, --packet and --branch');
+      if (typeof flags.base !== 'string') throw new UsageError('usage: kg pr gate --packet-dir DIR --base REF [--head REF] [--json]: --base is required, a CI job names the target ref itself');
+      const d = await runGateDir({ root: startDir(), dir: flags['packet-dir'], base: typeof flags.base === 'string' ? flags.base : undefined, head: typeof flags.head === 'string' ? flags.head : undefined });
+      if (flags.json) out(JSON.stringify({ exit: d.exitCode, violations: d.violations, info: d.info, lines: d.lines }, null, 2));
+      else { for (const l of d.lines) out(l); for (const l of d.info) err(l); }
+      return d.exitCode;
+    }
     if (flags.hook) {
       // Hook mode (spec 9.4): JSON on stdin; only exit 0 (run) or 2 (block); lines on stderr.
       try {
@@ -476,7 +485,14 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   lint: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', 'packet-dir': 'string', complete: 'bool', json: 'bool' });
-    if (flags['packet-dir'] !== undefined) throw new UsageError('--packet-dir is deferred to sub-project 6 (spec 16.2)');
+    if (flags['packet-dir'] !== undefined) {
+      if (typeof flags['packet-dir'] !== 'string') throw new UsageError('usage: kg pr lint --packet-dir DIR [--complete] [--json]');
+      if (flags.packet !== undefined) throw new UsageError('--packet and --packet-dir exclude each other');
+      const d = await runLintDir({ root: startDir(), dir: flags['packet-dir'], complete: !!flags.complete });
+      if (flags.json) out(JSON.stringify({ exit: d.exitCode, violations: d.violations, info: d.info, lines: d.lines }, null, 2));
+      else { for (const l of d.lines) out(l); for (const l of d.info) err(l); }
+      return d.exitCode; // a hand-over syncs no step beads
+    }
     const r = await runLint({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, complete: !!flags.complete });
     if (flags.json) out(JSON.stringify({ exit: r.exitCode, violations: r.violations, info: r.info, lines: r.lines }, null, 2));
     else { for (const l of r.lines) out(l); for (const l of r.info) err(l); }
@@ -594,7 +610,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   validate: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', 'packet-dir': 'string', runner: 'string', base: 'string', 'print-prompt': 'string' });
-    if (flags['packet-dir'] !== undefined) throw new UsageError('--packet-dir is deferred to sub-project 6 (spec 16.2)');
+    if (flags['packet-dir'] !== undefined) throw new UsageError("--packet-dir is deferred for kg pr validate (spec 16.2): validation in CI is the project's job");
     const r = await runValidate({
       root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined,
       runner: typeof flags.runner === 'string' ? flags.runner : undefined, base: typeof flags.base === 'string' ? flags.base : undefined,

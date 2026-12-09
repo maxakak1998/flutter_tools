@@ -3,7 +3,7 @@
  * The linter (spec 9.1, tests 14.3): one good packet from the fixture, and one mutation per
  * rule; each mutation must produce its rule's id and no other. In-process (runLint).
  */
-import { readFileSync, writeFileSync, unlinkSync, readdirSync } from 'fs';
+import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { makeGoodPacket, approvalFor, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
 import { commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
@@ -140,6 +140,24 @@ for (const c of CASES) {
     const r = await lint(off);
     assert(r.exitCode === 0, 'pr.gate.require_bead_ref false skips B5', r.lines.join('; '));
   } finally { off.cleanup(); }
+}
+
+// B5 (sub-project 6, decision 05566306): a commit of KG data paths only (a committed hand-over folder) is not judged
+{
+  const g = await makeGoodPacket();
+  try {
+    const ho = join(g.root, '.knowledge-graph', 'reports', 'pr', g.id);
+    mkdirSync(ho, { recursive: true });
+    writeFileSync(join(ho, 'EVIDENCE.md'), 'hand-over copy\n');
+    commitAll(g.root, 'hand-over without a trailer');
+    let r = await lint(g);
+    assert(r.exitCode === 0 && r.info.some(l => /^info: B5 commit [0-9a-f]+ changes only KG data paths of this project \(under \.knowledge-graph\/\); not judged$/.test(l)), 'B5: a KG-data-only commit without a trailer is an info line', r.lines.join('; ') + ' / ' + r.info.join('; '));
+    writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n');
+    writeFileSync(join(ho, 'EVIDENCE.md'), 'hand-over copy 2\n');
+    commitAll(g.root, 'code and hand-over, no trailer'); await reprove(g);
+    r = await lint(g);
+    assert(r.violations.filter(v => v.rule === 'B5').length === 1, 'B5: a commit that also changes code is still judged', r.lines.join('; '));
+  } finally { g.cleanup(); }
 }
 
 // scope: an unscoped criterion without a requirement is not C1; a carried one passes B4

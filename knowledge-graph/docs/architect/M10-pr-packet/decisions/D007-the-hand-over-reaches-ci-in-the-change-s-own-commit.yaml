@@ -1,0 +1,16 @@
+id: D007
+title: "The hand-over reaches CI in the change's own commit"
+status: DECIDED
+date: "2026-12-10"
+decided_by: "agent in automated mode (PR flow sub-project 6; KG decision 05566306, D12, D14)"
+global_ref: null
+context: "kg pr gate --packet-dir is the only hard gate and needs the hand-over's ci/ files in the CI job; the KG never calls a host (D12)."
+options:
+  - {id: A, summary: "A note or an upload the job reads through the host API", pros: ["nothing in the repository"], cons: ["a project token in CI", "host-specific"]}
+  - {id: B, summary: "A job artifact", pros: ["host-native"], cons: ["the author's machine cannot publish one without the host API"]}
+  - {id: C, summary: "A tracked folder under .knowledge-graph/reports/ committed in the change", pros: ["no token, no host API", "works the same on GitLab, GitHub and a fresh clone", "the evidence lives next to the bead"], cons: ["one small folder per change on the default branch", "the evidence's commit line may name a pre-amend commit"]}
+chosen: C
+consequences: ["pr.handover.dir is a shared, locked key and must lie under .knowledge-graph/reports/", "nothing judges a hand-over by commit id, only by diff hash", "B5 does not judge a commit of KG data paths only", "the KG stays transport-agnostic: --packet-dir takes any folder"]
+evidence: ["scripts/pr-handover-test.ts", "scripts/pr-export-test.ts", "docs/pr-ci-gate.md"]
+supersedes: null
+superseded_by: null

@@ -218,10 +218,10 @@ gains `issue_approval` (the M06 and M07 example schemas list no issue field toda
 | `kg pr diff-hash [--base REF] [--head REF]` | print the diff hash (7.5) | no |
 | `kg pr lint [--packet ID \| --packet-dir DIR] [--complete] [--json]` | linter (9.1) | no |
 | `kg pr gate [--packet ID \| --branch B] [--hook] [--json]` | local completeness gate (9.4) | no |
-| `kg pr gate --packet-dir DIR [--base REF] [--head REF] [--json]` | the same gate on a hand-over folder against a diff, with nothing from the author's machine; for a project's CI (9.5; 16.2: deferred to sub-project 6) | no |
+| `kg pr gate --packet-dir DIR [--base REF] [--head REF] [--json]` | the same gate on a hand-over folder against a diff, with nothing from the author's machine; for a project's CI (9.5; built in sub-project 6) | no |
 | `kg pr evidence run [--row IDS] [--allow-dirty] -- CMD...`, `kg pr evidence manual --row IDS`, `kg pr evidence claim "<text>"`, `kg pr evidence sync` | capture a run, record a manual check (terminal only), add a hotfix claim and print its id `H-n` (12.2), rewrite the computed parts of the evidence file | no |
 | `kg pr stamp <SLOT> [--producer person] [--model M]` | record who wrote a slot's file, or the bead for the bead's slot (5.3) | no |
-| `kg pr export [--url URL] [--out DIR] [--draft]` | write the hand-over folder (7.8; its `ci/` part: 16.2, deferred to sub-project 6) | no |
+| `kg pr export [--url URL] [--out DIR] [--draft]` | write the hand-over folder (7.8; its `ci/` part and `pr.handover.dir`: 16.1) | no |
 | `kg pr validate [--packet ID \| --packet-dir DIR] [--runner NAME] [--base REF] [--print-prompt FILE]` | optional local validation (section 10) | no (a runner) |
 | `kg pr feedback <file> [--mark KEYS] [--json]` | read a returned Validation file (11.3) | no |
 | `kg settings set <key> <JSON> [--local\|--shared\|--user]`, `kg settings unset <key>`, `kg settings show [--json]` | set, remove and show settings by layer (5); `set` and `unset` deferred by 16.2 (the JSON files are edited by hand; `show` and F1-F3 stay) | no |
@@ -390,6 +390,7 @@ only):
 | `validator.timeout_seconds` | 1500 | shared | may override | the runner is killed after this |
 | `validator.max_diff_bytes` | 400000 | shared | may override | a larger diff is not inlined; the prompt lists the files and tells the runner to read them |
 | `evidence.tail_lines` | 20 | shared | may override | lines of output copied into the evidence file per run (0 = none) |
+| `handover.dir` | empty (the packet's `handover/` folder) | shared | locked | the folder, under `.knowledge-graph/reports/`, into which `kg pr export` writes `<packet id>/`, so the hand-over can be committed in the change and a CI job finds it in its checkout (16.1) |
 | `agents.launchers.<family>` | `[<family>]` | user or local, NEVER shared | - | the command line that starts an agent (5.2) |
 
 A locked key in any layer but shared, or a stricter-only key moved the looser way, is ignored and
@@ -1130,7 +1131,7 @@ holds only while the bead's content hash is the approved one.
 
 ### 7.8 The hand-over folder (D14)
 
-`kg pr export [--url URL] [--out DIR] [--draft]`, default folder `<packet>/handover/`, emptied first:
+`kg pr export [--url URL] [--out DIR] [--draft]`, default folder `<packet>/handover/`, or `<pr.handover.dir>/<packet id>/` when the team set that key (16.1), emptied first:
 
 1. With `--url`, record the change's address in `packet.json`.
 2. `kg pr evidence sync`: the change line holds the address, or the branch name while none is recorded;
@@ -1145,7 +1146,7 @@ holds only while the bead's content hash is the approved one.
    `model_status` (7.7).
 5. Write `ci/` beside them, for a project's own CI gate (9.5): `ci/packet.json`, `ci/runs/<id>.json` for
    every run and manual check of the ledger (not the `.log` files), and `ci/verdict.json` when
-   `gate.require_validation` is on. (16.2: deferred to sub-project 6, with 9.5.)
+   `gate.require_validation` is on. Written after step 6, so that `ci/packet.json` carries `handed_over`.
 6. Print the folder and the file names, and record the hashes in `handed_over` with `draft` set as the
    command was run. An export without `--draft` also records them in `handed_over.ready`; an export with
    `--draft` never touches `handed_over.ready`, so a draft export cannot reset what S3 compares against.
@@ -1164,8 +1165,7 @@ What the hand-over says without the author's machine, so a reviewer, a bot or a 
 The KG stops here. The skill tells the agent to attach each printed Markdown file to the change with the
 host tool on the machine: `gh pr comment <number> --body-file <file>` on GitHub, `glab mr note create <id> <
 <file>` on GitLab (glab 1.122.0 reads the note body from standard input; both read from the installed
-tools' help). How `ci/` reaches a CI job (an upload, an artifact, a note the job reads) is the project's
-choice (D12), and an open decision for upcoz-mobile (16.1). When the content of a change handed over as
+tools' help). How `ci/` reaches a CI job is the project's choice (D12); the default is the repository itself (16.1). When the content of a change handed over as
 ready changes afterwards, the agent captures again, runs the export again BEFORE pushing (the push gate,
 S3), pushes, and replaces what it attached. A draft's pushes are not gated: S3 applies only once a ready
 hand-over exists.
@@ -1496,7 +1496,7 @@ E2 EVIDENCE.md EV-1: run r-7f3a2c91 was captured for an older diff | fix: kg pr 
 | S1 | a packet in hotfix mode was created on a branch that matches `hotfix.branch_patterns` (its `origin_branch`) against a target that matches `hotfix.target_patterns` (its `origin_target`, 5.0); and when it sits on another branch now, the current diff hash is one of `origin_diff_hashes` (captured on the origin branch) or of a recorded bypass of kind `rebind`. So a throwaway hotfix packet cannot be rebound onto a feature branch, a feature cannot take hotfix mode by its branch name alone (its diff against the release target never matches on return), and nothing can be added on the return branch after the rebind, without a recorded rebind bypass | `S1 packet: mode is hotfix on fix/x, whose diff 5e02c7719b3f was never captured on hotfix/x \| fix: kg pr rebind --branch fix/x --full, or --bypass "<reason>"` |
 | S2 | hook only, when a change is opened or marked ready: the creating command pushes itself (`glab mr create --push`, and `--fill` / `-f`, which glab's help says also sets push), or a `git push` of that branch comes earlier in the same command line, or the branch's pushed ref (`@{push}`) equals `HEAD`. A branch with no `@{push}` (never pushed: `git rev-parse @{push}` fails) and no push in the line fails with "push first". The comparison is of commit ids, not content: after a local rebase the branch must be pushed (a force push) before the command that opens or readies the change, even when its content is unchanged. Otherwise the change would show other content than the evidence describes | `S2 branch feat/x: HEAD 9f1c2ab is not pushed; the change would show 41d07e3 \| fix: git push, then run the command again`; `S2 branch feat/x: never pushed \| fix: push first (git push -u <remote> feat/x), then run the command again` |
 | S3 | hook only, on `git push` of a branch whose packet was handed over as ready (`handed_over.ready.at` set; a draft export never sets it, 7.8): the diff hash of the commit the push sends, the source of each refspec for that branch (`HEAD` for `git push`, `other` for `git push origin other:feat`, the named commit for `<sha>:feat`), equals `handed_over.ready.diff_hash`. A push with `--all`, `--mirror` or `--tags`, or a delete refspec (`:feat`, `--delete`), is passed with one stderr line saying it was not judged. While no ready hand-over exists S3 does not apply, so a draft's work-in-progress pushes are free. After a ready hand-over the attached Evidence describes that hash; a push that changes the content would leave it stale on the change, and a project's auto-merge (upcoz-mobile's `auto-rebase` bot arms merge-when-pipeline-succeeds on every non-draft change) could merge it so | `S3 push: feat/x was handed over for diff 19b4d88030a6, this push makes it 5e02c7719b3f \| fix: kg pr evidence run ..., kg pr evidence sync, kg pr export --url <address>, then push and replace the attached files` |
-| S4 (16.2: deferred to sub-project 6, with 9.5) | `--packet-dir` only (9.5): no mode-keeping bypass is recorded in the hand-over, that is no `gate_bypass` entry of kind `rebind` (`kg pr rebind --bypass` kept hotfix mode, S1). A bypass of kind `hook` (the hook misread a command) is an `info:` line: CI has just run the full gate on the handed-over files, which is the judgement the hook bypass skipped | `S4 packet.json: hotfix mode was kept by a bypass on 2026-12-09 ("squash merge conflicted") \| fix: none in CI; rebind with --full and capture again, or the project decides whether such a change may merge`; `info: S4 packet.json: the hook was bypassed on 2026-12-09 ("hook misread a heredoc"); the full gate above judged the change` |
+| S4 | `--packet-dir` only (9.5): no mode-keeping bypass is recorded in the hand-over, that is no `gate_bypass` entry of kind `rebind` (`kg pr rebind --bypass` kept hotfix mode, S1). A bypass of kind `hook` (the hook misread a command) is an `info:` line: CI has just run the full gate on the handed-over files, which is the judgement the hook bypass skipped | `S4 packet.json: hotfix mode was kept by a bypass on 2026-12-09 ("squash merge conflicted") \| fix: none in CI; rebind with --full and capture again, or the project decides whether such a change may merge`; `info: S4 packet.json: the hook was bypassed on 2026-12-09 ("hook misread a heredoc"); the full gate above judged the change` |
 
 A branch with no packet is blocked: the company rule has no exempt kind of change. The smallest packet is
 a hotfix's: a bead with a title, a description and a source link, and one evidence file:
@@ -1613,8 +1613,7 @@ Input: a folder as `kg pr export` wrote it (7.8: the Markdown files and `ci/`), 
 REF` (default `HEAD`; CI passes the change's head commit). No daemon, no sync folder needed, no settings but
 the checkout's shared file.
 
-Under 16.2 this section, S4 and the `ci/` part of the export are built in sub-project 6, once a project has
-a CI job to run them; the design below is unchanged by that.
+Built in sub-project 6 (16.2), with the `ci/` part of the export and the transport of 16.1.
 
 **Prerequisites of the job** (the project writes the job, D12; these are what the command needs):
 
@@ -1630,7 +1629,7 @@ a CI job to run them; the design below is unchanged by that.
   with a test that runs `--packet-dir` with Ollama's URL pointing at a closed port.
 - **A hand-over to read.** The job must fail when the change has no hand-over folder (a change opened in the
   host's web UI has none); `kg pr gate --packet-dir DIR` on a folder without `ci/packet.json` exits 1 with
-  S0. How the folder reaches the job is the project's open decision (16.1).
+  S0. How the folder reaches the job: 16.1 (by default the change's own commit carries it).
 
 1. Read `ci/packet.json`, `ci/runs/*.json` and the Markdown files. The template set is the checkout's
    (6.1), so a change that edits the committed set is checked with the edited set, and the edit is in the
@@ -1663,6 +1662,20 @@ Skipped, and printed as `info:` lines: the dirty state (taken from the run recor
 S3 (they need the author's push), G2 and G3 (`sources.json` stays on the author's machine, 7.3), and
 whether the approval or a manual check was made by a person.
 
+Details fixed by the build (sub-project 6):
+
+- The settings are the checkout's shared file and the built-in defaults; a user file, a local file and
+  `KG_SETTINGS` are not read.
+- B2 against the sync file: a sync file whose approval hash differs from the `Approved:` line fails B2; a
+  sync file that holds no approval yet (the author has not committed it since approving) is an `info:`
+  line, and the Epic file's approval is judged alone.
+- V1 also fires when the team requires Validation and the hand-over carries no `ci/verdict.json`.
+- X1 and X2 read the cited files at the head commit (`--head`), not at the checkout's `HEAD`.
+- Every problem the folder itself causes (footer, `Bead:` line, approval) has the fix "on the author's
+  machine: kg pr export --url <address>, then commit the hand-over folder".
+- A GitLab merged-results pipeline checks out a merge commit; the job passes the change's source commit
+  as `--head`, so the diff is the change's own.
+
 What it stops: a local gate skipped or never installed, a change opened in the web UI or through an alias
 (when the job fails on a missing hand-over), a hotfix packet moved onto a feature, Evidence that no longer
 matches the change after later pushes, a bypass that kept hotfix mode, a verdict from a personal runner.
@@ -1693,8 +1706,7 @@ A hard gate must live where the author's agent cannot write:
 
 1. **The project's CI** running `kg pr gate --packet-dir` (9.5) on the handed-over files against the
    change's diff. The best value for its cost, within the limits stated there. It is the project's job,
-   and it is usable only once the project has a way to bring the handed-over `ci/` files to its job: for
-   upcoz-mobile none exists yet (16.1).
+   and it needs the handed-over `ci/` files in the job: by default the change's own commit carries them (16.1).
 2. **The host's approval rule "the author cannot approve"**: a second person. A solo owner has no second
    person; for a solo owner the CI gate is the strongest check available, and it does not stop an agent
    that edits the CI file unseen by anyone.
@@ -2029,7 +2041,7 @@ read through the daemon; with no daemon it is read from the folder and the `info
 | the check | no packet -> exit 1 with S0 and its fix line; unapproved bead -> B2; one file missing -> P1 with the slot number; complete -> 0; hotfix packet created on a hotfix branch against a target matching `hotfix.target_patterns` -> 0, created on another branch -> S1; `kg pr new --hotfix` on `hotfix/x` against `main` (not in `target_patterns`) creates a full packet and says so; a hotfix packet rebound to a squash-merge branch with a clean merge -> 0 with no new run; `rebind` after a conflicting merge is refused, with `--bypass` it keeps hotfix mode and records the bypass, with `--full` the packet needs an approved bead; `rebind` of a throwaway hotfix packet onto a feature branch is refused; a commit added after the rebind -> S1; `rebind` to a branch that has a packet is refused; the gate run from a subfolder of the project finds the packet; with `gate.require_validation`: no verdict -> V1, a commit after the verdict -> V2 with both hash pairs, status needs_review -> V3, and opening the change (`export --url`) does not make it stale; `kg pr stamp` inside a fake session folder records the transcript's model, and `unknown` without one |
 | a. export | incomplete -> exit 1 and an empty folder; `--draft` writes what exists; complete without `--url` -> the change line holds the branch name; with `--url` -> the address, and E6 then rejects the branch name; a stale local verdict is not exported, a current one is, and one whose status differs from its model status is not; `ci/` holds `packet.json` and one record per ledger entry; a recorded bypass appears in the notes; a scoped packet's Epic file names the scope and what each related change carries; `--draft` after a ready export leaves `handed_over.ready` unchanged, and a draft export alone leaves it empty |
 | b. hook | the script is run with the JSON a Bash tool call produces. `glab mr create --fill` with an incomplete packet -> exit 2 and the fix lines on stderr; with `--draft` -> 0; complete -> 0; `gh pr create`, the push option and the two `api` forms likewise; short flags (`-t`, `-s`, `-H`, `-d`) read like long ones; `glab mr update --ready` and `-r` incomplete -> 2; `gh pr ready --undo` -> 0; `glab mr update 23 --ready` with `!23` recorded for the branch -> gated, with nothing or another number recorded -> 0 and the note; `--repo` / `-R` naming another repository -> 0 and the note, naming this one -> gated; `cd ../other && gh pr create` -> 0 and the note; `git commit -m "... gh pr ready ..."` -> 0; K2 -> 2; an unparsable `packet.json` -> 2; K1 -> 0 and the note; a hook `cwd` in a subfolder -> gated like the root; an unpushed `HEAD` at `gh pr create` -> S2, after `git push && gh pr create` -> gated normally; a branch never pushed at `gh pr create` -> S2 "push first", the same at `glab mr create --fill` or `-f` -> gated normally (it pushes); `git push` of a branch handed over as ready with a new diff hash -> S3, after the export redone -> 0; `git push origin other:feat` hashes `other`, not `HEAD`; `git push --all`, `--tags` and `git push origin :feat` -> 0 with one note; `git push` of a branch never handed over, or handed over only as a draft (`kg pr export --draft`) -> 0; `git status` -> 0 and Node was not started (a fake `kg` first on `PATH` records calls); `KG_PR_GATE_SKIP="reason"` -> 0 with the bypass in `packet.json` and `activity.log`; no `pr` section -> 0; the installer run twice registers the hook once; `kg doctor` lists the hook; `kg remove-hooks` removes script and registration |
-| d. `--packet-dir` (16.2: sub-project 6) | a hand-over folder of a complete packet against its own diff -> 0 with no daemon, no `state/` and Ollama's URL pointing at a closed port; a folder without `ci/packet.json` -> 1 with S0; a commit pushed after the hand-over -> E2 with both hashes; a recorded hook bypass on a complete packet -> 0 with the S4 `info:` line; a hotfix packet rebound onto a feature with a rebind bypass -> S4; the Epic file rebuilt as 9.5 step 3 gives the approved hash for an unedited bead, and a footer approval hash that does not match the Epic text -> B2; a hotfix folder (no Epic file) reads the bead from the `Bead:` line, and a `Bead:` line that differs from `ci/packet.json` -> B1; a verdict whose `overrides` list a local `runners.claude` -> V3, one that lists only a user-layer launcher -> an `info:` line; G2 and G3 print `info:` skipped; a scoped packet without carries -> B4 |
+| d. `--packet-dir` (sub-project 6) | a hand-over folder of a complete packet against its own diff -> 0 with no daemon, no `state/` and Ollama's URL pointing at a closed port; a folder without `ci/packet.json` -> 1 with S0; a commit pushed after the hand-over -> E2 with both hashes; a recorded hook bypass on a complete packet -> 0 with the S4 `info:` line; a hotfix packet rebound onto a feature with a rebind bypass -> S4; the Epic file rebuilt as 9.5 step 3 gives the approved hash for an unedited bead, and a footer approval hash that does not match the Epic text -> B2; a hotfix folder (no Epic file) reads the bead from the `Bead:` line, and a `Bead:` line that differs from `ci/packet.json` -> B1; a verdict whose `overrides` list a local `runners.claude` -> V3, one that lists only a user-layer launcher -> an `info:` line; G2 and G3 print `info:` skipped; a scoped packet without carries -> B4; the hand-over committed in the change (amended into its one commit, or as a separate commit, which B5 does not judge) passes in a fresh clone, and an evidence commit line naming the pre-amend commit changes nothing |
 | prime block | with a `pr` section and a packet, `kg prime` output holds the rule and one line per slot with its state; without one it holds nothing of this; it is produced with no daemon running |
 | setup | writes config and skill, and the ignore line once (a second run changes nothing); `--check` passes, and fails after the skill is edited or when the template folder is untracked; `remove` deletes the skill folder and keeps the settings |
 | command line | `kg pr export --url https://host/x/-/merge_requests/1`, `kg settings set pr.runners.x '{"a":1}'` and `kg goal get "fix a:b"` run their command instead of exiting with "Invalid port number" |
@@ -2133,7 +2145,7 @@ Validation file became a learning that a second packet's Output step retrieved (
 
 **6. CI hand-over (16.2; after 3, when a project CI job exists).** 9.5 (`kg pr gate --packet-dir` and its
 prerequisites), S4, the `ci/` part of `kg pr export` (7.8 step 5). *Done when:* test 14.5 row d is green and
-`kg pr gate --packet-dir` passes on an exported folder in a fresh clone with no Ollama installed.
+`kg pr gate --packet-dir` passes on an exported folder in a fresh clone with no Ollama installed. The transport is 16.1. Tests: `scripts/pr-handover-test.ts`.
 
 2 needs nothing from 1 and can start beside it. 3 needs 1 (bead text edits) and 2. 4 needs 2 and 3: the
 validator's prompt holds the Epic rendered with its approval footer (8.6) and the gate's V rules are in 3.
@@ -2147,13 +2159,49 @@ Only decisions that are the owner's or the adopting project's. Rulings of the cr
 the text above; engineering defaults are stated where they are used (`remote` in 5.0, an unmatched change
 number in 9.4, the KG's team readiness in section 2).
 
-### 16.1 How the hand-over's `ci/` files reach a CI job (the project's)
+### 16.1 How the hand-over's `ci/` files reach a CI job (decided 2026-12-09, KG decision 05566306)
 
 `kg pr gate --packet-dir` (9.5) is the only hard gate (9.6), and it needs the handed-over `ci/` files in
-the CI job. The agent attaches only the Markdown files to the change (7.8); the KG never calls the host
-(D12, D14), so the transport is the project's: an upload the job downloads, a job artifact, a note the job
-reads through the host's API. upcoz-mobile has none today, so 9.5 is unusable for it as shipped until this
-is decided. Default: none; the local gate alone.
+the CI job. The KG stays transport-agnostic: the command takes any folder, and the KG never calls a host,
+holds no token and writes no CI file (D12, D14). The default a project is told to use is the repository
+itself:
+
+1. The team sets the shared, locked key `pr.handover.dir` (5.0), for example `.knowledge-graph/reports/pr`.
+   `kg pr export` then writes the hand-over (the Markdown files and `ci/`) into
+   `<pr.handover.dir>/<packet id>/` instead of `<packet>/handover/`. A value outside
+   `.knowledge-graph/reports/` is refused (exit 2): only that tracked area is left out of the diff hash (7.5).
+2. The author commits that folder on the change's branch and pushes. Committing it changes no diff hash, so
+   the Evidence stays current and S3 lets the push through. A project with a one-commit-per-change rule
+   (upcoz-mobile: "one MR = one commit") amends it into that commit (`git add <folder> && git commit
+   --amend --no-edit`, then a force push); another project may add a separate commit, which rule B5 does
+   not judge because it changes only KG data paths (links spec 6.1).
+3. The CI job finds the folder in its own checkout: the hand-over folders the change's diff touches
+   (`git diff --name-only <merge base> <head> -- <pr.handover.dir>`), and runs `kg pr gate --packet-dir
+   <folder> --base <target ref> --head <head commit>` on each. None found means the change has no
+   hand-over: the job runs the command on a missing folder, which fails with S0. The job is the project's;
+   `docs/pr-ci-gate.md` of the KG repository holds a host-neutral script and GitLab and GitHub examples, as
+   documentation only.
+
+What it costs, and how that is handled:
+
+- The evidence file's commit line is written before the hand-over is committed, and an amend gives the
+  commit a new id, so the line may name a commit the branch no longer holds. Nothing judges a hand-over by
+  commit id: the evidence, the runs and `handed_over` carry the diff hash, and every rule compares diff
+  hashes (7.5).
+- The folder grows by one small subfolder per change and reaches the default branch with the change; a
+  prune command can come when the size matters.
+- `ci/runs/*.json` keeps each run's command and output tail, so they reach the default branch too. The
+  records are not stripped (X3 hashes them); `kg pr export` prints a `warning:` line naming each run whose
+  command or tail looks like a secret, and the author captures again before committing. The job must also
+  be a required check (not `allow_failure`, no skipping) and the KG checkout it builds is pinned to a tag or
+  commit (`docs/pr-ci-gate.md`). `kg pr gate --packet-dir` needs `--base`, and rule S5 fails a hand-over that
+  is a draft or whose diff or files differ from what the export recorded as ready.
+- A change opened in the host's web UI has no folder; the job fails it with S0.
+
+Rejected: a note or an upload the job reads through the host's API (it needs a project token in CI and is
+host-specific), and a job artifact (the author's machine cannot publish one without the host's API). A
+project may still choose either: it passes the folder it fetched to `--packet-dir`. For upcoz-mobile this
+is a recommendation; its CI job is the project's to write (D12).
 
 ### 16.2 The v1 scope cut (approved by the owner, 2026-12-09)
 

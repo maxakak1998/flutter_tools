@@ -3,17 +3,19 @@
  * evidence file, runs the gate, writes one Markdown file per slot and records the hashes in
  * `handed_over`; a ready export also records the hand-over row in the session state (workflow-tools W4).
  * The Epic file's footer names the bead's stored related beads (links L2).
- * The `ci/` part is sub-project 6 (spec 16.2). Calls no host: the agent attaches the
- * files itself (D12, D14). Prints nothing.
+ * Beside the Markdown files it writes `ci/` for a project's own CI gate (sub-project 6, spec 9.5); with
+ * `pr.handover.dir` the folder is a tracked one under `.knowledge-graph/reports/` (spec 16.1). Calls no
+ * host: the agent attaches the files itself (D12, D14). Prints nothing.
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { join, resolve, sep } from 'path';
 import { approvalValid, healthyDaemonUrl, type BeadProject, type BeadRead } from './bead.js';
 import { cliSessionId, resolveRoot } from '../session-store.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
-import { syncEvidence } from './evidence.js';
+import { RUNS_DIR, syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
-import { openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
+import { getSetting } from './settings.js';
+import { CI_DIR, openPacket, OpenError, PACKET_FILE, writePacket, type Opened, type PacketJson } from './packet-store.js';
 import { packetHash, runGate } from './gate.js';
 import type { RolesFile } from './templates.js';
 
@@ -61,6 +63,55 @@ export function handOverCallLine(row: HandOverRow): string {
 }
 
 /**
+ * The export's folder (spec 16.1, decision 05566306): `<pr.handover.dir>/<packet id>` when the team set the
+ * key, which must lie under `.knowledge-graph/reports/` (outside the diff hash, so the folder can be
+ * committed in the change), else `<packet>/handover`.
+ */
+export function handoverFolder(o: Pick<Opened, 'project' | 'settings' | 'dir' | 'packet'>): { dir: string; error: string } {
+  const base = String(getSetting(o.settings, 'pr.handover.dir') ?? '').trim();
+  if (!base) return { dir: join(o.dir, HANDOVER_DIR), error: '' };
+  const dir = resolve(o.project.projectDir, base, o.packet.id);
+  const reports = join(o.project.projectDir, '.knowledge-graph', 'reports');
+  if (!dir.startsWith(reports + sep)) {
+    return { dir, error: `export: pr.handover.dir "${base}" is not under .knowledge-graph/reports/, so committing the hand-over would change the diff hash | fix: set pr.handover.dir in .knowledge-graph/settings.json to a folder under .knowledge-graph/reports/` };
+  }
+  return { dir, error: '' };
+}
+
+/** What a run's command or output tail may hold that must not reach the default branch (ci/runs is committed). */
+const SECRET_LIKE = [/(api[_-]?key|token|secret|password|passwd|bearer)\s*[=:]/i, /-----BEGIN/, /=\s*["']?[A-Za-z0-9+/_-]{32,}/];
+
+/** Ids of the run records whose command or tail looks like a secret (spec 16.1); they are warned about, never altered (X3 hashes them). */
+export function secretLikeRuns(runsDir: string): string[] {
+  if (!existsSync(runsDir)) return [];
+  const ids: string[] = [];
+  for (const n of readdirSync(runsDir).filter(x => x.endsWith('.json'))) {
+    let rec: { id?: string; command?: string; tail?: string } = {};
+    try { rec = JSON.parse(readFileSync(join(runsDir, n), 'utf-8')); } catch { continue; }
+    const text = `${rec.command ?? ''}\n${rec.tail ?? ''}`;
+    if (SECRET_LIKE.some(re => re.test(text))) ids.push(rec.id ?? n.replace(/\.json$/, ''));
+  }
+  return ids;
+}
+
+/** Spec 7.8 step 5: `ci/packet.json`, `ci/runs/<id>.json` per ledger record (no .log), `ci/verdict.json` when Validation is required. Returns what it wrote. */
+export function writeCi(o: Pick<Opened, 'dir' | 'settings'>, dir: string): string {
+  const ci = join(dir, CI_DIR);
+  mkdirSync(join(ci, RUNS_DIR), { recursive: true });
+  copyFileSync(join(o.dir, PACKET_FILE), join(ci, PACKET_FILE));
+  const runs = join(o.dir, RUNS_DIR);
+  const names = existsSync(runs) ? readdirSync(runs).filter(n => n.endsWith('.json')) : [];
+  for (const n of names) copyFileSync(join(runs, n), join(ci, RUNS_DIR, n));
+  const parts = [PACKET_FILE, `${names.length} run records`];
+  const verdict = join(o.dir, 'verdict.json');
+  if (getSetting(o.settings, 'pr.gate.require_validation') === true && existsSync(verdict)) {
+    copyFileSync(verdict, join(ci, 'verdict.json'));
+    parts.push('verdict.json');
+  }
+  return parts.join(', ');
+}
+
+/**
  * mech 1: append the row through a healthy daemon of THIS project (never starts one), keyed by the
  * root of `sessionId` like every MCP call (the row carries no current_issue, so the anchor stays).
  * False when there is no session id, no healthy daemon, or the daemon refused.
@@ -89,7 +140,9 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   try { o = await openPacket({ root: eo.root, sessionId: eo.sessionId, userFile: eo.userFile, env: eo.env, parse: true, check: fullTemplateCheck }); }
   catch (e) { if (e instanceof OpenError) return { exitCode: e.exitCode, dir: '', files: [], lines: e.lines, info: [] }; throw e; }
   const info: string[] = [...o.notes];
-  const dir = eo.out ?? join(o.dir, HANDOVER_DIR);
+  const where = eo.out ? { dir: eo.out, error: '' } : handoverFolder(o);
+  if (where.error) return { exitCode: 2, dir: where.dir, files: [], lines: [where.error], info };
+  const dir = where.dir;
   if (existsSync(dir) && readdirSync(dir).length > 0 && !existsSync(join(dir, HANDOVER_MARK))) {
     return { exitCode: 2, dir, files: [], lines: [`export: ${dir} is not empty and no export wrote it | fix: pass a new or empty folder to --out`], info };
   }
@@ -138,8 +191,12 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   const ready = eo.draft ? o.packet.handed_over.ready : { at, diff_hash: dh, packet_hash: ph };
   o.packet.handed_over = { at, diff_hash: dh, packet_hash: ph, draft: eo.draft, ready };
   writePacket(o.dir, o.packet);
+  // step 5, after step 6 so that ci/packet.json carries handed_over (index deviation 3)
+  const ci = writeCi(o, dir);
+  const risky = secretLikeRuns(join(dir, CI_DIR, RUNS_DIR));
+  if (risky.length) info.push(`warning: ci/runs holds a command or output that looks like a secret (run ${risky.join(', ')}); the folder is committed to the default branch: remove the secret from the command, capture again, export again`);
   writeFileSync(join(dir, HANDOVER_MARK), `${JSON.stringify({ packet: o.packet.id, at, draft: eo.draft })}\n`);
-  const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} written to ${dir}`, ...files.map(f => `  ${f}`)];
+  const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} written to ${dir}`, ...files.map(f => `  ${f}`), `  ${CI_DIR}/: ${ci}`];
   if (gate.exitCode !== 0) lines.push(`draft: the gate is not passed (${gate.lines.length} problems); the files hold what exists`, ...gate.lines);
   // workflow-tools W4 (design 7): a ready export records the hand-over in the session state, else prints the call
   if (!eo.draft) {

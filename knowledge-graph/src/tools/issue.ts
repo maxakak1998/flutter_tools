@@ -286,18 +286,20 @@ export async function handleIssueCreate(
     if (!usedRefs.has(b)) warnings.push(`blocked_by ref "${b}" does not match any known issue yet`);
   }
 
+  // LF only and a trimmed title: a CI job that rebuilds the Epic from its file recomputes this same hash
+  const title = args.title.replace(/\r\n/g, '\n').trim();
+  const description = args.description?.replace(/\r\n/g, '\n').trim();
+  const content = description ? `${title}\n\n${description}` : title;
+
   const metadata: ChunkMetadata = {
-    summary: args.title.slice(0, 200),
-    keywords: args.keywords?.length ? args.keywords : deriveKeywords(args.title),
+    summary: title.slice(0, 200),
+    keywords: args.keywords?.length ? args.keywords : deriveKeywords(title),
     domain: args.domain ?? 'issues',
     category: 'issue',
     importance: priorityToImportance(priority),
     ...(args.source?.trim() ? { source: args.source.trim() } : {}),
   };
 
-  const content = args.description?.trim()
-    ? `${args.title}\n\n${args.description.trim()}`
-    : args.title;
 
   const result = await handleStore(
     storage, embedder, linker, content, metadata, onStep,

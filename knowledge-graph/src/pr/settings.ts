@@ -41,6 +41,8 @@ export interface LoadOptions {
   env?: NodeJS.ProcessEnv;
   /** A command's own flags, in the same shape (`{ pr: { steps: ... } }`). */
   flags?: Record<string, unknown>;
+  /** The project's shared file and the built-in defaults only: no user file, no local file, no KG_SETTINGS (kg pr gate --packet-dir, spec 9.5). */
+  sharedOnly?: boolean;
 }
 
 /** A settings file or KG_SETTINGS that does not parse: exit 2. */
@@ -89,15 +91,16 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 function readLayers(opts: LoadOptions): { maps: Record<Layer, Map<string, unknown>>; raw: Record<Layer, Obj> } {
   const userFile = opts.userFile ?? join(homedir(), '.knowledge-graph', 'knowledge.json');
   const env = opts.env ?? process.env;
+  const only = opts.sharedOnly === true;
   const raw: Record<Layer, Obj> = {
     default: { pr: PR_DEFAULTS },
-    user: sections(readLayerFile(userFile, SOURCE_OF.user)),
+    user: only ? {} : sections(readLayerFile(userFile, SOURCE_OF.user)),
     shared: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.json'), SOURCE_OF.shared)) : {},
-    local: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.local.json'), SOURCE_OF.local)) : {},
+    local: !only && opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.local.json'), SOURCE_OF.local)) : {},
     env: {},
     flag: sections(opts.flags ?? null),
   };
-  if (env.KG_SETTINGS) {
+  if (!only && env.KG_SETTINGS) {
     let v: unknown;
     try { v = JSON.parse(env.KG_SETTINGS); } catch (e) { throw new SettingsError(`KG_SETTINGS: does not parse: ${(e as Error).message}`); }
     if (!isObj(v)) throw new SettingsError('KG_SETTINGS: is not a JSON object');

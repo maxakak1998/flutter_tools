@@ -26,7 +26,7 @@ export interface BeadRead {
   source: string;
   /** The approved mark (spec 8.4) or null; valid only while content_sha256 equals contentSha256. */
   approval: BeadApproval | null;
-  via: 'daemon' | 'sync';
+  via: 'daemon' | 'sync' | 'handover';
 }
 
 export interface BeadReadResult { bead: BeadRead | null; info: string[] }

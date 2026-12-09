@@ -129,6 +129,14 @@ after `kg pr new`.
 11. **Hand over.** `kg pr gate`; push; open the change (`glab mr create`, `gh pr create`: the hook runs the
     gate; a draft change passes); `kg pr export --url <change address>`; attach the Markdown files it lists
     to the change with the host tool.
+    After `kg pr export --url <address>`: when `.knowledge-graph/settings.json` sets `pr.handover.dir`, the
+    hand-over is in `<that folder>/<packet id>/`. Commit that folder on the change's branch: in a project
+    with one commit per change, `git add <folder> && git commit --amend --no-edit`, then `git push
+    --force-with-lease`; otherwise a separate commit (B5 does not judge a commit of KG data paths only),
+    then `git push`. Never edit a file in that folder by hand; capture and export again. The project's CI
+    runs `kg pr gate --packet-dir` on it (docs/pr-ci-gate.md of the knowledge-graph repository).
+    The folder's `ci/runs/*.json` (commands and output tails) is committed to the default branch: when `kg pr export`
+    prints a `warning:` line about a secret-like run, remove the secret, capture again and export again before committing.
 12. **A review file comes back.** Save it, then `kg pr feedback <file>`. It lists every finding not yet
     marked, each with a key, and ends with one ready `life_store` call per finding (its `source` is `code-review:<change address>`, or
     `code-review:packet:<id>` before an export). Load

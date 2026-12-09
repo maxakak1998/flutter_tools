@@ -9,7 +9,8 @@ import { spawnSync } from 'child_process';
 import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
-import { runGate, packetHash } from '../src/pr/gate.js';
+import { runGate, packetHash, ruleS4, overridesInCi } from '../src/pr/gate.js';
+import { formatViolation } from '../src/pr/lint.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { readBead } from '../src/pr/bead.js';
 
@@ -36,7 +37,9 @@ console.error('\n📋 the check (task B4)');
     assert(r.status === 0, 'run from a subfolder of the project it finds the packet', r.out + r.err);
     const j = JSON.parse(gate(g, ['--json']).out);
     assert(j.exit === 0 && Array.isArray(j.lines) && j.lines.length === 0, '--json gives exit and lines');
-    assert(gate(g, ['--packet-dir', '/tmp/x']).status === 2, '--packet-dir is deferred to sub-project 6: exit 2');
+    const pd = gate(g, ['--packet-dir', join(g.repo.tmp, 'no-such-handover'), '--base', 'origin/main']);
+    assert(pd.status === 1 && pd.out.startsWith('S0 packet: no hand-over'), '--packet-dir on a folder without ci/packet.json: S0, exit 1', pd.out + pd.err);
+    assert(gate(g, ['--packet-dir', join(g.repo.tmp, 'x'), '--hook']).status === 2, '--packet-dir with --hook: exit 2');
     unlinkSync(join(g.dir, 'TODO.md'));
     r = gate(g);
     assert(r.status === 1 && /^P1 slot 3 TODO\.md: missing/m.test(r.out) && r.out.includes('| fix: write it with the kg-pr-flow skill, then kg pr lint'), 'one file missing: P1 with the slot number and its fix', r.out);
@@ -216,6 +219,23 @@ function squashOntoMain(h: GoodPacket, resolvedByHand = false): void {
     const r = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'feat/other', '--packet', g.id]);
     assert(r.status === 2 && /already has packet other/.test(r.err + r.out), 'rebind to a branch that has a packet: refused', r.out + r.err);
   } finally { g.cleanup(); }
+}
+
+console.error('\n📋 S4 and the CI reading of verdict overrides (sub-project 6, task B2)');
+{
+  const P = (kinds: string[]) => ({ gate_bypass: kinds.map((kind, i) => ({ at: `2026-12-0${i + 1}T10:00:00Z`, kind, reason: `r${i}`, command: 'x', diff_hash: '' })) });
+  let s = ruleS4(P([]));
+  assert(s.violations.length === 0 && s.info.length === 0, 'S4: no bypass, nothing');
+  s = ruleS4(P(['hook']));
+  assert(s.violations.length === 0 && s.info[0] === 'info: S4 packet.json: the hook was bypassed on 2026-12-01 ("r0"); the full gate above judged the change', 'S4: a hook bypass is an info line', s.info.join(' / '));
+  s = ruleS4(P(['hook', 'rebind']));
+  assert(s.violations.length === 1 && formatViolation(s.violations[0]) === 'S4 packet.json: hotfix mode was kept by a bypass on 2026-12-02 ("r1") | fix: none in CI; rebind with --full and capture again, or the project decides whether such a change may merge', 'S4: a rebind bypass fails with the spec line', s.violations.map(formatViolation).join(' / '));
+  let o = overridesInCi([{ key: 'pr.runners.claude', layer: 'local' }]);
+  assert(o.violations.length === 1 && o.violations[0].rule === 'V3' && o.violations[0].file === 'verdict.json' && o.info.length === 0, 'V3 in CI: a local runner fails');
+  o = overridesInCi([{ key: 'pr.steps.validate.runner', layer: 'flag' }]);
+  assert(o.violations.length === 1 && o.violations[0].reason.includes('flag'), 'V3 in CI: a --runner flag fails');
+  o = overridesInCi([{ key: 'agents.launchers.claude', layer: 'user' }]);
+  assert(o.violations.length === 0 && o.info.length === 1 && o.info[0].startsWith('info: V3 verdict.json: launcher agents.launchers.claude'), 'V3 in CI: a launcher is an info line only', o.info.join(' / '));
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

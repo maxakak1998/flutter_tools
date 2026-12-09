@@ -26,6 +26,7 @@ Does:
 - Start a step's runner through the launcher, the only process start
 - Read a returned review into findings and ready life_store calls
 - Run the optional local validation and write the verdict
+- Judge a hand-over folder against a diff for a project's CI
 
 Does not:
 
@@ -61,6 +62,7 @@ Does not:
 - `src/pr/verdict.ts`
 - `src/pr/validate.ts`
 - `src/pr/feedback.ts`
+- `src/pr/handover.ts`
 
 ## Inputs
 
@@ -89,6 +91,7 @@ Does not:
 | [D004](decisions/D004-the-epic-goal-is-written-by-the-harness-from-a-valid-approval.yaml) | The Epic goal is written by the harness from a valid approval | DECIDED |  |
 | [D005](decisions/D005-the-runner-is-a-thin-launcher.yaml) | The runner is a thin launcher | DECIDED |  |
 | [D006](decisions/D006-a-returned-review-becomes-local-learnings-through-ready-calls.yaml) | A returned review becomes local learnings through ready calls | DECIDED |  |
+| [D007](decisions/D007-the-hand-over-reaches-ci-in-the-change-s-own-commit.yaml) | The hand-over reaches CI in the change's own commit | DECIDED |  |
 
 ## Diagrams
 

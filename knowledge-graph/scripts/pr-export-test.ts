@@ -242,5 +242,57 @@ console.error('\n📋 the Epic footer names the stored related beads (links L2, 
   } finally { g.cleanup(); }
 }
 
+import { writeCurrentVerdict, withRefs } from './fixtures/pr-fixture.js';
+import { gitc } from './fixtures/pr-git.js';
+
+console.error('\n📋 ci/ (sub-project 6, spec 7.8 step 5)');
+{
+  const g = await makeGoodPacket();
+  try {
+    const r = exportCli(g, ['--url', URL]);
+    const ci = join(hoDir(g), 'ci');
+    assert(r.status === 0 && existsSync(join(ci, 'packet.json')), 'a ready export writes ci/packet.json', r.out + r.err);
+    const cp = JSON.parse(readFileSync(join(ci, 'packet.json'), 'utf-8'));
+    const local = readPacket(g.dir);
+    assert(cp.handed_over.ready.at !== '' && cp.handed_over.ready.diff_hash === local.handed_over.ready.diff_hash && cp.change.url === URL, 'ci/packet.json is written after the hashes and the address are recorded', JSON.stringify(cp.handed_over));
+    const runs = readdirSync(join(g.dir, 'runs')).filter(n => n.endsWith('.json')).sort();
+    assert(runs.length > 0 && JSON.stringify(readdirSync(join(ci, 'runs')).sort()) === JSON.stringify(runs), 'ci/runs holds one record per ledger entry and no .log file', readdirSync(join(ci, 'runs')).join(','));
+    assert(!existsSync(join(ci, 'verdict.json')), 'no ci/verdict.json while gate.require_validation is off');
+    assert(r.out.includes('ci/'), 'the output names the ci/ folder', r.out);
+  } finally { g.cleanup(); }
+}
+{
+  const gate = { require_validation: true, accepted_status: ['pass'], require_bead_ref: true };
+  const g = await makeGoodPacket({ shared: { gate } });
+  try {
+    await writeCurrentVerdict(g);
+    const r = exportCli(g, ['--url', URL]);
+    assert(r.status === 0 && existsSync(join(hoDir(g), 'ci', 'verdict.json')), 'with gate.require_validation on, ci/verdict.json is written', r.out + r.err);
+  } finally { g.cleanup(); }
+}
+console.error('\n📋 pr.handover.dir: the tracked folder (decision 05566306)');
+{
+  const g = await makeGoodPacket({ shared: { handover: { dir: '.knowledge-graph/reports/pr' } } });
+  try {
+    const before = diffHash(g.root, 'origin', g.target).hash;
+    const r = exportCli(g, ['--url', URL]);
+    const dir = join(g.root, '.knowledge-graph', 'reports', 'pr', g.id);
+    assert(r.status === 0 && existsSync(join(dir, 'ci', 'packet.json')) && existsSync(join(dir, 'EVIDENCE.md')) && !existsSync(hoDir(g)), 'the export writes <pr.handover.dir>/<packet id>/', r.out + r.err);
+    gitc(g.root, 'add', '.knowledge-graph/reports');
+    gitc(g.root, 'commit', '-q', '-m', withRefs('hand-over', g.beadRef));
+    assert(diffHash(g.root, 'origin', g.target).hash === before, 'committing the hand-over leaves the diff hash unchanged');
+    const again = exportCli(g, ['--url', URL]);
+    assert(again.status === 0, 'a second export may empty the committed folder (it holds the mark)', again.out + again.err);
+    const out = exportCli(g, ['--url', URL, '--out', join(g.repo.tmp, 'elsewhere')]);
+    assert(out.status === 0 && existsSync(join(g.repo.tmp, 'elsewhere', 'ci', 'packet.json')), '--out still wins over the setting', out.out + out.err);
+  } finally { g.cleanup(); }
+  const bad = await makeGoodPacket({ shared: { handover: { dir: 'docs/handover' } } });
+  try {
+    const r = exportCli(bad, ['--url', URL]);
+    assert(r.status === 2 && (r.out + r.err).includes('pr.handover.dir') && !existsSync(join(bad.root, 'docs', 'handover')), 'a pr.handover.dir outside .knowledge-graph/reports/: exit 2, nothing written', r.out + r.err);
+    assert(readPacket(bad.dir).change.url === '', 'and nothing is recorded in packet.json');
+  } finally { bad.cleanup(); }
+}
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

@@ -13,6 +13,7 @@ export const PR_DEFAULTS = {
   gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: true },
   remote: 'origin',
   evidence: { tail_lines: 20 },
+  handover: { dir: '' },
   grounding: { min_confidence: 0.5, architect_docs: [] as string[] },
   runners: {} as Record<string, unknown>,
 };
@@ -21,6 +22,7 @@ export const PR_DEFAULTS = {
 export const LOCKED_KEYS = [
   'pr.gate.modes', 'pr.target_branch', 'pr.remote', 'pr.hotfix.branch_patterns', 'pr.hotfix.target_patterns',
   'pr.gate.accepted_status', 'pr.gate.require_bead_ref', 'pr.grounding.min_confidence', 'pr.grounding.architect_docs',
+  'pr.handover.dir',
 ];
 /** Another layer may turn these on, never off. */
 export const STRICTER_ONLY_KEYS = ['pr.gate.require_validation'];

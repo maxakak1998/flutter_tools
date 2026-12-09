@@ -58,6 +58,20 @@ try {
   assert(JSON.stringify(getSetting(s, 'pr.runners.x.args')) === '["c"]', 'an array is replaced whole, not appended');
   assert(s.adopted === true, 'a pr section in the shared file: adopted');
 
+  // sub-project 6: kg pr gate --packet-dir reads the checkout's shared file alone (spec 9.5)
+  files({ user: T(1), shared: { pr: { validator: { timeout_seconds: 2 } } }, local: T(3) });
+  s = load({ env: { KG_SETTINGS: JSON.stringify(T(4)) }, sharedOnly: true });
+  assert(getSetting(s, 'pr.validator.timeout_seconds') === 2 && s.layerOf['pr.validator.timeout_seconds'] === 'shared', 'sharedOnly: user, local and KG_SETTINGS are not read');
+  files({ user: T(1), local: T(3) });
+  s = load({ sharedOnly: true });
+  assert(getSetting(s, 'pr.validator.timeout_seconds') === 1500, 'sharedOnly with no shared value: the built-in default');
+  // pr.handover.dir (decision 05566306): default empty, locked (a local file cannot move the folder CI reads)
+  files({ shared: { pr: {} }, local: { pr: { handover: { dir: '.knowledge-graph/reports/mine' } } } });
+  s = load();
+  assert(getSetting(s, 'pr.handover.dir') === '' && s.findings.some(f => f.rule === 'F2' && f.key === 'pr.handover.dir'), 'pr.handover.dir: default empty, locked (F2 for a local value)', JSON.stringify(s.findings));
+  files({ shared: { pr: { handover: { dir: '.knowledge-graph/reports/pr' } } } });
+  assert(getSetting(load(), 'pr.handover.dir') === '.knowledge-graph/reports/pr', 'pr.handover.dir from the shared file');
+
   // locked keys
   files({ shared: { pr: { gate: { accepted_status: ['pass'] } } }, local: { pr: { gate: { accepted_status: ['pass', 'needs_review'] } } } });
   s = load();
