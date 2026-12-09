@@ -15,6 +15,7 @@ chunk_row:
   version: {type: "integer"}
   attachment_refs: {type: "list<string>", required: false}
   issue_approval: {type: "string", required: false, description: "approval of a bead as JSON; empty when none"}
+  bead_links: {type: "list<string>", required: false, description: "links between beads (links L2); empty for other chunks"}
 edge_row:
   from_id: {type: "uuid"}
   to_id: {type: "uuid"}

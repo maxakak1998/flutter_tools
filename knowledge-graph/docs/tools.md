@@ -62,7 +62,7 @@
 | 29 | `goal_set` | Set the session's north star | Short anti-drift goal (+ optional `done_criteria`/`non_goals`/`issue_ref`); auto-injected at session start, periodically by `kg context`, before edits, and after compaction. Stored as "set by agent, unverified"; ends when its bead closes or by `goal_clear`; root session only; latest call wins. |
 | 32 | `goal_clear` | End the session's goal | Archive the goal with a reason; root session only. |
 
-Tools 1-8 are documented in full below; 9-14 predate this reference. The decision & session-state tools (15-28) and the goal tool (29) are documented in the [Decision & Session-State Tools](#decision--session-state-tools-detail) section.
+The two links tools (`issue_related`, `issue_relate`) are kg-beads tools like the issue family and are documented in [Links Tools](#links-tools-detail-links-l2). Tools 1-8 are documented in full below; 9-14 predate this reference. The decision & session-state tools (15-28) and the goal tool (29) are documented in the [Decision & Session-State Tools](#decision--session-state-tools-detail) section.
 
 ---
 
@@ -489,6 +489,22 @@ Handled **client-side** in `client.ts` (machine-wide data at `~/.knowledge-graph
 **Returns**: `{ ok: true, reason, note }`. The `kg goal bind` hook archives the goal with this reason; a subagent's or teammate's call is refused.
 
 ---
+
+## Links Tools (detail, links L2)
+
+Both tools are registered in `client.ts` over the daemon RPC methods `issue_related` and `issue_relate`. Git (the code kind) runs in the MCP client, never under the daemon's RPC mutex.
+
+### issue_related
+
+Read. Exactly one subject: `issue_ref` (a bead) or `paths` (files). Returns beads that relate, grouped by kind: **code** (local git: blame of removed or changed lines first, then rarity-weighted file history of the touched files; commits map to beads through `Refs:` trailers, ticket keys and bead refs), **meaning** (embedding similarity at or above `links.meaning_floor`, top 5), and the **stored** links a person or an agent recorded. A rejected pair is hidden from every kind and counted; a proposal hides nothing. A kind that could not run is listed under `missing` (for example `meaning: Ollama not reachable`).
+
+### issue_relate
+
+Propose a link: `{issue_ref, other_ref, relation, note?}`, `relation` one of `fixes` (issue_ref repairs a defect in other_ref's work), `fixed_by`, `related`, `rejected` (needs a note). The client sets `by` to `agent:<session>`: the link is stored as a proposal, never as a person's confirmation, and cannot replace a link a person set. A person confirms at a terminal with `kg links confirm <ref> <other> --relation <relation>`.
+
+### Related-bead fields on other tools
+
+`issue_create` returns `related_beads` (earlier beads that read alike, meaning hints only, never linked) and a `next_step` sentence naming `issue_relate` and `kg links confirm`. `issue_show` returns `files` (W2: the files of the commits whose `Refs:` trailer names the bead, with commit counts; empty outside a git repository, `missing` says why). `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer.
 
 ## Typical Workflows
 

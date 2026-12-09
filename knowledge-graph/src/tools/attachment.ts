@@ -33,6 +33,7 @@ export const DEFAULT_ATTACHMENT_CAP_BYTES = 10 * 1024 * 1024;
 
 /** Allowed on-disk extensions (sanitized). */
 const ALLOWED_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf']);
+export const NOT_EVIDENCE = 'attachments must be images or PDF';
 
 /** Split one `attachment_refs` element "<sha256>|<caption>" into parts. */
 function parseRef(ref: string): { sha256: string; caption: string } {
@@ -139,6 +140,8 @@ export function hashAndCopy(
   const bytes = readFileSync(source);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const { ext, mime } = sniffType(bytes, source);
+  // Workflow-tools 6.3 (W2): evidence is an image or a PDF; a document reaches its bead through git.
+  if (ext === 'bin') throw new Error(`${NOT_EVIDENCE} (${basename(source)} is neither)`);
   const diskFilename = `${sha256}.${ext}`;
   const dest = join(attachmentsDir, diskFilename);
 
@@ -239,7 +242,15 @@ export async function handleAttachmentAdd(
   const chunk = await resolveChunk(storage, target);
 
   const attachmentsDir = join(kgDir, 'attachments');
-  const copied = hashAndCopy(args.source, attachmentsDir, args.cap ?? DEFAULT_ATTACHMENT_CAP_BYTES);
+  let copied: ReturnType<typeof hashAndCopy>;
+  try {
+    copied = hashAndCopy(args.source, attachmentsDir, args.cap ?? DEFAULT_ATTACHMENT_CAP_BYTES);
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith(NOT_EVIDENCE)) {
+      throw new Error(`${e.message}; a document reaches its bead through a commit with the trailer Refs: ${chunk.issue_ref || '<bead ref>'}`);
+    }
+    throw e;
+  }
 
   // Upsert the bytes-index row (immutable — only create if absent).
   const existingRow = await storage.getAttachment(copied.sha256);

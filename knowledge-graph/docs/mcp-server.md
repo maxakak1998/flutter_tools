@@ -59,9 +59,11 @@ Zod schemas in `client.ts` validate input before forwarding. The daemon dispatch
 | `import-memory-bank <path>` | Import a flat-file memory-bank (`decisionLog.md`) into the KG as `decision` chunks |
 | `session <sub>` | Machine-wide session dictionary: `list [--all]`, `show <id>`, `set <id> key=value...`, `repair [--dry-run]` (flatten chains to the root) (manual) and `audit` (PostToolUse hook on `mcp__knowledge-graph__.*`; always exits 0). `kg prime` also registers the session and chains `continues_id` (to the previous session's root) on `source=clear` |
 | `pr <sub>`, `settings <sub>` | PR-flow family in `src/pr/cli.ts` (`runPrCli`): daemon-less, no MCP. Subcommands: `setup [--check]`, `remove [--purge]`, `templates`, `epic check`, `approve` (terminal only; talks to a running daemon over `/rpc` `issue_approve`, never an MCP tool; writes the session goal from the approved Epic, origin `epic`), `new` (on an approved bead it writes the same goal), `status`, `lint`, `gate [--hook]`, `stamp`, `rebind`, `export` (a `kg pr export` hand-over folder; a ready export records the hand-over row through a running daemon, else prints the `state_set_context` call), `diff-hash`, `evidence`, `modules`. With a `pr` section `kg prime` adds the PR packet block (rule, branch, one line per slot). See `CLAUDE.md` for flags |
+| `links <ref> \| --path P \| --commit SHA [--all] [--json] [--session ID]` | Related beads: code kind from local git, meaning kind, stored links (`src/links/cli.ts`); daemon-less except the meaning kind |
+| `links confirm <ref> <other> --relation fixes\|fixed_by\|related\|rejected [--by NAME] [--note TEXT] [--session ID]` | A person's link, terminal only (refused without a TTY), sent to a running daemon as `issue_relate` |
 | `goal <sub>` | Per-session goal north star: `set`/`get`/`clear`/`list` (manual) and `bind`/`pre-edit` (hook subcommands, driven by PostToolUse(goal_set) and PreToolUse(Edit/Write)) |
 
-`pr`, `settings`, `goal` and `session` are dispatched early in `cli.ts`, before the global argument parser, so their own arguments (for example `kg goal get "fix a:b"`) are never read as global options.
+`pr`, `settings`, `goal`, `session` and `links` (`kg links`, `kg links confirm`) are dispatched early in `cli.ts`, before the global argument parser, so their own arguments (for example `kg goal get "fix a:b"`) are never read as global options.
 
 Note: Running `knowledge-graph` with no command prints help text. `import-memory-bank` accepts either a directory (looks for `decisionLog.md` inside) or a file path directly; it parses `##`-heading decision sections via `parseDecisionLog()` in `src/tools/import-memory-bank.ts`.
 
@@ -108,7 +110,7 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
    ├─ session_id = CLAUDE_CODE_SESSION_ID (no fallback: missing => every tool call returns a validation error); register in session dictionary (fill-empty-only, teammate parent detection)
    ├─ POST /rpc/connect { session_id, pid } to register with daemon (pid lets the daemon reap it if it dies silently)
    ├─ Create McpServer instance
-   ├─ Register all 45 tools: 43 via proxyTool() + 2 client-side (session_list/session_update) (with Zod schemas; each threads session_id)
+   ├─ Register all 47 tools: 43 via proxyTool() + 4 with client-side code (session_list/session_update; issue_related/issue_relate, whose code kind reads local git) (with Zod schemas; each threads session_id)
    ├─ Connect StdioServerTransport
    └─ Register SIGINT + leave handlers (SIGTERM, SIGHUP, stdin end/close → POST /rpc/disconnect { session_id })
 ```

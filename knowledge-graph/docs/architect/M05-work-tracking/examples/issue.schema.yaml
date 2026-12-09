@@ -8,6 +8,7 @@ issue:
   version: {type: "integer"}
   source: {type: "string", description: "where the bead's text came from (issue_create source)"}
   issue_approval: {type: "string", description: "JSON {by, at, content_sha256} written only by issue_approve; empty when not approved; valid while content_sha256 is the hash of the content"}
+  bead_links: {type: "list<string>", description: "links to other beads as <other>|<relation>|<by>|<at>|<note>; a pair is stored on the bead whose ref sorts first; by agent:<session> marks a proposal"}
 task:
   task_id: {type: "string", key: true}
   status: {type: "string"}

@@ -40,6 +40,9 @@ export interface SyncChunkFile {
   // Approved mark of a bead (PR spec 8.4): JSON {by, at, content_sha256}, '' = none. MUST be
   // listed here or it is dropped on export, and an approval never reaches the team.
   issue_approval?: string;
+  // Links between beads (links spec 6.2): "<other>|<relation>|<by>|<at>|<note>". MUST be listed here or
+  // it is dropped on export. Merged latest-wins per other ref on import, not set-unioned.
+  bead_links?: string[];
 }
 
 /**
@@ -89,6 +92,8 @@ export interface ImportResult {
   new_attachments: number;
   deleted_attachments: number;
   gc_attachment_bytes: number;
+  // Chunks whose merged bead_links differed from their sync file; the import rewrote those files (links 6.2).
+  reexported_chunks: number;
 }
 
 /**

@@ -114,6 +114,11 @@ export interface StoredChunk {
   // JSON `{by, at, content_sha256}` written only by the daemon method issue_approve; '' when not
   // approved. Synced like blocked_by. Valid only while content_sha256 equals the SHA-256 of `content`.
   issue_approval: string;
+
+  // === Links between beads (links spec 6.2) ===
+  // On bead chunks only: "<other ref>|<relation>|<by>|<at>|<note>". A pair is stored on the bead whose
+  // ref sorts first. Written only by the daemon method issue_relate; merged latest-wins on import.
+  bead_links: string[];
 }
 
 // === Attachment types (content-addressed bytes index — no embedding, no vector index) ===

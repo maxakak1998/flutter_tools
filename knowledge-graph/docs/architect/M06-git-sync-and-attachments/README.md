@@ -17,6 +17,7 @@ Does:
 - Detect lifecycle conflicts and skip those chunks
 - Copy image evidence by content hash
 - Remove orphaned image bytes
+- Merge bead links latest-wins on import and re-export
 
 Does not:
 

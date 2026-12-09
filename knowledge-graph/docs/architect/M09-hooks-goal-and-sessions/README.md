@@ -17,6 +17,7 @@ Does:
 - Keep a per-session goal file
 - Record every session and its root parent
 - Log activity; install or remove the hooks, PR gate hook included
+- Print a bead's files and the kg links line at session start
 
 Does not:
 

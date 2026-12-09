@@ -5,6 +5,7 @@ import { Linker } from '../engine/linker.js';
 import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, StepEmitter, StoredChunk, log } from '../types.js';
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
+import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLinks, parseBeadLink, storingRef, type BeadBrief, type BeadRelation } from '../links/bead-links.js';
 
 /**
  * kg beads — issue tracker as first-class graph nodes.
@@ -100,6 +101,30 @@ export async function autoLinkToIssue(
 }
 
 // ============================================================
+// Related beads (links spec 4.3, 7.1, 7.3): meaning hints, never edges
+// ============================================================
+
+export interface RelatedBeadHint { ref: string; title: string; status: string; kind: 'meaning'; score: number; evidence: Array<{ summary: string }> }
+
+/** Beads among vector hits at or above `floor`, best first, never `selfId`: hints only, nothing is linked. */
+export function beadHintsFromHits(hits: Array<{ chunk: StoredChunk; distance: number }>, selfId: string, floor: number, limit = 5): RelatedBeadHint[] {
+  const seen = new Set<string>();
+  return hits
+    .filter(h => h.chunk.id !== selfId && h.chunk.category === 'issue' && !!h.chunk.issue_ref && 1 - h.distance >= floor)
+    .sort((a, b) => a.distance - b.distance)
+    .filter(h => (seen.has(h.chunk.issue_ref) ? false : (seen.add(h.chunk.issue_ref), true)))
+    .slice(0, limit)
+    .map(h => ({
+      ref: h.chunk.issue_ref, title: h.chunk.summary, status: h.chunk.issue_status, kind: 'meaning' as const,
+      score: Math.round((1 - h.distance) * 100) / 100, evidence: [{ summary: h.chunk.summary }],
+    }));
+}
+
+export function toBeadBrief(c: StoredChunk): BeadBrief {
+  return { ref: c.issue_ref, title: c.summary, status: c.issue_status, source: c.source ?? '', bead_links: c.bead_links ?? [] };
+}
+
+// ============================================================
 // Backward orphan-gathering — close the reverse direction of the loop
 // ============================================================
 
@@ -125,6 +150,7 @@ export interface BackscanCandidate {
 export interface BackscanResult {
   auto_linked: BackscanAutoLink[];
   candidates: BackscanCandidate[];
+  related_beads: RelatedBeadHint[];
 }
 
 /**
@@ -160,10 +186,13 @@ export async function scanBackwardCandidates(
   issueChunkId: string,
   content: string,
   ceil: number,
+  meaningFloor = 0.55,
 ): Promise<BackscanResult> {
   try {
     const embedding = await embedder.embed(content);
     const hits = await storage.vectorSearchUnfiltered(embedding, 50);
+    // Links 4.3: other beads are returned as meaning hints (never linked); the loop below still skips them.
+    const related_beads = beadHintsFromHits(hits, issueChunkId, meaningFloor);
 
     // Fetch the issue-id set once, reused for every already_linked_to_issue flag.
     const issues = await listAllIssues(storage);
@@ -174,7 +203,7 @@ export async function scanBackwardCandidates(
     for (const hit of hits) {
       const c = hit.chunk;
       if (c.id === issueChunkId) continue;                 // never self-link
-      if (c.category === 'issue') continue;                // issue<->issue is blocked_by's job
+      if (c.category === 'issue') continue;                // beads are never linked here; they come back as related_beads
       if (c.layer === 'operational' || c.layer === 'entity-index') continue;
       const sim = 1 - hit.distance;
       if (sim >= ceil) autoHits.push({ chunk: c, sim });
@@ -209,10 +238,10 @@ export async function scanBackwardCandidates(
       });
     }
 
-    return { auto_linked, candidates };
+    return { auto_linked, candidates, related_beads };
   } catch (e) {
     log('backward scan failed (issue still created):', e);
-    return { auto_linked: [], candidates: [] };
+    return { auto_linked: [], candidates: [], related_beads: [] };
   }
 }
 
@@ -237,7 +266,8 @@ export async function handleIssueCreate(
   onStep?: StepEmitter,
   dedupThreshold = 0.88,
   autoLinkCeil = 0.82,
-): Promise<StoreResult & { issue_ref: string; next_step: string; auto_linked_chunks: BackscanAutoLink[]; candidate_orphans: BackscanCandidate[] }> {
+  meaningFloor = 0.55,
+): Promise<StoreResult & { issue_ref: string; next_step: string; auto_linked_chunks: BackscanAutoLink[]; candidate_orphans: BackscanCandidate[]; related_beads: RelatedBeadHint[] }> {
   const priority = args.priority && VALID_PRIORITY.includes(args.priority) ? args.priority : 'p2';
 
   // Mint a collision-free ref (checked against existing issues under the daemon mutex).
@@ -281,7 +311,7 @@ export async function handleIssueCreate(
   // Backward orphan-gathering: close the REVERSE direction of the loop. The
   // forward anchor only links chunks written after the issue exists; this pulls
   // in pre-existing related chunks from the "work first, file issue later" flow.
-  const backscan = await scanBackwardCandidates(storage, embedder, result.id, content, autoLinkCeil);
+  const backscan = await scanBackwardCandidates(storage, embedder, result.id, content, autoLinkCeil, meaningFloor);
 
   // Model-visible next-step so a fresh AI is pulled into the closed loop at bug-start:
   // it reports what the backward scan gathered AND nudges anchoring for future captures.
@@ -289,13 +319,16 @@ export async function handleIssueCreate(
     `Backward scan auto-linked ${backscan.auto_linked.length} existing chunk(s); ` +
     `${backscan.candidates.length} borderline match(es) in candidate_orphans — reason over them and issue_link the relevant ones. ` +
     `Then anchor this session so future captures auto-link: state_set_context{current_issue: "${ref}"}. ` +
-    `After that, knowledge_store / decision_record / attachment_add link back to ${ref}, and issue_show ${ref} gathers everything.`;
+    `After that, knowledge_store / decision_record / attachment_add link back to ${ref}, and issue_show ${ref} gathers everything.` +
+    ` ${backscan.related_beads.length} earlier bead(s) read alike (related_beads, hints only): show them to the person; for a hotfix ask which earlier bead it fixes, ` +
+    `then propose it with issue_relate {relation: "fixes"}; the person confirms it at a terminal (kg links confirm).`;
   return {
     ...result,
     issue_ref: ref,
     next_step,
     auto_linked_chunks: backscan.auto_linked,
     candidate_orphans: backscan.candidates,
+    related_beads: backscan.related_beads,
   };
 }
 
@@ -554,6 +587,71 @@ export async function handleIssueLink(
   await storage.createRelation(args.chunk_id, issue.id, relation, { auto_created: 'false' });
   log('linked chunk', args.chunk_id, '→ issue', args.issue_ref, `(${relation})`);
   return { issue_ref: args.issue_ref, chunk_id: args.chunk_id, relation };
+}
+
+// ============================================================
+// issue_relate — a link between two beads (links spec 6.2, 7.3, 8). Daemon method behind the MCP
+// tool (by = agent:<session>, set by the client) and `kg links confirm` (by = a person, terminal only).
+// ============================================================
+
+export async function handleIssueRelate(
+  storage: IStorage,
+  args: { issue_ref: string; other_ref: string; relation: string; note?: string; by: string },
+): Promise<{ issue_ref: string; other_ref: string; relation: BeadRelation; stored_on: string; id: string; proposed: boolean; element: string }> {
+  const relation = args.relation as BeadRelation;
+  if (!(BEAD_RELATIONS as readonly string[]).includes(relation)) throw new Error(`relation must be one of ${BEAD_RELATIONS.join(', ')}`);
+  const by = (args.by ?? '').trim();
+  const note = (args.note ?? '').trim();
+  if (!by) throw new Error("issue_relate requires by (a person's name, or agent:<session> set by the MCP client)");
+  if ([args.issue_ref, args.other_ref, by].some(s => (s ?? '').includes('|'))) throw new Error('refs and by must not contain "|"');
+  if (args.issue_ref === args.other_ref) throw new Error('Cannot link a bead to itself');
+  if (relation === 'rejected' && !note) throw new Error('a rejected link requires a note (the reason)');
+  const all = await listAllIssues(storage);
+  const self = all.find(i => i.issue_ref === args.issue_ref);
+  const other = all.find(i => i.issue_ref === args.other_ref);
+  if (!self) throw new Error(`Issue not found: ${args.issue_ref}`);
+  if (!other) throw new Error(`Issue not found: ${args.other_ref}`);
+  const storing = storingRef(args.issue_ref, args.other_ref) === args.issue_ref ? self : other;
+  const otherRef = storing === self ? args.other_ref : args.issue_ref;
+  const storedRelation = storing === self ? relation : flipRelation(relation);
+  const current = (storing.bead_links ?? []).map(parseBeadLink).find(e => e?.other === otherRef) ?? null;
+  const proposed = isProposed({ by });
+  if (proposed && current && !isProposed(current)) {
+    throw new Error(`Cannot record a proposal over a person's link: ${current.by} set ${current.relation} on ${current.at.slice(0, 10)}; only kg links confirm at a terminal changes it`);
+  }
+  const element = formatBeadLink({ other: otherRef, relation: storedRelation, by, at: new Date().toISOString(), note });
+  const next = mergeBeadLinks((storing.bead_links ?? []).filter(r => parseBeadLink(r)?.other !== otherRef), [element]);
+  await storage.updateChunk(storing.id, { bead_links: next, version: storing.version + 1 });
+  log('Related beads:', args.issue_ref, relation, args.other_ref, `stored on ${storing.issue_ref}`, proposed ? '(proposed)' : `by ${by}`);
+  return { issue_ref: args.issue_ref, other_ref: args.other_ref, relation, stored_on: storing.issue_ref, id: storing.id, proposed, element };
+}
+
+/**
+ * The daemon's part of a related-beads lookup (links 7.3): every bead with its stored links, and the
+ * meaning kind for a subject bead. Git (the code kind) runs in the caller, never under the RPC mutex.
+ */
+export async function handleIssueRelatedBase(
+  storage: IStorage,
+  embedder: Embedder,
+  args: { issue_ref?: string; with_meaning?: boolean; meaning_floor: number },
+): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; missing: string[] }> {
+  const all = await listAllIssues(storage);
+  const missing: string[] = [];
+  let meaning: RelatedBeadHint[] = [];
+  if (args.issue_ref) {
+    const self = all.find(i => i.issue_ref === args.issue_ref);
+    if (!self) throw new Error(`Issue not found: ${args.issue_ref}`);
+    if (args.with_meaning !== false) {
+      try {
+        const hits = await storage.vectorSearchUnfiltered(await embedder.embed(self.content), 50);
+        meaning = beadHintsFromHits(hits, self.id, args.meaning_floor);
+      } catch (e) {
+        log('issue_related: meaning kind failed:', e);
+        missing.push('meaning: Ollama not reachable');
+      }
+    }
+  }
+  return { beads: all.map(toBeadBrief), meaning, missing };
 }
 
 // ============================================================

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-A **domain knowledge** graph MCP server for Claude Code. Stores **business logic, domain rules, and workflow rationale** as atomic nodes with semantic embeddings (Ollama/bge-m3) in a graph database. This is NOT a code index — it captures the "why" behind code (business constraints, domain decisions, cross-feature relationships) that Claude infers by reasoning across code, docs, and user context. Supports two storage backends: **KuzuDB** (default) and **SurrealDB** (embedded mode). Features confidence scoring, lifecycle management, temporal decay, validation/refutation, and proactive surfacing. It also runs a **session-state subsystem** (volatile working memory: context, plans, tasks, checkpoints), a **kg beads issue tracker** (bugs/tickets as first-class graph nodes that replace the external `beads` tool), and a **per-session goal** (an anti-drift "north star", file-backed and auto-injected) alongside the durable knowledge graph. and a **machine-wide session dictionary** (root-session attribution) alongside the durable knowledge graph. Exposes 45 tools via JSON-RPC.
+A **domain knowledge** graph MCP server for Claude Code. Stores **business logic, domain rules, and workflow rationale** as atomic nodes with semantic embeddings (Ollama/bge-m3) in a graph database. This is NOT a code index — it captures the "why" behind code (business constraints, domain decisions, cross-feature relationships) that Claude infers by reasoning across code, docs, and user context. Supports two storage backends: **KuzuDB** (default) and **SurrealDB** (embedded mode). Features confidence scoring, lifecycle management, temporal decay, validation/refutation, and proactive surfacing. It also runs a **session-state subsystem** (volatile working memory: context, plans, tasks, checkpoints), a **kg beads issue tracker** (bugs/tickets as first-class graph nodes that replace the external `beads` tool), and a **per-session goal** (an anti-drift "north star", file-backed and auto-injected) alongside the durable knowledge graph. and a **machine-wide session dictionary** (root-session attribution) alongside the durable knowledge graph. Exposes 47 tools via JSON-RPC.
 
 ### Content Boundary: Domain Knowledge vs Code Knowledge
 
@@ -91,6 +91,24 @@ npx tsx scripts/links-anchor-test.ts
 # Links L1 prime Refs line — Part A pure; Part B temp daemon + `kg prime`. Run `npm run build` first.
 npx tsx scripts/links-format-test.ts
 
+# Links L2 git reader: commits naming a bead, ticket keys, blame (-w -C), rarity-weighted file history, size cache,
+# the code kind (floors, sweeps, moved-by). Scratch git repositories, no daemon, no Ollama.
+npx tsx scripts/links-git-test.ts
+
+# Links L2 stored links: the bead_links column, element model, sync merge (latest wins, re-export of a merged
+# chunk), issue_relate / issue_related base / related_beads on create. Temp KuzuDB, fake embedder, no Ollama.
+npx tsx scripts/links-sync-test.ts
+
+# Links L2 which beads relate: no bead-to-bead auto edge (store, import relink); the assembled lookup.
+# Temp KuzuDB, fake embedder, no Ollama.
+npx tsx scripts/links-related-test.ts
+
+# Links L2 `kg links` / `kg links confirm`, MCP issue_related / issue_relate. Part B needs `npm run build`.
+npx tsx scripts/links-cli-test.ts
+
+# W2 a bead's files (issue_show.files, prime `Files of`, attachment_add refusal). Part B needs `npm run build`.
+npx tsx scripts/bead-files-test.ts
+
 # One project rule — Part A source (discoverProject walk-up, .git stop, kg init); Part B kg-lib.sh
 # kg_find_dir vs the built discoverProject (bash + jq); Part C the CLI from a subfolder (doctor,
 # setup-hooks/skills, prime, serve). Run `npm run build` first for B and C. Optional argument A|B|C.
@@ -126,8 +144,10 @@ npx tsx scripts/goal-epic-test.ts
 | `doctor` | Check dependencies (Ollama, DB, Node, daemon, port) |
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall` | Remove installed files, config, and MCP registration |
-| `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). Default injects a short rules block (~1K chars total); `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K). Also prints `Commits on this branch end with: Refs: <ref>` when the session has a `current_issue`; with an anchor and no goal it prints the ready goal_set call, with a goal for another bead the mismatch line, and the Refs line only while the anchored bead is open (sync folder). With a `pr` section it also adds the PR packet block (rule, branch, one line per slot); with no anchored bead the packet's bead gives the `Refs:` line |
+| `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). Default injects a short rules block (~1K chars total); `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K). Also prints `Commits on this branch end with: Refs: <ref>` when the session has a `current_issue`; with an anchor and no goal it prints the ready goal_set call, with a goal for another bead the mismatch line, and the Refs line only while the anchored bead is open (sync folder). With a `pr` section it also adds the PR packet block (rule, branch, one line per slot); with no anchored bead the packet's bead gives the `Refs:` line. With an anchored or packet bead it also prints `Files of <ref>: ...` (W2, from the commits whose `Refs:` names it, under `links.git_timeout_ms`) and `Full list: kg links <ref>`. |
 | `context` | Auto-query KG with user prompt (UserPromptSubmit hook); also re-injects the session goal when needed (first prompt, goal changed, context shrank or grew >= `KG_GOAL_REFRESH_TOKENS`=100k; `KG_GOAL_EVERY_TURN=1` = every prompt) |
+| `links <ref> \| --path P \| --commit SHA [--all] [--json] [--session ID]` | Related beads (links L2): the code kind by local git (blame of removed or changed lines, then rarity-weighted file history), the meaning kind, the stored links. Dispatched before the global parser; works without a daemon except the meaning kind |
+| `links confirm <ref> <other> --relation fixes\|fixed_by\|related\|rejected [--by NAME] [--note TEXT] [--session ID]` | A person's link between two beads, terminal only (refused without a TTY), through a running daemon (`issue_relate`) |
 | `session` | Machine-wide session dictionary: `list [--all]`/`show <id>`/`set <id> key=value...` (manual) + `audit` (PostToolUse hook) |
 | `goal` | Per-session north star: `set`/`get`/`clear`/`list` (manual) + `bind`/`pre-edit`/`on-close`/`on-anchor` (hooks); `clear` archives |
 | `pr <sub>` | Daemon-less PR-flow family (`src/pr/`, dispatched before the global argument parser): `setup [--check]`, `remove [--purge]`, `templates init\|check\|show`, `epic check <ref> \| --file F`, `approve <ref> [--by NAME] [--session ID]` (terminal only, through a running daemon), `new <slug> --bead REF` (`approve` and `new` write the session goal from an approved Epic, origin `epic`), `status`, `lint [--complete] [--packet ID] [--json]`, `gate [--packet ID \| --branch B] [--hook] [--json]`, `stamp <SLOT>`, `rebind --branch B` (run as `kg pr rebind --branch B`: moves a packet to a renamed branch), `export [--url URL] [--out DIR] [--draft]` (a ready export records the hand-over row in the session state, `state_set_context`, through a running daemon, else prints the call), `diff-hash`, `evidence run\|manual\|claim\|sync`, `modules`. Exit 0 ok, 1 rule violations, 2 usage / not adopted, 3 needs review, 4 template or tool failure. Nothing calls a git host, a model or the network |
@@ -328,6 +348,10 @@ A **machine-wide** registry (all projects, local only, never git-synced) that at
 - **Audit** — `kg session audit` (PostToolUse, matcher `mcp__knowledge-graph__.*`, registered by `setup-hooks.sh`) appends one line (`ts, session_id, root_id, agent_id, agent_type, tool, ok, refs`; <4 KB, `refs` truncated) to `sessions/<root>.audit.jsonl`. Attribution lives here, not on chunks (session ids are meaningless on other machines).
 - **Tools/CLI** — `session_list`, `session_update` (client-side); `kg session list|show|set|repair|audit` (`set <id> key=` with an empty value, or `key=null`, deletes the field — the repair path for bad links; `repair [--dry-run]` rewrites every `parent_id`/`continues_id` to its resolved root, atomically, skipping cyclic records, and prints each change).
 
+### Stored links between beads (`bead_links`, links L2)
+
+A `Chunk` column on bead chunks only: `string[]` of `"<other ref>|<relation>|<by>|<at>|<note>"`, relations `fixes fixed_by related rejected`; the note may hold `|`. A pair lives on the bead whose ref sorts first (the relation flipped when stored on the other side), one element per other ref. Written only by the daemon method `issue_relate` (version raised, export queued; an agent's `by` = `agent:<session>` is a proposal that never replaces a person's element). Synced in the chunk sync file and merged **latest-wins per other ref** on import (`mergeBeadLinks`, `src/links/bead-links.ts`), never set-unioned; an import whose merge changed the list rewrites that sync file (`ImportResult.reexported_chunks`). Everything else about related beads (code, meaning) is derived at query time; nothing is stored for it.
+
 ### Graph Schema
 
 **Node Tables**: `Chunk` (all durable knowledge — chunks with metadata + learning fields) and `SessionState` (volatile working memory, no embedding — see [Session-State Subsystem](#session-state-subsystem)). KuzuDB uses node tables; SurrealDB uses SCHEMAFULL tables with the same fields.
@@ -504,7 +528,7 @@ Every query increments `access_count` for all returned chunks. This is tracked b
 
 ### Auto-Linking (Linker — `engine/linker.ts`)
 
-On store: creates `RELATES_TO` edges tagged `auto_created: 'true'` for chunks above similarity threshold. On evolve: deletes only auto-created edges, preserves manual links, re-runs auto-linking.
+On store: creates `RELATES_TO` edges tagged `auto_created: 'true'` for chunks above similarity threshold. A bead never gets an automatic edge to another bead (`autoLink` / `relinkChunk` `excludeBeads`, passed by `handleStore` for a bead and by the import's relink); the backward scan of `issue_create` returns other beads as `related_beads` (>= `links.meaning_floor`, top 5), hints only. On evolve: deletes only auto-created edges, preserves manual links, re-runs auto-linking.
 
 | Parameter | Value | Location |
 |---|---|---|
@@ -522,7 +546,7 @@ Before storing, the system checks for semantic duplicates:
 
 When a duplicate is detected (similarity >= 0.88), the store returns the existing chunk ID with `duplicate_of`, `similarity`, `existing_content`, `existing_summary`, and `action_hint` fields. No new chunk is created. The hint suggests using `knowledge_evolve` to merge new information into the existing chunk.
 
-## Tools (45 total)
+## Tools (47 total)
 
 ### Domain-Knowledge Tools
 
@@ -587,9 +611,20 @@ When a duplicate is detected (similarity >= 0.88), the store returns the existin
 | `state_evict_orphans` | DESTRUCTIVE: soft-evict the orphans state_prune surfaces |
 | `state_compact` | Fold old active-context events into a summary snapshot to keep the stream bounded |
 
+### Links Tools (L2)
+
+`issue_related` and `issue_relate` are handled in `client.ts` over the daemon RPC methods of the same names. Git (the code kind) runs in the MCP client, never under the daemon's RPC mutex.
+
+| Tool | Purpose |
+|------|---------|
+| `issue_related` | Read: beads related to a bead (`issue_ref`) or to files (`paths`): code (local git), meaning (embedding, >= `links.meaning_floor`), stored links; computed in the client from the daemon's stored and meaning kinds plus the local git code kind |
+| `issue_relate` | Propose a link between two beads (`fixes`, `fixed_by`, `related`, `rejected` with a note); `by` = `agent:<session>` set by the client; never confirmed, never hides a pair, cannot replace a person's link; a person confirms with `kg links confirm` |
+
+`issue_create` also returns `related_beads` (meaning hints, never linked) and a `next_step` sentence; `issue_show` returns `files` (W2: files of the commits whose `Refs:` trailer names the bead, with commit counts). `issue_relate` and `issue_related` are also daemon RPC methods.
+
 ### Attachment Tools
 
-`attachment_*` tools attach content-addressed **image evidence** to an existing chunk or issue. Bytes are copied into the KG (never a bare path), keyed by sha256, and git-synced. Linkage + caption live on the chunk (`attachment_refs`), not on the attachment row. See [Attachment Subsystem](#attachment-subsystem).
+`attachment_*` tools attach content-addressed **image evidence** to an existing chunk or issue. Bytes are copied into the KG (never a bare path), keyed by sha256, and git-synced. `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer through which a document reaches its bead (W2). Linkage + caption live on the chunk (`attachment_refs`), not on the attachment row. See [Attachment Subsystem](#attachment-subsystem).
 
 | Tool | Purpose |
 |------|---------|
@@ -763,6 +798,10 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | `daemon.port_range_start` | 0 (auto) | Starting port for daemon (0 = OS auto-assign) |
 | `daemon.idle_timeout_ms` | 300000 (5 min) | Auto-shutdown when no clients connected |
 
+### Links settings (`links.*`)
+
+Read from the layered settings (`links` section, `src/pr/settings.ts`); defaults in `src/links/config.ts`: `ticket_pattern`, `ignore_paths`, `sweep_files` (50), `code_min_score` (3), `code_relative_floor` (0.5), `refs_only_since` (2026-12-10), `meaning_floor` (0.55), `git_timeout_ms` (2000). The git reader keeps a commit-size cache in `.knowledge-graph/cache/commit-sizes.json`.
+
 ## All System Constraints (Quick Reference)
 
 | Constraint | Value | Source |
@@ -803,10 +842,10 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | Hypothesis initial confidence | 0.3 | `config.ts` |
 | Daemon idle timeout | 300s (5 min) | `project.ts` default |
 | Daemon startup timeout | 15s | `daemon-manager.ts` |
-| MCP tools exposed | 45 | `client.ts` |
+| MCP tools exposed | 47 | `client.ts` |
 | Goal size | no hard cap (only `goal` required/non-empty; keep short — re-injected at start, before edits and periodically) | `goal-store.ts` |
 | Chunk categories | 7 (`fact` `rule` `insight` `question` `workflow` `decision` `issue`) | `types.ts` |
-| Issue tools (kg beads) | 9 (`issue_create` `issue_update` `issue_close` `issue_list` `issue_ready` `issue_show` `issue_link` `issue_orphans` `issue_stale`); `issue_create` takes `source`; `issue_show` / `issue_list` return `approval` (`{by, at, content_sha256, valid}` or null), `issue_show` also `source`; `issue_approve` is a daemon RPC method only (not an MCP tool, so the 45 stay), written by `kg pr approve`; an approval does not raise `version` | `tools/issue.ts` |
+| Issue tools (kg beads) | 9 (`issue_create` `issue_update` `issue_close` `issue_list` `issue_ready` `issue_show` `issue_link` `issue_orphans` `issue_stale`); `issue_create` takes `source`; `issue_show` / `issue_list` return `approval` (`{by, at, content_sha256, valid}` or null), `issue_show` also `source`; `issue_approve` is a daemon RPC method only (not an MCP tool, so the count is unaffected), written by `kg pr approve`; an approval does not raise `version` | `tools/issue.ts` |
 | Max issue description | 20,000 chars (`ISSUE_DESCRIPTION_MAX`, `issue_create` and `issue_update`) | `client.ts` |
 | `MAX_EMBED_CHARS` | 5,000: only the first 5,000 characters of a text are embedded | `engine/embedder.ts` |
 | `issue_approval` chunk column | JSON `{by, at, content_sha256}`, `''` when none; synced in the chunk sync file, imported by the metadata-only path; valid only while the hash equals the content's | `types.ts`, `storage/*`, `sync/*` |
@@ -926,9 +965,19 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `scripts/goal-test.ts` | Verifies the per-session goal store + CLI goal hooks/injectors (bind, set/clear, on-close, on-anchor, pre-edit, context, prime); Part A pure, Part B/W against dist/ (no daemon), Part C temp daemon + fake Ollama |
 | `scripts/workflow-hooks-test.ts` | W1 hook generator test: nudges reach the model, subagent nudge, Stop guard, consult marker, registrations, removal, doctor (bash + jq, temp project; needs `npm run build`) |
 | `scripts/fake-ollama.ts` | Deterministic fake Ollama (`/api/tags`, `/api/embed`) for tests that start a temp daemon |
-| `src/links/format.ts` | Output shapes of KG links; L1 holds the `kg prime` `Refs:` line (`refsPrimeLine`) |
+| `src/links/format.ts` | Output shapes of KG links; L1 holds the `kg prime` `Refs:` line (`refsPrimeLine`); L2 adds the text block of `kg links` and the prime `Files of` / `Full list` lines |
+| `src/links/bead-links.ts` | `bead_links` element model: parse/format, latest-wins merge, both-sides view, footer line, sync-folder bead read |
+| `src/links/config.ts` | `links.*` settings and their defaults |
+| `src/links/git-history.ts` | The only git reader of links: `runGit`, commits naming a bead, blame, file history, commit-size cache |
+| `src/links/related.ts` | The code kind, the assembled lookup (`computeRelated`), a bead's files (`beadFiles`, W2) |
+| `src/links/cli.ts` | `kg links` and `kg links confirm` (the only file under `src/links` that prints) |
 | `scripts/links-anchor-test.ts` | Links L1: anchor edge is manual/synced/relink-proof, backfill dry-run selection + guards (source, temp KuzuDB, no Ollama) |
-| `scripts/links-format-test.ts` | Links L1: prime `Refs:` line; Part A pure, Part B temp daemon + `kg prime` (needs `npm run build`) |
+| `scripts/links-format-test.ts` | Links L1: prime `Refs:` line; Part A pure, Part B temp daemon + `kg prime` (needs `npm run build`); L2: the text block |
+| `scripts/links-git-test.ts` | Links L2: the git reader and the code kind on scratch repositories |
+| `scripts/links-sync-test.ts` | Links L2: `bead_links` column, element model, sync merge and re-export, `issue_relate`, the issue_related base |
+| `scripts/links-related-test.ts` | Links L2: no bead-to-bead auto edge; the assembled lookup |
+| `scripts/links-cli-test.ts` | Links L2: `kg links`, `kg links confirm`, MCP `issue_related` / `issue_relate` (Part B needs `npm run build`) |
+| `scripts/bead-files-test.ts` | W2: `issue_show.files`, prime `Files of`, `attachment_add` refusal (Part B needs `npm run build`) |
 | `scripts/backfill-bead-edges.ts` | One-time backfill of lost anchor edges: dry run on a COPY of a database by default; `--apply` is owner only |
 | `scripts/setup-hooks.sh` | Installs KG enforcement hooks into `.claude/hooks/` |
 | `scripts/remove-hooks.sh` | Removes KG enforcement hooks from `.claude/hooks/` |

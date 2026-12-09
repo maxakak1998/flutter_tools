@@ -55,6 +55,8 @@ export function exportChunk(chunk: StoredChunk): SyncChunkFile {
     attachment_refs: chunk.attachment_refs,
     // Approved mark of a bead — carried like blocked_by (PR spec 8.4).
     issue_approval: chunk.issue_approval,
+    // Links between beads — carried like blocked_by (links spec 6.2).
+    bead_links: chunk.bead_links,
   };
 }
 

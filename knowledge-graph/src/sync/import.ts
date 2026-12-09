@@ -17,6 +17,8 @@ import {
 } from './format.js';
 import { detectLifecycleConflict } from './merge.js';
 import { checkForNewerSyncFiles } from './sync-gate.js';
+import { mergeBeadLinks, sameBeadLinks } from '../links/bead-links.js';
+import { exportChunkToFile } from './export.js';
 import { importAttachments, gcOrphanBytesForRefs } from './attachment-sync.js';
 
 // ============================================================
@@ -145,6 +147,7 @@ export async function importAll(
     new_attachments: 0,
     deleted_attachments: 0,
     gc_attachment_bytes: 0,
+    reexported_chunks: 0,
   };
 
   const chunksDir = join(syncDir, 'chunks');
@@ -167,7 +170,8 @@ export async function importAll(
   log(`importAll: found ${remoteSyncChunks.size} sync chunk files`);
 
   // Track local chunk IDs of new/changed chunks (for re-linking)
-  const chunksToRelink: Array<{ id: string; embedding: number[]; domain: string; layer: string | null }> = [];
+  const chunksToRelink: Array<{ id: string; embedding: number[]; domain: string; layer: string | null; bead: boolean }> = [];
+  const reexportIds: string[] = [];
 
   // 3. Process each remote sync chunk
   for (const [fileKey, rawChunk] of remoteSyncChunks) {
@@ -198,16 +202,20 @@ export async function importAll(
       continue;
     }
 
+    // Links spec 6.2: bead_links merge latest-wins; a merge that differs from this file rewrites it (6c).
+    const mergedBeadLinks = mergeBeadLinks(localChunk.bead_links, remoteChunk.bead_links);
+    if (!sameBeadLinks(mergedBeadLinks, remoteChunk.bead_links)) reexportIds.push(localChunk.id);
+
     // 3c. Check if content changed
     if (localContentHash !== remoteContentHash) {
-      await importUpdatedChunk(remoteChunk, localChunk.id, localChunk.attachment_refs, storage, embedder, chunksToRelink);
+      await importUpdatedChunk(remoteChunk, localChunk.id, localChunk.attachment_refs, localChunk.bead_links, storage, embedder, chunksToRelink);
       result.updated_chunks++;
       continue;
     }
 
     // 3e. Content same, lifecycle same — check metadata changes
     if (hasMetadataChanged(localChunk, remoteChunk)) {
-      await importMetadataUpdate(remoteChunk, localChunk.id, localChunk.attachment_refs, storage);
+      await importMetadataUpdate(remoteChunk, localChunk.id, localChunk.attachment_refs, localChunk.bead_links, storage);
       result.updated_chunks++;
       continue;
     }
@@ -295,6 +303,7 @@ export async function importAll(
         undefined, // no suggested relations during import
         chunkInfo.layer ?? undefined,
         chunkInfo.domain,
+        chunkInfo.bead, // links 4.3: no automatic bead-to-bead edge
       );
       result.relinked_chunks++;
     } catch (e) {
@@ -311,6 +320,18 @@ export async function importAll(
     result.gc_attachment_bytes += attachResult.gc_bytes;
   } catch (e) {
     log('importAll: attachment import failed (non-fatal):', e);
+  }
+
+  // 6c. Links spec 6.2: a merge that changed a chunk's bead_links rewrites its sync file, so git carries
+  // the merged list and every machine converges. Written before last_import_at is stamped (step 7), so
+  // the import gate does not mistake it for a pull.
+  for (const id of reexportIds) {
+    try {
+      const merged = await storage.getChunk(id);
+      if (merged?.sync_id) { await exportChunkToFile(merged, syncDir); result.reexported_chunks++; }
+    } catch (e) {
+      log(`importAll: re-export of merged links failed for ${id}:`, e);
+    }
   }
 
   // 7. Update manifest with import timestamp. `self_writes` is deliberately dropped:
@@ -466,7 +487,7 @@ async function importNewChunk(
   remote: SyncChunkFile,
   storage: IStorage,
   embedder: Embedder,
-  chunksToRelink: Array<{ id: string; embedding: number[]; domain: string; layer: string | null }>,
+  chunksToRelink: Array<{ id: string; embedding: number[]; domain: string; layer: string | null; bead: boolean }>,
 ): Promise<void> {
   const embedding = await embedder.embed(remote.content);
   const localId = randomUUID();
@@ -503,9 +524,10 @@ async function importNewChunk(
     // Attachment linkage — new chunk has no local refs, take remote verbatim.
     attachment_refs: remote.attachment_refs ?? [],
     issue_approval: remote.issue_approval ?? '',
+    bead_links: mergeBeadLinks([], remote.bead_links),
   });
 
-  chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer });
+  chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer, bead: !!remote.issue_ref });
   log(`importAll: created new chunk ${localId} (sync_id: ${remote.sync_id})`);
 }
 
@@ -550,9 +572,10 @@ async function importUpdatedChunk(
   remote: SyncChunkFile,
   localId: string,
   localAttachmentRefs: string[] | undefined,
+  localBeadLinks: string[] | undefined,
   storage: IStorage,
   embedder: Embedder,
-  chunksToRelink: Array<{ id: string; embedding: number[]; domain: string; layer: string | null }>,
+  chunksToRelink: Array<{ id: string; embedding: number[]; domain: string; layer: string | null; bead: boolean }>,
 ): Promise<void> {
   const embedding = await embedder.embed(remote.content);
 
@@ -578,11 +601,13 @@ async function importUpdatedChunk(
     // [19] Attachment linkage — SET-UNION local + remote (dedup by sha), never overwrite.
     attachment_refs: unionAttachmentRefs(localAttachmentRefs, remote.attachment_refs),
     issue_approval: remote.issue_approval ?? '',
+    // Links spec 6.2: latest `at` per other ref wins — never a plain overwrite, never a set-union.
+    bead_links: mergeBeadLinks(localBeadLinks, remote.bead_links),
     // Do NOT update: confidence, validation_count, refutation_count,
     //   access_count, last_validated_at — these are local-only
   });
 
-  chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer });
+  chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer, bead: !!remote.issue_ref });
   log(`importAll: updated chunk ${localId} (sync_id: ${remote.sync_id})`);
 }
 
@@ -594,6 +619,7 @@ async function importMetadataUpdate(
   remote: SyncChunkFile,
   localId: string,
   localAttachmentRefs: string[] | undefined,
+  localBeadLinks: string[] | undefined,
   storage: IStorage,
 ): Promise<void> {
   await storage.updateChunk(localId, {
@@ -616,6 +642,8 @@ async function importMetadataUpdate(
     // same chunk both survive. NOT last-writer-wins overwrite.
     attachment_refs: unionAttachmentRefs(localAttachmentRefs, remote.attachment_refs),
     issue_approval: remote.issue_approval ?? '',
+    // Links spec 6.2: latest `at` per other ref wins — never a plain overwrite, never a set-union.
+    bead_links: mergeBeadLinks(localBeadLinks, remote.bead_links),
   });
 
   log(`importAll: metadata update for chunk ${localId} (sync_id: ${remote.sync_id})`);
@@ -625,7 +653,7 @@ async function importMetadataUpdate(
  * Check if metadata (excluding content and lifecycle) differs between local and remote.
  */
 function hasMetadataChanged(
-  local: { summary: string; domain: string; category: string; importance: string; layer: string | null; keywords: string[]; entities: string[]; tags: string[]; source: string | null; version: number; issue_ref?: string; issue_status?: string; issue_priority?: string; blocked_by?: string[]; attachment_refs?: string[]; issue_approval?: string },
+  local: { summary: string; domain: string; category: string; importance: string; layer: string | null; keywords: string[]; entities: string[]; tags: string[]; source: string | null; version: number; issue_ref?: string; issue_status?: string; issue_priority?: string; blocked_by?: string[]; attachment_refs?: string[]; issue_approval?: string; bead_links?: string[] },
   remote: SyncChunkFile,
 ): boolean {
   if (local.summary !== remote.summary) return true;
@@ -645,6 +673,8 @@ function hasMetadataChanged(
   if (JSON.stringify((local.blocked_by ?? []).slice().sort()) !== JSON.stringify((remote.blocked_by ?? []).slice().sort())) return true;
   // Approved mark (PR spec 8.4): an approval made elsewhere leaves the content unchanged
   if ((local.issue_approval ?? '') !== (remote.issue_approval ?? '')) return true;
+  // Links spec 6.2: a change is needed iff the merge would change the local list.
+  if (!sameBeadLinks(local.bead_links, mergeBeadLinks(local.bead_links, remote.bead_links))) return true;
   // [19] Attachment linkage — a change is needed iff the SET-UNION would differ from
   // local (i.e. remote introduces a sha local doesn't have). Comparing against the union
   // (not a raw symmetric diff) avoids caption churn re-importing the same sha every pass.

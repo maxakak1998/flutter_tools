@@ -118,6 +118,9 @@ export class SurrealStorage implements IStorage {
     await db.query(`DEFINE FIELD IF NOT EXISTS attachment_refs.* ON chunk TYPE string`);
     // Approved mark of a bead (PR spec 8.4) — JSON {by, at, content_sha256}, '' = none
     await db.query(`DEFINE FIELD IF NOT EXISTS issue_approval ON chunk TYPE string DEFAULT ''`);
+    // Links between beads (links spec 6.2)
+    await db.query(`DEFINE FIELD IF NOT EXISTS bead_links ON chunk TYPE array DEFAULT []`);
+    await db.query(`DEFINE FIELD IF NOT EXISTS bead_links.* ON chunk TYPE string`);
 
     // HNSW vector index
     await db.query(
@@ -179,7 +182,7 @@ export class SurrealStorage implements IStorage {
   // Chunk CRUD
   // ============================================================
 
-  async createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval'>>): Promise<string> {
+  async createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links'>>): Promise<string> {
     const db = this.getDb();
     const now = new Date().toISOString();
     const createdAt = chunk.created_at ?? now;
@@ -213,7 +216,8 @@ export class SurrealStorage implements IStorage {
         issue_priority: $issue_priority,
         blocked_by: $blocked_by,
         attachment_refs: $attachment_refs,
-        issue_approval: $issue_approval
+        issue_approval: $issue_approval,
+        bead_links: $bead_links
       }`,
       {
         id: chunk.id,
@@ -244,6 +248,7 @@ export class SurrealStorage implements IStorage {
         blocked_by: chunk.blocked_by ?? [],
         attachment_refs: chunk.attachment_refs ?? [],
         issue_approval: chunk.issue_approval ?? '',
+        bead_links: chunk.bead_links ?? [],
       },
     );
     return chunk.id;
@@ -280,6 +285,7 @@ export class SurrealStorage implements IStorage {
       ['issue_priority', 'issue_priority'], ['blocked_by', 'blocked_by'],
       ['attachment_refs', 'attachment_refs'],
       ['issue_approval', 'issue_approval'],
+      ['bead_links', 'bead_links'],
     ];
 
     for (const [key, paramName] of fields) {
@@ -733,6 +739,7 @@ export class SurrealStorage implements IStorage {
       blocked_by: (row.blocked_by ?? []) as string[],
       attachment_refs: (row.attachment_refs ?? []) as string[],
       issue_approval: (row.issue_approval ?? '') as string,
+      bead_links: (row.bead_links ?? []) as string[],
     };
   }
 

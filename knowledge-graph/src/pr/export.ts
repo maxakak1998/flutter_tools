@@ -2,6 +2,7 @@
  * `kg pr export` (spec 7.8, 8.6): the hand-over folder. Records the change's address, syncs the
  * evidence file, runs the gate, writes one Markdown file per slot and records the hashes in
  * `handed_over`; a ready export also records the hand-over row in the session state (workflow-tools W4).
+ * The Epic file's footer names the bead's stored related beads (links L2).
  * The `ci/` part is sub-project 6 (spec 16.2). Calls no host: the agent attaches the
  * files itself (D12, D14). Prints nothing.
  */
@@ -9,6 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { join } from 'path';
 import { approvalValid, healthyDaemonUrl, type BeadProject, type BeadRead } from './bead.js';
 import { cliSessionId, resolveRoot } from '../session-store.js';
+import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
 import { openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
@@ -26,13 +28,14 @@ export interface ExportOptions {
 export interface ExportRun { exitCode: number; dir: string; files: string[]; lines: string[]; info: string[] }
 
 /** Spec 8.6: title line, blank, the description as stored, blank, `---`, the footer (this tool's fixed keys). */
-export function renderEpicFile(roles: RolesFile, bead: BeadRead, packet: Pick<PacketJson, 'scope' | 'related'>): string {
+export function renderEpicFile(roles: RolesFile, bead: BeadRead, packet: Pick<PacketJson, 'scope' | 'related'>, relatedBeads: string | null = null): string {
   const head = roles.title ? roles.title.line.replace('{name}', bead.title) : bead.title;
   const a = bead.approval;
   const approved = !a ? 'no' : approvalValid(bead) ? `${a.by} on ${a.at} (content ${a.content_sha256})` : `no (void: edited after ${a.by} approved it)`;
   const lines = [head, ''];
   if (bead.description) lines.push(bead.description, '');
   lines.push('---', `Bead: ${bead.ref}`, `Source: ${bead.source || 'none'}`, `Approved: ${approved}`, `Version: ${bead.version}`);
+  if (relatedBeads) lines.push(relatedBeads); // links 7.5: stored links only, each marked confirmed or proposed
   if (packet.scope.length) {
     lines.push(`This change delivers: ${packet.scope.join(', ')}`);
     for (const r of packet.related) if (r.carries.length) lines.push(`${r.carries.join(', ')}: ${r.ref} (${r.relation})`);
@@ -111,7 +114,7 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
     if (name === o.set.set.bead) {
       if (o.packet.mode !== 'full') continue;
       if (!bead) { info.push(`info: ${file} not written: bead ${o.packet.bead.ref} not found`); continue; }
-      writeFileSync(join(dir, file), renderEpicFile(o.set.roles[name], bead, o.packet));
+      writeFileSync(join(dir, file), renderEpicFile(o.set.roles[name], bead, o.packet, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))));
       files.push(file);
       continue;
     }

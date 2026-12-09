@@ -19,11 +19,14 @@ Does:
 - Record durable decisions as chunks
 - Prune and compact stale working state
 - Merge a cross-session task board
+- Find related beads by git history, meaning and stored links
+- Record bead links: agents propose, a person confirms
 
 Does not:
 
 - Sync working state to teammates; it is local only
 - Rank or search chunks; the search engine does
+- Call a git host; git is read locally only
 
 ## Owns
 
@@ -37,6 +40,11 @@ Does not:
 - `src/tools/decision.ts`
 - `src/engine/projection.ts`
 - `src/links/format.ts`
+- `src/links/bead-links.ts`
+- `src/links/config.ts`
+- `src/links/git-history.ts`
+- `src/links/related.ts`
+- `src/links/cli.ts`
 
 ## Inputs
 
@@ -62,6 +70,7 @@ Does not:
 | id | title | status | global |
 |---|---|---|---|
 | [D001](decisions/D001-decisions-live-in-chunks-state-stays-local.yaml) | Decisions live in chunks, state stays local | PROPOSED |  |
+| [D002](decisions/D002-links-are-derived-from-git-only-a-person-s-judgment-is-stored.yaml) | Links are derived from git; only a person's judgment is stored | DECIDED |  |
 
 ## Diagrams
 

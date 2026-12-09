@@ -16,6 +16,7 @@ Does:
 - Stamp every call with the real session id
 - Wrap every answer in one ok-or-error envelope
 - Respawn the daemon and retry once on transport failure
+- Answer issue_related and issue_show's files from daemon data plus local git
 
 Does not:
 

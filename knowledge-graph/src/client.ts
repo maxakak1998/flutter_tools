@@ -25,6 +25,8 @@ import {
 } from './session-store.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
+import { computeRelated, beadFiles, type RelatedBase } from './links/related.js';
+import { linksSettings } from './links/config.js';
 
 /** A bead's description cap (PR spec 8.3): an Epic of any realistic length; a guard against a pasted document. */
 export const ISSUE_DESCRIPTION_MAX = 20000;
@@ -208,6 +210,24 @@ export function wrapSuccess(data: unknown): { ok: true; data: unknown } {
 /** Wrap a thrown error into the failure envelope. */
 export function wrapError(e: unknown): { ok: false; error: EnvelopeError } {
   return { ok: false, error: classifyError(e) };
+}
+
+/** Links L2 (spec 7.3, 8): RPC params of issue_relate over MCP. `by` is always agent:<this session>, never the caller's. */
+export function issueRelateRpcParams(
+  p: { issue_ref: string; other_ref: string; relation: string; note?: string },
+  sessionId: string,
+  rootSessionId: string,
+): Record<string, unknown> {
+  return {
+    issue_ref: p.issue_ref, other_ref: p.other_ref, relation: p.relation, note: p.note ?? '',
+    by: `agent:${sessionId}`, session_id: rootSessionId, client_session_id: sessionId,
+  };
+}
+
+/** Workflow-tools 6.2 (W2): issue_show's answer plus the bead's files from local git (never in the daemon). */
+export function withBeadFiles(base: Record<string, unknown>, projectRoot: string, ref: string): Record<string, unknown> {
+  const f = beadFiles(projectRoot, ref, linksSettings(projectRoot));
+  return { ...base, files: f.files, ...(f.missing.length ? { missing: f.missing } : {}) };
 }
 
 // ============================================================
@@ -407,6 +427,24 @@ export async function clientMain(
           content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }],
           isError: true,
         };
+      }
+    });
+  }
+
+  // Tools answered in this process from daemon data plus local git (links 7.3: git never runs under the
+  // daemon's RPC mutex). Same envelope as proxyTool.
+  function clientTool(
+    name: string,
+    description: string,
+    schema: Record<string, z.ZodTypeAny>,
+    handler: (params: any) => Promise<unknown>,
+  ) {
+    server.tool(name, description, schema, async (params) => {
+      try {
+        requireSession();
+        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(await handler(params)), null, 2) }] };
+      } catch (e) {
+        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }], isError: true };
       }
     });
   }
@@ -804,7 +842,7 @@ export async function clientMain(
 
   proxyTool(
     'issue_create',
-    "Create a durable, team-synced issue/bug/ticket as a first-class graph node (kg beads). Use for actionable work that must be DONE and tracked — NOT for 'what am I doing now' (that's state_set_context) or a design rationale (that's decision_record). Returns a short issue_ref (e.g. 'upcoz-a3f9') to cite in commits/PRs. On creation it backward-scans pre-existing chunks: it auto-links high-similarity orphans (returned as auto_linked_chunks) and returns candidate_orphans (borderline matches) — review those and issue_link the relevant ones, so 'work first, file issue later' chunks are gathered instead of orphaned. Per project policy, create issues on user request/confirmation, not speculatively.",
+    "Create a durable, team-synced issue/bug/ticket as a first-class graph node (kg beads). Use for actionable work that must be DONE and tracked — NOT for 'what am I doing now' (that's state_set_context) or a design rationale (that's decision_record). Returns a short issue_ref (e.g. 'upcoz-a3f9') to cite in commits/PRs. On creation it backward-scans pre-existing chunks: it auto-links high-similarity orphans (returned as auto_linked_chunks) and returns candidate_orphans (borderline matches) — review those and issue_link the relevant ones, so 'work first, file issue later' chunks are gathered instead of orphaned. It also returns related_beads: earlier beads whose text reads alike (hints only); for a hotfix, show them and ask the person which one it fixes, propose it with issue_relate {relation: 'fixes'}, and the person confirms with kg links confirm. Per project policy, create issues on user request/confirmation, not speculatively.",
     {
       title: z.string().min(1).max(200).describe('Short issue title (becomes the summary)'),
       description: issueDescriptionSchema.optional().describe('Full issue detail: repro, root cause, scope; an Epic in its template shape (up to 20,000 characters)'),
@@ -853,13 +891,17 @@ export async function clientMain(
     'issue_list',
   );
 
-  proxyTool(
+  // W2 (workflow-tools 6.2): issue_show adds the bead's files, derived here from local git (links 7.3).
+  clientTool(
     'issue_show',
-    "Show one issue (full content + status/priority/blocked_by) plus its linked neighborhood: the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'.",
+    "Show one issue (full content + status/priority/blocked_by) plus its linked neighborhood: the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'. Also returns files: the files of the commits whose Refs: trailer names the bead, each with its commit count (nothing is stored; outside a git repository files is empty and missing says why).",
     {
       issue_ref: z.string().describe("The issue to show (short ref, e.g. 'upcozm-a3f9')"),
     },
-    'issue_show',
+    async (p: { issue_ref: string }) => {
+      const base = await callRpc('issue_show', { ...p, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
+      return withBeadFiles(base, project.projectDir, p.issue_ref);
+    },
   );
 
   proxyTool(
@@ -871,6 +913,48 @@ export async function clientMain(
       relation: relationEnum.optional().describe('Edge type (default relates_to; e.g. depends_on, contradicts)'),
     },
     'issue_link',
+  );
+
+  // Links L2 (spec 7.3): related beads. The daemon answers the stored and meaning kinds; the code kind
+  // (git) is computed here.
+  clientTool(
+    'issue_related',
+    "Which beads relate to a bead, or which beads and commits touched a file or folder before, and why (read only). Kinds: confirmed (a link a person confirmed with kg links confirm, or one an agent proposed with issue_relate, marked proposed), code (local git: blame of the lines the bead's commits changed, then rarity-weighted file history; a bead's commits are found by their Refs: <bead> trailer), meaning (beads whose text reads alike: a hint only). Every kind but a person's confirmed link is a suggestion: show the evidence to the person. A pair a person rejected is hidden and counted. Exactly one subject: issue_ref or paths. 'missing' says what could not be checked.",
+    {
+      issue_ref: z.string().optional().describe("The bead to start from (short ref, e.g. 'upcozm-a3f9k2x')"),
+      paths: z.array(z.string()).optional().describe('Files or folders, relative to the project root, to start from instead'),
+      kinds: z.array(z.enum(['confirmed', 'code', 'meaning'])).optional().describe('Kinds to compute (default all three)'),
+      limit: z.number().int().positive().optional().describe('Beads shown (default 5)'),
+      all: z.boolean().optional().describe('Also list the pairs a person rejected, with the reason'),
+    },
+    async (p: { issue_ref?: string; paths?: string[]; kinds?: Array<'confirmed' | 'code' | 'meaning'>; limit?: number; all?: boolean }) => {
+      if (Number(!!p.issue_ref) + Number(!!p.paths?.length) !== 1) throw new Error('issue_related requires exactly one subject: issue_ref or paths');
+      const base = await callRpc('issue_related', {
+        issue_ref: p.issue_ref ?? '',
+        with_meaning: !p.kinds || p.kinds.includes('meaning'),
+        session_id: currentRoot(),
+        client_session_id: sessionId,
+      }) as RelatedBase;
+      return computeRelated({
+        subject: p.issue_ref ? { issue_ref: p.issue_ref } : { paths: p.paths },
+        base, root: project.projectDir, kgDir: project.kgDir, settings: linksSettings(project.projectDir),
+        kinds: p.kinds, limit: p.limit, all: p.all,
+      });
+    },
+  );
+
+  // Links L2 (spec 7.3, 8): an agent PROPOSES a link; only `kg links confirm` at a terminal records a person's.
+  clientTool(
+    'issue_relate',
+    "PROPOSE a link between two beads: relation fixes (issue_ref repairs a defect in other_ref's work, e.g. a hotfix and the feature it fixes), fixed_by (the reverse), related, or rejected (needs a note: why they are not related). Stored as proposed by this agent (agent:<session>), never as a person's confirmation; it never hides a pair and cannot replace a link a person set. Show issue_related's evidence first, then ask the person to confirm at a terminal: kg links confirm <issue_ref> <other_ref> --relation <relation>.",
+    {
+      issue_ref: z.string().describe('The bead the relation is about (short ref)'),
+      other_ref: z.string().describe('The other bead (short ref)'),
+      relation: z.enum(['fixes', 'fixed_by', 'related', 'rejected']).describe('fixes: issue_ref fixes other_ref; fixed_by: other_ref fixes issue_ref'),
+      note: z.string().max(500).optional().describe('The evidence or the reason (required for rejected)'),
+    },
+    async (p: { issue_ref: string; other_ref: string; relation: string; note?: string }) =>
+      callRpc('issue_relate', issueRelateRpcParams(p, sessionId, currentRoot())),
   );
 
   proxyTool(

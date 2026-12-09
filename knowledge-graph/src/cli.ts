@@ -28,7 +28,10 @@ import {
 } from './config.js';
 import { log } from './types.js';
 import { runPrCli } from './pr/cli.js';
-import { refsPrimeLine } from './links/format.js';
+import { runLinksCli } from './links/cli.js';
+import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
+import { beadFiles } from './links/related.js';
+import { linksSettings } from './links/config.js';
 import { primeBlock } from './pr/status.js';
 import { currentIssueFromRows, type StateGetContextResult } from './tools/state-context.js';
 import {
@@ -221,6 +224,7 @@ COMMANDS
   prime [--full]     Output skill context for hook injection (SessionStart); --full or KG_PRIME_FULL=1 = full guide
   context            Auto-query KG with user prompt (UserPromptSubmit hook)
   goal <subcommand>  Per-session north star: set|get|clear|list (bind/pre-edit/on-close/on-anchor are hooks)
+  links <ref>|--path P|--commit SHA  Related beads: code (git), meaning, confirmed links; links confirm (terminal only)
   session <subcommand>  Machine-wide session dictionary: list|show|set|repair (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
   logs               View recent daemon logs (last 100 entries)
   reset-db           Delete the database (all chunks, edges, embeddings)
@@ -1881,13 +1885,24 @@ If working on domain tasks:
   }
   if (lastEnded) goalText = [`Last goal ended: ${lastEnded.end_reason}`, goalText].filter(Boolean).join('\n\n');
   let refsText = anchorOpen ? refsPrimeLine(anchorRef!) : '';
+  let primeBeadRef: string | null = anchorOpen ? anchorRef! : null;
   // PR packet block (PR spec 4.3a): no daemon; silent unless the project adopted the flow; never breaks prime.
   let prText = '';
   if (project) {
     try {
       const pr = await primeBlock(project.projectDir);
       prText = pr.lines.join('\n');
-      if (!refsText && pr.beadRef) refsText = refsPrimeLine(pr.beadRef);
+      if (!refsText && pr.beadRef) { refsText = refsPrimeLine(pr.beadRef); primeBeadRef = pr.beadRef; }
+    } catch { /* best effort */ }
+  }
+  // Links L2 + W2 (links 7.4, workflow-tools 6.2): the bead's files from its Refs: commits (local git under
+  // links.git_timeout_ms) and where the full list is. Best effort: never breaks prime.
+  if (project && primeBeadRef) {
+    try {
+      const ls = linksSettings(project.projectDir);
+      const f = beadFiles(project.projectDir, primeBeadRef, ls, ls.git_timeout_ms);
+      const why = f.files.length ? undefined : f.missing.find(m => !m.includes('(shallow)'));
+      refsText = [filesPrimeLine(primeBeadRef, f.files.map(x => x.path), why), refsText, fullListPrimeLine(primeBeadRef)].filter(Boolean).join('\n');
     } catch { /* best effort */ }
   }
 
@@ -3201,7 +3216,8 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
 // `pr`, `settings`, `goal` and `session` parse their own arguments, so they are
 // dispatched before parseArgs, which reads any positional holding ':' as serve:PORT
 // and exits ("kg goal get \"fix a:b\"" used to die with "Invalid port number").
-const EARLY_COMMANDS = new Set(['pr', 'settings', 'goal', 'session']);
+// `links` too (links spec 7.3: `kg links --text "TypeError: x"`).
+const EARLY_COMMANDS = new Set(['pr', 'settings', 'goal', 'session', 'links']);
 const wantsHelp = rawArgs.includes('-h') || rawArgs.includes('--help');
 const parsed: ParsedArgs = EARLY_COMMANDS.has(rawArgs[0] ?? '') && !(wantsHelp && (rawArgs[0] === 'goal' || rawArgs[0] === 'session'))
   ? { command: rawArgs[0], keepData: false, force: false, dryRun: false, help: false, version: false, positionalArgs: rawArgs.slice(1) }
@@ -3345,6 +3361,13 @@ switch (parsed.command) {
   case 'settings':
     runPrCli(rawArgs).then((code) => process.exit(code)).catch((e) => {
       console.error(`kg ${parsed.command} failed:`, e);
+      process.exit(4);
+    });
+    break;
+
+  case 'links':
+    runLinksCli(rawArgs).then((code) => process.exit(code)).catch((e) => {
+      console.error('kg links failed:', e);
       process.exit(4);
     });
     break;

@@ -35,7 +35,8 @@ import { handleIngest } from './tools/ingest.js';
 import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
-import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueApprove, autoLinkToIssue } from './tools/issue.js';
+import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueApprove, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue } from './tools/issue.js';
+import { linksSettings } from './links/config.js';
 import { getCurrentIssue } from './tools/state-context.js';
 import { handleAttachmentAdd, handleAttachmentList, handleAttachmentRemove, handleAttachmentGc } from './tools/attachment.js';
 import { handleLifeFeedback } from './tools/life-feedback.js';
@@ -756,6 +757,7 @@ async function daemonMain(): Promise<void> {
             onStep,
             config.dedup.similarityThreshold,
             config.search.similarityThreshold, // backward-scan auto-link ceiling
+            linksSettings(dirname(kgDir!)).meaning_floor, // links 4.3: beads read alike come back as related_beads
           );
           scheduleCacheRegen();
           onStep('complete', `Created ${icResult.issue_ref}`, { duration_ms: Math.round(performance.now() - t0), id: icResult.id, issue_ref: icResult.issue_ref });
@@ -868,6 +870,35 @@ async function daemonMain(): Promise<void> {
             relation: params.relation,
           });
           autoExporter.queueEdgeRefresh();
+          break;
+        }
+
+        // Links L2 (spec 6.2, 7.3): a link between two beads. The MCP client sets `by` to agent:<session>
+        // (a proposal); `kg links confirm` sends a person's name from a terminal.
+        case 'issue_relate': {
+          const irResult = await handleIssueRelate(storage, {
+            issue_ref: params.issue_ref,
+            other_ref: params.other_ref,
+            relation: params.relation,
+            note: params.note,
+            by: params.by,
+          });
+          scheduleCacheRegen();
+          autoExporter.queueChunkExport(irResult.id); // the storing bead's sync file carries the link
+          result = irResult;
+          break;
+        }
+
+        // Links L2 (spec 7.3): the stored and meaning parts of a lookup, plus the session's anchor (the
+        // branch's bead when no packet names one, 4.1 route 3). Git runs in the caller, never here.
+        case 'issue_related': {
+          const base = await handleIssueRelatedBase(storage, embedder, {
+            issue_ref: params.issue_ref || undefined,
+            with_meaning: params.with_meaning,
+            meaning_floor: linksSettings(dirname(kgDir!)).meaning_floor,
+          });
+          const current_issue = params.session_id ? await getCurrentIssue(storage, params.session_id, projectId ?? '') : null;
+          result = { ...base, current_issue };
           break;
         }
 

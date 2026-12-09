@@ -13,7 +13,8 @@ import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { refsPrimeLine } from '../src/links/format.js';
+import { refsPrimeLine, formatRelatedText, filesPrimeLine, fullListPrimeLine } from '../src/links/format.js';
+import type { RelatedResult } from '../src/links/related.js';
 import { currentIssueFromRows } from '../src/tools/state-context.js';
 import { ensureDaemon } from '../dist/daemon-manager.js';
 import { loadConfig } from '../dist/config.js';
@@ -36,6 +37,48 @@ function partA(): void {
   assert(currentIssueFromRows([{ refs: ['x'] }, { refs: ['current_issue:kgt-1111111'] }]) === 'kgt-1111111', 'finds the newest marker past rows without one');
   assert(currentIssueFromRows([{ refs: ['current_issue:'] }, { refs: ['current_issue:kgt-1111111'] }]) === null, 'a newer empty marker clears the anchor');
   assert(currentIssueFromRows([]) === null, 'no rows, no anchor');
+}
+
+function partC(): void {
+  console.error('\n[Part C] L2 text shapes (pure)');
+  const r: RelatedResult = {
+    subject: { issue_ref: 'upcozm-a1b2c3d', title: 'Betslip +x% shows as grey text', status: 'open' },
+    links: [
+      { ref: 'upcozm-sjjzeuf', title: 'Auto-apply price promotion on the betslip', status: 'closed', kind: 'confirmed', relation: 'fixes', by: 'Kiet', at: '2026-12-09T08:00:00.000Z', note: '', proposed: false, evidence: [] },
+      { ref: 'upcozm-sjjzeuf', title: 'Auto-apply price promotion on the betslip', status: 'closed', kind: 'code', basis: 'history', score: 9.1,
+        evidence: [{ commit: 'bab8b6896', date: '2026-10-01', subject: 'feat(betslip): show an auto-applied price promotion on the betslip item', files: [{ file: 'lib/a/bet_type_price_promotion_label.dart', df: 2 }, { file: 'lib/b.dart', df: 97 }] }] },
+      { ref: 'upcozm-n1pak6m', title: 'FT-1125 race detail', status: 'closed', kind: 'code', basis: 'blame', score: 3, evidence: [{ commit: 'cadaf21fd', date: '2026-09-02', subject: 'feat(race): closed race', lines: 3 }] },
+      { ref: 'upcozm-rp9f5e1', title: 'Betslip touches in-review bets', status: 'closed', kind: 'meaning', score: 0.66, evidence: [{ summary: 'Betslip touches in-review bets' }] },
+      { ref: 'upcozm-zz00000', title: 'Grey text everywhere', status: 'open', kind: 'confirmed', relation: 'related', by: 'agent:s1', at: '2026-12-09T09:00:00.000Z', note: '', proposed: true, evidence: [] },
+    ],
+    commits_without_bead: [{ commit: '929473e99', date: '2025-11-26', subject: 'improve banner', basis: 'history', score: 4.4 }],
+    moved_by: [],
+    hidden_rejected: 1,
+    missing: ['meaning: Ollama not reachable'],
+  };
+  const expected = [
+    'Related to upcozm-a1b2c3d "Betslip +x% shows as grey text" (open)',
+    '  upcozm-sjjzeuf Auto-apply price promotion on the betslip (closed)',
+    '    fixes   confirmed by Kiet 2026-12-09',
+    '    code    9.1  shares bet_type_price_promotion_label.dart (2 commits) + 1 more; bab8b6896 2026-10-01 feat(betslip): show an auto-applied price promotion on th...',
+    '  upcozm-n1pak6m FT-1125 race detail (closed)',
+    '    code    blame 3 lines; cadaf21fd 2026-09-02 feat(race): closed race',
+    '  upcozm-rp9f5e1 Betslip touches in-review bets (closed)',
+    '    meaning 0.66  similar text (suggestion)',
+    '  upcozm-zz00000 Grey text everywhere (open)',
+    '    related proposed by agent 2026-12-09',
+    '  Earlier commits with no bead: 929473e99 2025-11-26 improve banner (4.4)',
+    '  Missing: meaning (Ollama not reachable). 1 rejected link hidden.',
+    '',
+  ].join('\n');
+  const got = formatRelatedText(r);
+  assert(got === expected, 'the text block of links 7, byte for byte', `\n${got}`);
+  assert(formatRelatedText({ subject: { paths: ['lib/home'] }, links: [], commits_without_bead: [], moved_by: [], hidden_rejected: 0, missing: [] }) === 'Related to lib/home\n  No related beads found.\n', 'an empty answer for a path');
+  const ten = Array.from({ length: 10 }, (_, k) => `lib/f${k}.dart`);
+  assert(filesPrimeLine('upcozm-a', ten) === 'Files of upcozm-a: lib/f0.dart, lib/f1.dart, lib/f2.dart, lib/f3.dart, lib/f4.dart, lib/f5.dart, lib/f6.dart, lib/f7.dart (+2 more: issue_show)', 'prime Files line: at most 8 paths, then +N more');
+  assert(filesPrimeLine('upcozm-a', [], 'code: git timed out') === 'Files of upcozm-a: not checked (git timed out)', 'prime Files line past the timeout');
+  assert(filesPrimeLine('upcozm-a', []) === '', 'no files, no line');
+  assert(fullListPrimeLine('upcozm-a') === 'Full list: kg links upcozm-a', 'prime Full list line (links 7.4)');
 }
 
 function makeProject() {
@@ -112,6 +155,7 @@ async function main(): Promise<void> {
   console.error('KG links L1: prime Refs line test');
   console.error('='.repeat(50));
   partA();
+  partC();
   await partB();
   console.error('='.repeat(50));
   console.error(`\nResults: ${passed} passed, ${failed} failed\n`);

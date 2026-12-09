@@ -14,6 +14,7 @@ responsibilities:
     - "Detect lifecycle conflicts and skip those chunks"
     - "Copy image evidence by content hash"
     - "Remove orphaned image bytes"
+    - "Merge bead links latest-wins on import and re-export"
   does_not:
     - "Run git commands; the developer commits and pulls"
     - "Sync session state; it is local only"

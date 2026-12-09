@@ -151,9 +151,11 @@ For each `suggested_relation` from Claude's metadata, find the best matching chu
 
 If matched, create the specified relationship type (e.g., relates_to, depends_on, contradicts).
 
+`autoLink(..., excludeBeads)`: when true (set by `handleStore` for a bead, and by the import's relink for a bead chunk) neighbours that are beads (non-empty `issue_ref`) are skipped, so a bead never gets an automatic edge to another bead (links L2); beads that read alike come back as `related_beads` hints instead.
+
 ### Relink After Evolve
 
-`relinkChunk()` first deletes all auto-created `RELATES_TO` edges (via `storage.deleteAutoRelations()`), then re-runs `autoLink()` with the new embedding. Manually-created links are preserved.
+`relinkChunk()` first deletes all auto-created `RELATES_TO` edges (via `storage.deleteAutoRelations()`), then re-runs `autoLink()` with the new embedding. Manually-created links are preserved. `relinkChunk` takes the same `excludeBeads` argument and passes it on.
 
 Note: Only vector-similarity RELATES_TO edges carry `auto_created: 'true'`. Edges created via suggested_relations matching have no properties set and are treated like manual links — they persist across `relinkChunk()` and are not refreshed on evolve.
 

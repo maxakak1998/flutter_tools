@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
-import { makeGoodPacket, TSX, CLI, FIX_TITLE, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacket, writeBead, TSX, CLI, FIX_TITLE, type GoodPacket } from './fixtures/pr-fixture.js';
 import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
 import { packetHash } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
@@ -221,6 +221,25 @@ console.error('\n📋 W4: the hand-over row (workflow-tools design 7; task T4)')
       assert(!(await recordHandOver(fx.project(), '', row)), 'no session id: nothing recorded (the call is printed instead)');
     } finally { await d.stop(); fx.cleanup(); }
   }
+}
+
+console.error('\n📋 the Epic footer names the stored related beads (links L2, task C3)');
+{
+  const g = await makeGoodPacket();
+  try {
+    writeBead(g.kgDir, 'upcozm-0000001', 'Old feature', 'The feature the fix repairs.');
+    const older = join(g.kgDir, 'sync', 'chunks', 'upcozm-0000001.json');
+    const o = JSON.parse(readFileSync(older, 'utf-8'));
+    o.bead_links = [`${g.beadRef}|fixed_by|Kiet|2026-12-09T08:00:00.000Z|blame of export.dart`];
+    writeFileSync(older, JSON.stringify(o));
+    const mine = JSON.parse(readFileSync(beadFile(g), 'utf-8'));
+    mine.bead_links = ['upcozm-zzzzzzz|related|agent:s1|2026-12-09T09:00:00.000Z|', 'upcozm-yyyyyyy|rejected|Kiet|2026-12-09T09:00:00.000Z|not this one'];
+    writeFileSync(beadFile(g), JSON.stringify(mine));
+    const r = exportCli(g);
+    assert(r.status === 0, 'export with stored links: exit 0', r.out + r.err);
+    const epic = readFileSync(join(hoDir(g), 'EPIC.md'), 'utf-8');
+    assert(epic.endsWith('\nVersion: 1\nRelated beads: upcozm-0000001 (fixes, confirmed by Kiet), upcozm-zzzzzzz (related, proposed by agent)\n'), 'the footer line: stored links from both sides, confirmed or proposed, a rejected pair left out', epic.slice(-300));
+  } finally { g.cleanup(); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
