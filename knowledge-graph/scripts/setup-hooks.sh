@@ -295,11 +295,9 @@ cat > "$HOOKS_DIR/kg-learning-capture-check.sh" <<'HOOKEOF'
 INPUT=$(cat)
 SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
 
-# Prevent infinite loop
-STOP_MARKER_VAR="KG_STOP_HOOK_ACTIVE"
-if [ "${!STOP_MARKER_VAR:-}" = "1" ]; then
-  exit 0
-fi
+# Prevent a loop: Claude Code sets stop_hook_active when a Stop hook already continued this turn.
+STOP_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)
+[ "$STOP_ACTIVE" = "true" ] && exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 TOOL_MARKER="$MARKER_DIR/kg-tool-used-${SESSION_ID}"
@@ -362,13 +360,13 @@ if [ "$STATE_USED" = "false" ]; then
     echo "" >&2
     echo "[Session-State] Wrapping up after editing ${EDIT_COUNT} file(s) in: ${AREA_LIST}." >&2
     echo "  If this work is worth resuming later, consider (your call — skip if trivial):" >&2
-    echo "    state_checkpoint — snapshot focus + tasks + plan so a future session can catch up" >&2
+    echo "    state_set_context {focus, next_step} — the hand-over note a future session resumes from" >&2
     echo "    state_task_upsert — mark finished tasks done / note what's left" >&2
   elif [ "${EDIT_COUNT:-0}" -eq 0 ] && [ "${RESEARCH_ACTIVITY:-0}" -ge 12 ]; then
     echo "" >&2
     echo "[Session-State] That was a research-heavy turn (${RESEARCH_ACTIVITY} tool calls, no edits)." >&2
     echo "  If you uncovered findings worth keeping, consider (your call):" >&2
-    echo "    state_checkpoint — snapshot what you learned + next step so it isn't lost" >&2
+    echo "    state_set_context {focus, next_step} — what you learned + the next step, so it isn't lost" >&2
     echo "    decision_record — a design decision the investigation settled" >&2
     echo "    knowledge_store / life_store — a durable business rule or reusable gotcha you found" >&2
   fi
@@ -389,7 +387,7 @@ echo "" >&2
 echo "SESSION END (still possible):" >&2
 echo "  life_store — store coding gotchas/patterns discovered during this session" >&2
 echo "  knowledge_store — store business rules confirmed by user" >&2
-echo "  state_checkpoint — save working memory for the next session" >&2
+echo "  state_set_context {focus, next_step} — where you are, for the next session" >&2
 
 exit 0
 HOOKEOF
@@ -724,6 +722,23 @@ case "$TOOL_NAME" in
       touch "$MARKER_DIR/kg-consult-failed-${SESSION_ID}"
     fi
     ;;
+  Bash)
+    # A failed CLI kg query/list opens the same breaker (the Bash consult marker needs a success,
+    # so without this an MCP outage plus a failing CLI would block every edit). Any other failed
+    # Bash command is none of this hook's business: exit silently, no remediation text.
+    CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null)
+    case "$CMD" in
+      *kg\ list*|*kg\ query*|*knowledge-graph\ list*|*knowledge-graph\ query*)
+        SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
+        if [ -n "$SESSION_ID" ]; then
+          MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
+          mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
+          touch "$MARKER_DIR/kg-consult-failed-${SESSION_ID}"
+        fi
+        ;;
+    esac
+    exit 0
+    ;;
 esac
 
 ERROR=$(echo "$INPUT" | jq -r '.error // ""')
@@ -905,21 +920,38 @@ HOOKEOF
 # --------------------------------------------------------------------------
 cat > "$HOOKS_DIR/kg-mark-consulted-bash.sh" <<'HOOKEOF'
 #!/bin/bash
-# PostToolUse hook for Bash — detects kg list/kg query CLI usage.
-# Sets kg-consulted marker when CLI wrappers are used successfully.
+# PostToolUse hook for Bash — sets the kg-consulted marker only after a kg list / kg query that
+# SUCCEEDED (workflow-tools spec 7, WT-10). PostToolUse fires only for a command that exited 0
+# (a failure fires PostToolUseFailure, whose tool_response is the error text), but a pipeline
+# can hide a failed kg, so the CLI's own success line must also be on stdout.
 INPUT=$(cat)
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // ""')
-
+COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null)
 case "$COMMAND" in
-  *kg\ list*|*kg\ query*|*knowledge-graph\ list*|*knowledge-graph\ query*)
-    SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-    [ -z "$SESSION_ID" ] && exit 0
-    MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-    mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-    touch "$MARKER_DIR/kg-consulted-${SESSION_ID}"
-    ;;
+  *kg\ list*|*kg\ query*|*knowledge-graph\ list*|*knowledge-graph\ query*) ;;
+  *) exit 0 ;;
 esac
 
+# The stdout field name is unverified against a live Claude Code: when tool_response is absent or
+# an object without a stdout field, fall back to the old behaviour (command text alone) so a wrong
+# guess can never lock a session out of edits. A string tool_response is an error text: no marker.
+KIND=$(echo "$INPUT" | jq -r '(.tool_response|type) as $t | if $t == "object" then (if (.tool_response|has("stdout")) then "out" else "nofield" end) elif $t == "null" then "nofield" else "other" end' 2>/dev/null)
+case "$KIND" in
+  out)
+    OUT=$(echo "$INPUT" | jq -r '.tool_response.stdout // ""' 2>/dev/null)
+    case "$OUT" in
+      *'Results for "'*|*'No results for "'*|*'No chunks found.'*|*'chunk(s)'*) ;;
+      *) exit 0 ;;
+    esac
+    ;;
+  nofield) ;;
+  *) exit 0 ;;
+esac
+
+SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""' 2>/dev/null)
+[ -z "$SESSION_ID" ] && exit 0
+MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
+mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
+touch "$MARKER_DIR/kg-consulted-${SESSION_ID}"
 exit 0
 HOOKEOF
 
@@ -995,40 +1027,53 @@ exit 0
 HOOKEOF
 
 # --------------------------------------------------------------------------
-# Hook 17: kg-nudge-plan-capture.sh (NEW)
-# PostToolUse on ExitPlanMode — after a plan is finalized, NUDGE (never blocks,
-# always exit 0) the AI to snapshot the plan and record any design decision.
-# This is the golden moment: the plan .md now exists on disk.
+# Hook 17: kg-nudge-plan-capture.sh
+# PostToolUse on ExitPlanMode — the plan .md now exists: put the ready capture calls in front
+# of the model (additionalContext; stderr of an exit-0 hook is never shown, spec F1).
+# Never blocks, always exit 0, nothing on stderr.
 # --------------------------------------------------------------------------
 cat > "$HOOKS_DIR/kg-nudge-plan-capture.sh" <<'HOOKEOF'
 #!/bin/bash
-# PostToolUse hook for ExitPlanMode — session-state capture nudge (exit 0, non-blocking).
+# PostToolUse hook for ExitPlanMode — ready capture calls (exit 0, non-blocking).
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-
-echo "" >&2
-echo "[Session-State] Plan finalized — this is the moment to capture it (your call):" >&2
-echo "  state_save_plan — clone the plan .md immutably (version 1 = the original plan)" >&2
-echo "  decision_record — record any design decision + rationale you committed to" >&2
-echo "  state_task_upsert — seed the task ledger from the plan's steps" >&2
-echo "  goal_set — if a session goal is set, refresh its done_criteria/non_goals to match this finalized plan" >&2
+PLAN_PATH=$(echo "$INPUT" | jq -r '(if (.tool_response|type) == "object" then .tool_response.filePath else null end) // .tool_input.planFilePath // ""' 2>/dev/null)
+[ -n "$PLAN_PATH" ] || PLAN_PATH="<path of the plan .md>"
+TEXT="[KG] Plan finalized. Capture it now:
+- state_save_plan {source_path: \"$PLAN_PATH\"}
+- decision_record {content, summary, domain, keywords} for each design decision the plan commits to
+- state_task_upsert {title, status: \"pending\"} for each plan step, only outside a PR packet (inside one, its TODO.md is the task ledger)
+- goal_set {goal, done_criteria, issue_ref} if the plan changes this session's goal or its done criteria"
+jq -n -c --arg t "$TEXT" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $t}}'
 exit 0
 HOOKEOF
 
 # --------------------------------------------------------------------------
-# Hook 18: kg-nudge-subagent-learning.sh (NEW)
-# SubagentStop — when a subagent returns, NUDGE (exit 0) the AI to harvest any
-# reusable learning the subagent surfaced. Golden moment: the findings exist now.
+# Hook 18: kg-nudge-subagent-learning.sh — two deliveries (workflow-tools spec 4.3, WT-4)
+#   PostToolUse Agent/Task: to the LEAD, only for a finished foreground call (status
+#     "completed"); a background launch ("async_launched") has learned nothing yet.
+#   SubagentStop: to the SUBAGENT itself, once (silent when stop_hook_active is true).
+# Always exit 0, nothing on stderr.
 # --------------------------------------------------------------------------
 cat > "$HOOKS_DIR/kg-nudge-subagent-learning.sh" <<'HOOKEOF'
 #!/bin/bash
-# SubagentStop hook — nudge to harvest learnings (exit 0, non-blocking).
+# Subagent learning nudge (PostToolUse Agent/Task + SubagentStop) — exit 0, non-blocking.
 INPUT=$(cat)
-echo "" >&2
-echo "[Session-State] A subagent just finished. If it surfaced anything reusable, capture it (your call):" >&2
-echo "  life_store — a coding gotcha/pattern/workaround the subagent discovered" >&2
-echo "  decision_record — a design decision it settled" >&2
-echo "  knowledge_store — a business rule it confirmed with the user" >&2
+EVENT=$(echo "$INPUT" | jq -r '.hook_event_name // ""' 2>/dev/null)
+LIFE='life_store {content, metadata: {summary, keywords, domain, category: "fact", importance: "medium", tags: ["life:gotcha"]}}'
+case "$EVENT" in
+  PostToolUse)
+    STATUS=$(echo "$INPUT" | jq -r 'if (.tool_response|type) == "object" then (.tool_response.status // "") else "" end' 2>/dev/null)
+    [ "$STATUS" = "completed" ] || exit 0
+    TEXT="[KG] A subagent returned. If its report holds something reusable, record it now: $LIFE for a coding gotcha or workaround; decision_record {content, summary, domain, keywords} for a design decision it settled."
+    ;;
+  SubagentStop)
+    ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)
+    [ "$ACTIVE" = "true" ] && exit 0
+    TEXT="[KG] Before you finish: if this task taught you a reusable coding gotcha or settled a design decision, record it now with $LIFE or decision_record {content, summary, domain, keywords}. Then end your turn by repeating your full final report unchanged: your caller sees only your last message."
+    ;;
+  *) exit 0 ;;
+esac
+jq -n -c --arg e "$EVENT" --arg t "$TEXT" '{hookSpecificOutput: {hookEventName: $e, additionalContext: $t}}'
 exit 0
 HOOKEOF
 
@@ -1219,6 +1264,11 @@ add_hook "PostToolUse" "mcp__knowledge-graph__decision_record" ".claude/hooks/kg
 # --- Goal bind: persist the session goal keyed by the CC session_id (bridges the ---
 # --- session_id gap — an MCP tool handler cannot know its own session_id). ---
 add_hook "PostToolUse" "mcp__knowledge-graph__goal_set" "kg goal bind"
+# --- W1 goal lifecycle (workflow-tools spec 5): goal_clear also goes through bind (root only);
+# --- the close of the goal's bead ends it; anchoring without a goal prints the ready goal_set call.
+add_hook "PostToolUse" "mcp__knowledge-graph__goal_clear" "kg goal bind"
+add_hook "PostToolUse" "mcp__knowledge-graph__issue_close" "kg goal on-close"
+add_hook "PostToolUse" "mcp__knowledge-graph__state_set_context" "kg goal on-anchor"
 
 # --- Session audit: one line per KG tool call in ~/.knowledge-graph/sessions/<root>.audit.jsonl ---
 # Attribution to the root (parent) session; non-blocking, always exits 0.
@@ -1242,6 +1292,8 @@ add_hook "PostToolUse" "" ".claude/hooks/kg-activity-tracker.sh"
 
 # --- PostToolUseFailure hooks ---
 add_hook "PostToolUseFailure" "mcp__knowledge-graph__.*" ".claude/hooks/kg-tool-failure.sh"
+# --- A failed CLI `kg query` / `kg list` (Bash) opens the same consult circuit breaker (LOW-4).
+add_hook "PostToolUseFailure" "Bash" ".claude/hooks/kg-tool-failure.sh"
 add_hook "PostToolUseFailure" "" ".claude/hooks/kg-activity-tracker.sh"
 
 # --- SessionStart (kg prime replaces kg-session-start.sh) ---
@@ -1267,6 +1319,10 @@ add_hook "Stop" "" ".claude/hooks/kg-learning-capture-check.sh"
 
 # --- SubagentStop (harvest learnings when a subagent returns) ---
 add_hook "SubagentStop" "" ".claude/hooks/kg-nudge-subagent-learning.sh"
+# --- The same nudge to the LEAD after a finished foreground subagent (the script is silent for a
+# --- background launch). Agent = today's tool name, Task = older Claude Code builds.
+add_hook "PostToolUse" "Agent" ".claude/hooks/kg-nudge-subagent-learning.sh"
+add_hook "PostToolUse" "Task" ".claude/hooks/kg-nudge-subagent-learning.sh"
 
 # --- Legacy cleanup: remove old hooks from settings ---
 SETTINGS=$(echo "$SETTINGS" | jq '
@@ -1305,9 +1361,9 @@ info "Hooks installed to $HOOKS_DIR"
 info "Settings merged into $SETTINGS_FILE"
 echo ""
 echo "Hooks installed (23 scripts + kg prime + kg context, 10 events):"
-echo "  [PostToolUse]         kg-nudge-plan-capture.sh (ExitPlanMode → save_plan + decision_record + goal-refresh nudge)"
+echo "  [PostToolUse]         kg-nudge-plan-capture.sh (ExitPlanMode → ready capture calls, additionalContext)"
 echo "  [PostToolUse]         kg-mark-state-used.sh (state_*/decision → suppress Stop checkpoint nudge)"
-echo "  [SubagentStop]        kg-nudge-subagent-learning.sh (harvest life_store from subagent)"
+echo "  [SubagentStop]        kg-nudge-subagent-learning.sh (to the subagent once; also PostToolUse Agent/Task to the lead when completed)"
 echo "  [PreToolUse]          kg-require-domain-check.sh"
 echo "  [PreToolUse]          kg-source-category-check.sh (evolve: category only, no source)"
 echo "  [PreToolUse]          kg-entity-decomposition-check.sh (2+ entities → require relations)"
@@ -1324,7 +1380,9 @@ echo "  [PostToolUse]         kg-mark-domains-checked.sh"
 echo "  [PostToolUse]         kg-activity-tracker.sh (ALL tools → session analytics)"
 echo "  [PostToolUse]         kg-track-code-edits.sh (Edit/Write → area tracker for Stop nudge)"
 echo "  [PostToolUse]         kg-mark-tool-used.sh"
-echo "  [PostToolUse]         kg goal bind (goal_set → persist session goal keyed by root session id)"
+echo "  [PostToolUse]         kg goal bind (goal_set/goal_clear → write or archive the root's goal; refuses a subagent or teammate)"
+echo "  [PostToolUse]         kg goal on-close (issue_close ok → the goal of that bead ends)"
+echo "  [PostToolUse]         kg goal on-anchor (state_set_context ok → ready goal_set call, or the mismatch line)"
 echo "  [PostToolUse]         kg session audit (every KG tool call → ~/.knowledge-graph/sessions/<root>.audit.jsonl)"
 echo "  [PostToolUseFailure]  kg-tool-failure.sh"
 echo "  [SessionStart]        kg prime (injects full skill context; restores goal + context after compaction)"

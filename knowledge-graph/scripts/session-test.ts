@@ -303,12 +303,14 @@ function partB(): void {
   r = run(['session', 'audit'], payload({ session_id: 'fresh-sess' }));
   assert(r.code === 0 && existsSync(join(sdir, 'fresh-sess.audit.jsonl')), 'unknown session audits under itself (own root)');
 
-  // goal bind keyed by the ROOT session
-  run(['goal', 'bind'], JSON.stringify({ session_id: 'child1', tool_input: { goal: 'shared goal' } }));
+  // goal bind keyed by the ROOT session; a teammate (parent_id) never changes it (workflow-tools WT-1)
+  run(['goal', 'bind'], JSON.stringify({ session_id: 'root1', tool_input: { goal: 'shared goal' } }));
   const kgDir = join(proj, '.knowledge-graph');
-  assert(readGoal(kgDir, 'root1')?.goal === 'shared goal' && readGoal(kgDir, 'child1') === null, 'goal bind from a child writes the goal under the root');
-  const pre = run(['goal', 'pre-edit'], JSON.stringify({ session_id: 'root1', tool_input: { file_path: 'lib/x.dart' } }));
-  assert(pre.out.includes('shared goal'), 'root session sees the goal set by its child');
+  const refused = run(['goal', 'bind'], JSON.stringify({ session_id: 'child1', tool_input: { goal: 'teammate goal' } }));
+  assert(readGoal(kgDir, 'root1')?.goal === 'shared goal' && readGoal(kgDir, 'child1') === null, 'goal bind from a teammate is refused; the root keeps its goal');
+  assert(refused.out.includes('Goal not changed: the session goal belongs to the lead session'), 'the refusal reaches the model as additionalContext');
+  const pre = run(['goal', 'pre-edit'], JSON.stringify({ session_id: 'child1', tool_input: { file_path: 'lib/x.dart' } }));
+  assert(pre.out.includes('shared goal'), 'a teammate sees the root goal before its edits');
 
   // prime: startup then clear chains continues_id via the per-process pointer
   run(['prime'], JSON.stringify({ source: 'startup', session_id: 'OLD-S' }));
@@ -333,6 +335,15 @@ function partB(): void {
   for (let i = 1; i <= 20; i++) run(['prime'], JSON.stringify({ source: 'clear', session_id: `CH-${i}` }));
   assert(readSession('CH-20', sdir)?.continues_id === 'CH-0' && readSession('CH-7', sdir)?.continues_id === 'CH-0', 'every /clear stores the ROOT as continues_id, not the previous id');
   assert(resolveRootDetailed('CH-20', sdir).chain.length === 2, '/clear chains stay one hop deep');
+
+  // WT-1 review HIGH-1: a teammate's /clear successor stays a teammate (parent_id), never a root
+  run(['session', 'set', 'LEAD-1', 'name=lead']);
+  run(['prime'], JSON.stringify({ source: 'startup', session_id: 'TM-0' }));
+  run(['session', 'set', 'TM-0', 'parent_id=LEAD-1']);
+  run(['prime'], JSON.stringify({ source: 'clear', session_id: 'TM-1' }));
+  assert(readSession('TM-1', sdir)?.parent_id === 'LEAD-1' && readSession('TM-1', sdir)?.continues_id === undefined, "a teammate's /clear successor gets parent_id=<lead root>, no continues_id");
+  run(['prime'], JSON.stringify({ source: 'clear', session_id: 'TM-2' }));
+  assert(readSession('TM-2', sdir)?.parent_id === 'LEAD-1' && resolveRoot('TM-2', sdir) === 'LEAD-1', 'a second teammate /clear stays under the lead');
 
   // kg session repair: dry-run changes nothing, real run flattens
   for (let i = 1; i <= 20; i++) run(['session', 'set', `DP-${i}`, `continues_id=DP-${i - 1}`]);
@@ -359,8 +370,11 @@ function partB(): void {
     const x = run(args);
     assert(x.code === 1 && x.err.includes('no session id'), `kg ${args.join(' ')} without a session id exits 1`);
   }
-  r = run(['goal', 'set', '--session', 'child1', 'flag goal']);
-  assert(r.code === 0 && readGoal(kgDir, 'root1')?.goal === 'flag goal', 'kg goal set --session works (resolved to root)');
+  // D7: a teammate (child1, parent_id=root1) may not set the root's goal; the root itself may.
+  r = run(['goal', 'set', '--session', 'child1', 'teammate flag goal']);
+  assert(r.code === 1 && readGoal(kgDir, 'root1')?.goal === 'shared goal', 'kg goal set --session from a teammate is refused (exit 1)');
+  r = run(['goal', 'set', '--session', 'root1', 'flag goal']);
+  assert(r.code === 0 && readGoal(kgDir, 'root1')?.goal === 'flag goal', 'kg goal set --session works for the root');
   r = run(['goal', 'get'], '', { CLAUDE_CODE_SESSION_ID: 'child1' });
   assert(r.code === 0 && r.out.includes('flag goal'), 'kg goal get uses CLAUDE_CODE_SESSION_ID when --session is absent');
   r = run(['session', 'show'], '', { CLAUDE_CODE_SESSION_ID: 'child1' });

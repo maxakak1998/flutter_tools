@@ -343,6 +343,8 @@ export interface LifeStoreResult {
   lifecycle: string;
   auto_links: AutoLink[];
   warnings: string[];
+  /** The anchored bead this learning was linked to, or null (workflow-tools W1). Local only: life chunks never sync. */
+  anchored_issue?: string | null;
   duplicate_of?: string;
   similarity?: number;
   existing_summary?: string;

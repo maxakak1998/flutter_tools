@@ -6,7 +6,7 @@ Runs the hook commands that push briefing, goal and session identity into Claude
 
 C4: component in container `hook_cli`. Technology: Node.js, Bash. Status: PROPOSED.
 
-States: no_goal, goal_set, injected.
+States: no_goal, goal_set, injected, archived.
 
 ## Responsibilities
 

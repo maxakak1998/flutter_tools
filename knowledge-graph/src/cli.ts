@@ -32,7 +32,18 @@ import { currentIssueFromRows, type StateGetContextResult } from './tools/state-
 import {
   readGoal,
   writeGoal,
-  deleteGoal,
+  archiveGoal,
+  goalSetCallLine,
+  goalMismatchLine,
+  readBeadsFromSync,
+  endGoalIfBeadGone,
+  takeLastEnding,
+  readBeadCheck,
+  writeBeadCheck,
+  beadCheckDue,
+  beadCheckIntervalMs,
+  originForCliSet,
+  GOAL_NOT_CHANGED_LINE,
   listGoalSessions,
   formatGoalBlock,
   goalHash,
@@ -207,7 +218,7 @@ COMMANDS
   import-memory-bank <path>   Import a flat-file memory-bank (decisionLog.md) into KG decisions
   prime [--full]     Output skill context for hook injection (SessionStart); --full or KG_PRIME_FULL=1 = full guide
   context            Auto-query KG with user prompt (UserPromptSubmit hook)
-  goal <subcommand>  Per-session north star: set|get|clear|list (bind/pre-edit are hooks)
+  goal <subcommand>  Per-session north star: set|get|clear|list (bind/pre-edit/on-close/on-anchor are hooks)
   session <subcommand>  Machine-wide session dictionary: list|show|set|repair (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
   logs               View recent daemon logs (last 100 entries)
   reset-db           Delete the database (all chunks, edges, embeddings)
@@ -419,6 +430,8 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     'kg-collect-plan-findings.sh',
     'kg-clear-plan-reviewed-after-exit.sh',
     'kg-lib.sh',
+    'kg-nudge-plan-capture.sh',
+    'kg-nudge-subagent-learning.sh',
   ];
   const foundHooks = expectedHooks.filter((h) => existsSync(join(hooksDir, h)));
   if (foundHooks.length === expectedHooks.length) {
@@ -509,6 +522,14 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
         { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_set', command: 'kg goal bind' },
+        // W1 (workflow-tools spec 4.3): goal lifecycle hooks and the visible nudges
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_clear', command: 'kg goal bind' },
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__issue_close', command: 'kg goal on-close' },
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__state_set_context', command: 'kg goal on-anchor' },
+        { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-nudge-plan-capture.sh' },
+        { event: 'PostToolUse', matcher: 'Agent', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+        { event: 'PostToolUse', matcher: 'Task', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+        { event: 'SubagentStop', matcher: '', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg session audit' },
       ];
       // Match by suffix so a command resolves whether it is bare
@@ -532,6 +553,17 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         checks.push({ name: 'Gate hooks', status: 'warn', detail: `${registeredGateHooks.length}/${expectedGateHooks.length} — missing: ${missing.join(', ')}. Run: kg setup-hooks` });
       }
     } catch { /* ignore parse errors — already caught in 6b */ }
+  }
+
+  // 6c-bis. Nudges must reach the model (workflow-tools spec F1): stderr of an exit-0 hook is
+  // never shown to Claude, only hookSpecificOutput.additionalContext is.
+  const nudgeScripts = ['kg-nudge-plan-capture.sh', 'kg-nudge-subagent-learning.sh'];
+  const installedNudges = nudgeScripts.filter((n) => existsSync(join(hooksDir, n)));
+  const invisible = installedNudges.filter((n) => !readFileSync(join(hooksDir, n), 'utf-8').includes('additionalContext'));
+  if (invisible.length > 0) {
+    checks.push({ name: 'Nudges', status: 'warn', detail: `nudge invisible: ${invisible.join(', ')} (stderr only) — run: kg setup-hooks` });
+  } else if (installedNudges.length > 0) {
+    checks.push({ name: 'Nudges', status: 'ok', detail: `reach the model (additionalContext): ${installedNudges.length}/${nudgeScripts.length}` });
   }
 
   // 6d. KG usage skills (existence + staleness via content comparison)
@@ -1746,29 +1778,14 @@ async function runPrime(): Promise<void> {
       // an old session, so chaining it would make the throwaway session its root.
       if (prev && source === 'clear') {
         fillSession(prev, {}); // make sure the chain target exists (no dangling link)
-        fillSession(sessionId, { continues_id: rootOf(prev) }); // the ROOT, so chains stay one hop deep
+        // WT-1: a teammate's (parent_id) /clear successor stays a teammate: parent_id, not
+        // continues_id, or it would count as a root and could change the lead's goal.
+        if (readSession(prev)?.parent_id) fillSession(sessionId, { parent_id: rootOf(prev) });
+        else fillSession(sessionId, { continues_id: rootOf(prev) }); // the ROOT, so chains stay one hop deep
       }
     } catch (e) {
       log('session-dictionary: prime registration failed (non-fatal):', e);
     }
-  }
-
-  // Per-session GOAL (anti-drift north star). Goals are keyed by the ROOT session and
-  // /clear chains the new id to the old one (continues_id), so the goal survives /clear
-  // and is re-injected here — the root's goal is shared by its teammates too, so a
-  // /clear by any member must NOT delete it. An unchained /clear resolves to a fresh
-  // root that simply has no goal yet. Use `kg goal clear` to drop a goal explicitly.
-  const goalRecord: GoalRecord | null =
-    project && sessionId ? readGoal(project.kgDir, rootOf(sessionId)) : null;
-  let goalText = '';
-  if (goalRecord) {
-    // Session handle appended so Claude can do an explicit read if ever needed.
-    const block = formatGoalBlock(goalRecord);
-    goalText = `${block}\n\n(Session: ${sessionId})`;
-    // Ledger: the next `kg context` prompt need not repeat what was just injected.
-    if (project) writeInjection(project.kgDir, sessionId, goalHash(block), lastContextTokens(transcriptPath));
-  } else if (sessionId && source !== 'clear') {
-    goalText = `(Session: ${sessionId} — no goal set; if this session has a clear objective, propose it and call goal_set after the user confirms)`;
   }
 
   // Session-aware header — prescriptive checklists matching beads style
@@ -1825,7 +1842,40 @@ If working on domain tasks:
     wantsBriefing ? fetchDaemonOrphanCount(project!, sessionId) : Promise.resolve(''),
     project && sessionId ? fetchDaemonCurrentIssue(project, sessionId) : Promise.resolve(null),
   ]);
-  const refsText = anchorRef ? refsPrimeLine(anchorRef) : '';
+  // Per-session GOAL (anti-drift north star), keyed by the ROOT session. /clear chains the new id
+  // to the old one (continues_id), so the goal survives /clear and is re-injected here; it ends
+  // only by goal_clear / `kg goal clear`, its bead's close, or a new goal_set. W1 (workflow-tools
+  // spec 5.2, 5.5, 7): end a goal whose bead is closed or gone in the sync folder (no daemon),
+  // say the last ending once, print the ready goal_set call when anchored without a goal, the
+  // mismatch line when the anchor names another bead, and the Refs line only for an open bead.
+  const root = sessionId ? rootOf(sessionId) : '';
+  let goalRecord: GoalRecord | null = project && sessionId ? readGoal(project.kgDir, root) : null;
+  const beadRefs = [goalRecord?.issue_ref, anchorRef].filter((r): r is string => !!r);
+  const beads = project && beadRefs.length > 0 ? readBeadsFromSync(project.kgDir, beadRefs) : null;
+  if (project && goalRecord?.issue_ref) {
+    writeBeadCheck(project.kgDir, root, Date.now());
+    if (endGoalIfBeadGone(project.kgDir, root, goalRecord, beads)) goalRecord = null;
+  }
+  const lastEnded = project && sessionId ? takeLastEnding(project.kgDir, root) : null;
+  // beads === null: the sync folder could not be read, status unknown -> keep the old behaviour.
+  const anchorBead = anchorRef && beads ? beads.get(anchorRef) : undefined;
+  const anchorOpen = !!anchorRef && (beads === null || (!!anchorBead && anchorBead.status !== 'closed'));
+  let goalText = '';
+  if (goalRecord) {
+    goalText = `${formatGoalBlock(goalRecord, { now: Date.now() })}\n\n(Session: ${sessionId})`;
+    if (anchorOpen && goalRecord.issue_ref && goalRecord.issue_ref !== anchorRef) {
+      goalText += `\n\n${goalMismatchLine(goalRecord.issue_ref, anchorRef!, 'prime')}`;
+    }
+    // Ledger: hash the block WITHOUT the age, exactly what `kg context` hashes, so the first
+    // prompt after prime does not repeat the goal.
+    if (project) writeInjection(project.kgDir, sessionId, goalHash(formatGoalBlock(goalRecord)), lastContextTokens(transcriptPath));
+  } else if (sessionId && source !== 'clear') {
+    goalText = anchorOpen
+      ? `${goalSetCallLine(anchorRef!, anchorBead?.title)}\n\n(Session: ${sessionId})`
+      : `(Session: ${sessionId} — no goal set; if this session has a clear objective, set it: goal_set {goal, done_criteria})`;
+  }
+  if (lastEnded) goalText = [`Last goal ended: ${lastEnded.end_reason}`, goalText].filter(Boolean).join('\n\n');
+  const refsText = anchorOpen ? refsPrimeLine(anchorRef!) : '';
 
   // Build skill content (short by default; --full / KG_PRIME_FULL=1 = full guide)
   const full = rawArgs.includes('--full') || process.env.KG_PRIME_FULL === '1';
@@ -2058,13 +2108,34 @@ function rootOf(sessionId: string): string {
   }
 }
 
+/**
+ * WT-1: a hook input that carries agent_id (an in-process subagent: its hooks carry the
+ * PARENT's session_id) or a session whose dictionary record has parent_id (a pane teammate)
+ * is not the root, and never changes the root's goal. A /clear successor (continues_id) is
+ * the root's own continuation, so it IS allowed.
+ */
+function isNonRootCaller(sessionId: string, agentId?: unknown): boolean {
+  if (typeof agentId === 'string' && agentId) return true;
+  try {
+    return !!readSession(sessionId)?.parent_id;
+  } catch {
+    return false;
+  }
+}
+
+/** A hook answer the model sees (stderr of an exit-0 hook is invisible to it). */
+function emitHookContext(hookEventName: string, additionalContext: string): void {
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } }));
+}
+
 // ============================================================
 // Goal command (per-session anti-drift north star)
 //   kg goal bind      — PostToolUse(goal_set) hook: write goals/<session>.json
 //   kg goal pre-edit  — PreToolUse(Edit/Write) hook: inject goal + anti-drift
 //   kg goal set --session <s> [--done <d>] [--non-goals <n>] <goal text...>
 //   kg goal get --session <s>
-//   kg goal clear --session <s>
+//   kg goal clear --session <s> [--reason <text>]   (archives)
+//   kg goal on-close / on-anchor — PostToolUse(issue_close / state_set_context) hooks (W1)
 //   kg goal list
 // ============================================================
 
@@ -2092,20 +2163,22 @@ function isExemptEditPath(filePath: string): boolean {
   return false;
 }
 
-function parseGoalFlags(args: string[]): { session?: string; done?: string; nonGoals?: string; rest: string[] } {
+function parseGoalFlags(args: string[]): { session?: string; done?: string; nonGoals?: string; reason?: string; rest: string[] } {
   let session: string | undefined;
   let done: string | undefined;
   let nonGoals: string | undefined;
+  let reason: string | undefined;
   const rest: string[] = [];
   for (let i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--session': session = args[++i]; break;
       case '--done': done = args[++i]; break;
       case '--non-goals': nonGoals = args[++i]; break;
+      case '--reason': reason = args[++i]; break;
       default: rest.push(args[i]); break;
     }
   }
-  return { session, done, nonGoals, rest };
+  return { session, done, nonGoals, reason, rest };
 }
 
 async function runGoal(): Promise<void> {
@@ -2116,19 +2189,29 @@ async function runGoal(): Promise<void> {
 
   // --- Hook subcommands: must NEVER break the tool flow → always exit 0. ---
   if (sub === 'bind') {
+    // PostToolUse on goal_set AND goal_clear (spec 5.6). Root only (WT-1); origin always agent (WT-2).
     try {
       const hook = await readHookStdin();
       const sessionId: string = hook.session_id || '';
       requireHookSession(sessionId, 'goal bind');
       const ti = hook.tool_input || {};
-      if (sessionId && ti.goal) {
+      const isClear = String(hook.tool_name || '').endsWith('__goal_clear');
+      if (sessionId && (isClear || ti.goal)) {
         const project = discoverProject(cliStartDir());
         if (project) {
-          writeGoal(project.kgDir, rootOf(sessionId), {
-            goal: ti.goal,
-            done_criteria: ti.done_criteria,
-            non_goals: ti.non_goals,
-          });
+          if (isNonRootCaller(sessionId, hook.agent_id)) {
+            emitHookContext('PostToolUse', GOAL_NOT_CHANGED_LINE);
+          } else if (isClear) {
+            archiveGoal(project.kgDir, rootOf(sessionId), String(ti.reason || '').trim() || 'cleared');
+          } else {
+            // Any origin in tool_input is ignored: the MCP path always writes `agent`.
+            writeGoal(project.kgDir, rootOf(sessionId), {
+              goal: ti.goal,
+              done_criteria: ti.done_criteria,
+              non_goals: ti.non_goals,
+              issue_ref: ti.issue_ref,
+            }, { kind: 'agent' });
+          }
         }
       }
     } catch { /* never break the tool */ }
@@ -2144,17 +2227,63 @@ async function runGoal(): Promise<void> {
       const filePath: string = (hook.tool_input && hook.tool_input.file_path) || '';
       if (sessionId && !isExemptEditPath(filePath)) {
         const project = discoverProject(cliStartDir());
-        const goal = project ? readGoal(project.kgDir, rootOf(sessionId)) : null;
-        if (goal) {
-          console.log(JSON.stringify({
-            hookSpecificOutput: {
-              hookEventName: 'PreToolUse',
-              additionalContext: formatGoalBlock(goal, { antiDrift: true }),
-            },
-          }));
+        const root = rootOf(sessionId);
+        let goal = project ? readGoal(project.kgDir, root) : null;
+        let text = '';
+        // WT-6: re-check the goal's bead in the sync folder (local read, no daemon) at most once
+        // per KG_GOAL_BEAD_CHECK_MS (10 minutes); a closed or absent bead ends the goal here.
+        const now = Date.now();
+        if (project && goal?.issue_ref && beadCheckDue(readBeadCheck(project.kgDir, root), now, beadCheckIntervalMs())) {
+          writeBeadCheck(project.kgDir, root, now);
+          const ended = endGoalIfBeadGone(project.kgDir, root, goal);
+          if (ended) { text = ended.line; goal = null; }
         }
+        if (goal) text = formatGoalBlock(goal, { antiDrift: true, now });
+        if (text) emitHookContext('PreToolUse', text);
       }
     } catch { /* never break the edit */ }
+    process.exit(0);
+    return;
+  }
+
+  // --- W1 goal lifecycle hooks (spec 5.2, 5.3). They act only on an `ok: true` envelope
+  //     (WT-5) and always exit 0. on-close: PostToolUse issue_close; on-anchor: PostToolUse
+  //     state_set_context. ---
+  if (sub === 'on-close' || sub === 'on-anchor') {
+    try {
+      const hook = await readHookStdin();
+      const sessionId: string = hook.session_id || '';
+      requireHookSession(sessionId, `goal ${sub}`);
+      const env = readEnvelope(hook.tool_response);
+      const project = env?.ok === true ? discoverProject(cliStartDir()) : null;
+      if (project && env) {
+        const ti = hook.tool_input || {};
+        const root = rootOf(sessionId);
+        const goal = readGoal(project.kgDir, root);
+        if (sub === 'on-close') {
+          const ref = String(ti.issue_ref || '').trim();
+          if (goal && ref && goal.issue_ref === ref) {
+            // mech 1: the close of ITS bead ends the goal, whoever closed it (a closed bead is a fact).
+            archiveGoal(project.kgDir, root, `bead ${ref} closed`);
+            emitHookContext('PostToolUse', `Goal ended: ${ref} closed. Anchor the next bead to get its goal_set call, or leave none.`);
+          } else if (goal && !goal.issue_ref && env.data?.anchor_cleared === true) {
+            emitHookContext('PostToolUse', `The anchored bead closed. If the goal "${goal.goal}" is done: goal_clear {reason: "done"}`);
+          }
+        } else {
+          const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
+          // A cleared or absent anchor changes nothing; a subagent's or teammate's anchor never
+          // touches the goal and gets no goal line (WT-1).
+          if (ref && !isNonRootCaller(sessionId, hook.agent_id)) {
+            if (!goal) {
+              const bead = readBeadsFromSync(project.kgDir, [ref])?.get(ref);
+              if (!bead || bead.status !== 'closed') emitHookContext('PostToolUse', goalSetCallLine(ref, bead?.title));
+            } else if (goal.issue_ref && goal.issue_ref !== ref) {
+              emitHookContext('PostToolUse', goalMismatchLine(goal.issue_ref, ref));
+            }
+          }
+        }
+      }
+    } catch { /* never break the tool */ }
     process.exit(0);
     return;
   }
@@ -2166,14 +2295,17 @@ async function runGoal(): Promise<void> {
     process.exit(1);
     return;
   }
-  const { session, done, nonGoals, rest } = parseGoalFlags(after.slice(1));
+  const { session, done, nonGoals, reason, rest } = parseGoalFlags(after.slice(1));
 
   switch (sub) {
     case 'set': {
       const sid = requireCliSession(session);
+      if (isNonRootCaller(sid)) { console.error(GOAL_NOT_CHANGED_LINE); process.exit(1); return; }
       const goalText = rest.join(' ').trim();
       if (!goalText) { console.error('Error: goal text is required'); process.exit(1); return; }
-      const record = writeGoal(project.kgDir, rootOf(sid), { goal: goalText, done_criteria: done, non_goals: nonGoals });
+      // WT-2: `manual` only when a person typed this (stdin is a terminal); an agent's Bash call writes `agent`.
+      const record = writeGoal(project.kgDir, rootOf(sid), { goal: goalText, done_criteria: done, non_goals: nonGoals },
+        originForCliSet(process.stdin.isTTY));
       console.log(`Goal set for session ${record.session_id}:`);
       console.log(formatGoalBlock(record));
       break;
@@ -2187,8 +2319,9 @@ async function runGoal(): Promise<void> {
     }
     case 'clear': {
       const sid = requireCliSession(session);
-      const removed = deleteGoal(project.kgDir, rootOf(sid));
-      console.log(removed ? `Cleared goal for session ${sid}.` : `No goal to clear for session ${sid}.`);
+      if (isNonRootCaller(sid)) { console.error(GOAL_NOT_CHANGED_LINE); process.exit(1); return; }
+      const ended = archiveGoal(project.kgDir, rootOf(sid), reason?.trim() || 'cleared by kg goal clear');
+      console.log(ended ? `Archived goal for session ${sid} (${ended.end_reason}).` : `No goal to clear for session ${sid}.`);
       break;
     }
     case 'list': {
@@ -2201,7 +2334,7 @@ async function runGoal(): Promise<void> {
       break;
     }
     default:
-      console.error('Usage: kg goal <set|get|clear|list|bind|pre-edit> [options]');
+      console.error('Usage: kg goal <set|get|clear|list|bind|pre-edit|on-close|on-anchor> [options]');
       process.exit(1);
   }
 }
@@ -2229,7 +2362,17 @@ function extractText(resp: unknown): string {
   return '';
 }
 
-const REF_KEYS = ['id', 'issue_ref', 'ref', 'chunk_id', 'source_id', 'target_id', 'supersedes_id', 'current_issue', 'duplicate_of'];
+/** The KG `{ok, data}` envelope inside an MCP tool_response, or null when it does not parse (WT-5). */
+function readEnvelope(resp: unknown): { ok: boolean; data?: any } | null {
+  try {
+    const env = JSON.parse(extractText(resp));
+    return env && typeof env === 'object' && typeof env.ok === 'boolean' ? env : null;
+  } catch {
+    return null;
+  }
+}
+
+const REF_KEYS =['id', 'issue_ref', 'ref', 'chunk_id', 'source_id', 'target_id', 'supersedes_id', 'current_issue', 'duplicate_of'];
 
 function collectRefs(...sources: unknown[]): string[] {
   const out = new Set<string>();

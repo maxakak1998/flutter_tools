@@ -38,7 +38,7 @@ diagrams:
   - dir: state/01-lifecycle
     title: "lifecycle"
     shows: []
-    source_sha256: b81f2d1ca56618e6659d7c16f0a94bacf4f1b98067543d50355e66696f7358f7
+    source_sha256: 47cbdc460e1926861b6203af3658face84fb6c4fd754a268ca80513501850b79
   - dir: flow/01-main-path
     title: "main path"
     shows: []
@@ -49,4 +49,4 @@ diagrams:
     entities:
       - {id: hook_request, from: "examples/hook_request.schema.yaml#hook_request"}
       - {id: goal, from: "examples/hook_request.schema.yaml#goal"}
-    source_sha256: 017221365d56252ca7e1bb69c5f30793927709b02d8c4c95b5e79dffa737a9bb
+    source_sha256: 43cea95e8d66637b16b28a0ab55d2f3b366b430d0d4444feb0d1de2a457a447e

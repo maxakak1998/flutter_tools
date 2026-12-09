@@ -774,3 +774,16 @@ CLI (per project)
 | `kg-subagent-learning.sh` | SubagentStop | Nhắc subagent capture domain discoveries trước khi dừng | Medium |
 | `kg-subagent-inject.sh` | SubagentStart | Inject generic KG discipline + recent parent domains cho subagent | Medium |
 | `kg-post-compact-context.sh` | PostCompact | Snapshot recent domains/chunks trước compaction | Medium |
+
+---
+
+## Workflow tools W1: visible nudges and the goal lifecycle (English addendum)
+
+Workflow-tools W1 (plan `docs/superpowers/plans/2026-12-09-workflow-tools-w1.md`) changed these hooks. The Vietnamese sections above describe the original design; where they differ, this addendum wins.
+
+- **Nudges reach the model.** stderr of an exit-0 hook is never shown to Claude. The two nudges (`kg-nudge-plan-capture.sh` on `ExitPlanMode`, `kg-nudge-subagent-learning.sh`) now print `hookSpecificOutput.additionalContext` JSON with ready calls (`state_save_plan {source_path}`, `decision_record`, `state_task_upsert` outside a PR packet, `goal_set`, `life_store`). `kg doctor` warns `nudge invisible: <script>` when an installed nudge has no `additionalContext`.
+- **Subagent nudge, two deliveries.** On PostToolUse `Agent` / `Task` it speaks to the lead only when the launch completed (`async_launched` stays silent); on `SubagentStop` it speaks to the subagent once (`stop_hook_active` stops a second delivery).
+- **Stop guard.** The Stop hook stays on stderr (silent to the model); it honours the hook input `stop_hook_active` and its texts name `state_set_context {focus, next_step}`.
+- **Consult marker on success only.** The Bash PostToolUse hook sets the consult marker after a `kg list` / `kg query` only when `tool_response.stdout` holds one of the CLI's own success lines, not from the command text.
+- **Goal hooks.** `kg goal bind` (PostToolUse `goal_set` and `goal_clear`) is root only: input with `agent_id`, or a session whose dictionary record has `parent_id`, gets "Goal not changed: the session goal belongs to the lead session; ..." as `additionalContext` and changes nothing. `kg goal on-close` (PostToolUse `issue_close`) archives the goal whose `issue_ref` is the closed bead; `kg goal on-anchor` (PostToolUse `state_set_context`) prints the ready `goal_set` call when a bead is anchored with no goal, or a mismatch line when the goal belongs to another bead. Both act only on an `ok: true` envelope and always exit 0.
+- **Pre-edit re-check.** `kg goal pre-edit` re-reads the goal's bead from `sync/chunks` at most once per 10 minutes (`KG_GOAL_BEAD_CHECK_MS`) and archives a goal whose bead is closed or gone.

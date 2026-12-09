@@ -34,7 +34,7 @@ import { handleExport } from './tools/export.js';
 import { handleIngest } from './tools/ingest.js';
 import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
-import { handleGoalSet } from './tools/goal.js';
+import { handleGoalSet, handleGoalClear } from './tools/goal.js';
 import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, autoLinkToIssue } from './tools/issue.js';
 import { getCurrentIssue } from './tools/state-context.js';
 import { handleAttachmentAdd, handleAttachmentList, handleAttachmentRemove, handleAttachmentGc } from './tools/attachment.js';
@@ -651,6 +651,14 @@ async function daemonMain(): Promise<void> {
           const lsResult = await handleLifeStore(storage, embedder, linker, config, params.content, params.metadata, onStep);
           scheduleCacheRegen();
           onStep('complete', `Stored ${lsResult.id} (score ${lsResult.score})`, { duration_ms: Math.round(performance.now() - t0), id: lsResult.id });
+          // W1 (workflow-tools spec 7, WT-10): a learning made while anchored joins the bead, like
+          // decision_record. Life chunks are operational (never synced), so the edge stays local
+          // and no edge refresh is queued.
+          if (!lsResult.duplicate_of) {
+            const lsAnchor = await getCurrentIssue(storage, params.session_id ?? '', projectId ?? '');
+            const lsLinkedIssueId = await autoLinkToIssue(storage, lsResult.id, lsAnchor);
+            lsResult.anchored_issue = lsLinkedIssueId ? lsAnchor : null;
+          }
           result = lsResult;
           break;
         }
@@ -720,7 +728,13 @@ async function daemonMain(): Promise<void> {
             goal: params.goal,
             done_criteria: params.done_criteria,
             non_goals: params.non_goals,
+            issue_ref: params.issue_ref,
           });
+          break;
+        }
+        // goal_clear (spec 5.6): validate-and-echo; the `kg goal bind` hook archives the goal.
+        case 'goal_clear': {
+          result = handleGoalClear({ reason: params.reason });
           break;
         }
 
@@ -785,6 +799,7 @@ async function daemonMain(): Promise<void> {
           // Clear the session anchor if it pointed at the issue we just closed, so
           // later captures don't silently attach to a finished issue (blind-spot #6).
           // An empty current_issue marker clears the anchor (state-context.ts:59-60).
+          let anchorCleared = false;
           if (!closeResult.already_closed) {
             const curAnchor = await getCurrentIssue(storage, params.session_id ?? '', projectId ?? '');
             if (curAnchor === params.issue_ref) {
@@ -795,9 +810,25 @@ async function daemonMain(): Promise<void> {
                 '', // empty current_issue → clears the anchor
               );
               invalidateProjection(projectId ?? '');
+              anchorCleared = true;
             }
           }
-          result = closeResult;
+          // W1 (workflow-tools spec 5.3, 7): `anchor_cleared` tells the kg goal on-close hook the
+          // anchor went with the bead; `next_step` names each linked rule/fact/workflow (domain
+          // knowledge, not life chunks) with its ready confirm call.
+          let closeNextStep: string | undefined;
+          if (closed && !closeResult.already_closed) {
+            const held = (await storage.getRelatedChunks(closed.id, 1)).filter((n) =>
+              n.id !== closed.id && n.layer !== 'operational' && ['rule', 'fact', 'workflow'].includes(n.category));
+            if (held.length > 0) {
+              const ref = params.issue_ref;
+              closeNextStep =
+                `Closed ${ref}. Confirm each linked rule that held in this work (skip any that did not):\n` +
+                held.slice(0, 10).map((c) => `knowledge_validate {id: "${c.id}", action: "confirm", evidence: "held in ${ref}"} -- ${c.summary}`).join('\n') +
+                (held.length > 10 ? `\n(+${held.length - 10} more: issue_show ${ref})` : '');
+            }
+          }
+          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}) };
           break;
         }
 

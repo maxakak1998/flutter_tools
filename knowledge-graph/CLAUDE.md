@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-A **domain knowledge** graph MCP server for Claude Code. Stores **business logic, domain rules, and workflow rationale** as atomic nodes with semantic embeddings (Ollama/bge-m3) in a graph database. This is NOT a code index — it captures the "why" behind code (business constraints, domain decisions, cross-feature relationships) that Claude infers by reasoning across code, docs, and user context. Supports two storage backends: **KuzuDB** (default) and **SurrealDB** (embedded mode). Features confidence scoring, lifecycle management, temporal decay, validation/refutation, and proactive surfacing. It also runs a **session-state subsystem** (volatile working memory: context, plans, tasks, checkpoints), a **kg beads issue tracker** (bugs/tickets as first-class graph nodes that replace the external `beads` tool), and a **per-session goal** (an anti-drift "north star", file-backed and auto-injected) alongside the durable knowledge graph. and a **machine-wide session dictionary** (root-session attribution) alongside the durable knowledge graph. Exposes 44 tools via JSON-RPC.
+A **domain knowledge** graph MCP server for Claude Code. Stores **business logic, domain rules, and workflow rationale** as atomic nodes with semantic embeddings (Ollama/bge-m3) in a graph database. This is NOT a code index — it captures the "why" behind code (business constraints, domain decisions, cross-feature relationships) that Claude infers by reasoning across code, docs, and user context. Supports two storage backends: **KuzuDB** (default) and **SurrealDB** (embedded mode). Features confidence scoring, lifecycle management, temporal decay, validation/refutation, and proactive surfacing. It also runs a **session-state subsystem** (volatile working memory: context, plans, tasks, checkpoints), a **kg beads issue tracker** (bugs/tickets as first-class graph nodes that replace the external `beads` tool), and a **per-session goal** (an anti-drift "north star", file-backed and auto-injected) alongside the durable knowledge graph. and a **machine-wide session dictionary** (root-session attribution) alongside the durable knowledge graph. Exposes 45 tools via JSON-RPC.
 
 ### Content Boundary: Domain Knowledge vs Code Knowledge
 
@@ -73,12 +73,19 @@ npx tsx scripts/sync-dataloss-test.ts
 # hook scripts (setup-hooks.sh into a temp project; rotation + turn_stop). Needs jq.
 npx tsx scripts/activity-log-test.ts
 
-# Goal test — per-session anti-drift north star. Part A pure (goal-store);
-# Part B spawns built dist/ goal hooks + injectors (no daemon). Run `npm run build` first.
+# Goal test — per-session anti-drift north star. Part A pure; Part B/W against dist/
+# (bind/set/clear/on-close/on-anchor/pre-edit/prime, no daemon); Part C temp daemon + fake Ollama
+# (prime with an anchor). Run `npm run build` first.
 npx tsx scripts/goal-test.ts
 
+# W1 hooks: nudges reach the model (additionalContext), subagent nudge completed vs async_launched,
+# SubagentStop once, Stop guard, consult marker on success, registrations once, removal, doctor
+# (needs npm run build). bash + jq, temp project.
+npx tsx scripts/workflow-hooks-test.ts
+
 # Links L1 anchor edge — autoLinkToIssue writes a manual (synced, relink-proof) edge; backfill dry-run
-# selection + guards. Source, temp KuzuDB, no Ollama.
+# selection + guards. Source, temp KuzuDB, no Ollama; case 9 uses a temp dist daemon +
+# scripts/fake-ollama.ts (needs npm run build).
 npx tsx scripts/links-anchor-test.ts
 
 # Links L1 prime Refs line — Part A pure; Part B temp daemon + `kg prime`. Run `npm run build` first.
@@ -106,10 +113,10 @@ npx tsx scripts/project-root-test.ts
 | `doctor` | Check dependencies (Ollama, DB, Node, daemon, port) |
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall` | Remove installed files, config, and MCP registration |
-| `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). Default injects a short rules block (~1K chars total); `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K). Also prints `Commits on this branch end with: Refs: <ref>` when the session has a `current_issue` |
+| `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). Default injects a short rules block (~1K chars total); `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K). Also prints `Commits on this branch end with: Refs: <ref>` when the session has a `current_issue`; with an anchor and no goal it prints the ready goal_set call, with a goal for another bead the mismatch line, and the Refs line only while the anchored bead is open (sync folder) |
 | `context` | Auto-query KG with user prompt (UserPromptSubmit hook); also re-injects the session goal when needed (first prompt, goal changed, context shrank or grew >= `KG_GOAL_REFRESH_TOKENS`=100k; `KG_GOAL_EVERY_TURN=1` = every prompt) |
 | `session` | Machine-wide session dictionary: `list [--all]`/`show <id>`/`set <id> key=value...` (manual) + `audit` (PostToolUse hook) |
-| `goal` | Per-session north star: `set`/`get`/`clear`/`list` (manual) + `bind`/`pre-edit` (hooks) |
+| `goal` | Per-session north star: `set`/`get`/`clear`/`list` (manual) + `bind`/`pre-edit`/`on-close`/`on-anchor` (hooks); `clear` archives |
 | `setup-hooks` | Install KG enforcement hooks into current project (requires `jq`) |
 | `remove-hooks` | Remove KG enforcement hooks from current project (requires `jq`) |
 | `import-memory-bank <path>` | Import a flat-file memory-bank (`decisionLog.md`) into the KG as `decision` chunks |
@@ -285,10 +292,13 @@ Alongside the durable graph, session-state, and attachments, the daemon+CLI supp
 
 - **Storage** — a flat JSON file at `<kgDir>/state/goals/<session_id>.json` (`goal-store.ts`). Under the already-gitignored `state/` dir, so it is volatile and per-machine (like session-state). Chosen over a DB row because the per-prompt injection path (`kg context`) must be a fast local read with no daemon dependency.
 - **Keyed by the ROOT session id** (see [Session Dictionary](#session-dictionary)). The hook `session_id` and the MCP process agree because the MCP process inherits `CLAUDE_CODE_SESSION_ID` (verified, CC 2.1.311 — an earlier revision of this doc wrongly said no env var exists). Hooks resolve their `session_id` to its root via the dictionary (`rootOf`), so a subagent/teammate/`/clear` successor shares the root's goal. Two unrelated sessions keep isolated goals. `/clear` does NOT drop the goal: the successor chains to the same root, and the root's goal is shared with teammates, so `kg prime source=clear` re-injects it. Drop a goal explicitly with `kg goal clear`.
-- **Set = tool + hook bridge** — Claude calls `goal_set` (validate-and-echo only); the `kg goal bind` **PostToolUse** hook, which receives `session_id` + `tool_input` on stdin, does the authoritative write keyed by the CC session id. This bridges the "a tool can't know its session" gap. Set only after the user confirms a proposed goal (a wrong goal kept in context amplifies drift).
+- **Set = tool + hook bridge** — Claude calls `goal_set` (validate-and-echo only); the `kg goal bind` **PostToolUse** hook, which receives `session_id` + `tool_input` on stdin, does the authoritative write keyed by the CC session id. This bridges the "a tool can't know its session" gap. A goal records its origin, and no origin is written from an agent's claim about a person: `agent` (every `goal_set`; every injection shows "Source: set by agent, unverified (goal_set)"), `manual` (`kg goal set` typed at a terminal: stdin is a TTY; without one it writes `agent`), `epic` (written only by the harness from an approved Epic, W3). Anchoring a bead (`state_set_context {current_issue}`) with no goal prints the ready call `goal_set {goal: "<title> (<ref>)", issue_ref: "<ref>"}` (hook `kg goal on-anchor`), and the agent makes it without asking.
+- **Root only** — only the root session sets, replaces or clears its goal. A hook input with `agent_id` (an in-process subagent, whose hooks carry the lead's `session_id`) or a session whose dictionary record has `parent_id` (a pane teammate) is refused by `kg goal bind` with the visible line "Goal not changed: the session goal belongs to the lead session; ask the lead to call goal_set or goal_clear."; its anchor changes no goal. Re-anchoring onto another bead never ends a goal: it prints a mismatch line.
+- **Ends** — a goal ends only by `goal_clear {reason}` / `kg goal clear [--reason]` from the root, by the close of ITS bead (`issue_ref`; hook `kg goal on-close`, acting only on an `ok: true` envelope), or by a new `goal_set` from the root. It is archived, never deleted: `state/goals/.archive/<root>-<time>.json` with `ended_at` and `end_reason`; `kg prime` says `Last goal ended: <reason>` once.
+- **Stale checks** — `kg goal pre-edit` re-reads the goal's bead from `sync/chunks` (local, no daemon) at most once per 10 minutes (`KG_GOAL_BEAD_CHECK_MS`, timestamp in `state/goals/.checked/<root>.json`) and `kg prime` on every start; a closed or absent bead archives the goal (`bead <ref> closed` / `not found`). An unreadable sync folder means "unknown": the goal stays.
 - **Get = PUSH, not PULL** — there is deliberately NO `goal_get` MCP tool (it would hit the same session-id gap). The goal is injected: **at session start** by `kg prime`, **mid-session** by `kg context` only when its injection ledger says so (`<kgDir>/state/goals/.injected/<session_id>.json`, keyed by the session's own id: first prompt, goal hash changed, context shrank, or context grew >= `KG_GOAL_REFRESH_TOKENS` (default 100k) since the last injection; fail-open when the transcript size is unreadable; `KG_GOAL_EVERY_TURN=1` restores every prompt — re-injecting an unchanged goal every prompt once put 130 identical copies into one session), **before every file edit** by the `kg goal pre-edit` PreToolUse hook with an anti-drift reminder (a sibling of the consult gate), and **after compaction** by `kg prime` (`source=compact`). For a rare explicit read, `kg prime` also emits a `Session: <id>` handle so Claude can `kg goal get --session <id>`.
-- **Refresh after planning** — the existing `ExitPlanMode` PostToolUse nudge (`kg-nudge-plan-capture.sh`) also reminds you to refresh `done_criteria`/`non_goals` via `goal_set` once a plan crystallizes them (done-criteria change the most after a plan is finalized). This is one line in an existing nudge — no dedicated hook.
-- **Optional** — a session may have no goal; every injector is silent when no goal file exists. The AI decides whether to set one.
+- **Refresh after planning** — the `ExitPlanMode` PostToolUse nudge (`kg-nudge-plan-capture.sh`) returns `additionalContext` (the model sees it) with the ready calls `state_save_plan {source_path}`, `decision_record`, `state_task_upsert` (outside a PR packet) and `goal_set` to refresh done criteria.
+- **Optional** — a session may have no goal; every injector is silent when no goal file exists. The AI decides whether to set one. The source line's age (`set 3 days ago`) is shown at prime and pre-edit only; `kg context` hashes the block without it.
 
 ### Session Dictionary
 
@@ -495,7 +505,7 @@ Before storing, the system checks for semantic duplicates:
 
 When a duplicate is detected (similarity >= 0.88), the store returns the existing chunk ID with `duplicate_of`, `similarity`, `existing_content`, `existing_summary`, and `action_hint` fields. No new chunk is created. The hint suggests using `knowledge_evolve` to merge new information into the existing chunk.
 
-## Tools (32 total)
+## Tools (45 total)
 
 ### Domain-Knowledge Tools
 
@@ -517,7 +527,7 @@ When a duplicate is detected (similarity >= 0.88), the store returns the existin
 
 | Tool | Purpose |
 |------|---------|
-| `life_store` | Store an operational learning (coding gotcha/pattern/workaround); requires a `life:*` tag |
+| `life_store` | Store an operational learning (coding gotcha/pattern/workaround); requires a `life:*` tag; links to the anchored bead (local edge, life chunks never sync) and returns `anchored_issue`. `issue_close` returns `anchor_cleared` and, for linked rule/fact/workflow chunks, a `next_step` with ready `knowledge_validate` calls |
 | `life_feedback` | Report success/failure after applying a learning (adjusts score) |
 | `life_draft_skill` | Draft a Claude skill from high-score learnings in a domain |
 
@@ -530,13 +540,14 @@ When a duplicate is detected (similarity >= 0.88), the store returns the existin
 | `session_list` | List dictionary sessions (newest first) with computed `root_id`; `id` reads one; `include_archived`; returns `this_session`/`this_root` |
 | `session_update` | `{id, fields}` merge arbitrary fields (null deletes); cycle-creating links allowed with a `warning` |
 
-### Goal Tool
+### Goal Tools
 
 `goal_set` records THIS session's anti-drift **north star** (see [Goal Subsystem](#goal-subsystem)). It is a validate-and-echo trigger; the authoritative per-session write is done by the `kg goal bind` PostToolUse hook.
 
 | Tool | Purpose |
 |------|---------|
-| `goal_set` | Record the current session's short goal (+ optional `done_criteria`/`non_goals`); auto-injected at session start, periodically by `kg context`, before edits, and after compaction. Set only after the user confirms; latest call wins. |
+| `goal_set` | Set this session's goal (+ optional `done_criteria`/`non_goals`/`issue_ref`); stored as "set by agent, unverified"; ends when its bead closes or by `goal_clear`; root only. Latest call wins. |
+| `goal_clear` | End this session's goal with a reason (archived); root only; validate-and-echo, the `kg goal bind` hook archives |
 
 ### Decision & Session-State Tools
 
@@ -775,7 +786,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | Hypothesis initial confidence | 0.3 | `config.ts` |
 | Daemon idle timeout | 300s (5 min) | `project.ts` default |
 | Daemon startup timeout | 15s | `daemon-manager.ts` |
-| MCP tools exposed | 44 | `client.ts` |
+| MCP tools exposed | 45 | `client.ts` |
 | Goal size | no hard cap (only `goal` required/non-empty; keep short — re-injected at start, before edits and periodically) | `goal-store.ts` |
 | Chunk categories | 7 (`fact` `rule` `insight` `question` `workflow` `decision` `issue`) | `types.ts` |
 | Issue tools (kg beads) | 9 (`issue_create` `issue_update` `issue_close` `issue_list` `issue_ready` `issue_show` `issue_link` `issue_orphans` `issue_stale`) | `tools/issue.ts` |
@@ -856,8 +867,8 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `scripts/activity-log-test.ts` | activity.log rotation + hook `turn_stop` event tests |
 | `src/session-store.ts` | Machine-wide session dictionary (`~/.knowledge-graph/sessions/<id>.json`): read/write/fill-empty/resolveRoot/audit/teammate+continuation detection — shared by client, CLI, hooks |
 | `scripts/session-test.ts` | Session dictionary tests: Part A pure store, Part B built-CLI (set/list/show, audit hook, prime clear chaining) |
-| `src/goal-store.ts` | Per-session goal file store (read/write/delete/list/format) — shared by handler, hooks, injectors |
-| `src/tools/goal.ts` | `goal_set` handler — validate-and-echo trigger (authoritative write is the `kg goal bind` hook) |
+| `src/goal-store.ts` | Per-session goal file store (read/write/archive/list/format; origin, issue_ref, source/mismatch/goal_set lines, bead status from sync/chunks, re-check throttle) — shared by handler, hooks, injectors |
+| `src/tools/goal.ts` | `goal_set` / `goal_clear` handlers — validate-and-echo (the `kg goal bind` hook writes or archives) |
 | `src/tools/decision.ts` | Decision-record handler — durable `decision` chunk, dedup bypassed |
 | `src/tools/state-context.ts` | `state_set_context` / `state_get_context` handlers |
 | `src/tools/state-plan.ts` | `state_save_plan` / `state_get_plan` handlers (immutable versioned clones) |
@@ -876,7 +887,9 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `scripts/daemon-integration-test.ts` | Verifies daemon startup, health/connect/disconnect/shutdown against built `dist/` |
 | `scripts/build-artifact-test.ts` | Verifies `dist/` contains expected compiled outputs and copied assets |
 | `scripts/envelope-test.ts` | Verifies `classifyError`/`wrapSuccess`/`wrapError` map real handler messages to the right code+retryable (pure, no daemon) |
-| `scripts/goal-test.ts` | Verifies the per-session goal store + CLI goal hooks/injectors (bind, pre-edit, context, prime clear); Part A pure, Part B against dist/ |
+| `scripts/goal-test.ts` | Verifies the per-session goal store + CLI goal hooks/injectors (bind, set/clear, on-close, on-anchor, pre-edit, context, prime); Part A pure, Part B/W against dist/ (no daemon), Part C temp daemon + fake Ollama |
+| `scripts/workflow-hooks-test.ts` | W1 hook generator test: nudges reach the model, subagent nudge, Stop guard, consult marker, registrations, removal, doctor (bash + jq, temp project; needs `npm run build`) |
+| `scripts/fake-ollama.ts` | Deterministic fake Ollama (`/api/tags`, `/api/embed`) for tests that start a temp daemon |
 | `src/links/format.ts` | Output shapes of KG links; L1 holds the `kg prime` `Refs:` line (`refsPrimeLine`) |
 | `scripts/links-anchor-test.ts` | Links L1: anchor edge is manual/synced/relink-proof, backfill dry-run selection + guards (source, temp KuzuDB, no Ollama) |
 | `scripts/links-format-test.ts` | Links L1: prime `Refs:` line; Part A pure, Part B temp daemon + `kg prime` (needs `npm run build`) |

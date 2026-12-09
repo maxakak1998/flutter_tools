@@ -188,11 +188,17 @@ Note: The "cannot promote refuted" guard checks confidence (< 0.2), not lifecycl
 
 **Purpose**: Record the current session's anti-drift north star (see CLAUDE.md "Goal Subsystem").
 
-**Parameters**: `goal` (required), optional `done_criteria`, optional `non_goals`
+**Parameters**: `goal` (required), optional `done_criteria`, optional `non_goals`, optional `issue_ref` (the bead whose close ends the goal)
 
 **Flow**:
-1. `handleGoalSet()` calls `normalizeGoalInput()` (`goal-store.ts`) — trims and requires a non-empty goal (no hard length cap). Throws a `validation` error on an empty goal.
-2. Returns `{ ok: true, goal, note }` — a VALIDATE-AND-ECHO trigger only. It does NOT persist: an MCP tool handler cannot learn the Claude Code `session_id`, so the authoritative per-session write is done by the `kg goal bind` PostToolUse hook (`cli.ts` → `writeGoal()`), which keys the file by the CC `session_id` from stdin. Injection (session start + periodic per-prompt ledger / pre-edit / post-compact) is done by `kg context`, `kg goal pre-edit`, and `kg prime` reading `<kgDir>/state/goals/<session_id>.json`.
+1. `handleGoalSet()` calls `normalizeGoalInput()` (`goal-store.ts`) — trims and requires a non-empty goal (no hard length cap), trims `issue_ref`. Throws a `validation` error on an empty goal.
+2. Returns `{ ok: true, goal, note }` — a VALIDATE-AND-ECHO trigger only. It does NOT persist: an MCP tool handler cannot learn the Claude Code `session_id`, so the authoritative per-session write is done by the `kg goal bind` PostToolUse hook (`cli.ts` → `writeGoal()`), which keys the file by the CC `session_id` from stdin. The hook always writes origin `agent` ("set by agent, unverified") and refuses a subagent (`agent_id`) or teammate (`parent_id`): only the root session changes its goal. `writeGoal()` archives the previous goal as `replaced`.
+
+## goal_clear (`goal.ts`)
+
+**Parameters**: `reason` (required, non-empty).
+
+**Flow**: `handleGoalClear()` trims the reason (throws `validation` when empty) and returns `{ ok: true, reason, note }` — validate-and-echo like `goal_set`. The `kg goal bind` hook archives the goal to `state/goals/.archive/<root>-<time>.json` with `ended_at` and `end_reason` (`archiveGoal()`); a subagent's or teammate's call gets "Goal not changed: ..." as `additionalContext`. The daemon route (`case 'goal_clear'`) and the `anchor_cleared` / `next_step` fields of `issue_close` and `anchored_issue` of `life_store` live in `daemon.ts`. Injection (session start + periodic per-prompt ledger / pre-edit / post-compact) is done by `kg context`, `kg goal pre-edit`, and `kg prime` reading `<kgDir>/state/goals/<session_id>.json`.
 
 ---
 

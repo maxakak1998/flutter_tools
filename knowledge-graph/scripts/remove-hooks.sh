@@ -186,7 +186,9 @@ echo "  Removed kg-require-consult-before-edit.sh from PreToolUse"
 remove_hook_command "PreToolUse" "kg goal pre-edit"
 remove_hook_command "PostToolUse" "kg goal bind"
 remove_hook_command "PostToolUse" "kg session audit"
-echo "  Removed kg goal pre-edit from PreToolUse and kg goal bind from PostToolUse"
+remove_hook_command "PostToolUse" "kg goal on-close"
+remove_hook_command "PostToolUse" "kg goal on-anchor"
+echo "  Removed kg goal pre-edit from PreToolUse and kg goal bind/on-close/on-anchor from PostToolUse"
 
 # Remove per-edit consulted marker cleanup from PostToolUse
 remove_hook_command "PostToolUse" ".claude/hooks/kg-clear-consulted-after-edit.sh"
@@ -217,6 +219,8 @@ echo "  Removed kg-session-query-reminder.sh from UserPromptSubmit (legacy)"
 
 # Remove entire PostToolUseFailure entry for knowledge-graph matcher
 remove_matcher_entry "PostToolUseFailure" "mcp__knowledge-graph__.*"
+# The Bash entry for failed CLI kg query/list (consult circuit breaker)
+remove_hook_command "PostToolUseFailure" ".claude/hooks/kg-tool-failure.sh"
 echo "  Removed PostToolUseFailure entry for knowledge-graph"
 
 # Remove kg prime and legacy kg-session-start.sh from SessionStart
@@ -243,6 +247,7 @@ remove_hook_command "PostToolUse" ".claude/hooks/kg-nudge-plan-capture.sh"
 remove_hook_command "PostToolUse" ".claude/hooks/kg-mark-state-used.sh"
 echo "  Removed kg-nudge-plan-capture.sh + kg-mark-state-used.sh from PostToolUse"
 remove_hook_command "SubagentStop" ".claude/hooks/kg-nudge-subagent-learning.sh"
+remove_hook_command "PostToolUse" ".claude/hooks/kg-nudge-subagent-learning.sh"
 remove_matcher_entry "SubagentStop" ""
 echo "  Removed kg-nudge-subagent-learning.sh from SubagentStop"
 

@@ -10,8 +10,8 @@
  *  3. a closed bead gets no anchor edge (unchanged behaviour)
  */
 
-import { copyFileSync, existsSync, linkSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'fs';
-import { createHash } from 'crypto';
+import { copyFileSync, existsSync, linkSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
+import { createHash, randomUUID } from 'crypto';
 import { spawnSync } from 'child_process';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -24,6 +24,7 @@ import { handleEvolve } from '../src/tools/evolve.js';
 import { autoLinkToIssue } from '../src/tools/issue.js';
 import { Linker } from '../src/engine/linker.js';
 import { listBackfillCandidates, isInsideKgDir, parseKeptEdges } from './backfill-bead-edges.js';
+import { startFakeOllama } from './fake-ollama.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'scripts', 'backfill-bead-edges.ts');
@@ -273,6 +274,59 @@ async function backfillCliSafety(): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------- 9 (W1): through a temp dist daemon + fake Ollama
+async function daemonW1(): Promise<void> {
+  console.error('\n[case] 9: W1 daemon routes (dist daemon, fake Ollama)');
+  if (!existsSync(join(ROOT, 'dist', 'daemon.js'))) { assert(false, 'dist/ is built (npm run build under the lock)'); return; }
+  const { ensureDaemon } = await import('../dist/daemon-manager.js');
+  const { loadConfig } = await import('../dist/config.js');
+  const { rpcCall } = await import('../dist/client.js');
+  const projectDir = mkdtempSync(join(tmpdir(), 'kg-links-w1-'));
+  const kgDir = join(projectDir, '.knowledge-graph');
+  mkdirSync(join(kgDir, 'data'), { recursive: true });
+  const cfg = { version: 1, project_id: randomUUID(), project_name: 'kgw1', created_at: new Date().toISOString(), daemon: { port_range_start: 0, idle_timeout_ms: 60_000 }, overrides: {} };
+  writeFileSync(join(kgDir, 'config.json'), JSON.stringify(cfg, null, 2) + '\n');
+  const project = { projectId: cfg.project_id, projectName: cfg.project_name, projectDir, kgDir, dbPath: join(kgDir, 'data', 'knowledge'), configPath: join(kgDir, 'config.json'), daemonPortFile: join(kgDir, 'daemon.port'), daemonPidFile: join(kgDir, 'daemon.pid'), config: cfg };
+  process.env.KG_SESSIONS_DIR = join(projectDir, '.sessions'); // the forked daemon inherits it
+  const fake = await startFakeOllama();
+  let url: string | null = null;
+  try {
+    const config = loadConfig();
+    config.ollama.url = fake.url; // never the real Ollama
+    url = await ensureDaemon(project as any, config);
+    const call = (method: string, params: Record<string, unknown>) =>
+      rpcCall(url!, method, { client_session_id: 'S1', session_id: 'S1', ...params }) as Promise<any>;
+
+    const bead = await call('issue_create', { title: 'W1 anchor bead', description: 'bead for links-anchor-test case 9' });
+    const ref: string = bead.issue_ref;
+    await call('state_set_context', { focus: 'w1 case 9', current_issue: ref });
+    const life = await call('life_store', { content: 'Gotcha: the fake Ollama answers every embed call in tests.', metadata: { summary: 'fake Ollama gotcha', keywords: ['gotcha', 'ollama'], domain: 'links-test', category: 'fact', importance: 'medium', tags: ['life:gotcha'] } });
+    assert(life.anchored_issue === ref, 'WT-10: life_store while anchored reports anchored_issue', JSON.stringify(life).slice(0, 300));
+    const rule = await call('knowledge_store', { content: 'Rule: a bead closes only when its last packet is done.', metadata: { summary: 'bead close rule', keywords: ['bead', 'close'], domain: 'links-test', category: 'rule', importance: 'medium' } });
+    const shown = await call('issue_show', { issue_ref: ref });
+    const linkedIds: string[] = (shown.linked ?? []).map((l: { id: string }) => l.id);
+    assert(linkedIds.includes(life.id), 'WT-10: life_store while anchored creates the anchor edge to the bead, as decision_record does');
+    assert(linkedIds.includes(rule.id), 'control: knowledge_store while anchored is linked too');
+
+    const gs = await call('goal_set', { goal: 'g', issue_ref: ref });
+    assert(gs.goal?.issue_ref === ref, 'daemon goal_set passes issue_ref through');
+    const gc = await call('goal_clear', { reason: ' done ' });
+    assert(gc.ok === true && gc.reason === 'done', 'daemon routes goal_clear (validate-and-echo)');
+
+    const closed = await call('issue_close', { issue_ref: ref });
+    assert(closed.anchor_cleared === true, 'issue_close reports anchor_cleared when it cleared the anchor');
+    const want = `knowledge_validate {id: "${rule.id}", action: "confirm", evidence: "held in ${ref}"}`;
+    assert(typeof closed.next_step === 'string' && closed.next_step.includes(want), 'issue_close next_step names each linked rule with its ready confirm call', String(closed.next_step));
+    assert(!String(closed.next_step).includes(life.id), 'next_step leaves out operational (life) chunks');
+    const again = await call('issue_close', { issue_ref: ref });
+    assert(again.already_closed === true && again.anchor_cleared === false && again.next_step === undefined, 'a second close: no anchor change, no next_step');
+  } finally {
+    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
+    await fake.close();
+    rmSync(projectDir, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   console.error('KG links L1: anchor edge test');
   console.error('='.repeat(50));
@@ -286,6 +340,7 @@ async function main(): Promise<void> {
   await withEnv('7: backfill window boundaries', backfillWindowBoundaries);
   console.error('\n[case] 8: backfill CLI never opens the given path');
   await backfillCliSafety();
+  await daemonW1();
   console.error('='.repeat(50));
   console.error(`\nResults: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);

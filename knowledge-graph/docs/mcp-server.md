@@ -105,7 +105,7 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
    ├─ session_id = CLAUDE_CODE_SESSION_ID (no fallback: missing => every tool call returns a validation error); register in session dictionary (fill-empty-only, teammate parent detection)
    ├─ POST /rpc/connect { session_id, pid } to register with daemon (pid lets the daemon reap it if it dies silently)
    ├─ Create McpServer instance
-   ├─ Register all 44 tools via proxyTool() (+ client-side session_list/session_update) (with Zod schemas; each threads session_id)
+   ├─ Register all 45 tools: 43 via proxyTool() + 2 client-side (session_list/session_update) (with Zod schemas; each threads session_id)
    ├─ Connect StdioServerTransport
    └─ Register SIGINT + leave handlers (SIGTERM, SIGHUP, stdin end/close → POST /rpc/disconnect { session_id })
 ```

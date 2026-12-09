@@ -15,13 +15,18 @@
   {
    "id": "injected",
    "label": "Goal injected"
+  },
+  {
+   "id": "archived",
+   "label": "Goal archived",
+   "final": true
   }
  ],
  "transitions": [
   {
    "from": "no_goal",
    "to": "goal_set",
-   "event": "goal confirmed"
+   "event": "root sets goal"
   },
   {
    "from": "goal_set",
@@ -35,13 +40,13 @@
   },
   {
    "from": "goal_set",
-   "to": "no_goal",
-   "event": "goal cleared"
+   "to": "archived",
+   "event": "closed, cleared, replaced"
   },
   {
    "from": "injected",
-   "to": "no_goal",
-   "event": "goal cleared"
+   "to": "archived",
+   "event": "closed, cleared, replaced"
   }
  ]
 }

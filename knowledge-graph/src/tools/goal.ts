@@ -25,8 +25,26 @@ export function handleGoalSet(input: GoalInput): GoalSetResult {
     ok: true,
     goal: normalized,
     note:
-      'Session goal recorded. It will be injected as a north star at session start, periodically, ' +
-      'before file edits, and after compaction (via the kg goal hooks). ' +
-      'Only propose+confirm a goal with the user before calling this.',
+      'Session goal recorded by the kg goal bind hook as "set by agent, unverified". It is injected at session ' +
+      'start, periodically, before file edits and after compaction. With issue_ref it ends by itself when that ' +
+      'bead closes; end a finished goal with goal_clear. A subagent or teammate cannot change it: the goal ' +
+      'belongs to the lead session.',
+  };
+}
+
+export interface GoalClearResult {
+  ok: true;
+  reason: string;
+  note: string;
+}
+
+/** goal_clear (spec 5.6): validate-and-echo; the `kg goal bind` hook archives the goal. */
+export function handleGoalClear(input: { reason?: string }): GoalClearResult {
+  const reason = (input.reason ?? '').trim();
+  if (!reason) throw new Error('reason is required and cannot be empty');
+  return {
+    ok: true,
+    reason,
+    note: "The kg goal bind hook archives this session's goal with this reason. A subagent's or teammate's call is refused: the goal belongs to the lead session.",
   };
 }

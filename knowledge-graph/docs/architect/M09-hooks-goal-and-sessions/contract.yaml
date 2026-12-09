@@ -1,17 +1,17 @@
 module: M09
 version: 1
-states: [no_goal, goal_set, injected]
+states: [no_goal, goal_set, injected, archived]
 lifecycle:
   from: null
-  labels: {no_goal: "No goal", goal_set: "Goal recorded", injected: "Goal injected"}
+  labels: {no_goal: "No goal", goal_set: "Goal recorded", injected: "Goal injected", archived: "Goal archived"}
   initial: no_goal
-  final: []
+  final: [archived]
   transitions:
-    - {from: no_goal, to: goal_set, event: "goal confirmed"}
+    - {from: no_goal, to: goal_set, event: "root sets goal"}
     - {from: goal_set, to: injected, event: "prompt hook injects"}
     - {from: injected, to: goal_set, event: "goal changes"}
-    - {from: goal_set, to: no_goal, event: "goal cleared"}
-    - {from: injected, to: no_goal, event: "goal cleared"}
+    - {from: goal_set, to: archived, event: "closed, cleared, replaced"}
+    - {from: injected, to: archived, event: "closed, cleared, replaced"}
 inputs:
   - id: session_briefing
     from: M02
