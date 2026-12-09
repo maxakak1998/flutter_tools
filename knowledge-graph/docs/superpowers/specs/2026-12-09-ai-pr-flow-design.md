@@ -58,14 +58,14 @@ One main path, phases 0 to 7. "Today" names what the KG already has; "New" is th
 
 | Phase | The person | The CLI agent | KG today | New in this design | Leaves the phase when |
 |---|---|---|---|---|---|
-| **0 Ticket received** | hands over a ticket or a prompt | reads it; proposes a session goal. A hotfix: creates its bead (title, description, source link), anchors the session on it, and creates the evidence-only packet | `goal_set`, `kg prime` at session start; for a hotfix `issue_create` and `state_set_context {current_issue}` | the prime block showing the branch's packet; `source` on `issue_create`; `kg pr new --hotfix --bead` | the ticket is understood (a hotfix: its bead and its evidence-only packet exist on the hotfix branch) |
+| **0 Ticket received** | hands over a ticket or a prompt | reads it; proposes a session goal. A hotfix: creates its bead (title, description, source link), anchors the session on it, and creates the evidence-only packet | `goal_set`, `kg prime` at session start; for a hotfix `issue_create` and `state_set_context {current_issue}` | the prime block showing the branch's packet; `source` on `issue_create`; `kg pr new --hotfix --bead`; the goal set from the anchored bead and the Epic goal after approval (workflow-tools design 5.2) | the ticket is understood (a hotfix: its bead and its evidence-only packet exist on the hotfix branch) |
 | **1 Epic** | answers the agent's questions; reads the Epic; **approves it at a terminal** | drafts the Epic in the template's shape from the ticket and the KG; asks about every hypothesis; checks the draft; creates the bead with its source link; anchors the session on it | `knowledge_query`, `knowledge_list`, `knowledge_briefing`, stored decisions (`decision_record` chunks), `issue_create` (its backward scan returns related chunks to link), `state_set_context {current_issue}` (later chunks link to the bead), `issue_update`, `issue_show` | `kg pr epic check --file`; `source` on `issue_create`; text edits in `issue_update`; `kg pr approve`; rules P2, I1, B1-B2 | the bead is approved (B2 holds) |
 | **2 Output** | **approves the plan** | `kg pr new --bead`; writes requirements, edge cases (with an adversarial subagent, as the template's workflow asks) and required evidence, each with ids and sources | `knowledge_query` for rules, decisions and `life:*` learnings; `state_save_plan` | skeleton from the template; `kg pr modules`; `sources.json`; rules P, I, C1-C4, G2-G3 | `kg pr lint` is clean for the Output and the plan is approved |
 | **3 TODO** | - | writes phases and tasks that name what they serve | `state_task_upsert`, `state_get_plan` | rules C5, I2 | `kg pr lint` is clean for the TODO |
 | **4 Implementation** | - | writes code, ticks tasks, records decisions and gotchas | the consult-before-edit hook, the goal reminder before edits (`kg goal pre-edit`), `kg context` on each prompt, `decision_record`, `life_store`, `state_task_upsert` | `kg pr status`; provenance of each file | every task is ticked (a hotfix has none) and the work is committed |
 | **5 Evidence** | does the manual checks a command cannot do | runs each test through the tool; writes a hotfix's claims; syncs the evidence file | `attachment_add` for a screenshot kept on the bead | `kg pr evidence run / manual / claim / sync`; diff hash; rules X, E | `kg pr lint --complete` is clean |
 | **6 Gate and hand-over** | - | optionally validates; pushes; opens the change; exports; attaches the files with `glab` or `gh` | the hook installer (`kg setup-hooks`) | optional `kg pr validate` (before the gate) and rules V1-V3; `kg pr gate`, the hook, `kg pr export --url`; `kg pr rebind` when a hotfix returns on another branch; `kg pr gate --packet-dir` for a project's CI | the files are attached to the change |
-| **7 Review returns** | saves the returned Validation file, or lets the agent do it | reads it; stores learnings; fixes, captures again, exports again before the push (the push gate, 9.4); confirms rules; closes the bead | `life_store`, `life_feedback`, `knowledge_store`, `knowledge_validate`, `issue_link`, `issue_close` | `kg pr feedback <file>`; the push gate | the change merged and the bead's last packet is done |
+| **7 Review returns** | saves the returned Validation file, or lets the agent do it | reads it; stores learnings; fixes, captures again, exports again before the push (the push gate, 9.4); confirms rules; closes the bead | `life_store`, `life_feedback`, `knowledge_store`, `knowledge_validate`, `issue_link`, `issue_close` (its hook ends the session goal of that bead, workflow-tools design 5.3) | `kg pr feedback <file>`; the push gate | the change merged and the bead's last packet is done |
 
 Decision points, each with its guard:
 
@@ -268,7 +268,9 @@ Run once in the project root after `kg init`. Idempotent.
 1. Write the `pr` section of the shared `.knowledge-graph/settings.json` with the defaults of section 5
    when it has none, and add `.knowledge-graph/settings.local.json` to `.gitignore` through
    `ensureGitignoreEntries` (written once; no local file is created until a local key is set).
-2. Copy `~/.knowledge-graph/skills/kg-pr-flow/SKILL.md` to `.claude/skills/knowledge-graph/kg-pr-flow/`
+2. Copy `~/.knowledge-graph/skills/kg-pr-flow/SKILL.md` to `.claude/skills/kg-pr-flow/SKILL.md` (flat,
+   the only layout Claude Code discovers; installed through the team-readiness installer, its 7.1; not
+   `.claude/skills/knowledge-graph/kg-pr-flow/`, workflow-tools design 3A.3)
    (the mechanism of `kg setup-skills`; the skill is not added to `EXPECTED_SKILLS`, so projects that do not
    adopt the flow never receive it).
 3. Tell the author to run `kg setup-hooks`, which installs the gate hook. The hook and the prime block do
@@ -1171,6 +1173,8 @@ gate passes with the branch name in the change line -> the agent opens the chang
 the host tool's output -> `kg pr export --url <address>` -> the agent attaches the files. Rule E6 accepts
 the branch name only while no address is recorded.
 
+A ready export also records the hand-over in the session state (workflow-tools design 7, W4).
+
 ## 8. The Epic is a bead (D13)
 
 ### 8.1 Shape
@@ -1824,6 +1828,8 @@ runs `kg pr feedback <file>`:
 2. Copy it to `validations/` in the packet, with the packet's hashes at that moment.
 3. Show status, the rows that are not pass, the issues and the missing evidence.
 4. Print, as JSON with `--json`, every finding not yet marked, each with a key (a hash of its text).
+5. The text output ends with one ready life_store call per unmarked finding, in the shape given below
+   (workflow-tools design 7, W4).
 
 For each finding the skill stores one learning: `life_store {content: <the gap, as a class of thing to
 cover next time>, metadata: {summary, keywords, domain, category: "insight", importance, tags:

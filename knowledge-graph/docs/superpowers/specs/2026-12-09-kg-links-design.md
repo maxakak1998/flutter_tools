@@ -306,7 +306,7 @@ main (159 commits on main carry `Why:`); another project checks its own squash t
 
 | Piece | Owner | What |
 |---|---|---|
-| Skill text | KG (`knowledge-graph` guide, `kg-pr-flow`) | "Every commit made while working on a bead ends with `Refs: <bead ref>`; several beads: `Refs: upcozm-a, upcozm-b`." |
+| Skill text | KG (the protocol rule `.claude/rules/knowledge-graph.md`, row "every commit made for a bead"; `kg-pr-flow`; workflow-tools design 3A.2) | "Every commit made while working on a bead ends with `Refs: <bead ref>`; several beads: `Refs: upcozm-a, upcozm-b`." |
 | Prime line | KG (`kg prime`) | when the session has a `current_issue` or the branch's packet has a bead: `Commits on this branch end with: Refs: upcozm-a3f9k2x` |
 | Gate rule **B5** (PR design 9.1; renamed from "L1" so that L1 names only a sub-project) | KG (`kg pr lint`, `kg pr gate`, M10) | every non-merge commit in `<merge-base with target>..HEAD` carries a `Refs:` trailer that names the packet's bead; a ref in free text does not count. Fix line: `git rebase <merge-base> --exec 'git log -1 --format="%(trailers:key=Refs,valueonly)" \| grep -qw <ref> \|\| git commit --amend --no-edit --trailer "Refs: <ref>"'` (only the commits that lack the trailer are amended; the branch then needs a force push, as any reword does). Switched by the shared key `pr.gate.require_bead_ref`, default `true`, locked like the other gate keys (PR design 5.0) |
 | A commit-message check in the project's CI | the project (D12) | optional; upcoz-mobile's `mr-hygiene` job could require `Refs:` to name a bead. The KG does not edit CI |
@@ -612,7 +612,7 @@ sub-project 2 provides the branch's packet bead (4.1).
 
 **Not linked yet**, so the word "everything" of D20 is honest about where this design stops: commits that
 name chunks by a `KG <hex>` prefix (machine-local ids, 3.1); chained PRs and MR addresses (local to a
-packet, D12); modules (`--path <folder>` stands in for them); attachments; a chunk or decision as the
+packet, D12); modules (`--path <folder>` stands in for them); attachments (documents are derived from the commits that name the bead: workflow-tools design 6); a chunk or decision as the
 subject of a lookup until its later sub-project (12); learnings until the knowledge kind exists.
 
 ## 14. Decisions for the owner (both taken as recommended, 2026-12-09)
