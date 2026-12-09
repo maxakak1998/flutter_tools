@@ -14,7 +14,10 @@ Does:
 
 - Export changed chunks and links as JSON files
 - Import newer files without re-importing its own
-- Detect lifecycle conflicts and skip those chunks
+- Import the file's side unless this database changed the chunk; then ask
+- Merge attachment refs, blocked-by lists and bead links by their own rules
+- Never write over git conflict markers, never rewrite an unchanged file
+- Refuse to write into a project whose kg format is newer
 - Copy image evidence by content hash
 - Remove orphaned image bytes
 - Merge bead links latest-wins on import and re-export
@@ -32,9 +35,12 @@ Does not:
 - `src/sync/format.ts`
 - `src/sync/import.ts`
 - `src/sync/index.ts`
+- `src/sync/kg-format.ts`
 - `src/sync/merge.ts`
 - `src/sync/migrate.ts`
 - `src/sync/self-writes.ts`
+- `src/sync/status.ts`
+- `src/sync/sync-base.ts`
 - `src/sync/sync-gate.ts`
 - `src/tools/attachment.ts`
 
@@ -61,6 +67,7 @@ Does not:
 | id | title | status | global |
 |---|---|---|---|
 | [D001](decisions/D001-image-linkage-lives-on-the-chunk.yaml) | Image linkage lives on the chunk | PROPOSED |  |
+| [D002](decisions/D002-changed-here-since-the-last-sync-is-decided-by-content.yaml) | Changed here since the last sync is decided by content | PROPOSED |  |
 
 ## Diagrams
 

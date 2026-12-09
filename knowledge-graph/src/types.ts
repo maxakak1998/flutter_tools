@@ -119,6 +119,11 @@ export interface StoredChunk {
   // On bead chunks only: "<other ref>|<relation>|<by>|<at>|<note>". A pair is stored on the bead whose
   // ref sorts first. Written only by the daemon method issue_relate; merged latest-wins on import.
   bead_links: string[];
+
+  // === Unknown sync fields (team readiness R9) ===
+  // JSON object of the fields a newer kg wrote into this chunk's sync file, '' when none. Kept so an
+  // import + export round trip never drops a field this build does not know. Never written as a key.
+  sync_extra?: string;
 }
 
 // === Attachment types (content-addressed bytes index — no embedding, no vector index) ===

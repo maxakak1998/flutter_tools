@@ -33,6 +33,8 @@ Embedded graph database with vector extension. No external server needed — dat
 
 `bead_links` (STRING[], links L2) is one more column handled the same way: elements `"<other ref>|<relation>|<by>|<at>|<note>"` on bead chunks. KuzuDB adds it in the CREATE TABLE and an `ALTER TABLE Chunk ADD bead_links STRING[]` migration; SurrealDB defines `bead_links` (array, default `[]`) and `bead_links.*` (string). In the sync file it is merged latest-wins per other ref on import (`mergeBeadLinks`), not set-unioned; an import whose merge differs from a chunk's sync file rewrites that file before the manifest's `last_import_at` is stamped (`ImportResult.reexported_chunks`).
 
+`sync_extra` (STRING DEFAULT '', team readiness 2, R9) is the last column, handled like `bead_links`: JSON of the sync-file fields this build does not know (`x_future` and the like), kept on import and written back byte-equal on export so an older kg never drops a newer kg's field. KuzuDB adds it in the CREATE TABLE and an `ALTER TABLE Chunk ADD sync_extra STRING DEFAULT ''` migration; SurrealDB defines it with `DEFINE FIELD IF NOT EXISTS`. `IStorage.dbPath` is public: the sync base map lives beside the database (`<dbPath>.synced.json`).
+
 | Column | Type | Description | Source |
 |--------|------|-------------|--------|
 | `id` | STRING (PK) | UUID | CREATE |

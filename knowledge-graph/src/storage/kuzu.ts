@@ -50,7 +50,7 @@ export class KuzuStorage implements IStorage {
   private checkpointing = false;
   private inflight = 0;
   private closing = false;
-  private dbPath: string;
+  readonly dbPath: string;
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -178,6 +178,7 @@ export class KuzuStorage implements IStorage {
         attachment_refs STRING[],
         issue_approval STRING DEFAULT '',
         bead_links STRING[],
+        sync_extra STRING DEFAULT '',
         created_at STRING,
         updated_at STRING,
         version INT64,
@@ -211,6 +212,8 @@ export class KuzuStorage implements IStorage {
     await this.run("ALTER TABLE Chunk ADD issue_approval STRING DEFAULT ''");
     // Migration: links between beads (links spec 6.2) — "<other>|<relation>|<by>|<at>|<note>"
     await this.run("ALTER TABLE Chunk ADD bead_links STRING[]");
+    // Migration: unknown sync fields (team readiness R9) — JSON, '' = none
+    await this.run("ALTER TABLE Chunk ADD sync_extra STRING DEFAULT ''");
 
     // Chunk → Chunk relationships
     await this.run('CREATE REL TABLE RELATES_TO (FROM Chunk TO Chunk, auto_created STRING)');
@@ -313,6 +316,7 @@ export class KuzuStorage implements IStorage {
         attachment_refs: $attachment_refs,
         issue_approval: $issue_approval,
         bead_links: $bead_links,
+        sync_extra: $sync_extra,
         created_at: $created_at,
         updated_at: $updated_at,
         version: $version,
@@ -344,6 +348,7 @@ export class KuzuStorage implements IStorage {
         attachment_refs: chunk.attachment_refs ?? [],
         issue_approval: chunk.issue_approval ?? '',
         bead_links: chunk.bead_links ?? [],
+        sync_extra: chunk.sync_extra ?? '',
         created_at: createdAt,
         updated_at: updatedAt,
         version: chunk.version,
@@ -411,6 +416,7 @@ export class KuzuStorage implements IStorage {
         attachment_refs: merged.attachment_refs,
         issue_approval: merged.issue_approval,
         bead_links: merged.bead_links,
+        sync_extra: merged.sync_extra,
         created_at: existing.created_at,
         updated_at: merged.updated_at,
         version: merged.version,
@@ -531,6 +537,10 @@ export class KuzuStorage implements IStorage {
       if (updates.bead_links !== undefined) {
         setClauses.push('c.bead_links = $bead_links');
         params.bead_links = updates.bead_links;
+      }
+      if (updates.sync_extra !== undefined) {
+        setClauses.push('c.sync_extra = $sync_extra');
+        params.sync_extra = updates.sync_extra;
       }
       await this.queryParams(
         `MATCH (c:Chunk) WHERE c.id = $id SET ${setClauses.join(', ')}`,
@@ -810,6 +820,7 @@ export class KuzuStorage implements IStorage {
               node.attachment_refs AS attachment_refs,
               node.issue_approval AS issue_approval,
               node.bead_links AS bead_links,
+              node.sync_extra AS sync_extra,
               distance`,
       { emb: embedding, k },
     );
@@ -870,6 +881,7 @@ export class KuzuStorage implements IStorage {
               node.attachment_refs AS attachment_refs,
               node.issue_approval AS issue_approval,
               node.bead_links AS bead_links,
+              node.sync_extra AS sync_extra,
               distance`,
       { emb: embedding, k },
     );
@@ -1048,6 +1060,7 @@ export class KuzuStorage implements IStorage {
       attachment_refs: (row['c.attachment_refs'] ?? row['related.attachment_refs'] ?? []) as string[],
       issue_approval: (row['c.issue_approval'] ?? row['related.issue_approval'] ?? '') as string,
       bead_links: (row['c.bead_links'] ?? row['related.bead_links'] ?? []) as string[],
+      sync_extra: (row['c.sync_extra'] ?? row['related.sync_extra'] ?? '') as string,
     };
   }
 
@@ -1083,6 +1096,7 @@ export class KuzuStorage implements IStorage {
       attachment_refs: (row['attachment_refs'] ?? []) as string[],
       issue_approval: (row['issue_approval'] ?? '') as string,
       bead_links: (row['bead_links'] ?? []) as string[],
+      sync_extra: (row['sync_extra'] ?? '') as string,
     };
   }
 

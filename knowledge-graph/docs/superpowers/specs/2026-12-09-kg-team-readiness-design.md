@@ -304,6 +304,8 @@ file field this kg does not know is kept in a new chunk column `sync_extra` (JSO
 `surreal.ts` as links 6.2 does for `bead_links`) and written back by `exportChunk`: the second defence,
 for a field added without a raise.
 
+**Amended by the sub-project 2 plan (docs/superpowers/plans/2026-12-09-team-readiness-tr2.md, decisions 1-5 and 13).** (1) The base map lives beside the database, `<dbPath>.synced.json`, not in `sync/`, because two databases may share one sync folder. (2) `version` is outside the projection, so two machines that changed only merge fields never conflict. (3) The decision is three-way (database, file, base), so a local edit not yet exported is never reverted by the file that is this machine's own last export. (4) Protection from the delete pass covers only chunks that have no base entry (never synced). (5) An exported, unchanged chunk whose file vanishes is deleted; one changed after its export is held as a `delete` conflict. R5 compares the canonical forms of the two files (every known field with the storage's default, unknown fields kept) minus `updated_at`.
+
 ## 6. Failures a person can see (gap 3)
 
 One new per-machine file, `.knowledge-graph/sync/.status.json` (gitignored, added to
@@ -598,6 +600,7 @@ owner (every KG commit rewrites 376 files).
 
 ### 11.1 What this still does not cover
 
+- **`git stash -u` or `git clean` of an exported, unchanged chunk file** reads as a teammate's delete; the file returns with `git stash pop` and the next import re-creates the chunk, without its local learning fields.
 - **Main branches that take merge requests only** (upcoz-mobile: `mr-hygiene` wants one commit per MR, and
   the auto-rebase bot cannot resolve a JSON conflict): sync files changed by two MRs conflict inside a
   one-commit MR and the bot stops; this design assumes a person pulls and resolves (8.4 pushes to main).

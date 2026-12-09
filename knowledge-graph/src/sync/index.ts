@@ -5,10 +5,12 @@ export {
   SyncEdgeFile,
   SyncManifest,
   ImportResult,
-  LifecycleConflict,
+  SyncConflict,
   computeContentHash,
   computeEdgeHash,
   stableStringify,
+  KNOWN_SYNC_FIELDS,
+  canonicalSyncFile,
 } from './format.js';
 
 export {
@@ -21,12 +23,16 @@ export {
 
 export {
   importAll,
+  importPulled,
+  resolveConflict,
+  readManifestOrEmpty,
 } from './import.js';
 
 export {
-  detectLifecycleConflict,
   deriveDisplayConfidence,
   formatConflictReport,
+  mergeBlockedBy,
+  readConflictIds,
 } from './merge.js';
 
 export {

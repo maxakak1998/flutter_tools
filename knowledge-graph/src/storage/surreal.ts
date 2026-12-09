@@ -50,7 +50,7 @@ const ALL_REL_TABLES = Object.values(SURREAL_REL_TABLE);
 
 export class SurrealStorage implements IStorage {
   private db: Surreal | null = null;
-  private dbPath: string;
+  readonly dbPath: string;
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -121,6 +121,8 @@ export class SurrealStorage implements IStorage {
     // Links between beads (links spec 6.2)
     await db.query(`DEFINE FIELD IF NOT EXISTS bead_links ON chunk TYPE array DEFAULT []`);
     await db.query(`DEFINE FIELD IF NOT EXISTS bead_links.* ON chunk TYPE string`);
+    // Unknown sync fields (team readiness R9) — JSON, '' = none
+    await db.query(`DEFINE FIELD IF NOT EXISTS sync_extra ON chunk TYPE string DEFAULT ''`);
 
     // HNSW vector index
     await db.query(
@@ -217,7 +219,8 @@ export class SurrealStorage implements IStorage {
         blocked_by: $blocked_by,
         attachment_refs: $attachment_refs,
         issue_approval: $issue_approval,
-        bead_links: $bead_links
+        bead_links: $bead_links,
+        sync_extra: $sync_extra
       }`,
       {
         id: chunk.id,
@@ -249,6 +252,7 @@ export class SurrealStorage implements IStorage {
         attachment_refs: chunk.attachment_refs ?? [],
         issue_approval: chunk.issue_approval ?? '',
         bead_links: chunk.bead_links ?? [],
+        sync_extra: chunk.sync_extra ?? '',
       },
     );
     return chunk.id;
@@ -286,6 +290,7 @@ export class SurrealStorage implements IStorage {
       ['attachment_refs', 'attachment_refs'],
       ['issue_approval', 'issue_approval'],
       ['bead_links', 'bead_links'],
+      ['sync_extra', 'sync_extra'],
     ];
 
     for (const [key, paramName] of fields) {
@@ -740,6 +745,7 @@ export class SurrealStorage implements IStorage {
       attachment_refs: (row.attachment_refs ?? []) as string[],
       issue_approval: (row.issue_approval ?? '') as string,
       bead_links: (row.bead_links ?? []) as string[],
+      sync_extra: (row.sync_extra ?? '') as string,
     };
   }
 

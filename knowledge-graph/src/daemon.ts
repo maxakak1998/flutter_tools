@@ -51,11 +51,11 @@ import { handleStateCompact } from './tools/state-compact.js';
 import { handleStateProjection, invalidateProjection } from './engine/projection.js';
 import { createAutoExporter, drainAndFlush, queueEvolveExports } from './sync/auto-export.js';
 import { migrateV1toV2 } from './sync/migrate.js';
-import { importAllFlushed, importIfNewer, removeConflict } from './sync/import.js';
-import { checkForNewerSyncFiles } from './sync/sync-gate.js';
-import { recordSelfWrites, chunkRelPath } from './sync/self-writes.js';
+import { importAllFlushed, importIfNewer, importPulled, resolveConflict } from './sync/import.js';
+import { exportAll } from './sync/export.js';
 import { formatConflictReport } from './sync/merge.js';
-import type { SyncManifest } from './sync/format.js';
+import { raiseProjectFormat, writeGuardFor } from './sync/kg-format.js';
+import { KG_FORMAT } from './version.js';
 import { MISSING_CLIENT_SESSION_ID_MESSAGE } from './session-store.js';
 import { resolveChunkIdParams } from './tools/chunk-id.js';
 
@@ -144,6 +144,15 @@ async function daemonMain(): Promise<void> {
   const syncDir = join(kgDir, 'sync');
   const projectConfigPath = join(kgDir, 'config.json');
 
+  // Team readiness R9: raise the project's kg_format to this build's (one line in the committed config,
+  // carried by the next KG commit); an older kg then refuses to write here instead of dropping fields.
+  try {
+    if (raiseProjectFormat(projectConfigPath, KG_FORMAT)) fileLogger.info('sync', `kg_format raised to ${KG_FORMAT}`);
+  } catch (e) {
+    log('kg_format raise failed (non-fatal):', e);
+  }
+  const writeGuard = writeGuardFor(projectConfigPath, KG_FORMAT);
+
   // 1. Migration check: if config version is 1, migrate to v2 (backfill sync_ids, initial export)
   try {
     const projectConfig = JSON.parse(readFileSync(projectConfigPath, 'utf-8'));
@@ -163,30 +172,23 @@ async function daemonMain(): Promise<void> {
   //    under the RPC mutex, so the daemon answers /health immediately.
   async function runStartupDeltaImport(): Promise<void> {
     try {
-      const manifestPath = join(syncDir, 'manifest.json');
-      if (!existsSync(manifestPath)) return;
-      const manifest: SyncManifest = JSON.parse(readFileSync(manifestPath, 'utf-8'));
-      const lastImportAt = manifest.last_import_at || '';
-
-      // Any sync change since the last import that is not our own export?
-      if (!checkForNewerSyncFiles(syncDir, lastImportAt, manifest.self_writes)) {
+      const t0 = Date.now();
+      // R7: a missing manifest means "never imported" (a fresh clone imports everything).
+      const importResult = await importPulled(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+      if (!importResult) {
         log('Sync: no newer sync files detected, skipping import');
         return;
       }
-
-      log('Sync: detected newer sync files, running delta import...');
-      const t0 = Date.now();
-      const importResult = await importAllFlushed(autoExporter, syncDir, storage, embedder, linker, config);
       log(`Sync import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked, ${importResult.new_edges} edges, ${importResult.relinked_chunks} relinked`);
       fileLogger.info('sync', `Delta import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked (${Date.now() - t0}ms, after listen)`);
 
-      // Print lifecycle conflict report (unsuppressible)
+      // Print sync conflict report (unsuppressible)
       if (importResult.blocked_chunks.length > 0) {
         const report = formatConflictReport(importResult.blocked_chunks);
         log(`\nSYNC IMPORT: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} BLOCKED`);
         log(report);
         log('Non-conflicting chunks imported successfully.\n');
-        fileLogger.warn('sync', `Lifecycle conflicts detected: ${importResult.blocked_chunks.length} chunks blocked`);
+        fileLogger.warn('sync', `Sync conflicts held: ${importResult.blocked_chunks.length} chunks blocked`);
       }
     } catch (e) {
       log('Sync delta import failed (non-fatal):', e);
@@ -199,8 +201,9 @@ async function daemonMain(): Promise<void> {
   //      (issue_*/decision_record/attachment_* never trigger the knowledge_* auto-import).
   const autoExporter = createAutoExporter(storage, syncDir, {
     runExclusive: (fn) => rpcMutex.runExclusive(fn),
+    writeGuard,
     beforeWrite: async (protectSyncIds) => {
-      const r = await importIfNewer(syncDir, storage, embedder, linker, config, { protectSyncIds });
+      const r = await importIfNewer(syncDir, storage, embedder, linker, config, { protectSyncIds, writeGuard });
       if (r) log(`Sync: pre-export import of pulled files: ${r.new_chunks} new, ${r.updated_chunks} updated, ${r.deleted_chunks} deleted`);
     },
   });
@@ -436,9 +439,9 @@ async function daemonMain(): Promise<void> {
    * Debounced to avoid scanning filesystem on every RPC call.
    * Only runs for knowledge_* tool methods, skipped for connect/disconnect/shutdown.
    */
-  async function autoImportIfStale(): Promise<void> {
+  async function autoImportIfStale(force = false): Promise<void> {
     const now = Date.now();
-    if (now - lastSyncCheckMs < SYNC_CHECK_COOLDOWN_MS) return;
+    if (!force && now - lastSyncCheckMs < SYNC_CHECK_COOLDOWN_MS) return;
     lastSyncCheckMs = now;
 
     // Serialize: if an import is already running, wait for it
@@ -448,21 +451,14 @@ async function daemonMain(): Promise<void> {
     }
 
     try {
-      const manifestPath = join(syncDir, 'manifest.json');
-      if (!existsSync(manifestPath)) return;
-
-      const manifest: SyncManifest = JSON.parse(readFileSync(manifestPath, 'utf-8'));
-      const lastImportAt = manifest.last_import_at || '';
-      if (!checkForNewerSyncFiles(syncDir, lastImportAt, manifest.self_writes)) return;
-
-      log('Sync: auto-import triggered (newer sync files detected)');
       syncImportInFlight = (async () => {
         try {
-          const importResult = await importAllFlushed(autoExporter, syncDir, storage, embedder, linker, config);
+          const importResult = await importPulled(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+          if (!importResult) return;
           log(`Sync auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
           fileLogger.info('sync', `Auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
           if (importResult.blocked_chunks.length > 0) {
-            fileLogger.warn('sync', `Auto-import lifecycle conflicts: ${importResult.blocked_chunks.length} chunks blocked`);
+            fileLogger.warn('sync', `Auto-import sync conflicts held: ${importResult.blocked_chunks.length} chunks blocked`);
           }
         } catch (e) {
           log('Sync auto-import failed (non-fatal):', e);
@@ -476,6 +472,18 @@ async function daemonMain(): Promise<void> {
       log('Sync auto-import check failed (non-fatal):', e);
     }
   }
+
+  /**
+   * Team readiness R2: every call that writes knowledge imports pulled files first, with no cooldown, so
+   * a change is never made on a stale copy and then overwritten by the pre-export import. Reads keep the
+   * 30 s cooldown for knowledge_* (decision 9 adds the four methods built after the spec).
+   */
+  const MUTATING_METHODS = new Set([
+    'knowledge_store', 'knowledge_evolve', 'knowledge_delete', 'knowledge_validate', 'knowledge_promote', 'knowledge_link',
+    'decision_record',
+    'issue_create', 'issue_update', 'issue_close', 'issue_link', 'issue_approve', 'issue_steps_sync', 'issue_relate',
+    'attachment_add', 'attachment_remove', 'attachment_gc',
+  ]);
 
   async function dispatchRpc(method: string, params: any): Promise<unknown> {
     // STRICT identity: every tool RPC must carry the caller's real session id.
@@ -493,8 +501,10 @@ async function daemonMain(): Promise<void> {
       if (tracked) tracked.lastSeen = Date.now();
     }
 
-    // Auto-import sync files before knowledge tool calls
-    if (method.startsWith('knowledge_')) {
+    // Auto-import sync files before knowledge tool calls; a call that WRITES imports with no cooldown (R2)
+    if (MUTATING_METHODS.has(method)) {
+      await autoImportIfStale(true);
+    } else if (method.startsWith('knowledge_')) {
       await autoImportIfStale();
     }
 
@@ -1183,14 +1193,16 @@ async function daemonMain(): Promise<void> {
             }
             result = { chunks: syncableChunks.length, edges: manualEdgeCount, dry_run: true };
           } else {
-            const { exportAll } = await import('./sync/export.js');
-            const counts = await exportAll(storage, syncDir);
-            result = { chunks: counts.chunks, edges: counts.edges, dry_run: false };
+            // Import what was pulled first, so a teammate's unimported edit is never overwritten (R2).
+            await importPulled(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+            const counts = await exportAll(storage, syncDir, { guard: writeGuard });
+            if (counts.refused) throw new Error(counts.refused);
+            result = { chunks: counts.chunks, edges: counts.edges, dry_run: false, git_conflict: counts.git_conflict };
           }
           break;
         }
         case 'sync_import': {
-          const importResult = await importAllFlushed(autoExporter, syncDir, storage, embedder, linker, config);
+          const importResult = await importAllFlushed(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
           result = importResult;
           break;
         }
@@ -1203,59 +1215,7 @@ async function daemonMain(): Promise<void> {
             throw new Error('action must be "keep-local" or "accept-remote"');
           }
 
-          // Find the local chunk by sync_id
-          const localChunk = await storage.findChunkBySyncId(resolveSyncId);
-
-          // Read the sync file
-          const syncChunkPath = join(syncDir, 'chunks', `${resolveSyncId}.json`);
-          const syncFileExists = existsSync(syncChunkPath);
-          let remoteSyncChunk: { lifecycle: string; summary: string } | null = null;
-          if (syncFileExists) {
-            try {
-              remoteSyncChunk = JSON.parse(readFileSync(syncChunkPath, 'utf-8'));
-            } catch { /* ignore parse errors */ }
-          }
-
-          if (!localChunk && !remoteSyncChunk) {
-            throw new Error(`Chunk with sync_id "${resolveSyncId}" not found in local DB or sync files`);
-          }
-
-          let resolvedLifecycle: string;
-          let resolvedSummary: string;
-
-          if (resolveAction === 'keep-local') {
-            // Keep local lifecycle: re-export the chunk with local state
-            if (!localChunk) {
-              throw new Error(`Cannot keep-local: chunk with sync_id "${resolveSyncId}" not found in local DB`);
-            }
-            resolvedLifecycle = localChunk.lifecycle;
-            resolvedSummary = localChunk.summary;
-            // Re-export the chunk file with local lifecycle
-            const { exportChunkToFile } = await import('./sync/export.js');
-            await exportChunkToFile(localChunk, syncDir);
-            recordSelfWrites(syncDir, [chunkRelPath(resolveSyncId)]);
-          } else {
-            // Accept remote lifecycle: update local DB to match sync file
-            if (!remoteSyncChunk) {
-              throw new Error(`Cannot accept-remote: sync file for "${resolveSyncId}" not found`);
-            }
-            if (!localChunk) {
-              throw new Error(`Cannot accept-remote: chunk with sync_id "${resolveSyncId}" not found in local DB`);
-            }
-            resolvedLifecycle = remoteSyncChunk.lifecycle;
-            resolvedSummary = remoteSyncChunk.summary || localChunk.summary;
-            await storage.updateChunk(localChunk.id, { lifecycle: resolvedLifecycle });
-          }
-
-          // Remove this conflict from .conflicts.json
-          removeConflict(syncDir, resolveSyncId);
-
-          result = {
-            sync_id: resolveSyncId,
-            action: resolveAction,
-            lifecycle: resolvedLifecycle,
-            summary: resolvedSummary,
-          };
+          result = await resolveConflict(syncDir, storage, embedder, linker, resolveSyncId, resolveAction as 'keep-local' | 'accept-remote', { writeGuard });
           break;
         }
 

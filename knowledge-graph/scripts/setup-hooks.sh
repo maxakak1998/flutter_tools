@@ -160,7 +160,7 @@ if [ -n "$GIT_CONFLICTS" ]; then
   CONTEXT_PARTS="GIT MERGE CONFLICTS in knowledge-graph sync files ($FILE_COUNT file(s)):\n$FILE_LIST\n\nThese files have unresolved git merge conflict markers (<<<<<<< / ======= / >>>>>>>).\nRead each conflicting file, show the user both versions, and ask which to keep.\nAfter resolving, the user should stage and commit the fixed files.\n"
 fi
 
-# 3. Check for lifecycle conflicts (.conflicts.json)
+# 3. Check for sync conflicts (.conflicts.json): both sides changed a chunk, or its file is gone
 CONFLICTS_FILE="$SYNC_DIR/.conflicts.json"
 LIFECYCLE_CONTEXT=""
 if [ -f "$CONFLICTS_FILE" ]; then
@@ -170,8 +170,8 @@ if [ -f "$CONFLICTS_FILE" ]; then
     # Parse conflicts using jq (available per prereqs)
     CONFLICT_COUNT=$(jq 'length' "$CONFLICTS_FILE" 2>/dev/null || echo "0")
     if [ "$CONFLICT_COUNT" -gt 0 ]; then
-      CONFLICT_DETAILS=$(jq -r '.[] | "  - sync_id: \(.sync_id) | \(.summary)\n    local: \(.local_lifecycle) (\(.local_updated[:10]))\n    remote: \(.remote_lifecycle) (\(.remote_updated[:10]))\n    Resolve: kg sync resolve \(.sync_id[:8]) keep-local  OR  kg sync resolve \(.sync_id[:8]) accept-remote"' "$CONFLICTS_FILE" 2>/dev/null)
-      LIFECYCLE_CONTEXT="LIFECYCLE CONFLICTS ($CONFLICT_COUNT chunk(s) blocked from sync import):\n$CONFLICT_DETAILS\n\nThese chunks have different lifecycle states between local DB and git.\nThe user must choose which version to keep for each conflict.\nRun the kg sync resolve commands shown above.\n"
+      CONFLICT_DETAILS=$(jq -r '.[] | "  - \(.sync_id[:8]) (\(.kind // "edit")\(if ((.fields // []) | length) > 0 then ": " + ((.fields // []) | join(", ")) else "" end)) \(.summary)\n    local updated: \((.local_updated // "")[:10])  remote updated: \(if (.remote_updated // "") == "" then "-" else (.remote_updated[:10]) end)\n    Resolve: kg sync resolve \(.sync_id[:8]) keep-local  OR  kg sync resolve \(.sync_id[:8]) accept-remote"' "$CONFLICTS_FILE" 2>/dev/null)
+      LIFECYCLE_CONTEXT="KG SYNC CONFLICTS ($CONFLICT_COUNT chunk(s) held back from sync import):\n$CONFLICT_DETAILS\n\nedit: this machine and the pulled file both changed the chunk since the last sync (the fields listed differ).\ndelete: the chunk's file is gone but the chunk changed here since the last sync.\nThe user must choose which version to keep for each one. Run the kg sync resolve commands shown above.\n"
     fi
   fi
 fi
@@ -182,7 +182,7 @@ if [ -n "$CONTEXT_PARTS" ] && [ -n "$LIFECYCLE_CONTEXT" ]; then
 elif [ -n "$CONTEXT_PARTS" ]; then
   FULL_CONTEXT="SYNC CONFLICTS DETECTED — RESOLVE BEFORE PROCEEDING\n\n${CONTEXT_PARTS}\nHelp the user resolve these git merge conflicts before doing any other work."
 elif [ -n "$LIFECYCLE_CONTEXT" ]; then
-  FULL_CONTEXT="SYNC CONFLICTS DETECTED — RESOLVE BEFORE PROCEEDING\n\n${LIFECYCLE_CONTEXT}\nHelp the user resolve these lifecycle conflicts before doing any other work."
+  FULL_CONTEXT="SYNC CONFLICTS DETECTED — RESOLVE BEFORE PROCEEDING\n\n${LIFECYCLE_CONTEXT}\nHelp the user resolve these sync conflicts before doing any other work."
 else
   # No conflicts found — exit silently
   exit 0

@@ -1,6 +1,9 @@
 import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters } from '../types.js';
 
 export interface IStorage {
+  /** Where the database lives; the sync base map sits beside it (<dbPath>.synced.json). */
+  readonly dbPath: string;
+
   // Lifecycle
   initialize(): Promise<void>;
   close(): Promise<void>;

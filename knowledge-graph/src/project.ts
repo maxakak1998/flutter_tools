@@ -3,6 +3,7 @@ import { homedir } from 'os';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { log } from './types.js';
+import { KG_FORMAT } from './version.js';
 
 // ============================================================
 // Types
@@ -10,6 +11,7 @@ import { log } from './types.js';
 
 export interface ProjectConfig {
   version: number;
+  kg_format?: number; // team readiness R9 (KG_FORMAT of the kg that created or last raised it)
   project_id: string;
   project_name: string;
   created_at: string;
@@ -107,7 +109,8 @@ export function discoverProject(startDir: string): ProjectInfo | null {
  * Append the local-only / churny paths to `<targetDir>/.gitignore` when targetDir is
  * inside a git work tree: data+cache+logs+daemon (per-machine runtime), state/
  * (volatile session-state — plan clones keyed by per-process session_id, never synced
- * by design), .conflicts.json (local conflict scratch), and sync/manifest.json (an
+ * by design), .conflicts.json (local conflict scratch), sync/.status.json (local sync
+ * problems, team readiness section 6), and sync/manifest.json (an
  * optimization pointer whose counters + last_export_at change on every export → pure
  * git noise; import safely falls back to a full "initial import" when it is absent, so
  * the actual synced data lives in sync/chunks|edges|attachments).
@@ -132,6 +135,7 @@ export function ensureGitignoreEntries(targetDir: string): void {
     '.knowledge-graph/state/',
     '.knowledge-graph/daemon.*',
     '.knowledge-graph/sync/.conflicts.json',
+    '.knowledge-graph/sync/.status.json',
     '.knowledge-graph/sync/manifest.json',
     '.knowledge-graph/settings.local.json',
   ];
@@ -196,6 +200,7 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
 
   const config: ProjectConfig = {
     version: 1,
+    kg_format: KG_FORMAT,
     project_id: projectId,
     project_name: projectName,
     created_at: new Date().toISOString(),

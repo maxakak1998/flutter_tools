@@ -1,9 +1,11 @@
 import { join } from 'path';
-import { writeFileSync, mkdirSync, readdirSync, unlinkSync, existsSync } from 'fs';
+import { mkdirSync, readdirSync, existsSync } from 'fs';
 import { IStorage } from '../storage/interface.js';
 import { log } from '../types.js';
-import { exportChunkToFile, removeChunkFile, exportEdge } from './export.js';
-import { computeEdgeHash, stableStringify } from './format.js';
+import { exportChunkToFile, removeChunkFile, syncEdgeFiles } from './export.js';
+import { loadSyncBase } from './sync-base.js';
+import { readConflictIds } from './merge.js';
+import { refreshStatus } from './status.js';
 import { exportAttachment, removeAttachmentSyncFile } from './attachment-sync.js';
 import { recordSelfWrites, chunkRelPath } from './self-writes.js';
 
@@ -22,6 +24,8 @@ export interface AutoExporter {
   queueAttachmentExport(sha256: string): void;
   /** Queue removal of an attachment's byte-metadata JSON by sha256 (on GC/remove). */
   queueAttachmentRemoval(sha256: string): void;
+  /** Local chunk ids still queued (a write refused or held). */
+  pendingChunkIds(): string[];
   /** Force flush all pending exports immediately. */
   flush(): Promise<void>;
   /** Cancel pending timers and clear state. */
@@ -49,6 +53,8 @@ export interface AutoExporterOptions {
    * importIfNewer so pulled-but-unimported files are merged before we overwrite them.
    */
   beforeWrite?: (protectSyncIds: Set<string>) => Promise<void>;
+  /** R9: returns a refusal while this kg is older than the project; nothing is written then. */
+  writeGuard?: () => string | null;
 }
 
 export function createAutoExporter(
@@ -108,6 +114,20 @@ export function createAutoExporter(
       return; // Nothing to do
     }
 
+    // R9: an older kg never writes into a newer project, not even a removal. Everything stays queued.
+    // (No scheduleFlush here: the next queue call or flush retries; a timer would spin.)
+    const refusal = opts.writeGuard?.() ?? null;
+    if (refusal) {
+      for (const id of chunkIds) pendingExports.add(id);
+      for (const sid of removalSyncIds) pendingRemovals.add(sid);
+      for (const sha of attachExports) pendingAttachExports.add(sha);
+      for (const sha of attachRemovals) pendingAttachRemovals.add(sha);
+      if (doEdgeRefresh) edgeRefreshNeeded = true;
+      refreshStatus(syncDir, { exportRefused: refusal });
+      log(`AutoExporter: export refused — ${refusal}`);
+      return;
+    }
+
     const chunksDir = join(syncDir, 'chunks');
     const edgesDir = join(syncDir, 'edges');
     mkdirSync(chunksDir, { recursive: true });
@@ -155,6 +175,12 @@ export function createAutoExporter(
       }
     }
 
+    // The base map is read AFTER the pre-write import, which saved its own changes to it.
+    const base = await loadSyncBase(storage);
+    for (const sid of removalSyncIds) base.drop(sid);
+    const held = readConflictIds(syncDir);   // R3: chunks a person must resolve first
+    const markers: string[] = [];
+
     // 3. Export pending chunks
     for (const chunkId of chunkIds) {
       try {
@@ -170,39 +196,21 @@ export function createAutoExporter(
           log(`AutoExporter: chunk ${chunkId} has no sync_id, skipping export`);
           continue;
         }
-        await exportChunkToFile(chunk, syncDir);
-        touched.push(chunkRelPath(chunk.sync_id));
-        exportedCount++;
+        if (held.has(chunk.sync_id)) { pendingExports.add(chunkId); continue; }
+        const out = await exportChunkToFile(chunk, syncDir, { base });
+        if (out === 'written') { touched.push(chunkRelPath(chunk.sync_id)); exportedCount++; }
+        else if (out === 'refused_marker') { pendingExports.add(chunkId); markers.push(chunkRelPath(chunk.sync_id)); }
       } catch (e) {
         log(`AutoExporter: failed to export chunk ${chunkId}:`, e);
       }
     }
 
-    // 4. Re-export all manual edges if flagged
+    // 4. Edge files (R6): only missing files are written, dangling ones removed
     if (doEdgeRefresh) {
       try {
-        // Clear existing edge files
-        if (existsSync(edgesDir)) {
-          const existingFiles = readdirSync(edgesDir).filter(f => f.endsWith('.json'));
-          for (const f of existingFiles) {
-            try { unlinkSync(join(edgesDir, f)); } catch { /* ignore */ }
-            touched.push(`edges/${f}`);
-          }
-        }
-
-        // Export all manual edges
-        const allEdges = await storage.getAllEdges();
-        let edgeCount = 0;
-        for (const edge of allEdges) {
-          const syncEdge = await exportEdge(edge, storage);
-          if (!syncEdge) continue;
-          const hash = computeEdgeHash(syncEdge.from_sync_id, syncEdge.relation, syncEdge.to_sync_id);
-          const filePath = join(edgesDir, `${hash}.json`);
-          writeFileSync(filePath, stableStringify(syncEdge) + '\n', 'utf-8');
-          touched.push(`edges/${hash}.json`);
-          edgeCount++;
-        }
-        log(`AutoExporter: refreshed ${edgeCount} edge files`);
+        const r = await syncEdgeFiles(storage, syncDir);
+        touched.push(...r.touched);
+        log(`AutoExporter: edge files in sync (${r.wanted} wanted, ${r.touched.length} touched)`);
       } catch (e) {
         log('AutoExporter: edge refresh failed:', e);
       }
@@ -234,12 +242,15 @@ export function createAutoExporter(
       }
     }
 
-    // 4. Update manifest (+ self-write ledger)
+    base.save();
+
+    // 5. Update manifest (+ self-write ledger)
     try {
       await updateManifest(syncDir, touched);
     } catch (e) {
       log('AutoExporter: manifest update failed:', e);
     }
+    refreshStatus(syncDir, { gitConflictAdd: markers, exportRefused: null });
 
     if (exportedCount > 0 || removedCount > 0) {
       log(`AutoExporter: exported ${exportedCount} chunks, removed ${removedCount} files`);
@@ -278,6 +289,10 @@ export function createAutoExporter(
       pendingAttachRemovals.add(sha256);
       pendingAttachExports.delete(sha256);
       scheduleFlush();
+    },
+
+    pendingChunkIds(): string[] {
+      return [...pendingExports];
     },
 
     async flush(): Promise<void> {

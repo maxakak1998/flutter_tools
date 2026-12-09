@@ -84,7 +84,7 @@ export interface ImportResult {
   new_chunks: number;
   updated_chunks: number;
   deleted_chunks: number;
-  blocked_chunks: LifecycleConflict[];
+  blocked_chunks: SyncConflict[];
   new_edges: number;
   removed_edges: number;
   relinked_chunks: number;
@@ -97,14 +97,16 @@ export interface ImportResult {
 }
 
 /**
- * A lifecycle conflict that blocks import for one chunk.
- * Requires human resolution via `kg sync resolve`.
+ * A chunk the import held back for a person (spec R3), stored in .knowledge-graph/sync/.conflicts.json.
+ * kind 'edit': this database and the file both changed the chunk since the last sync; `fields` names the
+ * non-merge fields that differ. kind 'delete': the file is gone but the chunk changed here since the last
+ * sync (`fields` empty, `remote_updated` ''). Resolve with `kg sync resolve <id> keep-local|accept-remote`.
  */
-export interface LifecycleConflict {
+export interface SyncConflict {
   sync_id: string;
+  kind: 'edit' | 'delete';
   summary: string;
-  local_lifecycle: string;
-  remote_lifecycle: string;
+  fields: string[];
   local_updated: string;
   remote_updated: string;
 }
@@ -131,10 +133,101 @@ export function computeEdgeHash(fromSyncId: string, relation: string, toSyncId: 
   return createHash('sha256').update(input).digest('hex').slice(0, 16);
 }
 
+function sortDeep(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sortDeep);
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(v as object).sort()) out[k] = sortDeep((v as Record<string, unknown>)[k]);
+    return out;
+  }
+  return v;
+}
+
 /**
- * Serialize an object to JSON with sorted keys for stable git diffs.
- * Uses 2-space indentation.
+ * Serialize with keys sorted at every depth, 2-space indent, for stable git diffs.
+ * (The old form passed the top-level key list as the replacer, which also dropped every nested key
+ * not in that list: an unknown field holding an object was written as {}. Flat objects: same bytes.)
  */
 export function stableStringify(obj: unknown): string {
-  return JSON.stringify(obj, Object.keys(obj as object).sort(), 2);
+  return JSON.stringify(sortDeep(obj), null, 2);
+}
+
+/** Every field this kg writes into a chunk sync file. Any other key is an unknown field (R9), kept in sync_extra. */
+export const KNOWN_SYNC_FIELDS: ReadonlySet<string> = new Set([
+  'sync_id', 'version', 'content_hash', 'content', 'summary', 'domain', 'category', 'importance', 'layer',
+  'keywords', 'entities', 'tags', 'lifecycle', 'source', 'created_at', 'updated_at',
+  'issue_ref', 'issue_status', 'issue_priority', 'blocked_by', 'attachment_refs', 'issue_approval', 'bead_links',
+]);
+
+/** A chunk sync file as read from disk: the known fields plus any field a newer kg wrote. */
+export type RawSyncChunk = SyncChunkFile & Record<string, unknown>;
+
+/** The fields of a sync file that this kg does not know (R9). */
+export function extrasOf(raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(raw)) if (!KNOWN_SYNC_FIELDS.has(k)) out[k] = raw[k];
+  return out;
+}
+
+/** The value of the sync_extra column for a sync file: stable JSON of its unknown fields, '' when none. */
+export function extrasJson(raw: Record<string, unknown>): string {
+  const e = extrasOf(raw);
+  return Object.keys(e).length > 0 ? stableStringify(e) : '';
+}
+
+/** Parse a sync_extra value; anything but a JSON object gives {}. */
+export function parseExtras(json: string | null | undefined): Record<string, unknown> {
+  if (!json) return {};
+  try {
+    const v = JSON.parse(json);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The canonical form of a chunk sync file: every known field present with the value storage would hold
+ * (Kuzu stores a null source as '' and a null layer as 'core-knowledge'), content_hash recomputed from
+ * content, unknown fields kept. Two files with the same canonical form describe the same chunk, so an
+ * old-format file is never rewritten just to add defaults (R5, index decision 13).
+ */
+export function canonicalSyncFile(x: RawSyncChunk): RawSyncChunk {
+  const content = typeof x.content === 'string' ? x.content : '';
+  return {
+    ...extrasOf(x),
+    sync_id: x.sync_id,
+    version: typeof x.version === 'number' ? x.version : 1,
+    content_hash: computeContentHash(content),
+    content,
+    summary: x.summary ?? '',
+    domain: x.domain ?? '',
+    category: x.category ?? '',
+    importance: x.importance ?? '',
+    layer: x.layer ?? 'core-knowledge',
+    keywords: x.keywords ?? [],
+    entities: x.entities ?? [],
+    tags: x.tags ?? [],
+    lifecycle: x.lifecycle ?? 'active',
+    source: x.source ?? '',
+    created_at: x.created_at ?? '',
+    updated_at: x.updated_at ?? '',
+    issue_ref: x.issue_ref ?? '',
+    issue_status: x.issue_status ?? '',
+    issue_priority: x.issue_priority ?? '',
+    blocked_by: x.blocked_by ?? [],
+    attachment_refs: x.attachment_refs ?? [],
+    issue_approval: x.issue_approval ?? '',
+    bead_links: x.bead_links ?? [],
+  };
+}
+
+/** R5: equal canonical forms, `updated_at` aside. */
+export function sameFileIgnoringUpdatedAt(a: RawSyncChunk, b: RawSyncChunk): boolean {
+  const strip = (x: RawSyncChunk): string => {
+    const c: Record<string, unknown> = canonicalSyncFile(x);
+    delete c.updated_at;
+    return stableStringify(c);
+  };
+  return strip(a) === strip(b);
 }

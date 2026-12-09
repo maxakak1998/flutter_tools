@@ -5,13 +5,16 @@ container: daemon
 technology: "TypeScript, JSON files, git"
 status: PROPOSED
 build: BUILT
-build_note: "export, import, conflicts and attachments are built"
+build_note: "export, import, conflicts, attachments built; team readiness 2: content-decided sync, merge fields, stable edge files, kg_format"
 purpose: "Exports knowledge to JSON files for git, imports teammates' changes and keeps image evidence."
 responsibilities:
   does:
     - "Export changed chunks and links as JSON files"
     - "Import newer files without re-importing its own"
-    - "Detect lifecycle conflicts and skip those chunks"
+    - "Import the file's side unless this database changed the chunk; then ask"
+    - "Merge attachment refs, blocked-by lists and bead links by their own rules"
+    - "Never write over git conflict markers, never rewrite an unchanged file"
+    - "Refuse to write into a project whose kg format is newer"
     - "Copy image evidence by content hash"
     - "Remove orphaned image bytes"
     - "Merge bead links latest-wins on import and re-export"
@@ -29,9 +32,12 @@ owns:
   - "src/sync/format.ts"
   - "src/sync/import.ts"
   - "src/sync/index.ts"
+  - "src/sync/kg-format.ts"
   - "src/sync/merge.ts"
   - "src/sync/migrate.ts"
   - "src/sync/self-writes.ts"
+  - "src/sync/status.ts"
+  - "src/sync/sync-base.ts"
   - "src/sync/sync-gate.ts"
   - "src/tools/attachment.ts"
 diagrams:

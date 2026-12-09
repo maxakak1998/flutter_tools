@@ -1,5 +1,5 @@
 import { join } from 'path';
-import { writeFileSync, mkdirSync, unlinkSync, existsSync } from 'fs';
+import { writeFileSync, mkdirSync, unlinkSync, existsSync, readFileSync, readdirSync } from 'fs';
 import { IStorage } from '../storage/interface.js';
 import { StoredChunk, GraphEdge, log } from '../types.js';
 import { recordSelfWrites, chunkRelPath } from './self-writes.js';
@@ -10,7 +10,13 @@ import {
   computeContentHash,
   computeEdgeHash,
   stableStringify,
+  parseExtras,
+  sameFileIgnoringUpdatedAt,
+  type RawSyncChunk,
 } from './format.js';
+import type { SyncBase } from './sync-base.js';
+import { refreshStatus } from './status.js';
+import { readConflictIds } from './merge.js';
 
 // ============================================================
 // Layers excluded from sync (operational/derived data)
@@ -30,6 +36,9 @@ const EXCLUDED_LAYERS = ['operational', 'entity-index'];
  */
 export function exportChunk(chunk: StoredChunk): SyncChunkFile {
   return {
+    // R9: fields a newer kg wrote, kept in sync_extra on import, written back as they came.
+    // Spread first so every known field below always wins.
+    ...parseExtras(chunk.sync_extra),
     sync_id: chunk.sync_id,
     version: chunk.version,
     content_hash: computeContentHash(chunk.content),
@@ -113,17 +122,43 @@ export async function exportEdge(
 // File I/O helpers
 // ============================================================
 
+/** What one chunk write did. */
+export type WriteOutcome = 'written' | 'unchanged' | 'refused_marker' | 'refused_format';
+
 /**
- * Write a single chunk to its JSON file in sync/chunks/{sync_id}.json.
- * Uses sorted keys for stable git diffs.
+ * The one chunk-file writer (spec R4, R5, R9): used by the auto-exporter, exportAll, the import's merge
+ * re-export and `kg sync resolve`.
+ *  - guard returns a refusal (an older kg in a newer project) -> 'refused_format', nothing written;
+ *  - the target exists and does not parse (git conflict markers) -> 'refused_marker', never written over;
+ *  - the target's canonical form equals what would be written, updated_at aside -> 'unchanged' (R5);
+ *  - else 'written'.
+ * With `base`, 'written' and 'unchanged' record the chunk as agreed with its file.
  */
-export async function exportChunkToFile(chunk: StoredChunk, syncDir: string): Promise<void> {
+export async function exportChunkToFile(
+  chunk: StoredChunk,
+  syncDir: string,
+  opts: { base?: SyncBase; guard?: () => string | null } = {},
+): Promise<WriteOutcome> {
+  if (opts.guard?.()) return 'refused_format';
   const chunksDir = join(syncDir, 'chunks');
   mkdirSync(chunksDir, { recursive: true });
-
-  const syncChunk = exportChunk(chunk);
-  const filePath = join(chunksDir, `${syncChunk.sync_id}.json`);
-  writeFileSync(filePath, stableStringify(syncChunk) + '\n', 'utf-8');
+  const next = exportChunk(chunk) as RawSyncChunk;
+  const filePath = join(chunksDir, `${next.sync_id}.json`);
+  if (existsSync(filePath)) {
+    let disk: RawSyncChunk;
+    try {
+      disk = JSON.parse(readFileSync(filePath, 'utf-8')) as RawSyncChunk;
+    } catch {
+      return 'refused_marker';
+    }
+    if (sameFileIgnoringUpdatedAt(disk, next)) {
+      opts.base?.setFrom(chunk);
+      return 'unchanged';
+    }
+  }
+  writeFileSync(filePath, stableStringify(next) + '\n', 'utf-8');
+  opts.base?.setFrom(chunk);
+  return 'written';
 }
 
 /**
@@ -152,44 +187,43 @@ export async function removeChunkFile(syncId: string, syncDir: string): Promise<
 export async function exportAll(
   storage: IStorage,
   syncDir: string,
-): Promise<{ chunks: number; edges: number }> {
-  const chunksDir = join(syncDir, 'chunks');
-  const edgesDir = join(syncDir, 'edges');
-  mkdirSync(chunksDir, { recursive: true });
-  mkdirSync(edgesDir, { recursive: true });
+  opts: { guard?: () => string | null } = {},
+): Promise<{ chunks: number; edges: number; refused?: string; git_conflict: string[] }> {
+  // R9: an older kg never writes into a newer project.
+  const refusal = opts.guard?.();
+  if (refusal) {
+    refreshStatus(syncDir, { exportRefused: refusal });
+    return { chunks: 0, edges: 0, refused: refusal, git_conflict: [] };
+  }
 
-  // 1. Export all syncable chunks
+  mkdirSync(join(syncDir, 'chunks'), { recursive: true });
+  // A dynamic import keeps the module graph acyclic at load time (sync-base imports exportChunk).
+  const { loadSyncBase } = await import('./sync-base.js');
+  const base = await loadSyncBase(storage);
+  const held = readConflictIds(syncDir);   // R3: a chunk held for a person is never overwritten
+
+  // 1. Export all syncable chunks through the one writer (R4, R5, R9)
   const allChunks = await storage.listChunks({}, 10000);
   let chunkCount = 0;
   const written: string[] = [];
+  const gitConflict: string[] = [];
 
   for (const chunk of allChunks) {
     // Skip operational and entity-index layers
     if (EXCLUDED_LAYERS.includes(chunk.layer ?? '')) continue;
     // Skip chunks without a sync_id (should not happen after migration)
     if (!chunk.sync_id) continue;
+    if (held.has(chunk.sync_id)) continue;
 
-    const syncChunk = exportChunk(chunk);
-    const filePath = join(chunksDir, `${syncChunk.sync_id}.json`);
-    writeFileSync(filePath, stableStringify(syncChunk) + '\n', 'utf-8');
-    written.push(chunkRelPath(syncChunk.sync_id));
+    const outcome = await exportChunkToFile(chunk, syncDir, { base });
+    if (outcome === 'refused_marker') { gitConflict.push(chunkRelPath(chunk.sync_id)); continue; }
+    if (outcome === 'written') written.push(chunkRelPath(chunk.sync_id));
     chunkCount++;
   }
 
-  // 2. Export manual edges
-  const allEdges = await storage.getAllEdges();
-  let edgeCount = 0;
-
-  for (const edge of allEdges) {
-    const syncEdge = await exportEdge(edge, storage);
-    if (!syncEdge) continue;
-
-    const hash = computeEdgeHash(syncEdge.from_sync_id, syncEdge.relation, syncEdge.to_sync_id);
-    const filePath = join(edgesDir, `${hash}.json`);
-    writeFileSync(filePath, stableStringify(syncEdge) + '\n', 'utf-8');
-    written.push(`edges/${hash}.json`);
-    edgeCount++;
-  }
+  // 2. Manual edges: only missing files are written, only dead ones removed (R6)
+  const edges = await syncEdgeFiles(storage, syncDir);
+  written.push(...edges.touched);
 
   // 3. Write manifest
   const manifest: SyncManifest = {
@@ -197,7 +231,7 @@ export async function exportAll(
     last_export_at: new Date().toISOString(),
     last_import_at: '',
     chunk_count: chunkCount,
-    edge_count: edgeCount,
+    edge_count: edges.wanted,
   };
   writeFileSync(
     join(syncDir, 'manifest.json'),
@@ -206,7 +240,48 @@ export async function exportAll(
   );
   // Our own full export must not look like a pull to the import gate.
   recordSelfWrites(syncDir, written);
+  base.save();
+  refreshStatus(syncDir, { gitConflictAdd: gitConflict, exportRefused: null });
 
-  log(`exportAll: exported ${chunkCount} chunks, ${edgeCount} edges to ${syncDir}`);
-  return { chunks: chunkCount, edges: edgeCount };
+  log(`exportAll: exported ${chunkCount} chunks, ${edges.wanted} edges to ${syncDir}`);
+  return { chunks: chunkCount, edges: edges.wanted, git_conflict: gitConflict };
+}
+
+function parses(path: string): boolean {
+  try { JSON.parse(readFileSync(path, 'utf-8')); return true; } catch { return false; }
+}
+
+/**
+ * R6: edge files are stable. Write a wanted (manual) edge's file only when it is missing or does not
+ * parse (`created_at` = when first written); remove an edge file only when the chunk file of one of its
+ * endpoints is absent. An edge file this graph does not hold but whose endpoints both have files (pulled,
+ * not imported yet; endpoint deferred or in conflict) is kept: edges die only with chunks. An
+ * unparseable edge file that is not wanted is left for a person. Returns the relative paths touched.
+ */
+export async function syncEdgeFiles(storage: IStorage, syncDir: string): Promise<{ touched: string[]; wanted: number }> {
+  const edgesDir = join(syncDir, 'edges');
+  mkdirSync(edgesDir, { recursive: true });
+  const wanted = new Map<string, SyncEdgeFile>();
+  for (const edge of await storage.getAllEdges()) {
+    const e = await exportEdge(edge, storage);
+    if (e) wanted.set(computeEdgeHash(e.from_sync_id, e.relation, e.to_sync_id), e);
+  }
+  const touched: string[] = [];
+  for (const [hash, e] of wanted) {
+    const p = join(edgesDir, `${hash}.json`);
+    if (existsSync(p) && parses(p)) continue;
+    writeFileSync(p, stableStringify(e) + '\n', 'utf-8');
+    touched.push(`edges/${hash}.json`);
+  }
+  for (const f of readdirSync(edgesDir).filter((n) => n.endsWith('.json'))) {
+    if (wanted.has(f.slice(0, -5))) continue;
+    let e: SyncEdgeFile;
+    try { e = JSON.parse(readFileSync(join(edgesDir, f), 'utf-8')) as SyncEdgeFile; } catch { continue; }
+    const fromGone = !existsSync(join(syncDir, 'chunks', `${e.from_sync_id}.json`));
+    const toGone = !existsSync(join(syncDir, 'chunks', `${e.to_sync_id}.json`));
+    if (fromGone || toGone) {
+      try { unlinkSync(join(edgesDir, f)); touched.push(`edges/${f}`); } catch { /* ignore */ }
+    }
+  }
+  return { touched, wanted: wanted.size };
 }

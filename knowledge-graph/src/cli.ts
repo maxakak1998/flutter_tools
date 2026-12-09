@@ -17,6 +17,8 @@ import { execSync } from 'child_process';
 import { discoverProject, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion } from './version.js';
+import { initFormatRefusal } from './sync/kg-format.js';
+import { manifestTrackedLine } from './sync/status.js';
 import { appendActivity } from './activity-log.js';
 import {
   loadConfig,
@@ -221,7 +223,7 @@ COMMANDS
   sync status        Show sync state (chunks/edges tracked, last export/import)
   sync export        Full export to sync/ (--dry-run to preview)
   sync import        Delta import from sync/ files
-  sync resolve <id> <action>  Resolve lifecycle conflict (keep-local|accept-remote)
+  sync resolve <id> <action>  Resolve a held sync conflict (keep-local|accept-remote)
   import-memory-bank <path>   Import a flat-file memory-bank (decisionLog.md) into KG decisions
   prime [--full]     Output skill context for hook injection (SessionStart); --full or KG_PRIME_FULL=1 = full guide
   context            Auto-query KG with user prompt (UserPromptSubmit hook)
@@ -376,6 +378,12 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     checks.push({ name: 'Config file', status: 'ok', detail: CONFIG_PATH });
   } else {
     checks.push({ name: 'Config file', status: 'warn', detail: `not found — run: knowledge-graph setup` });
+  }
+
+  // 2b. Team readiness R7: a per-machine manifest.json that git still tracks
+  if (project) {
+    const tracked = manifestTrackedLine(project.projectDir);
+    if (tracked) checks.push({ name: 'Sync manifest', status: 'warn', detail: tracked });
   }
 
   // 3. Ollama running
@@ -717,6 +725,13 @@ async function runResetDb(parsed: ParsedArgs): Promise<void> {
     console.log(`  Removed ${walPath}`);
     removed = true;
   }
+  // The sync base map belongs to the database (team readiness, index decision 1)
+  const basePath = dbPath + '.synced.json';
+  if (existsSync(basePath)) {
+    rmSync(basePath, { force: true });
+    console.log(`  Removed ${basePath}`);
+    removed = true;
+  }
 
   // Attachment content store + bytes-metadata sync dir. Without this, a fresh
   // serve re-imports sync/attachments/*.json and resurrects orphaned bytes
@@ -961,6 +976,12 @@ async function runServe(parsed: ParsedArgs): Promise<void> {
 
 async function runInit(parsed: ParsedArgs): Promise<void> {
   const targetDir = process.cwd();
+  // Team readiness R9: an older kg never touches a newer project (checked before "Already initialized").
+  const refusal = initFormatRefusal(targetDir);
+  if (refusal) {
+    console.error(`Error: ${refusal}`);
+    process.exit(1);
+  }
   try {
     const project = initProject(targetDir, undefined, parsed.force);
     console.log(`\nInitialized knowledge-graph for "${project.projectName}"\n`);
@@ -2990,8 +3011,8 @@ async function runSyncImport(): Promise<void> {
         blocked_chunks: Array<{
           sync_id: string;
           summary: string;
-          local_lifecycle: string;
-          remote_lifecycle: string;
+          kind: string;
+          fields: string[];
           local_updated: string;
           remote_updated: string;
         }>;
@@ -3016,7 +3037,7 @@ async function runSyncImport(): Promise<void> {
     console.log(`  Relinked:       ${r.relinked_chunks}`);
 
     if (r.blocked_chunks.length > 0) {
-      console.log(`  ${yellow}Blocked:          ${r.blocked_chunks.length}${reset}`);
+      console.log(`  ${yellow}Held back:        ${r.blocked_chunks.length}${reset}`);
       console.log('');
 
       // Print conflict report
@@ -3079,7 +3100,7 @@ async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
       signal: AbortSignal.timeout(15000),
     });
     const body = await res.json() as {
-      result?: { sync_id: string; action: string; lifecycle: string; summary: string };
+      result?: { sync_id: string; action: string; kind: string; summary: string };
       error?: { message: string };
     };
 
@@ -3090,10 +3111,8 @@ async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
 
     const r = body.result!;
     console.log(`\n${bold}Sync Resolve${reset}\n`);
-    console.log(`  Chunk:     ${r.sync_id}`);
+    console.log(`Resolved ${r.sync_id} (${r.kind}): ${r.action}`);
     console.log(`  Summary:   ${r.summary}`);
-    console.log(`  Action:    ${r.action}`);
-    console.log(`  Lifecycle: ${r.lifecycle}`);
     console.log('');
   } catch (e) {
     console.error(`Failed to connect to daemon: ${e instanceof Error ? e.message : String(e)}`);
