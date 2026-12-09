@@ -1,0 +1,245 @@
+{
+ "title": "PR flow: who gives what, phases 4 to 7",
+ "generated": false,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "person",
+   "Person"
+  ],
+  [
+   "agent",
+   "CLI agent"
+  ],
+  [
+   "today",
+   "KG today"
+  ],
+  [
+   "new",
+   "KG new"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "4. IMPLEMENTATION",
+   "color": "#e7f5ff",
+   "steps": [
+    {
+     "n": 1,
+     "from": "today",
+     "to": "agent",
+     "label": "goal and rule reminders",
+     "message": "async"
+    },
+    {
+     "n": 2,
+     "from": "agent",
+     "to": "today",
+     "label": "decisions and gotchas",
+     "message": "async"
+    },
+    {
+     "n": 3,
+     "from": "agent",
+     "to": "new",
+     "label": "ask packet status",
+     "message": "sync"
+    },
+    {
+     "n": 4,
+     "from": "new",
+     "to": "agent",
+     "label": "what is still missing",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "5. EVIDENCE",
+   "color": "#fff4e6",
+   "steps": [
+    {
+     "n": 5,
+     "from": "person",
+     "to": "agent",
+     "label": "manual check results",
+     "message": "sync"
+    },
+    {
+     "n": 6,
+     "from": "agent",
+     "to": "new",
+     "label": "tests to run",
+     "message": "sync"
+    },
+    {
+     "n": 7,
+     "from": "new",
+     "to": "agent",
+     "label": "captured test run",
+     "message": "reply"
+    },
+    {
+     "n": 8,
+     "from": "agent",
+     "to": "today",
+     "label": "screenshot for the ticket",
+     "message": "async"
+    },
+    {
+     "n": 9,
+     "from": "agent",
+     "to": "new",
+     "label": "evidence file to sync",
+     "message": "sync"
+    },
+    {
+     "n": 10,
+     "from": "new",
+     "to": "agent",
+     "label": "completeness report",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "6. GATE AND HAND-OVER",
+   "color": "#ebfbee",
+   "steps": [
+    {
+     "n": 11,
+     "from": "agent",
+     "to": "new",
+     "label": "optional local validation",
+     "message": "sync"
+    },
+    {
+     "n": 12,
+     "from": "new",
+     "to": "agent",
+     "label": "validation file",
+     "message": "reply"
+    },
+    {
+     "n": 13,
+     "from": "agent",
+     "to": "new",
+     "label": "change to gate",
+     "message": "sync"
+    },
+    {
+     "n": 14,
+     "from": "new",
+     "to": "agent",
+     "label": "gate verdict",
+     "message": "reply"
+    },
+    {
+     "n": 15,
+     "from": "agent",
+     "to": "new",
+     "label": "files to export",
+     "message": "sync"
+    },
+    {
+     "n": 16,
+     "from": "new",
+     "to": "agent",
+     "label": "packet files with link",
+     "message": "reply"
+    },
+    {
+     "n": 17,
+     "from": "agent",
+     "to": "person",
+     "label": "change with files attached",
+     "message": "sync"
+    }
+   ]
+  },
+  {
+   "title": "7. REVIEW RETURNS",
+   "color": "#f8f0fc",
+   "steps": [
+    {
+     "n": 18,
+     "from": "person",
+     "to": "agent",
+     "label": "returned Validation file",
+     "message": "sync"
+    },
+    {
+     "n": 19,
+     "from": "agent",
+     "to": "new",
+     "label": "file to read",
+     "message": "sync"
+    },
+    {
+     "n": 20,
+     "from": "new",
+     "to": "agent",
+     "label": "findings as lessons",
+     "message": "reply"
+    },
+    {
+     "n": 21,
+     "from": "agent",
+     "to": "today",
+     "label": "learnings to keep",
+     "message": "async"
+    },
+    {
+     "n": 22,
+     "from": "agent",
+     "to": "new",
+     "label": "fixed change: capture again",
+     "message": "sync"
+    },
+    {
+     "n": 23,
+     "from": "new",
+     "to": "agent",
+     "label": "captured run, evidence synced",
+     "message": "reply"
+    },
+    {
+     "n": 24,
+     "from": "agent",
+     "to": "new",
+     "label": "files to export again",
+     "message": "sync"
+    },
+    {
+     "n": 25,
+     "from": "new",
+     "to": "agent",
+     "label": "packet files, ready hand-over",
+     "message": "reply"
+    },
+    {
+     "n": 26,
+     "from": "agent",
+     "to": "person",
+     "label": "then push; files replaced",
+     "message": "sync"
+    },
+    {
+     "n": 27,
+     "from": "agent",
+     "to": "today",
+     "label": "rules to confirm",
+     "message": "async"
+    },
+    {
+     "n": 28,
+     "from": "agent",
+     "to": "today",
+     "label": "work item to close",
+     "message": "async"
+    }
+   ]
+  }
+ ]
+}

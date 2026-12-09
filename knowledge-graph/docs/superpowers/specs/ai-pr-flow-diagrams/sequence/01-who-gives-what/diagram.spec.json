@@ -1,0 +1,196 @@
+{
+ "title": "PR flow: who gives what, phases 0 to 3",
+ "generated": false,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "person",
+   "Person"
+  ],
+  [
+   "agent",
+   "CLI agent"
+  ],
+  [
+   "today",
+   "KG today"
+  ],
+  [
+   "new",
+   "KG new"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "0. TICKET RECEIVED",
+   "color": "#f8f0fc",
+   "steps": [
+    {
+     "n": 1,
+     "from": "person",
+     "to": "agent",
+     "label": "ticket or prompt",
+     "message": "sync"
+    },
+    {
+     "n": 2,
+     "from": "agent",
+     "to": "new",
+     "label": "branch to look up",
+     "message": "sync"
+    },
+    {
+     "n": 3,
+     "from": "new",
+     "to": "agent",
+     "label": "packet of this branch",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "1. EPIC",
+   "color": "#e7f5ff",
+   "steps": [
+    {
+     "n": 4,
+     "from": "agent",
+     "to": "today",
+     "label": "question about the topic",
+     "message": "sync"
+    },
+    {
+     "n": 5,
+     "from": "today",
+     "to": "agent",
+     "label": "past decisions and rules",
+     "message": "reply"
+    },
+    {
+     "n": 6,
+     "from": "agent",
+     "to": "new",
+     "label": "draft Epic to check",
+     "message": "sync"
+    },
+    {
+     "n": 7,
+     "from": "new",
+     "to": "agent",
+     "label": "Epic check result",
+     "message": "reply"
+    },
+    {
+     "n": 8,
+     "from": "agent",
+     "to": "today",
+     "label": "bead with source link",
+     "message": "sync"
+    },
+    {
+     "n": 9,
+     "from": "today",
+     "to": "agent",
+     "label": "related rules",
+     "message": "reply"
+    },
+    {
+     "n": 10,
+     "from": "agent",
+     "to": "person",
+     "label": "Epic to read",
+     "message": "sync"
+    },
+    {
+     "n": 11,
+     "from": "person",
+     "to": "new",
+     "label": "approval at terminal",
+     "message": "sync"
+    }
+   ]
+  },
+  {
+   "title": "2. OUTPUT",
+   "color": "#fff4e6",
+   "steps": [
+    {
+     "n": 12,
+     "from": "agent",
+     "to": "new",
+     "label": "new packet skeleton",
+     "message": "sync"
+    },
+    {
+     "n": 13,
+     "from": "new",
+     "to": "agent",
+     "label": "skeleton with module list",
+     "message": "reply"
+    },
+    {
+     "n": 14,
+     "from": "agent",
+     "to": "today",
+     "label": "plan to save",
+     "message": "async"
+    },
+    {
+     "n": 15,
+     "from": "agent",
+     "to": "person",
+     "label": "plan to approve",
+     "message": "sync"
+    },
+    {
+     "n": 16,
+     "from": "person",
+     "to": "agent",
+     "label": "plan approval",
+     "message": "reply"
+    },
+    {
+     "n": 17,
+     "from": "agent",
+     "to": "new",
+     "label": "Output to lint",
+     "message": "sync"
+    },
+    {
+     "n": 18,
+     "from": "new",
+     "to": "agent",
+     "label": "lint findings",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "3. TODO",
+   "color": "#ebfbee",
+   "steps": [
+    {
+     "n": 19,
+     "from": "agent",
+     "to": "today",
+     "label": "tasks to track",
+     "message": "async"
+    },
+    {
+     "n": 20,
+     "from": "agent",
+     "to": "new",
+     "label": "TODO to lint",
+     "message": "sync"
+    },
+    {
+     "n": 21,
+     "from": "new",
+     "to": "agent",
+     "label": "lint result",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}
