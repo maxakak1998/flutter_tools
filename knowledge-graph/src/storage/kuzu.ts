@@ -903,6 +903,15 @@ export class KuzuStorage implements IStorage {
     return rows.map((r) => this.rowToChunk(r));
   }
 
+  async getGoverningNeighbors(chunkId: string): Promise<StoredChunk[]> {
+    const rows = await this.queryParams(
+      `MATCH (c:Chunk {id: $id})-[r:CONSTRAINS|GOVERNED_BY]-(related:Chunk)
+       RETURN DISTINCT related.*`,
+      { id: chunkId },
+    );
+    return rows.map((r) => this.rowToChunk(r));
+  }
+
   async findChunksByDomain(domain: string): Promise<StoredChunk[]> {
     const rows = await this.queryParams(
       'MATCH (c:Chunk) WHERE c.domain = $domain RETURN c.*',

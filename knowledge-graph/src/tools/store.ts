@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { IStorage } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
-import { ChunkMetadata, ChunkLayer, ChunkCategory, StoreResult, StoreRelation, EntityObject, StepEmitter, RELATION_TABLE_MAP, log } from '../types.js';
+import { ChunkMetadata, ChunkLayer, ChunkCategory, StoreResult, StoreRelation, EntityObject, StepEmitter, RELATION_TABLE_MAP, isArchived, log } from '../types.js';
 import { EntityAliasRegistry } from '../entity-registry.js';
 
 /** Convert a string to kebab-case: lowercase, replace spaces/underscores with hyphens, collapse multiple hyphens. */
@@ -223,7 +223,7 @@ export async function handleStore(
   if (!bypassDedup) {
     onStep?.('dedup_check', 'Checking for semantic duplicates');
     const dedupCandidates = await storage.vectorSearchUnfiltered(embedding, 50);
-    const topHit = dedupCandidates.find(h => h.chunk.layer !== 'operational' && h.chunk.layer !== 'entity-index');
+    const topHit = dedupCandidates.find(h => h.chunk.layer !== 'operational' && h.chunk.layer !== 'entity-index' && !isArchived(h.chunk));
     if (topHit) {
       const similarity = 1 - topHit.distance;
       if (similarity >= dedupThreshold) {
@@ -252,7 +252,7 @@ export async function handleStore(
   try {
     const surfaceCandidates = await storage.vectorSearchUnfiltered(embedding, 50);
     for (const hit of surfaceCandidates) {
-      if (hit.chunk.layer === 'operational' || hit.chunk.layer === 'entity-index') continue;
+      if (hit.chunk.layer === 'operational' || hit.chunk.layer === 'entity-index' || isArchived(hit.chunk)) continue;
       const sim = 1 - hit.distance;
       if (sim >= 0.6 && sim < dedupThreshold &&
           (hit.chunk.lifecycle === 'validated' || hit.chunk.lifecycle === 'canonical' || hit.chunk.lifecycle === 'promoted')) {

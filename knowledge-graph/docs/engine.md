@@ -83,6 +83,8 @@ Query → [1] Embed → [2] Vector Search → [3] Extract Terms
 
 **Step 6 — Sort, filter, and return**: Sort by score descending. Filter out refuted chunks (unless explicitly requested). Apply post-filters (min_confidence on effective/decayed confidence, lifecycle, since). Track access counts for returned chunks.
 
+Archived chunks (tag `archived`, from `knowledge_evolve`) are dropped from the vector hits, the graph-expansion candidates and the keyword fallback (`isArchived` in `types.ts`). After the cap, `governingRules()` asks `storage.getGoverningNeighbors(id)` (CONSTRAINS / GOVERNED_BY, either direction) for each returned chunk and returns up to 3 non-refuted, non-archived `rule`/`decision` chunks not already returned, ordered by confidence then `updated_at` desc, as `governing_rules` outside `filters.limit`.
+
 ### Keyword Scoring Algorithm
 
 `computeKeywordScore(chunk, queryTerms)`:
@@ -134,7 +136,7 @@ Similarity threshold and auto-link candidate count injected via constructor from
 
 When a new chunk is stored:
 1. Vector search for top `autoLinkTopK + 1` similar chunks (default: 6)
-2. Exclude self
+2. Exclude self and archived chunks (tag `archived`); the suggested-relation matcher skips them too
 3. For each with `similarity >= similarityThreshold` (default: 0.82):
    - Create `RELATES_TO` edge with `auto_created: 'true'` property
 

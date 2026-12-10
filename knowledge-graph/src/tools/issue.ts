@@ -2,7 +2,7 @@ import { randomBytes, createHash } from 'crypto';
 import { IStorage } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
-import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, StepEmitter, StoredChunk, log } from '../types.js';
+import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, StepEmitter, StoredChunk, isArchived, log } from '../types.js';
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
 import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
@@ -111,7 +111,7 @@ export interface RelatedBeadHint { ref: string; title: string; status: string; k
 export function beadHintsFromHits(hits: Array<{ chunk: StoredChunk; distance: number }>, selfId: string, floor: number, limit = 5): RelatedBeadHint[] {
   const seen = new Set<string>();
   return hits
-    .filter(h => h.chunk.id !== selfId && h.chunk.category === 'issue' && !!h.chunk.issue_ref && !isStepBead(h.chunk) && 1 - h.distance >= floor)
+    .filter(h => h.chunk.id !== selfId && h.chunk.category === 'issue' && !!h.chunk.issue_ref && !isStepBead(h.chunk) && !isArchived(h.chunk) && 1 - h.distance >= floor)
     .sort((a, b) => a.distance - b.distance)
     .filter(h => (seen.has(h.chunk.issue_ref) ? false : (seen.add(h.chunk.issue_ref), true)))
     .slice(0, limit)
@@ -204,6 +204,7 @@ export async function scanBackwardCandidates(
     for (const hit of hits) {
       const c = hit.chunk;
       if (c.id === issueChunkId) continue;                 // never self-link
+      if (isArchived(c)) continue;                         // an evolve snapshot is history, not a candidate
       if (c.category === 'issue') continue;                // beads are never linked here; they come back as related_beads
       if (c.layer === 'operational' || c.layer === 'entity-index') continue;
       const sim = 1 - hit.distance;

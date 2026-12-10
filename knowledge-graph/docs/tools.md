@@ -116,7 +116,11 @@ Search the knowledge base using hybrid retrieval: vector similarity + keyword ma
 | `filters.since` | string | no | ISO timestamp — only chunks updated after this date |
 | `filters.limit` | number | no | Max results to return (default 25). Applied AFTER sort+filter, so it always keeps the highest-scoring chunks. Raise it to widen recall for a broad topic. |
 
-**Returns**: `{ chunks: QueryChunk[], total }` (`total === chunks.length` — the post-cap count)
+**Returns**: `{ chunks: QueryChunk[], total, governing_rules: GoverningRule[] }` (`total === chunks.length` — the post-cap count)
+
+Archived versions (the snapshot `knowledge_evolve` leaves, tag `archived`) are never returned.
+
+`governing_rules` (always present, `[]` when none): chunks of category `rule` or `decision`, not refuted, not archived, joined by a `CONSTRAINS` or `GOVERNED_BY` edge (either direction) to a returned chunk and not already in `chunks`. At most 3, by confidence then `updated_at` desc, and outside `filters.limit`, so a small limit cannot cut the rule that governs a hit. Each entry: `id`, `summary`, `category`, `confidence`, `lifecycle`, `updated_at`, `content`, `governs` (the returned chunk ids it is linked to). To make a restated rule surface, store it as `rule` and `knowledge_link` it `constrains` to the chunks it governs.
 
 Each `QueryChunk` contains:
 - `id` — chunk identifier

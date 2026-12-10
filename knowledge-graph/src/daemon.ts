@@ -67,6 +67,8 @@ const STATE_COMPACT_KEEP_RECENT = 50;
 // for tests), and how long shutdown waits for the in-flight RPC before closing storage.
 const SESSION_REAP_INTERVAL_MS = parseInt(process.env.KG_SESSION_REAP_MS || '60000', 10);
 const SHUTDOWN_DRAIN_TIMEOUT_MS = 10_000;
+/** Warning for knowledge_store, life_store and decision_record when no bead is anchored. */
+const NO_ANCHOR_WARNING = 'No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop.';
 // Test-only: artificial delay inside the startup-import mutex slot (scripts/daemon-integration-test.ts).
 const STARTUP_IMPORT_TEST_DELAY_MS = parseInt(process.env.KG_TEST_STARTUP_IMPORT_DELAY_MS || '0', 10);
 
@@ -583,7 +585,7 @@ async function daemonMain(): Promise<void> {
               sResult.warnings.push(
                 anchor
                   ? `current_issue "${anchor}" did not resolve to a known issue — this chunk is not linked to any issue (orphan). Re-check the ref via state_set_context{current_issue}.`
-                  : 'No current_issue anchor set — this chunk is an orphan (not linked to any issue). If it belongs to a bug/task, call state_set_context{current_issue: <ref>} before capturing so it joins the closed loop.'
+                  : NO_ANCHOR_WARNING
               );
             }
           }
@@ -702,6 +704,7 @@ async function daemonMain(): Promise<void> {
             const lsAnchor = await getCurrentIssue(storage, params.session_id ?? '', projectId ?? '');
             const lsLinkedIssueId = await autoLinkToIssue(storage, lsResult.id, lsAnchor);
             lsResult.anchored_issue = lsLinkedIssueId ? lsAnchor : null;
+            if (!lsAnchor) lsResult.warnings.push(NO_ANCHOR_WARNING);
           }
           result = lsResult;
           break;
@@ -753,7 +756,7 @@ async function daemonMain(): Promise<void> {
             drResult.warnings.push(
               drAnchor
                 ? `current_issue "${drAnchor}" did not resolve to a known issue — this decision is not linked to any issue (orphan).`
-                : 'No current_issue anchor set — this decision is an orphan (not linked to any issue). Call state_set_context{current_issue: <ref>} before recording so it joins the closed loop.'
+                : NO_ANCHOR_WARNING
             );
           }
           // If a SUPERSEDES edge or an auto-link was created, refresh edge files too

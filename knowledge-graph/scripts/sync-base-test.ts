@@ -111,7 +111,7 @@ async function partB(): Promise<void> {
     // kg_format
     const cfg = join(dir, 'config.json');
     writeFileSync(cfg, JSON.stringify({ version: 2, project_id: 'p', project_name: 'p' }, null, 2) + '\n');
-    assert(KG_FORMAT === 1 && kgf.readProjectFormat(cfg) === 0, 'KG_FORMAT is 1; a config without kg_format reads as 0');
+    assert(KG_FORMAT === 2 && kgf.readProjectFormat(cfg) === 0, 'KG_FORMAT is 2; a config without kg_format reads as 0');
     assert(kgf.readProjectFormat(join(dir, 'missing.json')) === 0, 'a missing config reads as 0');
     assert(kgf.raiseProjectFormat(cfg, 1) === true && JSON.parse(readFileSync(cfg, 'utf-8')).kg_format === 1 && JSON.parse(readFileSync(cfg, 'utf-8')).project_id === 'p', 'raiseProjectFormat writes kg_format and keeps the other keys');
     const m0 = statSync(cfg).mtimeMs;
@@ -156,12 +156,12 @@ async function partE(): Promise<void> {
     const fresh = join(dir, 'fresh');
     mkdirSync(fresh);
     let r = cli(['init'], fresh, home);
-    assert(r.code === 0 && JSON.parse(readFileSync(join(fresh, '.knowledge-graph', 'config.json'), 'utf-8')).kg_format === 1, 'kg init writes kg_format', r.out);
+    assert(r.code === 0 && JSON.parse(readFileSync(join(fresh, '.knowledge-graph', 'config.json'), 'utf-8')).kg_format === 2, 'kg init writes kg_format', r.out);
     const newer = join(dir, 'newer');
     mkdirSync(join(newer, '.knowledge-graph'), { recursive: true });
     writeFileSync(join(newer, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 2, project_id: 'n', project_name: 'n', kg_format: 99 }));
     r = cli(['init'], newer, home);
-    assert(r.code === 1 && r.out.includes('this project needs kg format 99, this kg has 1: update kg'), 'kg init refuses a newer project (R9)', r.out);
+    assert(r.code === 1 && r.out.includes('this project needs kg format 99, this kg has 2: update kg'), 'kg init refuses a newer project (R9)', r.out);
 
     // kg doctor prints the tracked-manifest line (R7).
     const repo = join(dir, 'repo');

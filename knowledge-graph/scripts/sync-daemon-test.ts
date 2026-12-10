@@ -45,7 +45,7 @@ async function main(): Promise<void> {
 
   const d = await startTempDaemon(proj);
   try {
-    assert(JSON.parse(readFileSync(cfgPath, 'utf-8')).kg_format === 1, 'R9: the daemon raised kg_format to 1 at start');
+    assert(JSON.parse(readFileSync(cfgPath, 'utf-8')).kg_format === 2, 'R9: the daemon raised kg_format to 2 at start');
     const list = await until(() => d.rpc('knowledge_list', {}) as Promise<any>, (v) => JSON.stringify(v).includes('pre-existing'));
     assert(JSON.stringify(list).includes('pre-existing'), 'R7: a sync folder without manifest.json is imported at start');
 
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
     writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(readFileSync(cfgPath, 'utf-8')), kg_format: 99 }, null, 2) + '\n');
     await d.rpc('issue_update', { issue_ref: ref, priority: 'p1' });
     const st: any = await until(() => existsSync(join(syncDir, '.status.json')) ? JSON.parse(readFileSync(join(syncDir, '.status.json'), 'utf-8')) : null, (v) => !!v);
-    assert(st?.export_refused === 'this project needs kg format 99, this kg has 1: update kg', 'R9: status export_refused', JSON.stringify(st));
+    assert(st?.export_refused === 'this project needs kg format 99, this kg has 2: update kg', 'R9: status export_refused', JSON.stringify(st));
     assert(JSON.parse(readFileSync(path!, 'utf-8')).issue_priority === 'p0', 'R9: the file is not written');
     writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(readFileSync(cfgPath, 'utf-8')), kg_format: 1 }, null, 2) + '\n');
     await d.rpc('issue_update', { issue_ref: ref, priority: 'p3' });
