@@ -17,3 +17,6 @@ docs/architect/_site/
 .knowledge-graph/sync/manifest.json
 .knowledge-graph/activity.log*
 .knowledge-graph/audit.log
+.knowledge-graph/sync/.status.json
+.knowledge-graph/sync/.status.json.tmp
+.knowledge-graph/settings.local.json

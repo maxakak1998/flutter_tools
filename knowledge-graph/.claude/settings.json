@@ -390,6 +390,15 @@
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-require-validate-evidence.sh"
           }
         ]
+      },
+      {
+        "matcher": "mcp__knowledge-graph__(state_set_context|state_get_context|state_checkpoint|knowledge_store|life_store|decision_record|issue_close|issue_related|state_projection)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-tag-actor.sh"
+          }
+        ]
       }
     ],
     "SessionEnd": [
