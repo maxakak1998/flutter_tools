@@ -262,6 +262,11 @@ async function partF(): Promise<void> {
   writeFileSync(gi, readFileSync(gi, 'utf-8').split('\n').filter((x) => !x.includes('.status.json')).join('\n'));
   r = cli(['init'], g, env);
   assert(readFileSync(gi, 'utf-8').includes('.knowledge-graph/sync/.status.json\n') && readFileSync(gi, 'utf-8').includes('.knowledge-graph/sync/.status.json.tmp'), 'F: the catch-up adds missing ignore lines', readFileSync(gi, 'utf-8'));
+  // Per-machine logs: activity.log and its rotated .1 (src/activity-log.ts), audit.log (hooks).
+  for (const f of ['activity.log', 'activity.log.1', 'audit.log']) {
+    const ig = spawnSync('git', ['check-ignore', '-q', `.knowledge-graph/${f}`], { cwd: g });
+    assert(ig.status === 0, `F: .knowledge-graph/${f} is ignored`);
+  }
 
   writeFileSync(join(fx, 'skills', 'kg-a', 'SKILL.md'), '---\nname: kg-a\n---\nA2\n');
   r = cli(['doctor'], g, env);
