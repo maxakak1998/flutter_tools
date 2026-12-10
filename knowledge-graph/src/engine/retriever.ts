@@ -8,8 +8,13 @@ import {
   QueryFilters,
   StoredChunk,
   StepEmitter,
+  GoverningRule,
+  isArchived,
   log,
 } from '../types.js';
+
+/** Max governing rules returned beside the (limit-capped) chunks. */
+const MAX_GOVERNING_RULES = 3;
 
 export class Retriever {
   constructor(
@@ -52,7 +57,7 @@ export class Retriever {
 
     // Step 2: Vector search — fetch generous candidate pool (graph expansion adds more)
     const vectorK = 50;
-    const vectorHits = (await this.storage.vectorSearch(queryEmbedding, vectorK, filters)).filter(h => !isStepBead(h.chunk));
+    const vectorHits = (await this.storage.vectorSearch(queryEmbedding, vectorK, filters)).filter(h => !isStepBead(h.chunk) && !isArchived(h.chunk));
     onStep?.('vector_search', `Found ${vectorHits.length} vector candidates`, {
       hits: vectorHits.map(h => ({ id: h.chunk.id, summary: h.chunk.summary, distance: Math.round(h.distance * 1000) / 1000 }))
     });
@@ -103,7 +108,7 @@ export class Retriever {
         // Fetch the chunk from storage if not already in results
         try {
           const chunk = await this.storage.getChunk(graphId);
-          if (chunk && !isStepBead(chunk)) {
+          if (chunk && !isStepBead(chunk) && !isArchived(chunk)) {
             scoredChunks.set(graphId, { chunk, score: 0.15 });
           }
         } catch {
@@ -205,7 +210,44 @@ export class Retriever {
       score: Math.round(score * 1000) / 1000,
     }));
 
-    return { chunks, total: chunks.length };
+    return { chunks, total: chunks.length, governing_rules: await this.governingRules(chunks.map(c => c.id)) };
+  }
+
+  /**
+   * Rules/decisions tied by a CONSTRAINS or GOVERNED_BY edge (either direction) to any returned chunk.
+   * Not refuted, not archived, not already returned; best 3 by confidence then recency. Sits outside
+   * filters.limit so a small limit cannot cut the rule that governs the hit.
+   */
+  private async governingRules(returnedIds: string[]): Promise<GoverningRule[]> {
+    const returned = new Set(returnedIds);
+    const found = new Map<string, { chunk: StoredChunk; governs: Set<string> }>();
+    for (const id of returnedIds) {
+      try {
+        for (const g of await this.storage.getGoverningNeighbors(id)) {
+          if (returned.has(g.id)) continue;
+          if (g.category !== 'rule' && g.category !== 'decision') continue;
+          if (g.lifecycle === 'refuted' || isArchived(g)) continue;
+          const entry = found.get(g.id) ?? { chunk: g, governs: new Set<string>() };
+          entry.governs.add(id);
+          found.set(g.id, entry);
+        }
+      } catch (e) {
+        log('governing rule lookup failed for', id, ':', e);
+      }
+    }
+    return [...found.values()]
+      .sort((a, b) => b.chunk.confidence - a.chunk.confidence || (a.chunk.updated_at < b.chunk.updated_at ? 1 : a.chunk.updated_at > b.chunk.updated_at ? -1 : 0))
+      .slice(0, MAX_GOVERNING_RULES)
+      .map(({ chunk, governs }) => ({
+        id: chunk.id,
+        summary: chunk.summary,
+        category: chunk.category,
+        confidence: chunk.confidence,
+        lifecycle: chunk.lifecycle,
+        updated_at: chunk.updated_at,
+        content: chunk.content,
+        governs: [...governs],
+      }));
   }
 
 
@@ -232,7 +274,7 @@ export class Retriever {
     // Deduplicate and score
     const seen = new Map<string, { chunk: StoredChunk; score: number }>();
     for (const chunk of allChunks) {
-      if (isStepBead(chunk)) continue;
+      if (isStepBead(chunk) || isArchived(chunk)) continue;
       if (filters?.domain && chunk.domain !== filters.domain) continue;
       if (filters?.category && chunk.category !== filters.category) continue;
       if (filters?.importance && chunk.importance !== filters.importance) continue;
@@ -311,7 +353,7 @@ export class Retriever {
       score: Math.round(score * 1000) / 1000,
     }));
 
-    return { chunks, total: chunks.length };
+    return { chunks, total: chunks.length, governing_rules: await this.governingRules(chunks.map(c => c.id)) };
   }
 
   /**

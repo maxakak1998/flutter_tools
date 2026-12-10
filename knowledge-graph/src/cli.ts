@@ -2779,7 +2779,7 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
       }),
       signal: AbortSignal.timeout(10000),
     });
-    const body = await res.json() as { result?: { chunks: any[]; total: number }; error?: { message: string } };
+    const body = await res.json() as { result?: { chunks: any[]; total: number; governing_rules?: any[] }; error?: { message: string } };
 
     if (body.error) {
       writeMarker('kg-consult-failed');
@@ -2812,6 +2812,17 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
       console.log(`  ${cyan}${score}${reset}  ${bold}[${domain}]${reset} ${dim}(${category})${reset} ${summary}`);
       if (content) {
         console.log(`         ${dim}${content}${reset}`);
+      }
+      console.log('');
+    }
+
+    const rules: Array<{ summary?: string; category?: string; confidence?: number; content?: string }> = body.result?.governing_rules ?? [];
+    if (rules.length > 0) {
+      console.log(`${bold}Governing rules:${reset}`);
+      for (const g of rules) {
+        console.log(`  ${cyan}${(g.confidence ?? 0).toFixed(2)}${reset}  ${dim}(${g.category ?? ''})${reset} ${g.summary ?? ''}`);
+        const gc = (g.content || '').slice(0, 120);
+        if (gc) console.log(`         ${dim}${gc}${reset}`);
       }
       console.log('');
     }

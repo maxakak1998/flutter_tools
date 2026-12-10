@@ -1,0 +1,39 @@
+{
+  "title": "Knowledge Graph: use case 3, the owner corrects wrong knowledge",
+  "generated": false,
+  "notation": "uml-2.5",
+  "precondition": "agent answered from an old note",
+  "postcondition": "next search leads with the rule",
+  "nodes": [
+    {"id": "i", "kind": "initial"},
+    {"id": "says", "kind": "accept", "label": "Owner: that breaks our rule"},
+    {"id": "look", "kind": "action", "label": "Agent searches for the rule", "module": ["M03", "M04"]},
+    {"id": "has", "kind": "decision", "label": "Rule stored as a chunk?"},
+    {"id": "store", "kind": "action", "label": "Owner's words stored as rule", "module": "M03"},
+    {"id": "m1", "kind": "merge"},
+    {"id": "link", "kind": "action", "label": "Rule constrains the old notes", "module": ["M03", "M07"]},
+    {"id": "evolve", "kind": "action", "label": "Wrong note rewritten in place", "module": "M03"},
+    {"id": "archive", "kind": "action", "label": "Old version kept, hidden from search", "module": ["M03", "M07"]},
+    {"id": "sync", "kind": "action", "label": "Changes exported for the team", "module": "M06"},
+    {"id": "next", "kind": "action", "label": "Later narrow search finds note", "module": "M04"},
+    {"id": "rules", "kind": "action", "label": "Linked rule attached outside limit", "module": "M04"},
+    {"id": "right", "kind": "send", "label": "Agent proposes within the rule"},
+    {"id": "f", "kind": "final"}
+  ],
+  "edges": [
+    {"from": "i", "to": "says"},
+    {"from": "says", "to": "look"},
+    {"from": "look", "to": "has"},
+    {"from": "has", "to": "store", "guard": "no"},
+    {"from": "store", "to": "m1"},
+    {"from": "has", "to": "m1", "guard": "yes"},
+    {"from": "m1", "to": "link"},
+    {"from": "link", "to": "evolve"},
+    {"from": "evolve", "to": "archive"},
+    {"from": "archive", "to": "sync"},
+    {"from": "sync", "to": "next"},
+    {"from": "next", "to": "rules"},
+    {"from": "rules", "to": "right"},
+    {"from": "right", "to": "f"}
+  ]
+}

@@ -182,9 +182,31 @@ export interface SessionStateFilters {
 
 // === Tool result types ===
 
+/** A rule/decision chunk that governs (CONSTRAINS / GOVERNED_BY) a returned chunk; see knowledge_query. */
+export interface GoverningRule {
+  id: string;
+  summary: string;
+  category: string;
+  confidence: number;
+  lifecycle: string;
+  updated_at: string;
+  content: string;
+  governs: string[];
+}
+
 export interface QueryResult {
   chunks: QueryChunk[];
   total: number;
+  /** Rules/decisions linked CONSTRAINS/GOVERNED_BY to a returned chunk; outside filters.limit, max 3. */
+  governing_rules: GoverningRule[];
+}
+
+/**
+ * True for the snapshot knowledge_evolve leaves behind (tag 'archived'). Ids are re-minted per machine
+ * on import, so the tag, never the 'archive-' id prefix, identifies an archive.
+ */
+export function isArchived(c: { tags?: string[] | null }): boolean {
+  return (c.tags ?? []).includes('archived');
 }
 
 export interface QueryChunk {

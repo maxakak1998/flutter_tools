@@ -22,6 +22,16 @@ component_views:
 diagrams:
   - dir: flow/01-master-flow
     source_sha256: bf7290c387a154a54e4aa5189437a3b767078d3bf84f6d392d4b890fb4f61011
+  - dir: flow/02-use-case-fix-a-tracked-bug
+    source_sha256: 2bbf3e3c246a8cc6d4d8113a59b3503c8d55e8a8b297ce709f503e5c3dbd5c09
+  - dir: flow/03-use-case-teammate-pulls-knowledge
+    source_sha256: d237d31bc29fe2ef65fe2634a3218d2db06c104885dec92130a4da1470f2f370
+  - dir: flow/04-use-case-correct-wrong-knowledge
+    source_sha256: 2a2264ccfe64318a972990ed0a1966759b68aaff7ac3e0e1a69515c2bed450c4
+  - dir: flow/05-use-case-resume-after-a-break
+    source_sha256: 2794a627985ea32066c36f1b2cad3e5b9feebee8d39b1fed927df7b42588602a
+  - dir: flow/06-use-case-ship-a-feature
+    source_sha256: efaf07fc68f8252484650f2269f4025323dce3c1e43d07b815f728cb37fb1a43
   - dir: sequence/01-module-dependencies
     source_sha256: c0701bfb38d6cde65faadc75e49b3f795018a3cd182b06cf4c69d24f0bf72e53
   - dir: structure/01-system-context

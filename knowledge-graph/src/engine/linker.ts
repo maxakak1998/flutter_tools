@@ -4,6 +4,7 @@ import {
   SuggestedRelation,
   RELATION_TABLE_MAP,
   AutoLink,
+  isArchived,
   log,
 } from '../types.js';
 import { DEFAULT_CONFIG } from '../config.js';
@@ -44,6 +45,7 @@ export class Linker {
 
       for (const hit of similar) {
         if (hit.chunk.id === chunkId) continue;
+        if (isArchived(hit.chunk)) continue; // an evolve snapshot is history, not a neighbour
         // Links 4.3: a bead never gets an automatic edge to another bead (meaning is a hint, not a fact).
         if (excludeBeads && hit.chunk.issue_ref) continue;
         // Cross-layer isolation: only link within same layer when sourceLayer is specified
@@ -114,7 +116,7 @@ export class Linker {
   ): Promise<{ id: string; score: number } | null> {
     // 1. Try domain match (concept AS a domain name — inherently intentional)
     try {
-      const domainChunks = await this.storage.findChunksByDomain(concept);
+      const domainChunks = (await this.storage.findChunksByDomain(concept)).filter(c => !isArchived(c));
       if (domainChunks.length > 0) {
         return { id: domainChunks[0].id, score: 0.9 };
       }
@@ -124,7 +126,7 @@ export class Linker {
 
     // 2. Try keyword match — prefer same-domain, skip cross-domain (fall through to embedding)
     try {
-      const keywordChunks = await this.storage.findChunksByKeyword(concept);
+      const keywordChunks = (await this.storage.findChunksByKeyword(concept)).filter(c => !isArchived(c));
       if (keywordChunks.length > 0) {
         if (sourceDomain) {
           const sameDomainChunk = keywordChunks.find(c => c.domain === sourceDomain);
@@ -143,7 +145,7 @@ export class Linker {
     // 3. Try embedding match — same-domain: 0.5 threshold, cross-domain: crossDomainThreshold
     try {
       const conceptEmbedding = await this.embedder.embed(concept);
-      const hits = await this.storage.vectorSearch(conceptEmbedding, 5);
+      const hits = (await this.storage.vectorSearch(conceptEmbedding, 5)).filter(h => !isArchived(h.chunk));
 
       if (sourceDomain) {
         // Prefer same-domain hit

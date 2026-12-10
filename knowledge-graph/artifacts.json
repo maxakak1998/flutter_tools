@@ -2,7 +2,7 @@
   "artifacts": [
     { "kind": "rule", "source": "rules/knowledge-graph.md", "target": ".claude/rules/knowledge-graph.md" },
     { "kind": "skill", "source": "skills/knowledge-graph-guide/SKILL.md", "target": ".claude/skills/knowledge-graph-guide/SKILL.md", "previous": ["223de6c4bcca", "588bcb21bc50", "6bb71c3dd769", "8e7bf9f5d36b", "c99e93d83e5b", "dec023e14ecb", "e569511a1963", "f99c7962f3d6", "fb64b7e7aee7"] },
-    { "kind": "skill", "source": "skills/kg-storing/SKILL.md", "target": ".claude/skills/kg-storing/SKILL.md", "previous": ["f7902886e434"] },
+    { "kind": "skill", "source": "skills/kg-storing/SKILL.md", "target": ".claude/skills/kg-storing/SKILL.md", "previous": ["8e4d82d9c0ed", "f7902886e434"] },
     { "kind": "skill", "source": "skills/kg-exploring/SKILL.md", "target": ".claude/skills/kg-exploring/SKILL.md", "previous": ["04650132fd8b"] },
     { "kind": "skill", "source": "skills/kg-lifecycle/SKILL.md", "target": ".claude/skills/kg-lifecycle/SKILL.md", "previous": ["c1201eeb8bef"] },
     { "kind": "skill", "source": "skills/kg-life-knowledge/SKILL.md", "target": ".claude/skills/kg-life-knowledge/SKILL.md", "previous": ["dd65e40a94b4"] },

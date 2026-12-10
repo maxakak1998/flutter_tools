@@ -1,0 +1,37 @@
+{
+  "title": "Knowledge Graph: use case 4, resume after a break or clear",
+  "generated": false,
+  "notation": "uml-2.5",
+  "precondition": "earlier session left a next step",
+  "postcondition": "agent continues the same work",
+  "nodes": [
+    {"id": "i", "kind": "initial"},
+    {"id": "open", "kind": "accept", "label": "Developer opens or clears a session"},
+    {"id": "wake", "kind": "action", "label": "Proxy wakes the daemon", "module": ["M01", "M02"]},
+    {"id": "chain", "kind": "action", "label": "Session chained to its root", "module": "M09"},
+    {"id": "prime", "kind": "action", "label": "Start hook prints the briefing", "module": "M09"},
+    {"id": "open_bead", "kind": "decision", "label": "Anchored bead still open?"},
+    {"id": "goal", "kind": "action", "label": "Goal, Refs line, bead files shown", "module": ["M09", "M05"]},
+    {"id": "ended", "kind": "action", "label": "Last goal end shown once", "module": "M09"},
+    {"id": "m1", "kind": "merge"},
+    {"id": "resume", "kind": "action", "label": "Agent reads the resume packet", "module": "M05"},
+    {"id": "first", "kind": "action", "label": "First prompt adds related knowledge", "module": ["M09", "M04"]},
+    {"id": "go", "kind": "send", "label": "Agent continues from next step"},
+    {"id": "f", "kind": "final"}
+  ],
+  "edges": [
+    {"from": "i", "to": "open"},
+    {"from": "open", "to": "wake"},
+    {"from": "wake", "to": "chain"},
+    {"from": "chain", "to": "prime"},
+    {"from": "prime", "to": "open_bead"},
+    {"from": "open_bead", "to": "goal", "guard": "yes"},
+    {"from": "open_bead", "to": "ended", "guard": "else"},
+    {"from": "goal", "to": "m1"},
+    {"from": "ended", "to": "m1"},
+    {"from": "m1", "to": "resume"},
+    {"from": "resume", "to": "first"},
+    {"from": "first", "to": "go"},
+    {"from": "go", "to": "f"}
+  ]
+}

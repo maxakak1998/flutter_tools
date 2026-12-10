@@ -173,6 +173,16 @@ npx tsx scripts/issue-approval-test.ts
 # W3 goal from the approved Epic: goal-store decision (pure), src/pr/epic-goal.ts, kg pr new + kg prime
 # through the CLI, runApprove against a temp daemon (fake Ollama; Part D needs npm run build).
 npx tsx scripts/goal-epic-test.ts
+
+# Vector hits nearest first, also after updateChunk re-embeds a chunk and after reopen (knowle-plz7771):
+# KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.
+# Temp KuzuDB, no Ollama; argument `surreal` runs the SurrealDB backend.
+npx tsx scripts/vector-reembed-test.ts
+
+# Archived versions hidden everywhere (A), governing_rules in knowledge_query (B), the no-anchor warning on
+# knowledge_store / life_store / decision_record (D, temp dist daemon + fake Ollama; run `npm run build` first).
+# A and B: temp KuzuDB, fake embedder, no Ollama.
+npx tsx scripts/governing-rules-test.ts
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)
@@ -564,6 +574,10 @@ Every query increments `access_count` for all returned chunks. This is tracked b
 ## Search Pipeline (Retriever — `engine/retriever.ts`)
 
 1. Embed query → 2. Vector search (HNSW, 50 candidates, applies filters on raw confidence) → 3. Extract terms → 4. Graph expansion (depth 1 from top 3 hits) → 5. Merge & score (vector 0.55 + keyword 0.2 + graph 0.2/0.15 + confidence boost) → 6. Sort, filter refuted + post-filters (min_confidence on effective/decayed confidence) → 7. cap to top-N (`filters.limit`, default 25) → track access. The cap is applied AFTER sort+filter so it always keeps the highest-scoring chunks. Falls back to keyword-only if embedding fails (fallback honors `limit` too).
+
+**Archived versions are hidden** (`isArchived` in `types.ts`: tag `archived`, which `knowledge_evolve` puts on its snapshot; ids are re-minted per machine, so never the `archive-` id prefix): the retriever (vector hits, graph-expansion candidates, keyword fallback), store dedup and proactive surfacing, life_store dedup, the linker (auto-link and suggested-relation match), the issue backward scan and bead meaning hints, and ingest all skip them. `knowledge_list` still lists them.
+
+**Governing rules**: `knowledge_query` returns `{ chunks, total, governing_rules }`. `governing_rules` are chunks of category `rule` or `decision`, not refuted, not archived, joined by a `CONSTRAINS` or `GOVERNED_BY` edge (either direction, `IStorage.getGoverningNeighbors`) to a chunk in the post-limit result and not already in it; at most 3, by confidence then `updated_at` desc; outside `filters.limit`, always an array. `kg query` prints them in a "Governing rules:" block; `kg context` (a different printer) does not. Test: `scripts/governing-rules-test.ts`.
 
 **Score Weights**: vector 0.55 + keyword 0.2 + graph 0.2 (in vector results) or 0.15 (graph-only) + confidence boost (configurable, default weight 0.1).
 

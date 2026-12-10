@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { IStorage } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
-import { ChunkMetadata, LifeStoreResult, StepEmitter, log } from '../types.js';
+import { ChunkMetadata, LifeStoreResult, StepEmitter, isArchived, log } from '../types.js';
 
 // === Normalization (reused from store.ts pattern) ===
 
@@ -81,7 +81,7 @@ export async function handleLifeStore(
 
   for (const hit of candidates) {
     // Post-filter: only compare against operational layer chunks
-    if (hit.chunk.layer !== 'operational') continue;
+    if (hit.chunk.layer !== 'operational' || isArchived(hit.chunk)) continue;
 
     const similarity = 1 - hit.distance;
     if (similarity >= dedupThreshold) {

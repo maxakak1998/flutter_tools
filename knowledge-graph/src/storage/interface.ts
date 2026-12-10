@@ -23,6 +23,8 @@ export interface IStorage {
   vectorSearch(embedding: number[], k: number, filters?: QueryFilters): Promise<Array<{ chunk: StoredChunk; distance: number }>>;
   vectorSearchUnfiltered(embedding: number[], k: number): Promise<Array<{ chunk: StoredChunk; distance: number }>>;
   getRelatedChunks(chunkId: string, depth?: number): Promise<StoredChunk[]>;
+  // Chunks joined to chunkId by a CONSTRAINS or GOVERNED_BY edge, either direction (governing-rule lookup).
+  getGoverningNeighbors(chunkId: string): Promise<StoredChunk[]>;
   findChunksByDomain(domain: string): Promise<StoredChunk[]>;
   findChunksByKeyword(keyword: string): Promise<StoredChunk[]>;
 

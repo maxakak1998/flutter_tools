@@ -1,0 +1,43 @@
+{
+  "title": "Knowledge Graph: use case 5, ship a feature with a PR packet",
+  "generated": false,
+  "notation": "uml-2.5",
+  "precondition": "project settings enable the PR flow",
+  "postcondition": "reviewer gets a checked hand-over",
+  "nodes": [
+    {"id": "i", "kind": "initial"},
+    {"id": "start", "kind": "accept", "label": "Developer starts a feature"},
+    {"id": "new", "kind": "action", "label": "Packet opened for the bead", "module": "M10"},
+    {"id": "approve", "kind": "action", "label": "Owner approves the Epic", "module": ["M10", "M05"]},
+    {"id": "goal", "kind": "action", "label": "Approved Epic becomes the goal", "module": ["M10", "M09"]},
+    {"id": "steps", "kind": "action", "label": "Task list becomes step beads", "module": ["M10", "M05"]},
+    {"id": "m1", "kind": "merge"},
+    {"id": "work", "kind": "action", "label": "Evidence runs recorded per item", "module": "M10"},
+    {"id": "lint", "kind": "action", "label": "Linter checks the packet", "module": "M10"},
+    {"id": "push", "kind": "action", "label": "Push hook runs the gate", "module": ["M09", "M10"]},
+    {"id": "pass", "kind": "decision", "label": "Gate passes?"},
+    {"id": "fix", "kind": "action", "label": "Push blocked, reasons listed", "module": "M10"},
+    {"id": "export", "kind": "action", "label": "Hand-over folder exported", "module": "M10"},
+    {"id": "review", "kind": "action", "label": "Review findings become learnings", "module": ["M10", "M03"]},
+    {"id": "ready", "kind": "send", "label": "Reviewer reads the hand-over"},
+    {"id": "f", "kind": "final"}
+  ],
+  "edges": [
+    {"from": "i", "to": "start"},
+    {"from": "start", "to": "new"},
+    {"from": "new", "to": "approve"},
+    {"from": "approve", "to": "goal"},
+    {"from": "goal", "to": "steps"},
+    {"from": "steps", "to": "m1"},
+    {"from": "m1", "to": "work"},
+    {"from": "work", "to": "lint"},
+    {"from": "lint", "to": "push"},
+    {"from": "push", "to": "pass"},
+    {"from": "pass", "to": "fix", "guard": "no"},
+    {"from": "fix", "to": "m1"},
+    {"from": "pass", "to": "export", "guard": "yes"},
+    {"from": "export", "to": "review"},
+    {"from": "review", "to": "ready"},
+    {"from": "ready", "to": "f"}
+  ]
+}

@@ -1,6 +1,6 @@
 import { Embedder } from '../engine/embedder.js';
 import { IStorage } from '../storage/interface.js';
-import { ChunkCategory, IngestCandidate, IngestResult } from '../types.js';
+import { ChunkCategory, IngestCandidate, IngestResult, isArchived } from '../types.js';
 
 function toKebabCase(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
@@ -119,7 +119,8 @@ export async function handleIngest(
 
   for (const [index, segment] of segments.entries()) {
     const embedding = await embedder.embed(segment);
-    const [topHit] = await storage.vectorSearchUnfiltered(embedding, 1);
+    // Ask for a few: the nearest hit may be an archived evolve snapshot, which never counts as a duplicate.
+    const topHit = (await storage.vectorSearchUnfiltered(embedding, 5)).find(h => !isArchived(h.chunk));
 
     const candidate: IngestCandidate = {
       segment_index: index,

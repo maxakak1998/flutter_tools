@@ -22,6 +22,8 @@ description: "Use when about to call knowledge_store or decision_record, or righ
 | Open question | `question` | `discussion-with-user:*` |
 | Multi-step process | `workflow` | `user-confirmed:*` or none |
 
+When the owner restates or corrects a business rule, store it as category `rule` and `knowledge_link` it `CONSTRAINS` to the chunks it governs (incident notes, audits). `knowledge_query` then returns it as a governing rule beside those chunks.
+
 ## Source Rules (hook-enforced)
 
 - `insight`/`question`: MUST have source with allowed prefix

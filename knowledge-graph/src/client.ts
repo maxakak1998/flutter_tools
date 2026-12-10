@@ -456,7 +456,7 @@ export async function clientMain(
 
   proxyTool(
     'knowledge_query',
-    'Search knowledge base using semantic + graph retrieval.',
+    'Search knowledge base using semantic + graph retrieval. Archived versions (left by knowledge_evolve) are never returned. Result: { chunks, total, governing_rules }. governing_rules (max 3, outside filters.limit) are rule/decision chunks linked CONSTRAINS or GOVERNED_BY to a returned chunk and not already returned: read them before acting on the chunks.',
     {
       query: z.string().describe('Natural language search query'),
       filters: z.object({

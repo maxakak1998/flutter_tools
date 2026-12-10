@@ -580,6 +580,35 @@ export class SurrealStorage implements IStorage {
     return result;
   }
 
+  async getGoverningNeighbors(chunkId: string): Promise<StoredChunk[]> {
+    const db = this.getDb();
+    const seen = new Set<string>();
+    const result: StoredChunk[] = [];
+    for (const table of [SURREAL_REL_TABLE.CONSTRAINS, SURREAL_REL_TABLE.GOVERNED_BY]) {
+      const [outRows] = await db.query<[unknown[]]>(
+        `SELECT * FROM ${table} WHERE in = type::thing('chunk', $id) FETCH out`,
+        { id: chunkId },
+      );
+      const [inRows] = await db.query<[unknown[]]>(
+        `SELECT * FROM ${table} WHERE out = type::thing('chunk', $id) FETCH in`,
+        { id: chunkId },
+      );
+      const records = [
+        ...(outRows ?? []).map((r) => (r as Record<string, unknown>).out),
+        ...(inRows ?? []).map((r) => (r as Record<string, unknown>).in),
+      ];
+      for (const rec of records) {
+        if (!rec) continue;
+        const row = rec as Record<string, unknown>;
+        const rid = extractId(row.id);
+        if (seen.has(rid) || rid === chunkId) continue;
+        seen.add(rid);
+        result.push(this.rowToChunk(row));
+      }
+    }
+    return result;
+  }
+
   async findChunksByDomain(domain: string): Promise<StoredChunk[]> {
     const db = this.getDb();
     const [rows] = await db.query<[unknown[]]>(

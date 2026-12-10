@@ -821,7 +821,8 @@ export class KuzuStorage implements IStorage {
               node.issue_approval AS issue_approval,
               node.bead_links AS bead_links,
               node.sync_extra AS sync_extra,
-              distance`,
+              distance
+       ORDER BY distance`,
       { emb: embedding, k },
     );
 
@@ -882,7 +883,8 @@ export class KuzuStorage implements IStorage {
               node.issue_approval AS issue_approval,
               node.bead_links AS bead_links,
               node.sync_extra AS sync_extra,
-              distance`,
+              distance
+       ORDER BY distance`,
       { emb: embedding, k },
     );
 
@@ -895,6 +897,15 @@ export class KuzuStorage implements IStorage {
   async getRelatedChunks(chunkId: string, depth = 2): Promise<StoredChunk[]> {
     const rows = await this.queryParams(
       `MATCH (c:Chunk {id: $id})-[r:RELATES_TO|DEPENDS_ON|CONTRADICTS|SUPERSEDES|TRIGGERS|REQUIRES|PRODUCES|IS_PART_OF|CONSTRAINS|PRECEDES|TRANSITIONS_TO|GOVERNED_BY*1..${depth}]-(related:Chunk)
+       RETURN DISTINCT related.*`,
+      { id: chunkId },
+    );
+    return rows.map((r) => this.rowToChunk(r));
+  }
+
+  async getGoverningNeighbors(chunkId: string): Promise<StoredChunk[]> {
+    const rows = await this.queryParams(
+      `MATCH (c:Chunk {id: $id})-[r:CONSTRAINS|GOVERNED_BY]-(related:Chunk)
        RETURN DISTINCT related.*`,
       { id: chunkId },
     );
