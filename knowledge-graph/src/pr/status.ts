@@ -5,9 +5,7 @@ import { runLint, fullTemplateCheck, type Violation } from './lint.js';
 import { discoverProject } from '../project.js';
 import { loadSettings, getSetting, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type TemplateSet } from './templates.js';
-import { readBead, approvalLabel } from './bead.js';
 import { readPacketTodo, nextReadyStep } from './steps.js';
-import { listSessions, type SessionRecord } from '../session-store.js';
 
 export interface SlotState { n: number; name: string; state: string; problems: number }
 
@@ -30,7 +28,7 @@ export const PRIME_HEADING = '## PR packet (needed before a ready MR/PR)';
 export function ruleLine(set: TemplateSet, modes: Record<string, string[]>): string {
   const bead = set.set.bead;
   const parts = Object.entries(modes).map(([m, files]) => (files.includes(bead)
-    ? `${m}: ${files.map(f => (f === bead ? `${f} (an approved KG bead)` : f)).join(', ')}`
+    ? `${m}: ${files.map(f => (f === bead ? `${f} (the KG bead)` : f)).join(', ')}`
     : `${m}: a bead and ${files.join(', ')}`));
   return `Rule: ${parts.join('; ')}.`;
 }
@@ -70,19 +68,9 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   else {
     const opened = await openPacket({ root: dir, branch, sessionId: '', userFile: o.userFile, env: o.env, check: fullTemplateCheck });
     const { slots } = slotStates(opened, lint.violations);
-    const bead = packet.mode === 'full' ? (await readBead(project, packet.bead.ref, '')).bead : null;
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
-    for (const s of slots) {
-      const state = s.name === opened.set.set.bead && bead ? `${s.state}, ${approvalLabel(bead)}` : s.state;
-      lines.push(`  ${s.n} ${s.name.padEnd(width)}${state}`);
-    }
+    for (const s of slots) lines.push(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
   }
   lines.push('Next: kg pr gate (lists each problem with its fix). Skill: kg-pr-flow.');
   return { lines, beadRef: packet.bead.ref };
-}
-
-/** Spec 4.1: the line a person copies; the session is this project's newest in the session dictionary. */
-export function approveLine(ref: string, projectDir: string, sessions: SessionRecord[] = listSessions()): string {
-  const s = sessions.find(r => r.project_dir === projectDir);
-  return `To approve, at a terminal: kg pr approve ${ref} --session ${s?.id ?? '<session id>'}`;
 }

@@ -4,12 +4,12 @@
  * A fake daemon (node http on 127.0.0.1:0) stands in for the real one. Temp folders only.
  * Run with CLAUDE_CODE_SESSION_ID unset: `CLAUDE_CODE_SESSION_ID= npx tsx scripts/pr-bead-test.ts`.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, readFileSync, existsSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { createServer, type Server } from 'http';
 import { createHash } from 'crypto';
-import { readBead, splitBeadContent, approvalValid, approvalLabel, approveBead, waitForSyncApproval, readBeadFromSync } from '../src/pr/bead.js';
+import { readBead, splitBeadContent } from '../src/pr/bead.js';
 
 let passed = 0;
 let failed = 0;
@@ -77,65 +77,31 @@ try {
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
-// ---------- sub-project 3 (task A5): the approval ----------
+// ---------- the bead's source comes from issue_show (there is no approval, KG decision 07a5a90c) ----------
 {
-  const tmp3 = realpathSync(mkdtempSync(join(tmpdir(), 'kg-bead-approval-')));
+  const tmp3 = realpathSync(mkdtempSync(join(tmpdir(), 'kg-bead-source-')));
   const kg3 = join(tmp3, '.knowledge-graph');
   mkdirSync(join(kg3, 'sync', 'chunks'), { recursive: true });
   const project3 = { kgDir: kg3, projectId: 'proj-3' };
   const content = 'Bulk export\n\n# Problem\nSlow.';
-  const sha = createHash('sha256').update(content).digest('hex');
-  const fileOf = (approval: string) => JSON.stringify({ sync_id: 'b3', issue_ref: 'upcozm-apr0001', content, version: 2, source: 'prompt', issue_approval: approval });
-  const f3 = join(kg3, 'sync', 'chunks', 'b3.json');
   let srv: Server | null = null;
   try {
-    writeFileSync(f3, fileOf(''));
+    writeFileSync(join(kg3, 'sync', 'chunks', 'b3.json'), JSON.stringify({ sync_id: 'b3', issue_ref: 'upcozm-apr0001', content, version: 2, source: 'prompt', issue_approval: '{"by":"old","at":"x","content_sha256":"y"}' }));
     let b = (await readBead(project3, 'upcozm-apr0001', '')).bead!;
-    assert(b.approval === null && !approvalValid(b) && approvalLabel(b) === 'not approved', 'no approval in the sync file: null, invalid, "not approved"');
-    writeFileSync(f3, fileOf(JSON.stringify({ by: 'Kiet', at: '2026-12-09T03:10:00Z', content_sha256: sha })));
-    b = (await readBead(project3, 'upcozm-apr0001', '')).bead!;
-    assert(approvalValid(b) && approvalLabel(b) === 'approved by Kiet 2026-12-09', 'a matching approval is valid and labelled with name and date');
-    writeFileSync(f3, fileOf(JSON.stringify({ by: 'Kiet', at: '2026-12-09T03:10:00Z', content_sha256: '0'.repeat(64) })));
-    b = (await readBead(project3, 'upcozm-apr0001', '')).bead!;
-    assert(!approvalValid(b) && approvalLabel(b) === 'approval void: edited after approval', 'an approval of other content is void');
-    writeFileSync(f3, fileOf('{not json'));
-    assert((await readBead(project3, 'upcozm-apr0001', '')).bead!.approval === null, 'an unreadable mark approves nothing');
-
-    // through the daemon: approval and source come from issue_show
-    const calls: any[] = [];
+    assert(b.source === 'prompt' && !('approval' in b), 'a stored issue_approval is ignored: the bead has no approval field');
     srv = createServer((req, rsp) => {
       if (req.method === 'GET' && req.url === '/health') { rsp.end(JSON.stringify({ status: 'ok', project_id: 'proj-3' })); return; }
       let body = ''; req.on('data', c => { body += c; });
       req.on('end', () => {
-        const m = JSON.parse(body); calls.push(m);
-        const result = m.method === 'issue_show'
-          ? { issue: { issue_ref: 'upcozm-apr0001', version: 5, content, source: 'https://tracker/FT-9', approval: { by: 'Ann', at: '2026-12-10T00:00:00Z', content_sha256: sha, valid: true } } }
-          : { issue_ref: 'upcozm-apr0001', id: 'c1', approval: { by: m.params.by, at: '2026-12-10T01:00:00Z', content_sha256: sha } };
-        rsp.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }));
+        const m = JSON.parse(body);
+        rsp.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { issue: { issue_ref: 'upcozm-apr0001', version: 5, content, source: 'https://tracker/FT-9' } } }));
       });
     });
     await new Promise<void>(r => srv!.listen(0, '127.0.0.1', () => r()));
     const addr = srv.address();
     writeFileSync(join(kg3, 'daemon.port'), String(typeof addr === 'object' && addr ? addr.port : 0));
     b = (await readBead(project3, 'upcozm-apr0001', 'sess-3')).bead!;
-    assert(b.via === 'daemon' && b.source === 'https://tracker/FT-9' && b.approval?.by === 'Ann' && approvalValid(b), 'through the daemon: source and approval from issue_show');
-
-    const a = await approveBead(project3, { ref: 'upcozm-apr0001', by: 'Kiet', expectedVersion: 5, expectedContentSha256: sha, sessionId: 'sess-3' });
-    const call = calls.find(c => c.method === 'issue_approve');
-    assert(a.by === 'Kiet' && call?.params.issue_ref === 'upcozm-apr0001' && call.params.by === 'Kiet' && call.params.expected_version === 5 && call.params.expected_content_sha256 === sha && call.params.client_session_id === 'sess-3', 'approveBead calls issue_approve with ref, by, expected_version and the session id');
-    srv.close(); srv = null;
-    rmSync(join(kg3, 'daemon.port'));
-    let refused = '';
-    try { await approveBead(project3, { ref: 'upcozm-apr0001', by: 'Kiet', expectedVersion: 5, sessionId: 'sess-3' }); } catch (e) { refused = (e as Error).message; }
-    assert(/no running daemon/.test(refused), 'approveBead without a healthy daemon refuses and starts none', refused);
-
-    // the sync file is polled until it carries the approval
-    writeFileSync(f3, fileOf(''));
-    setTimeout(() => writeFileSync(f3, fileOf(JSON.stringify({ by: 'Kiet', at: '2026-12-10T01:00:00Z', content_sha256: sha }))), 300);
-    assert(await waitForSyncApproval(kg3, 'upcozm-apr0001', sha, 3000, 50), 'waitForSyncApproval sees the approval once the export lands');
-    writeFileSync(f3, fileOf(''));
-    const t0 = Date.now();
-    assert(!(await waitForSyncApproval(kg3, 'upcozm-apr0001', sha, 300, 50)) && Date.now() - t0 >= 300, 'waitForSyncApproval gives up after its timeout');
+    assert(b.via === 'daemon' && b.source === 'https://tracker/FT-9' && b.version === 5, 'through the daemon: source and version from issue_show');
   } finally { srv?.close(); rmSync(tmp3, { recursive: true, force: true }); }
 }
 
@@ -180,7 +146,7 @@ try {
   try {
     const userFile = join(h.home, '.knowledge-graph', 'knowledge.json');
     let r = await runLint({ root: h.root, complete: true, sessionId: '', userFile, env: {} });
-    assert(r.exitCode === 0 && !r.violations.some(v => v.rule === 'B2'), 'a hotfix packet on an unapproved free-text bead lints clean', r.lines.join('; '));
+    assert(r.exitCode === 0 && !r.violations.some(v => v.rule === 'B2'), 'a hotfix packet on a free-text bead lints clean (no B2 rule exists)', r.lines.join('; '));
     rmSync(join(h.kgDir, 'sync', 'chunks', `${h.beadRef}.json`));
     r = await runLint({ root: h.root, complete: true, sessionId: '', userFile, env: {} });
     assert(r.violations.length === 1 && r.violations[0].rule === 'B1', 'a hotfix packet whose bead does not exist is B1', r.lines.join('; '));
@@ -196,7 +162,7 @@ try {
     writeBead(fx.kgDir, 'upcozm-epc0001', FIX_TITLE, epicDescription(set));
     let r = fx.kg(['pr', 'epic', 'check', 'upcozm-epc0001']);
     assert(r.status === 0 && r.out.includes('ok: bead upcozm-epc0001'), 'a good bead passes without a daemon (sync folder only)', r.out + r.errOut);
-    assert(r.errOut.includes('info: bead read from the sync folder') && r.errOut.includes('info: B2 bead upcozm-epc0001: not approved'), 'the approval state is an info line, not a violation', r.errOut);
+    assert(r.errOut.includes('info: bead read from the sync folder') && !r.errOut.includes('B2'), 'the sync-folder read is an info line and no approval line is printed', r.errOut);
 
     const first = set.roles[set.set.bead].sections![0].heading;
     const desc = epicDescription(set);
@@ -220,46 +186,6 @@ try {
     r = fx.kg(['pr', 'epic', 'check']);
     assert(r.status === 2, 'no ref and no --file is a usage error');
   } finally { fx.cleanup(); }
-}
-
-// ---------- sub-project 3 (task A9): kg pr approve ----------
-{
-  const { makePrProject, writeBead, epicDescription, FIX_TITLE } = await import('./fixtures/pr-fixture.js');
-  const fx = makePrProject({ prefix: 'kg-approve-' });
-  try {
-    writeBead(fx.kgDir, 'upcozm-app0001', FIX_TITLE, epicDescription(fx.set()));
-    const before = readFileSync(join(fx.kgDir, 'sync', 'chunks', 'upcozm-app0001.json'), 'utf-8');
-    // spawnSync gives the child a pipe, never a terminal
-    const r = fx.kg(['pr', 'approve', 'upcozm-app0001', '--by', 'Kiet', '--session', 's-1'], 'y\n');
-    assert(r.status === 2 && /needs a terminal/.test(r.errOut), 'stdin not a terminal: refused, exit 2', r.out + r.errOut);
-    assert(readFileSync(join(fx.kgDir, 'sync', 'chunks', 'upcozm-app0001.json'), 'utf-8') === before, 'nothing is written');
-  } finally { fx.cleanup(); }
-}
-
-// Part B (needs `npm run build`): runApprove in-process against a temp daemon with a fake Ollama
-{
-  const distCli = join(new URL('..', import.meta.url).pathname, 'dist', 'cli.js');
-  if (!existsSync(distCli)) assert(false, 'dist/cli.js exists (run npm run build)');
-  else {
-    const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
-    const { runApprove } = await import('../src/pr/cli.js');
-    const { makePrProject, epicDescription, FIX_TITLE } = await import('./fixtures/pr-fixture.js');
-    const fx = makePrProject({ prefix: 'kg-approve-b-' });
-    const d = await startTempDaemon(fx.root);
-    try {
-      const userFile = join(fx.home, '.knowledge-graph', 'knowledge.json');
-      const created = await d.rpc('issue_create', { title: FIX_TITLE, description: epicDescription(fx.set()), source: 'prompt' }) as { issue_ref: string };
-      const ref = created.issue_ref;
-      const shown: string[] = [];
-      let code = await runApprove({ root: fx.root, ref, by: 'Kiet', sessionId: d.sessionId, waitMs: 20000, userFile, env: {}, confirm: async (text) => { shown.push(text); return false; }, print: () => {} });
-      assert(code === 1 && (shown[0] ?? '').includes(FIX_TITLE), 'the Epic is shown; "no" approves nothing (exit 1)');
-      code = await runApprove({ root: fx.root, ref, by: 'Kiet', sessionId: d.sessionId, waitMs: 20000, userFile, env: {}, confirm: async () => true, print: () => {} });
-      assert(code === 0, 'confirmed: exit 0 after the sync file carries the approval');
-      assert(readBeadFromSync(fx.kgDir, ref)?.approval?.by === 'Kiet', "the bead's sync file holds the approval");
-      const show = await d.rpc('issue_show', { issue_ref: ref }) as { issue: { approval: { valid: boolean } } };
-      assert(show.issue.approval.valid === true, 'issue_show reports it valid');
-    } finally { await d.stop(); fx.cleanup(); }
-  }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

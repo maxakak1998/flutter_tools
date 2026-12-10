@@ -162,7 +162,7 @@ export function ruleS5(o: Opened, diff: DiffHash | null, beadSha: string | null)
 }
 
 /** What a CI run cannot judge from a hand-over (spec 9.5). */
-export const HANDOVER_SKIPPED = "info: not judged from a hand-over (spec 9.5): the dirty state (read from the run records), S2 and S3 (they need the author's push), whether a person made the approval or a manual check";
+export const HANDOVER_SKIPPED = "info: not judged from a hand-over (spec 9.5): the dirty state (read from the run records), S2 and S3 (they need the author's push), whether a person made a manual check";
 
 /**
  * `kg pr gate --packet-dir` (spec 9.5): lint --complete on the folder against base..head of this

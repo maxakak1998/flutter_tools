@@ -57,7 +57,7 @@ export async function handleIssueStepsSync(storage: IStorage, args: { epic_ref: 
     res.changed_ids.push(c.id);
   }
   if (plan.epicBlockedBy) {
-    // Derived data, like an approval: the Epic's version is not raised (a packet compares it).
+    // Derived data: the Epic's version is not raised (a packet compares it).
     await storage.updateChunk(epic.id, { blocked_by: plan.epicBlockedBy });
     res.epic_blocked_by_changed = true;
     res.changed_ids.push(epic.id);

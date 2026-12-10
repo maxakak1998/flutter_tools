@@ -3,7 +3,6 @@
  * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
  */
 import { diffHash, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
-import { approvalValid } from './bead.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -77,7 +76,7 @@ const stripFence = (lines: string[]): string => {
 
 /**
  * The template-role check of an Epic text (spec 8.3): P2, P3 and I1, every violation labelled
- * `label` (a bead's `bead <ref>`, or a draft file's name). Used by `kg pr epic check` and `kg pr approve`.
+ * `label` (a bead's `bead <ref>`, or a draft file's name). Used by `kg pr epic check`.
  */
 export function checkEpic(set: TemplateSet, text: string, label: string): Violation[] {
   const name = set.set.bead;
@@ -262,11 +261,6 @@ function rulesB(ctx: Ctx): void {
     return;
   }
   if (o.packet.mode !== 'full') return;
-  // B2 (spec 9.1, 8.4): approved, and the approval is of the bead's current content
-  const b = model.bead;
-  const fixB2 = `kg pr approve ${b.ref}`;
-  if (!b.approval) ctx.v.push({ rule: 'B2', file: `bead ${b.ref}`, reason: 'not approved', fix: fixB2 });
-  else if (!approvalValid(b)) ctx.v.push({ rule: 'B2', file: `bead ${b.ref}`, reason: `edited after ${b.approval.by} approved it on ${b.approval.at.slice(0, 10)}`, fix: fixB2 });
   const epic = model.files[o.set.set.bead];
   if (!epic) return;
   const epicIds = new Set(epic.items.map(i => i.id));

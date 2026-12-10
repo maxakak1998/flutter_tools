@@ -48,15 +48,6 @@ console.error('\n📋 the check (task B4)');
 {
   const g = await makeGoodPacket();
   try {
-    const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
-    const b = JSON.parse(readFileSync(f, 'utf-8')); b.issue_approval = ''; writeFileSync(f, JSON.stringify(b));
-    const r = gate(g);
-    assert(r.status === 1 && r.out.includes(`B2 slot 1 bead ${g.beadRef}: not approved | fix: kg pr approve ${g.beadRef}`), 'an unapproved bead: B2 on slot 1 with its fix', r.out);
-  } finally { g.cleanup(); }
-}
-{
-  const g = await makeGoodPacket();
-  try {
     unlinkSync(join(g.dir, 'EVIDENCE.md'));
     const r = gate(g);
     assert(/^P1 slot 4 EVIDENCE\.md: missing.*\| fix: kg pr evidence run --row <EV id> -- <test command>, then kg pr evidence sync$/m.test(r.out), 'the evidence slot: its own fix line', r.out);
@@ -195,7 +186,7 @@ function squashOntoMain(h: GoodPacket, resolvedByHand = false): void {
     const p = readPacket(h.dir);
     assert(r.status === 0 && p.mode === 'full' && p.template.files.length === 4 && p.template.files.includes('OUTPUT'), '--full switches to full mode and its files', r.out + r.err);
     const gr = gate(h);
-    assert(gr.status === 1 && gr.out.includes(`B2 slot 1 bead ${HOT}: not approved`), 'with --full the packet needs an approved bead', gr.out);
+    assert(gr.status === 1 && !gr.out.includes('B2'), 'with --full the packet needs its full file set (no approval rule)', gr.out);
     assert(kgIn(h, h.root, ['pr', 'rebind', '--branch', 'x', '--full', '--bypass', 'r']).status === 2, '--full and --bypass together: usage error');
   } finally { h.cleanup(); }
 }

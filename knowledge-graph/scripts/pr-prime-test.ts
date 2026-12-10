@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * The prime block (spec 4.3a, 14.5 "prime block"), the approve line of kg pr status (spec 4.1),
+ * The prime block (spec 4.3a, 14.5 "prime block"),
  * P4 "edited since stamped" (spec 5.3, 9.1). Part A in-process; Part B `kg prime` and `kg pr status`
  * from source with no daemon; Part C the lint info line.
  */
@@ -12,7 +12,7 @@ import { gitc } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { sha256Hex } from '../src/pr/diff-hash.js';
 import { runLint } from '../src/pr/lint.js';
-import { primeBlock, approveLine } from '../src/pr/status.js';
+import { primeBlock } from '../src/pr/status.js';
 
 let passed = 0;
 let failed = 0;
@@ -21,14 +21,10 @@ function assert(condition: boolean, name: string, detail?: string): void {
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
 const HEADING = '## PR packet (needed before a ready MR/PR)';
-const RULE = 'Rule: full: EPIC (an approved KG bead), OUTPUT, TODO, EVIDENCE; hotfix: a bead and EVIDENCE.';
+const RULE = 'Rule: full: EPIC (the KG bead), OUTPUT, TODO, EVIDENCE; hotfix: a bead and EVIDENCE.';
 const NEXT = 'Next: kg pr gate (lists each problem with its fix). Skill: kg-pr-flow.';
 const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledge.json');
 const block = (g: GoodPacket) => primeBlock(g.root, { userFile: userFileOf(g), env: {} });
-const unapprove = (g: GoodPacket) => {
-  const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
-  const b = JSON.parse(readFileSync(f, 'utf-8')); b.issue_approval = ''; writeFileSync(f, JSON.stringify(b));
-};
 const dropPrSection = (g: GoodPacket) => {
   const p = join(g.kgDir, 'settings.json');
   const s = JSON.parse(readFileSync(p, 'utf-8')); delete s.pr; writeFileSync(p, JSON.stringify(s));
@@ -47,11 +43,8 @@ console.error('\n📋 Part A: primeBlock (task C3)');
     const all = () => b.lines.join('\n');
     assert(b.lines[0] === HEADING && b.lines[1] === RULE, 'the heading and the rule line built from the modes', all());
     assert(b.lines.includes(`Branch ${g.branch} -> packet ${g.id}, bead ${g.beadRef}`), 'the branch, packet and bead line', all());
-    assert(b.lines.some(l => /^ {2}1 EPIC +ok, approved by Kiet 2026-12-09$/.test(l)) && b.lines.some(l => /^ {2}2 OUTPUT +ok$/.test(l)) && b.lines.some(l => /^ {2}4 EVIDENCE +ok$/.test(l)), 'one line per slot with its state; the bead slot shows the approval', all());
+    assert(b.lines.some(l => /^ {2}1 EPIC +ok$/.test(l)) && b.lines.some(l => /^ {2}2 OUTPUT +ok$/.test(l)) && b.lines.some(l => /^ {2}4 EVIDENCE +ok$/.test(l)), 'one line per slot with its state', all());
     assert(b.lines[b.lines.length - 1] === NEXT && b.lines.length <= 10 && b.beadRef === g.beadRef, 'ends with the next step, at most ten lines, returns the bead ref', all());
-    unapprove(g);
-    b = await block(g);
-    assert(b.lines.some(l => /^ {2}1 EPIC +1 problems, not approved$/.test(l)), 'an unapproved bead: its slot says so', all());
     unlinkSync(join(g.dir, 'TODO.md'));
     b = await block(g);
     assert(b.lines.some(l => /^ {2}3 TODO +missing$/.test(l)), 'a missing file: missing', all());
@@ -92,16 +85,8 @@ console.error('\n📋 Part B: kg prime and kg pr status (task C3)');
     assert(/^ {2}3 TODO +ok$/m.test(ctx) && ctx.includes(NEXT), 'kg prime holds one line per slot', ctx.slice(-900));
     assert(ctx.includes(`Commits on this branch end with: Refs: ${g.beadRef}`), "with no anchored bead the packet's bead gives the Refs line", ctx.slice(-400));
     assert(!existsSync(join(g.kgDir, 'daemon.port')), 'produced with no daemon running (none was started)');
-    const s2 = join(g.repo.tmp, 'sessions2');
-    mkdirSync(s2, { recursive: true });
-    const rec = (id: string, dir: string, seen: string) => writeFileSync(join(s2, `${id}.json`), JSON.stringify({ id, project_dir: dir, last_seen: seen }));
-    rec('S-old', g.root, '2026-12-08T00:00:00Z'); rec('S-new', g.root, '2026-12-09T00:00:00Z'); rec('S-other', '/elsewhere', '2026-12-10T00:00:00Z');
-    const status = () => spawnSync(TSX, [CLI, 'pr', 'status'], { cwd: g.root, env: { ...g.env, KG_SESSIONS_DIR: s2 }, encoding: 'utf-8' }).stdout ?? '';
-    assert(!status().includes('To approve'), 'an approved bead: no approve line');
-    unapprove(g);
-    const out = status();
-    assert(out.includes(`To approve, at a terminal: kg pr approve ${g.beadRef} --session S-new`), 'kg pr status prints the approve line with the newest session of this project', out);
-    assert(approveLine('upcozm-x', '/p', []) === 'To approve, at a terminal: kg pr approve upcozm-x --session <session id>', 'no session of this project: a placeholder');
+    const status = () => spawnSync(TSX, [CLI, 'pr', 'status'], { cwd: g.root, env: g.env, encoding: 'utf-8' }).stdout ?? '';
+    assert(!/approv/i.test(status()), 'kg pr status has no approve line (there is no approval command)');
   } finally { g.cleanup(); }
 }
 {

@@ -210,10 +210,6 @@ Note: The "cannot promote refuted" guard checks confidence (< 0.2), not lifecycl
 
 ---
 
-## issue_approve (`issue.ts`, daemon method only)
-
-`handleIssueApprove(storage, {issue_ref, by, expected_version?})`: finds the bead (`not found` otherwise), refuses a stale `expected_version` (`Version conflict`) and an empty `by` (`issue_approve requires by`), then writes `issue_approval` = JSON `{by, at, content_sha256}` where the hash is the SHA-256 of the current content. It does not raise `version`. The daemon route (`case 'issue_approve'`) queues the chunk export so the approval syncs. It is reachable over `/rpc` only (`kg pr approve`), never as an MCP tool. `approvalView(chunk)` (used by `toIssueSummary`, so by `issue_show` and `issue_list`) returns the approval plus `valid`, true only while the stored hash equals the hash of the current content: any edit of the description voids it with no call that clears it.
-
 ## issue_relate (`issue.ts`)
 
 `handleIssueRelate(storage, {issue_ref, other_ref, relation, note?, by})`: validates `relation` (`fixes fixed_by related rejected`), a non-empty `by`, no `|` in refs or `by`, two different beads that both exist (`Issue not found`), and a note for `rejected` (`a rejected link requires a note`). The element is stored on the bead whose ref sorts first (`storingRef`), with the relation flipped when stored on the other side, replacing any element for the same other ref. A proposal (`by` starts with `agent:`) over a person's element is refused (`Cannot record a proposal over a person's link`). The update raises `version` and does not re-embed; the daemon route queues the storing bead's chunk export.

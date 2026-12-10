@@ -29,24 +29,21 @@ function partA(): void {
   const description = '# Problem\nText for problem.\n\nA paragraph.\n---\nA rule inside the text.';
   const content = `${title}\n\n${description}`;
   const sha = sha256Hex(content);
-  const bead: BeadRead = { ref: 'upcozm-fix0001', title, description, content, version: 3, contentSha256: sha, source: 'prompt', via: 'sync',
-    approval: { by: 'Kiet Phi', at: '2026-12-09T03:10:00Z', content_sha256: sha } };
+  const bead: BeadRead = { ref: 'upcozm-fix0001', title, description, content, version: 3, contentSha256: sha, source: 'prompt', via: 'sync' };
   const packet = { scope: ['AC-1', 'BR-1'], related: [{ ref: 'upcozm-next001', relation: 'follows' as const, carries: ['AC-2', 'BR-2'] }, { ref: 'upcozm-side001', relation: 'related' as const, carries: [] as string[] }] };
   const text = renderEpicFile(roles, bead, packet, 'Related beads: upcozm-old0001 (fixes, confirmed by Kiet)');
   const r = parseEpicFile(text, roles);
   assert(r.problem === '' && r.bead !== null, 'a rendered Epic file parses', r.problem);
   assert(r.bead?.title === title && r.bead?.description === description && r.bead?.contentSha256 === sha, 'round trip: title, description (a --- inside kept) and the content hash', JSON.stringify(r.bead));
   assert(r.bead?.ref === 'upcozm-fix0001' && r.bead?.version === 3 && r.bead?.via === 'handover', 'footer: ref, version; via handover');
-  assert(JSON.stringify(r.bead?.approval) === JSON.stringify(bead.approval), 'footer: the approval (a name with a space)', JSON.stringify(r.bead?.approval));
   assert(JSON.stringify(r.scope) === '["AC-1","BR-1"]' && JSON.stringify(r.carries) === '[{"ids":["AC-2","BR-2"],"ref":"upcozm-next001","relation":"follows"}]', 'footer: scope and carries; the related-beads line is not a carries line', JSON.stringify(r));
   assert(footerMismatch(r, packet) === null, 'footer agrees with the packet');
   assert(footerMismatch(r, { ...packet, scope: ['AC-1'] }) !== null && footerMismatch(r, { ...packet, related: [] }) !== null, 'footer differs from the packet: a reason');
-  const bare = parseEpicFile(renderEpicFile(roles, { ...bead, description: '', content: title, contentSha256: sha256Hex(title), approval: null }, { scope: [], related: [] }), roles);
-  assert(bare.bead?.content === title && bare.bead?.approval === null && bare.scope.length === 0 && footerMismatch(bare, { scope: [], related: [] }) === null, 'no description, no approval, no scope');
-  const voidA = parseEpicFile(text.replace(/^Approved: .*$/m, 'Approved: no (void: edited after Kiet approved it)'), roles);
-  assert(voidA.bead !== null && voidA.bead.approval === null, 'a void approval reads as none');
+  const bare = parseEpicFile(renderEpicFile(roles, { ...bead, description: '', content: title, contentSha256: sha256Hex(title) }, { scope: [], related: [] }), roles);
+  assert(bare.bead?.content === title && bare.scope.length === 0 && footerMismatch(bare, { scope: [], related: [] }) === null, 'no description, no scope');
+  assert(!text.includes('Approved:'), 'the footer has no Approved: line');
   const edited = parseEpicFile(text.replace('Text for problem.', 'Text for problem, reworded.'), roles);
-  assert(edited.bead !== null && edited.bead.contentSha256 !== edited.bead.approval?.content_sha256, 'an edited text no longer matches the approval hash');
+  assert(edited.bead !== null && edited.bead.contentSha256 !== sha, 'an edited text gives another content hash');
   assert(parseEpicFile(text.replace(/^---$/gm, ''), roles).problem.includes('footer'), 'no --- line at all: a problem naming the footer');
   assert(parseEpicFile(`Wrong title\n\n${text.split('\n').slice(2).join('\n')}`, roles).problem.includes('title'), 'a first line that is not the title line: a problem');
   assert(parseEpicFile(text.replace(/^Bead: .*\n/m, ''), roles).problem.includes('Bead:'), 'a footer without its Bead: line: a problem');
@@ -56,7 +53,7 @@ function partA(): void {
 
 import { cpSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacket, approvalFor, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacket, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runExport } from '../src/pr/export.js';
 import { openHandover, runLintDir } from '../src/pr/handover.js';
 import { readBead } from '../src/pr/bead.js';
@@ -90,7 +87,7 @@ async function partB(): Promise<void> {
     assert(r.info.some(l => l.includes('G2 G3 not judged')), 'G2 and G3: an info line', r.info.join('; '));
     const o = await openHandover({ root: g.root, dir });
     const bead = (await readBead(g.project(), g.beadRef, '')).bead;
-    assert(!!o.model?.bead && o.model.bead.contentSha256 === bead?.contentSha256 && o.model.bead.approval?.content_sha256 === bead?.approval?.content_sha256, 'the Epic file rebuilt (spec 9.5 step 3) gives the approved content hash');
+    assert(!!o.model?.bead && o.model.bead.contentSha256 === bead?.contentSha256, 'the Epic file rebuilt (spec 9.5 step 3) gives the bead content hash');
     assert(o.handover?.ledgerDir === join(dir, 'ci') && o.model?.bead?.via === 'handover', 'runs come from ci/runs; the bead from the folder');
     const c = g.kg(['pr', 'lint', '--packet-dir', dir, '--complete']);
     assert(c.status === 0, 'kg pr lint --packet-dir DIR --complete: exit 0', c.out + c.errOut);
@@ -98,22 +95,12 @@ async function partB(): Promise<void> {
     assert(j.exit === 0 && Array.isArray(j.lines), '--json gives exit and lines');
     assert(g.kg(['pr', 'lint', '--packet-dir', dir, '--packet', g.id]).status === 2, '--packet with --packet-dir: exit 2');
 
-    let v = await variant(g, dir, d => editFile(join(d, 'EPIC.md'), s => s.replace('Text for problem.', 'Text for problem, reworded.')));
-    assert(ids(v) === 'B2', 'an Epic file edited after the hand-over: B2', v.lines.join('; '));
-    const syncFile = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
-    const original = readFileSync(syncFile, 'utf-8');
-    try {
-      const b = JSON.parse(original);
-      b.issue_approval = approvalFor('some other text');
-      writeFileSync(syncFile, JSON.stringify(b));
-      v = await runLintDir({ root: g.root, dir, complete: true });
-      assert(ids(v) === 'B2' && v.violations[0].reason.includes('sync file'), "the bead's sync file holds another approval: B2", v.lines.join('; '));
-      b.issue_approval = '';
-      writeFileSync(syncFile, JSON.stringify(b));
-      v = await runLintDir({ root: g.root, dir, complete: true });
-      assert(v.exitCode === 0 && v.info.some(l => l.includes('holds no approval yet')), 'a sync file without an approval: an info line, not a failure', v.lines.join('; '));
-    } finally { writeFileSync(syncFile, original); }
-    v = await variant(g, dir, d => editFile(join(d, 'EPIC.md'), s => s.replace(`Bead: ${g.beadRef}`, 'Bead: upcozm-else000')));
+    const edDir = join(g.repo.tmp, 'edited-epic');
+    cpSync(dir, edDir, { recursive: true });
+    editFile(join(edDir, 'EPIC.md'), s => s.replace('Text for problem.', 'Text for problem, reworded.'));
+    const gr = await runGateDir({ root: g.root, dir: edDir });
+    assert(gr.violations.some(x => x.rule === 'S5' && x.reason.includes('edited')), 'an Epic file edited after the export: the CI gate gives S5 (edited)', gr.lines.join('; '));
+    let v = await variant(g, dir, d => editFile(join(d, 'EPIC.md'), s => s.replace(`Bead: ${g.beadRef}`, 'Bead: upcozm-else000')));
     assert(v.violations.some(x => x.rule === 'B1' && x.reason.includes('footer names bead upcozm-else000')), 'a footer naming another bead: B1', v.lines.join('; '));
     v = await variant(g, dir, d => editFile(join(d, 'EPIC.md'), s => s.replace(/^---$/gm, '')));
     assert(v.violations.some(x => x.rule === 'B1' && x.reason.includes('footer')), 'an Epic file without its footer: B1', v.lines.join('; '));

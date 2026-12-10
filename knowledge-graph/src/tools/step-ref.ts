@@ -1,5 +1,5 @@
 /**
- * Step beads (KG decision 6c0e065f, PR sub-project 4 part 0): the TODO items of an approved Epic's
+ * Step beads (KG decision 6c0e065f, PR sub-project 4 part 0): the TODO items of an Epic's
  * packet, projected one way into hidden beads. Pure: the ref form, the tags, the placeholder
  * embedding and the sync plan. No storage and no I/O, so the CLI (src/pr, src/links) may import it.
  */
@@ -70,7 +70,7 @@ export function placeholderEmbedding(seed: string): number[] {
 const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
- * What one sync writes. Steps are created without any approval; existing steps are ticked, reopened and
+ * What one sync writes. Steps are created with no precondition on the Epic; existing steps are ticked, reopened and
  * dropped. Phase n is blocked_by the highest phase below n, plus the tasks named by `(after T-x)`. A closed
  * Epic is not synced.
  */

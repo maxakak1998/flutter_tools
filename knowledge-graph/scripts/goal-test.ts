@@ -250,8 +250,10 @@ function partA(): void {
   const base = { goal: 'Source: typed at a terminal (kg goal set)', session_id: 'S', set_at: '2026-12-06T00:00:00.000Z' };
   assert(formatGoalBlock(base).includes('Source: set by agent, unverified (goal_set)'), 'WT-2: no origin renders "set by agent, unverified"');
   assert(goalSourceLine({ ...base, origin: { kind: 'manual' } }) === 'Source: typed at a terminal (kg goal set)', 'manual source line');
-  assert(goalSourceLine({ ...base, issue_ref: 'upcozm-a3f9k2x', origin: { kind: 'epic', bead_version: 4, approved_by: 'Kiet', approved_at: '2026-12-09T03:10:00Z', content_sha256: '1a2b3c4d5e6f' } })
-    === 'Source: Epic upcozm-a3f9k2x v4, approved by Kiet 2026-12-09 (content 1a2b3c4d)', 'epic source line');
+  assert(goalSourceLine({ ...base, issue_ref: 'upcozm-a3f9k2x', origin: { kind: 'epic', bead_version: 4, content_sha256: '1a2b3c4d5e6f', packet: 'fix-1' } })
+    === 'Source: Epic upcozm-a3f9k2x v4 (content 1a2b3c4d), packet fix-1', 'epic source line');
+  assert(goalSourceLine({ ...base, issue_ref: 'upcozm-a3f9k2x', origin: { kind: 'epic', bead_version: 4, approved_by: 'Kiet', approved_at: '2026-12-09T03:10:00Z', content_sha256: '1a2b3c4d5e6f' } as any })
+    === 'Source: Epic upcozm-a3f9k2x v4 (content 1a2b3c4d)', 'an old goal file with approved_by/approved_at still parses; the fields are ignored');
   const now = Date.parse('2026-12-09T00:00:00.000Z');
   assert(formatGoalBlock(base, { now }).includes('Source: set by agent, unverified (goal_set); set 3 days ago'), 'the age follows the source line when now is given');
   assert(!formatGoalBlock(base).includes(' ago'), 'no age without now (keeps the kg context hash stable)');

@@ -8,7 +8,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { sha256Hex, diffHash, shortHash, type DiffHash } from './diff-hash.js';
-import { readBeadFromSync, type BeadApproval, type BeadRead } from './bead.js';
+import type { BeadRead } from './bead.js';
 import { CI_DIR, PACKET_FILE, HANDOVER_FIX, OpenError, loadPacketModel, type HandoverParts, type Opened, type PacketJson } from './packet-store.js';
 import { activeTemplateSet, effectiveModes, rolesHash, fileDeclaring, type RolesFile } from './templates.js';
 import { loadSettings, getSetting, SettingsError, type LoadedSettings } from './settings.js';
@@ -18,8 +18,7 @@ import { sectionOf } from './evidence.js';
 import { discoverProject } from '../project.js';
 
 /** The footer keys renderEpicFile (export.ts) writes; this tool's own keys, not template text. */
-const KEY = { bead: 'Bead: ', source: 'Source: ', approved: 'Approved: ', version: 'Version: ', delivers: 'This change delivers: ' };
-const APPROVED = /^(.+) on (\S+) \(content ([0-9a-f]{64})\)$/;
+const KEY = { bead: 'Bead: ', source: 'Source: ', version: 'Version: ', delivers: 'This change delivers: ' };
 const CARRIES = /^([A-Z]+-\d+(?:\.\d+)?(?:, [A-Z]+-\d+(?:\.\d+)?)*): (\S+) \((depends_on|follows|related)\)$/;
 
 export interface Carries { ids: string[]; ref: string; relation: string }
@@ -45,14 +44,12 @@ export function parseEpicFile(text: string, roles: RolesFile): EpicFileRead {
   const value = (k: string): string | null => { const l = footer.find(x => x.startsWith(k)); return l === undefined ? null : l.slice(k.length); };
   const ref = value(KEY.bead);
   if (!ref) return none(`footer has no ${KEY.bead.trim()} line`);
-  const m = APPROVED.exec(value(KEY.approved) ?? '');
-  const approval: BeadApproval | null = m ? { by: m[1], at: m[2], content_sha256: m[3] } : null;
   const scope = (value(KEY.delivers) ?? '').split(', ').filter(Boolean);
   const carries: Carries[] = [];
   for (const l of footer) { const c = CARRIES.exec(l); if (c) carries.push({ ids: c[1].split(', '), ref: c[2], relation: c[3] }); }
   const bead: BeadRead = {
     ref, title, description, content, version: Number(value(KEY.version) ?? 0), contentSha256: sha256Hex(content),
-    source: value(KEY.source) ?? '', approval, via: 'handover',
+    source: value(KEY.source) ?? '', via: 'handover',
   };
   return { bead, scope, carries, problem: '' };
 }
@@ -126,13 +123,6 @@ export async function openHandover(ho: HandoverOptions): Promise<Opened> {
       bead = read.bead;
       const why = footerMismatch(read, packet);
       if (why) handover.violations.push({ rule: 'B3', file: `${name}.md`, reason: why, fix: HANDOVER_FIX });
-      // spec 9.5 step 3.4: the bead's sync file, when the checkout has it, must hold the same approval
-      const synced = readBeadFromSync(project.kgDir, bead.ref);
-      if (synced?.approval && synced.approval.content_sha256 !== bead.approval?.content_sha256) {
-        handover.violations.push({ rule: 'B2', file: `bead ${bead.ref}`, reason: `the approval in ${name}.md (content ${shortHash(bead.approval?.content_sha256 ?? '') || 'none'}) differs from the bead's sync file (content ${shortHash(synced.approval.content_sha256)})`, fix: HANDOVER_FIX });
-      } else if (synced && !synced.approval) {
-        info.push(`info: B2 bead ${bead.ref}: its sync file in this checkout holds no approval yet; the approval in ${name}.md is judged alone`);
-      }
     }
   } else {
     const ev = fileDeclaring(set, 'evidence_table');
@@ -143,7 +133,7 @@ export async function openHandover(ho: HandoverOptions): Promise<Opened> {
     if (!text) handover.beadProblem = 'is not in the hand-over';
     else if (!ref) handover.beadProblem = 'has no Bead: line in its test result section';
     else if (ref !== packet.bead.ref) handover.beadProblem = `names bead ${ref}, ${names}`;
-    else bead = { ref, title: packet.title, description: '', content: packet.title, version: packet.bead.version, contentSha256: packet.bead.content_sha256, source: '', approval: null, via: 'handover' };
+    else bead = { ref, title: packet.title, description: '', content: packet.title, version: packet.bead.version, contentSha256: packet.bead.content_sha256, source: '', via: 'handover' };
   }
   const o: Opened = { project, settings, set, modes, modeFiles: modes[packet.mode] ?? [], dir, packet, model: null, notes: settings.findings.map(f => f.message), handover };
   o.model = await loadPacketModel(o, '', { bead, info });

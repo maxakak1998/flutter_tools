@@ -18,7 +18,7 @@ import {
 } from '../src/tools/step-ref.js';
 import { createStorage, type IStorage } from '../src/storage/interface.js';
 import { Linker } from '../src/engine/linker.js';
-import { handleIssueCreate, handleIssueApprove, findByRef, handleIssueList, handleIssueReady, handleIssueStale, handleIssueShow, handleIssueClose, beadHintsFromHits } from '../src/tools/issue.js';
+import { handleIssueCreate, findByRef, handleIssueList, handleIssueReady, handleIssueStale, handleIssueShow, handleIssueClose, beadHintsFromHits } from '../src/tools/issue.js';
 import { exportAll } from '../src/sync/export.js';
 import { importAll } from '../src/sync/import.js';
 import { handleIssueStepsSync } from '../src/tools/issue-steps.js';
@@ -94,32 +94,31 @@ function partA(): void {
     'checkStepRequest refuses a bad Epic ref, packet id, step id, after id and a duplicate');
 }
 
-/** A temp database with an Epic; `approve` adds a person's approval. The embedder records every text. */
-async function epicDb(prefix: string, approve: boolean): Promise<{ storage: IStorage; root: string; epic: string; calls: string[]; embedder: any }> {
+/** A temp database with an Epic. The embedder records every text. */
+async function epicDb(prefix: string): Promise<{ storage: IStorage; root: string; epic: string; calls: string[]; embedder: any }> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
   const storage = await createStorage('kuzu', join(root, 'db', 'knowledge'));
   const calls: string[] = [];
   const embedder = { embed: async (t: string) => { calls.push(t); return V; } } as any;
   const e = await handleIssueCreate(storage, embedder, new Linker(storage, embedder), { title: 'Bulk export', description: 'Epic text.' }, 'kgtest', undefined, 0.88, 0.82, 0.55);
-  if (approve) await handleIssueApprove(storage, { issue_ref: e.issue_ref, by: 'Kiet' });
   return { storage, root, epic: e.issue_ref, calls, embedder };
 }
 const DESIRED = [S('T-1.1', 1, true), S('T-1.2', 1), S('T-2.1', 2)];
 
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: handleIssueStepsSync (task A2)');
-  const none = await epicDb('kg-steps-b0-', false);
+  const none = await epicDb('kg-steps-b0-');
   try {
     const r = await handleIssueStepsSync(none.storage, { epic_ref: none.epic, packet_id: 'bulk-export', steps: DESIRED });
-    assert(r.created.length === 3 && r.skipped === '', 'not approved: the steps are created all the same', JSON.stringify(r));
+    assert(r.created.length === 3 && r.skipped === '', 'the steps are created', JSON.stringify(r));
   } finally { await none.storage.close(); rmSync(none.root, { recursive: true, force: true }); }
 
-  const { storage, root, epic, calls } = await epicDb('kg-steps-b-', true);
+  const { storage, root, epic, calls } = await epicDb('kg-steps-b-');
   try {
     const before = calls.length;
     const v0 = (await findByRef(storage, epic))!.version;
     let r = await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED });
-    assert(r.created.length === 3 && r.changed_ids.length === 4 && r.epic_blocked_by_changed, 'approved: three steps created, the Epic marked for export', JSON.stringify(r));
+    assert(r.created.length === 3 && r.changed_ids.length === 4 && r.epic_blocked_by_changed, 'three steps created, the Epic marked for export', JSON.stringify(r));
     assert(calls.length === before, 'no embedding call for a step');
     const step = (await findByRef(storage, `${epic}/bulk-export/T-2.1`))!;
     assert(step.tags.includes(STEP_TAG) && step.domain === STEP_TAG && step.issue_status === 'open' && step.source === 'todo:bulk-export', 'the step chunk: tag, domain, status, source');
@@ -143,7 +142,7 @@ async function partB(): Promise<void> {
 
 async function partC(): Promise<void> {
   console.error('\n📋 Part C: hidden by default, listed on the Epic, the Epic cannot close while one is open (task A3)');
-  const { storage, root, epic } = await epicDb('kg-steps-c-', true);
+  const { storage, root, epic } = await epicDb('kg-steps-c-');
   try {
     await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED });
     const refs = (xs: Array<{ issue_ref: string }>) => xs.map(x => x.issue_ref).sort().join();
@@ -174,7 +173,7 @@ async function partC(): Promise<void> {
 
 async function partD(): Promise<void> {
   console.error('\n📋 Part D: a synced step imports without embedding or relink (task A4)');
-  const a = await epicDb('kg-steps-d-', true);
+  const a = await epicDb('kg-steps-d-');
   const syncDir = join(a.root, 'sync');
   mkdirSync(syncDir, { recursive: true });
   const B = await createStorage('kuzu', join(a.root, 'B', 'knowledge'));
@@ -199,7 +198,7 @@ async function partD(): Promise<void> {
 
 async function partE(): Promise<void> {
   console.error('\n📋 Part E: a live step bead is write-protected outside TODO.md sync (review MED-2)');
-  const { storage, root, epic } = await epicDb('kg-steps-e-', true);
+  const { storage, root, epic } = await epicDb('kg-steps-e-');
   const MSG = 'step beads follow TODO.md: edit TODO.md, then kg pr todo sync';
   const errOf = async (f: () => Promise<unknown>): Promise<string> => { try { await f(); return ''; } catch (e) { return (e as Error).message; } };
   try {
@@ -228,7 +227,7 @@ async function partE(): Promise<void> {
 
 async function partF(): Promise<void> {
   console.error('\n📋 Part F: steps never leak into briefing, list, query (review MED-3)');
-  const { storage, root, epic, embedder } = await epicDb('kg-steps-f-', true);
+  const { storage, root, epic, embedder } = await epicDb('kg-steps-f-');
   try {
     await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED });
     const isStep = (c: { issue_ref?: string; tags?: string[] }): boolean => (c.issue_ref ?? '').includes('/');

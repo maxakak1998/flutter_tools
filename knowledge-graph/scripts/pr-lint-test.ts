@@ -5,7 +5,7 @@
  */
 import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacket, approvalFor, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
+import { makeGoodPacket, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
 import { commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { spawnSync } from 'child_process';
 import { runLint, type LintRun } from '../src/pr/lint.js';
@@ -40,9 +40,9 @@ const CASES: Case[] = [
   { rule: 'I2', mutate: g => edit(g, 'TODO.md', s => s.replace('Enforce the 500 maximum. (R-1, E-1)', 'Enforce the 500 maximum. (R-1, E-9)')) },
   { rule: 'I2', note: 'role', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('Boundary test `test:test/export_test.dart::rejects 501 invoices` (R-1, E-1)', 'Boundary test `test:test/export_test.dart::rejects 501 invoices` (R-1, E-1, BR-2)')) },
   // C7: coverage and bead rules (fixture graph: see makeGoodPacket in scripts/fixtures/pr-fixture.ts)
-  { rule: 'C1', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] A third criterion nobody serves.'; b.issue_approval = approvalFor(b.content); writeFileSync(f, JSON.stringify(b)); } },
+  { rule: 'C1', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] A third criterion nobody serves.'; writeFileSync(f, JSON.stringify(b)); } },
   { rule: 'C2', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('A failed job shows its failure. (R-4)', 'A failed job shows its failure.')) },
-  { rule: 'C3', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('- [BR-3] Audit trail must be preserved.', '- [BR-3] Audit trail must be preserved.\n- [BR-4] A rule nothing implements.'); b.issue_approval = approvalFor(b.content); writeFileSync(f, JSON.stringify(b)); } },
+  { rule: 'C3', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('- [BR-3] Audit trail must be preserved.', '- [BR-3] Audit trail must be preserved.\n- [BR-4] A rule nothing implements.'); writeFileSync(f, JSON.stringify(b)); } },
   { rule: 'C4', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('Regression test for the single download (R-4, E-3)', 'Regression test for the single download (R-4)')) },
   { rule: 'C5', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-4)')) },
   { rule: 'C6', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/(\| \[R-1\][^\n]*\n)/, '$1| [R-7] An extra row. | EV-1 | PASS |\n')) },
@@ -50,10 +50,6 @@ const CASES: Case[] = [
   { rule: 'B1', mutate: g => editJson(g, 'packet.json', p => { p.bead.ref = 'upcozm-gone000'; }), also: r => r.info.some(l => l.includes('skipped')) },
   { rule: 'B3', opts: { scope: ['AC-1', 'AC-2', 'BR-1', 'BR-2', 'BR-3', 'AC-7'] }, mutate: () => {} },
   { rule: 'B4', opts: { scope: ['AC-1', 'BR-1'] }, mutate: () => {} },
-  { rule: 'B2', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.issue_approval = ''; writeFileSync(f, JSON.stringify(b)); },
-    also: r => r.violations[0]?.file === 'bead upcozm-fix0001' && r.violations[0]?.reason === 'not approved' && r.violations[0]?.fix === 'kg pr approve upcozm-fix0001' },
-  { rule: 'B2', note: 'edited after approval', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('Text for problem.', 'Text for problem, reworded.'); writeFileSync(f, JSON.stringify(b)); },
-    also: r => r.violations[0]?.reason === 'edited after Kiet approved it on 2026-12-09' },
   { rule: 'B5', mutate: async g => { writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'no trailer'); await reprove(g); },
     also: r => /^commit [0-9a-f]{7,}$/.test(r.violations[0]?.file ?? '') && r.violations[0]?.reason === 'no Refs: trailer names upcozm-fix0001'
       && (r.violations[0]?.fix ?? '').startsWith('git rebase ') && (r.violations[0]?.fix ?? '').includes('--trailer "Refs: upcozm-fix0001"') },
@@ -186,7 +182,7 @@ for (const c of CASES) {
   const g = await makeGoodPacket({ scope: ['AC-1', 'BR-1', 'BR-2', 'BR-3'], related: [{ ref: 'feat/bulk-later', relation: 'follows', carries: ['AC-2'] }] });
   try {
     const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
-    const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] Out of scope here.'; b.issue_approval = approvalFor(b.content); writeFileSync(f, JSON.stringify(b));
+    const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] Out of scope here.'; writeFileSync(f, JSON.stringify(b));
     editJson(g, 'packet.json', p => { p.related[0].carries.push('AC-3'); });
     await g.resync();
     const r = await lint(g);

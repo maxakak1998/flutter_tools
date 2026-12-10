@@ -19,8 +19,8 @@ the proof file. The gate hook refuses to open or ready a change while the packet
    each role's `id_prefix` (`BR-1`, `AC-1`, `R-1`, `E-1`, `EV-1`, `T-1.1` in the shipped set); an item
    references the items its role `serves` or `refs` name, in brackets at the end, as in the skeletons.
 2. **Lint after every file you write:** `kg pr lint`, fix every line it prints (each has a fix), then go on.
-3. **A person approves.** The epic is approved by a person with `kg pr approve <ref>` in their own terminal
-   (it refuses without one); never try to run it yourself. The plan is approved by a person as the project
+3. **A person reviews.** The person reviews the Epic and the output contract with you in chat; on the person's go-ahead run
+   `kg pr new` (KG decision 07a5a90c; there is no approval command). The plan is approved by a person as the project
    already requires.
 4. **The KG never calls the git host.** You open the change and attach files with the host tool already on
    the machine (`glab`, `gh`).
@@ -32,7 +32,7 @@ the proof file. The gate hook refuses to open or ready a change while the packet
    unless it asks for it: every query for a `life:*` or `pr-finding` tag passes
    `filters: {layer: "operational", tags: [...]}`.
 7. **Anchor and goal.** Anchor on the epic's ref (`state_set_context {focus, current_issue}`) and make the
-   `goal_set` call the anchor prints. After approval the harness writes the goal from the epic. Commits for
+   `goal_set` call the anchor prints. After `kg pr new` the harness writes the goal from the epic. Commits for
    the bead carry the trailer `Refs: <bead ref>`.
 
 ## The trust rule
@@ -86,8 +86,8 @@ after `kg pr new`.
    line>, source: <ticket address, or "prompt">, domain}`. Read `auto_linked_chunks` and
    `candidate_orphans` and attach the relevant ones (`issue_link {issue_ref, chunk_id}`); `related_beads`
    are hints (`issue_relate` only when you can say why). Anchor on the new ref (rule 7). Then show the ref
-   to the person and ask them to run `kg pr approve <ref>`; wait for it. An edit after approval
-   (`issue_update {issue_ref, title, description, expected_version}`) voids it: ask again.
+   to the person and review it with them in chat; wait for their go-ahead. After an edit
+   (`issue_update {issue_ref, title, description, expected_version}`) review again.
 4. **Keep what was confirmed** (right after the approval, and again after the plan is approved). For each
    business rule, acceptance criterion, and requirement that states a business rule rather than an
    implementation step, without a `kg` source: ask the person which to keep as knowledge; nothing is stored

@@ -76,7 +76,7 @@ console.error('\n📋 complete, the Epic file, --url, draft after ready (task C1
     const head = set.roles[set.set.bead].title!.line.replace('{name}', FIX_TITLE);
     const epic = readFileSync(join(hoDir(g), 'EPIC.md'), 'utf-8');
     assert(epic.startsWith(`${head}\n\n${bead.description}\n\n---\n`), 'Epic file: title line, blank, the description as stored, blank, ---', epic.slice(0, 200));
-    assert(epic.endsWith(`---\nBead: ${g.beadRef}\nSource: prompt\nApproved: Kiet on 2026-12-09T03:10:00Z (content ${bead.contentSha256})\nVersion: 1\n`), 'Epic footer: bead, source, approval with the content hash, version', epic.slice(-300));
+    assert(epic.endsWith(`---\nBead: ${g.beadRef}\nSource: prompt\nVersion: 1\n`), 'Epic footer: bead, source, version (no approval line)', epic.slice(-300));
     assert(existsSync(join(hoDir(g), HANDOVER_MARK)), 'the folder carries the export mark');
     const o = await openPacket({ root: g.root, sessionId: '', userFile: userFileOf(g), env: {} });
     const dh = diffHash(g.root, 'origin', 'main').hash;
@@ -159,15 +159,9 @@ console.error('\n📋 bypass, scope, hotfix, approval footers, --out (task C1)')
     const b = JSON.parse(readFileSync(f, 'utf-8'));
     b.content += '\nOne more line.';
     writeFileSync(f, JSON.stringify(b));
-    let r = exportCli(g, ['--draft']);
-    let epic = readFileSync(join(hoDir(g), 'EPIC.md'), 'utf-8');
-    assert(r.status === 0 && epic.includes('\nApproved: no (void: edited after Kiet approved it)\n'), 'an approval of older content: void in the footer', epic.slice(-300));
-    b.issue_approval = '';
-    writeFileSync(f, JSON.stringify(b));
-    r = exportCli(g, ['--draft']);
-    epic = readFileSync(join(hoDir(g), 'EPIC.md'), 'utf-8');
-    assert(epic.includes('\nApproved: no\n'), 'no approval: Approved: no', epic.slice(-300));
-    assert(exportCli(g).status === 1, 'an unapproved bead stops a ready export (B2)');
+    const r = exportCli(g, ['--draft']);
+    const epic = readFileSync(join(hoDir(g), 'EPIC.md'), 'utf-8');
+    assert(r.status === 0 && !epic.includes('Approved:'), 'a bead edited after the evidence: the footer has no Approved: line (there is no approval)', epic.slice(-300));
   } finally { g.cleanup(); }
 }
 {

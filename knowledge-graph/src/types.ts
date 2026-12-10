@@ -110,9 +110,9 @@ export interface StoredChunk {
   // Attachment row and NOT as a graph edge. Bytes are content-addressed by sha256.
   attachment_refs: string[];
 
-  // === Approved mark of a bead (PR spec 8.4) ===
-  // JSON `{by, at, content_sha256}` written only by the daemon method issue_approve; '' when not
-  // approved. Synced like blocked_by. Valid only while content_sha256 equals the SHA-256 of `content`.
+  // === Legacy approved mark of a bead (PR spec 8.4) ===
+  // Never written since U3 (KG decision 07a5a90c: no approval command); kept so old values still sync.
+  // JSON `{by, at, content_sha256}` or ''. Synced like blocked_by.
   issue_approval: string;
 
   // === Links between beads (links spec 6.2) ===

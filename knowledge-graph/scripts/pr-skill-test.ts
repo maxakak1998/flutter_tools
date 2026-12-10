@@ -62,7 +62,7 @@ async function partB(): Promise<void> {
   assert(tools.length >= 12 && unregistered.length === 0, 'every MCP tool the skill names is registered in src/client.ts (workflow-tools WT-3)', `tools ${tools.join(',')}; unregistered ${unregistered.join(',')}`);
   const must: Array<[string, string]> = [
     ['kg pr epic check --file', '8.1, 11.1: the draft is checked before the bead exists'],
-    ['never try to run it yourself', '8.4: a person approves the Epic'],
+    ['reviews the Epic and the output contract with you in chat', '8.4: the person reviews the Epic in chat'],
     ['--grounding empty|unavailable', '11.1: an empty or unreachable KG is recorded'],
     ['pr.grounding.min_confidence', '11.1: the trust rule'],
     ['sources.json', '7.3, 11.1: every grounded item records its source'],

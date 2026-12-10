@@ -46,7 +46,7 @@ export const HANDOVER_FIX = "on the author's machine: kg pr export --url <addres
 
 /** Set only by openHandover (spec 9.5): what differs when the packet comes from a hand-over folder. */
 export interface HandoverParts {
-  /** Found while reading the folder (B2 sync approval, B3 footer), reported before the lint rules. */
+  /** Found while reading the folder (B3 footer), reported before the lint rules. */
   violations: Violation[];
   /** Why the bead could not be read from the folder; '' when it could. */
   beadProblem: string;

@@ -1,12 +1,12 @@
 /**
- * Workflow-tools W3 (design 5.2): the session goal the harness writes from an approved Epic, origin
+ * Workflow-tools W3 (design 5.2): the session goal the harness writes from the Epic, origin
  * `epic`. Read through the Epic roles (the role acceptance_criteria and the keyed section
- * out_of_scope), never through headings. Called by `kg pr approve` and `kg pr new` after a valid
- * approval; written only for the ROOT session (WT-1). Returns lines; prints nothing.
+ * out_of_scope), never through headings. Called by `kg pr new` (there is no approval command, KG
+ * decision 07a5a90c); written only for the ROOT session (WT-1). Returns lines; prints nothing.
  */
 import { decideEpicGoal, EPIC_REPLACED_REASON, readGoal, sanitizeSessionId, writeGoal, type GoalInput, type GoalOrigin } from '../goal-store.js';
 import { readSession, resolveRoot } from '../session-store.js';
-import type { BeadApproval, BeadRead } from './bead.js';
+import type { BeadRead } from './bead.js';
 import { parseFile } from './roles-parse.js';
 import { epicText } from './render.js';
 import type { TemplateSet } from './templates.js';
@@ -43,15 +43,11 @@ export interface EpicGoalOptions {
   /** The caller's session: `--session` / CLAUDE_CODE_SESSION_ID; the goal goes to its root. */
   sessionId: string;
   bead: BeadRead;
-  /** The approval just written (approve) or read with the bead (new, already approved). */
-  approval: BeadApproval;
   set: TemplateSet;
   /** The packet's scope; [] = every criterion. */
   scope: string[];
-  /** `kg pr new`'s packet id; absent for `kg pr approve`. */
+  /** `kg pr new`'s packet id. */
   packet?: string;
-  /** 'person' = kg pr approve at a terminal; 'agent' = kg pr new, refused for a teammate session (WT-1). */
-  by: 'person' | 'agent';
 }
 
 function rootOf(sessionId: string): string {
@@ -63,22 +59,19 @@ function isTeammate(sessionId: string): boolean {
 }
 
 export function applyEpicGoal(o: EpicGoalOptions): string[] {
-  if (!o.sessionId || !sanitizeSessionId(o.sessionId)) return ['info: no session id; no goal written (kg pr new reads CLAUDE_CODE_SESSION_ID, kg pr approve takes --session)'];
-  if (o.approval.content_sha256 !== o.bead.contentSha256) {
-    return [`info: goal not written: the approval does not match the current content of bead ${o.bead.ref}`];
-  }
-  if (o.by === 'agent' && isTeammate(o.sessionId)) {
-    return ["info: goal not written: the session goal belongs to the lead session; the lead's kg pr new or a person's kg pr approve writes the Epic goal"];
+  if (!o.sessionId || !sanitizeSessionId(o.sessionId)) return ['info: no session id; no goal written (kg pr new reads CLAUDE_CODE_SESSION_ID)'];
+  if (isTeammate(o.sessionId)) {
+    return ["info: goal not written: the session goal belongs to the lead session; the lead's kg pr new writes the Epic goal"];
   }
   const root = rootOf(o.sessionId);
   const current = readGoal(o.kgDir, root);
-  const d = decideEpicGoal(current, { issue_ref: o.bead.ref, content_sha256: o.approval.content_sha256, packet: o.packet });
+  const d = decideEpicGoal(current, { issue_ref: o.bead.ref, content_sha256: o.bead.contentSha256, packet: o.packet });
   if (d.action === 'keep') return [d.line];
-  if (d.action === 'same') return [`goal: unchanged, already the approved Epic ${o.bead.ref}`];
+  if (d.action === 'same') return [`goal: unchanged, already the Epic ${o.bead.ref}`];
   const { input, info } = epicGoalInput(o.set, o.bead, o.scope);
   const origin: GoalOrigin = {
-    kind: 'epic', bead_version: o.bead.version, content_sha256: o.approval.content_sha256,
-    approved_by: o.approval.by, approved_at: o.approval.at, ...(o.packet ? { packet: o.packet } : {}),
+    kind: 'epic', bead_version: o.bead.version, content_sha256: o.bead.contentSha256,
+    ...(o.packet ? { packet: o.packet } : {}),
   };
   try {
     writeGoal(o.kgDir, root, input, origin, EPIC_REPLACED_REASON);
@@ -86,5 +79,5 @@ export function applyEpicGoal(o: EpicGoalOptions): string[] {
     return [`info: goal not written: ${e instanceof Error ? e.message : String(e)}`];
   }
   const replaced = current ? ` (replaced "${current.goal}")` : '';
-  return [...info, `goal: the session goal is now the approved Epic ${o.bead.ref} v${o.bead.version}, approved by ${o.approval.by}${replaced}`];
+  return [...info, `goal: the session goal is now the Epic ${o.bead.ref} v${o.bead.version}${replaced}`];
 }

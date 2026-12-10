@@ -9,7 +9,7 @@
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join, resolve, sep } from 'path';
-import { approvalValid, healthyDaemonUrl, type BeadProject, type BeadRead } from './bead.js';
+import { healthyDaemonUrl, type BeadProject, type BeadRead } from './bead.js';
 import { cliSessionId, resolveRoot } from '../session-store.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { RUNS_DIR, syncEvidence } from './evidence.js';
@@ -32,11 +32,9 @@ export interface ExportRun { exitCode: number; dir: string; files: string[]; lin
 /** Spec 8.6: title line, blank, the description as stored, blank, `---`, the footer (this tool's fixed keys). */
 export function renderEpicFile(roles: RolesFile, bead: BeadRead, packet: Pick<PacketJson, 'scope' | 'related'>, relatedBeads: string | null = null): string {
   const head = roles.title ? roles.title.line.replace('{name}', bead.title) : bead.title;
-  const a = bead.approval;
-  const approved = !a ? 'no' : approvalValid(bead) ? `${a.by} on ${a.at} (content ${a.content_sha256})` : `no (void: edited after ${a.by} approved it)`;
   const lines = [head, ''];
   if (bead.description) lines.push(bead.description, '');
-  lines.push('---', `Bead: ${bead.ref}`, `Source: ${bead.source || 'none'}`, `Approved: ${approved}`, `Version: ${bead.version}`);
+  lines.push('---', `Bead: ${bead.ref}`, `Source: ${bead.source || 'none'}`, `Version: ${bead.version}`);
   if (relatedBeads) lines.push(relatedBeads); // links 7.5: stored links only, each marked confirmed or proposed
   if (packet.scope.length) {
     lines.push(`This change delivers: ${packet.scope.join(', ')}`);

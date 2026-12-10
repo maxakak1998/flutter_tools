@@ -35,7 +35,7 @@ import { handleIngest } from './tools/ingest.js';
 import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
-import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueApprove, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue } from './tools/issue.js';
+import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue } from './tools/issue.js';
 import { handleIssueStepsSync } from './tools/issue-steps.js';
 import { linksSettings } from './links/config.js';
 import { resolveAnchor } from './tools/state-context.js';
@@ -515,7 +515,7 @@ async function daemonMain(): Promise<void> {
   const MUTATING_METHODS = new Set([
     'knowledge_store', 'knowledge_evolve', 'knowledge_delete', 'knowledge_validate', 'knowledge_promote', 'knowledge_link',
     'decision_record',
-    'issue_create', 'issue_update', 'issue_close', 'issue_link', 'issue_approve', 'issue_steps_sync', 'issue_relate',
+    'issue_create', 'issue_update', 'issue_close', 'issue_link', 'issue_steps_sync', 'issue_relate',
     'attachment_add', 'attachment_remove', 'attachment_gc',
   ]);
 
@@ -841,21 +841,7 @@ async function daemonMain(): Promise<void> {
           break;
         }
 
-        // Approved mark of a bead (PR spec 8.4): daemon method only, never an MCP tool.
-        case 'issue_approve': {
-          const iaResult = await handleIssueApprove(storage, {
-            issue_ref: params.issue_ref,
-            by: params.by,
-            expected_version: params.expected_version,
-            expected_content_sha256: params.expected_content_sha256,
-          });
-          scheduleCacheRegen();
-          autoExporter.queueChunkExport(iaResult.id); // the team's copy carries the approval
-          result = iaResult;
-          break;
-        }
-
-        // Step beads (KG decision 6c0e065f): the TODO of an approved Epic's packet, written by
+        // Step beads (KG decision 6c0e065f): the TODO of an Epic's packet, written by
         // `kg pr todo sync`. Daemon method only, never an MCP tool (an agent edits TODO.md instead).
         case 'issue_steps_sync': {
           const ssResult = await handleIssueStepsSync(storage, { epic_ref: params.epic_ref, packet_id: params.packet_id, steps: params.steps });

@@ -15,11 +15,11 @@ import { createPacket, currentBranch, findPacket, PacketLookupError, listPackets
 import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
-import { slotStates, approveLine } from './status.js';
+import { slotStates } from './status.js';
 import { createInterface } from 'readline/promises';
 import { captureRun, recordManual, addClaim, syncEvidence, DirtyTreeError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
-import { readBead, approvalLabel, approveBead, waitForSyncApproval, approvalValid } from './bead.js';
+import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
 import { cliSessionId } from '../session-store.js';
 import { runExport } from './export.js';
@@ -150,43 +150,6 @@ async function stepsAfter(flags: Record<string, string | boolean>): Promise<void
   } catch { /* the command itself already said why the packet cannot be read */ }
 }
 
-export interface ApproveOptions {
-  root: string; ref: string; by: string; sessionId: string; waitMs: number;
-  userFile?: string; env?: NodeJS.ProcessEnv;
-  /** Shows the Epic and returns the person's answer. */
-  confirm: (epic: string) => Promise<boolean>;
-  print: (line: string) => void;
-}
-
-/** `kg pr approve` after the terminal and session checks (spec 4.1, 8.4). Exit 0 approved and exported, 1 refused or export pending, 4 template set broken. */
-export async function runApprove(o: ApproveOptions): Promise<number> {
-  const project = discoverProject(o.root);
-  if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level');
-  const settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env });
-  const active = activeTemplateSet(project.projectDir, getSetting(settings, 'pr.gate.modes'), fullTemplateCheck);
-  if (!active.set) { for (const l of active.k1) o.print(l); return EXIT.TOOL; }
-  const set = active.set;
-  const { bead } = await readBead(project, o.ref, o.sessionId);
-  if (!bead || bead.via !== 'daemon') throw new UsageError('no running daemon of this project answered for this bead (kg pr approve never starts one) | fix: open a Claude Code session in this project, or start one with `kg serve-standalone` in another terminal, then run the command again');
-  const text = epicText(set.roles[set.set.bead], bead.title, bead.description);
-  const v = checkEpic(set, text, `bead ${o.ref}`);
-  if (v.length) { for (const x of v) o.print(formatViolation(x)); o.print('not approved: the Epic fails the role check'); return EXIT.NEGATIVE; }
-  if (approvalValid(bead)) {
-    o.print(`already approved by ${bead.approval!.by} ${bead.approval!.at.slice(0, 10)}`);
-    // W3 (design 5.2): an approved Epic becomes the root's goal; re-running approve is the way back after a kept goal
-    for (const l of applyEpicGoal({ kgDir: project.kgDir, sessionId: o.sessionId, bead, approval: bead.approval!, set, scope: [], by: 'person' })) o.print(l);
-    return EXIT.OK;
-  }
-  if (!(await o.confirm(text))) { o.print('not approved'); return EXIT.NEGATIVE; }
-  const a = await approveBead(project, { ref: o.ref, by: o.by, expectedVersion: bead.version, expectedContentSha256: bead.contentSha256, sessionId: o.sessionId });
-  for (const l of applyEpicGoal({ kgDir: project.kgDir, sessionId: o.sessionId, bead, approval: a, set, scope: [], by: 'person' })) o.print(l);
-  if (await waitForSyncApproval(project.kgDir, o.ref, a.content_sha256, o.waitMs)) {
-    o.print(`approved ${o.ref} by ${a.by}; the bead's sync file carries it`);
-    return EXIT.OK;
-  }
-  o.print(`approved ${o.ref} by ${a.by} in the database; the sync export is still pending (check .knowledge-graph/sync/chunks before pushing)`);
-  return EXIT.NEGATIVE;
-}
 
 type Handler = (args: string[]) => Promise<number>;
 
@@ -308,10 +271,8 @@ const PR_COMMANDS: Record<string, Handler> = {
       out(`created packet ${id} (${mode}) for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
       out(`folder: ${r.dir}`);
       for (const f of r.files) out(`  ${f}`);
-      // W3 (design 5.2): on an approved Epic the packet's scope becomes the root's goal; a hotfix's free-text bead says nothing
-      const goalLines = bead.approval && approvalValid(bead)
-        ? applyEpicGoal({ kgDir: project.kgDir, sessionId: cliSessionId(), bead, approval: bead.approval, set: active.set, scope, packet: id, by: 'agent' })
-        : mode === 'full' ? [`info: no goal written: bead ${bead.ref} has no valid approval (kg pr approve ${bead.ref})`] : [];
+      // W3 (design 5.2): the packet's scope becomes the root's goal (there is no approval step, KG decision 07a5a90c)
+      const goalLines = applyEpicGoal({ kgDir: project.kgDir, sessionId: cliSessionId(), bead, set: active.set, scope, packet: id });
       for (const l of goalLines) (l.startsWith('info:') ? err : out)(l);
       return EXIT.OK;
     } catch (e) {
@@ -514,10 +475,6 @@ const PR_COMMANDS: Record<string, Handler> = {
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
     for (const s of slots) out(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
     if (other) out(`  other: ${other} problems`);
-    if (o.packet.mode === 'full') {
-      const { bead } = await readBead(o.project, o.packet.bead.ref);
-      if (bead && !approvalValid(bead)) out(approveLine(bead.ref, o.project.projectDir));
-    }
     let sd: ReturnType<typeof diffHash> | null = null;
     try { sd = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
     const vl = verdictLine(o, sd, o.packet.mode === 'full' ? (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null : null);
@@ -549,32 +506,12 @@ const PR_COMMANDS: Record<string, Handler> = {
       label = `bead ${ref}`;
       if (!bead) { out(`B1 ${label}: not found | fix: create it with issue_create`); return EXIT.NEGATIVE; }
       text = epicText(set.roles[set.set.bead], bead.title, bead.description);
-      err(`info: B2 ${label}: ${approvalLabel(bead)}`);
     }
     const v = checkEpic(set, text, label);
     for (const x of v) out(formatViolation(x));
     if (v.length) return EXIT.NEGATIVE;
     out(`ok: ${label} passes the Epic roles of ${set.set.name} v${set.set.version}`);
     return EXIT.OK;
-  },
-  approve: async (args) => {
-    const { flags, positional } = parseFlags(args, { by: 'string', session: 'string' });
-    const ref = positional[0];
-    if (!ref) throw new UsageError('usage: kg pr approve <ref> [--by NAME] [--session ID]');
-    if (!process.stdin.isTTY) throw new UsageError('kg pr approve needs a terminal: a person approves an Epic (run it yourself, not through an agent)');
-    const sessionId = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
-    if (!sessionId) throw new UsageError('no session id | fix: pass --session <id> (kg pr status prints the line to copy; `kg session list` lists ids; CLAUDE_CODE_SESSION_ID is set only inside Claude Code)');
-    const { project } = requireAdopted();
-    const by = typeof flags.by === 'string' ? flags.by : git(project.projectDir, ['config', 'user.name']).stdout.trim();
-    if (!by) throw new UsageError('no name | fix: pass --by NAME, or set git config user.name');
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
-    try {
-      return await runApprove({
-        root: startDir(), ref, by, sessionId, waitMs: Number(process.env.KG_PR_APPROVE_WAIT_MS ?? 30000),
-        confirm: async (epic) => { out(epic); return /^y/i.test((await rl.question(`Approve this Epic as ${by}? [y/N] `)).trim()); },
-        print: out,
-      });
-    } finally { rl.close(); }
   },
   export: async (args) => {
     const { flags } = parseFlags(args, { url: 'string', out: 'string', draft: 'bool' });

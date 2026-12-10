@@ -29,7 +29,7 @@ Embedded graph database with vector extension. No external server needed — dat
 
 15 columns in CREATE TABLE + 6 via ALTER TABLE migrations.
 
-`issue_approval` (STRING DEFAULT '', PR spec 8.4) is a further column: JSON `{by, at, content_sha256}` or `''`. KuzuDB adds it in the CREATE TABLE and an `ALTER TABLE Chunk ADD issue_approval STRING DEFAULT ''` migration; SurrealDB defines it with `DEFINE FIELD IF NOT EXISTS`. It is carried by `createChunk`, the `SET` clauses of `updateChunk`, the delete-and-recreate re-insert of a re-embed, both vector projections and the row mappers (like `attachment_refs`).
+`issue_approval` (STRING DEFAULT '', PR spec 8.4) is a further column (legacy, KG decision 07a5a90c: never written, kept so old values still sync): JSON `{by, at, content_sha256}` or `''`. KuzuDB adds it in the CREATE TABLE and an `ALTER TABLE Chunk ADD issue_approval STRING DEFAULT ''` migration; SurrealDB defines it with `DEFINE FIELD IF NOT EXISTS`. It is carried by `createChunk`, the `SET` clauses of `updateChunk`, the delete-and-recreate re-insert of a re-embed, both vector projections and the row mappers (like `attachment_refs`).
 
 `bead_links` (STRING[], links L2) is one more column handled the same way: elements `"<other ref>|<relation>|<by>|<at>|<note>"` on bead chunks. KuzuDB adds it in the CREATE TABLE and an `ALTER TABLE Chunk ADD bead_links STRING[]` migration; SurrealDB defines `bead_links` (array, default `[]`) and `bead_links.*` (string). In the sync file it is merged latest-wins per other ref on import (`mergeBeadLinks`), not set-unioned; an import whose merge differs from a chunk's sync file rewrites that file before the manifest's `last_import_at` is stamped (`ImportResult.reexported_chunks`).
 

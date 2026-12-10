@@ -3,7 +3,6 @@
  * Fixes from the 2026-12-10 live checks (bead knowle-cwu6t2g).
  *   Part A (1): kg sync status lists the chunks held in sync/.conflicts.json with the ready resolve line.
  *   Part B (2): the PR dirty check ignores KG-owned files (config.json, installed.json, sync/); code still counts.
- *   Part C (3): approveBead with no daemon names `kg serve-standalone` (it never starts one, by design).
  *   Part D (6): an evolve archive is never an auto-link source (autoLink and relinkChunk).
  *   Part E (7): knowledge_evolve writes nothing when the re-embedding fails.
  * Temp KuzuDB / temp git repo, fake deterministic embedder, no Ollama, no daemon.
@@ -20,7 +19,6 @@ import { handleStore } from '../src/tools/store.js';
 import { handleEvolve } from '../src/tools/evolve.js';
 import { formatConflictLines } from '../src/sync/status.js';
 import { isDirty } from '../src/pr/diff-hash.js';
-import { approveBead } from '../src/pr/bead.js';
 
 let passed = 0;
 let failed = 0;
@@ -93,17 +91,6 @@ function partB(): void {
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
-async function partC(): Promise<void> {
-  console.error('\n📋 Part C: approve with no daemon names kg serve-standalone');
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-live-c-')));
-  try {
-    let msg = '';
-    try { await approveBead({ kgDir: root, projectId: 'p' }, { ref: 'x-1', by: 'me', expectedVersion: 1, sessionId: 's' }); } catch (e) { msg = (e as Error).message; }
-    assert(msg.includes('kg serve-standalone'), 'message names kg serve-standalone', msg);
-    assert(msg.includes('never starts one'), 'the rule (never starts a daemon) is kept in the message', msg);
-  } finally { rmSync(root, { recursive: true, force: true }); }
-}
-
 async function partD(): Promise<void> {
   console.error('\n📋 Part D: an archive is never an auto-link source');
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-live-d-')));
@@ -153,7 +140,6 @@ async function partE(): Promise<void> {
 
 partA();
 partB();
-await partC();
 await partD();
 await partE();
 console.error(`\n${passed} passed, ${failed} failed`);
