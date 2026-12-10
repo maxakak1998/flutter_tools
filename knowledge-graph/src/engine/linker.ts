@@ -36,6 +36,11 @@ export class Linker {
   ): Promise<AutoLink[]> {
     const links: AutoLink[] = [];
 
+    // An evolve snapshot is history: it is never an auto-link source either (else the import's relink
+    // would link an imported archive to its live chunk and derived edges would differ per machine).
+    const source = await this.storage.getChunk(chunkId).catch(() => null);
+    if (source && isArchived(source)) return links;
+
     // 1. Vector similarity auto-linking
     try {
       const similar = await this.storage.vectorSearch(

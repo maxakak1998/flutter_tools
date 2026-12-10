@@ -20,7 +20,7 @@ import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion } from './version.js';
 import { formatRefusal, initFormatRefusal } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
-import { manifestTrackedLine, readStatus, formatStatusLines } from './sync/status.js';
+import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
 import { appendActivity } from './activity-log.js';
 import {
   loadConfig,
@@ -1486,7 +1486,7 @@ const cliExplicitSession: string | undefined = (() => {
 function requireCliSession(explicit?: string): string {
   const id = cliSessionId(explicit);
   if (!id) {
-    console.error('Error: no session id — pass --session <id> or run inside Claude Code (CLAUDE_CODE_SESSION_ID is not set)');
+    console.error('Error: no session id — pass --session <id> or run inside Claude Code (CLAUDE_CODE_SESSION_ID is not set); find an id with `kg session list`');
     process.exit(1);
   }
   return id;
@@ -2887,7 +2887,7 @@ async function runSyncStatus(): Promise<void> {
   }
 
   // Team readiness 6: what sync could not do (sync/.status.json, written by the daemon; no daemon call here)
-  const problems = formatStatusLines(readStatus(syncDir));
+  const problems = [...formatStatusLines(readStatus(syncDir)), ...formatConflictLines(syncDir)];
   if (problems.length === 0) {
     console.log(`  Problems:       none`);
   } else {

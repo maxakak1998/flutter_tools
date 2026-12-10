@@ -118,6 +118,25 @@ export function formatStatusLines(s: SyncStatus): string[] {
 }
 
 /**
+ * The chunks the import held for a person (`sync/.conflicts.json`, spec R3) as `kg sync status` lines, each
+ * with the ready `kg sync resolve` command (the prompt hook prints the same facts); [] when none.
+ */
+export function formatConflictLines(syncDir: string): string[] {
+  const p = join(syncDir, '.conflicts.json');
+  if (!existsSync(p)) return [];
+  let arr: unknown;
+  try { arr = JSON.parse(readFileSync(p, 'utf-8')); } catch { return []; }
+  if (!Array.isArray(arr) || arr.length === 0) return [];
+  const out = [`Held conflicts: ${arr.length} chunk(s) not imported until a person chooses a side`];
+  for (const c of arr as Array<{ sync_id?: string; kind?: string; fields?: string[] }>) {
+    const id = String(c.sync_id ?? '').slice(0, 8);
+    const fields = c.fields && c.fields.length > 0 ? `: ${c.fields.join(', ')}` : '';
+    out.push(`  ${id}  (${c.kind ?? 'edit'}${fields})  kg sync resolve ${id} keep-local  OR  kg sync resolve ${id} accept-remote`);
+  }
+  return out;
+}
+
+/**
  * Spec R7: where `sync/manifest.json` is still tracked (upcoz-mobile), the line `kg doctor` prints: the
  * owner's one-time `git rm --cached` and, for a teammate whose next pull git refuses because the daemon
  * rewrote the tracked file, the `git checkout --` step (index decision 10). A local git read; null when

@@ -167,7 +167,7 @@ export async function runApprove(o: ApproveOptions): Promise<number> {
   if (!active.set) { for (const l of active.k1) o.print(l); return EXIT.TOOL; }
   const set = active.set;
   const { bead } = await readBead(project, o.ref, o.sessionId);
-  if (!bead || bead.via !== 'daemon') throw new UsageError('no running daemon of this project answered for this bead (kg pr approve never starts one) | fix: open a Claude Code session in this project, then run the command again');
+  if (!bead || bead.via !== 'daemon') throw new UsageError('no running daemon of this project answered for this bead (kg pr approve never starts one) | fix: open a Claude Code session in this project, or start one with `kg serve-standalone` in another terminal, then run the command again');
   const text = epicText(set.roles[set.set.bead], bead.title, bead.description);
   const v = checkEpic(set, text, `bead ${o.ref}`);
   if (v.length) { for (const x of v) o.print(formatViolation(x)); o.print('not approved: the Epic fails the role check'); return EXIT.NEGATIVE; }
@@ -563,7 +563,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (!ref) throw new UsageError('usage: kg pr approve <ref> [--by NAME] [--session ID]');
     if (!process.stdin.isTTY) throw new UsageError('kg pr approve needs a terminal: a person approves an Epic (run it yourself, not through an agent)');
     const sessionId = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
-    if (!sessionId) throw new UsageError('no session id | fix: pass --session <id> (kg pr status prints the line to copy)');
+    if (!sessionId) throw new UsageError('no session id | fix: pass --session <id> (kg pr status prints the line to copy; `kg session list` lists ids; CLAUDE_CODE_SESSION_ID is set only inside Claude Code)');
     const { project } = requireAdopted();
     const by = typeof flags.by === 'string' ? flags.by : git(project.projectDir, ['config', 'user.name']).stdout.trim();
     if (!by) throw new UsageError('no name | fix: pass --by NAME, or set git config user.name');

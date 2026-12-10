@@ -157,6 +157,43 @@ export async function handleEvolve(
   }
   onStep?.('fetch', 'Fetched existing chunk', { version: existing.version, summary: existing.summary });
 
+  // Re-embed new content
+  onStep?.('re_embed', 'Re-embedding new content');
+  const newEmbedding = await embedder.embed(newContent);
+  const newVersion = existing.version + 1;
+  onStep?.('re_embed_done', 'New embedding generated');
+
+  // Resolve category (needed for layer inference)
+  const resolvedCategory = (newMetadata?.category ?? existing.category) as ChunkCategory;
+
+  // Normalize metadata — same rules as store.ts
+  const resolvedDomain = newMetadata?.domain !== undefined
+    ? toKebabCase(domainAliases?.[newMetadata.domain] ?? newMetadata.domain)
+    : existing.domain;
+  const resolvedKeywords = newMetadata?.keywords !== undefined
+    ? [...new Set(newMetadata.keywords.map(k => k.toLowerCase()))]
+    : existing.keywords;
+  const resolvedTags = newMetadata?.tags !== undefined
+    ? [...new Set(newMetadata.tags.map(t => toKebabCase(t)))]
+    : existing.tags;
+
+  // Resolve entities via alias registry (supports both string and EntityObject)
+  let resolvedEntities: string[];
+  let newAliasesRegistered = false;
+  if (newMetadata?.entities !== undefined) {
+    const result = resolveEntities(newMetadata.entities, entityRegistry);
+    resolvedEntities = result.canonicalNames;
+    newAliasesRegistered = result.newAliasesRegistered;
+  } else {
+    resolvedEntities = existing.entities;
+  }
+
+  // Re-infer layer when category changes and no explicit layer provided
+  const categoryChanged = newMetadata?.category !== undefined && newMetadata.category !== existing.category;
+  const resolvedLayer = newMetadata?.layer ?? (categoryChanged ? inferLayer(resolvedCategory) : existing.layer);
+
+  // Everything above can fail (embedding, entity resolution) and has written nothing. From here on only
+  // writes remain, so a failure never leaves an archive and a SUPERSEDES edge behind with no evolved chunk.
   // Archive old version: create a snapshot chunk with SUPERSEDES edge
   onStep?.('archive', 'Archiving old version');
   const archiveId = `archive-${randomUUID().slice(0, 8)}`;
@@ -192,41 +229,6 @@ export async function handleEvolve(
     { reason }
   );
   onStep?.('archive_done', `Archived as ${archiveId}`, { archive_id: archiveId });
-
-  // Re-embed new content
-  onStep?.('re_embed', 'Re-embedding new content');
-  const newEmbedding = await embedder.embed(newContent);
-  const newVersion = existing.version + 1;
-  onStep?.('re_embed_done', 'New embedding generated');
-
-  // Resolve category (needed for layer inference)
-  const resolvedCategory = (newMetadata?.category ?? existing.category) as ChunkCategory;
-
-  // Normalize metadata — same rules as store.ts
-  const resolvedDomain = newMetadata?.domain !== undefined
-    ? toKebabCase(domainAliases?.[newMetadata.domain] ?? newMetadata.domain)
-    : existing.domain;
-  const resolvedKeywords = newMetadata?.keywords !== undefined
-    ? [...new Set(newMetadata.keywords.map(k => k.toLowerCase()))]
-    : existing.keywords;
-  const resolvedTags = newMetadata?.tags !== undefined
-    ? [...new Set(newMetadata.tags.map(t => toKebabCase(t)))]
-    : existing.tags;
-
-  // Resolve entities via alias registry (supports both string and EntityObject)
-  let resolvedEntities: string[];
-  let newAliasesRegistered = false;
-  if (newMetadata?.entities !== undefined) {
-    const result = resolveEntities(newMetadata.entities, entityRegistry);
-    resolvedEntities = result.canonicalNames;
-    newAliasesRegistered = result.newAliasesRegistered;
-  } else {
-    resolvedEntities = existing.entities;
-  }
-
-  // Re-infer layer when category changes and no explicit layer provided
-  const categoryChanged = newMetadata?.category !== undefined && newMetadata.category !== existing.category;
-  const resolvedLayer = newMetadata?.layer ?? (categoryChanged ? inferLayer(resolvedCategory) : existing.layer);
 
   // Update the chunk — only content/metadata fields, NOT learning fields
   onStep?.('update', 'Updating chunk in KuzuDB');

@@ -110,7 +110,7 @@ async function confirmCommand(args: string[]): Promise<number> {
   if (!ref || !other || typeof flags.relation !== 'string') throw new UsageError(USAGE);
   if (!process.stdin.isTTY) throw new UsageError('kg links confirm needs a terminal: a person confirms a link (run it yourself, not through an agent)');
   const sessionId = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
-  if (!sessionId) throw new UsageError('no session id | fix: pass --session <id> (kg prime prints it as "Session: <id>")');
+  if (!sessionId) throw new UsageError('no session id | fix: pass --session <id> (kg prime prints it as "Session: <id>"; `kg session list` lists ids; CLAUDE_CODE_SESSION_ID is set only inside Claude Code)');
   const project = discoverProject(startDir());
   const by = typeof flags.by === 'string' ? flags.by.trim() : project ? git(project.projectDir, ['config', 'user.name']).stdout.trim() : '';
   if (!by) throw new UsageError('no name | fix: pass --by NAME, or set git config user.name');
