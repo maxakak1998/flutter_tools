@@ -3,15 +3,16 @@
 # Classifies failure and injects remediation guidance via additionalContext.
 INPUT=$(cat)
 
-# Circuit breaker: mark KG consultation as failed for query/list tools
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+# Circuit breaker: mark KG consultation as failed for query/list tools (per actor: kg_marker_key)
 TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // ""')
 case "$TOOL_NAME" in
   *knowledge_query|*knowledge_list)
-    SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-    if [ -n "$SESSION_ID" ]; then
+    KEY=$(kg_marker_key "$INPUT" 2>/dev/null)
+    if [ -n "$KEY" ]; then
       MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
       mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-      touch "$MARKER_DIR/kg-consult-failed-${SESSION_ID}"
+      touch "$MARKER_DIR/kg-consult-failed-${KEY}"
     fi
     ;;
   Bash)
@@ -21,11 +22,11 @@ case "$TOOL_NAME" in
     CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null)
     case "$CMD" in
       *kg\ list*|*kg\ query*|*knowledge-graph\ list*|*knowledge-graph\ query*)
-        SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-        if [ -n "$SESSION_ID" ]; then
+        KEY=$(kg_marker_key "$INPUT" 2>/dev/null)
+        if [ -n "$KEY" ]; then
           MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
           mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-          touch "$MARKER_DIR/kg-consult-failed-${SESSION_ID}"
+          touch "$MARKER_DIR/kg-consult-failed-${KEY}"
         fi
         ;;
     esac

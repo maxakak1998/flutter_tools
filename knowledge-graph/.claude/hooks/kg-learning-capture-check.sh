@@ -9,12 +9,14 @@ SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
 STOP_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)
 [ "$STOP_ACTIVE" = "true" ] && exit 0
 
+# Markers are keyed by actor (kg_marker_key); a Stop has no agent_id, so this reads the lead's own files only.
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-TOOL_MARKER="$MARKER_DIR/kg-tool-used-${SESSION_ID}"
-EDITS_FILE="$MARKER_DIR/kg-code-edits-${SESSION_ID}"
+TOOL_MARKER="$MARKER_DIR/kg-tool-used-${KEY}"
+EDITS_FILE="$MARKER_DIR/kg-code-edits-${KEY}"
 
 # Locate the .knowledge-graph dir (needed for activity log + research signal; kg-lib.sh rule).
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
 KG_ROOT=$(kg_find_dir 2>/dev/null)
 KG_DIR=""
 [ -n "$KG_ROOT" ] && KG_DIR="$KG_ROOT/.knowledge-graph"
@@ -64,7 +66,7 @@ fi
 # investigation turn (zero edits but heavy tool activity — the finding-rich case
 # the user most wants tracked). Suppressed once state was already captured.
 STATE_USED="false"
-[ -f "$MARKER_DIR/kg-state-used-${SESSION_ID}" ] && STATE_USED="true"
+[ -f "$MARKER_DIR/kg-state-used-${KEY}" ] && STATE_USED="true"
 if [ "$STATE_USED" = "false" ]; then
   if [ "${EDIT_COUNT:-0}" -ge 3 ]; then
     echo "" >&2

@@ -16,3 +16,12 @@ kg_find_dir() {
     dir=$(dirname "$dir")
   done
 }
+# kg_marker_key "$INPUT": the actor key of a hook's marker files (C1): session_id, plus -agent_id when the hook input
+# carries an agent_id (an in-process subagent; the lead has none). Prints nothing and returns 1 when there is no
+# session_id, so a hook can fail open with `KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0`.
+kg_marker_key() {
+  local k
+  k=$(printf '%s' "$1" | jq -r '(.session_id // "") as $s | if $s == "" then "" elif (.agent_id // "") != "" then "\($s)-\(.agent_id)" else $s end' 2>/dev/null) || return 1
+  [ -n "$k" ] || return 1
+  printf '%s\n' "$k"
+}
