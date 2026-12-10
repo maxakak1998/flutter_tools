@@ -50,10 +50,14 @@ Zod schemas in `client.ts` validate input before forwarding. The daemon dispatch
 |---------|--------|
 | `serve` | Discover project → ensure daemon → start MCP client proxy |
 | `stop` | Stop the running daemon for the current project |
-| `init [--force]` | Initialize `.knowledge-graph/` in current directory |
+| `init [--force] [--overwrite]` | Create `.knowledge-graph/` here, or catch an existing project up. Installs the protocol rule `.claude/rules/knowledge-graph.md`, the 8 flat skills `.claude/skills/<name>/SKILL.md`, the hook scripts (with `kg-run.sh`) and their shared registrations in `.claude/settings.json`; records versions in `.knowledge-graph/installed.json`; never overwrites a person's edit without `--overwrite`; refuses to create a project in `$HOME` without `--force`; refuses a newer `kg_format` (R9) |
+| `setup-hooks [--local]` | Shared hooks by default (registrations in `.claude/settings.json`, KG registrations moved out of `.claude/settings.local.json`); `--local` runs `scripts/setup-hooks.sh` into `.claude/settings.local.json` |
+| `remove-hooks` | Clean both settings files and delete `kg-run.sh` |
+| `setup-skills` | Install the 8 skills flat; remove a legacy nested copy that equals a shipped version |
+| `remove-skills` | Remove the KG skills |
 | `serve-standalone` | Start daemon + dashboard without MCP (standalone browsing mode) |
 | `setup` | Write default config + print MCP registration instructions |
-| `doctor` | Check Node version, Ollama, model, DB path, daemon, port |
+| `doctor` | Check Node version, Ollama, model, DB path, daemon, port; each installed artifact as `ok` / `stale` / `modified` / `missing` (rule, hooks, skills, `Hook registrations`) with `note:` lines |
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall [--keep-data]` | Remove installed files, config, and MCP registration |
 | `import-memory-bank <path>` | Import a flat-file memory-bank (`decisionLog.md`) into the KG as `decision` chunks |
@@ -75,7 +79,9 @@ Note: Running `knowledge-graph` with no command prints help text. `import-memory
 | `--db-path <path>` | Override database path |
 | `--ollama-url <url>` | Ollama API endpoint |
 | `--ollama-model <name>` | Embedding model name |
-| `--force, -f` | Force init even if parent has `.knowledge-graph/` |
+| `--force, -f` | Allow `kg init` to create a nested project, or one in `$HOME` |
+| `--overwrite` | `kg init`: replace locally modified KG artifacts |
+| `--local` | `kg setup-hooks`: register in `.claude/settings.local.json` (not shared) |
 | `--keep-data` | Keep database on uninstall |
 | `-h, --help` | Print help text |
 | `-v, --version` | Print runtime version from `package.json` via `src/version.ts` |

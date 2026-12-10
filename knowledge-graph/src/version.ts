@@ -28,3 +28,11 @@ export function getRuntimeVersion(): string {
  * but never exports into that project, and its `kg init` refuses.
  */
 export const KG_FORMAT = 1;
+
+/**
+ * Team readiness R9 + sub-project 4: the hash of the shipped artifact set (artifacts.json and every source it names:
+ * the protocol rule, the skills, scripts/setup-hooks.sh; src/artifacts.ts artifactsHash). One KG_FORMAT means one
+ * artifact set: when you change any of them, raise KG_FORMAT AND set this to the new hash
+ * (scripts/team-onboarding-test.ts Part E2 fails until both are done).
+ */
+export const ARTIFACTS_HASH = '1ad8aea2a73041c7';

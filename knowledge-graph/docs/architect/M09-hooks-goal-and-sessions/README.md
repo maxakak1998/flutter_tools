@@ -34,6 +34,9 @@ Does not:
 - `scripts/setup-hooks.sh`
 - `scripts/remove-hooks.sh`
 - `install.sh`
+- `src/artifacts.ts`
+- `artifacts.json`
+- `rules/knowledge-graph.md`
 
 ## Inputs
 

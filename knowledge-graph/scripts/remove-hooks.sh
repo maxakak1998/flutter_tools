@@ -1,11 +1,11 @@
 #!/bin/bash
 # remove-hooks.sh — Remove KG domain-knowledge enforcement hooks
-# Restores original hooks and cleans up settings.local.json
+# Restores original hooks and cleans up .claude/settings.json and .claude/settings.local.json
 #
 # This is the reverse of setup-hooks.sh. It:
 # 1. Removes 6 new hook scripts from .claude/hooks/
 # 2. Restores 2 existing hooks to their original version (without $MARKER_DIR)
-# 3. Removes KG hook registrations from settings.local.json
+# 3. Removes KG hook registrations from .claude/settings.json and .claude/settings.local.json
 # 4. Reverts hook paths from .claude/hooks/kg-* to ./hooks/kg-*
 set -euo pipefail
 
@@ -47,6 +47,7 @@ NEW_HOOKS=(
   "kg-mark-state-used.sh"
   "kg-pr-gate.sh"
   "kg-lib.sh"
+  "kg-run.sh"
 )
 
 info "Removing new hook scripts..."
@@ -99,12 +100,14 @@ HOOK_EOF
 chmod +x "$HOOKS_DIR/kg-mark-domains-checked.sh"
 echo "  Restored: kg-mark-domains-checked.sh"
 
-# ─── Step 3: Clean up settings.local.json ───────────────────────────────────────
-
+# ─── Step 3: Clean up the KG registrations in both settings files ─────────────
+# Since team readiness TR4 `kg init` / `kg setup-hooks` write them to the shared .claude/settings.json;
+# older setups (and `kg setup-hooks --local`) have them in .claude/settings.local.json.
+BACKUP_FILE=""
+for SETTINGS_FILE in "$PWD/.claude/settings.local.json" "$PWD/.claude/settings.json"; do
 if [ ! -f "$SETTINGS_FILE" ]; then
-  warn "settings.local.json not found at $SETTINGS_FILE — skipping settings cleanup."
-  info "Done."
-  exit 0
+  info "$(basename "$SETTINGS_FILE") not found — skipping."
+  continue
 fi
 
 # Backup settings file
@@ -146,7 +149,7 @@ remove_matcher_entry() {
   ')
 }
 
-info "Cleaning settings.local.json..."
+info "Cleaning $(basename "$SETTINGS_FILE")..."
 
 # Remove new hook commands from PreToolUse entries (for knowledge_store matcher)
 remove_hook_command "PreToolUse" ".claude/hooks/kg-source-category-check.sh"
@@ -256,6 +259,18 @@ remove_hook_command "PostToolUse" ".claude/hooks/kg-nudge-subagent-learning.sh"
 remove_matcher_entry "SubagentStop" ""
 echo "  Removed kg-nudge-subagent-learning.sh from SubagentStop"
 
+# Every remaining registration the installer would call a KG one (isKgCommand in src/artifacts.ts): a command that
+# starts with `kg ` or names .claude/hooks/kg-. The named removals above miss newer hooks and wrapper arguments.
+SETTINGS=$(echo "$SETTINGS" | jq '
+  if .hooks then
+    .hooks |= with_entries(
+      .value |= (map(.hooks |= map(select((.command // "") | (test("^kg\\s") or contains(".claude/hooks/kg-")) | not)))
+                 | map(select(.hooks | length > 0)))
+    )
+  else . end
+')
+echo "  Removed every remaining KG registration"
+
 # Revert hook paths: .claude/hooks/kg-* -> ./hooks/kg-* for the 3 original hooks
 SETTINGS=$(echo "$SETTINGS" | jq '
   def revert_path:
@@ -282,10 +297,44 @@ SETTINGS=$(echo "$SETTINGS" | jq '
   else . end
 ')
 
+# Every registration that runs kg through the shared wrapper (kg-run.sh), whatever its arguments.
+SETTINGS=$(echo "$SETTINGS" | jq '
+  if .hooks then
+    .hooks |= with_entries(
+      .value |= (map(.hooks |= map(select((.command // "") | contains(".claude/hooks/kg-run.sh") | not)))
+                 | map(select(.hooks | length > 0)))
+    )
+  else . end
+')
+echo "  Removed kg-run.sh wrapper registrations"
+
+# Drop event arrays the wrapper removal emptied
+SETTINGS=$(echo "$SETTINGS" | jq '
+  if .hooks then
+    .hooks |= with_entries(select(.value | length > 0))
+  else . end
+')
+
 # Write cleaned settings back
 echo "$SETTINGS" | jq '.' > "$SETTINGS_FILE"
 
 info "Settings cleanup complete."
+done
+
+# ─── installed.json: forget the hook scripts and registrations (TR4 review MED-3) ─────────────────
+# kg init records every installed target's version. Without this, the scripts and registrations removed above read
+# "modified" at the next kg init and it stays partial; unrecorded targets are rewritten instead.
+INSTALLED="$PWD/.knowledge-graph/installed.json"
+if [ -f "$INSTALLED" ]; then
+  tmp_installed="$(mktemp)"
+  if jq '.artifacts |= with_entries(select((.key | startswith(".claude/hooks/") or contains("settings.json#hooks")) | not))' "$INSTALLED" > "$tmp_installed"; then
+    mv "$tmp_installed" "$INSTALLED"
+    echo "  Dropped the hook and registration keys from .knowledge-graph/installed.json"
+  else
+    rm -f "$tmp_installed"
+    warn "could not update .knowledge-graph/installed.json"
+  fi
+fi
 
 # ─── Summary ────────────────────────────────────────────────────────────────────
 
@@ -294,9 +343,9 @@ info "Removal complete."
 echo "  - Removed $removed_count new hook scripts from .claude/hooks/"
 echo "  - Restored kg-require-domain-check.sh (original, /tmp markers)"
 echo "  - Restored kg-mark-domains-checked.sh (original, /tmp markers)"
-echo "  - Cleaned KG registrations from settings.local.json"
+echo "  - Cleaned KG registrations from .claude/settings.json and .claude/settings.local.json"
 echo "  - Reverted hook paths to ./hooks/kg-* prefix"
-echo "  - Backup: $(basename "$BACKUP_FILE")"
+[ -n "$BACKUP_FILE" ] && echo "  - Last backup: $(basename "$BACKUP_FILE")"
 echo ""
 echo "  Remaining hooks in .claude/hooks/:"
 ls -1 "$HOOKS_DIR" 2>/dev/null | sed 's/^/    /' || echo "    (none)"

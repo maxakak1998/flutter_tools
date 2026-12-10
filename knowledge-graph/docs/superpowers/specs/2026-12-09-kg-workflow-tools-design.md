@@ -179,6 +179,8 @@ Which sub-project ships each part:
 
 Measured (section 13): v1 is 2,296 characters; v2 with the PR paragraph about 2,480.
 
+**Amended by the TR4 plan (decision 9).** The PR paragraph ships in v1, because PR sub-project 5 landed before W0.
+
 ### 3A.3 Skills: flat layout, descriptions written by moment
 
 **Layout.** Each skill is installed at `.claude/skills/<name>/SKILL.md`; the names already start with
@@ -217,6 +219,8 @@ hand-over note is `state_set_context {focus, next_step}`); `knowledge-graph-guid
 `version_conflict`, `ollama_failed`, `not_found`, `validation`, `internal`) with the fix for each;
 `kg-exploring` gains the "results disagree" step. Every body also loses the nested paths. `protocol-test`
 checks that every tool a description names appears in that skill's body.
+
+**Amended by the TR4 plan (decision 8).** kg-pr-flow stays installed by kg pr setup (adopted projects only), not by the installer. **Also (decision 21):** the `kg-beads` description starts "Use when about to call issue_create, issue_link or issue_close, or to anchor on a bead", because this section's own rule 1 requires "Use when".
 
 ### 3A.4 The seam with the team-readiness design
 

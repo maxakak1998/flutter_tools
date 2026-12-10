@@ -1,6 +1,6 @@
 ---
 name: kg-troubleshooting
-description: "Diagnose and fix KG tool errors. Use when a knowledge-graph MCP tool returns an error, hook blocks a tool call, daemon is unreachable, or KG behaves unexpectedly. Triggers: ECONNREFUSED, 'BLOCKED:', tool failure, daemon down, Ollama offline, 'Cannot delete', 'not initialized'."
+description: "Use when a knowledge-graph tool returns an error or a KG hook blocks a tool call. Gives cause and fix per error class."
 ---
 
 # KG Troubleshooting
@@ -19,6 +19,19 @@ description: "Diagnose and fix KG tool errors. Use when a knowledge-graph MCP to
 | `BLOCKED: Golden evidence` | Promote hook | Cite all 4 sources |
 | `Cannot link across layers` | Cross-layer guard | Both chunks same layer |
 | `Not an operational chunk` | Layer mismatch | `life_feedback` only for operational |
+
+## Error codes (every KG tool answers `{ok:false, error:{code, retryable, hint}}`)
+
+| `code` | Retry? | Fix |
+|---|---|---|
+| `daemon_unreachable` | yes | The daemon died or is restarting; the client already retried once. Retry; if it repeats, `kg doctor`, then `kg serve` |
+| `version_conflict` | yes | Someone changed it first (`expected_version`): read it again, then retry with the new version |
+| `ollama_failed` | yes | Embedding backend down: `ollama serve`, `ollama pull bge-m3` (after a brew upgrade: `brew services restart ollama`) |
+| `not_found` | no | The id or ref does not exist: check it with `knowledge_list` / `issue_list` |
+| `validation` | no | A wrong or missing argument, or a guard (reason, evidence, layer): read the message, fix the call |
+| `internal` | no | Unexpected: do not retry blindly; read `.knowledge-graph/logs/daemon.log` |
+
+An error whose text is not this envelope comes from the parameter schema: fix the parameter types.
 
 ## Health Check
 

@@ -10,6 +10,7 @@ import {
   accessSync,
   statSync,
   readdirSync,
+  realpathSync,
   constants,
 } from 'fs';
 import { fileURLToPath } from 'url';
@@ -17,7 +18,8 @@ import { execSync } from 'child_process';
 import { discoverProject, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion } from './version.js';
-import { initFormatRefusal } from './sync/kg-format.js';
+import { formatRefusal, initFormatRefusal } from './sync/kg-format.js';
+import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines } from './sync/status.js';
 import { appendActivity } from './activity-log.js';
 import {
@@ -103,6 +105,8 @@ interface ParsedArgs {
   category?: string;
   lifecycle?: string;
   session?: string;
+  overwrite?: boolean;
+  local?: boolean;
 }
 
 function parseArgs(): ParsedArgs {
@@ -114,6 +118,8 @@ function parseArgs(): ParsedArgs {
   let ollamaModel: string | undefined;
   let keepData = false;
   let force = false;
+  let overwrite = false;
+  let local = false;
   let dryRun = false;
   let help = false;
   let version = false;
@@ -156,6 +162,12 @@ function parseArgs(): ParsedArgs {
       case '--dry-run':
         dryRun = true;
         break;
+      case '--overwrite':
+        overwrite = true;
+        break;
+      case '--local':
+        local = true;
+        break;
       case '--force':
       case '-f':
         force = true;
@@ -191,7 +203,7 @@ function parseArgs(): ParsedArgs {
     }
   }
 
-  return { command, port, storageBackend, dbPath, ollamaUrl, ollamaModel, keepData, force, dryRun, help, version, positionalArgs, domain, category, lifecycle, session };
+  return { command, port, storageBackend, dbPath, ollamaUrl, ollamaModel, keepData, force, dryRun, help, version, positionalArgs, domain, category, lifecycle, session, overwrite, local };
 }
 
 // ============================================================
@@ -210,12 +222,12 @@ COMMANDS
                      Optionally specify port, kills existing process if needed
   stop               Stop the running daemon for the current project
   status             Show all registered projects and daemon status
-  init [--force]     Initialize .knowledge-graph/ in current directory
+  init [--force] [--overwrite]  Create .knowledge-graph/ here, or catch up an existing project: install or refresh the shared hooks, skills and protocol rule
   serve-standalone   Start daemon + dashboard (no MCP, standalone mode)
   setup              Write config + MCP settings
-  setup-hooks        Install KG enforcement hooks into current project
+  setup-hooks [--local]  Install the KG hooks (shared .claude/settings.json; --local: .claude/settings.local.json)
   remove-hooks       Remove KG enforcement hooks from current project
-  setup-skills       Install KG usage skills into current project (.claude/skills/)
+  setup-skills       Install the KG skills at .claude/skills/<name>/SKILL.md
   remove-skills      Remove KG skills from current project
   doctor             Check dependencies (Ollama, DB, Node, daemon)
   list               List knowledge chunks (--domain, --category, --lifecycle)
@@ -244,7 +256,9 @@ OPTIONS
   --lifecycle <name>    Filter by lifecycle (hypothesis, active, validated, promoted, canonical, refuted)
   --dry-run             Preview sync export without writing files
   --keep-data           Keep database on uninstall
-  --force, -f           Force init even if parent has .knowledge-graph/
+  --force, -f           Allow a nested project, or one in your home folder (kg init)
+  --overwrite           Replace locally modified KG artifacts (kg init)
+  --local               kg setup-hooks: register in .claude/settings.local.json (not shared)
   -h, --help            Show this help
   -v, --version         Show version
 
@@ -424,59 +438,81 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     checks.push({ name: 'DB path', status: 'fail', detail: `not writable: ${config.db.path}` });
   }
 
-  // 6. Enforcement hooks (existence + staleness)
+  // 6. Shared artifacts (team-readiness 7.1, TR4): the protocol rule, the skills, the hook scripts and their
+  // registrations, each ok / stale / modified / missing against what this kg ships and installed.json records.
   const hooksDir = join(root, '.claude', 'hooks');
-  const expectedHooks = [
-    'kg-require-domain-check.sh',
-    'kg-source-category-check.sh',
-    'kg-entity-decomposition-check.sh',
-    'kg-require-golden-evidence.sh',
-    'kg-require-validate-evidence.sh',
-    'kg-mark-domains-checked.sh',
-    'kg-activity-tracker.sh',
-    'kg-track-code-edits.sh',
-    'kg-mark-tool-used.sh',
-    'kg-tool-failure.sh',
-    'kg-session-end-cleanup.sh',
-    'kg-learning-capture-check.sh',
-    'kg-require-consult-before-edit.sh',
-    'kg-clear-consulted-after-edit.sh',
-    'kg-mark-consulted.sh',
-    'kg-mark-consulted-bash.sh',
-    'kg-collect-plan-findings.sh',
-    'kg-clear-plan-reviewed-after-exit.sh',
-    'kg-lib.sh',
-    'kg-nudge-plan-capture.sh',
-    'kg-nudge-subagent-learning.sh',
-    'kg-pr-gate.sh',
-  ];
-  const foundHooks = expectedHooks.filter((h) => existsSync(join(hooksDir, h)));
-  if (foundHooks.length === expectedHooks.length) {
-    // Check staleness: compare setup-hooks.sh mtime vs installed hooks
-    const setupScript = join(homedir(), '.knowledge-graph', 'scripts', 'setup-hooks.sh');
-    let hookStale = false;
-    if (existsSync(setupScript)) {
-      const sourceMtime = statSync(setupScript).mtimeMs;
-      const oldestHook = Math.min(...foundHooks.map(h => statSync(join(hooksDir, h)).mtimeMs));
-      hookStale = sourceMtime > oldestHook;
+  const notes: string[] = [];
+  if (project) {
+    try {
+      const rep = inspectProject(root);
+      const newer = formatRefusal(rep.projectFormat);
+      const fix: Record<'stale' | 'modified' | 'missing', string> = {
+        stale: newer ? `update kg: ${newer}` : 'run kg init, then commit .claude/ and .knowledge-graph/installed.json',
+        modified: 'kept as edited; kg init --overwrite replaces it',
+        missing: 'run kg init, then commit .claude/ and .knowledge-graph/installed.json',
+      };
+      const summary = (items: TargetReport[], unit: string): { status: 'ok' | 'warn'; detail: string } => {
+        const ok = items.filter((i) => i.state === 'ok').length;
+        const parts = (['stale', 'modified', 'missing'] as const)
+          .filter((s) => items.some((i) => i.state === s))
+          .map((s) => `${s}: ${items.filter((i) => i.state === s).map((i) => i.target).join(', ')} (${fix[s]})`);
+        return { status: parts.length > 0 ? 'warn' : 'ok', detail: `${ok}/${items.length} ${unit}${parts.length > 0 ? ` — ${parts.join('; ')}` : ''}` };
+      };
+      for (const r of rep.targets.filter((t) => t.kind === 'rule')) {
+        checks.push({ name: 'Rule', status: r.state === 'ok' ? 'ok' : 'warn', detail: r.state === 'ok' ? `ok ${r.target}` : `${r.state} ${r.target} (${fix[r.state]})` });
+      }
+      const hookTargets = rep.targets.filter((t) => t.kind === 'hook');
+      if (hookTargets.length > 0) checks.push({ name: 'Hooks', ...summary(hookTargets, 'scripts installed') });
+      const skillTargets = rep.targets.filter((t) => t.kind === 'skill');
+      if (skillTargets.length > 0) checks.push({ name: 'Skills', ...summary(skillTargets, 'installed') });
+      const reg = rep.targets.find((t) => t.kind === 'registrations');
+      if (reg) {
+        const where = {
+          shared: 'shared (.claude/settings.json)',
+          local: 'local only (.claude/settings.local.json): teammates get none — run kg init',
+          both: `both settings files: KG hooks run twice — run kg init in ${root}`,
+          none: 'none',
+        }[rep.where];
+        checks.push({
+          name: 'Hook registrations',
+          status: reg.state === 'ok' && rep.where === 'shared' ? 'ok' : 'warn',
+          detail: `${reg.state}, ${where}${reg.state === 'ok' ? '' : ` (${fix[reg.state]})`}`,
+        });
+      }
+      notes.push(...rep.notes);
+    } catch (e) {
+      checks.push({ name: 'Artifacts', status: 'warn', detail: `not checked: ${e instanceof Error ? e.message : String(e)}` });
     }
-    if (hookStale) {
-      checks.push({ name: 'Hooks', status: 'warn', detail: `${foundHooks.length}/${expectedHooks.length} installed but STALE — run: kg setup-hooks` });
-    } else {
-      checks.push({ name: 'Hooks', status: 'ok', detail: `${foundHooks.length}/${expectedHooks.length} scripts installed` });
-    }
-  } else if (foundHooks.length === 0) {
-    checks.push({ name: 'Hooks', status: 'warn', detail: `not installed — run: kg setup-hooks` });
   } else {
-    const missing = expectedHooks.filter((h) => !foundHooks.includes(h));
-    checks.push({ name: 'Hooks', status: 'warn', detail: `${foundHooks.length}/${expectedHooks.length} — missing: ${missing.join(', ')}. Run: kg setup-hooks` });
+    checks.push({ name: 'Artifacts', status: 'warn', detail: 'no project here — run kg init in the project root' });
   }
 
-  // 6b. Life Knowledge tool registrations in settings.local.json
-  const settingsFile = join(root, '.claude', 'settings.local.json');
-  if (existsSync(settingsFile)) {
+  // 6b and 6c read the hooks of BOTH settings files (TR4: shared since kg init, local on older setups),
+  // with kg-run.sh wrapper commands read back as the kg command they run.
+  const settingsFiles: { rel: string; data: any }[] = [];
+  const unreadable: string[] = [];
+  for (const rel of ['.claude/settings.json', '.claude/settings.local.json']) {
+    const p = join(root, rel);
+    if (!existsSync(p)) continue;
+    try { settingsFiles.push({ rel, data: JSON.parse(readFileSync(p, 'utf-8')) }); } catch { unreadable.push(rel); }
+  }
+  if (unreadable.length > 0) checks.push({ name: 'Settings files', status: 'warn', detail: `could not parse ${unreadable.join(', ')}` });
+  const settings: { hooks: Record<string, { matcher?: string; hooks?: { command?: string }[] }[]> } = { hooks: {} };
+  for (const f of settingsFiles) {
+    for (const [event, entries] of Object.entries((f.data?.hooks ?? {}) as Record<string, any[]>)) {
+      for (const e of Array.isArray(entries) ? entries : []) {
+        (settings.hooks[event] ??= []).push({
+          ...e,
+          hooks: (e?.hooks ?? []).map((h: { command?: string }) => ({ ...h, command: typeof h?.command === 'string' ? normalizeKgCommand(h.command) : h?.command })),
+        });
+      }
+    }
+  }
+  const hasSettings = settingsFiles.length > 0;
+
+  // 6b. Life Knowledge tool registrations
+  if (hasSettings) {
     try {
-      const settings = JSON.parse(readFileSync(settingsFile, 'utf-8'));
       const postToolUse = settings?.hooks?.PostToolUse ?? [];
       const lifeMatchers = ['life_store', 'life_feedback', 'life_draft_skill'];
       const registeredLifeTools = lifeMatchers.filter(tool =>
@@ -493,20 +529,19 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         checks.push({ name: 'Life tools', status: 'warn', detail: `${registeredLifeTools.length}/${lifeMatchers.length} — missing: ${missing.join(', ')}. Run: kg setup-hooks` });
       }
     } catch {
-      checks.push({ name: 'Life tools', status: 'warn', detail: 'could not parse settings.local.json' });
+      checks.push({ name: 'Life tools', status: 'warn', detail: 'could not read the settings files' });
     }
-  } else if (foundHooks.length > 0) {
+  } else if (existsSync(hooksDir)) {
     // Hooks exist but no settings file — unusual
-    checks.push({ name: 'Life tools', status: 'warn', detail: 'settings.local.json not found — run: kg setup-hooks' });
+    checks.push({ name: 'Life tools', status: 'warn', detail: 'no .claude/settings.json or settings.local.json — run: kg init' });
   }
 
   // 6c. CLI hook registrations (kg prime on SessionStart, kg context on UserPromptSubmit)
   // NOTE: PreCompact is intentionally NOT wired — a PreCompact hook's output never
   // reaches the model (the AI has stopped). Compaction recovery happens at
   // SessionStart(source=compact) inside runPrime. Do NOT re-add a PreCompact entry.
-  if (existsSync(settingsFile)) {
+  if (hasSettings) {
     try {
-      const settings = JSON.parse(readFileSync(settingsFile, 'utf-8'));
       const expectedCliHooks: { event: string; command: string }[] = [
         { event: 'SessionStart', command: 'kg prime' },
         { event: 'UserPromptSubmit', command: 'kg context' },
@@ -585,48 +620,6 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     checks.push({ name: 'Nudges', status: 'ok', detail: `reach the model (additionalContext): ${installedNudges.length}/${nudgeScripts.length}` });
   }
 
-  // 6d. KG usage skills (existence + staleness via content comparison)
-  const skillsDir = join(root, '.claude', 'skills', 'knowledge-graph');
-  const skillsSourceDir = join(homedir(), '.knowledge-graph', 'skills');
-  const expectedSkills = [
-    'knowledge-graph-guide',
-    'kg-storing',
-    'kg-exploring',
-    'kg-lifecycle',
-    'kg-life-knowledge',
-    'kg-session-state',
-    'kg-beads',
-    'kg-troubleshooting',
-  ];
-  const foundSkills = expectedSkills.filter((s) => existsSync(join(skillsDir, s, 'SKILL.md')));
-  if (foundSkills.length === expectedSkills.length) {
-    // Check staleness: compare content with source
-    let staleSkills = 0;
-    if (existsSync(skillsSourceDir)) {
-      for (const skill of foundSkills) {
-        const src = join(skillsSourceDir, skill, 'SKILL.md');
-        const dst = join(skillsDir, skill, 'SKILL.md');
-        if (existsSync(src)) {
-          try {
-            const srcContent = readFileSync(src, 'utf-8');
-            const dstContent = readFileSync(dst, 'utf-8');
-            if (srcContent !== dstContent) staleSkills++;
-          } catch { /* ignore read errors */ }
-        }
-      }
-    }
-    if (staleSkills > 0) {
-      checks.push({ name: 'Skills', status: 'warn', detail: `${foundSkills.length}/${expectedSkills.length} installed, ${staleSkills} STALE — run: kg setup-skills` });
-    } else {
-      checks.push({ name: 'Skills', status: 'ok', detail: `${foundSkills.length}/${expectedSkills.length} installed` });
-    }
-  } else if (foundSkills.length === 0) {
-    checks.push({ name: 'Skills', status: 'warn', detail: `not installed — run: kg setup-skills` });
-  } else {
-    const missing = expectedSkills.filter((s) => !foundSkills.includes(s));
-    checks.push({ name: 'Skills', status: 'warn', detail: `${foundSkills.length}/${expectedSkills.length} — missing: ${missing.join(', ')}. Run: kg setup-skills` });
-  }
-
   // 6e. Settings and launchers (PR spec 4.1, 5.2): the F lines, the settings not at their built-in default with
   // their layer, each launcher and whether its program is on PATH, and each step's runner in an adopted project.
   try {
@@ -673,6 +666,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     const color = statusColor[check.status];
     console.log(`  ${color}${icon}${reset} ${check.name}: ${check.detail}`);
   }
+  for (const note of notes) console.log(`  note: ${note}`);
 
   const failures = checks.filter((c) => c.status === 'fail');
   if (failures.length > 0) {
@@ -974,25 +968,75 @@ async function runServe(parsed: ParsedArgs): Promise<void> {
 // Init command
 // ============================================================
 
+function samePath(a: string, b: string): boolean {
+  const real = (p: string) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  return real(a) === real(b);
+}
+
+/** TR4 review HIGH-1: .claude/ in $HOME is Claude Code's user-global folder; never install there without --force. */
+function refuseHome(root: string, force: boolean): void {
+  if (!force && samePath(root, homedir())) {
+    console.error(`Error: refusing to install knowledge-graph artifacts in your home folder (${root}): .claude/ there is user-global. Run in a project folder, or pass --force`);
+    process.exit(1);
+  }
+}
+
+/** The project root for a command that installs files beside .knowledge-graph/; exits 1 naming `kg init` when there is none. */
+function requireProject(): string {
+  const project = discoverProject(cliStartDir());
+  if (!project) {
+    console.error(`Error: no knowledge-graph project found from ${process.cwd()} (looked up to the first .git): run kg init here first`);
+    process.exit(1);
+  }
+  return project.projectDir;
+}
+
+/** Install or refresh the shared artifacts (team-readiness 7.1) and print one line per target. Exits 1 on failure. */
+function installAndPrint(root: string, only: ArtifactKind | undefined, overwrite: boolean, force = false): void {
+  refuseHome(root, force);
+  let result;
+  try {
+    result = installArtifacts(root, { only, overwrite });
+  } catch (e) {
+    console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+  for (const l of result.lines) console.log(`  ${formatInstallLine(l)}`);
+  if (result.changed) console.log(`\nCommit .claude/ and ${INSTALLED_REL} so teammates get the same hooks, skills and rule.`);
+}
+
 async function runInit(parsed: ParsedArgs): Promise<void> {
-  const targetDir = process.cwd();
-  // Team readiness R9: an older kg never touches a newer project (checked before "Already initialized").
+  const targetDir = resolve(process.cwd());
+  // Team readiness R9: an older kg never touches a newer project (checked before anything else).
   const refusal = initFormatRefusal(targetDir);
   if (refusal) {
     console.error(`Error: ${refusal}`);
     process.exit(1);
   }
-  try {
-    const project = initProject(targetDir, undefined, parsed.force);
-    console.log(`\nInitialized knowledge-graph for "${project.projectName}"\n`);
-    console.log(`  Project ID: ${project.projectId}`);
-    console.log(`  Config:     ${project.configPath}`);
-    console.log(`  Database:   ${project.dbPath}`);
-    console.log(`\nRun 'kg serve' or restart Claude Code to start using it.\n`);
-  } catch (e) {
-    console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
-    process.exit(1);
+  const existing = discoverProject(targetDir);
+  if (existing && existing.projectDir === targetDir) {
+    // Spec 7.1: re-running kg init on an initialised project is the catch-up.
+    console.log(`\nknowledge-graph project "${existing.projectName}" is already initialized here: refreshing its shared artifacts\n`);
+  } else {
+    if (!parsed.force && samePath(targetDir, homedir())) {
+      console.error(`Error: refusing to create a knowledge-graph project in your home folder (${targetDir}): run kg init in a project folder, or pass --force`);
+      process.exit(1);
+    }
+    try {
+      const project = initProject(targetDir, undefined, parsed.force);
+      console.log(`\nInitialized knowledge-graph for "${project.projectName}"\n`);
+      console.log(`  Project ID: ${project.projectId}`);
+      console.log(`  Config:     ${project.configPath}`);
+      console.log(`  Database:   ${project.dbPath}\n`);
+    } catch (e) {
+      console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
+      process.exit(1);
+    }
   }
+  installAndPrint(targetDir, undefined, !!parsed.overwrite, parsed.force);
+  const tracked = manifestTrackedLine(targetDir);
+  if (tracked) console.log(`\n${tracked}`);
+  console.log(`\nRun 'kg serve' or restart Claude Code to start using it.\n`);
 }
 
 // ============================================================
@@ -1268,11 +1312,6 @@ async function runStop(): Promise<void> {
 // Setup/Remove hooks commands
 // ============================================================
 
-function getScriptsDir(): string {
-  const kgHome = join(homedir(), '.knowledge-graph');
-  return join(kgHome, 'scripts');
-}
-
 /**
  * Folder where project discovery starts. In a hook process Claude Code sets CLAUDE_PROJECT_DIR
  * (the session's start folder, which a Bash `cd` does not move), so `kg prime`, `kg context` and
@@ -1291,67 +1330,47 @@ function projectRootOrCwd(): string {
   return process.cwd();
 }
 
-async function runSetupHooks(): Promise<void> {
-  // Check jq is available
+async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
   try {
     execSync('command -v jq', { stdio: 'ignore' });
   } catch {
     console.error('Error: jq is required for hook setup. Install: brew install jq');
     process.exit(1);
   }
-
-  const scriptsDir = getScriptsDir();
-  const scriptPath = join(scriptsDir, 'setup-hooks.sh');
-
-  if (!existsSync(scriptPath)) {
-    console.error(`Error: setup-hooks.sh not found at ${scriptPath}`);
-    console.error('Run "bash install.sh" to reinstall knowledge-graph.');
-    process.exit(1);
+  const root = requireProject();
+  if (parsed.local) {
+    refuseHome(root, parsed.force);
+    // Spec 7.1 --local: today's behaviour for a project that is not shared (bare kg commands in the local file).
+    const scriptPath = join(artifactsDir(), 'scripts', 'setup-hooks.sh');
+    console.log('Installing KG hooks into .claude/settings.local.json (--local)...\n');
+    try {
+      execSync(`bash "${scriptPath}"`, { cwd: root, stdio: 'inherit' });
+    } catch {
+      console.error('Hook setup failed.');
+      process.exit(1);
+    }
+  } else {
+    console.log('Installing KG hooks into .claude/hooks/ and the shared .claude/settings.json...\n');
+    installAndPrint(root, 'hooks', false, parsed.force);
   }
-
-  console.log('Installing KG enforcement hooks...\n');
-  try {
-    execSync(`bash "${scriptPath}"`, {
-      cwd: projectRootOrCwd(),
-      stdio: 'inherit',
-    });
-  } catch (e) {
-    console.error('Hook setup failed.');
-    process.exit(1);
-  }
-
   console.log('\nRestart Claude Code to activate the hooks.');
 }
 
 async function runRemoveHooks(): Promise<void> {
-  // Check jq is available
   try {
     execSync('command -v jq', { stdio: 'ignore' });
   } catch {
     console.error('Error: jq is required for hook removal. Install: brew install jq');
     process.exit(1);
   }
-
-  const scriptsDir = getScriptsDir();
-  const scriptPath = join(scriptsDir, 'remove-hooks.sh');
-
-  if (!existsSync(scriptPath)) {
-    console.error(`Error: remove-hooks.sh not found at ${scriptPath}`);
-    console.error('Run "bash install.sh" to reinstall knowledge-graph.');
-    process.exit(1);
-  }
-
+  const scriptPath = join(artifactsDir(), 'scripts', 'remove-hooks.sh');
   console.log('Removing KG enforcement hooks...\n');
   try {
-    execSync(`bash "${scriptPath}"`, {
-      cwd: projectRootOrCwd(),
-      stdio: 'inherit',
-    });
-  } catch (e) {
+    execSync(`bash "${scriptPath}"`, { cwd: projectRootOrCwd(), stdio: 'inherit' });
+  } catch {
     console.error('Hook removal failed.');
     process.exit(1);
   }
-
   console.log('\nHooks removed. Restart Claude Code to apply changes.');
 }
 
@@ -1410,14 +1429,14 @@ function buildPrimeContent(): string {
   // --- Pointer to sub-skills ---
   sections.push(`## Detailed Workflows
 
-For complete workflows, read the sub-skills in .claude/skills/knowledge-graph/:
-- kg-storing/SKILL.md — full storing workflow, category decision table, source rules
-- kg-exploring/SKILL.md — search workflow, trust assessment, filter tips
-- kg-lifecycle/SKILL.md — validation, promotion, golden evidence details
-- kg-life-knowledge/SKILL.md — operational learnings (coding gotchas, patterns)
-- kg-session-state/SKILL.md — working memory across sessions (resume, context, plans, tasks, decisions)
-- kg-beads/SKILL.md — issues/bugs as first-class graph nodes (create, ready-work, closed loop, replaces beads)
-- kg-troubleshooting/SKILL.md — error diagnosis, common failures`);
+For complete workflows, load the skill by name (.claude/skills/<name>/SKILL.md):
+- kg-storing — full storing workflow, category decision table, source rules
+- kg-exploring — search workflow, trust assessment, filter tips
+- kg-lifecycle — validation, promotion, golden evidence details
+- kg-life-knowledge — operational learnings (coding gotchas, patterns)
+- kg-session-state — working memory across sessions (resume, context, plans, tasks, decisions)
+- kg-beads — issues/bugs as first-class graph nodes (create, ready-work, closed loop, replaces beads)
+- kg-troubleshooting — error diagnosis, common failures`);
 
   return sections.join('\n\n');
 }
@@ -1430,7 +1449,7 @@ function buildPrimeContentShort(): string {
   return `## KG rules (short)
 
 - Source rule (hook-enforced): insight/question MUST have a source (observed:*, code-review:*, user-confirmed:*, discussion-with-user:*). fact/rule/workflow CANNOT use observed:* or code-review:*.
-- Full guide: skill knowledge-graph-guide; workflows: .claude/skills/knowledge-graph/kg-*/SKILL.md`;
+- Full guide: skill knowledge-graph-guide; workflows: .claude/skills/kg-*/SKILL.md`;
 }
 
 /**
@@ -1766,6 +1785,20 @@ function formatCondensedBriefing(data: BriefingData): string {
   return lines.join('\n');
 }
 
+/**
+ * W0 (workflow-tools 3A.1): with .claude/rules/knowledge-graph.md installed, the rule carries the static rules, so
+ * prime keeps one header line per source; for `resume` the anchor is state ("Anchored on <ref>"), not advice.
+ */
+function protocolHeader(source: string, anchor: string | null): string {
+  switch (source) {
+    case 'startup': return '# Knowledge Graph active (protocol: .claude/rules/knowledge-graph.md)';
+    case 'compact': return '# Knowledge Graph: context compacted. Earlier KG results are gone: query again before relying on them.';
+    case 'resume': return anchor ? `# Knowledge Graph: session resumed.\nAnchored on ${anchor}` : '# Knowledge Graph: session resumed.';
+    case 'clear': return '[Knowledge Graph] Session cleared.';
+    default: return '[Knowledge Graph] Active.';
+  }
+}
+
 async function runPrime(): Promise<void> {
   // Read stdin for hook input JSON
   let source = 'startup';
@@ -1810,6 +1843,8 @@ async function runPrime(): Promise<void> {
 
   // Discover project early — needed for briefing + activity log
   const project = discoverProject(cliStartDir());
+  // W0: the protocol rule replaces prime's static rules (wt 3A.1); without it prime keeps them (wt 11.13).
+  const ruleInstalled = !!project && existsSync(join(project.projectDir, '.claude', 'rules', 'knowledge-graph.md'));
 
   // Session dictionary: register this session (fill-empty-only) and chain /clear
   // to the previous session of the SAME Claude Code process. The hook only
@@ -1905,6 +1940,7 @@ If working on domain tasks:
   // beads === null: the sync folder could not be read, status unknown -> keep the old behaviour.
   const anchorBead = anchorRef && beads ? beads.get(anchorRef) : undefined;
   const anchorOpen = !!anchorRef && (beads === null || (!!anchorBead && anchorBead.status !== 'closed'));
+  if (ruleInstalled) header = protocolHeader(source, anchorOpen ? anchorRef : null);
   let goalText = '';
   if (goalRecord) {
     goalText = `${formatGoalBlock(goalRecord, { now: Date.now() })}\n\n(Session: ${sessionId})`;
@@ -1944,32 +1980,20 @@ If working on domain tasks:
 
   // Build skill content (short by default; --full / KG_PRIME_FULL=1 = full guide)
   const full = rawArgs.includes('--full') || process.env.KG_PRIME_FULL === '1';
-  const skillContent = full ? buildPrimeContent() : buildPrimeContentShort();
+  const skillContent = full ? buildPrimeContent() : ruleInstalled ? '' : buildPrimeContentShort();
 
-  let additionalContext: string;
-  if (skillContent) {
-    // Assemble: header → GOAL (north star) → resume → orphans → briefing → skill guide
-    const parts = [header];
-    if (goalText) parts.push(goalText);
-    if (resumeText) parts.push(resumeText);
-    if (orphanText) parts.push(orphanText);
-    if (briefingText) parts.push(briefingText);
-    parts.push(skillContent);
-    if (prText) parts.push(prText);
-    if (refsText) parts.push(refsText);
-    additionalContext = parts.join('\n\n');
-  } else {
-    // Fallback: minimal context (same as old kg-session-start.sh)
-    const parts = [header];
-    if (goalText) parts.push(goalText);
-    if (resumeText) parts.push(resumeText);
-    if (orphanText) parts.push(orphanText);
-    if (briefingText) parts.push(briefingText);
-    parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
-    if (prText) parts.push(prText);
-    if (refsText) parts.push(refsText);
-    additionalContext = parts.join('\n\n');
-  }
+  // header -> GOAL (north star) -> resume -> orphans -> briefing -> skill guide -> PR block -> Refs/Files
+  const parts = [header];
+  if (goalText) parts.push(goalText);
+  if (resumeText) parts.push(resumeText);
+  if (orphanText) parts.push(orphanText);
+  if (briefingText) parts.push(briefingText);
+  if (skillContent) parts.push(skillContent);
+  else if (!ruleInstalled) parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
+  if (project && !ruleInstalled) parts.push('KG protocol rule missing: run kg init, then commit .claude/');
+  if (prText) parts.push(prText);
+  if (refsText) parts.push(refsText);
+  const additionalContext = parts.join('\n\n');
 
   // Log session event to activity.log
   try {
@@ -2566,97 +2590,25 @@ function getSkillsSourceDir(): string {
   return join(homedir(), '.knowledge-graph', 'skills');
 }
 
-const EXPECTED_SKILLS = [
-  'knowledge-graph-guide',
-  'kg-storing',
-  'kg-exploring',
-  'kg-lifecycle',
-  'kg-life-knowledge',
-  'kg-session-state',
-  'kg-beads',
-  'kg-troubleshooting',
-];
-
-async function runSetupSkills(): Promise<void> {
-  const sourceDir = getSkillsSourceDir();
-  if (!existsSync(sourceDir)) {
-    console.error(`Error: KG skills not found at ${sourceDir}`);
-    console.error('Run "bash install.sh" to reinstall knowledge-graph.');
-    process.exit(1);
-  }
-
-  const targetDir = join(projectRootOrCwd(), '.claude', 'skills', 'knowledge-graph');
-  console.log('Installing KG skills...\n');
-  console.log(`  Source: ${sourceDir}`);
-  console.log(`  Target: ${targetDir}\n`);
-
-  let installed = 0;
-  let skipped = 0;
-
-  for (const skill of EXPECTED_SKILLS) {
-    const src = join(sourceDir, skill, 'SKILL.md');
-    const dst = join(targetDir, skill, 'SKILL.md');
-
-    if (!existsSync(src)) {
-      console.log(`  ! ${skill}: source not found, skipping`);
-      skipped++;
-      continue;
-    }
-
-    mkdirSync(join(targetDir, skill), { recursive: true });
-
-    // Check if target exists and compare content
-    if (existsSync(dst)) {
-      const srcContent = readFileSync(src, 'utf-8');
-      const dstContent = readFileSync(dst, 'utf-8');
-      if (srcContent === dstContent) {
-        console.log(`  = ${skill}: up to date`);
-        installed++;
-        continue;
-      }
-    }
-
-    // Copy
-    const content = readFileSync(src, 'utf-8');
-    writeFileSync(dst, content);
-    console.log(`  + ${skill}: installed`);
-    installed++;
-  }
-
-  console.log(`\nSkills: ${installed} installed, ${skipped} skipped.`);
-  console.log('Restart Claude Code to activate skills.');
+async function runSetupSkills(parsed: ParsedArgs): Promise<void> {
+  const root = requireProject();
+  console.log('Installing KG skills at .claude/skills/<name>/SKILL.md...\n');
+  installAndPrint(root, 'skill', false, parsed.force);
+  console.log('\nRestart Claude Code to activate skills.');
 }
 
 async function runRemoveSkills(): Promise<void> {
-  const targetDir = join(projectRootOrCwd(), '.claude', 'skills', 'knowledge-graph');
-
-  if (!existsSync(targetDir)) {
-    console.log('No KG skills found in this project.');
-    return;
-  }
-
-  console.log('Removing KG skills...\n');
-
+  const root = projectRootOrCwd();
+  const { rmSync } = await import('fs');
   let removed = 0;
-  for (const skill of EXPECTED_SKILLS) {
-    const dir = join(targetDir, skill);
-    if (existsSync(dir)) {
-      const { rmSync } = await import('fs');
-      rmSync(dir, { recursive: true, force: true });
-      console.log(`  - ${skill}: removed`);
-      removed++;
-    }
+  for (const e of readArtifactList(artifactsDir())) {
+    if (e.kind !== 'skill') continue;
+    const dir = join(root, dirname(e.target));
+    if (!existsSync(dir)) continue;
+    rmSync(dir, { recursive: true, force: true });
+    console.log(`  - ${dirname(e.target)}: removed`);
+    removed++;
   }
-
-  // Remove parent dir if empty
-  try {
-    const remaining = (await import('fs')).readdirSync(targetDir);
-    if (remaining.length === 0) {
-      (await import('fs')).rmSync(targetDir, { recursive: true });
-      console.log(`  - knowledge-graph/: removed (empty)`);
-    }
-  } catch { /* ignore */ }
-
   console.log(`\n${removed} skills removed.`);
 }
 
@@ -3345,7 +3297,7 @@ switch (parsed.command) {
     break;
 
   case 'setup-hooks':
-    runSetupHooks().catch((e) => {
+    runSetupHooks(parsed).catch((e) => {
       console.error('Setup hooks failed:', e);
       process.exit(1);
     });
@@ -3359,7 +3311,7 @@ switch (parsed.command) {
     break;
 
   case 'setup-skills':
-    runSetupSkills().catch((e) => {
+    runSetupSkills(parsed).catch((e) => {
       console.error('Setup skills failed:', e);
       process.exit(1);
     });

@@ -1,6 +1,6 @@
 ---
 name: kg-storing
-description: "Store domain knowledge correctly via knowledge_store. Use when capturing business rules, domain facts, workflow rationale, or cross-feature relationships. Triggers: 'store this rule', 'remember this fact', 'save this business logic', user confirms a domain insight, interview protocol needed."
+description: "Use when about to call knowledge_store or decision_record, or right after the user confirms a rule you inferred. Gives the category, source and interview rules the store hooks check."
 ---
 
 # Storing Domain Knowledge
@@ -11,6 +11,7 @@ description: "Store domain knowledge correctly via knowledge_store. Use when cap
 2. Reuse existing domain if one matches — never create synonyms
 3. If inferring from code → store as `insight` with `source: observed:*`
 4. Interview user to confirm → `knowledge_evolve` to `fact`/`rule`
+5. Store it with `knowledge_store` (a business rule, fact or workflow). A design decision you committed to goes to `decision_record` instead: it is your own decision, so no interview, and it links to the anchored bead.
 
 ## Category Decision
 

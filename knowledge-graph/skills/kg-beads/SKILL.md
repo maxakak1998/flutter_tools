@@ -1,6 +1,6 @@
 ---
 name: kg-beads
-description: "Track bugs/tickets/issues as first-class graph nodes that replace an external issue tracker, so the KG is one source of truth. Use for 'file a bug', 'what needs fixing', 'what's ready to work', 'what's blocked', 'close this issue', 'what did we decide about this bug'. Anchor a session to an issue so decisions/insights auto-link back to it (the closed loop). Triggers: bug report, ticket, actionable task, backlog review, ready-work, blocked-by, issue status change."
+description: "Use when about to call issue_create, issue_link or issue_close, or to anchor on a bead. Gives refs, blocked_by, the closed loop and what closing triggers. Also when the user asks what to work on next."
 ---
 
 # kg beads — Issues as First-Class Graph Nodes

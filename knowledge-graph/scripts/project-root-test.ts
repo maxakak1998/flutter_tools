@@ -255,7 +255,7 @@ async function partC(): Promise<void> {
   assert(r.status === 0 && existsSync(join(repo, '.claude', 'hooks', 'kg-lib.sh')) && !existsSync(join(ab, '.claude')),
     'C: kg setup-hooks from repo/a/b installs into repo/.claude', (r.stderr || r.stdout || '').slice(-300));
   r = cli(['setup-skills'], ab);
-  assert(r.status === 0 && existsSync(join(repo, '.claude', 'skills', 'knowledge-graph', 'kg-beads', 'SKILL.md')) && !existsSync(join(ab, '.claude')),
+  assert(r.status === 0 && existsSync(join(repo, '.claude', 'skills', 'kg-beads', 'SKILL.md')) && !existsSync(join(ab, '.claude')),
     'C: kg setup-skills from repo/a/b installs into repo/.claude', (r.stderr || r.stdout || '').slice(-300));
 
   const doctor = (cwd: string): string => cli(['doctor', '--ollama-url', 'http://127.0.0.1:9'], cwd).stdout ?? '';

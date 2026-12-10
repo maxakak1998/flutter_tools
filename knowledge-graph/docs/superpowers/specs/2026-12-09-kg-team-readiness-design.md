@@ -409,6 +409,8 @@ shipped file once the skill is installed flat. A differing copy (upcoz-mobile: `
   (`shared`, `local`, `both`: both means it runs twice). The expected hook set is the generated one, not
   the hard-coded 18 names (2.2).
 
+**Amended by the sub-project 4 plan (docs/superpowers/plans/2026-12-09-team-readiness-tr4.md, decisions 1-21).** The artifact list and sources are read from the running build's package root, not from copies under ~/.knowledge-graph (decision 1); KG_FORMAT stays 1 and ARTIFACTS_HASH is introduced at 1 (decision 2); the TypeScript installer runs setup-hooks.sh in a temp folder and writes the shared registrations itself, --local runs the script as before (decision 3); an unrecorded target that differs is stale for hooks and registrations, modified for the rule and skills (decision 6); a legacy nested copy is removed when it equals the shipped version or an earlier shipped one listed in previous (decision 7; the upcoz-mobile copies in its working tree are such versions, but its committed guide copy is a hand edit that no KG revision holds, so `kg init` keeps it as `kept legacy` and the owner deletes it); kg-pr-flow stays with kg pr setup (decision 8); kg init refuses $HOME without --force (decision 10).
+
 ### 7.2 One install command
 
 `install.sh` stays the one command; four changes:
@@ -496,9 +498,12 @@ Needs `npm run build` and `jq`; no Ollama, no `claude` (the MCP step is skipped 
 Part A: a temporary git project with a KG and a `settings.local.json` holding KG and non-KG hooks; `kg
 setup-hooks` -> `.claude/settings.json` holds every KG registration, the local file holds only the non-KG
 ones. Part B: `git clone` of that project into a second folder with a second `HOME` and a `PATH` without
-`kg`: every registered command exits with the code the test's table expects (0, except 2 for the consult
-gate on an edit before any lookup) and none prints "command not found"; `kg-run.sh prime` prints the
-install line. Part C: with `kg` on `PATH`, `kg doctor` in the clone reports hooks, skills and registrations
+`kg`: every registered command exits 0 (ruling after the TR4 review: a committed shared hook never blocks a
+teammate without kg, so the consult gate and the plan gate also exit 0, each printing the one stderr line
+`kg not installed: KG gates skipped; install: ...`; with kg on `PATH` both still block, exit 2) and none prints
+"command not found"; `kg-run.sh prime` prints the install line. Part H also covers `kg remove-hooks` followed by
+`kg init` (heals: nothing `kept: locally modified`, every hook target `ok`), and Part F the refusal to install in
+`$HOME` or outside a project. Part C: with `kg` on `PATH`, `kg doctor` in the clone reports hooks, skills and registrations
 as matching; with the old KG registrations put back into the local file, `kg-run.sh prime` prints the one
 fix line. Part D: `install.sh` with `KG_REPO_URL` pointing at a local bare clone of this repository and
 `KG_HOME` temporary builds and links `kg` (the Ollama and MCP steps skipped by environment in the test

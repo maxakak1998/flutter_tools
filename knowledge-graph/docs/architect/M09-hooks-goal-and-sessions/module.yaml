@@ -31,6 +31,9 @@ owns:
   - "scripts/setup-hooks.sh"
   - "scripts/remove-hooks.sh"
   - "install.sh"
+  - "src/artifacts.ts"
+  - "artifacts.json"
+  - "rules/knowledge-graph.md"
 diagrams:
   - dir: sequence/01-system-steps
     title: "system steps"
