@@ -419,6 +419,8 @@ Một dòng lệnh. Nhưng impact lớn: tạo "proof of compliance" cho domain 
 **Matcher**: Không có (SessionEnd không hỗ trợ matcher — luôn fire)
 **Cơ chế**: Side-effect (file deletion)
 
+**Update (F2, C1)**: markers are keyed by actor (`kg-<name>-<session_id>[-<agent_id>]`, `kg_marker_key` in `kg-lib.sh`). This script now also runs on `SubagentStop` (removes that agent's markers) and on `SessionStart` `startup|resume` (stale markers); `SessionEnd` adds one glob `kg-*-<sid>-*`. The "no glob" note below predates this.
+
 **Vấn đề giải quyết**: Marker file accumulation. Mỗi session tạo 2-3 marker files trong /tmp. Nếu không cleanup, /tmp tích tụ hàng trăm files nhỏ theo thời gian.
 
 **Constraint quan trọng**: SessionEnd có default timeout **1.5 giây**. Nếu hook chạy quá lâu, Claude Code kill nó. Đây là design constraint từ platform — SessionEnd phải nhanh vì user đang đóng session.

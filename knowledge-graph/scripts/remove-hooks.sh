@@ -244,7 +244,9 @@ echo "  Removed kg prime from PreCompact (legacy)"
 
 # Remove kg-session-end-cleanup.sh from SessionEnd
 remove_hook_command "SessionEnd" ".claude/hooks/kg-session-end-cleanup.sh"
-echo "  Removed kg-session-end-cleanup.sh from SessionEnd"
+remove_hook_command "SubagentStop" ".claude/hooks/kg-session-end-cleanup.sh"
+remove_hook_command "SessionStart" ".claude/hooks/kg-session-end-cleanup.sh"
+echo "  Removed kg-session-end-cleanup.sh from SessionEnd, SubagentStop and SessionStart"
 
 # Remove kg-learning-capture-check.sh from Stop
 remove_hook_command "Stop" ".claude/hooks/kg-learning-capture-check.sh"

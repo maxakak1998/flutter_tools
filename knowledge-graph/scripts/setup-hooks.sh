@@ -45,6 +45,15 @@ kg_find_dir() {
     dir=$(dirname "$dir")
   done
 }
+# kg_marker_key "$INPUT": the actor key of a hook's marker files (C1): session_id, plus -agent_id when the hook input
+# carries an agent_id (an in-process subagent; the lead has none). Prints nothing and returns 1 when there is no
+# session_id, so a hook can fail open with `KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0`.
+kg_marker_key() {
+  local k
+  k=$(printf '%s' "$1" | jq -r '(.session_id // "") as $s | if $s == "" then "" elif (.agent_id // "") != "" then "\($s)-\(.agent_id)" else $s end' 2>/dev/null) || return 1
+  [ -n "$k" ] || return 1
+  printf '%s\n' "$k"
+}
 HOOKEOF
 
 # ============================================================================
@@ -325,12 +334,14 @@ SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
 STOP_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)
 [ "$STOP_ACTIVE" = "true" ] && exit 0
 
+# Markers are keyed by actor (kg_marker_key); a Stop has no agent_id, so this reads the lead's own files only.
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-TOOL_MARKER="$MARKER_DIR/kg-tool-used-${SESSION_ID}"
-EDITS_FILE="$MARKER_DIR/kg-code-edits-${SESSION_ID}"
+TOOL_MARKER="$MARKER_DIR/kg-tool-used-${KEY}"
+EDITS_FILE="$MARKER_DIR/kg-code-edits-${KEY}"
 
 # Locate the .knowledge-graph dir (needed for activity log + research signal; kg-lib.sh rule).
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
 KG_ROOT=$(kg_find_dir 2>/dev/null)
 KG_DIR=""
 [ -n "$KG_ROOT" ] && KG_DIR="$KG_ROOT/.knowledge-graph"
@@ -380,7 +391,7 @@ fi
 # investigation turn (zero edits but heavy tool activity — the finding-rich case
 # the user most wants tracked). Suppressed once state was already captured.
 STATE_USED="false"
-[ -f "$MARKER_DIR/kg-state-used-${SESSION_ID}" ] && STATE_USED="true"
+[ -f "$MARKER_DIR/kg-state-used-${KEY}" ] && STATE_USED="true"
 if [ "$STATE_USED" = "false" ]; then
   if [ "${EDIT_COUNT:-0}" -ge 3 ]; then
     echo "" >&2
@@ -615,11 +626,12 @@ case "$FILE_PATH" in
   */daemon.port|*/daemon.pid|*.log|*.lock) exit 0 ;;
 esac
 
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
 
-EDITS_FILE="$MARKER_DIR/kg-code-edits-${SESSION_ID}"
+EDITS_FILE="$MARKER_DIR/kg-code-edits-${KEY}"
 
 # Extract area from path
 AREA=""
@@ -651,11 +663,12 @@ cat > "$HOOKS_DIR/kg-mark-tool-used.sh" <<'HOOKEOF'
 #!/bin/bash
 # PostToolUse hook for all KG tools — marks that KG was used in this session.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-tool-used-${SESSION_ID}"
+touch "$MARKER_DIR/kg-tool-used-${KEY}"
 
 exit 0
 HOOKEOF
@@ -668,11 +681,12 @@ cat > "$HOOKS_DIR/kg-require-domain-check.sh" <<'HOOKEOF'
 # PreToolUse hook for knowledge_store
 # Blocks store if knowledge_list was not called first in this session.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-MARKER="$MARKER_DIR/kg-domains-checked-${SESSION_ID}"
+MARKER="$MARKER_DIR/kg-domains-checked-${KEY}"
 
 if [ -f "$MARKER" ]; then
   exit 0
@@ -692,11 +706,12 @@ cat > "$HOOKS_DIR/kg-mark-domains-checked.sh" <<'HOOKEOF'
 # PostToolUse hook for knowledge_list
 # Marks that domain reuse check was performed in this session.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-domains-checked-${SESSION_ID}"
+touch "$MARKER_DIR/kg-domains-checked-${KEY}"
 
 exit 0
 HOOKEOF
@@ -737,15 +752,16 @@ cat > "$HOOKS_DIR/kg-tool-failure.sh" <<'HOOKEOF'
 # Classifies failure and injects remediation guidance via additionalContext.
 INPUT=$(cat)
 
-# Circuit breaker: mark KG consultation as failed for query/list tools
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+# Circuit breaker: mark KG consultation as failed for query/list tools (per actor: kg_marker_key)
 TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // ""')
 case "$TOOL_NAME" in
   *knowledge_query|*knowledge_list)
-    SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-    if [ -n "$SESSION_ID" ]; then
+    KEY=$(kg_marker_key "$INPUT" 2>/dev/null)
+    if [ -n "$KEY" ]; then
       MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
       mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-      touch "$MARKER_DIR/kg-consult-failed-${SESSION_ID}"
+      touch "$MARKER_DIR/kg-consult-failed-${KEY}"
     fi
     ;;
   Bash)
@@ -755,11 +771,11 @@ case "$TOOL_NAME" in
     CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null)
     case "$CMD" in
       *kg\ list*|*kg\ query*|*knowledge-graph\ list*|*knowledge-graph\ query*)
-        SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-        if [ -n "$SESSION_ID" ]; then
+        KEY=$(kg_marker_key "$INPUT" 2>/dev/null)
+        if [ -n "$KEY" ]; then
           MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
           mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-          touch "$MARKER_DIR/kg-consult-failed-${SESSION_ID}"
+          touch "$MARKER_DIR/kg-consult-failed-${KEY}"
         fi
         ;;
     esac
@@ -804,22 +820,43 @@ HOOKEOF
 # --------------------------------------------------------------------------
 cat > "$HOOKS_DIR/kg-session-end-cleanup.sh" <<'HOOKEOF'
 #!/bin/bash
-# SessionEnd hook — cleans up session-specific marker files.
-# Direct path deletion only (no glob/scan) to stay within 1.5s timeout.
+# Marker cleanup, three events (C1, S4). Markers are keyed by actor: kg-<name>-<session_id>[-<agent_id>].
+#   SubagentStop with agent_id: remove that agent's markers (fires twice per agent; deleting twice is harmless).
+#   SessionEnd: remove the session's markers and every actor's (kg-*-<sid>-*).
+#   SessionStart startup|resume: the same wipe, so a resumed session never inherits a stale consult marker
+#   (compact and clear keep theirs).
+# SessionEnd has a 1.5 s timeout: one jq call, direct paths plus one glob.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
+{ read -r EVENT; read -r SID; read -r AID; read -r SRC; } <<EOF
+$(printf '%s' "$INPUT" | jq -r '(.hook_event_name // ""), (.session_id // ""), (.agent_id // ""), (.source // "")' 2>/dev/null)
+EOF
+[ -n "$SID" ] || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 
-# Direct deletion of known session files — no glob, no scan
-rm -f "$MARKER_DIR/kg-domains-checked-${SESSION_ID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-tool-used-${SESSION_ID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-code-edits-${SESSION_ID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-session-reminder-${SESSION_ID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-consulted-${SESSION_ID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-consult-failed-${SESSION_ID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-plan-reviewed-${SESSION_ID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-state-used-${SESSION_ID}" 2>/dev/null
+case "$EVENT" in
+  SubagentStop)
+    [ -n "$AID" ] || exit 0
+    for NAME in consulted consult-failed domains-checked plan-reviewed tool-used code-edits state-used; do
+      rm -f "$MARKER_DIR/kg-${NAME}-${SID}-${AID}" 2>/dev/null
+    done
+    exit 0
+    ;;
+  SessionStart)
+    case "$SRC" in startup|resume) ;; *) exit 0 ;; esac
+    ;;
+esac
+
+rm -f "$MARKER_DIR/kg-domains-checked-${SID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-tool-used-${SID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-code-edits-${SID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-session-reminder-${SID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-consulted-${SID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-consult-failed-${SID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-plan-reviewed-${SID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-state-used-${SID}" 2>/dev/null
+# Every subagent's markers of this session
+rm -f "$MARKER_DIR"/kg-*-"${SID}"-* 2>/dev/null
 
 exit 0
 HOOKEOF
@@ -834,22 +871,21 @@ cat > "$HOOKS_DIR/kg-require-consult-before-edit.sh" <<'HOOKEOF'
 # Blocks edits until KG is consulted for this edit cycle (via MCP tools or CLI).
 # Circuit breaker: allows edits if KG consultation was attempted but failed.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 
-# 1. Already consulted → ALLOW
-[ -f "$MARKER_DIR/kg-consulted-${SESSION_ID}" ] && exit 0
+# 1. Already consulted (by this actor) → ALLOW
+[ -f "$MARKER_DIR/kg-consulted-${KEY}" ] && exit 0
 
 # 2. Consultation failed (circuit breaker) → ALLOW with warning
-if [ -f "$MARKER_DIR/kg-consult-failed-${SESSION_ID}" ]; then
+if [ -f "$MARKER_DIR/kg-consult-failed-${KEY}" ]; then
   echo "[KG] Warning: KG consultation failed earlier. Proceeding without KG context." >&2
   exit 0
 fi
 
 # 3. No knowledge-graph project for this session → ALLOW (KG not configured; kg-lib.sh rule)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
 [ -z "$(kg_find_dir 2>/dev/null)" ] && exit 0
 
 # kg is not installed on this machine (same PATH as kg-run.sh) → ALLOW with one line: a committed gate never blocks a
@@ -905,8 +941,8 @@ cat > "$HOOKS_DIR/kg-clear-consulted-after-edit.sh" <<'HOOKEOF'
 # Clears KG consultation marker after each edit → enforces per-edit consultation.
 # Exempt files (same patterns as kg-require-consult-before-edit.sh) don't clear the marker.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 
@@ -922,7 +958,7 @@ case "$FILE_PATH" in
 esac
 
 # Clear marker — next production-file edit will require fresh KG query
-rm -f "$MARKER_DIR/kg-consulted-${SESSION_ID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-consulted-${KEY}" 2>/dev/null
 exit 0
 HOOKEOF
 
@@ -935,12 +971,12 @@ cat > "$HOOKS_DIR/kg-mark-consulted.sh" <<'HOOKEOF'
 # PostToolUse hook for knowledge_query and knowledge_list
 # Marks that KG was consulted (read/query) in this session.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-consulted-${SESSION_ID}"
+touch "$MARKER_DIR/kg-consulted-${KEY}"
 
 exit 0
 HOOKEOF
@@ -978,11 +1014,11 @@ case "$KIND" in
   *) exit 0 ;;
 esac
 
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""' 2>/dev/null)
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-consulted-${SESSION_ID}"
+touch "$MARKER_DIR/kg-consulted-${KEY}"
 exit 0
 HOOKEOF
 
@@ -996,16 +1032,15 @@ cat > "$HOOKS_DIR/kg-collect-plan-findings.sh" <<'HOOKEOF'
 # Blocks plan exit until Claude reviews findings for KG-worthy knowledge.
 # Uses a marker so Claude only needs to do this once per plan exit retry cycle.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 
 # Already reviewed findings for this plan exit retry cycle → ALLOW
-[ -f "$MARKER_DIR/kg-plan-reviewed-${SESSION_ID}" ] && exit 0
+[ -f "$MARKER_DIR/kg-plan-reviewed-${KEY}" ] && exit 0
 
 # No knowledge-graph project for this session → ALLOW (kg-lib.sh rule)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
 [ -z "$(kg_find_dir 2>/dev/null)" ] && exit 0
 
 # kg is not installed on this machine (same PATH as kg-run.sh) → ALLOW with one line: a committed gate never blocks a
@@ -1015,7 +1050,7 @@ command -v kg >/dev/null 2>&1 || { echo "kg not installed: KG gates skipped; ins
 
 # Create marker so retry can pass after review
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-plan-reviewed-${SESSION_ID}"
+touch "$MARKER_DIR/kg-plan-reviewed-${KEY}"
 
 cat >&2 <<'BLOCKMSG'
 BLOCKED: Before exiting plan mode, review plan findings for the Knowledge Graph.
@@ -1054,11 +1089,11 @@ cat > "$HOOKS_DIR/kg-clear-plan-reviewed-after-exit.sh" <<'HOOKEOF'
 # PostToolUse hook for ExitPlanMode
 # Clears plan-review marker after a successful plan exit so the next plan is gated again.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-rm -f "$MARKER_DIR/kg-plan-reviewed-${SESSION_ID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-plan-reviewed-${KEY}" 2>/dev/null
 exit 0
 HOOKEOF
 
@@ -1123,12 +1158,12 @@ cat > "$HOOKS_DIR/kg-mark-state-used.sh" <<'HOOKEOF'
 #!/bin/bash
 # PostToolUse hook for session-state tools — marks that working memory was captured.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-state-used-${SESSION_ID}"
+touch "$MARKER_DIR/kg-state-used-${KEY}"
 exit 0
 HOOKEOF
 
@@ -1397,6 +1432,8 @@ add_hook "PostToolUseFailure" "" ".claude/hooks/kg-activity-tracker.sh"
 
 # --- SessionStart (kg prime replaces kg-session-start.sh) ---
 add_hook "SessionStart" "" "kg prime"
+# --- SessionStart startup|resume: clear this session's stale markers (the script filters on .source itself)
+add_hook "SessionStart" "" ".claude/hooks/kg-session-end-cleanup.sh"
 
 # --- PreCompact: intentionally NO AI-facing hook ---
 # PreCompact is observe-only — the AI has stopped, so anything emitted here never
@@ -1418,6 +1455,8 @@ add_hook "Stop" "" ".claude/hooks/kg-learning-capture-check.sh"
 
 # --- SubagentStop (harvest learnings when a subagent returns) ---
 add_hook "SubagentStop" "" ".claude/hooks/kg-nudge-subagent-learning.sh"
+# --- SubagentStop: remove that subagent's markers (actor-keyed, C1)
+add_hook "SubagentStop" "" ".claude/hooks/kg-session-end-cleanup.sh"
 # --- The same nudge to the LEAD after a finished foreground subagent (the script is silent for a
 # --- background launch). Agent = today's tool name, Task = older Claude Code builds.
 add_hook "PostToolUse" "Agent" ".claude/hooks/kg-nudge-subagent-learning.sh"
@@ -1489,7 +1528,7 @@ echo "  [PostToolUseFailure]  kg-tool-failure.sh"
 echo "  [SessionStart]        kg prime (injects full skill context; restores goal + context after compaction)"
 echo "  [UserPromptSubmit]    kg-sync-conflict-check.sh (blocks on unresolved sync conflicts)"
 echo "  [UserPromptSubmit]    kg context (auto-query KG with user prompt)"
-echo "  [SessionEnd]          kg-session-end-cleanup.sh"
+echo "  [SessionEnd]          kg-session-end-cleanup.sh (also SubagentStop: that agent's markers; SessionStart startup|resume: stale markers)"
 echo "  [Stop]                kg-learning-capture-check.sh"
 echo ""
 echo "Restart Claude Code to activate hooks."
