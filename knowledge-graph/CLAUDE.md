@@ -36,7 +36,7 @@ npm start            # Start MCP server (production, from dist/)
 npm run setup        # Write default config + print MCP registration instructions
 npm run doctor       # Health check: Ollama, DB, Node version, daemon
 
-bash install.sh      # Full install: copy source, build, pull model, register MCP
+bash install.sh      # Full install: jq, build in ~/.knowledge-graph/src, link kg, Ollama + bge-m3, register MCP (user scope), kg doctor in a KG project
 ```
 
 ### Testing
@@ -140,6 +140,12 @@ npx tsx scripts/project-root-test.ts
 npx tsx scripts/artifacts-test.ts
 npx tsx scripts/team-onboarding-test.ts
 npx tsx scripts/protocol-test.ts
+# Team readiness 5 — one install command. install-test: install.sh end to end (spec 8.3 Part D: no jq, curl | bash
+# from a file:// URL in a KG project, the local form, the update path); temp HOME/KG_HOME/KG_BIN_DIR, hermetic PATH,
+# fake claude/brew/npm, no network; three real builds in temp folders (minutes). serve-noproject-test: kg serve with
+# no project (Part G) and kg setup's line; needs `npm run build`.
+npx tsx scripts/install-test.ts
+npx tsx scripts/serve-noproject-test.ts
 
 # PR flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
 # scratch git repos in temp folders, no daemon, no Ollama. pr-lint, pr-evidence, pr-change-table take minutes.
@@ -173,11 +179,11 @@ npx tsx scripts/goal-epic-test.ts
 
 | Command | Description |
 |---------|-------------|
-| `serve[:PORT]` | Start MCP server (optionally on specific port, kills existing process if needed) |
+| `serve[:PORT]` | Start MCP server (optionally on specific port, kills existing process if needed); with no project: zero tools and one instructions line, no exit |
 | `stop` | Stop the running daemon for the current project |
 | `init [--force] [--overwrite]` | Create `.knowledge-graph/` in the current directory, or catch an existing project up (no more "Already initialized"). Installs the protocol rule `.claude/rules/knowledge-graph.md`, the 8 flat skills, the hook scripts with `kg-run.sh` and their shared registrations in `.claude/settings.json`, and records the 12-hex version of each in `.knowledge-graph/installed.json`. One line per target (`added`/`updated`/`unchanged`/`kept: locally modified`/`removed legacy`/`not managed`), never overwrites a person's edit without `--overwrite`. Refuses to create a project, or to install anything, in `$HOME` without `--force` (`.claude/` there is user-global); `kg setup-hooks` and `kg setup-skills` also refuse outside a project (the message names `kg init`); refuses a project whose `kg_format` is newer or whose artifacts it cannot read (R9). Exit 1 only when the artifact list cannot be read or hook generation fails (no `jq`), after the project itself was created |
 | `serve-standalone` | Start daemon + dashboard without MCP (standalone browsing mode) |
-| `setup` | Write default config + print MCP registration instructions |
+| `setup` | Write default config + print the `claude mcp add --scope user` command |
 | `doctor` | Check dependencies (Ollama, DB, Node, daemon, port); also the PR-flow launchers (`Launcher <runner>`, a missing one is a warning with its fix line), runners (`Runner <name>`), the F rules (F1-F4) and every setting whose layer is not the built-in default. It also reports each installed artifact as `ok` / `stale` / `modified` / `missing` (`Rule:`, `Hooks: N/N scripts installed`, `Skills: 8/8 installed`, `Hook registrations: ok, shared`) judged by content version against `installed.json`, plus `note:` lines (legacy nested skill copies, targets it does not manage); the hooks of both settings files are read |
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall` | Remove installed files, config, and MCP registration |
@@ -215,7 +221,7 @@ npx tsx scripts/goal-epic-test.ts
 
 ### Operating Mode
 
-The server requires a `.knowledge-graph/` directory (created by `kg init`). A background daemon owns the database. The MCP client is a thin proxy that forwards tool calls over HTTP. If no project is found (the start folder or a parent up to the first `.git`, see `discoverProject` below), the server exits with an error instructing the user to run `knowledge-graph init`.
+The server requires a `.knowledge-graph/` directory (created by `kg init`). A background daemon owns the database. The MCP client is a thin proxy that forwards tool calls over HTTP. If no project is found (the start folder or a parent up to the first `.git`, see `discoverProject` below), the server answers the MCP handshake with zero tools and one neutral line of instructions (`knowledge-graph: no KG project in <folder>; KG tools are off here.`; the `run kg init there to create one` hint goes to stderr only, so it never reaches the model) and stays up until the client closes stdin (`serveNoProject` in `src/client.ts`), because `install.sh` registers the server at user scope and Claude Code starts it in every repository.
 
 ```
 Claude Code ←stdio MCP→ client.ts ←HTTP JSON-RPC→ daemon.ts ←→ KuzuDB/SurrealDB
@@ -1057,6 +1063,8 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `rules/knowledge-graph.md` | The protocol rule "kg protocol v1": which KG call at which moment, which skill to load when; installed to `.claude/rules/` |
 | `scripts/artifacts-test.ts` | Installer tests: Part A pure helpers, Part B install, states, legacy cleanup, format refusal (source, temp folders, bash + jq) |
 | `scripts/team-onboarding-test.ts` | TR4 end to end: kg init / setup-hooks / setup-skills / doctor, a clone with no `kg` on PATH, `ARTIFACTS_HASH` (parts H, A, F, C, E1, B, E2; needs `npm run build`) |
+| `scripts/install-test.ts` | TR5 Part D: `install.sh` end to end (no jq, `curl \| bash` from a `file://` URL in a KG project, the local form, the update path, D4 hardening: rsync, normalised KG_HOME, foreign kg kept, failed-upgrade build, changed KG_REPO_URL); temp HOME/KG_HOME/KG_BIN_DIR, hermetic PATH, fake claude/brew/npm, four real builds in temp folders (minutes) |
+| `scripts/serve-noproject-test.ts` | TR5 Part G: `kg serve` with no project (one instructions line, zero tools, exit 0 on stdin end, `CLAUDE_PROJECT_DIR` start folder) and `kg setup`'s `claude mcp add` line (needs `npm run build`) |
 | `scripts/protocol-test.ts` | W0: the rule and `artifacts.json` (R), the 8 skills (S), the reader and `previous` (L), `kg prime` with and without the rule (P; needs `npm run build`) |
 | `scripts/remove-hooks.sh` | Removes KG enforcement hooks from `.claude/hooks/` |
 | `docs/architecture.md` | 4-layer architecture overview, data flows, config, limitations |

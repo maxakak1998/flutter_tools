@@ -737,8 +737,10 @@ Development (source of truth)
                                        + kg doctor hook count check
 
 install.sh
-  → copies scripts/ to ~/.knowledge-graph/scripts/
-  → builds TypeScript, creates symlinks
+  → checks jq (Homebrew installs it on macOS, else stops naming the command)
+  → copies scripts/ and skills/ to ~/.knowledge-graph/
+  → builds TypeScript in ~/.knowledge-graph/src, links kg
+  → registers the MCP server (claude mcp add --scope user), runs kg doctor in a KG project
 
 CLI (per project)
   kg setup-hooks                    ← runs ~/.knowledge-graph/scripts/setup-hooks.sh

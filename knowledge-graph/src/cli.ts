@@ -344,21 +344,13 @@ async function runSetup(parsed: ParsedArgs): Promise<void> {
   const dataDir = join(config.db.path, '..');
   mkdirSync(dataDir, { recursive: true });
 
-  // 3. Print instructions for project-level .mcp.json setup
+  // 3. Print the user-scope registration command (team-readiness spec 7.2)
   const cliPath = join(__dirname, 'cli.js');
-  const mcpConfig = {
-    mcpServers: {
-      'knowledge-graph': {
-        command: 'node',
-        args: [cliPath, 'serve'],
-      },
-    },
-  };
 
   console.log(`  DB path: ${config.db.path}`);
   console.log(`  Ollama: ${config.ollama.url} (model: ${config.ollama.model})`);
-  console.log(`\nTo enable MCP in Claude Code, add .mcp.json to your project root:`);
-  console.log(JSON.stringify(mcpConfig, null, 2));
+  console.log(`\nTo register the MCP server in Claude Code (user scope, once per machine; install.sh does it when claude is on PATH):`);
+  console.log(`  claude mcp add --scope user knowledge-graph -- node ${cliPath} serve`);
   console.log(`\nEdit ~/.knowledge-graph/knowledge.json to change settings.`);
   console.log('Restart Claude Code to pick up the new MCP server.');
 }
@@ -941,8 +933,11 @@ async function runServe(parsed: ParsedArgs): Promise<void> {
   const project = discoverProject(cliStartDir());
 
   if (!project) {
-    log('No .knowledge-graph/ found. Run `knowledge-graph init` first to initialize this project.');
-    process.exit(1);
+    // Spec 7.2 item 3 (TR-8): registered at user scope, the server starts in every repository; with no project it
+    // answers with zero tools and one line instead of exiting (Claude Code would show a bare "Connection closed").
+    const { serveNoProject } = await import('./client.js');
+    await serveNoProject(resolve(cliStartDir()));
+    return;
   }
 
   // Project mode — daemon + client

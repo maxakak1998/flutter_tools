@@ -56,7 +56,7 @@ Zod schemas in `client.ts` validate input before forwarding. The daemon dispatch
 | `setup-skills` | Install the 8 skills flat; remove a legacy nested copy that equals a shipped version |
 | `remove-skills` | Remove the KG skills |
 | `serve-standalone` | Start daemon + dashboard without MCP (standalone browsing mode) |
-| `setup` | Write default config + print MCP registration instructions |
+| `setup` | Write default config + print the `claude mcp add --scope user` command |
 | `doctor` | Check Node version, Ollama, model, DB path, daemon, port; each installed artifact as `ok` / `stale` / `modified` / `missing` (rule, hooks, skills, `Hook registrations`) with `note:` lines |
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall [--keep-data]` | Remove installed files, config, and MCP registration |
@@ -106,7 +106,8 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
 1. CLI parses args and resolves config:
    CLI flags → env vars → knowledge.json → hard defaults (highest priority first)
 2. discoverProject(cwd) → walk up to the nearest .knowledge-graph/config.json (stop after the first .git)
-   └─ If not found: log error, exit with "run kg init first"
+   └─ If not found: serveNoProject() — answer the MCP handshake with zero tools and one instructions line
+      ("knowledge-graph: no KG project in <folder>; KG tools are off here."; the kg init hint is stderr only), stay up until stdin ends (exit 0)
 3. ensureDaemon(project, config):
    ├─ Check daemon.port file → health check existing daemon (verifies `status === 'ok'` AND `project_id` matches current project)
    │   └─ `status === 'shutting_down'` → never adopted: wait (≤15s) for that pid to exit, then spawn

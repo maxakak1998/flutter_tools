@@ -2,22 +2,65 @@
 
 A semantic knowledge base for Claude Code, powered by vector embeddings and graph relationships. Replaces brute-force loading of markdown files with on-demand retrieval that returns only the knowledge Claude actually needs.
 
-## Quick Install
+## Install
+
+One command per machine. In a project whose KG is committed (its `.knowledge-graph/` config and the `.claude/`
+hooks, skills and protocol rule), nothing else is needed: they come with `git clone`.
 
 ```bash
-# From the source directory
-bash install.sh
-
-# Or with a custom install location
-KG_HOME=~/my-kg bash install.sh
+git clone --recurse-submodules <project>       # or, in an existing clone: git submodule update --init
+bash flutter_tools/knowledge-graph/install.sh  # in a project that carries the KG as a submodule
+# or, anywhere:
+curl -fsSL https://raw.githubusercontent.com/maxakak1998/flutter_tools/main/knowledge-graph/install.sh | bash
+claude                                         # started in the project root
 ```
 
-The install script will:
-1. Copy source to `~/.knowledge-graph/src/`
-2. Install npm dependencies and build
-3. Symlink `knowledge-graph` (alias: `kg`) to your PATH
-4. Pull the `bge-m3` Ollama model (if Ollama is installed)
-5. Write default config and print MCP registration instructions
+The installer:
+
+1. Checks Node.js >= 18, npm, `rsync` and `jq` (the KG hooks need `jq`; on macOS with Homebrew it installs it, otherwise it
+   stops and names the command to run; a missing `rsync` stops it the same way).
+2. Copies the source (without the package's `.mcp.json`) to `~/.knowledge-graph/src.new/` (the curl form clones into
+   `~/.knowledge-graph/repo/` first, following a changed `KG_REPO_URL`), runs `npm install` and the build there, and only
+   when the build succeeds swaps it in as `~/.knowledge-graph/src/` (a failed upgrade leaves the old install). It restarts this install's running KG daemons.
+3. Links `kg` and `knowledge-graph` into `/usr/local/bin`, or `~/.local/bin` when that is not writable (a file or link
+   there that is not a `dist/cli.js` link is kept, with a warning).
+4. Installs Ollama when missing (Homebrew, or the official script), starts it and pulls `bge-m3`.
+5. Writes `~/.knowledge-graph/knowledge.json` and registers the MCP server in Claude Code at user scope
+   (`claude mcp add --scope user knowledge-graph -- node ~/.knowledge-graph/src/dist/cli.js serve`), unless a server
+   named `knowledge-graph` is already registered; without `claude` on `PATH` it prints that command.
+6. Started inside a KG project, it ends with that project's `kg doctor` page.
+
+**Update:** run the same command again.
+
+**First session in a clone:** the KG imports the project's whole sync folder once (one embedding per chunk, so it
+needs Ollama); KG calls made meanwhile wait for it.
+
+**Without Ollama** (it failed to install, or is stopped): lists, keyword search, beads and session state work;
+storing new or changed text fails with `ollama_failed` until Ollama answers; pulled text changes wait and are listed
+by `kg sync status`.
+
+| Variable | Meaning |
+|----------|---------|
+| `KG_HOME` | Install folder (default `~/.knowledge-graph`) |
+| `KG_REPO_URL` | Repository the curl form clones (default `https://github.com/maxakak1998/flutter_tools.git`) |
+| `KG_BIN_DIR` | Folder for the `kg` links (default `/usr/local/bin` when writable, else `~/.local/bin`) |
+
+### Add a KG to a project (once, by the project's owner)
+
+```bash
+cd /path/to/project/root
+kg init     # creates .knowledge-graph/ and installs the protocol rule, the skills and the hooks under .claude/
+git add .claude .knowledge-graph && git commit -m "chore: add the knowledge graph"
+```
+
+After a KG update, `kg init` re-run in the project root refreshes the rule, skills and hooks; commit what it changed.
+Teammates only run the install command.
+
+### Remove
+
+`kg uninstall` removes the `kg` / `knowledge-graph` links, the installed source (`~/.knowledge-graph/src/`) and
+`~/.knowledge-graph/` with its config and database (`--keep-data` keeps the database and removes only the config); remove
+the MCP registration with `claude mcp remove --scope user knowledge-graph`.
 
 ## CLI Usage
 
@@ -25,12 +68,12 @@ The install script will:
 knowledge-graph                    # Show help text
 knowledge-graph serve              # Start MCP server (auto-detects project)
 knowledge-graph stop               # Stop the running daemon for the current project
-knowledge-graph init [--force]     # Initialize .knowledge-graph/ in current directory
+knowledge-graph init [--force] [--overwrite] # Create .knowledge-graph/ here, or catch the project's rule, skills and hooks up
 knowledge-graph serve-standalone   # Start daemon + dashboard (no MCP, standalone mode)
-knowledge-graph setup              # Write config + print MCP registration instructions
+knowledge-graph setup              # Write config + print the claude mcp add command
 knowledge-graph doctor             # Check dependencies (Ollama, DB, Node, daemon)
 knowledge-graph reset-db           # Delete the database (all chunks, edges, embeddings)
-knowledge-graph uninstall          # Remove installed files, config, and MCP registration
+knowledge-graph uninstall          # Remove installed files and config (see Remove)
 
 # Options
 knowledge-graph --db-path ~/my-data/kg              # Custom DB location
@@ -132,59 +175,8 @@ knowledge-graph/
 
 ## Prerequisites
 
-- **Node.js** >= 18
-- **Ollama** running locally (default: `http://localhost:11434`)
-- **bge-m3** model pulled in Ollama
-
-## Setup
-
-### 1. Install and build
-
-```bash
-cd knowledge-graph
-npm install
-npm run build
-```
-
-### 2. Pull the embedding model
-
-```bash
-ollama pull bge-m3
-```
-
-### 3. Initialize a project
-
-```bash
-cd /path/to/your/project
-knowledge-graph init
-```
-
-This creates a `.knowledge-graph/` directory in your project (like `.git/`).
-
-### 4. Register as MCP server
-
-Add to your project's `.mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "knowledge-graph": {
-      "command": "node",
-      "args": ["/path/to/knowledge-graph/dist/cli.js", "serve"]
-    }
-  }
-}
-```
-
-Or run `knowledge-graph setup` to see the exact config for your installation.
-
-### 5. Start Ollama
-
-```bash
-ollama serve
-```
-
-The MCP server starts automatically when Claude Code connects.
+Node.js >= 18 with npm, git, rsync, and curl for the curl form. The installer provides `jq` (macOS with Homebrew) and
+Ollama with the `bge-m3` model. See [Install](#install).
 
 ## Tool Reference
 
@@ -336,7 +328,7 @@ CLI flags and env vars override the config file:
 | Stale results after update | `knowledge_evolve` re-embeds and relinks; old version archived with SUPERSEDES edge |
 | Duplicate content detected | Content is semantically deduplicated (cosine similarity >= 0.88); near-identical content returns existing chunk ID with `duplicate_of` and `similarity` fields |
 | Dashboard won't start | Dashboard shares the daemon's auto-assigned port — check `knowledge-graph doctor` |
-| `No .knowledge-graph/ found` | Run `knowledge-graph init` in your project directory first |
+| The knowledge-graph MCP server lists no tools | The session started in a folder with no KG project (the server's instructions say so): start `claude` in the project root, or run `kg init` there |
 
 ## Further Reading
 

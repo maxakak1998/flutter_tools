@@ -425,9 +425,12 @@ shipped file once the skill is installed flat. A differing copy (upcoz-mobile: `
    scope; upcoz-mobile ignores `.mcp.json`). Otherwise print the command, as today. Because the
    registration then starts in every repository, `kg serve` without a project (by section 4's rule) no
    longer exits 1 (`runServe`, 2.1): it answers the MCP handshake with no tools and one line of server
-   instructions, "knowledge-graph: no KG project in <folder>; run kg init there to create one".
+   instructions, "knowledge-graph: no KG project in <folder>; KG tools are off here." (the kg init hint goes to stderr only:
+   the instructions enter the model's context in every repository, and must not invite an agent to init an unrelated one).
 4. **Ends with `kg doctor`** when it was started inside a KG project (by section 4's rule), so the teammate
    sees one page that says what is left.
+
+**Amended by the sub-project 5 plan (docs/superpowers/plans/2026-12-09-team-readiness-tr5.md).** (Decision 2) The remote form clones `KG_REPO_URL` into `$KG_HOME/repo` and copies its package folder to `$KG_HOME/src`, where the local form copies too; the build always runs in `$KG_HOME/src`, not `$KG_HOME/src/knowledge-graph`. (Decision 3) The registration is `claude mcp add --scope user knowledge-graph -- node <KG_HOME>/src/dist/cli.js serve`, not `-- kg serve`, so it does not depend on where `kg` was linked. (Decisions 4 and 5) `install.sh` gains `KG_BIN_DIR` and `KG_INSTALL_SKIP_OLLAMA`, and its daemon restart is scoped to `$KG_HOME/src/dist/daemon.js`. (Decision 1) Parts D and G of 8.3 live in their own files, `scripts/install-test.ts` and `scripts/serve-noproject-test.ts`.
 
 The teammate's whole procedure, written into the README by sub-project 5:
 

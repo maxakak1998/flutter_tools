@@ -5,6 +5,7 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { makeRpcRequest } from './rpc.js';
 import { log, DAEMON_SHUTTING_DOWN_MESSAGE, DAEMON_STARTUP_TIMEOUT_MESSAGE } from './types.js';
@@ -1126,4 +1127,28 @@ export async function clientMain(
   process.on('SIGHUP', disconnectAndExit);
   process.stdin.on('end', disconnectAndExit);
   process.stdin.on('close', disconnectAndExit);
+}
+
+/** The stderr line of `kg serve` when no project is found (spec 7.2 item 3, TR-8): the person's terminal, so it names the fix. */
+export function noProjectLine(folder: string): string {
+  return `knowledge-graph: no KG project in ${folder}; run kg init there to create one`;
+}
+
+/** The MCP instructions in the same case: they enter the model's context in every non-KG repository, so no kg init invitation. */
+export function noProjectInstructions(folder: string): string {
+  return `knowledge-graph: no KG project in ${folder}; KG tools are off here.`;
+}
+
+/**
+ * `kg serve` in a folder with no KG project. install.sh registers the server at user scope, so Claude Code starts it in
+ * every repository; instead of exiting (a bare "Connection closed") it answers the MCP handshake with zero tools and the
+ * neutral instructions line, and lives until the client closes stdin. No daemon, no files.
+ * McpServer answers tools/list only once a tool is registered, so the tools capability and an empty list are set here.
+ */
+export async function serveNoProject(folder: string): Promise<void> {
+  log(noProjectLine(folder));
+  const server = new McpServer({ name: 'knowledge-graph', version: getRuntimeVersion() }, { capabilities: { tools: {} }, instructions: noProjectInstructions(folder) });
+  server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [] }));
+  process.stdin.on('end', () => process.exit(0));
+  await server.connect(new StdioServerTransport());
 }
