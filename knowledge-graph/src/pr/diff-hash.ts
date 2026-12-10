@@ -85,9 +85,13 @@ export function diffHash(root: string, remote: string, target: string, opts: { b
   return { hash, short: shortHash(hash), empty: text.length === 0, range };
 }
 
-/** Spec 9.2 step 1: tracked changes or untracked non-ignored files outside the KG data paths. */
+/** Files the KG itself rewrites while it runs (kg_format raise, artifact versions); never a reason for a dirty tree. */
+export const KG_OWNED_FILES = ['.knowledge-graph/config.json', '.knowledge-graph/installed.json'];
+
+/** Spec 9.2 step 1: tracked changes or untracked non-ignored files outside the KG data paths and the KG-owned files. */
 export function isDirty(root: string): boolean {
-  return gitOk(root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ...KG_DATA_EXCLUDES]).trim().length > 0;
+  const owned = KG_OWNED_FILES.map(p => `:(exclude)${p}`);
+  return gitOk(root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ...KG_DATA_EXCLUDES, ...owned]).trim().length > 0;
 }
 
 /** Paths changed between base and head, relative to the project root, KG data paths left out. */

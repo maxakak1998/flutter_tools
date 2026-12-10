@@ -112,7 +112,7 @@ export async function readBeadFromDaemon(project: BeadProject, ref: string, sess
 /** issue_approve through a healthy daemon (spec 8.4); throws when there is none or the daemon refuses. */
 export async function approveBead(project: BeadProject, o: { ref: string; by: string; expectedVersion: number; expectedContentSha256?: string; sessionId: string }): Promise<BeadApproval> {
   const url = await healthyDaemonUrl(project);
-  if (!url) throw new Error('no running daemon for this project (kg pr approve never starts one) | fix: open a Claude Code session in this project, then run the command again');
+  if (!url) throw new Error('no running daemon for this project (kg pr approve never starts one) | fix: open a Claude Code session in this project, or start one with `kg serve-standalone` in another terminal, then run the command again');
   const res = await fetch(`${url}/rpc`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_approve', params: { issue_ref: o.ref, by: o.by, expected_version: o.expectedVersion, expected_content_sha256: o.expectedContentSha256, client_session_id: o.sessionId }, id: 1 }),
