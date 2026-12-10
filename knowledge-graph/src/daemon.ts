@@ -425,6 +425,9 @@ async function daemonMain(): Promise<void> {
   function startIdleTimer() {
     resetIdleTimer();
     idleTimer = setTimeout(async () => {
+      // TR6 P1: never idle out during the startup import (a fresh clone's first import takes minutes).
+      // The import's finally block restarts the timer, so the normal rule applies once it is done.
+      if (startupImportState !== 'done') return;
       log(`Daemon: idle for ${idleTimeoutMs / 1000}s with no clients, shutting down`);
       await shutdown();
     }, idleTimeoutMs);
@@ -1386,6 +1389,7 @@ async function daemonMain(): Promise<void> {
       await retryDeferredIfDue('startup');
     } finally {
       startupImportState = 'done';
+      if (activeClientCount() <= 0) startIdleTimer();
       // The first knowledge_* RPC would otherwise re-scan ~3000 files right away.
       lastSyncCheckMs = Date.now();
     }

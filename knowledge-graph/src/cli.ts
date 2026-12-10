@@ -105,6 +105,7 @@ interface ParsedArgs {
   category?: string;
   lifecycle?: string;
   session?: string;
+  limit?: number;
   overwrite?: boolean;
   local?: boolean;
 }
@@ -128,6 +129,7 @@ function parseArgs(): ParsedArgs {
   let category: string | undefined;
   let lifecycle: string | undefined;
   let session: string | undefined;
+  let limit: number | undefined;
 
   for (let i = 0; i < rawArgs.length; i++) {
     const arg = rawArgs[i];
@@ -156,6 +158,11 @@ function parseArgs(): ParsedArgs {
       case '--session':
         session = rawArgs[++i];
         break;
+      case '--limit': {
+        const n = parseInt(rawArgs[++i] ?? '', 10);
+        if (!isNaN(n) && n > 0) limit = n;
+        break;
+      }
       case '--keep-data':
         keepData = true;
         break;
@@ -203,7 +210,7 @@ function parseArgs(): ParsedArgs {
     }
   }
 
-  return { command, port, storageBackend, dbPath, ollamaUrl, ollamaModel, keepData, force, dryRun, help, version, positionalArgs, domain, category, lifecycle, session, overwrite, local };
+  return { command, port, storageBackend, dbPath, ollamaUrl, ollamaModel, keepData, force, dryRun, help, version, positionalArgs, domain, category, lifecycle, session, limit, overwrite, local };
 }
 
 // ============================================================
@@ -230,7 +237,7 @@ COMMANDS
   setup-skills       Install the KG skills at .claude/skills/<name>/SKILL.md
   remove-skills      Remove KG skills from current project
   doctor             Check dependencies (Ollama, DB, Node, daemon)
-  list               List knowledge chunks (--domain, --category, --lifecycle)
+  list               List knowledge chunks (--domain, --category, --lifecycle, --limit N; default 50, prints the total when cut)
   query <topic>      Search knowledge by topic (--domain)
   sync status        Show sync state (chunks/edges tracked, last export/import)
   sync export        Full export to sync/ (--dry-run to preview)
@@ -2678,7 +2685,8 @@ async function runList(parsed: ParsedArgs): Promise<void> {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'knowledge_list',
-        params: { filters, limit: 50, client_session_id: clientSession },
+        // Ask for everything and cut here: the daemon's `total` counts the rows after its own limit.
+        params: { filters, limit: 100000, client_session_id: clientSession },
         id: 1,
       }),
       signal: AbortSignal.timeout(5000),
@@ -2693,11 +2701,13 @@ async function runList(parsed: ParsedArgs): Promise<void> {
 
     writeMarker('kg-consulted');
 
-    const chunks = body.result?.chunks ?? [];
-    if (chunks.length === 0) {
+    const allChunks = body.result?.chunks ?? [];
+    if (allChunks.length === 0) {
       console.log('No chunks found.');
       return;
     }
+    const shown = parsed.limit ?? 50;
+    const chunks = allChunks.slice(0, shown);
 
     // Print table header
     const dim = '\x1b[2m';
@@ -2716,7 +2726,11 @@ async function runList(parsed: ParsedArgs): Promise<void> {
       console.log(`${dim}${id.padEnd(10)}${reset} ${domain} ${category} ${lifecycle} ${conf} ${summary}`);
     }
 
-    console.log(`\n${dim}${chunks.length} chunk(s)${reset}\n`);
+    console.log(`\n${dim}${chunks.length} chunk(s)${reset}`);
+    if (allChunks.length > chunks.length) {
+      console.log(`${dim}showing ${chunks.length} of ${allChunks.length}; --limit N to see more${reset}`);
+    }
+    console.log('');
   } catch (e) {
     writeMarker('kg-consult-failed');
     console.error(`Failed to connect to daemon: ${e instanceof Error ? e.message : String(e)}`);

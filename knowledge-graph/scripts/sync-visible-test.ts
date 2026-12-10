@@ -78,6 +78,16 @@ async function partA(): Promise<void> {
     status.refreshStatus(sync, { importFailed: 'again' });
     assert(!readdirSync(sync).some((f) => f.endsWith('.tmp')), 'no temp file left behind (atomic write)');
     assert(status.readStatus(sync).import_failed === 'again', 'the atomic write is readable');
+
+    // TR6 P5: git_conflict is judged when read: a listed file with no markers left drops out at once.
+    mkdirSync(join(sync, 'chunks'), { recursive: true });
+    const cf = join(sync, 'chunks', 'conf-1.json');
+    writeFileSync(cf, '<<<<<<< HEAD\n{"a":1}\n=======\n{"a":2}\n>>>>>>> theirs\n');
+    status.refreshStatus(sync, { gitConflictAdd: ['chunks/conf-1.json'] });
+    assert(status.readStatus(sync).git_conflict.join(',') === 'chunks/conf-1.json', 'P5: a file with markers is listed');
+    writeFileSync(cf, '{"a":2}\n');   // the person resolved the markers; no import has run
+    assert(status.readStatus(sync).git_conflict.length === 0, 'P5: after the markers are resolved readStatus drops the file without an import');
+    assert(!status.formatStatusLines(status.readStatus(sync)).some((l) => l.startsWith('Git conflict markers')), 'P5: kg sync status prints no git conflict line');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

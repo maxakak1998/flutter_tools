@@ -27,11 +27,20 @@ function empty(): SyncStatus {
   return { updated_at: '', export_failed: [], git_conflict: [], import_deferred: [], export_refused: null, import_failed: null };
 }
 
+function hasConflictMarkers(syncDir: string, rel: string): boolean {
+  const p = join(syncDir, rel);
+  if (!existsSync(p)) return false;
+  try { return /^<{7}( |$)/m.test(readFileSync(p, 'utf-8')); } catch { return true; }
+}
+
 export function readStatus(syncDir: string): SyncStatus {
   const p = join(syncDir, STATUS_FILE);
   if (!existsSync(p)) return empty();
   try {
-    return { ...empty(), ...(JSON.parse(readFileSync(p, 'utf-8')) as Partial<SyncStatus>) };
+    const s = { ...empty(), ...(JSON.parse(readFileSync(p, 'utf-8')) as Partial<SyncStatus>) };
+    // TR6 P5: judged on read, so a conflict a person resolved stops showing without waiting for an import.
+    s.git_conflict = s.git_conflict.filter((rel) => hasConflictMarkers(syncDir, rel));
+    return s;
   } catch {
     return empty();
   }
