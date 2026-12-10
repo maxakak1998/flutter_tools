@@ -89,14 +89,15 @@ The `store` handler emits warnings when content exceeds category-specific size t
 | `TRANSITIONS_TO` | `description STRING, auto_created STRING` | Source transitions to target |
 | `GOVERNED_BY` | `description STRING, auto_created STRING` | Source is governed by target |
 
-### SessionState Node Table (14 columns)
+### SessionState Node Table (15 columns)
 
 A separate node table for **volatile working memory** (session context, plans, tasks, compaction events). It holds NO embedding and has NO vector index — updates use cheap in-place `SET` (KuzuDB) / direct `UPDATE` (SurrealDB) instead of the delete+recreate workaround `Chunk` needs. It is local-only and is never included in the sync/export path.
 
 | Column | Type | Description |
 |--------|------|-------------|
 | `id` | STRING (PK) | UUID |
-| `session_id` | STRING (DEFAULT '') | Client-minted per-process session id |
+| `session_id` | STRING (DEFAULT '') | Owner key. `active_context` rows: the ACTOR (root, a pane teammate's own id, or `<root>/<agent_id>`, F3); tasks/plans/events: the root session |
+| `root_id` | STRING (DEFAULT '') | F3: the root session that owns the row (readers use `root_id \|\| session_id`). Added by a guarded `ALTER TABLE ... ADD` (Kuzu) / `DEFINE FIELD IF NOT EXISTS` (Surreal), so older databases migrate on open; local, never synced |
 | `project_id` | STRING (DEFAULT '') | Owning project |
 | `artifact_type` | STRING | `active_context`, `task`, `event`, or `plan` |
 | `status` | STRING (DEFAULT '') | Artifact-specific status (e.g. task: pending/in_progress/blocked/done/deferred; plan: active/superseded) |
@@ -301,7 +302,7 @@ await db.use({ namespace: 'knowledge', database: 'graph' });
 
 SCHEMAFULL `chunk` table with all 24 fields. Array fields use typed sub-fields (e.g., `keywords.*` TYPE string). Embedding field is `array<float>` with HNSW vector index (1024 dims, COSINE distance).
 
-A second SCHEMAFULL `session_state` table mirrors the KuzuDB SessionState table (14 fields, no embedding, no vector index) — see [SessionState Node Table](#sessionstate-node-table-14-columns). Defined idempotently via `DEFINE TABLE/FIELD ... IF NOT EXISTS`; updates use direct `UPDATE`.
+A second SCHEMAFULL `session_state` table mirrors the KuzuDB SessionState table (15 fields, no embedding, no vector index) — see [SessionState Node Table](#sessionstate-node-table-15-columns). Defined idempotently via `DEFINE TABLE/FIELD ... IF NOT EXISTS`; updates use direct `UPDATE`.
 
 ### Key Differences from KuzuDB
 

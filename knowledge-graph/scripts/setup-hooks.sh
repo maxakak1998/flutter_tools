@@ -1167,6 +1167,30 @@ touch "$MARKER_DIR/kg-state-used-${KEY}"
 exit 0
 HOOKEOF
 
+# --------------------------------------------------------------------------
+# Hook 19b: kg-tag-actor.sh — F3 (C2), PreToolUse on the actor-keyed KG tools.
+# Anchor and focus trail are kept per ACTOR. An MCP tool cannot see who called it (a subagent shares the
+# lead's MCP process), but a hook can: it adds the subagent's agent_id to the tool input through
+# hookSpecificOutput.updatedInput. No permissionDecision is printed, so the call still goes through the normal
+# permission evaluation (a permissionDecision of "allow" would auto-approve every KG call). A forged agent_id
+# in the input of a caller with none (the lead) is stripped. Always exit 0, silent on any failure.
+# --------------------------------------------------------------------------
+cat > "$HOOKS_DIR/kg-tag-actor.sh" <<'HOOKEOF'
+#!/bin/bash
+# Actor tag (PreToolUse, actor-keyed KG tools) — exit 0, non-blocking.
+INPUT=$(cat)
+command -v jq >/dev/null 2>&1 || exit 0
+AID=$(echo "$INPUT" | jq -r '.agent_id // ""' 2>/dev/null)
+if [ -n "$AID" ]; then
+  echo "$INPUT" | jq -c --arg a "$AID" \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", updatedInput: ((.tool_input // {}) + {agent_id: $a})}}' 2>/dev/null
+elif [ "$(echo "$INPUT" | jq -r 'if (.tool_input | type) == "object" and (.tool_input | has("agent_id")) then "forged" else "" end' 2>/dev/null)" = "forged" ]; then
+  echo "$INPUT" | jq -c \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", updatedInput: (.tool_input | del(.agent_id))}}' 2>/dev/null
+fi
+exit 0
+HOOKEOF
+
 # ============================================================================
 # Part 1.5: Clean up legacy hooks
 # ============================================================================
@@ -1353,6 +1377,9 @@ add_hook "PreToolUse" "mcp__knowledge-graph__knowledge_promote" ".claude/hooks/k
 add_hook "PreToolUse" "mcp__knowledge-graph__knowledge_evolve" ".claude/hooks/kg-source-category-check.sh"
 add_hook "PreToolUse" "mcp__knowledge-graph__knowledge_validate" ".claude/hooks/kg-require-validate-evidence.sh"
 
+# --- F3 (C2): tag a subagent's call with its agent_id (anchor and focus trail are kept per actor) ---
+add_hook "PreToolUse" "mcp__knowledge-graph__(state_set_context|state_get_context|state_checkpoint|knowledge_store|life_store|decision_record|issue_close|issue_related|state_projection)" ".claude/hooks/kg-tag-actor.sh"
+
 # --- PR-flow gate before a Bash command that opens or readies a change, or pushes one handed over as ready ---
 add_hook "PreToolUse" "Bash" ".claude/hooks/kg-pr-gate.sh"
 
@@ -1498,7 +1525,8 @@ echo "$SETTINGS" | jq '.' > "$SETTINGS_FILE"
 info "Hooks installed to $HOOKS_DIR"
 info "Settings merged into $SETTINGS_FILE"
 echo ""
-echo "Hooks installed (25 scripts + kg prime + kg context, 10 events):"
+echo "Hooks installed (26 scripts + kg prime + kg context, 10 events):"
+echo "  [PreToolUse]          kg-tag-actor.sh (actor-keyed KG tools: adds a subagent's agent_id via updatedInput, no permissionDecision; strips a forged one)"
 echo "  [PostToolUse]         kg-nudge-plan-capture.sh (ExitPlanMode → ready capture calls, additionalContext)"
 echo "  [PostToolUse]         kg-mark-state-used.sh (state_*/decision → suppress Stop checkpoint nudge)"
 echo "  [SubagentStop]        kg-nudge-subagent-learning.sh (to the subagent once; also PostToolUse Agent/Task to the lead when completed)"

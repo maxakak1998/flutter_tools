@@ -289,9 +289,8 @@ export function goalSetCallLine(ref: string, title?: string): string {
  */
 export function goalMismatchLine(goalRef: string, anchorRef: string, where: 'anchor' | 'prime' = 'anchor'): string {
   if (where === 'prime') {
-    return `The goal belongs to bead ${goalRef}, but this session is anchored on ${anchorRef} ` +
-      `(a subagent or teammate may have moved the shared anchor): state_set_context {current_issue: "${goalRef}"} ` +
-      `to restore it, goal_clear, or goal_set for ${anchorRef}.`;
+    return `The goal belongs to bead ${goalRef}, but this session is anchored on ${anchorRef}: ` +
+      `state_set_context {current_issue: "${goalRef}"} to restore it, goal_clear, or goal_set for ${anchorRef}.`;
   }
   return `The goal belongs to bead ${goalRef}, you anchored ${anchorRef}: goal_clear, or goal_set for ${anchorRef}.`;
 }

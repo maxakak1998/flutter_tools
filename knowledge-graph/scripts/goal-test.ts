@@ -497,6 +497,10 @@ function partW(): void {
   assert(r.out.trim() === '' && readGoal(kgDir, 'A2')?.goal === 'goal of x', 'WT-1: a subagent anchor prints nothing and changes no goal');
   r = onAnchor({ session_id: 'A3', agent_id: 'agent-5', tool_input: { focus: 'f', current_issue: 'kgt-a1' }, tool_response: envelope(true, {}) });
   assert(r.out.trim() === '', 'WT-1: a subagent anchor without a goal gets no goal_set line either');
+  // F3 (C2): the kg-tag-actor.sh hook also puts agent_id into tool_input (updatedInput); the anchor of such a call still touches no goal
+  r = onAnchor({ session_id: 'A2', agent_id: 'agent-5', tool_input: { focus: 'f', current_issue: 'kgt-a1', agent_id: 'agent-5' }, tool_response: envelope(true, {}) });
+  assert(r.out.trim() === '' && readGoal(kgDir, 'A2')?.goal === 'goal of x', 'F3: a subagent anchor with the tagged tool_input changes no goal and prints no mismatch');
+  assert(!goalMismatchLine('kgt-x', 'kgt-y', 'prime').includes('may have moved'), 'F3: the prime mismatch line no longer blames a shared anchor');
 
   // ---- HIGH-1: a teammate's /clear successor is still a teammate; the lead's successor is the lead ----
   const sockEnv = (n: number) => ({ CLAUDE_CODE_MESSAGING_SOCKET: `/tmp/cc-socks/${n}.sock`, TMUX_PANE: '' });

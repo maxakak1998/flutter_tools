@@ -190,6 +190,22 @@ export function resolveRoot(id: string, dir = sessionsDir()): string {
   return resolveRootDetailed(id, dir).root;
 }
 
+/**
+ * F3 (C2): the key a session's anchor and focus trail are written under, before any `/agent_id`
+ * suffix. A pane teammate (dictionary `parent_id` set) is its own actor; the lead and its /clear
+ * chain (`continues_id` only) share the root, so a /clear keeps the anchor. Fails open to the root.
+ */
+export function actorBase(id: string, dir = sessionsDir()): string {
+  try {
+    const own = sanitizeSessionId(id);
+    const parent = readSession(own, dir)?.parent_id;
+    if (typeof parent === 'string' && parent) return own;
+  } catch {
+    /* fall through to the root */
+  }
+  return resolveRoot(id, dir);
+}
+
 /** All sessions, newest `last_seen` (else `started_at`) first. Unreadable files skipped. */
 export function listSessions(dir = sessionsDir()): SessionRecord[] {
   let files: string[];

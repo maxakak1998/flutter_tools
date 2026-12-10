@@ -111,7 +111,7 @@ async function partB(): Promise<void> {
     // kg_format
     const cfg = join(dir, 'config.json');
     writeFileSync(cfg, JSON.stringify({ version: 2, project_id: 'p', project_name: 'p' }, null, 2) + '\n');
-    assert(KG_FORMAT === 3 && kgf.readProjectFormat(cfg) === 0, 'KG_FORMAT is 3; a config without kg_format reads as 0');
+    assert(KG_FORMAT === 4 && kgf.readProjectFormat(cfg) === 0, 'KG_FORMAT is 4; a config without kg_format reads as 0');
     assert(kgf.readProjectFormat(join(dir, 'missing.json')) === 0, 'a missing config reads as 0');
     assert(kgf.raiseProjectFormat(cfg, 1) === true && JSON.parse(readFileSync(cfg, 'utf-8')).kg_format === 1 && JSON.parse(readFileSync(cfg, 'utf-8')).project_id === 'p', 'raiseProjectFormat writes kg_format and keeps the other keys');
     const m0 = statSync(cfg).mtimeMs;

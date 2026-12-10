@@ -260,6 +260,9 @@ export class KuzuStorage implements IStorage {
         PRIMARY KEY (id)
       )
     `);
+    // F3 (C2): rows are keyed by ACTOR in session_id; root_id keeps the owning root session.
+    // Migration for tables created before F3 (also runs on a fresh table: "already has property" is ignored).
+    await this.run("ALTER TABLE SessionState ADD root_id STRING DEFAULT ''");
 
     // Attachment node table — content-addressed bytes index for image evidence.
     // NO embedding, NO vector index (mirrors SessionState). Keyed by sha256.
@@ -1145,11 +1148,13 @@ export class KuzuStorage implements IStorage {
         active: $active,
         created_at: $created_at,
         updated_at: $updated_at,
-        last_touched_at: $last_touched_at
+        last_touched_at: $last_touched_at,
+        root_id: $root_id
       })`,
       {
         id: row.id,
         session_id: row.session_id ?? '',
+        root_id: row.root_id ?? '',
         project_id: row.project_id ?? '',
         artifact_type: row.artifact_type,
         status: row.status ?? '',
@@ -1283,6 +1288,7 @@ export class KuzuStorage implements IStorage {
     return {
       id: (row['s.id'] ?? '') as string,
       session_id: (row['s.session_id'] ?? '') as string,
+      root_id: (row['s.root_id'] ?? '') as string,
       project_id: (row['s.project_id'] ?? '') as string,
       artifact_type: (row['s.artifact_type'] ?? '') as string,
       status: (row['s.status'] ?? '') as string,

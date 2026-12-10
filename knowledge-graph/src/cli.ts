@@ -39,7 +39,7 @@ import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { primeBlock } from './pr/status.js';
-import { currentIssueFromRows, type StateGetContextResult } from './tools/state-context.js';
+import { currentIssueMarker, type StateGetContextResult } from './tools/state-context.js';
 import {
   readGoal,
   writeGoal,
@@ -71,6 +71,7 @@ import {
   readSession,
   listSessions,
   resolveRoot,
+  actorBase,
   resolveRootDetailed,
   repairSessions,
   swapProcPointer,
@@ -1615,19 +1616,28 @@ async function fetchDaemonCurrentIssue(project: ProjectInfo, sessionId: string):
     if (!existsSync(project.daemonPortFile)) return null;
     const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
     if (!(port > 0)) return null;
-    const rpcRes = await fetch(`http://127.0.0.1:${port}/rpc`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        method: 'state_get_context',
-        params: { session_id: rootOf(sessionId), limit: 200, client_session_id: sessionId },
-        id: 1,
-      }),
-      signal: AbortSignal.timeout(3000),
-    });
-    const body = await rpcRes.json() as { result?: StateGetContextResult };
-    return body.result ? currentIssueFromRows(body.result.trail) : null;
+    const marker = async (key: string): Promise<string | null | undefined> => {
+      const rpcRes = await fetch(`http://127.0.0.1:${port}/rpc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'state_get_context',
+          params: { session_id: key, limit: 200, client_session_id: sessionId },
+          id: 1,
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+      const body = await rpcRes.json() as { result?: StateGetContextResult };
+      return body.result ? currentIssueMarker(body.result.trail) : undefined;
+    };
+    // F3 (C2): the session's own actor first (a teammate is its own actor, the lead and its /clear
+    // chain share the root); only without any marker of its own, the root's.
+    const root = rootOf(sessionId);
+    const base = actorBaseOf(sessionId);
+    const own = await marker(base);
+    if (own !== undefined) return own;
+    return base !== root ? ((await marker(root)) ?? null) : null;
   } catch {
     return null;
   }
@@ -2203,6 +2213,15 @@ function rootOf(sessionId: string): string {
     return resolveRoot(sessionId);
   } catch {
     return sessionId;
+  }
+}
+
+/** F3: the actor key (before any /agent_id) a session's anchor lives under. Fail-open: the root. */
+function actorBaseOf(sessionId: string): string {
+  try {
+    return actorBase(sessionId);
+  } catch {
+    return rootOf(sessionId);
   }
 }
 

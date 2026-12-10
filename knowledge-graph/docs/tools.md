@@ -328,6 +328,8 @@ Append a working-context entry (append-only trail). Call when starting or pivoti
 
 **Returns**: `{ id, session_id, focus, next_step, refs, created_at }`. Opportunistically triggers `state_compact` when the session runs far over the keep-recent window.
 
+**Per actor (F3)**: the row is written under the caller's *actor* (`session_id` in the result): the root for the lead, the teammate's own id for a pane teammate, `<root>/<agent_id>` for a subagent. A subagent's anchor (`current_issue`) therefore never moves the lead's. `agent_id` is set by the `kg-tag-actor.sh` PreToolUse hook; never pass it yourself. The same applies to `state_get_context`, `state_checkpoint`, `knowledge_store`, `life_store`, `decision_record`, `issue_close`, `issue_related` and `state_projection`.
+
 ### state_get_context
 
 Read back the current working context (own session by default).
@@ -338,7 +340,7 @@ Read back the current working context (own session by default).
 | `limit` | number | no | Max trail entries (default 10) |
 | `since` | string | no | ISO timestamp — only entries at/after this time |
 
-**Returns**: `{ session_id, latest, trail[], total }`. `session_id` is `null` when spanning all sessions; `latest` is the newest entry or `null`.
+**Returns**: `{ session_id, latest, trail[], total }`. `session_id` is `null` when spanning all sessions; `latest` is the newest entry or `null`. By default it reads the caller's *actor* trail (see `state_set_context`), falling back to the root's trail when the actor has none.
 
 ### state_save_plan
 
@@ -424,7 +426,7 @@ Merged cross-session focus/task board across all live sessions of the project.
 |-------|------|----------|-------------|
 | `project_id` | string | no | Project to view (defaults to current) |
 
-**Returns**: `{ project_id, sessions[], edited_files[], open_tasks[], generated_at, markdown }`. `sessions[]` is each session's latest focus; `edited_files` is the union of active-context refs; `open_tasks` is the combined non-done task board.
+**Returns**: `{ project_id, sessions[], edited_files[], open_tasks[], generated_at, markdown }`. `sessions[]` is one entry per *actor* (F4: `session_id` = actor key, `root_id`, `kind` lead|teammate|subagent, `anchor` = that actor's own current issue, plus its latest focus), sorted by root with the lead first; the markdown groups them in a `### <root8>` block per root (at most 5 subagents each, the JSON keeps all); `edited_files` is the union of active-context refs (anchor markers excluded); `open_tasks` is the combined non-done task board.
 
 ### state_prune
 

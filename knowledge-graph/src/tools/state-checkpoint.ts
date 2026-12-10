@@ -194,15 +194,24 @@ export async function handleStateCheckpoint(
   storage: IStorage,
   sessionId: string,
   projectId: string,
+  contextSessionId: string = sessionId,
 ): Promise<StateCheckpointResult> {
-  // active_context — prefer this session's rows; fall back to project-wide if the
-  // session has written nothing yet (fresh session mid-flight).
+  // active_context — prefer this ACTOR's rows (F3: context trails are per actor; tasks and plans stay
+  // root-keyed); fall back to the root's, then project-wide, if the actor has written nothing yet.
   let contextRows = await storage.listSessionState({
     project_id: projectId,
     artifact_type: CONTEXT_ARTIFACT,
     active: true, // compacted/evicted rows excluded from the live stream
-    ...(sessionId ? { session_id: sessionId } : {}),
+    ...(contextSessionId ? { session_id: contextSessionId } : {}),
   });
+  if (contextRows.length === 0 && sessionId && contextSessionId !== sessionId) {
+    contextRows = await storage.listSessionState({
+      project_id: projectId,
+      artifact_type: CONTEXT_ARTIFACT,
+      active: true,
+      session_id: sessionId,
+    });
+  }
   if (contextRows.length === 0 && sessionId) {
     contextRows = await storage.listSessionState({
       project_id: projectId,

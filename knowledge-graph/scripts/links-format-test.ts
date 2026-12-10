@@ -16,6 +16,7 @@ import { fileURLToPath } from 'url';
 import { refsPrimeLine, formatRelatedText, filesPrimeLine, fullListPrimeLine } from '../src/links/format.js';
 import type { RelatedResult } from '../src/links/related.js';
 import { currentIssueFromRows } from '../src/tools/state-context.js';
+import { writeSession } from '../src/session-store.js';
 import { ensureDaemon } from '../dist/daemon-manager.js';
 import { loadConfig } from '../dist/config.js';
 import { rpcCall } from '../dist/client.js';
@@ -124,6 +125,7 @@ async function partB(): Promise<void> {
   }, null, 2));
   bead('kgt-abc1234', 'open');
   bead('kgt-cls1234', 'closed');
+  bead('kgt-tm11234', 'open');
   const fake = await startFakeOllama();
   // Never touch the real ~/.knowledge-graph/sessions/ (the forked daemon inherits this env).
   process.env.KG_SESSIONS_DIR = join(project.projectDir, '.sessions');
@@ -143,6 +145,17 @@ async function partB(): Promise<void> {
     assert(!prime(project.projectDir, 'S3').includes('Commits on this branch end with:'), 'WT-10: no Refs line when the anchored bead is closed');
     await rpcCall(url, 'state_set_context', { client_session_id: 'S4', session_id: 'S4', focus: 'deleted one', current_issue: 'kgt-del1234' });
     assert(!prime(project.projectDir, 'S4').includes('Commits on this branch end with:'), 'WT-10: no Refs line when the anchored bead is deleted (absent from the sync folder)');
+    // F3 (C2): a pane teammate (dictionary parent_id) anchors under its own id; its prime Refs line follows its own anchor,
+    // else the lead's.
+    writeSession({ id: 'S1' });
+    writeSession({ id: 'TM1', parent_id: 'S1' });
+    writeSession({ id: 'TM2', parent_id: 'S1' });
+    await rpcCall(url, 'state_set_context', { client_session_id: 'TM1', session_id: 'S1', root_session_id: 'S1', actor_id: 'TM1', focus: 'teammate', current_issue: 'kgt-tm11234' });
+    const tm1 = prime(project.projectDir, 'TM1');
+    assert(tm1.includes('Commits on this branch end with: Refs: kgt-tm11234') && !tm1.includes('Refs: kgt-abc1234'), "F3: a teammate's prime Refs line uses its own anchor", tm1.slice(-400));
+    const tm2 = prime(project.projectDir, 'TM2');
+    assert(tm2.includes('Commits on this branch end with: Refs: kgt-abc1234'), "F3: a teammate with no anchor of its own gets the lead's", tm2.slice(-400));
+    assert(prime(project.projectDir, 'S1').includes('Refs: kgt-abc1234'), "F3: the teammate's anchor did not move the lead's");
   } finally {
     if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
     await fake.close();

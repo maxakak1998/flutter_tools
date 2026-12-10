@@ -155,6 +155,7 @@ export class SurrealStorage implements IStorage {
     // SessionState table (SCHEMAFULL) — volatile working-state. No embedding, no vector index.
     await db.query(`DEFINE TABLE IF NOT EXISTS session_state SCHEMAFULL`);
     await db.query(`DEFINE FIELD IF NOT EXISTS session_id ON session_state TYPE string DEFAULT ''`);
+    await db.query(`DEFINE FIELD IF NOT EXISTS root_id ON session_state TYPE string DEFAULT ''`);
     await db.query(`DEFINE FIELD IF NOT EXISTS project_id ON session_state TYPE string DEFAULT ''`);
     await db.query(`DEFINE FIELD IF NOT EXISTS artifact_type ON session_state TYPE string`);
     await db.query(`DEFINE FIELD IF NOT EXISTS status ON session_state TYPE string DEFAULT ''`);
@@ -793,6 +794,7 @@ export class SurrealStorage implements IStorage {
     await db.query(
       `CREATE type::thing('session_state', $id) CONTENT {
         session_id: $session_id,
+        root_id: $root_id,
         project_id: $project_id,
         artifact_type: $artifact_type,
         status: $status,
@@ -809,6 +811,7 @@ export class SurrealStorage implements IStorage {
       {
         id: row.id,
         session_id: row.session_id ?? '',
+        root_id: row.root_id ?? '',
         project_id: row.project_id ?? '',
         artifact_type: row.artifact_type,
         status: row.status ?? '',
@@ -913,6 +916,7 @@ export class SurrealStorage implements IStorage {
     return {
       id: extractId(row.id),
       session_id: (row.session_id ?? '') as string,
+      root_id: (row.root_id ?? '') as string,
       project_id: (row.project_id ?? '') as string,
       artifact_type: (row.artifact_type ?? '') as string,
       status: (row.status ?? '') as string,

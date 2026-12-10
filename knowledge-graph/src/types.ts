@@ -157,7 +157,8 @@ export type SessionArtifactType =
 
 export interface SessionStateRow {
   id: string;
-  session_id: string;
+  session_id: string; // for active_context rows: the ACTOR (root, teammate id, or root/agent_id); others: the root
+  root_id?: string; // owning root session; readers use root_id || session_id
   project_id: string;
   artifact_type: string;
   status: string;
