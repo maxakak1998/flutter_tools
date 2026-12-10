@@ -1097,7 +1097,11 @@ async function stopProjectDaemon(project: ProjectInfo): Promise<boolean> {
     const port = readFileSync(portFile, 'utf-8').trim();
     const daemonUrl = `http://127.0.0.1:${port}`;
     try {
-      const res = await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST' });
+      const res = await fetch(`${daemonUrl}/rpc/shutdown`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: true }),
+      });
       if (res.ok) {
         console.log(`  Daemon stopped (was on port ${port})`);
         await new Promise((r) => setTimeout(r, 300));

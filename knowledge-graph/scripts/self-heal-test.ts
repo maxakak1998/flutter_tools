@@ -114,7 +114,7 @@ async function main() {
 
     console.error('\n📋 Test 2: kill daemon, next RPC self-heals');
     const deadUrl = daemonUrl;
-    await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST' }).catch(() => {});
+    await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
     const stopped = await waitFor(async () => (await getHealth(deadUrl!)) === null, 10_000);
     assert(stopped, 'Daemon confirmed dead before retry');
 
@@ -157,7 +157,7 @@ async function main() {
     if (e instanceof Error) console.error(e.stack);
     failed++;
   } finally {
-    if (daemonUrl) await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST' }).catch(() => {});
+    if (daemonUrl) await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
     try { rmSync(project.projectDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 

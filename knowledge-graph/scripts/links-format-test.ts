@@ -144,7 +144,7 @@ async function partB(): Promise<void> {
     await rpcCall(url, 'state_set_context', { client_session_id: 'S4', session_id: 'S4', focus: 'deleted one', current_issue: 'kgt-del1234' });
     assert(!prime(project.projectDir, 'S4').includes('Commits on this branch end with:'), 'WT-10: no Refs line when the anchored bead is deleted (absent from the sync folder)');
   } finally {
-    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
+    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
     await fake.close();
     // The daemon may still write (shutdown flush) for a moment: retry ENOTEMPTY instead of failing.
     rmSync(project.projectDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

@@ -443,7 +443,7 @@ async function partC(): Promise<void> {
   } catch (e) {
     assert(false, 'Part C ran without crashing', String(e));
   } finally {
-    if (url) await fetch(`${url}/rpc/shutdown`, { method: 'POST' }).catch(() => {});
+    if (url) await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
     rmSync(projectDir, { recursive: true, force: true });
   }
 }

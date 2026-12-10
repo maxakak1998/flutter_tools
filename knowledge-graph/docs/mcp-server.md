@@ -166,12 +166,7 @@ Re-registering the session on revive is required: a freshly respawned daemon sta
 
 ### Client shutdown
 
-- **SIGINT** (Ctrl+C): User explicitly wants to stop everything
-  1. Send `POST /rpc/shutdown` to kill the daemon
-  2. Close MCP server
-  3. `process.exit(0)`
-
-- **SIGTERM / SIGHUP / stdin end or close** (Claude Code exiting — it usually just closes stdin, which is why the 2026-10-27 log held 374 connects vs 1 disconnect): Preserve daemon for other sessions
+- **SIGINT / SIGTERM / SIGHUP / stdin end or close** (Claude Code exiting — it stops stdio MCP servers with SIGINT on every normal exit, or just closes stdin, which is why the 2026-10-27 log held 374 connects vs 1 disconnect): Preserve daemon for other sessions. SIGINT used to `POST /rpc/shutdown`, which killed the daemon every other session shared
   1. Send `POST /rpc/disconnect` to decrement client count (2s timeout)
   2. Close MCP server
   3. `process.exit(0)`

@@ -1334,6 +1334,27 @@ async function daemonMain(): Promise<void> {
         if (activeClientCount() <= 0) startIdleTimer();
         sendJson(res, { ok: true, clients: activeClientCount() });
       } else if (path === '/rpc/shutdown' && req.method === 'POST') {
+        // The body is optional JSON. Other live sessions share this daemon, so a plain
+        // request is refused while any client is registered; `force: true` (kg stop) wins.
+        let force = false;
+        try {
+          const raw = await readRequestBody(req);
+          force = raw.trim() ? JSON.parse(raw)?.force === true : false;
+        } catch (e) {
+          if (isHttpRequestError(e)) throw e;
+          // unparseable body = no force
+        }
+        const remaining = activeClientCount();
+        if (remaining > 0 && !force) {
+          log(`Daemon: shutdown refused, ${remaining} client(s) still registered (send force: true to override)`);
+          res.writeHead(409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            ok: false,
+            error: `Shutdown refused: ${remaining} client(s) still connected. Send {"force": true} to stop anyway.`,
+            clients: remaining,
+          }));
+          return;
+        }
         log('Daemon: shutdown requested via /rpc/shutdown');
         sendJson(res, { ok: true });
         // Flush the response before shutting down

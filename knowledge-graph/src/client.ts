@@ -1095,18 +1095,11 @@ export async function clientMain(
   await server.connect(transport);
   log(`MCP client connected (project: ${projectId}, daemon: ${daemonUrl})`);
 
-  // SIGINT (Ctrl+C): user explicitly wants to stop everything — kill daemon
-  process.on('SIGINT', async () => {
-    try {
-      await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST' }).catch(() => {});
-      await server.close();
-    } catch { /* ignore */ }
-    process.exit(0);
-  });
-
   // Claude Code exiting: disconnect, preserve daemon for other sessions. Claude Code
-  // usually just closes our stdin (no SIGTERM), which is why disconnects were almost
-  // never seen; stdin end/close and SIGHUP take the same path. SIGKILL cannot be
+  // stops stdio MCP servers with SIGINT on every normal exit, so SIGINT must NOT kill
+  // the shared daemon (it used to, taking down every other session); it takes the same
+  // path as SIGTERM. Claude Code can also just close our stdin, so stdin end/close and
+  // SIGHUP take the same path. `kg stop` is the explicit daemon kill. SIGKILL cannot be
   // caught — the daemon's pid reaper covers that.
   let leaving = false;
   async function disconnectAndExit(): Promise<void> {
@@ -1123,6 +1116,7 @@ export async function clientMain(
     } catch { /* ignore */ }
     process.exit(0);
   }
+  process.on('SIGINT', disconnectAndExit);
   process.on('SIGTERM', disconnectAndExit);
   process.on('SIGHUP', disconnectAndExit);
   process.stdin.on('end', disconnectAndExit);

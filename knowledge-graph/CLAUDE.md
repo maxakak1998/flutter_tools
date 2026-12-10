@@ -293,7 +293,7 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
 - Auto-shutdown after idle timeout (default 300s, configurable per project via `daemon.idle_timeout_ms`)
 - **Port Management**: When invoked with `kg serve:PORT`, the CLI automatically kills any existing process on that port using `lsof` before starting the daemon. This allows quick port reassignment without manual cleanup.
 - Health endpoint: `GET /health` returns `{ status, project_id, clients, uptime_ms }`
-- Graceful shutdown via `/rpc/shutdown` or SIGTERM/SIGINT
+- Graceful shutdown via `/rpc/shutdown` or SIGTERM/SIGINT. `/rpc/shutdown` takes an optional JSON body: while any client is registered and the body lacks `force: true` it answers HTTP 409 (`{ok:false, error, clients}`) and keeps running; `kg stop` sends `force: true` (F1 of the concurrency design: one session exiting must not kill the daemon the others share)
 
 ### Daemon Manager (`daemon-manager.ts`)
 
@@ -307,8 +307,7 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
 - Speaks MCP protocol (stdio) to Claude Code
 - Forwards all tool calls to daemon via HTTP `POST /rpc`
 - **Self-healing**: `daemonUrl` is mutable. When an RPC's `fetch` fails at the transport layer (daemon dead from idle-timeout / `kg stop` / crash), `rpcCall` throws a `DaemonUnreachableError`; the `callWithRevive` wrapper then runs `ensureDaemon()` (respawn + rediscover), re-registers the session via `/rpc/connect`, and retries the RPC **once**. A well-formed JSON-RPC error (validation, unknown method) is a real caller failure and propagates immediately — it does NOT trigger a revive. This removes the old failure mode where a dead daemon forced a manual MCP reconnect. Re-registering on revive is essential: without it the fresh daemon would count `clients=0` and idle-shut-down again.
-- On `SIGINT` (Ctrl+C): kills daemon via `/rpc/shutdown`
-- On `SIGTERM` (Claude Code exit): disconnects via `/rpc/disconnect`, preserves daemon
+- On `SIGINT`, `SIGTERM`, `SIGHUP` or stdin end (Claude Code exit; it stops stdio MCP servers with SIGINT on every normal exit): disconnects via `/rpc/disconnect`, preserves the daemon for other sessions. The client never calls `/rpc/shutdown`; only `kg stop` does, with `force: true`
 
 ### Project System (`project.ts`)
 

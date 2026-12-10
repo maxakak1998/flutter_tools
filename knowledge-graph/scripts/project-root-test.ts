@@ -298,7 +298,7 @@ async function partC(): Promise<void> {
     const portFile = join(repo, '.knowledge-graph', 'daemon.port');
     if (existsSync(portFile)) {
       const port = readFileSync(portFile, 'utf-8').trim();
-      await fetch(`http://127.0.0.1:${port}/rpc/shutdown`, { method: 'POST' }).catch(() => {});
+      await fetch(`http://127.0.0.1:${port}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
       for (let i = 0; i < 50 && existsSync(join(repo, '.knowledge-graph', 'daemon.pid')); i++) await sleep(200);
     }
   }

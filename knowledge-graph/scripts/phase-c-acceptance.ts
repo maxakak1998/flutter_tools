@@ -107,7 +107,7 @@ async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs: n
 async function shutdownDaemon(baseUrl: string | null): Promise<void> {
   if (!baseUrl) return;
   try {
-    await fetch(`${baseUrl}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1_500) });
+    await fetch(`${baseUrl}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1_500) });
   } catch {
     /* ignore shutdown races */
   }

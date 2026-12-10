@@ -27,7 +27,7 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
     url, sessionId,
     rpc: (method, params) => rpcCall(url, method, { client_session_id: sessionId, session_id: sessionId, ...params }),
     stop: async () => {
-      try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1500) }); } catch { /* gone */ }
+      try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* gone */ }
       await fake.close();
     },
   };
