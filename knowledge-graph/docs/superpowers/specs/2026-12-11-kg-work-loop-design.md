@@ -45,10 +45,9 @@ Date: 2026-12-11. Status: design, awaiting owner review. Bead: knowle-2zko3cv. O
   (no step that does not make the result more trustworthy) and trustworthy (every claim in the four files points
   to a source, a run or a person's check).
 
-- Who agrees does not matter; what matters is that a person reviewed the epic and the output with the agent. The
-  agreement is recorded by `kg pr approve` run by that person; the only guard kept is that the command refuses to
-  run inside an agent's process (`CLAUDECODE` / `CLAUDE_CODE_SESSION_ID` set), so an agent cannot record an
-  agreement no person gave. No approver list.
+- **No approval command** (owner, 2026-12-11, decision below in W5.7). What matters is that a person reviewed the
+  epic and the output with the agent in the conversation; when the person says the two files are right, the agent
+  goes on to phase 2. Nothing is run outside the conversation.
 - After the hand-off the agent does not need the person, except when a problem changes the epic or the output
   (write-back, section W5.2): that sends the work back to phase 1 for those two files.
 - Purpose: a developer runs many projects at once and only makes decisions.
@@ -108,8 +107,8 @@ The general skill starts every incoming request with a classification; the KG su
 | Class | Packet change | Goal |
 |---|---|---|
 | 1. Same scope, same acceptance | a new task line in `TODO.md` | unchanged |
-| 2. Same goal, scope or acceptance changes | edit the epic; approval voids; the person approves again | rewritten from the epic |
-| 3. Independent, not urgent | its own bead and packet, epic waiting for approval | unchanged; the new bead is queued (`issue_ready`) |
+| 2. Same goal, scope or acceptance changes | edit the epic and the output with the person (back to phase 1) | rewritten from the epic |
+| 3. Independent, not urgent | its own bead and packet, phase 1 when the person is free | unchanged; the new bead is queued (`issue_ready`) |
 | 4. Independent, urgent | its own bead and packet, full flow (a production fix too) | switched to the new epic; the current packet is paused |
 
 New command: `kg pr switch <packet id>` makes another packet the active one and rewrites the root's goal from its
@@ -120,13 +119,13 @@ always one packet.
 
 `kg-pr-flow` is rewritten (same name, so no second skill competes with it) into:
 
-1. **Invariants**: the four files are the output and the source of truth; no code before the epic is approved
-   (no exception); every problem is written back before the next step; one goal is one packet.
+1. **Invariants**: the four files are the output and the source of truth; no code before the person has reviewed
+   the epic and the output (no exception); every problem is written back before the next step; one goal is one packet.
 2. **Step blocks** (each names its KG calls): Understand the input; Locate (module card, `knowledge_query`, code
    search); Classify (section W5.3); Plan (epic, output contract, task file); Do one task; Prove (evidence);
    Write back; Hand over (gate, export); Learn (`life_store`, `knowledge_validate`).
 3. **If-then rules**, general: two hypotheses failed, ask the person; a file outside the bead's modules, widen
-   with a reason; stale evidence, re-run; the epic changed, wait for approval; a tool or hook blocks, load
+   with a reason; stale evidence, re-run; the epic or output must change, go back to phase 1 with the person; a tool or hook blocks, load
    `kg-troubleshooting` and never bypass; a new request, classify first.
 **Form (owner, 2026-12-11): diagrams and steps, few words.** The skill is a workflow diagram first: one ASCII
 flow of the whole loop at the top, then each block as numbered one-line steps (`do X -> tool -> done when Y`),
@@ -185,11 +184,19 @@ What each file links to (all already stored, now shown in one place by `kg pr li
 | TODO.md | one step bead per task, ordered, under the epic bead; the OUTPUT items each task serves; the commits whose `Refs:` name the epic (and the files they touched) |
 | EVIDENCE.md | the runs (command, output tail, diff hash) per required proof; the person's checks (`evidence manual`); review findings and the learnings stored from them |
 
+### W5.7 Remove the approval command (owner, 2026-12-11)
+
+The owner: the epic needs no approval; the external `kg pr approve` step is removed entirely. Code impact:
+`kg pr approve`, the `issue_approve` RPC and the `issue_approval` checks go (lint B2, the gate's approval check);
+step beads are created as soon as `TODO.md` has tasks, not after an approval; the goal is written from the
+epic when the packet is opened (`kg pr new`), origin `epic`; the epic's history is its git history (W5.6), which
+replaces the approval hash. Supersedes the approval parts of W5.1, W5.3 and the advisor's approver proposals.
+
 ## 4. Applying it to the work in flight
 
 - knowle-d90xs2t (concurrency): open its packet now. F1-F4 are done and committed; the epic records F1-F7 with
   the owner's rulings, `TODO.md` ticks F1-F4 with their commits, `EVIDENCE.md` holds the suite runs. The owner
-  approves the epic; F6, F7, F5 continue inside the packet.
+  reviews the epic and output with the agent; F6, F7, F5 continue inside the packet.
 - knowle-nwzd3t9 (module awareness) and knowle-2zko3cv (this work loop): each gets its own packet; their specs are
   the input of the epics.
 - Order: W5.1 and W5.4 first (they make the rest enforceable), then W5.5, then W5.2, then W5.3.
@@ -215,8 +222,7 @@ file mandatory (owner: optional).
 ## 7. Open questions for the owner
 
 1. Settled: hotfix is not an exception (decision 311b346c).
-2. Settled: who agrees does not matter; a person must have reviewed epic and output with the agent; `kg pr approve`
-   refuses inside an agent process (section 1b).
+2. Settled: no approval command at all (W5.7).
 
 ## 8. Advisor review: accepted changes (2026-12-11-kg-work-loop-review-advisor.md)
 
