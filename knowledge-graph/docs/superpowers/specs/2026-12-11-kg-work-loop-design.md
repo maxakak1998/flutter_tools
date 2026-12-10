@@ -45,9 +45,10 @@ is silent without it, and neither the KG repository nor upcoz has it. Change:
 - CI: each project runs `kg pr gate --packet-dir` (already built), so a person who edits without the hooks is
   still checked. For upcoz this is one CI job in the client-facing repository's pipeline, added by an MR (the KG
   never calls the host, D12).
-- Allowed exceptions, both already built and both still producing a packet: hotfix mode (no epic approval,
-  claims instead of acceptance criteria) and a draft change (the gate lets a draft through; ready needs the full
-  packet).
+- **No exception, hotfix included** (owner, 2026-12-11, decision 311b346c). Today's hotfix mode (`kg pr new
+  --hotfix`: no epic approval, claims instead of acceptance criteria) is removed or brought into the full flow;
+  an urgent fix is fast by doing the same steps quickly, never by skipping them. A draft change may still be
+  opened before the packet is complete (useful for CI); marking it ready needs the full packet.
 
 ### W5.2 Write-back on every problem
 
@@ -73,7 +74,7 @@ The general skill starts every incoming request with a classification; the KG su
 | 1. Same scope, same acceptance | a new task line in `TODO.md` | unchanged |
 | 2. Same goal, scope or acceptance changes | edit the epic; approval voids; the person approves again | rewritten from the epic |
 | 3. Independent, not urgent | its own bead and packet, epic waiting for approval | unchanged; the new bead is queued (`issue_ready`) |
-| 4. Independent, urgent | its own bead and packet (hotfix mode when it is a production fix) | switched to the new epic; the current packet is paused |
+| 4. Independent, urgent | its own bead and packet, full flow (a production fix too) | switched to the new epic; the current packet is paused |
 
 New command: `kg pr switch <packet id>` makes another packet the active one and rewrites the root's goal from its
 approved epic (the W3 code path), archiving the previous goal with the reason `paused for <ref>`. One goal is
@@ -84,7 +85,7 @@ always one packet.
 `kg-pr-flow` is rewritten (same name, so no second skill competes with it) into:
 
 1. **Invariants**: the four files are the output and the source of truth; no code before the epic is approved
-   (hotfix excepted); every problem is written back before the next step; one goal is one packet.
+   (no exception); every problem is written back before the next step; one goal is one packet.
 2. **Step blocks** (each names its KG calls): Understand the input; Locate (module card, `knowledge_query`, code
    search); Classify (section W5.3); Plan (epic, output contract, task file); Do one task; Prove (evidence);
    Write back; Hand over (gate, export); Learn (`life_store`, `knowledge_validate`).
@@ -156,7 +157,6 @@ file mandatory (owner: optional).
 
 ## 7. Open questions for the owner
 
-1. **Hotfix mode** skips epic approval (claims instead). Keep it as the one exception? Recommended: yes; urgent
-   fixes cannot wait for an approval, and the packet still exists.
+1. Settled: hotfix is not an exception (decision 311b346c).
 2. **Who may approve**: only you, or anyone with a terminal in the project? Recommended: anyone with a
    terminal, as built; approval records the name.
