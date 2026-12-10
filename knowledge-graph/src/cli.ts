@@ -15,7 +15,7 @@ import {
 } from 'fs';
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
-import { discoverProject, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
+import { discoverProject, ensureGitignoreEntries, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion } from './version.js';
 import { formatRefusal, initFormatRefusal } from './sync/kg-format.js';
@@ -1019,6 +1019,7 @@ async function runInit(parsed: ParsedArgs): Promise<void> {
   if (existing && existing.projectDir === targetDir) {
     // Spec 7.1: re-running kg init on an initialised project is the catch-up.
     console.log(`\nknowledge-graph project "${existing.projectName}" is already initialized here: refreshing its shared artifacts\n`);
+    ensureGitignoreEntries(targetDir); // ignore lines added by later kg versions
   } else {
     if (!parsed.force && samePath(targetDir, homedir())) {
       console.error(`Error: refusing to create a knowledge-graph project in your home folder (${targetDir}): run kg init in a project folder, or pass --force`);

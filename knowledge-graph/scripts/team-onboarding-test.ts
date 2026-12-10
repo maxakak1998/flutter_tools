@@ -257,6 +257,12 @@ async function partF(): Promise<void> {
   assert(r.code === 0 && (r.out.match(/^\s+unchanged /gm) ?? []).length === 3 && !/^\s+(added|updated) /m.test(r.out), 'F: a second kg init prints unchanged three times', r.out);
   assert(sameSnap(before, snapshot(g)), 'F: a second kg init changes no byte');
 
+  // A project made by an older kg lacks ignore lines added since (TR2/TR3): the catch-up adds them.
+  const gi = join(g, '.gitignore');
+  writeFileSync(gi, readFileSync(gi, 'utf-8').split('\n').filter((x) => !x.includes('.status.json')).join('\n'));
+  r = cli(['init'], g, env);
+  assert(readFileSync(gi, 'utf-8').includes('.knowledge-graph/sync/.status.json\n') && readFileSync(gi, 'utf-8').includes('.knowledge-graph/sync/.status.json.tmp'), 'F: the catch-up adds missing ignore lines', readFileSync(gi, 'utf-8'));
+
   writeFileSync(join(fx, 'skills', 'kg-a', 'SKILL.md'), '---\nname: kg-a\n---\nA2\n');
   r = cli(['doctor'], g, env);
   assert(r.out.includes('Skills: 1/2 installed') && r.out.includes('stale: .claude/skills/kg-a/SKILL.md'), 'F: a changed source -> doctor says stale', r.out.split('\n').filter((l) => l.includes('Skills')).join(' '));
