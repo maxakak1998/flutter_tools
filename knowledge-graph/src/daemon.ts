@@ -877,7 +877,6 @@ async function daemonMain(): Promise<void> {
             return findByRef(storage, params.issue_ref);
           })();
           if (closed) autoExporter.queueChunkExport(closed.id);
-          for (const id of closeResult.closed_step_ids) autoExporter.queueChunkExport(id);
           // Clear the session anchor if it pointed at the issue we just closed, so
           // later captures don't silently attach to a finished issue (blind-spot #6).
           // An empty current_issue marker clears the anchor (state-context.ts:59-60).
@@ -911,7 +910,7 @@ async function daemonMain(): Promise<void> {
                 (held.length > 10 ? `\n(+${held.length - 10} more: issue_show ${ref})` : '');
             }
           }
-          result = { ...(({ closed_step_ids, ...rest }) => rest)(closeResult), anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}) };
+          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}) };
           break;
         }
 

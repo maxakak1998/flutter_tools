@@ -3,11 +3,15 @@
  * daemon method issue_steps_sync (through a healthy daemon of this project; never starts one), and
  * `kg pr abandon`. Prints nothing.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
+import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { healthyDaemonUrl } from './bead.js';
 import { fileDeclaring } from './templates.js';
-import type { Opened } from './packet-store.js';
+import { writePacket, type Opened } from './packet-store.js';
+import { checkTick, formatViolation } from './lint.js';
+import { diffHash, sha256Hex, type DiffHash } from './diff-hash.js';
+import { getSetting } from './settings.js';
 import type { StepSpec } from '../tools/step-ref.js';
 
 export interface StepsSync { synced: boolean; lines: string[]; info: string[] }
@@ -21,7 +25,7 @@ export function desiredSteps(o: Pick<Opened, 'set' | 'packet' | 'model' | 'modeF
   if (!pf) return { steps: null, why: `${name}.md is missing` };
   const bad = pf.badItems.filter(b => b.role === 'tasks');
   if (bad.length) return { steps: null, why: `${name}.md has ${bad.length} task line(s) the linter rejects (kg pr lint)` };
-  const steps = pf.items.filter(i => i.role === 'tasks').map(i => ({ tid: i.id, text: i.text, phase: i.phase ?? 0, done: i.checked === true }));
+  const steps = pf.items.filter(i => i.role === 'tasks').map(i => ({ tid: i.id, text: i.text, phase: i.phase ?? 0, done: i.checked === true, after: i.after }));
   if (!steps.length) return { steps: null, why: 'no task lines' };
   return { steps, why: '' };
 }
@@ -72,6 +76,73 @@ export function openStepsInSync(kgDir: string, epic: string, packet: string): st
     } catch { /* an unreadable file is not a step we can judge */ }
   }
   return open.sort();
+}
+
+const LOCK = '.tick.lock';
+const LOCK_WAIT_MS = 20000;
+const LOCK_STALE_MS = 30000;
+
+/** `mkdir` is atomic: the one holder wins. A lock older than 30 s is broken (its holder died); one info line says so. */
+async function takeLock(dir: string, token: string, info: string[]): Promise<boolean> {
+  const lock = join(dir, LOCK);
+  const until = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try { mkdirSync(lock); writeFileSync(join(lock, 'owner'), token); return true; }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) {
+          // rename to a unique name: of several waiters only one rename succeeds, so only one breaks it
+          const gone = `${lock}.stale-${token}`;
+          try { renameSync(lock, gone); } catch { continue; }
+          rmSync(gone, { recursive: true, force: true });
+          info.push(`info: broke a tick lock older than ${LOCK_STALE_MS / 1000} s`);
+          continue;
+        }
+      } catch { continue; } // the holder just released it
+      if (Date.now() > until) return false;
+      await new Promise(r => setTimeout(r, 50));
+    }
+  }
+}
+
+/**
+ * `kg pr tick T-x [--undo]`: flip one task's checkbox under a per-packet lock, record the tick snapshot, then
+ * project the steps. A tick is refused (exit 1, the lint lines) when W4 or W5 would fire for that task.
+ * `open` is called again under the lock, so a concurrent tick's write is never lost.
+ */
+export async function tickTask(open: () => Promise<Opened>, a: { tid: string; undo: boolean; sessionId: string }): Promise<{ exitCode: number; lines: string[]; info: string[] }> {
+  const info: string[] = [];
+  const first = await open();
+  const token = randomUUID();
+  if (!(await takeLock(first.dir, token, info))) return { exitCode: 1, info, lines: [`tick: ${first.packet.id} is locked by another tick | fix: retry, or remove ${join(first.dir, LOCK)} if no kg is running`] };
+  try {
+    const o = await open();
+    const task = (o.model?.byRole.tasks ?? []).find(t => t.id === a.tid);
+    if (!task) return { exitCode: 1, info, lines: [`tick: no task ${a.tid} in the packet's task file`] };
+    let diff: DiffHash | null = null;
+    try { diff = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* W4 staleness is then skipped, with an info line */ }
+    if (!a.undo) {
+      const r = checkTick(o, task, diff);
+      info.push(...r.info);
+      if (r.violations.length) return { exitCode: 1, info, lines: [...r.violations.map(formatViolation), `tick: ${a.tid} not ticked`] };
+    }
+    const path = join(o.dir, task.file);
+    const lines = readFileSync(path, 'utf-8').split('\n');
+    lines[task.line - 1] = lines[task.line - 1].replace(/^(\s*- )\[[ xX]\]/, `$1[${a.undo ? ' ' : 'x'}]`);
+    writeFileSync(path, lines.join('\n'));
+    const ticks = { ...(o.packet.ticks ?? {}) };
+    if (a.undo) delete ticks[a.tid];
+    else ticks[a.tid] = { at: new Date().toISOString(), diff_hash: diff?.hash ?? '', served: Object.fromEntries(task.refs.map(id => [id, sha256Hex(o.model?.byId.get(id)?.text ?? '')])) };
+    o.packet.ticks = ticks;
+    writePacket(o.dir, o.packet);
+    const s = await syncSteps(await open(), a.sessionId);
+    info.push(...s.lines, ...s.info);
+    return { exitCode: 0, info, lines: [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`] };
+  } finally {
+    // only our own lock: a stale one broken meanwhile belongs to somebody else now
+    try { if (readFileSync(join(first.dir, LOCK, 'owner'), 'utf-8') === token) rmSync(join(first.dir, LOCK), { recursive: true, force: true }); } catch { /* already gone */ }
+  }
 }
 
 export const ABANDONED_DIR = 'pr-abandoned';

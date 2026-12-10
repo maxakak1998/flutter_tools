@@ -200,7 +200,7 @@ function classifyCode(e: unknown, message: string): ErrorCode {
   // <path> (not found)" carries the "not found" substring the next branch claims.
   if (/invalid source|too large|exceeds/i.test(message)) return 'validation';
   if (/not found|does not exist/i.test(message)) return 'not_found';
-  if (/invalid|must be|require|needs?|not enough|already|too_big|too large|exceeds|ambiguous|cannot (promote|delete|link|record)|without a reason|not an operational|across layers/i.test(message)) return 'validation';
+  if (/invalid|must be|require|needs?|not enough|already|too_big|too large|exceeds|ambiguous|cannot (promote|delete|link|record|close)|without a reason|not an operational|across layers/i.test(message)) return 'validation';
   return 'internal';
 }
 

@@ -7,6 +7,8 @@ import { headingPattern, type ListDecl, type RoleSection, type RolesFile } from 
 export interface Item {
   id: string; prefix: string; role: string; file: string; line: number;
   text: string; refs: string[]; checked: boolean | null; phase: number | null;
+  /** Ids named by a trailing `(after T-a, T-b)` group; empty for every other item. */
+  after: string[];
 }
 export interface BadItem { file: string; line: number; role: string; raw: string; reason: string }
 export interface TableRow { line: number; cells: string[]; byRole: Record<string, string>; id: string | null }
@@ -23,7 +25,8 @@ export interface ParsedFile {
 export const ID_TAG = /^\[([A-Z]+)-(\d+(?:\.\d+)?)\]\s*(.*)$/;
 const CHECKBOX = /^\[( |x|X)\]\s+(.*)$/;
 const REFS_AT_END = /\s*\(([A-Z]+-\d+(?:\.\d+)?(?:\s*,\s*[A-Z]+-\d+(?:\.\d+)?)*)\)\s*$/;
-const ROW_ID = /^\[([A-Z]+-\d+(?:\.\d+)?)\]/;
+const AFTER_AT_END = /\s*\(after\s+([A-Z]+-\d+(?:\.\d+)?(?:\s*,\s*[A-Z]+-\d+(?:\.\d+)?)*)\)\s*$/;
+const ROW_ID =/^\[([A-Z]+-\d+(?:\.\d+)?)\]/;
 const FENCE = /^\s*```/;
 const TEST_CITE = /\btest:([^\s`|,)]+?)::([^`|,)\n]+)/g;
 const FILE_CITE = /\bfile:([^\s`|,):]+)(?::(\d+))?/g;
@@ -54,10 +57,13 @@ export function parseItemLine(raw: string, list: ListDecl, role: string, file: s
   if (list.id_scope === 'phase') {
     if (!/^\d+\.\d+$/.test(num) || (phase !== null && Number(num.split('.')[0]) !== phase)) return bad(`id ${prefix}-${num} must be ${prefix}-${phase ?? 'p'}.<n> in this phase`);
   } else if (!/^\d+$/.test(num)) return bad(`id ${prefix}-${num} must be ${prefix}-<n>`);
-  const refm = REFS_AT_END.exec(after);
+  const afterm = AFTER_AT_END.exec(after);
+  const afterIds = afterm ? afterm[1].split(',').map(s => s.trim()) : [];
+  const body = afterm ? after.slice(0, afterm.index) : after;
+  const refm = REFS_AT_END.exec(body);
   const refs = refm ? refm[1].split(',').map(s => s.trim()) : [];
-  const text = refm ? after.slice(0, refm.index).trim() : after.trim();
-  return { id: `${prefix}-${num}`, prefix, role, file, line, text, refs, checked, phase };
+  const text = refm ? body.slice(0, refm.index).trim() : body.trim();
+  return { id: `${prefix}-${num}`, prefix, role, file, line, text, refs, checked, phase, after: afterIds };
 }
 
 export function parseFile(name: string, text: string, roles: RolesFile): ParsedFile {

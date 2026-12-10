@@ -7,10 +7,11 @@
  *     abandon, through syncSteps and the CLI.
  * Usage: npx tsx scripts/pr-steps-test.ts [A|B]
  */
-import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync } from 'fs';
 import { join } from 'path';
-import { spawnSync } from 'child_process';
-import { makeGoodPacket, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
+import { spawn, spawnSync } from 'child_process';
+import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
+import { commitAll } from './fixtures/pr-git.js';
 import { openPacket } from '../src/pr/packet-store.js';
 import { fullTemplateCheck } from '../src/pr/lint.js';
 import { desiredSteps, syncSteps, abandonPacket } from '../src/pr/steps.js';
@@ -97,10 +98,68 @@ async function partB(): Promise<void> {
   } finally { await d.stop(); g.cleanup(); }
 }
 
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: kg pr tick (no daemon)');
+  const lineOf = (g: GoodPacket, tid: string) => readFileSync(todo(g), 'utf-8').split('\n').find(l => l.includes(`[${tid}]`)) ?? '';
+  const ticks = (g: GoodPacket) => (JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).ticks ?? {}) as Record<string, { at: string; diff_hash: string; served: Record<string, string> }>;
+  const g = await makeGoodPacket({ prefix: 'kg-tick-' });
+  try {
+    let c = g.kg(['pr', 'tick', 'T-3.2', '--undo']);
+    assert(c.status === 0 && c.out.includes('unticked T-3.2') && lineOf(g, 'T-3.2').startsWith('- [ ]') && lineOf(g, 'T-3.1').startsWith('- [x]'), 'tick --undo clears one checkbox and no other', c.out + c.errOut);
+    c = g.kg(['pr', 'tick', 'T-3.2']);
+    const snap = ticks(g)['T-3.2'];
+    assert(c.status === 0 && c.out.includes('ticked T-3.2') && lineOf(g, 'T-3.2').startsWith('- [x]'), 'tick sets the checkbox', c.out + c.errOut);
+    assert(!!snap && /^[0-9a-f]{64}$/.test(snap.served['R-5'] ?? '') && snap.diff_hash.length > 0 && !!snap.at, 'a tick writes the snapshot (at, diff hash, sha256 of each served item)', JSON.stringify(snap));
+    g.kg(['pr', 'tick', 'T-3.2', '--undo']);
+    assert(!ticks(g)['T-3.2'], '--undo removes the snapshot');
+    g.kg(['pr', 'tick', 'T-3.2']);
+    c = g.kg(['pr', 'tick', 'T-9.9']);
+    assert(c.status === 1 && c.out.includes('no task T-9.9'), 'an unknown task is refused', c.out);
+    // W5: T-3.1 is ticked while its blocker T-2.1 is not
+    g.kg(['pr', 'tick', 'T-2.1', '--undo']);
+    c = g.kg(['pr', 'tick', 'T-3.1']);
+    assert(c.status === 1 && c.out.includes('W5') && c.out.includes('blocker T-2.1'), 'tick refuses when W5 would fire', c.out);
+    g.kg(['pr', 'tick', 'T-2.1']);
+    // W4: a failing run, then a stale run
+    g.kg(['pr', 'tick', 'T-4.1', '--undo']);
+    await g.capture(['EV-4'], ['make', 'fail']);
+    c = g.kg(['pr', 'tick', 'T-4.1']);
+    assert(c.status === 1 && c.out.includes('W4') && c.out.includes('exited 2') && lineOf(g, 'T-4.1').startsWith('- [ ]'), 'tick refuses when W4 would fire (a failing run) and leaves the line alone', c.out);
+  } finally { g.cleanup(); }
+  const s = await makeGoodPacket({ prefix: 'kg-tick-s-' });
+  try {
+    s.kg(['pr', 'tick', 'T-4.1', '--undo']);
+    writeFileSync(join(s.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(s.root, withRefs('after the runs', s.beadRef));
+    let c = s.kg(['pr', 'tick', 'T-4.1']);
+    assert(c.status === 1 && c.out.includes('W4') && c.out.includes('was captured for diff'), 'tick refuses on a stale run (W4 staleness is checked at tick time)', c.out);
+    // a 31-second-old lock is broken; a fresh one blocks
+    const lock = join(s.dir, '.tick.lock');
+    mkdirSync(lock);
+    const old = new Date(Date.now() - 31000);
+    utimesSync(lock, old, old);
+    c = s.kg(['pr', 'tick', 'T-3.2', '--undo']);
+    assert(c.status === 0 && c.errOut.includes('broke a tick lock') && !existsSync(lock), 'a lock older than 30 s is broken, with one stderr line', c.out + c.errOut);
+    mkdirSync(lock);
+    c = s.kg(['pr', 'tick', 'T-3.2']);
+    assert(c.status === 1 && c.out.includes('locked') && existsSync(lock), 'a fresh lock is respected (refused after the wait)', c.out);
+  } finally { s.cleanup(); }
+  const k = await makeGoodPacket({ prefix: 'kg-tick-c-' });
+  try {
+    k.kg(['pr', 'tick', 'T-1.1', '--undo']); k.kg(['pr', 'tick', 'T-1.2', '--undo']);
+    const run = (tid: string) => new Promise<number | null>(res => { const p = spawn(TSX, [CLI, 'pr', 'tick', tid, '--undo'], { cwd: k.root, env: k.env }); p.on('close', res); });
+    const both = await Promise.all([run('T-1.1'), run('T-1.2')]); // undo again is a no-op; tick for real below
+    const tickRun = (tid: string) => new Promise<number | null>(res => { const p = spawn(TSX, [CLI, 'pr', 'tick', tid], { cwd: k.root, env: k.env }); p.on('close', res); });
+    const ticked = await Promise.all([tickRun('T-1.1'), tickRun('T-1.2')]);
+    assert(both.every(x => x === 0) && ticked.every(x => x === 0) && lineOf(k, 'T-1.1').startsWith('- [x]') && lineOf(k, 'T-1.2').startsWith('- [x]'), 'two concurrent ticks both land', JSON.stringify({ both, ticked, a: lineOf(k, 'T-1.1'), b: lineOf(k, 'T-1.2') }));
+    assert(!!ticks(k)['T-1.1'] && !!ticks(k)['T-1.2'], 'and both snapshots are kept');
+  } finally { k.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
+  if (!only || only === 'C') await partC();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

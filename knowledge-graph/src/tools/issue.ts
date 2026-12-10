@@ -369,6 +369,14 @@ export async function handleIssueUpdate(
   const nextPriority = args.priority ?? (issue.issue_priority as IssuePriority);
   const nextBlockedBy = args.blocked_by !== undefined ? args.blocked_by.filter(Boolean) : issue.blocked_by;
 
+  // An Epic cannot close (issue_close or issue_update) while a step bead (`<ref>/<packet>/<T-id>`) is open.
+  if (nextStatus === 'closed' && issue.issue_status !== 'closed' && !isStepBead(issue)) {
+    const open = (await listAllIssues(storage)).filter(s => s.issue_ref.startsWith(`${args.issue_ref}/`) && s.issue_status !== 'closed').map(s => s.issue_ref).sort();
+    if (open.length) {
+      throw new Error(`Cannot close ${args.issue_ref}: ${open.length} step bead(s) still open (${open.join(', ')}) | fix: sync them (kg pr todo sync), tick them (kg pr tick T-x) or drop the packet (kg pr abandon)`);
+    }
+  }
+
   // Text edit: content is `title` + blank line + `description` (same shape as issue_create).
   // Replaced in place, never archived: the sync file's git history is the history.
   const textUpdates: Partial<StoredChunk> = {};
@@ -415,26 +423,13 @@ export async function handleIssueUpdate(
 export async function handleIssueClose(
   storage: IStorage,
   args: { issue_ref: string; expected_version?: number },
-): Promise<{ issue_ref: string; status: string; version: number; already_closed: boolean; closed_steps: string[]; closed_step_ids: string[] }> {
+): Promise<{ issue_ref: string; status: string; version: number; already_closed: boolean }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
   assertStepWritable(issue);
 
-  // Decision 6c0e065f: closing an Epic closes its leftover step beads (`<ref>/<packet>/<T-id>`).
-  const sweep = async (): Promise<{ refs: string[]; ids: string[] }> => {
-    const out = { refs: [] as string[], ids: [] as string[] };
-    if (isStepBead(issue)) return out;
-    for (const s of await listAllIssues(storage)) {
-      if (!s.issue_ref.startsWith(`${args.issue_ref}/`) || s.issue_status === 'closed') continue;
-      await storage.updateChunk(s.id, { issue_status: 'closed', version: s.version + 1 });
-      out.refs.push(s.issue_ref);
-      out.ids.push(s.id);
-    }
-    return out;
-  };
   if (issue.issue_status === 'closed') {
-    const s = await sweep();
-    return { issue_ref: args.issue_ref, status: 'closed', version: issue.version, already_closed: true, closed_steps: s.refs, closed_step_ids: s.ids };
+    return { issue_ref: args.issue_ref, status: 'closed', version: issue.version, already_closed: true };
   }
 
   const updated = await handleIssueUpdate(storage, {
@@ -442,9 +437,8 @@ export async function handleIssueClose(
     status: 'closed',
     expected_version: args.expected_version,
   });
-  const s = await sweep();
-  log('Closed issue:', args.issue_ref, s.refs.length ? `and ${s.refs.length} step(s)` : '');
-  return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false, closed_steps: s.refs, closed_step_ids: s.ids };
+  log('Closed issue:', args.issue_ref);
+  return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false };
 }
 
 // ============================================================

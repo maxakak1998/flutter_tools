@@ -74,13 +74,24 @@ const CASES: Case[] = [
   { rule: 'E1', note: 'test result', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/^- run:(r-[0-9a-f]{8}) exit 0/m, '- run:$1 exit 9')) },
   { rule: 'E1', note: 'status cell', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace('| [R-1] User can export up to 500 invoices. | EV-3 | PASS |', '| [R-1] User can export up to 500 invoices. | EV-3 | NOT_PROVEN |').replace(/## 5\. Notes\n/, '## 5. Notes\n- [R-1] not proven: hand edit\n')) },
   { rule: 'X3', note: 'E rules skipped', mutate: g => { const runs = join(g.dir, 'runs'); const f = readdirSync(runs).find(n => n.endsWith('.json')) as string; const rec = JSON.parse(readFileSync(join(runs, f), 'utf-8')); rec.exit_code = 1; writeFileSync(join(runs, f), JSON.stringify(rec)); }, also: r => r.info.some(l => l.startsWith('info: E rules skipped')) },
-  { rule: 'E1,E2', note: 'stale diff: the Diff hash line is stale too (MED-2)', mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef)); } },
-  { rule: 'E3', mutate: async g => { await g.capture(['EV-4'], ['make', 'fail']); await g.resync(); } },
-  { rule: 'E4', complete: false, mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
-  { rule: 'E5', mutate: g => edit(g, 'TODO.md', s => s.replace('- [x] [T-3.2]', '- [ ] [T-3.2]')) },
+  { rule: 'E1,E2,W4', note: 'stale diff: the Diff hash line is stale too (MED-2)', mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef)); } },
+  { rule: 'E3,W4', mutate: async g => { await g.capture(['EV-4'], ['make', 'fail']); await g.resync(); } },
+  { rule: 'E4,W4', complete: false, mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
+  { rule: 'I3', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-3) (after T-9.9)')) },
+  { rule: 'I3', note: 'itself', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-3) (after T-1.1)')), also: r => r.violations[0]?.reason === 'after T-1.1, the task itself' },
+  { rule: 'I3', note: 'later phase', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-3) (after T-2.1)')), also: r => r.violations[0]?.reason.includes('later phase') },
+  { rule: 'I3', note: 'cycle', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-3) (after T-1.2)').replace('Resolve permitted invoices. (R-2)', 'Resolve permitted invoices. (R-2) (after T-1.1)')), also: r => r.violations.length === 2 && r.violations.every(v => v.reason.includes('cycle')) },
+  { rule: 'E4,W4', note: 'no captured proof', complete: false, mutate: async g => { const runs = join(g.dir, 'runs'); for (const n of readdirSync(runs).filter(x => x.endsWith('.json'))) { if (JSON.parse(readFileSync(join(runs, n), 'utf-8')).rows.includes('EV-4')) unlinkSync(join(runs, n)); } await g.resync(); },
+    also: r => r.violations.some(v => v.rule === 'W4' && v.reason.includes('no captured proof')) },
+  { rule: 'E7,W4', note: 'no captured proof, --complete', mutate: async g => { const runs = join(g.dir, 'runs'); for (const n of readdirSync(runs).filter(x => x.endsWith('.json'))) { if (JSON.parse(readFileSync(join(runs, n), 'utf-8')).rows.includes('EV-4')) unlinkSync(join(runs, n)); } await g.resync(); },
+    also: r => r.violations.some(v => v.rule === 'W4' && v.reason.includes('no captured proof')) },
+  { rule: 'E5,W5', note: 'after', mutate: g => edit(g, 'TODO.md', s => s.replace('Resolve permitted invoices. (R-2)', 'Resolve permitted invoices. (R-2) (after T-1.1)').replace('- [x] [T-1.1]', '- [ ] [T-1.1]')),
+    also: r => r.violations.some(v => v.rule === 'W5' && v.item === 'T-1.2' && v.reason === 'ticked before its blocker T-1.1') },
+  { rule: 'E1,E2', note: 'stale run is W4 only under --complete', complete: false, mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef)); } },
+  { rule: 'E5,W5', mutate: g => edit(g, 'TODO.md', s => s.replace('- [x] [T-3.2]', '- [ ] [T-3.2]')) },
   { rule: 'E6', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace('- PR: feat/bulk-export', '- PR: feat/other')) },
   { rule: 'E6', note: 'related', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace('- Related: none', '- Related: !212 (depends_on)')) },
-  { rule: 'E7', mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
+  { rule: 'E7,W4', mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
   { rule: 'E7', note: 'floor', mutate: async g => {
       writeFileSync(join(g.root, 'scratch.txt'), 'x');
       await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart'], true);
@@ -113,6 +124,16 @@ for (const c of CASES) {
     const r = await lint(g, c.complete ?? true);
     const label = `${c.rule}${c.note ? ` (${c.note})` : ''}`;
     assert(ids(r) === c.rule && (c.also ? c.also(r) : true), `${label}: exactly ${c.rule}`, `got [${ids(r)}] ${r.violations.map(v => `${v.rule} ${v.file}:${v.line ?? ''} ${v.item ?? ''} ${v.reason}`).join(' / ')}`);
+  } finally { g.cleanup(); }
+}
+
+// L4: a misplaced "(after ...)" is only text; lint says so
+{
+  const g = await makeGoodPacket();
+  try {
+    edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request (After T-1.2) type. (R-3)'));
+    const r = await lint(g);
+    assert(r.exitCode === 0 && r.info.some(l => l.includes('T-1.1') && l.includes('"(after" in the task text')), 'a misplaced (after ...) gives an info line', r.info.join('; ') + r.lines.join('; '));
   } finally { g.cleanup(); }
 }
 

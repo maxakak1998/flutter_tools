@@ -3,7 +3,7 @@
  * file per mode file (the bead's excepted). Lookup by id or by branch; creation; and
  * openPacket, which every packet-reading command uses (C4 adds the parsed model, C5 K2).
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { git, diffHash, shortHash } from './diff-hash.js';
 import { renderSkeleton } from './render.js';
@@ -27,8 +27,13 @@ export interface PacketJson {
   change: { url: string; opened_at: string };
   handed_over: { at: string; diff_hash: string; packet_hash: string; draft: boolean; ready: { at: string; diff_hash: string; packet_hash: string } };
   rebinds: Rebind[]; feedback_marked: string[]; gate_bypass: Bypass[];
+  /** `kg pr tick` snapshots by task id; absent in older packets (read as `{}`). */
+  ticks?: Record<string, TickSnapshot>;
   created_at: string; updated_at: string;
 }
+
+/** What a tick saw: when, the diff hash, and the sha256 of the text of each item the task serves. */
+export interface TickSnapshot { at: string; diff_hash: string; served: Record<string, string> }
 
 export const PACKET_FILE = 'packet.json';
 /** The hand-over's machine part for a project's CI (spec 7.8 step 5, 9.5). */
@@ -64,7 +69,9 @@ export function readPacket(dir: string): PacketJson {
 
 export function writePacket(dir: string, p: PacketJson): void {
   p.updated_at = new Date().toISOString();
-  writeFileSync(join(dir, PACKET_FILE), `${JSON.stringify(p, null, 2)}\n`);
+  const tmp = join(dir, `${PACKET_FILE}.${process.pid}.tmp`);
+  writeFileSync(tmp, `${JSON.stringify(p, null, 2)}\n`);
+  renameSync(tmp, join(dir, PACKET_FILE)); // atomic: a reader never sees half a file
 }
 
 export interface PacketEntry { id: string; dir: string; packet: PacketJson | null; error: string | null }

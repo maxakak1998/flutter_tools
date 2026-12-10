@@ -25,7 +25,7 @@ import { cliSessionId } from '../session-store.js';
 import { runExport } from './export.js';
 import { architectDocFolders, globMatch, readModules, mapPaths } from './modules.js';
 import { stampSlot, StampError } from './stamp.js';
-import { syncSteps, abandonPacket } from './steps.js';
+import { syncSteps, abandonPacket, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
 import { runFeedback } from './feedback.js';
 import { runGate, runGateDir, hookDecision } from './gate.js';
@@ -597,6 +597,23 @@ const PR_COMMANDS: Record<string, Handler> = {
     for (const l of r.lines) out(l);
     for (const l of r.info) err(l);
     return r.synced ? EXIT.OK : EXIT.USAGE;
+  },
+  tick: async (args) => {
+    const { flags, positional } = parseFlags(args, { packet: 'string', session: 'string', undo: 'bool' });
+    if (positional.length !== 1) throw new UsageError('usage: kg pr tick <T-id> [--undo] [--packet ID] [--session ID]');
+    const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
+    try {
+      const r = await tickTask(
+        () => openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId: sid }),
+        { tid: positional[0], undo: flags.undo === true, sessionId: sid },
+      );
+      for (const l of r.lines) out(l);
+      for (const l of r.info) err(l);
+      return r.exitCode;
+    } catch (e) {
+      if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
+      throw e;
+    }
   },
   abandon: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', reason: 'string', session: 'string' });

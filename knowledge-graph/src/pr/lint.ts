@@ -28,6 +28,7 @@ export const RULE_NEEDS: Record<string, string[]> = {
   X3: ['evidence_table'], X4: ['evidence_table'], X5: ['evidence_table'],
   E1: ['evidence_table'], E2: ['evidence_table'], E3: ['evidence_table', 'reproduce_failure'], E4: ['tasks', 'evidence_table'],
   E5: ['tasks'], E6: ['summary'], E7: ['evidence_table', 'notes'],
+  W4: ['tasks', 'evidence_table'], W5: ['tasks'],
 };
 
 export interface Ctx {
@@ -140,6 +141,24 @@ export function checkIds(files: ParsedFile[], set: TemplateSet, present: (role: 
       const first = seen.get(it.id);
       if (first) v.push({ rule: 'I1', file: pf.label, line: it.line, reason: `id ${it.id} is used twice (also ${first.file}:${first.line})` });
       else seen.set(it.id, it);
+      for (const a of it.after) {
+        const t = pf.items.find(x => x.id === a && x.role === it.role);
+        const bad = !t ? `which is not a ${it.role} item of this file` : a === it.id ? 'the task itself' : t.phase !== null && it.phase !== null && t.phase > it.phase ? `which is in a later phase (${t.phase})` : '';
+        if (bad) v.push({ rule: 'I3', file: pf.label, line: it.line, item: it.id, reason: `after ${a}, ${bad}` });
+      }
+    }
+    // a cycle through `after` ids (self references are reported above)
+    const byId = new Map(pf.items.map(x => [x.id, x]));
+    for (const it of pf.items.filter(x => x.after.length)) {
+      const seenIds = new Set<string>();
+      const stack = it.after.filter(a => a !== it.id);
+      while (stack.length) {
+        const id = stack.pop() as string;
+        if (id === it.id) { v.push({ rule: 'I3', file: pf.label, line: it.line, item: it.id, reason: 'after ids form a cycle through this task' }); break; }
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+        stack.push(...(byId.get(id)?.after ?? []));
+      }
     }
   }
   const prefixRole = new Map<string, string>();
@@ -499,7 +518,58 @@ function ruleB5(ctx: Ctx): void {
   }
 }
 
-export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE];
+/**
+ * W4 and W5 for `tasks`, each judged as ticked. W4: a task serving an evidence_required item needs a latest proof that
+ * passes and is not dirty; with `stale` also one captured for the current diff. W5: every blocker (the tasks of the
+ * highest lower phase, plus `after`) is ticked.
+ */
+function checkTasks(ctx: Ctx, tasks: Item[], flags: { w4: boolean; w5: boolean; stale: boolean }): void {
+  const all = ctx.model.byRole.tasks ?? [];
+  // an item the evidence notes admit is not proven ("- [EV-4] not proven: why") is E4's and E7's business, as for E4
+  const evFile = ctx.model.evidenceName ? ctx.model.files[ctx.model.evidenceName] : null;
+  const admitted = evFile ? noteIds(evFile) : new Set<string>();
+  const evidence = (ctx.model.byRole.evidence_required ?? []).filter(e => !admitted.has(e.id));
+  if (flags.w4 && flags.stale && !ctx.diff && tasks.length) ctx.info.push('info: W4 staleness skipped: no diff hash');
+  for (const t of tasks) {
+    if (flags.w4) for (const ref of t.refs.filter(r => evidence.some(e => e.id === r))) {
+      const fix = `kg pr evidence run --row ${ref} -- <command>`;
+      const proofs = latestProofs(ref, ctx.records);
+      if (proofs.length === 0) { ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `serves ${ref}, which has no captured proof`, fix }); continue; }
+      for (const p of proofs) {
+        if (p.exit_code !== 0) ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `${ref}: ${p.kind} ${p.id} exited ${p.exit_code}`, fix });
+        else if (p.dirty) ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `${ref}: ${p.kind} ${p.id} ran in a dirty tree`, fix });
+        else if (flags.stale && ctx.diff && p.diff_hash !== ctx.diff.hash) ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `${ref}: ${p.kind} ${p.id} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(ctx.diff.hash)}`, fix });
+      }
+    }
+    if (flags.w5) {
+      const lower = all.filter(x => x.phase !== null && t.phase !== null && x.phase < t.phase).map(x => x.phase as number);
+      const prev = lower.length ? Math.max(...lower) : null;
+      const blockers = [...new Set([...(prev === null ? [] : all.filter(x => x.phase === prev).map(x => x.id)), ...t.after])];
+      for (const b of blockers.filter(id => all.some(x => x.id === id))) { // an unknown `after` id is I3's
+        if (all.find(x => x.id === b)?.checked !== true) ctx.v.push({ rule: 'W5', file: t.file, line: t.line, item: t.id, reason: `ticked before its blocker ${b}`, fix: `tick ${b} first, or kg pr tick ${t.id} --undo` });
+      }
+    }
+  }
+}
+
+function rulesW(ctx: Ctx): void {
+  const all = ctx.model.byRole.tasks ?? [];
+  for (const t of all.filter(x => /\(after\b/i.test(x.text))) ctx.info.push(`info: W5 ${t.file}:${t.line} ${t.id}: "(after" in the task text is not a trailing "(after T-x)" group, so it orders nothing`);
+  if (ctx.ledgerBroken) ctx.info.push('info: W4 skipped: the ledger fails X3');
+  const ticked = all.filter(t => t.checked);
+  const w4 = !ctx.ledgerBroken && canRun(ctx, 'W4');
+  const w5 = canRun(ctx, 'W5');
+  checkTasks(ctx, ticked, { w4, w5, stale: ctx.complete });
+}
+
+/** What `kg pr tick` refuses on: W4 (with staleness) and W5 for ONE task, judged as ticked. Opened must be parsed. */
+export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
+  const ctx: Ctx = { o, model: o.model as PacketModel, complete: false, diff, v: [], info: [], ledgerBroken: false, records: loadLedger(o.dir).records };
+  checkTasks(ctx, [task], { w4: canRun(ctx, 'W4'), w5: canRun(ctx, 'W5'), stale: true });
+  return { violations: ctx.v, info: ctx.info };
+}
+
+export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesW];
 
 export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
   const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [...(o.handover?.violations ?? [])], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.handover?.ledgerDir ?? o.dir).records };
