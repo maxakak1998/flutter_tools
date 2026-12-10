@@ -117,7 +117,10 @@ always one packet.
 
 ### W5.4 One general skill
 
-`kg-pr-flow` is rewritten (same name, so no second skill competes with it) into:
+`kg-pr-flow` is rewritten and renamed `kg-work` (invoked as `/kg-work`; owner, 2026-12-11); the old name is removed
+so no second skill competes with it. `kg-work` conducts the process only: at each block it loads the KG skills
+(`kg-beads`, `kg-storing`, `kg-troubleshooting`, ...) and the project's own skills for the area of code (in upcoz
+`clean-architecture`, `flutter-testing`, `shorebird-deploy`, ...) and never copies their knowledge. It is:
 
 1. **Invariants**: the four files are the output and the source of truth; no code before the person has reviewed
    the epic and the output (no exception); every problem is written back before the next step; one goal is one packet.
@@ -194,8 +197,8 @@ replaces the approval hash. Supersedes the approval parts of W5.1, W5.3 and the 
 
 ### W5.8 Who talks to whom, and full autonomy (owner, 2026-12-11)
 
-**The person never types a `kg` command.** The person's interface is the general skill, invoked as `/work` with
-a sentence ("/work fix the bug in this screenshot") or triggered by its description when the person just asks for
+**The person never types a `kg` command.** The person's interface is the general skill, invoked as `/kg-work` with
+a sentence ("/kg-work fix the bug in this screenshot") or triggered by its description when the person just asks for
 work. Every `kg pr` command (open the packet, tick a step, record evidence, lint, gate) is run by the agent from
 the skill.
 
