@@ -17,6 +17,33 @@ Date: 2026-12-11. Status: design, awaiting owner review. Bead: knowle-2zko3cv. O
    common worked examples, so an agent infers which blocks fit a case nobody wrote down.
 5. **A new task arriving mid-goal is classified** before anything else, and one goal equals one packet.
 
+## 1b. The four phases (owner, 2026-12-11, decision a6a13cc1)
+
+```
+ source: Jira ticket | developer request | client request | bug found
+    |
+    v
+ PHASE 1  human + agent          EPIC.md  --->  OUTPUT.md
+          (KG retrieves earlier chunks, decisions, beads; informs the person,
+           decides what the agent may decide, proposes solutions such as an
+           architecture; links chunks, attachments, plans to the epic)
+    |     the person agrees with both files  (the hand-off point)
+    v
+ PHASE 2  agent alone            TODO.md   (each task = a step bead, ordered:
+                                            A before B, all under the epic bead)
+ PHASE 3  agent alone            code -> tests -> EVIDENCE.md
+ PHASE 4  agent alone, when      VALIDATION.md
+          settings require it
+```
+
+- Who agrees does not matter; what matters is that a person reviewed the epic and the output with the agent. The
+  agreement is recorded by `kg pr approve` run by that person; the only guard kept is that the command refuses to
+  run inside an agent's process (`CLAUDECODE` / `CLAUDE_CODE_SESSION_ID` set), so an agent cannot record an
+  agreement no person gave. No approver list.
+- After the hand-off the agent does not need the person, except when a problem changes the epic or the output
+  (write-back, section W5.2): that sends the work back to phase 1 for those two files.
+- Purpose: a developer runs many projects at once and only makes decisions.
+
 ## 2. What exists (built in PR-flow sub-projects 1-6 and W1-W4)
 
 | Piece | Where |
@@ -158,5 +185,16 @@ file mandatory (owner: optional).
 ## 7. Open questions for the owner
 
 1. Settled: hotfix is not an exception (decision 311b346c).
-2. **Who may approve**: only you, or anyone with a terminal in the project? Recommended: anyone with a
-   terminal, as built; approval records the name.
+2. Settled: who agrees does not matter; a person must have reviewed epic and output with the agent; `kg pr approve`
+   refuses inside an agent process (section 1b).
+
+## 8. Advisor review: accepted changes (2026-12-11-kg-work-loop-review-advisor.md)
+
+Accepted on the advisor's recommendation (the owner may overrule any line): no chore mode and no hotfix mode, a
+short pre-filled template set instead (all four files, same agreement); cut the Revisions sections and W3; replace
+the refusal to anchor a blocked step by a tick-time lint plus `kg pr tick T-x`; one "Problems" log in `TODO.md`
+checked at `--complete` (replaces W1); drop `kg pr switch` for now; three worked examples (screenshot bug, hotfix,
+feature); an epic cannot be closed while its steps are open (today `issue_close` sweeps them closed); fold step refs
+to their epic wherever goal or `Refs:` compare refs; a push of new commits on a branch with no packet is blocked;
+CI `kg pr gate --packet-dir` plus branch protection is the only hard gate, local hooks guide. Build order: W5.5,
+W5.1 (with the template set and the hotfix-mode removal), W5.4, W5.2, W5.3.
