@@ -39,6 +39,8 @@ import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { primeBlock } from './pr/status.js';
+import { stepViewOfRef, stepLine, blockedWarning, readStepMarker, writeStepMarker, clearStepMarker, pruneStepMarkers } from './pr/steps.js';
+import { parseStepRef } from './tools/step-ref.js';
 import { currentIssueMarker, type StateGetContextResult } from './tools/state-context.js';
 import {
   readGoal,
@@ -46,6 +48,7 @@ import {
   archiveGoal,
   goalSetCallLine,
   goalMismatchLine,
+  beadFamily,
   readBeadsFromSync,
   endGoalIfBeadGone,
   takeLastEnding,
@@ -1947,7 +1950,7 @@ If working on domain tasks:
   // mismatch line when the anchor names another bead, and the Refs line only for an open bead.
   const root = sessionId ? rootOf(sessionId) : '';
   let goalRecord: GoalRecord | null = project && sessionId ? readGoal(project.kgDir, root) : null;
-  const beadRefs = [goalRecord?.issue_ref, anchorRef].filter((r): r is string => !!r);
+  const beadRefs = [goalRecord?.issue_ref, anchorRef, anchorRef ? beadFamily(anchorRef) : ''].filter((r): r is string => !!r);
   const beads = project && beadRefs.length > 0 ? readBeadsFromSync(project.kgDir, beadRefs) : null;
   if (project && goalRecord?.issue_ref) {
     writeBeadCheck(project.kgDir, root, Date.now());
@@ -1961,7 +1964,7 @@ If working on domain tasks:
   let goalText = '';
   if (goalRecord) {
     goalText = `${formatGoalBlock(goalRecord, { now: Date.now() })}\n\n(Session: ${sessionId})`;
-    if (anchorOpen && goalRecord.issue_ref && goalRecord.issue_ref !== anchorRef) {
+    if (anchorOpen && goalRecord.issue_ref && beadFamily(goalRecord.issue_ref) !== beadFamily(anchorRef!)) {
       goalText += `\n\n${goalMismatchLine(goalRecord.issue_ref, anchorRef!, 'prime')}`;
     }
     // Ledger: hash the block WITHOUT the age, exactly what `kg context` hashes, so the first
@@ -1969,17 +1972,23 @@ If working on domain tasks:
     if (project) writeInjection(project.kgDir, sessionId, goalHash(formatGoalBlock(goalRecord)), lastContextTokens(transcriptPath));
   } else if (sessionId && source !== 'clear') {
     goalText = anchorOpen
-      ? `${goalSetCallLine(anchorRef!, anchorBead?.title)}\n\n(Session: ${sessionId})`
+      ? `${goalSetCallLine(beadFamily(anchorRef!), beads?.get(beadFamily(anchorRef!))?.title)}\n\n(Session: ${sessionId})`
       : `(Session: ${sessionId} — no goal set; if this session has a clear objective, set it: goal_set {goal, done_criteria})`;
   }
   if (lastEnded) goalText = [`Last goal ended: ${lastEnded.end_reason}`, goalText].filter(Boolean).join('\n\n');
   let refsText = anchorOpen ? refsPrimeLine(anchorRef!) : '';
+  // U2: the step the anchor names (a local read of the packet's TODO.md; no daemon, no git).
+  let stepText = '';
+  if (project && anchorOpen && parseStepRef(anchorRef!)) {
+    const v = stepViewOfRef(project.kgDir, project.projectDir, anchorRef!);
+    if (v) stepText = stepLine(anchorRef!, v);
+  }
   let primeBeadRef: string | null = anchorOpen ? anchorRef! : null;
   // PR packet block (PR spec 4.3a): no daemon; silent unless the project adopted the flow; never breaks prime.
   let prText = '';
   if (project) {
     try {
-      const pr = await primeBlock(project.projectDir);
+      const pr = await primeBlock(project.projectDir, { skipNextStep: !!stepText });
       prText = pr.lines.join('\n');
       if (!refsText && pr.beadRef) { refsText = refsPrimeLine(pr.beadRef); primeBeadRef = pr.beadRef; }
     } catch { /* best effort */ }
@@ -2009,6 +2018,7 @@ If working on domain tasks:
   else if (!ruleInstalled) parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
   if (project && !ruleInstalled) parts.push('KG protocol rule missing: run kg init, then commit .claude/');
   if (prText) parts.push(prText);
+  if (stepText) parts.push(stepText);
   if (refsText) parts.push(refsText);
   const additionalContext = parts.join('\n\n');
 
@@ -2356,6 +2366,16 @@ async function runGoal(): Promise<void> {
           if (ended) { text = ended.line; goal = null; }
         }
         if (goal) text = formatGoalBlock(goal, { antiDrift: true, now });
+        // U2: the anchored step, from the local marker and the packet's TODO.md (no openPacket, no git, no daemon).
+        if (project) {
+          // the actor's own marker, else (a subagent) the session's, else (a /clear successor) the root's
+          const agent = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
+          const ref = readStepMarker(project.kgDir, sessionId, agent)
+            ?? (agent ? readStepMarker(project.kgDir, sessionId) : null)
+            ?? (root !== sessionId ? readStepMarker(project.kgDir, root) : null);
+          const v = ref ? stepViewOfRef(project.kgDir, project.projectDir, ref) : null;
+          if (ref && v) text = [text, stepLine(ref, v)].filter(Boolean).join('\n\n');
+        }
         if (text) emitHookContext('PreToolUse', text);
       }
     } catch { /* never break the edit */ }
@@ -2379,6 +2399,8 @@ async function runGoal(): Promise<void> {
         const goal = readGoal(project.kgDir, root);
         if (sub === 'on-close') {
           const ref = String(ti.issue_ref || '').trim();
+          // the anchor went with the closed bead, so the local step marker of this actor goes too
+          if (env.data?.anchor_cleared === true) clearStepMarker(project.kgDir, sessionId, typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined);
           if (goal && ref && goal.issue_ref === ref) {
             // mech 1: the close of ITS bead ends the goal, whoever closed it (a closed bead is a fact).
             archiveGoal(project.kgDir, root, `bead ${ref} closed`);
@@ -2388,16 +2410,32 @@ async function runGoal(): Promise<void> {
           }
         } else {
           const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
+          const agentId = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
+          const lines: string[] = [];
+          // U2: every caller's step anchor is remembered locally for the pre-edit hook; any other anchor clears it.
+          // A call that does not set current_issue leaves the marker alone.
+          if (typeof ti.current_issue === 'string') {
+            pruneStepMarkers(project.kgDir);
+            if (parseStepRef(ref)) {
+              writeStepMarker(project.kgDir, sessionId, agentId, ref);
+              const v = stepViewOfRef(project.kgDir, project.projectDir, ref);
+              const warn = v ? blockedWarning(v) : null;
+              if (warn) lines.push(warn);
+            } else clearStepMarker(project.kgDir, sessionId, agentId);
+          }
           // A cleared or absent anchor changes nothing; a subagent's or teammate's anchor never
           // touches the goal and gets no goal line (WT-1).
           if (ref && !isNonRootCaller(sessionId, hook.agent_id)) {
             if (!goal) {
-              const bead = readBeadsFromSync(project.kgDir, [ref])?.get(ref);
-              if (!bead || bead.status !== 'closed') emitHookContext('PostToolUse', goalSetCallLine(ref, bead?.title));
-            } else if (goal.issue_ref && goal.issue_ref !== ref) {
-              emitHookContext('PostToolUse', goalMismatchLine(goal.issue_ref, ref));
+              // a step anchor proposes the goal for its EPIC (one goal per epic, not per step)
+              const fam = beadFamily(ref);
+              const bead = readBeadsFromSync(project.kgDir, [fam])?.get(fam);
+              if (!bead || bead.status !== 'closed') lines.push(goalSetCallLine(fam, bead?.title));
+            } else if (goal.issue_ref && beadFamily(goal.issue_ref) !== beadFamily(ref)) {
+              lines.push(goalMismatchLine(goal.issue_ref, ref));
             }
           }
+          if (lines.length) emitHookContext('PostToolUse', lines.join('\n\n'));
         }
       }
     } catch { /* never break the tool */ }

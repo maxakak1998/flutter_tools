@@ -7,9 +7,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { healthyDaemonUrl } from './bead.js';
-import { fileDeclaring } from './templates.js';
+import { fileDeclaring, lightRolesFor } from './templates.js';
 import { writePacket, type Opened } from './packet-store.js';
 import { checkTick, formatViolation } from './lint.js';
+import { parseFile, type ParsedFile } from './roles-parse.js';
+import { parseStepRef } from '../tools/step-ref.js';
 import { diffHash, sha256Hex, type DiffHash } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import type { StepSpec } from '../tools/step-ref.js';
@@ -143,6 +145,94 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     // only our own lock: a stale one broken meanwhile belongs to somebody else now
     try { if (readFileSync(join(first.dir, LOCK, 'owner'), 'utf-8') === token) rmSync(join(first.dir, LOCK), { recursive: true, force: true }); } catch { /* already gone */ }
   }
+}
+
+// ---------- what the session sees of a step (U2): pure view, local reads, no daemon, no git ----------
+
+export interface StepView { tid: string; text: string; serves: string[]; done: boolean; blockers: Array<{ id: string; open: boolean }> }
+
+/** The step `tid` of a parsed task file: blockers by the planStepSync rule (highest lower phase plus `after`), each open or ticked. */
+export function stepView(todo: ParsedFile, tid: string): StepView | null {
+  const tasks = todo.items.filter(i => i.role === 'tasks');
+  const t = tasks.find(i => i.id === tid);
+  if (!t) return null;
+  const phase = t.phase ?? 0;
+  const lower = tasks.filter(x => (x.phase ?? 0) < phase).map(x => x.phase ?? 0);
+  const prev = lower.length ? Math.max(...lower) : null;
+  const ids = [...new Set([...(prev === null ? [] : tasks.filter(x => (x.phase ?? 0) === prev).map(x => x.id)), ...t.after.filter(a => tasks.some(x => x.id === a))])];
+  return { tid, text: t.text, serves: t.refs, done: t.checked === true, blockers: ids.map(id => ({ id, open: tasks.find(x => x.id === id)?.checked !== true })) };
+}
+
+const openBlockers = (v: StepView): string[] => v.blockers.filter(b => b.open).map(b => `${b.id} (open)`);
+
+/** `Step <ref>: <T-id> <text> | serves R-1, EV-2 | ready` or `| blocked by T-1.3 (open)`. */
+export function stepLine(ref: string, v: StepView): string {
+  const open = openBlockers(v);
+  if (v.done) return `Step ${ref}: ${v.tid} ${v.text} | done: anchor the next ready step`;
+  return `Step ${ref}: ${v.tid} ${v.text}${v.serves.length ? ` | serves ${v.serves.join(', ')}` : ''} | ${open.length ? `blocked by ${open.join(', ')}` : 'ready'}`;
+}
+
+/** The warning for anchoring a blocked step (never a refusal), or null when it is ready. */
+export function blockedWarning(v: StepView): string | null {
+  const open = openBlockers(v);
+  return !v.done && open.length ? `${v.tid} is blocked by ${open.join(', ')}: finish it or untick it first` : null;
+}
+
+/** The first unticked task whose blockers are all ticked. */
+export function nextReadyStep(todo: ParsedFile): { tid: string; text: string } | null {
+  for (const t of todo.items.filter(i => i.role === 'tasks' && i.checked !== true)) {
+    const v = stepView(todo, t.id);
+    if (v && openBlockers(v).length === 0) return { tid: t.id, text: t.text };
+  }
+  return null;
+}
+
+/** The packet's task file parsed with the roles of the file that declares `tasks` only (no set check, no git, no openPacket). */
+export function readPacketTodo(kgDir: string, projectDir: string, packet: string): ParsedFile | null {
+  try {
+    const decl = lightRolesFor(projectDir, 'tasks');
+    const file = decl ? join(kgDir, 'state', 'pr', packet, decl.textFile) : '';
+    if (!decl || !existsSync(file)) return null;
+    return parseFile(decl.name, readFileSync(file, 'utf-8'), decl.roles);
+  } catch { return null; }
+}
+
+/** The view of a step ref from the packet folder on disk, or null. */
+export function stepViewOfRef(kgDir: string, projectDir: string, ref: string): StepView | null {
+  const p = parseStepRef(ref);
+  const todo = p ? readPacketTodo(kgDir, projectDir, p.packet) : null;
+  return p && todo ? stepView(todo, p.tid) : null;
+}
+
+/** Local anchor marker (so the pre-edit hook never calls the daemon): state/steps/<session>[-<agent>].json = {ref, at}. */
+const markerPath = (kgDir: string, sessionId: string, agentId?: string): string =>
+  join(kgDir, 'state', 'steps', `${sessionId}${agentId ? `-${agentId}` : ''}`.replace(/[^A-Za-z0-9_.-]/g, '_') + '.json');
+
+export function writeStepMarker(kgDir: string, sessionId: string, agentId: string | undefined, ref: string): void {
+  const p = markerPath(kgDir, sessionId, agentId);
+  mkdirSync(join(kgDir, 'state', 'steps'), { recursive: true });
+  writeFileSync(p, `${JSON.stringify({ ref, at: new Date().toISOString() })}\n`);
+}
+
+const MARKER_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+
+/** Remove markers not touched for 7 days (nothing else cleans them up); best effort. */
+export function pruneStepMarkers(kgDir: string, now = Date.now()): void {
+  const dir = join(kgDir, 'state', 'steps');
+  try {
+    for (const n of readdirSync(dir)) {
+      try { if (now - statSync(join(dir, n)).mtimeMs > MARKER_MAX_AGE_MS) rmSync(join(dir, n), { force: true }); } catch { /* skip */ }
+    }
+  } catch { /* no folder */ }
+}
+
+export function clearStepMarker(kgDir: string, sessionId: string, agentId?: string): void {
+  rmSync(markerPath(kgDir, sessionId, agentId), { force: true });
+}
+
+export function readStepMarker(kgDir: string, sessionId: string, agentId?: string): string | null {
+  try { const r = JSON.parse(readFileSync(markerPath(kgDir, sessionId, agentId), 'utf-8')) as { ref?: unknown }; return typeof r.ref === 'string' ? r.ref : null; }
+  catch { return null; }
 }
 
 export const ABANDONED_DIR = 'pr-abandoned';

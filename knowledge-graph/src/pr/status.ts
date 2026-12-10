@@ -6,6 +6,7 @@ import { discoverProject } from '../project.js';
 import { loadSettings, getSetting, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type TemplateSet } from './templates.js';
 import { readBead, approvalLabel } from './bead.js';
+import { readPacketTodo, nextReadyStep } from './steps.js';
 import { listSessions, type SessionRecord } from '../session-store.js';
 
 export interface SlotState { n: number; name: string; state: string; problems: number }
@@ -37,7 +38,7 @@ export function ruleLine(set: TemplateSet, modes: Record<string, string[]>): str
 export interface PrimeBlock { lines: string[]; beadRef: string | null }
 
 /** The `kg prime` block (spec 4.3a): no daemon, silent unless the shared settings have a pr section. */
-export async function primeBlock(root: string, o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): Promise<PrimeBlock> {
+export async function primeBlock(root: string, o: { userFile?: string; env?: NodeJS.ProcessEnv; skipNextStep?: boolean } = {}): Promise<PrimeBlock> {
   const project = discoverProject(root);
   if (!project) return { lines: [], beadRef: null };
   let settings: LoadedSettings;
@@ -60,6 +61,10 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
     return { lines, beadRef: null };
   }
   lines.push(`Branch ${branch} -> packet ${packet.id}, bead ${packet.bead.ref}`);
+  // U2: where to go next (a local read of the packet's TODO.md); the anchored step's own line replaces it.
+  const todo = o.skipNextStep || packet.mode !== 'full' ? null : readPacketTodo(project.kgDir, dir, packet.id);
+  const next = todo ? nextReadyStep(todo) : null;
+  if (next) { const ref = `${packet.bead.ref}/${packet.id}/${next.tid}`; lines.push(`Next ready step: ${ref} ${next.text} | anchor it: state_set_context {current_issue: "${ref}"} (kg pr todo sync first if the step bead is missing)`); }
   const lint = await runLint({ root: dir, branch, complete: true, sessionId: '', userFile: o.userFile, env: o.env });
   if (lint.exitCode === 2 || lint.exitCode === 4) lines.push(...lint.lines.slice(0, 1));
   else {

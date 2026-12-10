@@ -28,6 +28,7 @@ import {
   closeSync,
   fstatSync,
 } from 'fs';
+import { epicOfStep } from './tools/step-ref.js';
 
 // No hard length cap on goal fields (by user decision). The block is injected
 // at session start, before edits and periodically by `kg context` (see the
@@ -300,6 +301,11 @@ export function originForCliSet(stdinIsTTY: boolean | undefined): GoalOrigin {
   return { kind: stdinIsTTY === true ? 'manual' : 'agent' };
 }
 
+/** A step bead belongs to its Epic: goals and anchors compare the Epic, so anchoring a step is not a mismatch. */
+export function beadFamily(ref: string): string {
+  return epicOfStep(ref) ?? ref;
+}
+
 /** W3 (design 5.2): what an approved Epic does to the root's current goal. */
 export type EpicGoalDecision = { action: 'write' } | { action: 'same' } | { action: 'keep'; line: string };
 
@@ -313,7 +319,7 @@ export function decideEpicGoal(
   epic: { issue_ref: string; content_sha256: string; packet?: string },
 ): EpicGoalDecision {
   if (!current) return { action: 'write' };
-  if (current.issue_ref !== epic.issue_ref) return { action: 'keep', line: epicGoalKeptLine(current, epic.issue_ref) };
+  if (beadFamily(current.issue_ref ?? '') !== beadFamily(epic.issue_ref)) return { action: 'keep', line: epicGoalKeptLine(current, epic.issue_ref) };
   const o = current.origin;
   if (o?.kind === 'epic' && o.content_sha256 === epic.content_sha256 && (epic.packet === undefined || epic.packet === o.packet)) {
     return { action: 'same' };

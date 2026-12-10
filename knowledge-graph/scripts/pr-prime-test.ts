@@ -67,6 +67,22 @@ console.error('\n📋 Part A: primeBlock (task C3)');
   } finally { g.cleanup(); }
 }
 
+console.error('\n📋 Part A2: the next ready step (U2)');
+{
+  const g = await makeGoodPacket();
+  try {
+    let b = await block(g);
+    assert(!b.lines.some(l => l.startsWith('Next ready step')), 'every task ticked: no next-ready line', b.lines.join('\n'));
+    const todo = join(g.dir, 'TODO.md');
+    writeFileSync(todo, readFileSync(todo, 'utf-8').replace('- [x] [T-3.2]', '- [ ] [T-3.2]').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
+    b = await block(g);
+    const ref = `${g.beadRef}/${g.id}/T-3.2`;
+    assert(b.lines.includes(`Next ready step: ${ref} Write the audit entry. | anchor it: state_set_context {current_issue: "${ref}"} (kg pr todo sync first if the step bead is missing)`), 'the first unticked task whose blockers are ticked', b.lines.join('\n'));
+    b = await primeBlock(g.root, { userFile: userFileOf(g), env: {}, skipNextStep: true });
+    assert(!b.lines.some(l => l.startsWith('Next ready step')), 'skipNextStep (an anchored step has its own line): no next-ready line');
+  } finally { g.cleanup(); }
+}
+
 console.error('\n📋 Part B: kg prime and kg pr status (task C3)');
 {
   const g = await makeGoodPacket();

@@ -335,6 +335,23 @@ export function rolesHash(set: TemplateSet, files: string[]): string {
 }
 
 /** The name of the file whose roles declare `role` (a section or a part), or null. */
+/**
+ * The file declaring `role` and its roles, read straight from the template folder (the project's if it has one, else the
+ * shipped one) with NO set check and no git: for the hot hooks that only need one file's roles. null when unreadable.
+ */
+export function lightRolesFor(root: string, role: string): { name: string; textFile: string; roles: RolesFile } | null {
+  try {
+    const proj = join(root, PROJECT_TEMPLATES_REL);
+    const dir = existsSync(proj) ? proj : shippedTemplatesDir();
+    const files = (JSON.parse(readFileSync(join(dir, SET_FILE), 'utf-8')) as { files: string[] }).files;
+    for (const name of files) {
+      const roles = JSON.parse(readFileSync(join(dir, `${name}${ROLES_SUFFIX}`), 'utf-8')) as RolesFile;
+      if ((roles.sections ?? []).some(s => s.role === role || (s.parts ?? []).some(p => p.role === role))) return { name, textFile: `${name}${TEXT_SUFFIX}`, roles };
+    }
+  } catch { /* unreadable: no view */ }
+  return null;
+}
+
 export function fileDeclaring(set: TemplateSet, role: string): string | null {
   for (const name of set.set.files) {
     for (const s of set.roles[name]?.sections ?? []) {

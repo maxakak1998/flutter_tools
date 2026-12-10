@@ -14,7 +14,7 @@ import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/
 import { commitAll } from './fixtures/pr-git.js';
 import { openPacket } from '../src/pr/packet-store.js';
 import { fullTemplateCheck } from '../src/pr/lint.js';
-import { desiredSteps, syncSteps, abandonPacket } from '../src/pr/steps.js';
+import { desiredSteps, syncSteps, abandonPacket, stepView, stepLine, blockedWarning, nextReadyStep, readPacketTodo } from '../src/pr/steps.js';
 
 let passed = 0;
 let failed = 0;
@@ -98,6 +98,26 @@ async function partB(): Promise<void> {
   } finally { await d.stop(); g.cleanup(); }
 }
 
+async function partV(): Promise<void> {
+  console.error('\n📋 Part V: stepView (U2, pure over the packet folder)');
+  const g = await makeGoodPacket({ prefix: 'kg-view-' });
+  try {
+    writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [x] [T-1.2]', '- [ ] [T-1.2]').replace('- [x] [T-2.1]', '- [ ] [T-2.1]').replace('Resolve permitted invoices. (R-2)', 'Resolve permitted invoices. (R-2) (after T-1.1)').replace('- [x] [T-3.2]', '- [ ] [T-3.2]'));
+    const t = readPacketTodo(g.kgDir, g.root, g.id)!;
+    const ref = (x: string) => `${g.beadRef}/${g.id}/${x}`;
+    const v21 = stepView(t, 'T-2.1')!;
+    assert(v21.blockers.map(b => `${b.id}:${b.open}`).join() === 'T-1.1:false,T-1.2:true' && v21.serves.join() === 'R-1,E-1', 'blockers = the lower phase, each open or ticked', JSON.stringify(v21));
+    assert(stepLine(ref('T-2.1'), v21) === `Step ${ref('T-2.1')}: T-2.1 Enforce the 500 maximum. | serves R-1, E-1 | blocked by T-1.2 (open)`, 'blocked line', stepLine(ref('T-2.1'), v21));
+    assert(blockedWarning(v21) === 'T-2.1 is blocked by T-1.2 (open): finish it or untick it first', 'the warning');
+    const v12 = stepView(t, 'T-1.2')!;
+    assert(v12.blockers.map(b => b.id).join() === 'T-1.1' && !v12.blockers[0].open && stepLine(ref('T-1.2'), v12).endsWith('| ready') && blockedWarning(v12) === null, '(after T-1.1) is a blocker; ticked blockers leave the step ready');
+    const v11 = stepView(t, 'T-1.1')!;
+    assert(v11.done && stepLine(ref('T-1.1'), v11) === `Step ${ref('T-1.1')}: T-1.1 Define the request type. | done: anchor the next ready step`, 'a ticked step is done, not ready', stepLine(ref('T-1.1'), v11));
+    assert(stepView(t, 'T-9.9') === null, 'an unknown task has no view');
+    assert(nextReadyStep(t)?.tid === 'T-1.2', 'the next ready step is the first unticked one whose blockers are ticked');
+  } finally { g.cleanup(); }
+}
+
 async function partC(): Promise<void> {
   console.error('\n📋 Part C: kg pr tick (no daemon)');
   const lineOf = (g: GoodPacket, tid: string) => readFileSync(todo(g), 'utf-8').split('\n').find(l => l.includes(`[${tid}]`)) ?? '';
@@ -160,6 +180,7 @@ const only = process.argv[2];
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') await partC();
+  if (!only || only === 'V') await partV();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

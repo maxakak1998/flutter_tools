@@ -27,6 +27,7 @@ import {
   rmSync,
   readdirSync,
   readFileSync,
+  utimesSync,
 } from 'fs';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
@@ -52,6 +53,8 @@ import {
   goalFilePath,
   shouldInjectGoal,
   lastContextTokens,
+  decideEpicGoal,
+  type GoalRecord,
 } from '../src/goal-store.js';
 import { handleGoalSet, handleGoalClear } from '../src/tools/goal.js';
 
@@ -94,7 +97,7 @@ function makeTempProject(): string {
 function writeSyncBead(kgDir: string, ref: string, status: string, title: string): void {
   const dir = join(kgDir, 'sync', 'chunks');
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `sync-${ref}.json`), JSON.stringify({
+  writeFileSync(join(dir, `sync-${ref.replace(/\//g, '_')}.json`), JSON.stringify({
     attachment_refs: [], blocked_by: [], category: 'issue', content: title, domain: 'goal-test',
     entities: [], importance: 'medium', issue_priority: 'p2', issue_ref: ref, issue_status: status,
     keywords: ['goal', 'test'], layer: 'core-knowledge', lifecycle: 'active', source: '', summary: title,
@@ -580,6 +583,16 @@ async function partC(): Promise<void> {
     const p1 = prime('C1');
     assert(p1.includes('No session goal. Set it from bead kgt-c1 now: goal_set {goal: "Deliver deeplink (kgt-c1)", issue_ref: "kgt-c1"}'), 'WT-11: prime, anchored with no goal, prints the ready goal_set call', p1.slice(0, 600));
     assert(!p1.includes('no goal set; if this session'), 'the goal_set call replaces the generic hint');
+    // U2: a step anchor under the epic goal: no mismatch; the step line comes from the packet's TODO.md
+    writeSyncBead(kgDir, 'kgt-c1/p1/T-1.2', 'open', 'T-1.2 Second.');
+    writePacketTodo(kgDir, 'p1');
+    await rpcCall(url, 'state_set_context', { client_session_id: 'C3', session_id: 'C3', focus: 'c3', current_issue: 'kgt-c1/p1/T-1.2' });
+    runCliRaw(['goal', 'bind'], JSON.stringify({ session_id: 'C3', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'goal of c1', issue_ref: 'kgt-c1' } }), proj);
+    const p3 = prime('C3');
+    assert(!p3.includes('The goal belongs to bead') && p3.includes('Step kgt-c1/p1/T-1.2: T-1.2 Second. | serves R-2 | ready'), 'U2: prime, anchored on a step of the goal epic: no mismatch line, the step line', p3.slice(0, 900));
+    await rpcCall(url, 'state_set_context', { client_session_id: 'C4', session_id: 'C4', focus: 'c4', current_issue: 'kgt-c1/p1/T-1.2' });
+    const p4 = prime('C4');
+    assert(p4.includes('No session goal. Set it from bead kgt-c1 now: goal_set {goal: "Deliver deeplink (kgt-c1)", issue_ref: "kgt-c1"}') && !p4.includes('goal_set {goal: "T-1.2'), 'M2: prime, a step anchor and no goal: the goal_set call names the epic with its title', p4.slice(0, 700));
     const p2 = prime('C2');
     assert(p2.includes('The goal belongs to bead kgt-c2, but this session is anchored on kgt-c1'), 'prime prints the mismatch line (prime wording, plan D2)', p2.slice(0, 600));
     assert(readGoal(kgDir, 'C2')?.goal === 'goal of c2', 'prime keeps a goal whose bead is open');
@@ -590,10 +603,97 @@ async function partC(): Promise<void> {
   }
 }
 
+const STEP_TODO = [
+  '# TODO: x', '## Phase 1: A', 'Goal: g', '- [x] [T-1.1] First. (R-1)', '- [ ] [T-1.2] Second. (R-2)', '**Definition of Done:** d',
+  '## Phase 2: B', 'Goal: g', '- [ ] [T-2.1] Third. (R-1, EV-2)', '**Definition of Done:** d', '',
+].join('\n');
+function writePacketTodo(kgDir: string, packet: string): void {
+  mkdirSync(join(kgDir, 'state', 'pr', packet), { recursive: true });
+  writeFileSync(join(kgDir, 'state', 'pr', packet, 'TODO.md'), STEP_TODO);
+}
+
+/** U2: step lines (pre-edit, on-anchor), the local anchor marker per actor, the epic fold. No daemon. */
+function partS(): void {
+  console.error('\nPart S: U2 steps visible (no daemon)');
+  if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
+  const proj = makeTempProject();
+  const kgDir = join(proj, '.knowledge-graph');
+  writePacketTodo(kgDir, 'p1');
+  const onAnchor = (payload: Record<string, unknown>) => runCliRaw(['goal', 'on-anchor'], JSON.stringify(payload), proj);
+  const marker = (name: string) => join(kgDir, 'state', 'steps', `${name}.json`);
+  const T21 = 'kgt-e1/p1/T-2.1';
+  const T12 = 'kgt-e1/p1/T-1.2';
+  writeGoal(kgDir, 'S1', { goal: 'epic goal', issue_ref: 'kgt-e1' }, { kind: 'agent' });
+
+  let r = onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T21 }, tool_response: envelope(true, {}) });
+  assert(existsSync(marker('S1')) && JSON.parse(readFileSync(marker('S1'), 'utf-8')).ref === T21, 'on-anchor writes the step marker for the session');
+  assert(hookText(r.out) === 'T-2.1 is blocked by T-1.2 (open): finish it or untick it first', 'anchoring a blocked step warns (never refuses), and a step under the epic goal is no mismatch', hookText(r.out));
+  r = onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
+  assert(r.out.trim() === '' && JSON.parse(readFileSync(marker('S1'), 'utf-8')).ref === T12, 'a ready step: no warning, marker replaced');
+  onAnchor({ session_id: 'S1', agent_id: 'ag1', tool_input: { focus: 'f', current_issue: T21 }, tool_response: envelope(true, {}) });
+  assert(existsSync(marker('S1-ag1')) && existsSync(marker('S1')), 'a subagent gets its own marker, the lead keeps its');
+  onAnchor({ session_id: 'S1', tool_input: { focus: 'only focus' }, tool_response: envelope(true, {}) });
+  assert(existsSync(marker('S1')), 'a call that sets no current_issue leaves the marker alone');
+  onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: 'kgt-e1' }, tool_response: envelope(true, {}) });
+  assert(!existsSync(marker('S1')) && existsSync(marker('S1-ag1')), 'a non-step anchor deletes only that actor\'s marker');
+  onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
+  onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T21 }, tool_response: envelope(false) });
+  assert(JSON.parse(readFileSync(marker('S1'), 'utf-8')).ref === T12, 'ok:false writes nothing: the marker still names the earlier step');
+  // M2: with no goal a step anchor proposes the goal for its EPIC, titled from the sync folder, never the step
+  writeSyncBead(kgDir, 'kgt-e1', 'open', 'Epic one');
+  r = onAnchor({ session_id: 'S5', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
+  assert(hookText(r.out) === 'No session goal. Set it from bead kgt-e1 now: goal_set {goal: "Epic one (kgt-e1)", issue_ref: "kgt-e1"}', 'M2: anchoring a step with no goal prints the goal_set call for the epic', hookText(r.out));
+
+  // L1: markers older than 7 days go at the next anchor, a fresh one stays
+  const oldM = marker('old-session');
+  writeFileSync(oldM, '{"ref":"x/y/T-1.1"}');
+  const eightDays = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+  utimesSync(oldM, eightDays, eightDays);
+  onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
+  assert(!existsSync(oldM) && existsSync(marker('S1')), 'L1: an 8-day-old marker is removed at the next anchor, a fresh one is kept');
+
+  // pre-edit: the step line, with and without a goal, with no git on PATH
+  const nogit = mkdtempSync(join(tmpdir(), 'kg-nogit-'));
+  const pre = (sid: string, extra: Record<string, unknown> = {}) => runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: 'lib/x.dart' }, ...extra }), proj, { PATH: nogit });
+  onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
+  let t = hookText(pre('S1').out);
+  assert(t.includes('epic goal') && t.includes(`Step ${T12}: T-1.2 Second. | serves R-2 | ready`), 'pre-edit prints the goal and the step line (PATH has no git)', t);
+  onAnchor({ session_id: 'S2', tool_input: { focus: 'f', current_issue: T21 }, tool_response: envelope(true, {}) });
+  t = hookText(pre('S2').out);
+  assert(t === `Step ${T21}: T-2.1 Third. | serves R-1, EV-2 | blocked by T-1.2 (open)`, 'with no goal the step line is printed alone; a blocked step says by what', t);
+  assert(hookText(pre('S2', { agent_id: 'ag9' }).out).includes(`Step ${T21}`), "L2: a subagent with no marker of its own falls back to the session's");
+  runCliRaw(['session', 'set', 'S2', 'name=s2'], '', proj);
+  runCliRaw(['session', 'set', 'S3', 'continues_id=S2'], '', proj);
+  assert(hookText(pre('S3').out).includes(`Step ${T21}`), "L2: a /clear successor falls back to the dictionary root's marker");
+  assert(hookText(pre('S9').out) === '', 'a session with no marker anywhere: no line');
+  // M1: a ticked step is "done", not "ready"
+  onAnchor({ session_id: 'S4', tool_input: { focus: 'f', current_issue: 'kgt-e1/p1/T-1.1' }, tool_response: envelope(true, {}) });
+  t = hookText(pre('S4').out);
+  assert(t === 'Step kgt-e1/p1/T-1.1: T-1.1 First. | done: anchor the next ready step', 'M1: a ticked step says done', t);
+  rmSync(join(kgDir, 'state', 'pr', 'p1', 'TODO.md'));
+  assert(hookText(pre('S2').out) === '', 'no TODO.md on this machine: silent, never an error');
+  rmSync(nogit, { recursive: true, force: true });
+
+  // L3: the close that clears the anchor clears the marker
+  runCliRaw(['goal', 'on-close'], JSON.stringify({ session_id: 'S4', tool_input: { issue_ref: 'kgt-e1/p1/T-1.1' }, tool_response: envelope(true, { already_closed: false, anchor_cleared: true }) }), proj);
+  assert(!existsSync(marker('S4')), 'L3: on-close with anchor_cleared deletes the actor\'s marker');
+  // on-close stays exact: closing a step is not closing the epic
+  writePacketTodo(kgDir, 'p1');
+  const close = runCliRaw(['goal', 'on-close'], JSON.stringify({ session_id: 'S1', tool_input: { issue_ref: T12 }, tool_response: envelope(true, { already_closed: false }) }), proj);
+  assert(close.out.trim() === '' && readGoal(kgDir, 'S1')?.goal === 'epic goal', 'on-close of a step does not end the epic goal');
+
+  // decideEpicGoal folds a step ref to its epic
+  const cur = { ...(readGoal(kgDir, 'S1') as GoalRecord), issue_ref: T12 };
+  assert(decideEpicGoal(cur, { issue_ref: 'kgt-e1', content_sha256: 'x' }).action === 'write', 'decideEpicGoal: a goal on a step of the epic is the same bead family (write, not keep)');
+  assert(decideEpicGoal(cur, { issue_ref: 'kgt-e2', content_sha256: 'x' }).action === 'keep', 'decideEpicGoal: another epic is still kept');
+  rmSync(proj, { recursive: true, force: true });
+}
+
 async function main(): Promise<void> {
   partA();
   partB();
   partW();
+  partS();
   await partC();
   console.error(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
