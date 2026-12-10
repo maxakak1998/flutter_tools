@@ -173,6 +173,11 @@ npx tsx scripts/issue-approval-test.ts
 # W3 goal from the approved Epic: goal-store decision (pure), src/pr/epic-goal.ts, kg pr new + kg prime
 # through the CLI, runApprove against a temp daemon (fake Ollama; Part D needs npm run build).
 npx tsx scripts/goal-epic-test.ts
+
+# Vector hits nearest first, also after updateChunk re-embeds a chunk and after reopen (knowle-plz7771):
+# KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.
+# Temp KuzuDB, no Ollama; argument `surreal` runs the SurrealDB backend.
+npx tsx scripts/vector-reembed-test.ts
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)

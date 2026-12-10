@@ -821,7 +821,8 @@ export class KuzuStorage implements IStorage {
               node.issue_approval AS issue_approval,
               node.bead_links AS bead_links,
               node.sync_extra AS sync_extra,
-              distance`,
+              distance
+       ORDER BY distance`,
       { emb: embedding, k },
     );
 
@@ -882,7 +883,8 @@ export class KuzuStorage implements IStorage {
               node.issue_approval AS issue_approval,
               node.bead_links AS bead_links,
               node.sync_extra AS sync_extra,
-              distance`,
+              distance
+       ORDER BY distance`,
       { emb: embedding, k },
     );
 

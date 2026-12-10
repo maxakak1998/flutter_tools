@@ -180,7 +180,7 @@ All relationships (both auto-created and manual) are preserved across this cycle
 
 ## Search Operations
 
-**vectorSearch**: `CALL QUERY_VECTOR_INDEX(...)` with post-filtering by domain/category/importance/layer/tags/min_confidence/lifecycle/since. Returns chunks sorted by cosine distance. Note: The embedding column is not selected in vectorSearch results (for performance). Returned chunks have an empty embedding array (`flatRowToChunk` defaults to `[]`).
+**vectorSearch**: `CALL QUERY_VECTOR_INDEX(...)` with post-filtering by domain/category/importance/layer/tags/min_confidence/lifecycle/since. Returns chunks sorted by cosine distance, nearest first: the query ends with `ORDER BY distance` (also in `vectorSearchUnfiltered`), because `QUERY_VECTOR_INDEX` returns its k hits in node order, where a node re-created by `updateChunk` comes last; first-hit callers such as the dedup check depend on the order (test: `scripts/vector-reembed-test.ts`). Note: The embedding column is not selected in vectorSearch results (for performance). Returned chunks have an empty embedding array (`flatRowToChunk` defaults to `[]`).
 
 **getRelatedChunks**: Variable-length path traversal across all 12 Chunk→Chunk relationship types. Configurable depth (function signature default 2, but the retriever always calls with depth 1).
 
