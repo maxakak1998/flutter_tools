@@ -1,0 +1,15 @@
+id: D001
+title: "Duplicates return the existing chunk"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "Storing the same fact twice splits its confidence and links; dedup must be visible to the caller, not silent."
+options:
+  - {id: A, summary: "Store every chunk, merge later", pros: ["never loses input"], cons: ["duplicates dilute search and confidence"]}
+  - {id: B, summary: "Return the existing id with a hint to evolve it", pros: ["one chunk per fact","caller sees the duplicate"], cons: ["caller must act on the hint"]}
+chosen: B
+consequences: ["Similarity of 0.88 or more counts as a duplicate","Stores are single-chunk so each gets its own dedup feedback"]
+evidence: ["scripts/regression-test.ts"]
+supersedes: null
+superseded_by: null

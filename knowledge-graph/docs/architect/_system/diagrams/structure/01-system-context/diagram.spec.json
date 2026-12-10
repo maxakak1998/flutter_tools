@@ -1,0 +1,81 @@
+{
+ "title": "Knowledge Graph: system context (C4 level 1)",
+ "generated": false,
+ "notation": "uml-2.5",
+ "elements": [
+  {
+   "id": "developer",
+   "name": "Developer",
+   "c4_type": "person",
+   "description": "Works with Claude Code and wants it to remember the project."
+  },
+  {
+   "id": "teammate",
+   "name": "Teammate",
+   "c4_type": "person",
+   "description": "Receives the shared project knowledge through git."
+  },
+  {
+   "id": "system",
+   "name": "Knowledge Graph",
+   "c4_type": "software_system",
+   "description": "Remembers project knowledge and work state for Claude Code."
+  },
+  {
+   "id": "claude_code",
+   "name": "Claude Code",
+   "c4_type": "external",
+   "description": "The coding assistant that calls the knowledge tools."
+  },
+  {
+   "id": "ollama",
+   "name": "Ollama",
+   "c4_type": "external",
+   "description": "Turns text into numbers so similar text can be found."
+  },
+  {
+   "id": "git_remote",
+   "name": "Git remote",
+   "c4_type": "external",
+   "description": "Shares the knowledge files between the team."
+  }
+ ],
+ "relations": [
+  {
+   "from": "developer",
+   "to": "claude_code",
+   "label": "asks questions and gives tasks",
+   "technology": "terminal"
+  },
+  {
+   "from": "developer",
+   "to": "system",
+   "label": "browses the knowledge graph",
+   "technology": "HTTP, browser"
+  },
+  {
+   "from": "system",
+   "to": "claude_code",
+   "label": "gives knowledge and context",
+   "technology": "MCP, hooks"
+  },
+  {
+   "from": "system",
+   "to": "ollama",
+   "label": "turns text into embeddings",
+   "technology": "HTTP"
+  },
+  {
+   "from": "developer",
+   "to": "git_remote",
+   "label": "commits and pushes files",
+   "technology": "git"
+  },
+  {
+   "from": "teammate",
+   "to": "git_remote",
+   "label": "pulls shared files",
+   "technology": "git"
+  }
+ ]
+}

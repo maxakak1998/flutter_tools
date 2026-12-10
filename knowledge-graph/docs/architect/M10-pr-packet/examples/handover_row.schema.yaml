@@ -1,0 +1,5 @@
+# Example record shape of the hand-over row (workflow-tools design 7): the state_set_context row a ready kg pr export leaves.
+handover_row:
+  focus: {type: "string", key: true, description: "Handed over <packet> for <ref>"}
+  next_step: {type: "string", description: "wait for review; then kg pr feedback <file>"}
+  refs: {type: "list<string>", description: "the change address (credentials removed) when one is recorded"}

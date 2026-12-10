@@ -1,0 +1,32 @@
+# Example record shapes of this module (source of its data diagram). Fields of packet.json, spec 7.1.
+packet:
+  schema: {type: "integer", description: "packet format version"}
+  id: {type: "string", key: true, description: "packet folder name"}
+  title: {type: "string"}
+  mode: {type: "string"}
+  branch: {type: "string"}
+  origin_branch: {type: "string", required: false}
+  origin_diff_hashes: {type: "list<string>", required: false}
+  origin_target: {type: "string", required: false}
+  target: {type: "string"}
+  bead: {type: "string", description: "issue_ref of the bead"}
+  scope: {type: "list<string>"}
+  related: {type: "list<string>", required: false}
+  claims: {type: "list<string>", required: false}
+  template: {type: "string"}
+  grounding: {type: "string", required: false}
+  provenance: {type: "string", required: false}
+  change: {type: "string", required: false}
+  handed_over: {type: "string", required: false}
+  rebinds: {type: "list<string>", required: false}
+  feedback_marked: {type: "boolean", required: false}
+  gate_bypass: {type: "string", required: false}
+  created_at: {type: "timestamp"}
+  updated_at: {type: "timestamp"}
+run:
+  id: {type: "string", key: true}
+  rows: {type: "list<string>", description: "evidence ids the run proves"}
+  command: {type: "string"}
+  diff_hash: {type: "string", description: "diff hash the run is bound to"}
+  exit_code: {type: "integer"}
+  started_at: {type: "timestamp"}

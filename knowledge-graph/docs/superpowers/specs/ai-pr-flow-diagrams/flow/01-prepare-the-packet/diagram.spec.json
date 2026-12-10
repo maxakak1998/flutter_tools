@@ -1,0 +1,221 @@
+{
+ "title": "PR flow: prepare the packet, phases 0 to 5",
+ "generated": false,
+ "notation": "uml-2.5",
+ "postcondition": "Evidence complete; or work stays in or returns to a phase",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "a0",
+   "kind": "action",
+   "label": "0 Ticket received"
+  },
+  {
+   "id": "d0",
+   "kind": "decision",
+   "label": "Hotfix branch?"
+  },
+  {
+   "id": "a1",
+   "kind": "action",
+   "label": "1 Epic"
+  },
+  {
+   "id": "d1",
+   "kind": "decision",
+   "label": "Epic approved?"
+  },
+  {
+   "id": "a2",
+   "kind": "action",
+   "label": "2 Output"
+  },
+  {
+   "id": "d2",
+   "kind": "decision",
+   "label": "Lint clean, plan approved?"
+  },
+  {
+   "id": "a3",
+   "kind": "action",
+   "label": "3 TODO"
+  },
+  {
+   "id": "hp",
+   "kind": "action",
+   "label": "Hotfix bead, evidence-only packet"
+  },
+  {
+   "id": "m4",
+   "kind": "merge"
+  },
+  {
+   "id": "a4",
+   "kind": "action",
+   "label": "4 Implementation"
+  },
+  {
+   "id": "a5",
+   "kind": "action",
+   "label": "5 Evidence"
+  },
+  {
+   "id": "d5",
+   "kind": "decision",
+   "label": "Every row proven or explained?"
+  },
+  {
+   "id": "nx",
+   "kind": "call",
+   "label": "Continue: gate and review",
+   "calls": "02-gate-and-review"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  },
+  {
+   "id": "s1",
+   "kind": "send",
+   "label": "Stay in 1: revise the Epic"
+  },
+  {
+   "id": "x1",
+   "kind": "flow_final"
+  },
+  {
+   "id": "s2",
+   "kind": "send",
+   "label": "Stay in 2: fix lint, redo plan"
+  },
+  {
+   "id": "x2",
+   "kind": "flow_final"
+  },
+  {
+   "id": "s5",
+   "kind": "send",
+   "label": "Stay in 5: capture the proof"
+  },
+  {
+   "id": "x5",
+   "kind": "flow_final"
+  },
+  {
+   "id": "bk",
+   "kind": "send",
+   "label": "Back to implementation"
+  },
+  {
+   "id": "xb",
+   "kind": "flow_final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "a0"
+  },
+  {
+   "from": "a0",
+   "to": "d0"
+  },
+  {
+   "from": "d0",
+   "to": "a1",
+   "guard": "no"
+  },
+  {
+   "from": "a1",
+   "to": "d1"
+  },
+  {
+   "from": "d1",
+   "to": "a2",
+   "guard": "yes"
+  },
+  {
+   "from": "a2",
+   "to": "d2"
+  },
+  {
+   "from": "d2",
+   "to": "a3",
+   "guard": "yes"
+  },
+  {
+   "from": "a3",
+   "to": "m4"
+  },
+  {
+   "from": "a4",
+   "to": "a5"
+  },
+  {
+   "from": "a5",
+   "to": "d5"
+  },
+  {
+   "from": "d5",
+   "to": "nx",
+   "guard": "yes"
+  },
+  {
+   "from": "nx",
+   "to": "f"
+  },
+  {
+   "from": "d1",
+   "to": "s1",
+   "guard": "no"
+  },
+  {
+   "from": "s1",
+   "to": "x1"
+  },
+  {
+   "from": "d2",
+   "to": "s2",
+   "guard": "no"
+  },
+  {
+   "from": "s2",
+   "to": "x2"
+  },
+  {
+   "from": "d5",
+   "to": "s5",
+   "guard": "capture proof"
+  },
+  {
+   "from": "s5",
+   "to": "x5"
+  },
+  {
+   "from": "d5",
+   "to": "bk",
+   "guard": "fix code"
+  },
+  {
+   "from": "bk",
+   "to": "xb"
+  },
+  {
+   "from": "d0",
+   "to": "hp",
+   "guard": "hotfix"
+  },
+  {
+   "from": "hp",
+   "to": "m4"
+  },
+  {
+   "from": "m4",
+   "to": "a4"
+  }
+ ],
+ "precondition": "A hotfix follows the project's own hotfix procedure; it has a bead, and only the required documents differ"
+}

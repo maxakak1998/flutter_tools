@@ -1,0 +1,72 @@
+module: M10
+version: 1
+states: [drafting, complete, handed_over, stale]
+lifecycle:
+  from: null
+  labels: {drafting: "Drafting", complete: "Complete", handed_over: "Handed over", stale: "Stale"}
+  initial: drafting
+  final: []
+  transitions:
+    - {from: drafting, to: complete, event: "gate passes"}
+    - {from: complete, to: drafting, event: "file or diff changes"}
+    - {from: complete, to: handed_over, event: "export writes the hand-over"}
+    - {from: handed_over, to: stale, event: "diff or bead changes"}
+    - {from: stale, to: handed_over, event: "export runs again"}
+inputs: []
+outputs:
+  - id: lint_report
+    label: "lint report"
+    to: M09
+    stage: 6
+    step: 49
+    format: file
+    schema: examples/packet.schema.yaml
+    trigger: "an agent or a person runs kg pr lint"
+  - id: gate_decision
+    label: "gate decision"
+    to: M09
+    stage: 6
+    step: 50
+    format: file
+    schema: examples/gate.schema.yaml
+    trigger: "the Bash hook runs kg pr gate --hook before a command that opens, readies or pushes a change"
+  - id: handover_folder
+    label: "hand-over folder"
+    to: M09
+    stage: 6
+    step: 51
+    format: file
+    schema: examples/gate.schema.yaml
+    trigger: "an agent or a person runs kg pr export"
+  - id: epic_goal
+    label: "Epic goal"
+    to: M09
+    stage: 6
+    step: 52
+    format: file
+    schema: examples/epic_goal.schema.yaml
+    trigger: "a person runs kg pr approve, or an agent runs kg pr new on an approved bead"
+  - id: handover_row
+    label: "hand-over row"
+    to: M05
+    stage: 6
+    step: 53
+    format: http
+    schema: examples/handover_row.schema.yaml
+    trigger: "an agent or a person runs kg pr export without --draft"
+  - id: local_verdict
+    label: "local verdict"
+    to: M09
+    stage: 6
+    step: 54
+    format: file
+    schema: examples/verdict.schema.yaml
+    trigger: "an agent or a person runs kg pr validate"
+  - id: review_findings
+    label: "review findings"
+    to: M09
+    stage: 6
+    step: 55
+    format: file
+    schema: examples/feedback.schema.yaml
+    trigger: "an agent or a person runs kg pr feedback on a review file that came back"

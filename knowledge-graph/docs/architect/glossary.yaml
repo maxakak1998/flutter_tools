@@ -1,0 +1,27 @@
+# Every acronym used in a diagram label must be defined here (gate K4); terms sorted and unique (gate N6).
+- term: API
+  meaning: "application programming interface"
+- term: C4
+  meaning: "Simon Brown's model of context, containers, components and code diagrams"
+- term: CLI
+  meaning: "command line interface"
+- term: DB
+  meaning: "database"
+- term: HTTP
+  meaning: "hypertext transfer protocol"
+- term: JSON
+  meaning: "JavaScript Object Notation"
+- term: KG
+  meaning: "knowledge graph, the name of this system"
+- term: MCP
+  meaning: "Model Context Protocol, how Claude Code talks to tool servers"
+- term: PR
+  meaning: "pull request or merge request: one change to a repository"
+- term: PROPOSED
+  meaning: "status of a module or decision that is designed but not yet confirmed by the owner"
+- term: RPC
+  meaning: "remote procedure call"
+- term: SSE
+  meaning: "server-sent events, a one-way stream from server to browser"
+- term: UI
+  meaning: "user interface"

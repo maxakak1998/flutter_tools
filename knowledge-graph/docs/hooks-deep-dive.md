@@ -110,6 +110,10 @@ Nhiều hooks có thể share cùng một matcher — chúng chạy parallel. Nh
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
+### Hook PR gate: `kg-pr-gate.sh` (PreToolUse, matcher Bash)
+
+Installed by `kg setup-hooks`, removed by `kg remove-hooks`, counted by `kg doctor`. The script first runs a shell `case` on the raw JSON of the call: a command without a trigger word (open / ready a change, push) exits 0 without starting Node. Otherwise it runs `kg pr gate --hook`, whose decision is block (exit 2, with the fix lines on stderr), open (a draft or a change not handed over as ready) or pass. It is silent without a `pr` section. `KG_PR_GATE_SKIP=<reason>` in the command's environment bypasses the gate once and records the reason in the evidence file.
+
 ### Lớp 1: Policy Gates — 4 PreToolUse hooks
 
 Chặn tool call trước khi execute. Dùng exit 2 + stderr feedback. Claude bị block, đọc error, sửa, retry.
@@ -367,7 +371,9 @@ Một dòng lệnh. Nhưng impact lớn: tạo "proof of compliance" cho domain 
 
 ---
 
-### Hook 9: `kg-audit-log.sh`
+### Hook 9: `kg-audit-log.sh` (REMOVED — legacy)
+
+> **Status (2026-10-27): removed.** This hook was merged into `kg-activity-tracker.sh`, which logs the same KG tool events to `.knowledge-graph/activity.log`. `setup-hooks.sh` deletes `kg-audit-log.sh` and its settings entries; `remove-hooks.sh` also cleans it up. Nothing writes `.knowledge-graph/audit.log` anymore, so an existing file is a stale leftover (last write = the day the hook was replaced) and can be archived or deleted by hand. The section below describes the old behaviour, kept for history.
 
 **Event**: PostToolUse
 **Matcher**: 6 tools — `knowledge_store`, `knowledge_evolve`, `knowledge_validate`, `knowledge_promote`, `knowledge_link`, `knowledge_delete`
@@ -376,7 +382,7 @@ Một dòng lệnh. Nhưng impact lớn: tạo "proof of compliance" cho domain 
 **Vấn đề giải quyết**: KG database chỉ lưu state cuối cùng. Không có history: chunk nào bị dedup? Ai store? Domain nào hay dùng? Category nào hay bị evolve? Ai validate/promote/delete? Tại sao confidence thay đổi?
 
 **Cách hoạt động**:
-1. Walk up từ CWD tìm `.knowledge-graph/` directory
+1. Find the project with `kg_find_dir` from `.claude/hooks/kg-lib.sh` (walk up from `$CLAUDE_PROJECT_DIR`, stop after the first `.git`)
 2. Parse tool_name, tool_input và tool_result
 3. Branch theo tool name, extract tool-specific fields:
    - **store**: action=store (hoặc dedup nếu `duplicate_of`), domain/category/source/summary/content_preview
@@ -731,13 +737,15 @@ Development (source of truth)
                                        + kg doctor hook count check
 
 install.sh
-  → copies scripts/ to ~/.knowledge-graph/scripts/
-  → builds TypeScript, creates symlinks
+  → checks jq (Homebrew installs it on macOS, else stops naming the command)
+  → copies scripts/ and skills/ to ~/.knowledge-graph/
+  → builds TypeScript in ~/.knowledge-graph/src, links kg
+  → registers the MCP server (claude mcp add --scope user), runs kg doctor in a KG project
 
 CLI (per project)
   kg setup-hooks                    ← runs ~/.knowledge-graph/scripts/setup-hooks.sh
-                                       from CWD of project
-  → creates .claude/hooks/kg-*.sh   (11 files)
+                                       in the project root (found from the current folder)
+  → creates .claude/hooks/kg-*.sh   (kg-*.sh plus the kg-lib.sh helper)
   → merges .claude/settings.local.json  (6 events)
 
   kg remove-hooks                   ← reverse
@@ -772,3 +780,16 @@ CLI (per project)
 | `kg-subagent-learning.sh` | SubagentStop | Nhắc subagent capture domain discoveries trước khi dừng | Medium |
 | `kg-subagent-inject.sh` | SubagentStart | Inject generic KG discipline + recent parent domains cho subagent | Medium |
 | `kg-post-compact-context.sh` | PostCompact | Snapshot recent domains/chunks trước compaction | Medium |
+
+---
+
+## Workflow tools W1: visible nudges and the goal lifecycle (English addendum)
+
+Workflow-tools W1 (plan `docs/superpowers/plans/2026-12-09-workflow-tools-w1.md`) changed these hooks. The Vietnamese sections above describe the original design; where they differ, this addendum wins.
+
+- **Nudges reach the model.** stderr of an exit-0 hook is never shown to Claude. The two nudges (`kg-nudge-plan-capture.sh` on `ExitPlanMode`, `kg-nudge-subagent-learning.sh`) now print `hookSpecificOutput.additionalContext` JSON with ready calls (`state_save_plan {source_path}`, `decision_record`, `state_task_upsert` outside a PR packet, `goal_set`, `life_store`). `kg doctor` warns `nudge invisible: <script>` when an installed nudge has no `additionalContext`.
+- **Subagent nudge, two deliveries.** On PostToolUse `Agent` / `Task` it speaks to the lead only when the launch completed (`async_launched` stays silent); on `SubagentStop` it speaks to the subagent once (`stop_hook_active` stops a second delivery).
+- **Stop guard.** The Stop hook stays on stderr (silent to the model); it honours the hook input `stop_hook_active` and its texts name `state_set_context {focus, next_step}`.
+- **Consult marker on success only.** The Bash PostToolUse hook sets the consult marker after a `kg list` / `kg query` only when `tool_response.stdout` holds one of the CLI's own success lines, not from the command text.
+- **Goal hooks.** `kg goal bind` (PostToolUse `goal_set` and `goal_clear`) is root only: input with `agent_id`, or a session whose dictionary record has `parent_id`, gets "Goal not changed: the session goal belongs to the lead session; ..." as `additionalContext` and changes nothing. `kg goal on-close` (PostToolUse `issue_close`) archives the goal whose `issue_ref` is the closed bead; `kg goal on-anchor` (PostToolUse `state_set_context`) prints the ready `goal_set` call when a bead is anchored with no goal, or a mismatch line when the goal belongs to another bead. Both act only on an `ok: true` envelope and always exit 0.
+- **Pre-edit re-check.** `kg goal pre-edit` re-reads the goal's bead from `sync/chunks` at most once per 10 minutes (`KG_GOAL_BEAD_CHECK_MS`) and archives a goal whose bead is closed or gone.

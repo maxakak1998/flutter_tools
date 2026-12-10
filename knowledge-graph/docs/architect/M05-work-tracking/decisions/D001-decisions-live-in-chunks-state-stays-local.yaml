@@ -1,0 +1,15 @@
+id: D001
+title: "Decisions live in chunks, state stays local"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "Working memory (focus, plans, tasks) is volatile; a design decision is a durable truth the team must find later."
+options:
+  - {id: A, summary: "Keep decisions with session state", pros: ["one place"], cons: ["decisions vanish when state is pruned","never synced"]}
+  - {id: B, summary: "Write decisions as chunks, keep state in its own table", pros: ["decisions are searchable and synced","state never pollutes search"], cons: ["two places to look"]}
+chosen: B
+consequences: ["Session state is never embedded, searched or synced","Decision recording bypasses dedup so each iteration persists"]
+evidence: ["scripts/phase-d-verify.ts"]
+supersedes: null
+superseded_by: null

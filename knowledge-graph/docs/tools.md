@@ -1,6 +1,10 @@
 # MCP Tool Reference
 
-28 tools exposed to Claude via JSON-RPC over stdio, in four groups: domain-knowledge, operational-learning, decision-record, and session-state.
+31 tools exposed to Claude via JSON-RPC over stdio, in six groups: domain-knowledge, operational-learning, decision-record, session-state, goal, and session-dictionary. (The kg-beads issue tools and attachment tools are also exposed to Claude but documented in CLAUDE.md rather than here.) Bead changes of the PR flow: `issue_create` takes `source` (a ticket address or "prompt"); `issue_create` and `issue_update` accept a description of up to 20,000 characters (only the first 5,000 are embedded, `MAX_EMBED_CHARS`); `issue_show` and `issue_list` return `approval` (`{by, at, content_sha256, valid}` or null) and `issue_show` also `source`. `issue_approve` is not an MCP tool.
+
+**Chunk ids accept a unique prefix.** Every parameter that names a chunk (`id` on evolve/delete/validate/promote/life_feedback, `source_id`/`target_id` on link, `supersedes_id`, `chunk_id` on issue_link/attachment_*) takes the full UUID or a unique prefix of at least 8 hex characters (the short id shown in listings). The daemon resolves it before the handler runs; an ambiguous prefix fails with a `validation` error listing the candidates; an unknown prefix fails `not_found` as before.
+
+**Hard limits on `knowledge_store` metadata** (zod rejects the call before it reaches the daemon): `metadata` is required; `summary` 1-200 chars; `keywords` 1-15 items of ≥2 chars; `domain` ≤50 chars; `category` ∈ fact | rule | insight | question | workflow | decision | issue; `importance` ∈ critical | high | medium | low. The tool schema `.describe()` texts state these limits.
 
 ---
 
@@ -26,7 +30,7 @@
 
 | # | Tool | Purpose | When to use |
 |---|------|---------|-------------|
-| 12 | `life_store` | Store a learning | Coding gotcha/pattern/workaround (requires a `life:*` tag) |
+| 12 | `life_store` | Store a learning | Coding gotcha/pattern/workaround (requires a `life:*` tag); while a bead is anchored it links to it (local edge; life chunks never sync) and the result carries `anchored_issue` |
 | 13 | `life_feedback` | Score a learning | Report success/failure after applying it |
 | 14 | `life_draft_skill` | Draft a skill | Generate a Claude skill from high-score learnings |
 
@@ -49,7 +53,16 @@
 | 27 | `state_evict_orphans` | Anti-orphaning GC | DESTRUCTIVE soft-evict of surfaced orphans |
 | 28 | `state_compact` | Bound the stream | Fold old active-context events into a summary |
 
-Tools 1-8 are documented in full below; 9-14 predate this reference. The new decision & session-state tools (15-28) are documented in the [Decision & Session-State Tools](#decision--session-state-tools-detail) section.
+### Goal tool
+
+| # | Tool | Purpose | When to use |
+|---|------|---------|-------------|
+| 30 | `session_list` | List the session dictionary | Machine-wide sessions (newest first) with computed `root_id`; client-side tool |
+| 31 | `session_update` | Edit a dictionary entry | `{id, fields}` merge arbitrary fields (null deletes); cycle links warn |
+| 29 | `goal_set` | Set the session's north star | Short anti-drift goal (+ optional `done_criteria`/`non_goals`/`issue_ref`); auto-injected at session start, periodically by `kg context`, before edits, and after compaction. Stored as "set by agent, unverified"; ends when its bead closes or by `goal_clear`; root session only; latest call wins. |
+| 32 | `goal_clear` | End the session's goal | Archive the goal with a reason; root session only. |
+
+The two links tools (`issue_related`, `issue_relate`) are kg-beads tools like the issue family and are documented in [Links Tools](#links-tools-detail-links-l2). Tools 1-8 are documented in full below; 9-14 predate this reference. The decision & session-state tools (15-28) and the goal tool (29) are documented in the [Decision & Session-State Tools](#decision--session-state-tools-detail) section.
 
 ---
 
@@ -142,7 +155,7 @@ Browse stored chunks with optional filters. Returns summary view with effective 
 
 **Returns**: `{ chunks[], total }`
 
-Each chunk summary: `id`, `summary`, `domain`, `category`, `importance`, `layer`, `source`, `version`, `updated_at`, `tags`, `confidence`, `effective_confidence`, `lifecycle`, `validation_count`, `access_count`, `last_validated_at`.
+Each chunk summary: `id`, `sync_id`, `issue_ref` (empty unless an issue), `summary`, `domain`, `category`, `importance`, `layer`, `source`, `version`, `updated_at`, `tags`, `confidence`, `effective_confidence`, `lifecycle`, `validation_count`, `access_count`, `last_validated_at`.
 
 Note: Unlike `knowledge_query`, `knowledge_list` does NOT filter out `lifecycle=refuted` chunks by default. Refuted chunks are included unless explicitly filtered out with `filters.lifecycle`.
 
@@ -170,7 +183,7 @@ Create a manual relationship between two knowledge chunks.
 
 ## 5. knowledge_evolve
 
-Update an existing chunk with new content. Re-embeds, bumps version, re-links. Preserves confidence and lifecycle.
+Update an existing chunk with new content. Re-embeds, bumps version, re-links. Preserves confidence and lifecycle. Refuses a bead, i.e. a chunk with a non-empty `issue_ref` (validation error naming `issue_update`; a category-`issue` chunk with no ref is ordinary knowledge and evolves normally): an issue's title and description are edited with `issue_update`, which replaces the text in place and writes no archive chunk.
 
 **Parameters**:
 
@@ -443,6 +456,57 @@ Fold old active-context events into a summary snapshot to keep the working-memor
 **Returns**: `{ project_id, keep_recent, compacted_count, sessions_affected, summaries[], message }`.
 
 ---
+
+## Goal Tool (detail)
+
+`goal_set` records the current session's anti-drift **north star**; `goal_clear` ends it. Both are validate-and-echo triggers only — the authoritative per-session write (or archive) is done by the `kg goal bind` PostToolUse hook (which receives the Claude Code `session_id` on stdin), because an MCP tool handler cannot learn its own session id. Only the root (lead) session may change the goal: the hook refuses a subagent (`agent_id`) or a teammate (`parent_id`) with "Goal not changed: ...". A goal ends by `goal_clear`, by the close of its `issue_ref` bead (hook `kg goal on-close`), or by a new `goal_set`; it is archived to `state/goals/.archive/`, never deleted. The goal is stored file-backed at `<kgDir>/state/goals/<root_session_id>.json` (volatile, not synced) and is PUSH-injected: at session start by `kg prime`, periodically by `kg context` (only when the goal changed or the context shrank or grew >= 100k since the last injection), before file edits by the `kg goal pre-edit` PreToolUse hook (with an anti-drift reminder), and after compaction by `kg prime`. There is deliberately no `goal_get` tool (it would hit the same session-id gap); Claude reads the goal from its injected context. See CLAUDE.md "Goal Subsystem".
+
+### session_list / session_update
+
+Handled **client-side** in `client.ts` (machine-wide data at `~/.knowledge-graph/sessions/`, not the per-project daemon); wrapped in the standard `{ok,data}`/`{ok:false,error}` envelope. See CLAUDE.md "Session Dictionary".
+
+**session_list** params: `id?` (string, read one), `include_archived?` (boolean, default false). **Returns**: `{ this_session, this_root, sessions: [{...record, root_id}] }`.
+
+**session_update** params: `id` (string, required; created if missing), `fields` (object, required; arbitrary keys, `null` deletes, unknown fields preserved). **Returns**: `{ session: {...record, root_id}, warning? }` — `warning` is set when the edit creates a parent/continuation cycle (allowed).
+
+### goal_set
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `goal` | string | yes | The session objective — one short, outcome-focused sentence (required/non-empty; no hard length cap, but keep it short — it is re-injected periodically) |
+| `done_criteria` | string | no | How you will know the goal is achieved |
+| `non_goals` | string | no | Explicitly out-of-scope, to fight scope drift |
+| `issue_ref` | string | no | The bead this goal serves; closing that bead ends the goal |
+
+**Returns**: `{ ok: true, goal: { goal, done_criteria?, non_goals?, issue_ref? }, note }`. The goal is stored as "set by agent, unverified"; latest call wins (the old one is archived as `replaced`). Root session only. When anchoring a bead prints a ready `goal_set` call, make it.
+
+### goal_clear
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `reason` | string | yes | Why the goal ends, e.g. `"done"` or `"objective changed"` |
+
+**Returns**: `{ ok: true, reason, note }`. The `kg goal bind` hook archives the goal with this reason; a subagent's or teammate's call is refused.
+
+---
+
+## Links Tools (detail, links L2)
+
+Both tools are registered in `client.ts` over the daemon RPC methods `issue_related` and `issue_relate`. Git (the code kind) runs in the MCP client, never under the daemon's RPC mutex.
+
+### issue_related
+
+Read. Exactly one subject: `issue_ref` (a bead) or `paths` (files). Returns beads that relate, grouped by kind: **code** (local git: blame of removed or changed lines first, then rarity-weighted file history of the touched files; commits map to beads through `Refs:` trailers, ticket keys and bead refs), **meaning** (embedding similarity at or above `links.meaning_floor`, top 5), and the **stored** links a person or an agent recorded. A rejected pair is hidden from every kind and counted; a proposal hides nothing. A kind that could not run is listed under `missing` (for example `meaning: Ollama not reachable`).
+
+### issue_relate
+
+Propose a link: `{issue_ref, other_ref, relation, note?}`, `relation` one of `fixes` (issue_ref repairs a defect in other_ref's work), `fixed_by`, `related`, `rejected` (needs a note). The client sets `by` to `agent:<session>`: the link is stored as a proposal, never as a person's confirmation, and cannot replace a link a person set. A person confirms at a terminal with `kg links confirm <ref> <other> --relation <relation>`.
+
+### Related-bead fields on other tools
+
+`issue_create` returns `related_beads` (earlier beads that read alike, meaning hints only, never linked) and a `next_step` sentence naming `issue_relate` and `kg links confirm`. `issue_show` returns `files` (W2: the files of the commits whose `Refs:` trailer names the bead, with commit counts; empty outside a git repository, `missing` says why). `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer.
+
+Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are the TODO items of an approved Epic's packet, written only by `kg pr todo sync` through the daemon method `issue_steps_sync` (`/rpc` only, not an MCP tool: the tool count stays 47). `issue_list` and `issue_ready` take `include_steps` (default false: steps are hidden); `issue_stale` and the meaning hints of `issue_create` / `issue_related` never show them; `issue_show` on the Epic returns `steps` (`issue_ref`, `title`, `status`, `blocked_by`, `dropped`); `issue_close` on the Epic closes its open steps and returns their refs as `closed_steps`.
 
 ## Typical Workflows
 

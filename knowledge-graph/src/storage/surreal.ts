@@ -50,7 +50,7 @@ const ALL_REL_TABLES = Object.values(SURREAL_REL_TABLE);
 
 export class SurrealStorage implements IStorage {
   private db: Surreal | null = null;
-  private dbPath: string;
+  readonly dbPath: string;
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -116,6 +116,13 @@ export class SurrealStorage implements IStorage {
     // Attachment linkage — "<sha256>|<caption>" refs live on the chunk (synced via chunk sync file)
     await db.query(`DEFINE FIELD IF NOT EXISTS attachment_refs ON chunk TYPE array DEFAULT []`);
     await db.query(`DEFINE FIELD IF NOT EXISTS attachment_refs.* ON chunk TYPE string`);
+    // Approved mark of a bead (PR spec 8.4) — JSON {by, at, content_sha256}, '' = none
+    await db.query(`DEFINE FIELD IF NOT EXISTS issue_approval ON chunk TYPE string DEFAULT ''`);
+    // Links between beads (links spec 6.2)
+    await db.query(`DEFINE FIELD IF NOT EXISTS bead_links ON chunk TYPE array DEFAULT []`);
+    await db.query(`DEFINE FIELD IF NOT EXISTS bead_links.* ON chunk TYPE string`);
+    // Unknown sync fields (team readiness R9) — JSON, '' = none
+    await db.query(`DEFINE FIELD IF NOT EXISTS sync_extra ON chunk TYPE string DEFAULT ''`);
 
     // HNSW vector index
     await db.query(
@@ -177,7 +184,7 @@ export class SurrealStorage implements IStorage {
   // Chunk CRUD
   // ============================================================
 
-  async createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs'>>): Promise<string> {
+  async createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links'>>): Promise<string> {
     const db = this.getDb();
     const now = new Date().toISOString();
     const createdAt = chunk.created_at ?? now;
@@ -210,7 +217,10 @@ export class SurrealStorage implements IStorage {
         issue_status: $issue_status,
         issue_priority: $issue_priority,
         blocked_by: $blocked_by,
-        attachment_refs: $attachment_refs
+        attachment_refs: $attachment_refs,
+        issue_approval: $issue_approval,
+        bead_links: $bead_links,
+        sync_extra: $sync_extra
       }`,
       {
         id: chunk.id,
@@ -240,6 +250,9 @@ export class SurrealStorage implements IStorage {
         issue_priority: chunk.issue_priority ?? '',
         blocked_by: chunk.blocked_by ?? [],
         attachment_refs: chunk.attachment_refs ?? [],
+        issue_approval: chunk.issue_approval ?? '',
+        bead_links: chunk.bead_links ?? [],
+        sync_extra: chunk.sync_extra ?? '',
       },
     );
     return chunk.id;
@@ -275,6 +288,9 @@ export class SurrealStorage implements IStorage {
       ['issue_ref', 'issue_ref'], ['issue_status', 'issue_status'],
       ['issue_priority', 'issue_priority'], ['blocked_by', 'blocked_by'],
       ['attachment_refs', 'attachment_refs'],
+      ['issue_approval', 'issue_approval'],
+      ['bead_links', 'bead_links'],
+      ['sync_extra', 'sync_extra'],
     ];
 
     for (const [key, paramName] of fields) {
@@ -405,6 +421,15 @@ export class SurrealStorage implements IStorage {
   // ============================================================
   // Sync
   // ============================================================
+
+  async findChunkIdsByPrefix(prefix: string, limit: number): Promise<string[]> {
+    const db = this.getDb();
+    const [rows] = await db.query<[unknown[]]>(
+      `SELECT id FROM chunk WHERE string::starts_with(meta::id(id), $prefix) LIMIT ${Math.max(1, Math.floor(limit))}`,
+      { prefix },
+    );
+    return (rows ?? []).map((r) => extractId((r as Record<string, unknown>).id)).sort();
+  }
 
   async findChunkBySyncId(syncId: string): Promise<StoredChunk | null> {
     const db = this.getDb();
@@ -718,6 +743,9 @@ export class SurrealStorage implements IStorage {
       issue_priority: (row.issue_priority ?? '') as string,
       blocked_by: (row.blocked_by ?? []) as string[],
       attachment_refs: (row.attachment_refs ?? []) as string[],
+      issue_approval: (row.issue_approval ?? '') as string,
+      bead_links: (row.bead_links ?? []) as string[],
+      sync_extra: (row.sync_extra ?? '') as string,
     };
   }
 

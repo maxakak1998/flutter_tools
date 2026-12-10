@@ -1,0 +1,75 @@
+{
+ "title": "Knowledge Graph: components of Hook CLI (C4 level 3)",
+ "generated": true,
+ "notation": "uml-2.5",
+ "elements": [
+  {
+   "id": "M09",
+   "name": "Hooks, goal and sessions",
+   "c4_type": "component",
+   "technology": "Node.js, Bash",
+   "description": "Runs the hook commands that push briefing, goal and session identity into Claude Code."
+  },
+  {
+   "id": "M10",
+   "name": "PR packet",
+   "c4_type": "component",
+   "technology": "Node.js, TypeScript",
+   "description": "Checks that a change's packet of files is complete and true before hand-over."
+  },
+  {
+   "id": "daemon",
+   "name": "Daemon",
+   "c4_type": "container",
+   "technology": "Node.js, HTTP, JSON-RPC",
+   "description": "Runs the graph engine and owns the database lock, one per project."
+  },
+  {
+   "id": "session_dict",
+   "name": "Session dictionary",
+   "c4_type": "container",
+   "store": true,
+   "technology": "JSON files",
+   "description": "Holds session records for the whole machine and each session goal."
+  },
+  {
+   "id": "claude_code",
+   "name": "Claude Code",
+   "c4_type": "external",
+   "technology": "",
+   "description": "The coding assistant that calls the knowledge tools."
+  }
+ ],
+ "relations": [
+  {
+   "from": "M09",
+   "to": "daemon",
+   "label": "briefing request",
+   "technology": "HTTP, JSON-RPC"
+  },
+  {
+   "from": "M10",
+   "to": "M09",
+   "label": "lint report\ngate decision\nhand-over folder\nEpic goal\nlocal verdict\nreview findings",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M10",
+   "to": "daemon",
+   "label": "hand-over row",
+   "technology": "HTTP, JSON-RPC"
+  },
+  {
+   "from": "M09",
+   "to": "session_dict",
+   "label": "reads and writes goals",
+   "technology": "JSON files"
+  },
+  {
+   "from": "M09",
+   "to": "claude_code",
+   "label": "injects context",
+   "technology": "hook output"
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+# Example record shapes of this module (source of its data diagram).
+hook_request:
+  session_id: {type: "string"}
+  source: {type: "string", description: "startup, resume, clear or compact"}
+  project_dir: {type: "string"}
+goal:
+  session_id: {type: "string", key: true, description: "the root session id"}
+  goal: {type: "string"}
+  done_criteria: {type: "string", required: false}
+  non_goals: {type: "string", required: false}
+  issue_ref: {type: "string", required: false, description: "the bead the goal serves; its close ends the goal"}
+  origin: {type: "string", required: false, description: "agent, manual or epic; never a claim about a person"}

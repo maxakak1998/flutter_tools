@@ -1,0 +1,254 @@
+#!/usr/bin/env npx tsx
+/**
+ * Step beads (KG decision 6c0e065f, PR sub-project 4 part 0).
+ *   Part A (task A1): ref form, placeholder embedding, the sync plan. Pure.
+ *   Part B (task A2): handleIssueStepsSync on a temp KuzuDB (the fake embedder is never called for a step).
+ *   Part C (task A3): hidden from issue_list / issue_ready / issue_stale, listed by issue_show, Epic close
+ *     closes leftovers, meaning hints skip steps.
+ *   Part D (task A4): export, then import into a second database: no embedding, no relink for a step.
+ * Usage: npx tsx scripts/step-beads-test.ts [A|B|C|D]   (no argument: every part)
+ */
+import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'fs';
+import { join } from 'path';
+import { tmpdir } from 'os';
+import { EMBEDDING_DIMENSIONS } from '../src/types.js';
+import {
+  STEP_TAG, DROPPED_TAG, stepRef, parseStepRef, epicOfStep, isStepBead, placeholderEmbedding, planStepSync, checkStepRequest,
+  type StepSpec, type ExistingStep,
+} from '../src/tools/step-ref.js';
+import { createStorage, type IStorage } from '../src/storage/interface.js';
+import { Linker } from '../src/engine/linker.js';
+import { handleIssueCreate, handleIssueApprove, findByRef, handleIssueList, handleIssueReady, handleIssueStale, handleIssueShow, handleIssueClose, beadHintsFromHits } from '../src/tools/issue.js';
+import { exportAll } from '../src/sync/export.js';
+import { importAll } from '../src/sync/import.js';
+import { handleIssueStepsSync } from '../src/tools/issue-steps.js';
+import { handleIssueUpdate, handleIssueRelate } from '../src/tools/issue.js';
+import { handleDelete } from '../src/tools/delete.js';
+import { handleBriefing } from '../src/tools/briefing.js';
+import { handleList } from '../src/tools/list.js';
+import { Retriever } from '../src/engine/retriever.js';
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const cos = (a: number[], b: number[]): number => a.reduce((s, x, i) => s + x * b[i], 0) / (Math.hypot(...a) * Math.hypot(...b));
+const S = (tid: string, phase: number, done = false): StepSpec => ({ tid, text: `do ${tid}`, phase, done });
+const ZERO = new Array(EMBEDDING_DIMENSIONS).fill(0);
+const V = ZERO.map((_, j) => (j === 0 ? 1 : 0));
+
+function partA(): void {
+  console.error('\n📋 Part A: ref form, placeholder, plan (task A1)');
+  const r = stepRef('kg-epic001', 'bulk-export', 'T-2.1');
+  assert(r === 'kg-epic001/bulk-export/T-2.1', 'stepRef form');
+  assert(JSON.stringify(parseStepRef(r)) === JSON.stringify({ epic: 'kg-epic001', packet: 'bulk-export', tid: 'T-2.1' }), 'parseStepRef round trip');
+  assert(parseStepRef('kg-epic001') === null && parseStepRef('a/B C/T-1') === null && epicOfStep(r) === 'kg-epic001' && epicOfStep('kg-epic001') === null, 'a minted ref is no step ref');
+  assert(isStepBead({ tags: [STEP_TAG] }) && !isStepBead({ tags: [] }) && !isStepBead({ tags: null }), 'isStepBead reads the tag');
+  const p1 = placeholderEmbedding(r);
+  const p2 = placeholderEmbedding(stepRef('kg-epic001', 'bulk-export', 'T-2.2'));
+  assert(p1.length === EMBEDDING_DIMENSIONS && Math.abs(Math.hypot(...p1) - 1) < 1e-9, 'placeholder: 1024 dims, unit length');
+  assert(JSON.stringify(p1) === JSON.stringify(placeholderEmbedding(r)), 'placeholder is deterministic');
+  assert(Math.abs(cos(p1, p2)) < 0.2 && Math.abs(cos(p1, V)) < 0.2, 'placeholders are far from each other and from a real vector', `${cos(p1, p2)} ${cos(p1, V)}`);
+
+  const ref = (t: string) => stepRef('kg-epic001', 'p', t);
+  const desired = [S('T-1.1', 1, true), S('T-1.2', 1), S('T-2.1', 2)];
+  const E = { ref: 'kg-epic001', status: 'open', approved: true, blocked_by: ['kg-other01'] };
+  let plan = planStepSync(E, 'p', desired, []);
+  assert(plan.create.length === 3 && plan.update.length === 0 && plan.skipped === '', 'approved Epic: every step is created');
+  const t11 = plan.create.find(w => w.ref === ref('T-1.1'))!;
+  const t21 = plan.create.find(w => w.ref === ref('T-2.1'))!;
+  assert(JSON.stringify(t21.blocked_by) === JSON.stringify([ref('T-1.1'), ref('T-1.2')]) && t11.blocked_by.length === 0, 'phase 2 is blocked by phase 1; phase 1 by nothing');
+  assert(t11.status === 'closed' && t21.status === 'open' && t21.content === 'T-2.1 do T-2.1' && t21.tags.join() === STEP_TAG, 'tick = closed, content = T-id and text, tag pr-step');
+  assert(JSON.stringify(plan.epicBlockedBy) === JSON.stringify(['kg-other01', ref('T-1.1'), ref('T-1.2'), ref('T-2.1')]), 'the Epic is blocked by its steps; its other blockers are kept');
+
+  const existing: ExistingStep[] = plan.create.map(w => ({ ref: w.ref, status: w.status, content: w.content, blocked_by: w.blocked_by, tags: w.tags }));
+  const E2 = { ...E, blocked_by: plan.epicBlockedBy! };
+  plan = planStepSync(E2, 'p', desired, existing);
+  assert(plan.create.length === 0 && plan.update.length === 0 && plan.epicBlockedBy === null, 'a second sync changes nothing');
+  plan = planStepSync(E2, 'p', [S('T-1.1', 1), S('T-1.2', 1), S('T-2.1', 2)], existing);
+  assert(plan.update.length === 1 && plan.update[0].ref === ref('T-1.1') && plan.update[0].status === 'open', 'untick reopens');
+  plan = planStepSync(E2, 'p', [S('T-1.1', 1, true), S('T-2.1', 2)], existing);
+  const drop = plan.update.find(w => w.ref === ref('T-1.2'));
+  assert(!!drop && drop.status === 'closed' && drop.tags.includes(DROPPED_TAG), 'a removed id closes as dropped');
+  assert(JSON.stringify(plan.update.find(w => w.ref === ref('T-2.1'))?.blocked_by) === JSON.stringify([ref('T-1.1')]), 'the next phase is blocked by what remains');
+  assert(!(plan.epicBlockedBy ?? []).includes(ref('T-1.2')), 'a dropped step leaves the Epic blockers');
+  const dropped = existing.map(e => (e.ref === ref('T-1.2') ? { ...e, status: 'closed', tags: [STEP_TAG, DROPPED_TAG] } : e));
+  plan = planStepSync(E2, 'p', desired, dropped);
+  assert(plan.update.some(w => w.ref === ref('T-1.2') && w.status === 'open' && w.tags.join() === STEP_TAG), 'an id that comes back is reopened, the dropped tag gone');
+
+  plan = planStepSync({ ...E, approved: false }, 'p', desired, []);
+  assert(plan.create.length === 0 && plan.skipped.includes('no valid approval') && plan.epicBlockedBy === null, 'no approval: nothing created, and it says why');
+  plan = planStepSync({ ...E2, approved: false }, 'p', [...desired.map(s => ({ ...s, done: true })), S('T-3.1', 3)], existing);
+  assert(plan.create.length === 0 && plan.update.length === 2 && plan.skipped.startsWith('1 new step'), 'void approval: existing steps still tick, a new one waits', JSON.stringify(plan));
+  plan = planStepSync({ ...E2, status: 'closed' }, 'p', desired, existing);
+  assert(plan.skipped.includes('closed') && plan.update.length === 0 && plan.create.length === 0 && plan.epicBlockedBy === null, 'a closed Epic is not synced');
+  plan = planStepSync({ ...E, blocked_by: [stepRef('kg-epic001', 'q', 'T-1.1')] }, 'p', desired, []);
+  assert(plan.epicBlockedBy![0] === stepRef('kg-epic001', 'q', 'T-1.1'), "another packet's steps stay among the Epic's blockers");
+  assert(checkStepRequest('kg-epic001', 'p', desired) === null, 'a good request passes');
+  assert(checkStepRequest('kg-epic001', 'Bad Id', []) !== null && checkStepRequest('a/b', 'p', []) !== null
+    && checkStepRequest('kg-epic001', 'p', [S('T-1', 1), S('T-1', 1)]) !== null && checkStepRequest('kg-epic001', 'p', [S('task1', 1)]) !== null,
+    'checkStepRequest refuses a bad Epic ref, packet id, step id and a duplicate');
+}
+
+/** A temp database with an Epic; `approve` adds a person's approval. The embedder records every text. */
+async function epicDb(prefix: string, approve: boolean): Promise<{ storage: IStorage; root: string; epic: string; calls: string[]; embedder: any }> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const storage = await createStorage('kuzu', join(root, 'db', 'knowledge'));
+  const calls: string[] = [];
+  const embedder = { embed: async (t: string) => { calls.push(t); return V; } } as any;
+  const e = await handleIssueCreate(storage, embedder, new Linker(storage, embedder), { title: 'Bulk export', description: 'Epic text.' }, 'kgtest', undefined, 0.88, 0.82, 0.55);
+  if (approve) await handleIssueApprove(storage, { issue_ref: e.issue_ref, by: 'Kiet' });
+  return { storage, root, epic: e.issue_ref, calls, embedder };
+}
+const DESIRED = [S('T-1.1', 1, true), S('T-1.2', 1), S('T-2.1', 2)];
+
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: handleIssueStepsSync (task A2)');
+  const none = await epicDb('kg-steps-b0-', false);
+  try {
+    const r = await handleIssueStepsSync(none.storage, { epic_ref: none.epic, packet_id: 'bulk-export', steps: DESIRED });
+    assert(r.created.length === 0 && r.skipped.includes('no valid approval'), 'not approved: nothing created');
+  } finally { await none.storage.close(); rmSync(none.root, { recursive: true, force: true }); }
+
+  const { storage, root, epic, calls } = await epicDb('kg-steps-b-', true);
+  try {
+    const before = calls.length;
+    const v0 = (await findByRef(storage, epic))!.version;
+    let r = await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED });
+    assert(r.created.length === 3 && r.changed_ids.length === 4 && r.epic_blocked_by_changed, 'approved: three steps created, the Epic marked for export', JSON.stringify(r));
+    assert(calls.length === before, 'no embedding call for a step');
+    const step = (await findByRef(storage, `${epic}/bulk-export/T-2.1`))!;
+    assert(step.tags.includes(STEP_TAG) && step.domain === STEP_TAG && step.issue_status === 'open' && step.source === 'todo:bulk-export', 'the step chunk: tag, domain, status, source');
+    assert(Math.abs(step.embedding[5] - placeholderEmbedding(step.issue_ref)[5]) < 1e-6, 'its embedding is the placeholder');
+    const ep = (await findByRef(storage, epic))!;
+    assert(ep.blocked_by.length === 3 && ep.version === v0, "the Epic's blocked_by names its steps; its version is not raised");
+    const edges = await storage.getAllEdges();
+    assert(edges.every(e => e.from !== step.id && e.to !== step.id), 'no edge touches a step (no auto-link, no backward scan)');
+    r = await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED });
+    assert(r.created.length + r.updated.length === 0 && r.changed_ids.length === 0, 'a second sync writes nothing');
+    r = await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: [S('T-1.1', 1, true), S('T-1.2', 1, true), S('T-2.1', 2)] });
+    assert(r.updated.join() === `${epic}/bulk-export/T-1.2` && (await findByRef(storage, r.updated[0]))!.issue_status === 'closed', 'a tick closes its step');
+    let msg = '';
+    try { await handleIssueStepsSync(storage, { epic_ref: step.issue_ref, packet_id: 'x', steps: [] }); } catch (e) { msg = (e as Error).message; }
+    assert(msg.startsWith('Cannot sync step beads'), 'a step ref is refused as an Epic', msg);
+    msg = '';
+    try { await handleIssueStepsSync(storage, { epic_ref: 'kgtest-none000', packet_id: 'x', steps: [] }); } catch (e) { msg = (e as Error).message; }
+    assert(msg.startsWith('Issue not found'), 'an unknown Epic is not_found', msg);
+  } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
+}
+
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: hidden by default, listed on the Epic, closed with it (task A3)');
+  const { storage, root, epic } = await epicDb('kg-steps-c-', true);
+  try {
+    await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED });
+    const refs = (xs: Array<{ issue_ref: string }>) => xs.map(x => x.issue_ref).sort().join();
+    assert(refs(await handleIssueList(storage, {})) === epic, 'issue_list hides steps');
+    assert((await handleIssueList(storage, { include_steps: true })).length === 3, 'issue_list include_steps shows the open ones (the ticked T-1.1 is closed)');
+    assert(!refs(await handleIssueReady(storage, {})).includes('/'), 'issue_ready hides steps (and the Epic waits for them)');
+    assert(refs(await handleIssueReady(storage, { include_steps: true })) === `${epic}/bulk-export/T-1.2`, 'include_steps: only the open step of the first phase is ready');
+    assert(!refs(await handleIssueStale(storage, { days: 0, now: '2099-01-01T00:00:00Z' })).includes('/'), 'issue_stale hides steps');
+    const show = await handleIssueShow(storage, { issue_ref: epic });
+    assert(show.steps.map(s => s.issue_ref).join() === ['T-1.1', 'T-1.2', 'T-2.1'].map(t => `${epic}/bulk-export/${t}`).join()
+      && show.steps[0].status === 'closed' && show.steps[0].dropped === false, 'issue_show on the Epic lists its steps in order', JSON.stringify(show.steps));
+    const step = (await findByRef(storage, `${epic}/bulk-export/T-1.2`))!;
+    assert(beadHintsFromHits([{ chunk: step, distance: 0 }], 'x', 0.5).length === 0, 'a step is never a meaning hint');
+    const closed = await handleIssueClose(storage, { issue_ref: epic });
+    assert(closed.closed_steps.sort().join() === [`${epic}/bulk-export/T-1.2`, `${epic}/bulk-export/T-2.1`].join() && closed.closed_step_ids.length === 2, 'closing the Epic closes its open steps', JSON.stringify(closed));
+    assert((await handleIssueList(storage, { include_steps: true, include_closed: true })).every(i => i.status === 'closed'), 'every step is closed');
+    const again = await handleIssueClose(storage, { issue_ref: epic });
+    assert(again.already_closed && again.closed_steps.length === 0, 'closing again closes nothing more');
+  } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
+}
+
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: a synced step imports without embedding or relink (task A4)');
+  const a = await epicDb('kg-steps-d-', true);
+  const syncDir = join(a.root, 'sync');
+  mkdirSync(syncDir, { recursive: true });
+  const B = await createStorage('kuzu', join(a.root, 'B', 'knowledge'));
+  const seen: string[] = [];
+  const embB = { embed: async (t: string) => { seen.push(t); return V; } } as any;
+  try {
+    await handleIssueStepsSync(a.storage, { epic_ref: a.epic, packet_id: 'bulk-export', steps: DESIRED });
+    await exportAll(a.storage, syncDir);
+    await importAll(syncDir, B, embB, new Linker(B, embB), {} as any);
+    const ref = `${a.epic}/bulk-export/T-1.2`;
+    const s = await findByRef(B, ref);
+    assert(!!s && s.tags.includes(STEP_TAG), 'the step arrives with its tag');
+    assert(!seen.some(t => t.startsWith('T-')), 'no embedding of a step on import', seen.join(' | '));
+    assert(!!s && Math.abs(s.embedding[7] - placeholderEmbedding(ref)[7]) < 1e-6, 'its embedding is the placeholder');
+    assert((await B.getAllEdges()).every(e => e.from !== s!.id && e.to !== s!.id), 'no relink edge on a step');
+    await handleIssueStepsSync(a.storage, { epic_ref: a.epic, packet_id: 'bulk-export', steps: [S('T-1.1', 1, true), S('T-1.2', 1, true), S('T-2.1', 2)] });
+    await exportAll(a.storage, syncDir);
+    await importAll(syncDir, B, embB, new Linker(B, embB), {} as any);
+    assert((await findByRef(B, ref))?.issue_status === 'closed' && !seen.some(t => t.startsWith('T-')), 'a tick arrives, still without embedding');
+  } finally { await B.close(); await a.storage.close(); rmSync(a.root, { recursive: true, force: true }); }
+}
+
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: a live step bead is write-protected outside TODO.md sync (review MED-2)');
+  const { storage, root, epic } = await epicDb('kg-steps-e-', true);
+  const MSG = 'step beads follow TODO.md: edit TODO.md, then kg pr todo sync';
+  const errOf = async (f: () => Promise<unknown>): Promise<string> => { try { await f(); return ''; } catch (e) { return (e as Error).message; } };
+  try {
+    await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED });
+    const ref = `${epic}/bulk-export/T-1.2`;
+    const step = (await findByRef(storage, ref))!;
+    assert((await errOf(() => handleIssueUpdate(storage, { issue_ref: ref, status: 'closed' }))).includes(MSG), 'issue_update refuses a step');
+    assert((await errOf(() => handleIssueClose(storage, { issue_ref: ref }))).includes(MSG), 'issue_close refuses a step');
+    assert((await errOf(() => handleDelete(storage, step.id))).includes(MSG), 'knowledge_delete refuses a step');
+    assert((await errOf(() => handleIssueRelate(storage, { issue_ref: epic, other_ref: ref, relation: 'related', by: 'Kiet' }))).includes(MSG), 'issue_relate refuses a step');
+    assert((await findByRef(storage, ref))?.issue_status === 'open', 'the step is untouched');
+    const after = await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: [S('T-1.1', 1, true), S('T-1.2', 1, true), S('T-2.1', 2)] });
+    assert((await findByRef(storage, ref))?.issue_status === 'closed' && after.created.length === 0, 'the sync itself still writes a step');
+    await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: [S('T-1.1', 1, true), S('T-1.2', 1, true)] });
+    const dropped = (await findByRef(storage, `${epic}/bulk-export/T-2.1`))!;
+    const dErr = await errOf(() => handleDelete(storage, dropped.id));
+    assert(dropped.tags.includes(DROPPED_TAG) && dErr === '', 'a dropped step may be deleted', `${dropped.tags} ${dErr}`);
+    await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'other', steps: [S('T-1', 1)] });
+    await handleIssueClose(storage, { issue_ref: epic });
+    assert((await findByRef(storage, `${epic}/other/T-1`))?.issue_status === 'closed', 'the Epic close sweep still closes a step');
+  } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
+}
+
+async function partF(): Promise<void> {
+  console.error('\n📋 Part F: steps never leak into briefing, list, query (review MED-3)');
+  const { storage, root, epic, embedder } = await epicDb('kg-steps-f-', true);
+  try {
+    await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED });
+    const isStep = (c: { issue_ref?: string; tags?: string[] }): boolean => (c.issue_ref ?? '').includes('/');
+    const b = await handleBriefing(storage, undefined, 10, 7);
+    const nDomain = b.domains.reduce((n, d) => n + d.chunk_count, 0);
+    assert(nDomain === 1 && b.stats.total_chunks === 1 && (b.stats.by_category.issue ?? 0) === 1, 'briefing counts only the Epic', `${nDomain} ${b.stats.total_chunks} ${b.stats.by_category.issue}`);
+    const l = await handleList(storage, {}, 50);
+    assert(l.chunks.length > 0 && !l.chunks.some(isStep), 'knowledge_list drops steps');
+    const li = await handleList(storage, { category: 'issue' }, 50);
+    assert(li.chunks.some(isStep), 'category=issue still lists them');
+    const r = new Retriever(storage, embedder);
+    const q = await r.search('Bulk export do T-1.2');
+    assert(q.chunks.length > 0 && !q.chunks.some(c => isStep(c as any)), 'knowledge_query (vector path) drops steps', JSON.stringify(q.chunks.map(c => (c as any).issue_ref)));
+    const kwEmb = { embed: async () => { throw new Error('down'); } } as any;
+    const q2 = await new Retriever(storage, kwEmb).search('T-1.2');
+    assert(!q2.chunks.some(c => isStep(c as any)), 'knowledge_query (keyword-only path) drops steps');
+  } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
+}
+
+// Parts B, C and D are added by tasks A2, A3 and A4 (each an async function called below).
+
+const only = process.argv[2];
+async function main(): Promise<void> {
+  if (!only || only === 'A') partA();
+  // <parts>
+  if (!only || only === 'B') await partB();
+  if (!only || only === 'C') await partC();
+  if (!only || only === 'D') await partD();
+  if (!only || only === 'E') await partE();
+  if (!only || only === 'F') await partF();
+}
+main().catch(e => { console.error(e); failed++; }).finally(() => {
+  console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
+  process.exit(failed > 0 ? 1 : 0);
+});

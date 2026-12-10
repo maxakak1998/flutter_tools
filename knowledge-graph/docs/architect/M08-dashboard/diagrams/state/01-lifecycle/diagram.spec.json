@@ -1,0 +1,47 @@
+{
+ "title": "M08 Dashboard: lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "idle",
+   "label": "Idle",
+   "initial": true
+  },
+  {
+   "id": "page_served",
+   "label": "Page served"
+  },
+  {
+   "id": "streaming",
+   "label": "Streaming events"
+  },
+  {
+   "id": "closed",
+   "label": "Closed",
+   "final": true
+  }
+ ],
+ "transitions": [
+  {
+   "from": "idle",
+   "to": "page_served",
+   "event": "page requested"
+  },
+  {
+   "from": "page_served",
+   "to": "streaming",
+   "event": "event stream opens"
+  },
+  {
+   "from": "streaming",
+   "to": "closed",
+   "event": "browser disconnects"
+  },
+  {
+   "from": "page_served",
+   "to": "closed",
+   "event": "browser disconnects"
+  }
+ ]
+}

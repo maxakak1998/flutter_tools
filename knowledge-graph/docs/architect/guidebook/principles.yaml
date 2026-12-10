@@ -1,0 +1,16 @@
+# Software guidebook: principles. enforced_by = the test / lint / gate that enforces it, or not-enforced.
+- id: PR1
+  principle: every architecture diagram is drawn from a spec; generated specs are never edited by hand
+  enforced_by: R1
+- id: PR2
+  principle: every source file belongs to exactly one module
+  enforced_by: O2
+- id: PR3
+  principle: tool handlers reach the database only through the storage interface
+  enforced_by: not-enforced
+- id: PR4
+  principle: nothing writes to stdout in the proxy, because stdout carries the protocol
+  enforced_by: not-enforced
+- id: PR5
+  principle: no template heading, word or file name appears as a literal in src/pr; code reads the role files
+  enforced_by: scripts/pr-no-literal-test.ts

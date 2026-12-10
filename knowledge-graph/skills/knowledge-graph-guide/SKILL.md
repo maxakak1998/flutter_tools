@@ -1,6 +1,6 @@
 ---
 name: knowledge-graph-guide
-description: "Hub skill for Knowledge Graph MCP tools. Use when starting KG work, unsure which tool to use, or need a quick reference. Triggers: 'which KG tool?', 'how to store knowledge', 'how to query KG', 'what tools are available', starting a session involving domain knowledge or operational learnings."
+description: "Use when a KG situation is not in the protocol rule's table, or when choosing between two KG tools. Gives the map of every KG tool and which content goes where."
 ---
 
 # Knowledge Graph Guide
@@ -26,6 +26,8 @@ description: "Hub skill for Knowledge Graph MCP tools. Use when starting KG work
 
 ## Tool Quick Reference
 
+The server exposes 47 MCP tools; the tables below list the ones a session uses. The protocol rule `.claude/rules/knowledge-graph.md` says when to use each.
+
 ### Domain Knowledge Tools
 | Tool | Purpose |
 |------|---------|
@@ -49,9 +51,11 @@ description: "Hub skill for Knowledge Graph MCP tools. Use when starting KG work
 | Tool | Purpose |
 |------|---------|
 | `state_set_context` / `state_get_context` | Record / read current focus + next step (append-only trail) |
+| `goal_set` | This session's goal (north star); pass `issue_ref` and closing that bead ends it; lead session only; stored as "set by agent, unverified" |
+| `goal_clear` | End this session's goal with a reason (archived); lead session only |
 | `state_save_plan` / `state_get_plan` | Clone a plan file immutably (v1 = original) / read active or a version |
 | `state_task_upsert` / `state_task_list` | Task ledger: status pending/in_progress/blocked/done/deferred |
-| `state_checkpoint` / `state_resume` | Fold state into a resume packet / project-scoped "catch me up" |
+| `state_checkpoint` / `state_resume` | Read-only snapshot (persists nothing) / project-scoped "catch me up" |
 | `state_projection` | Cross-session focus board (what other live sessions are doing) |
 | `state_prune` | READ-ONLY: report orphaned tasks untouched >N days |
 | `state_evict_orphans` | DESTRUCTIVE: soft-evict the orphans state_prune surfaces |
@@ -96,7 +100,7 @@ description: "Hub skill for Knowledge Graph MCP tools. Use when starting KG work
 ```
 The issue (the work), the attachments (the visual proof), and any decision (what was decided) all orbit one `issue_ref`, and `issue_show` gathers them.
 
-Common mis-routing: a TODO in `state_*` (vanishes, team can't see it) → should be an issue. "Currently fixing X" as an issue (backlog rot) → should be `state_set_context`. Anchor a session to the issue you're working (`state_set_context current_issue:<ref>`) so decisions/insights auto-link back to it — that is the closed loop.
+Common mis-routing: a TODO in `state_*` (vanishes, team can't see it) → should be an issue. "Currently fixing X" as an issue (backlog rot) → should be `state_set_context`. Anchor a session to the issue you're working (`state_set_context current_issue:<ref>`) so decisions/insights auto-link back to it — that is the closed loop. Every commit made while working on an issue ends with a `Refs: <ref>` trailer (several issues: `Refs: upcozm-a, upcozm-b`), so the issue's commits can be found later.
 
 **Runtime signals that keep the loop closed (you don't have to remember it all):**
 - `issue_create` returns a `next_step` telling you to anchor — do it right after creating the issue.

@@ -23,6 +23,7 @@ export class Linker {
    * 2. Process Claude's suggested_relations → match by domain/keyword/embedding
    *
    * Domain-aware: same-domain uses similarityThreshold, cross-domain uses crossDomainThreshold.
+   * `excludeBeads`: skip neighbours that are beads; set for a bead.
    */
   async autoLink(
     chunkId: string,
@@ -30,6 +31,7 @@ export class Linker {
     suggestedRelations?: SuggestedRelation[],
     sourceLayer?: string,
     sourceDomain?: string,
+    excludeBeads = false,
   ): Promise<AutoLink[]> {
     const links: AutoLink[] = [];
 
@@ -42,6 +44,8 @@ export class Linker {
 
       for (const hit of similar) {
         if (hit.chunk.id === chunkId) continue;
+        // Links 4.3: a bead never gets an automatic edge to another bead (meaning is a hint, not a fact).
+        if (excludeBeads && hit.chunk.issue_ref) continue;
         // Cross-layer isolation: only link within same layer when sourceLayer is specified
         if (sourceLayer && hit.chunk.layer !== sourceLayer) continue;
         const similarity = 1 - hit.distance;
@@ -176,6 +180,7 @@ export class Linker {
   /**
    * Re-run auto-linking for an updated chunk (after evolve).
    * Removes old auto-created RELATES_TO edges, preserves manual links, then creates new auto-links.
+   * `excludeBeads`: skip neighbours that are beads; set for a bead.
    */
   async relinkChunk(
     chunkId: string,
@@ -183,9 +188,10 @@ export class Linker {
     suggestedRelations?: SuggestedRelation[],
     sourceLayer?: string,
     sourceDomain?: string,
+    excludeBeads = false,
   ): Promise<AutoLink[]> {
     // Delete only auto-created RELATES_TO edges — manual links are preserved
     await this.storage.deleteAutoRelations(chunkId);
-    return this.autoLink(chunkId, newEmbedding, suggestedRelations, sourceLayer, sourceDomain);
+    return this.autoLink(chunkId, newEmbedding, suggestedRelations, sourceLayer, sourceDomain, excludeBeads);
   }
 }

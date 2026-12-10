@@ -1,0 +1,63 @@
+id: M02
+name: "Daemon host"
+c4_type: component
+container: daemon
+technology: "Node.js, HTTP, JSON-RPC"
+status: PROPOSED
+build: BUILT
+build_note: "daemon.ts routes every tool; the dashboard is reached through M08"
+purpose: "Runs the per-project daemon: owns the database lock, routes every call and hosts the dashboard."
+responsibilities:
+  does:
+    - "Serve JSON-RPC over HTTP on the local machine"
+    - "Run one call at a time behind one lock"
+    - "Route each call to its tool handler"
+    - "Import newer sync files and queue exports"
+    - "Stop itself when idle and drain in-flight calls"
+  does_not:
+    - "Implement tool logic; the tool modules do"
+    - "Touch database files directly; storage does"
+used_by:
+  - {person: developer, label: "opens the dashboard", technology: "HTTP, browser"}
+icon: null
+owns:
+  - "src/daemon.ts"
+  - "src/daemon-manager.ts"
+  - "src/project.ts"
+  - "src/http-utils.ts"
+  - "src/async-mutex.ts"
+  - "src/core.ts"
+  - "src/config.ts"
+  - "src/logger.ts"
+  - "src/version.ts"
+diagrams:
+  - dir: sequence/01-system-steps-0-1
+    title: "system steps, stages 0 and 1"
+    shows: []
+    stages: [0, 1]
+    source_sha256: dd679af376311e3a05a8eb333f50dccbc2cc78e36a99ec9a56852007d2033826
+  - dir: sequence/02-system-steps-2-3
+    title: "system steps, stages 2 and 3"
+    shows: []
+    stages: [2, 3]
+    source_sha256: 3f1580e348b8ce5e8ed2832e18f5f3282e1ee1c124213dc537093cc442f75c8c
+  - dir: sequence/03-system-steps-4-5
+    title: "system steps, stages 4 and 5"
+    shows: []
+    stages: [4, 5]
+    source_sha256: 17388762feeceac321c132f6b7db7e1b0f170665f1f4d142fd564cf8a5b3c96c
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: 46c58da04dbd3b06078b1e3dd708da490fc94decc1edea69fd540e31bb31314e
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 361086269aeaf74e2daaa41fe67d8f3ad953cca1cf59f222c5076dc2ff61f2f5
+  - dir: data/01-daemon-address
+    title: "daemon address"
+    shows: []
+    entities:
+      - {id: daemon_address, from: "examples/daemon_address.schema.yaml#daemon_address"}
+      - {id: client_session, from: "examples/daemon_address.schema.yaml#client_session"}
+    source_sha256: ee34d5158a1cfc82e206762b6f03ab0780bbf07bebc390a262c971a8cfd196e8

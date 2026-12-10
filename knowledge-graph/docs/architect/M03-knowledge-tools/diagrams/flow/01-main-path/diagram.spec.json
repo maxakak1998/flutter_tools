@@ -1,0 +1,90 @@
+{
+ "title": "M03 Knowledge tools: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "in",
+   "kind": "accept",
+   "label": "Store request arrives"
+  },
+  {
+   "id": "em",
+   "kind": "action",
+   "label": "Embed the new text"
+  },
+  {
+   "id": "dp",
+   "kind": "decision",
+   "label": "Near duplicate exists?"
+  },
+  {
+   "id": "ex",
+   "kind": "send",
+   "label": "Return existing id and hint"
+  },
+  {
+   "id": "sv",
+   "kind": "action",
+   "label": "Save the chunk"
+  },
+  {
+   "id": "lk",
+   "kind": "action",
+   "label": "Link similar chunks"
+  },
+  {
+   "id": "ok",
+   "kind": "send",
+   "label": "Return the new id"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "in"
+  },
+  {
+   "from": "in",
+   "to": "em"
+  },
+  {
+   "from": "em",
+   "to": "dp"
+  },
+  {
+   "from": "dp",
+   "to": "ex",
+   "guard": "yes"
+  },
+  {
+   "from": "dp",
+   "to": "sv",
+   "guard": "else"
+  },
+  {
+   "from": "sv",
+   "to": "lk"
+  },
+  {
+   "from": "lk",
+   "to": "ok"
+  },
+  {
+   "from": "ok",
+   "to": "f"
+  },
+  {
+   "from": "ex",
+   "to": "f"
+  }
+ ]
+}

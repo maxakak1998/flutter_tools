@@ -1,0 +1,68 @@
+id: M07
+name: "Storage"
+c4_type: component
+container: daemon
+technology: "TypeScript, KuzuDB, SurrealDB"
+status: PROPOSED
+build: BUILT
+build_note: "both storage backends are built"
+purpose: "Reads and writes chunks, links, session state and attachments behind one storage interface."
+responsibilities:
+  does:
+    - "Offer one storage interface over two database engines"
+    - "Search embeddings with a vector index"
+    - "Save, update and delete chunks with their links"
+    - "Hold session state and attachment rows"
+    - "Define the shared types and schemas"
+  does_not:
+    - "Embed text or rank results; the search engine does"
+    - "Decide business rules; the tool modules do"
+uses:
+  - {to: knowledge_db, label: "reads and writes graph", technology: "KuzuDB, SurrealDB", step: 5}
+  - {to: knowledge_db, label: "reads and writes graph", technology: "KuzuDB, SurrealDB", step: 9}
+  - {to: knowledge_db, label: "reads and writes graph", technology: "KuzuDB, SurrealDB", step: 16}
+  - {to: knowledge_db, label: "reads and writes graph", technology: "KuzuDB, SurrealDB", step: 25}
+  - {to: knowledge_db, label: "reads and writes graph", technology: "KuzuDB, SurrealDB", step: 31}
+  - {to: knowledge_db, label: "reads and writes graph", technology: "KuzuDB, SurrealDB", step: 36}
+  - {to: knowledge_db, label: "reads and writes graph", technology: "KuzuDB, SurrealDB", step: 40}
+  - {to: knowledge_db, label: "reads and writes graph", technology: "KuzuDB, SurrealDB", step: 44}
+icon: null
+owns:
+  - "src/storage/interface.ts"
+  - "src/storage/kuzu.ts"
+  - "src/storage/surreal.ts"
+  - "src/types.ts"
+  - "src/kuzu.d.ts"
+diagrams:
+  - dir: sequence/01-system-steps-0-1
+    title: "system steps, stages 0 and 1"
+    shows: []
+    stages: [0, 1]
+    source_sha256: 5dca2d713accfd8064bdf16baa9e3140eac4af7059d1d51fc969f91941d2c360
+  - dir: sequence/02-system-steps-2-3
+    title: "system steps, stages 2 and 3"
+    shows: []
+    stages: [2, 3]
+    source_sha256: 5f83a3822e029f0676f049398a2d8de3c71a70e346ac07f47869bf488018367d
+  - dir: sequence/03-system-steps-4-5
+    title: "system steps, stages 4 and 5"
+    shows: []
+    stages: [4, 5]
+    source_sha256: 081b95f306eefac8babfd6ab1f96c28fb74e4d8ee731bd876559ba4cce1082c0
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: 788ca1b554285e46f9af9a5c63d298a2b33b697e42225b178a5ee12a617b34d3
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: ab465c98d6696736f79d89165a2bcbbb5410106c2c6a86b9a9041caebc9221d7
+  - dir: data/01-chunk-and-link-rows
+    title: "chunk and link rows"
+    shows: []
+    entities:
+      - {id: chunk_row, from: "examples/chunk_row.schema.yaml#chunk_row"}
+      - {id: edge_row, from: "examples/chunk_row.schema.yaml#edge_row"}
+    relations:
+      - {from: chunk_row, to: edge_row, kind: many, label: "links"}
+    source_sha256: 5308d0acfa3c06e6a987574756583f895209f691310ac7e77a80204c6f491f76

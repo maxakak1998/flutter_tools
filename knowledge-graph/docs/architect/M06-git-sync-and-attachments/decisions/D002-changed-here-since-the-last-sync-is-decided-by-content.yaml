@@ -1,0 +1,15 @@
+id: D002
+title: "Changed here since the last sync is decided by content"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "Two clones edit one project's knowledge. An update time cannot say which side changed a chunk: a confidence-only change stamps it, and an imported chunk keeps a teammate's clock."
+options:
+  - {id: A, summary: "Compare updated_at with last_import_at", pros: ["no new file"], cons: ["false conflicts after every validate","a teammate's future date blocks the chunk"]}
+  - {id: B, summary: "Per-database map of projection hashes beside the database, three-way decide", pros: ["only real concurrent edits stop","merge fields never conflict","a local edit not yet exported is never reverted"], cons: ["one more file per database","an unchanged exported file removed by git stash -u reads as a teammate's delete"]}
+chosen: B
+consequences: ["Lifecycle travels like any field","An unchanged exported chunk whose file vanishes is deleted; a changed one is held as a delete conflict","Two databases on one sync folder keep separate maps"]
+evidence: ["scripts/sync-rules-test.ts","scripts/team-sync-test.ts"]
+supersedes: null
+superseded_by: null

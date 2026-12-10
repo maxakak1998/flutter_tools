@@ -1,0 +1,548 @@
+/**
+ * The linter (spec 9.1): deterministic, no model, no daemon. Pure rule functions over an
+ * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
+ */
+import { diffHash, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { approvalValid } from './bead.js';
+import { stampDrift } from './stamp.js';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
+import { getSetting } from './settings.js';
+import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, type RunRecord } from './evidence.js';
+import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
+import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
+import { openPacket, OpenError, listDeclOf, HANDOVER_FIX, type Opened, type PacketModel } from './packet-store.js';
+
+export interface Violation { rule: string; file: string; line?: number; item?: string; reason: string; fix?: string }
+
+export function formatViolation(v: Violation): string {
+  return `${v.rule} ${v.file}${v.line ? `:${v.line}` : ''}${v.item ? ` ${v.item}` : ''}: ${v.reason}${v.fix ? ` | fix: ${v.fix}` : ''}`;
+}
+
+export interface LintRun { exitCode: number; violations: Violation[]; info: string[]; lines: string[] }
+
+/** Roles each rule needs; "a|b" = any of. Rules not listed need no role. */
+export const RULE_NEEDS: Record<string, string[]> = {
+  C1: ['acceptance_criteria', 'requirements'], C3: ['business_rules', 'requirements'], C4: ['requirements', 'evidence_required'],
+  C5: ['tasks', 'requirements'], C6: ['evidence_table'], G3: ['business_rules|requirements'],
+  X3: ['evidence_table'], X4: ['evidence_table'], X5: ['evidence_table'],
+  E1: ['evidence_table'], E2: ['evidence_table'], E3: ['evidence_table', 'reproduce_failure'], E4: ['tasks', 'evidence_table'],
+  E5: ['tasks'], E6: ['summary'], E7: ['evidence_table', 'notes'],
+};
+
+export interface Ctx {
+  o: Opened; model: PacketModel; complete: boolean; diff: DiffHash | null;
+  v: Violation[]; info: string[]; ledgerBroken: boolean; records: RunRecord[];
+}
+
+const label = (name: string) => `${name}.md`;
+
+/** The mode file declaring `role`, or null. */
+function fileOfRole(o: Opened, role: string): string | null {
+  const f = fileDeclaring(o.set, role);
+  return f && o.modeFiles.includes(f) ? f : null;
+}
+
+/** Skip (with an info line) when a needed role is undeclared in the mode or its file is absent. */
+export function canRun(ctx: Ctx, rule: string): boolean {
+  for (const need of RULE_NEEDS[rule] ?? []) {
+    const options = need.split('|');
+    const files = options.map(r => fileOfRole(ctx.o, r)).filter((f): f is string => f !== null);
+    if (files.length === 0) { ctx.info.push(`info: ${rule} skipped: no file of mode ${ctx.o.packet.mode} declares ${options.join(' or ')}`); return false; }
+    if (!files.some(f => ctx.model.files[f])) { ctx.info.push(`info: ${rule} skipped: ${label(files[0])} is missing`); return false; }
+  }
+  return true;
+}
+
+/** For `kg pr templates check` (task C6): rules that never run in a mode for lack of a role. */
+export function skippedRules(set: TemplateSet, mode: string, modeFiles: string[]): string[] {
+  const declared = new Set<string>();
+  for (const f of modeFiles) for (const s of set.roles[f]?.sections ?? []) { declared.add(s.role); for (const p of s.parts ?? []) declared.add(p.role); }
+  const lines: string[] = [];
+  for (const [rule, needs] of Object.entries(RULE_NEEDS)) {
+    const missing = needs.filter(n => !n.split('|').some(r => declared.has(r)));
+    if (missing.length) lines.push(`info: ${rule} will not run in mode ${mode}: no file declares ${missing.join(', ')}`);
+  }
+  return lines;
+}
+
+// ---------- P2 / P3 / I1 / I2: also used by T6 on the template examples ----------
+
+const stripFence = (lines: string[]): string => {
+  const t = lines.map(l => l.trim()).filter(Boolean);
+  if (t.length >= 2 && t[0].startsWith('```') && t[t.length - 1] === '```') return t.slice(1, -1).join('\n');
+  return t.join('\n');
+};
+
+/**
+ * The template-role check of an Epic text (spec 8.3): P2, P3 and I1, every violation labelled
+ * `label` (a bead's `bead <ref>`, or a draft file's name). Used by `kg pr epic check` and `kg pr approve`.
+ */
+export function checkEpic(set: TemplateSet, text: string, label: string): Violation[] {
+  const name = set.set.bead;
+  const roles = set.roles[name];
+  const pf = parseFile(name, text, roles);
+  const v = [...checkStructure(pf, roles), ...checkPlaceholders(pf, set.texts[name] ?? ''), ...checkIds([pf], set, () => true)];
+  return v.filter(x => x.rule !== 'I2').map(x => ({ ...x, file: label }));
+}
+
+export function checkStructure(pf: ParsedFile, roles: RolesFile): Violation[] {
+  const v: Violation[] = [];
+  const f = pf.label;
+  const firsts: { decl: string; at: number }[] = [];
+  for (const decl of roles.sections ?? []) {
+    const name = decl.role === 'section' ? `key ${decl.key}` : `role ${decl.role}`;
+    const found = pf.sections.filter(s => s.decl === decl);
+    const min = decl.repeat ? (decl.min ?? 1) : 1;
+    if (found.length < min) { if (decl.required) v.push({ rule: 'P2', file: f, reason: `required section (${name}) is missing` }); continue; }
+    firsts.push({ decl: name, at: found[0].headingLine });
+    for (const s of found) {
+      const body = s.body.filter(b => b.text.trim()).map(b => b.text);
+      const isNone = decl.none_text !== undefined && stripFence(body) === decl.none_text;
+      const sectItems = pf.items.filter(i => i.role === decl.role && i.line > s.headingLine && i.line <= s.headingLine + s.body.length);
+      const sectBad = pf.badItems.filter(b => b.line > s.headingLine && b.line <= s.headingLine + s.body.length);
+      const empty = !isNone && (body.length === 0 || (decl.list && sectItems.length === 0 && sectBad.length === 0) || (decl.table && !pf.tables.some(t => t.headerLine > s.headingLine && t.headerLine <= s.headingLine + s.body.length)));
+      if (decl.required && empty) v.push({ rule: 'P2', file: f, line: s.headingLine, reason: `required section (${name}) is empty` });
+      for (const p of decl.parts ?? []) {
+        if (!p.required) continue;
+        if (p.line_prefix) {
+          const part = pf.parts.find(x => x.role === p.role && x.line > s.headingLine && x.line <= s.headingLine + s.body.length);
+          if (!part) v.push({ rule: 'P2', file: f, line: s.headingLine, reason: `required part (role ${p.role}) is missing` });
+          else if (!part.value) v.push({ rule: 'P2', file: f, line: part.line, reason: `required part (role ${p.role}) is empty` });
+        } else if (p.list) {
+          const n = pf.items.filter(i => i.role === p.role && i.line > s.headingLine && i.line <= s.headingLine + s.body.length).length
+            + pf.badItems.filter(b => b.role === p.role && b.line > s.headingLine && b.line <= s.headingLine + s.body.length).length;
+          if (n === 0) v.push({ rule: 'P2', file: f, line: s.headingLine, reason: `required part (role ${p.role}) is empty` });
+        }
+      }
+    }
+  }
+  if ((roles.section_order ?? 'declared') === 'declared') {
+    for (let i = 1; i < firsts.length; i++) if (firsts[i].at < firsts[i - 1].at) v.push({ rule: 'P2', file: f, line: firsts[i].at, reason: `section (${firsts[i].decl}) is out of the declared order` });
+  }
+  return v;
+}
+
+export function checkPlaceholders(pf: ParsedFile, templateText: string): Violation[] {
+  const tokens = [...new Set(templateText.match(/<[^<>\n]+>/g) ?? [])];
+  const v: Violation[] = [];
+  pf.lines.forEach((l, i) => { for (const t of tokens) if (l.includes(t)) v.push({ rule: 'P3', file: pf.label, line: i + 1, reason: `placeholder ${t} was not replaced` }); });
+  return v;
+}
+
+/** I1 over every parsed file; I2 with `present(role)` telling whether a role's file is there. */
+export function checkIds(files: ParsedFile[], set: TemplateSet, present: (role: string) => boolean): Violation[] {
+  const v: Violation[] = [];
+  const seen = new Map<string, Item>();
+  for (const pf of files) {
+    for (const b of pf.badItems) v.push({ rule: 'I1', file: pf.label, line: b.line, reason: b.reason });
+    for (const it of pf.items) {
+      const first = seen.get(it.id);
+      if (first) v.push({ rule: 'I1', file: pf.label, line: it.line, reason: `id ${it.id} is used twice (also ${first.file}:${first.line})` });
+      else seen.set(it.id, it);
+    }
+  }
+  const prefixRole = new Map<string, string>();
+  for (const r of Object.values(set.roles)) for (const s of r.sections ?? []) {
+    if (s.list) prefixRole.set(s.list.id_prefix, s.role);
+    for (const p of s.parts ?? []) if (p.list) prefixRole.set(p.list.id_prefix, p.role);
+  }
+  for (const it of seen.values()) {
+    const allowed = listDeclOf(set, it.role)?.serves ?? [];
+    for (const ref of it.refs) {
+      const target = seen.get(ref);
+      if (!target) {
+        const role = prefixRole.get(ref.split('-')[0]);
+        if (role && !present(role)) continue;
+        v.push({ rule: 'I2', file: it.file, line: it.line, item: it.id, reason: `serves ${ref}, which does not exist` });
+      } else if (!allowed.includes(target.role)) {
+        v.push({ rule: 'I2', file: it.file, line: it.line, item: it.id, reason: `serves ${ref}, which a ${it.role} item may not serve` });
+      }
+    }
+  }
+  return v;
+}
+
+// ---------- the packet rules ----------
+
+function rulesK2P(ctx: Ctx): void {
+  const { o, model } = ctx;
+  if (ctx.complete) {
+    for (const name of o.modeFiles) {
+      if (name === o.set.set.bead) continue;
+      if (!model.files[name]) ctx.v.push({ rule: 'P1', file: label(name), reason: `missing (mode ${o.packet.mode} requires ${o.modeFiles.join(', ')})`, fix: 'write it with the kg-pr-flow skill, then kg pr lint' });
+    }
+  }
+  for (const name of o.modeFiles) {
+    const pf = model.files[name];
+    if (!pf) continue;
+    ctx.v.push(...checkStructure(pf, o.set.roles[name]).map(x => ({ ...x, fix: 'write the section, then kg pr lint' })));
+    ctx.v.push(...checkPlaceholders(pf, o.set.texts[name] ?? ''));
+  }
+  if (ctx.complete) {
+    for (const name of o.modeFiles) if (!(name in o.packet.provenance)) ctx.info.push(`info: P4 ${label(name)}: nobody is recorded as its writer | fix: kg pr stamp ${name}`);
+    ctx.info.push(...stampDrift(o, model.bead?.contentSha256 ?? null));
+  }
+}
+
+function rulesI(ctx: Ctx): void {
+  const files = ctx.o.modeFiles.map(n => ctx.model.files[n]).filter((x): x is ParsedFile => !!x);
+  const present = (role: string) => { const f = fileOfRole(ctx.o, role); return !!f && !!ctx.model.files[f]; };
+  ctx.v.push(...checkIds(files, ctx.o.set, present));
+}
+
+
+const inScope = (o: Opened, id: string) => o.packet.scope.length === 0 || o.packet.scope.includes(id);
+
+function rulesC(ctx: Ctx): void {
+  const { o, model } = ctx;
+  const R = model.byRole.requirements ?? [];
+  const E = model.byRole.edge_cases ?? [];
+  const EV = model.byRole.evidence_required ?? [];
+  const T = model.byRole.tasks ?? [];
+  if (canRun(ctx, 'C1')) for (const ac of model.byRole.acceptance_criteria ?? []) {
+    if (inScope(o, ac.id) && !R.some(r => r.refs.includes(ac.id))) ctx.v.push({ rule: 'C1', file: ac.file, item: ac.id, reason: 'no requirement serves it', fix: `add a requirement ending with (${ac.id}), or take ${ac.id} out of the packet's scope` });
+  }
+  for (const it of model.byId.values()) {
+    if ((listDeclOf(o.set, it.role)?.serves ?? []).length && it.refs.length === 0) ctx.v.push({ rule: 'C2', file: it.file, item: it.id, reason: 'serves nothing' });
+  }
+  if (canRun(ctx, 'C3')) for (const br of model.byRole.business_rules ?? []) {
+    if (inScope(o, br.id) && !R.some(r => r.refs.includes(br.id))) ctx.v.push({ rule: 'C3', file: br.file, item: br.id, reason: 'nothing implements it' });
+  }
+  if (canRun(ctx, 'C4')) {
+    for (const r of R) if (evidenceFor(r.id, model).length === 0) ctx.v.push({ rule: 'C4', file: r.file, item: r.id, reason: 'no evidence item proves it' });
+    for (const e of E) if (!EV.some(ev => ev.refs.includes(e.id))) ctx.v.push({ rule: 'C4', file: e.file, item: e.id, reason: 'no evidence item covers it' });
+  }
+  if (canRun(ctx, 'C5')) for (const x of [...R, ...EV]) {
+    if (!T.some(t => t.refs.includes(x.id))) ctx.v.push({ rule: 'C5', file: x.file, item: x.id, reason: 'no task produces it' });
+  }
+  if (canRun(ctx, 'C6') && model.evidenceName) {
+    const pf = model.files[model.evidenceName];
+    const table = pf?.tables[0];
+    const f = label(model.evidenceName);
+    const expected = computeRows(o, model, [], '').map(r => r.id);
+    const seen = new Set<string>();
+    for (const row of table?.rows ?? []) {
+      if (!row.id) { ctx.v.push({ rule: 'C6', file: f, line: row.line, reason: `row "${row.cells[0] ?? ''}" has no id` }); continue; }
+      if (seen.has(row.id)) ctx.v.push({ rule: 'C6', file: f, line: row.line, reason: `row ${row.id} appears twice` });
+      else if (!expected.includes(row.id)) ctx.v.push({ rule: 'C6', file: f, line: row.line, reason: `row ${row.id} matches no item it should list` });
+      seen.add(row.id);
+    }
+    for (const id of expected) if (!seen.has(id)) ctx.v.push({ rule: 'C6', file: f, reason: `no row for ${id}`, fix: 'kg pr evidence sync' });
+  }
+}
+
+function rulesB(ctx: Ctx): void {
+  const { o, model } = ctx;
+  if (!o.packet.bead.ref || !model.bead) {
+    if (o.handover) {
+      const file = o.packet.mode === 'full' ? label(o.set.set.bead) : label(model.evidenceName ?? 'evidence');
+      ctx.v.push({ rule: 'B1', file, reason: o.handover.beadProblem || `bead ${o.packet.bead.ref || '(none)'} is not in the hand-over`, fix: HANDOVER_FIX });
+    } else ctx.v.push({ rule: 'B1', file: 'packet.json', reason: `bead ${o.packet.bead.ref || '(none)'} not found`, fix: 'create it with issue_create, or kg pr new --bead <ref>' });
+    if (o.packet.mode === 'full') ctx.info.push('info: B3 B4 C1 C3 skipped: the bead cannot be read');
+    return;
+  }
+  if (o.packet.mode !== 'full') return;
+  // B2 (spec 9.1, 8.4): approved, and the approval is of the bead's current content
+  const b = model.bead;
+  const fixB2 = `kg pr approve ${b.ref}`;
+  if (!b.approval) ctx.v.push({ rule: 'B2', file: `bead ${b.ref}`, reason: 'not approved', fix: fixB2 });
+  else if (!approvalValid(b)) ctx.v.push({ rule: 'B2', file: `bead ${b.ref}`, reason: `edited after ${b.approval.by} approved it on ${b.approval.at.slice(0, 10)}`, fix: fixB2 });
+  const epic = model.files[o.set.set.bead];
+  if (!epic) return;
+  const epicIds = new Set(epic.items.map(i => i.id));
+  for (const id of o.packet.scope) if (!epicIds.has(id)) ctx.v.push({ rule: 'B3', file: 'packet.json', reason: `scope names ${id}, which the bead does not have` });
+  if (o.packet.scope.length) {
+    const carried = new Set(o.packet.related.flatMap(r => r.carries));
+    for (const it of epic.items) {
+      if (it.role !== 'acceptance_criteria' && it.role !== 'business_rules') continue;
+      if (!o.packet.scope.includes(it.id) && !carried.has(it.id)) ctx.v.push({ rule: 'B4', file: 'packet.json', reason: `${it.id} is outside the scope and no related change carries it`, fix: "add it to a related entry's carries, or to the scope" });
+    }
+  }
+}
+
+
+const SOURCE_FIELDS: Record<string, Array<[string, 'string' | 'number']>> = {
+  kg: [['id', 'string'], ['category', 'string'], ['lifecycle', 'string'], ['confidence', 'number']],
+  life: [['id', 'string']], arch: [['path', 'string']], ticket: [['url', 'string']], human: [['by', 'string'], ['at', 'string']],
+};
+
+function rulesG(ctx: Ctx): void {
+  const { o, model } = ctx;
+  if (o.handover) { ctx.info.push("info: G2 G3 not judged: sources.json stays on the author's machine (spec 9.5)"); return; }
+  if (o.packet.grounding.kg !== 'used') ctx.info.push(`info: packet.json grounding.kg is "${o.packet.grounding.kg}": no KG source was used`);
+  const path = join(o.dir, 'sources.json');
+  if (!existsSync(path)) return;
+  let src: Record<string, Array<Record<string, unknown>>>;
+  try { src = JSON.parse(readFileSync(path, 'utf-8')); }
+  catch (e) { ctx.v.push({ rule: 'G2', file: 'sources.json', reason: `does not parse: ${(e as Error).message}` }); return; }
+  for (const [id, entries] of Object.entries(src)) {
+    (Array.isArray(entries) ? entries : []).forEach((e, n) => {
+      const kind = String(e.kind ?? '');
+      const fields = SOURCE_FIELDS[kind];
+      if (!fields) { ctx.v.push({ rule: 'G2', file: 'sources.json', item: id, reason: `entry ${n + 1} has kind "${kind}", which is unknown` }); return; }
+      for (const [field, type] of fields) if (typeof e[field] !== type) ctx.v.push({ rule: 'G2', file: 'sources.json', item: id, reason: `a ${kind} source needs ${field}` });
+      if (kind === 'arch' && typeof e.path === 'string' && !existsSync(join(o.project.projectDir, e.path))) ctx.v.push({ rule: 'G2', file: 'sources.json', item: id, reason: `${e.path} does not exist` });
+    });
+  }
+  if (!canRun(ctx, 'G3')) return;
+  const min = Number(getSetting(o.settings, 'pr.grounding.min_confidence') ?? 0.5);
+  for (const it of [...(model.byRole.business_rules ?? []), ...(model.byRole.requirements ?? [])]) {
+    const entries = src[it.id] ?? [];
+    if (entries.some(e => e.kind === 'human')) continue;
+    for (const e of entries.filter(x => x.kind === 'kg')) {
+      const conf = Number(e.confidence);
+      const why = e.lifecycle === 'hypothesis' ? `is a hypothesis (confidence ${conf.toFixed(2)})`
+        : e.lifecycle === 'refuted' ? `is refuted (confidence ${conf.toFixed(2)})`
+        : conf < min ? `has confidence ${conf.toFixed(2)}, below ${min}` : '';
+      if (why) ctx.v.push({ rule: 'G3', file: it.file, item: it.id, reason: `source ${String(e.id)} ${why} and no person confirmed it` });
+    }
+  }
+}
+
+
+
+function headFile(root: string, path: string, rev: string): string | null {
+  const r = git(root, ['show', `${rev}:./${path}`]);
+  return r.status === 0 ? r.stdout : null;
+}
+
+function rulesX(ctx: Ctx): void {
+  const { o, model } = ctx;
+  const root = o.project.projectDir;
+  if (ctx.diff?.empty) ctx.v.push({ rule: 'X0', file: 'change', reason: 'no difference between the merge base and the head' });
+  for (const name of o.modeFiles) {
+    const pf = model.files[name];
+    if (!pf) continue;
+    for (const c of pf.citations) {
+      const text = headFile(root, c.path, ctx.diff?.range.head ?? 'HEAD');
+      if (c.kind === 'file') {
+        if (text === null) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} does not exist` });
+        else if (c.line && text.split('\n').length - (text.endsWith('\n') ? 1 : 0) < c.line) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} has no line ${c.line}` });
+      } else if (text === null || !text.includes(c.name ?? '')) {
+        ctx.v.push({ rule: 'X2', file: pf.label, item: c.item ?? undefined, reason: `no test named "${c.name}" in ${c.path}` });
+      }
+    }
+  }
+  if (!model.evidenceName || !canRun(ctx, 'X3')) return;
+  const ledger = loadLedger(o.handover?.ledgerDir ?? o.dir);
+  ctx.records = ledger.records;
+  const evLabel = label(model.evidenceName);
+  for (const b of ledger.bad) { ctx.v.push({ rule: 'X3', file: b.file, reason: b.reason }); ctx.ledgerBroken = true; }
+  const known = new Map(ledger.records.map(r => [r.id, r]));
+  const cited: RunRecord[] = [];
+  for (const row of model.files[model.evidenceName]?.tables[0]?.rows ?? []) {
+    for (const m of (row.byRole.evidence ?? '').matchAll(/\b(run|manual):(r-[0-9a-f]{8})\b/g)) {
+      const rec = known.get(m[2]);
+      if (!rec) { ctx.v.push({ rule: 'X3', file: evLabel, item: row.id ?? undefined, reason: `${m[1]} ${m[2]} is not in the ledger` }); ctx.ledgerBroken = true; }
+      else if (!cited.includes(rec)) cited.push(rec);
+    }
+  }
+  if (canRun(ctx, 'X4')) for (const rec of cited.filter(r => r.kind === 'run')) {
+    const words = (rec.command ?? '').split(' ');
+    const undecided = (): void => { ctx.info.push(`info: X4 ${evLabel} ${rec.id}: "${rec.command}" is not checked`); };
+    if (words[0] === 'make') {
+      const mk = existsSync(join(root, 'Makefile')) ? readFileSync(join(root, 'Makefile'), 'utf-8') : '';
+      const redirected = words.some(w => /^(-C|-f|--directory|--file|--makefile)/.test(w));
+      if (redirected || /^\s*-?(include|sinclude)\s/m.test(mk)) { undecided(); continue; }
+      const target = words.slice(1).find(w => !w.startsWith('-') && !w.includes('='));
+      if (target && !new RegExp(`^([^:\\n]*\\s)?${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'm').test(mk)) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `Makefile has no target "${target}"` });
+    } else if (['npm', 'pnpm', 'yarn'].includes(words[0]) && words[1] === 'run' && words[2]) {
+      let scripts: Record<string, unknown> = {};
+      try { scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf-8')).scripts ?? {}; } catch { /* none */ }
+      if (!(words[2] in scripts)) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `package.json has no script "${words[2]}"` });
+    } else if (words[0].startsWith('/')) {
+      undecided();
+    } else if (words[0].includes('/')) {
+      if (!existsSync(join(root, words[0]))) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `${words[0]} does not exist` });
+    } else undecided();
+  }
+  if (canRun(ctx, 'X5')) for (const it of model.items) {
+    for (const c of (model.files[it.file.replace(/\.md$/, '')]?.citations ?? []).filter(x => x.kind === 'test' && x.item === it.id)) {
+      const ids = it.role === 'requirements' ? evidenceFor(it.id, model).map(e => e.id) : [it.id];
+      const cmds = ids.flatMap(id => latestProofs(id, ledger.records)).map(p => p.command ?? '');
+      if (!cmds.some(cmd => cmd.includes(c.path))) ctx.info.push(`info: X5 ${it.file} ${it.id}: cites ${c.path}, but its runs (${cmds.join('; ') || 'none'}) do not name it`);
+    }
+  }
+}
+
+
+function noteIds(pf: ParsedFile): Set<string> {
+  const notes = sectionOf(pf, 'notes');
+  const ids = new Set<string>();
+  for (const b of notes?.body ?? []) { const m = /^- \[([A-Z]+-\d+(?:\.\d+)?)\]\s+\S/.exec(b.text); if (m) ids.add(m[1]); }
+  return ids;
+}
+
+function rulesE(ctx: Ctx): void {
+  const { o, model } = ctx;
+  if (!model.evidenceName || !canRun(ctx, 'E1')) return;
+  if (ctx.ledgerBroken) { ctx.info.push('info: E rules skipped: the ledger fails X3'); return; }
+  const pf = model.files[model.evidenceName] as ParsedFile;
+  const f = label(model.evidenceName);
+  const table = evidenceTable(o, model);
+  const pt = pf.tables[0];
+  if (!table || !pt) return;
+  const wordToKey = new Map(Object.entries(table.status_words).map(([k, w]) => [w, k]));
+  const fileStatus = new Map(pt.rows.filter(r => r.id).map(r => [r.id as string, wordToKey.get(r.byRole.status ?? '') ?? 'unknown']));
+  const records = loadLedger(o.handover?.ledgerDir ?? o.dir).records;
+  const tr = sectionOf(pf, 'test_result');
+  const trBody = (tr?.body ?? []).map(b => b.text);
+  while (trBody.length && !trBody[trBody.length - 1].trim()) trBody.pop();
+  const synced = DIFF_LINE.exec(trBody[0] ?? '');
+
+  // E1
+  if (!synced) ctx.v.push({ rule: 'E1', file: f, reason: 'test result section has no Diff hash line', fix: 'kg pr evidence sync' });
+  else {
+    if (ctx.diff && synced[1] !== ctx.diff.hash) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: `test result is for diff ${shortHash(synced[1])}, the change is now ${shortHash(ctx.diff.hash)}`, fix: 'kg pr evidence sync' });
+    const expected = new Map(computeRows(o, model, records, synced[1]).map(r => [r.id, r]));
+    for (const row of pt.rows) {
+      const want = row.id ? expected.get(row.id) : undefined;
+      if (!want) continue; // C6 owns extra and missing rows
+      const cells = rowCells(table, want);
+      const same = table.columns.every((c, i) => c.role === 'text' || (row.byRole[c.role] ?? '') === cells[i]);
+      if (!same) ctx.v.push({ rule: 'E1', file: f, line: row.line, item: row.id ?? undefined, reason: 'table differs from the ledger', fix: 'kg pr evidence sync' });
+    }
+    const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', mode: o.packet.mode, beadRef: o.packet.bead.ref, records }).slice(1);
+    if (JSON.stringify(trBody.slice(1)) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: 'test result section differs from the ledger', fix: 'kg pr evidence sync' });
+  }
+  const notesSec = sectionOf(pf, 'notes');
+  const haveBypass = (notesSec?.body ?? []).map(b => b.text).filter(t => t.startsWith(BYPASS_PREFIX));
+  if (JSON.stringify(haveBypass) !== JSON.stringify(bypassLines(o.packet))) ctx.v.push({ rule: 'E1', file: f, reason: 'bypass lines differ from packet.json', fix: 'kg pr evidence sync' });
+
+  // E2
+  if (ctx.diff && canRun(ctx, 'E2')) {
+    const now = ctx.diff.hash;
+    for (const row of computeRows(o, model, records, now)) {
+      if (fileStatus.get(row.id) !== 'pass') continue;
+      const proofs = row.derived ? row.evIds.flatMap(id => latestProofs(id, records)) : row.proofs;
+      if (proofs.length === 0) { ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: 'has no captured proof' }); continue; }
+      for (const p of proofs) {
+        const fix = `kg pr evidence run --row ${row.derived ? row.evIds.join(',') : row.id} -- ${p.command ?? '<command>'}`;
+        if (p.diff_hash !== now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(now)}`, fix });
+        else if (p.dirty) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} ran in a dirty tree`, fix });
+        else if (p.exit_code !== 0) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} exited ${p.exit_code}`, fix });
+      }
+    }
+  }
+
+  // E3
+  const rep = sectionOf(pf, 'reproduce_failure');
+  if (rep && canRun(ctx, 'E3')) {
+    const text = rep.body.map(b => b.text).join('\n');
+    const fails = [...fileStatus].filter(([, s]) => s === 'fail').map(([id]) => id);
+    for (const id of fails) if (!text.includes(`[${id}]`)) ctx.v.push({ rule: 'E3', file: f, item: id, reason: 'status is fail and no reproduction is given' });
+    const none = rep.decl.none_text;
+    const lines = rep.body.map(b => b.text.trim()).filter(Boolean);
+    const bare = lines.length >= 2 && lines[0].startsWith('```') && lines[lines.length - 1] === '```' ? lines.slice(1, -1).join('\n') : lines.join('\n');
+    if (fails.length === 0 && none !== undefined && bare !== none) ctx.v.push({ rule: 'E3', file: f, line: rep.headingLine, reason: `no row fails, so the reproduce section must be "${none}"` });
+  }
+
+  const notes = noteIds(pf);
+  const tasks = model.byRole.tasks ?? [];
+  // E4 (without --complete only)
+  if (!ctx.complete && canRun(ctx, 'E4')) for (const t of tasks.filter(x => x.checked)) {
+    for (const ref of t.refs) if (fileStatus.get(ref) === 'not_proven' && !notes.has(ref)) ctx.v.push({ rule: 'E4', file: t.file, item: t.id, reason: `ticked, but ${ref} has no captured proof` });
+  }
+  // E5
+  if (ctx.complete && canRun(ctx, 'E5')) for (const t of tasks.filter(x => x.checked === false)) ctx.v.push({ rule: 'E5', file: t.file, item: t.id, reason: 'not done; keep the change a draft until it is' });
+  // E6
+  if (canRun(ctx, 'E6')) {
+    const part = (role: string) => pf.parts.find(p => p.role === role);
+    const change = part('change_ref')?.value.replace(/`/g, '') ?? '';
+    const wantChange = o.packet.change.url || o.packet.branch;
+    if (change !== wantChange) ctx.v.push({ rule: 'E6', file: f, line: part('change_ref')?.line, reason: `change line holds ${change || '(nothing)'}, expected ${wantChange}` });
+    const rel = part('related');
+    const wantRel = renderRelated(o.packet);
+    if (rel && rel.value !== wantRel) ctx.v.push({ rule: 'E6', file: f, line: rel.line, reason: `related line lists ${rel.value}, packet.json lists ${wantRel}` });
+  }
+  // E7
+  if (ctx.complete && canRun(ctx, 'E7')) {
+    for (const [id, s] of fileStatus) if (s === 'not_proven' && !notes.has(id)) ctx.v.push({ rule: 'E7', file: f, item: id, reason: 'not proven, and the notes do not say why', fix: `capture a proof, or add "- [${id}] not proven: <reason>" to the notes` });
+    if (o.packet.mode === 'full') {
+      for (const r of model.byRole.requirements ?? []) {
+        const ids = [r.id, ...evidenceFor(r.id, model).map(e => e.id)];
+        if (!ids.some(id => fileStatus.get(id) === 'pass')) ctx.v.push({ rule: 'E7', file: f, item: r.id, reason: 'no pass row proves it', fix: 'kg pr evidence run --row <EV id> -- <command>' });
+      }
+    } else if (![...fileStatus.values()].includes('pass')) ctx.v.push({ rule: 'E7', file: f, reason: 'no row passes', fix: 'kg pr evidence run --row <claim id> -- <command>' });
+  }
+}
+
+/** Every rule function, in output order. Tasks C7-C10 add theirs here. */
+/** True when EVERY path the commit changes, read from the repository top level, is KG data of this project (a committed hand-over, sync files). */
+export function commitIsKgDataOnly(projectDir: string, sha: string): boolean {
+  const top = git(projectDir, ['rev-parse', '--show-toplevel']);
+  const prefix = git(projectDir, ['rev-parse', '--show-prefix']);
+  if (top.status !== 0 || prefix.status !== 0) return false;
+  const changed = git(top.stdout.trim(), ['diff-tree', '--no-commit-id', '--name-only', '-z', '-r', '--root', sha]);
+  if (changed.status !== 0) return false;
+  const paths = changed.stdout.split('\0').filter(Boolean);
+  return paths.length > 0 && paths.every(p => KG_DATA_PATHS.some(d => p.startsWith(`${prefix.stdout.trim()}${d}/`)));
+}
+
+/** B5 (links 6.1): every non-merge commit in <merge base>..HEAD names the bead, or one of its step beads (<ref>/<packet>/<T-id>, decision 6c0e065f), in a Refs: trailer. Both modes. A commit that changes only KG data paths (a committed hand-over, decision 05566306) is an info line. */
+function ruleB5(ctx: Ctx): void {
+  const { o } = ctx;
+  if (getSetting(o.settings, 'pr.gate.require_bead_ref') === false) return;
+  const ref = o.packet.bead.ref;
+  if (!ref || !ctx.model.bead || !ctx.diff) return; // B1 and X0 report those
+  const r = git(o.project.projectDir, ['log', '--no-merges', '--format=%h%x1f%(trailers:key=Refs,valueonly,separator=%x20)%x1e', `${ctx.diff.range.base}..${ctx.diff.range.head}`]);
+  if (r.status !== 0) { ctx.info.push(`info: B5 skipped: git log failed (${r.stderr.trim()})`); return; }
+  const fix = `git rebase ${ctx.diff.range.base} --exec 'git log -1 --format="%(trailers:key=Refs,valueonly)" | grep -qw ${ref} || git commit --amend --no-edit --trailer "Refs: ${ref}"', then a force push`;
+  for (const rec of r.stdout.split('\x1e')) {
+    const [sha, refs = ''] = rec.trim().split('\x1f');
+    if (!sha) continue;
+    if (refs.split(/[\s,]+/).map(w => w.replace(/[.,;:!?]+$/, '')).some(w => w === ref || w.startsWith(`${ref}/`))) continue;
+    // outside the diff hash: the tracked hand-over folder, sync files (decision 05566306)
+    if (commitIsKgDataOnly(o.project.projectDir, sha)) { ctx.info.push(`info: B5 commit ${sha} changes only KG data paths of this project (under .knowledge-graph/); not judged`); continue; }
+    ctx.v.push({ rule: 'B5', file: `commit ${sha}`, reason: `no Refs: trailer names ${ref}`, fix });
+  }
+}
+
+export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE];
+
+export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
+  const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [...(o.handover?.violations ?? [])], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.handover?.ledgerDir ?? o.dir).records };
+  for (const rule of RULES) rule(ctx);
+  return { violations: ctx.v, info: ctx.info };
+}
+
+export interface LintOptions { root: string; packetId?: string; branch?: string; complete: boolean; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
+
+export async function runLint(lo: LintOptions): Promise<LintRun> {
+  let o: Opened;
+  try { o = await openPacket({ root: lo.root, packetId: lo.packetId, branch: lo.branch, sessionId: lo.sessionId, userFile: lo.userFile, env: lo.env, parse: true, check: fullTemplateCheck }); }
+  catch (e) {
+    if (e instanceof OpenError) return { exitCode: e.exitCode, violations: e.exitCode === 4 && e.message === 'K2' ? [{ rule: 'K2', file: 'packet.json', reason: e.lines[0].replace(/^K2 packet\.json: /, '').split(' | fix: ')[0], fix: 'edit the files to the active templates, then set template to the output of kg pr templates show --json' }] : [], info: [], lines: e.lines };
+    throw e;
+  }
+  let diff: DiffHash | null = null;
+  const info: string[] = [...o.notes];
+  let hashError = '';
+  try { diff = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
+  catch (e) { hashError = (e as Error).message.split('\n')[0]; }
+  if (hashError && !lo.complete) info.push(`info: no diff hash (${hashError}); X0 and E2 skipped`);
+  const r = lintOpened(o, lo.complete, diff);
+  if (hashError && lo.complete) r.violations.unshift({ rule: 'X0', file: 'change', reason: `cannot compute the diff hash: ${hashError}` });
+  return { exitCode: r.violations.length ? 1 : 0, violations: r.violations, info: [...info, ...r.info], lines: r.violations.map(formatViolation) };
+}
+
+
+/** T6: the template's own example text (all set files together) passes P2, I1 and I2. */
+export function exampleProblems(set: TemplateSet): TemplateProblem[] {
+  const files = set.set.files.map(n => parseFile(n, set.texts[n] ?? '', set.roles[n]));
+  const v: Violation[] = [];
+  set.set.files.forEach((n, i) => v.push(...checkStructure(files[i], set.roles[n])));
+  v.push(...checkIds(files, set, () => true));
+  return v.map(x => ({ rule: 'T6', file: x.file, reason: `example text fails ${x.rule}: ${x.item ? `${x.item} ` : ''}${x.reason}` }));
+}
+
+/** checkTemplateSet, then T6 when nothing else fired, plus the skipped-rule info lines. */
+export function fullTemplateCheck(set: TemplateSet, modes: Record<string, string[]>): { problems: TemplateProblem[]; info: string[] } {
+  const base = checkTemplateSet(set, modes);
+  const info = Object.entries(modes).flatMap(([m, files]) => skippedRules(set, m, files));
+  if (base.problems.length) return { problems: base.problems, info };
+  return { problems: exampleProblems(set), info };
+}
+
+export { sectionName };

@@ -1,0 +1,286 @@
+/**
+ * The packet on disk (spec 7.1): `.knowledge-graph/state/pr/<id>/packet.json` plus one
+ * file per mode file (the bead's excepted). Lookup by id or by branch; creation; and
+ * openPacket, which every packet-reading command uses (C4 adds the parsed model, C5 K2).
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { git, diffHash, shortHash } from './diff-hash.js';
+import { renderSkeleton } from './render.js';
+import { rolesHash, type TemplateSet } from './templates.js';
+import { discoverProject, type ProjectInfo } from '../project.js';
+import { loadSettings, getSetting, SettingsError, type LoadedSettings } from './settings.js';
+import { activeTemplateSet, effectiveModes, type SetCheck } from './templates.js';
+
+export interface RelatedEntry { ref: string; relation: 'depends_on' | 'follows' | 'related'; carries: string[] }
+export interface Bypass { at: string; kind: string; reason: string; command: string; diff_hash: string }
+export interface Rebind { at: string; from: string; to: string; target: string; diff_hash: string; matched: boolean }
+export interface PacketJson {
+  schema: 'kg-pr-packet/1';
+  id: string; title: string; mode: 'full' | 'hotfix';
+  branch: string; origin_branch: string; origin_diff_hashes: string[]; origin_target: string; target: string;
+  bead: { ref: string; version: number; content_sha256: string };
+  scope: string[]; related: RelatedEntry[]; claims: { id: string; text: string }[];
+  template: { name: string; version: number; files: string[]; roles_hash: string };
+  grounding: { kg: 'used' | 'empty' | 'unavailable'; architect_docs: string[] };
+  provenance: Record<string, unknown>;
+  change: { url: string; opened_at: string };
+  handed_over: { at: string; diff_hash: string; packet_hash: string; draft: boolean; ready: { at: string; diff_hash: string; packet_hash: string } };
+  rebinds: Rebind[]; feedback_marked: string[]; gate_bypass: Bypass[];
+  created_at: string; updated_at: string;
+}
+
+export const PACKET_FILE = 'packet.json';
+/** The hand-over's machine part for a project's CI (spec 7.8 step 5, 9.5). */
+export const CI_DIR = 'ci';
+
+import type { Violation } from './lint.js';
+
+/** The fix of every problem found in a hand-over folder: it is regenerated on the author's machine. */
+export const HANDOVER_FIX = "on the author's machine: kg pr export --url <address>, then commit the hand-over folder";
+
+/** Set only by openHandover (spec 9.5): what differs when the packet comes from a hand-over folder. */
+export interface HandoverParts {
+  /** Found while reading the folder (B2 sync approval, B3 footer), reported before the lint rules. */
+  violations: Violation[];
+  /** Why the bead could not be read from the folder; '' when it could. */
+  beadProblem: string;
+  /** The folder holding `runs/` (the hand-over's `ci/`). */
+  ledgerDir: string;
+  verdictPath: string;
+}
+export const SLUG = /^[a-z0-9][a-z0-9._-]*$/;
+
+export function packetsDir(kgDir: string): string { return join(kgDir, 'state', 'pr'); }
+
+export class PacketLookupError extends Error {
+  constructor(message: string, public kind: 'none' | 'ambiguous' | 'unreadable') { super(message); }
+}
+
+export function readPacket(dir: string): PacketJson {
+  try { return JSON.parse(readFileSync(join(dir, PACKET_FILE), 'utf-8')) as PacketJson; }
+  catch (e) { throw new PacketLookupError(`${join(dir, PACKET_FILE)} does not parse: ${(e as Error).message}`, 'unreadable'); }
+}
+
+export function writePacket(dir: string, p: PacketJson): void {
+  p.updated_at = new Date().toISOString();
+  writeFileSync(join(dir, PACKET_FILE), `${JSON.stringify(p, null, 2)}\n`);
+}
+
+export interface PacketEntry { id: string; dir: string; packet: PacketJson | null; error: string | null }
+
+export function listPackets(kgDir: string): PacketEntry[] {
+  const base = packetsDir(kgDir);
+  if (!existsSync(base)) return [];
+  return readdirSync(base).filter(n => statSync(join(base, n)).isDirectory()).sort().map(id => {
+    const dir = join(base, id);
+    try { return { id, dir, packet: readPacket(dir), error: null }; }
+    catch (e) { return { id, dir, packet: null, error: (e as Error).message }; }
+  });
+}
+
+export function currentBranch(root: string): string | null {
+  const r = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']);
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** By id, else by branch (given, else current). Errors: none / ambiguous / unreadable (exit 2). */
+export function findPacket(kgDir: string, root: string, o: { id?: string; branch?: string }): { dir: string; packet: PacketJson } {
+  if (o.id) {
+    if (!SLUG.test(o.id)) throw new PacketLookupError(`packet id "${o.id}" must be lower-case letters, digits, "-", "." or "_"`, 'none');
+    const dir = join(packetsDir(kgDir), o.id);
+    if (!existsSync(join(dir, PACKET_FILE))) throw new PacketLookupError(`no packet ${o.id}`, 'none');
+    return { dir, packet: readPacket(dir) };
+  }
+  const branch = o.branch ?? currentBranch(root);
+  if (!branch) throw new PacketLookupError('HEAD is detached; pass --packet ID', 'none');
+  const entries = listPackets(kgDir);
+  const broken = entries.filter(e => e.error);
+  if (broken.length) throw new PacketLookupError(broken.map(e => e.error).join('; '), 'unreadable');
+  const hits = entries.filter(e => e.packet?.branch === branch);
+  if (hits.length === 0) throw new PacketLookupError(`branch ${branch} has no packet | fix: kg pr new <slug> --bead <ref>`, 'none');
+  if (hits.length > 1) throw new PacketLookupError(`branch ${branch} is claimed by packets ${hits.map(h => h.id).join(', ')} | fix: pass --packet ID, or delete one folder`, 'ambiguous');
+  return { dir: hits[0].dir, packet: hits[0].packet as PacketJson };
+}
+
+export interface NewPacketInput {
+  id: string; mode: 'full' | 'hotfix'; branch: string; target: string;
+  bead: BeadRead; scope: string[]; set: TemplateSet; modeFiles: string[]; architectDocs: string[];
+  /** Spec 11.1: what the generator skill found while drafting the Epic; default 'used'. */
+  grounding?: PacketJson['grounding']['kg'];
+}
+
+export function createPacket(kgDir: string, input: NewPacketInput): { dir: string; packet: PacketJson; files: string[] } {
+  if (!SLUG.test(input.id)) throw new PacketLookupError(`packet id "${input.id}" must be lower-case letters, digits, "-", "." or "_"`, 'none');
+  const dir = join(packetsDir(kgDir), input.id);
+  if (existsSync(dir)) throw new PacketLookupError(`packet ${input.id} exists`, 'ambiguous');
+  const claim = listPackets(kgDir).find(e => e.packet?.branch === input.branch);
+  if (claim) throw new PacketLookupError(`branch ${input.branch} already has packet ${claim.id}`, 'ambiguous');
+  const now = new Date().toISOString();
+  const packet: PacketJson = {
+    schema: 'kg-pr-packet/1', id: input.id, title: input.bead.title, mode: input.mode,
+    branch: input.branch, origin_branch: input.branch, origin_diff_hashes: [], origin_target: input.target, target: input.target,
+    bead: { ref: input.bead.ref, version: input.bead.version, content_sha256: input.bead.contentSha256 },
+    scope: input.scope, related: [], claims: [],
+    template: { name: input.set.set.name, version: input.set.set.version, files: input.modeFiles, roles_hash: rolesHash(input.set, input.modeFiles) },
+    grounding: { kg: input.grounding ?? 'used', architect_docs: input.architectDocs },
+    provenance: {}, change: { url: '', opened_at: '' },
+    handed_over: { at: '', diff_hash: '', packet_hash: '', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } },
+    rebinds: [], feedback_marked: [], gate_bypass: [], created_at: now, updated_at: now,
+  };
+  mkdirSync(dir, { recursive: true });
+  writePacket(dir, packet);
+  const files: string[] = [];
+  for (const name of input.modeFiles) {
+    if (name === input.set.set.bead) continue;
+    writeFileSync(join(dir, `${name}.md`), renderSkeleton(input.set.roles[name], packet.title));
+    files.push(`${name}.md`);
+  }
+  return { dir, packet, files };
+}
+
+/** A hotfix packet that may not keep its mode on the new branch (spec 4.1, S1): exit 1. */
+export class RebindRefused extends Error {}
+
+export interface RebindInput {
+  root: string; kgDir: string; dir: string; packet: PacketJson; set: TemplateSet; modes: Record<string, string[]>;
+  branch: string; target?: string; remote: string; full: boolean; bypass?: string; command: string;
+}
+
+/** Spec 4.1, 7.1: move a packet to another branch; only branch, target, mode (with --full), rebinds and gate_bypass change. */
+export function rebindPacket(i: RebindInput): { packet: PacketJson; matched: boolean; created: string[] } {
+  const claim = listPackets(i.kgDir).find(e => e.packet?.branch === i.branch && e.id !== i.packet.id);
+  if (claim) throw new PacketLookupError(`branch ${i.branch} already has packet ${claim.id}`, 'ambiguous');
+  const p = i.packet;
+  const target = i.target ?? p.target;
+  const hash = diffHash(i.root, i.remote, target, { head: i.branch }).hash;
+  const matched = p.origin_diff_hashes.includes(hash);
+  const now = new Date().toISOString();
+  const created: string[] = [];
+  if (p.mode === 'hotfix' && !matched) {
+    if (i.full) {
+      const files = i.modes.full ?? [];
+      p.mode = 'full';
+      p.template = { name: i.set.set.name, version: i.set.set.version, files, roles_hash: rolesHash(i.set, files) };
+      for (const name of files) {
+        if (name === i.set.set.bead || existsSync(join(i.dir, `${name}.md`))) continue;
+        writeFileSync(join(i.dir, `${name}.md`), renderSkeleton(i.set.roles[name], p.title));
+        created.push(`${name}.md`);
+      }
+    } else if (i.bypass) {
+      p.gate_bypass.push({ at: now, kind: 'rebind', reason: i.bypass, command: i.command, diff_hash: hash });
+    } else {
+      throw new RebindRefused(`S1 packet: mode is hotfix, and the diff ${shortHash(hash)} of ${i.branch} was never captured on ${p.origin_branch} | fix: kg pr rebind --branch ${i.branch} --full, or --bypass "<reason>"`);
+    }
+  }
+  p.rebinds.push({ at: now, from: p.branch, to: i.branch, target, diff_hash: hash, matched });
+  p.branch = i.branch;
+  p.target = target;
+  writePacket(i.dir, p);
+  return { packet: p, matched, created };
+}
+
+/** A command cannot go on: print `lines`, exit with `exitCode` (2 usage/config, 4 template). `lookup` = why no packet was found. */
+export class OpenError extends Error {
+  constructor(message: string, public exitCode: number, public lines: string[], public lookup?: PacketLookupError['kind']) { super(message); }
+}
+
+export interface OpenOptions {
+  root: string; packetId?: string; branch?: string; sessionId?: string;
+  userFile?: string; env?: NodeJS.ProcessEnv; check?: SetCheck; parse?: boolean;
+}
+
+export interface Opened {
+  project: ProjectInfo; settings: LoadedSettings; set: TemplateSet; modes: Record<string, string[]>;
+  modeFiles: string[]; dir: string; packet: PacketJson; model: PacketModel | null;
+  /** F2 lines and info lines for stderr. */
+  notes: string[];
+  /** Only for a hand-over folder (kg pr lint|gate --packet-dir). */
+  handover?: HandoverParts;
+}
+
+export async function openPacket(o: OpenOptions): Promise<Opened> {
+  const project = discoverProject(o.root);
+  if (!project) throw new OpenError('no project', 2, ['no .knowledge-graph/ up to the git top level | fix: kg init, then kg pr setup']);
+  let settings: LoadedSettings;
+  try { settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env }); }
+  catch (e) { if (e instanceof SettingsError) throw new OpenError(e.message, 2, [e.message]); throw e; }
+  const fatal = settings.findings.filter(f => f.fatal);
+  if (fatal.length) throw new OpenError('settings refused', 2, fatal.map(f => f.message));
+  if (!settings.adopted) throw new OpenError('not adopted', 2, ['this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg pr setup']);
+  const modesSetting = getSetting(settings, 'pr.gate.modes');
+  const active = activeTemplateSet(project.projectDir, modesSetting, o.check);
+  if (!active.set) throw new OpenError('template set unusable', 4, active.k1);
+  let found: { dir: string; packet: PacketJson };
+  try { found = findPacket(project.kgDir, project.projectDir, { id: o.packetId, branch: o.branch }); }
+  catch (e) { if (e instanceof PacketLookupError) throw new OpenError(e.message, 2, [`packet: ${e.message}`], e.kind); throw e; }
+  const modes = effectiveModes(active.set, modesSetting);
+  const opened: Opened = {
+    project, settings, set: active.set, modes, modeFiles: modes[found.packet.mode] ?? [],
+    dir: found.dir, packet: found.packet, model: null,
+    notes: settings.findings.map(f => f.message),
+  };
+  if (o.parse) {
+    const now = rolesHash(active.set, found.packet.template.files);
+    if (now !== found.packet.template.roles_hash) {
+      throw new OpenError('K2', 4, [`K2 packet.json: written with roles ${found.packet.template.roles_hash.replace(/^sha256:/, '').slice(0, 12)}, the active set is ${now.replace(/^sha256:/, '').slice(0, 12)} | fix: edit the files to the active templates, then set template to the output of kg pr templates show --json`]);
+    }
+    opened.model = await loadPacketModel(opened, o.sessionId);
+  }
+  return opened;
+}
+
+import { readBead, type BeadRead, type BeadReadResult } from './bead.js';
+import { parseFile, type Item, type ParsedFile } from './roles-parse.js';
+import { epicText } from './render.js';
+import { fileDeclaring, type ListDecl } from './templates.js';
+
+export interface PacketModel {
+  bead: BeadRead | null;
+  /** By file name; the bead's file is parsed from the bead in full mode; null = absent or empty. */
+  files: Record<string, ParsedFile | null>;
+  items: Item[];
+  byId: Map<string, Item>;
+  byRole: Record<string, Item[]>;
+  evidenceName: string | null;
+  info: string[];
+}
+
+export function listDeclOf(set: TemplateSet, role: string): ListDecl | null {
+  for (const r of Object.values(set.roles)) for (const s of r.sections ?? []) {
+    if (s.role === role && s.list) return s.list;
+    for (const p of s.parts ?? []) if (p.role === role && p.list) return p.list;
+  }
+  return null;
+}
+
+export async function loadPacketModel(o: Pick<Opened, 'project' | 'set' | 'modeFiles' | 'dir' | 'packet'>, sessionId?: string, given?: BeadReadResult): Promise<PacketModel> {
+  const info: string[] = [];
+  let bead: BeadRead | null = null;
+  if (given || o.packet.bead.ref) {
+    const r = given ?? await readBead(o.project, o.packet.bead.ref, sessionId);
+    bead = r.bead;
+    info.push(...r.info);
+    if (bead && bead.version !== o.packet.bead.version) info.push(`info: bead is v${bead.version}, the packet was written against v${o.packet.bead.version}`);
+    else if (bead && bead.contentSha256 !== o.packet.bead.content_sha256) info.push('info: bead content changed since the packet was written');
+  }
+  const files: Record<string, ParsedFile | null> = {};
+  for (const name of o.modeFiles) {
+    const roles = o.set.roles[name];
+    if (name === o.set.set.bead) {
+      files[name] = o.packet.mode === 'full' && bead ? parseFile(name, epicText(roles, bead.title, bead.description), roles) : null;
+      continue;
+    }
+    const path = join(o.dir, `${name}.md`);
+    const text = existsSync(path) ? readFileSync(path, 'utf-8') : '';
+    files[name] = text.trim() ? parseFile(name, text, roles) : null;
+  }
+  const items: Item[] = [];
+  for (const name of o.modeFiles) items.push(...(files[name]?.items ?? []));
+  const byId = new Map<string, Item>();
+  for (const it of items) if (!byId.has(it.id)) byId.set(it.id, it);
+  const byRole: Record<string, Item[]> = {};
+  for (const it of byId.values()) (byRole[it.role] ??= []).push(it);
+  const ev = fileDeclaring(o.set, 'evidence_table');
+  return { bead, files, items, byId, byRole, evidenceName: ev && o.modeFiles.includes(ev) ? ev : null, info };
+}

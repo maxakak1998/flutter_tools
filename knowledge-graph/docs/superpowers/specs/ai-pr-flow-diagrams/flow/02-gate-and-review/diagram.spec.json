@@ -1,0 +1,197 @@
+{
+ "title": "PR flow: gate and review, phases 6 and 7",
+ "generated": false,
+ "notation": "uml-2.5",
+ "precondition": "Flow 01 prepare the packet ended: every row proven or explained",
+ "postcondition": "Change merged and bead closed; or work sent back",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "a6",
+   "kind": "action",
+   "label": "6 Gate and hand-over"
+  },
+  {
+   "id": "d6",
+   "kind": "decision",
+   "label": "Opened as draft?"
+  },
+  {
+   "id": "rg",
+   "kind": "action",
+   "label": "Run the gate"
+  },
+  {
+   "id": "d6g",
+   "kind": "decision",
+   "label": "Gate passes?"
+  },
+  {
+   "id": "oe",
+   "kind": "action",
+   "label": "Open, export, attach"
+  },
+  {
+   "id": "a7",
+   "kind": "action",
+   "label": "7 Review returns"
+  },
+  {
+   "id": "d7",
+   "kind": "decision",
+   "label": "Validation has findings?"
+  },
+  {
+   "id": "mc",
+   "kind": "action",
+   "label": "Merge, close the bead"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  },
+  {
+   "id": "ug",
+   "kind": "send",
+   "label": "Open ungated; return when ready"
+  },
+  {
+   "id": "f1",
+   "kind": "flow_final"
+  },
+  {
+   "id": "fx",
+   "kind": "send",
+   "label": "Back to the phase the fix names"
+  },
+  {
+   "id": "f2",
+   "kind": "flow_final"
+  },
+  {
+   "id": "sl",
+   "kind": "action",
+   "label": "Store learnings"
+  },
+  {
+   "id": "fx7",
+   "kind": "action",
+   "label": "Fix code or evidence, commit"
+  },
+  {
+   "id": "cap",
+   "kind": "action",
+   "label": "Capture again, sync evidence"
+  },
+  {
+   "id": "exp",
+   "kind": "action",
+   "label": "Export again (S3 now matches)"
+  },
+  {
+   "id": "psh",
+   "kind": "action",
+   "label": "Push, replace attached files"
+  },
+  {
+   "id": "bk",
+   "kind": "send",
+   "label": "Back to 7 Review returns"
+  },
+  {
+   "id": "f3",
+   "kind": "flow_final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "a6"
+  },
+  {
+   "from": "a6",
+   "to": "d6"
+  },
+  {
+   "from": "d6",
+   "to": "rg",
+   "guard": "no"
+  },
+  {
+   "from": "rg",
+   "to": "d6g"
+  },
+  {
+   "from": "d6g",
+   "to": "oe",
+   "guard": "yes"
+  },
+  {
+   "from": "oe",
+   "to": "a7"
+  },
+  {
+   "from": "a7",
+   "to": "d7"
+  },
+  {
+   "from": "d7",
+   "to": "mc",
+   "guard": "no"
+  },
+  {
+   "from": "mc",
+   "to": "f"
+  },
+  {
+   "from": "d6",
+   "to": "ug",
+   "guard": "yes"
+  },
+  {
+   "from": "ug",
+   "to": "f1"
+  },
+  {
+   "from": "d6g",
+   "to": "fx",
+   "guard": "no"
+  },
+  {
+   "from": "fx",
+   "to": "f2"
+  },
+  {
+   "from": "d7",
+   "to": "sl",
+   "guard": "yes"
+  },
+  {
+   "from": "sl",
+   "to": "fx7"
+  },
+  {
+   "from": "fx7",
+   "to": "cap"
+  },
+  {
+   "from": "cap",
+   "to": "exp"
+  },
+  {
+   "from": "exp",
+   "to": "psh"
+  },
+  {
+   "from": "psh",
+   "to": "bk"
+  },
+  {
+   "from": "bk",
+   "to": "f3"
+  }
+ ]
+}

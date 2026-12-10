@@ -1,0 +1,27 @@
+{
+  "file": "EVIDENCE",
+  "title": { "line": "# Evidence" },
+  "section_order": "declared",
+  "sections": [
+    { "role": "summary", "heading": "## 1. Summary", "required": true,
+      "parts": [
+        { "role": "change_ref", "line_prefix": "- PR:", "required": true },
+        { "role": "commit_ref", "line_prefix": "- Commit:", "required": true },
+        { "role": "related", "line_prefix": "- Related:", "required": false }
+      ] },
+    { "role": "evidence_table", "heading": "## 2. Output Validation", "required": true,
+      "table": {
+        "columns": [
+          { "role": "requirement", "header": "Requirement" },
+          { "role": "evidence", "header": "Evidence" },
+          { "role": "status", "header": "Status" }
+        ],
+        "status_words": { "pass": "PASS", "fail": "FAIL", "not_proven": "NOT_PROVEN" },
+        "rows_for": ["requirements", "evidence_required"],
+        "claim_id_prefix": "H"
+      } },
+    { "role": "test_result", "heading": "## 3. Test Result", "required": true },
+    { "role": "reproduce_failure", "heading": "## 4. Reproduce Failure", "required": true, "none_text": "None." },
+    { "role": "notes", "heading": "## 5. Notes", "required": true, "none_text": "None." }
+  ]
+}

@@ -1,0 +1,80 @@
+# Read together with M09 (hooks, goal and sessions): M09 and M10 are the harness part of the system (spec 3.1).
+id: M10
+name: "PR packet"
+c4_type: component
+container: hook_cli
+technology: "Node.js, TypeScript"
+status: PROPOSED
+build: PARTIAL
+build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook, hand-over; workflow tools W3 (goal from the approved Epic) and W4's hand-over row; sub-project 4: step beads (CLI side), the claude runner and launcher, the local validator; sub-project 5: kg pr feedback, the grounding flag, the generator skill kg-pr-flow; sub-project 6: the hand-over's ci/ part, the tracked hand-over folder, the CI gate on a hand-over folder"
+purpose: "Checks that a change's packet of files is complete and true before hand-over."
+responsibilities:
+  does:
+    - "Load layered settings and refuse secrets and team overrides"
+    - "Load and check template sets declared as data"
+    - "Create packets and read their bead without a daemon"
+    - "Capture evidence runs keyed by the diff hash"
+    - "Lint packets for presence, ids, coverage and evidence"
+    - "Gate opening, readying and pushing of a change: local gate, Bash hook"
+    - "Write the hand-over folder from the packet"
+    - "Record who wrote each slot (provenance)"
+    - "Write the root session goal from an approved Epic"
+    - "Record a ready hand-over in the session state"
+    - "Project an approved Epic's TODO into step beads through the daemon"
+    - "Start a step's runner through the launcher, the only process start"
+    - "Read a returned review into findings and ready life_store calls"
+    - "Run the optional local validation and write the verdict"
+    - "Judge a hand-over folder against a diff for a project's CI"
+  does_not:
+    - "Call a git host, a model or CI"
+    - "Write a bead's text; M05 does"
+    - "Decide a merge"
+    - "Write a goal from an agent claim or for teammates"
+icon: null
+owns:
+  - "src/pr/cli.ts"
+  - "src/pr/diff-hash.ts"
+  - "src/pr/config.ts"
+  - "src/pr/settings.ts"
+  - "src/pr/setup.ts"
+  - "src/pr/bead.ts"
+  - "src/pr/modules.ts"
+  - "src/pr/templates.ts"
+  - "src/pr/roles-parse.ts"
+  - "src/pr/render.ts"
+  - "src/pr/packet-store.ts"
+  - "src/pr/evidence.ts"
+  - "src/pr/lint.ts"
+  - "src/pr/status.ts"
+  - "src/pr/gate.ts"
+  - "src/pr/gate-hook.ts"
+  - "src/pr/hook-commands.ts"
+  - "src/pr/stamp.ts"
+  - "src/pr/export.ts"
+  - "src/pr/epic-goal.ts"
+  - "src/pr/steps.ts"
+  - "src/pr/runner.ts"
+  - "src/pr/verdict.ts"
+  - "src/pr/validate.ts"
+  - "src/pr/feedback.ts"
+  - "src/pr/handover.ts"
+diagrams:
+  - dir: sequence/01-lint-a-packet
+    title: "lint a packet"
+    shows: []
+    source_sha256: c58533638336f11b727fb6d4bebc3cc703f60875d3c931cced8d71b8a75583e6
+  - dir: state/01-packet-lifecycle
+    title: "packet lifecycle"
+    shows: []
+    source_sha256: ec772cec1b118238d8b5a5b4f01c7227e127ce9e9e1c4b669d8264933bc682cf
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 08c9a0d5a84e4075a93ce446449c629ee7a1f1aadbf7e6339848f38afb8165b7
+  - dir: data/01-packet-and-run
+    title: "packet and run"
+    shows: []
+    entities:
+      - {id: packet, from: "examples/packet.schema.yaml#packet"}
+      - {id: run, from: "examples/packet.schema.yaml#run"}
+    source_sha256: a3fb1ff570d4030e59052b8d348383d178211ad0a2a000eed3d4d1b3736c5c44

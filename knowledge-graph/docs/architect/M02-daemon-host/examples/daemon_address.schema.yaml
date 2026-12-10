@@ -1,0 +1,11 @@
+# Example record shapes of this module (source of its data diagram).
+daemon_address:
+  port: {type: "integer"}
+  pid: {type: "integer"}
+  project_id: {type: "string"}
+  status: {type: "string", description: "ok or shutting_down"}
+client_session:
+  session_id: {type: "string", key: true}
+  pid: {type: "integer"}
+  connected_at: {type: "timestamp"}
+  last_seen: {type: "timestamp"}

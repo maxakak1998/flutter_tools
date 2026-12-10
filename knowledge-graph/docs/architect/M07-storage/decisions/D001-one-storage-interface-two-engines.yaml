@@ -1,0 +1,15 @@
+id: D001
+title: "One storage interface, two engines"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "The graph database may change; tool handlers and the search engine must not know which engine runs."
+options:
+  - {id: A, summary: "Call the default engine directly everywhere", pros: ["less code"], cons: ["engine change touches every handler"]}
+  - {id: B, summary: "One storage interface with a factory for each engine", pros: ["handlers are engine-agnostic","second engine is opt-in"], cons: ["lowest common denominator of features"]}
+chosen: B
+consequences: ["KuzuDB is the default and SurrealDB is opt-in","KuzuDB cannot set an indexed vector, so an update recreates the node"]
+evidence: ["scripts/regression-test.ts"]
+supersedes: null
+superseded_by: null

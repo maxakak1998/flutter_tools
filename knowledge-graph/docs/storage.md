@@ -29,12 +29,18 @@ Embedded graph database with vector extension. No external server needed — dat
 
 15 columns in CREATE TABLE + 6 via ALTER TABLE migrations.
 
+`issue_approval` (STRING DEFAULT '', PR spec 8.4) is a further column: JSON `{by, at, content_sha256}` or `''`. KuzuDB adds it in the CREATE TABLE and an `ALTER TABLE Chunk ADD issue_approval STRING DEFAULT ''` migration; SurrealDB defines it with `DEFINE FIELD IF NOT EXISTS`. It is carried by `createChunk`, the `SET` clauses of `updateChunk`, the delete-and-recreate re-insert of a re-embed, both vector projections and the row mappers (like `attachment_refs`).
+
+`bead_links` (STRING[], links L2) is one more column handled the same way: elements `"<other ref>|<relation>|<by>|<at>|<note>"` on bead chunks. KuzuDB adds it in the CREATE TABLE and an `ALTER TABLE Chunk ADD bead_links STRING[]` migration; SurrealDB defines `bead_links` (array, default `[]`) and `bead_links.*` (string). In the sync file it is merged latest-wins per other ref on import (`mergeBeadLinks`), not set-unioned; an import whose merge differs from a chunk's sync file rewrites that file before the manifest's `last_import_at` is stamped (`ImportResult.reexported_chunks`).
+
+`sync_extra` (STRING DEFAULT '', team readiness 2, R9) is the last column, handled like `bead_links`: JSON of the sync-file fields this build does not know (`x_future` and the like), kept on import and written back byte-equal on export so an older kg never drops a newer kg's field. KuzuDB adds it in the CREATE TABLE and an `ALTER TABLE Chunk ADD sync_extra STRING DEFAULT ''` migration; SurrealDB defines it with `DEFINE FIELD IF NOT EXISTS`. `IStorage.dbPath` is public: the sync base map lives beside the database (`<dbPath>.synced.json`).
+
 | Column | Type | Description | Source |
 |--------|------|-------------|--------|
 | `id` | STRING (PK) | UUID | CREATE |
 | `content` | STRING | Full knowledge text (Zod hard limit 5000 chars; per-category size warnings in `store.ts`) | CREATE |
 | `summary` | STRING | 1-sentence description (max 200 chars) | CREATE |
-| `embedding` | DOUBLE[1024] | bge-m3 vector embedding | CREATE |
+| `embedding` | DOUBLE[1024] | bge-m3 vector embedding (a step bead, tag `pr-step`, holds a placeholder unit vector from the SHA-256 chain of its ref instead: no model call, near-zero cosine to real vectors, never relinked) | CREATE |
 | `source` | STRING | Origin file path or identifier | CREATE |
 | `category` | STRING | fact, rule, insight, question, workflow, decision | CREATE |
 | `domain` | STRING | Topic area (e.g., "dependency-injection") | CREATE |

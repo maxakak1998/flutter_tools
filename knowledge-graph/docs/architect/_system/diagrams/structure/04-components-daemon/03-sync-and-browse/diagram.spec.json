@@ -1,0 +1,148 @@
+{
+ "title": "Knowledge Graph: Sync, browse and hand over: components of Daemon (C4 level 3)",
+ "generated": true,
+ "notation": "uml-2.5",
+ "elements": [
+  {
+   "id": "M02",
+   "name": "Daemon host",
+   "c4_type": "component",
+   "technology": "Node.js, HTTP, JSON-RPC",
+   "description": "Runs the per-project daemon: owns the database lock, routes every call and hosts the dashboard."
+  },
+  {
+   "id": "M04",
+   "name": "Search engine",
+   "c4_type": "component",
+   "technology": "TypeScript, Ollama, bge-m3",
+   "description": "Embeds text and ranks chunks by vector, keyword, graph and confidence scores."
+  },
+  {
+   "id": "M05",
+   "name": "Work tracking",
+   "c4_type": "component",
+   "technology": "TypeScript, Node.js",
+   "description": "Tracks issues, session working state and recorded decisions, apart from durable knowledge."
+  },
+  {
+   "id": "M06",
+   "name": "Git sync and attachments",
+   "c4_type": "component",
+   "technology": "TypeScript, JSON files, git",
+   "description": "Exports knowledge to JSON files for git, imports teammates' changes and keeps image evidence."
+  },
+  {
+   "id": "M07",
+   "name": "Storage",
+   "c4_type": "component",
+   "technology": "TypeScript, KuzuDB, SurrealDB",
+   "description": "Reads and writes chunks, links, session state and attachments behind one storage interface."
+  },
+  {
+   "id": "M08",
+   "name": "Dashboard",
+   "c4_type": "component",
+   "technology": "Node.js, HTTP, SSE",
+   "description": "Serves a local web page that shows the graph, statistics, search and live events."
+  },
+  {
+   "id": "developer",
+   "name": "Developer",
+   "c4_type": "person",
+   "technology": "",
+   "description": "Works with Claude Code and wants it to remember the project."
+  },
+  {
+   "id": "hook_cli",
+   "name": "Hook CLI",
+   "c4_type": "container",
+   "technology": "Node.js, Bash",
+   "description": "Short-lived commands that push briefing and goal into Claude Code."
+  },
+  {
+   "id": "ollama",
+   "name": "Ollama",
+   "c4_type": "external",
+   "technology": "",
+   "description": "Turns text into numbers so similar text can be found."
+  },
+  {
+   "id": "sync_folder",
+   "name": "Sync folder",
+   "c4_type": "container",
+   "store": true,
+   "technology": "JSON files",
+   "description": "Holds JSON copies of the knowledge that the team shares."
+  },
+  {
+   "id": "knowledge_db",
+   "name": "Knowledge database",
+   "c4_type": "container",
+   "store": true,
+   "technology": "KuzuDB, SurrealDB",
+   "description": "Holds chunks, links and work items as an embedded graph."
+  }
+ ],
+ "relations": [
+  {
+   "from": "developer",
+   "to": "M02",
+   "label": "opens the dashboard",
+   "technology": "HTTP, browser"
+  },
+  {
+   "from": "M02",
+   "to": "M06",
+   "label": "export request\nimport request",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M06",
+   "to": "M07",
+   "label": "chunks to export\nchunks to import",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M02",
+   "to": "M08",
+   "label": "dashboard request",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M08",
+   "to": "M07",
+   "label": "graph rows request",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M08",
+   "to": "M04",
+   "label": "dashboard search request",
+   "technology": "in-process call"
+  },
+  {
+   "from": "hook_cli",
+   "to": "M05",
+   "label": "hand-over row",
+   "technology": "HTTP, JSON-RPC"
+  },
+  {
+   "from": "M04",
+   "to": "ollama",
+   "label": "turns text into embeddings",
+   "technology": "HTTP"
+  },
+  {
+   "from": "M06",
+   "to": "sync_folder",
+   "label": "writes JSON files\nreads JSON files",
+   "technology": "JSON files"
+  },
+  {
+   "from": "M07",
+   "to": "knowledge_db",
+   "label": "reads and writes graph",
+   "technology": "KuzuDB, SurrealDB"
+  }
+ ]
+}

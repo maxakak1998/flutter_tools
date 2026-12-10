@@ -1,0 +1,56 @@
+{
+ "title": "Knowledge Graph: components of MCP proxy (C4 level 3)",
+ "generated": true,
+ "notation": "uml-2.5",
+ "elements": [
+  {
+   "id": "M01",
+   "name": "MCP proxy",
+   "c4_type": "component",
+   "technology": "Node.js, MCP, Zod",
+   "description": "Turns Claude Code tool calls into daemon requests and revives the daemon once if it died."
+  },
+  {
+   "id": "daemon",
+   "name": "Daemon",
+   "c4_type": "container",
+   "technology": "Node.js, HTTP, JSON-RPC",
+   "description": "Runs the graph engine and owns the database lock, one per project."
+  },
+  {
+   "id": "session_dict",
+   "name": "Session dictionary",
+   "c4_type": "container",
+   "store": true,
+   "technology": "JSON files",
+   "description": "Holds session records for the whole machine and each session goal."
+  },
+  {
+   "id": "claude_code",
+   "name": "Claude Code",
+   "c4_type": "external",
+   "technology": "",
+   "description": "The coding assistant that calls the knowledge tools."
+  }
+ ],
+ "relations": [
+  {
+   "from": "M01",
+   "to": "daemon",
+   "label": "daemon start request\nquery tool call\nstore tool call\nwork tool call",
+   "technology": "HTTP, JSON-RPC"
+  },
+  {
+   "from": "M01",
+   "to": "session_dict",
+   "label": "records the session",
+   "technology": "JSON files"
+  },
+  {
+   "from": "M01",
+   "to": "claude_code",
+   "label": "returns tool results",
+   "technology": "MCP, stdio"
+  }
+ ]
+}

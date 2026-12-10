@@ -1,6 +1,6 @@
 ---
 name: kg-beads
-description: "Track bugs/tickets/issues as first-class graph nodes that replace an external issue tracker, so the KG is one source of truth. Use for 'file a bug', 'what needs fixing', 'what's ready to work', 'what's blocked', 'close this issue', 'what did we decide about this bug'. Anchor a session to an issue so decisions/insights auto-link back to it (the closed loop). Triggers: bug report, ticket, actionable task, backlog review, ready-work, blocked-by, issue status change."
+description: "Use when about to call issue_create, issue_link or issue_close, or to anchor on a bead. Gives refs, blocked_by, the closed loop and what closing triggers. Also when the user asks what to work on next."
 ---
 
 # kg beads — Issues as First-Class Graph Nodes
@@ -41,6 +41,7 @@ The anchor (`current_issue`) is the thread stitching memory + chunks back to the
 | User reports a bug / asks to track work | `issue_create` — but only on user request/confirmation, never speculative "resolve later" |
 | You start working an issue | `state_set_context {current_issue: <ref>}` — anchor so chunks auto-link |
 | You commit to a fix decision while working | `decision_record` (auto-links to the anchored issue) |
+| You make a git commit while working an issue | End the message with the trailer `Refs: <ref>` (several issues: `Refs: upcozm-a, upcozm-b`). A ref in the body text does not count. `kg prime` reminds you with `Commits on this branch end with: Refs: <ref>` |
 | Status changes (start/block) | `issue_update {status}` — update in place, do NOT create a new issue |
 | Work is done | `issue_close <ref>` — dedicated close verb (not issue_update) |
 | "What can I pick up?" | `issue_ready` (open issues with no open blockers) |

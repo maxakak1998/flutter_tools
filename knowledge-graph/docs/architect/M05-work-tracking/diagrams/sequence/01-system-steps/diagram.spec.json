@@ -1,0 +1,107 @@
+{
+ "title": "M05 Work tracking: system steps",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "M05",
+   "Work tracking"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "M10",
+   "PR packet"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "0. START A SESSION",
+   "color": "#f8f0fc",
+   "steps": [
+    {
+     "n": 4,
+     "from": "M02",
+     "to": "M05",
+     "label": "resume request",
+     "message": "sync"
+    },
+    {
+     "n": 5,
+     "from": "M05",
+     "to": "M07",
+     "label": "open tasks to read",
+     "message": "sync"
+    },
+    {
+     "n": 6,
+     "from": "M07",
+     "to": "M05",
+     "label": "open task rows",
+     "message": "reply"
+    },
+    {
+     "n": 7,
+     "from": "M05",
+     "to": "M02",
+     "label": "resume packet",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "3. TRACK WORK",
+   "color": "#ebfbee",
+   "steps": [
+    {
+     "n": 30,
+     "from": "M02",
+     "to": "M05",
+     "label": "work request",
+     "message": "sync"
+    },
+    {
+     "n": 31,
+     "from": "M05",
+     "to": "M07",
+     "label": "work item to save",
+     "message": "sync"
+    },
+    {
+     "n": 32,
+     "from": "M07",
+     "to": "M05",
+     "label": "saved work id",
+     "message": "reply"
+    },
+    {
+     "n": 33,
+     "from": "M05",
+     "to": "M02",
+     "label": "work answer",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "6. SHIP A CHANGE",
+   "color": "#fff9db",
+   "steps": [
+    {
+     "n": 53,
+     "from": "M10",
+     "to": "M05",
+     "label": "hand-over row",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr export without --draft"
+    }
+   ]
+  }
+ ]
+}

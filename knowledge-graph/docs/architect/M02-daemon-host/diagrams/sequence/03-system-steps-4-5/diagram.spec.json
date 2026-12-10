@@ -1,0 +1,88 @@
+{
+ "title": "M02 Daemon host: system steps, stages 4 and 5",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "M06",
+   "Git sync and attachments"
+  ],
+  [
+   "developer",
+   "Developer"
+  ],
+  [
+   "M08",
+   "Dashboard"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "4. SYNC WITH THE TEAM",
+   "color": "#f3f0ff",
+   "steps": [
+    {
+     "n": 35,
+     "from": "M02",
+     "to": "M06",
+     "label": "export request",
+     "message": "sync",
+     "trigger": "a changed chunk is queued"
+    },
+    {
+     "n": 38,
+     "from": "M06",
+     "to": "M02",
+     "label": "export result",
+     "message": "reply"
+    },
+    {
+     "n": 39,
+     "from": "M02",
+     "to": "M06",
+     "label": "import request",
+     "message": "sync",
+     "trigger": "newer files are found"
+    },
+    {
+     "n": 42,
+     "from": "M06",
+     "to": "M02",
+     "label": "import result",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "5. BROWSE THE GRAPH",
+   "color": "#e3fafc",
+   "steps": [
+    {
+     "n": 43,
+     "from": "developer",
+     "to": "M02",
+     "label": "opens the dashboard",
+     "message": "async"
+    },
+    {
+     "n": 43,
+     "from": "M02",
+     "to": "M08",
+     "label": "dashboard request",
+     "message": "sync"
+    },
+    {
+     "n": 48,
+     "from": "M08",
+     "to": "M02",
+     "label": "dashboard page",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}

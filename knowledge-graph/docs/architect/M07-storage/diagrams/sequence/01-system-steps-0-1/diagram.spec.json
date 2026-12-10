@@ -1,0 +1,104 @@
+{
+ "title": "M07 Storage: system steps, stages 0 and 1",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M05",
+   "Work tracking"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "knowledge_db",
+   "Knowledge database"
+  ],
+  [
+   "M03",
+   "Knowledge tools"
+  ],
+  [
+   "M04",
+   "Search engine"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "0. START A SESSION",
+   "color": "#f8f0fc",
+   "steps": [
+    {
+     "n": 5,
+     "from": "M05",
+     "to": "M07",
+     "label": "open tasks to read",
+     "message": "sync"
+    },
+    {
+     "n": 5,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 6,
+     "from": "M07",
+     "to": "M05",
+     "label": "open task rows",
+     "message": "reply"
+    },
+    {
+     "n": 9,
+     "from": "M03",
+     "to": "M07",
+     "label": "chunks to summarize",
+     "message": "sync"
+    },
+    {
+     "n": 9,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 10,
+     "from": "M07",
+     "to": "M03",
+     "label": "chunk rows",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "1. ASK AND RECALL",
+   "color": "#e7f5ff",
+   "steps": [
+    {
+     "n": 16,
+     "from": "M04",
+     "to": "M07",
+     "label": "vector search request",
+     "message": "sync"
+    },
+    {
+     "n": 16,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 17,
+     "from": "M07",
+     "to": "M04",
+     "label": "candidate chunks",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}

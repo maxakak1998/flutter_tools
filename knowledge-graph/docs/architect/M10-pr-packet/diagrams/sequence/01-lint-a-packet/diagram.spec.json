@@ -1,0 +1,83 @@
+{
+ "title": "M10 PR packet: lint a packet",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M10",
+   "PR packet"
+  ],
+  [
+   "M09",
+   "Hooks, goal and sessions"
+  ],
+  [
+   "M05",
+   "Work tracking"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "6. SHIP A CHANGE",
+   "color": "#fff9db",
+   "steps": [
+    {
+     "n": 49,
+     "from": "M10",
+     "to": "M09",
+     "label": "lint report",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr lint"
+    },
+    {
+     "n": 50,
+     "from": "M10",
+     "to": "M09",
+     "label": "gate decision",
+     "message": "async",
+     "trigger": "the Bash hook runs kg pr gate --hook before a command that opens, readies or pushes a change"
+    },
+    {
+     "n": 51,
+     "from": "M10",
+     "to": "M09",
+     "label": "hand-over folder",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr export"
+    },
+    {
+     "n": 52,
+     "from": "M10",
+     "to": "M09",
+     "label": "Epic goal",
+     "message": "async",
+     "trigger": "a person runs kg pr approve, or an agent runs kg pr new on an approved bead"
+    },
+    {
+     "n": 53,
+     "from": "M10",
+     "to": "M05",
+     "label": "hand-over row",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr export without --draft"
+    },
+    {
+     "n": 54,
+     "from": "M10",
+     "to": "M09",
+     "label": "local verdict",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr validate"
+    },
+    {
+     "n": 55,
+     "from": "M10",
+     "to": "M09",
+     "label": "review findings",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr feedback on a review file that came back"
+    }
+   ]
+  }
+ ]
+}

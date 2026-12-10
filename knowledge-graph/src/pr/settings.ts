@@ -1,0 +1,242 @@
+/**
+ * Layered settings (spec 5, D19): a neutral KG mechanism, the PR flow is its first user.
+ * Precedence: default < user < shared < local < env (KG_SETTINGS) < flag, except locked
+ * keys (shared or default only) and stricter-only keys (only ever turned on).
+ */
+import { existsSync, readFileSync } from 'fs';
+import { homedir } from 'os';
+import { basename, join } from 'path';
+import { PR_DEFAULTS, policyOf, overrideKeyOf } from './config.js';
+
+export type Layer = 'default' | 'user' | 'shared' | 'local' | 'env' | 'flag';
+const ORDER: Layer[] = ['default', 'user', 'shared', 'local', 'env', 'flag'];
+
+export const SOURCE_OF: Record<Layer, string> = {
+  default: 'built-in default',
+  user: '~/.knowledge-graph/knowledge.json',
+  shared: '.knowledge-graph/settings.json',
+  local: '.knowledge-graph/settings.local.json',
+  env: 'KG_SETTINGS',
+  flag: 'command flag',
+};
+
+export interface SettingsFinding { rule: 'F1' | 'F2' | 'F3' | 'F4'; source: string; key: string; message: string; fatal: boolean }
+
+export interface LoadedSettings {
+  /** Effective values: `{ pr: {...}, agents: {...} }`. */
+  values: Record<string, unknown>;
+  /** Dotted leaf key -> the layer its effective value came from. */
+  layerOf: Record<string, Layer>;
+  /** The shared file has a `pr` object (spec 5 "Adoption"). */
+  adopted: boolean;
+  findings: SettingsFinding[];
+  overrides: { key: string; layer: Layer }[];
+}
+
+export interface LoadOptions {
+  /** Folder holding `.knowledge-graph/`; null outside a project (user and default layers only). */
+  projectRoot: string | null;
+  /** Defaults to ~/.knowledge-graph/knowledge.json, resolved at call time. */
+  userFile?: string;
+  env?: NodeJS.ProcessEnv;
+  /** A command's own flags, in the same shape (`{ pr: { steps: ... } }`). */
+  flags?: Record<string, unknown>;
+  /** The project's shared file and the built-in defaults only: no user file, no local file, no KG_SETTINGS (kg pr gate --packet-dir, spec 9.5). */
+  sharedOnly?: boolean;
+}
+
+/** A settings file or KG_SETTINGS that does not parse: exit 2. */
+export class SettingsError extends Error {}
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function readLayerFile(path: string, label: string): Obj | null {
+  if (!existsSync(path)) return null;
+  let v: unknown;
+  try { v = JSON.parse(readFileSync(path, 'utf-8')); } catch (e) { throw new SettingsError(`${label}: does not parse: ${(e as Error).message}`); }
+  if (!isObj(v)) throw new SettingsError(`${label}: is not a JSON object`);
+  return v;
+}
+
+/** Only the `agents`, `pr` and `links` sections are settings (the user file holds other config). */
+function sections(o: Obj | null): Obj {
+  const r: Obj = {};
+  if (o && isObj(o.pr)) r.pr = o.pr;
+  if (o && isObj(o.agents)) r.agents = o.agents;
+  if (o && isObj(o.links)) r.links = o.links; // links.* keys (KG links L2; src/links/config.ts holds the defaults)
+  return r;
+}
+
+/** Dotted leaves; arrays and scalars are leaves; empty objects produce no leaf. */
+export function flatten(o: unknown, prefix = '', acc: Map<string, unknown> = new Map()): Map<string, unknown> {
+  if (isObj(o)) { for (const [k, v] of Object.entries(o)) flatten(v, prefix ? `${prefix}.${k}` : k, acc); }
+  else if (prefix) acc.set(prefix, o);
+  return acc;
+}
+
+function unflatten(leaves: Map<string, unknown>): Obj {
+  const root: Obj = {};
+  for (const [key, value] of leaves) {
+    const parts = key.split('.');
+    let cur: Obj = root;
+    for (const p of parts.slice(0, -1)) { if (!isObj(cur[p])) cur[p] = {}; cur = cur[p] as Obj; }
+    cur[parts[parts.length - 1]] = value;
+  }
+  return root;
+}
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+function readLayers(opts: LoadOptions): { maps: Record<Layer, Map<string, unknown>>; raw: Record<Layer, Obj> } {
+  const userFile = opts.userFile ?? join(homedir(), '.knowledge-graph', 'knowledge.json');
+  const env = opts.env ?? process.env;
+  const only = opts.sharedOnly === true;
+  const raw: Record<Layer, Obj> = {
+    default: { pr: PR_DEFAULTS },
+    user: only ? {} : sections(readLayerFile(userFile, SOURCE_OF.user)),
+    shared: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.json'), SOURCE_OF.shared)) : {},
+    local: !only && opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.local.json'), SOURCE_OF.local)) : {},
+    env: {},
+    flag: sections(opts.flags ?? null),
+  };
+  if (!only && env.KG_SETTINGS) {
+    let v: unknown;
+    try { v = JSON.parse(env.KG_SETTINGS); } catch (e) { throw new SettingsError(`KG_SETTINGS: does not parse: ${(e as Error).message}`); }
+    if (!isObj(v)) throw new SettingsError('KG_SETTINGS: is not a JSON object');
+    raw.env = sections(v);
+  }
+  const maps = Object.fromEntries(ORDER.map(l => [l, flatten(raw[l])])) as Record<Layer, Map<string, unknown>>;
+  return { maps, raw };
+}
+
+function f2Ignored(layer: Layer, key: string, v: unknown, team: unknown): SettingsFinding {
+  return {
+    rule: 'F2', source: SOURCE_OF[layer], key, fatal: false,
+    message: `F2 ${SOURCE_OF[layer]}: ${key} ${JSON.stringify(v)} differs from the team's ${team === undefined ? 'unset' : JSON.stringify(team)}; ignored | fix: remove ${key} from ${SOURCE_OF[layer]}`,
+  };
+}
+
+const SECRET_PREFIXES = ['sk-', 'ghp_', 'github_pat_', 'glpat-', 'xoxb-', 'AKIA', 'AIza', 'eyJ'];
+const SECRET_WORDS = new Set(['key', 'token', 'secret', 'password']);
+const ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
+
+/** Words of a key, split at `_`, `-` and case changes: `api_token` -> api, token; `maxTokens` -> max, tokens. */
+export function keyWords(key: string): string[] {
+  return key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[_-]+/).filter(Boolean);
+}
+
+/** Walk one layer's sections, arrays included: `[path, keyName, value]` per leaf. */
+function* walk(o: unknown, path: string, keyName: string): Generator<[string, string, unknown]> {
+  if (Array.isArray(o)) { for (let i = 0; i < o.length; i++) yield* walk(o[i], `${path}[${i}]`, keyName); return; }
+  if (isObj(o)) { for (const [k, v] of Object.entries(o)) yield* walk(v, path ? `${path}.${k}` : k, k); return; }
+  yield [path, keyName, o];
+}
+
+/** F1, F3 and F4 (all fatal). Every layer but the built-in one. */
+function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
+  const found: SettingsFinding[] = [];
+  const sharedAgents = raw.shared.agents;
+  if (isObj(sharedAgents) && 'launchers' in sharedAgents) {
+    found.push({
+      rule: 'F1', source: SOURCE_OF.shared, key: 'agents.launchers', fatal: true,
+      message: `F1 ${SOURCE_OF.shared}: agents.launchers is a per-machine setting | fix: move agents.launchers to ${SOURCE_OF.user} (or ${SOURCE_OF.local})`,
+    });
+  }
+  for (const layer of ORDER) {
+    if (layer === 'default') continue;
+    for (const [path, keyName, value] of walk(raw[layer], '', '')) {
+      const segments = path.replace(/\[\d+\]/g, '').split('.');
+      const badKey = segments.some(seg => keyWords(seg).some(w => SECRET_WORDS.has(w)));
+      const badValue = typeof value === 'string' && SECRET_PREFIXES.some(p => value.startsWith(p));
+      if (badKey || badValue) {
+        found.push({
+          rule: 'F3', source: SOURCE_OF[layer], key: path, fatal: true,
+          message: `F3 ${SOURCE_OF[layer]}: ${path} looks like a secret; settings name environment variables, never hold keys | fix: put it in an environment variable and name it in credential_env`,
+        });
+      } else if (keyName === 'credential_env' && (typeof value !== 'string' || !ENV_NAME.test(value))) {
+        found.push({
+          rule: 'F3', source: SOURCE_OF[layer], key: path, fatal: true,
+          message: `F3 ${SOURCE_OF[layer]}: ${path} must be an environment variable name (^[A-Z][A-Z0-9_]*$) | fix: name the variable that holds the credential`,
+        });
+      }
+    }
+  }
+  // F4 (spec 5.0; sub-project 4): a ccs profile starts Claude Code on another model, never the codex or gemini program (5.1).
+  for (const layer of ORDER) {
+    if (layer === 'default') continue;
+    const agents = raw[layer].agents;
+    const launchers = isObj(agents) ? agents.launchers : undefined;
+    if (!isObj(launchers)) continue;
+    for (const fam of ['codex', 'gemini']) {
+      const v = launchers[fam];
+      // the program is v[0] (base name), or the word after a leading npx
+      const prog = Array.isArray(v) ? (basename(String(v[0])) === 'npx' ? v[1] : v[0]) : undefined;
+      if (typeof prog !== 'string' || basename(prog) !== 'ccs') continue;
+      found.push({
+        rule: 'F4', source: SOURCE_OF[layer], key: `agents.launchers.${fam}`, fatal: true,
+        message: `F4 ${SOURCE_OF[layer]}: agents.launchers.${fam} starts ccs, which runs Claude Code | fix: remove agents.launchers.${fam} from ${SOURCE_OF[layer]}; add a runner with "command": ["ccs","${fam}"] and the claude runner's args`,
+      });
+    }
+  }
+  return found;
+}
+
+export function loadSettings(opts: LoadOptions): LoadedSettings {
+  const { maps, raw } = readLayers(opts);
+  const findings: SettingsFinding[] = checkFatal(raw);
+  const overrides: { key: string; layer: Layer }[] = [];
+  const effective = new Map<string, unknown>();
+  const layerOf: Record<string, Layer> = {};
+  const allKeys = new Set<string>();
+  for (const l of ORDER) for (const k of maps[l].keys()) allKeys.add(k);
+
+  for (const key of [...allKeys].sort()) {
+    const policy = policyOf(key);
+    const teamLayer: Layer | null = maps.shared.has(key) ? 'shared' : maps.default.has(key) ? 'default' : null;
+    const teamValue = teamLayer ? maps[teamLayer].get(key) : undefined;
+    let winner: Layer | null = null;
+    let value: unknown = undefined;
+    // Walk the layers in precedence order so shared lands after user and before local.
+    for (const l of ORDER) {
+      if (!maps[l].has(key)) continue;
+      const v = maps[l].get(key);
+      if (l === 'default' || l === 'shared') {
+        if (policy === 'stricter_only' && value === true) continue; // never lowered by the team value
+        winner = l; value = v;
+        continue;
+      }
+      if (policy === 'locked') {
+        if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue));
+        continue;
+      }
+      if (policy === 'stricter_only') {
+        if (v === true) { winner = l; value = true; }
+        else if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue));
+        continue;
+      }
+      winner = l; value = v;
+    }
+    if (winner === null) continue;
+    effective.set(key, value);
+    layerOf[key] = winner;
+    if (policy === 'listed' && winner !== 'shared' && winner !== 'default') {
+      const okey = overrideKeyOf(key);
+      if (!overrides.some(o => o.key === okey && o.layer === winner)) {
+        overrides.push({ key: okey, layer: winner });
+        findings.push({
+          rule: 'F2', source: SOURCE_OF[winner], key: okey, fatal: false,
+          message: `F2 ${SOURCE_OF[winner]}: ${key} = ${JSON.stringify(value)} (not the team's ${teamValue === undefined ? 'unset' : JSON.stringify(teamValue)}); used, and recorded in the verdict`,
+        });
+      }
+    }
+  }
+  return { values: unflatten(effective), layerOf, adopted: isObj(raw.shared.pr), findings, overrides };
+}
+
+/** Read an effective value by dotted key (`pr.gate.require_validation`). */
+export function getSetting(s: LoadedSettings, key: string): unknown {
+  let cur: unknown = s.values;
+  for (const p of key.split('.')) { if (!isObj(cur)) return undefined; cur = cur[p]; }
+  return cur;
+}

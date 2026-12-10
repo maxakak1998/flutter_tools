@@ -1,0 +1,15 @@
+id: D004
+title: "The Epic goal is written by the harness from a valid approval"
+status: DECIDED
+date: "2026-12-10"
+decided_by: "agent in automated mode (workflow-tools design 3, 5.2; review round 1 WT-1, WT-2)"
+global_ref: null
+context: "An approved Epic should become the session goal without an agent claiming a person's word, and without a subagent or teammate changing the lead's goal."
+options:
+  - {id: A, summary: "The agent calls goal_set with the Epic text after approval", pros: ["no new code"], cons: ["origin agent: reads as unverified", "an agent could claim an approval that does not exist"]}
+  - {id: B, summary: "kg pr approve and kg pr new write the root's goal with origin epic, only when the approval's hash equals the bead's content hash", pros: ["the source line names the approver and the hash", "no MCP path can write epic"], cons: ["kg pr new cannot tell an in-process subagent from the lead (same session id)"]}
+chosen: B
+consequences: ["An agent or manual goal for the same bead is replaced (archived as replaced by the approved Epic); a goal for another bead is kept with a Goal kept line", "kg pr new from a teammate session writes no goal", "The goal's bead is the Epic, never a step bead"]
+evidence: ["scripts/goal-epic-test.ts"]
+supersedes: null
+superseded_by: null

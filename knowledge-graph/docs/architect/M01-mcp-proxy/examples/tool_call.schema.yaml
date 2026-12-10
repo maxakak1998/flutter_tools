@@ -1,0 +1,6 @@
+# Example record shapes of this module (source of its data diagram).
+tool_call:
+  method: {type: "string", description: "tool name, such as knowledge_query"}
+  params: {type: "json"}
+  session_id: {type: "string", description: "the root session id"}
+  client_session_id: {type: "string", description: "the caller's real session id"}

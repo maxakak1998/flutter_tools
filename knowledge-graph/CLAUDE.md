@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-A **domain knowledge** graph MCP server for Claude Code. Stores **business logic, domain rules, and workflow rationale** as atomic nodes with semantic embeddings (Ollama/bge-m3) in a graph database. This is NOT a code index — it captures the "why" behind code (business constraints, domain decisions, cross-feature relationships) that Claude infers by reasoning across code, docs, and user context. Supports two storage backends: **KuzuDB** (default) and **SurrealDB** (embedded mode). Features confidence scoring, lifecycle management, temporal decay, validation/refutation, and proactive surfacing. It also runs a **session-state subsystem** (volatile working memory: context, plans, tasks, checkpoints) and a **kg beads issue tracker** (bugs/tickets as first-class graph nodes that replace the external `beads` tool) alongside the durable knowledge graph. Exposes 41 tools via JSON-RPC.
+A **domain knowledge** graph MCP server for Claude Code. Stores **business logic, domain rules, and workflow rationale** as atomic nodes with semantic embeddings (Ollama/bge-m3) in a graph database. This is NOT a code index — it captures the "why" behind code (business constraints, domain decisions, cross-feature relationships) that Claude infers by reasoning across code, docs, and user context. Supports two storage backends: **KuzuDB** (default) and **SurrealDB** (embedded mode). Features confidence scoring, lifecycle management, temporal decay, validation/refutation, and proactive surfacing. It also runs a **session-state subsystem** (volatile working memory: context, plans, tasks, checkpoints), a **kg beads issue tracker** (bugs/tickets as first-class graph nodes that replace the external `beads` tool), and a **per-session goal** (an anti-drift "north star", file-backed and auto-injected) alongside the durable knowledge graph. and a **machine-wide session dictionary** (root-session attribution) alongside the durable knowledge graph. Exposes 47 tools via JSON-RPC.
 
 ### Content Boundary: Domain Knowledge vs Code Knowledge
 
@@ -22,7 +22,7 @@ A **domain knowledge** graph MCP server for Claude Code. Stores **business logic
 - Framework behavior (Flutter, Bloc, GoRouter, Firestore)
 - Code syntax or technical implementation details
 
-**Interview Protocol**: When Claude infers business logic from code but isn't certain, it MUST ask the user to confirm before storing. The KG usage skills live per-project — run `kg setup-skills` to install them into `<project>/.claude/skills/knowledge-graph/` (guide + kg-storing/exploring/lifecycle/life-knowledge/session-state/troubleshooting), and `kg prime` injects their guidance at session start. See `kg-storing` for interview rules. (Not a user-level skill — each project opts in via `kg init` + `kg setup-skills`.)
+**Interview Protocol**: When Claude infers business logic from code but isn't certain, it MUST ask the user to confirm before storing. The KG usage skills live per-project — `kg init` (or `kg setup-skills`) installs the 8 of them flat at `<project>/.claude/skills/<name>/SKILL.md` (knowledge-graph-guide, kg-storing, kg-exploring, kg-lifecycle, kg-life-knowledge, kg-session-state, kg-beads, kg-troubleshooting), together with the protocol rule `.claude/rules/knowledge-graph.md` that says when to load each; with the rule installed `kg prime` prints one header line instead of static rules. See `kg-storing` for interview rules. (Not a user-level skill — each project gets them through `kg init`.)
 
 **Third boundary — session state**: The `state_*` tools store **volatile working memory** (current focus, plans, tasks, checkpoints) in a separate `SessionState` table. This is DISTINCT from both domain knowledge (durable `Chunk` truths, above) and operational learnings (`life:*` chunks — coding gotchas/patterns). Session state is transient per-work-session scratch: it is not embedded, not semantically searched, and not synced. Use it to answer "what was I doing / where did I leave off", never to record durable facts. Durable design decisions go through `decision_record` (a `Chunk`), not `state_*`. See [Session-State Subsystem](#session-state-subsystem).
 
@@ -36,7 +36,7 @@ npm start            # Start MCP server (production, from dist/)
 npm run setup        # Write default config + print MCP registration instructions
 npm run doctor       # Health check: Ollama, DB, Node version, daemon
 
-bash install.sh      # Full install: copy source, build, pull model, register MCP
+bash install.sh      # Full install: jq, build in ~/.knowledge-graph/src, link kg, Ollama + bge-m3, register MCP (user scope), kg doctor in a KG project
 ```
 
 ### Testing
@@ -56,6 +56,123 @@ npx tsx scripts/build-artifact-test.ts
 # Response-envelope test — classifyError() over REAL handler messages + wrap helpers.
 # Pure (no daemon, no Ollama). Runs against source via tsx.
 npx tsx scripts/envelope-test.ts
+
+# Chunk-id prefix test — storage prefix lookup + resolver (temp KuzuDB), then a
+# daemon RPC with an 8-char prefix. Part B uses dist/ — run `npm run build` first.
+npx tsx scripts/chunk-id-test.ts
+
+# Sync gate test — own exports keep the import gate closed, pulled add/modify/delete
+# open it; a sync file without sync_id imports exactly once. Temp KuzuDB, no Ollama.
+npx tsx scripts/sync-gate-test.ts
+
+# Sync data-loss test — unparseable/empty sync file, shutdown drain-then-flush, flush under the RPC
+# mutex, no export over pulled-but-unimported files, evolve archive export. Temp KuzuDB, no Ollama.
+npx tsx scripts/sync-dataloss-test.ts
+
+# Team readiness 2 — sync keeps both sides. sync-rules: format/merge helpers, base map, write helper, import rules
+# (parts A-D). sync-base: sync_extra column, status file, kg_format, exporter, CLI (parts A, B, C, E). All temp KuzuDB,
+# fake embedder, no Ollama.
+npx tsx scripts/sync-rules-test.ts
+npx tsx scripts/sync-base-test.ts
+# Daemon wiring (R2, R7, format raise, sync_resolve): temp daemon + fake Ollama; run `npm run build` first.
+npx tsx scripts/sync-daemon-test.ts
+# Two machines, one bare git remote: T-0..T-7, T-10..T-13 (real git in temp folders, no Ollama). One case: pass T-6.
+npx tsx scripts/team-sync-test.ts
+# Team readiness 3 — sync problems are visible. sync-visible: status helpers (A), exporter failure map and shutdown record (B), hook + kg sync status lines (D);
+# source, temp KuzuDB, no Ollama. sync-defer: R8 deferred embeddings, retryDeferred, DeferredRetry + Ollama probe, import_failed (parts A-D, P). Source, fake embedders.
+npx tsx scripts/sync-visible-test.ts
+npx tsx scripts/sync-defer-test.ts
+# T-8 (failed export) and T-9 (no Ollama on B): two clones, real git, no Ollama. One case: pass T-9.
+npx tsx scripts/team-sync-visible-test.ts
+# Daemon end to end: forced export failure -> hook + kg sync status, shutdown record, re-queue at next start. Temp daemon + fake Ollama; run `npm run build` first.
+npx tsx scripts/sync-visible-daemon-test.ts
+# TR6 P1: no idle shutdown during the startup import (temp daemon, import stretched by KG_TEST_STARTUP_IMPORT_DELAY_MS; run `npm run build` first).
+npx tsx scripts/sync-idle-daemon-test.ts
+# TR6 P4: `kg list --limit N` prints "showing N of TOTAL" when it cuts the list (temp daemon, CLI from source; run `npm run build` first).
+npx tsx scripts/list-total-test.ts
+
+# activity.log test — size-based rotation (src/activity-log.ts) + the generated
+# hook scripts (setup-hooks.sh into a temp project; rotation + turn_stop). Needs jq.
+npx tsx scripts/activity-log-test.ts
+
+# Goal test — per-session anti-drift north star. Part A pure; Part B/W against dist/
+# (bind/set/clear/on-close/on-anchor/pre-edit/prime, no daemon); Part C temp daemon + fake Ollama
+# (prime with an anchor). Run `npm run build` first.
+npx tsx scripts/goal-test.ts
+
+# W1 hooks: nudges reach the model (additionalContext), subagent nudge completed vs async_launched,
+# SubagentStop once, Stop guard, consult marker on success, registrations once, removal, doctor
+# (needs npm run build). bash + jq, temp project.
+npx tsx scripts/workflow-hooks-test.ts
+
+# Links L1 anchor edge — autoLinkToIssue writes a manual (synced, relink-proof) edge; backfill dry-run
+# selection + guards. Source, temp KuzuDB, no Ollama; case 9 uses a temp dist daemon +
+# scripts/fake-ollama.ts (needs npm run build).
+npx tsx scripts/links-anchor-test.ts
+
+# Links L1 prime Refs line — Part A pure; Part B temp daemon + `kg prime`. Run `npm run build` first.
+npx tsx scripts/links-format-test.ts
+
+# Links L2 git reader: commits naming a bead, ticket keys, blame (-w -C), rarity-weighted file history, size cache,
+# the code kind (floors, sweeps, moved-by). Scratch git repositories, no daemon, no Ollama.
+npx tsx scripts/links-git-test.ts
+
+# Links L2 stored links: the bead_links column, element model, sync merge (latest wins, re-export of a merged
+# chunk), issue_relate / issue_related base / related_beads on create. Temp KuzuDB, fake embedder, no Ollama.
+npx tsx scripts/links-sync-test.ts
+
+# Links L2 which beads relate: no bead-to-bead auto edge (store, import relink); the assembled lookup.
+# Temp KuzuDB, fake embedder, no Ollama.
+npx tsx scripts/links-related-test.ts
+
+# Links L2 `kg links` / `kg links confirm`, MCP issue_related / issue_relate. Part B needs `npm run build`.
+npx tsx scripts/links-cli-test.ts
+
+# W2 a bead's files (issue_show.files, prime `Files of`, attachment_add refusal). Part B needs `npm run build`.
+npx tsx scripts/bead-files-test.ts
+
+# One project rule — Part A source (discoverProject walk-up, .git stop, kg init); Part B kg-lib.sh
+# kg_find_dir vs the built discoverProject (bash + jq); Part C the CLI from a subfolder (doctor,
+# setup-hooks/skills, prime, serve). Run `npm run build` first for B and C. Optional argument A|B|C.
+npx tsx scripts/project-root-test.ts
+
+# Team readiness 4 — shared project artifacts. artifacts-test: the installer src/artifacts.ts (A pure, B install/states/legacy
+# cleanup/format refusal); source, temp folders, bash + jq. team-onboarding-test: kg init / setup-hooks / setup-skills / doctor
+# end to end (parts H, A, F, C, E1, B, E2: a clone with no kg on PATH, ARTIFACTS_HASH vs KG_FORMAT); needs `npm run build`.
+# protocol-test (W0): R the rule and artifacts.json, S the 8 skills, L the reader and `previous` hashes (source); P kg prime
+# with and without the rule (needs `npm run build`). All use temp HOME / KG_SESSIONS_DIR, never a real claude.
+npx tsx scripts/artifacts-test.ts
+npx tsx scripts/team-onboarding-test.ts
+npx tsx scripts/protocol-test.ts
+# Team readiness 5 — one install command. install-test: install.sh end to end (spec 8.3 Part D: no jq, curl | bash
+# from a file:// URL in a KG project, the local form, the update path); temp HOME/KG_HOME/KG_BIN_DIR, hermetic PATH,
+# fake claude/brew/npm, no network; three real builds in temp folders (minutes). serve-noproject-test: kg serve with
+# no project (Part G) and kg setup's line; needs `npm run build`.
+npx tsx scripts/install-test.ts
+npx tsx scripts/serve-noproject-test.ts
+
+# PR flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
+# scratch git repos in temp folders, no daemon, no Ollama. pr-lint, pr-evidence, pr-change-table take minutes.
+for t in pr-cli pr-diff-hash pr-settings pr-bead pr-modules pr-templates pr-parse pr-no-literal \
+         pr-packet pr-evidence pr-lint pr-change-table pr-gate pr-hook pr-stamp pr-export pr-setup pr-prime \
+         pr-steps pr-runner pr-verdict pr-validate pr-feedback pr-skill pr-handover; do npx tsx scripts/$t-test.ts; done
+# kg pr feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
+# the generator skill kg-pr-flow, --grounding, the skill copy: npx tsx scripts/pr-skill-test.ts
+
+# Step beads (decision 6c0e065f, sub-project 4 part 0): ref form, placeholder embedding, sync plan (A, pure);
+# issue_steps_sync (B), hidden from issue_list/ready/stale + listed by issue_show + closed with the Epic (C),
+# import without embedding or relink (D). Temp KuzuDB, fake embedder, no Ollama, no daemon.
+npx tsx scripts/step-beads-test.ts
+# A step names its Epic: B5 and the links code kind / bead files fold a step into its Epic. Scratch repos.
+npx tsx scripts/step-links-test.ts
+
+# Bead as Epic, server side: issue_approval column, its sync file, issue_create source, the 20,000 cap,
+# MAX_EMBED_CHARS, issue_approve. Temp KuzuDB, fake embedder, no Ollama, no daemon.
+npx tsx scripts/issue-approval-test.ts
+
+# W3 goal from the approved Epic: goal-store decision (pure), src/pr/epic-goal.ts, kg pr new + kg prime
+# through the CLI, runApprove against a temp daemon (fake Ollama; Part D needs npm run build).
+npx tsx scripts/goal-epic-test.ts
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)
@@ -66,18 +183,27 @@ npx tsx scripts/envelope-test.ts
 
 | Command | Description |
 |---------|-------------|
-| `serve[:PORT]` | Start MCP server (optionally on specific port, kills existing process if needed) |
+| `serve[:PORT]` | Start MCP server (optionally on specific port, kills existing process if needed); with no project: zero tools and one instructions line, no exit |
 | `stop` | Stop the running daemon for the current project |
-| `init [--force]` | Initialize `.knowledge-graph/` in current directory |
+| `init [--force] [--overwrite]` | Create `.knowledge-graph/` in the current directory, or catch an existing project up (no more "Already initialized"). Installs the protocol rule `.claude/rules/knowledge-graph.md`, the 8 flat skills, the hook scripts with `kg-run.sh` and their shared registrations in `.claude/settings.json`, and records the 12-hex version of each in `.knowledge-graph/installed.json`. One line per target (`added`/`updated`/`unchanged`/`kept: locally modified`/`removed legacy`/`not managed`), never overwrites a person's edit without `--overwrite`. Refuses to create a project, or to install anything, in `$HOME` without `--force` (`.claude/` there is user-global); `kg setup-hooks` and `kg setup-skills` also refuse outside a project (the message names `kg init`); refuses a project whose `kg_format` is newer or whose artifacts it cannot read (R9). Exit 1 only when the artifact list cannot be read or hook generation fails (no `jq`), after the project itself was created |
 | `serve-standalone` | Start daemon + dashboard without MCP (standalone browsing mode) |
-| `setup` | Write default config + print MCP registration instructions |
-| `doctor` | Check dependencies (Ollama, DB, Node, daemon, port) |
+| `setup` | Write default config + print the `claude mcp add --scope user` command |
+| `doctor` | Check dependencies (Ollama, DB, Node, daemon, port); also the PR-flow launchers (`Launcher <runner>`, a missing one is a warning with its fix line), runners (`Runner <name>`), the F rules (F1-F4) and every setting whose layer is not the built-in default. It also reports each installed artifact as `ok` / `stale` / `modified` / `missing` (`Rule:`, `Hooks: N/N scripts installed`, `Skills: 8/8 installed`, `Hook registrations: ok, shared`) judged by content version against `installed.json`, plus `note:` lines (legacy nested skill copies, targets it does not manage); the hooks of both settings files are read |
 | `reset-db` | Delete the database (all chunks, edges, embeddings) |
 | `uninstall` | Remove installed files, config, and MCP registration |
-| `prime` | Output skill context for hook injection (SessionStart/PreCompact) |
-| `context` | Auto-query KG with user prompt (UserPromptSubmit hook) |
-| `setup-hooks` | Install KG enforcement hooks into current project (requires `jq`) |
-| `remove-hooks` | Remove KG enforcement hooks from current project (requires `jq`) |
+| `prime [--full]` | Output skill context for hook injection (SessionStart; recovers after compaction via source=compact). With `.claude/rules/knowledge-graph.md` installed it prints one header line per source (startup: `# Knowledge Graph active (protocol: .claude/rules/knowledge-graph.md)`; compact, resume and clear one line each; resume adds `Anchored on <ref>` for an open bead) and no static rules; without the rule it injects today's short rules block (~1K chars) plus `KG protocol rule missing: run kg init, then commit .claude/`. `--full` or `KG_PRIME_FULL=1` injects the full knowledge-graph-guide (~14K). Also prints `Commits on this branch end with: Refs: <ref>` when the session has a `current_issue`; with an anchor and no goal it prints the ready goal_set call, with a goal for another bead the mismatch line, and the Refs line only while the anchored bead is open (sync folder). With a `pr` section it also adds the PR packet block (rule, branch, one line per slot); with no anchored bead the packet's bead gives the `Refs:` line. With an anchored or packet bead it also prints `Files of <ref>: ...` (W2, from the commits whose `Refs:` names it, under `links.git_timeout_ms`) and `Full list: kg links <ref>`. |
+| `context` | Auto-query KG with user prompt (UserPromptSubmit hook); also re-injects the session goal when needed (first prompt, goal changed, context shrank or grew >= `KG_GOAL_REFRESH_TOKENS`=100k; `KG_GOAL_EVERY_TURN=1` = every prompt) |
+| `links <ref> \| --path P \| --commit SHA [--all] [--json] [--session ID]` | Related beads (links L2): the code kind by local git (blame of removed or changed lines, then rarity-weighted file history), the meaning kind, the stored links. Dispatched before the global parser; works without a daemon except the meaning kind |
+| `links confirm <ref> <other> --relation fixes\|fixed_by\|related\|rejected [--by NAME] [--note TEXT] [--session ID]` | A person's link between two beads, terminal only (refused without a TTY), through a running daemon (`issue_relate`) |
+| `session` | Machine-wide session dictionary: `list [--all]`/`show <id>`/`set <id> key=value...` (manual) + `audit` (PostToolUse hook) |
+| `goal` | Per-session north star: `set`/`get`/`clear`/`list` (manual) + `bind`/`pre-edit`/`on-close`/`on-anchor` (hooks); `clear` archives |
+| `pr <sub>` | Daemon-less PR-flow family (`src/pr/`, dispatched before the global argument parser): `setup [--check]` (copies the skill `kg-pr-flow` from `~/.knowledge-graph/skills`, put there by `install.sh` from `skills/`; `--check` fails when it is missing), `remove [--purge]`, `templates init\|check\|show`, `epic check <ref> \| --file F`, `approve <ref> [--by NAME] [--session ID]` (terminal only, through a running daemon), `new <slug> --bead REF [--grounding used\|empty\|unavailable]` (`approve` and `new` write the session goal from an approved Epic, origin `epic`; `--grounding` is what the generator skill found, spec 11.1), `feedback <file> [--mark KEYS] [--json] [--packet ID]` (reads a returned Validation file through the prompt's output roles, copies it to the packet's `validations/` with the hashes, lists the findings not yet marked with keys and ends with one ready `life_store` call each; exit 4 when it does not parse), `status`, `lint [--complete] [--packet ID \| --packet-dir DIR] [--json]`, `gate [--packet ID \| --branch B \| --packet-dir DIR [--base REF] [--head REF]] [--hook] [--json]` (`--packet-dir` is the hand-over check for a project's CI: it judges a hand-over folder against the change's diff with no daemon, no `state/`, no Ollama and only the checkout's shared settings; a folder without `ci/packet.json` is S0; the example CI job is documentation only, `docs/pr-ci-gate.md`), `stamp <SLOT>`, `rebind --branch B` (run as `kg pr rebind --branch B`: moves a packet to a renamed branch), `export [--url URL] [--out DIR] [--draft]` (also writes `ci/`: `packet.json`, `runs/`, and `verdict.json` when Validation is required; with the shared locked key `pr.handover.dir`, under `.knowledge-graph/reports/`, it writes `<dir>/<packet id>/` so the hand-over is committed in the change, spec 16.1; B5 does not judge a commit of KG data paths only; a ready export records the hand-over row in the session state, `state_set_context`, through a running daemon, else prints the call), `diff-hash`, `evidence run\|manual\|claim\|sync`, `modules`, `validate [--packet ID] [--runner NAME] [--base REF] [--print-prompt FILE]` (runs the validation prompt through the runner, started by the per-machine launcher; writes `VALIDATION.md` and `verdict.json`; `--packet-dir` is deferred), `todo sync [--packet ID] [--session ID]` (projects TODO.md into step beads through a running daemon; `lint` and `evidence sync` also run it, stderr only), `abandon [--packet ID] --reason TEXT [--session ID]` (drops the packet's steps, moves the folder to `state/pr-abandoned/`). Exit 0 ok, 1 rule violations, 2 usage / not adopted, 3 needs review, 4 template or tool failure. Nothing calls a git host, a model or the network |
+| `settings show [--json]` | Layered settings (default, user, shared, local, `KG_SETTINGS`, flag) with the layer of each key; `set` / `unset` are deferred |
+| `setup-hooks [--local]` | Install the KG hooks (requires `jq`): by default the shared form, `.claude/hooks/kg-*.sh` plus `kg-run.sh` and the registrations merged into the committed `.claude/settings.json`, with every KG registration moved out of `.claude/settings.local.json` (backup `.bak`); `--local` runs `scripts/setup-hooks.sh` as before into `.claude/settings.local.json` |
+| `remove-hooks` | Remove KG enforcement hooks from current project (requires `jq`): cleans both settings files (wrapper registrations included) and deletes `kg-run.sh`; every remaining KG registration is removed and the hook and registration keys leave `installed.json`, so `kg doctor` says `missing` and `kg init` heals |
+| `setup-skills` | Install the 8 KG skills flat at `.claude/skills/<name>/SKILL.md` (not `kg-pr-flow`, which only `kg pr setup` installs); a legacy nested copy `.claude/skills/knowledge-graph/<name>/SKILL.md` is removed when it equals a shipped version or one listed in `previous` in `artifacts.json` |
+| `remove-skills` | Remove the KG skills from the current project |
+| (PR gate hook) | `kg-pr-gate.sh` (PreToolUse, matcher Bash) is installed by `setup-hooks`, removed by `remove-hooks`, and counted by `kg doctor`; it is silent without a `pr` section; exit 2 blocks, any other code lets the command run |
 | `import-memory-bank <path>` | Import a flat-file memory-bank (`decisionLog.md`) into the KG as `decision` chunks |
 
 ### CLI Options
@@ -88,7 +214,9 @@ npx tsx scripts/envelope-test.ts
 | `--db-path <path>` | Override database path |
 | `--ollama-url <url>` | Ollama API endpoint |
 | `--ollama-model <name>` | Embedding model name |
-| `--force, -f` | Force init even if parent has `.knowledge-graph/` |
+| `--force, -f` | Allow `kg init` to create a nested project, or one in your home folder |
+| `--overwrite` | `kg init`: replace locally modified KG artifacts (own flag, not implied by `--force`) |
+| `--local` | `kg setup-hooks`: register in `.claude/settings.local.json` (not shared) |
 | `--keep-data` | Keep database on uninstall |
 | `--help, -h` | Print help text |
 | `--version, -v` | Print version |
@@ -97,7 +225,7 @@ npx tsx scripts/envelope-test.ts
 
 ### Operating Mode
 
-The server requires a `.knowledge-graph/` directory (created by `kg init`). A background daemon owns the database. The MCP client is a thin proxy that forwards tool calls over HTTP. If no `.knowledge-graph/` is found, the server exits with an error instructing the user to run `knowledge-graph init`.
+The server requires a `.knowledge-graph/` directory (created by `kg init`). A background daemon owns the database. The MCP client is a thin proxy that forwards tool calls over HTTP. If no project is found (the start folder or a parent up to the first `.git`, see `discoverProject` below), the server answers the MCP handshake with zero tools and one neutral line of instructions (`knowledge-graph: no KG project in <folder>; KG tools are off here.`; the `run kg init there to create one` hint goes to stderr only, so it never reaches the model) and stays up until the client closes stdin (`serveNoProject` in `src/client.ts`), because `install.sh` registers the server at user scope and Claude Code starts it in every repository.
 
 ```
 Claude Code ←stdio MCP→ client.ts ←HTTP JSON-RPC→ daemon.ts ←→ KuzuDB/SurrealDB
@@ -126,6 +254,7 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
   storage/kuzu.ts     → KuzuDB backend (HNSW vector index, cosine, 1024 dims)
   storage/surreal.ts  → SurrealDB backend (embedded mode via @surrealdb/node)
   tools/*.ts          → 8 tool handlers
+  pr/*.ts             → PR flow (module M10): daemon-less `kg pr` / `kg settings`, no calls to a host or model
   dashboard/          → HTTP + SSE for real-time pipeline visualization
 ```
 
@@ -138,9 +267,16 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
 - Applies localhost-only browser origin checks (`127.0.0.1`, `localhost`, `::1`) across daemon and dashboard HTTP routes
 - Enforces a shared 1 MB POST body limit via `src/http-utils.ts`
 - Writes port to `.knowledge-graph/daemon.port`, PID to `daemon.pid`
+- **Startup sync delta import runs AFTER listen**, inside the RPC mutex (it used to run before listen and took 48-127s on ~3000 sync files, so clients hit the 15s spawn timeout). RPCs arriving meanwhile queue behind it; `/health` reports `startup_import: pending|running|done`
+- **Shutdown drains**: `/health` reports `status: 'shutting_down'`, new/queued RPCs are refused with "Daemon is shutting down" (client revives + retries), and storage closes only after the in-flight RPC finishes (≤10s). The auto-exporter is flushed and destroyed AFTER that drain (`drainAndFlush`), never before: a handler finishing later would queue its export into a destroyed exporter and the next import would delete the chunk; `ensureDaemon()` never adopts a shutting-down daemon — it waits for the pid to exit, then spawns
+- **Import gate ignores own exports**: `checkForNewerSyncFiles` (startup + the 30s-cooldown auto-import) skips files whose mtime matches the self-write ledger (`manifest.json` → `self_writes`, per machine, reset by every import; `src/sync/self-writes.ts`). Without it the AutoExporter's own writes triggered a full ~60s importAll on every restart. A pulled new/modified file, or a subdir mtime change (pulled deletion), still triggers. Every mutating RPC (`MUTATING_METHODS` in `src/daemon.ts`) runs `importPulled` first with no cooldown (R2), so a write never lands on a database that is behind the pulled files. `importAll` also keys a sync file with no `sync_id` field by its filename and recomputes `content_hash` from content (a hand-written file once produced 2783 duplicate chunks).
+- **Import never treats "unreadable" or "not exported yet" as "deleted by a teammate"** (delete-by-absence is only for truly absent files): every `chunks/*.json` filename counts as present even if it fails to parse or has no content, and a file that fails to parse (git conflict markers, truncated write) skips the whole chunk delete pass. Every `importAll` in the daemon goes through `importAllFlushed` (flush pending exports first). The debounced AutoExporter flush runs under the RPC mutex. Before any export write the exporter calls `importIfNewer` (`beforeWrite` hook, gate ignoring the 30s cooldown; chunks about to be exported are protected from the delete pass) so files pulled by git but not yet imported are never overwritten, and the edge refresh never erases pulled edges. `knowledge_evolve` queues export of the archive chunk (`superseded_id`) and an edge refresh alongside the evolved chunk (`queueEvolveExports`). Tests: `scripts/sync-dataloss-test.ts`
+- **Sync keeps both sides (team readiness 2)**: the import decides by content, never by time. A per-database base map (`<dbPath>.synced.json`, `src/sync/sync-base.ts`) holds, per `sync_id`, a hash of the chunk's projection (the sync file minus `updated_at`, `version` and the merge fields) as of the last import or export. `decide(db, file, base)`: equal -> in sync; file equals base -> local-only change, kept and re-exported by the import (covers a lost pending export); database equals base -> take the file (lifecycle travels like any field, R1); otherwise a conflict, which is held, never overwritten. `attachment_refs` merge by union, `blocked_by` three-way against the base, `bead_links` latest-wins; a merged value is re-exported when it differs from the file as a set (order is not content); the base records a chunk as synced only after its file holds it. `.knowledge-graph/sync/.conflicts.json` entries are `{sync_id, kind: edit|delete, fields, local_updated, remote_updated, detected_at}`; `kg sync resolve <exact-id-or-prefix-of-8+-chars> keep-local|accept-remote` runs `resolveConflict` (`src/sync/import.ts`). A file that vanishes under a local change is a `delete` conflict (an unchanged exported chunk whose file vanishes is deleted). One write helper, `exportChunkToFile` (`src/sync/export.ts`), never writes over git conflict markers (R4, listed in `.status.json` `git_conflict`), skips a write whose canonical content is unchanged (R5) and honours the format guard (R9); `syncEdgeFiles` writes only missing edge files and removes one only when an endpoint's chunk file is gone (R6); `kg sync export` imports what was pulled first and skips chunks held in `.conflicts.json`. A missing manifest means "never imported" (R7: `importPulled` imports before the first read or write). `kg_format` in the committed `config.json` and `KG_FORMAT` in `src/version.ts` (`src/sync/kg-format.ts`) stop an older kg from writing into a newer project (`export_refused` in `.status.json`; `kg init` refuses); fields a kg does not know travel in the `sync_extra` chunk column. `src/sync/status.ts` owns `.status.json` (deleted when it reports nothing; every field is filled: `git_conflict` and `export_refused` by the write helper, `export_failed` by the auto-exporter, `import_deferred` and `import_failed` by the importer; each writer replaces only its own fields; written via temp file + rename) and doctor's tracked-manifest line (`manifestTrackedLine`). Tests: `scripts/sync-rules-test.ts`, `scripts/sync-base-test.ts`, `scripts/sync-daemon-test.ts`, `scripts/team-sync-test.ts`
+- **Sync problems are visible (team readiness 3)**: a chunk write that throws stays queued (no timer; retried by the next flush: a KG write, an import's flush, `kg sync import`, or `requeueFailed` at the next start) and is listed in `sync/.status.json` `export_failed` (`sync_id`, `error`, `since`, `attempts`) instead of being dropped; at shutdown `drainAndFlush` records what is still queued (not chunks held by `.conflicts.json` or `import_deferred`) and the next start re-queues it. R8: an embedding failure during an import (`embedOrDefer`) defers that chunk (not created, not updated, not deleted, not exported; after the first failure the rest of the run defers without calling Ollama), lists it in `import_deferred` and `ImportResult.deferred`, and the import still stamps `last_import_at`. `DeferredRetry` (`DEFERRED_RETRY_MS` = 30 s; a deferring import counts as an attempt) calls `retryDeferred`, which re-reads only the deferred files plus the edge files; before embedding anything it probes Ollama once (`ollamaProbe`: POST `<ollama url>/api/embed` with the configured model and the input `ping`, 5 s timeout, ok = HTTP 2xx with an `embeddings` array; injectable; `GET /api/tags` is not enough, an old server after a brew upgrade answers it while `/api/embed` hangs), and a failed probe skips the round (counts as an attempt, nothing embedded). The retry itself embeds with one attempt (`embed(text, {attempts: 1})`), so a hung Ollama costs at most ~5 s per interval under the RPC mutex, not 3 x 60 s. The retry runs only inside the import before a KG call (`autoImportIfStale`), so a deferred chunk is retried at the next KG call, at most every 30 s (`KG_DEFERRED_RETRY_MS` overrides the interval); a listed id whose file name differs from its `sync_id` is found by scanning `chunks/`. A local delete of a chunk whose sync_id is held (conflict or deferral) stays queued and leaves the pulled file alone. `resolveConflict` accept-remote does not defer (a person's command fails loudly). An import or retry that throws is recorded as `import_failed` and cleared by the next one that finishes. The prompt hook `kg-sync-conflict-check.sh` prints non-blocking "KG sync problem: ..." lines from the status file (no daemon call) and `kg sync status` prints the same facts. `readStatus` judges `git_conflict` when it reads: a listed file with no `<<<<<<<` marker line left (or gone) drops out at once, without waiting for an import (TR6 P5; the hook already greps the markers live). Tests: `scripts/sync-visible-test.ts`, `scripts/sync-defer-test.ts`, `scripts/team-sync-visible-test.ts`, `scripts/sync-visible-daemon-test.ts`
+- **Chunk-id prefixes**: every RPC param that holds a chunk id (`tools/chunk-id.ts` `CHUNK_ID_PARAMS`) accepts a unique prefix of ≥8 hex chars, resolved to the full id before the handler runs; an ambiguous prefix is a `validation` error listing the candidates
 - Hosts dashboard on same HTTP server (delegates non-RPC routes)
-- Client tracking: `/rpc/connect` increments, `/rpc/disconnect` decrements
-- Idle timer starts immediately on startup (before any client connects); reset on `/rpc/connect`, restarted on `/rpc/disconnect` when no clients remain
+- Client tracking: `/rpc/connect` (`{session_id, pid}`) registers, `/rpc/disconnect` removes; a reaper (every 60s, `KG_SESSION_REAP_MS`) drops sessions whose pid is gone — clients usually die without a disconnect, which inflated `clients` and blocked idle shutdown. The client also disconnects on SIGHUP and stdin end/close, not only SIGTERM
+- Idle timer starts immediately on startup (before any client connects); reset on `/rpc/connect`, restarted on `/rpc/disconnect` when no clients remain. **A fire is ignored while `startup_import` is not `done`** (a fresh clone's first import takes minutes; it used to shut the daemon down mid-import, "Storage is closing"), and the import's `finally` restarts the timer when no client is connected, so the normal rule applies once the import is done (TR6 P1). Test: `scripts/sync-idle-daemon-test.ts` (needs `npm run build`; stretches the import with `KG_TEST_STARTUP_IMPORT_DELAY_MS`)
 - Auto-shutdown after idle timeout (default 300s, configurable per project via `daemon.idle_timeout_ms`)
 - **Port Management**: When invoked with `kg serve:PORT`, the CLI automatically kills any existing process on that port using `lsof` before starting the daemon. This allows quick port reassignment without manual cleanup.
 - Health endpoint: `GET /health` returns `{ status, project_id, clients, uptime_ms }`
@@ -173,10 +309,18 @@ Per-project knowledge graphs via `.knowledge-graph/` directories:
 └── daemon.pid         # Running daemon PID (gitignored)
 ```
 
-- `discoverProject()`: checks CWD for `.knowledge-graph/config.json`
+Shared artifacts, committed with the project (`kg init` writes them, `kg doctor` judges them):
+
+- `.knowledge-graph/installed.json` — `{"artifacts": {"<target>": "<12 hex>"}}`, sorted keys, the first 12 hex of the sha256 of each installed target's content; rewritten only when a value changed.
+- `.claude/rules/knowledge-graph.md` (the protocol rule, "kg protocol v1"), `.claude/skills/<the 8>/SKILL.md`, `.claude/hooks/kg-*.sh` with the `kg-run.sh` wrapper (extends `PATH`, `KG_RUN_EXTRA_PATH` overrides; tests set it empty). A KG hook that already sits in `.claude/settings.json` keeps its object (`timeout`, `async`, ...), a registration moved out of the local file keeps its extras, and a person's own `kg-*.sh` registration moves to the shared file as it is (backup `.bak`, or `.bak.<timestamp>` when one exists). The consult gate and the plan gate exit 0 with one stderr line (`kg not installed: KG gates skipped`) when kg is not on the `kg-run.sh` PATH, so a committed hook never blocks a teammate without kg, and the KG registrations in the committed `.claude/settings.json` (`"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh <args>`).
+- The artifact list is `artifacts.json` in the package root of the running build (the folder above `dist/`; `KG_ARTIFACTS_DIR` overrides it, tests only), with the sources under `rules/`, `skills/` and `scripts/setup-hooks.sh`; each skill entry lists its earlier versions in `previous`. `src/artifacts.ts` is the installer. `ARTIFACTS_HASH` in `src/version.ts` pins the shipped set beside `KG_FORMAT`: change any artifact source and raise both (Part E2 of `scripts/team-onboarding-test.ts` fails otherwise).
+- A target with no record in `installed.json`: equal to the shipped content is `ok`; different is `stale` for hook scripts and registrations, `modified` for the rule and skills. `kg-pr-flow` is not listed: only `kg pr setup` installs it.
+
+- `discoverProject(startDir)`: walks up from `startDir` to the nearest folder holding `.knowledge-graph/config.json`; stops after the first folder holding `.git` (folder or file) or at `/`, so a repository never borrows another repository's KG; an unparseable config ends the walk with no project. `ProjectInfo.projectDir` is always the folder that holds `.knowledge-graph/`. One rule everywhere: every CLI command, `kg serve` (the MCP server, which now starts from any subfolder of a project instead of failing with "Connection closed"), and the generated hooks' `kg_find_dir` (`.claude/hooks/kg-lib.sh`, written by `setup-hooks.sh`). CLI discovery starts at `$CLAUDE_PROJECT_DIR` when set (hook processes), else the current folder; shell hooks the same. Hooks, settings, skills and the session `project_dir` use the project root. Hooks registered in `.claude/settings*.json` still load only for sessions started at the project root (Claude Code's rule); `kg doctor` from a subfolder says so. Test: `scripts/project-root-test.ts`
 - `initProject()`: creates `.knowledge-graph/` with config, data dir, appends to `.gitignore`
+- `ensureGitignoreEntries()`: writes the per-machine paths (data, cache, logs, state, `daemon.*`, `activity.log*`, `audit.log`, `sync/manifest.json`, `sync/.conflicts.json`, `sync/.status.json`, `sync/.status.json.tmp`, `settings.local.json`) to the project's own `.gitignore` when the project is inside a git work tree, at `kg init` and at every `kg init` catch-up (missing lines only) — `.git` in the project folder or any parent, as a folder or a file (subfolder of a repo, submodule, linked worktree). Test: `scripts/init-gitignore-test.ts`
 - Global registry at `~/.knowledge-graph/registry.json` tracks all known projects
-- Nested project prevention: `init` refuses if parent already has `.knowledge-graph/` (use `--force` to override)
+- Nested project prevention: `init` refuses a target inside another project of the same repository (`discoverProject` from the target's parent, so it stops at the first `.git`); a target holding its own `.git` (repository, submodule, worktree), or whose nearest project lies above its repository root, is allowed; `--force` overrides
 
 ### Critical Implementation Details
 
@@ -203,11 +347,11 @@ The envelope lives **only inside the MCP `text` content**. The daemon `/rpc` con
 
 | code | retryable | when |
 |---|---|---|
-| `daemon_unreachable` | true | `DaemonUnreachableError` — transport hop failed; self-heal already retried once |
+| `daemon_unreachable` | true | `DaemonUnreachableError` — transport hop failed, or the daemon answered "Daemon is shutting down" / "Storage is closing", or the revive itself failed ("Daemon startup timed out"); self-heal already retried once |
 | `version_conflict` | true | optimistic-concurrency `expected_version` mismatch — re-read, then retry |
 | `ollama_failed` | true | embedding backend down/5xx (checked **before** `not_found` — embedder throws "Model … not found. Run: ollama pull") |
 | `not_found` | false | target id/ref does not exist |
-| `validation` | false | caller-fixable precondition/arg error (Cannot promote/delete/link, requires …, across layers, …) |
+| `validation` | false | caller-fixable precondition/arg error (Cannot promote/delete/link, requires …, across layers, ambiguous chunk-id prefix, …) |
 | `internal` | false | anything unrecognized — do not blindly retry |
 
 **Two boundary limits Claude must know** (cannot be fixed in code — they are architectural):
@@ -225,7 +369,7 @@ Alongside the durable knowledge graph, the daemon runs a **session-state subsyst
 - **4-artifact taxonomy** (`artifact_type`): `active_context` (append-only focus trail), `plan` (immutable versioned clones of `.md` plan files), `task` (status ledger: pending/in_progress/blocked/done/deferred + `blocked_by`), and `event` (compaction summary snapshots). A **checkpoint** is *derived*, not stored — `state_checkpoint`/`state_resume` fold the live artifacts into a resume packet on demand.
 - **Decisions live in `Chunk`, not here** — `decision_record` writes a durable, queryable `decision` chunk (dedup bypassed, optional `SUPERSEDES` lineage). Only the volatile artifacts above live in `SessionState`.
 - **Session identity + registry** — the client mints a per-process `session_id` (UUID) on startup and threads it into every RPC (a caller-supplied `session_id` wins, e.g. `''` to span all project sessions). The daemon keeps an **in-memory** registry keyed on `session_id` (`connectedAt`/`lastSeen`), populated on `/rpc/connect` and reported by `state_sessions` and `GET /health`'s `sessions[]`. The registry is not persisted — a client restart is a new session.
-- **Resume via `kg prime`** — the `prime` CLI hook (SessionStart/PreCompact) surfaces the resume briefing so a fresh or post-compaction session can catch up. `state_resume` is project-scoped and works on a brand-new session id.
+- **Resume via `kg prime`** — the `prime` CLI hook (SessionStart, including `source=compact`) surfaces the resume briefing so a fresh or post-compaction session can catch up. `state_resume` is project-scoped and works on a brand-new session id. (PreCompact is intentionally NOT wired — a PreCompact hook's output never reaches the model.)
 - **Anti-orphaning** — `state_prune` (read-only) surfaces tasks/intentions untouched past a cutoff (default 7 days); `state_evict_orphans` clears them; `deferred` tasks are prime orphan candidates. Plans and pinned rows are never orphaned.
 - **Compaction** — `state_compact` folds old `active_context` events into a summary snapshot to keep the stream bounded; pinned rows, plans, tasks, and the newest N events per session are never compacted. `state_set_context` also opportunistically compacts when a session runs far over the keep-recent window.
 
@@ -238,6 +382,35 @@ Alongside the durable knowledge graph and the volatile session-state subsystem, 
 - **Linkage lives on the chunk, not the attachment** — the relationship + caption are stored as `attachment_refs: string[]` on the `Chunk`, each element `"<sha256>|<caption>"` (synced through the existing chunk sync file, exactly like kg beads' `blocked_by`). This is deliberate: (a) sha256 is stable while `chunk.id` is re-minted per machine on import; (b) two machines attaching the same image to two different chunks touch two different chunk sync files → no merge conflict; (c) same-chunk edits set-union `attachment_refs` on import (never last-writer-wins); (d) deleting a chunk drops its `attachment_refs`, so linkage never dangles — only orphaned bytes need GC. There is NO Chunk→Attachment graph edge (graph edges are Chunk→Chunk only and would not sync).
 - **Sync path** — bytes are already git-committed; only per-sha bytes-metadata JSON (`sync/attachments/<sha256>.json`, no caption/linkage) is exported. `checkForNewerSyncFiles` also stats `sync/attachments/` so an attachment-only pull triggers import. `importAttachments` rebuilds rows and does delete-by-absence (a row whose sync JSON is gone → row + bytes removed). Orphaned bytes are GC'd by ref-count on chunk delete, import-delete, and `attachment_gc`.
 - **Query** — "images of chunk X" = read `X.attachment_refs`; `attachment_list` and `issue_show` parse them and join the `Attachment` row for filename/size.
+
+### Goal Subsystem
+
+Alongside the durable graph, session-state, and attachments, the daemon+CLI support a **per-session GOAL** — a short anti-drift "north star" that is auto-injected into context so Claude does not drift from what the session set out to do. It is a **sixth content boundary**, distinct from all the above: transient, per-session, file-backed, never embedded, never synced.
+
+- **Storage** — a flat JSON file at `<kgDir>/state/goals/<session_id>.json` (`goal-store.ts`). Under the already-gitignored `state/` dir, so it is volatile and per-machine (like session-state). Chosen over a DB row because the per-prompt injection path (`kg context`) must be a fast local read with no daemon dependency.
+- **Keyed by the ROOT session id** (see [Session Dictionary](#session-dictionary)). The hook `session_id` and the MCP process agree because the MCP process inherits `CLAUDE_CODE_SESSION_ID` (verified, CC 2.1.311 — an earlier revision of this doc wrongly said no env var exists). Hooks resolve their `session_id` to its root via the dictionary (`rootOf`), so a subagent/teammate/`/clear` successor shares the root's goal. Two unrelated sessions keep isolated goals. `/clear` does NOT drop the goal: the successor chains to the same root, and the root's goal is shared with teammates, so `kg prime source=clear` re-injects it. Drop a goal explicitly with `kg goal clear`.
+- **Set = tool + hook bridge** — Claude calls `goal_set` (validate-and-echo only); the `kg goal bind` **PostToolUse** hook, which receives `session_id` + `tool_input` on stdin, does the authoritative write keyed by the CC session id. This bridges the "a tool can't know its session" gap. A goal records its origin, and no origin is written from an agent's claim about a person: `agent` (every `goal_set`; every injection shows "Source: set by agent, unverified (goal_set)"), `manual` (`kg goal set` typed at a terminal: stdin is a TTY; without one it writes `agent`), `epic` (written only by the harness from a valid approval, `src/pr/epic-goal.ts`: `kg pr approve` for the root of the named session, `kg pr new --bead` on an approved bead for the root of `CLAUDE_CODE_SESSION_ID`, refused for a teammate session; goal = bead title plus ref, `done_criteria` = the packet's scoped acceptance criteria, `non_goals` = the first 300 characters of `out_of_scope`; it replaces an `agent` or `manual` goal for the same bead (archived as `replaced by the approved Epic`) and keeps a goal for another bead with a `Goal kept:` line). Anchoring a bead (`state_set_context {current_issue}`) with no goal prints the ready call `goal_set {goal: "<title> (<ref>)", issue_ref: "<ref>"}` (hook `kg goal on-anchor`), and the agent makes it without asking.
+- **Root only** — only the root session sets, replaces or clears its goal. A hook input with `agent_id` (an in-process subagent, whose hooks carry the lead's `session_id`) or a session whose dictionary record has `parent_id` (a pane teammate) is refused by `kg goal bind` with the visible line "Goal not changed: the session goal belongs to the lead session; ask the lead to call goal_set or goal_clear."; its anchor changes no goal. Re-anchoring onto another bead never ends a goal: it prints a mismatch line.
+- **Ends** — a goal ends only by `goal_clear {reason}` / `kg goal clear [--reason]` from the root, by the close of ITS bead (`issue_ref`; hook `kg goal on-close`, acting only on an `ok: true` envelope), or by a new `goal_set` from the root, or an approved Epic for the same bead (W3). It is archived, never deleted: `state/goals/.archive/<root>-<time>.json` with `ended_at` and `end_reason`; `kg prime` says `Last goal ended: <reason>` once.
+- **Stale checks** — `kg goal pre-edit` re-reads the goal's bead from `sync/chunks` (local, no daemon) at most once per 10 minutes (`KG_GOAL_BEAD_CHECK_MS`, timestamp in `state/goals/.checked/<root>.json`) and `kg prime` on every start; a closed or absent bead archives the goal (`bead <ref> closed` / `not found`). An unreadable sync folder means "unknown": the goal stays.
+- **Get = PUSH, not PULL** — there is deliberately NO `goal_get` MCP tool (it would hit the same session-id gap). The goal is injected: **at session start** by `kg prime`, **mid-session** by `kg context` only when its injection ledger says so (`<kgDir>/state/goals/.injected/<session_id>.json`, keyed by the session's own id: first prompt, goal hash changed, context shrank, or context grew >= `KG_GOAL_REFRESH_TOKENS` (default 100k) since the last injection; fail-open when the transcript size is unreadable; `KG_GOAL_EVERY_TURN=1` restores every prompt — re-injecting an unchanged goal every prompt once put 130 identical copies into one session), **before every file edit** by the `kg goal pre-edit` PreToolUse hook with an anti-drift reminder (a sibling of the consult gate), and **after compaction** by `kg prime` (`source=compact`). For a rare explicit read, `kg prime` also emits a `Session: <id>` handle so Claude can `kg goal get --session <id>`.
+- **Refresh after planning** — the `ExitPlanMode` PostToolUse nudge (`kg-nudge-plan-capture.sh`) returns `additionalContext` (the model sees it) with the ready calls `state_save_plan {source_path}`, `decision_record`, `state_task_upsert` (outside a PR packet) and `goal_set` to refresh done criteria.
+- **Optional** — a session may have no goal; every injector is silent when no goal file exists. The AI decides whether to set one. The source line's age (`set 3 days ago`) is shown at prime and pre-edit only; `kg context` hashes the block without it.
+
+### Session Dictionary
+
+A **machine-wide** registry (all projects, local only, never git-synced) that attributes every KG tool call to a **root (parent) session**. Seventh content boundary: not durable knowledge, not per-project state.
+
+- **Storage** — `~/.knowledge-graph/sessions/<id>.json` (override dir with `KG_SESSIONS_DIR`; tests do). Only `id` is required; unknown fields are preserved; writes are tmp + rename. `root_id` is **computed on read, never stored**. Fields used: `name`, `parent_id`, `continues_id`, `project_dir`, `branch`, `started_at`, `last_seen` (written at most once per 60 s), `status` (`active|archived`), `note`.
+- **Identity (strict)** — `client.ts` uses `CLAUDE_CODE_SESSION_ID`; there is **no fallback**: if it is missing the server still starts but every tool call returns a `validation` error. It injects the **resolved root id** as `session_id` plus `client_session_id` (the caller's real id). The daemon **rejects any tool RPC without a non-blank `client_session_id`** (`validation`); `session_id` alone is a filter, never identity. Hooks without a stdin `session_id` and manual CLI commands without `--session`/`CLAUDE_CODE_SESSION_ID` print an error and exit 1. Full audit table: the spec's "Session id enforcement" section. `state_*` rows and goals therefore key by root. Legacy random-UUID rows become orphans handled by `state_prune`.
+- **Roll-up** — in-process subagents share the parent's MCP process (same id). Pane teammates: on client start the parent process (`process.ppid`, the Claude process) argv is read via `ps`; only if it carries `--agent-id <name>@<team>` is this a teammate — `parent_id` = `leadSessionId` from `~/.claude/teams/<team>/config.json` and `agent_id` is stored (fill-empty-only). No flag = never a teammate. TMUX_PANE matching was dropped: pane ids are reused, so a stale team config falsely adopted a main session. `/clear`: `kg prime` records every session in a per-Claude-process pointer `sessions/.proc/<key>` (key = PID from `CLAUDE_CODE_MESSAGING_SOCKET`, else `TMUX_PANE`, else no chaining) and, **only for `source=clear`**, sets `continues_id` to the previous session's **root** (chains stay one hop deep). `/resume` reuses the original session id, so it updates the pointer but never chains. `claude -p`/ccs/codex: adopt manually (`kg session set <id> parent_id=<root>`).
+- **Rules** — auto-detection fills **empty fields only**; `resolveRoot` follows `parent_id ?? continues_id`, max 1024 hops (`MAX_ROOT_HOPS`), visited set; a cycle or dangling link makes the current node root and logs a warning; cycle-creating edits are allowed with a warning. **Dictionary internals fail open** (corrupt file, dangling link, cycle never fail a call). A **missing session id is an error**, never a fallback: the client returns `validation` for every tool, the daemon rejects tool RPCs without `client_session_id`, hooks without a stdin `session_id` exit 1, manual CLI needs `--session <id>` or `CLAUDE_CODE_SESSION_ID`.
+- **Audit** — `kg session audit` (PostToolUse, matcher `mcp__knowledge-graph__.*`, registered by `setup-hooks.sh`) appends one line (`ts, session_id, root_id, agent_id, agent_type, tool, ok, refs`; <4 KB, `refs` truncated) to `sessions/<root>.audit.jsonl`. Attribution lives here, not on chunks (session ids are meaningless on other machines).
+- **Tools/CLI** — `session_list`, `session_update` (client-side); `kg session list|show|set|repair|audit` (`set <id> key=` with an empty value, or `key=null`, deletes the field — the repair path for bad links; `repair [--dry-run]` rewrites every `parent_id`/`continues_id` to its resolved root, atomically, skipping cyclic records, and prints each change).
+
+### Stored links between beads (`bead_links`, links L2)
+
+A `Chunk` column on bead chunks only: `string[]` of `"<other ref>|<relation>|<by>|<at>|<note>"`, relations `fixes fixed_by related rejected`; the note may hold `|`. A pair lives on the bead whose ref sorts first (the relation flipped when stored on the other side), one element per other ref. Written only by the daemon method `issue_relate` (version raised, export queued; an agent's `by` = `agent:<session>` is a proposal that never replaces a person's element). Synced in the chunk sync file and merged **latest-wins per other ref** on import (`mergeBeadLinks`, `src/links/bead-links.ts`), never set-unioned; an import whose merge changed the list rewrites that sync file (`ImportResult.reexported_chunks`). Everything else about related beads (code, meaning) is derived at query time; nothing is stored for it.
 
 ### Graph Schema
 
@@ -290,7 +463,7 @@ Chunk→Chunk only (12 relation types, focused on domain/business relationships)
 
 Properties: `RELATES_TO` has `auto_created`. `DEPENDS_ON`, `CONTRADICTS` have `auto_created`. `SUPERSEDES` has `reason`. All others have `description` + `auto_created`.
 
-All 12 relations are available via `knowledge_link`. However, `suggested_relations` in metadata accepts only 11 — `supersedes` is excluded because it is system-managed (created automatically by `knowledge_evolve` when archiving old versions).
+All 12 relations are available via `knowledge_link`. However, `suggested_relations` in metadata accepts only 11 — `supersedes` is excluded because it is system-managed (created automatically by `knowledge_evolve` when archiving old versions; never for beads, which `knowledge_evolve` refuses).
 
 Relation mappings defined in `types.ts`: `RELATION_TABLE_MAP`.
 
@@ -415,7 +588,7 @@ Every query increments `access_count` for all returned chunks. This is tracked b
 
 ### Auto-Linking (Linker — `engine/linker.ts`)
 
-On store: creates `RELATES_TO` edges tagged `auto_created: 'true'` for chunks above similarity threshold. On evolve: deletes only auto-created edges, preserves manual links, re-runs auto-linking.
+On store: creates `RELATES_TO` edges tagged `auto_created: 'true'` for chunks above similarity threshold. A bead never gets an automatic edge to another bead (`autoLink` / `relinkChunk` `excludeBeads`, passed by `handleStore` for a bead and by the import's relink); the backward scan of `issue_create` returns other beads as `related_beads` (>= `links.meaning_floor`, top 5), hints only. On evolve: deletes only auto-created edges, preserves manual links, re-runs auto-linking.
 
 | Parameter | Value | Location |
 |---|---|---|
@@ -433,7 +606,7 @@ Before storing, the system checks for semantic duplicates:
 
 When a duplicate is detected (similarity >= 0.88), the store returns the existing chunk ID with `duplicate_of`, `similarity`, `existing_content`, `existing_summary`, and `action_hint` fields. No new chunk is created. The hint suggests using `knowledge_evolve` to merge new information into the existing chunk.
 
-## Tools (32 total)
+## Tools (47 total)
 
 ### Domain-Knowledge Tools
 
@@ -443,7 +616,7 @@ When a duplicate is detected (similarity >= 0.88), the store returns the existin
 | `knowledge_query` | Confidence-boosted semantic search with lifecycle filters |
 | `knowledge_list` | Browse with lifecycle/confidence/time filters, effective confidence |
 | `knowledge_link` | Create chunk→chunk relationships |
-| `knowledge_evolve` | Update content with confidence preservation |
+| `knowledge_evolve` | Update content with confidence preservation (refuses beads, i.e. chunks with an `issue_ref`: use `issue_update`) |
 | `knowledge_delete` | Delete chunk (lifecycle guard: validated/promoted/canonical require reason) |
 | `knowledge_validate` | Confirm or refute knowledge (drives lifecycle) |
 | `knowledge_promote` | Graduate knowledge to higher lifecycle status |
@@ -455,9 +628,27 @@ When a duplicate is detected (similarity >= 0.88), the store returns the existin
 
 | Tool | Purpose |
 |------|---------|
-| `life_store` | Store an operational learning (coding gotcha/pattern/workaround); requires a `life:*` tag |
+| `life_store` | Store an operational learning (coding gotcha/pattern/workaround); requires a `life:*` tag; links to the anchored bead (local edge, life chunks never sync) and returns `anchored_issue`. `issue_close` returns `anchor_cleared` and, for linked rule/fact/workflow chunks, a `next_step` with ready `knowledge_validate` calls |
 | `life_feedback` | Report success/failure after applying a learning (adjusts score) |
 | `life_draft_skill` | Draft a Claude skill from high-score learnings in a domain |
+
+### Session Dictionary Tools
+
+`session_list` / `session_update` are handled **client-side** in `client.ts` (machine-wide data in `~/.knowledge-graph/sessions/`, not the per-project daemon). They use the standard `wrapSuccess`/`wrapError` envelope. See [Session Dictionary](#session-dictionary).
+
+| Tool | Purpose |
+|------|---------|
+| `session_list` | List dictionary sessions (newest first) with computed `root_id`; `id` reads one; `include_archived`; returns `this_session`/`this_root` |
+| `session_update` | `{id, fields}` merge arbitrary fields (null deletes); cycle-creating links allowed with a `warning` |
+
+### Goal Tools
+
+`goal_set` records THIS session's anti-drift **north star** (see [Goal Subsystem](#goal-subsystem)). It is a validate-and-echo trigger; the authoritative per-session write is done by the `kg goal bind` PostToolUse hook.
+
+| Tool | Purpose |
+|------|---------|
+| `goal_set` | Set this session's goal (+ optional `done_criteria`/`non_goals`/`issue_ref`); stored as "set by agent, unverified"; ends when its bead closes or by `goal_clear`; root only. Latest call wins. |
+| `goal_clear` | End this session's goal with a reason (archived); root only; validate-and-echo, the `kg goal bind` hook archives |
 
 ### Decision & Session-State Tools
 
@@ -480,9 +671,20 @@ When a duplicate is detected (similarity >= 0.88), the store returns the existin
 | `state_evict_orphans` | DESTRUCTIVE: soft-evict the orphans state_prune surfaces |
 | `state_compact` | Fold old active-context events into a summary snapshot to keep the stream bounded |
 
+### Links Tools (L2)
+
+`issue_related` and `issue_relate` are handled in `client.ts` over the daemon RPC methods of the same names. Git (the code kind) runs in the MCP client, never under the daemon's RPC mutex.
+
+| Tool | Purpose |
+|------|---------|
+| `issue_related` | Read: beads related to a bead (`issue_ref`) or to files (`paths`): code (local git), meaning (embedding, >= `links.meaning_floor`), stored links; computed in the client from the daemon's stored and meaning kinds plus the local git code kind |
+| `issue_relate` | Propose a link between two beads (`fixes`, `fixed_by`, `related`, `rejected` with a note); `by` = `agent:<session>` set by the client; never confirmed, never hides a pair, cannot replace a person's link; a person confirms with `kg links confirm` |
+
+`issue_create` also returns `related_beads` (meaning hints, never linked) and a `next_step` sentence; `issue_show` returns `files` (W2: files of the commits whose `Refs:` trailer names the bead, with commit counts). `issue_relate` and `issue_related` are also daemon RPC methods.
+
 ### Attachment Tools
 
-`attachment_*` tools attach content-addressed **image evidence** to an existing chunk or issue. Bytes are copied into the KG (never a bare path), keyed by sha256, and git-synced. Linkage + caption live on the chunk (`attachment_refs`), not on the attachment row. See [Attachment Subsystem](#attachment-subsystem).
+`attachment_*` tools attach content-addressed **image evidence** to an existing chunk or issue. Bytes are copied into the KG (never a bare path), keyed by sha256, and git-synced. `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer through which a document reaches its bead (W2). Linkage + caption live on the chunk (`attachment_refs`), not on the attachment row. See [Attachment Subsystem](#attachment-subsystem).
 
 | Tool | Purpose |
 |------|---------|
@@ -520,7 +722,7 @@ Lifecycle transitions: hypothesis → validated → promoted → canonical (requ
 
 ### knowledge_list (enhanced)
 
-Returns `confidence`, `effective_confidence` (with temporal decay), `lifecycle`, `validation_count`, `access_count`, `last_validated_at`, `layer`. The `min_confidence` filter applies to **effective** (decayed) confidence, not raw stored value. Note: unlike `knowledge_query`, `knowledge_list` does NOT filter out refuted chunks by default.
+Returns `sync_id`, `issue_ref` (empty unless an issue), `confidence`, `effective_confidence` (with temporal decay), `lifecycle`, `validation_count`, `access_count`, `last_validated_at`, `layer`. The `min_confidence` filter applies to **effective** (decayed) confidence, not raw stored value. Note: unlike `knowledge_query`, `knowledge_list` does NOT filter out refuted chunks by default.
 
 ### knowledge_evolve (enhanced)
 
@@ -656,6 +858,10 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | `daemon.port_range_start` | 0 (auto) | Starting port for daemon (0 = OS auto-assign) |
 | `daemon.idle_timeout_ms` | 300000 (5 min) | Auto-shutdown when no clients connected |
 
+### Links settings (`links.*`)
+
+Read from the layered settings (`links` section, `src/pr/settings.ts`); defaults in `src/links/config.ts`: `ticket_pattern`, `ignore_paths`, `sweep_files` (50), `code_min_score` (3), `code_relative_floor` (0.5), `refs_only_since` (2026-12-10), `meaning_floor` (0.55), `git_timeout_ms` (2000). The git reader keeps a commit-size cache in `.knowledge-graph/cache/commit-sizes.json`.
+
 ## All System Constraints (Quick Reference)
 
 | Constraint | Value | Source |
@@ -696,9 +902,14 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | Hypothesis initial confidence | 0.3 | `config.ts` |
 | Daemon idle timeout | 300s (5 min) | `project.ts` default |
 | Daemon startup timeout | 15s | `daemon-manager.ts` |
-| MCP tools exposed | 41 | `client.ts` |
+| Deferred-import retry (R8) | 30 s (`DEFERRED_RETRY_MS`); Ollama probe 5 s (`OLLAMA_PROBE_TIMEOUT_MS`) | `sync/import.ts` |
+| MCP tools exposed | 47 | `client.ts` |
+| Goal size | no hard cap (only `goal` required/non-empty; keep short — re-injected at start, before edits and periodically) | `goal-store.ts` |
 | Chunk categories | 7 (`fact` `rule` `insight` `question` `workflow` `decision` `issue`) | `types.ts` |
-| Issue tools (kg beads) | 9 (`issue_create` `issue_update` `issue_close` `issue_list` `issue_ready` `issue_show` `issue_link` `issue_orphans` `issue_stale`) | `tools/issue.ts` |
+| Issue tools (kg beads) | 9 (`issue_create` `issue_update` `issue_close` `issue_list` `issue_ready` `issue_show` `issue_link` `issue_orphans` `issue_stale`); `issue_create` takes `source`; `issue_show` / `issue_list` return `approval` (`{by, at, content_sha256, valid}` or null), `issue_show` also `source`; `issue_approve` is a daemon RPC method only (not an MCP tool, so the count is unaffected), written by `kg pr approve`; an approval does not raise `version` | `tools/issue.ts` |
+| Max issue description | 20,000 chars (`ISSUE_DESCRIPTION_MAX`, `issue_create` and `issue_update`) | `client.ts` |
+| `MAX_EMBED_CHARS` | 5,000: only the first 5,000 characters of a text are embedded | `engine/embedder.ts` |
+| `issue_approval` chunk column | JSON `{by, at, content_sha256}`, `''` when none; synced in the chunk sync file, imported by the metadata-only path; valid only while the hash equals the content's | `types.ts`, `storage/*`, `sync/*` |
 | Session-state artifact types | 4 (`active_context` `task` `event` `plan`) | `types.ts` |
 | Task statuses | 5 (pending/in_progress/blocked/done/deferred) | `client.ts` zod |
 | State compaction keep-recent | 50 events/session | `daemon.ts` |
@@ -763,6 +974,58 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `src/tools/promote.ts` | Promote handler — lifecycle graduation |
 | `src/tools/link.ts` | Link handler — create chunk→chunk edges |
 | `src/tools/delete.ts` | Delete handler — remove chunk + all edges |
+| `src/sync/self-writes.ts` | Self-write ledger (mtimes of sync files this daemon wrote) so the import gate ignores its own exports |
+| `src/sync/sync-base.ts` | Per-database base map `<dbPath>.synced.json` (projection hashes, bead `blocked_by`), `decide`, `diffFields`, `chunkFromSyncFile`, `loadSyncBase` |
+| `src/sync/status.ts` | `sync/.status.json` (`git_conflict`, `export_refused`, `export_failed`, `import_deferred`, `import_failed`; atomic write, deleted when clear), `deferredIds`, `formatStatusLines` (`kg sync status`), doctor's tracked-manifest line |
+| `scripts/sync-visible-test.ts` | Team readiness 3 parts A, B, D: status helpers, exporter failure map + shutdown record + deferred hold, hook "KG sync problem" lines and `kg sync status` (source, temp KuzuDB) |
+| `scripts/sync-defer-test.ts` | Team readiness 3 R8: deferral per chunk, `retryDeferred`, `DeferredRetry` + Ollama probe, `import_failed` (parts A-D, P; source, fake embedders) |
+| `scripts/team-sync-visible-test.ts` | Team readiness 3 two-machine cases T-8 (failed export) and T-9 (no Ollama on B); same fixture as `team-sync-test.ts` |
+| `scripts/sync-visible-daemon-test.ts` | Team readiness 3 daemon end to end: forced export failure shown by hook and CLI, shutdown record, re-queue at start (temp daemon + fake Ollama; needs `npm run build`) |
+| `src/sync/kg-format.ts` | `kg_format` in `config.json` vs `KG_FORMAT`: read, raise, refusal text, write guard, `kg init` refusal |
+| `scripts/issue-ghost-test.ts` | Ghost-issue fix: evolve refuses beads (a no-ref issue-category chunk still evolves), `issue_update` title/description edit in place + sync file, read side ignores empty `issue_ref`, cleanup script dry run/apply (Part B needs `npm run build` + Ollama) |
+| `scripts/cleanup-ghost-issues.ts` | One-off: lists (default / `--dry-run`) or deletes (`--apply`) archive ghosts through the daemon's `knowledge_delete` RPC so their sync files go too |
+| `scripts/sync-dataloss-test.ts` | Sync data-loss regressions: unparseable file never deletes, shutdown ordering, pre-export import, evolve archive export |
+| `scripts/sync-gate-test.ts` | Import gate vs own exports / pulled add-modify-delete; sync file without sync_id imports once |
+| `scripts/sync-rules-test.ts` | Team readiness 2 parts A-D: stable stringify, canonical file, `mergeBlockedBy`, base map and `decide`, write helper (R4/R5/R6/R9), import rules R0-R3, delete conflicts, `resolveConflict` |
+| `scripts/sync-base-test.ts` | Team readiness 2 parts A, B, C, E: `sync_extra` column and `dbPath`, status file and `kg_format`, auto-exporter rules, `kg init` / doctor / `kg sync` output |
+| `scripts/sync-daemon-test.ts` | Team readiness 2 daemon wiring: import before every mutating call, format raise, write guard, `sync_resolve` (temp daemon, needs `npm run build`) |
+| `scripts/team-sync-test.ts` | Team readiness 2 two-machine test T-0..T-7, T-10..T-13 on a bare git remote; fixture `scripts/fixtures/team-sync.ts` |
+| `scripts/init-gitignore-test.ts` | `kg init` .gitignore entries: project at a repo root, in a subfolder of a repo, under a submodule (`.git` file); idempotent. Pure (temp folders + `git`), `npx tsx scripts/init-gitignore-test.ts` |
+| `scripts/project-root-test.ts` | One project rule: `discoverProject` walk-up and `.git` stop, `kg init` nested check, `kg_find_dir` (kg-lib.sh) parity with the built `discoverProject`, CLI from a subfolder (Part B/C need `npm run build`) |
+| `src/pr/cli.ts` | `kg pr` / `kg settings` argument parsing and dispatch; the only `src/pr` file that prints |
+| `src/pr/config.ts`, `src/pr/settings.ts`, `src/pr/setup.ts` | Setting defaults and key policies; layered settings with F1-F4 (F4: a `ccs` launcher for the codex or gemini family); `kg pr setup` (settings, ignore line, skill copy), `setup --check` (also launchers and runners), `kg pr remove [--purge]` |
+| `src/pr/diff-hash.ts`, `src/pr/modules.ts`, `src/pr/bead.ts` | Canonical JSON, diff hash and dirty check; architecture-module map and the one glob matcher; bead read (daemon when healthy, else sync folder) with its approval, approve through the daemon, wait for the sync file |
+| `src/pr/templates.ts`, `src/pr/roles-parse.ts`, `src/pr/render.ts` | Template set loader, checks T1-T5, T7 (prompt slots used = declared), T8, K1 lookup, roles hash; text-to-items parser; skeleton and row rendering |
+| `src/pr/packet-store.ts`, `src/pr/evidence.ts` | Packet folder under `state/pr/<id>/`, lookup, `openPacket` (K2) and the parsed model; run ledger, manual checks, claims, row statuses, `evidence sync` |
+| `src/pr/lint.ts`, `src/pr/status.ts` | The deterministic linter (K2, P, I, C, B (B2 approved, B5 `Refs:` trailers), G, X, E rules, T6), `kg pr epic check`, `kg pr status` (prime block, approve line) |
+| `src/pr/gate.ts` | The local completeness gate `kg pr gate`: S0, S1, V1-V3, the packet hash, the hook decision S2/S3 and the bypass |
+| `src/pr/gate-hook.ts`, `src/pr/hook-commands.ts` | Neutral shell-command splitter (segments, env words, heredocs); the PR trigger words: recognise a change being opened, made ready or pushed |
+| `src/pr/stamp.ts` | `kg pr stamp`: provenance of a slot's file, "edited since stamped" (P4); also the provenance of a validation |
+| `src/tools/step-ref.ts`, `src/tools/issue-steps.ts` | Step beads (decision 6c0e065f): pure ref form `<epic>/<packet>/<T-id>`, tags `pr-step` / `pr-step-dropped`, placeholder embedding (SHA-256 chain, no model call) and sync plan; the daemon method `issue_steps_sync` (daemon `/rpc` only, never an MCP tool, so "MCP tools exposed" stays 47). `issue_list` / `issue_ready` hide steps unless `include_steps`, `issue_show` lists them (`steps`), `issue_close` closes leftovers (`closed_steps`), meaning hints skip them, the import gives a step its placeholder vector and never relinks it |
+| `src/pr/steps.ts` | `kg pr todo sync` / `kg pr abandon`: TODO.md to step specs, the call to `issue_steps_sync` (never starts a daemon), packet abandon |
+| `src/pr/runner.ts`, `src/pr/verdict.ts`, `src/pr/validate.ts` | The runner seam (built-in `claude` runner, per-machine launcher, the only place that starts a process from runner settings), the Validation parser and status tightening, `kg pr validate` (prompt assembly, retry, timeout, `VALIDATION.md` + `verdict.json`) |
+| `scripts/fixtures/fake-runner.mjs`, `scripts/fixtures/validation-answer.ts` | A fake runner program (answers from `FAKE_RUNNER_ANSWERS`) and a well-formed Validation answer for the runner / validate tests |
+| `src/pr/export.ts` | `kg pr export`: the hand-over folder, one file per slot, the Epic file with its footer; the W4 hand-over row (`state_set_context`) |
+| `src/pr/handover.ts` | A hand-over folder judged as a packet (sub-project 6): the Epic-file reader (`parseEpicFile`), `openHandover`, `runLintDir`; with `gate.ts` `runGateDir` behind `kg pr gate --packet-dir`. Tests: `npx tsx scripts/pr-handover-test.ts` (Part D needs `npm run build`) |
+| `docs/pr-ci-gate.md` | The CI job for `kg pr gate --packet-dir`: a host-neutral script and GitLab / GitHub examples; documentation only (D12) |
+| `src/pr/epic-goal.ts` | W3: the session goal written from an approved Epic (roles acceptance_criteria and out_of_scope), root only, origin epic |
+| `scripts/goal-epic-test.ts` | W3: decideEpicGoal, epicGoalInput / applyEpicGoal, kg pr new and kg prime, runApprove (temp daemon) |
+| `src/pr/feedback.ts` | `kg pr feedback`: findings keyed by a hash of their text, the copy in validations/, ready life_store calls (W4) |
+| `skills/kg-pr-flow/SKILL.md` | The generator skill (PR sub-project 5): the packet steps and the KG call behind each; copied into a project by kg pr setup |
+| `scripts/pr-feedback-test.ts` | kg pr feedback: findings, copy, marks, JSON, CLI, the learning loop through a temp daemon |
+| `scripts/pr-skill-test.ts` | --grounding, the skill's shape and the names it uses, the skill copy of kg pr setup |
+| `assets/pr/templates/` | The shipped template set (data, copied into `dist/` by the build) |
+| `scripts/fixtures/pr-git.ts`, `scripts/fixtures/pr-fixture.ts`, `scripts/fixtures/pr-daemon.ts` | Scratch git repos; a project that adopted the PR flow and a lint-clean packet (`makeGoodPacket`); a temp daemon for `kg pr approve` |
+| `scripts/issue-approval-test.ts` | Approval column, sync file, `issue_create` source, the 20,000 cap, `MAX_EMBED_CHARS`, `issue_approve` (temp KuzuDB, fake embedder) |
+| `scripts/pr-*-test.ts` | One test per PR-flow area: cli, diff-hash, settings, bead, modules, templates, parse, no-literal (principle PR5), packet, evidence, lint (one mutation per rule), change-table (spec 6.8), gate, hook, stamp, export, setup, prime |
+| `src/tools/chunk-id.ts` | Chunk-id prefix resolution (unique ≥8-hex-char prefix → full id) applied to every chunk-id RPC param |
+| `src/activity-log.ts` | `.knowledge-graph/activity.log` append + size-based rotation (5 MB, `KG_ACTIVITY_LOG_MAX_BYTES`, keeps one `.1`) |
+| `scripts/chunk-id-test.ts` | Prefix-resolution tests: storage + resolver (temp KuzuDB), daemon RPC end-to-end |
+| `scripts/activity-log-test.ts` | activity.log rotation + hook `turn_stop` event tests |
+| `src/session-store.ts` | Machine-wide session dictionary (`~/.knowledge-graph/sessions/<id>.json`): read/write/fill-empty/resolveRoot/audit/teammate+continuation detection — shared by client, CLI, hooks |
+| `scripts/session-test.ts` | Session dictionary tests: Part A pure store, Part B built-CLI (set/list/show, audit hook, prime clear chaining) |
+| `src/goal-store.ts` | Per-session goal file store (read/write/archive/list/format; origin, issue_ref, source/mismatch/goal_set lines, bead status from sync/chunks, re-check throttle, `decideEpicGoal`, the replaced reason) — shared by handler, hooks, injectors |
+| `src/tools/goal.ts` | `goal_set` / `goal_clear` handlers — validate-and-echo (the `kg goal bind` hook writes or archives) |
 | `src/tools/decision.ts` | Decision-record handler — durable `decision` chunk, dedup bypassed |
 | `src/tools/state-context.ts` | `state_set_context` / `state_get_context` handlers |
 | `src/tools/state-plan.ts` | `state_save_plan` / `state_get_plan` handlers (immutable versioned clones) |
@@ -781,7 +1044,32 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `scripts/daemon-integration-test.ts` | Verifies daemon startup, health/connect/disconnect/shutdown against built `dist/` |
 | `scripts/build-artifact-test.ts` | Verifies `dist/` contains expected compiled outputs and copied assets |
 | `scripts/envelope-test.ts` | Verifies `classifyError`/`wrapSuccess`/`wrapError` map real handler messages to the right code+retryable (pure, no daemon) |
-| `scripts/setup-hooks.sh` | Installs KG enforcement hooks into `.claude/hooks/` |
+| `scripts/goal-test.ts` | Verifies the per-session goal store + CLI goal hooks/injectors (bind, set/clear, on-close, on-anchor, pre-edit, context, prime); Part A pure, Part B/W against dist/ (no daemon), Part C temp daemon + fake Ollama |
+| `scripts/workflow-hooks-test.ts` | W1 hook generator test: nudges reach the model, subagent nudge, Stop guard, consult marker, registrations, removal, doctor (bash + jq, temp project; needs `npm run build`) |
+| `scripts/fake-ollama.ts` | Deterministic fake Ollama (`/api/tags`, `/api/embed`) for tests that start a temp daemon |
+| `src/links/format.ts` | Output shapes of KG links; L1 holds the `kg prime` `Refs:` line (`refsPrimeLine`); L2 adds the text block of `kg links` and the prime `Files of` / `Full list` lines |
+| `src/links/bead-links.ts` | `bead_links` element model: parse/format, latest-wins merge, both-sides view, footer line, sync-folder bead read |
+| `src/links/config.ts` | `links.*` settings and their defaults |
+| `src/links/git-history.ts` | The only git reader of links: `runGit`, commits naming a bead, blame, file history, commit-size cache |
+| `src/links/related.ts` | The code kind, the assembled lookup (`computeRelated`), a bead's files (`beadFiles`, W2) |
+| `src/links/cli.ts` | `kg links` and `kg links confirm` (the only file under `src/links` that prints) |
+| `scripts/links-anchor-test.ts` | Links L1: anchor edge is manual/synced/relink-proof, backfill dry-run selection + guards (source, temp KuzuDB, no Ollama) |
+| `scripts/links-format-test.ts` | Links L1: prime `Refs:` line; Part A pure, Part B temp daemon + `kg prime` (needs `npm run build`); L2: the text block |
+| `scripts/links-git-test.ts` | Links L2: the git reader and the code kind on scratch repositories |
+| `scripts/links-sync-test.ts` | Links L2: `bead_links` column, element model, sync merge and re-export, `issue_relate`, the issue_related base |
+| `scripts/links-related-test.ts` | Links L2: no bead-to-bead auto edge; the assembled lookup |
+| `scripts/links-cli-test.ts` | Links L2: `kg links`, `kg links confirm`, MCP `issue_related` / `issue_relate` (Part B needs `npm run build`) |
+| `scripts/bead-files-test.ts` | W2: `issue_show.files`, prime `Files of`, `attachment_add` refusal (Part B needs `npm run build`) |
+| `scripts/backfill-bead-edges.ts` | One-time backfill of lost anchor edges: dry run on a COPY of a database by default; `--apply` is owner only |
+| `scripts/setup-hooks.sh` | Installs KG enforcement hooks into `.claude/hooks/` (also generates `kg-run.sh`); the TypeScript installer runs it in a temp folder and writes the shared registrations itself, `kg setup-hooks --local` runs it in place |
+| `src/artifacts.ts` | The installer (TR4): artifact list reader, content versions, ok/stale/modified/missing states, hook generation, shared-settings merge, `installed.json`, legacy cleanup, `installArtifacts`, `inspectProject` |
+| `artifacts.json` | The shipped artifact list (rule, 8 skills with their `previous` hashes, hooks), read from the package root of the running build |
+| `rules/knowledge-graph.md` | The protocol rule "kg protocol v1": which KG call at which moment, which skill to load when; installed to `.claude/rules/` |
+| `scripts/artifacts-test.ts` | Installer tests: Part A pure helpers, Part B install, states, legacy cleanup, format refusal (source, temp folders, bash + jq) |
+| `scripts/team-onboarding-test.ts` | TR4 end to end: kg init / setup-hooks / setup-skills / doctor, a clone with no `kg` on PATH, `ARTIFACTS_HASH` (parts H, A, F, C, E1, B, E2; needs `npm run build`) |
+| `scripts/install-test.ts` | TR5 Part D: `install.sh` end to end (no jq, `curl \| bash` from a `file://` URL in a KG project, the local form, the update path, D4 hardening: rsync, normalised KG_HOME, foreign kg kept, failed-upgrade build, changed KG_REPO_URL); temp HOME/KG_HOME/KG_BIN_DIR, hermetic PATH, fake claude/brew/npm, four real builds in temp folders (minutes) |
+| `scripts/serve-noproject-test.ts` | TR5 Part G: `kg serve` with no project (one instructions line, zero tools, exit 0 on stdin end, `CLAUDE_PROJECT_DIR` start folder) and `kg setup`'s `claude mcp add` line (needs `npm run build`) |
+| `scripts/protocol-test.ts` | W0: the rule and `artifacts.json` (R), the 8 skills (S), the reader and `previous` (L), `kg prime` with and without the rule (P; needs `npm run build`) |
 | `scripts/remove-hooks.sh` | Removes KG enforcement hooks from `.claude/hooks/` |
 | `docs/architecture.md` | 4-layer architecture overview, data flows, config, limitations |
 | `docs/mcp-server.md` | Layer 1: CLI, transport, startup, shutdown lifecycle |

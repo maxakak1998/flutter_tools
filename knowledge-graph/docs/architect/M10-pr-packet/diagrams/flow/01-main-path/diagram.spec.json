@@ -1,0 +1,108 @@
+{
+ "title": "M10 PR packet: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "initial",
+   "kind": "initial"
+  },
+  {
+   "id": "start",
+   "kind": "accept",
+   "label": "Agent starts a packet"
+  },
+  {
+   "id": "new",
+   "kind": "action",
+   "label": "Create the packet folder"
+  },
+  {
+   "id": "m",
+   "kind": "merge"
+  },
+  {
+   "id": "write",
+   "kind": "action",
+   "label": "Write output and todo files"
+  },
+  {
+   "id": "run",
+   "kind": "action",
+   "label": "Run tests, capture evidence"
+  },
+  {
+   "id": "sync",
+   "kind": "action",
+   "label": "Sync evidence rows"
+  },
+  {
+   "id": "lint",
+   "kind": "action",
+   "label": "Lint the packet"
+  },
+  {
+   "id": "ok",
+   "kind": "decision",
+   "label": "Packet complete?"
+  },
+  {
+   "id": "rep",
+   "kind": "send",
+   "label": "Send the lint report",
+   "module": "M10"
+  },
+  {
+   "id": "final",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "initial",
+   "to": "start"
+  },
+  {
+   "from": "start",
+   "to": "new"
+  },
+  {
+   "from": "new",
+   "to": "m"
+  },
+  {
+   "from": "write",
+   "to": "run"
+  },
+  {
+   "from": "run",
+   "to": "sync"
+  },
+  {
+   "from": "sync",
+   "to": "lint"
+  },
+  {
+   "from": "lint",
+   "to": "ok"
+  },
+  {
+   "from": "ok",
+   "to": "rep",
+   "guard": "complete"
+  },
+  {
+   "from": "rep",
+   "to": "final"
+  },
+  {
+   "from": "m",
+   "to": "write"
+  },
+  {
+   "from": "ok",
+   "to": "m",
+   "guard": "gaps found"
+  }
+ ]
+}

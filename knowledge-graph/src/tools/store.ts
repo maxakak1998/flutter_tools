@@ -351,6 +351,7 @@ export async function handleStore(
     metadata.suggested_relations,
     undefined,
     normalizedDomain,
+    !!issueFields?.issue_ref, // links 4.3: no automatic bead-to-bead edge
   );
   onStep?.('auto_link_done', `Found ${autoLinks.length} auto-links`, { links: autoLinks });
 

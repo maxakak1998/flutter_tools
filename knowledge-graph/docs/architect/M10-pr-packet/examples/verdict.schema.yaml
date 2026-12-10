@@ -1,0 +1,9 @@
+# The local validation's record (spec 7.7).
+verdict:
+  status: {type: "string", key: true, description: "pass, fail, needs_review or error; tightened from the model's, never looser"}
+  model_status: {type: "string", description: "the status line of the answer"}
+  diff_hash: {type: "string", description: "stale when it differs from the current diff hash (V2)"}
+  packet_hash: {type: "string"}
+  runner: {type: "string"}
+  launcher: {type: "string", description: "the program's base name only"}
+  overrides: {type: "list<object>", description: "runner, step or launcher values not from the shared file, with their layer"}

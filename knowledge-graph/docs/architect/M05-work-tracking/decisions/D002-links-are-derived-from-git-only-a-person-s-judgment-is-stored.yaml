@@ -1,0 +1,15 @@
+id: D002
+title: "Links are derived from git; only a person's judgment is stored"
+status: DECIDED
+date: "2026-12-09"
+decided_by: "owner (links design, approved 2026-12-09; D12, D20)"
+global_ref: null
+context: "A hotfix bead must show the earlier feature bead it fixes (D20), without the KG calling a git host (D12) and without storing a footprint that rots."
+options:
+  - {id: A, summary: "Store each bead's files, commits and change address", pros: ["fast reads"], cons: ["rots when a branch is abandoned or squashed", "a code index in a domain-knowledge graph"]}
+  - {id: B, summary: "Derive code links from local git at query time (blame, then rarity-weighted file history; commits found by their Refs: trailer); store only bead_links, a person's confirmed or rejected link", pros: ["nothing to rot", "every result shows its evidence"], cons: ["costs 1-2 s of git per lookup", "needs the Refs: habit (prime line, rule B5)"]}
+chosen: B
+consequences: ["bead_links is synced and merged latest-wins on import", "issue_relate over MCP only proposes; kg links confirm at a terminal confirms", "git runs in the CLI or the MCP client, never under the daemon's RPC mutex"]
+evidence: ["scripts/links-git-test.ts", "scripts/links-sync-test.ts", "scripts/links-related-test.ts", "scripts/links-cli-test.ts"]
+supersedes: null
+superseded_by: null

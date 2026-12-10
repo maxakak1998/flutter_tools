@@ -5,14 +5,33 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { randomUUID } from 'crypto';
 import { makeRpcRequest } from './rpc.js';
-import { log } from './types.js';
+import { log, DAEMON_SHUTTING_DOWN_MESSAGE, DAEMON_STARTUP_TIMEOUT_MESSAGE } from './types.js';
 import { getRuntimeVersion } from './version.js';
 import { ensureDaemon } from './daemon-manager.js';
 import type { ProjectInfo } from './project.js';
 import type { KnowledgeConfig } from './config.js';
+import {
+  fillSession,
+  updateSession,
+  listSessions,
+  readSession,
+  resolveRoot,
+  touchLastSeen,
+  detectTeammate,
+  readProcessArgv,
+  MISSING_SESSION_ID_MESSAGE,
+} from './session-store.js';
+import { readFileSync, existsSync } from 'fs';
+import { join } from 'path';
+import { computeRelated, beadFiles, type RelatedBase } from './links/related.js';
+import { linksSettings } from './links/config.js';
+
+/** A bead's description cap (PR spec 8.3): an Epic of any realistic length; a guard against a pasted document. */
+export const ISSUE_DESCRIPTION_MAX = 20000;
+export const issueDescriptionSchema = z.string().max(ISSUE_DESCRIPTION_MAX);
 
 // ============================================================
 // RPC call to daemon
@@ -45,8 +64,25 @@ export async function rpcCall(daemonUrl: string, method: string, params: unknown
     throw new DaemonUnreachableError(e);
   }
   const json = await res.json() as { result?: unknown; error?: { message: string } };
-  if (json.error) throw new Error(json.error.message);
+  if (json.error) {
+    // A daemon that is exiting answers with a well-formed JSON-RPC error, but the
+    // failure is about the daemon process, not the call: revive + retry like a
+    // dead socket. "Storage is closing" covers an older daemon without the fast
+    // shutdown refusal.
+    if (isDaemonGoneMessage(json.error.message)) throw new DaemonUnreachableError(new Error(json.error.message));
+    throw new Error(json.error.message);
+  }
   return json.result;
+}
+
+const DAEMON_GONE_RE = new RegExp(
+  `${DAEMON_SHUTTING_DOWN_MESSAGE}|${DAEMON_STARTUP_TIMEOUT_MESSAGE}|storage is closing`,
+  'i',
+);
+
+/** True for messages that mean "the daemon process is (going) away", not a caller error. */
+export function isDaemonGoneMessage(message: string): boolean {
+  return DAEMON_GONE_RE.test(message);
 }
 
 /**
@@ -63,7 +99,13 @@ export async function callWithRevive(
     return await call();
   } catch (e) {
     if (!(e instanceof DaemonUnreachableError)) throw e;
-    await revive();
+    try {
+      await revive();
+    } catch (reviveErr) {
+      // A failed revive (e.g. "Daemon startup timed out") is still a transport
+      // failure — keep it daemon_unreachable/retryable instead of `internal`.
+      throw reviveErr instanceof DaemonUnreachableError ? reviveErr : new DaemonUnreachableError(reviveErr);
+    }
     return call();
   }
 }
@@ -145,14 +187,19 @@ export function classifyError(e: unknown): EnvelopeError {
 
 function classifyCode(e: unknown, message: string): ErrorCode {
   if (e instanceof DaemonUnreachableError) return 'daemon_unreachable';
+  // Backstop for the same failures arriving as plain errors (startup timeout thrown
+  // by ensureDaemon, a shutting-down daemon's JSON-RPC error).
+  if (isDaemonGoneMessage(message)) return 'daemon_unreachable';
   if (/version conflict/i.test(message)) return 'version_conflict';
+  // Strict session identity (client: env missing; daemon: RPC without client_session_id).
+  if (/no claude code session id|client_session_id is required/i.test(message)) return 'validation';
   if (/ollama|embed|ollama pull|model .* not found/i.test(message)) return 'ollama_failed';
   // Attachment source errors are caller-fixable (bad path / oversize file), not
   // missing graph targets — classify validation even though "invalid source:
   // <path> (not found)" carries the "not found" substring the next branch claims.
   if (/invalid source|too large|exceeds/i.test(message)) return 'validation';
   if (/not found|does not exist/i.test(message)) return 'not_found';
-  if (/invalid|must be|require|needs?|not enough|already|too_big|too large|exceeds|cannot (promote|delete|link|record)|without a reason|not an operational|across layers/i.test(message)) return 'validation';
+  if (/invalid|must be|require|needs?|not enough|already|too_big|too large|exceeds|ambiguous|cannot (promote|delete|link|record)|without a reason|not an operational|across layers/i.test(message)) return 'validation';
   return 'internal';
 }
 
@@ -164,6 +211,24 @@ export function wrapSuccess(data: unknown): { ok: true; data: unknown } {
 /** Wrap a thrown error into the failure envelope. */
 export function wrapError(e: unknown): { ok: false; error: EnvelopeError } {
   return { ok: false, error: classifyError(e) };
+}
+
+/** Links L2 (spec 7.3, 8): RPC params of issue_relate over MCP. `by` is always agent:<this session>, never the caller's. */
+export function issueRelateRpcParams(
+  p: { issue_ref: string; other_ref: string; relation: string; note?: string },
+  sessionId: string,
+  rootSessionId: string,
+): Record<string, unknown> {
+  return {
+    issue_ref: p.issue_ref, other_ref: p.other_ref, relation: p.relation, note: p.note ?? '',
+    by: `agent:${sessionId}`, session_id: rootSessionId, client_session_id: sessionId,
+  };
+}
+
+/** Workflow-tools 6.2 (W2): issue_show's answer plus the bead's files from local git (never in the daemon). */
+export function withBeadFiles(base: Record<string, unknown>, projectRoot: string, ref: string): Record<string, unknown> {
+  const f = beadFiles(projectRoot, ref, linksSettings(projectRoot));
+  return { ...base, files: f.files, ...(f.missing.length ? { missing: f.missing } : {}) };
 }
 
 // ============================================================
@@ -189,12 +254,23 @@ const storeRelationSchema = z.object({
   relation: suggestedRelationEnum,
 });
 
+// Hard limits are spelled out in .describe() because zod rejects the call before the
+// daemon ever sees it — the description is the only hint a caller gets up front.
+const SUMMARY_DESCRIBE = 'REQUIRED. One sentence, 1-200 characters (hard limit: >200 is rejected).';
+const KEYWORDS_DESCRIBE = 'REQUIRED. 1-15 search terms, each at least 2 characters.';
+const DOMAIN_DESCRIBE = 'REQUIRED. Topic area, max 50 characters (normalized to kebab-case). Reuse an existing domain from knowledge_list.';
+const CATEGORY_DESCRIBE = 'REQUIRED. Exactly one of: fact | rule | insight | question | workflow | decision | issue.';
+const IMPORTANCE_DESCRIBE = 'REQUIRED. Exactly one of: critical | high | medium | low.';
+// Chunk ids: the daemon resolves a unique prefix (>= 8 hex chars, e.g. the 8-char
+// short id shown in listings) to the full id; an ambiguous prefix is a validation error.
+const CHUNK_ID_DESCRIBE = 'Chunk id: the full UUID, or a unique prefix of at least 8 hex characters.';
+
 const metadataSchema = z.object({
-  summary: z.string().min(1).max(200),
-  keywords: z.array(z.string().min(2)).min(1).max(15),
-  domain: z.string().max(50),
-  category: categoryEnum,
-  importance: importanceEnum,
+  summary: z.string().min(1).max(200).describe(SUMMARY_DESCRIBE),
+  keywords: z.array(z.string().min(2)).min(1).max(15).describe(KEYWORDS_DESCRIBE),
+  domain: z.string().max(50).describe(DOMAIN_DESCRIBE),
+  category: categoryEnum.describe(CATEGORY_DESCRIBE),
+  importance: importanceEnum.describe(IMPORTANCE_DESCRIBE),
   layer: z.string().optional(),
   entities: z.array(entitySchema).max(4).optional(),
   relations: z.array(storeRelationSchema).max(4).optional(),
@@ -205,6 +281,31 @@ const metadataSchema = z.object({
   tags: z.array(z.string()).optional(),
   source: z.string().optional(),
 });
+
+
+/**
+ * Current git branch of `dir` by reading .git/HEAD (no subprocess; handles worktrees
+ * where `.git` is a `gitdir:` pointer file). '' on any problem — detection is best-effort.
+ */
+function currentGitBranch(dir: string): string {
+  try {
+    let gitPath = join(dir, '.git');
+    if (!existsSync(gitPath)) return '';
+    const head = (p: string) => readFileSync(join(p, 'HEAD'), 'utf-8').trim();
+    let raw: string;
+    try {
+      raw = head(gitPath);
+    } catch {
+      const ptr = /^gitdir:\s*(.+)$/m.exec(readFileSync(gitPath, 'utf-8'));
+      if (!ptr) return '';
+      raw = head(ptr[1].trim());
+    }
+    const m = /^ref:\s*refs\/heads\/(.+)$/.exec(raw);
+    return m ? m[1] : '';
+  } catch {
+    return '';
+  }
+}
 
 // ============================================================
 // Client main
@@ -220,9 +321,49 @@ export async function clientMain(
   // respawned daemon (new port) without restarting the client.
   let daemonUrl = initialDaemonUrl;
 
-  // Mint a stable per-process session id. A client restart = new session id
-  // (documented tradeoff — session identity is per-process, not persisted).
-  const sessionId = randomUUID();
+  // Session identity = the Claude Code session id (env, verified present in MCP
+  // processes), so the machine-wide dictionary and hooks agree on the same id.
+  // STRICT: there is no fallback id. If the env var is missing the server still
+  // starts (so the failure is visible per call instead of a dead MCP) but EVERY
+  // tool call returns a `validation` error. In-process subagents share this
+  // process, so they share this id; pane teammates link to their lead via the
+  // dictionary (`parent_id`).
+  const sessionId = (process.env.CLAUDE_CODE_SESSION_ID || '').trim();
+  if (!sessionId) {
+    log('ERROR: ' + MISSING_SESSION_ID_MESSAGE + ' — all tool calls will fail until the MCP is restarted with it set');
+  }
+  const requireSession = (): void => {
+    if (!sessionId) throw new Error(MISSING_SESSION_ID_MESSAGE);
+  };
+
+  // Register this session in the dictionary (fill-empty-only, fail-open). Detection
+  // never overwrites a value already present, so manual `kg session set` edits stick.
+  if (sessionId) try {
+    // Teammate iff our parent Claude process was launched with --agent-id <name>@<team>.
+    const mate = detectTeammate(readProcessArgv(process.ppid));
+    const lead = mate?.lead ?? '';
+    fillSession(sessionId, {
+      started_at: new Date().toISOString(),
+      status: 'active',
+      project_dir: project.projectDir, // the folder that holds .knowledge-graph/, wherever the session started
+      branch: currentGitBranch(project.projectDir),
+      parent_id: lead && lead !== sessionId ? lead : '',
+      agent_id: mate?.agent_id ?? '',
+    });
+  } catch (e) {
+    log('session-dictionary: register failed (non-fatal):', e);
+  }
+
+  // Root (parent) session this process's calls are attributed to. Re-resolved per
+  // call so a `kg session set` re-parent takes effect without a restart. Fail-open.
+  function currentRoot(): string {
+    try {
+      touchLastSeen(sessionId);
+      return resolveRoot(sessionId);
+    } catch {
+      return sessionId;
+    }
+  }
 
   // Register (or re-register) this session with the daemon. Called at startup and
   // again after every revive — without re-connecting, the freshly respawned daemon
@@ -231,7 +372,8 @@ export async function clientMain(
     await fetch(`${daemonUrl}/rpc/connect`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId }),
+      // pid lets the daemon reap this session if we die without /rpc/disconnect.
+      body: JSON.stringify({ session_id: sessionId, pid: process.pid }),
     }).catch(() => {});
   }
 
@@ -263,14 +405,19 @@ export async function clientMain(
   ) {
     server.tool(name, description, schema, async (params) => {
       try {
+        requireSession(); // strict: no session id => validation error, never a silent fallback
         // Thread session identity into every RPC as an extra field the daemon
         // can read. Does not alter the existing tool param shape. A caller-supplied
         // session_id wins (e.g. state_get_context/state_get_plan reading another
         // session, or '' to span all project sessions); otherwise use the minted id.
+        // The minted/env id is resolved to its ROOT session so subagents,
+        // teammates and /clear chains all write under one id. `client_session_id`
+        // keeps the real process id for daemon liveness tracking.
         const callerSessionId = (params as { session_id?: string }).session_id;
         const result = await callRpc(methodName, {
           ...params,
-          session_id: callerSessionId ?? sessionId,
+          session_id: callerSessionId ?? currentRoot(),
+          client_session_id: sessionId,
         });
         // Success envelope: { ok:true, data }. See "Unified response envelope".
         return { content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(result), null, 2) }] };
@@ -281,6 +428,24 @@ export async function clientMain(
           content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }],
           isError: true,
         };
+      }
+    });
+  }
+
+  // Tools answered in this process from daemon data plus local git (links 7.3: git never runs under the
+  // daemon's RPC mutex). Same envelope as proxyTool.
+  function clientTool(
+    name: string,
+    description: string,
+    schema: Record<string, z.ZodTypeAny>,
+    handler: (params: any) => Promise<unknown>,
+  ) {
+    server.tool(name, description, schema, async (params) => {
+      try {
+        requireSession();
+        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(await handler(params)), null, 2) }] };
+      } catch (e) {
+        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }], isError: true };
       }
     });
   }
@@ -312,7 +477,10 @@ export async function clientMain(
   proxyTool(
     'knowledge_store',
     'Store a business logic insight as a knowledge chunk. Content should be natural language describing domain rules, business constraints, workflow rationale, or cross-feature relationships — NOT code patterns, class names, or technical implementation details. Ask the user to confirm uncertain inferences before storing. ENTITY RULES: Max 4 entities per chunk. If 2+ entities, MUST include relations[] describing how they interact. Use EntityObject {name, alias} format for entities with abbreviations.',
-    { content: z.string().min(1).max(5000), metadata: metadataSchema },
+    {
+      content: z.string().min(1).max(5000).describe('Natural-language content, 1-5000 characters.'),
+      metadata: metadataSchema.describe('REQUIRED object: { summary (<=200 chars), keywords (1-15), domain (<=50 chars), category (enum), importance (enum) } plus optional fields.'),
+    },
     'knowledge_store',
   );
 
@@ -320,8 +488,8 @@ export async function clientMain(
     'knowledge_link',
     'Create a relationship between two knowledge chunks.',
     {
-      source_id: z.string(),
-      target_id: z.string(),
+      source_id: z.string().describe(CHUNK_ID_DESCRIBE),
+      target_id: z.string().describe(CHUNK_ID_DESCRIBE),
       relation: relationEnum,
     },
     'knowledge_link',
@@ -350,18 +518,18 @@ export async function clientMain(
   proxyTool(
     'knowledge_delete',
     'Delete a knowledge chunk and all its relationships. Validated/promoted/canonical chunks require a reason.',
-    { id: z.string(), reason: z.string().optional() },
+    { id: z.string().describe(CHUNK_ID_DESCRIBE), reason: z.string().optional() },
     'knowledge_delete',
   );
 
   proxyTool(
     'knowledge_evolve',
-    'Update a knowledge chunk: re-embed, version bump, re-link.',
+    'Update a knowledge chunk: re-embed, version bump, re-link. Refuses beads (chunks with an issue_ref): edit those with issue_update.',
     {
-      id: z.string(),
+      id: z.string().describe(CHUNK_ID_DESCRIBE),
       new_content: z.string().min(1).max(5000),
       new_metadata: z.object({
-        summary: z.string().min(1).max(200).optional(),
+        summary: z.string().min(1).max(200).optional().describe('1-200 characters (hard limit).'),
         keywords: z.array(z.string().min(2)).min(1).max(15).optional(),
         domain: z.string().max(50).optional(),
         category: categoryEnum.optional(),
@@ -384,7 +552,7 @@ export async function clientMain(
     'knowledge_validate',
     'Confirm or refute a knowledge chunk. Always include evidence. See CLAUDE.md Validation Policy for golden evidence framework.',
     {
-      id: z.string(),
+      id: z.string().describe(CHUNK_ID_DESCRIBE),
       action: z.enum(['confirm', 'refute']),
       evidence: z.string().optional(),
       context: z.string().optional(),
@@ -396,7 +564,7 @@ export async function clientMain(
     'knowledge_promote',
     'Promote a knowledge chunk to higher status. Caller should verify golden evidence sources. See CLAUDE.md Validation Policy.',
     {
-      id: z.string(),
+      id: z.string().describe(CHUNK_ID_DESCRIBE),
       new_category: categoryEnum.optional(),
       new_importance: importanceEnum.optional(),
       reason: z.string(),
@@ -442,11 +610,11 @@ export async function clientMain(
   // ============================================================
 
   const lifeMetadataSchema = z.object({
-    summary: z.string().min(1).max(200),
-    keywords: z.array(z.string().min(2)).min(1).max(15),
-    domain: z.string().max(50),
-    category: z.enum(['fact', 'rule', 'insight', 'workflow']),
-    importance: importanceEnum,
+    summary: z.string().min(1).max(200).describe(SUMMARY_DESCRIBE),
+    keywords: z.array(z.string().min(2)).min(1).max(15).describe(KEYWORDS_DESCRIBE),
+    domain: z.string().max(50).describe(DOMAIN_DESCRIBE),
+    category: z.enum(['fact', 'rule', 'insight', 'workflow']).describe('REQUIRED. Exactly one of: fact | rule | insight | workflow.'),
+    importance: importanceEnum.describe(IMPORTANCE_DESCRIBE),
     tags: z.array(z.string()).optional(),
     entities: z.array(z.string().min(2)).optional(),
     source: z.string().optional(),
@@ -462,7 +630,7 @@ export async function clientMain(
   proxyTool(
     'life_feedback',
     'Report success or failure after applying an operational learning. Adjusts score: +1 for success, -1 for failure. Score 0 = hidden, score 10 = skill-eligible.',
-    { id: z.string(), outcome: z.enum(['success', 'failure']), context: z.string().optional() },
+    { id: z.string().describe(CHUNK_ID_DESCRIBE), outcome: z.enum(['success', 'failure']), context: z.string().optional() },
     'life_feedback',
   );
 
@@ -486,10 +654,35 @@ export async function clientMain(
       domain: z.string().max(50).describe('Topic area for the decision'),
       keywords: z.array(z.string().min(2)).min(1).max(15).describe('Search terms'),
       importance: importanceEnum.optional().describe('Priority signal (defaults to high)'),
-      supersedes_id: z.string().optional().describe('Chunk id of the decision this one replaces'),
+      supersedes_id: z.string().optional().describe('Chunk id of the decision this one replaces (full UUID or unique >= 8-hex-char prefix)'),
       rationale: z.string().optional().describe('Reason for superseding the prior decision (used on the SUPERSEDES edge)'),
     },
     'decision_record',
+  );
+
+  // ============================================================
+  // Goal tool (per-session anti-drift north star)
+  // ============================================================
+
+  proxyTool(
+    'goal_set',
+    "Set THIS session's goal: a short north star injected at session start, periodically, before file edits and after compaction, so you do not drift. It is stored as \"set by agent, unverified\". Pass issue_ref when the goal serves a bead: the goal then ends by itself when that bead closes. End a finished goal with goal_clear. Only the lead (root) session sets it: a subagent's or teammate's call is refused, the goal belongs to the lead. Latest call wins. When anchoring a bead prints a ready goal_set call, make it.",
+    {
+      goal: z.string().min(1).describe('The session objective — one short, outcome-focused sentence (the north star). No hard length cap, but keep it short — it is re-injected periodically.'),
+      done_criteria: z.string().optional().describe('How you will know the goal is achieved (optional)'),
+      non_goals: z.string().optional().describe('Explicitly out-of-scope, to fight scope drift (optional)'),
+      issue_ref: z.string().optional().describe('The bead this goal serves (e.g. upcozm-a3f9k2x); closing that bead ends the goal'),
+    },
+    'goal_set',
+  );
+
+  proxyTool(
+    'goal_clear',
+    "End THIS session's goal when it is done or no longer applies; it is archived with your reason and no longer injected. A goal with issue_ref also ends by itself when its bead closes. Only the lead (root) session clears it: a subagent's or teammate's call is refused.",
+    {
+      reason: z.string().min(1).describe('Why the goal ends, e.g. "done" or "objective changed"'),
+    },
+    'goal_clear',
   );
 
   // ============================================================
@@ -650,10 +843,11 @@ export async function clientMain(
 
   proxyTool(
     'issue_create',
-    "Create a durable, team-synced issue/bug/ticket as a first-class graph node (kg beads). Use for actionable work that must be DONE and tracked — NOT for 'what am I doing now' (that's state_set_context) or a design rationale (that's decision_record). Returns a short issue_ref (e.g. 'upcoz-a3f9') to cite in commits/PRs. On creation it backward-scans pre-existing chunks: it auto-links high-similarity orphans (returned as auto_linked_chunks) and returns candidate_orphans (borderline matches) — review those and issue_link the relevant ones, so 'work first, file issue later' chunks are gathered instead of orphaned. Per project policy, create issues on user request/confirmation, not speculatively.",
+    "Create a durable, team-synced issue/bug/ticket as a first-class graph node (kg beads). Use for actionable work that must be DONE and tracked — NOT for 'what am I doing now' (that's state_set_context) or a design rationale (that's decision_record). Returns a short issue_ref (e.g. 'upcoz-a3f9') to cite in commits/PRs. On creation it backward-scans pre-existing chunks: it auto-links high-similarity orphans (returned as auto_linked_chunks) and returns candidate_orphans (borderline matches) — review those and issue_link the relevant ones, so 'work first, file issue later' chunks are gathered instead of orphaned. It also returns related_beads: earlier beads whose text reads alike (hints only); for a hotfix, show them and ask the person which one it fixes, propose it with issue_relate {relation: 'fixes'}, and the person confirms with kg links confirm. Per project policy, create issues on user request/confirmation, not speculatively.",
     {
       title: z.string().min(1).max(200).describe('Short issue title (becomes the summary)'),
-      description: z.string().max(5000).optional().describe('Full issue detail: repro, root cause, scope'),
+      description: issueDescriptionSchema.optional().describe('Full issue detail: repro, root cause, scope; an Epic in its template shape (up to 20,000 characters)'),
+      source: z.string().max(500).optional().describe('Where the issue came from: a ticket address, or "prompt"'),
       priority: issuePriorityEnum.optional().describe('p0 (highest) .. p3. Default p2'),
       blocked_by: z.array(z.string()).optional().describe('issue_ref values (short IDs, NOT UUIDs) this issue is blocked by'),
       domain: z.string().max(50).optional().describe('Topic area (default "issues")'),
@@ -664,12 +858,14 @@ export async function clientMain(
 
   proxyTool(
     'issue_update',
-    "Change an existing issue's priority (p0-p3), status (open/in_progress/blocked), or blocked_by list. blocked_by must contain issue_refs (short IDs like 'upcozm-a3f9'), NEVER chunk UUIDs — refs stay stable across team sync. To CLOSE a done issue, use issue_close instead. Pass expected_version (from issue_show/issue_list) for optimistic concurrency — the write is rejected if someone else changed the issue first.",
+    "Change an existing issue's priority (p0-p3), status (open/in_progress/blocked), blocked_by list, title or description. Title/description edits replace the text in place (re-embedded, version raised, no archive chunk); this is the ONLY way to edit an issue's text because knowledge_evolve refuses beads. blocked_by must contain issue_refs (short IDs like 'upcozm-a3f9'), NEVER chunk UUIDs — refs stay stable across team sync. To CLOSE a done issue, use issue_close instead. Pass expected_version (from issue_show/issue_list) for optimistic concurrency — the write is rejected if someone else changed the issue first.",
     {
       issue_ref: z.string().describe('The short issue ref to update'),
       status: issueStatusEnum.optional().describe('New status (use issue_close to close)'),
       priority: issuePriorityEnum.optional().describe('New priority'),
       blocked_by: z.array(z.string()).optional().describe('Replace the blocked_by list (issue_refs)'),
+      title: z.string().min(1).max(200).optional().describe('New title (replaces the old one; the description is kept)'),
+      description: issueDescriptionSchema.optional().describe('New description (replaces the old one; empty string clears it; up to 20,000 characters)'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
     },
     'issue_update',
@@ -687,22 +883,27 @@ export async function clientMain(
 
   proxyTool(
     'issue_list',
-    "List issues (each: issue_ref, title, status, priority, blocked_by, version, updated_at), sorted by priority (p0 first). Closed issues are hidden unless include_closed is true. Answers 'what issues are open / what's the backlog'. For only the unblocked ones, use issue_ready instead.",
+    "List issues (each: issue_ref, title, status, priority, blocked_by, version, updated_at), sorted by priority (p0 first). Closed issues are hidden unless include_closed is true. Answers 'what issues are open / what's the backlog'. For only the unblocked ones, use issue_ready instead. Step beads are hidden unless include_steps is true; issue_show on the Epic lists them.",
     {
       status: issueStatusEnum.optional().describe('Filter to one status'),
       priority: issuePriorityEnum.optional().describe('Filter to one priority'),
       include_closed: z.boolean().optional().describe('Include closed issues (default false)'),
+      include_steps: z.boolean().optional().describe('Also list step beads (tag pr-step: the TODO items of an Epic packet, written by kg pr todo sync); default false'),
     },
     'issue_list',
   );
 
-  proxyTool(
+  // W2 (workflow-tools 6.2): issue_show adds the bead's files, derived here from local git (links 7.3).
+  clientTool(
     'issue_show',
-    "Show one issue (full content + status/priority/blocked_by) plus its linked neighborhood: the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'.",
+    "Show one issue (full content + status/priority/blocked_by) plus its linked neighborhood: the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'. Also returns files: the files of the commits whose Refs: trailer names the bead, each with its commit count (nothing is stored; outside a git repository files is empty and missing says why).",
     {
       issue_ref: z.string().describe("The issue to show (short ref, e.g. 'upcozm-a3f9')"),
     },
-    'issue_show',
+    async (p: { issue_ref: string }) => {
+      const base = await callRpc('issue_show', { ...p, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
+      return withBeadFiles(base, project.projectDir, p.issue_ref);
+    },
   );
 
   proxyTool(
@@ -710,10 +911,52 @@ export async function clientMain(
     "Manually attach an existing knowledge chunk (decision/insight/fact/knowledge) to an issue by creating a graph edge, so issue_show surfaces it. Use when auto-link missed it: a chunk written while the session had no current_issue anchor (find these via issue_orphans), or an older chunk from before the issue existed. The chunk_id is a Chunk UUID from issue_orphans results or knowledge_query results (NOT an issue_ref). Default relation is relates_to.",
     {
       issue_ref: z.string().describe("The issue to attach to (short ref, e.g. 'upcozm-a3f9')"),
-      chunk_id: z.string().describe('Chunk UUID to attach — copy the "id" field from issue_orphans or knowledge_query results'),
+      chunk_id: z.string().describe('Chunk UUID to attach — copy the "id" field from issue_orphans or knowledge_query results (a unique >= 8-hex-char prefix also works)'),
       relation: relationEnum.optional().describe('Edge type (default relates_to; e.g. depends_on, contradicts)'),
     },
     'issue_link',
+  );
+
+  // Links L2 (spec 7.3): related beads. The daemon answers the stored and meaning kinds; the code kind
+  // (git) is computed here.
+  clientTool(
+    'issue_related',
+    "Which beads relate to a bead, or which beads and commits touched a file or folder before, and why (read only). Kinds: confirmed (a link a person confirmed with kg links confirm, or one an agent proposed with issue_relate, marked proposed), code (local git: blame of the lines the bead's commits changed, then rarity-weighted file history; a bead's commits are found by their Refs: <bead> trailer), meaning (beads whose text reads alike: a hint only). Every kind but a person's confirmed link is a suggestion: show the evidence to the person. A pair a person rejected is hidden and counted. Exactly one subject: issue_ref or paths. 'missing' says what could not be checked.",
+    {
+      issue_ref: z.string().optional().describe("The bead to start from (short ref, e.g. 'upcozm-a3f9k2x')"),
+      paths: z.array(z.string()).optional().describe('Files or folders, relative to the project root, to start from instead'),
+      kinds: z.array(z.enum(['confirmed', 'code', 'meaning'])).optional().describe('Kinds to compute (default all three)'),
+      limit: z.number().int().positive().optional().describe('Beads shown (default 5)'),
+      all: z.boolean().optional().describe('Also list the pairs a person rejected, with the reason'),
+    },
+    async (p: { issue_ref?: string; paths?: string[]; kinds?: Array<'confirmed' | 'code' | 'meaning'>; limit?: number; all?: boolean }) => {
+      if (Number(!!p.issue_ref) + Number(!!p.paths?.length) !== 1) throw new Error('issue_related requires exactly one subject: issue_ref or paths');
+      const base = await callRpc('issue_related', {
+        issue_ref: p.issue_ref ?? '',
+        with_meaning: !p.kinds || p.kinds.includes('meaning'),
+        session_id: currentRoot(),
+        client_session_id: sessionId,
+      }) as RelatedBase;
+      return computeRelated({
+        subject: p.issue_ref ? { issue_ref: p.issue_ref } : { paths: p.paths },
+        base, root: project.projectDir, kgDir: project.kgDir, settings: linksSettings(project.projectDir),
+        kinds: p.kinds, limit: p.limit, all: p.all,
+      });
+    },
+  );
+
+  // Links L2 (spec 7.3, 8): an agent PROPOSES a link; only `kg links confirm` at a terminal records a person's.
+  clientTool(
+    'issue_relate',
+    "PROPOSE a link between two beads: relation fixes (issue_ref repairs a defect in other_ref's work, e.g. a hotfix and the feature it fixes), fixed_by (the reverse), related, or rejected (needs a note: why they are not related). Stored as proposed by this agent (agent:<session>), never as a person's confirmation; it never hides a pair and cannot replace a link a person set. Show issue_related's evidence first, then ask the person to confirm at a terminal: kg links confirm <issue_ref> <other_ref> --relation <relation>.",
+    {
+      issue_ref: z.string().describe('The bead the relation is about (short ref)'),
+      other_ref: z.string().describe('The other bead (short ref)'),
+      relation: z.enum(['fixes', 'fixed_by', 'related', 'rejected']).describe('fixes: issue_ref fixes other_ref; fixed_by: other_ref fixes issue_ref'),
+      note: z.string().max(500).optional().describe('The evidence or the reason (required for rejected)'),
+    },
+    async (p: { issue_ref: string; other_ref: string; relation: string; note?: string }) =>
+      callRpc('issue_relate', issueRelateRpcParams(p, sessionId, currentRoot())),
   );
 
   proxyTool(
@@ -732,6 +975,7 @@ export async function clientMain(
     "List ready-to-work issues: open/in_progress issues whose every blocker is closed (like `bd ready`). Priority-sorted (p0 first). Answers 'what can I pick up next that isn't blocked'.",
     {
       priority: issuePriorityEnum.optional().describe('Filter to one priority'),
+      include_steps: z.boolean().optional().describe('Also list step beads (tag pr-step: the TODO items of an Epic packet, written by kg pr todo sync); default false'),
     },
     'issue_ready',
   );
@@ -750,7 +994,7 @@ export async function clientMain(
   // ============================================================
 
   const attachTargetSchema = {
-    chunk_id: z.string().optional().describe('Target chunk UUID (mutually exclusive with issue_ref)'),
+    chunk_id: z.string().optional().describe('Target chunk UUID or unique >= 8-hex-char prefix (mutually exclusive with issue_ref)'),
     issue_ref: z.string().optional().describe("Target issue ref, e.g. 'upcozm-a3f9' (mutually exclusive with chunk_id)"),
   };
 
@@ -794,6 +1038,56 @@ export async function clientMain(
   );
 
   // ============================================================
+  // Session dictionary tools (machine-wide, handled CLIENT-SIDE — the data lives in
+  // ~/.knowledge-graph/sessions/, not in the per-project daemon DB)
+  // ============================================================
+
+  function localTool(
+    name: string,
+    description: string,
+    schema: Record<string, z.ZodTypeAny>,
+    handler: (params: any) => unknown,
+  ) {
+    server.tool(name, description, schema, async (params) => {
+      try {
+        requireSession();
+        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(handler(params)), null, 2) }] };
+      } catch (e) {
+        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }], isError: true };
+      }
+    });
+  }
+
+  localTool(
+    'session_list',
+    'List sessions in the machine-wide session dictionary (all projects), newest first, each with its computed root_id. Pass id to read one session. Archived sessions are hidden unless include_archived is true. `this_session` / `this_root` identify the caller.',
+    {
+      id: z.string().optional().describe('Return only this session'),
+      include_archived: z.boolean().optional().describe("Include sessions with status 'archived' (default false)"),
+    },
+    (p: { id?: string; include_archived?: boolean }) => {
+      const withRoot = (r: Record<string, unknown> & { id: string }) => ({ ...r, root_id: resolveRoot(r.id) });
+      const rows = p.id
+        ? [readSession(p.id)].filter((r): r is NonNullable<typeof r> => r !== null)
+        : listSessions().filter((r) => p.include_archived || r.status !== 'archived');
+      return { this_session: sessionId, this_root: currentRoot(), sessions: rows.map(withRoot) };
+    },
+  );
+
+  localTool(
+    'session_update',
+    'Edit a session dictionary entry. fields are merged over the existing record (arbitrary keys allowed; unknown fields are preserved; null deletes a field). Typical fields: name, parent_id, continues_id, note, status (active|archived). A link that creates a cycle is allowed and returns a warning. Use to adopt a session under a parent (set parent_id).',
+    {
+      id: z.string().min(1).describe('Session id to edit (created if missing)'),
+      fields: z.record(z.string(), z.unknown()).describe('Fields to set; null deletes'),
+    },
+    (p: { id: string; fields: Record<string, unknown> }) => {
+      const { record, warning } = updateSession(p.id, p.fields);
+      return { session: { ...record, root_id: resolveRoot(record.id) }, ...(warning ? { warning } : {}) };
+    },
+  );
+
+  // ============================================================
   // Connect to stdio transport
   // ============================================================
 
@@ -810,16 +1104,51 @@ export async function clientMain(
     process.exit(0);
   });
 
-  // SIGTERM (Claude Code exiting): preserve daemon for other sessions
-  process.on('SIGTERM', async () => {
+  // Claude Code exiting: disconnect, preserve daemon for other sessions. Claude Code
+  // usually just closes our stdin (no SIGTERM), which is why disconnects were almost
+  // never seen; stdin end/close and SIGHUP take the same path. SIGKILL cannot be
+  // caught — the daemon's pid reaper covers that.
+  let leaving = false;
+  async function disconnectAndExit(): Promise<void> {
+    if (leaving) return;
+    leaving = true;
     try {
       await fetch(`${daemonUrl}/rpc/disconnect`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session_id: sessionId }),
+        signal: AbortSignal.timeout(2000),
       }).catch(() => {});
       await server.close();
     } catch { /* ignore */ }
     process.exit(0);
-  });
+  }
+  process.on('SIGTERM', disconnectAndExit);
+  process.on('SIGHUP', disconnectAndExit);
+  process.stdin.on('end', disconnectAndExit);
+  process.stdin.on('close', disconnectAndExit);
+}
+
+/** The stderr line of `kg serve` when no project is found (spec 7.2 item 3, TR-8): the person's terminal, so it names the fix. */
+export function noProjectLine(folder: string): string {
+  return `knowledge-graph: no KG project in ${folder}; run kg init there to create one`;
+}
+
+/** The MCP instructions in the same case: they enter the model's context in every non-KG repository, so no kg init invitation. */
+export function noProjectInstructions(folder: string): string {
+  return `knowledge-graph: no KG project in ${folder}; KG tools are off here.`;
+}
+
+/**
+ * `kg serve` in a folder with no KG project. install.sh registers the server at user scope, so Claude Code starts it in
+ * every repository; instead of exiting (a bare "Connection closed") it answers the MCP handshake with zero tools and the
+ * neutral instructions line, and lives until the client closes stdin. No daemon, no files.
+ * McpServer answers tools/list only once a tool is registered, so the tools capability and an empty list are set here.
+ */
+export async function serveNoProject(folder: string): Promise<void> {
+  log(noProjectLine(folder));
+  const server = new McpServer({ name: 'knowledge-graph', version: getRuntimeVersion() }, { capabilities: { tools: {} }, instructions: noProjectInstructions(folder) });
+  server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [] }));
+  process.stdin.on('end', () => process.exit(0));
+  await server.connect(new StdioServerTransport());
 }

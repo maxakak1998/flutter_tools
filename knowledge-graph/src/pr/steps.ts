@@ -1,0 +1,98 @@
+/**
+ * Step beads from the CLI (KG decision 6c0e065f): the packet's tasks as step specs, the call of the
+ * daemon method issue_steps_sync (through a healthy daemon of this project; never starts one), and
+ * `kg pr abandon`. Prints nothing.
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { healthyDaemonUrl } from './bead.js';
+import { fileDeclaring } from './templates.js';
+import type { Opened } from './packet-store.js';
+import type { StepSpec } from '../tools/step-ref.js';
+
+export interface StepsSync { synced: boolean; lines: string[]; info: string[] }
+
+/** The tasks of the packet's task file, or null with the reason the projection does not apply. */
+export function desiredSteps(o: Pick<Opened, 'set' | 'packet' | 'model' | 'modeFiles'>): { steps: StepSpec[] | null; why: string } {
+  if (o.packet.mode !== 'full') return { steps: null, why: `a ${o.packet.mode} packet has no step beads` };
+  const name = fileDeclaring(o.set, 'tasks');
+  if (!name || !o.modeFiles.includes(name)) return { steps: null, why: `no file of mode ${o.packet.mode} declares tasks` };
+  const pf = o.model?.files[name] ?? null;
+  if (!pf) return { steps: null, why: `${name}.md is missing` };
+  const bad = pf.badItems.filter(b => b.role === 'tasks');
+  if (bad.length) return { steps: null, why: `${name}.md has ${bad.length} task line(s) the linter rejects (kg pr lint)` };
+  const steps = pf.items.filter(i => i.role === 'tasks').map(i => ({ tid: i.id, text: i.text, phase: i.phase ?? 0, done: i.checked === true }));
+  if (!steps.length) return { steps: null, why: 'no task lines' };
+  return { steps, why: '' };
+}
+
+const notSynced = (why: string): StepsSync => ({ synced: false, lines: [], info: [`info: step beads not synced: ${why}`] });
+
+/** Project the tasks (or `override`, e.g. [] to drop every step) through the daemon. */
+export async function syncSteps(o: Opened, sessionId: string, override?: StepSpec[]): Promise<StepsSync> {
+  let steps = override;
+  if (!steps) {
+    const d = desiredSteps(o);
+    if (!d.steps) return notSynced(d.why);
+    steps = d.steps;
+  }
+  if (!sessionId) return notSynced('no session id (CLAUDE_CODE_SESSION_ID, or --session ID)');
+  const url = await healthyDaemonUrl(o.project);
+  if (!url) return notSynced('no running daemon of this project (kg never starts one for this)');
+  let body: { result?: { created: string[]; updated: string[]; skipped: string }; error?: { message?: string } };
+  try {
+    const res = await fetch(`${url}/rpc`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_steps_sync', params: { epic_ref: o.packet.bead.ref, packet_id: o.packet.id, steps, client_session_id: sessionId }, id: 1 }),
+      signal: AbortSignal.timeout(15000),
+    });
+    body = await res.json() as typeof body;
+  } catch (e) { return notSynced((e as Error).message); }
+  if (body.error || !body.result) return notSynced(body.error?.message ?? 'the daemon gave no result');
+  const r = body.result;
+  const n = r.created.length + r.updated.length;
+  return {
+    synced: true,
+    lines: [n ? `step beads of ${o.packet.bead.ref}: ${r.created.length} created, ${r.updated.length} updated` : `step beads of ${o.packet.bead.ref}: current`],
+    info: r.skipped ? [`info: ${r.skipped}`] : [],
+  };
+}
+
+/** Open step beads of one packet in the sync folder (no daemon). */
+export function openStepsInSync(kgDir: string, epic: string, packet: string): string[] {
+  const dir = join(kgDir, 'sync', 'chunks');
+  if (!existsSync(dir)) return [];
+  const prefix = `${epic}/${packet}/`;
+  const open: string[] = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue;
+    try {
+      const f = JSON.parse(readFileSync(join(dir, name), 'utf-8')) as { issue_ref?: unknown; issue_status?: unknown };
+      if (typeof f.issue_ref === 'string' && f.issue_ref.startsWith(prefix) && f.issue_status !== 'closed') open.push(f.issue_ref);
+    } catch { /* an unreadable file is not a step we can judge */ }
+  }
+  return open.sort();
+}
+
+export const ABANDONED_DIR = 'pr-abandoned';
+
+/** `kg pr abandon`: drop the packet's steps (through the daemon), then move its folder out of state/pr/. */
+export async function abandonPacket(o: Opened, a: { sessionId: string; reason: string; now?: Date }): Promise<{ exitCode: number; lines: string[]; info: string[] }> {
+  const s = await syncSteps(o, a.sessionId, []);
+  if (!s.synced) {
+    const open = openStepsInSync(o.project.kgDir, o.packet.bead.ref, o.packet.id);
+    if (open.length) {
+      return { exitCode: 2, info: s.info, lines: [`abandon: ${open.length} step bead(s) of ${o.packet.id} are still open (${open.join(', ')}) and no daemon dropped them | fix: run kg pr abandon inside a Claude Code session of this project`] };
+    }
+  }
+  const at = (a.now ?? new Date()).toISOString();
+  const base = join(o.project.kgDir, 'state', ABANDONED_DIR);
+  mkdirSync(base, { recursive: true });
+  const dest = join(base, `${o.packet.id}-${at.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`);
+  writeFileSync(join(o.dir, 'abandoned.json'), `${JSON.stringify({ at, reason: a.reason, bead: o.packet.bead.ref }, null, 2)}\n`);
+  renameSync(o.dir, dest);
+  return {
+    exitCode: 0, info: s.info,
+    lines: [...s.lines, `abandoned packet ${o.packet.id}: moved to ${dest}`, `bead ${o.packet.bead.ref} stays open; close it with issue_close when the work is dropped`],
+  };
+}

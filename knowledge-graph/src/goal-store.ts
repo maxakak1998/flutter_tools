@@ -1,0 +1,558 @@
+// ============================================================
+// Per-session GOAL store — the anti-drift "north star".
+//
+// A goal is a short, protected objective for a single Claude Code SESSION,
+// keyed by the Claude Code hook `session_id` (NOT the MCP-minted id — see
+// CLAUDE.md "Goal Subsystem"). It is stored as a flat JSON file under
+// `<kgDir>/state/goals/<session_id>.json` so the per-prompt injection path
+// (`kg context`) can read it with a cheap local file read, no daemon RPC,
+// and it survives compaction/resume (the hook session_id is stable).
+//
+// This module is the single source of truth for the goal file format and the
+// injected markdown block, shared by: the daemon `goal_set` handler (validate),
+// the CLI hook commands (`kg goal bind` / `kg goal pre-edit`), and the
+// injectors (`kg prime` / `kg context`).
+// ============================================================
+
+import { join } from 'path';
+import { createHash } from 'crypto';
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  existsSync,
+  unlinkSync,
+  readdirSync,
+  openSync,
+  readSync,
+  closeSync,
+  fstatSync,
+} from 'fs';
+
+// No hard length cap on goal fields (by user decision). The block is injected
+// at session start, before edits and periodically by `kg context` (see the
+// injection ledger below), so keeping the goal short is still a good convention
+// — but it is not enforced. Only a non-empty `goal` is required.
+
+/** Who set a goal (workflow-tools spec 5.1, WT-2). Never written from an agent's claim about a person. */
+export type GoalOriginKind = 'agent' | 'manual' | 'epic';
+
+export interface GoalOrigin {
+  kind: GoalOriginKind;
+  /** `epic` only (written by W3 from a valid approval). */
+  bead_version?: number;
+  content_sha256?: string;
+  approved_by?: string;
+  approved_at?: string;
+  packet?: string;
+}
+
+export interface GoalRecord {
+  goal: string;
+  done_criteria?: string;
+  non_goals?: string;
+  /** The bead this goal serves; its close ends the goal (spec 5.3). */
+  issue_ref?: string;
+  origin?: GoalOrigin;
+  session_id: string;
+  set_at: string;
+}
+
+export interface GoalInput {
+  goal: string;
+  done_criteria?: string;
+  non_goals?: string;
+  issue_ref?: string;
+}
+
+/** A goal that ended: kept in state/goals/.archive/ (spec 5.3). */
+export interface ArchivedGoal extends GoalRecord {
+  ended_at: string;
+  end_reason: string;
+  reported?: boolean;
+}
+
+/** WT-1: the line a subagent or teammate gets when it tries to change the root's goal. */
+export const GOAL_NOT_CHANGED_LINE =
+  'Goal not changed: the session goal belongs to the lead session; ask the lead to call goal_set or goal_clear.';
+
+/**
+ * Validate + normalize raw goal input (trim, enforce non-empty goal). No length
+ * cap. Pure — used by both the daemon handler and the file writer so validation
+ * is identical on the tool path and the hook path. Throws on an empty goal.
+ */
+export function normalizeGoalInput(input: GoalInput): GoalInput {
+  const goal = (input.goal ?? '').trim();
+  if (!goal) throw new Error('goal is required and cannot be empty');
+  const done = (input.done_criteria ?? '').trim();
+  const non = (input.non_goals ?? '').trim();
+  const ref = (input.issue_ref ?? '').trim();
+  return {
+    goal,
+    ...(done ? { done_criteria: done } : {}),
+    ...(non ? { non_goals: non } : {}),
+    ...(ref ? { issue_ref: ref } : {}),
+  };
+}
+
+/**
+ * Session ids are UUIDs, but the value comes from hook stdin, so be defensive
+ * against path traversal before using it as a filename.
+ */
+export function sanitizeSessionId(sessionId: string): string {
+  return (sessionId ?? '').replace(/[^A-Za-z0-9_-]/g, '');
+}
+
+export function goalsDir(kgDir: string): string {
+  return join(kgDir, 'state', 'goals');
+}
+
+export function goalFilePath(kgDir: string, sessionId: string): string {
+  return join(goalsDir(kgDir), `${sanitizeSessionId(sessionId)}.json`);
+}
+
+/** Read a session's goal, or null if none / unreadable / malformed. Never throws. */
+export function readGoal(kgDir: string, sessionId: string): GoalRecord | null {
+  const s = sanitizeSessionId(sessionId);
+  if (!s) return null;
+  const p = goalFilePath(kgDir, s);
+  try {
+    if (!existsSync(p)) return null;
+    const parsed = JSON.parse(readFileSync(p, 'utf-8')) as GoalRecord;
+    if (!parsed || typeof parsed.goal !== 'string' || !parsed.goal.trim()) return null;
+    // WT-2: an old file without origin reads as `agent` (the label that claims least).
+    return { ...parsed, origin: parsed.origin?.kind ? parsed.origin : { kind: 'agent' } };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Write a session's goal file. Latest wins: an existing goal is archived first as `replacedReason`
+ * (default `replaced`, spec 5.3). The input is validated before anything is archived. Returns the stored record.
+ */
+export function writeGoal(
+  kgDir: string,
+  sessionId: string,
+  input: GoalInput,
+  origin: GoalOrigin = { kind: 'agent' },
+  replacedReason = 'replaced',
+): GoalRecord {
+  const s = sanitizeSessionId(sessionId);
+  if (!s) throw new Error('writeGoal: empty/invalid session_id');
+  const normalized = normalizeGoalInput(input);
+  if (readGoal(kgDir, s)) archiveGoal(kgDir, s, replacedReason);
+  const record: GoalRecord = {
+    ...normalized,
+    origin,
+    session_id: s,
+    set_at: new Date().toISOString(),
+  };
+  mkdirSync(goalsDir(kgDir), { recursive: true });
+  writeFileSync(goalFilePath(kgDir, s), JSON.stringify(record, null, 2), 'utf-8');
+  return record;
+}
+
+export function goalArchiveDir(kgDir: string): string {
+  return join(goalsDir(kgDir), '.archive');
+}
+
+/**
+ * End a session's goal: move it to `.archive/<sid>-<time>.json` with `ended_at` and
+ * `end_reason` (spec 5.3). Returns the archived record, or null when there was no goal.
+ * Never throws.
+ */
+export function archiveGoal(kgDir: string, sessionId: string, reason: string): ArchivedGoal | null {
+  const s = sanitizeSessionId(sessionId);
+  const rec = s ? readGoal(kgDir, s) : null;
+  if (!rec) return null;
+  try {
+    const endedAt = new Date().toISOString();
+    const archived: ArchivedGoal = { ...rec, ended_at: endedAt, end_reason: reason };
+    const dir = goalArchiveDir(kgDir);
+    mkdirSync(dir, { recursive: true });
+    const stamp = endedAt.replace(/[:.]/g, '-');
+    let p = join(dir, `${s}-${stamp}.json`);
+    for (let i = 1; existsSync(p); i++) p = join(dir, `${s}-${stamp}-${i}.json`);
+    writeFileSync(p, JSON.stringify(archived, null, 2), 'utf-8');
+    unlinkSync(goalFilePath(kgDir, s));
+    return archived;
+  } catch {
+    return null;
+  }
+}
+
+/** The two fixed replacement reasons; a goal_clear reason that merely starts with `replaced` is a real ending. */
+export const EPIC_REPLACED_REASON = 'replaced by the approved Epic';
+const isReplacement = (r: unknown): boolean => r === 'replaced' || r === EPIC_REPLACED_REASON;
+
+/**
+ * The newest ending of a session's goal not yet reported (a replacement, reason `replaced` or the Epic one, never counts), so
+ * `kg prime` can print `Last goal ended: ...` once. Marks every such archive reported.
+ */
+export function takeLastEnding(kgDir: string, sessionId: string): ArchivedGoal | null {
+  const s = sanitizeSessionId(sessionId);
+  if (!s) return null;
+  const dir = goalArchiveDir(kgDir);
+  const pending: Array<{ path: string; rec: ArchivedGoal }> = [];
+  try {
+    for (const f of readdirSync(dir)) {
+      if (!f.startsWith(`${s}-`) || !f.endsWith('.json')) continue;
+      const path = join(dir, f);
+      try {
+        const rec = JSON.parse(readFileSync(path, 'utf-8')) as ArchivedGoal;
+        if (rec.session_id !== s || rec.reported || isReplacement(rec.end_reason)) continue;
+        pending.push({ path, rec });
+      } catch { /* unreadable archive: skip */ }
+    }
+  } catch {
+    return null;
+  }
+  if (pending.length === 0) return null;
+  pending.sort((a, b) => (a.rec.ended_at < b.rec.ended_at ? 1 : -1));
+  for (const p of pending) {
+    try { writeFileSync(p.path, JSON.stringify({ ...p.rec, reported: true }, null, 2), 'utf-8'); } catch { /* ignore */ }
+  }
+  return pending[0].rec;
+}
+
+/** List session ids that currently have a goal file (for `kg goal list` / debugging). */
+export function listGoalSessions(kgDir: string): string[] {
+  try {
+    return readdirSync(goalsDir(kgDir))
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => f.slice(0, -'.json'.length));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Render the goal as the markdown block that gets injected into context.
+ * `antiDrift` appends the strongest reminder (pre-edit path). `now` adds the age after the
+ * source line; leave it out where the block is hashed (`kg context`'s injection ledger), so
+ * the hash does not change as the goal ages.
+ */
+export function formatGoalBlock(rec: GoalRecord, opts?: { antiDrift?: boolean; now?: number }): string {
+  const lines: string[] = [];
+  lines.push('## 🎯 SESSION GOAL — stay on target');
+  lines.push(rec.goal);
+  if (rec.done_criteria) lines.push(`Done when: ${rec.done_criteria}`);
+  if (rec.non_goals) lines.push(`Not in scope: ${rec.non_goals}`);
+  lines.push(goalSourceLine(rec, opts?.now));
+  if (opts?.antiDrift) {
+    lines.push('');
+    lines.push(
+      'CHECK BEFORE PROCEEDING: if the change you are about to make drifts from this goal, ' +
+        'stop and reconsider — or reconfirm with the user before continuing.',
+    );
+  }
+  return lines.join('\n');
+}
+
+/** spec 5.1: one source line rendered from `origin`, never from the goal text. */
+export function goalSourceLine(rec: GoalRecord, now?: number): string {
+  const o = rec.origin ?? { kind: 'agent' };
+  let src: string;
+  if (o.kind === 'manual') {
+    src = 'typed at a terminal (kg goal set)';
+  } else if (o.kind === 'epic') {
+    src = `Epic ${rec.issue_ref ?? '?'} v${o.bead_version ?? '?'}, approved by ${o.approved_by ?? '?'} ` +
+      `${(o.approved_at ?? '').slice(0, 10)} (content ${(o.content_sha256 ?? '').slice(0, 8)})`;
+  } else {
+    src = 'set by agent, unverified (goal_set)';
+  }
+  return `Source: ${src}${now === undefined ? '' : `; ${goalAgeText(rec.set_at, now)}`}`;
+}
+
+export function goalAgeText(setAt: string, now: number): string {
+  const ms = now - Date.parse(setAt);
+  if (!Number.isFinite(ms) || ms < 60_000) return 'set just now';
+  const min = Math.floor(ms / 60_000);
+  if (min < 60) return `set ${min} minute${min === 1 ? '' : 's'} ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `set ${h} hour${h === 1 ? '' : 's'} ago`;
+  const d = Math.floor(h / 24);
+  return `set ${d} day${d === 1 ? '' : 's'} ago`;
+}
+
+/** spec 5.2 (WT-11, title only in W1): the ready call printed when a root anchors a bead without a goal. */
+export function goalSetCallLine(ref: string, title?: string): string {
+  const goal = `${title?.trim() || `<title of ${ref}>`} (${ref})`;
+  return `No session goal. Set it from bead ${ref} now: goal_set {goal: ${JSON.stringify(goal)}, issue_ref: "${ref}"}`;
+}
+
+/**
+ * spec 5.3: the goal's bead differs from the anchor. The anchor hook runs only for the root
+ * itself ("you anchored"); prime cannot know who moved the shared, root-keyed anchor, so its
+ * text says so and names the call that restores it (plan decision D2).
+ */
+export function goalMismatchLine(goalRef: string, anchorRef: string, where: 'anchor' | 'prime' = 'anchor'): string {
+  if (where === 'prime') {
+    return `The goal belongs to bead ${goalRef}, but this session is anchored on ${anchorRef} ` +
+      `(a subagent or teammate may have moved the shared anchor): state_set_context {current_issue: "${goalRef}"} ` +
+      `to restore it, goal_clear, or goal_set for ${anchorRef}.`;
+  }
+  return `The goal belongs to bead ${goalRef}, you anchored ${anchorRef}: goal_clear, or goal_set for ${anchorRef}.`;
+}
+
+/** WT-2: `kg goal set` writes `manual` only when a person typed it (stdin is a terminal). */
+export function originForCliSet(stdinIsTTY: boolean | undefined): GoalOrigin {
+  return { kind: stdinIsTTY === true ? 'manual' : 'agent' };
+}
+
+/** W3 (design 5.2): what an approved Epic does to the root's current goal. */
+export type EpicGoalDecision = { action: 'write' } | { action: 'same' } | { action: 'keep'; line: string };
+
+/**
+ * No goal, or a goal for the same bead -> write (the approved Epic replaces an agent or manual goal,
+ * and an older epic goal of other content or another packet). The same Epic again (same hash, and no
+ * other packet named) -> same. A goal for another bead, or one tied to no bead, is kept (5.4).
+ */
+export function decideEpicGoal(
+  current: GoalRecord | null,
+  epic: { issue_ref: string; content_sha256: string; packet?: string },
+): EpicGoalDecision {
+  if (!current) return { action: 'write' };
+  if (current.issue_ref !== epic.issue_ref) return { action: 'keep', line: epicGoalKeptLine(current, epic.issue_ref) };
+  const o = current.origin;
+  if (o?.kind === 'epic' && o.content_sha256 === epic.content_sha256 && (epic.packet === undefined || epic.packet === o.packet)) {
+    return { action: 'same' };
+  }
+  return { action: 'write' };
+}
+
+/** The line printed when the root's goal is kept (mech 2: names the ready calls). */
+export function epicGoalKeptLine(current: GoalRecord, ref: string): string {
+  const owner = current.issue_ref ? `belongs to bead ${current.issue_ref}` : 'is not tied to a bead';
+  return `Goal kept: the session goal ${owner}. To make the approved Epic ${ref} the goal: ` +
+    `goal_clear {reason: "switching to ${ref}"}, then kg pr new or kg pr approve ${ref} again.`;
+}
+
+// ============================================================
+// Bead status from the sync folder (spec 5.5): a local read, no daemon.
+// Measured 2026-12-09 on upcoz-mobile (3,102 files, 13 MB, read-only): one full scan with a
+// plain-text prefilter takes 130-200 ms warm. Callers scan at most once per prime, once per
+// anchor without a goal, and once per 10 minutes in pre-edit, so no index is kept (plan D1).
+// ============================================================
+
+export interface SyncBead {
+  status: string;
+  title: string;
+}
+
+/**
+ * Beads by ref from `<kgDir>/sync/chunks/*.json`. A ref with no file is absent from the map.
+ * Returns null (status unknown) when the folder is missing, empty or unreadable, or when a
+ * file that names a wanted ref does not parse: unreadable is never treated as deleted.
+ * Several files for one ref: the bead counts as closed only if every copy is closed.
+ */
+export function readBeadsFromSync(kgDir: string, refs: string[]): Map<string, SyncBead> | null {
+  const dir = join(kgDir, 'sync', 'chunks');
+  let files: string[];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.json'));
+  } catch {
+    return null;
+  }
+  if (files.length === 0) return null;
+  const wanted = new Set(refs.filter(Boolean));
+  const found = new Map<string, SyncBead>();
+  if (wanted.size === 0) return found;
+  for (const f of files) {
+    let text: string;
+    try { text = readFileSync(join(dir, f), 'utf-8'); } catch { return null; }
+    let named = false;
+    for (const r of wanted) if (text.includes(r)) { named = true; break; }
+    if (!named) continue;
+    let o: { issue_ref?: string; issue_status?: string; summary?: string };
+    try { o = JSON.parse(text); } catch { return null; }
+    if (!o.issue_ref || !wanted.has(o.issue_ref)) continue;
+    const prev = found.get(o.issue_ref);
+    if (!prev || prev.status === 'closed') {
+      found.set(o.issue_ref, { status: o.issue_status || 'open', title: o.summary ?? '' });
+    }
+  }
+  return found;
+}
+
+/**
+ * spec 5.5 (mech 1): archive the goal when its bead is closed or absent in the sync folder.
+ * `beads` lets a caller pass a map it already read (prime); undefined = read now; null = status
+ * unknown, keep the goal. Returns the reason and the line to show, or null when the goal stays.
+ */
+export function endGoalIfBeadGone(
+  kgDir: string,
+  sessionId: string,
+  goal: GoalRecord,
+  beads?: Map<string, SyncBead> | null,
+  now: number = Date.now(),
+): { reason: string; line: string } | null {
+  const ref = goal.issue_ref;
+  if (!ref) return null;
+  const map = beads === undefined ? readBeadsFromSync(kgDir, [ref]) : beads;
+  if (!map) return null;
+  const bead = map.get(ref);
+  if (bead && bead.status !== 'closed') return null;
+  // A bead created moments ago may not be exported to sync/chunks yet (debounced exporter):
+  // "absent" is unknown for the first 60 s of the goal's life.
+  if (!bead && now - Date.parse(goal.set_at) < 60_000) return null;
+  const reason = bead ? `bead ${ref} closed` : `bead ${ref} not found`;
+  if (!archiveGoal(kgDir, sessionId, reason)) return null;
+  return {
+    reason,
+    line: bead
+      ? `Goal ended: ${ref} is closed (seen in the sync folder).`
+      : `Goal ended: ${ref} was not found in the sync folder.`,
+  };
+}
+
+// WT-6: pre-edit re-checks the bead at most once per interval; the timestamp sits beside the
+// injection ledger, keyed by the ROOT (one goal, one check). KG_GOAL_BEAD_CHECK_MS overrides
+// the 10 minutes (tests use 0); it only changes how often a file is read.
+export const DEFAULT_BEAD_CHECK_MS = 600_000;
+
+export function beadCheckIntervalMs(): number {
+  const v = Number.parseInt(process.env.KG_GOAL_BEAD_CHECK_MS ?? '', 10);
+  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_BEAD_CHECK_MS;
+}
+
+function beadCheckPath(kgDir: string, sessionId: string): string {
+  return join(goalsDir(kgDir), '.checked', `${sanitizeSessionId(sessionId)}.json`);
+}
+
+export function readBeadCheck(kgDir: string, sessionId: string): number | null {
+  try {
+    const o = JSON.parse(readFileSync(beadCheckPath(kgDir, sessionId), 'utf-8')) as { ts?: unknown };
+    return typeof o?.ts === 'number' ? o.ts : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeBeadCheck(kgDir: string, sessionId: string, now: number): void {
+  if (!sanitizeSessionId(sessionId)) return;
+  try {
+    mkdirSync(join(goalsDir(kgDir), '.checked'), { recursive: true });
+    writeFileSync(beadCheckPath(kgDir, sessionId), JSON.stringify({ ts: now }), 'utf-8');
+  } catch { /* a lost timestamp only means one extra check */ }
+}
+
+/** Pure: is the bead re-check due? */
+export function beadCheckDue(last: number | null, now: number, intervalMs: number): boolean {
+  return last === null || now - last >= intervalMs;
+}
+
+// ============================================================
+// Goal injection ledger — when `kg context` re-injects the goal.
+//
+// Re-injecting an unchanged goal on every prompt only re-adds the same block to
+// a context that already holds it (measured 2026-10-29: one session carried 130
+// identical copies). The goal stays in context after SessionStart, so `kg context`
+// re-injects it only when one of these holds:
+//   - this session has no ledger entry yet
+//   - the goal text changed (hash differs)
+//   - the context shrank since the last injection (compact / clear / rewind)
+//   - the context grew by >= KG_GOAL_REFRESH_TOKENS (default 100k) since then,
+//     so the goal sits near the end of the context again (anti-drift)
+//   - the context size cannot be measured (fail-open: old behavior)
+// KG_GOAL_EVERY_TURN=1 restores injection on every prompt. The ledger is keyed
+// by the session's OWN id (not the root): teammates share the root's goal but
+// each has its own context.
+// ============================================================
+
+export const DEFAULT_GOAL_REFRESH_TOKENS = 100_000;
+
+export interface GoalInjection {
+  hash: string;
+  ctx_tokens: number;
+  ts: string;
+}
+
+export function goalHash(block: string): string {
+  return createHash('sha256').update(block).digest('hex').slice(0, 16);
+}
+
+function injectionPath(kgDir: string, sessionId: string): string {
+  return join(goalsDir(kgDir), '.injected', `${sanitizeSessionId(sessionId)}.json`);
+}
+
+/** Last recorded goal injection for a session, or null. Never throws. */
+export function readInjection(kgDir: string, sessionId: string): GoalInjection | null {
+  if (!sanitizeSessionId(sessionId)) return null;
+  try {
+    const p = injectionPath(kgDir, sessionId);
+    if (!existsSync(p)) return null;
+    const rec = JSON.parse(readFileSync(p, 'utf-8')) as GoalInjection;
+    return typeof rec?.hash === 'string' && typeof rec?.ctx_tokens === 'number' ? rec : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Record a goal injection. Never throws (a lost record only means one extra injection). */
+export function writeInjection(kgDir: string, sessionId: string, hash: string, ctxTokens: number | null): void {
+  if (!sanitizeSessionId(sessionId)) return;
+  try {
+    mkdirSync(join(goalsDir(kgDir), '.injected'), { recursive: true });
+    const rec: GoalInjection = { hash, ctx_tokens: ctxTokens ?? 0, ts: new Date().toISOString() };
+    writeFileSync(injectionPath(kgDir, sessionId), JSON.stringify(rec), 'utf-8');
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Context size of the session's latest request (input + cache read + cache write
+ * of the last assistant usage in the transcript). 0 when the transcript does not
+ * exist yet or has no request; null when it cannot be read (or no path given).
+ */
+export function lastContextTokens(transcriptPath: string | undefined): number | null {
+  if (!transcriptPath) return null;
+  if (!existsSync(transcriptPath)) return 0;
+  let fd: number | null = null;
+  try {
+    fd = openSync(transcriptPath, 'r');
+    const size = fstatSync(fd).size;
+    const len = Math.min(size, 2_000_000);
+    const buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    const lines = buf.toString('utf-8').split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i];
+      if (!line.includes('"usage"')) continue;
+      try {
+        const row = JSON.parse(line);
+        const u = row?.type === 'assistant' ? row.message?.usage : null;
+        if (u) {
+          return (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+        }
+      } catch {
+        /* partial first line of the tail window */
+      }
+    }
+    return 0;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
+}
+
+/** Pure decision: should `kg context` inject the goal this prompt? */
+export function shouldInjectGoal(
+  prev: GoalInjection | null,
+  hash: string,
+  ctxTokens: number | null,
+  refreshTokens: number = DEFAULT_GOAL_REFRESH_TOKENS,
+): boolean {
+  if (!prev || prev.hash !== hash || ctxTokens === null) return true;
+  if (ctxTokens < prev.ctx_tokens) return true;
+  return ctxTokens - prev.ctx_tokens >= refreshTokens;
+}
+
+/** Refresh threshold from KG_GOAL_REFRESH_TOKENS (positive integer), else the default. */
+export function goalRefreshTokens(): number {
+  const v = Number.parseInt(process.env.KG_GOAL_REFRESH_TOKENS ?? '', 10);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_GOAL_REFRESH_TOKENS;
+}

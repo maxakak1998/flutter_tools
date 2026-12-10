@@ -1,0 +1,15 @@
+id: D003
+title: "An approval is a hashed mark that only the daemon writes"
+status: DECIDED
+date: "2026-12-09"
+decided_by: "owner (PR spec 8.4, approved 2026-12-09)"
+global_ref: null
+context: "An approval must hold only for the text a person read, and an agent must not be able to write one."
+options:
+  - {id: A, summary: "An approved flag on the bead", pros: ["simple"], cons: ["survives any later edit", "any tool can set it"]}
+  - {id: B, summary: "{by, at, content_sha256} written by issue_approve, a daemon method that is not an MCP tool, called by kg pr approve at a terminal", pros: ["an edit voids it (B2)", "no MCP tool can approve"], cons: ["a person needs a session id and a running daemon"]}
+chosen: B
+consequences: ["Rule B2 fails a bead edited after approval", "The approval travels in the bead's sync file", "kg pr status prints the approve line to copy"]
+evidence: ["scripts/issue-approval-test.ts", "scripts/pr-bead-test.ts", "scripts/pr-lint-test.ts"]
+supersedes: null
+superseded_by: null

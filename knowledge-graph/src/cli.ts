@@ -1,23 +1,27 @@
 #!/usr/bin/env node
 
-import { join, dirname } from 'path';
+import { join, dirname, resolve } from 'path';
 import { homedir } from 'os';
 import {
   readFileSync,
   writeFileSync,
-  appendFileSync,
   mkdirSync,
   existsSync,
   accessSync,
   statSync,
   readdirSync,
+  realpathSync,
   constants,
 } from 'fs';
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
-import { discoverProject, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
+import { discoverProject, ensureGitignoreEntries, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion } from './version.js';
+import { formatRefusal, initFormatRefusal } from './sync/kg-format.js';
+import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
+import { manifestTrackedLine, readStatus, formatStatusLines } from './sync/status.js';
+import { appendActivity } from './activity-log.js';
 import {
   loadConfig,
   applyOverrides,
@@ -27,6 +31,54 @@ import {
   KnowledgeConfig,
 } from './config.js';
 import { log } from './types.js';
+import { runPrCli } from './pr/cli.js';
+import { loadSettings as loadPrSettings, SettingsError as PrSettingsError } from './pr/settings.js';
+import { launcherReport } from './pr/runner.js';
+import { runLinksCli } from './links/cli.js';
+import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
+import { beadFiles } from './links/related.js';
+import { linksSettings } from './links/config.js';
+import { primeBlock } from './pr/status.js';
+import { currentIssueFromRows, type StateGetContextResult } from './tools/state-context.js';
+import {
+  readGoal,
+  writeGoal,
+  archiveGoal,
+  goalSetCallLine,
+  goalMismatchLine,
+  readBeadsFromSync,
+  endGoalIfBeadGone,
+  takeLastEnding,
+  readBeadCheck,
+  writeBeadCheck,
+  beadCheckDue,
+  beadCheckIntervalMs,
+  originForCliSet,
+  GOAL_NOT_CHANGED_LINE,
+  listGoalSessions,
+  formatGoalBlock,
+  goalHash,
+  readInjection,
+  writeInjection,
+  lastContextTokens,
+  shouldInjectGoal,
+  goalRefreshTokens,
+  type GoalRecord,
+} from './goal-store.js';
+import {
+  fillSession,
+  updateSession,
+  readSession,
+  listSessions,
+  resolveRoot,
+  resolveRootDetailed,
+  repairSessions,
+  swapProcPointer,
+  procKey,
+  appendAudit,
+  sessionsDir,
+  cliSessionId,
+} from './session-store.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -52,6 +104,10 @@ interface ParsedArgs {
   domain?: string;
   category?: string;
   lifecycle?: string;
+  session?: string;
+  limit?: number;
+  overwrite?: boolean;
+  local?: boolean;
 }
 
 function parseArgs(): ParsedArgs {
@@ -63,6 +119,8 @@ function parseArgs(): ParsedArgs {
   let ollamaModel: string | undefined;
   let keepData = false;
   let force = false;
+  let overwrite = false;
+  let local = false;
   let dryRun = false;
   let help = false;
   let version = false;
@@ -70,6 +128,8 @@ function parseArgs(): ParsedArgs {
   let domain: string | undefined;
   let category: string | undefined;
   let lifecycle: string | undefined;
+  let session: string | undefined;
+  let limit: number | undefined;
 
   for (let i = 0; i < rawArgs.length; i++) {
     const arg = rawArgs[i];
@@ -95,11 +155,25 @@ function parseArgs(): ParsedArgs {
       case '--lifecycle':
         lifecycle = rawArgs[++i];
         break;
+      case '--session':
+        session = rawArgs[++i];
+        break;
+      case '--limit': {
+        const n = parseInt(rawArgs[++i] ?? '', 10);
+        if (!isNaN(n) && n > 0) limit = n;
+        break;
+      }
       case '--keep-data':
         keepData = true;
         break;
       case '--dry-run':
         dryRun = true;
+        break;
+      case '--overwrite':
+        overwrite = true;
+        break;
+      case '--local':
+        local = true;
         break;
       case '--force':
       case '-f':
@@ -136,7 +210,7 @@ function parseArgs(): ParsedArgs {
     }
   }
 
-  return { command, port, storageBackend, dbPath, ollamaUrl, ollamaModel, keepData, force, dryRun, help, version, positionalArgs, domain, category, lifecycle };
+  return { command, port, storageBackend, dbPath, ollamaUrl, ollamaModel, keepData, force, dryRun, help, version, positionalArgs, domain, category, lifecycle, session, limit, overwrite, local };
 }
 
 // ============================================================
@@ -155,23 +229,26 @@ COMMANDS
                      Optionally specify port, kills existing process if needed
   stop               Stop the running daemon for the current project
   status             Show all registered projects and daemon status
-  init [--force]     Initialize .knowledge-graph/ in current directory
+  init [--force] [--overwrite]  Create .knowledge-graph/ here, or catch up an existing project: install or refresh the shared hooks, skills and protocol rule
   serve-standalone   Start daemon + dashboard (no MCP, standalone mode)
   setup              Write config + MCP settings
-  setup-hooks        Install KG enforcement hooks into current project
+  setup-hooks [--local]  Install the KG hooks (shared .claude/settings.json; --local: .claude/settings.local.json)
   remove-hooks       Remove KG enforcement hooks from current project
-  setup-skills       Install KG usage skills into current project (.claude/skills/)
+  setup-skills       Install the KG skills at .claude/skills/<name>/SKILL.md
   remove-skills      Remove KG skills from current project
   doctor             Check dependencies (Ollama, DB, Node, daemon)
-  list               List knowledge chunks (--domain, --category, --lifecycle)
+  list               List knowledge chunks (--domain, --category, --lifecycle, --limit N; default 50, prints the total when cut)
   query <topic>      Search knowledge by topic (--domain)
   sync status        Show sync state (chunks/edges tracked, last export/import)
   sync export        Full export to sync/ (--dry-run to preview)
   sync import        Delta import from sync/ files
-  sync resolve <id> <action>  Resolve lifecycle conflict (keep-local|accept-remote)
+  sync resolve <id> <action>  Resolve a held sync conflict (keep-local|accept-remote)
   import-memory-bank <path>   Import a flat-file memory-bank (decisionLog.md) into KG decisions
-  prime              Output skill context for hook injection (SessionStart/PreCompact)
+  prime [--full]     Output skill context for hook injection (SessionStart); --full or KG_PRIME_FULL=1 = full guide
   context            Auto-query KG with user prompt (UserPromptSubmit hook)
+  goal <subcommand>  Per-session north star: set|get|clear|list (bind/pre-edit/on-close/on-anchor are hooks)
+  links <ref>|--path P|--commit SHA  Related beads: code (git), meaning, confirmed links; links confirm (terminal only)
+  session <subcommand>  Machine-wide session dictionary: list|show|set|repair (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
   logs               View recent daemon logs (last 100 entries)
   reset-db           Delete the database (all chunks, edges, embeddings)
   uninstall          Remove installed files, config, and MCP registration
@@ -186,7 +263,9 @@ OPTIONS
   --lifecycle <name>    Filter by lifecycle (hypothesis, active, validated, promoted, canonical, refuted)
   --dry-run             Preview sync export without writing files
   --keep-data           Keep database on uninstall
-  --force, -f           Force init even if parent has .knowledge-graph/
+  --force, -f           Allow a nested project, or one in your home folder (kg init)
+  --overwrite           Replace locally modified KG artifacts (kg init)
+  --local               kg setup-hooks: register in .claude/settings.local.json (not shared)
   -h, --help            Show this help
   -v, --version         Show version
 
@@ -272,21 +351,13 @@ async function runSetup(parsed: ParsedArgs): Promise<void> {
   const dataDir = join(config.db.path, '..');
   mkdirSync(dataDir, { recursive: true });
 
-  // 3. Print instructions for project-level .mcp.json setup
+  // 3. Print the user-scope registration command (team-readiness spec 7.2)
   const cliPath = join(__dirname, 'cli.js');
-  const mcpConfig = {
-    mcpServers: {
-      'knowledge-graph': {
-        command: 'node',
-        args: [cliPath, 'serve'],
-      },
-    },
-  };
 
   console.log(`  DB path: ${config.db.path}`);
   console.log(`  Ollama: ${config.ollama.url} (model: ${config.ollama.model})`);
-  console.log(`\nTo enable MCP in Claude Code, add .mcp.json to your project root:`);
-  console.log(JSON.stringify(mcpConfig, null, 2));
+  console.log(`\nTo register the MCP server in Claude Code (user scope, once per machine; install.sh does it when claude is on PATH):`);
+  console.log(`  claude mcp add --scope user knowledge-graph -- node ${cliPath} serve`);
   console.log(`\nEdit ~/.knowledge-graph/knowledge.json to change settings.`);
   console.log('Restart Claude Code to pick up the new MCP server.');
 }
@@ -298,10 +369,12 @@ async function runSetup(parsed: ParsedArgs): Promise<void> {
 async function runDoctor(parsed: ParsedArgs): Promise<void> {
   const config = resolveConfig(parsed);
   // Use project-local DB path if in a project directory
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (project) {
     config.db.path = project.dbPath;
   }
+  // Hooks, settings and skills live beside .knowledge-graph/, not in the folder doctor runs in.
+  const root = project?.projectDir ?? process.cwd();
   const checks: { name: string; status: 'ok' | 'warn' | 'fail'; detail: string }[] = [];
 
   // 1. Node.js version
@@ -318,6 +391,12 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     checks.push({ name: 'Config file', status: 'ok', detail: CONFIG_PATH });
   } else {
     checks.push({ name: 'Config file', status: 'warn', detail: `not found — run: knowledge-graph setup` });
+  }
+
+  // 2b. Team readiness R7: a per-machine manifest.json that git still tracks
+  if (project) {
+    const tracked = manifestTrackedLine(project.projectDir);
+    if (tracked) checks.push({ name: 'Sync manifest', status: 'warn', detail: tracked });
   }
 
   // 3. Ollama running
@@ -358,55 +437,81 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     checks.push({ name: 'DB path', status: 'fail', detail: `not writable: ${config.db.path}` });
   }
 
-  // 6. Enforcement hooks (existence + staleness)
-  const hooksDir = join(process.cwd(), '.claude', 'hooks');
-  const expectedHooks = [
-    'kg-require-domain-check.sh',
-    'kg-source-category-check.sh',
-    'kg-entity-decomposition-check.sh',
-    'kg-require-golden-evidence.sh',
-    'kg-require-validate-evidence.sh',
-    'kg-mark-domains-checked.sh',
-    'kg-activity-tracker.sh',
-    'kg-track-code-edits.sh',
-    'kg-mark-tool-used.sh',
-    'kg-tool-failure.sh',
-    'kg-session-end-cleanup.sh',
-    'kg-learning-capture-check.sh',
-    'kg-require-consult-before-edit.sh',
-    'kg-clear-consulted-after-edit.sh',
-    'kg-mark-consulted.sh',
-    'kg-mark-consulted-bash.sh',
-    'kg-collect-plan-findings.sh',
-    'kg-clear-plan-reviewed-after-exit.sh',
-  ];
-  const foundHooks = expectedHooks.filter((h) => existsSync(join(hooksDir, h)));
-  if (foundHooks.length === expectedHooks.length) {
-    // Check staleness: compare setup-hooks.sh mtime vs installed hooks
-    const setupScript = join(homedir(), '.knowledge-graph', 'scripts', 'setup-hooks.sh');
-    let hookStale = false;
-    if (existsSync(setupScript)) {
-      const sourceMtime = statSync(setupScript).mtimeMs;
-      const oldestHook = Math.min(...foundHooks.map(h => statSync(join(hooksDir, h)).mtimeMs));
-      hookStale = sourceMtime > oldestHook;
+  // 6. Shared artifacts (team-readiness 7.1, TR4): the protocol rule, the skills, the hook scripts and their
+  // registrations, each ok / stale / modified / missing against what this kg ships and installed.json records.
+  const hooksDir = join(root, '.claude', 'hooks');
+  const notes: string[] = [];
+  if (project) {
+    try {
+      const rep = inspectProject(root);
+      const newer = formatRefusal(rep.projectFormat);
+      const fix: Record<'stale' | 'modified' | 'missing', string> = {
+        stale: newer ? `update kg: ${newer}` : 'run kg init, then commit .claude/ and .knowledge-graph/installed.json',
+        modified: 'kept as edited; kg init --overwrite replaces it',
+        missing: 'run kg init, then commit .claude/ and .knowledge-graph/installed.json',
+      };
+      const summary = (items: TargetReport[], unit: string): { status: 'ok' | 'warn'; detail: string } => {
+        const ok = items.filter((i) => i.state === 'ok').length;
+        const parts = (['stale', 'modified', 'missing'] as const)
+          .filter((s) => items.some((i) => i.state === s))
+          .map((s) => `${s}: ${items.filter((i) => i.state === s).map((i) => i.target).join(', ')} (${fix[s]})`);
+        return { status: parts.length > 0 ? 'warn' : 'ok', detail: `${ok}/${items.length} ${unit}${parts.length > 0 ? ` — ${parts.join('; ')}` : ''}` };
+      };
+      for (const r of rep.targets.filter((t) => t.kind === 'rule')) {
+        checks.push({ name: 'Rule', status: r.state === 'ok' ? 'ok' : 'warn', detail: r.state === 'ok' ? `ok ${r.target}` : `${r.state} ${r.target} (${fix[r.state]})` });
+      }
+      const hookTargets = rep.targets.filter((t) => t.kind === 'hook');
+      if (hookTargets.length > 0) checks.push({ name: 'Hooks', ...summary(hookTargets, 'scripts installed') });
+      const skillTargets = rep.targets.filter((t) => t.kind === 'skill');
+      if (skillTargets.length > 0) checks.push({ name: 'Skills', ...summary(skillTargets, 'installed') });
+      const reg = rep.targets.find((t) => t.kind === 'registrations');
+      if (reg) {
+        const where = {
+          shared: 'shared (.claude/settings.json)',
+          local: 'local only (.claude/settings.local.json): teammates get none — run kg init',
+          both: `both settings files: KG hooks run twice — run kg init in ${root}`,
+          none: 'none',
+        }[rep.where];
+        checks.push({
+          name: 'Hook registrations',
+          status: reg.state === 'ok' && rep.where === 'shared' ? 'ok' : 'warn',
+          detail: `${reg.state}, ${where}${reg.state === 'ok' ? '' : ` (${fix[reg.state]})`}`,
+        });
+      }
+      notes.push(...rep.notes);
+    } catch (e) {
+      checks.push({ name: 'Artifacts', status: 'warn', detail: `not checked: ${e instanceof Error ? e.message : String(e)}` });
     }
-    if (hookStale) {
-      checks.push({ name: 'Hooks', status: 'warn', detail: `${foundHooks.length}/${expectedHooks.length} installed but STALE — run: kg setup-hooks` });
-    } else {
-      checks.push({ name: 'Hooks', status: 'ok', detail: `${foundHooks.length}/${expectedHooks.length} scripts installed` });
-    }
-  } else if (foundHooks.length === 0) {
-    checks.push({ name: 'Hooks', status: 'warn', detail: `not installed — run: kg setup-hooks` });
   } else {
-    const missing = expectedHooks.filter((h) => !foundHooks.includes(h));
-    checks.push({ name: 'Hooks', status: 'warn', detail: `${foundHooks.length}/${expectedHooks.length} — missing: ${missing.join(', ')}. Run: kg setup-hooks` });
+    checks.push({ name: 'Artifacts', status: 'warn', detail: 'no project here — run kg init in the project root' });
   }
 
-  // 6b. Life Knowledge tool registrations in settings.local.json
-  const settingsFile = join(process.cwd(), '.claude', 'settings.local.json');
-  if (existsSync(settingsFile)) {
+  // 6b and 6c read the hooks of BOTH settings files (TR4: shared since kg init, local on older setups),
+  // with kg-run.sh wrapper commands read back as the kg command they run.
+  const settingsFiles: { rel: string; data: any }[] = [];
+  const unreadable: string[] = [];
+  for (const rel of ['.claude/settings.json', '.claude/settings.local.json']) {
+    const p = join(root, rel);
+    if (!existsSync(p)) continue;
+    try { settingsFiles.push({ rel, data: JSON.parse(readFileSync(p, 'utf-8')) }); } catch { unreadable.push(rel); }
+  }
+  if (unreadable.length > 0) checks.push({ name: 'Settings files', status: 'warn', detail: `could not parse ${unreadable.join(', ')}` });
+  const settings: { hooks: Record<string, { matcher?: string; hooks?: { command?: string }[] }[]> } = { hooks: {} };
+  for (const f of settingsFiles) {
+    for (const [event, entries] of Object.entries((f.data?.hooks ?? {}) as Record<string, any[]>)) {
+      for (const e of Array.isArray(entries) ? entries : []) {
+        (settings.hooks[event] ??= []).push({
+          ...e,
+          hooks: (e?.hooks ?? []).map((h: { command?: string }) => ({ ...h, command: typeof h?.command === 'string' ? normalizeKgCommand(h.command) : h?.command })),
+        });
+      }
+    }
+  }
+  const hasSettings = settingsFiles.length > 0;
+
+  // 6b. Life Knowledge tool registrations
+  if (hasSettings) {
     try {
-      const settings = JSON.parse(readFileSync(settingsFile, 'utf-8'));
       const postToolUse = settings?.hooks?.PostToolUse ?? [];
       const lifeMatchers = ['life_store', 'life_feedback', 'life_draft_skill'];
       const registeredLifeTools = lifeMatchers.filter(tool =>
@@ -423,20 +528,21 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         checks.push({ name: 'Life tools', status: 'warn', detail: `${registeredLifeTools.length}/${lifeMatchers.length} — missing: ${missing.join(', ')}. Run: kg setup-hooks` });
       }
     } catch {
-      checks.push({ name: 'Life tools', status: 'warn', detail: 'could not parse settings.local.json' });
+      checks.push({ name: 'Life tools', status: 'warn', detail: 'could not read the settings files' });
     }
-  } else if (foundHooks.length > 0) {
+  } else if (existsSync(hooksDir)) {
     // Hooks exist but no settings file — unusual
-    checks.push({ name: 'Life tools', status: 'warn', detail: 'settings.local.json not found — run: kg setup-hooks' });
+    checks.push({ name: 'Life tools', status: 'warn', detail: 'no .claude/settings.json or settings.local.json — run: kg init' });
   }
 
-  // 6c. CLI hook registrations (kg prime on SessionStart/PreCompact, kg context on UserPromptSubmit)
-  if (existsSync(settingsFile)) {
+  // 6c. CLI hook registrations (kg prime on SessionStart, kg context on UserPromptSubmit)
+  // NOTE: PreCompact is intentionally NOT wired — a PreCompact hook's output never
+  // reaches the model (the AI has stopped). Compaction recovery happens at
+  // SessionStart(source=compact) inside runPrime. Do NOT re-add a PreCompact entry.
+  if (hasSettings) {
     try {
-      const settings = JSON.parse(readFileSync(settingsFile, 'utf-8'));
       const expectedCliHooks: { event: string; command: string }[] = [
         { event: 'SessionStart', command: 'kg prime' },
-        { event: 'PreCompact', command: 'kg prime' },
         { event: 'UserPromptSubmit', command: 'kg context' },
       ];
       const registered = expectedCliHooks.filter(({ event, command }) => {
@@ -463,6 +569,21 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         { event: 'PreToolUse', matcher: 'Write', command: '.claude/hooks/kg-require-consult-before-edit.sh' },
         { event: 'PostToolUse', matcher: 'Edit', command: '.claude/hooks/kg-clear-consulted-after-edit.sh' },
         { event: 'PostToolUse', matcher: 'Write', command: '.claude/hooks/kg-clear-consulted-after-edit.sh' },
+        // Goal (per-session north star) hooks
+        { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
+        { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_set', command: 'kg goal bind' },
+        // W1 (workflow-tools spec 4.3): goal lifecycle hooks and the visible nudges
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_clear', command: 'kg goal bind' },
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__issue_close', command: 'kg goal on-close' },
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__state_set_context', command: 'kg goal on-anchor' },
+        { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-nudge-plan-capture.sh' },
+        { event: 'PostToolUse', matcher: 'Agent', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+        { event: 'PostToolUse', matcher: 'Task', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+        { event: 'SubagentStop', matcher: '', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg session audit' },
+        // PR-flow gate (PR spec 9.4)
+        { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-pr-gate.sh' },
       ];
       // Match by suffix so a command resolves whether it is bare
       // (".claude/hooks/x.sh") or CWD-anchored ("\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/x.sh").
@@ -487,46 +608,28 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     } catch { /* ignore parse errors — already caught in 6b */ }
   }
 
-  // 6d. KG usage skills (existence + staleness via content comparison)
-  const skillsDir = join(process.cwd(), '.claude', 'skills', 'knowledge-graph');
-  const skillsSourceDir = join(homedir(), '.knowledge-graph', 'skills');
-  const expectedSkills = [
-    'knowledge-graph-guide',
-    'kg-storing',
-    'kg-exploring',
-    'kg-lifecycle',
-    'kg-life-knowledge',
-    'kg-session-state',
-    'kg-beads',
-    'kg-troubleshooting',
-  ];
-  const foundSkills = expectedSkills.filter((s) => existsSync(join(skillsDir, s, 'SKILL.md')));
-  if (foundSkills.length === expectedSkills.length) {
-    // Check staleness: compare content with source
-    let staleSkills = 0;
-    if (existsSync(skillsSourceDir)) {
-      for (const skill of foundSkills) {
-        const src = join(skillsSourceDir, skill, 'SKILL.md');
-        const dst = join(skillsDir, skill, 'SKILL.md');
-        if (existsSync(src)) {
-          try {
-            const srcContent = readFileSync(src, 'utf-8');
-            const dstContent = readFileSync(dst, 'utf-8');
-            if (srcContent !== dstContent) staleSkills++;
-          } catch { /* ignore read errors */ }
-        }
-      }
-    }
-    if (staleSkills > 0) {
-      checks.push({ name: 'Skills', status: 'warn', detail: `${foundSkills.length}/${expectedSkills.length} installed, ${staleSkills} STALE — run: kg setup-skills` });
-    } else {
-      checks.push({ name: 'Skills', status: 'ok', detail: `${foundSkills.length}/${expectedSkills.length} installed` });
-    }
-  } else if (foundSkills.length === 0) {
-    checks.push({ name: 'Skills', status: 'warn', detail: `not installed — run: kg setup-skills` });
-  } else {
-    const missing = expectedSkills.filter((s) => !foundSkills.includes(s));
-    checks.push({ name: 'Skills', status: 'warn', detail: `${foundSkills.length}/${expectedSkills.length} — missing: ${missing.join(', ')}. Run: kg setup-skills` });
+  // 6c-bis. Nudges must reach the model (workflow-tools spec F1): stderr of an exit-0 hook is
+  // never shown to Claude, only hookSpecificOutput.additionalContext is.
+  const nudgeScripts = ['kg-nudge-plan-capture.sh', 'kg-nudge-subagent-learning.sh'];
+  const installedNudges = nudgeScripts.filter((n) => existsSync(join(hooksDir, n)));
+  const invisible = installedNudges.filter((n) => !readFileSync(join(hooksDir, n), 'utf-8').includes('additionalContext'));
+  if (invisible.length > 0) {
+    checks.push({ name: 'Nudges', status: 'warn', detail: `nudge invisible: ${invisible.join(', ')} (stderr only) — run: kg setup-hooks` });
+  } else if (installedNudges.length > 0) {
+    checks.push({ name: 'Nudges', status: 'ok', detail: `reach the model (additionalContext): ${installedNudges.length}/${nudgeScripts.length}` });
+  }
+
+  // 6e. Settings and launchers (PR spec 4.1, 5.2): the F lines, the settings not at their built-in default with
+  // their layer, each launcher and whether its program is on PATH, and each step's runner in an adopted project.
+  try {
+    const ps = loadPrSettings({ projectRoot: project?.projectDir ?? null });
+    for (const f of ps.findings) checks.push({ name: `Settings ${f.rule}`, status: f.fatal ? 'fail' : 'warn', detail: f.message });
+    const own = Object.keys(ps.layerOf).filter(k => ps.layerOf[k] !== 'default').sort();
+    const defaults = Object.keys(ps.layerOf).length - own.length;
+    checks.push({ name: 'Settings', status: 'ok', detail: `${own.map(k => `${k} (${ps.layerOf[k]})`).join(', ') || 'none set'}; ${defaults} at their built-in default (kg settings show lists every key)` });
+    for (const l of launcherReport(ps, { adopted: ps.adopted, cwd: root })) checks.push({ name: l.name, status: l.ok ? 'ok' : 'warn', detail: l.detail });
+  } catch (e) {
+    checks.push({ name: 'Settings', status: 'fail', detail: e instanceof PrSettingsError ? e.message : `could not be read: ${(e as Error).message}` });
   }
 
   // 7. Log file
@@ -545,7 +648,13 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   // Print results
   console.log('\nknowledge-graph doctor\n');
   if (project) {
-    console.log(`  Project: ${project.projectName}\n`);
+    console.log(`  Project: ${project.projectName} (${project.projectDir})\n`);
+    if (resolve(cliStartDir()) !== project.projectDir) {
+      // Claude Code reads .claude/settings*.json only from the session's start folder (spec 4, O10).
+      console.log(`  Note: start Claude Code in ${project.projectDir} for the project hooks to load\n`);
+    }
+  } else {
+    console.log(`  Project: none found from ${cliStartDir()} (looked up to the first .git); checking this folder\n`);
   }
   const statusIcon = { ok: '\u2713', warn: '!', fail: '\u2717' };
   const statusColor = { ok: '\x1b[32m', warn: '\x1b[33m', fail: '\x1b[31m' };
@@ -556,6 +665,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     const color = statusColor[check.status];
     console.log(`  ${color}${icon}${reset} ${check.name}: ${check.detail}`);
   }
+  for (const note of notes) console.log(`  note: ${note}`);
 
   const failures = checks.filter((c) => c.status === 'fail');
   if (failures.length > 0) {
@@ -572,7 +682,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
 
 async function runResetDb(parsed: ParsedArgs): Promise<void> {
   // Use project-local DB if in a project directory, else fall back to global
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   let dbPath: string;
   if (project) {
     dbPath = project.dbPath;
@@ -606,6 +716,13 @@ async function runResetDb(parsed: ParsedArgs): Promise<void> {
   if (existsSync(walPath)) {
     rmSync(walPath, { recursive: true, force: true });
     console.log(`  Removed ${walPath}`);
+    removed = true;
+  }
+  // The sync base map belongs to the database (team readiness, index decision 1)
+  const basePath = dbPath + '.synced.json';
+  if (existsSync(basePath)) {
+    rmSync(basePath, { force: true });
+    console.log(`  Removed ${basePath}`);
     removed = true;
   }
 
@@ -820,11 +937,14 @@ function killExistingServers(dbPath: string): void {
 // ============================================================
 
 async function runServe(parsed: ParsedArgs): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
 
   if (!project) {
-    log('No .knowledge-graph/ found. Run `knowledge-graph init` first to initialize this project.');
-    process.exit(1);
+    // Spec 7.2 item 3 (TR-8): registered at user scope, the server starts in every repository; with no project it
+    // answers with zero tools and one line instead of exiting (Claude Code would show a bare "Connection closed").
+    const { serveNoProject } = await import('./client.js');
+    await serveNoProject(resolve(cliStartDir()));
+    return;
   }
 
   // Project mode — daemon + client
@@ -850,19 +970,76 @@ async function runServe(parsed: ParsedArgs): Promise<void> {
 // Init command
 // ============================================================
 
-async function runInit(parsed: ParsedArgs): Promise<void> {
-  const targetDir = process.cwd();
+function samePath(a: string, b: string): boolean {
+  const real = (p: string) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  return real(a) === real(b);
+}
+
+/** TR4 review HIGH-1: .claude/ in $HOME is Claude Code's user-global folder; never install there without --force. */
+function refuseHome(root: string, force: boolean): void {
+  if (!force && samePath(root, homedir())) {
+    console.error(`Error: refusing to install knowledge-graph artifacts in your home folder (${root}): .claude/ there is user-global. Run in a project folder, or pass --force`);
+    process.exit(1);
+  }
+}
+
+/** The project root for a command that installs files beside .knowledge-graph/; exits 1 naming `kg init` when there is none. */
+function requireProject(): string {
+  const project = discoverProject(cliStartDir());
+  if (!project) {
+    console.error(`Error: no knowledge-graph project found from ${process.cwd()} (looked up to the first .git): run kg init here first`);
+    process.exit(1);
+  }
+  return project.projectDir;
+}
+
+/** Install or refresh the shared artifacts (team-readiness 7.1) and print one line per target. Exits 1 on failure. */
+function installAndPrint(root: string, only: ArtifactKind | undefined, overwrite: boolean, force = false): void {
+  refuseHome(root, force);
+  let result;
   try {
-    const project = initProject(targetDir, undefined, parsed.force);
-    console.log(`\nInitialized knowledge-graph for "${project.projectName}"\n`);
-    console.log(`  Project ID: ${project.projectId}`);
-    console.log(`  Config:     ${project.configPath}`);
-    console.log(`  Database:   ${project.dbPath}`);
-    console.log(`\nRun 'kg serve' or restart Claude Code to start using it.\n`);
+    result = installArtifacts(root, { only, overwrite });
   } catch (e) {
     console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+  for (const l of result.lines) console.log(`  ${formatInstallLine(l)}`);
+  if (result.changed) console.log(`\nCommit .claude/ and ${INSTALLED_REL} so teammates get the same hooks, skills and rule.`);
+}
+
+async function runInit(parsed: ParsedArgs): Promise<void> {
+  const targetDir = resolve(process.cwd());
+  // Team readiness R9: an older kg never touches a newer project (checked before anything else).
+  const refusal = initFormatRefusal(targetDir);
+  if (refusal) {
+    console.error(`Error: ${refusal}`);
+    process.exit(1);
+  }
+  const existing = discoverProject(targetDir);
+  if (existing && existing.projectDir === targetDir) {
+    // Spec 7.1: re-running kg init on an initialised project is the catch-up.
+    console.log(`\nknowledge-graph project "${existing.projectName}" is already initialized here: refreshing its shared artifacts\n`);
+    ensureGitignoreEntries(targetDir); // ignore lines added by later kg versions
+  } else {
+    if (!parsed.force && samePath(targetDir, homedir())) {
+      console.error(`Error: refusing to create a knowledge-graph project in your home folder (${targetDir}): run kg init in a project folder, or pass --force`);
+      process.exit(1);
+    }
+    try {
+      const project = initProject(targetDir, undefined, parsed.force);
+      console.log(`\nInitialized knowledge-graph for "${project.projectName}"\n`);
+      console.log(`  Project ID: ${project.projectId}`);
+      console.log(`  Config:     ${project.configPath}`);
+      console.log(`  Database:   ${project.dbPath}\n`);
+    } catch (e) {
+      console.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
+      process.exit(1);
+    }
+  }
+  installAndPrint(targetDir, undefined, !!parsed.overwrite, parsed.force);
+  const tracked = manifestTrackedLine(targetDir);
+  if (tracked) console.log(`\n${tracked}`);
+  console.log(`\nRun 'kg serve' or restart Claude Code to start using it.\n`);
 }
 
 // ============================================================
@@ -871,7 +1048,7 @@ async function runInit(parsed: ParsedArgs): Promise<void> {
 
 async function runServeStandalone(parsed: ParsedArgs): Promise<void> {
   // Find project: from CWD or list all
-  let project = discoverProject(process.cwd());
+  let project = discoverProject(cliStartDir());
 
   if (!project) {
     const projects = listProjects();
@@ -959,7 +1136,7 @@ async function stopProjectDaemon(project: ProjectInfo): Promise<boolean> {
 
 async function runStatus(): Promise<void> {
   const allProjects = listProjects();
-  const currentProject = discoverProject(process.cwd());
+  const currentProject = discoverProject(cliStartDir());
 
   // Deduplicate by path — keep the most recently accessed entry
   const byPath = new Map<string, typeof allProjects[number]>();
@@ -1080,7 +1257,7 @@ async function runStatus(): Promise<void> {
 // ============================================================
 
 async function runLogs(): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run from a project directory.');
     process.exit(1);
@@ -1119,7 +1296,7 @@ async function runLogs(): Promise<void> {
 // ============================================================
 
 async function runStop(): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
 
   if (!project) {
     console.error('No .knowledge-graph/ found in current directory or parents.');
@@ -1138,72 +1315,65 @@ async function runStop(): Promise<void> {
 // Setup/Remove hooks commands
 // ============================================================
 
-function getScriptsDir(): string {
-  const kgHome = join(homedir(), '.knowledge-graph');
-  return join(kgHome, 'scripts');
+/**
+ * Folder where project discovery starts. In a hook process Claude Code sets CLAUDE_PROJECT_DIR
+ * (the session's start folder, which a Bash `cd` does not move), so `kg prime`, `kg context` and
+ * `kg goal` hooks read the same KG as the MCP server and the shell hooks (kg-lib.sh). Elsewhere
+ * (a terminal, an agent's Bash call) it is the current folder.
+ */
+function cliStartDir(): string {
+  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
 }
 
-async function runSetupHooks(): Promise<void> {
-  // Check jq is available
+/** Root for files that live beside .knowledge-graph/ (hooks, settings, skills); without a project, the current folder, said once. */
+function projectRootOrCwd(): string {
+  const project = discoverProject(cliStartDir());
+  if (project) return project.projectDir;
+  console.log(`No knowledge-graph project found from ${process.cwd()} (looked up to the first .git); using this folder.`);
+  return process.cwd();
+}
+
+async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
   try {
     execSync('command -v jq', { stdio: 'ignore' });
   } catch {
     console.error('Error: jq is required for hook setup. Install: brew install jq');
     process.exit(1);
   }
-
-  const scriptsDir = getScriptsDir();
-  const scriptPath = join(scriptsDir, 'setup-hooks.sh');
-
-  if (!existsSync(scriptPath)) {
-    console.error(`Error: setup-hooks.sh not found at ${scriptPath}`);
-    console.error('Run "bash install.sh" to reinstall knowledge-graph.');
-    process.exit(1);
+  const root = requireProject();
+  if (parsed.local) {
+    refuseHome(root, parsed.force);
+    // Spec 7.1 --local: today's behaviour for a project that is not shared (bare kg commands in the local file).
+    const scriptPath = join(artifactsDir(), 'scripts', 'setup-hooks.sh');
+    console.log('Installing KG hooks into .claude/settings.local.json (--local)...\n');
+    try {
+      execSync(`bash "${scriptPath}"`, { cwd: root, stdio: 'inherit' });
+    } catch {
+      console.error('Hook setup failed.');
+      process.exit(1);
+    }
+  } else {
+    console.log('Installing KG hooks into .claude/hooks/ and the shared .claude/settings.json...\n');
+    installAndPrint(root, 'hooks', false, parsed.force);
   }
-
-  console.log('Installing KG enforcement hooks...\n');
-  try {
-    execSync(`bash "${scriptPath}"`, {
-      cwd: process.cwd(),
-      stdio: 'inherit',
-    });
-  } catch (e) {
-    console.error('Hook setup failed.');
-    process.exit(1);
-  }
-
   console.log('\nRestart Claude Code to activate the hooks.');
 }
 
 async function runRemoveHooks(): Promise<void> {
-  // Check jq is available
   try {
     execSync('command -v jq', { stdio: 'ignore' });
   } catch {
     console.error('Error: jq is required for hook removal. Install: brew install jq');
     process.exit(1);
   }
-
-  const scriptsDir = getScriptsDir();
-  const scriptPath = join(scriptsDir, 'remove-hooks.sh');
-
-  if (!existsSync(scriptPath)) {
-    console.error(`Error: remove-hooks.sh not found at ${scriptPath}`);
-    console.error('Run "bash install.sh" to reinstall knowledge-graph.');
-    process.exit(1);
-  }
-
+  const scriptPath = join(artifactsDir(), 'scripts', 'remove-hooks.sh');
   console.log('Removing KG enforcement hooks...\n');
   try {
-    execSync(`bash "${scriptPath}"`, {
-      cwd: process.cwd(),
-      stdio: 'inherit',
-    });
-  } catch (e) {
+    execSync(`bash "${scriptPath}"`, { cwd: projectRootOrCwd(), stdio: 'inherit' });
+  } catch {
     console.error('Hook removal failed.');
     process.exit(1);
   }
-
   console.log('\nHooks removed. Restart Claude Code to apply changes.');
 }
 
@@ -1262,16 +1432,27 @@ function buildPrimeContent(): string {
   // --- Pointer to sub-skills ---
   sections.push(`## Detailed Workflows
 
-For complete workflows, read the sub-skills in .claude/skills/knowledge-graph/:
-- kg-storing/SKILL.md — full storing workflow, category decision table, source rules
-- kg-exploring/SKILL.md — search workflow, trust assessment, filter tips
-- kg-lifecycle/SKILL.md — validation, promotion, golden evidence details
-- kg-life-knowledge/SKILL.md — operational learnings (coding gotchas, patterns)
-- kg-session-state/SKILL.md — working memory across sessions (resume, context, plans, tasks, decisions)
-- kg-beads/SKILL.md — issues/bugs as first-class graph nodes (create, ready-work, closed loop, replaces beads)
-- kg-troubleshooting/SKILL.md — error diagnosis, common failures`);
+For complete workflows, load the skill by name (.claude/skills/<name>/SKILL.md):
+- kg-storing — full storing workflow, category decision table, source rules
+- kg-exploring — search workflow, trust assessment, filter tips
+- kg-lifecycle — validation, promotion, golden evidence details
+- kg-life-knowledge — operational learnings (coding gotchas, patterns)
+- kg-session-state — working memory across sessions (resume, context, plans, tasks, decisions)
+- kg-beads — issues/bugs as first-class graph nodes (create, ready-work, closed loop, replaces beads)
+- kg-troubleshooting — error diagnosis, common failures`);
 
   return sections.join('\n\n');
+}
+
+// Default prime injects only this short block instead of the full guide (~12K chars
+// per session start). The guide is installed as a project skill, so Claude opens it
+// on demand. `kg prime --full` / KG_PRIME_FULL=1 restores the full guide.
+function buildPrimeContentShort(): string {
+  if (!buildPrimeContent()) return ''; // no skills dir -> caller keeps its fallback
+  return `## KG rules (short)
+
+- Source rule (hook-enforced): insight/question MUST have a source (observed:*, code-review:*, user-confirmed:*, discussion-with-user:*). fact/rule/workflow CANNOT use observed:* or code-review:*.
+- Full guide: skill knowledge-graph-guide; workflows: .claude/skills/kg-*/SKILL.md`;
 }
 
 /**
@@ -1279,7 +1460,39 @@ For complete workflows, read the sub-skills in .claude/skills/knowledge-graph/:
  * Returns formatted text or empty string if daemon unavailable.
  * Non-blocking: 2s timeout on health, 3s on RPC.
  */
-async function fetchDaemonBriefing(project: ProjectInfo): Promise<string> {
+// ------------------------------------------------------------
+// Strict session identity. Every daemon tool RPC must carry `client_session_id`;
+// a missing session id is an ERROR (stderr + exit 1), never a silent fallback.
+// exit 1 is a non-blocking hook error (only exit 2 blocks), so it is visible but
+// does not stop the tool/prompt.
+// ------------------------------------------------------------
+
+/** Hook entry points: the session id comes from the hook stdin payload. */
+function requireHookSession(sessionId: string, what: string): string {
+  if (!sessionId) {
+    console.error(`kg ${what}: hook payload has no session_id — every KG call must carry a session id`);
+    process.exit(1);
+  }
+  return sessionId;
+}
+
+/** `--session <id>` given on the command line (global flag), if any. */
+const cliExplicitSession: string | undefined = (() => {
+  const i = rawArgs.indexOf('--session');
+  return i >= 0 ? rawArgs[i + 1] : undefined;
+})();
+
+/** Manual CLI commands: --session <id> else CLAUDE_CODE_SESSION_ID, else error exit 1. */
+function requireCliSession(explicit?: string): string {
+  const id = cliSessionId(explicit);
+  if (!id) {
+    console.error('Error: no session id — pass --session <id> or run inside Claude Code (CLAUDE_CODE_SESSION_ID is not set)');
+    process.exit(1);
+  }
+  return id;
+}
+
+async function fetchDaemonBriefing(project: ProjectInfo, sessionId: string): Promise<string> {
   try {
     if (!existsSync(project.daemonPortFile)) return '';
 
@@ -1300,7 +1513,7 @@ async function fetchDaemonBriefing(project: ProjectInfo): Promise<string> {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'knowledge_briefing',
-        params: { top_domains: 10, recent_days: 7 },
+        params: { top_domains: 10, recent_days: 7, client_session_id: sessionId },
         id: 1,
       }),
       signal: AbortSignal.timeout(3000),
@@ -1321,7 +1534,7 @@ async function fetchDaemonBriefing(project: ProjectInfo): Promise<string> {
  * Non-blocking: 2s timeout on health, 3s on RPC. Silent on any failure.
  * Project-scoped (no session_id) so it works on a brand-new session.
  */
-async function fetchDaemonResume(project: ProjectInfo): Promise<string> {
+async function fetchDaemonResume(project: ProjectInfo, sessionId: string): Promise<string> {
   try {
     if (!existsSync(project.daemonPortFile)) return '';
 
@@ -1342,7 +1555,7 @@ async function fetchDaemonResume(project: ProjectInfo): Promise<string> {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'state_resume',
-        params: { project_id: project.projectId },
+        params: { project_id: project.projectId, client_session_id: sessionId },
         id: 1,
       }),
       signal: AbortSignal.timeout(3000),
@@ -1362,7 +1575,7 @@ async function fetchDaemonResume(project: ProjectInfo): Promise<string> {
  * so the resume/startup briefing can nudge the AI to anchor + re-link them. Reuses
  * the existing issue_orphans handler. Returns '' silently on any error.
  */
-async function fetchDaemonOrphanCount(project: ProjectInfo): Promise<string> {
+async function fetchDaemonOrphanCount(project: ProjectInfo, sessionId: string): Promise<string> {
   try {
     if (!existsSync(project.daemonPortFile)) return '';
     const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
@@ -1374,7 +1587,7 @@ async function fetchDaemonOrphanCount(project: ProjectInfo): Promise<string> {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'issue_orphans',
-        params: { limit: 50 },
+        params: { limit: 50, client_session_id: sessionId },
         id: 1,
       }),
       signal: AbortSignal.timeout(3000),
@@ -1385,6 +1598,34 @@ async function fetchDaemonOrphanCount(project: ProjectInfo): Promise<string> {
     return `## Orphan captures: ${n}\n${n} decision/insight chunk(s) are not linked to any issue. If they belong to a bug/task, anchor with state_set_context{current_issue: <ref>} and re-record, or run issue_orphans to review.`;
   } catch {
     return '';
+  }
+}
+
+/**
+ * The bead this session is anchored to (`current_issue`), read from the running daemon,
+ * for the `Refs:` prime line (links spec 7.4). Rows are keyed by the ROOT session.
+ * Returns null silently on any error, like the other prime fetchers.
+ */
+async function fetchDaemonCurrentIssue(project: ProjectInfo, sessionId: string): Promise<string | null> {
+  try {
+    if (!existsSync(project.daemonPortFile)) return null;
+    const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
+    if (!(port > 0)) return null;
+    const rpcRes = await fetch(`http://127.0.0.1:${port}/rpc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'state_get_context',
+        params: { session_id: rootOf(sessionId), limit: 200, client_session_id: sessionId },
+        id: 1,
+      }),
+      signal: AbortSignal.timeout(3000),
+    });
+    const body = await rpcRes.json() as { result?: StateGetContextResult };
+    return body.result ? currentIssueFromRows(body.result.trail) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -1547,10 +1788,25 @@ function formatCondensedBriefing(data: BriefingData): string {
   return lines.join('\n');
 }
 
+/**
+ * W0 (workflow-tools 3A.1): with .claude/rules/knowledge-graph.md installed, the rule carries the static rules, so
+ * prime keeps one header line per source; for `resume` the anchor is state ("Anchored on <ref>"), not advice.
+ */
+function protocolHeader(source: string, anchor: string | null): string {
+  switch (source) {
+    case 'startup': return '# Knowledge Graph active (protocol: .claude/rules/knowledge-graph.md)';
+    case 'compact': return '# Knowledge Graph: context compacted. Earlier KG results are gone: query again before relying on them.';
+    case 'resume': return anchor ? `# Knowledge Graph: session resumed.\nAnchored on ${anchor}` : '# Knowledge Graph: session resumed.';
+    case 'clear': return '[Knowledge Graph] Session cleared.';
+    default: return '[Knowledge Graph] Active.';
+  }
+}
+
 async function runPrime(): Promise<void> {
   // Read stdin for hook input JSON
   let source = 'startup';
   let sessionId = '';
+  let transcriptPath = '';
 
   try {
     const chunks: Buffer[] = [];
@@ -1562,10 +1818,12 @@ async function runPrime(): Promise<void> {
       const parsed = JSON.parse(input);
       source = parsed.source || 'startup';
       sessionId = parsed.session_id || '';
+      transcriptPath = parsed.transcript_path || '';
     }
   } catch {
-    // No stdin or invalid JSON — default to startup
+    // No stdin or invalid JSON — falls through to the missing-session error below
   }
+  requireHookSession(sessionId, 'prime');
 
   // Handle clear: cleanup marker files
   if (source === 'clear') {
@@ -1587,7 +1845,31 @@ async function runPrime(): Promise<void> {
   }
 
   // Discover project early — needed for briefing + activity log
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
+  // W0: the protocol rule replaces prime's static rules (wt 3A.1); without it prime keeps them (wt 11.13).
+  const ruleInstalled = !!project && existsSync(join(project.projectDir, '.claude', 'rules', 'knowledge-graph.md'));
+
+  // Session dictionary: register this session (fill-empty-only) and chain /clear
+  // to the previous session of the SAME Claude Code process. The hook only
+  // sees the NEW id, so a per-process pointer file remembers the last one (see
+  // procKey). Fail-open: never block session start.
+  if (sessionId) {
+    try {
+      fillSession(sessionId, { started_at: new Date().toISOString(), status: 'active', project_dir: project?.projectDir ?? cliStartDir() });
+      const prev = swapProcPointer(procKey(), sessionId);
+      // Chain ONLY on /clear (new id, same process). /resume REUSES the original id of
+      // an old session, so chaining it would make the throwaway session its root.
+      if (prev && source === 'clear') {
+        fillSession(prev, {}); // make sure the chain target exists (no dangling link)
+        // WT-1: a teammate's (parent_id) /clear successor stays a teammate: parent_id, not
+        // continues_id, or it would count as a root and could change the lead's goal.
+        if (readSession(prev)?.parent_id) fillSession(sessionId, { parent_id: rootOf(prev) });
+        else fillSession(sessionId, { continues_id: rootOf(prev) }); // the ROOT, so chains stay one hop deep
+      }
+    } catch (e) {
+      log('session-dictionary: prime registration failed (non-fatal):', e);
+    }
+  }
 
   // Session-aware header — prescriptive checklists matching beads style
   let header: string;
@@ -1633,48 +1915,99 @@ If working on domain tasks:
   let briefingText = '';
   let resumeText = '';
   let orphanText = '';
-  if (project && (source === 'startup' || source === 'compact' || source === 'resume')) {
-    [resumeText, briefingText, orphanText] = await Promise.all([
-      fetchDaemonResume(project),
-      fetchDaemonBriefing(project),
-      fetchDaemonOrphanCount(project),
-    ]);
+  // Links L1 (spec 7.4): keep the `Refs: <bead>` commit-trailer habit while anchored to a bead.
+  // Fetched in the same Promise.all as the rest, so a hung daemon costs one timeout, not two.
+  let anchorRef: string | null = null;
+  const wantsBriefing = !!project && (source === 'startup' || source === 'compact' || source === 'resume');
+  [resumeText, briefingText, orphanText, anchorRef] = await Promise.all([
+    wantsBriefing ? fetchDaemonResume(project!, sessionId) : Promise.resolve(''),
+    wantsBriefing ? fetchDaemonBriefing(project!, sessionId) : Promise.resolve(''),
+    wantsBriefing ? fetchDaemonOrphanCount(project!, sessionId) : Promise.resolve(''),
+    project && sessionId ? fetchDaemonCurrentIssue(project, sessionId) : Promise.resolve(null),
+  ]);
+  // Per-session GOAL (anti-drift north star), keyed by the ROOT session. /clear chains the new id
+  // to the old one (continues_id), so the goal survives /clear and is re-injected here; it ends
+  // only by goal_clear / `kg goal clear`, its bead's close, or a new goal_set. W1 (workflow-tools
+  // spec 5.2, 5.5, 7): end a goal whose bead is closed or gone in the sync folder (no daemon),
+  // say the last ending once, print the ready goal_set call when anchored without a goal, the
+  // mismatch line when the anchor names another bead, and the Refs line only for an open bead.
+  const root = sessionId ? rootOf(sessionId) : '';
+  let goalRecord: GoalRecord | null = project && sessionId ? readGoal(project.kgDir, root) : null;
+  const beadRefs = [goalRecord?.issue_ref, anchorRef].filter((r): r is string => !!r);
+  const beads = project && beadRefs.length > 0 ? readBeadsFromSync(project.kgDir, beadRefs) : null;
+  if (project && goalRecord?.issue_ref) {
+    writeBeadCheck(project.kgDir, root, Date.now());
+    if (endGoalIfBeadGone(project.kgDir, root, goalRecord, beads)) goalRecord = null;
+  }
+  const lastEnded = project && sessionId ? takeLastEnding(project.kgDir, root) : null;
+  // beads === null: the sync folder could not be read, status unknown -> keep the old behaviour.
+  const anchorBead = anchorRef && beads ? beads.get(anchorRef) : undefined;
+  const anchorOpen = !!anchorRef && (beads === null || (!!anchorBead && anchorBead.status !== 'closed'));
+  if (ruleInstalled) header = protocolHeader(source, anchorOpen ? anchorRef : null);
+  let goalText = '';
+  if (goalRecord) {
+    goalText = `${formatGoalBlock(goalRecord, { now: Date.now() })}\n\n(Session: ${sessionId})`;
+    if (anchorOpen && goalRecord.issue_ref && goalRecord.issue_ref !== anchorRef) {
+      goalText += `\n\n${goalMismatchLine(goalRecord.issue_ref, anchorRef!, 'prime')}`;
+    }
+    // Ledger: hash the block WITHOUT the age, exactly what `kg context` hashes, so the first
+    // prompt after prime does not repeat the goal.
+    if (project) writeInjection(project.kgDir, sessionId, goalHash(formatGoalBlock(goalRecord)), lastContextTokens(transcriptPath));
+  } else if (sessionId && source !== 'clear') {
+    goalText = anchorOpen
+      ? `${goalSetCallLine(anchorRef!, anchorBead?.title)}\n\n(Session: ${sessionId})`
+      : `(Session: ${sessionId} — no goal set; if this session has a clear objective, set it: goal_set {goal, done_criteria})`;
+  }
+  if (lastEnded) goalText = [`Last goal ended: ${lastEnded.end_reason}`, goalText].filter(Boolean).join('\n\n');
+  let refsText = anchorOpen ? refsPrimeLine(anchorRef!) : '';
+  let primeBeadRef: string | null = anchorOpen ? anchorRef! : null;
+  // PR packet block (PR spec 4.3a): no daemon; silent unless the project adopted the flow; never breaks prime.
+  let prText = '';
+  if (project) {
+    try {
+      const pr = await primeBlock(project.projectDir);
+      prText = pr.lines.join('\n');
+      if (!refsText && pr.beadRef) { refsText = refsPrimeLine(pr.beadRef); primeBeadRef = pr.beadRef; }
+    } catch { /* best effort */ }
+  }
+  // Links L2 + W2 (links 7.4, workflow-tools 6.2): the bead's files from its Refs: commits (local git under
+  // links.git_timeout_ms) and where the full list is. Best effort: never breaks prime.
+  if (project && primeBeadRef) {
+    try {
+      const ls = linksSettings(project.projectDir);
+      const f = beadFiles(project.projectDir, primeBeadRef, ls, ls.git_timeout_ms);
+      const why = f.files.length ? undefined : f.missing.find(m => !m.includes('(shallow)'));
+      refsText = [filesPrimeLine(primeBeadRef, f.files.map(x => x.path), why), refsText, fullListPrimeLine(primeBeadRef)].filter(Boolean).join('\n');
+    } catch { /* best effort */ }
   }
 
-  // Build skill content
-  const skillContent = buildPrimeContent();
+  // Build skill content (short by default; --full / KG_PRIME_FULL=1 = full guide)
+  const full = rawArgs.includes('--full') || process.env.KG_PRIME_FULL === '1';
+  const skillContent = full ? buildPrimeContent() : ruleInstalled ? '' : buildPrimeContentShort();
 
-  let additionalContext: string;
-  if (skillContent) {
-    // Assemble: header → resume (most actionable) → orphans → briefing → skill guide
-    const parts = [header];
-    if (resumeText) parts.push(resumeText);
-    if (orphanText) parts.push(orphanText);
-    if (briefingText) parts.push(briefingText);
-    parts.push(skillContent);
-    additionalContext = parts.join('\n\n');
-  } else {
-    // Fallback: minimal context (same as old kg-session-start.sh)
-    const parts = [header];
-    if (resumeText) parts.push(resumeText);
-    if (orphanText) parts.push(orphanText);
-    if (briefingText) parts.push(briefingText);
-    parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
-    additionalContext = parts.join('\n\n');
-  }
+  // header -> GOAL (north star) -> resume -> orphans -> briefing -> skill guide -> PR block -> Refs/Files
+  const parts = [header];
+  if (goalText) parts.push(goalText);
+  if (resumeText) parts.push(resumeText);
+  if (orphanText) parts.push(orphanText);
+  if (briefingText) parts.push(briefingText);
+  if (skillContent) parts.push(skillContent);
+  else if (!ruleInstalled) parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
+  if (project && !ruleInstalled) parts.push('KG protocol rule missing: run kg init, then commit .claude/');
+  if (prText) parts.push(prText);
+  if (refsText) parts.push(refsText);
+  const additionalContext = parts.join('\n\n');
 
   // Log session event to activity.log
   try {
     if (project) {
-      const activityLog = join(project.kgDir, 'activity.log');
-      const entry = JSON.stringify({
+      appendActivity(join(project.kgDir, 'activity.log'), {
         ts: new Date().toISOString(),
         session: sessionId || 'unknown',
         event: 'session_start',
         source,
         briefing_injected: briefingText.length > 0,
       });
-      appendFileSync(activityLog, entry + '\n');
     }
   } catch { /* non-fatal */ }
 
@@ -1756,8 +2089,10 @@ function formatContextResults(chunks: ContextChunkResult[], prompt: string): str
 }
 
 async function runContext(): Promise<void> {
-  // 1. Read stdin for hook input JSON
+  // 1. Read stdin for hook input JSON (prompt + session_id)
   let promptText = '';
+  let sessionId = '';
+  let transcriptPath = '';
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) {
@@ -1767,30 +2102,65 @@ async function runContext(): Promise<void> {
     if (input) {
       const parsed = JSON.parse(input);
       promptText = parsed.prompt || '';
+      sessionId = parsed.session_id || '';
+      transcriptPath = parsed.transcript_path || '';
     }
   } catch {
-    // No stdin or invalid JSON — exit silently
+    // No stdin or invalid JSON — falls through to the missing-session error below
   }
+  requireHookSession(sessionId, 'context');
 
-  // 2. Skip trivial prompts
-  if (shouldSkipPrompt(promptText)) {
-    process.exit(0);
-    return;
-  }
-
-  // 3. Discover project + daemon
-  const project = discoverProject(process.cwd());
+  // 2. Discover project (cheap fs walk). No project → nothing to inject.
+  const project = discoverProject(cliStartDir());
   if (!project) {
     process.exit(0);
     return;
   }
-  const daemonUrl = await getDaemonUrl(project);
-  if (!daemonUrl) {
-    process.exit(0);
+
+  // 3. Per-session GOAL (north star) — the mid-session anti-drift path. Re-injected
+  //    only when the injection ledger says so (goal changed, context shrank or grew
+  //    by KG_GOAL_REFRESH_TOKENS, or size unknown); KG_GOAL_EVERY_TURN=1 = every prompt.
+  //    Local file reads, no daemon.
+  const goalRecord = sessionId ? readGoal(project.kgDir, rootOf(sessionId)) : null;
+  let goalBlock = goalRecord ? formatGoalBlock(goalRecord) : '';
+  if (goalBlock) {
+    const hash = goalHash(goalBlock);
+    const ctxTokens = lastContextTokens(transcriptPath);
+    const inject = process.env.KG_GOAL_EVERY_TURN === '1'
+      || shouldInjectGoal(readInjection(project.kgDir, sessionId), hash, ctxTokens, goalRefreshTokens());
+    if (inject) writeInjection(project.kgDir, sessionId, hash, ctxTokens);
+    else goalBlock = '';
+  }
+
+  // Emit goal + optional KG context together. If both are empty, stay silent.
+  const emit = (ctx: string): void => {
+    const additionalContext = [goalBlock, ctx].filter(Boolean).join('\n\n');
+    if (!additionalContext) {
+      process.exit(0);
+      return;
+    }
+    console.log(JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'UserPromptSubmit',
+        additionalContext,
+      },
+    }));
+  };
+
+  // 4. On trivial prompts, skip the KG query; the goal follows the same ledger rule
+  //    as any other prompt.
+  if (shouldSkipPrompt(promptText)) {
+    emit('');
     return;
   }
 
-  // 4. Query KG via JSON-RPC
+  // 5. Query KG via JSON-RPC (best-effort). The goal decision above does not
+  //    depend on daemon availability / query results.
+  const daemonUrl = await getDaemonUrl(project);
+  if (!daemonUrl) {
+    emit('');
+    return;
+  }
   try {
     const res = await fetch(`${daemonUrl}/rpc`, {
       method: 'POST',
@@ -1801,6 +2171,7 @@ async function runContext(): Promise<void> {
         params: {
           query: promptText.slice(0, 500),
           filters: { min_confidence: 0.3, limit: 8 },
+          client_session_id: sessionId,
         },
         id: 1,
       }),
@@ -1812,27 +2183,405 @@ async function runContext(): Promise<void> {
       error?: { message: string };
     };
 
-    if (!body.result || body.result.total === 0) {
-      process.exit(0);
-      return;
-    }
-
-    // 5. Format + output
-    const ctx = formatContextResults(body.result.chunks, promptText);
-    if (!ctx) {
-      process.exit(0);
-      return;
-    }
-
-    console.log(JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'UserPromptSubmit',
-        additionalContext: ctx,
-      },
-    }));
+    const ctx = (body.result && body.result.total > 0)
+      ? formatContextResults(body.result.chunks, promptText)
+      : '';
+    emit(ctx);
   } catch {
-    // Timeout, connection error — exit silently
+    // Timeout, connection error — still inject the goal, drop the KG context.
+    emit('');
+  }
+}
+
+/** Root session of `sessionId` via the dictionary. Fail-open: the id itself on any error. */
+function rootOf(sessionId: string): string {
+  try {
+    return resolveRoot(sessionId);
+  } catch {
+    return sessionId;
+  }
+}
+
+/**
+ * WT-1: a hook input that carries agent_id (an in-process subagent: its hooks carry the
+ * PARENT's session_id) or a session whose dictionary record has parent_id (a pane teammate)
+ * is not the root, and never changes the root's goal. A /clear successor (continues_id) is
+ * the root's own continuation, so it IS allowed.
+ */
+function isNonRootCaller(sessionId: string, agentId?: unknown): boolean {
+  if (typeof agentId === 'string' && agentId) return true;
+  try {
+    return !!readSession(sessionId)?.parent_id;
+  } catch {
+    return false;
+  }
+}
+
+/** A hook answer the model sees (stderr of an exit-0 hook is invisible to it). */
+function emitHookContext(hookEventName: string, additionalContext: string): void {
+  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } }));
+}
+
+// ============================================================
+// Goal command (per-session anti-drift north star)
+//   kg goal bind      — PostToolUse(goal_set) hook: write goals/<session>.json
+//   kg goal pre-edit  — PreToolUse(Edit/Write) hook: inject goal + anti-drift
+//   kg goal set --session <s> [--done <d>] [--non-goals <n>] <goal text...>
+//   kg goal get --session <s>
+//   kg goal clear --session <s> [--reason <text>]   (archives)
+//   kg goal on-close / on-anchor — PostToolUse(issue_close / state_set_context) hooks (W1)
+//   kg goal list
+// ============================================================
+
+async function readHookStdin(): Promise<Record<string, any>> {
+  try {
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    const input = Buffer.concat(chunks).toString('utf-8').trim();
+    return input ? JSON.parse(input) : {};
+  } catch {
+    return {};
+  }
+}
+
+// Mirror kg-require-consult-before-edit.sh exempt patterns — noise/generated files
+// should not trigger a goal reminder before every trivial write.
+function isExemptEditPath(filePath: string): boolean {
+  if (!filePath) return false;
+  if (/\/\.knowledge-graph\//.test(filePath)) return true;
+  if (/\/(dist|build|out|target|node_modules)\//.test(filePath)) return true;
+  if (/\/(\.dart_tool|\.next|\.nuxt|\.turbo|coverage)\//.test(filePath)) return true;
+  if (/\.(log|lock|pid|port)$/.test(filePath)) return true;
+  if (/\.(g|freezed)\.dart$/.test(filePath)) return true;
+  if (/\.(gen|generated|pb)\./.test(filePath)) return true;
+  return false;
+}
+
+function parseGoalFlags(args: string[]): { session?: string; done?: string; nonGoals?: string; reason?: string; rest: string[] } {
+  let session: string | undefined;
+  let done: string | undefined;
+  let nonGoals: string | undefined;
+  let reason: string | undefined;
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    switch (args[i]) {
+      case '--session': session = args[++i]; break;
+      case '--done': done = args[++i]; break;
+      case '--non-goals': nonGoals = args[++i]; break;
+      case '--reason': reason = args[++i]; break;
+      default: rest.push(args[i]); break;
+    }
+  }
+  return { session, done, nonGoals, reason, rest };
+}
+
+async function runGoal(): Promise<void> {
+  const raw = process.argv.slice(2);
+  const gi = raw.indexOf('goal');
+  const after = gi >= 0 ? raw.slice(gi + 1) : [];
+  const sub = after[0] || '';
+
+  // --- Hook subcommands: must NEVER break the tool flow → always exit 0. ---
+  if (sub === 'bind') {
+    // PostToolUse on goal_set AND goal_clear (spec 5.6). Root only (WT-1); origin always agent (WT-2).
+    try {
+      const hook = await readHookStdin();
+      const sessionId: string = hook.session_id || '';
+      requireHookSession(sessionId, 'goal bind');
+      const ti = hook.tool_input || {};
+      const isClear = String(hook.tool_name || '').endsWith('__goal_clear');
+      if (sessionId && (isClear || ti.goal)) {
+        const project = discoverProject(cliStartDir());
+        if (project) {
+          if (isNonRootCaller(sessionId, hook.agent_id)) {
+            emitHookContext('PostToolUse', GOAL_NOT_CHANGED_LINE);
+          } else if (isClear) {
+            archiveGoal(project.kgDir, rootOf(sessionId), String(ti.reason || '').trim() || 'cleared');
+          } else {
+            // Any origin in tool_input is ignored: the MCP path always writes `agent`.
+            writeGoal(project.kgDir, rootOf(sessionId), {
+              goal: ti.goal,
+              done_criteria: ti.done_criteria,
+              non_goals: ti.non_goals,
+              issue_ref: ti.issue_ref,
+            }, { kind: 'agent' });
+          }
+        }
+      }
+    } catch { /* never break the tool */ }
     process.exit(0);
+    return;
+  }
+
+  if (sub === 'pre-edit') {
+    try {
+      const hook = await readHookStdin();
+      const sessionId: string = hook.session_id || '';
+      requireHookSession(sessionId, 'goal pre-edit');
+      const filePath: string = (hook.tool_input && hook.tool_input.file_path) || '';
+      if (sessionId && !isExemptEditPath(filePath)) {
+        const project = discoverProject(cliStartDir());
+        const root = rootOf(sessionId);
+        let goal = project ? readGoal(project.kgDir, root) : null;
+        let text = '';
+        // WT-6: re-check the goal's bead in the sync folder (local read, no daemon) at most once
+        // per KG_GOAL_BEAD_CHECK_MS (10 minutes); a closed or absent bead ends the goal here.
+        const now = Date.now();
+        if (project && goal?.issue_ref && beadCheckDue(readBeadCheck(project.kgDir, root), now, beadCheckIntervalMs())) {
+          writeBeadCheck(project.kgDir, root, now);
+          const ended = endGoalIfBeadGone(project.kgDir, root, goal);
+          if (ended) { text = ended.line; goal = null; }
+        }
+        if (goal) text = formatGoalBlock(goal, { antiDrift: true, now });
+        if (text) emitHookContext('PreToolUse', text);
+      }
+    } catch { /* never break the edit */ }
+    process.exit(0);
+    return;
+  }
+
+  // --- W1 goal lifecycle hooks (spec 5.2, 5.3). They act only on an `ok: true` envelope
+  //     (WT-5) and always exit 0. on-close: PostToolUse issue_close; on-anchor: PostToolUse
+  //     state_set_context. ---
+  if (sub === 'on-close' || sub === 'on-anchor') {
+    try {
+      const hook = await readHookStdin();
+      const sessionId: string = hook.session_id || '';
+      requireHookSession(sessionId, `goal ${sub}`);
+      const env = readEnvelope(hook.tool_response);
+      const project = env?.ok === true ? discoverProject(cliStartDir()) : null;
+      if (project && env) {
+        const ti = hook.tool_input || {};
+        const root = rootOf(sessionId);
+        const goal = readGoal(project.kgDir, root);
+        if (sub === 'on-close') {
+          const ref = String(ti.issue_ref || '').trim();
+          if (goal && ref && goal.issue_ref === ref) {
+            // mech 1: the close of ITS bead ends the goal, whoever closed it (a closed bead is a fact).
+            archiveGoal(project.kgDir, root, `bead ${ref} closed`);
+            emitHookContext('PostToolUse', `Goal ended: ${ref} closed. Anchor the next bead to get its goal_set call, or leave none.`);
+          } else if (goal && !goal.issue_ref && env.data?.anchor_cleared === true) {
+            emitHookContext('PostToolUse', `The anchored bead closed. If the goal "${goal.goal}" is done: goal_clear {reason: "done"}`);
+          }
+        } else {
+          const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
+          // A cleared or absent anchor changes nothing; a subagent's or teammate's anchor never
+          // touches the goal and gets no goal line (WT-1).
+          if (ref && !isNonRootCaller(sessionId, hook.agent_id)) {
+            if (!goal) {
+              const bead = readBeadsFromSync(project.kgDir, [ref])?.get(ref);
+              if (!bead || bead.status !== 'closed') emitHookContext('PostToolUse', goalSetCallLine(ref, bead?.title));
+            } else if (goal.issue_ref && goal.issue_ref !== ref) {
+              emitHookContext('PostToolUse', goalMismatchLine(goal.issue_ref, ref));
+            }
+          }
+        }
+      }
+    } catch { /* never break the tool */ }
+    process.exit(0);
+    return;
+  }
+
+  // --- Manual subcommands (set/get/clear/list). ---
+  const project = discoverProject(cliStartDir());
+  if (!project) {
+    console.error('No .knowledge-graph/ found. Run `kg init` first.');
+    process.exit(1);
+    return;
+  }
+  const { session, done, nonGoals, reason, rest } = parseGoalFlags(after.slice(1));
+
+  switch (sub) {
+    case 'set': {
+      const sid = requireCliSession(session);
+      if (isNonRootCaller(sid)) { console.error(GOAL_NOT_CHANGED_LINE); process.exit(1); return; }
+      const goalText = rest.join(' ').trim();
+      if (!goalText) { console.error('Error: goal text is required'); process.exit(1); return; }
+      // WT-2: `manual` only when a person typed this (stdin is a terminal); an agent's Bash call writes `agent`.
+      const record = writeGoal(project.kgDir, rootOf(sid), { goal: goalText, done_criteria: done, non_goals: nonGoals },
+        originForCliSet(process.stdin.isTTY));
+      console.log(`Goal set for session ${record.session_id}:`);
+      console.log(formatGoalBlock(record));
+      break;
+    }
+    case 'get': {
+      const sid = requireCliSession(session);
+      const record = readGoal(project.kgDir, rootOf(sid));
+      if (!record) { console.log(`No goal set for session ${sid}.`); break; }
+      console.log(JSON.stringify(record, null, 2));
+      break;
+    }
+    case 'clear': {
+      const sid = requireCliSession(session);
+      if (isNonRootCaller(sid)) { console.error(GOAL_NOT_CHANGED_LINE); process.exit(1); return; }
+      const ended = archiveGoal(project.kgDir, rootOf(sid), reason?.trim() || 'cleared by kg goal clear');
+      console.log(ended ? `Archived goal for session ${sid} (${ended.end_reason}).` : `No goal to clear for session ${sid}.`);
+      break;
+    }
+    case 'list': {
+      const sessions = listGoalSessions(project.kgDir);
+      if (sessions.length === 0) { console.log('No session goals set.'); break; }
+      for (const s of sessions) {
+        const record = readGoal(project.kgDir, s);
+        console.log(`- ${s}: ${record ? record.goal : '(unreadable)'}`);
+      }
+      break;
+    }
+    default:
+      console.error('Usage: kg goal <set|get|clear|list|bind|pre-edit|on-close|on-anchor> [options]');
+      process.exit(1);
+  }
+}
+
+// ============================================================
+// Session dictionary command (machine-wide, ~/.knowledge-graph/sessions/)
+//   kg session audit                    — PostToolUse(mcp__knowledge-graph__.*) hook
+//   kg session list [--all]             — sessions, newest first (--all incl. archived)
+//   kg session show <id>                — one record + root_id + chain
+//   kg session set <id> key=value ...   — edit fields (empty value or null deletes the field)
+//   kg session repair [--dry-run]       — point every parent_id/continues_id at its resolved root
+// ============================================================
+
+function extractText(resp: unknown): string {
+  if (typeof resp === 'string') return resp;
+  if (Array.isArray(resp)) {
+    for (const b of resp) { const t = extractText(b); if (t) return t; }
+    return '';
+  }
+  if (resp && typeof resp === 'object') {
+    const o = resp as Record<string, unknown>;
+    if (typeof o.text === 'string') return o.text;
+    if (o.content !== undefined) return extractText(o.content);
+  }
+  return '';
+}
+
+/** The KG `{ok, data}` envelope inside an MCP tool_response, or null when it does not parse (WT-5). */
+function readEnvelope(resp: unknown): { ok: boolean; data?: any } | null {
+  try {
+    const env = JSON.parse(extractText(resp));
+    return env && typeof env === 'object' && typeof env.ok === 'boolean' ? env : null;
+  } catch {
+    return null;
+  }
+}
+
+const REF_KEYS =['id', 'issue_ref', 'ref', 'chunk_id', 'source_id', 'target_id', 'supersedes_id', 'current_issue', 'duplicate_of'];
+
+function collectRefs(...sources: unknown[]): string[] {
+  const out = new Set<string>();
+  for (const src of sources) {
+    if (!src || typeof src !== 'object') continue;
+    for (const k of REF_KEYS) {
+      const v = (src as Record<string, unknown>)[k];
+      if (typeof v === 'string' && v.trim()) out.add(v.trim());
+    }
+  }
+  return [...out].slice(0, 50);
+}
+
+function formatSessionRow(r: Record<string, unknown> & { id: string }): string {
+  const root = rootOf(r.id);
+  const bits = [
+    r.id,
+    r.name ? `"${r.name}"` : '',
+    root !== r.id ? `-> root ${root}` : '(root)',
+    r.status && r.status !== 'active' ? `[${r.status}]` : '',
+    r.last_seen ? `seen ${r.last_seen}` : '',
+  ].filter(Boolean);
+  return `- ${bits.join('  ')}`;
+}
+
+async function runSession(): Promise<void> {
+  const raw = process.argv.slice(2);
+  const si = raw.indexOf('session');
+  let after = si >= 0 ? raw.slice(si + 1) : [];
+  // `--session <id>` names the target session for show/set (else CLAUDE_CODE_SESSION_ID).
+  let sessionFlag: string | undefined;
+  const sf = after.indexOf('--session');
+  if (sf >= 0) { sessionFlag = after[sf + 1]; after = [...after.slice(0, sf), ...after.slice(sf + 2)]; }
+  const sub = after[0] || '';
+
+  // --- Hook: exit 0 on internal errors (never break the tool flow); a MISSING session_id exits 1. ---
+  if (sub === 'audit') {
+    try {
+      const hook = await readHookStdin();
+      const sid: string = hook.session_id || '';
+      requireHookSession(sid, 'session audit');
+      const toolName: string = hook.tool_name || '';
+      const prefix = 'mcp__knowledge-graph__';
+      if (sid && toolName.startsWith(prefix)) {
+        let ok = true;
+        let data: unknown = null;
+        try {
+          const env = JSON.parse(extractText(hook.tool_response));
+          if (env && typeof env === 'object' && 'ok' in env) { ok = env.ok === true; data = env.data; }
+        } catch { /* non-envelope response (e.g. SDK validation error) */
+          if (hook.tool_response?.is_error || hook.tool_response?.isError) ok = false;
+        }
+        appendAudit({
+          ts: new Date().toISOString(),
+          session_id: sid,
+          root_id: rootOf(sid),
+          agent_id: hook.agent_id ?? null,
+          agent_type: hook.agent_type ?? null,
+          tool: toolName.slice(prefix.length),
+          ok,
+          refs: collectRefs(hook.tool_input, data),
+        });
+      }
+    } catch (e) {
+      log('session audit hook failed (non-fatal):', e);
+    }
+    process.exit(0);
+    return;
+  }
+
+  switch (sub) {
+    case 'list': {
+      const all = after.includes('--all');
+      const rows = listSessions().filter((r) => all || r.status !== 'archived');
+      if (rows.length === 0) { console.log('No sessions in the dictionary.'); break; }
+      console.log(`Sessions in ${sessionsDir()}:`);
+      for (const r of rows) console.log(formatSessionRow(r));
+      break;
+    }
+    case 'show': {
+      const id = after[1] || requireCliSession(sessionFlag);
+      const rec = readSession(id);
+      if (!rec) { console.error(`No session ${id} in the dictionary.`); process.exit(1); return; }
+      const { root, chain, cycle, dangling } = resolveRootDetailed(id);
+      console.log(JSON.stringify({ ...rec, root_id: root, chain, ...(cycle ? { cycle: true } : {}), ...(dangling ? { dangling: true } : {}) }, null, 2));
+      break;
+    }
+    case 'set': {
+      // `kg session set <id> k=v ...`, or `kg session set k=v ...` for the current/--session one.
+      const idGiven = !!after[1] && !after[1].includes('=');
+      const id = idGiven ? after[1] : requireCliSession(sessionFlag);
+      const pairs = after.slice(idGiven ? 2 : 1);
+      if (pairs.length === 0) { console.error('Usage: kg session set [<id>] key=value ...   (empty value or null deletes the field)'); process.exit(1); return; }
+      const fields: Record<string, unknown> = {};
+      for (const kv of pairs) {
+        const eq = kv.indexOf('=');
+        if (eq <= 0) { console.error(`Bad argument "${kv}" — expected key=value`); process.exit(1); return; }
+        const v = kv.slice(eq + 1);
+        fields[kv.slice(0, eq)] = v === 'null' || v === '' ? null : v; // empty or null clears the field
+      }
+      const { record, warning } = updateSession(id, fields);
+      if (warning) console.error(`Warning: ${warning}`);
+      console.log(JSON.stringify({ ...record, root_id: resolveRoot(record.id) }, null, 2));
+      break;
+    }
+    case 'repair': {
+      const dry = after.includes('--dry-run');
+      const changes = repairSessions(sessionsDir(), dry);
+      for (const c of changes) console.log(`${dry ? 'would set' : 'set'} ${c.id}.${c.field}: ${c.from} -> ${c.to}`);
+      console.log(`${changes.length} link(s) ${dry ? 'would be rewritten (dry run, nothing written)' : 'rewritten'} in ${sessionsDir()}`);
+      break;
+    }
+    default:
+      console.error('Usage: kg session <list|show|set|repair|audit> [options]');
+      process.exit(1);
   }
 }
 
@@ -1844,97 +2593,25 @@ function getSkillsSourceDir(): string {
   return join(homedir(), '.knowledge-graph', 'skills');
 }
 
-const EXPECTED_SKILLS = [
-  'knowledge-graph-guide',
-  'kg-storing',
-  'kg-exploring',
-  'kg-lifecycle',
-  'kg-life-knowledge',
-  'kg-session-state',
-  'kg-beads',
-  'kg-troubleshooting',
-];
-
-async function runSetupSkills(): Promise<void> {
-  const sourceDir = getSkillsSourceDir();
-  if (!existsSync(sourceDir)) {
-    console.error(`Error: KG skills not found at ${sourceDir}`);
-    console.error('Run "bash install.sh" to reinstall knowledge-graph.');
-    process.exit(1);
-  }
-
-  const targetDir = join(process.cwd(), '.claude', 'skills', 'knowledge-graph');
-  console.log('Installing KG skills...\n');
-  console.log(`  Source: ${sourceDir}`);
-  console.log(`  Target: ${targetDir}\n`);
-
-  let installed = 0;
-  let skipped = 0;
-
-  for (const skill of EXPECTED_SKILLS) {
-    const src = join(sourceDir, skill, 'SKILL.md');
-    const dst = join(targetDir, skill, 'SKILL.md');
-
-    if (!existsSync(src)) {
-      console.log(`  ! ${skill}: source not found, skipping`);
-      skipped++;
-      continue;
-    }
-
-    mkdirSync(join(targetDir, skill), { recursive: true });
-
-    // Check if target exists and compare content
-    if (existsSync(dst)) {
-      const srcContent = readFileSync(src, 'utf-8');
-      const dstContent = readFileSync(dst, 'utf-8');
-      if (srcContent === dstContent) {
-        console.log(`  = ${skill}: up to date`);
-        installed++;
-        continue;
-      }
-    }
-
-    // Copy
-    const content = readFileSync(src, 'utf-8');
-    writeFileSync(dst, content);
-    console.log(`  + ${skill}: installed`);
-    installed++;
-  }
-
-  console.log(`\nSkills: ${installed} installed, ${skipped} skipped.`);
-  console.log('Restart Claude Code to activate skills.');
+async function runSetupSkills(parsed: ParsedArgs): Promise<void> {
+  const root = requireProject();
+  console.log('Installing KG skills at .claude/skills/<name>/SKILL.md...\n');
+  installAndPrint(root, 'skill', false, parsed.force);
+  console.log('\nRestart Claude Code to activate skills.');
 }
 
 async function runRemoveSkills(): Promise<void> {
-  const targetDir = join(process.cwd(), '.claude', 'skills', 'knowledge-graph');
-
-  if (!existsSync(targetDir)) {
-    console.log('No KG skills found in this project.');
-    return;
-  }
-
-  console.log('Removing KG skills...\n');
-
+  const root = projectRootOrCwd();
+  const { rmSync } = await import('fs');
   let removed = 0;
-  for (const skill of EXPECTED_SKILLS) {
-    const dir = join(targetDir, skill);
-    if (existsSync(dir)) {
-      const { rmSync } = await import('fs');
-      rmSync(dir, { recursive: true, force: true });
-      console.log(`  - ${skill}: removed`);
-      removed++;
-    }
+  for (const e of readArtifactList(artifactsDir())) {
+    if (e.kind !== 'skill') continue;
+    const dir = join(root, dirname(e.target));
+    if (!existsSync(dir)) continue;
+    rmSync(dir, { recursive: true, force: true });
+    console.log(`  - ${dirname(e.target)}: removed`);
+    removed++;
   }
-
-  // Remove parent dir if empty
-  try {
-    const remaining = (await import('fs')).readdirSync(targetDir);
-    if (remaining.length === 0) {
-      (await import('fs')).rmSync(targetDir, { recursive: true });
-      console.log(`  - knowledge-graph/: removed (empty)`);
-    }
-  } catch { /* ignore */ }
-
   console.log(`\n${removed} skills removed.`);
 }
 
@@ -1981,7 +2658,8 @@ function writeMarker(name: string): void {
 // ============================================================
 
 async function runList(parsed: ParsedArgs): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const clientSession = requireCliSession(cliExplicitSession);
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2008,7 +2686,8 @@ async function runList(parsed: ParsedArgs): Promise<void> {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'knowledge_list',
-        params: { filters, limit: 50 },
+        // Ask for everything and cut here: the daemon's `total` counts the rows after its own limit.
+        params: { filters, limit: 100000, client_session_id: clientSession },
         id: 1,
       }),
       signal: AbortSignal.timeout(5000),
@@ -2023,11 +2702,13 @@ async function runList(parsed: ParsedArgs): Promise<void> {
 
     writeMarker('kg-consulted');
 
-    const chunks = body.result?.chunks ?? [];
-    if (chunks.length === 0) {
+    const allChunks = body.result?.chunks ?? [];
+    if (allChunks.length === 0) {
       console.log('No chunks found.');
       return;
     }
+    const shown = parsed.limit ?? 50;
+    const chunks = allChunks.slice(0, shown);
 
     // Print table header
     const dim = '\x1b[2m';
@@ -2046,7 +2727,11 @@ async function runList(parsed: ParsedArgs): Promise<void> {
       console.log(`${dim}${id.padEnd(10)}${reset} ${domain} ${category} ${lifecycle} ${conf} ${summary}`);
     }
 
-    console.log(`\n${dim}${chunks.length} chunk(s)${reset}\n`);
+    console.log(`\n${dim}${chunks.length} chunk(s)${reset}`);
+    if (allChunks.length > chunks.length) {
+      console.log(`${dim}showing ${chunks.length} of ${allChunks.length}; --limit N to see more${reset}`);
+    }
+    console.log('');
   } catch (e) {
     writeMarker('kg-consult-failed');
     console.error(`Failed to connect to daemon: ${e instanceof Error ? e.message : String(e)}`);
@@ -2059,7 +2744,8 @@ async function runList(parsed: ParsedArgs): Promise<void> {
 // ============================================================
 
 async function runQuery(parsed: ParsedArgs): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const clientSession = requireCliSession(cliExplicitSession);
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2088,7 +2774,7 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'knowledge_query',
-        params: { query: queryText, filters },
+        params: { query: queryText, filters, client_session_id: clientSession },
         id: 1,
       }),
       signal: AbortSignal.timeout(10000),
@@ -2141,7 +2827,7 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
 // ============================================================
 
 async function runSyncStatus(): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2189,11 +2875,21 @@ async function runSyncStatus(): Promise<void> {
     console.log(`  Last import:    (never)`);
   }
 
+  // Team readiness 6: what sync could not do (sync/.status.json, written by the daemon; no daemon call here)
+  const problems = formatStatusLines(readStatus(syncDir));
+  if (problems.length === 0) {
+    console.log(`  Problems:       none`);
+  } else {
+    console.log(`\n  ${bold}Problems${reset}`);
+    for (const line of problems) console.log(`  ${line}`);
+  }
+
   console.log('');
 }
 
 async function runSyncExport(parsed: ParsedArgs): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const clientSession = requireCliSession(cliExplicitSession);
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2216,7 +2912,7 @@ async function runSyncExport(parsed: ParsedArgs): Promise<void> {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'sync_export',
-        params: { dry_run: parsed.dryRun },
+        params: { dry_run: parsed.dryRun, client_session_id: clientSession },
         id: 1,
       }),
       signal: AbortSignal.timeout(30000),
@@ -2248,7 +2944,8 @@ async function runSyncExport(parsed: ParsedArgs): Promise<void> {
 }
 
 async function runSyncImport(): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const clientSession = requireCliSession(cliExplicitSession);
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2272,7 +2969,7 @@ async function runSyncImport(): Promise<void> {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'sync_import',
-        params: {},
+        params: { client_session_id: clientSession },
         id: 1,
       }),
       signal: AbortSignal.timeout(120000), // Imports can be slow (embedding)
@@ -2285,14 +2982,15 @@ async function runSyncImport(): Promise<void> {
         blocked_chunks: Array<{
           sync_id: string;
           summary: string;
-          local_lifecycle: string;
-          remote_lifecycle: string;
+          kind: string;
+          fields: string[];
           local_updated: string;
           remote_updated: string;
         }>;
         new_edges: number;
         removed_edges: number;
         relinked_chunks: number;
+        deferred?: string[];
       };
       error?: { message: string };
     };
@@ -2309,9 +3007,12 @@ async function runSyncImport(): Promise<void> {
     console.log(`  Deleted chunks: ${r.deleted_chunks}`);
     console.log(`  New edges:      ${r.new_edges}`);
     console.log(`  Relinked:       ${r.relinked_chunks}`);
+    if ((r.deferred?.length ?? 0) > 0) {
+      console.log(`  ${yellow}Deferred:       ${r.deferred!.length} (embedding failed; retried at the next KG call, at most every 30 s)${reset}`);
+    }
 
     if (r.blocked_chunks.length > 0) {
-      console.log(`  ${yellow}Blocked:          ${r.blocked_chunks.length}${reset}`);
+      console.log(`  ${yellow}Held back:        ${r.blocked_chunks.length}${reset}`);
       console.log('');
 
       // Print conflict report
@@ -2328,7 +3029,8 @@ async function runSyncImport(): Promise<void> {
 }
 
 async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const clientSession = requireCliSession(cliExplicitSession);
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2367,13 +3069,13 @@ async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
       body: JSON.stringify({
         jsonrpc: '2.0',
         method: 'sync_resolve',
-        params: { sync_id: syncId, action },
+        params: { sync_id: syncId, action, client_session_id: clientSession },
         id: 1,
       }),
       signal: AbortSignal.timeout(15000),
     });
     const body = await res.json() as {
-      result?: { sync_id: string; action: string; lifecycle: string; summary: string };
+      result?: { sync_id: string; action: string; kind: string; summary: string };
       error?: { message: string };
     };
 
@@ -2384,10 +3086,8 @@ async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
 
     const r = body.result!;
     console.log(`\n${bold}Sync Resolve${reset}\n`);
-    console.log(`  Chunk:     ${r.sync_id}`);
+    console.log(`Resolved ${r.sync_id} (${r.kind}): ${r.action}`);
     console.log(`  Summary:   ${r.summary}`);
-    console.log(`  Action:    ${r.action}`);
-    console.log(`  Lifecycle: ${r.lifecycle}`);
     console.log('');
   } catch (e) {
     console.error(`Failed to connect to daemon: ${e instanceof Error ? e.message : String(e)}`);
@@ -2408,7 +3108,8 @@ async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
  * spawned via ensureDaemon() so the import can proceed unattended.
  */
 async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
-  const project = discoverProject(process.cwd());
+  const clientSession = requireCliSession(cliExplicitSession);
+  const project = discoverProject(cliStartDir());
   if (!project) {
     console.error('No .knowledge-graph/ found. Run `kg init` first.');
     process.exit(1);
@@ -2489,6 +3190,7 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
             domain: 'imported-decisions',
             keywords: d.keywords,
             importance: 'medium',
+            client_session_id: clientSession,
           },
           id: imported + skipped + 1,
         }),
@@ -2520,7 +3222,15 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
 // Main dispatcher
 // ============================================================
 
-const parsed = parseArgs();
+// `pr`, `settings`, `goal` and `session` parse their own arguments, so they are
+// dispatched before parseArgs, which reads any positional holding ':' as serve:PORT
+// and exits ("kg goal get \"fix a:b\"" used to die with "Invalid port number").
+// `links` too (links spec 7.3: `kg links --text "TypeError: x"`).
+const EARLY_COMMANDS = new Set(['pr', 'settings', 'goal', 'session', 'links']);
+const wantsHelp = rawArgs.includes('-h') || rawArgs.includes('--help');
+const parsed: ParsedArgs = EARLY_COMMANDS.has(rawArgs[0] ?? '') && !(wantsHelp && (rawArgs[0] === 'goal' || rawArgs[0] === 'session'))
+  ? { command: rawArgs[0], keepData: false, force: false, dryRun: false, help: false, version: false, positionalArgs: rawArgs.slice(1) }
+  : parseArgs();
 
 if (parsed.help) {
   printHelp();
@@ -2597,7 +3307,7 @@ switch (parsed.command) {
     break;
 
   case 'setup-hooks':
-    runSetupHooks().catch((e) => {
+    runSetupHooks(parsed).catch((e) => {
       console.error('Setup hooks failed:', e);
       process.exit(1);
     });
@@ -2611,7 +3321,7 @@ switch (parsed.command) {
     break;
 
   case 'setup-skills':
-    runSetupSkills().catch((e) => {
+    runSetupSkills(parsed).catch((e) => {
       console.error('Setup skills failed:', e);
       process.exit(1);
     });
@@ -2654,6 +3364,31 @@ switch (parsed.command) {
 
   case 'context':
     runContext().catch(() => process.exit(0));
+    break;
+
+  case 'pr':
+  case 'settings':
+    runPrCli(rawArgs).then((code) => process.exit(code)).catch((e) => {
+      console.error(`kg ${parsed.command} failed:`, e);
+      process.exit(4);
+    });
+    break;
+
+  case 'links':
+    runLinksCli(rawArgs).then((code) => process.exit(code)).catch((e) => {
+      console.error('kg links failed:', e);
+      process.exit(4);
+    });
+    break;
+
+  case 'goal':
+    // Hook subcommands (bind/pre-edit) self-exit 0; manual subcommands exit 1 on error.
+    runGoal().catch(() => process.exit(1));
+    break;
+
+  case 'session':
+    // audit hook self-exits 0; manual subcommands exit 1 on error.
+    runSession().catch(() => process.exit(1));
     break;
 
   case 'import-memory-bank':

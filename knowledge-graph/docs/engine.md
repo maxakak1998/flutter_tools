@@ -6,6 +6,8 @@ The engine layer (`src/engine/`) contains four modules: Embedder, Retriever, Lin
 
 ## Embedder (`engine/embedder.ts`)
 
+`MAX_EMBED_CHARS` = 5,000: `embed` and `embedBatch` cut every text to its first 5,000 characters before the cache key and the Ollama call, so a 20,000-character bead is embedded (and found) by its first part.
+
 All Ollama settings are injected via constructor from config:
 
 ```typescript
@@ -30,6 +32,8 @@ For batch: pass `input: ["text1", "text2", ...]` — returns `embeddings: [vec1,
 ### Retry with Backoff
 
 Both `doEmbed` (single) and `embedBatch` route through a shared `embedFetch(input, label)` helper that retries transient Ollama failures. Ollama returns 5xx / EOF errors under load (e.g. a large `import-memory-bank` run) and `fetch` itself rejects on connection resets — both are retried up to **3 attempts** with exponential backoff (250ms → 500ms → 1000ms). Permanent errors fail fast with no retry: a `not found` model error (throws `Run: ollama pull <model>`) and any 4xx (bad request). Each retry is logged via `log()` (never `console.log` — that would corrupt JSON-RPC stdio). This prevents the silent import-data-loss where one Ollama hiccup dropped a `decision_record` / `knowledge_store` write.
+
+Each attempt is bounded by a per-call timeout (`EMBED_TIMEOUT_MS`, 60s) via `AbortSignal.timeout()` on the `fetch`. Node's `fetch` has **no default timeout**, so without this an Ollama that accepts the TCP connection but never sends a response body — observed when a `brew` upgrade leaves the runner on a mismatched version, or when the model store lives on an external volume that unmounted — would hang the call forever. Because every RPC handler runs under the daemon's single `AsyncMutex`, one hung embed holds the lock indefinitely and stalls **every** later RPC, including non-embedding `state_*` calls (visible as `rpc_locked:true` + a climbing `rpc_queue_depth` in `GET /health`). The timeout converts that silent infinite hang into a rejection that flows through the retry/throw path, releasing the lock — fail-fast instead of whole-daemon deadlock. The timeout rejection is a `TimeoutError` (a `DOMException`, **not** `instanceof Error` in Node); the catch normalizes it to an `Error` whose message contains `Ollama … timed out`, so `client.ts` `classifyError` tags it `ollama_failed` (retryable) rather than the catch-all `internal`. The 60s ceiling is sized above the measured ~29s external-volume cold-load of bge-m3 so a legitimately slow first read is not aborted.
 
 ### SHA256 Embedding Cache (LRU)
 
@@ -147,9 +151,11 @@ For each `suggested_relation` from Claude's metadata, find the best matching chu
 
 If matched, create the specified relationship type (e.g., relates_to, depends_on, contradicts).
 
+`autoLink(..., excludeBeads)`: when true (set by `handleStore` for a bead, and by the import's relink for a bead chunk) neighbours that are beads (non-empty `issue_ref`) are skipped, so a bead never gets an automatic edge to another bead (links L2); beads that read alike come back as `related_beads` hints instead.
+
 ### Relink After Evolve
 
-`relinkChunk()` first deletes all auto-created `RELATES_TO` edges (via `storage.deleteAutoRelations()`), then re-runs `autoLink()` with the new embedding. Manually-created links are preserved.
+`relinkChunk()` first deletes all auto-created `RELATES_TO` edges (via `storage.deleteAutoRelations()`), then re-runs `autoLink()` with the new embedding. Manually-created links are preserved. `relinkChunk` takes the same `excludeBeads` argument and passes it on.
 
 Note: Only vector-similarity RELATES_TO edges carry `auto_created: 'true'`. Edges created via suggested_relations matching have no properties set and are treated like manual links — they persist across `relinkChunk()` and are not refreshed on evolve.
 

@@ -1,0 +1,56 @@
+id: M09
+name: "Hooks, goal and sessions"
+c4_type: component
+container: hook_cli
+technology: "Node.js, Bash"
+status: PROPOSED
+build: BUILT
+build_note: "prime, context, goal and session commands are built"
+purpose: "Runs the hook commands that push briefing, goal and session identity into Claude Code."
+responsibilities:
+  does:
+    - "Inject the briefing at session start and after compaction"
+    - "Remind the session goal before edits"
+    - "Keep a per-session goal file"
+    - "Record every session and its root parent"
+    - "Log activity; install or remove the hooks, PR gate hook included"
+    - "Print a bead's files and the kg links line at session start"
+  does_not:
+    - "Store knowledge; it asks the daemon"
+    - "Let Claude pull the goal; hooks push it"
+uses:
+  - {to: session_dict, label: "reads and writes goals", technology: "JSON files", step: 3}
+  - {to: claude_code, label: "injects context", technology: "hook output", step: 12}
+icon: null
+owns:
+  - "src/cli.ts"
+  - "src/goal-store.ts"
+  - "src/session-store.ts"
+  - "src/activity-log.ts"
+  - "src/tools/goal.ts"
+  - "scripts/setup-hooks.sh"
+  - "scripts/remove-hooks.sh"
+  - "install.sh"
+  - "src/artifacts.ts"
+  - "artifacts.json"
+  - "rules/knowledge-graph.md"
+diagrams:
+  - dir: sequence/01-system-steps
+    title: "system steps"
+    shows: []
+    source_sha256: 5c9182757873f4369b43dba0fbd722a3f74ee3b1218bcc981a27e437815c47ef
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: 4960b84af71fcb20d8f363189864bc05600861d4e80c92cbee9dafa78ac57352
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 19c50c9047d92a101021887c30c0cdd8233a4649aea2cfc7b5f34611bb88943e
+  - dir: data/01-hook-request-and-goal
+    title: "hook request and goal"
+    shows: []
+    entities:
+      - {id: hook_request, from: "examples/hook_request.schema.yaml#hook_request"}
+      - {id: goal, from: "examples/hook_request.schema.yaml#goal"}
+    source_sha256: 43cea95e8d66637b16b28a0ab55d2f3b366b430d0d4444feb0d1de2a457a447e

@@ -1,0 +1,57 @@
+{
+ "title": "M01 MCP proxy: lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "idle",
+   "label": "Idle",
+   "initial": true
+  },
+  {
+   "id": "forwarding",
+   "label": "Forwarding the call"
+  },
+  {
+   "id": "answered",
+   "label": "Answer returned",
+   "final": true
+  },
+  {
+   "id": "reviving",
+   "label": "Restarting the daemon"
+  },
+  {
+   "id": "failed",
+   "label": "Error returned",
+   "final": true
+  }
+ ],
+ "transitions": [
+  {
+   "from": "idle",
+   "to": "forwarding",
+   "event": "tool call arrives"
+  },
+  {
+   "from": "forwarding",
+   "to": "answered",
+   "event": "daemon replies"
+  },
+  {
+   "from": "forwarding",
+   "to": "reviving",
+   "event": "daemon unreachable"
+  },
+  {
+   "from": "reviving",
+   "to": "forwarding",
+   "event": "daemon restarted"
+  },
+  {
+   "from": "reviving",
+   "to": "failed",
+   "event": "restart fails"
+  }
+ ]
+}

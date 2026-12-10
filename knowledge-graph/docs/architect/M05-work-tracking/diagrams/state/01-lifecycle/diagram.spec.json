@@ -1,0 +1,62 @@
+{
+ "title": "M05 Work tracking: lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "open",
+   "label": "Open",
+   "initial": true
+  },
+  {
+   "id": "in_progress",
+   "label": "In progress"
+  },
+  {
+   "id": "blocked",
+   "label": "Blocked"
+  },
+  {
+   "id": "closed",
+   "label": "Closed",
+   "final": true
+  }
+ ],
+ "transitions": [
+  {
+   "from": "open",
+   "to": "in_progress",
+   "event": "work starts"
+  },
+  {
+   "from": "open",
+   "to": "blocked",
+   "event": "blocker added"
+  },
+  {
+   "from": "in_progress",
+   "to": "blocked",
+   "event": "blocker added"
+  },
+  {
+   "from": "blocked",
+   "to": "in_progress",
+   "event": "blocker clears"
+  },
+  {
+   "from": "open",
+   "to": "closed",
+   "event": "issue closed"
+  },
+  {
+   "from": "in_progress",
+   "to": "closed",
+   "event": "issue closed"
+  },
+  {
+   "from": "blocked",
+   "to": "closed",
+   "event": "issue closed"
+  }
+ ]
+}

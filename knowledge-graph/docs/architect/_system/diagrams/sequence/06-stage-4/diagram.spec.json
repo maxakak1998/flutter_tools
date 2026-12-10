@@ -1,0 +1,121 @@
+{
+ "title": "Knowledge Graph: 4. SYNC WITH THE TEAM",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "M06",
+   "Git sync and attachments"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "knowledge_db",
+   "Knowledge database"
+  ],
+  [
+   "sync_folder",
+   "Sync folder"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "4. SYNC WITH THE TEAM",
+   "color": "#f3f0ff",
+   "steps": [
+    {
+     "n": 35,
+     "from": "M02",
+     "to": "M06",
+     "label": "export request",
+     "message": "sync",
+     "trigger": "a changed chunk is queued"
+    },
+    {
+     "n": 36,
+     "from": "M06",
+     "to": "M07",
+     "label": "chunks to export",
+     "message": "sync"
+    },
+    {
+     "n": 36,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 37,
+     "from": "M07",
+     "to": "M06",
+     "label": "chunk rows to export",
+     "message": "reply"
+    },
+    {
+     "n": 37,
+     "from": "M06",
+     "to": "sync_folder",
+     "label": "writes JSON files",
+     "message": "async"
+    },
+    {
+     "n": 38,
+     "from": "M06",
+     "to": "M02",
+     "label": "export result",
+     "message": "reply"
+    },
+    {
+     "n": 39,
+     "from": "M02",
+     "to": "M06",
+     "label": "import request",
+     "message": "sync",
+     "trigger": "newer files are found"
+    },
+    {
+     "n": 40,
+     "from": "M06",
+     "to": "M07",
+     "label": "chunks to import",
+     "message": "sync"
+    },
+    {
+     "n": 40,
+     "from": "M06",
+     "to": "sync_folder",
+     "label": "reads JSON files",
+     "message": "async"
+    },
+    {
+     "n": 40,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 41,
+     "from": "M07",
+     "to": "M06",
+     "label": "import counts",
+     "message": "reply"
+    },
+    {
+     "n": 42,
+     "from": "M06",
+     "to": "M02",
+     "label": "import result",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}

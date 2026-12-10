@@ -1,6 +1,6 @@
 ---
 name: kg-lifecycle
-description: "Validate, refute, and promote knowledge through the lifecycle state machine via knowledge_validate and knowledge_promote. Use when confirming/refuting a chunk with evidence, promoting validated knowledge, or managing knowledge quality. Triggers: 'confirm this', 'refute this', 'promote to canonical', 'validate knowledge', golden evidence check."
+description: "Use when about to call knowledge_validate or knowledge_promote, or when evidence confirms or contradicts a stored chunk. Gives the state machine and the evidence each step needs."
 ---
 
 # Knowledge Lifecycle Management

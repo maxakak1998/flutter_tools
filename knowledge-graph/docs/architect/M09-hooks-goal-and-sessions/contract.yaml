@@ -1,0 +1,53 @@
+module: M09
+version: 1
+states: [no_goal, goal_set, injected, archived]
+lifecycle:
+  from: null
+  labels: {no_goal: "No goal", goal_set: "Goal recorded", injected: "Goal injected", archived: "Goal archived"}
+  initial: no_goal
+  final: [archived]
+  transitions:
+    - {from: no_goal, to: goal_set, event: "root sets goal"}
+    - {from: no_goal, to: goal_set, event: "approved Epic"}
+    - {from: goal_set, to: injected, event: "prompt hook injects"}
+    - {from: injected, to: goal_set, event: "goal changes"}
+    - {from: goal_set, to: archived, event: "closed, cleared, replaced"}
+    - {from: injected, to: archived, event: "closed, cleared, replaced"}
+inputs:
+  - id: session_briefing
+    from: M02
+    step: 12
+    format: http
+  - id: lint_report
+    from: M10
+    step: 49
+    format: file
+  - id: gate_decision
+    from: M10
+    step: 50
+    format: file
+  - id: handover_folder
+    from: M10
+    step: 51
+    format: file
+  - id: epic_goal
+    from: M10
+    step: 52
+    format: file
+  - id: local_verdict
+    from: M10
+    step: 54
+    format: file
+  - id: review_findings
+    from: M10
+    step: 55
+    format: file
+outputs:
+  - id: briefing_request
+    label: "briefing request"
+    to: M02
+    stage: 0
+    step: 3
+    format: http
+    schema: examples/hook_request.schema.yaml
+    trigger: "Claude Code runs the start hook"

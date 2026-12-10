@@ -1,0 +1,17 @@
+id: D001
+title: "Example"         # the file name is Dnnn- + kebab(title) + .yaml (gate N4): rename both together
+status: PROPOSED         # PROPOSED | DECIDED | SUPERSEDED
+date: null               # required when DECIDED
+decided_by: null         # required when DECIDED
+global_ref: null         # the D-row of the project-wide decision log it points at (gate X1); never copy its text
+context: "Why a decision was needed."
+options:
+  - id: A
+    summary: "option A"
+    pros: []
+    cons: []
+chosen: A
+consequences: []
+evidence: []             # at least one when DECIDED (a test, a doc, a ticket)
+supersedes: null
+superseded_by: null

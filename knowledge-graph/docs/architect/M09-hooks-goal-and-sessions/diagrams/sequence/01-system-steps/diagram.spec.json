@@ -1,0 +1,118 @@
+{
+ "title": "M09 Hooks, goal and sessions: system steps",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M09",
+   "Hooks, goal and sessions"
+  ],
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "session_dict",
+   "Session dictionary"
+  ],
+  [
+   "claude_code",
+   "Claude Code"
+  ],
+  [
+   "M10",
+   "PR packet"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "0. START A SESSION",
+   "color": "#f8f0fc",
+   "steps": [
+    {
+     "n": 3,
+     "from": "M09",
+     "to": "M02",
+     "label": "briefing request",
+     "message": "sync",
+     "trigger": "Claude Code runs the start hook"
+    },
+    {
+     "n": 3,
+     "from": "M09",
+     "to": "session_dict",
+     "label": "reads and writes goals",
+     "message": "async"
+    },
+    {
+     "n": 12,
+     "from": "M02",
+     "to": "M09",
+     "label": "session briefing",
+     "message": "reply"
+    },
+    {
+     "n": 12,
+     "from": "M09",
+     "to": "claude_code",
+     "label": "injects context",
+     "message": "async"
+    }
+   ]
+  },
+  {
+   "title": "6. SHIP A CHANGE",
+   "color": "#fff9db",
+   "steps": [
+    {
+     "n": 49,
+     "from": "M10",
+     "to": "M09",
+     "label": "lint report",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr lint"
+    },
+    {
+     "n": 50,
+     "from": "M10",
+     "to": "M09",
+     "label": "gate decision",
+     "message": "async",
+     "trigger": "the Bash hook runs kg pr gate --hook before a command that opens, readies or pushes a change"
+    },
+    {
+     "n": 51,
+     "from": "M10",
+     "to": "M09",
+     "label": "hand-over folder",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr export"
+    },
+    {
+     "n": 52,
+     "from": "M10",
+     "to": "M09",
+     "label": "Epic goal",
+     "message": "async",
+     "trigger": "a person runs kg pr approve, or an agent runs kg pr new on an approved bead"
+    },
+    {
+     "n": 54,
+     "from": "M10",
+     "to": "M09",
+     "label": "local verdict",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr validate"
+    },
+    {
+     "n": 55,
+     "from": "M10",
+     "to": "M09",
+     "label": "review findings",
+     "message": "async",
+     "trigger": "an agent or a person runs kg pr feedback on a review file that came back"
+    }
+   ]
+  }
+ ]
+}

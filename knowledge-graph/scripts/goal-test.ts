@@ -1,0 +1,597 @@
+#!/usr/bin/env npx tsx
+
+/**
+ * Goal test — per-session anti-drift north star.
+ *
+ * Part A (pure): goal-store read/write/delete/list/format/normalize + session
+ *   isolation. Runs against SOURCE via tsx, no daemon, no Ollama.
+ * Part B (integration): spawns the BUILT `dist/cli.js` goal hooks + injectors
+ *   with synthetic hook stdin (no daemon) and asserts the file/injection
+ *   behavior — the exact plumbing Claude Code drives:
+ *     - `kg goal bind`      (PostToolUse) writes goals/<session>.json
+ *     - `kg goal pre-edit`  (PreToolUse Edit/Write) injects goal + anti-drift
+ *     - `kg context`        (UserPromptSubmit) injects the goal when the injection
+ *                           ledger says so (first time, goal changed, context
+ *                           shrank / grew >= refresh, size unknown)
+ *     - `kg prime` clear    keeps the root's goal (goals follow the /clear chain)
+ *   Run `npm run build` first (Part B runs against dist/).
+ */
+
+import { join } from 'path';
+import { fileURLToPath } from 'url';
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  existsSync,
+  rmSync,
+  readdirSync,
+  readFileSync,
+} from 'fs';
+import { tmpdir } from 'os';
+import { randomUUID } from 'crypto';
+import { execFileSync, spawnSync } from 'child_process';
+import { startFakeOllama } from './fake-ollama.js';
+import {
+  normalizeGoalInput,
+  writeGoal,
+  readGoal,
+  archiveGoal,
+  takeLastEnding,
+  goalSourceLine,
+  goalAgeText,
+  goalSetCallLine,
+  goalMismatchLine,
+  originForCliSet,
+  readBeadsFromSync,
+  endGoalIfBeadGone,
+  beadCheckDue,
+  GOAL_NOT_CHANGED_LINE,
+  listGoalSessions,
+  formatGoalBlock,
+  goalFilePath,
+  shouldInjectGoal,
+  lastContextTokens,
+} from '../src/goal-store.js';
+import { handleGoalSet, handleGoalClear } from '../src/tools/goal.js';
+
+let passed = 0;
+let failed = 0;
+
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) {
+    console.error(`  ✅ ${name}`);
+    passed++;
+  } else {
+    console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`);
+    failed++;
+  }
+}
+
+const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
+const cliJs = join(repoRoot, 'dist', 'cli.js');
+
+function makeTempKgDir(): string {
+  // A bare kgDir for Part A (goal-store operates on a kgDir directly).
+  const base = mkdtempSync(join(tmpdir(), 'kg-goal-store-'));
+  return join(base, '.knowledge-graph');
+}
+
+function makeTempProject(): string {
+  // A full project dir with .knowledge-graph/config.json for Part B (the CLI
+  // discovers the project from cwd, exactly like the real hooks).
+  const dir = mkdtempSync(join(tmpdir(), 'kg-goal-proj-'));
+  mkdirSync(join(dir, '.knowledge-graph'), { recursive: true });
+  writeFileSync(
+    join(dir, '.knowledge-graph', 'config.json'),
+    JSON.stringify({ project_id: 'goal-test', project_name: 'goal-test' }),
+    'utf-8',
+  );
+  return dir;
+}
+
+/** Write one bead's sync file the way the exporter does (pretty JSON, issue_ref + issue_status + summary). */
+function writeSyncBead(kgDir: string, ref: string, status: string, title: string): void {
+  const dir = join(kgDir, 'sync', 'chunks');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `sync-${ref}.json`), JSON.stringify({
+    attachment_refs: [], blocked_by: [], category: 'issue', content: title, domain: 'goal-test',
+    entities: [], importance: 'medium', issue_priority: 'p2', issue_ref: ref, issue_status: status,
+    keywords: ['goal', 'test'], layer: 'core-knowledge', lifecycle: 'active', source: '', summary: title,
+    sync_id: `sync-${ref}`, tags: [], version: 1,
+    created_at: '2026-12-09T00:00:00.000Z', updated_at: '2026-12-09T00:00:00.000Z',
+  }, null, 2), 'utf-8');
+}
+
+/** Files under <kgDir>/state/goals/.archive for one session (sorted). */
+function archivesOf(kgDir: string, sid: string): string[] {
+  try { return readdirSync(join(kgDir, 'state', 'goals', '.archive')).filter((f) => f.startsWith(`${sid}-`)).sort(); }
+  catch { return []; }
+}
+
+/** Run a cli.js hook command with JSON on stdin; return stdout. Never throws on exit 0. */
+function runCli(args: string[], stdin: string, cwd: string, env: Record<string, string> = {}): string {
+  return execFileSync(process.execPath, [cliJs, ...args], {
+    input: stdin,
+    cwd,
+    encoding: 'utf-8',
+    // Never touch the real ~/.knowledge-graph/sessions/ (prime/clear registers sessions).
+    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), ...env },
+  });
+}
+
+/** Write a one-request transcript whose last request carried the given token counts. */
+/** Like runCli but never throws: { code, out, err }. */
+function runCliRaw(args: string[], stdin: string, cwd: string, env: Record<string, string> = {}): { code: number; out: string; err: string } {
+  const r = spawnSync(process.execPath, [cliJs, ...args], {
+    input: stdin, cwd, encoding: 'utf-8',
+    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), CLAUDE_PROJECT_DIR: cwd, ...env },
+  });
+  return { code: r.status ?? -1, out: r.stdout ?? '', err: r.stderr ?? '' };
+}
+
+/** additionalContext of the last hook JSON line on stdout, '' when none. */
+function hookText(out: string): string {
+  const line = out.trim().split('\n').filter((l) => l.startsWith('{')).pop();
+  if (!line) return '';
+  try { return JSON.parse(line).hookSpecificOutput?.additionalContext ?? ''; } catch { return ''; }
+}
+
+/** An MCP tool_response holding the KG envelope, as Claude Code passes it to PostToolUse. */
+function envelope(ok: boolean, data: unknown = null): unknown {
+  return [{ type: 'text', text: JSON.stringify(ok ? { ok: true, data } : { ok: false, error: { code: 'not_found', message: 'x' } }) }];
+}
+
+function writeTranscript(path: string, input: number, cacheRead: number, cacheWrite: number): void {
+  const usage = { input_tokens: input, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite, output_tokens: 10 };
+  const rows = [
+    { type: 'user', message: { role: 'user', content: 'hi' } },
+    { type: 'assistant', message: { role: 'assistant', content: [], usage } },
+  ];
+  writeFileSync(path, rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf-8');
+}
+
+// ============================================================
+// Part A — pure goal-store
+// ============================================================
+function partA(): void {
+  console.error('\nPart A — goal-store (pure)');
+  const kgDir = makeTempKgDir();
+
+  // normalize: trim + require non-empty + cap
+  const norm = normalizeGoalInput({ goal: '  ship csv export  ', done_criteria: ' streaming ' });
+  assert(norm.goal === 'ship csv export', 'normalize trims goal');
+  assert(norm.done_criteria === 'streaming', 'normalize trims done_criteria');
+  assert(normalizeGoalInput({ goal: 'x'.repeat(500) }).goal.length === 500, 'normalize does NOT cap goal length (no limit)');
+  let threw = false;
+  try { normalizeGoalInput({ goal: '   ' }); } catch { threw = true; }
+  assert(threw, 'normalize throws on empty goal');
+
+  // write + read round-trip
+  const rec = writeGoal(kgDir, 'S1', { goal: 'goal one', done_criteria: 'tests pass', non_goals: 'no UI' });
+  assert(existsSync(goalFilePath(kgDir, 'S1')), 'writeGoal creates the file');
+  const read = readGoal(kgDir, 'S1');
+  assert(read?.goal === 'goal one', 'readGoal returns the goal');
+  assert(read?.done_criteria === 'tests pass' && read?.non_goals === 'no UI', 'readGoal returns optional fields');
+  assert(read?.session_id === 'S1' && !!read?.set_at, 'readGoal returns session_id + set_at');
+  assert(rec.session_id === 'S1', 'writeGoal returns the record');
+
+  // overwrite — latest wins
+  writeGoal(kgDir, 'S1', { goal: 'goal one v2' });
+  assert(readGoal(kgDir, 'S1')?.goal === 'goal one v2', 'writeGoal overwrites (latest wins)');
+  assert(readGoal(kgDir, 'S1')?.done_criteria === undefined, 'overwrite drops old optional fields');
+
+  // isolation between two sessions
+  writeGoal(kgDir, 'S2', { goal: 'goal two' });
+  assert(readGoal(kgDir, 'S1')?.goal === 'goal one v2', 'S1 unaffected by S2 write');
+  assert(readGoal(kgDir, 'S2')?.goal === 'goal two', 'S2 has its own goal');
+  assert(listGoalSessions(kgDir).sort().join(',') === 'S1,S2', 'listGoalSessions lists both');
+
+  // missing / malformed
+  assert(readGoal(kgDir, 'S3') === null, 'readGoal returns null for missing session');
+  writeFileSync(goalFilePath(kgDir, 'S4'), 'not json', 'utf-8');
+  assert(readGoal(kgDir, 'S4') === null, 'readGoal returns null for malformed file');
+
+  // path-traversal defense
+  assert(readGoal(kgDir, '../../etc/passwd') === null, 'readGoal sanitizes session id');
+
+  // archive (spec 5.3: a goal never just disappears)
+  const ended = archiveGoal(kgDir, 'S1', 'done');
+  assert(ended?.end_reason === 'done' && !!ended?.ended_at, 'archiveGoal returns the record with end_reason + ended_at');
+  assert(readGoal(kgDir, 'S1') === null, 'an archived goal reads back null');
+  assert(archivesOf(kgDir, 'S1').length >= 1, 'archiveGoal writes .archive/S1-<time>.json');
+  assert(archiveGoal(kgDir, 'S1', 'again') === null, 'archiveGoal on a missing goal returns null');
+
+  // format block
+  const block = formatGoalBlock({ goal: 'do X', done_criteria: 'green', non_goals: 'not Y', session_id: 'S', set_at: 't' });
+  assert(block.includes('SESSION GOAL') && block.includes('do X') && block.includes('Done when: green') && block.includes('Not in scope: not Y'), 'formatGoalBlock renders all fields');
+  assert(!block.includes('CHECK BEFORE PROCEEDING'), 'formatGoalBlock omits anti-drift by default');
+  const blockAD = formatGoalBlock({ goal: 'do X', session_id: 'S', set_at: 't' }, { antiDrift: true });
+  assert(blockAD.includes('CHECK BEFORE PROCEEDING'), 'formatGoalBlock antiDrift adds the reminder');
+
+  // injection decision (pure)
+  const prev = { hash: 'h1', ctx_tokens: 50_000, ts: 't' };
+  assert(shouldInjectGoal(null, 'h1', 50_000) === true, 'shouldInjectGoal: no ledger entry → inject');
+  assert(shouldInjectGoal(prev, 'h2', 50_000) === true, 'shouldInjectGoal: goal changed → inject');
+  assert(shouldInjectGoal(prev, 'h1', null) === true, 'shouldInjectGoal: size unknown → inject (fail-open)');
+  assert(shouldInjectGoal(prev, 'h1', 40_000) === true, 'shouldInjectGoal: context shrank → inject');
+  assert(shouldInjectGoal(prev, 'h1', 149_999) === false, 'shouldInjectGoal: grew < 100k → skip');
+  assert(shouldInjectGoal(prev, 'h1', 150_000) === true, 'shouldInjectGoal: grew >= 100k → inject');
+  assert(shouldInjectGoal(prev, 'h1', 60_000, 10_000) === true, 'shouldInjectGoal: custom refresh threshold');
+
+  // context size from a transcript
+  const tr = join(kgDir, '..', 't.jsonl');
+  assert(lastContextTokens(undefined) === null, 'lastContextTokens: no path → null');
+  assert(lastContextTokens(tr) === 0, 'lastContextTokens: missing file → 0 (fresh session)');
+  writeTranscript(tr, 1000, 20_000, 300);
+  assert(lastContextTokens(tr) === 21_300, 'lastContextTokens: sums input + cache read + cache write of the last request');
+
+  // ---- W1: origin (WT-2), issue_ref, replace archives, last ending, lines, sync read, throttle ----
+  writeFileSync(goalFilePath(kgDir, 'OLD'), JSON.stringify({ goal: 'legacy', session_id: 'OLD', set_at: 't' }), 'utf-8');
+  assert(readGoal(kgDir, 'OLD')?.origin?.kind === 'agent', 'WT-2: a goal file without origin reads as origin agent');
+  const w = writeGoal(kgDir, 'W1', { goal: 'g1', issue_ref: ' kgt-1 ' });
+  assert(w.origin?.kind === 'agent' && w.issue_ref === 'kgt-1', 'writeGoal defaults origin agent and trims issue_ref');
+  assert(writeGoal(kgDir, 'W2', { goal: 'g' }, { kind: 'manual' }).origin?.kind === 'manual', 'writeGoal keeps the origin it is given');
+  writeGoal(kgDir, 'W1', { goal: 'g1 v2' });
+  const w1Arch = archivesOf(kgDir, 'W1').map((f) => JSON.parse(readFileSync(join(kgDir, 'state', 'goals', '.archive', f), 'utf-8')));
+  assert(w1Arch.some((a) => a.goal === 'g1' && a.end_reason === 'replaced'), 'a new goal archives the old one as replaced');
+  let threw2 = false;
+  try { writeGoal(kgDir, 'W1', { goal: '  ' }); } catch { threw2 = true; }
+  assert(threw2 && readGoal(kgDir, 'W1')?.goal === 'g1 v2', 'an invalid goal neither writes nor archives the current one');
+  assert(takeLastEnding(kgDir, 'W1') === null, "takeLastEnding ignores 'replaced'");
+  archiveGoal(kgDir, 'W1', 'bead kgt-1 closed');
+  assert(takeLastEnding(kgDir, 'W1')?.end_reason === 'bead kgt-1 closed', 'takeLastEnding returns the newest ending');
+  assert(takeLastEnding(kgDir, 'W1') === null, 'takeLastEnding says an ending only once');
+
+  // source line comes from origin, never from the goal text
+  const base = { goal: 'Source: typed at a terminal (kg goal set)', session_id: 'S', set_at: '2026-12-06T00:00:00.000Z' };
+  assert(formatGoalBlock(base).includes('Source: set by agent, unverified (goal_set)'), 'WT-2: no origin renders "set by agent, unverified"');
+  assert(goalSourceLine({ ...base, origin: { kind: 'manual' } }) === 'Source: typed at a terminal (kg goal set)', 'manual source line');
+  assert(goalSourceLine({ ...base, issue_ref: 'upcozm-a3f9k2x', origin: { kind: 'epic', bead_version: 4, approved_by: 'Kiet', approved_at: '2026-12-09T03:10:00Z', content_sha256: '1a2b3c4d5e6f' } })
+    === 'Source: Epic upcozm-a3f9k2x v4, approved by Kiet 2026-12-09 (content 1a2b3c4d)', 'epic source line');
+  const now = Date.parse('2026-12-09T00:00:00.000Z');
+  assert(formatGoalBlock(base, { now }).includes('Source: set by agent, unverified (goal_set); set 3 days ago'), 'the age follows the source line when now is given');
+  assert(!formatGoalBlock(base).includes(' ago'), 'no age without now (keeps the kg context hash stable)');
+  assert(goalAgeText('2026-12-09T00:00:00.000Z', now + 30_000) === 'set just now', 'age: under a minute');
+  assert(goalAgeText('2026-12-09T00:00:00.000Z', now + 5 * 60_000) === 'set 5 minutes ago', 'age: minutes');
+  assert(goalAgeText('2026-12-09T00:00:00.000Z', now + 60 * 60_000) === 'set 1 hour ago', 'age: one hour');
+
+  // the lines the hooks print
+  assert(goalSetCallLine('kgt-a', 'Deliver "x"') === 'No session goal. Set it from bead kgt-a now: goal_set {goal: "Deliver \\"x\\" (kgt-a)", issue_ref: "kgt-a"}', 'goal_set call: title only, JSON-quoted');
+  assert(goalSetCallLine('kgt-a').includes('goal: "<title of kgt-a> (kgt-a)"'), 'goal_set call without a known title');
+  assert(goalMismatchLine('kgt-x', 'kgt-y') === 'The goal belongs to bead kgt-x, you anchored kgt-y: goal_clear, or goal_set for kgt-y.', 'mismatch line (anchor hook)');
+  assert(goalMismatchLine('kgt-x', 'kgt-y', 'prime').includes('state_set_context {current_issue: "kgt-x"}'), 'mismatch line (prime) names the restore call');
+  assert(GOAL_NOT_CHANGED_LINE === 'Goal not changed: the session goal belongs to the lead session; ask the lead to call goal_set or goal_clear.', 'refusal line text');
+  assert(originForCliSet(true).kind === 'manual' && originForCliSet(false).kind === 'agent' && originForCliSet(undefined).kind === 'agent', 'WT-2: manual only with a TTY on stdin');
+
+  // bead status from the sync folder (no daemon)
+  assert(readBeadsFromSync(kgDir, ['kgt-1']) === null, 'no sync/chunks folder -> null (status unknown)');
+  writeSyncBead(kgDir, 'kgt-open', 'open', 'Open bead');
+  writeSyncBead(kgDir, 'kgt-shut', 'closed', 'Shut bead');
+  writeFileSync(join(kgDir, 'sync', 'chunks', 'other.json'), JSON.stringify({ content: 'mentions kgt-gone in text only', summary: 'x' }), 'utf-8');
+  const beads = readBeadsFromSync(kgDir, ['kgt-open', 'kgt-shut', 'kgt-gone']);
+  assert(beads?.get('kgt-open')?.status === 'open' && beads?.get('kgt-open')?.title === 'Open bead', 'reads status + title by issue_ref');
+  assert(beads?.get('kgt-shut')?.status === 'closed', 'reads a closed bead');
+  assert(beads !== null && !beads.has('kgt-gone'), 'a ref named only in text is not a bead (absent)');
+  writeFileSync(join(kgDir, 'sync', 'chunks', 'dup.json'), JSON.stringify({ issue_ref: 'kgt-shut', issue_status: 'open', summary: 'Shut bead' }), 'utf-8');
+  assert(readBeadsFromSync(kgDir, ['kgt-shut'])?.get('kgt-shut')?.status === 'open', 'two files for one ref: closed only if every copy is closed');
+  writeFileSync(join(kgDir, 'sync', 'chunks', 'broken.json'), '<<<<<<< kgt-open', 'utf-8');
+  assert(readBeadsFromSync(kgDir, ['kgt-open']) === null, 'an unparseable file naming the ref -> null (never treat unreadable as gone)');
+  rmSync(join(kgDir, 'sync', 'chunks', 'broken.json'));
+  rmSync(join(kgDir, 'sync', 'chunks', 'dup.json'));
+
+  writeGoal(kgDir, 'E1', { goal: 'e1', issue_ref: 'kgt-open' });
+  assert(endGoalIfBeadGone(kgDir, 'E1', readGoal(kgDir, 'E1')!) === null && readGoal(kgDir, 'E1') !== null, 'open bead: goal kept');
+  writeGoal(kgDir, 'E2', { goal: 'e2', issue_ref: 'kgt-shut' });
+  const e2 = endGoalIfBeadGone(kgDir, 'E2', readGoal(kgDir, 'E2')!);
+  assert(e2?.reason === 'bead kgt-shut closed' && e2?.line === 'Goal ended: kgt-shut is closed (seen in the sync folder).' && readGoal(kgDir, 'E2') === null, 'closed bead: goal archived with the line');
+  writeGoal(kgDir, 'E3', { goal: 'e3', issue_ref: 'kgt-gone' });
+  // LOW-3: a bead file may not be exported yet; a goal under 60 s old keeps an absent bead
+  assert(endGoalIfBeadGone(kgDir, 'E3', readGoal(kgDir, 'E3')!) === null && readGoal(kgDir, 'E3') !== null, 'LOW-3: absent bead + goal set just now: goal kept (export may lag)');
+  const e3Later = Date.parse(readGoal(kgDir, 'E3')!.set_at) + 120_000;
+  assert(endGoalIfBeadGone(kgDir, 'E3', readGoal(kgDir, 'E3')!, undefined, e3Later)?.reason === 'bead kgt-gone not found', 'absent bead: goal archived (bead not found) once the goal is over 60 s old');
+  writeGoal(kgDir, 'E4', { goal: 'e4', issue_ref: 'kgt-shut' });
+  assert(endGoalIfBeadGone(kgDir, 'E4', readGoal(kgDir, 'E4')!, null) === null && readGoal(kgDir, 'E4') !== null, 'status unknown (null map): goal kept');
+
+  // WT-6 throttle with an injected clock
+  assert(beadCheckDue(null, now, 600_000) === true, 'never checked -> due');
+  assert(beadCheckDue(now - 599_999, now, 600_000) === false, 'checked under 10 minutes ago -> not due');
+  assert(beadCheckDue(now - 600_000, now, 600_000) === true, 'checked 10 minutes ago -> due');
+
+  // goal tools (validate-and-echo; the bind hook writes)
+  assert(handleGoalSet({ goal: ' g ', issue_ref: ' kgt-9 ' }).goal.issue_ref === 'kgt-9', 'goal_set echoes issue_ref');
+  assert(!/after the user confirms|propose\+confirm/i.test(handleGoalSet({ goal: 'g' }).note), 'WT-2: goal_set note no longer asks for user confirmation');
+  assert(handleGoalClear({ reason: ' done ' }).reason === 'done', 'goal_clear trims the reason');
+  let threw3 = false;
+  try { handleGoalClear({ reason: '  ' }); } catch { threw3 = true; }
+  assert(threw3, 'goal_clear needs a reason');
+
+  rmSync(join(kgDir, '..'), { recursive: true, force: true });
+}
+
+// ============================================================
+// Part B — CLI hooks + injectors (integration, no daemon)
+// ============================================================
+function partB(): void {
+  console.error('\nPart B — CLI hooks + injectors (integration)');
+  if (!existsSync(cliJs)) {
+    console.error(`  ⚠️  ${cliJs} missing — run \`npm run build\` first. Skipping Part B.`);
+    return;
+  }
+  const proj = makeTempProject();
+  const kgDir = join(proj, '.knowledge-graph');
+
+  // 1. goal bind writes the file keyed by the stdin session_id (SET bridge)
+  runCli(['goal', 'bind'], JSON.stringify({ session_id: 'S1', tool_input: { goal: 'ship csv export', done_criteria: 'green tests' } }), proj);
+  assert(readGoal(kgDir, 'S1')?.goal === 'ship csv export', 'goal bind writes goals/S1.json');
+
+  // 2. goal bind overwrites (latest wins)
+  runCli(['goal', 'bind'], JSON.stringify({ session_id: 'S1', tool_input: { goal: 'ship csv export v2' } }), proj);
+  assert(readGoal(kgDir, 'S1')?.goal === 'ship csv export v2', 'goal bind overwrites');
+
+  // 3. isolation — a second session's bind does not touch S1
+  runCli(['goal', 'bind'], JSON.stringify({ session_id: 'S2', tool_input: { goal: 'other work' } }), proj);
+  assert(readGoal(kgDir, 'S1')?.goal === 'ship csv export v2' && readGoal(kgDir, 'S2')?.goal === 'other work', 'goal bind isolates sessions');
+
+  // 4. context injects the goal every turn (trivial prompt → no daemon needed)
+  const ctxOut = runCli(['context'], JSON.stringify({ prompt: 'ok', session_id: 'S1' }), proj);
+  assert(ctxOut.includes('ship csv export v2') && ctxOut.includes('SESSION GOAL'), 'kg context injects the session goal');
+  assert(!ctxOut.includes('other work'), 'kg context does not leak another session’s goal');
+
+  // 5. pre-edit injects goal + anti-drift for a normal file
+  const preOut = runCli(['goal', 'pre-edit'], JSON.stringify({ session_id: 'S1', tool_input: { file_path: 'lib/x.dart' } }), proj);
+  assert(preOut.includes('ship csv export v2') && preOut.includes('CHECK BEFORE PROCEEDING'), 'kg goal pre-edit injects goal + anti-drift');
+  assert(preOut.replace(/\s/g, '').includes('"hookEventName":"PreToolUse"'), 'pre-edit emits a PreToolUse hook payload');
+
+  // 6. pre-edit is silent for exempt (generated) files
+  const preExempt = runCli(['goal', 'pre-edit'], JSON.stringify({ session_id: 'S1', tool_input: { file_path: 'lib/x.g.dart' } }), proj);
+  assert(preExempt.trim() === '', 'kg goal pre-edit is silent for exempt paths');
+
+  // 7. pre-edit is silent when the session has no goal (item 4: goal is optional)
+  const preNoGoal = runCli(['goal', 'pre-edit'], JSON.stringify({ session_id: 'S-none', tool_input: { file_path: 'lib/x.dart' } }), proj);
+  assert(preNoGoal.trim() === '', 'kg goal pre-edit is silent when no goal set');
+
+  // 8. context is silent when no goal + trivial prompt (nothing to inject)
+  const ctxNone = runCli(['context'], JSON.stringify({ prompt: 'ok', session_id: 'S-none' }), proj);
+  assert(ctxNone.trim() === '', 'kg context is silent when no goal + trivial prompt');
+
+  // 9. prime clear must NOT delete the goal: goals are keyed by the root and shared
+  // with teammates, and /clear chains to the same root.
+  const goalBeforeClear = readGoal(kgDir, 'S1')?.goal;
+  runCli(['prime'], JSON.stringify({ source: 'clear', session_id: 'S1' }), proj);
+  assert(goalBeforeClear !== undefined && readGoal(kgDir, 'S1')?.goal === goalBeforeClear, 'kg prime source=clear keeps the goal');
+  assert(readGoal(kgDir, 'S2')?.goal === 'other work', 'prime clear leaves other sessions untouched');
+
+  // 10. injection ledger: kg context re-injects only when needed
+  const tr = join(proj, 's3.jsonl');
+  const ctx3 = (env: Record<string, string> = {}) =>
+    runCli(['context'], JSON.stringify({ prompt: 'ok', session_id: 'S3', transcript_path: tr }), proj, env);
+  runCli(['goal', 'bind'], JSON.stringify({ session_id: 'S3', tool_input: { goal: 'ledger goal' } }), proj);
+  writeTranscript(tr, 0, 40_000, 0);
+  assert(ctx3().includes('ledger goal'), 'context: first prompt injects the goal');
+  assert(ctx3().trim() === '', 'context: same context, unchanged goal → no re-injection');
+  writeTranscript(tr, 0, 120_000, 0);
+  assert(ctx3().trim() === '', 'context: grew 80k (< 100k) → no re-injection');
+  writeTranscript(tr, 0, 140_000, 0);
+  assert(ctx3().includes('ledger goal'), 'context: grew 100k → re-injects');
+  assert(ctx3({ KG_GOAL_EVERY_TURN: '1' }).includes('ledger goal'), 'context: KG_GOAL_EVERY_TURN=1 → injects every prompt');
+  runCli(['goal', 'bind'], JSON.stringify({ session_id: 'S3', tool_input: { goal: 'ledger goal v2' } }), proj);
+  assert(ctx3().includes('ledger goal v2'), 'context: goal changed → re-injects');
+  writeTranscript(tr, 0, 30_000, 0);
+  assert(ctx3().includes('ledger goal v2'), 'context: context shrank (compact/clear) → re-injects');
+  assert(ctx3({ KG_GOAL_REFRESH_TOKENS: '1' }).trim() === '', 'context: KG_GOAL_REFRESH_TOKENS respected (0 growth < 1)');
+  writeTranscript(tr, 0, 30_001, 0);
+  assert(ctx3({ KG_GOAL_REFRESH_TOKENS: '1' }).includes('ledger goal v2'), 'context: KG_GOAL_REFRESH_TOKENS respected (1 growth >= 1)');
+
+  // 11. no transcript_path → fail-open: injects on every prompt (old behavior)
+  const ctxNoTr = () => runCli(['context'], JSON.stringify({ prompt: 'ok', session_id: 'S3' }), proj);
+  assert(ctxNoTr().includes('ledger goal v2') && ctxNoTr().includes('ledger goal v2'), 'context: no transcript_path → injects every prompt');
+
+  // 12. prime injects the goal and records it, so the first prompt does not repeat it
+  const tr4 = join(proj, 's4-not-yet-written.jsonl');
+  runCli(['goal', 'bind'], JSON.stringify({ session_id: 'S4', tool_input: { goal: 'prime goal' } }), proj);
+  const primeOut = runCli(['prime'], JSON.stringify({ source: 'clear', session_id: 'S4', transcript_path: tr4 }), proj,
+    { TMUX_PANE: '', CLAUDE_CODE_MESSAGING_SOCKET: '' }); // no /clear chaining: S4 keeps its own root
+  assert(primeOut.includes('prime goal'), 'prime: injects the goal');
+  const afterPrime = runCli(['context'], JSON.stringify({ prompt: 'ok', session_id: 'S4', transcript_path: tr4 }), proj);
+  assert(afterPrime.trim() === '', 'context: first prompt after prime does not repeat the goal');
+
+  // 13. the ledger is per session id: a second session with the same goal still gets it
+  const tr5 = join(proj, 's5.jsonl');
+  writeTranscript(tr5, 0, 40_000, 0);
+  runCli(['goal', 'bind'], JSON.stringify({ session_id: 'S5', tool_input: { goal: 'ledger goal v2' } }), proj);
+  assert(runCli(['context'], JSON.stringify({ prompt: 'ok', session_id: 'S5', transcript_path: tr5 }), proj).includes('ledger goal v2'),
+    'context: ledger is per session (another session with the same goal still gets it)');
+  assert(listGoalSessions(kgDir).every((s) => !s.startsWith('.')), 'listGoalSessions ignores the .injected ledger dir');
+
+  rmSync(proj, { recursive: true, force: true });
+}
+
+console.error('=== goal-test ===');
+// ============================================================
+// Part W — W1 goal lifecycle through the built CLI (no daemon)
+// ============================================================
+function partW(): void {
+  console.error('\nPart W — W1 goal lifecycle hooks (integration, no daemon)');
+  if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
+  const proj = makeTempProject();
+  const kgDir = join(proj, '.knowledge-graph');
+  const bind = (payload: Record<string, unknown>) => runCliRaw(['goal', 'bind'], JSON.stringify(payload), proj);
+
+  // WT-2: bind writes origin agent, ignores an origin in the input, keeps issue_ref
+  bind({ session_id: 'R1', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'root goal', issue_ref: 'kgt-r1', origin: { kind: 'manual' } } });
+  assert(readGoal(kgDir, 'R1')?.origin?.kind === 'agent', 'WT-2: bind writes origin agent even when tool_input carries an origin');
+  assert(readGoal(kgDir, 'R1')?.issue_ref === 'kgt-r1', 'bind stores issue_ref');
+
+  // WT-1: a subagent (agent_id) is refused, the goal file is unchanged, the line reaches the model
+  const sub = bind({ session_id: 'R1', agent_id: 'agent-7', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'subagent goal' } });
+  assert(readGoal(kgDir, 'R1')?.goal === 'root goal', 'WT-1: bind with agent_id does not change the goal');
+  assert(hookText(sub.out) === GOAL_NOT_CHANGED_LINE && sub.out.includes('"hookEventName":"PostToolUse"'), 'WT-1: the refusal is PostToolUse additionalContext naming the lead');
+  const subClear = bind({ session_id: 'R1', agent_id: 'agent-7', tool_name: 'mcp__knowledge-graph__goal_clear', tool_input: { reason: 'done' } });
+  assert(readGoal(kgDir, 'R1')?.goal === 'root goal' && hookText(subClear.out) === GOAL_NOT_CHANGED_LINE, 'WT-1: goal_clear with agent_id is refused');
+
+  // WT-1: a pane teammate (dictionary parent_id) is refused too
+  runCliRaw(['session', 'set', 'T1', 'parent_id=R1'], '', proj);
+  const tm = bind({ session_id: 'T1', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'teammate goal' } });
+  assert(readGoal(kgDir, 'R1')?.goal === 'root goal' && hookText(tm.out) === GOAL_NOT_CHANGED_LINE, 'WT-1: bind from a parent_id session is refused');
+  bind({ session_id: 'T1', tool_name: 'mcp__knowledge-graph__goal_clear', tool_input: { reason: 'x' } });
+  assert(readGoal(kgDir, 'R1')?.goal === 'root goal', 'WT-1: goal_clear from a parent_id session is refused');
+
+  // goal_clear from the root archives with the reason
+  bind({ session_id: 'R1', tool_name: 'mcp__knowledge-graph__goal_clear', tool_input: { reason: 'done' } });
+  assert(readGoal(kgDir, 'R1') === null, 'goal_clear through bind (root) ends the goal');
+  const r1Arch = archivesOf(kgDir, 'R1').map((f) => JSON.parse(readFileSync(join(kgDir, 'state', 'goals', '.archive', f), 'utf-8')));
+  assert(r1Arch.some((a) => a.end_reason === 'done' && a.goal === 'root goal'), 'goal_clear archives with its reason');
+
+  // WT-2: kg goal set — a pipe (an agent's Bash) writes agent; a terminal writes manual
+  runCliRaw(['goal', 'set', '--session', 'C1', 'piped goal'], '', proj);
+  assert(readGoal(kgDir, 'C1')?.origin?.kind === 'agent', 'WT-2: kg goal set without a TTY writes origin agent');
+  if (process.platform === 'darwin') {
+    // `script` gives the child a pseudo-terminal on stdin (macOS syntax). An agent can do the same:
+    // the label stops mistakes, not cheats (spec 5.1).
+    spawnSync('/bin/sh', ['-c', 'echo | script -q /dev/null "$@" >/dev/null', 'sh', process.execPath, cliJs, 'goal', 'set', '--session', 'M1', 'typed goal'], {
+      cwd: proj, encoding: 'utf-8', env: { ...process.env, KG_SESSIONS_DIR: join(proj, '.sessions'), CLAUDE_PROJECT_DIR: proj },
+    });
+    assert(readGoal(kgDir, 'M1')?.origin?.kind === 'manual', 'WT-2: kg goal set with a TTY on stdin writes origin manual');
+  } else {
+    console.error('  (skipped: the TTY case uses macOS `script` syntax)');
+  }
+  const teamSet = runCliRaw(['goal', 'set', '--session', 'T1', 'teammate goal'], '', proj);
+  assert(teamSet.code === 1 && readGoal(kgDir, 'R1') === null, 'kg goal set from a teammate session exits 1 and writes nothing');
+
+  // kg goal clear archives (with --reason)
+  runCliRaw(['goal', 'clear', '--session', 'C1', '--reason', 'objective changed'], '', proj);
+  assert(readGoal(kgDir, 'C1') === null && archivesOf(kgDir, 'C1').length === 1, 'kg goal clear archives instead of deleting');
+
+  // ---- on-close (spec 5.3, WT-5) ----
+  const onClose = (payload: Record<string, unknown>) => runCliRaw(['goal', 'on-close'], JSON.stringify(payload), proj);
+  const setRoot = (sid: string, ti: Record<string, unknown>) => bind({ session_id: sid, tool_name: 'mcp__knowledge-graph__goal_set', tool_input: ti });
+  setRoot('K1', { goal: 'close me', issue_ref: 'kgt-k1' });
+  let r = onClose({ session_id: 'K1', tool_input: { issue_ref: 'kgt-k1' }, tool_response: envelope(false) });
+  assert(r.code === 0 && r.out.trim() === '' && readGoal(kgDir, 'K1') !== null, 'WT-5: on-close with ok:false does nothing, exit 0');
+  r = onClose({ session_id: 'K1', tool_input: { issue_ref: 'kgt-k1' }, tool_response: 'not an envelope' });
+  assert(r.code === 0 && r.out.trim() === '' && readGoal(kgDir, 'K1') !== null, 'WT-5: on-close with an unparsable response does nothing');
+  r = onClose({ session_id: 'K1', tool_input: { issue_ref: 'kgt-other' }, tool_response: envelope(true, { issue_ref: 'kgt-other' }) });
+  assert(readGoal(kgDir, 'K1') !== null && r.out.trim() === '', 'on-close of another bead keeps the goal');
+  r = onClose({ session_id: 'K1', agent_id: 'agent-3', tool_input: { issue_ref: 'kgt-k1' }, tool_response: envelope(true, { issue_ref: 'kgt-k1' }) });
+  assert(readGoal(kgDir, 'K1') === null, "on-close ok:true of the goal's bead archives it (a subagent's close counts)");
+  assert(hookText(r.out) === 'Goal ended: kgt-k1 closed. Anchor the next bead to get its goal_set call, or leave none.', 'on-close prints the Goal ended line as additionalContext');
+  setRoot('K2', { goal: 'no bead goal' });
+  r = onClose({ session_id: 'K2', tool_input: { issue_ref: 'kgt-k2' }, tool_response: envelope(true, { issue_ref: 'kgt-k2', anchor_cleared: true }) });
+  assert(readGoal(kgDir, 'K2') !== null && hookText(r.out) === 'The anchored bead closed. If the goal "no bead goal" is done: goal_clear {reason: "done"}', 'goal without issue_ref + anchored bead closed: goal kept, goal_clear line');
+
+  // ---- on-anchor (spec 5.2, 5.3, WT-1, WT-5, WT-11) ----
+  const onAnchor = (payload: Record<string, unknown>) => runCliRaw(['goal', 'on-anchor'], JSON.stringify(payload), proj);
+  writeSyncBead(kgDir, 'kgt-a1', 'open', 'Deliver racing deeplink');
+  r = onAnchor({ session_id: 'A1', tool_input: { focus: 'f', current_issue: 'kgt-a1' }, tool_response: envelope(true, {}) });
+  assert(hookText(r.out) === 'No session goal. Set it from bead kgt-a1 now: goal_set {goal: "Deliver racing deeplink (kgt-a1)", issue_ref: "kgt-a1"}', 'WT-11: anchoring without a goal prints the ready goal_set call with the bead title');
+  r = onAnchor({ session_id: 'A1', tool_input: { focus: 'f', current_issue: 'kgt-a1' }, tool_response: envelope(false) });
+  assert(r.out.trim() === '', 'WT-5: on-anchor with ok:false prints nothing');
+  r = onAnchor({ session_id: 'A1', tool_input: { focus: 'f', current_issue: '' }, tool_response: envelope(true, {}) });
+  assert(r.out.trim() === '', 'clearing the anchor prints nothing');
+  setRoot('A2', { goal: 'goal of x', issue_ref: 'kgt-x' });
+  r = onAnchor({ session_id: 'A2', tool_input: { focus: 'f', current_issue: 'kgt-a1' }, tool_response: envelope(true, {}) });
+  assert(hookText(r.out) === 'The goal belongs to bead kgt-x, you anchored kgt-a1: goal_clear, or goal_set for kgt-a1.', 'WT-1: re-anchoring prints the mismatch line');
+  assert(readGoal(kgDir, 'A2')?.goal === 'goal of x', 'WT-1: re-anchoring never archives the goal');
+  r = onAnchor({ session_id: 'A2', agent_id: 'agent-5', tool_input: { focus: 'f', current_issue: 'kgt-a1' }, tool_response: envelope(true, {}) });
+  assert(r.out.trim() === '' && readGoal(kgDir, 'A2')?.goal === 'goal of x', 'WT-1: a subagent anchor prints nothing and changes no goal');
+  r = onAnchor({ session_id: 'A3', agent_id: 'agent-5', tool_input: { focus: 'f', current_issue: 'kgt-a1' }, tool_response: envelope(true, {}) });
+  assert(r.out.trim() === '', 'WT-1: a subagent anchor without a goal gets no goal_set line either');
+
+  // ---- HIGH-1: a teammate's /clear successor is still a teammate; the lead's successor is the lead ----
+  const sockEnv = (n: number) => ({ CLAUDE_CODE_MESSAGING_SOCKET: `/tmp/cc-socks/${n}.sock`, TMUX_PANE: '' });
+  const primeAs = (sid: string, source: string, n: number) => runCliRaw(['prime'], JSON.stringify({ source, session_id: sid }), proj, sockEnv(n));
+  setRoot('LD1', { goal: 'lead goal' });
+  runCliRaw(['session', 'set', 'LD1', 'name=lead'], '', proj);
+  primeAs('TM0', 'startup', 9001);
+  runCliRaw(['session', 'set', 'TM0', 'parent_id=LD1'], '', proj);
+  primeAs('TM2', 'clear', 9001);
+  const tmBind = bind({ session_id: 'TM2', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'teammate overwrite' } });
+  assert(readGoal(kgDir, 'LD1')?.goal === 'lead goal' && hookText(tmBind.out) === GOAL_NOT_CHANGED_LINE, 'HIGH-1: bind from a teammate /clear successor is refused');
+  bind({ session_id: 'TM2', tool_name: 'mcp__knowledge-graph__goal_clear', tool_input: { reason: 'x' } });
+  assert(readGoal(kgDir, 'LD1')?.goal === 'lead goal', 'HIGH-1: goal_clear from a teammate /clear successor is refused');
+  const tmSet = runCliRaw(['goal', 'set', '--session', 'TM2', 'overwrite'], '', proj);
+  assert(tmSet.code === 1 && readGoal(kgDir, 'LD1')?.goal === 'lead goal', 'HIGH-1: kg goal set from a teammate /clear successor exits 1');
+  primeAs('LD0', 'startup', 9002);
+  primeAs('LD2', 'clear', 9002);
+  bind({ session_id: 'LD2', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'lead after clear' } });
+  assert(readGoal(kgDir, 'LD0')?.goal === 'lead after clear', "the lead's own /clear successor may still set the goal (root unchanged)");
+
+  // ---- pre-edit re-check from the sync folder, at most once per interval (WT-6) ----
+  const preEdit = (sid: string, env: Record<string, string> = {}) =>
+    runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: 'lib/x.dart' } }), proj, env);
+  writeSyncBead(kgDir, 'kgt-pe', 'open', 'Pre-edit bead');
+  setRoot('P1', { goal: 'pre-edit goal', issue_ref: 'kgt-pe' });
+  r = preEdit('P1');
+  assert(hookText(r.out).includes('pre-edit goal') && hookText(r.out).includes('Source: set by agent, unverified (goal_set); set just now'), 'pre-edit shows the goal with its source line and age');
+  writeSyncBead(kgDir, 'kgt-pe', 'closed', 'Pre-edit bead');
+  r = preEdit('P1');
+  assert(readGoal(kgDir, 'P1') !== null && hookText(r.out).includes('pre-edit goal'), 'WT-6: within 10 minutes pre-edit does not re-read the sync folder');
+  r = preEdit('P1', { KG_GOAL_BEAD_CHECK_MS: '0' });
+  assert(readGoal(kgDir, 'P1') === null, 'WT-6: a due re-check finds the bead closed and archives the goal');
+  assert(hookText(r.out) === 'Goal ended: kgt-pe is closed (seen in the sync folder).', 'WT-6: pre-edit says so instead of the goal block');
+
+  // ---- prime, daemon stopped: stale goal archived, Last goal ended once, new no-goal hint ----
+  const primeOut = (sid: string) => hookText(runCliRaw(['prime'], JSON.stringify({ source: 'startup', session_id: sid }), proj,
+    { TMUX_PANE: '', CLAUDE_CODE_MESSAGING_SOCKET: '' }).out);
+  writeSyncBead(kgDir, 'kgt-pr', 'closed', 'Prime bead');
+  setRoot('Q1', { goal: 'prime goal', issue_ref: 'kgt-pr' });
+  const p1 = primeOut('Q1');
+  assert(readGoal(kgDir, 'Q1') === null && p1.includes('Last goal ended: bead kgt-pr closed'), 'prime (no daemon) archives a goal whose bead is closed and says so');
+  assert(!primeOut('Q1').includes('Last goal ended'), 'prime says the last ending only once');
+  const p0 = primeOut('Q2');
+  assert(p0.includes('no goal set; if this session has a clear objective, set it: goal_set {goal, done_criteria}') && !p0.includes('after the user confirms'), 'WT-2: the unanchored no-goal hint no longer asks for user confirmation');
+
+  rmSync(proj, { recursive: true, force: true });
+}
+
+// ============================================================
+// Part C — prime with an anchor (temp dist daemon + fake Ollama; never the real Ollama)
+// ============================================================
+async function partC(): Promise<void> {
+  console.error('\nPart C — prime with an anchor (temp daemon)');
+  if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
+  const { ensureDaemon } = await import('../dist/daemon-manager.js');
+  const { loadConfig } = await import('../dist/config.js');
+  const { rpcCall } = await import('../dist/client.js');
+  const proj = mkdtempSync(join(tmpdir(), 'kg-goal-prime-'));
+  const kgDir = join(proj, '.knowledge-graph');
+  mkdirSync(join(kgDir, 'data'), { recursive: true });
+  const cfg = { version: 1, project_id: randomUUID(), project_name: 'goal-test-c', created_at: new Date().toISOString(), daemon: { port_range_start: 0, idle_timeout_ms: 60_000 }, overrides: {} };
+  writeFileSync(join(kgDir, 'config.json'), JSON.stringify(cfg, null, 2) + '\n');
+  const project = { projectId: cfg.project_id, projectName: cfg.project_name, projectDir: proj, kgDir, dbPath: join(kgDir, 'data', 'knowledge'), configPath: join(kgDir, 'config.json'), daemonPortFile: join(kgDir, 'daemon.port'), daemonPidFile: join(kgDir, 'daemon.pid'), config: cfg };
+  process.env.KG_SESSIONS_DIR = join(proj, '.sessions'); // the forked daemon inherits it
+  writeSyncBead(kgDir, 'kgt-c1', 'open', 'Deliver deeplink');
+  writeSyncBead(kgDir, 'kgt-c2', 'open', 'Other bead');
+  const fake = await startFakeOllama();
+  let url: string | null = null;
+  try {
+    const config = loadConfig();
+    config.ollama.url = fake.url;
+    url = await ensureDaemon(project as any, config);
+    await rpcCall(url, 'state_set_context', { client_session_id: 'C1', session_id: 'C1', focus: 'c1', current_issue: 'kgt-c1' });
+    await rpcCall(url, 'state_set_context', { client_session_id: 'C2', session_id: 'C2', focus: 'c2', current_issue: 'kgt-c1' });
+    runCliRaw(['goal', 'bind'], JSON.stringify({ session_id: 'C2', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'goal of c2', issue_ref: 'kgt-c2' } }), proj);
+    const prime = (sid: string) => hookText(runCliRaw(['prime'], JSON.stringify({ source: 'compact', session_id: sid }), proj).out);
+    const p1 = prime('C1');
+    assert(p1.includes('No session goal. Set it from bead kgt-c1 now: goal_set {goal: "Deliver deeplink (kgt-c1)", issue_ref: "kgt-c1"}'), 'WT-11: prime, anchored with no goal, prints the ready goal_set call', p1.slice(0, 600));
+    assert(!p1.includes('no goal set; if this session'), 'the goal_set call replaces the generic hint');
+    const p2 = prime('C2');
+    assert(p2.includes('The goal belongs to bead kgt-c2, but this session is anchored on kgt-c1'), 'prime prints the mismatch line (prime wording, plan D2)', p2.slice(0, 600));
+    assert(readGoal(kgDir, 'C2')?.goal === 'goal of c2', 'prime keeps a goal whose bead is open');
+  } finally {
+    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
+    await fake.close();
+    rmSync(proj, { recursive: true, force: true });
+  }
+}
+
+async function main(): Promise<void> {
+  partA();
+  partB();
+  partW();
+  await partC();
+  console.error(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed > 0 ? 1 : 0);
+}
+main().catch((e) => { console.error('Fatal error:', e); process.exit(1); });

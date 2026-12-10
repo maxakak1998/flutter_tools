@@ -1,0 +1,15 @@
+id: D001
+title: "Proxy revives the daemon once"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "The daemon exits when idle, on stop or on a crash; a dead daemon once forced a manual reconnect of the whole MCP server."
+options:
+  - {id: A, summary: "Fail the call and ask the user to reconnect", pros: ["simple"], cons: ["manual step in every session"]}
+  - {id: B, summary: "Respawn the daemon and retry the call once", pros: ["self-healing, no user step"], cons: ["one retry can hide a real crash"]}
+chosen: B
+consequences: ["A well-formed RPC error is a real failure and never triggers a revive","The proxy re-registers its session on the new daemon"]
+evidence: ["scripts/self-heal-test.ts"]
+supersedes: null
+superseded_by: null

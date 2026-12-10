@@ -1,6 +1,6 @@
 ---
 name: kg-exploring
-description: "Search and browse existing knowledge via knowledge_query and knowledge_list. Use at session start, after context compaction, before coding a feature with stored domain rules, or when user asks 'what do we know about X?'. Triggers: 'find knowledge about', 'what rules exist for', 'browse domains', session start reminder, post-compaction recovery."
+description: "Use when about to act on KG lookup results: before editing a domain with stored rules, after compaction, when results disagree. Gives trust order, lifecycle and filters."
 ---
 
 # Exploring Knowledge
@@ -22,6 +22,12 @@ description: "Search and browse existing knowledge via knowledge_query and knowl
 | active | Default | Needs validation |
 | hypothesis | Low | Interview user first |
 | refuted | Untrusted | Skip |
+
+## When results disagree
+
+1. Prefer the higher lifecycle (canonical > promoted > validated > active > hypothesis), then the higher effective confidence, then the newer one.
+2. Still unclear: ask the user which holds; do not pick silently.
+3. Then record it: `knowledge_validate` with `action: refute` and evidence on the wrong one, `action: confirm` on the right one.
 
 ## Filter Tips
 

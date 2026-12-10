@@ -1,0 +1,100 @@
+{
+ "title": "M07 Storage: system steps, stages 4 and 5",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M06",
+   "Git sync and attachments"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "knowledge_db",
+   "Knowledge database"
+  ],
+  [
+   "M08",
+   "Dashboard"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "4. SYNC WITH THE TEAM",
+   "color": "#f3f0ff",
+   "steps": [
+    {
+     "n": 36,
+     "from": "M06",
+     "to": "M07",
+     "label": "chunks to export",
+     "message": "sync"
+    },
+    {
+     "n": 36,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 37,
+     "from": "M07",
+     "to": "M06",
+     "label": "chunk rows to export",
+     "message": "reply"
+    },
+    {
+     "n": 40,
+     "from": "M06",
+     "to": "M07",
+     "label": "chunks to import",
+     "message": "sync"
+    },
+    {
+     "n": 40,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 41,
+     "from": "M07",
+     "to": "M06",
+     "label": "import counts",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "5. BROWSE THE GRAPH",
+   "color": "#e3fafc",
+   "steps": [
+    {
+     "n": 44,
+     "from": "M08",
+     "to": "M07",
+     "label": "graph rows request",
+     "message": "sync"
+    },
+    {
+     "n": 44,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 45,
+     "from": "M07",
+     "to": "M08",
+     "label": "graph rows",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}

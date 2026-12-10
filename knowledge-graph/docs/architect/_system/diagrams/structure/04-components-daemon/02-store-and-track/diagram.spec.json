@@ -1,0 +1,127 @@
+{
+ "title": "Knowledge Graph: Store knowledge and track work: components of Daemon (C4 level 3)",
+ "generated": true,
+ "notation": "uml-2.5",
+ "elements": [
+  {
+   "id": "M02",
+   "name": "Daemon host",
+   "c4_type": "component",
+   "technology": "Node.js, HTTP, JSON-RPC",
+   "description": "Runs the per-project daemon: owns the database lock, routes every call and hosts the dashboard."
+  },
+  {
+   "id": "M03",
+   "name": "Knowledge tools",
+   "c4_type": "component",
+   "technology": "TypeScript, Node.js",
+   "description": "Stores, finds, edits and judges domain knowledge chunks, and records operational learnings."
+  },
+  {
+   "id": "M04",
+   "name": "Search engine",
+   "c4_type": "component",
+   "technology": "TypeScript, Ollama, bge-m3",
+   "description": "Embeds text and ranks chunks by vector, keyword, graph and confidence scores."
+  },
+  {
+   "id": "M05",
+   "name": "Work tracking",
+   "c4_type": "component",
+   "technology": "TypeScript, Node.js",
+   "description": "Tracks issues, session working state and recorded decisions, apart from durable knowledge."
+  },
+  {
+   "id": "M07",
+   "name": "Storage",
+   "c4_type": "component",
+   "technology": "TypeScript, KuzuDB, SurrealDB",
+   "description": "Reads and writes chunks, links, session state and attachments behind one storage interface."
+  },
+  {
+   "id": "developer",
+   "name": "Developer",
+   "c4_type": "person",
+   "technology": "",
+   "description": "Works with Claude Code and wants it to remember the project."
+  },
+  {
+   "id": "mcp_proxy",
+   "name": "MCP proxy",
+   "c4_type": "container",
+   "technology": "Node.js, MCP",
+   "description": "Turns Claude Code tool calls into daemon requests."
+  },
+  {
+   "id": "ollama",
+   "name": "Ollama",
+   "c4_type": "external",
+   "technology": "",
+   "description": "Turns text into numbers so similar text can be found."
+  },
+  {
+   "id": "knowledge_db",
+   "name": "Knowledge database",
+   "c4_type": "container",
+   "store": true,
+   "technology": "KuzuDB, SurrealDB",
+   "description": "Holds chunks, links and work items as an embedded graph."
+  }
+ ],
+ "relations": [
+  {
+   "from": "developer",
+   "to": "M02",
+   "label": "opens the dashboard",
+   "technology": "HTTP, browser"
+  },
+  {
+   "from": "mcp_proxy",
+   "to": "M02",
+   "label": "store tool call\nwork tool call",
+   "technology": "HTTP, JSON-RPC"
+  },
+  {
+   "from": "M02",
+   "to": "M03",
+   "label": "store request",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M03",
+   "to": "M04",
+   "label": "text to embed",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M03",
+   "to": "M07",
+   "label": "chunk to save",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M02",
+   "to": "M05",
+   "label": "work request",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M05",
+   "to": "M07",
+   "label": "work item to save",
+   "technology": "in-process call"
+  },
+  {
+   "from": "M04",
+   "to": "ollama",
+   "label": "turns text into embeddings",
+   "technology": "HTTP"
+  },
+  {
+   "from": "M07",
+   "to": "knowledge_db",
+   "label": "reads and writes graph",
+   "technology": "KuzuDB, SurrealDB"
+  }
+ ]
+}

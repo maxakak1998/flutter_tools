@@ -1,10 +1,13 @@
 import { join } from 'path';
-import { writeFileSync, readFileSync, mkdirSync, readdirSync, unlinkSync, existsSync } from 'fs';
+import { mkdirSync, readdirSync, existsSync } from 'fs';
 import { IStorage } from '../storage/interface.js';
 import { log } from '../types.js';
-import { exportChunkToFile, removeChunkFile, exportEdge } from './export.js';
-import { SyncManifest, computeEdgeHash, stableStringify } from './format.js';
+import { exportChunkToFile, removeChunkFile, syncEdgeFiles } from './export.js';
+import { loadSyncBase } from './sync-base.js';
+import { readConflictIds } from './merge.js';
+import { refreshStatus, readStatus, deferredIds, type ExportFailure } from './status.js';
 import { exportAttachment, removeAttachmentSyncFile } from './attachment-sync.js';
+import { recordSelfWrites, chunkRelPath } from './self-writes.js';
 
 // ============================================================
 // Auto-exporter interface
@@ -21,6 +24,12 @@ export interface AutoExporter {
   queueAttachmentExport(sha256: string): void;
   /** Queue removal of an attachment's byte-metadata JSON by sha256 (on GC/remove). */
   queueAttachmentRemoval(sha256: string): void;
+  /** Local chunk ids still queued (a write refused or held). */
+  pendingChunkIds(): string[];
+  /** Spec 6: queue again the chunks the status file lists as not exported (a previous daemon's). Returns how many. */
+  requeueFailed(): Promise<number>;
+  /** Spec 6: record every chunk still queued (except held ones) in the status file's export_failed. Called before destroy. */
+  persistPending(): Promise<void>;
   /** Force flush all pending exports immediately. */
   flush(): Promise<void>;
   /** Cancel pending timers and clear state. */
@@ -39,9 +48,23 @@ const EXCLUDED_LAYERS = ['operational', 'entity-index'];
 
 const DEBOUNCE_MS = 250;
 
+export interface AutoExporterOptions {
+  /** Runs a function while holding the daemon's RPC mutex (timer flushes use it). */
+  runExclusive?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /**
+   * Called before a flush writes anything. `protectSyncIds` are the sync_ids of chunks
+   * about to be exported (their files may not exist yet). The daemon wires this to
+   * importIfNewer so pulled-but-unimported files are merged before we overwrite them.
+   */
+  beforeWrite?: (protectSyncIds: Set<string>) => Promise<void>;
+  /** R9: returns a refusal while this kg is older than the project; nothing is written then. */
+  writeGuard?: () => string | null;
+}
+
 export function createAutoExporter(
   storage: IStorage,
   syncDir: string,
+  opts: AutoExporterOptions = {},
 ): AutoExporter {
   const pendingExports = new Set<string>();       // local chunk IDs to export
   const pendingRemovals = new Set<string>();       // sync_ids to remove
@@ -50,6 +73,17 @@ export function createAutoExporter(
   let edgeRefreshNeeded = false;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
+
+  // Spec 6 export_failed: sync_id -> entry + local id. A chunk whose write throws stays queued and is retried
+  // by the next flush; no timer, a permanent EACCES would spin (index decision 3).
+  const failures = new Map<string, { chunkId: string; entry: ExportFailure }>();
+  function noteFailure(sid: string, chunkId: string, error: string): void {
+    const prev = failures.get(sid)?.entry;
+    failures.set(sid, { chunkId, entry: { sync_id: sid, error, since: prev?.since ?? new Date().toISOString(), attempts: (prev?.attempts ?? 0) + 1 } });
+  }
+  const failureList = (): ExportFailure[] => [...failures.values()].map((f) => f.entry);
+  /** R3 conflicts and R8 deferrals: a person or the retry decides first; never written over. */
+  const heldIds = (): Set<string> => new Set([...readConflictIds(syncDir), ...deferredIds(syncDir)]);
 
   function resetTimer(): void {
     if (debounceTimer !== null) {
@@ -63,7 +97,10 @@ export function createAutoExporter(
     resetTimer();
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
-      void runFlush().catch(e => {
+      // Under the RPC mutex when the daemon supplies one: an unlocked timer flush could
+      // run in the middle of an import (or a handler) and race its deletes/writes.
+      const run = opts.runExclusive ? opts.runExclusive(() => runFlush()) : runFlush();
+      void run.catch(e => {
         log('AutoExporter: flush error:', e);
       });
     }, DEBOUNCE_MS);
@@ -92,6 +129,20 @@ export function createAutoExporter(
       return; // Nothing to do
     }
 
+    // R9: an older kg never writes into a newer project, not even a removal. Everything stays queued.
+    // (No scheduleFlush here: the next queue call or flush retries; a timer would spin.)
+    const refusal = opts.writeGuard?.() ?? null;
+    if (refusal) {
+      for (const id of chunkIds) pendingExports.add(id);
+      for (const sid of removalSyncIds) pendingRemovals.add(sid);
+      for (const sha of attachExports) pendingAttachExports.add(sha);
+      for (const sha of attachRemovals) pendingAttachRemovals.add(sha);
+      if (doEdgeRefresh) edgeRefreshNeeded = true;
+      refreshStatus(syncDir, { exportRefused: refusal });
+      log(`AutoExporter: export refused — ${refusal}`);
+      return;
+    }
+
     const chunksDir = join(syncDir, 'chunks');
     const edgesDir = join(syncDir, 'edges');
     mkdirSync(chunksDir, { recursive: true });
@@ -99,13 +150,65 @@ export function createAutoExporter(
 
     let exportedCount = 0;
     let removedCount = 0;
+    // Every sync path this flush wrote or removed → the self-write ledger (manifest),
+    // so the import gate does not mistake our own exports for a git pull.
+    const touched: string[] = [];
 
-    // 1. Export pending chunks
+    // 1. Remove pending chunk files. Done BEFORE the pre-write import below, which would
+    // otherwise re-create a locally deleted chunk from its still-present file. Recorded in
+    // the ledger right away so our own removal does not open the import gate.
+    // A sync_id held by a conflict or a deferral keeps its removal queued: the file is the teammate's pulled
+    // version, which a person or the retry has not yet judged (no timer: the next flush retries).
+    const heldNow = heldIds();
+    const removals = removalSyncIds.filter((sid) => !heldNow.has(sid));
+    for (const sid of removalSyncIds) if (heldNow.has(sid)) pendingRemovals.add(sid);
+    for (const syncId of removals) {
+      try {
+        await removeChunkFile(syncId, syncDir);
+        touched.push(chunkRelPath(syncId));
+        removedCount++;
+      } catch (e) {
+        log(`AutoExporter: failed to remove sync file for ${syncId}:`, e);
+      }
+    }
+    if (removals.length > 0) recordSelfWrites(syncDir, touched);
+
+    // 2. Merge pulled-but-unimported files first: an export would overwrite them, and the
+    // edge refresh below deletes every edge file. Chunks about to be exported are protected
+    // from the import's delete-by-absence (their files may not exist yet).
+    if (opts.beforeWrite && (chunkIds.length > 0 || doEdgeRefresh || attachExports.length > 0)) {
+      try {
+        const protect = new Set<string>();
+        for (const chunkId of chunkIds) {
+          const c = await storage.getChunk(chunkId);
+          if (c?.sync_id) protect.add(c.sync_id);
+        }
+        await opts.beforeWrite(protect);
+      } catch (e) {
+        // Writing now could clobber pulled files: put the work back and retry on the next flush.
+        log('AutoExporter: pre-write import failed, deferring this flush:', e);
+        for (const id of chunkIds) pendingExports.add(id);
+        for (const sha of attachExports) pendingAttachExports.add(sha);
+        for (const sha of attachRemovals) pendingAttachRemovals.add(sha);
+        if (doEdgeRefresh) edgeRefreshNeeded = true;
+        return;
+      }
+    }
+
+    // The base map is read AFTER the pre-write import, which saved its own changes to it.
+    const base = await loadSyncBase(storage);
+    for (const sid of removals) base.drop(sid);
+    const held = heldIds();
+    const markers: string[] = [];
+
+    // 3. Export pending chunks
     for (const chunkId of chunkIds) {
+      let sid = '';
       try {
         const chunk = await storage.getChunk(chunkId);
         if (!chunk) {
           log(`AutoExporter: chunk ${chunkId} not found, skipping export`);
+          for (const [s, f] of failures) if (f.chunkId === chunkId) failures.delete(s);
           continue;
         }
         // Skip excluded layers
@@ -115,46 +218,26 @@ export function createAutoExporter(
           log(`AutoExporter: chunk ${chunkId} has no sync_id, skipping export`);
           continue;
         }
-        await exportChunkToFile(chunk, syncDir);
-        exportedCount++;
+        sid = chunk.sync_id;
+        if (held.has(sid)) { pendingExports.add(chunkId); continue; }
+        const out = await exportChunkToFile(chunk, syncDir, { base });
+        if (out === 'written') { touched.push(chunkRelPath(sid)); exportedCount++; failures.delete(sid); }
+        else if (out === 'unchanged') failures.delete(sid);
+        else if (out === 'refused_marker') { pendingExports.add(chunkId); markers.push(chunkRelPath(sid)); }
       } catch (e) {
-        log(`AutoExporter: failed to export chunk ${chunkId}:`, e);
+        // Spec 6: never dropped; kept queued (and so protected from the import's delete pass) and reported.
+        log(`AutoExporter: failed to export chunk ${chunkId}, kept queued:`, e);
+        pendingExports.add(chunkId);
+        if (sid) noteFailure(sid, chunkId, e instanceof Error ? e.message : String(e));
       }
     }
 
-    // 2. Remove pending chunk files
-    for (const syncId of removalSyncIds) {
-      try {
-        await removeChunkFile(syncId, syncDir);
-        removedCount++;
-      } catch (e) {
-        log(`AutoExporter: failed to remove sync file for ${syncId}:`, e);
-      }
-    }
-
-    // 3. Re-export all manual edges if flagged
+    // 4. Edge files (R6): only missing files are written, dangling ones removed
     if (doEdgeRefresh) {
       try {
-        // Clear existing edge files
-        if (existsSync(edgesDir)) {
-          const existingFiles = readdirSync(edgesDir).filter(f => f.endsWith('.json'));
-          for (const f of existingFiles) {
-            try { unlinkSync(join(edgesDir, f)); } catch { /* ignore */ }
-          }
-        }
-
-        // Export all manual edges
-        const allEdges = await storage.getAllEdges();
-        let edgeCount = 0;
-        for (const edge of allEdges) {
-          const syncEdge = await exportEdge(edge, storage);
-          if (!syncEdge) continue;
-          const hash = computeEdgeHash(syncEdge.from_sync_id, syncEdge.relation, syncEdge.to_sync_id);
-          const filePath = join(edgesDir, `${hash}.json`);
-          writeFileSync(filePath, stableStringify(syncEdge) + '\n', 'utf-8');
-          edgeCount++;
-        }
-        log(`AutoExporter: refreshed ${edgeCount} edge files`);
+        const r = await syncEdgeFiles(storage, syncDir);
+        touched.push(...r.touched);
+        log(`AutoExporter: edge files in sync (${r.wanted} wanted, ${r.touched.length} touched)`);
       } catch (e) {
         log('AutoExporter: edge refresh failed:', e);
       }
@@ -172,6 +255,7 @@ export function createAutoExporter(
           // Row already gone (e.g. immediately GC'd) — ensure no stale JSON lingers.
           removeAttachmentSyncFile(sha, syncDir);
         }
+        touched.push(`attachments/${sha}.json`);
       } catch (e) {
         log(`AutoExporter: failed to export attachment ${sha.slice(0, 12)}…:`, e);
       }
@@ -179,17 +263,21 @@ export function createAutoExporter(
     for (const sha of attachRemovals) {
       try {
         removeAttachmentSyncFile(sha, syncDir);
+        touched.push(`attachments/${sha}.json`);
       } catch (e) {
         log(`AutoExporter: failed to remove attachment sync file ${sha.slice(0, 12)}…:`, e);
       }
     }
 
-    // 4. Update manifest
+    base.save();
+
+    // 5. Update manifest (+ self-write ledger)
     try {
-      await updateManifest(syncDir);
+      await updateManifest(syncDir, touched);
     } catch (e) {
       log('AutoExporter: manifest update failed:', e);
     }
+    refreshStatus(syncDir, { gitConflictAdd: markers, exportRefused: null, exportFailed: failureList() });
 
     if (exportedCount > 0 || removedCount > 0) {
       log(`AutoExporter: exported ${exportedCount} chunks, removed ${removedCount} files`);
@@ -230,6 +318,36 @@ export function createAutoExporter(
       scheduleFlush();
     },
 
+    pendingChunkIds(): string[] {
+      return [...pendingExports];
+    },
+
+    async requeueFailed(): Promise<number> {
+      let n = 0;
+      for (const f of readStatus(syncDir).export_failed) {
+        const c = await storage.findChunkBySyncId(f.sync_id);
+        if (!c) continue;   // deleted since: nothing left to export
+        failures.set(f.sync_id, { chunkId: c.id, entry: f });
+        pendingExports.add(c.id);
+        n++;
+      }
+      refreshStatus(syncDir, { exportFailed: failureList() });
+      if (n > 0) scheduleFlush();
+      return n;
+    },
+
+    async persistPending(): Promise<void> {
+      const held = heldIds();
+      const recorded = new Set([...failures.values()].map((f) => f.chunkId));
+      for (const id of pendingExports) {
+        if (recorded.has(id)) continue;
+        const c = await storage.getChunk(id);
+        if (!c?.sync_id || held.has(c.sync_id)) continue;   // index decision 4
+        failures.set(c.sync_id, { chunkId: id, entry: { sync_id: c.sync_id, error: 'not written before the daemon stopped', since: new Date().toISOString(), attempts: 0 } });
+      }
+      refreshStatus(syncDir, { exportFailed: failureList() });
+    },
+
     async flush(): Promise<void> {
       resetTimer();
       await runFlush();
@@ -239,6 +357,7 @@ export function createAutoExporter(
       destroyed = true;
       resetTimer();
       pendingExports.clear();
+      failures.clear();
       pendingRemovals.clear();
       pendingAttachExports.clear();
       pendingAttachRemovals.clear();
@@ -251,7 +370,7 @@ export function createAutoExporter(
 // Manifest update helper
 // ============================================================
 
-async function updateManifest(syncDir: string): Promise<void> {
+async function updateManifest(syncDir: string, touched: string[]): Promise<void> {
   const chunksDir = join(syncDir, 'chunks');
   const edgesDir = join(syncDir, 'edges');
 
@@ -262,31 +381,51 @@ async function updateManifest(syncDir: string): Promise<void> {
     ? readdirSync(edgesDir).filter(f => f.endsWith('.json')).length
     : 0;
 
-  // Read existing manifest to preserve last_import_at
-  const manifestPath = join(syncDir, 'manifest.json');
-  let lastImportAt = '';
-  let formatVersion = 1;
-  if (existsSync(manifestPath)) {
-    try {
-      const existing: SyncManifest = JSON.parse(
-        readFileSync(manifestPath, 'utf-8'),
-      );
-      lastImportAt = existing.last_import_at || '';
-      formatVersion = existing.format_version || 1;
-    } catch { /* use defaults */ }
-  }
-
-  const manifest: SyncManifest = {
-    format_version: formatVersion,
+  // Preserves last_import_at/format_version and merges `touched` into the ledger.
+  recordSelfWrites(syncDir, touched, {
     last_export_at: new Date().toISOString(),
-    last_import_at: lastImportAt,
     chunk_count: chunkCount,
     edge_count: edgeCount,
-  };
+  });
+}
 
-  writeFileSync(
-    manifestPath,
-    JSON.stringify(manifest, null, 2) + '\n',
-    'utf-8',
-  );
+// ============================================================
+// Daemon-facing helpers (exported so they are unit-testable)
+// ============================================================
+
+/**
+ * Shutdown sequence for the exporter: drain the in-flight RPC, flush pending exports, then destroy.
+ * `runExclusive` is the RPC mutex; `timeoutMs` bounds the wait on a hung handler.
+ */
+export async function drainAndFlush(
+  exporter: AutoExporter,
+  runExclusive: <T>(fn: () => Promise<T>) => Promise<T>,
+  timeoutMs: number,
+): Promise<void> {
+  // Drain first: an in-flight write handler queues its export when it finishes, so the
+  // flush must come after it (destroy() makes every later queue call a no-op). Flushing
+  // inside the mutex also keeps it from racing a handler that is queued behind.
+  try {
+    await Promise.race([
+      runExclusive(() => exporter.flush()),
+      new Promise((r) => setTimeout(r, timeoutMs)),
+    ]);
+  } catch (e) {
+    log('drainAndFlush: flush error:', e);
+  }
+  // Spec 6: what is still queued (a refused or failed write) is recorded, so the loss is visible and the
+  // next daemon start queues it again (requeueFailed).
+  try {
+    await exporter.persistPending();
+  } catch (e) {
+    log('drainAndFlush: recording the queue failed:', e);
+  }
+  exporter.destroy();
+}
+
+/** Queue everything knowledge_evolve wrote: the evolved chunk, its archive chunk and the SUPERSEDES edge. */
+export function queueEvolveExports(exporter: AutoExporter, evolved: { id: string; superseded_id: string }): void {
+  exporter.queueChunkExport(evolved.id);
+  exporter.queueChunkExport(evolved.superseded_id);
+  exporter.queueEdgeRefresh();
 }

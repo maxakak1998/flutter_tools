@@ -1,0 +1,114 @@
+{
+ "title": "M02 Daemon host: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "in",
+   "kind": "accept",
+   "label": "Call arrives on the port"
+  },
+  {
+   "id": "sd",
+   "kind": "decision",
+   "label": "Daemon shutting down?"
+  },
+  {
+   "id": "rf",
+   "kind": "send",
+   "label": "Refuse the call"
+  },
+  {
+   "id": "cid",
+   "kind": "decision",
+   "label": "Client id present?"
+  },
+  {
+   "id": "rj",
+   "kind": "send",
+   "label": "Reject: client id missing"
+  },
+  {
+   "id": "imp",
+   "kind": "action",
+   "label": "Import newer sync files"
+  },
+  {
+   "id": "rt",
+   "kind": "action",
+   "label": "Route to the tool handler"
+  },
+  {
+   "id": "ex",
+   "kind": "action",
+   "label": "Queue any change for export"
+  },
+  {
+   "id": "ans",
+   "kind": "send",
+   "label": "Send the JSON-RPC answer"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "in"
+  },
+  {
+   "from": "in",
+   "to": "sd"
+  },
+  {
+   "from": "sd",
+   "to": "rf",
+   "guard": "yes"
+  },
+  {
+   "from": "sd",
+   "to": "cid",
+   "guard": "else"
+  },
+  {
+   "from": "cid",
+   "to": "rj",
+   "guard": "no"
+  },
+  {
+   "from": "cid",
+   "to": "imp",
+   "guard": "else"
+  },
+  {
+   "from": "imp",
+   "to": "rt"
+  },
+  {
+   "from": "rt",
+   "to": "ex"
+  },
+  {
+   "from": "ex",
+   "to": "ans"
+  },
+  {
+   "from": "ans",
+   "to": "f"
+  },
+  {
+   "from": "rf",
+   "to": "f"
+  },
+  {
+   "from": "rj",
+   "to": "f"
+  }
+ ]
+}

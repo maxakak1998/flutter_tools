@@ -1,0 +1,79 @@
+{
+ "title": "M07 Storage: system steps, stages 2 and 3",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M03",
+   "Knowledge tools"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "knowledge_db",
+   "Knowledge database"
+  ],
+  [
+   "M05",
+   "Work tracking"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "2. STORE KNOWLEDGE",
+   "color": "#fff4e6",
+   "steps": [
+    {
+     "n": 25,
+     "from": "M03",
+     "to": "M07",
+     "label": "chunk to save",
+     "message": "sync"
+    },
+    {
+     "n": 25,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 26,
+     "from": "M07",
+     "to": "M03",
+     "label": "saved chunk id",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "3. TRACK WORK",
+   "color": "#ebfbee",
+   "steps": [
+    {
+     "n": 31,
+     "from": "M05",
+     "to": "M07",
+     "label": "work item to save",
+     "message": "sync"
+    },
+    {
+     "n": 31,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 32,
+     "from": "M07",
+     "to": "M05",
+     "label": "saved work id",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}

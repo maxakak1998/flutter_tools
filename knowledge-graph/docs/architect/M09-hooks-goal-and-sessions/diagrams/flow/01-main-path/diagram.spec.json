@@ -1,0 +1,127 @@
+{
+ "title": "M09 Hooks, goal and sessions: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "in",
+   "kind": "accept",
+   "label": "Hook starts with a session id"
+  },
+  {
+   "id": "has",
+   "kind": "decision",
+   "label": "Session id present?"
+  },
+  {
+   "id": "er",
+   "kind": "send",
+   "label": "Exit with an error"
+  },
+  {
+   "id": "rt",
+   "kind": "action",
+   "label": "Resolve the root session"
+  },
+  {
+   "id": "k",
+   "kind": "decision",
+   "label": "Which hook?"
+  },
+  {
+   "id": "pr",
+   "kind": "action",
+   "label": "Fetch briefing and goal"
+  },
+  {
+   "id": "cx",
+   "kind": "action",
+   "label": "Re-inject the goal if needed"
+  },
+  {
+   "id": "ed",
+   "kind": "action",
+   "label": "Remind the goal before edit"
+  },
+  {
+   "id": "m",
+   "kind": "merge"
+  },
+  {
+   "id": "out",
+   "kind": "send",
+   "label": "Print context for Claude Code"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "in"
+  },
+  {
+   "from": "in",
+   "to": "has"
+  },
+  {
+   "from": "has",
+   "to": "er",
+   "guard": "no"
+  },
+  {
+   "from": "has",
+   "to": "rt",
+   "guard": "else"
+  },
+  {
+   "from": "rt",
+   "to": "k"
+  },
+  {
+   "from": "k",
+   "to": "pr",
+   "guard": "start"
+  },
+  {
+   "from": "k",
+   "to": "cx",
+   "guard": "prompt"
+  },
+  {
+   "from": "k",
+   "to": "ed",
+   "guard": "edit"
+  },
+  {
+   "from": "pr",
+   "to": "m"
+  },
+  {
+   "from": "cx",
+   "to": "m"
+  },
+  {
+   "from": "ed",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "out"
+  },
+  {
+   "from": "out",
+   "to": "f"
+  },
+  {
+   "from": "er",
+   "to": "f"
+  }
+ ]
+}

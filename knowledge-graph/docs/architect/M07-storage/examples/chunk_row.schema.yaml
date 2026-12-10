@@ -1,0 +1,23 @@
+# Example record shapes of this module (source of its data diagram).
+chunk_row:
+  id: {type: "uuid", key: true}
+  content: {type: "string"}
+  summary: {type: "string"}
+  embedding: {type: "list<number>", description: "1024 numbers, cosine index"}
+  layer: {type: "string"}
+  category: {type: "string"}
+  confidence: {type: "number"}
+  validation_count: {type: "integer"}
+  refutation_count: {type: "integer"}
+  lifecycle: {type: "string"}
+  last_validated_at: {type: "timestamp", required: false}
+  access_count: {type: "integer"}
+  version: {type: "integer"}
+  attachment_refs: {type: "list<string>", required: false}
+  issue_approval: {type: "string", required: false, description: "approval of a bead as JSON; empty when none"}
+  bead_links: {type: "list<string>", required: false, description: "links between beads (links L2); empty for other chunks"}
+edge_row:
+  from_id: {type: "uuid"}
+  to_id: {type: "uuid"}
+  relation: {type: "string", description: "one of 12 relation types"}
+  auto_created: {type: "boolean"}

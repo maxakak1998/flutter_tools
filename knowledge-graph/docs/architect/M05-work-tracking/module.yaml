@@ -1,0 +1,64 @@
+id: M05
+name: "Work tracking"
+c4_type: component
+container: daemon
+technology: "TypeScript, Node.js"
+status: PROPOSED
+build: BUILT
+build_note: "issues, session state and decisions are built; links L2: related beads by code and meaning, stored links between beads"
+purpose: "Tracks issues, session working state and recorded decisions, apart from durable knowledge."
+responsibilities:
+  does:
+    - "Create, update, close and link issues"
+    - "Record a person's approval of a bead (daemon only, no MCP tool)"
+    - "Keep session context, plans and tasks"
+    - "Fold state into a resume packet"
+    - "Record durable decisions as chunks"
+    - "Prune and compact stale working state"
+    - "Merge a cross-session task board"
+    - "Find related beads by git history, meaning and stored links"
+    - "Record bead links: agents propose, a person confirms"
+    - "Keep step beads, a hidden projection of a packet's TODO"
+  does_not:
+    - "Sync working state to teammates; it is local only"
+    - "Rank or search chunks; the search engine does"
+    - "Call a git host; git is read locally only"
+icon: null
+owns:
+  - "src/tools/issue.ts"
+  - "src/tools/step-ref.ts"
+  - "src/tools/issue-steps.ts"
+  - "src/tools/state-checkpoint.ts"
+  - "src/tools/state-compact.ts"
+  - "src/tools/state-context.ts"
+  - "src/tools/state-plan.ts"
+  - "src/tools/state-prune.ts"
+  - "src/tools/state-task.ts"
+  - "src/tools/decision.ts"
+  - "src/engine/projection.ts"
+  - "src/links/format.ts"
+  - "src/links/bead-links.ts"
+  - "src/links/config.ts"
+  - "src/links/git-history.ts"
+  - "src/links/related.ts"
+  - "src/links/cli.ts"
+diagrams:
+  - dir: sequence/01-system-steps
+    title: "system steps"
+    shows: []
+    source_sha256: 3e2ac2778093eedee37e4359125f206ace23b262f44e95e106d42c1a5e57e629
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: bd65f2f0a213ff53b9f6879280d1a8fbfd23a31cf1f6a901a62a9548fe944dea
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: d7b4e1db4404c9f2a7a7e070c94b73745667325cd003cdea9e2a3a77cea503d7
+  - dir: data/01-issue-and-task
+    title: "issue and task"
+    shows: []
+    entities:
+      - {id: issue, from: "examples/issue.schema.yaml#issue"}
+      - {id: task, from: "examples/issue.schema.yaml#task"}
+    source_sha256: 4228cc1fe51e351872efbe15b06375aef7f615d0af1b1a66da48ee4fb1dffdd8

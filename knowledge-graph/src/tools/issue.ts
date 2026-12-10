@@ -1,10 +1,12 @@
-import { randomBytes } from 'crypto';
+import { randomBytes, createHash } from 'crypto';
 import { IStorage } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
 import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, StepEmitter, StoredChunk, log } from '../types.js';
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
+import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
+import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLinks, parseBeadLink, storingRef, type BeadBrief, type BeadRelation } from '../links/bead-links.js';
 
 /**
  * kg beads — issue tracker as first-class graph nodes.
@@ -51,7 +53,11 @@ function refPrefix(projectName: string | undefined): string {
 
 /** List every issue chunk (uncapped by the default-50 limit). */
 async function listAllIssues(storage: IStorage): Promise<StoredChunk[]> {
-  return storage.listChunks({ category: 'issue' }, ISSUE_LIST_CAP);
+  const chunks = await storage.listChunks({ category: 'issue' }, ISSUE_LIST_CAP);
+  // A real issue always has an issue_ref. Category-'issue' chunks without one (archive
+  // ghosts from the old knowledge_evolve, or findings stored with the wrong category)
+  // are not issues: hide them from every issue tool.
+  return chunks.filter(c => !!c.issue_ref);
 }
 
 // ============================================================
@@ -82,13 +88,41 @@ export async function autoLinkToIssue(
     return null;
   }
   try {
-    await storage.createRelation(newChunkId, issue.id, 'RELATES_TO', { auto_created: 'true' });
+    // A recorded fact (this chunk was written while working on this bead), not a similarity:
+    // 'false' makes it sync (exportEdge skips auto edges) and survive relinkChunk.
+    // Set NOTHING else: RELATES_TO has no description column (storage/kuzu.ts:210), and a
+    // failed write here is only logged by the catch below.
+    await storage.createRelation(newChunkId, issue.id, 'RELATES_TO', { auto_created: 'false' });
     log('auto-linked chunk', newChunkId, '→ issue', issueRef);
     return issue.id;
   } catch (e) {
     log('auto-link failed:', newChunkId, '→', issueRef, e);
     return null;
   }
+}
+
+// ============================================================
+// Related beads (links spec 4.3, 7.1, 7.3): meaning hints, never edges
+// ============================================================
+
+export interface RelatedBeadHint { ref: string; title: string; status: string; kind: 'meaning'; score: number; evidence: Array<{ summary: string }> }
+
+/** Beads among vector hits at or above `floor`, best first, never `selfId`: hints only, nothing is linked. */
+export function beadHintsFromHits(hits: Array<{ chunk: StoredChunk; distance: number }>, selfId: string, floor: number, limit = 5): RelatedBeadHint[] {
+  const seen = new Set<string>();
+  return hits
+    .filter(h => h.chunk.id !== selfId && h.chunk.category === 'issue' && !!h.chunk.issue_ref && !isStepBead(h.chunk) && 1 - h.distance >= floor)
+    .sort((a, b) => a.distance - b.distance)
+    .filter(h => (seen.has(h.chunk.issue_ref) ? false : (seen.add(h.chunk.issue_ref), true)))
+    .slice(0, limit)
+    .map(h => ({
+      ref: h.chunk.issue_ref, title: h.chunk.summary, status: h.chunk.issue_status, kind: 'meaning' as const,
+      score: Math.round((1 - h.distance) * 100) / 100, evidence: [{ summary: h.chunk.summary }],
+    }));
+}
+
+export function toBeadBrief(c: StoredChunk): BeadBrief {
+  return { ref: c.issue_ref, title: c.summary, status: c.issue_status, source: c.source ?? '', bead_links: c.bead_links ?? [] };
 }
 
 // ============================================================
@@ -117,6 +151,7 @@ export interface BackscanCandidate {
 export interface BackscanResult {
   auto_linked: BackscanAutoLink[];
   candidates: BackscanCandidate[];
+  related_beads: RelatedBeadHint[];
 }
 
 /**
@@ -152,10 +187,13 @@ export async function scanBackwardCandidates(
   issueChunkId: string,
   content: string,
   ceil: number,
+  meaningFloor = 0.55,
 ): Promise<BackscanResult> {
   try {
     const embedding = await embedder.embed(content);
     const hits = await storage.vectorSearchUnfiltered(embedding, 50);
+    // Links 4.3: other beads are returned as meaning hints (never linked); the loop below still skips them.
+    const related_beads = beadHintsFromHits(hits, issueChunkId, meaningFloor);
 
     // Fetch the issue-id set once, reused for every already_linked_to_issue flag.
     const issues = await listAllIssues(storage);
@@ -166,7 +204,7 @@ export async function scanBackwardCandidates(
     for (const hit of hits) {
       const c = hit.chunk;
       if (c.id === issueChunkId) continue;                 // never self-link
-      if (c.category === 'issue') continue;                // issue<->issue is blocked_by's job
+      if (c.category === 'issue') continue;                // beads are never linked here; they come back as related_beads
       if (c.layer === 'operational' || c.layer === 'entity-index') continue;
       const sim = 1 - hit.distance;
       if (sim >= ceil) autoHits.push({ chunk: c, sim });
@@ -201,10 +239,10 @@ export async function scanBackwardCandidates(
       });
     }
 
-    return { auto_linked, candidates };
+    return { auto_linked, candidates, related_beads };
   } catch (e) {
     log('backward scan failed (issue still created):', e);
-    return { auto_linked: [], candidates: [] };
+    return { auto_linked: [], candidates: [], related_beads: [] };
   }
 }
 
@@ -223,12 +261,14 @@ export async function handleIssueCreate(
     blocked_by?: string[];
     domain?: string;
     keywords?: string[];
+    source?: string;
   },
   projectName: string | undefined,
   onStep?: StepEmitter,
   dedupThreshold = 0.88,
   autoLinkCeil = 0.82,
-): Promise<StoreResult & { issue_ref: string; next_step: string; auto_linked_chunks: BackscanAutoLink[]; candidate_orphans: BackscanCandidate[] }> {
+  meaningFloor = 0.55,
+): Promise<StoreResult & { issue_ref: string; next_step: string; auto_linked_chunks: BackscanAutoLink[]; candidate_orphans: BackscanCandidate[]; related_beads: RelatedBeadHint[] }> {
   const priority = args.priority && VALID_PRIORITY.includes(args.priority) ? args.priority : 'p2';
 
   // Mint a collision-free ref (checked against existing issues under the daemon mutex).
@@ -246,17 +286,20 @@ export async function handleIssueCreate(
     if (!usedRefs.has(b)) warnings.push(`blocked_by ref "${b}" does not match any known issue yet`);
   }
 
+  // LF only and a trimmed title: a CI job that rebuilds the Epic from its file recomputes this same hash
+  const title = args.title.replace(/\r\n/g, '\n').trim();
+  const description = args.description?.replace(/\r\n/g, '\n').trim();
+  const content = description ? `${title}\n\n${description}` : title;
+
   const metadata: ChunkMetadata = {
-    summary: args.title.slice(0, 200),
-    keywords: args.keywords?.length ? args.keywords : deriveKeywords(args.title),
+    summary: title.slice(0, 200),
+    keywords: args.keywords?.length ? args.keywords : deriveKeywords(title),
     domain: args.domain ?? 'issues',
     category: 'issue',
     importance: priorityToImportance(priority),
+    ...(args.source?.trim() ? { source: args.source.trim() } : {}),
   };
 
-  const content = args.description?.trim()
-    ? `${args.title}\n\n${args.description.trim()}`
-    : args.title;
 
   const result = await handleStore(
     storage, embedder, linker, content, metadata, onStep,
@@ -271,7 +314,7 @@ export async function handleIssueCreate(
   // Backward orphan-gathering: close the REVERSE direction of the loop. The
   // forward anchor only links chunks written after the issue exists; this pulls
   // in pre-existing related chunks from the "work first, file issue later" flow.
-  const backscan = await scanBackwardCandidates(storage, embedder, result.id, content, autoLinkCeil);
+  const backscan = await scanBackwardCandidates(storage, embedder, result.id, content, autoLinkCeil, meaningFloor);
 
   // Model-visible next-step so a fresh AI is pulled into the closed loop at bug-start:
   // it reports what the backward scan gathered AND nudges anchoring for future captures.
@@ -279,18 +322,21 @@ export async function handleIssueCreate(
     `Backward scan auto-linked ${backscan.auto_linked.length} existing chunk(s); ` +
     `${backscan.candidates.length} borderline match(es) in candidate_orphans — reason over them and issue_link the relevant ones. ` +
     `Then anchor this session so future captures auto-link: state_set_context{current_issue: "${ref}"}. ` +
-    `After that, knowledge_store / decision_record / attachment_add link back to ${ref}, and issue_show ${ref} gathers everything.`;
+    `After that, knowledge_store / decision_record / attachment_add link back to ${ref}, and issue_show ${ref} gathers everything.` +
+    ` ${backscan.related_beads.length} earlier bead(s) read alike (related_beads, hints only): show them to the person; for a hotfix ask which earlier bead it fixes, ` +
+    `then propose it with issue_relate {relation: "fixes"}; the person confirms it at a terminal (kg links confirm).`;
   return {
     ...result,
     issue_ref: ref,
     next_step,
     auto_linked_chunks: backscan.auto_linked,
     candidate_orphans: backscan.candidates,
+    related_beads: backscan.related_beads,
   };
 }
 
 // ============================================================
-// issue_update — status / priority / blocked_by, with optimistic CAS
+// issue_update — status / priority / blocked_by / title / description, with optimistic CAS
 // ============================================================
 
 export async function handleIssueUpdate(
@@ -300,11 +346,15 @@ export async function handleIssueUpdate(
     status?: IssueStatus;
     priority?: IssuePriority;
     blocked_by?: string[];
+    title?: string;
+    description?: string;
     expected_version?: number;
   },
+  embedder?: Embedder,
 ): Promise<{ issue_ref: string; status: string; priority: string; blocked_by: string[]; version: number }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
+  assertStepWritable(issue);
 
   // Optimistic concurrency: reject if the caller's expected version is stale.
   if (args.expected_version !== undefined && args.expected_version !== issue.version) {
@@ -318,7 +368,27 @@ export async function handleIssueUpdate(
   const nextPriority = args.priority ?? (issue.issue_priority as IssuePriority);
   const nextBlockedBy = args.blocked_by !== undefined ? args.blocked_by.filter(Boolean) : issue.blocked_by;
 
+  // Text edit: content is `title` + blank line + `description` (same shape as issue_create).
+  // Replaced in place, never archived: the sync file's git history is the history.
+  const textUpdates: Partial<StoredChunk> = {};
+  if (args.title !== undefined || args.description !== undefined) {
+    const sep = issue.content.indexOf('\n\n');
+    const oldTitle = sep === -1 ? issue.content : issue.content.slice(0, sep);
+    const oldDescription = sep === -1 ? '' : issue.content.slice(sep + 2);
+    const title = args.title !== undefined ? args.title.trim() : oldTitle;
+    if (!title) throw new Error('title must not be empty');
+    const description = args.description !== undefined ? args.description.trim() : oldDescription;
+    const content = description ? `${title}\n\n${description}` : title;
+    if (content !== issue.content) {
+      if (!embedder) throw new Error('issue_update with title/description requires an embedder');
+      textUpdates.content = content;
+      textUpdates.summary = title.slice(0, 200);
+      textUpdates.embedding = await embedder.embed(content);
+    }
+  }
+
   await storage.updateChunk(issue.id, {
+    ...textUpdates,
     issue_status: nextStatus,
     issue_priority: nextPriority,
     blocked_by: nextBlockedBy,
@@ -344,12 +414,26 @@ export async function handleIssueUpdate(
 export async function handleIssueClose(
   storage: IStorage,
   args: { issue_ref: string; expected_version?: number },
-): Promise<{ issue_ref: string; status: string; version: number; already_closed: boolean }> {
+): Promise<{ issue_ref: string; status: string; version: number; already_closed: boolean; closed_steps: string[]; closed_step_ids: string[] }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
+  assertStepWritable(issue);
 
+  // Decision 6c0e065f: closing an Epic closes its leftover step beads (`<ref>/<packet>/<T-id>`).
+  const sweep = async (): Promise<{ refs: string[]; ids: string[] }> => {
+    const out = { refs: [] as string[], ids: [] as string[] };
+    if (isStepBead(issue)) return out;
+    for (const s of await listAllIssues(storage)) {
+      if (!s.issue_ref.startsWith(`${args.issue_ref}/`) || s.issue_status === 'closed') continue;
+      await storage.updateChunk(s.id, { issue_status: 'closed', version: s.version + 1 });
+      out.refs.push(s.issue_ref);
+      out.ids.push(s.id);
+    }
+    return out;
+  };
   if (issue.issue_status === 'closed') {
-    return { issue_ref: args.issue_ref, status: 'closed', version: issue.version, already_closed: true };
+    const s = await sweep();
+    return { issue_ref: args.issue_ref, status: 'closed', version: issue.version, already_closed: true, closed_steps: s.refs, closed_step_ids: s.ids };
   }
 
   const updated = await handleIssueUpdate(storage, {
@@ -357,8 +441,9 @@ export async function handleIssueClose(
     status: 'closed',
     expected_version: args.expected_version,
   });
-  log('Closed issue:', args.issue_ref);
-  return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false };
+  const s = await sweep();
+  log('Closed issue:', args.issue_ref, s.refs.length ? `and ${s.refs.length} step(s)` : '');
+  return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false, closed_steps: s.refs, closed_step_ids: s.ids };
 }
 
 // ============================================================
@@ -367,9 +452,10 @@ export async function handleIssueClose(
 
 export async function handleIssueList(
   storage: IStorage,
-  args: { status?: IssueStatus; priority?: IssuePriority; include_closed?: boolean } = {},
-): Promise<Array<{ issue_ref: string; title: string; status: string; priority: string; blocked_by: string[]; version: number; updated_at: string }>> {
+  args: { status?: IssueStatus; priority?: IssuePriority; include_closed?: boolean; include_steps?: boolean } = {},
+): Promise<Array<ReturnType<typeof toIssueSummary>>> {
   let issues = await listAllIssues(storage);
+  if (!args.include_steps) issues = issues.filter(i => !isStepBead(i));
 
   if (args.status) issues = issues.filter(i => i.issue_status === args.status);
   else if (!args.include_closed) issues = issues.filter(i => i.issue_status !== 'closed');
@@ -389,9 +475,10 @@ export async function handleIssueShow(
   storage: IStorage,
   args: { issue_ref: string },
 ): Promise<{
-  issue: ReturnType<typeof toIssueSummary> & { content: string };
+  issue: ReturnType<typeof toIssueSummary> & { content: string; source: string };
   linked: Array<{ id: string; category: string; summary: string }>;
   attachments: Array<{ sha256: string; caption: string; rel_path: string; filename?: string }>;
+  steps: Array<{ issue_ref: string; title: string; status: string; blocked_by: string[]; dropped: boolean }>;
 }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
@@ -419,10 +506,17 @@ export async function handleIssueShow(
     });
   }
 
+  // Decision 6c0e065f: an Epic lists its step beads (hidden from issue_list / issue_ready by default).
+  const steps = isStepBead(issue) ? [] : (await listAllIssues(storage))
+    .filter(c => c.issue_ref.startsWith(`${issue.issue_ref}/`))
+    .sort((a, b) => a.issue_ref.localeCompare(b.issue_ref, undefined, { numeric: true }))
+    .map(c => ({ issue_ref: c.issue_ref, title: c.summary, status: c.issue_status, blocked_by: c.blocked_by, dropped: (c.tags ?? []).includes(DROPPED_TAG) }));
+
   return {
-    issue: { ...toIssueSummary(issue), content: issue.content },
+    issue: { ...toIssueSummary(issue), content: issue.content, source: issue.source ?? '' },
     linked,
     attachments,
+    steps,
   };
 }
 
@@ -445,7 +539,7 @@ function extOf(filename: string): string {
  */
 export async function handleIssueReady(
   storage: IStorage,
-  args: { priority?: IssuePriority } = {},
+  args: { priority?: IssuePriority; include_steps?: boolean } = {},
 ): Promise<Array<{ issue_ref: string; title: string; status: string; priority: string; blocked_by: string[]; version: number; updated_at: string }>> {
   const all = await listAllIssues(storage);
 
@@ -461,6 +555,7 @@ export async function handleIssueReady(
   };
 
   let ready = all.filter(i =>
+    (args.include_steps || !isStepBead(i)) &&
     (i.issue_status === 'open' || i.issue_status === 'in_progress') &&
     !(i.blocked_by ?? []).some(isBlocking)
   );
@@ -487,7 +582,7 @@ export async function handleIssueStale(
   const nowMs = args.now ? Date.parse(args.now) : Date.now();
   const cutoffMs = nowMs - days * 24 * 60 * 60 * 1000;
 
-  const all = await listAllIssues(storage);
+  const all = (await listAllIssues(storage)).filter(i => !isStepBead(i));
   const stale = all.filter(i =>
     (i.issue_status === 'open' || i.issue_status === 'in_progress') &&
     Date.parse(i.updated_at) < cutoffMs
@@ -521,6 +616,73 @@ export async function handleIssueLink(
   await storage.createRelation(args.chunk_id, issue.id, relation, { auto_created: 'false' });
   log('linked chunk', args.chunk_id, '→ issue', args.issue_ref, `(${relation})`);
   return { issue_ref: args.issue_ref, chunk_id: args.chunk_id, relation };
+}
+
+// ============================================================
+// issue_relate — a link between two beads (links spec 6.2, 7.3, 8). Daemon method behind the MCP
+// tool (by = agent:<session>, set by the client) and `kg links confirm` (by = a person, terminal only).
+// ============================================================
+
+export async function handleIssueRelate(
+  storage: IStorage,
+  args: { issue_ref: string; other_ref: string; relation: string; note?: string; by: string },
+): Promise<{ issue_ref: string; other_ref: string; relation: BeadRelation; stored_on: string; id: string; proposed: boolean; element: string }> {
+  const relation = args.relation as BeadRelation;
+  if (!(BEAD_RELATIONS as readonly string[]).includes(relation)) throw new Error(`relation must be one of ${BEAD_RELATIONS.join(', ')}`);
+  const by = (args.by ?? '').trim();
+  const note = (args.note ?? '').trim();
+  if (!by) throw new Error("issue_relate requires by (a person's name, or agent:<session> set by the MCP client)");
+  if ([args.issue_ref, args.other_ref, by].some(s => (s ?? '').includes('|'))) throw new Error('refs and by must not contain "|"');
+  if (args.issue_ref === args.other_ref) throw new Error('Cannot link a bead to itself');
+  if (relation === 'rejected' && !note) throw new Error('a rejected link requires a note (the reason)');
+  const all = await listAllIssues(storage);
+  const self = all.find(i => i.issue_ref === args.issue_ref);
+  const other = all.find(i => i.issue_ref === args.other_ref);
+  if (!self) throw new Error(`Issue not found: ${args.issue_ref}`);
+  if (!other) throw new Error(`Issue not found: ${args.other_ref}`);
+  assertStepWritable(self);
+  assertStepWritable(other);
+  const storing = storingRef(args.issue_ref, args.other_ref) === args.issue_ref ? self : other;
+  const otherRef = storing === self ? args.other_ref : args.issue_ref;
+  const storedRelation = storing === self ? relation : flipRelation(relation);
+  const current = (storing.bead_links ?? []).map(parseBeadLink).find(e => e?.other === otherRef) ?? null;
+  const proposed = isProposed({ by });
+  if (proposed && current && !isProposed(current)) {
+    throw new Error(`Cannot record a proposal over a person's link: ${current.by} set ${current.relation} on ${current.at.slice(0, 10)}; only kg links confirm at a terminal changes it`);
+  }
+  const element = formatBeadLink({ other: otherRef, relation: storedRelation, by, at: new Date().toISOString(), note });
+  const next = mergeBeadLinks((storing.bead_links ?? []).filter(r => parseBeadLink(r)?.other !== otherRef), [element]);
+  await storage.updateChunk(storing.id, { bead_links: next, version: storing.version + 1 });
+  log('Related beads:', args.issue_ref, relation, args.other_ref, `stored on ${storing.issue_ref}`, proposed ? '(proposed)' : `by ${by}`);
+  return { issue_ref: args.issue_ref, other_ref: args.other_ref, relation, stored_on: storing.issue_ref, id: storing.id, proposed, element };
+}
+
+/**
+ * The daemon's part of a related-beads lookup (links 7.3): every bead with its stored links, and the
+ * meaning kind for a subject bead. Git (the code kind) runs in the caller, never under the RPC mutex.
+ */
+export async function handleIssueRelatedBase(
+  storage: IStorage,
+  embedder: Embedder,
+  args: { issue_ref?: string; with_meaning?: boolean; meaning_floor: number },
+): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; missing: string[] }> {
+  const all = await listAllIssues(storage);
+  const missing: string[] = [];
+  let meaning: RelatedBeadHint[] = [];
+  if (args.issue_ref) {
+    const self = all.find(i => i.issue_ref === args.issue_ref);
+    if (!self) throw new Error(`Issue not found: ${args.issue_ref}`);
+    if (args.with_meaning !== false) {
+      try {
+        const hits = await storage.vectorSearchUnfiltered(await embedder.embed(self.content), 50);
+        meaning = beadHintsFromHits(hits, self.id, args.meaning_floor);
+      } catch (e) {
+        log('issue_related: meaning kind failed:', e);
+        missing.push('meaning: Ollama not reachable');
+      }
+    }
+  }
+  return { beads: all.map(toBeadBrief), meaning, missing };
 }
 
 // ============================================================
@@ -567,6 +729,54 @@ export async function handleIssueOrphans(
 // ============================================================
 
 /** Find an issue chunk by its sync-stable ref. */
+// ============================================================
+// The approved mark of a bead (PR spec 8.4)
+// ============================================================
+
+export interface IssueApproval { by: string; at: string; content_sha256: string }
+
+/** The stored JSON, or null when empty or unreadable (an unreadable mark approves nothing). */
+export function parseApproval(raw: string | undefined): IssueApproval | null {
+  if (!raw) return null;
+  try {
+    const a = JSON.parse(raw) as Partial<IssueApproval>;
+    return typeof a.by === 'string' && typeof a.at === 'string' && typeof a.content_sha256 === 'string'
+      ? { by: a.by, at: a.at, content_sha256: a.content_sha256 } : null;
+  } catch { return null; }
+}
+
+/** Valid only while the approved hash equals the hash of the current content: any edit voids it. */
+export function approvalView(c: StoredChunk): (IssueApproval & { valid: boolean }) | null {
+  const a = parseApproval(c.issue_approval);
+  if (!a) return null;
+  return { ...a, valid: a.content_sha256 === createHash('sha256').update(c.content).digest('hex') };
+}
+
+/**
+ * Daemon method only (never an MCP tool, spec 8.2): reached through `kg pr approve`, which
+ * refuses a non-terminal stdin and runs the role check first. Does not raise the version.
+ */
+export async function handleIssueApprove(
+  storage: IStorage,
+  args: { issue_ref: string; by: string; expected_version?: number; expected_content_sha256?: string },
+): Promise<{ issue_ref: string; id: string; approval: IssueApproval }> {
+  const issue = await findByRef(storage, args.issue_ref);
+  if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
+  if (args.expected_version !== undefined && args.expected_version !== issue.version) {
+    throw new Error(`Version conflict for ${args.issue_ref}: expected ${args.expected_version}, current ${issue.version}. Re-read and retry.`);
+  }
+  const currentSha = createHash('sha256').update(issue.content).digest('hex');
+  if (args.expected_content_sha256 !== undefined && args.expected_content_sha256 !== currentSha) {
+    throw new Error(`Content changed for ${args.issue_ref}: the approver confirmed ${args.expected_content_sha256.slice(0, 12)}, current ${currentSha.slice(0, 12)}. Re-read and retry.`);
+  }
+  const by = (args.by ?? '').trim();
+  if (!by) throw new Error('issue_approve requires by (the name of the person approving)');
+  const approval: IssueApproval = { by, at: new Date().toISOString(), content_sha256: currentSha };
+  await storage.updateChunk(issue.id, { issue_approval: JSON.stringify(approval) });
+  log('Approved issue:', args.issue_ref, `by ${by}`);
+  return { issue_ref: args.issue_ref, id: issue.id, approval };
+}
+
 export async function findByRef(storage: IStorage, ref: string): Promise<StoredChunk | null> {
   const issues = await listAllIssues(storage);
   return issues.find(i => i.issue_ref === ref) ?? null;
@@ -581,6 +791,7 @@ function toIssueSummary(c: StoredChunk) {
     blocked_by: c.blocked_by,
     version: c.version,
     updated_at: c.updated_at,
+    approval: approvalView(c),
   };
 }
 

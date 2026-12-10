@@ -1,0 +1,15 @@
+# Example record shapes of this module (source of its data diagram).
+chunk_to_save:
+  content: {type: "string"}
+  summary: {type: "string"}
+  keywords: {type: "list<string>"}
+  domain: {type: "string"}
+  category: {type: "string", description: "fact, rule, insight, question, workflow or decision"}
+  importance: {type: "string"}
+  tags: {type: "list<string>", required: false}
+  entities: {type: "list<string>", required: false}
+store_answer:
+  id: {type: "uuid", key: true}
+  duplicate_of: {type: "uuid", required: false}
+  similarity: {type: "number", required: false}
+  warnings: {type: "list<string>", required: false}

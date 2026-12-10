@@ -109,6 +109,21 @@ export interface StoredChunk {
   // live on the CHUNK (synced via the chunk sync file, like blocked_by), NOT on the
   // Attachment row and NOT as a graph edge. Bytes are content-addressed by sha256.
   attachment_refs: string[];
+
+  // === Approved mark of a bead (PR spec 8.4) ===
+  // JSON `{by, at, content_sha256}` written only by the daemon method issue_approve; '' when not
+  // approved. Synced like blocked_by. Valid only while content_sha256 equals the SHA-256 of `content`.
+  issue_approval: string;
+
+  // === Links between beads (links spec 6.2) ===
+  // On bead chunks only: "<other ref>|<relation>|<by>|<at>|<note>". A pair is stored on the bead whose
+  // ref sorts first. Written only by the daemon method issue_relate; merged latest-wins on import.
+  bead_links: string[];
+
+  // === Unknown sync fields (team readiness R9) ===
+  // JSON object of the fields a newer kg wrote into this chunk's sync file, '' when none. Kept so an
+  // import + export round trip never drops a field this build does not know. Never written as a key.
+  sync_extra?: string;
 }
 
 // === Attachment types (content-addressed bytes index — no embedding, no vector index) ===
@@ -266,6 +281,8 @@ export interface DeleteResult {
 export interface ListResult {
   chunks: Array<{
     id: string;
+    sync_id: string;
+    issue_ref: string;
     summary: string;
     domain: string;
     category: string;
@@ -341,6 +358,8 @@ export interface LifeStoreResult {
   lifecycle: string;
   auto_links: AutoLink[];
   warnings: string[];
+  /** The anchored bead this learning was linked to, or null (workflow-tools W1). Local only: life chunks never sync. */
+  anchored_issue?: string | null;
   duplicate_of?: string;
   similarity?: number;
   existing_summary?: string;
@@ -434,6 +453,12 @@ export interface ListFilters {
 
 // Embedding dimensions for bge-m3 model (tied to DB schema — do not change without migration)
 export const EMBEDDING_DIMENSIONS = 1024;
+
+// Daemon lifecycle error messages shared by daemon.ts, daemon-manager.ts and the
+// client's classifier. Both mean "the daemon process is (going) away", i.e. a
+// transport-level failure the client self-heals from, not a caller mistake.
+export const DAEMON_SHUTTING_DOWN_MESSAGE = 'Daemon is shutting down';
+export const DAEMON_STARTUP_TIMEOUT_MESSAGE = 'Daemon startup timed out';
 
 // === Knowledge relation type to KuzuDB table name mapping ===
 

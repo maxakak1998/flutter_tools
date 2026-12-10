@@ -1,0 +1,50 @@
+id: M04
+name: "Search engine"
+c4_type: component
+container: daemon
+technology: "TypeScript, Ollama, bge-m3"
+status: PROPOSED
+build: BUILT
+build_note: "embedder, retriever, linker and confidence are built"
+purpose: "Embeds text and ranks chunks by vector, keyword, graph and confidence scores."
+responsibilities:
+  does:
+    - "Embed text through the embedding service with retries"
+    - "Search by vector, keywords and linked chunks"
+    - "Score with confidence and temporal decay"
+    - "Auto-link similar chunks on store"
+    - "Cache embeddings and domain statistics"
+  does_not:
+    - "Store chunks; storage does"
+    - "Decide lifecycle changes; the knowledge tools do"
+uses:
+  - {to: ollama, label: "turns text into embeddings", technology: "HTTP", step: 15}
+  - {to: ollama, label: "turns text into embeddings", technology: "HTTP", step: 23}
+  - {to: ollama, label: "turns text into embeddings", technology: "HTTP", step: 46}
+icon: null
+owns:
+  - "src/engine/embedder.ts"
+  - "src/engine/retriever.ts"
+  - "src/engine/linker.ts"
+  - "src/engine/confidence.ts"
+  - "src/cache.ts"
+diagrams:
+  - dir: sequence/01-system-steps
+    title: "system steps"
+    shows: []
+    source_sha256: 5f42c70a30cb2329253cba326b6f7a3700d77133e3ec11be6574ce835667af5c
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: 257f95df2c5b6f8569322237212394bec747ea01c03e374eec39ecacf22eca6f
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 3ca66e332c80ecf2f6b9b4e96fe0d0bf7b2c10326a58b14872eb881880d67f58
+  - dir: data/01-ranked-chunk
+    title: "ranked chunk"
+    shows: []
+    entities:
+      - {id: ranked_chunk, from: "examples/ranked_chunk.schema.yaml#ranked_chunk"}
+      - {id: embedding_cache_entry, from: "examples/ranked_chunk.schema.yaml#embedding_cache_entry"}
+    source_sha256: 57a39322d1bc74d185880c2a72b5253a211709266f8780b95406395b52e17c5f

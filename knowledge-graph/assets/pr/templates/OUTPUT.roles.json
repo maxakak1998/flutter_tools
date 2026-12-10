@@ -1,0 +1,15 @@
+{
+  "file": "OUTPUT",
+  "title": { "line": "# Output" },
+  "section_order": "declared",
+  "sections": [
+    { "role": "section", "key": "expected_behavior", "heading": "## Expected Behavior", "required": true },
+    { "role": "section", "key": "development_workflow", "heading": "## Expected Development Workflow", "required": true },
+    { "role": "requirements", "heading": "## Acceptance Criteria", "required": true,
+      "list": { "marker": "checkbox", "id_prefix": "R", "serves": ["acceptance_criteria", "business_rules"] } },
+    { "role": "edge_cases", "heading": "## Edge Cases / Failure Cases", "required": true,
+      "list": { "marker": "bullet", "id_prefix": "E", "serves": ["requirements"] } },
+    { "role": "evidence_required", "heading": "## Evidence Required", "required": true,
+      "list": { "marker": "checkbox", "id_prefix": "EV", "serves": ["requirements", "edge_cases"] } }
+  ]
+}

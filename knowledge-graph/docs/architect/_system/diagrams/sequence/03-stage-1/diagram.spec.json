@@ -1,0 +1,125 @@
+{
+ "title": "Knowledge Graph: 1. ASK AND RECALL",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M01",
+   "MCP proxy"
+  ],
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "M03",
+   "Knowledge tools"
+  ],
+  [
+   "M04",
+   "Search engine"
+  ],
+  [
+   "ollama",
+   "Ollama"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "knowledge_db",
+   "Knowledge database"
+  ],
+  [
+   "claude_code",
+   "Claude Code"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "1. ASK AND RECALL",
+   "color": "#e7f5ff",
+   "steps": [
+    {
+     "n": 13,
+     "from": "M01",
+     "to": "M02",
+     "label": "query tool call",
+     "message": "sync",
+     "trigger": "Claude Code calls a tool"
+    },
+    {
+     "n": 14,
+     "from": "M02",
+     "to": "M03",
+     "label": "query request",
+     "message": "sync"
+    },
+    {
+     "n": 15,
+     "from": "M03",
+     "to": "M04",
+     "label": "search request",
+     "message": "sync"
+    },
+    {
+     "n": 15,
+     "from": "M04",
+     "to": "ollama",
+     "label": "turns text into embeddings",
+     "message": "async"
+    },
+    {
+     "n": 16,
+     "from": "M04",
+     "to": "M07",
+     "label": "vector search request",
+     "message": "sync"
+    },
+    {
+     "n": 16,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 17,
+     "from": "M07",
+     "to": "M04",
+     "label": "candidate chunks",
+     "message": "reply"
+    },
+    {
+     "n": 18,
+     "from": "M04",
+     "to": "M03",
+     "label": "ranked chunks",
+     "message": "reply"
+    },
+    {
+     "n": 19,
+     "from": "M03",
+     "to": "M02",
+     "label": "query answer",
+     "message": "reply"
+    },
+    {
+     "n": 20,
+     "from": "M02",
+     "to": "M01",
+     "label": "tool result",
+     "message": "reply"
+    },
+    {
+     "n": 20,
+     "from": "M01",
+     "to": "claude_code",
+     "label": "returns tool results",
+     "message": "async"
+    }
+   ]
+  }
+ ]
+}

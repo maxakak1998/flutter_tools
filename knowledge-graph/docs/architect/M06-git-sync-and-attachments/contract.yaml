@@ -1,0 +1,62 @@
+module: M06
+version: 1
+states: [idle, exporting, importing, conflict_pending]
+lifecycle:
+  from: null
+  labels: {idle: "Idle", exporting: "Exporting files", importing: "Importing files", conflict_pending: "Conflict waits for a person"}
+  initial: idle
+  final: []
+  transitions:
+    - {from: idle, to: exporting, event: "change queued"}
+    - {from: exporting, to: idle, event: "files written"}
+    - {from: idle, to: importing, event: "newer files found"}
+    - {from: importing, to: idle, event: "import ends"}
+    - {from: importing, to: conflict_pending, event: "lifecycle conflict found"}
+    - {from: conflict_pending, to: idle, event: "conflict resolved"}
+inputs:
+  - id: export_request
+    from: M02
+    step: 35
+    format: call
+  - id: export_chunk_rows
+    from: M07
+    step: 37
+    format: row
+  - id: import_request
+    from: M02
+    step: 39
+    format: call
+  - id: import_counts
+    from: M07
+    step: 41
+    format: row
+outputs:
+  - id: export_chunks_request
+    label: "chunks to export"
+    to: M07
+    stage: 4
+    step: 36
+    format: call
+  - id: export_result
+    label: "export result"
+    to: M02
+    stage: 4
+    step: 38
+    format: json
+    reply: true
+    reply_to: export_request
+  - id: import_chunks
+    label: "chunks to import"
+    to: M07
+    stage: 4
+    step: 40
+    format: call
+    schema: examples/sync_chunk_file.schema.yaml
+  - id: import_result
+    label: "import result"
+    to: M02
+    stage: 4
+    step: 42
+    format: json
+    reply: true
+    reply_to: import_request

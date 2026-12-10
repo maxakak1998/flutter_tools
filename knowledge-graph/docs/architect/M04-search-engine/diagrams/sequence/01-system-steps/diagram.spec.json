@@ -1,0 +1,124 @@
+{
+ "title": "M04 Search engine: system steps",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M03",
+   "Knowledge tools"
+  ],
+  [
+   "M04",
+   "Search engine"
+  ],
+  [
+   "ollama",
+   "Ollama"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "M08",
+   "Dashboard"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "1. ASK AND RECALL",
+   "color": "#e7f5ff",
+   "steps": [
+    {
+     "n": 15,
+     "from": "M03",
+     "to": "M04",
+     "label": "search request",
+     "message": "sync"
+    },
+    {
+     "n": 15,
+     "from": "M04",
+     "to": "ollama",
+     "label": "turns text into embeddings",
+     "message": "async"
+    },
+    {
+     "n": 16,
+     "from": "M04",
+     "to": "M07",
+     "label": "vector search request",
+     "message": "sync"
+    },
+    {
+     "n": 17,
+     "from": "M07",
+     "to": "M04",
+     "label": "candidate chunks",
+     "message": "reply"
+    },
+    {
+     "n": 18,
+     "from": "M04",
+     "to": "M03",
+     "label": "ranked chunks",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "2. STORE KNOWLEDGE",
+   "color": "#fff4e6",
+   "steps": [
+    {
+     "n": 23,
+     "from": "M03",
+     "to": "M04",
+     "label": "text to embed",
+     "message": "sync"
+    },
+    {
+     "n": 23,
+     "from": "M04",
+     "to": "ollama",
+     "label": "turns text into embeddings",
+     "message": "async"
+    },
+    {
+     "n": 24,
+     "from": "M04",
+     "to": "M03",
+     "label": "embedding vector",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "5. BROWSE THE GRAPH",
+   "color": "#e3fafc",
+   "steps": [
+    {
+     "n": 46,
+     "from": "M08",
+     "to": "M04",
+     "label": "dashboard search request",
+     "message": "sync"
+    },
+    {
+     "n": 46,
+     "from": "M04",
+     "to": "ollama",
+     "label": "turns text into embeddings",
+     "message": "async"
+    },
+    {
+     "n": 47,
+     "from": "M04",
+     "to": "M08",
+     "label": "search results",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}

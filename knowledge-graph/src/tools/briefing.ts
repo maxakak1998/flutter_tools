@@ -1,6 +1,7 @@
 import { computeDecay } from '../engine/confidence.js';
 import { IStorage } from '../storage/interface.js';
 import { BriefingResult, DomainStatsCache } from '../types.js';
+import { isStepBead } from './step-ref.js';
 import type { CacheManager } from '../cache.js';
 
 const LIFECYCLE_ORDER: Record<string, number> = {
@@ -28,12 +29,15 @@ export async function handleBriefing(
     storage.listChunks({}, 5000),
   ]);
   // Exclude operational/entity-index layers from domain briefing (cross-layer isolation)
-  const chunks = allChunks.filter(c => c.layer !== 'operational' && c.layer !== 'entity-index');
+  // and step beads (hidden projection of TODO.md, decision 6c0e065f)
+  const chunks = allChunks.filter(c => c.layer !== 'operational' && c.layer !== 'entity-index' && !isStepBead(c));
+  const stepCount = allChunks.filter(isStepBead).length;
 
   const now = Date.now();
   const recentThreshold = now - recentDays * 24 * 60 * 60 * 1000;
   const byLifecycle: Record<string, number> = {};
   const byCategory = { ...stats.by_category };
+  if (stepCount > 0) byCategory.issue = Math.max(0, (byCategory.issue ?? 0) - stepCount);
 
   const domains = new Map<string, {
     name: string;
@@ -120,7 +124,7 @@ export async function handleBriefing(
       .sort((a, b) => b.chunk_count - a.chunk_count || a.name.localeCompare(b.name))
       .slice(0, topDomains),
     stats: {
-      total_chunks: stats.total_chunks,
+      total_chunks: stats.total_chunks - stepCount,
       total_edges: stats.total_edges,
       by_category: byCategory,
       by_lifecycle: byLifecycle,

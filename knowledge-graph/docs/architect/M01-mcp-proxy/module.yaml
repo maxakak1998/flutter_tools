@@ -1,0 +1,47 @@
+id: M01
+name: "MCP proxy"
+c4_type: component
+container: mcp_proxy
+technology: "Node.js, MCP, Zod"
+status: PROPOSED
+build: BUILT
+build_note: "client.ts and rpc.ts implement every item above"
+purpose: "Turns Claude Code tool calls into daemon requests and revives the daemon once if it died."
+responsibilities:
+  does:
+    - "Expose the knowledge tools to Claude Code over stdio"
+    - "Stamp every call with the real session id"
+    - "Wrap every answer in one ok-or-error envelope"
+    - "Respawn the daemon and retry once on transport failure"
+    - "Answer issue_related and issue_show's files from daemon data plus local git"
+  does_not:
+    - "Hold any data; the daemon owns the database"
+    - "Decide how a tool works; the tool modules do"
+uses:
+  - {to: session_dict, label: "records the session", technology: "JSON files", step: 1}
+  - {to: claude_code, label: "returns tool results", technology: "MCP, stdio", step: 20}
+  - {to: claude_code, label: "returns tool results", technology: "MCP, stdio", step: 28}
+  - {to: claude_code, label: "returns tool results", technology: "MCP, stdio", step: 34}
+icon: null
+owns:
+  - "src/client.ts"
+  - "src/rpc.ts"
+diagrams:
+  - dir: sequence/01-system-steps
+    title: "system steps"
+    shows: []
+    source_sha256: 0eb79b5d5559ce29b68cf30cf2c17d08ac1cd291abd2f4a51ff55c9373703fc8
+  - dir: state/01-lifecycle
+    title: "lifecycle"
+    shows: []
+    source_sha256: 3cf801df550d8f888f1f43a32343f5eb4fe2c35baa54ad3e6700a17b1bf3550a
+  - dir: flow/01-main-path
+    title: "main path"
+    shows: []
+    source_sha256: 4bf01e4ef7281948d5b6273b999a59c96198d008320e95cef6b65c3248bd9510
+  - dir: data/01-tool-call
+    title: "tool call"
+    shows: []
+    entities:
+      - {id: tool_call, from: "examples/tool_call.schema.yaml#tool_call"}
+    source_sha256: caff6078e03013f441f49597a745d3a732420fa7d3d6281e8853b0b74f8a1360

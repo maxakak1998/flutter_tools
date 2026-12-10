@@ -1,0 +1,4 @@
+# Software guidebook: development environment (toolchain, commands).
+- id: DEV1
+  item: architecture gates
+  value: node ~/.claude/skills/architect-docs/scripts/archdocs.mjs check [Mxx] | gen | status | new module | new diagram

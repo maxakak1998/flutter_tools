@@ -1,0 +1,10 @@
+# Software guidebook: constraints (budget, platform, law, team). verified_by = repo path, gate id, or not-verified.
+- id: CON1
+  constraint: embeddings need a local Ollama server with the bge-m3 model
+  verified_by: scripts/embed-retry-test.ts
+- id: CON2
+  constraint: one daemon per project holds the database lock
+  verified_by: scripts/daemon-integration-test.ts
+- id: CON3
+  constraint: embedding vectors have a fixed size of 1024 numbers
+  verified_by: not-verified

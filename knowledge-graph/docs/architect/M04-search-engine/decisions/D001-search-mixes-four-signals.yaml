@@ -1,0 +1,15 @@
+id: D001
+title: "Search mixes four signals"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "Vector similarity alone misses exact terms and ignores how trusted a chunk is."
+options:
+  - {id: A, summary: "Vector similarity only", pros: ["simple"], cons: ["misses exact keywords","ignores confidence"]}
+  - {id: B, summary: "Vector, keyword, graph and confidence together", pros: ["finds the whole neighborhood","trusted chunks rank higher"], cons: ["more weights to tune"]}
+chosen: B
+consequences: ["Weights are 0.55 vector, 0.2 keyword, 0.2 graph plus a confidence boost","If embedding fails the search falls back to keywords only"]
+evidence: ["scripts/embed-retry-test.ts"]
+supersedes: null
+superseded_by: null

@@ -11,6 +11,8 @@ import { join, relative } from 'path';
 const projectRoot = new URL('..', import.meta.url).pathname;
 const srcDir = join(projectRoot, 'src');
 const distDir = join(projectRoot, 'dist');
+const templatesDir = join(projectRoot, 'assets', 'pr', 'templates');
+const templateFiles = existsSync(templatesDir) ? readdirSync(templatesDir).filter(f => statSync(join(templatesDir, f)).isFile()).sort() : [];
 
 let passed = 0;
 let failed = 0;
@@ -59,6 +61,7 @@ function expectedBuildArtifacts(srcFiles: Set<string>): Set<string> {
   }
 
   expected.add('dashboard/index.html');
+  for (const f of templateFiles) expected.add(`pr/assets/templates/${f}`);
   return expected;
 }
 
@@ -80,12 +83,14 @@ function main(): void {
 
   const tsSourceCount = [...srcFiles].filter(file => file.endsWith('.ts') && !file.endsWith('.d.ts')).length;
   assert(
-    expectedFiles.size === tsSourceCount * 4 + 1,
+    expectedFiles.size === tsSourceCount * 4 + 1 + templateFiles.length,
     'Expected artifact count matches source file count',
-    `expected=${tsSourceCount * 4 + 1}, actual=${expectedFiles.size}`,
+    `expected=${tsSourceCount * 4 + 1 + templateFiles.length}, actual=${expectedFiles.size}`,
   );
 
-  const newCriticalOutputs = ['http-utils.js', 'version.js', 'dashboard/index.html'];
+  assert(templateFiles.length === 11, 'The shipped template set has 11 files', String(templateFiles.length));
+
+  const newCriticalOutputs = ['http-utils.js', 'version.js', 'dashboard/index.html', 'pr/assets/templates/set.json'];
   for (const file of newCriticalOutputs) {
     assert(distFiles.has(file), `Critical artifact present: ${file}`);
   }

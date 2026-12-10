@@ -1,0 +1,12 @@
+# Example record shapes of this module (source of its data diagram).
+sync_chunk_file:
+  sync_id: {type: "string", key: true, description: "stable across machines"}
+  content_hash: {type: "string"}
+  lifecycle: {type: "string"}
+  confidence: {type: "number"}
+  attachment_refs: {type: "list<string>", description: "sha256 and caption per image"}
+attachment_meta:
+  sha256: {type: "string", key: true}
+  filename: {type: "string"}
+  mime: {type: "string"}
+  size_bytes: {type: "integer"}

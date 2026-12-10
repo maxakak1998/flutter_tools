@@ -1,0 +1,15 @@
+id: D001
+title: "One daemon owns the database lock"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "The embedded graph database allows one process to hold its lock; several Claude Code sessions per project need it at once."
+options:
+  - {id: A, summary: "Every session opens the database itself", pros: ["no extra process"], cons: ["lock clashes between sessions"]}
+  - {id: B, summary: "One daemon per project, clients talk to it over HTTP", pros: ["one lock owner","sessions share one graph"], cons: ["a process to spawn and revive"]}
+chosen: B
+consequences: ["An idle timeout stops the daemon after 5 minutes without clients","One call mutex serializes every RPC and the startup import"]
+evidence: ["scripts/daemon-integration-test.ts"]
+supersedes: null
+superseded_by: null

@@ -1,0 +1,98 @@
+module: M03
+version: 1
+states: [new_chunk, hypothesis, active, validated, refuted, promoted, canonical]
+lifecycle:
+  from: null
+  labels: {new_chunk: "New chunk", hypothesis: "Hypothesis", active: "Active", validated: "Validated", refuted: "Refuted", promoted: "Promoted", canonical: "Canonical"}
+  initial: new_chunk
+  final: []
+  transitions:
+    - {from: new_chunk, to: hypothesis, event: "insight stored"}
+    - {from: new_chunk, to: active, event: "fact or rule stored"}
+    - {from: hypothesis, to: validated, event: "three confirmations"}
+    - {from: hypothesis, to: refuted, event: "confidence falls low"}
+    - {from: validated, to: promoted, event: "promote with evidence"}
+    - {from: active, to: promoted, event: "promoted directly"}
+    - {from: promoted, to: canonical, event: "confidence reaches 0.9"}
+    - {from: promoted, to: refuted, event: "confidence falls low"}
+    - {from: canonical, to: refuted, event: "confidence falls low"}
+    - {from: refuted, to: hypothesis, event: "confirmed again"}
+inputs:
+  - id: briefing_query
+    from: M02
+    step: 8
+    format: call
+  - id: briefing_chunk_rows
+    from: M07
+    step: 10
+    format: row
+  - id: query_request
+    from: M02
+    step: 14
+    format: call
+  - id: ranked_chunks
+    from: M04
+    step: 18
+    format: json
+  - id: store_request
+    from: M02
+    step: 22
+    format: call
+  - id: embedding
+    from: M04
+    step: 24
+    format: json
+  - id: saved_chunk_id
+    from: M07
+    step: 26
+    format: row
+outputs:
+  - id: briefing_chunks_request
+    label: "chunks to summarize"
+    to: M07
+    stage: 0
+    step: 9
+    format: call
+  - id: domain_briefing
+    label: "domain briefing"
+    to: M02
+    stage: 0
+    step: 11
+    format: json
+    reply: true
+    reply_to: briefing_query
+  - id: search_request
+    label: "search request"
+    to: M04
+    stage: 1
+    step: 15
+    format: call
+  - id: query_answer
+    label: "query answer"
+    to: M02
+    stage: 1
+    step: 19
+    format: json
+    reply: true
+    reply_to: query_request
+  - id: embed_request
+    label: "text to embed"
+    to: M04
+    stage: 2
+    step: 23
+    format: call
+  - id: chunk_to_save
+    label: "chunk to save"
+    to: M07
+    stage: 2
+    step: 25
+    format: call
+    schema: examples/chunk_to_save.schema.yaml
+  - id: store_answer
+    label: "store answer"
+    to: M02
+    stage: 2
+    step: 27
+    format: json
+    reply: true
+    reply_to: store_request

@@ -1,6 +1,6 @@
 ---
 name: kg-life-knowledge
-description: "Store and manage operational learnings (coding gotchas, patterns, workarounds) via life_store, life_feedback, life_draft_skill. Use when Claude made a mistake and found the fix, discovered surprising framework behavior, found a workaround, or took 3+ attempts to solve something. Triggers: 'remember this fix', 'store this gotcha', 'log this workaround', coding mistake resolved, root cause differed from hypothesis."
+description: "Use when a fix took several attempts, a tool surprised you, or a review finding names a gap; before life_store or life_feedback. Gives tags, scoring and when a learning becomes a skill."
 ---
 
 # Life Knowledge — Operational Learnings

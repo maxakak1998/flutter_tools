@@ -1,0 +1,95 @@
+{
+ "title": "M02 Daemon host: system steps, stages 2 and 3",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M01",
+   "MCP proxy"
+  ],
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "M03",
+   "Knowledge tools"
+  ],
+  [
+   "M05",
+   "Work tracking"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "2. STORE KNOWLEDGE",
+   "color": "#fff4e6",
+   "steps": [
+    {
+     "n": 21,
+     "from": "M01",
+     "to": "M02",
+     "label": "store tool call",
+     "message": "sync",
+     "trigger": "Claude Code calls a tool"
+    },
+    {
+     "n": 22,
+     "from": "M02",
+     "to": "M03",
+     "label": "store request",
+     "message": "sync"
+    },
+    {
+     "n": 27,
+     "from": "M03",
+     "to": "M02",
+     "label": "store answer",
+     "message": "reply"
+    },
+    {
+     "n": 28,
+     "from": "M02",
+     "to": "M01",
+     "label": "tool result",
+     "message": "reply"
+    }
+   ]
+  },
+  {
+   "title": "3. TRACK WORK",
+   "color": "#ebfbee",
+   "steps": [
+    {
+     "n": 29,
+     "from": "M01",
+     "to": "M02",
+     "label": "work tool call",
+     "message": "sync",
+     "trigger": "Claude Code calls a tool"
+    },
+    {
+     "n": 30,
+     "from": "M02",
+     "to": "M05",
+     "label": "work request",
+     "message": "sync"
+    },
+    {
+     "n": 33,
+     "from": "M05",
+     "to": "M02",
+     "label": "work answer",
+     "message": "reply"
+    },
+    {
+     "n": 34,
+     "from": "M02",
+     "to": "M01",
+     "label": "tool result",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}

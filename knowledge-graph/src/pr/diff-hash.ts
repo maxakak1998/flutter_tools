@@ -1,0 +1,97 @@
+/**
+ * Hashing for the PR flow (spec 7.4, 7.5): canonical JSON, the diff hash, the dirty
+ * check and the changed paths. Every git command runs with `-C <project root>`, so
+ * pathspecs are relative to the project; the KG data paths are left out everywhere.
+ */
+import { createHash } from 'crypto';
+import { spawnSync } from 'child_process';
+
+export const KG_DATA_PATHS = ['.knowledge-graph/sync', '.knowledge-graph/attachments', '.knowledge-graph/reports', '.knowledge-graph/state'];
+export const KG_DATA_EXCLUDES = KG_DATA_PATHS.map(p => `:(exclude)${p}`);
+
+export function sha256Hex(data: string | Buffer): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+/** Keys sorted at every level (code-unit order; keys are ASCII), no whitespace, JSON.stringify escapes. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj).filter(k => obj[k] !== undefined).sort();
+    return `{${keys.map(k => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function shortHash(hash: string): string {
+  return hash.replace(/^sha256:/, '').slice(0, 12);
+}
+
+export interface GitResult { status: number; stdout: string; stderr: string }
+
+export function git(root: string, args: string[]): GitResult {
+  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf-8', maxBuffer: 512 * 1024 * 1024 });
+  return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+
+export function gitOk(root: string, args: string[]): string {
+  const r = git(root, args);
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
+/** Spec 7.5 step 2: drop index lines (a binary pair becomes `binary <new blob>`), empty every hunk header. */
+export function normalizeDiff(raw: string): string {
+  const lines = raw.split('\n');
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith('index ')) {
+      if ((lines[i + 1] ?? '').startsWith('Binary files')) {
+        const m = /^index [0-9a-f]+\.\.([0-9a-f]+)/.exec(line);
+        kept.push(`binary ${m ? m[1] : ''}`);
+        i++;
+      }
+      continue;
+    }
+    if (/^@@ -\d/.test(line)) { kept.push('@@'); continue; }
+    kept.push(line);
+  }
+  return kept.join('\n');
+}
+
+export interface DiffRange { targetRef: string; base: string; head: string }
+
+/** T = `opts.base` or `<remote>/<target>`; H = `opts.head` or HEAD; B = merge-base(H, T). */
+export function diffRange(root: string, remote: string, target: string, opts: { base?: string; head?: string } = {}): DiffRange {
+  const targetRef = opts.base ?? `${remote}/${target}`;
+  const head = gitOk(root, ['rev-parse', '--verify', `${opts.head ?? 'HEAD'}^{commit}`]).trim();
+  const base = gitOk(root, ['merge-base', head, targetRef]).trim();
+  return { targetRef, base, head };
+}
+
+export function rawDiff(root: string, base: string, head: string): string {
+  return gitOk(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
+    '--diff-algorithm=myers', '--unified=1', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', '--inter-hunk-context=0', '-O/dev/null', base, head, '--', '.', ...KG_DATA_EXCLUDES]);
+}
+
+export interface DiffHash { hash: string; short: string; empty: boolean; range: DiffRange }
+
+export function diffHash(root: string, remote: string, target: string, opts: { base?: string; head?: string } = {}): DiffHash {
+  const range = diffRange(root, remote, target, opts);
+  const text = normalizeDiff(rawDiff(root, range.base, range.head));
+  const hash = `sha256:${sha256Hex(text)}`;
+  return { hash, short: shortHash(hash), empty: text.length === 0, range };
+}
+
+/** Spec 9.2 step 1: tracked changes or untracked non-ignored files outside the KG data paths. */
+export function isDirty(root: string): boolean {
+  return gitOk(root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ...KG_DATA_EXCLUDES]).trim().length > 0;
+}
+
+/** Paths changed between base and head, relative to the project root, KG data paths left out. */
+export function changedPaths(root: string, base: string, head: string): string[] {
+  return gitOk(root, ['-c', 'core.quotepath=off', 'diff', '--name-only', '--relative', '--no-renames', base, head, '--', '.', ...KG_DATA_EXCLUDES])
+    .split('\n').filter(Boolean);
+}

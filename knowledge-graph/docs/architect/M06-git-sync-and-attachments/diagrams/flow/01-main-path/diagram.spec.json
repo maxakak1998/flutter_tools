@@ -1,0 +1,128 @@
+{
+ "title": "M06 Git sync and attachments: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "in",
+   "kind": "accept",
+   "label": "Export or import starts"
+  },
+  {
+   "id": "w",
+   "kind": "decision",
+   "label": "Export or import?"
+  },
+  {
+   "id": "ex",
+   "kind": "action",
+   "label": "Write changed chunks as files"
+  },
+  {
+   "id": "lg",
+   "kind": "action",
+   "label": "Record own writes in ledger"
+  },
+  {
+   "id": "g",
+   "kind": "decision",
+   "label": "Newer files from others?"
+  },
+  {
+   "id": "im",
+   "kind": "action",
+   "label": "Import the changed files"
+  },
+  {
+   "id": "cf",
+   "kind": "decision",
+   "label": "Lifecycle conflict?"
+  },
+  {
+   "id": "sk",
+   "kind": "action",
+   "label": "Skip chunk until resolved"
+  },
+  {
+   "id": "m",
+   "kind": "merge"
+  },
+  {
+   "id": "ans",
+   "kind": "send",
+   "label": "Return the sync result"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "in"
+  },
+  {
+   "from": "in",
+   "to": "w"
+  },
+  {
+   "from": "w",
+   "to": "ex",
+   "guard": "export"
+  },
+  {
+   "from": "w",
+   "to": "g",
+   "guard": "import"
+  },
+  {
+   "from": "ex",
+   "to": "lg"
+  },
+  {
+   "from": "lg",
+   "to": "m"
+  },
+  {
+   "from": "g",
+   "to": "im",
+   "guard": "yes"
+  },
+  {
+   "from": "g",
+   "to": "m",
+   "guard": "else"
+  },
+  {
+   "from": "im",
+   "to": "cf"
+  },
+  {
+   "from": "cf",
+   "to": "sk",
+   "guard": "yes"
+  },
+  {
+   "from": "cf",
+   "to": "m",
+   "guard": "else"
+  },
+  {
+   "from": "sk",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "ans"
+  },
+  {
+   "from": "ans",
+   "to": "f"
+  }
+ ]
+}

@@ -3,6 +3,7 @@ import { homedir } from 'os';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { log } from './types.js';
+import { KG_FORMAT } from './version.js';
 
 // ============================================================
 // Types
@@ -10,6 +11,7 @@ import { log } from './types.js';
 
 export interface ProjectConfig {
   version: number;
+  kg_format?: number; // team readiness R9 (KG_FORMAT of the kg that created or last raised it)
   project_id: string;
   project_name: string;
   created_at: string;
@@ -52,39 +54,101 @@ const KG_DIR_NAME = '.knowledge-graph';
 const REGISTRY_PATH = join(homedir(), '.knowledge-graph', 'registry.json');
 
 // ============================================================
-// Project discovery — check CWD for .knowledge-graph/config.json
+// Project discovery — walk up to the nearest .knowledge-graph/config.json, stop at the first .git
 // ============================================================
 
+/**
+ * The project a folder belongs to (team-readiness spec section 4). Start at `startDir`, walk up,
+ * and take the nearest folder that holds `.knowledge-graph/config.json`. Stop after checking the
+ * first folder that holds `.git` (a folder or a file: repository root, submodule, linked worktree)
+ * or the filesystem root, so a repository never borrows another repository's KG. A config that
+ * does not parse is reported and ends the walk with no project: it never falls through to a parent.
+ * `projectDir` is always the folder that holds `.knowledge-graph/`.
+ * The generated hook helper `kg_find_dir` (scripts/setup-hooks.sh -> .claude/hooks/kg-lib.sh)
+ * implements the same rule; scripts/project-root-test.ts checks that both agree.
+ */
 export function discoverProject(startDir: string): ProjectInfo | null {
-  const dir = resolve(startDir);
-  const configPath = join(dir, KG_DIR_NAME, 'config.json');
-  if (existsSync(configPath)) {
-    try {
-      const config = JSON.parse(readFileSync(configPath, 'utf-8')) as ProjectConfig;
-      const kgDir = join(dir, KG_DIR_NAME);
-      log(`Discovered project "${config.project_name}" at ${dir}`);
-      return {
-        projectId: config.project_id,
-        projectName: config.project_name,
-        projectDir: dir,
-        kgDir,
-        dbPath: join(kgDir, 'data', 'knowledge'),
-        configPath,
-        daemonPortFile: join(kgDir, 'daemon.port'),
-        daemonPidFile: join(kgDir, 'daemon.pid'),
-        config,
-      };
-    } catch (e) {
-      log(`Warning: could not parse ${configPath}:`, e);
-      return null;
+  let dir = resolve(startDir);
+  for (;;) {
+    const configPath = join(dir, KG_DIR_NAME, 'config.json');
+    if (existsSync(configPath)) {
+      try {
+        const config = JSON.parse(readFileSync(configPath, 'utf-8')) as ProjectConfig;
+        // kg_find_dir (shell) accepts exactly one JSON object; null, an array or a scalar is no project here too.
+        if (config === null || typeof config !== 'object' || Array.isArray(config)) throw new Error('config is not a JSON object');
+        const kgDir = join(dir, KG_DIR_NAME);
+        log(`Discovered project "${config.project_name}" at ${dir}`);
+        return {
+          projectId: config.project_id,
+          projectName: config.project_name,
+          projectDir: dir,
+          kgDir,
+          dbPath: join(kgDir, 'data', 'knowledge'),
+          configPath,
+          daemonPortFile: join(kgDir, 'daemon.port'),
+          daemonPidFile: join(kgDir, 'daemon.pid'),
+          config,
+        };
+      } catch (e) {
+        log(`Warning: could not parse ${configPath}:`, e);
+        return null;
+      }
     }
+    if (existsSync(join(dir, '.git'))) return null;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
   }
-  return null;
 }
 
 // ============================================================
 // kg init — create .knowledge-graph/ in a directory
 // ============================================================
+
+/**
+ * Append the local-only / churny paths to `<targetDir>/.gitignore` when targetDir is
+ * inside a git work tree: data+cache+logs+daemon (per-machine runtime), state/
+ * (volatile session-state — plan clones keyed by per-process session_id, never synced
+ * by design), .conflicts.json (local conflict scratch), sync/.status.json (local sync
+ * problems, team readiness section 6), and sync/manifest.json (an
+ * optimization pointer whose counters + last_export_at change on every export → pure
+ * git noise; import safely falls back to a full "initial import" when it is absent, so
+ * the actual synced data lives in sync/chunks|edges|attachments).
+ *
+ * `.git` is looked for in targetDir AND every parent: a project in a subfolder of a
+ * repo, or under a submodule / linked worktree (where `.git` is a file), used to get no
+ * entries at all, leaving daemon.port, logs/ and state/ trackable.
+ */
+export function ensureGitignoreEntries(targetDir: string): void {
+  let checkDir = resolve(targetDir);
+  while (!existsSync(join(checkDir, '.git'))) {
+    const parent = dirname(checkDir);
+    if (parent === checkDir) return; // not inside a git work tree
+    checkDir = parent;
+  }
+
+  const gitignorePath = join(targetDir, '.gitignore');
+  const requiredEntries = [
+    '.knowledge-graph/data/',
+    '.knowledge-graph/cache/',
+    '.knowledge-graph/logs/',
+    '.knowledge-graph/state/',
+    '.knowledge-graph/daemon.*',
+    '.knowledge-graph/activity.log*',
+    '.knowledge-graph/audit.log',
+    '.knowledge-graph/sync/.conflicts.json',
+    '.knowledge-graph/sync/.status.json',
+    '.knowledge-graph/sync/.status.json.tmp',
+    '.knowledge-graph/sync/manifest.json',
+    '.knowledge-graph/settings.local.json',
+  ];
+  const existing = existsSync(gitignorePath) ? readFileSync(gitignorePath, 'utf-8') : '';
+  const missing = requiredEntries.filter(e => !existing.includes(e));
+  if (missing.length > 0) {
+    const prefix = existing ? existing.trimEnd() + '\n' : '';
+    writeFileSync(gitignorePath, prefix + missing.join('\n') + '\n');
+  }
+}
 
 export function initProject(targetDir: string, name?: string, force?: boolean): ProjectInfo {
   const kgDir = join(targetDir, KG_DIR_NAME);
@@ -97,29 +161,20 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
     }
   }
 
-  // Check if a parent directory already has a .knowledge-graph/ project
-  if (!force) {
-    let checkDir = resolve(dirname(resolve(targetDir)));
-    while (true) {
-      const parentConfig = join(checkDir, KG_DIR_NAME, 'config.json');
-      if (existsSync(parentConfig)) {
-        try {
-          const parentCfg = JSON.parse(readFileSync(parentConfig, 'utf-8')) as ProjectConfig;
-          throw new Error(
-            `A parent directory already has a knowledge-graph project:\n` +
-            `  Parent: ${checkDir} (project: "${parentCfg.project_name}")\n` +
-            `  Target: ${resolve(targetDir)}\n` +
-            `Creating a nested .knowledge-graph/ will shadow the parent and cause data confusion.\n` +
-            `Use --force to override, or run commands from the parent project directory.`
-          );
-        } catch (e) {
-          if (e instanceof Error && e.message.includes('parent directory already has')) throw e;
-          // Could not parse parent config, continue checking
-        }
-      }
-      const parent = dirname(checkDir);
-      if (parent === checkDir) break;
-      checkDir = parent;
+  // Refuse a project nested inside another project of the SAME repository. The check is
+  // discoverProject from the parent folder, so it stops at the same .git boundary: a target
+  // that holds its own .git (repository, submodule, worktree), or whose nearest project lies
+  // above its repository root, is allowed without --force.
+  if (!force && !existsSync(join(resolve(targetDir), '.git'))) {
+    const parent = discoverProject(dirname(resolve(targetDir)));
+    if (parent) {
+      throw new Error(
+        `A parent directory already has a knowledge-graph project:\n` +
+        `  Parent: ${parent.projectDir} (project: "${parent.projectName}")\n` +
+        `  Target: ${resolve(targetDir)}\n` +
+        `Creating a nested .knowledge-graph/ will shadow the parent and cause data confusion.\n` +
+        `Use --force to override; kg commands run anywhere inside the parent project already use it.`
+      );
     }
   }
 
@@ -148,6 +203,7 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
 
   const config: ProjectConfig = {
     version: 1,
+    kg_format: KG_FORMAT,
     project_id: projectId,
     project_name: projectName,
     created_at: new Date().toISOString(),
@@ -163,32 +219,7 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
   // Register in global registry
   registerProject(projectId, projectName, targetDir);
 
-  // Append to .gitignore if .git exists. These are the local-only / churny paths:
-  // data+cache+logs+daemon (per-machine runtime), state/ (volatile session-state —
-  // plan clones keyed by per-process session_id, never synced by design),
-  // .conflicts.json (local conflict scratch), and sync/manifest.json (an
-  // optimization pointer whose counters + last_export_at change on every export →
-  // pure git noise; import safely falls back to a full "initial import" when it is
-  // absent, so the actual synced data lives in sync/chunks|edges|attachments).
-  const gitignorePath = join(targetDir, '.gitignore');
-  const gitDir = join(targetDir, '.git');
-  if (existsSync(gitDir)) {
-    const requiredEntries = [
-      '.knowledge-graph/data/',
-      '.knowledge-graph/cache/',
-      '.knowledge-graph/logs/',
-      '.knowledge-graph/state/',
-      '.knowledge-graph/daemon.*',
-      '.knowledge-graph/sync/.conflicts.json',
-      '.knowledge-graph/sync/manifest.json',
-    ];
-    const existing = existsSync(gitignorePath) ? readFileSync(gitignorePath, 'utf-8') : '';
-    const missing = requiredEntries.filter(e => !existing.includes(e));
-    if (missing.length > 0) {
-      const prefix = existing ? existing.trimEnd() + '\n' : '';
-      writeFileSync(gitignorePath, prefix + missing.join('\n') + '\n');
-    }
-  }
+  ensureGitignoreEntries(targetDir);
 
   return {
     projectId,

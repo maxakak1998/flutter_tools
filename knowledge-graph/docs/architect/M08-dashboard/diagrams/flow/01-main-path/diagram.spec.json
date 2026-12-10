@@ -1,0 +1,94 @@
+{
+ "title": "M08 Dashboard: main path",
+ "generated": false,
+ "notation": "uml-2.5",
+ "nodes": [
+  {
+   "id": "i",
+   "kind": "initial"
+  },
+  {
+   "id": "in",
+   "kind": "accept",
+   "label": "Browser sends a request"
+  },
+  {
+   "id": "p",
+   "kind": "decision",
+   "label": "Which route?"
+  },
+  {
+   "id": "sp",
+   "kind": "action",
+   "label": "Serve the page"
+  },
+  {
+   "id": "q",
+   "kind": "action",
+   "label": "Read graph, stats or search"
+  },
+  {
+   "id": "ss",
+   "kind": "action",
+   "label": "Stream pipeline events"
+  },
+  {
+   "id": "m",
+   "kind": "merge"
+  },
+  {
+   "id": "ans",
+   "kind": "send",
+   "label": "Send the response"
+  },
+  {
+   "id": "f",
+   "kind": "final"
+  }
+ ],
+ "edges": [
+  {
+   "from": "i",
+   "to": "in"
+  },
+  {
+   "from": "in",
+   "to": "p"
+  },
+  {
+   "from": "p",
+   "to": "sp",
+   "guard": "page"
+  },
+  {
+   "from": "p",
+   "to": "q",
+   "guard": "data"
+  },
+  {
+   "from": "p",
+   "to": "ss",
+   "guard": "events"
+  },
+  {
+   "from": "sp",
+   "to": "m"
+  },
+  {
+   "from": "q",
+   "to": "m"
+  },
+  {
+   "from": "ss",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "ans"
+  },
+  {
+   "from": "ans",
+   "to": "f"
+  }
+ ]
+}

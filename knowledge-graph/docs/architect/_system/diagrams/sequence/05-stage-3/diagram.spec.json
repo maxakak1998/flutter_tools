@@ -1,0 +1,96 @@
+{
+ "title": "Knowledge Graph: 3. TRACK WORK",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M01",
+   "MCP proxy"
+  ],
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "M05",
+   "Work tracking"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "knowledge_db",
+   "Knowledge database"
+  ],
+  [
+   "claude_code",
+   "Claude Code"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "3. TRACK WORK",
+   "color": "#ebfbee",
+   "steps": [
+    {
+     "n": 29,
+     "from": "M01",
+     "to": "M02",
+     "label": "work tool call",
+     "message": "sync",
+     "trigger": "Claude Code calls a tool"
+    },
+    {
+     "n": 30,
+     "from": "M02",
+     "to": "M05",
+     "label": "work request",
+     "message": "sync"
+    },
+    {
+     "n": 31,
+     "from": "M05",
+     "to": "M07",
+     "label": "work item to save",
+     "message": "sync"
+    },
+    {
+     "n": 31,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 32,
+     "from": "M07",
+     "to": "M05",
+     "label": "saved work id",
+     "message": "reply"
+    },
+    {
+     "n": 33,
+     "from": "M05",
+     "to": "M02",
+     "label": "work answer",
+     "message": "reply"
+    },
+    {
+     "n": 34,
+     "from": "M02",
+     "to": "M01",
+     "label": "tool result",
+     "message": "reply"
+    },
+    {
+     "n": 34,
+     "from": "M01",
+     "to": "claude_code",
+     "label": "returns tool results",
+     "message": "async"
+    }
+   ]
+  }
+ ]
+}

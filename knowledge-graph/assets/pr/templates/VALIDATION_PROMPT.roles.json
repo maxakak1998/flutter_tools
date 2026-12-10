@@ -1,0 +1,32 @@
+{
+  "file": "VALIDATION_PROMPT",
+  "slots": { "branch": "{{branch}}", "repo": "{{repo}}" },
+  "output": {
+    "verdict": { "heading": "### Validation Result", "line_prefix": "Status:",
+                 "words": { "pass": "PASS", "fail": "FAIL", "needs_review": "NEEDS_REVIEW" } },
+    "requirement_table": {
+      "heading": "### Requirement Validation",
+      "columns": [
+        { "role": "requirement", "header": "Requirement" },
+        { "role": "result", "header": "Result" },
+        { "role": "reason", "header": "Evidence / Reason" }
+      ],
+      "result_words": { "pass": "PASS", "fail": "FAIL", "not_proven": "NOT_PROVEN" } },
+    "issues": {
+      "heading": "### Issues Found",
+      "severities": [
+        { "key": "blocker", "word": "BLOCKER", "blocking": true },
+        { "key": "high", "word": "HIGH", "blocking": true },
+        { "key": "medium", "word": "MEDIUM", "blocking": false },
+        { "key": "low", "word": "LOW", "blocking": false }
+      ],
+      "fields": [
+        { "role": "evidence", "line_prefix": "* Evidence:" },
+        { "role": "expected", "line_prefix": "* Expected:" },
+        { "role": "actual", "line_prefix": "* Actual:" }
+      ],
+      "none_text": "None." },
+    "missing_evidence": { "heading": "### Missing Evidence", "none_text": "None." },
+    "summary": { "heading": "### Final Summary" }
+  }
+}

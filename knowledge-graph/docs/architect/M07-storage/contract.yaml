@@ -1,0 +1,111 @@
+module: M07
+version: 1
+states: [not_opened, ready, closing, closed]
+lifecycle:
+  from: null
+  labels: {not_opened: "Not opened", ready: "Ready", closing: "Closing", closed: "Closed"}
+  initial: not_opened
+  final: [closed]
+  transitions:
+    - {from: not_opened, to: ready, event: "database opens"}
+    - {from: ready, to: closing, event: "shutdown begins"}
+    - {from: closing, to: closed, event: "last call ends"}
+inputs:
+  - id: task_rows_request
+    from: M05
+    step: 5
+    format: call
+  - id: briefing_chunks_request
+    from: M03
+    step: 9
+    format: call
+  - id: vector_search_request
+    from: M04
+    step: 16
+    format: call
+  - id: chunk_to_save
+    from: M03
+    step: 25
+    format: call
+  - id: work_to_save
+    from: M05
+    step: 31
+    format: call
+  - id: export_chunks_request
+    from: M06
+    step: 36
+    format: call
+  - id: import_chunks
+    from: M06
+    step: 40
+    format: call
+  - id: graph_rows_request
+    from: M08
+    step: 44
+    format: call
+outputs:
+  - id: task_rows
+    label: "open task rows"
+    to: M05
+    stage: 0
+    step: 6
+    format: row
+    reply: true
+    reply_to: task_rows_request
+  - id: briefing_chunk_rows
+    label: "chunk rows"
+    to: M03
+    stage: 0
+    step: 10
+    format: row
+    reply: true
+    reply_to: briefing_chunks_request
+  - id: candidate_chunks
+    label: "candidate chunks"
+    to: M04
+    stage: 1
+    step: 17
+    format: row
+    schema: examples/chunk_row.schema.yaml
+    reply: true
+    reply_to: vector_search_request
+  - id: saved_chunk_id
+    label: "saved chunk id"
+    to: M03
+    stage: 2
+    step: 26
+    format: row
+    reply: true
+    reply_to: chunk_to_save
+  - id: saved_work_id
+    label: "saved work id"
+    to: M05
+    stage: 3
+    step: 32
+    format: row
+    reply: true
+    reply_to: work_to_save
+  - id: export_chunk_rows
+    label: "chunk rows to export"
+    to: M06
+    stage: 4
+    step: 37
+    format: row
+    reply: true
+    reply_to: export_chunks_request
+  - id: import_counts
+    label: "import counts"
+    to: M06
+    stage: 4
+    step: 41
+    format: row
+    reply: true
+    reply_to: import_chunks
+  - id: graph_rows
+    label: "graph rows"
+    to: M08
+    stage: 5
+    step: 45
+    format: row
+    reply: true
+    reply_to: graph_rows_request

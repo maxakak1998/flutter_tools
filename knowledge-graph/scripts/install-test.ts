@@ -1,0 +1,309 @@
+#!/usr/bin/env npx tsx
+/**
+ * install-test: team-readiness spec 8.3 Part D (sub-project 5): install.sh. D0 no jq and no Homebrew stops before
+ * anything is written; D1 the remote form `curl -fsSL file://.../install.sh | bash` started in a KG project (Homebrew
+ * installs jq, claude registers the MCP server at user scope, the run ends with kg doctor); D2 the local form
+ * (`bash <source>/install.sh`) outside a project with the server already registered; D3 the remote form again: the
+ * existing clone is pulled, and without claude the registration command is printed; D4 the review hardening (rsync, KG_HOME with a
+ * trailing slash and a space, a foreign kg kept, a failed upgrade build, a changed KG_REPO_URL).
+ * Never touches ~/.knowledge-graph, ~/.claude.json, /usr/local/bin or the network: HOME, KG_HOME and KG_BIN_DIR are
+ * temp folders; PATH is hermetic (fake claude, brew, npm; node alone; an allow-list of /usr/bin tools; /bin), so the
+ * real kg, ccs and claude are never found; Ollama is skipped (KG_INSTALL_SKIP_OLLAMA=1); npm runs offline and the fake
+ * `npm install` links this checkout's node_modules. The remote is a temp bare repository laid out like flutter_tools
+ * (no package.json at its root, the package in knowledge-graph/), made from THIS working tree, so the uncommitted
+ * install.sh and source are what gets installed. Three real builds: a few minutes.
+ * Run: npx tsx scripts/install-test.ts [D0|D1|D2|D3|D4]   (no argument = all; D2 and D3 run D1 first)
+ */
+import { spawnSync } from 'child_process';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join, resolve } from 'path';
+import { fileURLToPath } from 'url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const INSTALL = join(ROOT, 'install.sh');
+const BASE = realpathSync(mkdtempSync(join(tmpdir(), 'kg-tr5-install-')));   // realpath: bash and node print the same paths
+const FIX = join(BASE, 'fixture');            // a work repository laid out like flutter_tools
+const REMOTE = join(BASE, 'remote.git');      // its bare clone: KG_REPO_URL
+const STATE = join(BASE, 'claude-registered'); // the fake claude's "knowledge-graph is registered" flag (D1 sets it, D2 reads it)
+const K1 = join(BASE, 'kg-home-1');           // D1 installs here, D3 updates it
+
+let passed = 0; let failed = 0;
+function assert(c: boolean, name: string, detail?: string): void {
+  if (c) { console.error(`  ok   ${name}`); passed++; } else { console.error(`  FAIL ${name}${detail ? ` -- ${detail}` : ''}`); failed++; }
+}
+let n = 0;
+function tmp(prefix: string): string { const d = join(BASE, `${prefix}${++n}`); mkdirSync(d, { recursive: true }); return d; }
+function write(p: string, text: string): void { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); }
+function exe(p: string, text: string): void { write(p, text); chmodSync(p, 0o755); }
+const read = (p: string) => (existsSync(p) ? readFileSync(p, 'utf-8') : '');
+const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
+const tail = (s: string) => s.slice(-1500);
+function git(cwd: string, ...args: string[]): void {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf-8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+}
+/** Where `cmd` resolves on this process's own PATH (used only to find the real npm and jq the fakes delegate to). */
+function which(cmd: string): string { return spawnSync('bash', ['-c', `command -v ${cmd}`], { encoding: 'utf-8' }).stdout.trim(); }
+/** Where `cmd` resolves on a test PATH ('' = not found). */
+function onPath(cmd: string, path: string): string { return spawnSync('/bin/bash', ['-c', `command -v ${cmd}`], { encoding: 'utf-8', env: { PATH: path } }).stdout.trim(); }
+function realKgLink(): string { try { return lstatSync('/usr/local/bin/kg').isSymbolicLink() ? readlinkSync('/usr/local/bin/kg') : 'file'; } catch { return 'absent'; } }
+
+const REAL_NPM = which('npm');
+const REAL_JQ = which('jq');
+// Hermetic PATH parts: node alone (its real folder also holds ccs), an allow-list of /usr/bin tools (jq left out:
+// macOS ships /usr/bin/jq), and /bin. Never /usr/local/bin (the real kg).
+const NODE_BIN = tmp('bin-node-'); symlinkSync(process.execPath, join(NODE_BIN, 'node'));
+const SYS_TOOLS = ['uname', 'dirname', 'basename', 'grep', 'tr', 'sed', 'awk', 'cut', 'git', 'rsync', 'curl', 'pkill', 'head', 'tail', 'env', 'readlink', 'mktemp', 'xargs', 'sort', 'wc', 'find', 'seq', 'touch'];
+function sysBin(without: string[] = []): string {
+  const d = tmp('bin-sys-');
+  for (const t of SYS_TOOLS) if (!without.includes(t) && existsSync(`/usr/bin/${t}`)) symlinkSync(`/usr/bin/${t}`, join(d, t));
+  return d;
+}
+const SYS_BIN = sysBin();
+const JQ_ONLY = tmp('bin-jq-'); symlinkSync(REAL_JQ, join(JQ_ONLY, 'jq'));
+
+/**
+ * One run's fake tools, logging every call to `log`. npm: `install` drains stdin (a curl | bash install that is not
+ * read whole would lose the rest of its script here) and links this checkout's node_modules; anything else runs the
+ * real npm (offline by env). claude: drains stdin; `mcp get` succeeds once `mcp add` ran, or when the cwd holds an .mcp.json naming knowledge-graph (project scope). brew: drains stdin;
+ * `install jq` links the real jq into jqDir (on the run's PATH, empty before).
+ */
+function fakeBin(o: { log: string; claude?: boolean; brew?: boolean }): { dir: string; jqDir: string } {
+  const dir = tmp('bin-fake-'); const jqDir = tmp('bin-brewed-');
+  exe(join(dir, 'npm'), `#!/bin/sh\necho "npm $*" >> "${o.log}"\nif [ "$1" = install ]; then cat >/dev/null; ln -sfn "${ROOT}/node_modules" node_modules; exit 0; fi\nif [ "$1 $2" = "run build" ] && [ -n "$FAKE_NPM_FAIL" ]; then echo "fake tsc failure" >&2; exit 1; fi\nexec "${REAL_NPM}" "$@"\n`);
+  if (o.claude) exe(join(dir, 'claude'), `#!/bin/sh\ncat >/dev/null\necho "claude $*" >> "${o.log}"\nif [ "$1 $2" = "mcp get" ]; then [ -f "${STATE}" ] && exit 0; grep -qs knowledge-graph "$PWD/.mcp.json" && exit 0; exit 1; fi\nif [ "$1 $2" = "mcp add" ]; then touch "${STATE}"; fi\nexit 0\n`);
+  if (o.brew) exe(join(dir, 'brew'), `#!/bin/sh\ncat >/dev/null\necho "brew $*" >> "${o.log}"\nif [ "$1 $2" = "install jq" ]; then ln -sf "${REAL_JQ}" "${jqDir}/jq"; fi\nexit 0\n`);
+  return { dir, jqDir };
+}
+
+/** The installer's environment: no Claude Code, KG or npm variables of this shell; temp HOME; KG_BIN_DIR = <kgHome>-bin. */
+function installEnv(kgHome: string, path: string): Record<string, string> {
+  const e: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined || /^(CLAUDE|KG_|KNOWLEDGE_|npm_|NPM_)/.test(k) || k === 'TMUX_PANE' || k === 'OLLAMA_URL') continue;
+    e[k] = v;
+  }
+  const home = tmp('home-');
+  return {
+    ...e, PATH: path, HOME: home, KG_SESSIONS_DIR: join(home, 'sessions'),
+    KG_HOME: kgHome, KG_BIN_DIR: `${kgHome}-bin`, KG_REPO_URL: `file://${REMOTE}`, KG_INSTALL_SKIP_OLLAMA: '1',
+    OLLAMA_URL: 'http://127.0.0.1:9', npm_config_offline: 'true', npm_config_update_notifier: 'false',
+    npm_config_fund: 'false', npm_config_audit: 'false',
+  };
+}
+
+/** Run the installer: 'curl' pipes it into bash from a file:// URL (the remote form), 'local' runs `bash <script>`. */
+function install(how: 'curl' | 'local', cwd: string, env: Record<string, string>, script = INSTALL): { code: number; out: string; all: string } {
+  const args = how === 'curl' ? ['-c', 'curl -fsSL "file://$1" | bash', '_', script] : [script];
+  const r = spawnSync('/bin/bash', args, { cwd, env: { ...env, PWD: cwd }, encoding: 'utf-8', input: '', timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
+  const out = strip(r.stdout ?? '');
+  return { code: r.status ?? -1, out, all: out + strip(r.stderr ?? '') };
+}
+
+/** The remote: this working tree's files (tracked and untracked, not ignored) under knowledge-graph/ of a new repo. */
+function makeFixture(): void {
+  const listed = spawnSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: ROOT, encoding: 'utf-8' }).stdout.split('\0').filter(Boolean);
+  for (const f of listed) {
+    if (/^(\.knowledge-graph|\.claude|docs|node_modules|dist)\//.test(f) || !existsSync(join(ROOT, f))) continue;
+    const to = join(FIX, 'knowledge-graph', f);
+    mkdirSync(dirname(to), { recursive: true });
+    cpSync(join(ROOT, f), to);
+  }
+  write(join(FIX, 'README.md'), 'fixture: the flutter_tools layout\n');
+  git(FIX, 'init', '-q', '-b', 'main');
+  git(FIX, 'add', '-A');
+  git(FIX, 'commit', '-qm', 'fixture');
+  git(BASE, 'clone', '-q', '--bare', FIX, REMOTE);
+}
+
+function preflight(path: string, label: string): void {
+  for (const c of ['kg', 'knowledge-graph', 'ccs']) assert(onPath(c, path) === '', `${label}: ${c} is not on the test PATH`, onPath(c, path));
+  const cl = onPath('claude', path);
+  assert(cl === '' || cl.startsWith(BASE), `${label}: claude on the test PATH is the fake one or none`, cl);
+  assert(spawnSync('/bin/bash', ['-c', 'git --version'], { env: { PATH: path } }).status === 0, `${label}: git runs on the test PATH`);
+}
+
+// ---------------------------------------------------------------- D0: no jq, no Homebrew
+function d0(): void {
+  console.error('\n[Part D0] no jq and no Homebrew: the install stops and names the command, before writing anything');
+  const log = join(BASE, 'd0.log');
+  const f = fakeBin({ log });
+  const path = `${f.dir}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  preflight(path, 'D0');
+  assert(onPath('jq', path) === '' && onPath('brew', path) === '', 'D0: the test PATH has neither jq nor brew');
+  const k0 = join(BASE, 'kg-home-0');
+  const r = install('curl', tmp('cwd-'), installEnv(k0, path));
+  assert(r.code !== 0, 'D0: the install stops (non-zero exit)', tail(r.all));
+  assert(r.all.includes('jq not found') && r.all.includes('brew install jq'), 'D0: it says jq is missing and names the command', tail(r.all));
+  assert(!existsSync(k0), 'D0: KG_HOME was not created');
+  assert(!read(log).includes('npm install'), 'D0: stopped before npm install', read(log));
+}
+
+// ---------------------------------------------------------------- D1: remote form, in a KG project
+function d1(): void {
+  console.error('\n[Part D1] curl -fsSL file://.../install.sh | bash in a KG project: clone, build, link, jq by brew, MCP at user scope, kg doctor');
+  const log = join(BASE, 'd1.log');
+  const f = fakeBin({ log, claude: true, brew: true });
+  const path = `${f.dir}:${f.jqDir}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  preflight(path, 'D1');
+  const P = tmp('proj-');
+  git(P, 'init', '-q');
+  write(join(P, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'tr5-proj', project_name: 'tr5-proj', version: 2 }) + '\n');
+  const before = realKgLink();
+  const r = install('curl', P, installEnv(K1, path));
+  assert(r.code === 0, 'D1: the install exits 0', tail(r.all));
+  const calls = read(log);
+  assert(/^brew install jq$/m.test(calls), 'D1: jq missing on macOS with Homebrew: brew install jq ran', calls);
+  assert(existsSync(join(K1, 'repo', '.git')) && existsSync(join(K1, 'repo', 'knowledge-graph', 'package.json')), 'D1: the remote form cloned KG_REPO_URL into KG_HOME/repo');
+  assert(existsSync(join(K1, 'src', 'dist', 'cli.js')) && existsSync(join(K1, 'src', 'package.json')) && !existsSync(join(K1, 'src', '.git')), 'D1: the clone\'s knowledge-graph/ was copied to KG_HOME/src and built there');
+  const bin = `${K1}-bin`;
+  assert(existsSync(join(bin, 'kg')) && realpathSync(join(bin, 'kg')) === realpathSync(join(K1, 'src', 'dist', 'cli.js')), 'D1: KG_BIN_DIR/kg links to KG_HOME/src/dist/cli.js');
+  const v = spawnSync(join(bin, 'kg'), ['--version'], { env: { PATH: `${NODE_BIN}:/usr/bin:/bin`, HOME: tmp('home-') }, encoding: 'utf-8' });
+  assert(v.status === 0 && /knowledge-graph v/.test(v.stdout), 'D1: the linked kg runs', `${v.status} ${v.stdout}${v.stderr}`);
+  assert(existsSync(join(K1, 'scripts', 'setup-hooks.sh')) && existsSync(join(K1, 'skills', 'kg-beads', 'SKILL.md')), 'D1: hook scripts and skills copied into KG_HOME');
+  assert(/^claude mcp get knowledge-graph$/m.test(calls), 'D1: asked claude whether knowledge-graph is registered', calls);
+  assert(calls.includes(`claude mcp add --scope user knowledge-graph -- node ${K1}/src/dist/cli.js serve`), 'D1: registered the MCP server at user scope', calls);
+  assert(r.all.includes('Skipping Ollama'), 'D1: the Ollama step is skipped by KG_INSTALL_SKIP_OLLAMA=1', tail(r.all));
+  const done = r.out.indexOf('Installation complete'); const doc = r.out.indexOf('knowledge-graph doctor');
+  assert(done >= 0, 'D1: the whole script ran (a stdin-draining npm, brew and claude did not swallow it)', tail(r.out));
+  assert(doc > done, 'D1: started inside a KG project, the install ends with kg doctor', tail(r.out));
+  assert(doc > done && r.out.slice(doc).includes(`Project: tr5-proj (${P})`), 'D1: doctor checked the project the install started in', tail(r.out));
+  assert(!existsSync(join(K1, 'src', '.mcp.json')), 'D1: the package .mcp.json (a project-scope server) is not copied into KG_HOME/src');
+  assert(/^claude mcp add /m.test(calls), 'D1: on a fresh machine mcp add ran (project scope did not fool mcp get)', calls);
+  assert(!/command not found/.test(r.all), 'D1: no "command not found"', tail(r.all));
+  assert(realKgLink() === before, 'D1: the real /usr/local/bin/kg is untouched', `${before} -> ${realKgLink()}`);
+}
+
+// ---------------------------------------------------------------- D2: local form, outside a project, already registered
+function d2(): void {
+  console.error('\n[Part D2] bash <source>/install.sh outside a project: copy, build, an existing registration left alone, no doctor');
+  const log = join(BASE, 'd2.log');
+  const f = fakeBin({ log, claude: true });
+  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  preflight(path, 'D2');
+  assert(existsSync(STATE), 'D2: the fake claude already holds a knowledge-graph registration (from D1)');
+  const k2 = join(BASE, 'kg-home-2');
+  const out = tmp('outside-'); git(out, 'init', '-q');
+  const r = install('local', out, installEnv(k2, path), join(FIX, 'knowledge-graph', 'install.sh'));
+  assert(r.code === 0, 'D2: the install exits 0', tail(r.all));
+  const calls = read(log);
+  assert(!existsSync(join(k2, 'src', '.mcp.json')), 'D2: the local copy leaves the package .mcp.json out too');
+  assert(existsSync(join(k2, 'src', 'dist', 'cli.js')) && !existsSync(join(k2, 'repo')), 'D2: the local form copies the source folder (no clone) and builds it');
+  assert(/^claude mcp get knowledge-graph$/m.test(calls) && !calls.includes('mcp add'), 'D2: already registered: nothing added', calls);
+  assert(r.all.includes('already registered'), 'D2: it says the registration was left as is', tail(r.all));
+  assert(!calls.includes('brew'), 'D2: jq on PATH: Homebrew not called', calls);
+  assert(!r.out.includes('knowledge-graph doctor'), 'D2: started outside a KG project: no doctor page', tail(r.out));
+}
+
+// ---------------------------------------------------------------- D3: remote form again, update, no claude
+function d3(): void {
+  console.error('\n[Part D3] the remote form again: the existing clone is pulled; without claude the registration command is printed');
+  write(join(FIX, 'knowledge-graph', 'PULLED.txt'), 'pulled\n');
+  git(FIX, 'add', '-A');
+  git(FIX, 'commit', '-qm', 'second commit');
+  git(FIX, 'push', '-q', REMOTE, 'HEAD:main');
+  const log = join(BASE, 'd3.log');
+  const f = fakeBin({ log });
+  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  preflight(path, 'D3');
+  assert(onPath('claude', path) === '', 'D3: no claude on the test PATH');
+  const out = tmp('outside-'); git(out, 'init', '-q');
+  const r = install('curl', out, installEnv(K1, path));
+  assert(r.code === 0, 'D3: the install exits 0', tail(r.all));
+  assert(existsSync(join(K1, 'src', 'PULLED.txt')), 'D3: the existing clone was pulled and copied again');
+  assert(r.all.includes(`claude mcp add --scope user knowledge-graph -- node ${K1}/src/dist/cli.js serve`), 'D3: claude not on PATH: the registration command is printed', tail(r.all));
+  assert(!read(log).includes('claude '), 'D3: no claude was run', read(log));
+}
+
+// ---------------------------------------------------------------- D4: hardening (review of TR5)
+function alive(pid: number): boolean { try { process.kill(pid, 0); return true; } catch { return false; } }
+function pause(ms: number): void { spawnSync('/bin/sleep', [String(ms / 1000)]); }
+function d4(): void {
+  console.error('\n[Part D4] no rsync; KG_HOME with a trailing slash and a space; a foreign kg file kept; quoted command; remote URL change; failed upgrade keeps the old build');
+  const log = join(BASE, 'd4.log');
+  // a. rsync is a prerequisite: named before anything is written.
+  const fa = fakeBin({ log });
+  const noRsync = `${fa.dir}:${JQ_ONLY}:${NODE_BIN}:${sysBin(['rsync'])}:/bin`;
+  assert(onPath('rsync', noRsync) === '', 'D4: the test PATH has no rsync');
+  const ka = join(BASE, 'kg-home-4a');
+  const ra = install('local', tmp('cwd-'), installEnv(ka, noRsync), join(FIX, 'knowledge-graph', 'install.sh'));
+  assert(ra.code !== 0 && ra.all.includes('rsync not found'), 'D4: without rsync the install stops and says so', tail(ra.all));
+  assert(!existsSync(ka), 'D4: KG_HOME was not created without rsync');
+
+  // b. KG_HOME = "<base>/kg home 4/" (space, trailing slash), a kg of someone else in KG_BIN_DIR, no claude on PATH.
+  const f = fakeBin({ log });
+  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  const K4R = join(BASE, 'kg home 4');
+  const other = join(BASE, 'other-install', 'src', 'dist', 'daemon.js');
+  const sleepers: number[] = [];
+  const sleeper = (p: string): number => {
+    const r = spawnSync('/bin/bash', ['-c', `(exec -a "node ${p}" sleep 300) >/dev/null 2>&1 & echo $!`], { encoding: 'utf-8' });
+    const pid = Number(r.stdout.trim()); sleepers.push(pid); return pid;
+  };
+  try {
+    const mine = sleeper(`${K4R}/src/dist/daemon.js`);
+    const foreign = sleeper(other);
+    pause(500);
+    assert(alive(mine) && alive(foreign), 'D4: both fake daemons run before the install');
+    const bin4 = tmp('bin4-');
+    write(join(bin4, 'kg'), 'somebody else\'s kg\n');
+    const env = { ...installEnv(`${K4R}/`, path), KG_BIN_DIR: bin4 };
+    const r = install('curl', tmp('outside-'), env);
+    assert(r.code === 0, 'D4: the install exits 0', tail(r.all));
+    pause(500);
+    assert(!alive(mine), 'D4: the daemon of this install died although KG_HOME had a trailing slash', tail(r.all));
+    assert(alive(foreign), 'D4: a daemon of another install survived');
+    assert(lstatSync(join(bin4, 'kg')).isFile() && read(join(bin4, 'kg')) === 'somebody else\'s kg\n', 'D4: a regular file named kg in KG_BIN_DIR is kept');
+    assert(r.all.includes('exists and is not a kg link'), 'D4: it warns that it left kg alone', tail(r.all));
+    assert(lstatSync(join(bin4, 'knowledge-graph')).isSymbolicLink(), 'D4: knowledge-graph was linked as usual');
+    assert(r.all.includes(`claude mcp add --scope user knowledge-graph -- node ${K4R.replace(/ /g, '\\ ')}/src/dist/cli.js serve`), 'D4: the printed registration command is shell-quoted', tail(r.all));
+
+    // c. a changed KG_REPO_URL moves the clone's origin; a failed build on upgrade keeps the old install.
+    const REMOTE2 = join(BASE, 'remote2.git'); const W2 = join(BASE, 'work2');
+    git(BASE, 'clone', '-q', '--bare', REMOTE, REMOTE2);
+    git(BASE, 'clone', '-q', REMOTE2, W2);
+    write(join(W2, 'knowledge-graph', 'NEW.txt'), 'new\n');
+    git(W2, 'add', '-A'); git(W2, 'commit', '-qm', 'new remote'); git(W2, 'push', '-q', 'origin', 'HEAD:main');
+    const f2 = fakeBin({ log });
+    const path2 = `${f2.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+    const r2 = install('curl', tmp('outside-'), { ...installEnv(`${K4R}/`, path2), KG_BIN_DIR: bin4, KG_REPO_URL: `file://${REMOTE2}`, FAKE_NPM_FAIL: '1' });
+    assert(r2.code !== 0, 'D4: a build that fails on upgrade fails the install', tail(r2.all));
+    assert(existsSync(join(K4R, 'src', 'dist', 'cli.js')), 'D4: the old KG_HOME/src/dist/cli.js is still there after the failed upgrade', tail(r2.all));
+    assert(!existsSync(join(K4R, 'src', 'NEW.txt')), 'D4: the failed upgrade did not replace the old source');
+    const origin = spawnSync('git', ['-C', join(K4R, 'repo'), 'remote', 'get-url', 'origin'], { encoding: 'utf-8' }).stdout.trim();
+    assert(origin === `file://${REMOTE2}` && existsSync(join(K4R, 'repo', 'knowledge-graph', 'NEW.txt')), 'D4: the existing clone follows a changed KG_REPO_URL', origin);
+  } finally { for (const p of sleepers) if (alive(p)) process.kill(p, 'SIGKILL'); }
+}
+
+/**
+ * Never run an install.sh that could reach the real machine: it must honour KG_REPO_URL (else it clones from GitHub),
+ * KG_BIN_DIR (else it links into /usr/local/bin, where the real kg is), KG_INSTALL_SKIP_OLLAMA, and restart only
+ * KG_HOME's daemons (else it kills every KG daemon). Static, before any install runs.
+ */
+function guard(): boolean {
+  const s = read(INSTALL);
+  const ok = s.includes('REPO_URL="${KG_REPO_URL:-') && s.includes('BIN_DIR="$KG_BIN_DIR"') && s.includes('KG_INSTALL_SKIP_OLLAMA')
+    && s.includes('pkill -f "$KG_HOME/src/dist/daemon.js"') && !s.includes('pkill -f "dist/daemon.js"');
+  assert(ok, 'guard: install.sh honours KG_REPO_URL, KG_BIN_DIR, KG_INSTALL_SKIP_OLLAMA and restarts only KG_HOME daemons (else no install runs)');
+  return ok;
+}
+
+function main(): void {
+  const which = process.argv[2];
+  const want = (p: string) => !which || which === p;
+  console.error('install test (spec 8.3 Part D, TR5)');
+  try {
+    if (!guard()) throw new Error('install.sh is not safe to run in a test: no install was run');
+    makeFixture();
+    if (want('D0')) d0();
+    if (want('D1') || want('D2') || want('D3')) d1();
+    if (want('D2')) d2();
+    if (want('D3')) d3();
+    if (want('D4')) d4();
+  } catch (e) { console.error(`  CRASH ${e instanceof Error ? e.stack : e}`); failed++; }
+  finally { rmSync(BASE, { recursive: true, force: true }); }
+  console.error(`\nResults: ${passed} passed, ${failed} failed\n`);
+  if (failed > 0) process.exit(1);
+}
+main();

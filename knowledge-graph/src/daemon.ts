@@ -13,7 +13,7 @@ import { join, basename, dirname } from 'path';
 import { createCore, CoreComponents } from './core.js';
 import { parseRpcRequest, formatResult, formatError } from './rpc.js';
 import { KnowledgeConfig } from './config.js';
-import { log, setFileLogger, type DomainStatsCache } from './types.js';
+import { log, setFileLogger, DAEMON_SHUTTING_DOWN_MESSAGE, type DomainStatsCache } from './types.js';
 import { FileLogger, parseLogLevel } from './logger.js';
 import { randomUUID } from 'crypto';
 import { createCacheManager } from './cache.js';
@@ -34,7 +34,10 @@ import { handleExport } from './tools/export.js';
 import { handleIngest } from './tools/ingest.js';
 import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
-import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, autoLinkToIssue } from './tools/issue.js';
+import { handleGoalSet, handleGoalClear } from './tools/goal.js';
+import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueApprove, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue } from './tools/issue.js';
+import { handleIssueStepsSync } from './tools/issue-steps.js';
+import { linksSettings } from './links/config.js';
 import { getCurrentIssue } from './tools/state-context.js';
 import { handleAttachmentAdd, handleAttachmentList, handleAttachmentRemove, handleAttachmentGc } from './tools/attachment.js';
 import { handleLifeFeedback } from './tools/life-feedback.js';
@@ -46,16 +49,26 @@ import { handleStateCheckpoint, handleStateResume } from './tools/state-checkpoi
 import { handleStatePrune, handleStateEvictOrphans } from './tools/state-prune.js';
 import { handleStateCompact } from './tools/state-compact.js';
 import { handleStateProjection, invalidateProjection } from './engine/projection.js';
-import { createAutoExporter } from './sync/auto-export.js';
+import { createAutoExporter, drainAndFlush, queueEvolveExports } from './sync/auto-export.js';
 import { migrateV1toV2 } from './sync/migrate.js';
-import { importAll, removeConflict } from './sync/import.js';
-import { checkForNewerSyncFiles } from './sync/sync-gate.js';
+import { DEFERRED_RETRY_MS, DeferredRetry, importAllFlushed, importIfNewer, importPulled, ollamaProbe, resolveConflict } from './sync/import.js';
+import { exportAll } from './sync/export.js';
 import { formatConflictReport } from './sync/merge.js';
-import type { SyncManifest } from './sync/format.js';
+import { raiseProjectFormat, writeGuardFor } from './sync/kg-format.js';
+import { KG_FORMAT } from './version.js';
+import { MISSING_CLIENT_SESSION_ID_MESSAGE } from './session-store.js';
+import { resolveChunkIdParams } from './tools/chunk-id.js';
 
 // Default newest-N active_context/event rows per session protected from
 // compaction. Opportunistic compaction only triggers past 2x this window.
 const STATE_COMPACT_KEEP_RECENT = 50;
+
+// How often the session registry drops clients whose process is gone (env override
+// for tests), and how long shutdown waits for the in-flight RPC before closing storage.
+const SESSION_REAP_INTERVAL_MS = parseInt(process.env.KG_SESSION_REAP_MS || '60000', 10);
+const SHUTDOWN_DRAIN_TIMEOUT_MS = 10_000;
+// Test-only: artificial delay inside the startup-import mutex slot (scripts/daemon-integration-test.ts).
+const STARTUP_IMPORT_TEST_DELAY_MS = parseInt(process.env.KG_TEST_STARTUP_IMPORT_DELAY_MS || '0', 10);
 
 // ============================================================
 // Main daemon entry point
@@ -131,6 +144,15 @@ async function daemonMain(): Promise<void> {
   const syncDir = join(kgDir, 'sync');
   const projectConfigPath = join(kgDir, 'config.json');
 
+  // Team readiness R9: raise the project's kg_format to this build's (one line in the committed config,
+  // carried by the next KG commit); an older kg then refuses to write here instead of dropping fields.
+  try {
+    if (raiseProjectFormat(projectConfigPath, KG_FORMAT)) fileLogger.info('sync', `kg_format raised to ${KG_FORMAT}`);
+  } catch (e) {
+    log('kg_format raise failed (non-fatal):', e);
+  }
+  const writeGuard = writeGuardFor(projectConfigPath, KG_FORMAT);
+
   // 1. Migration check: if config version is 1, migrate to v2 (backfill sync_ids, initial export)
   try {
     const projectConfig = JSON.parse(readFileSync(projectConfigPath, 'utf-8'));
@@ -143,40 +165,74 @@ async function daemonMain(): Promise<void> {
     log('Sync migration check failed (non-fatal):', e);
   }
 
-  // 2. Delta import: if sync/ exists and has files newer than last_import_at, run import
-  try {
-    const manifestPath = join(syncDir, 'manifest.json');
-    if (existsSync(manifestPath)) {
-      const manifest: SyncManifest = JSON.parse(readFileSync(manifestPath, 'utf-8'));
-      const lastImportAt = manifest.last_import_at || '';
-
-      // Check if any sync files have been modified since last import
-      const hasNewerFiles = checkForNewerSyncFiles(syncDir, lastImportAt);
-
-      if (hasNewerFiles) {
-        log('Sync: detected newer sync files, running delta import...');
-        const importResult = await importAll(syncDir, storage, embedder, linker, config);
-        log(`Sync import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked, ${importResult.new_edges} edges, ${importResult.relinked_chunks} relinked`);
-        fileLogger.info('sync', `Delta import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
-
-        // Print lifecycle conflict report (unsuppressible)
-        if (importResult.blocked_chunks.length > 0) {
-          const report = formatConflictReport(importResult.blocked_chunks);
-          log(`\nSYNC IMPORT: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} BLOCKED`);
-          log(report);
-          log('Non-conflicting chunks imported successfully.\n');
-          fileLogger.warn('sync', `Lifecycle conflicts detected: ${importResult.blocked_chunks.length} chunks blocked`);
-        }
-      } else {
+  // 2. Delta import: if sync/ exists and has files newer than last_import_at, run import.
+  //    Deliberately NOT awaited here: on a ~3000-file sync dir importAll takes 40-130s,
+  //    and a daemon that is not listening yet makes every client's ensureDaemon() give up
+  //    after 15s. It is started right after server.listen() (see startupImport below),
+  //    under the RPC mutex, so the daemon answers /health immediately.
+  async function runStartupDeltaImport(): Promise<void> {
+    try {
+      const t0 = Date.now();
+      // R7: a missing manifest means "never imported" (a fresh clone imports everything).
+      const importResult = await importPulled(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+      deferredRetry.noteImport(importResult);
+      if (!importResult) {
         log('Sync: no newer sync files detected, skipping import');
+        return;
       }
+      log(`Sync import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked, ${importResult.new_edges} edges, ${importResult.relinked_chunks} relinked`);
+      fileLogger.info('sync', `Delta import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked (${Date.now() - t0}ms, after listen)`);
+
+      // Print sync conflict report (unsuppressible)
+      if (importResult.blocked_chunks.length > 0) {
+        const report = formatConflictReport(importResult.blocked_chunks);
+        log(`\nSYNC IMPORT: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} BLOCKED`);
+        log(report);
+        log('Non-conflicting chunks imported successfully.\n');
+        fileLogger.warn('sync', `Sync conflicts held: ${importResult.blocked_chunks.length} chunks blocked`);
+      }
+    } catch (e) {
+      log('Sync delta import failed (non-fatal):', e);
     }
-  } catch (e) {
-    log('Sync delta import failed (non-fatal):', e);
+  }
+
+  // R8: chunks an import deferred (embedding failed) are retried at most once per 30 s, for reads and writes
+  // alike, behind a short Ollama probe; an import that deferred counts as an attempt (index decision 2).
+  const deferredRetry = new DeferredRetry(
+    Date.now,
+    ollamaProbe(config.ollama.url, config.ollama.model),
+    Number(process.env.KG_DEFERRED_RETRY_MS) > 0 ? Number(process.env.KG_DEFERRED_RETRY_MS) : DEFERRED_RETRY_MS,
+  );
+  async function retryDeferredIfDue(where: string): Promise<void> {
+    try {
+      const r = await deferredRetry.runIfDue(syncDir, storage, embedder, linker, { writeGuard });
+      if (r) fileLogger.info('sync', `${where}: deferred retry: ${r.new_chunks} new, ${r.updated_chunks} updated, ${r.deferred.length} still deferred`);
+    } catch (e) {
+      log('Sync deferred retry failed (non-fatal):', e);
+    }
   }
 
   // 3. Create auto-exporter for mutation-driven sync
-  const autoExporter = createAutoExporter(storage, syncDir);
+  //    - runExclusive: the debounced flush takes the RPC mutex (never runs mid-import).
+  //    - beforeWrite: merge files a git pull brought in before any export overwrites them
+  //      (issue_*/decision_record/attachment_* never trigger the knowledge_* auto-import).
+  const autoExporter = createAutoExporter(storage, syncDir, {
+    runExclusive: (fn) => rpcMutex.runExclusive(fn),
+    writeGuard,
+    beforeWrite: async (protectSyncIds) => {
+      const r = await importIfNewer(syncDir, storage, embedder, linker, config, { protectSyncIds, writeGuard });
+      deferredRetry.noteImport(r);
+      if (r) log(`Sync: pre-export import of pulled files: ${r.new_chunks} new, ${r.updated_chunks} updated, ${r.deleted_chunks} deleted`);
+    },
+  });
+
+  // Spec 6: chunks a previous daemon could not export are still in the database; queue them again.
+  try {
+    const n = await autoExporter.requeueFailed();
+    if (n > 0) fileLogger.warn('sync', `Re-queued ${n} chunk(s) a previous run could not export`);
+  } catch (e) {
+    log('Sync re-queue of failed exports failed (non-fatal):', e);
+  }
 
   const lifecycleOrder: Record<string, number> = {
     refuted: 0,
@@ -333,10 +389,19 @@ async function daemonMain(): Promise<void> {
   // `connectedAt` is set on /rpc/connect; `lastSeen` advances on every RPC the
   // session makes, so other modules (e.g. M9 projection) can distinguish a live,
   // active session from one that connected long ago and went quiet.
-  const sessions = new Map<string, { connectedAt: number; lastSeen: number }>();
+  // `pid` is the client process id sent on /rpc/connect. MCP clients usually die
+  // without a /rpc/disconnect (Claude Code closes the pipe or kills the process —
+  // the 2026-10-27 log held 374 connects vs 1 disconnect), so the registry only ever
+  // grew and `clients` was inflated (13 vs ~3 real sessions) and blocked idle
+  // shutdown. reapDeadSessions() drops entries whose pid is gone.
+  const sessions = new Map<string, { connectedAt: number; lastSeen: number; pid?: number }>();
   let anonymousCount = 0;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   const startTime = Date.now();
+  // Set by shutdown(); new RPCs are refused fast with DAEMON_SHUTTING_DOWN_MESSAGE.
+  let shuttingDown = false;
+  // Startup delta import state, reported on /health (see runStartupDeltaImport).
+  let startupImportState: 'pending' | 'running' | 'done' = 'pending';
 
   // Total active clients = tracked sessions + anonymous (session-less) clients.
   function activeClientCount(): number {
@@ -360,10 +425,31 @@ async function daemonMain(): Promise<void> {
   function startIdleTimer() {
     resetIdleTimer();
     idleTimer = setTimeout(async () => {
+      // TR6 P1: never idle out during the startup import (a fresh clone's first import takes minutes).
+      // The import's finally block restarts the timer, so the normal rule applies once it is done.
+      if (startupImportState !== 'done') return;
       log(`Daemon: idle for ${idleTimeoutMs / 1000}s with no clients, shutting down`);
       await shutdown();
     }, idleTimeoutMs);
   }
+
+  // Drop sessions whose client process no longer exists. Sessions without a pid
+  // (older clients) are kept — there is no way to probe them.
+  function reapDeadSessions(): void {
+    let reaped = 0;
+    for (const [id, info] of sessions) {
+      if (info.pid && !isPidAlive(info.pid)) {
+        sessions.delete(id);
+        reaped++;
+      }
+    }
+    if (reaped > 0) {
+      log(`Daemon: reaped ${reaped} dead client session(s) (total: ${activeClientCount()})`);
+      if (activeClientCount() <= 0 && !idleTimer) startIdleTimer();
+    }
+  }
+  const reapInterval = setInterval(reapDeadSessions, SESSION_REAP_INTERVAL_MS);
+  reapInterval.unref();
 
   // Start idle timer immediately (no clients yet)
   startIdleTimer();
@@ -382,9 +468,9 @@ async function daemonMain(): Promise<void> {
    * Debounced to avoid scanning filesystem on every RPC call.
    * Only runs for knowledge_* tool methods, skipped for connect/disconnect/shutdown.
    */
-  async function autoImportIfStale(): Promise<void> {
+  async function autoImportIfStale(force = false): Promise<void> {
     const now = Date.now();
-    if (now - lastSyncCheckMs < SYNC_CHECK_COOLDOWN_MS) return;
+    if (!force && now - lastSyncCheckMs < SYNC_CHECK_COOLDOWN_MS) return;
     lastSyncCheckMs = now;
 
     // Serialize: if an import is already running, wait for it
@@ -394,22 +480,18 @@ async function daemonMain(): Promise<void> {
     }
 
     try {
-      const manifestPath = join(syncDir, 'manifest.json');
-      if (!existsSync(manifestPath)) return;
-
-      const manifest: SyncManifest = JSON.parse(readFileSync(manifestPath, 'utf-8'));
-      const lastImportAt = manifest.last_import_at || '';
-      if (!checkForNewerSyncFiles(syncDir, lastImportAt)) return;
-
-      log('Sync: auto-import triggered (newer sync files detected)');
       syncImportInFlight = (async () => {
         try {
-          const importResult = await importAll(syncDir, storage, embedder, linker, config);
-          log(`Sync auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
-          fileLogger.info('sync', `Auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
-          if (importResult.blocked_chunks.length > 0) {
-            fileLogger.warn('sync', `Auto-import lifecycle conflicts: ${importResult.blocked_chunks.length} chunks blocked`);
+          const importResult = await importPulled(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+          deferredRetry.noteImport(importResult);
+          if (importResult) {
+            log(`Sync auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
+            fileLogger.info('sync', `Auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
+            if (importResult.blocked_chunks.length > 0) {
+              fileLogger.warn('sync', `Auto-import sync conflicts held: ${importResult.blocked_chunks.length} chunks blocked`);
+            }
           }
+          await retryDeferredIfDue('auto-import');
         } catch (e) {
           log('Sync auto-import failed (non-fatal):', e);
           fileLogger.warn('sync', `Auto-import failed: ${e}`);
@@ -423,18 +505,43 @@ async function daemonMain(): Promise<void> {
     }
   }
 
+  /**
+   * Team readiness R2: every call that writes knowledge imports pulled files first, with no cooldown, so
+   * a change is never made on a stale copy and then overwritten by the pre-export import. Reads keep the
+   * 30 s cooldown for knowledge_* (decision 9 adds the four methods built after the spec).
+   */
+  const MUTATING_METHODS = new Set([
+    'knowledge_store', 'knowledge_evolve', 'knowledge_delete', 'knowledge_validate', 'knowledge_promote', 'knowledge_link',
+    'decision_record',
+    'issue_create', 'issue_update', 'issue_close', 'issue_link', 'issue_approve', 'issue_steps_sync', 'issue_relate',
+    'attachment_add', 'attachment_remove', 'attachment_gc',
+  ]);
+
   async function dispatchRpc(method: string, params: any): Promise<unknown> {
+    // STRICT identity: every tool RPC must carry the caller's real session id.
+    // (connect/disconnect/shutdown/health/dashboard are not routed through here.)
+    if (typeof params?.client_session_id !== 'string' || !params.client_session_id.trim()) {
+      throw new Error(MISSING_CLIENT_SESSION_ID_MESSAGE);
+    }
     // Refresh session liveness: any RPC from a tracked session advances last_seen.
     // Cheap in-memory update — lets listActiveSessions() report recent activity.
-    if (params?.session_id) {
-      const tracked = sessions.get(params.session_id);
+    // `client_session_id` is the real client process id (params.session_id may be
+    // the resolved ROOT session, which is not what /rpc/connect registered).
+    const liveId = params?.client_session_id || params?.session_id;
+    if (liveId) {
+      const tracked = sessions.get(liveId);
       if (tracked) tracked.lastSeen = Date.now();
     }
 
-    // Auto-import sync files before knowledge tool calls
-    if (method.startsWith('knowledge_')) {
+    // Auto-import sync files before knowledge tool calls; a call that WRITES imports with no cooldown (R2)
+    if (MUTATING_METHODS.has(method)) {
+      await autoImportIfStale(true);
+    } else if (method.startsWith('knowledge_')) {
       await autoImportIfStale();
     }
+
+    // Short chunk ids (unique >= 8-hex-char prefix) → full id, before any handler sees them.
+    params = await resolveChunkIdParams(storage, method, params);
 
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, method);
@@ -524,7 +631,8 @@ async function daemonMain(): Promise<void> {
           scheduleCacheRegen();
           onStep('complete', `Evolved to v${eResult.version}`, { duration_ms: Math.round(performance.now() - t0), version: eResult.version });
           // Auto-export: the evolved chunk (id stays the same, content changed)
-          autoExporter.queueChunkExport(eResult.id);
+          // + the archive chunk it created (own sync_id, synced layer) and its SUPERSEDES edge.
+          queueEvolveExports(autoExporter, eResult);
           result = eResult;
           break;
         }
@@ -587,6 +695,14 @@ async function daemonMain(): Promise<void> {
           const lsResult = await handleLifeStore(storage, embedder, linker, config, params.content, params.metadata, onStep);
           scheduleCacheRegen();
           onStep('complete', `Stored ${lsResult.id} (score ${lsResult.score})`, { duration_ms: Math.round(performance.now() - t0), id: lsResult.id });
+          // W1 (workflow-tools spec 7, WT-10): a learning made while anchored joins the bead, like
+          // decision_record. Life chunks are operational (never synced), so the edge stays local
+          // and no edge refresh is queued.
+          if (!lsResult.duplicate_of) {
+            const lsAnchor = await getCurrentIssue(storage, params.session_id ?? '', projectId ?? '');
+            const lsLinkedIssueId = await autoLinkToIssue(storage, lsResult.id, lsAnchor);
+            lsResult.anchored_issue = lsLinkedIssueId ? lsAnchor : null;
+          }
           result = lsResult;
           break;
         }
@@ -648,6 +764,24 @@ async function daemonMain(): Promise<void> {
           break;
         }
 
+        // Goal — per-session anti-drift north star. Validate-and-echo only; the
+        // authoritative per-session write is done by the `kg goal bind` hook
+        // (which has the CC session_id). See tools/goal.ts.
+        case 'goal_set': {
+          result = handleGoalSet({
+            goal: params.goal,
+            done_criteria: params.done_criteria,
+            non_goals: params.non_goals,
+            issue_ref: params.issue_ref,
+          });
+          break;
+        }
+        // goal_clear (spec 5.6): validate-and-echo; the `kg goal bind` hook archives the goal.
+        case 'goal_clear': {
+          result = handleGoalClear({ reason: params.reason });
+          break;
+        }
+
         // kg beads — issue tracker (durable, synced, first-class graph nodes)
         case 'issue_create': {
           onStep('start', `Issue: "${(params.title || '').slice(0, 50)}"`);
@@ -660,11 +794,13 @@ async function daemonMain(): Promise<void> {
               blocked_by: params.blocked_by,
               domain: params.domain,
               keywords: params.keywords,
+              source: params.source,
             },
             projectName,
             onStep,
             config.dedup.similarityThreshold,
             config.search.similarityThreshold, // backward-scan auto-link ceiling
+            linksSettings(dirname(kgDir!)).meaning_floor, // links 4.3: beads read alike come back as related_beads
           );
           scheduleCacheRegen();
           onStep('complete', `Created ${icResult.issue_ref}`, { duration_ms: Math.round(performance.now() - t0), id: icResult.id, issue_ref: icResult.issue_ref });
@@ -679,8 +815,10 @@ async function daemonMain(): Promise<void> {
             status: params.status,
             priority: params.priority,
             blocked_by: params.blocked_by,
+            title: params.title,
+            description: params.description,
             expected_version: params.expected_version,
-          });
+          }, embedder);
           scheduleCacheRegen();
           // Re-export the changed issue chunk so status/priority/blocked_by sync.
           const updated = await (async () => {
@@ -689,6 +827,30 @@ async function daemonMain(): Promise<void> {
           })();
           if (updated) autoExporter.queueChunkExport(updated.id);
           result = iuResult;
+          break;
+        }
+
+        // Approved mark of a bead (PR spec 8.4): daemon method only, never an MCP tool.
+        case 'issue_approve': {
+          const iaResult = await handleIssueApprove(storage, {
+            issue_ref: params.issue_ref,
+            by: params.by,
+            expected_version: params.expected_version,
+            expected_content_sha256: params.expected_content_sha256,
+          });
+          scheduleCacheRegen();
+          autoExporter.queueChunkExport(iaResult.id); // the team's copy carries the approval
+          result = iaResult;
+          break;
+        }
+
+        // Step beads (KG decision 6c0e065f): the TODO of an approved Epic's packet, written by
+        // `kg pr todo sync`. Daemon method only, never an MCP tool (an agent edits TODO.md instead).
+        case 'issue_steps_sync': {
+          const ssResult = await handleIssueStepsSync(storage, { epic_ref: params.epic_ref, packet_id: params.packet_id, steps: params.steps });
+          if (ssResult.changed_ids.length) scheduleCacheRegen();
+          for (const id of ssResult.changed_ids) autoExporter.queueChunkExport(id); // the team's copy and its ready queue
+          result = ssResult;
           break;
         }
 
@@ -704,9 +866,11 @@ async function daemonMain(): Promise<void> {
             return findByRef(storage, params.issue_ref);
           })();
           if (closed) autoExporter.queueChunkExport(closed.id);
+          for (const id of closeResult.closed_step_ids) autoExporter.queueChunkExport(id);
           // Clear the session anchor if it pointed at the issue we just closed, so
           // later captures don't silently attach to a finished issue (blind-spot #6).
           // An empty current_issue marker clears the anchor (state-context.ts:59-60).
+          let anchorCleared = false;
           if (!closeResult.already_closed) {
             const curAnchor = await getCurrentIssue(storage, params.session_id ?? '', projectId ?? '');
             if (curAnchor === params.issue_ref) {
@@ -717,9 +881,25 @@ async function daemonMain(): Promise<void> {
                 '', // empty current_issue → clears the anchor
               );
               invalidateProjection(projectId ?? '');
+              anchorCleared = true;
             }
           }
-          result = closeResult;
+          // W1 (workflow-tools spec 5.3, 7): `anchor_cleared` tells the kg goal on-close hook the
+          // anchor went with the bead; `next_step` names each linked rule/fact/workflow (domain
+          // knowledge, not life chunks) with its ready confirm call.
+          let closeNextStep: string | undefined;
+          if (closed && !closeResult.already_closed) {
+            const held = (await storage.getRelatedChunks(closed.id, 1)).filter((n) =>
+              n.id !== closed.id && n.layer !== 'operational' && ['rule', 'fact', 'workflow'].includes(n.category));
+            if (held.length > 0) {
+              const ref = params.issue_ref;
+              closeNextStep =
+                `Closed ${ref}. Confirm each linked rule that held in this work (skip any that did not):\n` +
+                held.slice(0, 10).map((c) => `knowledge_validate {id: "${c.id}", action: "confirm", evidence: "held in ${ref}"} -- ${c.summary}`).join('\n') +
+                (held.length > 10 ? `\n(+${held.length - 10} more: issue_show ${ref})` : '');
+            }
+          }
+          result = { ...(({ closed_step_ids, ...rest }) => rest)(closeResult), anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}) };
           break;
         }
 
@@ -728,6 +908,7 @@ async function daemonMain(): Promise<void> {
             status: params.status,
             priority: params.priority,
             include_closed: params.include_closed,
+            include_steps: params.include_steps,
           });
           break;
         }
@@ -747,6 +928,35 @@ async function daemonMain(): Promise<void> {
           break;
         }
 
+        // Links L2 (spec 6.2, 7.3): a link between two beads. The MCP client sets `by` to agent:<session>
+        // (a proposal); `kg links confirm` sends a person's name from a terminal.
+        case 'issue_relate': {
+          const irResult = await handleIssueRelate(storage, {
+            issue_ref: params.issue_ref,
+            other_ref: params.other_ref,
+            relation: params.relation,
+            note: params.note,
+            by: params.by,
+          });
+          scheduleCacheRegen();
+          autoExporter.queueChunkExport(irResult.id); // the storing bead's sync file carries the link
+          result = irResult;
+          break;
+        }
+
+        // Links L2 (spec 7.3): the stored and meaning parts of a lookup, plus the session's anchor (the
+        // branch's bead when no packet names one, 4.1 route 3). Git runs in the caller, never here.
+        case 'issue_related': {
+          const base = await handleIssueRelatedBase(storage, embedder, {
+            issue_ref: params.issue_ref || undefined,
+            with_meaning: params.with_meaning,
+            meaning_floor: linksSettings(dirname(kgDir!)).meaning_floor,
+          });
+          const current_issue = params.session_id ? await getCurrentIssue(storage, params.session_id, projectId ?? '') : null;
+          result = { ...base, current_issue };
+          break;
+        }
+
         case 'issue_orphans': {
           result = await handleIssueOrphans(storage, {
             categories: params.categories,
@@ -757,7 +967,7 @@ async function daemonMain(): Promise<void> {
         }
 
         case 'issue_ready': {
-          result = await handleIssueReady(storage, { priority: params.priority });
+          result = await handleIssueReady(storage, { priority: params.priority, include_steps: params.include_steps });
           break;
         }
 
@@ -1015,14 +1225,17 @@ async function daemonMain(): Promise<void> {
             }
             result = { chunks: syncableChunks.length, edges: manualEdgeCount, dry_run: true };
           } else {
-            const { exportAll } = await import('./sync/export.js');
-            const counts = await exportAll(storage, syncDir);
-            result = { chunks: counts.chunks, edges: counts.edges, dry_run: false };
+            // Import what was pulled first, so a teammate's unimported edit is never overwritten (R2).
+            await importPulled(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+            const counts = await exportAll(storage, syncDir, { guard: writeGuard });
+            if (counts.refused) throw new Error(counts.refused);
+            result = { chunks: counts.chunks, edges: counts.edges, dry_run: false, git_conflict: counts.git_conflict };
           }
           break;
         }
         case 'sync_import': {
-          const importResult = await importAll(syncDir, storage, embedder, linker, config);
+          const importResult = await importAllFlushed(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+          deferredRetry.noteImport(importResult);
           result = importResult;
           break;
         }
@@ -1035,58 +1248,7 @@ async function daemonMain(): Promise<void> {
             throw new Error('action must be "keep-local" or "accept-remote"');
           }
 
-          // Find the local chunk by sync_id
-          const localChunk = await storage.findChunkBySyncId(resolveSyncId);
-
-          // Read the sync file
-          const syncChunkPath = join(syncDir, 'chunks', `${resolveSyncId}.json`);
-          const syncFileExists = existsSync(syncChunkPath);
-          let remoteSyncChunk: { lifecycle: string; summary: string } | null = null;
-          if (syncFileExists) {
-            try {
-              remoteSyncChunk = JSON.parse(readFileSync(syncChunkPath, 'utf-8'));
-            } catch { /* ignore parse errors */ }
-          }
-
-          if (!localChunk && !remoteSyncChunk) {
-            throw new Error(`Chunk with sync_id "${resolveSyncId}" not found in local DB or sync files`);
-          }
-
-          let resolvedLifecycle: string;
-          let resolvedSummary: string;
-
-          if (resolveAction === 'keep-local') {
-            // Keep local lifecycle: re-export the chunk with local state
-            if (!localChunk) {
-              throw new Error(`Cannot keep-local: chunk with sync_id "${resolveSyncId}" not found in local DB`);
-            }
-            resolvedLifecycle = localChunk.lifecycle;
-            resolvedSummary = localChunk.summary;
-            // Re-export the chunk file with local lifecycle
-            const { exportChunkToFile } = await import('./sync/export.js');
-            await exportChunkToFile(localChunk, syncDir);
-          } else {
-            // Accept remote lifecycle: update local DB to match sync file
-            if (!remoteSyncChunk) {
-              throw new Error(`Cannot accept-remote: sync file for "${resolveSyncId}" not found`);
-            }
-            if (!localChunk) {
-              throw new Error(`Cannot accept-remote: chunk with sync_id "${resolveSyncId}" not found in local DB`);
-            }
-            resolvedLifecycle = remoteSyncChunk.lifecycle;
-            resolvedSummary = remoteSyncChunk.summary || localChunk.summary;
-            await storage.updateChunk(localChunk.id, { lifecycle: resolvedLifecycle });
-          }
-
-          // Remove this conflict from .conflicts.json
-          removeConflict(syncDir, resolveSyncId);
-
-          result = {
-            sync_id: resolveSyncId,
-            action: resolveAction,
-            lifecycle: resolvedLifecycle,
-            summary: resolvedSummary,
-          };
+          result = await resolveConflict(syncDir, storage, embedder, linker, resolveSyncId, resolveAction as 'keep-local' | 'accept-remote', { writeGuard });
           break;
         }
 
@@ -1130,18 +1292,27 @@ async function daemonMain(): Promise<void> {
         const body = await readRequestBody(req);
         const rpcReq = parseRpcRequest(body);
         try {
-          const result = await rpcMutex.runExclusive(() =>
-            dispatchRpc(rpcReq.method, rpcReq.params)
-          );
+          // shuttingDown is checked both before queueing and again once the mutex is
+          // ours: an RPC queued behind the in-flight one when shutdown starts must fail
+          // fast (the client treats this message as transport-level and revives)
+          // instead of reaching storage after close() and failing "Storage is closing".
+          if (shuttingDown) throw new Error(DAEMON_SHUTTING_DOWN_MESSAGE);
+          const result = await rpcMutex.runExclusive(() => {
+            if (shuttingDown) throw new Error(DAEMON_SHUTTING_DOWN_MESSAGE);
+            return dispatchRpc(rpcReq.method, rpcReq.params);
+          });
           sendJson(res, formatResult(rpcReq.id, result));
         } catch (e) {
           sendJson(res, formatError(rpcReq.id, -32603, e instanceof Error ? e.message : String(e)));
         }
       } else if (path === '/rpc/connect' && req.method === 'POST') {
-        const sessionId = await readSessionId(req);
+        const { sessionId, pid } = await readConnectBody(req);
         if (sessionId) {
+          // Keyed by session id, so a re-connect after a self-heal revive overwrites
+          // the same entry (never double-counts). Keep the original connectedAt.
           const now = Date.now();
-          sessions.set(sessionId, { connectedAt: now, lastSeen: now });
+          const prev = sessions.get(sessionId);
+          sessions.set(sessionId, { connectedAt: prev?.connectedAt ?? now, lastSeen: now, pid: pid ?? prev?.pid });
         } else {
           // Backward-compat: older client with no session_id
           anonymousCount++;
@@ -1150,7 +1321,7 @@ async function daemonMain(): Promise<void> {
         log(`Daemon: client connected (total: ${activeClientCount()}${sessionId ? `, session: ${sessionId}` : ''})`);
         sendJson(res, { ok: true, clients: activeClientCount() });
       } else if (path === '/rpc/disconnect' && req.method === 'POST') {
-        const sessionId = await readSessionId(req);
+        const { sessionId } = await readConnectBody(req);
         if (sessionId && sessions.has(sessionId)) {
           sessions.delete(sessionId);
         } else {
@@ -1165,14 +1336,17 @@ async function daemonMain(): Promise<void> {
         // Flush the response before shutting down
         setTimeout(() => shutdown(), 100);
       } else if (path === '/health') {
+        // 'shutting_down' (not 'ok') so ensureDaemon() and the CLI hooks never adopt a
+        // daemon that is about to exit; ensureDaemon waits for it to go away instead.
         sendJson(res, {
-          status: 'ok',
+          status: shuttingDown ? 'shutting_down' : 'ok',
           project_id: projectId,
           clients: activeClientCount(),
           sessions: listActiveSessions(),
           uptime_ms: Date.now() - startTime,
           rpc_queue_depth: rpcMutex.pending,
           rpc_locked: rpcMutex.isLocked,
+          startup_import: startupImportState,
         });
       } else {
         // Delegate to dashboard for /api/*, /, /index.html
@@ -1200,23 +1374,42 @@ async function daemonMain(): Promise<void> {
     log(`Daemon: listening on http://127.0.0.1:${actualPort} (project: ${projectId})`);
   });
 
+  // Startup delta import, AFTER listen. It runs under the RPC mutex: KuzuDB's binding
+  // cannot overlap queries on one Connection, so letting RPCs proceed concurrently
+  // would race the import. RPCs that arrive meanwhile queue FIFO behind it and just
+  // take longer — the daemon is reachable, so no client hits the 15s startup timeout.
+  // runExclusive() is called synchronously here, before any request can be handled,
+  // so the import is guaranteed to be first in the queue.
+  void rpcMutex.runExclusive(async () => {
+    startupImportState = 'running';
+    try {
+      // Test hook only: stretch the import window so tests can observe it deterministically.
+      if (STARTUP_IMPORT_TEST_DELAY_MS > 0) await new Promise((r) => setTimeout(r, STARTUP_IMPORT_TEST_DELAY_MS));
+      await runStartupDeltaImport();
+      await retryDeferredIfDue('startup');
+    } finally {
+      startupImportState = 'done';
+      if (activeClientCount() <= 0) startIdleTimer();
+      // The first knowledge_* RPC would otherwise re-scan ~3000 files right away.
+      lastSyncCheckMs = Date.now();
+    }
+  });
+
   // ============================================================
   // Graceful shutdown
   // ============================================================
 
-  let shuttingDown = false;
   async function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearInterval(reapInterval);
     fileLogger.info('daemon', `Shutting down — uptime=${Math.round((Date.now() - startTime) / 1000)}s, clients=${activeClientCount()}`);
     log('Daemon: shutting down...');
-    try {
-      // Flush pending sync exports before closing storage
-      await autoExporter.flush();
-      autoExporter.destroy();
-    } catch (e) {
-      log('Daemon: auto-exporter flush error:', e);
-    }
+    // Drain the in-flight RPC FIRST, then flush pending sync exports, then destroy the
+    // exporter: a write handler finishing after destroy() would queue into the void and
+    // the next import would delete that chunk. Queued RPCs see shuttingDown and fail fast,
+    // so this waits for at most one handler; bounded in case it hangs.
+    await drainAndFlush(autoExporter, (fn) => rpcMutex.runExclusive(fn), SHUTDOWN_DRAIN_TIMEOUT_MS);
     try {
       await dashboard.close();
       await storage.close();
@@ -1244,22 +1437,31 @@ function sendJson(res: ServerResponse, data: unknown): void {
 }
 
 /**
- * Read the session_id from a connect/disconnect POST body.
- * Returns a non-empty session id string, or null if the body is missing,
- * empty, unparseable, or has no valid session_id (older clients).
+ * Read session_id (+ optional client pid) from a connect/disconnect POST body.
+ * sessionId is a non-empty string, or null if the body is missing, empty,
+ * unparseable, or has no valid session_id (older clients). pid is set only when
+ * it is a positive integer.
  */
-async function readSessionId(req: IncomingMessage): Promise<string | null> {
+async function readConnectBody(req: IncomingMessage): Promise<{ sessionId: string | null; pid?: number }> {
   try {
     const body = await readRequestBody(req);
-    if (!body) return null;
-    const parsed = JSON.parse(body) as { session_id?: unknown };
-    const sessionId = parsed?.session_id;
-    if (typeof sessionId === 'string' && sessionId.length > 0) {
-      return sessionId;
-    }
-    return null;
+    if (!body) return { sessionId: null };
+    const parsed = JSON.parse(body) as { session_id?: unknown; pid?: unknown };
+    const sessionId = typeof parsed?.session_id === 'string' && parsed.session_id.length > 0 ? parsed.session_id : null;
+    const pid = typeof parsed?.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0 ? parsed.pid : undefined;
+    return { sessionId, pid };
   } catch {
-    return null;
+    return { sessionId: null };
+  }
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // EPERM = exists but owned by someone else: still alive.
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 

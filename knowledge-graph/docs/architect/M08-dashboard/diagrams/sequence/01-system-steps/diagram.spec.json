@@ -1,0 +1,84 @@
+{
+ "title": "M08 Dashboard: system steps",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "developer",
+   "Developer"
+  ],
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "M08",
+   "Dashboard"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "M04",
+   "Search engine"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "5. BROWSE THE GRAPH",
+   "color": "#e3fafc",
+   "steps": [
+    {
+     "n": 43,
+     "from": "developer",
+     "to": "M02",
+     "label": "opens the dashboard",
+     "message": "async"
+    },
+    {
+     "n": 43,
+     "from": "M02",
+     "to": "M08",
+     "label": "dashboard request",
+     "message": "sync"
+    },
+    {
+     "n": 44,
+     "from": "M08",
+     "to": "M07",
+     "label": "graph rows request",
+     "message": "sync"
+    },
+    {
+     "n": 45,
+     "from": "M07",
+     "to": "M08",
+     "label": "graph rows",
+     "message": "reply"
+    },
+    {
+     "n": 46,
+     "from": "M08",
+     "to": "M04",
+     "label": "dashboard search request",
+     "message": "sync"
+    },
+    {
+     "n": 47,
+     "from": "M04",
+     "to": "M08",
+     "label": "search results",
+     "message": "reply"
+    },
+    {
+     "n": 48,
+     "from": "M08",
+     "to": "M02",
+     "label": "dashboard page",
+     "message": "reply"
+    }
+   ]
+  }
+ ]
+}

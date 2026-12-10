@@ -1,0 +1,164 @@
+#!/usr/bin/env npx tsx
+/** Diff hash (spec 7.5, tests of 14.3), canonical JSON (7.4), dirty check (9.2). Scratch repos only. */
+import { writeFileSync, mkdirSync, chmodSync, renameSync } from 'fs';
+import { join } from 'path';
+import { makeRepo, gitc, commitAll, numbered } from './fixtures/pr-git.js';
+import { canonicalJson, diffHash, normalizeDiff, isDirty, changedPaths, shortHash, sha256Hex } from '../src/pr/diff-hash.js';
+import { discoverProject } from '../src/project.js';
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const h = (root: string, opts: { base?: string; head?: string } = {}) => diffHash(root, 'origin', 'main', opts).hash;
+
+// --- pure parts
+assert(canonicalJson({ b: 1, a: [2, { d: 'x', c: null }] }) === '{"a":[2,{"c":null,"d":"x"}],"b":1}', 'canonicalJson sorts keys at every level, keeps array order');
+assert(canonicalJson(JSON.parse('{ "b" : 1,\n "a":2 }')) === canonicalJson({ a: 2, b: 1 }), 'canonicalJson ignores key order and spacing');
+assert(sha256Hex('') === 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'sha256Hex of the empty text');
+assert(shortHash('sha256:0123456789abcdef') === '0123456789ab', 'shortHash keeps 12 digits');
+const raw = [
+  'diff --git a/f.txt b/f.txt', 'index 1111111..2222222 100644', '--- a/f.txt', '+++ b/f.txt',
+  '@@ -9,3 +9,3 @@ line 8', ' line 9', '-line 10', '+changed', ' line 11',
+  'diff --git a/b.bin b/b.bin', 'index 3333333..4444444 100644', 'Binary files a/b.bin and b/b.bin differ', '',
+].join('\n');
+const norm = normalizeDiff(raw);
+assert(!norm.includes('index ') && norm.includes('\n@@\n'), 'normalizeDiff drops index lines and empties hunk headers', norm);
+assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'normalizeDiff replaces a binary index pair by the new blob id', norm);
+
+// --- 1. stable across a real rebase over a target that changed a line 2 lines from the hunk
+{
+  const r = makeRepo();
+  try {
+    writeFileSync(join(r.root, 'f.txt'), numbered(20)); commitAll(r.root, 'f'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'checkout', '-q', '-b', 'feat');
+    writeFileSync(join(r.root, 'f.txt'), numbered(20, { 10: 'feature' })); const before = commitAll(r.root, 'feat');
+    const h1 = h(r.root);
+    gitc(r.root, 'checkout', '-q', 'main');
+    writeFileSync(join(r.root, 'f.txt'), numbered(20, { 12: 'main moved' })); commitAll(r.root, 'main'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'checkout', '-q', 'feat'); gitc(r.root, 'rebase', '-q', 'origin/main');
+    const after = gitc(r.root, 'rev-parse', 'HEAD');
+    assert(before !== after, '1: the rebase changed the commit id');
+    assert(h(r.root) === h1, '1: diff hash equal before and after the rebase');
+
+    // 3. a stale LOCAL main does not change the hash (base is origin/main)
+    gitc(r.root, 'branch', '-f', 'main', 'main~1');
+    assert(h(r.root) === h1, '3: stale local main, hash still equal (remote-tracking base)');
+    assert(h(r.root, { base: 'main' }) !== h1, '3: with the stale local main as base the hash differs');
+
+    // 8. the same hash from a subfolder: callers pass the PROJECT root found from the subfolder
+    mkdirSync(join(r.root, 'lib'), { recursive: true });
+    writeFileSync(join(r.root, 'lib', 'keep.txt'), 'k\n');
+    mkdirSync(join(r.root, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(r.root, '.knowledge-graph', 'config.json'), '{"project_id":"x"}');
+    commitAll(r.root, 'kg project');
+    const fromRoot = h(r.root);
+    const found = discoverProject(join(r.root, 'lib'));
+    assert(found?.projectDir === r.root && h(found.projectDir) === fromRoot, '8: computed from lib/ through discoverProject equals the root hash');
+  } finally { r.cleanup(); }
+}
+
+// --- 2. a branch and its clean squash merge into a target that moved on
+{
+  const r = makeRepo();
+  try {
+    writeFileSync(join(r.root, 'f.txt'), numbered(30)); writeFileSync(join(r.root, 'g.txt'), 'g\n');
+    commitAll(r.root, 'base'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'branch', 'env'); gitc(r.root, 'push', '-q', 'origin', 'env');
+    gitc(r.root, 'checkout', '-q', '-b', 'hotfix/x', 'env');
+    writeFileSync(join(r.root, 'f.txt'), numbered(30, { 15: 'fix' })); commitAll(r.root, 'fix');
+    const hot = diffHash(r.root, 'origin', 'env').hash;
+    gitc(r.root, 'checkout', '-q', 'main');
+    writeFileSync(join(r.root, 'g.txt'), 'g moved\n'); writeFileSync(join(r.root, 'f.txt'), numbered(30, { 5: 'far', 25: 'far' }));
+    commitAll(r.root, 'main moves'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'checkout', '-q', '-b', 'fix/x', 'main'); gitc(r.root, 'merge', '-q', '--squash', 'hotfix/x'); commitAll(r.root, 'squash');
+    assert(h(r.root) === hot, '2: squash merge into a moved target keeps the hotfix diff hash');
+  } finally { r.cleanup(); }
+}
+
+// --- 4-7 content sensitivity, KG data paths, policy files; dirty check; changed paths
+{
+  const r = makeRepo();
+  try {
+    writeFileSync(join(r.root, 'a.txt'), 'a()\nb()\nc()\nd()\n'); writeFileSync(join(r.root, 'bin.dat'), Buffer.from([0, 1, 2]));
+    writeFileSync(join(r.root, 'm.sh'), 'echo\n'); commitAll(r.root, 'base'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'checkout', '-q', '-b', 'p1');
+    writeFileSync(join(r.root, 'a.txt'), 'a()\nx()\nb()\nc()\nd()\n'); commitAll(r.root, 'x after a');
+    const p1 = h(r.root);
+    gitc(r.root, 'checkout', '-q', '-b', 'p2', 'main');
+    writeFileSync(join(r.root, 'a.txt'), 'a()\nb()\nc()\nx()\nd()\n'); commitAll(r.root, 'x after c');
+    assert(h(r.root) !== p1, '4: the same line added in two places gives two hashes');
+
+    const changes: Array<[string, () => void]> = [
+      ['text edit', () => writeFileSync(join(r.root, 'a.txt'), 'a()\nb()\nc()\nx()\nd()\ne()\n')],
+      ['binary edit', () => writeFileSync(join(r.root, 'bin.dat'), Buffer.from([0, 1, 3]))],
+      ['rename', () => renameSync(join(r.root, 'm.sh'), join(r.root, 'n.sh'))],
+      ['mode change', () => chmodSync(join(r.root, 'a.txt'), 0o755)],
+    ];
+    let prev = h(r.root);
+    for (const [name, apply] of changes) {
+      apply(); commitAll(r.root, name);
+      const now = h(r.root);
+      assert(now !== prev, `5: a ${name} changes the hash`);
+      prev = now;
+    }
+    for (const d of ['sync', 'attachments', 'reports']) {
+      mkdirSync(join(r.root, '.knowledge-graph', d), { recursive: true });
+      writeFileSync(join(r.root, '.knowledge-graph', d, 'c.json'), `{"d":"${d}"}`);
+      commitAll(r.root, `kg ${d}`);
+      assert(h(r.root) === prev, `6: a commit under .knowledge-graph/${d}/ leaves the hash unchanged`);
+    }
+    writeFileSync(join(r.root, '.knowledge-graph', 'settings.json'), '{"pr":{}}'); commitAll(r.root, 'settings');
+    const s = h(r.root);
+    assert(s !== prev, '7: a commit of .knowledge-graph/settings.json changes the hash');
+    mkdirSync(join(r.root, '.knowledge-graph', 'pr-templates'), { recursive: true });
+    writeFileSync(join(r.root, '.knowledge-graph', 'pr-templates', 'set.json'), '{}'); commitAll(r.root, 'templates');
+    assert(h(r.root) !== s, '7: a commit under .knowledge-graph/pr-templates/ changes the hash');
+
+    assert(!isDirty(r.root), 'dirty: a clean tree is not dirty');
+    mkdirSync(join(r.root, '.knowledge-graph', 'state'), { recursive: true });
+    writeFileSync(join(r.root, '.knowledge-graph', 'state', 'x.json'), '{}');
+    writeFileSync(join(r.root, '.knowledge-graph', 'sync', 'c.json'), '{"edited":true}');
+    assert(!isDirty(r.root), 'dirty: changes only under KG data paths do not count');
+    writeFileSync(join(r.root, 'new.txt'), 'untracked\n');
+    assert(isDirty(r.root), 'dirty: an untracked file outside the KG data paths counts');
+    const range = diffHash(r.root, 'origin', 'main').range;
+    const paths = changedPaths(r.root, range.base, range.head);
+    assert(paths.includes('a.txt') && !paths.some(p => p.includes('.knowledge-graph/sync')), 'changedPaths lists code paths, leaves out KG data paths', paths.join(','));
+  } finally { r.cleanup(); }
+}
+
+// --- empty diff
+{
+  const r = makeRepo();
+  try {
+    gitc(r.root, 'checkout', '-q', '-b', 'empty');
+    const d = diffHash(r.root, 'origin', 'main');
+    assert(d.empty && d.hash === `sha256:${sha256Hex('')}`, 'empty diff: empty flag and the hash of the empty text');
+  } finally { r.cleanup(); }
+}
+
+// MED-3: the hash does not depend on per-user git config
+{
+  const r = makeRepo();
+  try {
+    mkdirSync(join(r.root, 'sub'), { recursive: true });
+    writeFileSync(join(r.root, 'sub', 'f.txt'), numbered(20)); commitAll(r.root, 'f'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'checkout', '-q', '-b', 'feat');
+    writeFileSync(join(r.root, 'sub', 'f.txt'), numbered(20, { 10: 'feature' })); commitAll(r.root, 'feat');
+    const plain = h(r.root);
+    gitc(r.root, 'config', 'diff.noprefix', 'true');
+    assert(h(r.root) === plain, 'MED-3: diff.noprefix does not change the hash');
+    gitc(r.root, 'config', 'diff.mnemonicPrefix', 'true');
+    assert(h(r.root) === plain, 'MED-3: diff.mnemonicPrefix does not change the hash');
+    gitc(r.root, 'config', 'diff.relative', 'true');
+    assert(h(r.root) === plain, 'MED-3: diff.relative does not change the hash');
+    gitc(r.root, 'config', 'diff.interHunkContext', '5');
+    assert(h(r.root) === plain, 'MED-3: diff.interHunkContext does not change the hash');
+  } finally { r.cleanup(); }
+}
+
+console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
+process.exit(failed > 0 ? 1 : 0);

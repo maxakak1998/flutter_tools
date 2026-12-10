@@ -1,0 +1,172 @@
+{
+ "title": "Knowledge Graph: 0. START A SESSION",
+ "generated": true,
+ "notation": "uml-2.5",
+ "participants": [
+  [
+   "M01",
+   "MCP proxy"
+  ],
+  [
+   "M02",
+   "Daemon host"
+  ],
+  [
+   "session_dict",
+   "Session dictionary"
+  ],
+  [
+   "M09",
+   "Hooks, goal and sessions"
+  ],
+  [
+   "M05",
+   "Work tracking"
+  ],
+  [
+   "M07",
+   "Storage"
+  ],
+  [
+   "knowledge_db",
+   "Knowledge database"
+  ],
+  [
+   "M03",
+   "Knowledge tools"
+  ],
+  [
+   "claude_code",
+   "Claude Code"
+  ]
+ ],
+ "stages": [
+  {
+   "title": "0. START A SESSION",
+   "color": "#f8f0fc",
+   "steps": [
+    {
+     "n": 1,
+     "from": "M01",
+     "to": "M02",
+     "label": "daemon start request",
+     "message": "sync",
+     "trigger": "Claude Code spawns the proxy"
+    },
+    {
+     "n": 1,
+     "from": "M01",
+     "to": "session_dict",
+     "label": "records the session",
+     "message": "async"
+    },
+    {
+     "n": 2,
+     "from": "M02",
+     "to": "M01",
+     "label": "daemon address",
+     "message": "reply"
+    },
+    {
+     "n": 3,
+     "from": "M09",
+     "to": "M02",
+     "label": "briefing request",
+     "message": "sync",
+     "trigger": "Claude Code runs the start hook"
+    },
+    {
+     "n": 3,
+     "from": "M09",
+     "to": "session_dict",
+     "label": "reads and writes goals",
+     "message": "async"
+    },
+    {
+     "n": 4,
+     "from": "M02",
+     "to": "M05",
+     "label": "resume request",
+     "message": "sync"
+    },
+    {
+     "n": 5,
+     "from": "M05",
+     "to": "M07",
+     "label": "open tasks to read",
+     "message": "sync"
+    },
+    {
+     "n": 5,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 6,
+     "from": "M07",
+     "to": "M05",
+     "label": "open task rows",
+     "message": "reply"
+    },
+    {
+     "n": 7,
+     "from": "M05",
+     "to": "M02",
+     "label": "resume packet",
+     "message": "reply"
+    },
+    {
+     "n": 8,
+     "from": "M02",
+     "to": "M03",
+     "label": "domain briefing request",
+     "message": "sync"
+    },
+    {
+     "n": 9,
+     "from": "M03",
+     "to": "M07",
+     "label": "chunks to summarize",
+     "message": "sync"
+    },
+    {
+     "n": 9,
+     "from": "M07",
+     "to": "knowledge_db",
+     "label": "reads and writes graph",
+     "message": "async"
+    },
+    {
+     "n": 10,
+     "from": "M07",
+     "to": "M03",
+     "label": "chunk rows",
+     "message": "reply"
+    },
+    {
+     "n": 11,
+     "from": "M03",
+     "to": "M02",
+     "label": "domain briefing",
+     "message": "reply"
+    },
+    {
+     "n": 12,
+     "from": "M02",
+     "to": "M09",
+     "label": "session briefing",
+     "message": "reply"
+    },
+    {
+     "n": 12,
+     "from": "M09",
+     "to": "claude_code",
+     "label": "injects context",
+     "message": "async"
+    }
+   ]
+  }
+ ]
+}

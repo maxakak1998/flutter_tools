@@ -1,0 +1,57 @@
+{
+ "title": "M09 Hooks, goal and sessions: lifecycle",
+ "generated": true,
+ "notation": "uml-2.5",
+ "states": [
+  {
+   "id": "no_goal",
+   "label": "No goal",
+   "initial": true
+  },
+  {
+   "id": "goal_set",
+   "label": "Goal recorded"
+  },
+  {
+   "id": "injected",
+   "label": "Goal injected"
+  },
+  {
+   "id": "archived",
+   "label": "Goal archived",
+   "final": true
+  }
+ ],
+ "transitions": [
+  {
+   "from": "no_goal",
+   "to": "goal_set",
+   "event": "root sets goal"
+  },
+  {
+   "from": "no_goal",
+   "to": "goal_set",
+   "event": "approved Epic"
+  },
+  {
+   "from": "goal_set",
+   "to": "injected",
+   "event": "prompt hook injects"
+  },
+  {
+   "from": "injected",
+   "to": "goal_set",
+   "event": "goal changes"
+  },
+  {
+   "from": "goal_set",
+   "to": "archived",
+   "event": "closed, cleared, replaced"
+  },
+  {
+   "from": "injected",
+   "to": "archived",
+   "event": "closed, cleared, replaced"
+  }
+ ]
+}

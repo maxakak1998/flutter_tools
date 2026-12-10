@@ -1,0 +1,15 @@
+id: D002
+title: "The hook blocks the author's own gaps and opens what it cannot judge"
+status: DECIDED
+date: "2026-12-09"
+decided_by: "owner (decision D11, PR spec 9.4)"
+global_ref: null
+context: "A Bash hook sees a command line, not the host; blocking what it cannot judge stops honest work, and a crash of the hook must never block."
+options:
+  - {id: A, summary: "Block every command the hook does not understand", pros: ["nothing slips through"], cons: ["blocks other repositories, unknown flags and every internal error"]}
+  - {id: B, summary: "Block an incomplete packet, S2 and S3; let the rest run, with one line for what it cannot judge", pros: ["each block names its fix", "no false stop"], cons: ["known holes; the CI gate of sub-project 6 is the hard gate"]}
+chosen: B
+consequences: ["Exit 2 only for the author's own gap; any other exit code lets the command run", "A bypass (KG_PR_GATE_SKIP) is recorded in packet.json and in activity.log", "The hook is silent in a project without a pr section"]
+evidence: ["scripts/pr-hook-test.ts", "scripts/pr-gate-test.ts"]
+supersedes: null
+superseded_by: null

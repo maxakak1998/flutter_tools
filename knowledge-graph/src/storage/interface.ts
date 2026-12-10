@@ -1,12 +1,15 @@
 import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters } from '../types.js';
 
 export interface IStorage {
+  /** Where the database lives; the sync base map sits beside it (<dbPath>.synced.json). */
+  readonly dbPath: string;
+
   // Lifecycle
   initialize(): Promise<void>;
   close(): Promise<void>;
 
   // Chunk CRUD
-  createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs'>>): Promise<string>;
+  createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links'>>): Promise<string>;
   getChunk(id: string): Promise<StoredChunk | null>;
   updateChunk(id: string, updates: Partial<StoredChunk>): Promise<void>;
   deleteChunk(id: string): Promise<void>;
@@ -25,6 +28,9 @@ export interface IStorage {
 
   // Sync
   findChunkBySyncId(syncId: string): Promise<StoredChunk | null>;
+
+  // Id lookup: ids of chunks whose id starts with `prefix` (exact id included), max `limit`.
+  findChunkIdsByPrefix(prefix: string, limit: number): Promise<string[]>;
 
   // Dashboard / Stats
   getAllEdges(): Promise<GraphEdge[]>;

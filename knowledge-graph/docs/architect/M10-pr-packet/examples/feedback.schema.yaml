@@ -1,0 +1,11 @@
+# The copy kg pr feedback keeps of a returned review file (spec 11.3), and the findings it prints.
+review_copy:
+  sha256: {type: "string", key: true, description: "one copy per distinct content, in validations/ of the packet"}
+  copied_at: {type: "string"}
+  diff_hash: {type: "string", description: "the diff hash at that moment; empty when the target ref is missing"}
+  packet_hash: {type: "string", description: "the packet hash at that moment"}
+  status: {type: "string", description: "pass, fail or needs_review, tightened as the local verdict is"}
+finding:
+  key: {type: "string", key: true, description: "f- plus 10 hex digits of the hash of kind, result and text"}
+  kind: {type: "string", description: "row, issue or missing"}
+  marked: {type: "boolean", description: "listed in packet.json feedback_marked after kg pr feedback --mark"}

@@ -1,0 +1,15 @@
+id: D002
+title: "A folder belongs to the nearest project below its repository root"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "The CLI checked only the start folder while the hooks walked up to the filesystem root, so the MCP server failed in a subfolder and the hooks borrowed another repository's KG."
+options:
+  - {id: A, summary: "Check the start folder only", pros: ["no walk"], cons: ["the MCP server fails in a subfolder", "hooks and CLI disagree"]}
+  - {id: B, summary: "Walk up to the nearest config and stop after the first .git, in discoverProject and in the hooks' kg_find_dir", pros: ["one rule for CLI, MCP server, hooks and kg init", "a repository never borrows another repository's KG"], cons: ["two implementations (TypeScript, shell) kept equal by a test"]}
+chosen: B
+consequences: ["An unparseable config ends the walk with no project", "kg init allows a project below its own .git without --force", "Hooks start the walk at CLAUDE_PROJECT_DIR"]
+evidence: ["scripts/project-root-test.ts"]
+supersedes: null
+superseded_by: null

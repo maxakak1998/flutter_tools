@@ -44,7 +44,7 @@ Each handler lives in `src/tools/` and receives injected dependencies (storage, 
 **Parameters**: `id`, `new_content` (max 5000 Zod hard limit), optional `new_metadata`, `reason`
 
 **Flow**:
-1. Fetch existing chunk — throw if not found
+1. Fetch existing chunk — throw if not found; throw if it is a bead (non-empty `issue_ref`; message names `issue_update`). A category-`issue` chunk with an empty ref is ordinary knowledge and evolves; its archive has an empty ref and is hidden from the issue tools by `listAllIssues`
 2. Create archive chunk:
    - ID: `archive-{uuid8}`
    - Summary: `[ARCHIVED v{N}] {original summary}`
@@ -79,7 +79,7 @@ Note: The `note` field is always returned unconditionally with the message "Cont
 4. Create relationship in KuzuDB
 5. Return `{ created: true, source_id, target_id, relation }`
 
-Note: Manual links created via `knowledge_link` do not set any edge properties (no `description`, no `auto_created`). Edge properties are only set by the auto-linker (`auto_created: 'true'` on RELATES_TO) and by `knowledge_evolve` (`reason` on SUPERSEDES).
+Note: Manual links created via `knowledge_link` do not set any edge properties (no `description`, no `auto_created`). Edge properties are only set by the auto-linker (`auto_created: 'true'` on RELATES_TO) and by `knowledge_evolve` (`reason` on SUPERSEDES). The `current_issue` anchor edge (`autoLinkToIssue`) and `issue_link` set `auto_created: 'false'`, so both sync and survive relink.
 
 **Result type**: `LinkResult` — `{ created, source_id, target_id, relation }`
 
@@ -95,7 +95,7 @@ Note: Manual links created via `knowledge_link` do not set any edge properties (
 1. Strip `min_confidence` from filters, pass remaining filters to `storage.listChunks()`
 2. Compute effective confidence with temporal decay for each chunk
 3. Apply `min_confidence` filter against effective (decayed) confidence
-4. Map results to summary view: id, summary, domain, category, importance, layer, source, version, updated_at, tags, confidence, effective_confidence, lifecycle, validation_count, access_count, last_validated_at
+4. Map results to summary view: id, sync_id, issue_ref, summary, domain, category, importance, layer, source, version, updated_at, tags, confidence, effective_confidence, lifecycle, validation_count, access_count, last_validated_at
 5. Return `{ chunks[], total }`
 
 ---
@@ -183,6 +183,46 @@ Note: The "cannot promote refuted" guard checks confidence (< 0.2), not lifecycl
 4. Return the `StoreResult` (`{ id, auto_links[], superseded_id?, ... }`)
 
 ---
+
+## goal_set (`goal.ts`)
+
+**Purpose**: Record the current session's anti-drift north star (see CLAUDE.md "Goal Subsystem").
+
+**Parameters**: `goal` (required), optional `done_criteria`, optional `non_goals`, optional `issue_ref` (the bead whose close ends the goal)
+
+**Flow**:
+1. `handleGoalSet()` calls `normalizeGoalInput()` (`goal-store.ts`) — trims and requires a non-empty goal (no hard length cap), trims `issue_ref`. Throws a `validation` error on an empty goal.
+2. Returns `{ ok: true, goal, note }` — a VALIDATE-AND-ECHO trigger only. It does NOT persist: an MCP tool handler cannot learn the Claude Code `session_id`, so the authoritative per-session write is done by the `kg goal bind` PostToolUse hook (`cli.ts` → `writeGoal()`), which keys the file by the CC `session_id` from stdin. The hook always writes origin `agent` ("set by agent, unverified") and refuses a subagent (`agent_id`) or teammate (`parent_id`): only the root session changes its goal. `writeGoal()` archives the previous goal as `replaced`.
+
+## goal_clear (`goal.ts`)
+
+**Parameters**: `reason` (required, non-empty).
+
+**Flow**: `handleGoalClear()` trims the reason (throws `validation` when empty) and returns `{ ok: true, reason, note }` — validate-and-echo like `goal_set`. The `kg goal bind` hook archives the goal to `state/goals/.archive/<root>-<time>.json` with `ended_at` and `end_reason` (`archiveGoal()`); a subagent's or teammate's call gets "Goal not changed: ..." as `additionalContext`. The daemon route (`case 'goal_clear'`) and the `anchor_cleared` / `next_step` fields of `issue_close` and `anchored_issue` of `life_store` live in `daemon.ts`. Injection (session start + periodic per-prompt ledger / pre-edit / post-compact) is done by `kg context`, `kg goal pre-edit`, and `kg prime` reading `<kgDir>/state/goals/<session_id>.json`.
+
+---
+
+## issue_steps_sync (`issue-steps.ts`, daemon method only)
+
+`handleIssueStepsSync(storage, {epic_ref, packet_id, steps})` (decision 6c0e065f): `checkStepRequest` refuses a bad Epic ref, packet id, step id or a duplicate (`Cannot sync step beads: ...`); an unknown Epic is `Issue not found`, a step ref as Epic is refused. `planStepSync` (pure, `step-ref.ts`) decides: a step is created only while the Epic's approval is valid; existing steps are still ticked (closed), reopened and dropped (closed + tag `pr-step-dropped`); phase n is blocked_by every step of the highest phase below it; a closed Epic is not synced. The Epic's `blocked_by` names its steps without raising its `version`. A created step is an issue chunk tagged `pr-step`, ref `<epic>/<packet>/<T-id>`, source `todo:<packet>`, with a placeholder embedding (`placeholderEmbedding`): no embedder call, no dedup, no backward scan, no auto-link. The result lists `created`, `updated`, `skipped` and `changed_ids`; the daemon route queues their exports. `/rpc` only (`kg pr todo sync`), never an MCP tool.
+
+`handleIssueClose` also closes the Epic's open steps (`closed_steps`, plus internal `closed_step_ids` the daemon uses for the export queue and strips from the answer); `handleIssueList` / `handleIssueReady` take `include_steps`; `handleIssueShow` returns `steps`; `handleIssueStale` and `beadHintsFromHits` skip steps.
+
+---
+
+## issue_approve (`issue.ts`, daemon method only)
+
+`handleIssueApprove(storage, {issue_ref, by, expected_version?})`: finds the bead (`not found` otherwise), refuses a stale `expected_version` (`Version conflict`) and an empty `by` (`issue_approve requires by`), then writes `issue_approval` = JSON `{by, at, content_sha256}` where the hash is the SHA-256 of the current content. It does not raise `version`. The daemon route (`case 'issue_approve'`) queues the chunk export so the approval syncs. It is reachable over `/rpc` only (`kg pr approve`), never as an MCP tool. `approvalView(chunk)` (used by `toIssueSummary`, so by `issue_show` and `issue_list`) returns the approval plus `valid`, true only while the stored hash equals the hash of the current content: any edit of the description voids it with no call that clears it.
+
+## issue_relate (`issue.ts`)
+
+`handleIssueRelate(storage, {issue_ref, other_ref, relation, note?, by})`: validates `relation` (`fixes fixed_by related rejected`), a non-empty `by`, no `|` in refs or `by`, two different beads that both exist (`Issue not found`), and a note for `rejected` (`a rejected link requires a note`). The element is stored on the bead whose ref sorts first (`storingRef`), with the relation flipped when stored on the other side, replacing any element for the same other ref. A proposal (`by` starts with `agent:`) over a person's element is refused (`Cannot record a proposal over a person's link`). The update raises `version` and does not re-embed; the daemon route queues the storing bead's chunk export.
+
+## issue_related base (`issue.ts`)
+
+`handleIssueRelatedBase(storage, embedder, {issue_ref?, with_meaning?, meaning_floor})`: every bead as a `BeadBrief` (with its `bead_links`), and for a subject bead the meaning kind (`beadHintsFromHits`: vector hits that are beads, at or above the floor, never itself, one per ref, top 5). If the embedder fails the meaning list is empty and `missing` holds `meaning: Ollama not reachable`. The daemon route adds the session's `current_issue`. Git is not read here.
+
+`handleIssueCreate` also takes `meaningFloor` and returns `related_beads` from the backward scan (`scanBackwardCandidates`), plus a `next_step` sentence; no edge is created to those beads.
 
 ## Session-State Handlers (`state-*.ts`)
 

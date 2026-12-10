@@ -2,3 +2,18 @@ node_modules/
 dist/
 data/
 *.tsbuildinfo
+
+# arch-kit outputs (docs/architect)
+docs/architect/_site/
+**/.drafts/
+
+# knowledge-graph project: per-machine runtime (kg init skips this when .git is in a parent folder)
+.knowledge-graph/data/
+.knowledge-graph/cache/
+.knowledge-graph/logs/
+.knowledge-graph/state/
+.knowledge-graph/daemon.*
+.knowledge-graph/sync/.conflicts.json
+.knowledge-graph/sync/manifest.json
+.knowledge-graph/activity.log*
+.knowledge-graph/audit.log
