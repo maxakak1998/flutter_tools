@@ -34,7 +34,16 @@ Date: 2026-12-11. Status: design, awaiting owner review. Bead: knowle-2zko3cv. O
  PHASE 3  agent alone            code -> tests -> EVIDENCE.md
  PHASE 4  agent alone, when      VALIDATION.md
           settings require it
+    |
+    v
+ PHASE 5  human + agent          verify EVIDENCE.md: test together, re-test what the
+                                 person doubts; each check the person makes is
+                                 recorded with `kg pr evidence manual --row <ids>`
 ```
+
+- The person is accountable for the whole project; the KG is the tool that supports them. The system stays lean
+  (no step that does not make the result more trustworthy) and trustworthy (every claim in the four files points
+  to a source, a run or a person's check).
 
 - Who agrees does not matter; what matters is that a person reviewed the epic and the output with the agent. The
   agreement is recorded by `kg pr approve` run by that person; the only guard kept is that the command refuses to
