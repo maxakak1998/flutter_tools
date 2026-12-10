@@ -31,6 +31,9 @@ Everything below needs a person, a real `claude` session, or a write the agents 
 
 ## C. Live-session checks (real `claude`, ~30 min total)
 
+DONE 2026-12-10 by the agent at the owner's request, all items PASS: `2026-12-10-live-checks.md` (proof per
+item, the edge-count difference explained, 7 findings to fix).
+
 1. W1, 9 items: `docs/superpowers/plans/2026-12-09-workflow-tools-w1.md`, section "The
    coordinator's manual check after a deploy".
 2. W3: `kg pr approve` from your own terminal makes the next prime show the Epic goal with
