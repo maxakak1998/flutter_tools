@@ -1,0 +1,157 @@
+# KG work loop: every task ends in the packet, problems are written back first
+
+Date: 2026-12-11. Status: design, awaiting owner review. Bead: knowle-2zko3cv. Owner rulings: decision 98d5ee0a.
+
+## 1. Requirement (owner, 2026-12-10 and 11)
+
+1. **The output of every task is the packet**: the epic (`EPIC.md`), the output contract (`OUTPUT.md`), the
+   task file (`TODO.md`) and the proof file (`EVIDENCE.md`). The validation file (`VALIDATION.md`) stays
+   optional. Everything inside the KG (beads, links, decisions, goal, anchor, step beads) exists to produce
+   these files.
+2. **Mandatory, no off switch.** A project that uses the KG cannot turn the flow off.
+3. **The files are the source of truth while working.** Whenever a problem appears the agent stops, writes it
+   back into the right file, and resumes from the files. A restart re-reads all four files, keeps the done
+   steps whose evidence is still valid and redoes only what the change affects (owner chose option a; not a full
+   redo).
+4. **One general skill**, not one skill per use case: invariants, reusable step blocks, if-then rules and a few
+   common worked examples, so an agent infers which blocks fit a case nobody wrote down.
+5. **A new task arriving mid-goal is classified** before anything else, and one goal equals one packet.
+
+## 2. What exists (built in PR-flow sub-projects 1-6 and W1-W4)
+
+| Piece | Where |
+|---|---|
+| Packet files from templates, `kg pr new`, step beads projected from `TODO.md` | `src/pr/`, `assets/pr/templates/` |
+| Epic approval by a person at a terminal, bound to a content hash (an edit voids it) | `kg pr approve`, `issue_approval` |
+| Goal written from the approved epic (origin `epic`) | `src/pr/epic-goal.ts` |
+| Lint rules (K2, P, I, C, B, G, X, E, T6), stale evidence when the diff changes (E1) | `src/pr/lint.ts` |
+| Gate before a change is opened or pushed; hand-over gate for CI (`--packet-dir`) | `src/pr/gate.ts`, `kg-pr-gate.sh`, `docs/pr-ci-gate.md` |
+| Review findings into learnings | `kg pr feedback` |
+| The generator skill (order of the packet steps) | `skills/kg-pr-flow/SKILL.md` |
+
+## 3. Gaps and fixes
+
+### W5.1 Mandatory flow
+
+Today the flow is off unless `.knowledge-graph/settings.json` has a `pr` section (`kg pr setup`); the gate hook
+is silent without it, and neither the KG repository nor upcoz has it. Change:
+
+- `kg init` (new project and catch-up) writes the `pr` section and installs `kg-pr-flow` with the other
+  artifacts. `kg pr setup` stays as the repair command.
+- `kg pr remove` is deleted. A `pr` section that is missing or carries `enabled: false` is not "off": the gate
+  hook blocks the open/push command with "PR flow missing: run kg init", and `kg doctor` reports an error.
+- `kg prime` prints the packet state at every session start (`kg pr status` one-liner): the active packet, or
+  "no packet: open one before writing code".
+- CI: each project runs `kg pr gate --packet-dir` (already built), so a person who edits without the hooks is
+  still checked. For upcoz this is one CI job in the client-facing repository's pipeline, added by an MR (the KG
+  never calls the host, D12).
+- Allowed exceptions, both already built and both still producing a packet: hotfix mode (no epic approval,
+  claims instead of acceptance criteria) and a draft change (the gate lets a draft through; ready needs the full
+  packet).
+
+### W5.2 Write-back on every problem
+
+Today nothing forces the write-back. Change:
+
+- Each packet file gets a closing `Revisions` section: one dated line per change of meaning (what changed and
+  why, with the evidence id or finding key that caused it). Templates and roles gain the section; the skill says
+  when to add a line.
+- New lint rules:
+  - **W1**: a failed run in the evidence ledger newer than the task file's last change, and not referenced by a
+    task line, is a violation ("explain the failure in TODO.md or re-run").
+  - **W2**: a finding marked by `kg pr feedback` must be referenced by a task, an edge case or a required proof.
+  - **W3**: when the epic was re-approved, `EPIC.md` `Revisions` has a line dated after the previous approval.
+- Restart rule (option a) is computed, not remembered: `kg pr status --resume` lists the tasks whose evidence is
+  stale (E1) or whose served items changed since they were ticked, and only those are unticked.
+
+### W5.3 New task mid-goal
+
+The general skill starts every incoming request with a classification; the KG supports each outcome:
+
+| Class | Packet change | Goal |
+|---|---|---|
+| 1. Same scope, same acceptance | a new task line in `TODO.md` | unchanged |
+| 2. Same goal, scope or acceptance changes | edit the epic; approval voids; the person approves again | rewritten from the epic |
+| 3. Independent, not urgent | its own bead and packet, epic waiting for approval | unchanged; the new bead is queued (`issue_ready`) |
+| 4. Independent, urgent | its own bead and packet (hotfix mode when it is a production fix) | switched to the new epic; the current packet is paused |
+
+New command: `kg pr switch <packet id>` makes another packet the active one and rewrites the root's goal from its
+approved epic (the W3 code path), archiving the previous goal with the reason `paused for <ref>`. One goal is
+always one packet.
+
+### W5.4 One general skill
+
+`kg-pr-flow` is rewritten (same name, so no second skill competes with it) into:
+
+1. **Invariants**: the four files are the output and the source of truth; no code before the epic is approved
+   (hotfix excepted); every problem is written back before the next step; one goal is one packet.
+2. **Step blocks** (each names its KG calls): Understand the input; Locate (module card, `knowledge_query`, code
+   search); Classify (section W5.3); Plan (epic, output contract, task file); Do one task; Prove (evidence);
+   Write back; Hand over (gate, export); Learn (`life_store`, `knowledge_validate`).
+3. **If-then rules**, general: two hypotheses failed, ask the person; a file outside the bead's modules, widen
+   with a reason; stale evidence, re-run; the epic changed, wait for approval; a tool or hook blocks, load
+   `kg-troubleshooting` and never bypass; a new request, classify first.
+4. **Worked examples** (a few lines each, the order of blocks only): a client complaint screenshot, a bug to
+   track on the team's tracker, a production hotfix, a feature from a design link, a refactor. The two early
+   drafts (`bug-from-screenshot`, `track-bug` in upcoz `wt/workflow-skills`) become examples here; the worktree
+   is deleted.
+
+### W5.5 Steps drive the work (owner, 2026-12-11)
+
+Each task line of `TODO.md` is a step bead; a done task must close its bead, because the beads after it are
+blocked by it. The agent must always know which step bead it works on, which task that is, and which items of the
+output contract the task serves.
+
+Already built: `kg pr todo sync` creates one step bead per task (`<epic>/<packet>/<T-id>`); ticking the task
+closes it, unticking reopens it; phase n is `blocked_by` the highest open phase below it; the epic is
+`blocked_by` its open steps, so it cannot close early; every task names the items it serves (requirements, edge
+cases, required proofs).
+
+Change:
+
+- **Anchor on the step, not only the epic.** The agent anchors (`state_set_context {current_issue: <step ref>}`)
+  on the step it starts; per actor since F3, so parallel subagents each hold their own step. A capture written
+  while anchored on a step links to the step and, through it, to the epic.
+- **A blocked step cannot be started.** Anchoring on a step whose `blocked_by` still holds an open step is
+  refused with the blocker's ref and text ("T-2.1 is blocked by T-1.3 (open): finish it or untick it first").
+- **The step is visible at every edit and start.** `kg prime` and the pre-edit hook print one line: step ref,
+  task text, the items it serves, and its open blockers or "ready".
+- **Done means ticked, and ticked means proven.** The only way to close a step is ticking its task (the agent
+  never calls `issue_close` on a step). New lint rule **W4**: a ticked task that serves a required proof needs a
+  passing evidence run for that proof that is not stale.
+- **Task-level order when phases are not enough**: a task line may end with `(after T-1.2)`; the step gets that
+  task's bead in `blocked_by`.
+
+## 4. Applying it to the work in flight
+
+- knowle-d90xs2t (concurrency): open its packet now. F1-F4 are done and committed; the epic records F1-F7 with
+  the owner's rulings, `TODO.md` ticks F1-F4 with their commits, `EVIDENCE.md` holds the suite runs. The owner
+  approves the epic; F6, F7, F5 continue inside the packet.
+- knowle-nwzd3t9 (module awareness) and knowle-2zko3cv (this work loop): each gets its own packet; their specs are
+  the input of the epics.
+- Order: W5.1 and W5.4 first (they make the rest enforceable), then W5.5, then W5.2, then W5.3.
+
+## 5. Verification
+
+- Steps: anchoring on a blocked step is refused with the blocker's ref; ticking the blocker and syncing lets it
+  through; prime and pre-edit print the step line; W4 fails a ticked task whose proof run is missing or stale;
+  `(after T-1.2)` puts that step in `blocked_by`.
+
+- `kg init` on a fresh project writes the `pr` section; deleting it makes the gate block a push and `kg doctor`
+  fail; `kg pr remove` no longer exists.
+- Lint tests for W1, W2, W3 (one mutation each, the existing pr-lint-test pattern).
+- `kg pr switch` test: goal rewritten from the target epic, previous goal archived with its reason.
+- `kg pr status --resume` test: only tasks with stale evidence or changed items are listed.
+- The skill: protocol-test checks its sections and that every command it names exists.
+
+## 6. Not in scope
+
+A per-use-case skill library; KG calls to a git host or CI (D12); a generic engine (D17); making the validation
+file mandatory (owner: optional).
+
+## 7. Open questions for the owner
+
+1. **Hotfix mode** skips epic approval (claims instead). Keep it as the one exception? Recommended: yes; urgent
+   fixes cannot wait for an approval, and the packet still exists.
+2. **Who may approve**: only you, or anyone with a terminal in the project? Recommended: anyone with a
+   terminal, as built; approval records the name.
