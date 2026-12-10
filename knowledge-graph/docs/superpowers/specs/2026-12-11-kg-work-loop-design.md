@@ -164,6 +164,27 @@ Change:
 - **Task-level order when phases are not enough**: a task line may end with `(after T-1.2)`; the step gets that
   task's bead in `blocked_by`.
 
+### W5.6 History and links of the four files (owner, 2026-12-11)
+
+Today: the working files live in `.knowledge-graph/state/pr/<id>/`, which is gitignored, so only the epic has a
+history (it is the bead's text, synced in `sync/chunks/` with a version counter and the approval hash); the other
+three files keep only their last version, and they reach git only when `pr.handover.dir` is set and the export is
+committed (default: unset).
+
+Change: the packet folder is tracked. `pr.handover.dir` gets a default (`.knowledge-graph/packets`) that cannot be
+unset, and every `kg pr` command that changes a file writes it there, so each commit with `Refs: <epic>` carries
+the packet as it stood. `git log -p -- <packet folder>` is the history of the four files;
+`kg pr history <ref>` prints it per file (date, commit, which ids changed).
+
+What each file links to (all already stored, now shown in one place by `kg pr links <ref>` or `issue_show`):
+
+| File | Links to |
+|---|---|
+| EPIC.md | its bead; the chunks, decisions, attachments and plans linked to the bead; the ticket or request it came from (`source`); `sources.json` entries per item |
+| OUTPUT.md | the epic items each requirement serves; module contracts it rests on (`arch` sources); KG rules and learnings behind edge cases |
+| TODO.md | one step bead per task, ordered, under the epic bead; the OUTPUT items each task serves; the commits whose `Refs:` name the epic (and the files they touched) |
+| EVIDENCE.md | the runs (command, output tail, diff hash) per required proof; the person's checks (`evidence manual`); review findings and the learnings stored from them |
+
 ## 4. Applying it to the work in flight
 
 - knowle-d90xs2t (concurrency): open its packet now. F1-F4 are done and committed; the epic records F1-F7 with
