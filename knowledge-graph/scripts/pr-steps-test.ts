@@ -56,9 +56,8 @@ async function partA(): Promise<void> {
     assert(c.status === 2 && existsSync(g.dir) && c.out.includes('still open'), 'abandon refuses while a step is open and no daemon can close it', c.out + c.errOut);
     unlinkSync(join(g.kgDir, 'sync', 'chunks', 'step-t11.json'));
   } finally { g.cleanup(); }
-  const h = await makeGoodPacket({ prefix: 'kg-steps-h-', mode: 'hotfix' });
+  const h = await makeGoodPacket({ prefix: 'kg-steps-h-' });
   try {
-    assert((desiredSteps(await opened(h)).why).includes('hotfix'), 'a hotfix packet has no step beads');
     const c = h.kg(['pr', 'abandon', '--reason', 'not needed']);
     const moved = join(h.kgDir, 'state', 'pr-abandoned');
     assert(c.status === 0 && !existsSync(h.dir) && readdirSync(moved).length === 1, 'abandon with no open step moves the packet folder', c.out + c.errOut);

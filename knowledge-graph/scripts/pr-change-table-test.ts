@@ -5,6 +5,7 @@ import { join } from 'path';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { makeGoodPacket, withRefs, fixFill, FIX_PHASES, writeBead, FIX_TITLE, epicDescription, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runLint } from '../src/pr/lint.js';
+import { runGate } from '../src/pr/gate.js';
 import { renderDocument } from '../src/pr/render.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
 
@@ -81,23 +82,31 @@ for (const [name, editSet, changesRoles] of ROWS) {
   try { assert((await lint(g)).exitCode === 0, '6.8 "require validation": no template change, packet still clean in sub-project 2'); } finally { g.cleanup(); }
 }
 
-// gate.modes: TODO added to hotfix -> P1 for TODO, no K2; Epic heading rename -> nothing for a hotfix packet
+// a committed project set.json at v1 with a hotfix mode and a claim prefix keeps the gate on [M1]
 {
-  const h = await makeGoodPacket({ mode: 'hotfix', editTemplates: () => {} });
+  const h = await makeGoodPacket({ editTemplates: d => {
+    const sj = js(d, 'set.json'); sj.version = 1; sj.modes.hotfix = ['EVIDENCE']; wj(d, 'set.json', sj);
+    const ev = js(d, 'EVIDENCE.roles.json'); ev.sections[1].table.claim_id_prefix = 'H'; wj(d, 'EVIDENCE.roles.json', ev);
+  } });
+  try {
+    const r = await runGate({ root: h.root, sessionId: '', userFile: join(h.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+    assert(r.exitCode === 0 && r.violations.length === 0, 'a committed v1 set.json with a hotfix mode: the gate is on and passes', r.lines.join('; '));
+    const tc = h.kg(['pr', 'templates', 'check']);
+    assert(tc.status === 0 && tc.errOut.includes('pr.gate.modes hotfix ignored'), 'and the info line says the mode is ignored', tc.out + tc.errOut);
+  } finally { h.cleanup(); }
+}
+
+// gate.modes naming a hotfix mode: ignored with one info line, the packet is still gated and clean [M1]
+{
+  const h = await makeGoodPacket({ editTemplates: () => {} });
   try {
     const s = JSON.parse(readFileSync(join(h.kgDir, 'settings.json'), 'utf-8'));
     s.pr.gate = { ...(s.pr.gate ?? {}), modes: { full: ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE'], hotfix: ['TODO', 'EVIDENCE'] } };
     writeFileSync(join(h.kgDir, 'settings.json'), JSON.stringify(s, null, 2));
     const r = await lint(h);
-    assert(r.violations.map(v => v.rule).join() === 'P1' && r.violations[0].file === 'TODO.md', 'gate.modes adds TODO to hotfix: P1 for TODO.md, no K2', r.lines.join('; '));
-    gitc(h.root, 'checkout', '--', '.knowledge-graph/settings.json');
-    const dir = join(h.root, '.knowledge-graph', 'pr-templates');
-    wr(dir, 'EPIC.md', rd(dir, 'EPIC.md').replace('# Out of scope', '# Non-goals'));
-    const er = js(dir, 'EPIC.roles.json'); er.sections[6].heading = '# Non-goals'; wj(dir, 'EPIC.roles.json', er);
-    commitAll(h.root, withRefs('rename an Epic heading', h.beadRef));
-    await h.capture(['H-1'], ['make', 'gate']); await h.resync();
-    const r2 = await lint(h);
-    assert(r2.exitCode === 0, 'an Epic heading rename gives nothing for a hotfix packet', r2.lines.join('; '));
+    assert(r.exitCode === 0 && r.violations.length === 0, 'a hotfix mode in gate.modes is not a template failure: still gated, still clean', r.lines.join('; '));
+    const tc = h.kg(['pr', 'templates', 'check']);
+    assert(tc.status === 0 && tc.errOut.includes('info: pr.gate.modes hotfix ignored: every packet needs every file (decision 311b346c)'), 'and kg pr templates check says in one info line that it is ignored', tc.out + tc.errOut);
   } finally { h.cleanup(); }
 }
 

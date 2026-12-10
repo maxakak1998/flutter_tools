@@ -11,7 +11,7 @@ import { canonicalJson, git, sha256Hex } from './diff-hash.js';
 export interface ListDecl { marker: 'bullet' | 'checkbox'; id_prefix: string; serves?: string[]; id_scope?: 'phase' }
 export interface PartDecl { role: string; line_prefix?: string; required?: boolean; list?: ListDecl }
 export interface ColumnDecl { role: string; header: string }
-export interface TableDecl { columns: ColumnDecl[]; status_words: Record<string, string>; rows_for?: string[]; claim_id_prefix?: string }
+export interface TableDecl { columns: ColumnDecl[]; status_words: Record<string, string>; rows_for?: string[] }
 export interface RoleSection {
   role: string; key?: string; heading: string; required: boolean;
   list?: ListDecl; repeat?: boolean; min?: number; parts?: PartDecl[]; table?: TableDecl; none_text?: string;
@@ -29,7 +29,7 @@ export interface RolesFile {
 }
 export interface SetJson {
   name: string; version: number; files: string[]; step_prompts: Record<string, string>;
-  validation_file: string; modes: Record<string, string[]>; bead: string;
+  validation_file: string; modes?: Record<string, string[]>; bead: string;
 }
 export interface TemplateSet {
   dir: string; source: 'project' | 'shipped'; set: SetJson;
@@ -60,7 +60,7 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
   let raw: unknown;
   try { raw = JSON.parse(readFileSync(join(dir, SET_FILE), 'utf-8')); } catch (e) { t1(SET_FILE, `does not parse: ${(e as Error).message}`); return { set: null, problems }; }
   if (!isObj(raw)) { t1(SET_FILE, 'is not a JSON object'); return { set: null, problems }; }
-  for (const k of ['name', 'version', 'files', 'step_prompts', 'validation_file', 'modes', 'bead']) {
+  for (const k of ['name', 'version', 'files', 'step_prompts', 'validation_file', 'bead']) {
     if (!(k in raw)) t1(SET_FILE, `key ${k} is missing`);
   }
   if (problems.length) return { set: null, problems };
@@ -250,7 +250,6 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
     }
   }
   const files = new Set(set.set.files);
-  for (const [mode, list] of Object.entries(set.set.modes)) for (const f of list) if (!files.has(f)) push('T4', 'set.json', `mode "${mode}" names ${f}, which is not a file of the set`);
   if (!files.has(set.set.bead)) push('T4', 'set.json', `bead names ${set.set.bead}, which is not a file of the set`);
 
   // T7 (spec 6.6; sub-project 4, where a step prompt is first read)
@@ -263,14 +262,11 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
   }
 
   const evidenceFile = declaredRoles.get('evidence_table');
-  const t8 = (source: string, m: Record<string, string[]>) => {
-    for (const [mode, list] of Object.entries(m)) {
-      if (evidenceFile && !list.includes(evidenceFile)) push('T8', source, `mode "${mode}" has no evidence file`);
-      if (source !== 'set.json') for (const f of list) if (!files.has(f)) push('T4', source, `mode "${mode}" names ${f}, which is not a file of the set`);
-    }
-  };
-  t8('set.json', set.set.modes);
-  if (modes !== set.set.modes) t8('settings pr.gate.modes', modes);
+  // Only `full` exists (decision 311b346c); extra modes are ignored with an info line, never a problem [M1].
+  for (const [mode, list] of Object.entries(modes)) {
+    if (evidenceFile && !list.includes(evidenceFile)) push('T8', 'set.json', `mode "${mode}" has no evidence file`);
+    for (const f of list) if (!files.has(f)) push('T4', 'set.json', `mode "${mode}" names ${f}, which is not a file of the set`);
+  }
   return { problems, info: [] };
 }
 
@@ -315,6 +311,7 @@ function finish(dir: string, source: 'project' | 'shipped', modesSetting: unknow
   const loaded = loadTemplateSet(dir, source);
   if (!loaded.set) return { set: null, dir, source, k1: loaded.problems.map(p => `K1 template: ${formatProblem(p)}`), problems: loaded.problems, info: [] };
   const checked = check(loaded.set, effectiveModes(loaded.set, modesSetting));
+  checked.info.push(...ignoredModesInfo(loaded.set, modesSetting));
   const usable = checked.problems.length === 0;
   return {
     set: usable ? loaded.set : null, dir, source,
@@ -323,10 +320,22 @@ function finish(dir: string, source: 'project' | 'shipped', modesSetting: unknow
   };
 }
 
-/** The locked gate.modes setting when the shared file sets it, else set.json `modes` (spec 5.0). */
-export function effectiveModes(set: TemplateSet, modesSetting: unknown): Record<string, string[]> {
-  if (isObj(modesSetting)) return modesSetting as Record<string, string[]>;
-  return set.set.modes;
+/** Every packet needs every file of the set: one mode, `full` (decision 311b346c). */
+export function effectiveModes(set: TemplateSet, _modesSetting?: unknown): Record<string, string[]> {
+  return { full: [...set.set.files] };
+}
+
+/** One info line per mode named in set.json or pr.gate.modes other than `full`, or a `full` list that differs from the set's files. */
+export function ignoredModesInfo(set: TemplateSet, modesSetting: unknown): string[] {
+  const lines: string[] = [];
+  const same = (l: unknown) => Array.isArray(l) && l.length === set.set.files.length && set.set.files.every(f => l.includes(f));
+  for (const m of [set.set.modes, isObj(modesSetting) ? modesSetting : {}]) {
+    for (const [mode, list] of Object.entries(m ?? {})) {
+      if (mode === 'full' && same(list)) continue;
+      lines.push(`info: pr.gate.modes ${mode} ignored: every packet needs every file (decision 311b346c)`);
+    }
+  }
+  return [...new Set(lines)];
 }
 
 /** Spec 6.7: sha256 of the canonical JSON of the roles of `files`, in that order. */

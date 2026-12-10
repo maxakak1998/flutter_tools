@@ -1,13 +1,12 @@
 /**
  * The `pr` section (spec 5, 5.0): built-in defaults and the policy of every key.
- * `gate.modes` has no default here: its default is the template set's set.json `modes`.
+ * `gate.modes` has no default here and no effect: every packet has every file (decision 311b346c).
  * `gate.require_bead_ref` is rule B5 of the links design (6.1): default true, locked.
  */
 
 export const PR_DEFAULTS = {
   version: 1,
   target_branch: 'main',
-  hotfix: { branch_patterns: ['hotfix/*'], target_patterns: [] as string[] },
   steps: { validate: { runner: 'claude' } },
   validator: { timeout_seconds: 1500, max_diff_bytes: 400000 },
   gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: true },
@@ -20,7 +19,7 @@ export const PR_DEFAULTS = {
 
 /** Only the shared file (or the default) decides these; any other layer is ignored with F2. */
 export const LOCKED_KEYS = [
-  'pr.gate.modes', 'pr.target_branch', 'pr.remote', 'pr.hotfix.branch_patterns', 'pr.hotfix.target_patterns',
+  'pr.gate.modes', 'pr.target_branch', 'pr.remote',
   'pr.gate.accepted_status', 'pr.gate.require_bead_ref', 'pr.grounding.min_confidence', 'pr.grounding.architect_docs',
   'pr.handover.dir',
 ];

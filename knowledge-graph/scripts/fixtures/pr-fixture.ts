@@ -104,7 +104,7 @@ import { createPacket, packetsDir, writePacket, readPacket, openPacket, type Rel
 import { readBead } from '../../src/pr/bead.js';
 import { effectiveModes, type RoleSection } from '../../src/pr/templates.js';
 import { renderDocument, type FillValue, type ItemSpec } from '../../src/pr/render.js';
-import { captureRun, syncEvidence, addClaim } from '../../src/pr/evidence.js';
+import { captureRun, syncEvidence } from '../../src/pr/evidence.js';
 
 const it = (id: string, text: string, refs: string[] = [], checked?: boolean): ItemSpec => ({ id, text, refs, checked });
 /** A commit message that names the bead in a `Refs:` trailer (links 6.1, rule B5). */
@@ -114,7 +114,6 @@ export function withRefs(subject: string, ref: string): string {
 
 export const FIX_TITLE = 'Bulk invoice export';
 export const BEAD_REF = 'upcozm-fix0001';
-export const HOTFIX_REF = 'upcozm-hot0001';
 export function fixItems(): Record<string, ItemSpec[]> {
   return {
     business_rules: [it('BR-1', 'Only accessible invoices can be exported.'), it('BR-2', 'Maximum 500 invoices per export.'), it('BR-3', 'Audit trail must be preserved.')],
@@ -157,27 +156,23 @@ export function epicDescription(set: TemplateSet): string {
 
 export interface GoodPacket extends PrProjectFixture { dir: string; id: string; branch: string; target: string; beadRef: string; resync(): Promise<void>; capture(rows: string[], argv: string[], allowDirty?: boolean): Promise<void> }
 
-export interface GoodOptions extends ProjectOptions { mode?: 'full' | 'hotfix'; scope?: string[]; related?: RelatedEntry[]; emptyDiff?: boolean }
+export interface GoodOptions extends ProjectOptions { scope?: string[]; related?: RelatedEntry[]; emptyDiff?: boolean }
 
 export async function makeGoodPacket(opts: GoodOptions = {}): Promise<GoodPacket> {
-  const mode = opts.mode ?? 'full';
-  const shared = mode === 'hotfix' ? { hotfix: { branch_patterns: ['hotfix/*'], target_patterns: ['origin/env/*'] }, ...(opts.shared ?? {}) } : opts.shared;
-  const fx = makePrProject({ ...opts, shared });
-  const target = mode === 'hotfix' ? 'env/prod' : 'main';
-  const branch = mode === 'hotfix' ? 'hotfix/login' : 'feat/bulk-export';
-  if (mode === 'hotfix') { gitc(fx.root, 'branch', target); gitc(fx.root, 'push', '-q', 'origin', target); gitc(fx.root, 'checkout', '-q', '-b', branch, target); }
-  else gitc(fx.root, 'checkout', '-q', '-b', branch);
-  const beadRef = mode === 'hotfix' ? HOTFIX_REF : BEAD_REF;
+  const fx = makePrProject(opts);
+  const target = 'main';
+  const branch = 'feat/bulk-export';
+  gitc(fx.root, 'checkout', '-q', '-b', branch);
+  const beadRef = BEAD_REF;
   if (!opts.emptyDiff) { writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void exportInvoices() { /* max 500 */ }\n'); commitAll(fx.root, withRefs('feature', beadRef)); }
   const set = fx.set();
-  if (mode === 'hotfix') writeBead(fx.kgDir, beadRef, 'Login crash', 'Login crashed on an expired token.');
-  else writeBead(fx.kgDir, beadRef, FIX_TITLE, epicDescription(set), 1, 'Kiet');
+  writeBead(fx.kgDir, beadRef, FIX_TITLE, epicDescription(set), 1, 'Kiet');
   const project = fx.project();
   const bead = (await readBead(project, beadRef, '')).bead;
   if (!bead) throw new Error('fixture bead not readable');
-  const modeFiles = effectiveModes(set, getSetting(fx.settings(), 'pr.gate.modes'))[mode];
-  const id = mode === 'hotfix' ? 'login' : 'bulk-export';
-  const { dir } = createPacket(fx.kgDir, { id, mode, branch, target, bead, scope: opts.scope ?? [], set, modeFiles, architectDocs: ['docs/architect'] });
+  const modeFiles = effectiveModes(set, getSetting(fx.settings(), 'pr.gate.modes')).full;
+  const id = 'bulk-export';
+  const { dir } = createPacket(fx.kgDir, { id, mode: 'full', branch, target, bead, scope: opts.scope ?? [], set, modeFiles, architectDocs: ['docs/architect'] });
   const evName = Object.keys(set.roles).find(n => (set.roles[n].sections ?? []).some(s => s.table)) as string;
   for (const name of modeFiles) {
     if (name === set.set.bead || name === evName) continue;
@@ -186,16 +181,13 @@ export async function makeGoodPacket(opts: GoodOptions = {}): Promise<GoodPacket
   const packet = readPacket(dir);
   packet.related = opts.related ?? [];
   writePacket(dir, packet);
-  if (mode === 'full') {
+  {
     writeFileSync(join(dir, 'sources.json'), JSON.stringify({
       'BR-2': [{ kind: 'kg', id: '3f2a9c1b', category: 'rule', lifecycle: 'promoted', confidence: 0.82, summary: 'Bulk operations are capped at 500 items' }],
       'AC-1': [{ kind: 'ticket', url: 'https://tracker.example/FT-1149' }],
       'E-2': [{ kind: 'arch', path: 'docs/architect/M01-export/contract.yaml', anchor: 'lifecycle.transitions' }],
       'BR-1': [{ kind: 'human', by: 'Kiet', at: '2026-12-09T03:10:00Z' }],
     }, null, 2));
-  } else {
-    const claimPrefix = (set.roles[evName].sections ?? []).find(s => s.table)?.table?.claim_id_prefix ?? 'H';
-    addClaim(dir, readPacket(dir), 'Login no longer crashes on an expired token', claimPrefix);
   }
   const remote = String(getSetting(fx.settings(), 'pr.remote'));
   const capture = async (rows: string[], argv: string[], allowDirty = false) => {
@@ -205,10 +197,8 @@ export async function makeGoodPacket(opts: GoodOptions = {}): Promise<GoodPacket
     const o = await openPacket({ root: fx.root, packetId: id, sessionId: '', userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: {}, parse: true });
     await syncEvidence(o, '');
   };
-  if (mode === 'full') {
-    await capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']);
-    await capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']);
-  } else await capture(['H-1'], ['make', 'gate']);
+  await capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']);
+  await capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']);
   await resync();
   return { ...fx, dir, id, branch, target, beadRef, resync, capture };
 }
@@ -224,7 +214,7 @@ export async function writeCurrentVerdict(g: GoodPacket, extra: Record<string, u
   writeFileSync(join(g.dir, `${o.set.set.validation_file}.md`), 'validation text written by the fixture\n');
   writeFileSync(join(g.dir, 'verdict.json'), JSON.stringify({
     schema: 'kg-pr-verdict/1', status: 'pass', model_status: 'pass', mode: o.packet.mode,
-    diff_hash: diffHash(g.root, remote, g.target).hash, packet_hash: packetHash(o, o.packet.mode === 'full' ? bead?.contentSha256 ?? null : null),
+    diff_hash: diffHash(g.root, remote, g.target).hash, packet_hash: packetHash(o, bead?.contentSha256 ?? null),
     producer: 'runner', runner: 'claude', overrides: [], requirements: [], issues: [], missing_evidence: [], error: null, ...extra,
   }, null, 2));
 }

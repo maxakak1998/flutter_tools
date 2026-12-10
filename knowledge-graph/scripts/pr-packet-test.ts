@@ -5,7 +5,7 @@ import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { gitc } from './fixtures/pr-git.js';
 import { makePrProject, writeBead, makeGoodPacket, TSX, CLI } from './fixtures/pr-fixture.js';
-import { findPacket, listPackets, PacketLookupError, packetsDir } from '../src/pr/packet-store.js';
+import { findPacket, listPackets, PacketLookupError, packetsDir, openPacket } from '../src/pr/packet-store.js';
 
 let passed = 0;
 let failed = 0;
@@ -14,7 +14,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
 
-const fx = makePrProject({ shared: { hotfix: { branch_patterns: ['hotfix/*'], target_patterns: ['origin/env/*'] } } });
+const fx = makePrProject();
 try {
   writeBead(fx.kgDir, 'upcozm-aaa0001', 'Bulk export', '# Problem\nSlow.', 4);
   gitc(fx.root, 'checkout', '-q', '-b', 'feat/bulk');
@@ -58,18 +58,21 @@ try {
   assert(kind === 'unreadable', 'an unreadable packet.json stops lookup by branch');
   assert(listPackets(fx.kgDir).some(e => e.id === 'twin' && e.error !== null), 'listPackets reports the parse error');
 
-  // hotfix mode
-  gitc(fx.root, 'branch', 'env/prod', 'main'); gitc(fx.root, 'push', '-q', 'origin', 'env/prod');
-  gitc(fx.root, 'checkout', '-q', '-b', 'hotfix/login', 'env/prod');
+  // hotfix mode is gone (decision 311b346c): the flag is a usage error, an old hotfix packet opens as full
+  gitc(fx.root, 'checkout', '-q', '-b', 'hotfix/login', 'main');
   writeBead(fx.kgDir, 'upcozm-hot0001', 'Login crash', 'Crashes on an expired token.');
-  const h = fx.kg(['pr', 'new', 'login', '--bead', 'upcozm-hot0001', '--hotfix', '--target', 'env/prod']);
-  const hp = JSON.parse(readFileSync(join(packetsDir(fx.kgDir), 'login', 'packet.json'), 'utf-8'));
-  assert(h.status === 0 && hp.mode === 'hotfix' && hp.template.files.join() === 'EVIDENCE', 'hotfix branch + matching target: hotfix mode, evidence only', h.errOut);
-  assert(existsSync(join(packetsDir(fx.kgDir), 'login', 'EVIDENCE.md')) && !existsSync(join(packetsDir(fx.kgDir), 'login', 'OUTPUT.md')), 'a hotfix packet has the evidence file only');
-  gitc(fx.root, 'checkout', '-q', '-b', 'hotfix/x', 'main');
-  const hx = fx.kg(['pr', 'new', 'hx', '--bead', 'upcozm-hot0001', '--hotfix']);
-  const hxp = JSON.parse(readFileSync(join(packetsDir(fx.kgDir), 'hx', 'packet.json'), 'utf-8'));
-  assert(hx.status === 0 && hxp.mode === 'full' && hx.out.includes('origin/main matches no hotfix.target_patterns'), 'hotfix/x against main: a full packet, and the command says why', hx.out);
+  const h = fx.kg(['pr', 'new', 'login', '--bead', 'upcozm-hot0001', '--hotfix']);
+  assert(h.status === 2 && !existsSync(join(packetsDir(fx.kgDir), 'login')), 'kg pr new --hotfix: a usage error, no packet', h.out + h.errOut);
+  const nf = fx.kg(['pr', 'new', 'login', '--bead', 'upcozm-hot0001']);
+  const np = JSON.parse(readFileSync(join(packetsDir(fx.kgDir), 'login', 'packet.json'), 'utf-8'));
+  assert(nf.status === 0 && np.mode === 'full' && np.template.files.join() === 'EPIC,OUTPUT,TODO,EVIDENCE', 'a hotfix/* branch gets a full packet', nf.errOut);
+  assert(['OUTPUT', 'TODO', 'EVIDENCE'].every(n => existsSync(join(packetsDir(fx.kgDir), 'login', `${n}.md`))), 'with every file');
+  np.mode = 'hotfix'; np.claims = [{ id: 'H-1', text: 'Login no longer crashes' }];
+  writeFileSync(join(packetsDir(fx.kgDir), 'login', 'packet.json'), JSON.stringify(np, null, 2));
+  const old = await openPacket({ root: fx.root, packetId: 'login', userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+  assert(old.packet.mode === 'full' && old.modeFiles.join() === 'EPIC,OUTPUT,TODO,EVIDENCE' && old.notes.includes('info: packet login was a hotfix packet; it now needs every file (decision 311b346c)'), 'an old hotfix packet opens as full, with the info line', old.notes.join('; '));
+  const rb = fx.kg(['pr', 'rebind', '--branch', 'x', '--full']);
+  assert(rb.status === 2, 'rebind --full is gone: usage error', rb.out + rb.errOut);
   // --- C2: kg pr diff-hash, kg pr modules
   rmSync(join(packetsDir(fx.kgDir), 'twin'), { recursive: true, force: true }); // the broken twin above would stop every lookup
   gitc(fx.root, 'checkout', '-q', 'feat/bulk');

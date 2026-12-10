@@ -74,8 +74,7 @@ folder. `kg pr export` prints a `warning:` line naming a run whose command or ta
 (`token=`, `password:`, `-----BEGIN`, a long key after `=`). Take the secret out of the command, capture
 again and export again before you commit; the records are never edited by the tool, because X3 hashes them.
 
-What the job judges, and what it cannot: spec 9.5 and 9.6. A hook bypass is an `info:` line; a bypass that
-kept hotfix mode fails (S4); a verdict made with a personal runner fails V3 when Validation is required.
+What the job judges, and what it cannot: spec 9.5 and 9.6. A hook bypass is an `info:` line (S4); a verdict made with a personal runner fails V3 when Validation is required.
 
 ## GitLab (example)
 

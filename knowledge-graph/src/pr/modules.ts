@@ -1,7 +1,7 @@
 /**
  * Map paths to architecture-doc modules (spec 11.1). No YAML dependency: reads `id`,
  * `name` and the `owns` block list in the form the architect-docs generator writes.
- * Also the one glob matcher of src/pr (owns globs, hotfix branch / target patterns).
+ * Also the one glob matcher of src/pr (owns globs).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';

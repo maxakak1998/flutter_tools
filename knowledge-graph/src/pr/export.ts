@@ -163,7 +163,6 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   for (const name of o.modeFiles) {
     const file = `${name}.md`;
     if (name === o.set.set.bead) {
-      if (o.packet.mode !== 'full') continue;
       if (!bead) { info.push(`info: ${file} not written: bead ${o.packet.bead.ref} not found`); continue; }
       writeFileSync(join(dir, file), renderEpicFile(o.set.roles[name], bead, o.packet, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))));
       files.push(file);
@@ -173,7 +172,7 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
     copyFileSync(join(o.dir, file), join(dir, file));
     files.push(file);
   }
-  const ph = packetHash(o, o.packet.mode === 'full' ? bead?.contentSha256 ?? null : null);
+  const ph = packetHash(o, bead?.contentSha256 ?? null);
   const dh = gate.diff?.hash ?? '';
   // the Validation file only when its verdict is current and status equals model_status (7.7)
   const vFile = `${o.set.set.validation_file}.md`;

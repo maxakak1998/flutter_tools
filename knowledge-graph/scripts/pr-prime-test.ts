@@ -21,7 +21,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
 const HEADING = '## PR packet (needed before a ready MR/PR)';
-const RULE = 'Rule: full: EPIC (the KG bead), OUTPUT, TODO, EVIDENCE; hotfix: a bead and EVIDENCE.';
+const RULE = 'Rule: full: EPIC (the KG bead), OUTPUT, TODO, EVIDENCE.';
 const NEXT = 'Next: kg pr gate (lists each problem with its fix). Skill: kg-pr-flow.';
 const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledge.json');
 const block = (g: GoodPacket) => primeBlock(g.root, { userFile: userFileOf(g), env: {} });

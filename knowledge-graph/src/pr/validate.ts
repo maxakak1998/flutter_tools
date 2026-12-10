@@ -37,7 +37,7 @@ export function buildPrompt(i: PromptInput): string {
     `- base commit: ${diff.range.base}`,
     `- head commit: ${diff.range.head}`,
     `- diff hash: ${diff.hash}`,
-    p.mode === 'full' ? '- mode: full' : '- mode: hotfix: there is no output contract; the contract is the claims of the evidence file',
+    '- mode: full',
     '- changed files:', ...(files.length ? files : ['  - none']),
     `- lint (kg pr lint --complete): ${i.lintLines.length ? `${i.lintLines.length} problem(s)` : 'clean'}`, ...i.lintLines.map(l => `  - ${l}`),
     '- captured runs:', ...(runs.length ? runs : ['  - none']),
@@ -56,7 +56,7 @@ export function buildPrompt(i: PromptInput): string {
   for (const f of o.modeFiles) {
     if (f === set.set.bead) {
       const bead = o.model?.bead;
-      if (p.mode === 'full' && bead) parts.push(`----- ${f}.md -----`, renderEpicFile(set.roles[f], bead, p, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))).trimEnd(), '');
+      if (bead) parts.push(`----- ${f}.md -----`, renderEpicFile(set.roles[f], bead, p, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))).trimEnd(), '');
       continue;
     }
     const path = join(o.dir, `${f}.md`);
@@ -98,7 +98,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   const prompt = buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.projectDir) });
   if (v.printPrompt) { writeFileSync(v.printPrompt, prompt); return { exitCode: 0, lines: [`wrote the prompt to ${v.printPrompt}`], info }; }
   const timeoutMs = Number(getSetting(settings, 'pr.validator.timeout_seconds') ?? 1500) * 1000;
-  const required = o.packet.mode === 'full' ? (o.model?.byRole.requirements ?? []).map(x => x.id) : [];
+  const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
   const startedAt = (v.now?.() ?? new Date()).toISOString();
   let run!: StepRun;
   let parsed: ParsedValidation | null = null;
@@ -116,7 +116,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   }
   const status = parsed ? tighten(parsed, out) : 'error';
   const finishedAt = (v.now?.() ?? new Date()).toISOString();
-  const beadSha = o.packet.mode === 'full' ? o.model?.bead?.contentSha256 ?? null : null;
+  const beadSha = o.model?.bead?.contentSha256 ?? null;
   const vName = o.set.set.validation_file;
   const vPath = join(o.dir, `${vName}.md`);
   const text = parsed ? `${parsed.text.trimEnd()}\n` : '';

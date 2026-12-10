@@ -60,7 +60,7 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   }
   lines.push(`Branch ${branch} -> packet ${packet.id}, bead ${packet.bead.ref}`);
   // U2: where to go next (a local read of the packet's TODO.md); the anchored step's own line replaces it.
-  const todo = o.skipNextStep || packet.mode !== 'full' ? null : readPacketTodo(project.kgDir, dir, packet.id);
+  const todo = o.skipNextStep ? null : readPacketTodo(project.kgDir, dir, packet.id);
   const next = todo ? nextReadyStep(todo) : null;
   if (next) { const ref = `${packet.bead.ref}/${packet.id}/${next.tid}`; lines.push(`Next ready step: ${ref} ${next.text} | anchor it: state_set_context {current_issue: "${ref}"} (kg pr todo sync first if the step bead is missing)`); }
   const lint = await runLint({ root: dir, branch, complete: true, sessionId: '', userFile: o.userFile, env: o.env });

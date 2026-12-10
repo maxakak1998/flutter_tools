@@ -1,6 +1,6 @@
 /**
  * Captured evidence (spec 7.4, 9.2): the run ledger `runs/<id>.json` + `.log`, manual
- * checks, hotfix claims. Part 2 (task C4) adds statuses and the evidence-file sync.
+ * checks. Part 2 (task C4) adds statuses and the evidence-file sync.
  * Prints nothing: the caller passes `onOutput` to tee a run to the terminal.
  */
 import { spawn } from 'child_process';
@@ -123,15 +123,6 @@ export function recordManual(o: { root: string; packetDir: string; packet: Packe
   return record;
 }
 
-/** Next `<prefix>-n` claim (spec 12.2); the prefix is the evidence table's `claim_id_prefix`. */
-export function addClaim(packetDir: string, packet: PacketJson, text: string, prefix: string): string {
-  const max = packet.claims.reduce((m, c) => Math.max(m, Number(c.id.split('-')[1]) || 0), 0);
-  const id = `${prefix}-${max + 1}`;
-  packet.claims.push({ id, text });
-  writePacket(packetDir, packet);
-  return id;
-}
-
 import { existsSync as exists2 } from 'fs';
 import { parseFile, type Item, type ParsedFile, type ParsedSection } from './roles-parse.js';
 import { renderSkeleton, tableRow } from './render.js';
@@ -184,7 +175,7 @@ export function computeRows(o: Pick<Opened, 'set' | 'packet'>, model: PacketMode
     const proofs = latestProofs(id, records);
     return { id, text, derived: false, evIds: [], proofs, status: directStatus(proofs, hash), evidence: proofs.map(proofCell).join('; ') };
   };
-  if (present.length === 0) return o.packet.claims.map(c => direct(c.id, c.text));
+  if (present.length === 0) return [];
   const rows: ExpectedRow[] = [];
   for (const role of table.rows_for ?? []) {
     for (const it of model.byRole[role] ?? []) {
@@ -205,9 +196,8 @@ export function rowCells(table: TableDecl, row: ExpectedRow, textCells: Record<s
     : textCells[c.header] ?? '');
 }
 
-export function renderTestResultBody(o: { hash: string; targetRef: string; base: string; head: string; mode: string; beadRef: string; records: RunRecord[] }): string[] {
+export function renderTestResultBody(o: { hash: string; targetRef: string; base: string; head: string; records: RunRecord[] }): string[] {
   const lines = [`Diff hash: ${o.hash} (base ${o.targetRef} ${o.base}, head ${o.head})`];
-  if (o.mode === 'hotfix') lines.push(`Bead: ${o.beadRef}`);
   for (const r of o.records) {
     if (r.kind === 'run') {
       lines.push(`- run:${r.id} exit ${r.exit_code} at ${r.started_at}: ${r.command}`);
@@ -272,7 +262,7 @@ export async function syncEvidence(o: Opened, sessionId?: string): Promise<{ pat
   }
 
   const tr = sectionOf(pf, 'test_result');
-  if (tr) edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: renderTestResultBody({ hash: d.hash, targetRef: d.range.targetRef, base: d.range.base, head: d.range.head, mode: o.packet.mode, beadRef: o.packet.bead.ref, records }) });
+  if (tr) edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: renderTestResultBody({ hash: d.hash, targetRef: d.range.targetRef, base: d.range.base, head: d.range.head, records }) });
 
   const notes = sectionOf(pf, 'notes');
   if (notes) {

@@ -152,14 +152,15 @@ after `kg pr new`.
 
 ## A hotfix
 
-1. The bead: `issue_create {title, description: <what broke>, source: <incident or ticket address, or
-   "prompt">}`. It has no epic sections and needs no approval.
-2. `kg pr new <slug> --hotfix --bead <ref> [--target <the branch the hotfix was cut from>]` on the hotfix
-   branch. When the command says hotfix mode was refused, the packet is in full mode: follow the normal
-   change.
+A hotfix is a normal packet: there is no hotfix mode, and every packet has all four files (decision 311b346c).
+
+1. The bead: draft the epic and create the bead as in steps 2 and 3 of a normal change; the problem is what broke, and the
+   source is the incident (its ticket address, or "prompt").
+2. `kg pr new <slug> --bead <ref> [--target <the branch the hotfix was cut from>]` on the hotfix branch, then
+   write each file as in steps 1 to 10, as short as the fix allows.
 3. Write and commit the fix with `Refs: <ref>`.
-4. Each claim: `kg pr evidence claim "<what the fix guarantees>"` (it prints the claim id), then
-   `kg pr evidence run --row <claim id> -- <test command>`, then `kg pr evidence sync`.
+4. Each guarantee of the fix is a requirement with a proof item: `kg pr evidence run --row <EV id> --
+   <test command>`, then `kg pr evidence sync`.
 5. Gate, open, export and attach as in step 11. When the fix returns to the default branch on a new
    branch: `kg pr rebind --branch <new branch> [--target <default branch>]` in the same worktree, then
    step 11 again.

@@ -67,13 +67,12 @@ try {
   assert(loadLedger(dir).bad.some(b => b.reason.includes('does not match its id')), 'an exit code edited by hand breaks the id');
   writeFileSync(f, JSON.stringify(rec, null, 2));
 
-  // manual needs a terminal; claims
+  // manual needs a terminal
   const man = fx.kg(['pr', 'evidence', 'manual', '--row', 'EV-4'], 'steps\nseen\ny\nKiet\n');
   assert(man.status === 2 && man.errOut.includes('terminal'), 'manual with stdin not a terminal is refused (exit 2)');
   assert(readdirSync(join(dir, 'runs')).filter(n => n.endsWith('.json')).length === loadLedger(dir).records.length, 'and wrote no record');
   const c1 = fx.kg(['pr', 'evidence', 'claim', 'Login no longer crashes']);
-  const c2 = fx.kg(['pr', 'evidence', 'claim', 'Token refresh retried once']);
-  assert(c1.out.trim() === 'H-1' && c2.out.trim() === 'H-2' && packet().claims.map((c: { id: string }) => c.id).join() === 'H-1,H-2', 'claims get H-1, H-2 and are stored');
+  assert(c1.status === 2, 'evidence claim is gone: usage error', c1.out + c1.errOut);
 } finally {
   fx.cleanup();
 }
@@ -112,17 +111,6 @@ try {
     await g.resync();
     assert(/^- manual:r-[0-9a-f]{8} exit 0 at \S+ by Kiet\n {4}steps: Open the export page as a viewer\n {4}seen: The export button is hidden$/m.test(ev()), 'a manual check is written out in the test result section', ev());
   } finally { g.cleanup(); }
-
-  const h = await makeGoodPacket({ mode: 'hotfix' });
-  try {
-    const t = readFileSync(join(h.dir, 'EVIDENCE.md'), 'utf-8');
-    assert(/\| \[H-1\] Login no longer crashes on an expired token \| run:r-[0-9a-f]{8} make gate, exit 0 \| PASS \|/.test(t), 'hotfix: one row per claim', t);
-    assert(/^Bead: upcozm-hot0001$/m.test(t) && /base origin\/env\/prod /.test(t), 'hotfix: the Bead line and the hotfix target');
-    // claim adds H-2 and sync renders its row (spec 14.3)
-    const c2 = h.kg(['pr', 'evidence', 'claim', 'Token refresh retried once']);
-    await h.resync();
-    assert(c2.out.trim() === 'H-2' && readFileSync(join(h.dir, 'EVIDENCE.md'), 'utf-8').includes('| [H-2] Token refresh retried once |  | NOT_PROVEN |'), 'hotfix: sync renders a row per claim, H-2 included', c2.out + c2.errOut);
-  } finally { h.cleanup(); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

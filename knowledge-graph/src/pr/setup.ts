@@ -117,8 +117,10 @@ export function setupCheck(projectRoot: string, o: { home?: string; userFile?: s
     : { status: 'fail', text: `${LOCAL_SETTINGS_REL} is not ignored by git | fix: kg pr setup` });
   if (settings) {
     const a = activeTemplateSet(projectRoot, getSetting(settings, 'pr.gate.modes'), fullTemplateCheck);
-    if (a.set) lines.push({ status: 'ok', text: `template set ${a.set.set.name} v${a.set.set.version} (${a.source}) is valid and tracked` });
-    else for (const l of a.k1) lines.push({ status: 'fail', text: l });
+    if (a.set) {
+      lines.push({ status: 'ok', text: `template set ${a.set.set.name} v${a.set.set.version} (${a.source}) is valid and tracked` });
+      for (const l of a.info.filter(x => x.startsWith('info: pr.gate.modes'))) lines.push({ status: 'info', text: l });
+    } else for (const l of a.k1) lines.push({ status: 'fail', text: l });
   }
   return lines;
 }

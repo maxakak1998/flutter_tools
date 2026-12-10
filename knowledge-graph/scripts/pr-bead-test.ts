@@ -140,17 +140,6 @@ try {
     r = await lint('bulk-later');
     assert(r.exitCode === 0, 'packet 2 of the same bead (scope S2, carries S1) lints clean', r.lines.join('; '));
   } finally { g.cleanup(); }
-
-  // a hotfix packet: a free description, no approval -> clean (only B1 applies to its bead)
-  const h = await makeGoodPacket({ mode: 'hotfix' });
-  try {
-    const userFile = join(h.home, '.knowledge-graph', 'knowledge.json');
-    let r = await runLint({ root: h.root, complete: true, sessionId: '', userFile, env: {} });
-    assert(r.exitCode === 0 && !r.violations.some(v => v.rule === 'B2'), 'a hotfix packet on a free-text bead lints clean (no B2 rule exists)', r.lines.join('; '));
-    rmSync(join(h.kgDir, 'sync', 'chunks', `${h.beadRef}.json`));
-    r = await runLint({ root: h.root, complete: true, sessionId: '', userFile, env: {} });
-    assert(r.violations.length === 1 && r.violations[0].rule === 'B1', 'a hotfix packet whose bead does not exist is B1', r.lines.join('; '));
-  } finally { h.cleanup(); }
 }
 
 // ---------- sub-project 3 (task A8): kg pr epic check ----------

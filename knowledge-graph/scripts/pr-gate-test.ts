@@ -75,23 +75,6 @@ console.error('\n📋 the check (task B4)');
   } finally { g.cleanup(); }
 }
 
-console.error('\n📋 S1 (task B4)');
-{
-  const h = await makeGoodPacket({ mode: 'hotfix' });
-  try {
-    let r = gate(h);
-    assert(r.status === 0, 'a hotfix packet created on hotfix/* against a target matching hotfix.target_patterns: exit 0', r.out + r.err);
-    const p = readPacket(h.dir); p.origin_branch = 'feat/sneaky'; writePacket(h.dir, p);
-    r = gate(h);
-    assert(r.status === 1 && /^S1 packet: mode is hotfix, but it was created on feat\/sneaky, which matches no hotfix\.branch_patterns/m.test(r.out), 'created on another branch: S1', r.out);
-    const q = readPacket(h.dir); q.origin_branch = h.branch; q.origin_target = 'main'; writePacket(h.dir, q);
-    r = gate(h);
-    assert(r.status === 1 && /^S1 packet: mode is hotfix, but its target at creation origin\/main matches no hotfix\.target_patterns/m.test(r.out), 'created against a target that is not a hotfix target: S1', r.out);
-    const back = readPacket(h.dir); back.origin_target = 'env/prod'; writePacket(h.dir, back);
-    const ri = await runGate({ root: h.root, sessionId: '', userFile: userFileOf(h), env: {} });
-    assert(ri.exitCode === 0 && ri.violations.length === 0, 'runGate in-process: the same result as the command');
-  } finally { h.cleanup(); }
-}
 console.error('\n📋 V1-V3 (task B5)');
 {
   const g = await makeGoodPacket({ shared: { gate: { require_validation: true, accepted_status: ['pass'], require_bead_ref: true } } });
@@ -133,71 +116,34 @@ console.error('\n📋 V1-V3 (task B5)');
   try { assert(gate(g).status === 0, 'require_validation off (default): no V rule runs without a verdict'); } finally { g.cleanup(); }
 }
 console.error('\n📋 rebind (task B6)');
-const HOT = 'upcozm-hot0001';
-/** main moves on in another file; fix/login = main + a squash merge of hotfix/login (optionally "resolved by hand"). */
-function squashOntoMain(h: GoodPacket, resolvedByHand = false): void {
-  gitc(h.root, 'checkout', '-q', 'main');
-  writeFileSync(join(h.root, 'README.md'), 'scratch\nmain moved on\n'); commitAll(h.root, 'main moves'); gitc(h.root, 'push', '-q', 'origin', 'main');
-  gitc(h.root, 'checkout', '-q', '-b', 'fix/login');
-  gitc(h.root, 'merge', '-q', '--squash', 'hotfix/login');
-  if (resolvedByHand) writeFileSync(join(h.root, 'lib', 'export.dart'), 'void exportInvoices() { /* max 500, resolved by hand */ }\n');
-  commitAll(h.root, withRefs('fix: login', HOT));
-}
 {
-  const h = await makeGoodPacket({ mode: 'hotfix' });
+  // rebind only renames a branch: no mode, no bypass (decision 311b346c)
+  const g = await makeGoodPacket();
   try {
-    squashOntoMain(h);
-    const runsBefore = readPacket(h.dir).origin_diff_hashes.length;
-    let r = kgIn(h, h.root, ['pr', 'rebind', '--branch', 'fix/login', '--target', 'main']);
-    const p = readPacket(h.dir);
-    assert(r.status === 0 && p.mode === 'hotfix' && p.branch === 'fix/login' && p.target === 'main' && p.origin_branch === 'hotfix/login' && p.origin_target === 'env/prod', 'a clean squash merge: hotfix mode kept; only branch and target change', r.out + r.err);
-    assert(p.rebinds.length === 1 && p.rebinds[0].from === 'hotfix/login' && p.rebinds[0].to === 'fix/login' && p.rebinds[0].matched === true, 'rebinds records from, to and matched');
+    gitc(g.root, 'checkout', '-q', '-b', 'feat/renamed');
+    let r = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'feat/renamed']);
+    const p = readPacket(g.dir);
+    assert(r.status === 0 && p.mode === 'full' && p.branch === 'feat/renamed' && p.target === 'main' && p.rebinds.length === 1 && p.rebinds[0].from === 'feat/bulk-export' && p.rebinds[0].matched === true, 'rebind moves the branch and records it', r.out + r.err);
+    assert(p.gate_bypass.length === 0, 'and records no bypass');
     assert(r.out.includes('next: kg pr evidence sync'), 'it names the next step');
-    kgIn(h, h.root, ['pr', 'evidence', 'sync']);
-    r = gate(h);
-    assert(r.status === 0 && readPacket(h.dir).origin_diff_hashes.length === runsBefore, 'the gate passes on the new branch with no new run', r.out + r.err);
-    writeFileSync(join(h.root, 'lib', 'more.dart'), 'void more() {}\n'); commitAll(h.root, withRefs('more', HOT));
-    r = gate(h);
-    assert(r.status === 1 && /^S1 packet: mode is hotfix on fix\/login, whose diff [0-9a-f]{12} was never captured on hotfix\/login/m.test(r.out), 'a commit added after the rebind: S1', r.out);
-  } finally { h.cleanup(); }
-}
-{
-  const h = await makeGoodPacket({ mode: 'hotfix' });
-  try {
-    squashOntoMain(h, true);
-    let r = kgIn(h, h.root, ['pr', 'rebind', '--branch', 'fix/login', '--target', 'main']);
-    assert(r.status === 1 && /S1 packet: mode is hotfix, and the diff [0-9a-f]{12} of fix\/login was never captured on hotfix\/login \| fix: kg pr rebind --branch fix\/login --full, or --bypass "<reason>"/.test(r.out), 'after a merge resolved by hand: refused, exit 1', r.out + r.err);
-    assert(readPacket(h.dir).branch === 'hotfix/login', 'a refused rebind changes nothing');
-    r = kgIn(h, h.root, ['pr', 'rebind', '--branch', 'fix/login', '--target', 'main', '--bypass', 'squash merge conflicted']);
-    const p = readPacket(h.dir);
-    const b = p.gate_bypass.at(-1);
-    assert(r.status === 0 && p.mode === 'hotfix' && b?.kind === 'rebind' && b.reason === 'squash merge conflicted' && b.diff_hash.startsWith('sha256:'), '--bypass keeps hotfix mode and records a bypass of kind rebind', r.out + r.err);
-    assert(p.rebinds.at(-1)?.matched === false, 'the rebind is recorded as not matched');
-    kgIn(h, h.root, ['pr', 'evidence', 'sync']);
-    r = gate(h);
-    assert(!/^S1 /m.test(r.out), 'S1 accepts the content of a recorded rebind bypass', r.out);
-  } finally { h.cleanup(); }
-}
-{
-  const h = await makeGoodPacket({ mode: 'hotfix' });
-  try {
-    squashOntoMain(h, true);
-    const r = kgIn(h, h.root, ['pr', 'rebind', '--branch', 'fix/login', '--target', 'main', '--full']);
-    const p = readPacket(h.dir);
-    assert(r.status === 0 && p.mode === 'full' && p.template.files.length === 4 && p.template.files.includes('OUTPUT'), '--full switches to full mode and its files', r.out + r.err);
-    const gr = gate(h);
-    assert(gr.status === 1 && !gr.out.includes('B2'), 'with --full the packet needs its full file set (no approval rule)', gr.out);
-    assert(kgIn(h, h.root, ['pr', 'rebind', '--branch', 'x', '--full', '--bypass', 'r']).status === 2, '--full and --bypass together: usage error');
-  } finally { h.cleanup(); }
-}
-{
-  const h = await makeGoodPacket({ mode: 'hotfix' });
-  try {
-    gitc(h.root, 'checkout', '-q', '-b', 'feat/big', 'main');
-    writeFileSync(join(h.root, 'lib', 'feature.dart'), 'void feature() {}\n'); commitAll(h.root, withRefs('a whole feature', HOT));
-    const r = kgIn(h, h.root, ['pr', 'rebind', '--branch', 'feat/big', '--target', 'main']);
-    assert(r.status === 1 && readPacket(h.dir).branch === 'hotfix/login', 'a throwaway hotfix packet onto a feature branch: refused', r.out + r.err);
-  } finally { h.cleanup(); }
+    for (const flag of [['--full'], ['--bypass', 'why']]) {
+      r = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'feat/renamed', ...flag]);
+      assert(r.status === 2, `rebind ${flag[0]} is gone: usage error`, r.out + r.err);
+    }
+    // --target moves the packet's target; the content is the same, so the gate passes on the new branch
+    gitc(g.root, 'branch', 'release', 'main'); gitc(g.root, 'push', '-q', 'origin', 'release');
+    r = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'feat/renamed', '--target', 'release']);
+    assert(r.status === 0 && readPacket(g.dir).target === 'release', 'rebind --target changes the packet target', r.out + r.err);
+    r = kgIn(g, g.root, ['pr', 'evidence', 'sync']);
+    r = gate(g);
+    assert(r.status === 0, 'rebind, evidence sync, gate: exit 0 on the new branch', r.out + r.err);
+    // a commit after the rebind: the next rebind is not matched
+    writeFileSync(join(g.root, 'lib', 'more.dart'), 'void more() {}\n'); commitAll(g.root, withRefs('more', g.beadRef));
+    gitc(g.root, 'checkout', '-q', '-b', 'feat/renamed2');
+    r = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'feat/renamed2']);
+    const p2 = readPacket(g.dir);
+    assert(r.status === 0 && p2.rebinds.at(-1)?.matched === false, 'a commit before a second rebind: matched false', r.out + r.err);
+  } finally { g.cleanup(); }
 }
 {
   const g = await makeGoodPacket();
@@ -220,7 +166,7 @@ console.error('\n📋 S4 and the CI reading of verdict overrides (sub-project 6,
   s = ruleS4(P(['hook']));
   assert(s.violations.length === 0 && s.info[0] === 'info: S4 packet.json: the hook was bypassed on 2026-12-01 ("r0"); the full gate above judged the change', 'S4: a hook bypass is an info line', s.info.join(' / '));
   s = ruleS4(P(['hook', 'rebind']));
-  assert(s.violations.length === 1 && formatViolation(s.violations[0]) === 'S4 packet.json: hotfix mode was kept by a bypass on 2026-12-02 ("r1") | fix: none in CI; rebind with --full and capture again, or the project decides whether such a change may merge', 'S4: a rebind bypass fails with the spec line', s.violations.map(formatViolation).join(' / '));
+  assert(s.violations.length === 0 && s.info.length === 1, 'S4: an old rebind bypass is no violation (hotfix mode is gone)', s.violations.map(formatViolation).join(' / '));
   let o = overridesInCi([{ key: 'pr.runners.claude', layer: 'local' }]);
   assert(o.violations.length === 1 && o.violations[0].rule === 'V3' && o.violations[0].file === 'verdict.json' && o.info.length === 0, 'V3 in CI: a local runner fails');
   o = overridesInCi([{ key: 'pr.steps.validate.runner', layer: 'flag' }]);

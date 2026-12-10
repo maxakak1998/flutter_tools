@@ -85,6 +85,11 @@ try {
   s = load();
   assert(getSetting(s, 'pr.gate.modes') === undefined && s.findings.some(f => f.rule === 'F2' && f.key.startsWith('pr.gate.modes')), 'a local gate.modes is ignored with F2');
 
+  // an old settings file with pr.hotfix: the key is ignored, no F rule fires (decision 311b346c)
+  files({ shared: { pr: { hotfix: { branch_patterns: ['hotfix/*'], target_patterns: ['origin/env/*'] } } } });
+  s = load();
+  assert(s.findings.length === 0 && getSetting(s, 'pr.target_branch') === 'main', 'an old pr.hotfix section is ignored: no finding', s.findings.map(f => f.message).join('; '));
+
   // stricter only
   files({ shared: { pr: {} }, local: { pr: { gate: { require_validation: true } } } });
   s = load();

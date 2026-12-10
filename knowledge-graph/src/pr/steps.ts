@@ -20,7 +20,6 @@ export interface StepsSync { synced: boolean; lines: string[]; info: string[] }
 
 /** The tasks of the packet's task file, or null with the reason the projection does not apply. */
 export function desiredSteps(o: Pick<Opened, 'set' | 'packet' | 'model' | 'modeFiles'>): { steps: StepSpec[] | null; why: string } {
-  if (o.packet.mode !== 'full') return { steps: null, why: `a ${o.packet.mode} packet has no step beads` };
   const name = fileDeclaring(o.set, 'tasks');
   if (!name || !o.modeFiles.includes(name)) return { steps: null, why: `no file of mode ${o.packet.mode} declares tasks` };
   const pf = o.model?.files[name] ?? null;

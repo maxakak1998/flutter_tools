@@ -9,21 +9,21 @@ import { loadSettings, SettingsError, type LoadedSettings } from './settings.js'
 import { setupSettings, setupSkill, setupCheck, removePr, formatCheckLine } from './setup.js';
 import { cpSync, existsSync, readFileSync } from 'fs';
 import { join, resolve, basename } from 'path';
-import { activeTemplateSet, checkTemplateSet, effectiveModes, formatProblem, loadTemplateSet, rolesHash, fileDeclaring, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
+import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
-import { createPacket, currentBranch, findPacket, PacketLookupError, listPackets, rebindPacket, RebindRefused } from './packet-store.js';
+import { createPacket, currentBranch, findPacket, PacketLookupError, listPackets, rebindPacket } from './packet-store.js';
 import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
 import { slotStates } from './status.js';
 import { createInterface } from 'readline/promises';
-import { captureRun, recordManual, addClaim, syncEvidence, DirtyTreeError } from './evidence.js';
+import { captureRun, recordManual, syncEvidence, DirtyTreeError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
 import { cliSessionId } from '../session-store.js';
 import { runExport } from './export.js';
-import { architectDocFolders, globMatch, readModules, mapPaths } from './modules.js';
+import { architectDocFolders, readModules, mapPaths } from './modules.js';
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
@@ -203,6 +203,7 @@ const PR_COMMANDS: Record<string, Handler> = {
         const full = loaded.set ? fullTemplateCheck(loaded.set, effectiveModes(loaded.set, modesSetting)) : { problems: [], info: [] };
         const probs = [...loaded.problems, ...full.problems];
         for (const l of full.info) err(l);
+        if (loaded.set) for (const l of ignoredModesInfo(loaded.set, modesSetting)) err(l);
         for (const p of probs) out(formatProblem(p));
         if (probs.length) return EXIT.TOOL;
         out(`ok: ${flags.dir}`);
@@ -235,9 +236,9 @@ const PR_COMMANDS: Record<string, Handler> = {
     throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json]');
   },
   new: async (args) => {
-    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', hotfix: 'bool', grounding: 'string' });
+    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string' });
     const id = positional[0];
-    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--hotfix] [--grounding used|empty|unavailable]');
+    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable]');
     const grounding = typeof flags.grounding === 'string' ? flags.grounding : 'used';
     if (grounding !== 'used' && grounding !== 'empty' && grounding !== 'unavailable') throw new UsageError('--grounding takes used, empty or unavailable (spec 11.1)');
     const { project, settings } = requireAdopted();
@@ -248,27 +249,18 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (!branch) throw new UsageError('HEAD is detached; pass --branch B');
     const target = typeof flags.target === 'string' ? flags.target : String(getSetting(settings, 'pr.target_branch'));
     const remote = String(getSetting(settings, 'pr.remote'));
-    let mode: 'full' | 'hotfix' = 'full';
-    if (flags.hotfix) {
-      const bp = (getSetting(settings, 'pr.hotfix.branch_patterns') as string[]) ?? [];
-      const tp = (getSetting(settings, 'pr.hotfix.target_patterns') as string[]) ?? [];
-      const t = `${remote}/${target}`;
-      if (!bp.some(g => globMatch(g, branch))) out(`hotfix mode refused: branch ${branch} matches no hotfix.branch_patterns (${bp.join(', ')}); the packet is created in full mode`);
-      else if (!tp.some(g => globMatch(g, t))) out(`hotfix mode refused: ${t} matches no hotfix.target_patterns (${tp.length ? tp.join(', ') : 'empty: name the branches hotfixes are cut from in .knowledge-graph/settings.json'}); the packet is created in full mode`);
-      else mode = 'hotfix';
-    }
     const { bead, info } = await readBead(project, flags.bead);
     for (const l of info) err(l);
     if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg pr new --bead <ref>`); return EXIT.NEGATIVE; }
-    const modeFiles = effectiveModes(active.set, modesSetting)[mode];
+    const modeFiles = effectiveModes(active.set, modesSetting).full;
     const scope = typeof flags.scope === 'string' ? flags.scope.split(',').map(s => s.trim()).filter(Boolean) : [];
     try {
       const r = createPacket(project.kgDir, {
-        id, mode, branch, target, bead, set: active.set, modeFiles,
+        id, mode: 'full', branch, target, bead, set: active.set, modeFiles,
         scope, grounding,
         architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
       });
-      out(`created packet ${id} (${mode}) for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
+      out(`created packet ${id} for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
       out(`folder: ${r.dir}`);
       for (const f of r.files) out(`  ${f}`);
       // W3 (design 5.2): the packet's scope becomes the root's goal (there is no approval step, KG decision 07a5a90c)
@@ -346,17 +338,6 @@ const PR_COMMANDS: Record<string, Handler> = {
       out(rec.id);
       return EXIT.OK;
     }
-    if (sub === 'claim') {
-      const { flags, positional } = parseFlags(rest, { packet: 'string' });
-      const text = positional.join(' ').trim();
-      if (!text) throw new UsageError('usage: kg pr evidence claim "<text>"');
-      const o = await open(flags); if (typeof o === 'number') return o;
-      const evName = fileDeclaring(o.set, 'evidence_table');
-      const table = evName ? (o.set.roles[evName].sections ?? []).find(s => s.table)?.table : undefined;
-      if (!table?.claim_id_prefix) throw new UsageError('the evidence table declares no claim_id_prefix');
-      out(addClaim(o.dir, o.packet, text, table.claim_id_prefix));
-      return EXIT.OK;
-    }
     if (sub === 'sync') {
       const { flags } = parseFlags(rest, { packet: 'string' });
       const o = await open(flags); if (typeof o === 'number') return o;
@@ -365,7 +346,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       await stepsAfter(flags);
       return EXIT.OK;
     }
-    throw new UsageError('usage: kg pr evidence run | manual | claim | sync');
+    throw new UsageError('usage: kg pr evidence run | manual | sync');
   },
   stamp: async (args) => {
     const { flags, positional } = parseFlags(args, { producer: 'string', model: 'string', packet: 'string' });
@@ -380,10 +361,8 @@ const PR_COMMANDS: Record<string, Handler> = {
     } catch (e2) { if (e2 instanceof StampError) throw new UsageError(e2.message); throw e2; }
   },
   rebind: async (args) => {
-    const { flags } = parseFlags(args, { branch: 'string', target: 'string', packet: 'string', full: 'bool', bypass: 'string' });
-    if (typeof flags.branch !== 'string') throw new UsageError('usage: kg pr rebind --branch B [--target T] [--packet ID] [--full | --bypass REASON]');
-    if (flags.full && flags.bypass !== undefined) throw new UsageError('--full and --bypass exclude each other');
-    if (flags.bypass !== undefined && !String(flags.bypass).trim()) throw new UsageError('--bypass needs a reason');
+    const { flags } = parseFlags(args, { branch: 'string', target: 'string', packet: 'string' });
+    if (typeof flags.branch !== 'string') throw new UsageError('usage: kg pr rebind --branch B [--target T] [--packet ID]');
     // The author is usually already on the new branch, which has no packet yet: use the project's only packet then.
     const proj = discoverProject(startDir());
     if (proj && typeof flags.packet !== 'string') {
@@ -398,16 +377,13 @@ const PR_COMMANDS: Record<string, Handler> = {
     const o = await open(flags); if (typeof o === 'number') return o;
     try {
       const r = rebindPacket({
-        root: o.project.projectDir, kgDir: o.project.kgDir, dir: o.dir, packet: o.packet, set: o.set, modes: o.modes,
+        root: o.project.projectDir, kgDir: o.project.kgDir, dir: o.dir, packet: o.packet,
         branch: flags.branch, target: typeof flags.target === 'string' ? flags.target : undefined, remote: String(getSetting(o.settings, 'pr.remote')),
-        full: !!flags.full, bypass: typeof flags.bypass === 'string' ? flags.bypass : undefined, command: ['kg', 'pr', 'rebind', ...args].join(' '),
       });
-      out(`packet ${r.packet.id} -> ${r.packet.branch} (target ${r.packet.target}), mode ${r.packet.mode}${r.matched ? ', diff matches a run captured on the origin branch' : ''}`);
-      for (const f of r.created) out(`  wrote skeleton ${f}`);
+      out(`packet ${r.packet.id} -> ${r.packet.branch} (target ${r.packet.target})${r.matched ? ', diff matches a run captured on the origin branch' : ''}`);
       out('next: kg pr evidence sync (the change line names the new branch), then kg pr gate');
       return EXIT.OK;
     } catch (e) {
-      if (e instanceof RebindRefused) { out(e.message); return EXIT.NEGATIVE; }
       if (e instanceof PacketLookupError) throw new UsageError(e.message);
       throw e;
     }
@@ -477,7 +453,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (other) out(`  other: ${other} problems`);
     let sd: ReturnType<typeof diffHash> | null = null;
     try { sd = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
-    const vl = verdictLine(o, sd, o.packet.mode === 'full' ? (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null : null);
+    const vl = verdictLine(o, sd, (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null);
     if (vl) out(vl);
     out('Next: kg pr lint --complete (lists each problem with its fix).');
     for (const l of r.info) err(l);

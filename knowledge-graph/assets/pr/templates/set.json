@@ -1,9 +1,9 @@
 {
   "name": "company-2026-12",
-  "version": 1,
+  "version": 2,
   "files": ["EPIC", "OUTPUT", "TODO", "EVIDENCE"],
   "step_prompts": { "validate": "VALIDATION_PROMPT" },
   "validation_file": "VALIDATION",
-  "modes": { "full": ["EPIC", "OUTPUT", "TODO", "EVIDENCE"], "hotfix": ["EVIDENCE"] },
+  "modes": { "full": ["EPIC", "OUTPUT", "TODO", "EVIDENCE"] },
   "bead": "EPIC"
 }

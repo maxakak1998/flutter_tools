@@ -10,11 +10,9 @@ import { join, resolve } from 'path';
 import { sha256Hex, diffHash, shortHash, type DiffHash } from './diff-hash.js';
 import type { BeadRead } from './bead.js';
 import { CI_DIR, PACKET_FILE, HANDOVER_FIX, OpenError, loadPacketModel, type HandoverParts, type Opened, type PacketJson } from './packet-store.js';
-import { activeTemplateSet, effectiveModes, rolesHash, fileDeclaring, type RolesFile } from './templates.js';
+import { activeTemplateSet, effectiveModes, rolesHash, type RolesFile } from './templates.js';
 import { loadSettings, getSetting, SettingsError, type LoadedSettings } from './settings.js';
 import { fullTemplateCheck, lintOpened, formatViolation, type LintRun, type Violation } from './lint.js';
-import { parseFile } from './roles-parse.js';
-import { sectionOf } from './evidence.js';
 import { discoverProject } from '../project.js';
 
 /** The footer keys renderEpicFile (export.ts) writes; this tool's own keys, not template text. */
@@ -63,12 +61,6 @@ export function footerMismatch(r: Pick<EpicFileRead, 'scope' | 'carries'>, packe
   return JSON.stringify(want) === JSON.stringify({ scope: r.scope, carries: r.carries }) ? null : 'footer scope or carries differ from ci/packet.json';
 }
 
-/** Hotfix mode (spec 9.5 step 3): the `Bead:` line of the evidence file's test result section, or null. */
-export function beadLine(testResult: string[]): string | null {
-  const l = testResult.find(x => x.startsWith(KEY.bead));
-  return l ? l.slice(KEY.bead.length).trim() || null : null;
-}
-
 export interface HandoverOptions { root: string; dir: string; base?: string; head?: string }
 
 /** The first symlink at `path` or below it (a committed link could point a CI job at a file outside the change), or null. */
@@ -108,34 +100,24 @@ export async function openHandover(ho: HandoverOptions): Promise<Opened> {
     throw new OpenError('K2', 4, [`K2 ${CI_DIR}/${PACKET_FILE}: written with roles ${shortHash(packet.template?.roles_hash ?? '')}, the checkout's set is ${shortHash(now)} | fix: edit the files to the active templates, then ${HANDOVER_FIX}`]);
   }
   const modes = effectiveModes(set, modesSetting);
+  const oldMode = (packet.mode as string) !== 'full';
+  if (oldMode) packet.mode = 'full';
   const handover: HandoverParts = { violations: [], beadProblem: '', ledgerDir: join(dir, CI_DIR), verdictPath: join(dir, CI_DIR, 'verdict.json') };
-  const info: string[] = [];
+  const info: string[] = oldMode ? [`info: packet ${packet.id} was a hotfix packet; it now needs every file (decision 311b346c)`] : [];
   const names = `${CI_DIR}/${PACKET_FILE} names ${packet.bead.ref}`;
   let bead: BeadRead | null = null;
-  if (packet.mode === 'full') {
-    const name = set.set.bead;
-    const path = join(dir, `${name}.md`);
-    const read = existsSync(path) ? parseEpicFile(readFileSync(path, 'utf-8'), set.roles[name]) : null;
-    if (!read) handover.beadProblem = 'is not in the hand-over';
-    else if (!read.bead) handover.beadProblem = read.problem;
-    else if (read.bead.ref !== packet.bead.ref) handover.beadProblem = `footer names bead ${read.bead.ref}, ${names}`;
-    else {
-      bead = read.bead;
-      const why = footerMismatch(read, packet);
-      if (why) handover.violations.push({ rule: 'B3', file: `${name}.md`, reason: why, fix: HANDOVER_FIX });
-    }
-  } else {
-    const ev = fileDeclaring(set, 'evidence_table');
-    const path = ev ? join(dir, `${ev}.md`) : '';
-    const text = path && existsSync(path) ? readFileSync(path, 'utf-8') : '';
-    const tr = ev && text ? sectionOf(parseFile(ev, text, set.roles[ev]), 'test_result') : undefined;
-    const ref = tr ? beadLine(tr.body.map(b => b.text)) : null;
-    if (!text) handover.beadProblem = 'is not in the hand-over';
-    else if (!ref) handover.beadProblem = 'has no Bead: line in its test result section';
-    else if (ref !== packet.bead.ref) handover.beadProblem = `names bead ${ref}, ${names}`;
-    else bead = { ref, title: packet.title, description: '', content: packet.title, version: packet.bead.version, contentSha256: packet.bead.content_sha256, source: '', via: 'handover' };
+  const name = set.set.bead;
+  const path = join(dir, `${name}.md`);
+  const read = existsSync(path) ? parseEpicFile(readFileSync(path, 'utf-8'), set.roles[name]) : null;
+  if (!read) handover.beadProblem = 'is not in the hand-over';
+  else if (!read.bead) handover.beadProblem = read.problem;
+  else if (read.bead.ref !== packet.bead.ref) handover.beadProblem = `footer names bead ${read.bead.ref}, ${names}`;
+  else {
+    bead = read.bead;
+    const why = footerMismatch(read, packet);
+    if (why) handover.violations.push({ rule: 'B3', file: `${name}.md`, reason: why, fix: HANDOVER_FIX });
   }
-  const o: Opened = { project, settings, set, modes, modeFiles: modes[packet.mode] ?? [], dir, packet, model: null, notes: settings.findings.map(f => f.message), handover };
+  const o: Opened = { project, settings, set, modes, modeFiles: modes.full ?? [], dir, packet, model: null, notes: settings.findings.map(f => f.message), handover };
   o.model = await loadPacketModel(o, '', { bead, info });
   return o;
 }

@@ -54,7 +54,6 @@ const CASES: Case[] = [
     also: r => /^commit [0-9a-f]{7,}$/.test(r.violations[0]?.file ?? '') && r.violations[0]?.reason === 'no Refs: trailer names upcozm-fix0001'
       && (r.violations[0]?.fix ?? '').startsWith('git rebase ') && (r.violations[0]?.fix ?? '').includes('--trailer "Refs: upcozm-fix0001"') },
   { rule: 'B5', note: 'ref in the body only', mutate: async g => { writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'body names it\n\nThis is for upcozm-fix0001, honestly.'); await reprove(g); } },
-  { rule: 'B5', note: 'hotfix mode too', opts: { mode: 'hotfix' }, mutate: async g => { writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'no trailer'); await reprove(g); } },
   { rule: 'P1', note: 'skip info', mutate: g => unlinkSync(join(g.dir, 'TODO.md')), also: r => r.info.some(l => l.startsWith('info: C5 skipped: TODO.md is missing')) },
   { rule: 'G2', mutate: g => editJson(g, 'sources.json', s => { s['E-2'][0].path = 'docs/architect/M09-nope/contract.yaml'; }) },
   { rule: 'G2', note: 'kind', mutate: g => editJson(g, 'sources.json', s => { s['AC-1'].push({ kind: 'rumour' }); }) },
@@ -99,10 +98,6 @@ const CASES: Case[] = [
       writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-5'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync();
       edit(g, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n[\s\S]*$/, '## 5. Notes\n- [EV-5] not proven: no audit store here\n- [R-5] not proven: EV-5 is not proven\n'));
     }, also: r => r.violations.length === 1 && r.violations[0].item === 'R-5' && r.violations[0].reason === 'no pass row proves it' },
-  { rule: 'E7', note: 'hotfix floor', opts: { mode: 'hotfix' }, mutate: async g => {
-      writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['H-1'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync();
-      edit(g, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n[\s\S]*$/, '## 5. Notes\n- [H-1] not proven: needs a device\n'));
-    } },
 ];
 
 const good = await makeGoodPacket();
@@ -210,7 +205,7 @@ for (const c of CASES) {
   } finally { g.cleanup(); }
 }
 
-// E7 with a reason passes, in both modes (EV-4 and R-4 not proven, R-4 still has EV-1)
+// E7 with a reason passes (EV-4 and R-4 not proven, R-4 still has EV-1)
 {
   const g = await makeGoodPacket();
   try {
@@ -219,17 +214,6 @@ for (const c of CASES) {
     const r = await lint(g);
     assert(r.exitCode === 0, 'E7: a not_proven row with a reason in the notes passes', r.lines.join('; '));
   } finally { g.cleanup(); }
-  // the same in hotfix mode: H-1 passes, a second claim H-2 is not proven
-  const h = await makeGoodPacket({ mode: 'hotfix' });
-  try {
-    h.kg(['pr', 'evidence', 'claim', 'Token refresh retried once']);
-    await h.resync();
-    const r1 = await lint(h);
-    assert(ids(r1) === 'E7', 'hotfix: a not_proven claim without a notes entry is E7', r1.lines.join('; '));
-    edit(h, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n[\s\S]*$/, '## 5. Notes\n- [H-2] not proven: needs a device\n'));
-    const r2 = await lint(h);
-    assert(r2.exitCode === 0, 'hotfix: with a notes entry it passes', r2.lines.join('; '));
-  } finally { h.cleanup(); }
 }
 
 
@@ -258,10 +242,14 @@ for (const c of CASES) {
 
 // MED-4: skipped-rule info lines do not print on every lint
 {
-  const h = await makeGoodPacket({ mode: 'hotfix' });
+  const h = await makeGoodPacket();
   try {
     const r = await lint(h);
     assert(!r.info.some(l => l.includes('will not run')), 'MED-4: no "will not run" info in lint output', r.info.join('; '));
+    // an old packet that still holds claims: one info line, nothing else changes
+    editJson(h, 'packet.json', p => { p.claims = [{ id: 'H-1', text: 'a claim' }, { id: 'H-2', text: 'another' }]; });
+    const r2 = await lint(h);
+    assert(r2.exitCode === 0 && r2.info.includes('info: packet bulk-export holds claims (H-1, H-2); write each as a required proof item'), 'old claims: one info line', r2.info.join('; '));
   } finally { h.cleanup(); }
 }
 

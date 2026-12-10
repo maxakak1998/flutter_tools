@@ -10,7 +10,7 @@
  */
 import { loadTemplateSet, shippedTemplatesDir, type TemplateSet } from '../src/pr/templates.js';
 import { renderEpicFile } from '../src/pr/export.js';
-import { parseEpicFile, footerMismatch, beadLine } from '../src/pr/handover.js';
+import { parseEpicFile, footerMismatch } from '../src/pr/handover.js';
 import { sha256Hex } from '../src/pr/diff-hash.js';
 import type { BeadRead } from '../src/pr/bead.js';
 
@@ -48,7 +48,6 @@ function partA(): void {
   assert(parseEpicFile(`Wrong title\n\n${text.split('\n').slice(2).join('\n')}`, roles).problem.includes('title'), 'a first line that is not the title line: a problem');
   assert(parseEpicFile(text.replace(/^Bead: .*\n/m, ''), roles).problem.includes('Bead:'), 'a footer without its Bead: line: a problem');
   assert(parseEpicFile(text.replace(/\n/g, '\r\n'), roles).bead?.contentSha256 === sha, 'CRLF is read as LF');
-  assert(beadLine(['Diff hash: sha256:x (base a b, head c)', 'Bead: upcozm-hot0001', '- run:r-1 exit 0']) === 'upcozm-hot0001' && beadLine(['Diff hash: x']) === null, 'beadLine reads the test result section');
 }
 
 import { cpSync, readdirSync, readFileSync, writeFileSync } from 'fs';
@@ -110,19 +109,13 @@ async function partB(): Promise<void> {
     assert(v.violations.some(x => x.rule === 'X3'), 'an edited run record in ci/runs: X3', v.lines.join('; '));
     v = await variant(g, dir, d => editFile(join(d, 'ci', 'packet.json'), s => s.replace(/"roles_hash": "sha256:[0-9a-f]+"/, `"roles_hash": "sha256:${'0'.repeat(64)}"`)));
     assert(v.exitCode === 4 && v.lines[0].startsWith('K2'), 'ci/packet.json written with other roles: K2, exit 4', v.lines.join('; '));
+    v = await variant(g, dir, d => editFile(join(d, 'ci', 'packet.json'), s => s.replace('"mode": "full"', '"mode": "hotfix"')));
+    assert(v.exitCode === 0 && v.info.includes(`info: packet ${g.id} was a hotfix packet; it now needs every file (decision 311b346c)`), 'an old hotfix hand-over opens as full, with the info line', v.lines.join('; ') + ' / ' + v.info.join('; '));
     v = await variant(g, dir, d => writeFileSync(join(d, 'ci', 'packet.json'), '{ not json'));
     assert(v.exitCode === 2, 'ci/packet.json does not parse: exit 2', v.lines.join('; '));
     v = await runLintDir({ root: g.root, dir: join(g.repo.tmp, 'no-such-folder'), complete: true });
     assert(v.exitCode === 1 && v.lines[0].startsWith('S0 packet: no hand-over'), 'no ci/packet.json: S0, exit 1', v.lines.join('; '));
   } finally { g.cleanup(); }
-  const h = await makeGoodPacket({ mode: 'hotfix', prefix: 'kg-pr-ho-bh-' });
-  try {
-    const dir = await exportOk(h);
-    let r = await runLintDir({ root: h.root, dir, complete: true });
-    assert(r.exitCode === 0, 'a hotfix hand-over (no Epic file) lints clean; the bead comes from the Bead: line', r.lines.join('; '));
-    r = await variant(h, dir, d => editFile(join(d, 'EVIDENCE.md'), s => s.replace(`Bead: ${h.beadRef}`, 'Bead: upcozm-else000')));
-    assert(r.violations.some(x => x.rule === 'B1' && x.reason.includes('upcozm-else000')), 'a Bead: line that differs from ci/packet.json: B1', r.lines.join('; '));
-  } finally { h.cleanup(); }
 }
 
 import { existsSync, mkdirSync } from 'fs';
@@ -168,20 +161,6 @@ async function partC(): Promise<void> {
       await g.resync();
       const r = await runGateDir({ root: g.root, dir: await exportOk(g) });
       assert(r.exitCode === 0 && r.info.includes('info: S4 packet.json: the hook was bypassed on 2026-12-09 ("hook misread a heredoc"); the full gate above judged the change'), 'a recorded hook bypass on a complete packet: exit 0 with the S4 info line', r.lines.join('; ') + ' / ' + r.info.join(' / '));
-    } finally { g.cleanup(); }
-  }
-  {
-    const g = await makeGoodPacket({ mode: 'hotfix', prefix: 'kg-pr-ho-c3-' });
-    try {
-      gitc(g.root, 'checkout', '-q', '-b', 'fix/login');
-      writeFileSync(join(g.root, 'lib', 'return.dart'), 'void back() {}\n');
-      commitAll(g.root, withRefs('bring the fix back', g.beadRef));
-      const rb = g.kg(['pr', 'rebind', '--branch', 'fix/login', '--bypass', 'squash merge conflicted']);
-      assert(rb.status === 0, 'setup: rebind with a bypass', rb.out + rb.errOut);
-      await g.capture(['H-1'], ['make', 'gate']);
-      await g.resync();
-      const r = await runGateDir({ root: g.root, dir: await exportOk(g) });
-      assert(r.exitCode === 1 && r.lines.length === 1 && /^S4 packet\.json: hotfix mode was kept by a bypass on \d{4}-\d\d-\d\d \("squash merge conflicted"\) \| fix: none in CI/.test(r.lines[0]), 'a hotfix packet rebound onto another branch with a bypass: S4 alone', r.lines.join('\n'));
     } finally { g.cleanup(); }
   }
   {

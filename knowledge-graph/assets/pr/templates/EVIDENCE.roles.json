@@ -17,8 +17,7 @@
           { "role": "status", "header": "Status" }
         ],
         "status_words": { "pass": "PASS", "fail": "FAIL", "not_proven": "NOT_PROVEN" },
-        "rows_for": ["requirements", "evidence_required"],
-        "claim_id_prefix": "H"
+        "rows_for": ["requirements", "evidence_required"]
       } },
     { "role": "test_result", "heading": "## 3. Test Result", "required": true },
     { "role": "reproduce_failure", "heading": "## 4. Reproduce Failure", "required": true, "none_text": "None." },

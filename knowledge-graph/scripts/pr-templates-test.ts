@@ -8,7 +8,7 @@ import { tmpdir } from 'os';
 import { makeRepo, gitc, commitAll } from './fixtures/pr-git.js';
 import { fullTemplateCheck } from '../src/pr/lint.js';
 import {
-  shippedTemplatesDir, loadTemplateSet, activeTemplateSet, rolesHash, effectiveModes, checkTemplateSet, formatProblem,
+  shippedTemplatesDir, loadTemplateSet, activeTemplateSet, rolesHash, effectiveModes, ignoredModesInfo, checkTemplateSet, formatProblem,
   type TemplateSet,
 } from '../src/pr/templates.js';
 
@@ -36,7 +36,7 @@ const wjson = (dir: string, f: string, v: unknown) => wr(dir, f, JSON.stringify(
 function rules(dir: string): string[] {
   const loaded = loadTemplateSet(dir, 'project');
   const probs = [...loaded.problems];
-  if (loaded.set) probs.push(...checkTemplateSet(loaded.set, loaded.set.set.modes).problems);
+  if (loaded.set) probs.push(...checkTemplateSet(loaded.set, effectiveModes(loaded.set, undefined)).problems);
   return [...new Set(probs.map(p => p.rule))].sort();
 }
 
@@ -53,12 +53,15 @@ try {
   assert(/^sha256:[0-9a-f]{64}$/.test(full), 'roles hash format');
   const renamed = loadTemplateSet(copy(d => { const r = json(d, 'EPIC.roles.json'); r.sections[6].heading = '# Non-goals'; wjson(d, 'EPIC.roles.json', r); }), 'project').set as TemplateSet;
   assert(rolesHash(renamed, ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE']) !== full, 'renaming an Epic heading changes the full-mode roles hash');
-  assert(rolesHash(renamed, ['EVIDENCE']) === rolesHash(set, ['EVIDENCE']), 'and leaves the hotfix-mode roles hash alone');
   const reworded = loadTemplateSet(copy(d => wr(d, 'VALIDATION_PROMPT.md', rd(d, 'VALIDATION_PROMPT.md').replace('independent', 'careful'))), 'project').set as TemplateSet;
   assert(rolesHash(reworded, set.set.files) === rolesHash(set, set.set.files), 'rewording a template text leaves the roles hash alone');
 
-  assert(effectiveModes(set, undefined).hotfix.join() === 'EVIDENCE', 'effective modes default to set.json modes');
-  assert(effectiveModes(set, { full: ['EPIC', 'EVIDENCE'], hotfix: ['TODO', 'EVIDENCE'] }).hotfix.join() === 'TODO,EVIDENCE', 'the gate.modes setting wins');
+  assert(Object.keys(effectiveModes(set, undefined)).join() === 'full' && effectiveModes(set, undefined).full.join() === set.set.files.join(), 'effective modes: full, every file of the set');
+  const extra = { full: ['EPIC', 'EVIDENCE'], hotfix: ['TODO', 'EVIDENCE'] };
+  assert(Object.keys(effectiveModes(set, extra)).join() === 'full' && effectiveModes(set, extra).full.join() === set.set.files.join(), 'a pr.gate.modes setting never changes the modes [M1]');
+  const ign = ignoredModesInfo(set, extra);
+  assert(ign.length === 2 && ign.includes('info: pr.gate.modes hotfix ignored: every packet needs every file (decision 311b346c)') && ign.some(l => l.includes('pr.gate.modes full ignored')), 'ignored modes: one info line each', ign.join('; '));
+  assert(ignoredModesInfo(set, undefined).length === 0, 'the shipped set.json: no ignored mode');
 
   assert(rules(copy(d => unlinkSync(join(d, 'OUTPUT.roles.json')))).join() === 'T1', 'T1: a missing roles file');
   assert(rules(copy(d => wr(d, 'NOTES.md', 'x'))).join() === 'T1', 'T1: a file that is not part of the set');
@@ -78,21 +81,26 @@ try {
     ['T4', d => { const r = json(d, 'OUTPUT.roles.json'); r.sections[3].list.id_prefix = 'R'; wjson(d, 'OUTPUT.roles.json', r); }],
     ['T5', d => { const r = json(d, 'EVIDENCE.roles.json'); delete r.sections[1].table.status_words.not_proven; wjson(d, 'EVIDENCE.roles.json', r); }],
     ['T5', d => { const r = json(d, 'VALIDATION_PROMPT.roles.json'); r.output.verdict.words.fail = 'PASS'; wjson(d, 'VALIDATION_PROMPT.roles.json', r); }],
-    ['T8', d => { const s = json(d, 'set.json'); s.modes.hotfix = ['TODO']; wjson(d, 'set.json', s); }],
   ];
   for (const [rule, edit] of broken) {
     const got = rules(copy(edit));
     assert(got.join() === rule, `${rule} fires alone for its broken copy`, got.join());
   }
-  const t8 = checkTemplateSet(set, { full: ['EPIC', 'OUTPUT'], hotfix: ['EVIDENCE'] }).problems;
-  assert(t8.some(p => p.rule === 'T8' && p.reason.includes('"full"')), 'T8 is applied to the effective gate.modes setting too', t8.map(formatProblem).join('; '));
-  const msg = checkTemplateSet(loadTemplateSet(copy(d => wr(d, 'EPIC.md', rd(d, 'EPIC.md').replace('# Out of scope\n', ''))), 'project').set as TemplateSet, set.set.modes).problems[0];
+  // [M1] an extra mode in set.json is an info line, never a template problem (a K1 failure would switch the gate off)
+  const hot = loadTemplateSet(copy(d => { const s = json(d, 'set.json'); s.modes.hotfix = ['TODO']; wjson(d, 'set.json', s); }), 'project').set as TemplateSet;
+  assert(checkTemplateSet(hot, effectiveModes(hot, undefined)).problems.length === 0, 'set.json with a hotfix mode: no template problem');
+  assert(ignoredModesInfo(hot, undefined).join() === 'info: pr.gate.modes hotfix ignored: every packet needs every file (decision 311b346c)', 'set.json with a hotfix mode: the info line');
+  const nomodes = loadTemplateSet(copy(d => { const s = json(d, 'set.json'); delete s.modes; wjson(d, 'set.json', s); }), 'project');
+  assert(nomodes.set !== null && nomodes.problems.length === 0 && ignoredModesInfo(nomodes.set, undefined).length === 0, 'set.json without modes: loads, no T1, no info');
+  const t8 = checkTemplateSet(set, { full: ['EPIC', 'OUTPUT'] }).problems;
+  assert(t8.some(p => p.rule === 'T8' && p.reason.includes('"full"')), 'T8 still checks the full mode', t8.map(formatProblem).join('; '));
+  const msg = checkTemplateSet(loadTemplateSet(copy(d => wr(d, 'EPIC.md', rd(d, 'EPIC.md').replace('# Out of scope\n', ''))), 'project').set as TemplateSet, effectiveModes(set, undefined)).problems[0];
   assert(formatProblem(msg) === 'T2 EPIC.md: heading "# Out of scope" is declared but not in the text', 'T2 message as spec 6.6', formatProblem(msg));
 
   // --- C6: T6 and skipped-rule info lines
   const fullRules = (dir: string) => {
     const l = loadTemplateSet(dir, 'project');
-    return l.set ? [...new Set(fullTemplateCheck(l.set, l.set.set.modes).problems.map(p => p.rule))].sort().join() : 'T1';
+    return l.set ? [...new Set(fullTemplateCheck(l.set, effectiveModes(l.set, undefined)).problems.map(p => p.rule))].sort().join() : 'T1';
   };
   assert(fullRules(shippedTemplatesDir()) === '', 'the shipped set passes T6');
   const t6 = fullRules(copy(d => wr(d, 'TODO.md', rd(d, 'TODO.md').replace('- [ ] [T-1.1] ', '- [ ] '))));
@@ -100,8 +108,8 @@ try {
   const t6b = fullRules(copy(d => wr(d, 'OUTPUT.md', rd(d, 'OUTPUT.md').replace('(AC-2, BR-2)', '(AC-2, BR-9)'))));
   assert(t6b === 'T6', 'T6: an example reference to a missing item', t6b);
   for (const [rule, ed] of broken) assert(fullRules(copy(ed)) === rule, `${rule} broken copy: T6 stays silent`);
-  const info = fullTemplateCheck(set, set.set.modes).info;
-  assert(info.some(l => l.startsWith('info: C1 will not run in mode hotfix')), 'info: C1 will not run in hotfix mode (no acceptance_criteria)', info.join('; '));
+  const info = fullTemplateCheck(set, effectiveModes(set, undefined)).info;
+  assert(info.length === 0, 'the full mode skips no rule', info.join('; '));
 
   // --- K1 lookup (spec 6.1)
   const r = makeRepo('kg-pr-k1-');
@@ -156,7 +164,7 @@ try {
     const show = kgc(['pr', 'templates', 'show', '--json']);
     const sj = JSON.parse(show.out);
     assert(show.status === 0 && sj.source === 'shipped' && sj.name === 'company-2026-12', 'show --json: the shipped set is active', show.errOut);
-    assert(/^sha256:[0-9a-f]{64}$/.test(sj.packet_template.full.roles_hash) && sj.packet_template.hotfix.files.join() === 'EVIDENCE', 'show --json prints the template value of each mode');
+    assert(/^sha256:[0-9a-f]{64}$/.test(sj.packet_template.full.roles_hash) && Object.keys(sj.packet_template).join() === 'full', 'show --json prints the template value of the one mode');
     assert(kgc(['pr', 'templates', 'check']).status === 0, 'check: the shipped set passes');
     const init = kgc(['pr', 'templates', 'init']);
     assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 11, 'init copies the 11 files');

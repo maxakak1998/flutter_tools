@@ -254,13 +254,12 @@ function rulesB(ctx: Ctx): void {
   const { o, model } = ctx;
   if (!o.packet.bead.ref || !model.bead) {
     if (o.handover) {
-      const file = o.packet.mode === 'full' ? label(o.set.set.bead) : label(model.evidenceName ?? 'evidence');
+      const file = label(o.set.set.bead);
       ctx.v.push({ rule: 'B1', file, reason: o.handover.beadProblem || `bead ${o.packet.bead.ref || '(none)'} is not in the hand-over`, fix: HANDOVER_FIX });
     } else ctx.v.push({ rule: 'B1', file: 'packet.json', reason: `bead ${o.packet.bead.ref || '(none)'} not found`, fix: 'create it with issue_create, or kg pr new --bead <ref>' });
-    if (o.packet.mode === 'full') ctx.info.push('info: B3 B4 C1 C3 skipped: the bead cannot be read');
+    ctx.info.push('info: B3 B4 C1 C3 skipped: the bead cannot be read');
     return;
   }
-  if (o.packet.mode !== 'full') return;
   const epic = model.files[o.set.set.bead];
   if (!epic) return;
   const epicIds = new Set(epic.items.map(i => i.id));
@@ -416,7 +415,7 @@ function rulesE(ctx: Ctx): void {
       const same = table.columns.every((c, i) => c.role === 'text' || (row.byRole[c.role] ?? '') === cells[i]);
       if (!same) ctx.v.push({ rule: 'E1', file: f, line: row.line, item: row.id ?? undefined, reason: 'table differs from the ledger', fix: 'kg pr evidence sync' });
     }
-    const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', mode: o.packet.mode, beadRef: o.packet.bead.ref, records }).slice(1);
+    const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', records }).slice(1);
     if (JSON.stringify(trBody.slice(1)) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: 'test result section differs from the ledger', fix: 'kg pr evidence sync' });
   }
   const notesSec = sectionOf(pf, 'notes');
@@ -472,12 +471,10 @@ function rulesE(ctx: Ctx): void {
   // E7
   if (ctx.complete && canRun(ctx, 'E7')) {
     for (const [id, s] of fileStatus) if (s === 'not_proven' && !notes.has(id)) ctx.v.push({ rule: 'E7', file: f, item: id, reason: 'not proven, and the notes do not say why', fix: `capture a proof, or add "- [${id}] not proven: <reason>" to the notes` });
-    if (o.packet.mode === 'full') {
-      for (const r of model.byRole.requirements ?? []) {
-        const ids = [r.id, ...evidenceFor(r.id, model).map(e => e.id)];
-        if (!ids.some(id => fileStatus.get(id) === 'pass')) ctx.v.push({ rule: 'E7', file: f, item: r.id, reason: 'no pass row proves it', fix: 'kg pr evidence run --row <EV id> -- <command>' });
-      }
-    } else if (![...fileStatus.values()].includes('pass')) ctx.v.push({ rule: 'E7', file: f, reason: 'no row passes', fix: 'kg pr evidence run --row <claim id> -- <command>' });
+    for (const r of model.byRole.requirements ?? []) {
+      const ids = [r.id, ...evidenceFor(r.id, model).map(e => e.id)];
+      if (!ids.some(id => fileStatus.get(id) === 'pass')) ctx.v.push({ rule: 'E7', file: f, item: r.id, reason: 'no pass row proves it', fix: 'kg pr evidence run --row <EV id> -- <command>' });
+    }
   }
 }
 
@@ -568,6 +565,8 @@ export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rules
 export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
   const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [...(o.handover?.violations ?? [])], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.handover?.ledgerDir ?? o.dir).records };
   for (const rule of RULES) rule(ctx);
+  const claims = o.packet.claims ?? [];
+  if (claims.length) ctx.info.push(`info: packet ${o.packet.id} holds claims (${claims.map(c => c.id).join(', ')}); write each as a required proof item`);
   return { violations: ctx.v, info: ctx.info };
 }
 

@@ -76,7 +76,7 @@ async function partB(): Promise<void> {
     ['kg pr feedback <file> --mark <keys>', '11.3: mark after storing'],
     ['the class of gap to cover next time', '11.3: a learning states what was missing, not how to word a file'],
     ['life_feedback {id, outcome: "success"}', '11.3: a later pass reports success'],
-    ['--hotfix --bead', '12.2: the hotfix flow'],
+    ['there is no hotfix mode', 'decision 311b346c: a hotfix is a normal packet'],
   ];
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);
   assert(!text.includes('issue_steps_sync'), 'the skill never calls the daemon-only step method');

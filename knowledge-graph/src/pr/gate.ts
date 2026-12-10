@@ -1,6 +1,6 @@
 /**
  * The local completeness gate (spec 9.4): `kg pr gate`. S0 (the branch has a packet), lint
- * --complete in the packet's mode, S1 (hotfix mode tied to where it started), V1-V3 when the team
+ * --complete in the packet's mode, V1-V3 when the team
  * requires Validation (task B5), and the hook's decision (task B7). No model, no host, no daemon.
  */
 import { existsSync, readFileSync } from 'fs';
@@ -12,7 +12,6 @@ import { getSetting, loadSettings, SettingsError } from './settings.js';
 import { discoverProject } from '../project.js';
 import { analyzeCommand, type HookAction } from './hook-commands.js';
 import { appendActivity } from '../activity-log.js';
-import { globMatch } from './modules.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
 import { readBead } from './bead.js';
@@ -38,7 +37,7 @@ export function packetHash(o: Pick<Opened, 'set' | 'modeFiles' | 'dir' | 'packet
   }
   const lines: string[] = [];
   for (const name of o.modeFiles) {
-    if (name === o.set.set.bead) { if (o.packet.mode === 'full') lines.push(`${name} ${beadSha ?? 'missing'}`); continue; }
+    if (name === o.set.set.bead) { lines.push(`${name} ${beadSha ?? 'missing'}`); continue; }
     const path = join(o.dir, `${name}.md`);
     if (!existsSync(path)) { lines.push(`${name} missing`); continue; }
     const kept = readFileSync(path, 'utf-8').replace(/\r\n/g, '\n').split('\n')
@@ -49,33 +48,13 @@ export function packetHash(o: Pick<Opened, 'set' | 'modeFiles' | 'dir' | 'packet
   return `sha256:${sha256Hex(lines.join('\n'))}`;
 }
 
-/** S1 (spec 9.4): hotfix mode only where the hotfix started, or on content captured there. */
-export function ruleS1(o: Opened, diff: DiffHash | null): Violation[] {
-  const p = o.packet;
-  if (p.mode !== 'hotfix') return [];
-  const remote = String(getSetting(o.settings, 'pr.remote'));
-  const bp = (getSetting(o.settings, 'pr.hotfix.branch_patterns') as string[] | undefined) ?? [];
-  const tp = (getSetting(o.settings, 'pr.hotfix.target_patterns') as string[] | undefined) ?? [];
-  const toFull = `kg pr rebind --branch ${p.branch} --full`;
-  if (!bp.some(gl => globMatch(gl, p.origin_branch))) return [{ rule: 'S1', file: 'packet', reason: `mode is hotfix, but it was created on ${p.origin_branch}, which matches no hotfix.branch_patterns`, fix: toFull }];
-  const t = `${remote}/${p.origin_target}`;
-  if (!tp.some(gl => globMatch(gl, t))) return [{ rule: 'S1', file: 'packet', reason: `mode is hotfix, but its target at creation ${t} matches no hotfix.target_patterns`, fix: toFull }];
-  if (p.branch === p.origin_branch) return [];
-  const fix = `${toFull}, or --bypass "<reason>"`;
-  if (!diff) return [{ rule: 'S1', file: 'packet', reason: `mode is hotfix on ${p.branch}, and its diff hash cannot be computed`, fix }];
-  if (p.origin_diff_hashes.includes(diff.hash)) return [];
-  if (p.gate_bypass.some(b => b.kind === 'rebind' && b.diff_hash === diff.hash)) return [];
-  return [{ rule: 'S1', file: 'packet', reason: `mode is hotfix on ${p.branch}, whose diff ${diff.short} was never captured on ${p.origin_branch}`, fix }];
-}
-
-/** S4 (spec 9.4, 9.5): from a hand-over, a bypass that kept hotfix mode fails; a hook bypass is an info line, because the full gate has just judged the change. */
+/** S4 (spec 9.4, 9.5): a hook bypass is an info line, because the full gate has just judged the change. */
 export function ruleS4(p: Pick<PacketJson, 'gate_bypass'>): { violations: Violation[]; info: string[] } {
   const violations: Violation[] = [];
   const info: string[] = [];
   for (const b of p.gate_bypass ?? []) {
     const day = b.at.slice(0, 10);
-    if (b.kind === 'rebind') violations.push({ rule: 'S4', file: 'packet.json', reason: `hotfix mode was kept by a bypass on ${day} ("${b.reason}")`, fix: 'none in CI; rebind with --full and capture again, or the project decides whether such a change may merge' });
-    else if (b.kind === 'hook') info.push(`info: S4 packet.json: the hook was bypassed on ${day} ("${b.reason}"); the full gate above judged the change`);
+    if (b.kind === 'hook') info.push(`info: S4 packet.json: the hook was bypassed on ${day} ("${b.reason}"); the full gate above judged the change`);
   }
   return { violations, info };
 }
@@ -99,7 +78,7 @@ export function gateLine(v: Violation, o: Opened): string {
   if (v.rule === 'P1' && ev && v.file === `${ev}.md`) x = { ...v, fix: 'kg pr evidence run --row <EV id> -- <test command>, then kg pr evidence sync' };
   let n = 0;
   if (v.rule === 'P1') n = o.modeFiles.findIndex(f => `${f}.md` === v.file) + 1;
-  else if (/^B[1-4]$/.test(v.rule) && o.packet.mode === 'full') n = o.modeFiles.indexOf(o.set.set.bead) + 1;
+  else if (/^B[1-4]$/.test(v.rule)) n = o.modeFiles.indexOf(o.set.set.bead) + 1;
   const line = formatViolation(x);
   return n > 0 ? line.replace(`${v.rule} `, `${v.rule} slot ${n} `) : line;
 }
@@ -143,8 +122,8 @@ export async function runGate(go: GateOptions): Promise<GateRun> {
   if (lint.exitCode === 2 || lint.exitCode === 4) return { exitCode: lint.exitCode, violations: lint.violations, lines: lint.lines, info: lint.info, opened: o, diff: null };
   let diff: DiffHash | null = null;
   try { diff = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
-  const v: Violation[] = [...lint.violations, ...ruleS1(o, diff)];
-  const beadSha = o.packet.mode === 'full' ? (await readBead(o.project, o.packet.bead.ref, go.sessionId)).bead?.contentSha256 ?? null : null;
+  const v: Violation[] = [...lint.violations];
+  const beadSha = (await readBead(o.project, o.packet.bead.ref, go.sessionId)).bead?.contentSha256 ?? null;
   v.push(...rulesV(o, diff, beadSha));
   return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info: lint.info, opened: o, diff };
 }
@@ -166,16 +145,16 @@ export const HANDOVER_SKIPPED = "info: not judged from a hand-over (spec 9.5): t
 
 /**
  * `kg pr gate --packet-dir` (spec 9.5): lint --complete on the folder against base..head of this
- * checkout, S1, S4, V1-V3 (V3 also reads the verdict's overrides). No daemon, no state/, no host.
+ * checkout, S4, V1-V3 (V3 also reads the verdict's overrides). No daemon, no state/, no host.
  */
 export async function runGateDir(go: HandoverOptions): Promise<GateRun> {
   const lint = await runLintDir({ ...go, complete: true });
   const o = lint.opened;
   if (!o || lint.exitCode === 2 || lint.exitCode === 4) return { exitCode: lint.exitCode, violations: lint.violations, lines: lint.lines, info: lint.info, opened: o, diff: lint.diff };
   const s4 = ruleS4(o.packet);
-  const v: Violation[] = [...lint.violations, ...ruleS1(o, lint.diff), ...s4.violations];
+  const v: Violation[] = [...lint.violations, ...s4.violations];
   const info = [...lint.info, ...s4.info];
-  const rv = rulesV(o, lint.diff, o.packet.mode === 'full' ? o.model?.bead?.contentSha256 ?? null : null);
+  const rv = rulesV(o, lint.diff, o.model?.bead?.contentSha256 ?? null);
   v.push(...rv);
   if (rv.length === 0 && getSetting(o.settings, 'pr.gate.require_validation') === true && o.handover) {
     try {
@@ -185,7 +164,7 @@ export async function runGateDir(go: HandoverOptions): Promise<GateRun> {
       info.push(...ov.info);
     } catch { /* V1 reported a missing or broken verdict */ }
   }
-  v.push(...ruleS5(o, lint.diff, o.packet.mode === 'full' ? o.model?.bead?.contentSha256 ?? null : null));
+  v.push(...ruleS5(o, lint.diff, o.model?.bead?.contentSha256 ?? null));
   info.push(HANDOVER_SKIPPED);
   return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info, opened: o, diff: lint.diff };
 }

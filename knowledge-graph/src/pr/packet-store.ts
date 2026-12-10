@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { git, diffHash, shortHash } from './diff-hash.js';
+import { git, diffHash } from './diff-hash.js';
 import { renderSkeleton } from './render.js';
 import { rolesHash, type TemplateSet } from './templates.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
@@ -17,7 +17,7 @@ export interface Bypass { at: string; kind: string; reason: string; command: str
 export interface Rebind { at: string; from: string; to: string; target: string; diff_hash: string; matched: boolean }
 export interface PacketJson {
   schema: 'kg-pr-packet/1';
-  id: string; title: string; mode: 'full' | 'hotfix';
+  id: string; title: string; mode: 'full';
   branch: string; origin_branch: string; origin_diff_hashes: string[]; origin_target: string; target: string;
   bead: { ref: string; version: number; content_sha256: string };
   scope: string[]; related: RelatedEntry[]; claims: { id: string; text: string }[];
@@ -111,7 +111,7 @@ export function findPacket(kgDir: string, root: string, o: { id?: string; branch
 }
 
 export interface NewPacketInput {
-  id: string; mode: 'full' | 'hotfix'; branch: string; target: string;
+  id: string; mode: 'full'; branch: string; target: string;
   bead: BeadRead; scope: string[]; set: TemplateSet; modeFiles: string[]; architectDocs: string[];
   /** Spec 11.1: what the generator skill found while drafting the Epic; default 'used'. */
   grounding?: PacketJson['grounding']['kg'];
@@ -146,45 +146,24 @@ export function createPacket(kgDir: string, input: NewPacketInput): { dir: strin
   return { dir, packet, files };
 }
 
-/** A hotfix packet that may not keep its mode on the new branch (spec 4.1, S1): exit 1. */
-export class RebindRefused extends Error {}
-
 export interface RebindInput {
-  root: string; kgDir: string; dir: string; packet: PacketJson; set: TemplateSet; modes: Record<string, string[]>;
-  branch: string; target?: string; remote: string; full: boolean; bypass?: string; command: string;
+  root: string; kgDir: string; dir: string; packet: PacketJson;
+  branch: string; target?: string; remote: string;
 }
 
-/** Spec 4.1, 7.1: move a packet to another branch; only branch, target, mode (with --full), rebinds and gate_bypass change. */
-export function rebindPacket(i: RebindInput): { packet: PacketJson; matched: boolean; created: string[] } {
+/** Spec 4.1, 7.1: move a packet to another branch; only branch, target and rebinds change. */
+export function rebindPacket(i: RebindInput): { packet: PacketJson; matched: boolean } {
   const claim = listPackets(i.kgDir).find(e => e.packet?.branch === i.branch && e.id !== i.packet.id);
   if (claim) throw new PacketLookupError(`branch ${i.branch} already has packet ${claim.id}`, 'ambiguous');
   const p = i.packet;
   const target = i.target ?? p.target;
   const hash = diffHash(i.root, i.remote, target, { head: i.branch }).hash;
   const matched = p.origin_diff_hashes.includes(hash);
-  const now = new Date().toISOString();
-  const created: string[] = [];
-  if (p.mode === 'hotfix' && !matched) {
-    if (i.full) {
-      const files = i.modes.full ?? [];
-      p.mode = 'full';
-      p.template = { name: i.set.set.name, version: i.set.set.version, files, roles_hash: rolesHash(i.set, files) };
-      for (const name of files) {
-        if (name === i.set.set.bead || existsSync(join(i.dir, `${name}.md`))) continue;
-        writeFileSync(join(i.dir, `${name}.md`), renderSkeleton(i.set.roles[name], p.title));
-        created.push(`${name}.md`);
-      }
-    } else if (i.bypass) {
-      p.gate_bypass.push({ at: now, kind: 'rebind', reason: i.bypass, command: i.command, diff_hash: hash });
-    } else {
-      throw new RebindRefused(`S1 packet: mode is hotfix, and the diff ${shortHash(hash)} of ${i.branch} was never captured on ${p.origin_branch} | fix: kg pr rebind --branch ${i.branch} --full, or --bypass "<reason>"`);
-    }
-  }
-  p.rebinds.push({ at: now, from: p.branch, to: i.branch, target, diff_hash: hash, matched });
+  p.rebinds.push({ at: new Date().toISOString(), from: p.branch, to: i.branch, target, diff_hash: hash, matched });
   p.branch = i.branch;
   p.target = target;
   writePacket(i.dir, p);
-  return { packet: p, matched, created };
+  return { packet: p, matched };
 }
 
 /** A command cannot go on: print `lines`, exit with `exitCode` (2 usage/config, 4 template). `lookup` = why no packet was found. */
@@ -222,10 +201,14 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   try { found = findPacket(project.kgDir, project.projectDir, { id: o.packetId, branch: o.branch }); }
   catch (e) { if (e instanceof PacketLookupError) throw new OpenError(e.message, 2, [`packet: ${e.message}`], e.kind); throw e; }
   const modes = effectiveModes(active.set, modesSetting);
+  const notes = settings.findings.map(f => f.message);
+  if ((found.packet.mode as string) !== 'full') {
+    notes.push(`info: packet ${found.packet.id} was a hotfix packet; it now needs every file (decision 311b346c)`);
+    found.packet.mode = 'full';
+  }
   const opened: Opened = {
-    project, settings, set: active.set, modes, modeFiles: modes[found.packet.mode] ?? [],
-    dir: found.dir, packet: found.packet, model: null,
-    notes: settings.findings.map(f => f.message),
+    project, settings, set: active.set, modes, modeFiles: modes.full ?? [],
+    dir: found.dir, packet: found.packet, model: null, notes,
   };
   if (o.parse) {
     const now = rolesHash(active.set, found.packet.template.files);
@@ -275,7 +258,7 @@ export async function loadPacketModel(o: Pick<Opened, 'project' | 'set' | 'modeF
   for (const name of o.modeFiles) {
     const roles = o.set.roles[name];
     if (name === o.set.set.bead) {
-      files[name] = o.packet.mode === 'full' && bead ? parseFile(name, epicText(roles, bead.title, bead.description), roles) : null;
+      files[name] = bead ? parseFile(name, epicText(roles, bead.title, bead.description), roles) : null;
       continue;
     }
     const path = join(o.dir, `${name}.md`);

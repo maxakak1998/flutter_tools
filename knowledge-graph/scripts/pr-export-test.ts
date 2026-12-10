@@ -124,7 +124,7 @@ console.error('\n📋 the local verdict (task C1)');
   } finally { g.cleanup(); }
 }
 
-console.error('\n📋 bypass, scope, hotfix, approval footers, --out (task C1)');
+console.error('\n📋 bypass, scope, approval footers, --out (task C1)');
 {
   const g = await makeGoodPacket();
   try {
@@ -143,14 +143,6 @@ console.error('\n📋 bypass, scope, hotfix, approval footers, --out (task C1)')
     const epic = existsSync(join(hoDir(g), 'EPIC.md')) ? readFileSync(join(hoDir(g), 'EPIC.md'), 'utf-8') : '';
     assert(r.exitCode === 0 && epic.includes('\nThis change delivers: AC-1, BR-1, BR-2, BR-3\nAC-2: feat/bulk-later (follows)\n'), "a scoped packet's Epic file names the scope and what each related change carries", `${r.lines.join('; ')}\n${epic.slice(-300)}`);
   } finally { g.cleanup(); }
-}
-{
-  const h = await makeGoodPacket({ mode: 'hotfix' });
-  try {
-    const r = exportCli(h);
-    const ev = existsSync(join(hoDir(h), 'EVIDENCE.md')) ? readFileSync(join(hoDir(h), 'EVIDENCE.md'), 'utf-8') : '';
-    assert(r.status === 0 && JSON.stringify(mdIn(hoDir(h))) === JSON.stringify(['EVIDENCE.md']) && ev.includes(`Bead: ${h.beadRef}`), 'hotfix: no Epic slot; the bead ref is in the test result section', r.out + r.err);
-  } finally { h.cleanup(); }
 }
 {
   const g = await makeGoodPacket();
