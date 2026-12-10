@@ -192,6 +192,26 @@ step beads are created as soon as `TODO.md` has tasks, not after an approval; th
 epic when the packet is opened (`kg pr new`), origin `epic`; the epic's history is its git history (W5.6), which
 replaces the approval hash. Supersedes the approval parts of W5.1, W5.3 and the advisor's approver proposals.
 
+### W5.8 Who talks to whom, and full autonomy (owner, 2026-12-11)
+
+**The person never types a `kg` command.** The person's interface is the general skill, invoked as `/work` with
+a sentence ("/work fix the bug in this screenshot") or triggered by its description when the person just asks for
+work. Every `kg pr` command (open the packet, tick a step, record evidence, lint, gate) is run by the agent from
+the skill.
+
+**Full autonomy** ("you do it all", "tu lam het"): the flow and the files stay the same; only the reviewer of
+phases 1 and 5 changes.
+
+| Change | Why |
+|---|---|
+| The reviewer is a separate agent: fresh context, another model than the author (e.g. opus reviews sonnet's work) | an agent reviewing its own work confirms what it already believes |
+| `VALIDATION.md` is required | with no person re-testing, the validation run is the phase 5 check (`kg pr validate` already runs another model) |
+| The packet records `review: person` or `review: agent (<model>)`; prime and the hand-over show it | the person sees at once which packets no person reviewed |
+| `EPIC.md` gets an "Assumptions" list: what the agent decided alone and why | the questions a person would have answered are written down for a later glance |
+| **Irreversible actions still stop for the person** (owner chose option a): a production release tag, deleting data, sending anything to a client or outside the team | these cannot be undone by the next loop |
+
+The skill picks the mode from the person's words; the agent opens the packet with the matching option.
+
 ## 4. Applying it to the work in flight
 
 - knowle-d90xs2t (concurrency): open its packet now. F1-F4 are done and committed; the epic records F1-F7 with
