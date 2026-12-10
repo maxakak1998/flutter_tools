@@ -15,7 +15,7 @@ import {
   type RawSyncChunk,
 } from './format.js';
 import type { SyncBase } from './sync-base.js';
-import { refreshStatus } from './status.js';
+import { refreshStatus, deferredIds } from './status.js';
 import { readConflictIds } from './merge.js';
 
 // ============================================================
@@ -200,7 +200,8 @@ export async function exportAll(
   // A dynamic import keeps the module graph acyclic at load time (sync-base imports exportChunk).
   const { loadSyncBase } = await import('./sync-base.js');
   const base = await loadSyncBase(storage);
-  const held = readConflictIds(syncDir);   // R3: a chunk held for a person is never overwritten
+  // R3: a chunk held for a person, R8: a chunk whose pulled file is not imported yet; never overwritten
+  const held = new Set([...readConflictIds(syncDir), ...deferredIds(syncDir)]);
 
   // 1. Export all syncable chunks through the one writer (R4, R5, R9)
   const allChunks = await storage.listChunks({}, 10000);

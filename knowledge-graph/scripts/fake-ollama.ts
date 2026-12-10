@@ -18,11 +18,23 @@ export function fakeVector(text: string): number[] {
   return v;
 }
 
-export async function startFakeOllama(): Promise<{ url: string; close: () => Promise<void> }> {
+export interface FakeOllamaControl {
+  /** /api/embed never answers (an old server after a brew upgrade: /api/tags still says 200). */
+  hangEmbed?: boolean;
+  /** /api/embed answers 500. */
+  failEmbed?: boolean;
+}
+
+/** `control` is read per request, so a test can flip a mode while the server runs. */
+export async function startFakeOllama(control: FakeOllamaControl = {}): Promise<{ url: string; close: () => Promise<void> }> {
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
+      if (!(req.url ?? '').startsWith('/api/tags')) {
+        if (control.hangEmbed) return;   // never answer
+        if (control.failEmbed) { res.writeHead(500); res.end('down'); return; }
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       if ((req.url ?? '').startsWith('/api/tags')) {
         res.end(JSON.stringify({ models: [{ name: 'bge-m3:latest' }] }));
@@ -39,6 +51,6 @@ export async function startFakeOllama(): Promise<{ url: string; close: () => Pro
   const port = typeof addr === 'object' && addr ? addr.port : 0;
   return {
     url: `http://127.0.0.1:${port}`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections?.(); }),
   };
 }

@@ -287,9 +287,10 @@ commit, run in the project's own repository by its owner, never by an agent from
 embedding error per chunk: the chunk is deferred (its `sync_id` counts as present, so it is never deleted,
 and it is not exported while deferred, so a pending local write cannot overwrite the pulled file), the
 import goes on, and after the first failure the rest of that run defers without calling Ollama.
-`last_import_at` advances as today; the deferred ids go to the status file and are retried at most once per
-30 s (today's cooldown, kept for mutating calls too) by re-reading only their files. Cost while Ollama is
-down: one ~1.75 s embedding attempt per 30 s per daemon, under the RPC mutex; a full import instead would
+`last_import_at` advances as today; the deferred ids go to the status file and are retried at the next KG call, at most once per
+30 s (today's cooldown, kept for mutating calls too; the retry runs only inside the import before a call, not on a
+timer) by re-reading only their files. A probe (a tiny POST to `/api/embed`, 5 s) and a one-attempt embed bound the
+cost while Ollama is down or hung: at most ~5 s per 30 s per daemon, under the RPC mutex; a full import instead would
 cost 40-130 s (2.3), which is why the earlier draft's "do not advance `last_import_at`" (a full import
 before every write) is cut.
 
@@ -332,6 +333,8 @@ flush and each import:
   daemon call; worded "KG sync problem: ...", not "resolve before proceeding", for `export_failed`,
   `import_deferred` and `export_refused`) and `kg sync status`.
 - The file is never committed and holds no content, only ids, file names and error messages.
+
+**Amended by the sub-project 3 plan (docs/superpowers/plans/2026-12-09-team-readiness-tr3.md, decisions 1-13, plus the lead ruling).** A failed write is re-queued with no timer and retried by the next flush; at shutdown only chunks not held by `.conflicts.json` or `import_deferred` are recorded. `import_failed` is filled and shown too. The hook does not repeat `git_conflict` (its marker grep already shows those files). The R8 retry is one throttle (`DeferredRetry`) that counts a deferring import as an attempt and re-reads only the deferred files plus the edge files; before it embeds anything it probes Ollama once (`GET <url>/api/tags`, about 2 s) and skips the round when the probe fails, so a hung Ollama cannot hold the RPC mutex under the embedder's 3 x 60 s timeouts. The seeding exception of R0 is not built (risk 4 of the plan). T-8 and T-9 live in `scripts/team-sync-visible-test.ts`; T-8's import is the forced one, since a pull cannot write into a read-only folder.
 
 ## 7. Onboarding: one install, then nothing (gaps 1 and 2)
 

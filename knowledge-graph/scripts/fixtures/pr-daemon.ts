@@ -4,11 +4,11 @@
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { startFakeOllama } from '../fake-ollama.js';
+import { startFakeOllama, type FakeOllamaControl } from '../fake-ollama.js';
 
 export interface TempDaemon { url: string; sessionId: string; rpc(method: string, params: Record<string, unknown>): Promise<unknown>; stop(): Promise<void> }
 
-export async function startTempDaemon(projectRoot: string): Promise<TempDaemon> {
+export async function startTempDaemon(projectRoot: string, control: FakeOllamaControl = {}): Promise<TempDaemon> {
   const { ensureDaemon } = await import('../../dist/daemon-manager.js');
   const { loadConfig } = await import('../../dist/config.js');
   const { rpcCall } = await import('../../dist/client.js');
@@ -18,7 +18,7 @@ export async function startTempDaemon(projectRoot: string): Promise<TempDaemon> 
   const cfg = { version: 1, created_at: '2026-12-09T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: 60_000 }, overrides: {}, ...raw };
   const project = { projectId: cfg.project_id, projectName: cfg.project_name, projectDir: projectRoot, kgDir, dbPath: join(kgDir, 'data', 'knowledge'), configPath: join(kgDir, 'config.json'), daemonPortFile: join(kgDir, 'daemon.port'), daemonPidFile: join(kgDir, 'daemon.pid'), config: cfg };
   process.env.KG_SESSIONS_DIR ??= join(projectRoot, '..', 'sessions'); // the forked daemon inherits it
-  const fake = await startFakeOllama();
+  const fake = await startFakeOllama(control);
   const config = loadConfig();
   config.ollama.url = fake.url;
   const url = await ensureDaemon(project as any, config);

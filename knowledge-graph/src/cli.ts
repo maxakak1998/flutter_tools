@@ -18,7 +18,7 @@ import { discoverProject, initProject, listProjects, updateLastAccessed, type Pr
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion } from './version.js';
 import { initFormatRefusal } from './sync/kg-format.js';
-import { manifestTrackedLine } from './sync/status.js';
+import { manifestTrackedLine, readStatus, formatStatusLines } from './sync/status.js';
 import { appendActivity } from './activity-log.js';
 import {
   loadConfig,
@@ -2913,6 +2913,15 @@ async function runSyncStatus(): Promise<void> {
     console.log(`  Last import:    (never)`);
   }
 
+  // Team readiness 6: what sync could not do (sync/.status.json, written by the daemon; no daemon call here)
+  const problems = formatStatusLines(readStatus(syncDir));
+  if (problems.length === 0) {
+    console.log(`  Problems:       none`);
+  } else {
+    console.log(`\n  ${bold}Problems${reset}`);
+    for (const line of problems) console.log(`  ${line}`);
+  }
+
   console.log('');
 }
 
@@ -3019,6 +3028,7 @@ async function runSyncImport(): Promise<void> {
         new_edges: number;
         removed_edges: number;
         relinked_chunks: number;
+        deferred?: string[];
       };
       error?: { message: string };
     };
@@ -3035,6 +3045,9 @@ async function runSyncImport(): Promise<void> {
     console.log(`  Deleted chunks: ${r.deleted_chunks}`);
     console.log(`  New edges:      ${r.new_edges}`);
     console.log(`  Relinked:       ${r.relinked_chunks}`);
+    if ((r.deferred?.length ?? 0) > 0) {
+      console.log(`  ${yellow}Deferred:       ${r.deferred!.length} (embedding failed; retried at the next KG call, at most every 30 s)${reset}`);
+    }
 
     if (r.blocked_chunks.length > 0) {
       console.log(`  ${yellow}Held back:        ${r.blocked_chunks.length}${reset}`);

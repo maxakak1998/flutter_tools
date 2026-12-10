@@ -13,7 +13,7 @@ import { randomUUID } from 'crypto';
 import { createStorage, type IStorage } from '../../src/storage/interface.js';
 import { EMBEDDING_DIMENSIONS, type StoredChunk } from '../../src/types.js';
 import { createAutoExporter, queueEvolveExports, type AutoExporter } from '../../src/sync/auto-export.js';
-import { importIfNewer, importPulled, resolveConflict } from '../../src/sync/import.js';
+import { DeferredRetry, importAllFlushed, importIfNewer, importPulled, resolveConflict } from '../../src/sync/import.js';
 import { writeGuardFor } from '../../src/sync/kg-format.js';
 import type { ImportResult } from '../../src/sync/format.js';
 import { ensureGitignoreEntries } from '../../src/project.js';
@@ -45,6 +45,11 @@ export class Machine {
   exporter!: AutoExporter;
   /** The KG_FORMAT of this machine's "build" (T-12 raises it). */
   format = 1;
+  /** The embedder of this machine's "daemon" (T-9 makes B's throw); defaults to the zero embedder. */
+  embedder: { embed: (text: string) => Promise<number[]> } = embedder;
+  /** The test clock of R8's 30 s retry (T-9 moves it). */
+  clock = Date.now();
+  private readonly retry = new DeferredRetry(() => this.clock);
   private readonly mutex = new AsyncMutex();
   private readonly linker = { relinkChunk: async () => [] } as any;
   private readonly guard = (): string | null => writeGuardFor(this.configPath, this.format)();
@@ -61,27 +66,41 @@ export class Machine {
     this.exporter = createAutoExporter(this.storage, this.syncDir, {
       runExclusive: (() => Promise.resolve(undefined)) as any,
       beforeWrite: async (protect) => {
-        await importIfNewer(this.syncDir, this.storage, embedder, this.linker, {} as any, { protectSyncIds: protect, writeGuard: this.guard });
+        this.retry.noteImport(await importIfNewer(this.syncDir, this.storage, this.embedder as any, this.linker, {} as any, { protectSyncIds: protect, writeGuard: this.guard }));
       },
       writeGuard: this.guard,
     });
     return this;
   }
 
-  /** The daemon's mutating path: import what was pulled (R2, no cooldown), then run `fn`. */
+  /** The daemon's mutating path: import what was pulled (R2, no cooldown), the R8 retry when due, then run `fn`. */
   write<T>(fn: () => Promise<T>): Promise<T> {
     return this.mutex.runExclusive(async () => {
-      await importPulled(this.exporter, this.syncDir, this.storage, embedder, this.linker, {} as any, { writeGuard: this.guard });
+      this.retry.noteImport(await importPulled(this.exporter, this.syncDir, this.storage, this.embedder as any, this.linker, {} as any, { writeGuard: this.guard }));
+      await this.retry.runIfDue(this.syncDir, this.storage, this.embedder as any, this.linker, { writeGuard: this.guard });
       return fn();
     });
   }
-  /** The daemon's startup import, or a read past the cooldown. */
+  /** The daemon's startup import, or a read past the cooldown (plus the R8 retry when due). */
   sync(): Promise<ImportResult | null> {
-    return this.mutex.runExclusive(() => importPulled(this.exporter, this.syncDir, this.storage, embedder, this.linker, {} as any, { writeGuard: this.guard }));
+    return this.mutex.runExclusive(async () => {
+      const r = await importPulled(this.exporter, this.syncDir, this.storage, this.embedder as any, this.linker, {} as any, { writeGuard: this.guard });
+      this.retry.noteImport(r);
+      await this.retry.runIfDue(this.syncDir, this.storage, this.embedder as any, this.linker, { writeGuard: this.guard });
+      return r;
+    });
+  }
+  /** What `kg sync import` runs: flush, then a full import whatever the gate says (T-8). */
+  importNow(): Promise<ImportResult> {
+    return this.mutex.runExclusive(async () => {
+      const r = await importAllFlushed(this.exporter, this.syncDir, this.storage, this.embedder as any, this.linker, {} as any, { writeGuard: this.guard });
+      this.retry.noteImport(r);
+      return r;
+    });
   }
   flush(): Promise<void> { return this.mutex.runExclusive(() => this.exporter.flush()); }
   resolve(idOrPrefix: string, action: 'keep-local' | 'accept-remote') {
-    return this.mutex.runExclusive(() => resolveConflict(this.syncDir, this.storage, embedder, this.linker, idOrPrefix, action, { writeGuard: this.guard }));
+    return this.mutex.runExclusive(() => resolveConflict(this.syncDir, this.storage, this.embedder as any, this.linker, idOrPrefix, action, { writeGuard: this.guard }));
   }
 
   git(...args: string[]): GitResult { return git(this.root, ...args); }
@@ -128,7 +147,7 @@ export class Machine {
   }
   async evolve(sid: string, content: string): Promise<void> {
     const c = await this.byS(sid);
-    const ev = await handleEvolve(this.storage, embedder, this.linker, c.id, content, undefined, 'team-sync test');
+    const ev = await handleEvolve(this.storage, this.embedder as any, this.linker, c.id, content, undefined, 'team-sync test');
     queueEvolveExports(this.exporter, ev);
   }
   async link(a: string, b: string): Promise<void> {

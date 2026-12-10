@@ -27,12 +27,13 @@ import {
   fileHash,
   loadSyncBase,
   type BaseEntry,
+  type SyncBase,
 } from './sync-base.js';
 import { checkForNewerSyncFiles } from './sync-gate.js';
 import { mergeBeadLinks, sameBeadLinks } from '../links/bead-links.js';
 import { exportChunk, exportChunkToFile } from './export.js';
 import { recordSelfWrites, chunkRelPath } from './self-writes.js';
-import { refreshStatus } from './status.js';
+import { refreshStatus, deferredIds } from './status.js';
 import { STEP_TAG, placeholderEmbedding } from '../tools/step-ref.js';
 import { importAttachments, gcOrphanBytesForRefs } from './attachment-sync.js';
 
@@ -189,163 +190,119 @@ function sameMerged(local: StoredChunk, m: Merged): boolean {
     && sortedJson(local.blocked_by) === sortedJson(m.blocked_by);
 }
 
+// ============================================================
+// R8: an embedding failure defers one chunk; one pass shared by importAll and retryDeferred
+// ============================================================
+
+/** One run's embedding state. After the first failure the rest of the run defers without calling Ollama. */
+interface Deferral { down: boolean; ids: string[]; attempts?: number }
+
 /**
- * Delta import (spec R0-R3, R7): read sync files, compare each with the local DB and the base map
- * (what this database last agreed with the file on), apply changes.
- *
- * Per file, `decide(db, file, base)`:
- *   same      -> only merge fields (and the larger version) can change
- *   local     -> this database changed it since the last sync: keep it; the import re-exports it (file == base, so nothing remote is overwritten)
- *   remote    -> take the file (content/metadata; learning counters stay local)
- *   conflict  -> both moved: held for a person (.conflicts.json), nothing imported, nothing written
- * A chunk with no local twin is created. A chunk whose file is gone is deleted only when this
- * database has not changed it since it last synced; otherwise it is kept and held (kind 'delete').
- * Edges are imported, attachments rebuilt, new/changed chunks relinked, merged values re-exported.
+ * Embed `content` for an import. With a Deferral a failure defers the chunk (returns null) instead of
+ * throwing; without one (resolveConflict: a person's command, index decision 11) it throws as before.
  */
-export async function importAll(
-  syncDir: string,
-  storage: IStorage,
-  embedder: Embedder,
-  linker: Linker,
-  config: KnowledgeConfig,
-  opts: ImportOptions = {},
-): Promise<ImportResult> {
-  const result: ImportResult = {
-    new_chunks: 0,
-    updated_chunks: 0,
-    deleted_chunks: 0,
-    blocked_chunks: [],
-    new_edges: 0,
-    removed_edges: 0,
-    relinked_chunks: 0,
-    new_attachments: 0,
-    deleted_attachments: 0,
-    gc_attachment_bytes: 0,
-    reexported_chunks: 0,
+async function embedOrDefer(embedder: Embedder, content: string, syncId: string, deferral?: Deferral): Promise<number[] | null> {
+  if (!deferral) return embedder.embed(content);
+  if (!deferral.down) {
+    try {
+      return await embedder.embed(content, deferral.attempts ? { attempts: deferral.attempts } : undefined);
+    } catch (e) {
+      deferral.down = true;
+      log(`importAll: embedding failed, deferring every chunk that needs one in this run: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  deferral.ids.push(syncId);
+  return null;
+}
+
+/** What one pass over sync files accumulates. */
+interface Run {
+  base: SyncBase;
+  conflicts: SyncConflict[];
+  relink: RelinkList;
+  reexportIds: string[];
+  result: ImportResult;
+  deferral: Deferral;
+}
+
+async function newRun(storage: IStorage): Promise<Run> {
+  return {
+    base: await loadSyncBase(storage),
+    conflicts: [],
+    relink: [],
+    reexportIds: [],
+    result: {
+      new_chunks: 0, updated_chunks: 0, deleted_chunks: 0, blocked_chunks: [], new_edges: 0, removed_edges: 0,
+      relinked_chunks: 0, new_attachments: 0, deleted_attachments: 0, gc_attachment_bytes: 0, reexported_chunks: 0,
+      deferred: [],
+    },
+    deferral: { down: false, ids: [] },
   };
+}
 
-  const chunksDir = join(syncDir, 'chunks');
-  const edgesDir = join(syncDir, 'edges');
-  const manifestPath = join(syncDir, 'manifest.json');
+const toDeferrals = (ids: string[]) => ids.map((sync_id) => ({ sync_id, reason: 'ollama_failed' }));
 
-  // 1. Read manifest
-  const manifest = readJsonFile<SyncManifest>(manifestPath);
-  if (!manifest) {
-    log('importAll: no manifest found, treating as initial import');
+/** Team readiness 6: an import that throws is recorded in the status file's import_failed, then rethrown. */
+async function recordingFailure<T>(syncDir: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    refreshStatus(syncDir, { importFailed: e instanceof Error ? e.message : String(e) });
+    throw e;
+  }
+}
+
+/** Step 3 for one normalized sync file: create it, take the file, keep the local side, or hold a conflict (R0-R3); R8 defers. */
+async function importOneFile(remote: RawSyncChunk, run: Run, storage: IStorage, embedder: Embedder): Promise<void> {
+  const local = await storage.findChunkBySyncId(remote.sync_id);
+  if (!local) {
+    const id = await importNewChunk(remote, storage, embedder, run.relink, run.deferral);
+    if (!id) return;   // R8: deferred; its file keeps it "present", the base map is untouched
+    const created = await storage.getChunk(id);
+    if (created) run.base.setFrom(created);
+    run.result.new_chunks++;
+    return;
   }
 
-  // 2. Scan sync/chunks/ — read all chunk files
-  // Delete-by-absence is only safe for files that are truly absent: every chunks/*.json
-  // filename (= sync_id) is "present" even when it fails to parse (git conflict markers,
-  // truncated write) or has no content, and an unparseable file blocks the delete pass.
-  const base = await loadSyncBase(storage);
-  const present = new Set<string>();
-  const unparseable: string[] = [];
-  const remoteSyncChunks = readJsonDir<RawSyncChunk>(chunksDir, present, unparseable);
-  log(`importAll: found ${remoteSyncChunks.size} sync chunk files`);
-  // Decision 4: a pending export shields its chunk only when the chunk was never synced.
-  for (const sid of opts.protectSyncIds ?? []) if (!base.get(sid)) present.add(sid);
-  const conflicts: SyncConflict[] = [];
-
-  // Track local chunk IDs of new/changed chunks (for re-linking)
-  const chunksToRelink: RelinkList = [];
-  const reexportIds: string[] = [];
-
-  // 3. Process each remote sync chunk
-  for (const [fileKey, rawChunk] of remoteSyncChunks) {
-    const remote = normalizeSyncChunk(fileKey, rawChunk);
-    if (!remote) continue;
-    present.add(remote.sync_id);
-
-    const local = await storage.findChunkBySyncId(remote.sync_id);
-    if (!local) {
-      const id = await importNewChunk(remote, storage, embedder, chunksToRelink);
-      const created = await storage.getChunk(id);
-      if (created) base.setFrom(created);
-      result.new_chunks++;
-      continue;
-    }
-
-    const entry = base.get(remote.sync_id);
-    const outcome = decide(chunkHash(local), fileHash(remote), entry?.h);
-    if (outcome === 'conflict') {
-      conflicts.push({
-        sync_id: remote.sync_id,
-        kind: 'edit',
-        summary: remote.summary || local.summary,
-        fields: diffFields(exportChunk(local) as RawSyncChunk, remote),
-        local_updated: local.updated_at,
-        remote_updated: remote.updated_at ?? '',
-      });
-      log(`importAll: both sides changed ${remote.sync_id} since the last sync — held for a person`);
-      continue;
-    }
-
-    const merged = mergeFields(local, remote, entry);
-    if (outcome === 'remote') {
-      await applyRemote(remote, local, merged, storage, embedder, chunksToRelink);
-      result.updated_chunks++;
-    } else {
-      // 'same' or 'local': only the merge fields (and, for 'same', the larger version) can change here.
-      const version = outcome === 'same' ? Math.max(local.version, canonicalSyncFile(remote).version) : local.version;
-      if (!sameMerged(local, merged) || version !== local.version) {
-        await storage.updateChunk(local.id, { ...merged, version });
-        result.updated_chunks++;
-      }
-    }
-    const after = (await storage.getChunk(local.id))!;
-    // The base records "agreed with the file" only once the file holds it: when it already does, here; else
-    // exportChunkToFile sets it after a write (a refused write leaves the base alone). 'local' always
-    // re-exports: the file equals the base, so writing the database version overwrites nothing remote, and
-    // it covers an export that was lost (daemon killed in the debounce, a failed write).
-    if (outcome !== 'local' && sameFileModuloMergeOrder(exportChunk(after) as RawSyncChunk, remote)) base.setFrom(after);
-    else reexportIds.push(after.id);
+  const entry = run.base.get(remote.sync_id);
+  const outcome = decide(chunkHash(local), fileHash(remote), entry?.h);
+  if (outcome === 'conflict') {
+    run.conflicts.push({
+      sync_id: remote.sync_id,
+      kind: 'edit',
+      summary: remote.summary || local.summary,
+      fields: diffFields(exportChunk(local) as RawSyncChunk, remote),
+      local_updated: local.updated_at,
+      remote_updated: remote.updated_at ?? '',
+    });
+    log(`importAll: both sides changed ${remote.sync_id} since the last sync — held for a person`);
+    return;
   }
 
-  // 4. Delete-by-absence: only a chunk this database has not changed since it last synced (R3, TR-4).
-  const carried: SyncConflict[] = [];
-  if (unparseable.length > 0) {
-    log(`importAll: ${unparseable.length} chunk file(s) failed to parse — skipping the delete pass: ${unparseable.join(', ')}`);
-    for (const old of readConflictEntries(syncDir)) {
-      if (old.kind !== 'delete' || present.has(old.sync_id)) continue;
-      if (await storage.findChunkBySyncId(old.sync_id)) carried.push(old);
-    }
+  const merged = mergeFields(local, remote, entry);
+  if (outcome === 'remote') {
+    // R8: deferred -> nothing changed, the base map keeps the old entry, so the retry sees 'remote' again
+    if (!(await applyRemote(remote, local, merged, storage, embedder, run.relink, run.deferral))) return;
+    run.result.updated_chunks++;
   } else {
-    for (const localChunk of await storage.listChunks({}, 10000)) {
-      // Skip chunks without sync_id (legacy or operational)
-      if (!localChunk.sync_id) continue;
-      // Skip operational/entity-index layers (not synced)
-      if (localChunk.layer === 'operational' || localChunk.layer === 'entity-index') continue;
-      if (present.has(localChunk.sync_id)) continue;
-      const entry = base.get(localChunk.sync_id);
-      if (entry && entry.h === chunkHash(localChunk)) {
-        // [11] cascade: capture the chunk's attachment_refs BEFORE deletion so we can
-        // ref-count-GC any bytes that become orphaned by this delete.
-        const cascadeRefs = localChunk.attachment_refs ?? [];
-        await storage.deleteChunk(localChunk.id);
-        result.deleted_chunks++;
-        if (cascadeRefs.length > 0) {
-          const gc = await gcOrphanBytesForRefs(storage, syncDir, cascadeRefs);
-          result.deleted_attachments += gc.rows_deleted;
-          result.gc_attachment_bytes += gc.bytes_deleted;
-        }
-        base.drop(localChunk.sync_id);
-        log(`importAll: deleted local chunk ${localChunk.id} (sync_id: ${localChunk.sync_id}) — removed from sync`);
-      } else {
-        conflicts.push({
-          sync_id: localChunk.sync_id,
-          kind: 'delete',
-          summary: localChunk.summary,
-          fields: [],
-          local_updated: localChunk.updated_at,
-          remote_updated: '',
-        });
-        log(`importAll: the file of ${localChunk.sync_id} is gone but the chunk changed here — kept, held for a person`);
-      }
+    // 'same' or 'local': only the merge fields (and, for 'same', the larger version) can change here.
+    const version = outcome === 'same' ? Math.max(local.version, canonicalSyncFile(remote).version) : local.version;
+    if (!sameMerged(local, merged) || version !== local.version) {
+      await storage.updateChunk(local.id, { ...merged, version });
+      run.result.updated_chunks++;
     }
   }
+  const after = (await storage.getChunk(local.id))!;
+  // The base records "agreed with the file" only once the file holds it: when it already does, here; else
+  // exportChunkToFile sets it after a write (a refused write leaves the base alone). 'local' always
+  // re-exports: the file equals the base, so writing the database version overwrites nothing remote, and
+  // it covers an export that was lost (daemon killed in the debounce, a failed write).
+  if (outcome !== 'local' && sameFileModuloMergeOrder(exportChunk(after) as RawSyncChunk, remote)) run.base.setFrom(after);
+  else run.reexportIds.push(after.id);
+}
 
-  // 5. Import edges from sync/edges/
+/** Step 5: import edge files whose endpoints both exist locally; existing edges are skipped. Returns how many files were read. */
+async function importEdgeFiles(edgesDir: string, storage: IStorage, result: ImportResult): Promise<number> {
   const remoteEdges = readJsonDir<SyncEdgeFile>(edgesDir);
   const existingEdges = await storage.getAllEdges();
 
@@ -389,9 +346,12 @@ export async function importAll(
       log(`importAll: failed to create edge ${edgeHash}:`, e);
     }
   }
+  return remoteEdges.size;
+}
 
-  // 6. Re-run auto-linking for new/changed chunks (full corpus available)
-  for (const chunkInfo of chunksToRelink) {
+/** Step 6: relink new and changed chunks (the full corpus is there now). */
+async function relinkChunks(run: Run, linker: Linker): Promise<void> {
+  for (const chunkInfo of run.relink) {
     try {
       await linker.relinkChunk(
         chunkInfo.id,
@@ -401,19 +361,158 @@ export async function importAll(
         chunkInfo.domain,
         chunkInfo.bead, // links 4.3: no automatic bead-to-bead edge
       );
-      result.relinked_chunks++;
+      run.result.relinked_chunks++;
     } catch (e) {
       log(`importAll: auto-relink failed for ${chunkInfo.id}:`, e);
     }
   }
+}
+
+/** Step 6c, R1: a merge that changed a chunk's merge fields (or a 'local' outcome) rewrites its sync file. */
+async function reexportMerged(
+  run: Run,
+  syncDir: string,
+  storage: IStorage,
+  writeGuard?: () => string | null,
+): Promise<{ written: string[]; refusedMarkers: string[]; refusedFormat: string | null }> {
+  const out = { written: [] as string[], refusedMarkers: [] as string[], refusedFormat: null as string | null };
+  for (const id of run.reexportIds) {
+    try {
+      const m = await storage.getChunk(id);
+      if (!m?.sync_id) continue;
+      const w = await exportChunkToFile(m, syncDir, { base: run.base, guard: writeGuard });
+      if (w === 'written') { run.result.reexported_chunks++; out.written.push(chunkRelPath(m.sync_id)); }
+      else if (w === 'refused_marker') out.refusedMarkers.push(chunkRelPath(m.sync_id));
+      else if (w === 'refused_format') out.refusedFormat = writeGuard?.() ?? 'export refused';
+    } catch (e) {
+      log(`importAll: re-export of merged fields failed for ${id}:`, e);
+    }
+  }
+  return out;
+}
+
+/**
+ * Delta import (spec R0-R3, R7): read sync files, compare each with the local DB and the base map
+ * (what this database last agreed with the file on), apply changes.
+ *
+ * Per file, `decide(db, file, base)`:
+ *   same      -> only merge fields (and the larger version) can change
+ *   local     -> this database changed it since the last sync: keep it; the import re-exports it (file == base, so nothing remote is overwritten)
+ *   remote    -> take the file (content/metadata; learning counters stay local)
+ *   conflict  -> both moved: held for a person (.conflicts.json), nothing imported, nothing written
+ * A chunk with no local twin is created. A chunk whose file is gone is deleted only when this
+ * database has not changed it since it last synced; otherwise it is kept and held (kind 'delete').
+ * Edges are imported, attachments rebuilt, new/changed chunks relinked, merged values re-exported.
+ *
+ * R8: a chunk whose embedding fails is deferred (not created, not updated, not deleted, not exported),
+ * listed in `sync/.status.json` and `result.deferred`, and retried by `retryDeferred`. An import that
+ * throws is recorded as `import_failed`.
+ */
+export async function importAll(
+  syncDir: string,
+  storage: IStorage,
+  embedder: Embedder,
+  linker: Linker,
+  config: KnowledgeConfig,
+  opts: ImportOptions = {},
+): Promise<ImportResult> {
+  return recordingFailure(syncDir, () => importAllRun(syncDir, storage, embedder, linker, config, opts));
+}
+
+async function importAllRun(
+  syncDir: string,
+  storage: IStorage,
+  embedder: Embedder,
+  linker: Linker,
+  config: KnowledgeConfig,
+  opts: ImportOptions = {},
+): Promise<ImportResult> {
+  const chunksDir = join(syncDir, 'chunks');
+  const edgesDir = join(syncDir, 'edges');
+  const manifestPath = join(syncDir, 'manifest.json');
+
+  // 1. Read manifest
+  const manifest = readJsonFile<SyncManifest>(manifestPath);
+  if (!manifest) {
+    log('importAll: no manifest found, treating as initial import');
+  }
+
+  // 2. Scan sync/chunks/ — read all chunk files
+  // Delete-by-absence is only safe for files that are truly absent: every chunks/*.json
+  // filename (= sync_id) is "present" even when it fails to parse (git conflict markers,
+  // truncated write) or has no content, and an unparseable file blocks the delete pass.
+  const run = await newRun(storage);
+  const present = new Set<string>();
+  const unparseable: string[] = [];
+  const remoteSyncChunks = readJsonDir<RawSyncChunk>(chunksDir, present, unparseable);
+  log(`importAll: found ${remoteSyncChunks.size} sync chunk files`);
+  // Decision 4: a pending export shields its chunk only when the chunk was never synced.
+  for (const sid of opts.protectSyncIds ?? []) if (!run.base.get(sid)) present.add(sid);
+
+  // 3. Process each remote sync chunk
+  for (const [fileKey, rawChunk] of remoteSyncChunks) {
+    const remote = normalizeSyncChunk(fileKey, rawChunk);
+    if (!remote) continue;
+    present.add(remote.sync_id);
+    await importOneFile(remote, run, storage, embedder);
+  }
+
+  // 4. Delete-by-absence: only a chunk this database has not changed since it last synced (R3, TR-4).
+  const carried: SyncConflict[] = [];
+  if (unparseable.length > 0) {
+    log(`importAll: ${unparseable.length} chunk file(s) failed to parse — skipping the delete pass: ${unparseable.join(', ')}`);
+    for (const old of readConflictEntries(syncDir)) {
+      if (old.kind !== 'delete' || present.has(old.sync_id)) continue;
+      if (await storage.findChunkBySyncId(old.sync_id)) carried.push(old);
+    }
+  } else {
+    for (const localChunk of await storage.listChunks({}, 10000)) {
+      // Skip chunks without sync_id (legacy or operational)
+      if (!localChunk.sync_id) continue;
+      // Skip operational/entity-index layers (not synced)
+      if (localChunk.layer === 'operational' || localChunk.layer === 'entity-index') continue;
+      if (present.has(localChunk.sync_id)) continue;
+      const entry = run.base.get(localChunk.sync_id);
+      if (entry && entry.h === chunkHash(localChunk)) {
+        // [11] cascade: capture the chunk's attachment_refs BEFORE deletion so we can
+        // ref-count-GC any bytes that become orphaned by this delete.
+        const cascadeRefs = localChunk.attachment_refs ?? [];
+        await storage.deleteChunk(localChunk.id);
+        run.result.deleted_chunks++;
+        if (cascadeRefs.length > 0) {
+          const gc = await gcOrphanBytesForRefs(storage, syncDir, cascadeRefs);
+          run.result.deleted_attachments += gc.rows_deleted;
+          run.result.gc_attachment_bytes += gc.bytes_deleted;
+        }
+        run.base.drop(localChunk.sync_id);
+        log(`importAll: deleted local chunk ${localChunk.id} (sync_id: ${localChunk.sync_id}) — removed from sync`);
+      } else {
+        run.conflicts.push({
+          sync_id: localChunk.sync_id,
+          kind: 'delete',
+          summary: localChunk.summary,
+          fields: [],
+          local_updated: localChunk.updated_at,
+          remote_updated: '',
+        });
+        log(`importAll: the file of ${localChunk.sync_id} is gone but the chunk changed here — kept, held for a person`);
+      }
+    }
+  }
+
+  // 5. Import edges from sync/edges/
+  const edgeFileCount = await importEdgeFiles(edgesDir, storage, run.result);
+
+  // 6. Re-run auto-linking for new/changed chunks (full corpus available)
+  await relinkChunks(run, linker);
 
   // 6b. Import attachment byte-metadata rows (rebuild + delete-by-absence + byte GC).
   // Order-independent w.r.t. chunk import — linkage is lazy via chunk.attachment_refs.
   try {
     const attachResult = await importAttachments(syncDir, storage);
-    result.new_attachments += attachResult.new_rows;
-    result.deleted_attachments += attachResult.deleted_rows;
-    result.gc_attachment_bytes += attachResult.gc_bytes;
+    run.result.new_attachments += attachResult.new_rows;
+    run.result.deleted_attachments += attachResult.deleted_rows;
+    run.result.gc_attachment_bytes += attachResult.gc_bytes;
   } catch (e) {
     log('importAll: attachment import failed (non-fatal):', e);
   }
@@ -421,21 +520,8 @@ export async function importAll(
   // 6c. R1: a merge that changed a chunk's merge fields rewrites its sync file, so git carries the merged
   // value and every machine converges. Written before last_import_at is stamped (step 7), so the import
   // gate does not mistake it for a pull.
-  const refusedMarkers: string[] = [];
-  let refusedFormat: string | null = null;
-  for (const id of reexportIds) {
-    try {
-      const m = await storage.getChunk(id);
-      if (!m?.sync_id) continue;
-      const out = await exportChunkToFile(m, syncDir, { base, guard: opts.writeGuard });
-      if (out === 'written') result.reexported_chunks++;
-      else if (out === 'refused_marker') refusedMarkers.push(chunkRelPath(m.sync_id));
-      else if (out === 'refused_format') refusedFormat = opts.writeGuard?.() ?? 'export refused';
-    } catch (e) {
-      log(`importAll: re-export of merged fields failed for ${id}:`, e);
-    }
-  }
-  base.save();
+  const re = await reexportMerged(run, syncDir, storage, opts.writeGuard);
+  run.base.save();
 
   // 7. Update manifest with import timestamp. `self_writes` is deliberately dropped:
   // after an import every file on disk has been seen (see sync/self-writes.ts).
@@ -444,7 +530,7 @@ export async function importAll(
     last_export_at: manifest?.last_export_at ?? '',
     last_import_at: new Date().toISOString(),
     chunk_count: remoteSyncChunks.size,
-    edge_count: remoteEdges.size,
+    edge_count: edgeFileCount,
   };
   writeFileSync(
     manifestPath,
@@ -452,21 +538,25 @@ export async function importAll(
     'utf-8',
   );
 
-  result.blocked_chunks = [...conflicts, ...carried];
+  run.result.blocked_chunks = [...run.conflicts, ...carried];
+  run.result.deferred = [...run.deferral.ids];
 
-  log(`importAll: ${result.new_chunks} new, ${result.updated_chunks} updated, ` +
-    `${result.deleted_chunks} deleted, ${result.blocked_chunks.length} blocked, ` +
-    `${result.new_edges} edges, ${result.relinked_chunks} relinked, ` +
-    `${result.new_attachments} attachments (+${result.deleted_attachments} removed, ${result.gc_attachment_bytes} bytes GC'd)`);
+  log(`importAll: ${run.result.new_chunks} new, ${run.result.updated_chunks} updated, ` +
+    `${run.result.deleted_chunks} deleted, ${run.result.blocked_chunks.length} blocked, ` +
+    `${run.result.new_edges} edges, ${run.result.relinked_chunks} relinked, ` +
+    `${run.result.new_attachments} attachments (+${run.result.deleted_attachments} removed, ${run.result.gc_attachment_bytes} bytes GC'd), ` +
+    `${run.result.deferred.length} deferred`);
 
   // 8. Persist conflicts to .conflicts.json for hook detection, and what sync could not do to .status.json
-  persistConflicts(syncDir, result.blocked_chunks);
+  persistConflicts(syncDir, run.result.blocked_chunks);
   refreshStatus(syncDir, {
-    gitConflictAdd: [...unparseable.map((f) => `chunks/${f}`), ...refusedMarkers],
-    ...(refusedFormat ? { exportRefused: refusedFormat } : {}),
+    gitConflictAdd: [...unparseable.map((f) => `chunks/${f}`), ...re.refusedMarkers],
+    ...(re.refusedFormat ? { exportRefused: re.refusedFormat } : {}),
+    importDeferred: toDeferrals(run.result.deferred),   // a full import judges every file: it replaces the list
+    importFailed: null,
   });
 
-  return result;
+  return run.result;
 }
 
 // ============================================================
@@ -614,6 +704,133 @@ export async function resolveConflict(
   return { sync_id: sid, action, kind, summary: local?.summary ?? file?.summary ?? '' };
 }
 
+/** Add entries to .conflicts.json, replacing an earlier entry of the same sync_id (importAll rewrites the whole file; the retry adds). */
+function addConflicts(syncDir: string, add: SyncConflict[]): void {
+  const keep = readConflictEntries(syncDir).filter((c) => !add.some((a) => a.sync_id === c.sync_id));
+  const now = new Date().toISOString();
+  try {
+    writeFileSync(join(syncDir, '.conflicts.json'), JSON.stringify([...keep, ...add.map((c) => ({ ...c, detected_at: now }))], null, 2) + '\n', 'utf-8');
+  } catch (e) {
+    log('addConflicts: failed to write .conflicts.json:', e);
+  }
+}
+
+/**
+ * R8: retry only the chunks the status file lists as deferred. An import read their files while embedding
+ * failed and `last_import_at` moved on, so the import gate will not bring them back. Re-reads only those
+ * files, then every edge file (index decision 10: an edge to a retried chunk is created now), relinks and
+ * re-exports like an import. It does not stamp the manifest; its own writes go to the self-write ledger.
+ * A listed file that is now gone or unparseable leaves the list (the next full import judges it).
+ * Returns null when nothing is deferred.
+ */
+export async function retryDeferred(
+  syncDir: string,
+  storage: IStorage,
+  embedder: Embedder,
+  linker: Linker,
+  opts: ImportOptions = {},
+): Promise<ImportResult | null> {
+  const ids = [...deferredIds(syncDir)];
+  if (ids.length === 0) return null;
+  return recordingFailure(syncDir, async () => {
+    const run = await newRun(storage);
+    run.deferral.attempts = 1;   // a hung Ollama must cost one embed timeout, not three, under the RPC mutex
+    for (const sid of ids) {
+      let raw = readJsonFile<RawSyncChunk>(join(syncDir, 'chunks', `${sid}.json`));
+      let key = sid;
+      if (!raw) {
+        // The deferral records the sync_id field; a file whose name differs from it is found by scanning.
+        for (const f of existsSync(join(syncDir, 'chunks')) ? readdirSync(join(syncDir, 'chunks')).filter((n) => n.endsWith('.json')) : []) {
+          const c = readJsonFile<RawSyncChunk>(join(syncDir, 'chunks', f));
+          if (c && typeof c.sync_id === 'string' && c.sync_id.trim() === sid) { raw = c; key = f.slice(0, -5); break; }
+        }
+      }
+      const remote = raw ? normalizeSyncChunk(key, raw) : null;
+      if (remote) await importOneFile(remote, run, storage, embedder);
+    }
+    await importEdgeFiles(join(syncDir, 'edges'), storage, run.result);
+    await relinkChunks(run, linker);
+    const re = await reexportMerged(run, syncDir, storage, opts.writeGuard);
+    run.base.save();
+    if (re.written.length > 0) recordSelfWrites(syncDir, re.written);
+    if (run.conflicts.length > 0) addConflicts(syncDir, run.conflicts);
+    run.result.blocked_chunks = run.conflicts;
+    run.result.deferred = [...run.deferral.ids];
+    refreshStatus(syncDir, {
+      gitConflictAdd: re.refusedMarkers,
+      ...(re.refusedFormat ? { exportRefused: re.refusedFormat } : {}),
+      importDeferred: toDeferrals(run.result.deferred),
+      importFailed: null,
+    });
+    log(`retryDeferred: ${ids.length} retried: ${run.result.new_chunks} new, ${run.result.updated_chunks} updated, ${run.result.new_edges} edges, ${run.result.deferred.length} still deferred`);
+    return run.result;
+  });
+}
+
+/** R8: deferred chunks are retried at most once per this many ms (spec: "today's cooldown, kept for mutating calls too"). */
+export const DEFERRED_RETRY_MS = 30_000;
+
+/** How long the Ollama probe waits before it calls Ollama down. */
+export const OLLAMA_PROBE_TIMEOUT_MS = 5_000;
+
+/**
+ * A reachability check before a deferred retry embeds anything. It POSTs a tiny embed (`ping`) to
+ * `<ollamaUrl>/api/embed`, not GET /api/tags: an old server after a brew upgrade answers /api/tags with 200
+ * while /api/embed hangs. Up = HTTP 2xx with an `embeddings` array within the timeout. Every failure
+ * (timeout DOMException, refused connection, bad body) is just `false`.
+ */
+export function ollamaProbe(ollamaUrl: string, model: string, timeoutMs: number = OLLAMA_PROBE_TIMEOUT_MS): () => Promise<boolean> {
+  return async () => {
+    try {
+      const res = await fetch(`${ollamaUrl.replace(/\/+$/, '')}/api/embed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, input: 'ping' }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) return false;
+      const data = (await res.json()) as { embeddings?: unknown };
+      return Array.isArray(data.embeddings);
+    } catch {
+      return false;   // TimeoutError is a DOMException, not an Error: no instanceof check here
+    }
+  };
+}
+
+/**
+ * The R8 retry throttle, shared by the daemon and the two-machine fixture (index decision 2). An import
+ * that deferred something counts as an attempt. The clock is read again when a retry ends, so a slow
+ * failing retry is never followed at once by the next. With a `probe`, a round whose probe fails embeds
+ * nothing, leaves the chunks deferred and still counts as an attempt.
+ */
+export class DeferredRetry {
+  private last = 0;
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly probe?: () => Promise<boolean>,
+    private readonly intervalMs: number = DEFERRED_RETRY_MS,
+  ) {}
+
+  noteImport(r: ImportResult | null): void {
+    if (r && r.deferred.length > 0) this.last = this.now();
+  }
+
+  async runIfDue(syncDir: string, storage: IStorage, embedder: Embedder, linker: Linker, opts: ImportOptions = {}): Promise<ImportResult | null> {
+    if (deferredIds(syncDir).size === 0) return null;
+    if (this.now() - this.last < this.intervalMs) return null;
+    this.last = this.now();
+    try {
+      if (this.probe && !(await this.probe())) {
+        log('retryDeferred: Ollama probe failed, skipping this round');
+        return null;
+      }
+      return await retryDeferred(syncDir, storage, embedder, linker, opts);
+    } finally {
+      this.last = this.now();
+    }
+  }
+}
+
 // ============================================================
 // Import helpers
 // ============================================================
@@ -658,17 +875,20 @@ function normalizeSyncChunk(fileKey: string, raw: RawSyncChunk): RawSyncChunk | 
 /**
  * Import a new chunk that does not exist in the local DB.
  * Generates a local UUID id, embeds content, creates chunk with the remote sync_id.
- * Learning fields start at defaults (local-only values). Returns the local id.
+ * Learning fields start at defaults (local-only values). Returns the local id, or null when R8
+ * deferred it (the embedding failed).
  */
 async function importNewChunk(
   remote: RawSyncChunk,
   storage: IStorage,
   embedder: Embedder,
   chunksToRelink: RelinkList,
-): Promise<string> {
+  deferral?: Deferral,
+): Promise<string | null> {
   // A step bead (decision 6c0e065f) carries a placeholder vector: no model call, and never relinked.
   const step = (remote.tags ?? []).includes(STEP_TAG) && !!remote.issue_ref;
-  const embedding = step ? placeholderEmbedding(remote.issue_ref as string) : await embedder.embed(remote.content);
+  const embedding = step ? placeholderEmbedding(remote.issue_ref as string) : await embedOrDefer(embedder, remote.content, remote.sync_id, deferral);
+  if (!embedding) return null;   // R8: deferred
   const localId = randomUUID();
 
   // Built from the canonical form so chunkHash(stored) === fileHash(file) (R0 round trip); learning
@@ -713,7 +933,7 @@ function unionAttachmentRefs(local: string[] = [], remote: string[] = []): strin
   return out;
 }
 
-/** Take the file's side of a chunk: the content path re-embeds, the metadata path does not. */
+/** Take the file's side of a chunk: the content path re-embeds, the metadata path does not. False when R8 deferred it. */
 async function applyRemote(
   remote: RawSyncChunk,
   local: StoredChunk,
@@ -721,9 +941,11 @@ async function applyRemote(
   storage: IStorage,
   embedder: Embedder,
   relink: RelinkList,
-): Promise<void> {
-  if (computeContentHash(local.content) !== remote.content_hash) await importUpdatedChunk(remote, local.id, merged, storage, embedder, relink);
-  else await importMetadataUpdate(remote, local.id, merged, storage);
+  deferral?: Deferral,
+): Promise<boolean> {
+  if (computeContentHash(local.content) !== remote.content_hash) return importUpdatedChunk(remote, local.id, merged, storage, embedder, relink, deferral);
+  await importMetadataUpdate(remote, local.id, merged, storage);
+  return true;
 }
 
 /** The fields both update paths write: everything of the file except content, learning counters and merge fields. */
@@ -754,6 +976,7 @@ function remoteMetadata(remote: RawSyncChunk): Record<string, unknown> {
  * Import an updated chunk where content has changed.
  * Re-embeds the new content, updates chunk fields.
  * Preserves local learning fields (confidence, validation_count, etc).
+ * Returns false (nothing written) when R8 deferred it.
  */
 async function importUpdatedChunk(
   remote: RawSyncChunk,
@@ -762,9 +985,11 @@ async function importUpdatedChunk(
   storage: IStorage,
   embedder: Embedder,
   chunksToRelink: RelinkList,
-): Promise<void> {
+  deferral?: Deferral,
+): Promise<boolean> {
   const step = (remote.tags ?? []).includes(STEP_TAG) && !!remote.issue_ref;
-  const embedding = step ? null : await embedder.embed(remote.content);
+  const embedding = step ? null : await embedOrDefer(embedder, remote.content, remote.sync_id, deferral);
+  if (!step && !embedding) return false;   // R8: deferred, nothing written
 
   // Update content and metadata — but NOT learning fields
   await storage.updateChunk(localId, {
@@ -779,6 +1004,7 @@ async function importUpdatedChunk(
 
   if (embedding) chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer, bead: !!remote.issue_ref });
   log(`importAll: updated chunk ${localId} (sync_id: ${remote.sync_id})`);
+  return true;
 }
 
 /**

@@ -136,6 +136,7 @@ export function ensureGitignoreEntries(targetDir: string): void {
     '.knowledge-graph/daemon.*',
     '.knowledge-graph/sync/.conflicts.json',
     '.knowledge-graph/sync/.status.json',
+    '.knowledge-graph/sync/.status.json.tmp',
     '.knowledge-graph/sync/manifest.json',
     '.knowledge-graph/settings.local.json',
   ];

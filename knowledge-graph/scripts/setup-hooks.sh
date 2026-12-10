@@ -176,17 +176,43 @@ if [ -f "$CONFLICTS_FILE" ]; then
   fi
 fi
 
+# 3b. What sync could not do (.status.json, team readiness 6): reported, never blocking.
+#     git_conflict is not repeated here: step 2 already shows every file with markers.
+STATUS_FILE="$SYNC_DIR/.status.json"
+STATUS_CONTEXT=""
+if [ -f "$STATUS_FILE" ]; then
+  STATUS_CONTEXT=$(jq -r '
+    def sid: (.sync_id // "")[:8];
+    [
+      (if ((.export_failed // []) | length) > 0 then
+        "KG sync problem: \(.export_failed | length) chunk(s) not exported to the sync folder; the database keeps them and the next KG write retries.\n"
+        + ([.export_failed[] | "  - \(sid) \(.error // "") (\(.attempts // 0) attempt(s))"] | join("\n"))
+        + "\n  Fix the cause (disk space, permissions of .knowledge-graph/sync/chunks). Details: kg sync status"
+       else empty end),
+      (if ((.import_deferred // []) | length) > 0 then
+        "KG sync problem: \(.import_deferred | length) pulled chunk(s) not imported yet: embedding failed (is Ollama running? ollama serve). Retried at the next KG call, at most every 30 s.\n"
+        + ([.import_deferred[] | "  - \(sid) (\(.reason // ""))"] | join("\n"))
+       else empty end),
+      (if (.export_refused // null) then "KG sync problem: export refused: \(.export_refused)" else empty end),
+      (if (.import_failed // null) then "KG sync problem: import failed: \(.import_failed). Details: kg sync status" else empty end)
+    ] | join("\n")' "$STATUS_FILE" 2>/dev/null)
+  [ -n "$STATUS_CONTEXT" ] && STATUS_CONTEXT="${STATUS_CONTEXT}\nTell the user about this KG sync problem; it does not block other work."
+fi
+
 # 4. Combine context
+FULL_CONTEXT=""
 if [ -n "$CONTEXT_PARTS" ] && [ -n "$LIFECYCLE_CONTEXT" ]; then
   FULL_CONTEXT="SYNC CONFLICTS DETECTED — RESOLVE BEFORE PROCEEDING\n\n${CONTEXT_PARTS}\n${LIFECYCLE_CONTEXT}\nHelp the user resolve ALL sync conflicts before doing any other work."
 elif [ -n "$CONTEXT_PARTS" ]; then
   FULL_CONTEXT="SYNC CONFLICTS DETECTED — RESOLVE BEFORE PROCEEDING\n\n${CONTEXT_PARTS}\nHelp the user resolve these git merge conflicts before doing any other work."
 elif [ -n "$LIFECYCLE_CONTEXT" ]; then
   FULL_CONTEXT="SYNC CONFLICTS DETECTED — RESOLVE BEFORE PROCEEDING\n\n${LIFECYCLE_CONTEXT}\nHelp the user resolve these sync conflicts before doing any other work."
-else
-  # No conflicts found — exit silently
-  exit 0
 fi
+if [ -n "$STATUS_CONTEXT" ]; then
+  if [ -n "$FULL_CONTEXT" ]; then FULL_CONTEXT="${FULL_CONTEXT}\n\n${STATUS_CONTEXT}"; else FULL_CONTEXT="$STATUS_CONTEXT"; fi
+fi
+# Nothing to report — exit silently
+[ -z "$FULL_CONTEXT" ] && exit 0
 
 # 5. Output hook-specific JSON
 printf '%s' "$FULL_CONTEXT" | jq -Rs '{

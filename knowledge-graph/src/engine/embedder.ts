@@ -75,7 +75,7 @@ export class Embedder {
   }
 
   /** Embed a single text string into a number[1024] vector */
-  async embed(text: string): Promise<number[]> {
+  async embed(text: string, opts: { attempts?: number } = {}): Promise<number[]> {
     text = text.slice(0, MAX_EMBED_CHARS);
     const hash = createHash('sha256').update(text).digest('hex');
     const cached = this.cache.get(hash);
@@ -85,7 +85,7 @@ export class Embedder {
     const existing = this.inflight.get(hash);
     if (existing) return existing;
 
-    const promise = this.doEmbed(text, hash);
+    const promise = this.doEmbed(text, hash, opts.attempts);
     this.inflight.set(hash, promise);
     try {
       return await promise;
@@ -112,8 +112,8 @@ export class Embedder {
    * silent infinite hang into a timeout rejection that flows through the retry/throw
    * path below, releasing the lock (fail-fast instead of whole-daemon deadlock).
    */
-  private async embedFetch(input: string | string[], label: string): Promise<number[][]> {
-    const maxAttempts = 3;
+  private async embedFetch(input: string | string[], label: string, attempts = 3): Promise<number[][]> {
+    const maxAttempts = attempts;
     const backoffMs = [250, 500, 1000];
     let lastErr: unknown;
 
@@ -173,8 +173,8 @@ export class Embedder {
   }
 
   /** Internal: perform the actual Ollama embed call and cache the result. */
-  private async doEmbed(text: string, hash: string): Promise<number[]> {
-    const embeddings = await this.embedFetch(text, 'embed');
+  private async doEmbed(text: string, hash: string, attempts?: number): Promise<number[]> {
+    const embeddings = await this.embedFetch(text, 'embed', attempts);
     const embedding = embeddings[0];
 
     if (embedding.length !== EMBEDDING_DIMENSIONS) {

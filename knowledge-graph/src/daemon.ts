@@ -51,7 +51,7 @@ import { handleStateCompact } from './tools/state-compact.js';
 import { handleStateProjection, invalidateProjection } from './engine/projection.js';
 import { createAutoExporter, drainAndFlush, queueEvolveExports } from './sync/auto-export.js';
 import { migrateV1toV2 } from './sync/migrate.js';
-import { importAllFlushed, importIfNewer, importPulled, resolveConflict } from './sync/import.js';
+import { DEFERRED_RETRY_MS, DeferredRetry, importAllFlushed, importIfNewer, importPulled, ollamaProbe, resolveConflict } from './sync/import.js';
 import { exportAll } from './sync/export.js';
 import { formatConflictReport } from './sync/merge.js';
 import { raiseProjectFormat, writeGuardFor } from './sync/kg-format.js';
@@ -175,6 +175,7 @@ async function daemonMain(): Promise<void> {
       const t0 = Date.now();
       // R7: a missing manifest means "never imported" (a fresh clone imports everything).
       const importResult = await importPulled(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+      deferredRetry.noteImport(importResult);
       if (!importResult) {
         log('Sync: no newer sync files detected, skipping import');
         return;
@@ -195,6 +196,22 @@ async function daemonMain(): Promise<void> {
     }
   }
 
+  // R8: chunks an import deferred (embedding failed) are retried at most once per 30 s, for reads and writes
+  // alike, behind a short Ollama probe; an import that deferred counts as an attempt (index decision 2).
+  const deferredRetry = new DeferredRetry(
+    Date.now,
+    ollamaProbe(config.ollama.url, config.ollama.model),
+    Number(process.env.KG_DEFERRED_RETRY_MS) > 0 ? Number(process.env.KG_DEFERRED_RETRY_MS) : DEFERRED_RETRY_MS,
+  );
+  async function retryDeferredIfDue(where: string): Promise<void> {
+    try {
+      const r = await deferredRetry.runIfDue(syncDir, storage, embedder, linker, { writeGuard });
+      if (r) fileLogger.info('sync', `${where}: deferred retry: ${r.new_chunks} new, ${r.updated_chunks} updated, ${r.deferred.length} still deferred`);
+    } catch (e) {
+      log('Sync deferred retry failed (non-fatal):', e);
+    }
+  }
+
   // 3. Create auto-exporter for mutation-driven sync
   //    - runExclusive: the debounced flush takes the RPC mutex (never runs mid-import).
   //    - beforeWrite: merge files a git pull brought in before any export overwrites them
@@ -204,9 +221,18 @@ async function daemonMain(): Promise<void> {
     writeGuard,
     beforeWrite: async (protectSyncIds) => {
       const r = await importIfNewer(syncDir, storage, embedder, linker, config, { protectSyncIds, writeGuard });
+      deferredRetry.noteImport(r);
       if (r) log(`Sync: pre-export import of pulled files: ${r.new_chunks} new, ${r.updated_chunks} updated, ${r.deleted_chunks} deleted`);
     },
   });
+
+  // Spec 6: chunks a previous daemon could not export are still in the database; queue them again.
+  try {
+    const n = await autoExporter.requeueFailed();
+    if (n > 0) fileLogger.warn('sync', `Re-queued ${n} chunk(s) a previous run could not export`);
+  } catch (e) {
+    log('Sync re-queue of failed exports failed (non-fatal):', e);
+  }
 
   const lifecycleOrder: Record<string, number> = {
     refuted: 0,
@@ -454,12 +480,15 @@ async function daemonMain(): Promise<void> {
       syncImportInFlight = (async () => {
         try {
           const importResult = await importPulled(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
-          if (!importResult) return;
-          log(`Sync auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
-          fileLogger.info('sync', `Auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
-          if (importResult.blocked_chunks.length > 0) {
-            fileLogger.warn('sync', `Auto-import sync conflicts held: ${importResult.blocked_chunks.length} chunks blocked`);
+          deferredRetry.noteImport(importResult);
+          if (importResult) {
+            log(`Sync auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
+            fileLogger.info('sync', `Auto-import: ${importResult.new_chunks} new, ${importResult.updated_chunks} updated, ${importResult.deleted_chunks} deleted, ${importResult.blocked_chunks.length} blocked`);
+            if (importResult.blocked_chunks.length > 0) {
+              fileLogger.warn('sync', `Auto-import sync conflicts held: ${importResult.blocked_chunks.length} chunks blocked`);
+            }
           }
+          await retryDeferredIfDue('auto-import');
         } catch (e) {
           log('Sync auto-import failed (non-fatal):', e);
           fileLogger.warn('sync', `Auto-import failed: ${e}`);
@@ -1203,6 +1232,7 @@ async function daemonMain(): Promise<void> {
         }
         case 'sync_import': {
           const importResult = await importAllFlushed(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+          deferredRetry.noteImport(importResult);
           result = importResult;
           break;
         }
@@ -1353,6 +1383,7 @@ async function daemonMain(): Promise<void> {
       // Test hook only: stretch the import window so tests can observe it deterministically.
       if (STARTUP_IMPORT_TEST_DELAY_MS > 0) await new Promise((r) => setTimeout(r, STARTUP_IMPORT_TEST_DELAY_MS));
       await runStartupDeltaImport();
+      await retryDeferredIfDue('startup');
     } finally {
       startupImportState = 'done';
       // The first knowledge_* RPC would otherwise re-scan ~3000 files right away.

@@ -94,6 +94,8 @@ export interface ImportResult {
   gc_attachment_bytes: number;
   // Chunks whose merged bead_links differed from their sync file; the import rewrote those files (links 6.2).
   reexported_chunks: number;
+  // R8 (team readiness 6): sync_ids whose embedding failed in this run; not imported, listed in sync/.status.json, retried later.
+  deferred: string[];
 }
 
 /**

@@ -20,6 +20,7 @@ import { KG_FORMAT } from '../src/version.js';
 import { createAutoExporter } from '../src/sync/auto-export.js';
 import { exportAll } from '../src/sync/export.js';
 import { importAll, importIfNewer } from '../src/sync/import.js';
+import { ensureGitignoreEntries } from '../src/project.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -83,6 +84,11 @@ async function partB(): Promise<void> {
   try {
     const syncDir = join(dir, 'sync');
     mkdirSync(join(syncDir, 'chunks'), { recursive: true });
+    // LOW-4: the status file's temp file (write + rename) is per-machine too.
+    const gi = join(dir, 'giproj');
+    mkdirSync(join(gi, '.git'), { recursive: true });
+    ensureGitignoreEntries(gi);
+    assert(readFileSync(join(gi, '.gitignore'), 'utf-8').split('\n').includes('.knowledge-graph/sync/.status.json.tmp'), 'ensureGitignoreEntries lists sync/.status.json.tmp');
     const sp = join(syncDir, '.status.json');
     let s = status.readStatus(syncDir);
     assert(s.git_conflict.length === 0 && s.export_refused === null && Array.isArray(s.export_failed) && Array.isArray(s.import_deferred) && s.import_failed === null, 'readStatus: the empty shape of spec 6 when the file is missing');
