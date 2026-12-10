@@ -1,0 +1,35 @@
+# Knowledge Graph protocol (kg protocol v1)
+
+Applies only when the `mcp__knowledge-graph__*` tools are present in this session; otherwise ignore this file.
+If several copies of this file are loaded (nested projects), follow the one nearest the working folder.
+
+This project has a knowledge graph (MCP server `knowledge-graph`, CLI `kg`). Use it at these moments.
+"(hook)" marks what a hook enforces or does for you; the rest is yours.
+
+| Moment | Do | Call |
+|---|---|---|
+| Start of a task | anchor on the task's bead (create one only if the user wants it tracked) | `state_set_context {focus, current_issue}`, `issue_create` |
+| | no goal yet: make the `goal_set` call the anchor prints (hook); a subagent never sets the goal | `goal_set {goal, done_criteria, issue_ref}` |
+| | after a break, catch up | `state_resume` |
+| Before an edit (hook) | look up what the KG knows about the area | `knowledge_query` or `kg query '<topic>'` |
+| While working | a design decision you committed to | `decision_record` |
+| | a coding gotcha you hit and solved | `life_store` (tag `life:*`) |
+| | a business rule the user confirmed (ask before storing an inference) | `knowledge_store` |
+| | a plan finalized | `state_save_plan {source_path}` |
+| | a screenshot that proves something about the bead | `attachment_add {source, issue_ref}` |
+| | every commit made for a bead (this also links its files to the bead) | trailer `Refs: <bead ref>` |
+| Finishing a unit | the bead is done: close it (hook ends its goal), confirm the rules that held | `issue_close`, `knowledge_validate` |
+| | a goal with no bead is done | `goal_clear {reason}` |
+| End of session or long pause | where you are and the next step | `state_set_context {focus, next_step}` |
+
+Load a skill at its moment:
+- `kg-storing`: before `knowledge_store` or `decision_record`.
+- `kg-exploring`: before acting on lookup results you must judge (trust, lifecycle, domains).
+- `kg-life-knowledge`: before `life_store` or `life_feedback`.
+- `kg-lifecycle`: before `knowledge_validate` or `knowledge_promote`.
+- `kg-session-state`: for `state_*` calls beyond this table.
+- `kg-beads`: before creating, linking or closing a bead.
+- `kg-troubleshooting`: when a KG tool fails or a KG hook blocks you.
+- `knowledge-graph-guide`: when no row above fits.
+
+Only if `.knowledge-graph/settings.json` has a `pr` section: a ready MR/PR needs the PR packet; `kg pr status` at the start, `kg pr gate` before opening (hook); load `kg-pr-flow`.
