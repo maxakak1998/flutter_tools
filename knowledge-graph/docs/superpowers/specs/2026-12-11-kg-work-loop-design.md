@@ -91,6 +91,11 @@ always one packet.
 3. **If-then rules**, general: two hypotheses failed, ask the person; a file outside the bead's modules, widen
    with a reason; stale evidence, re-run; the epic changed, wait for approval; a tool or hook blocks, load
    `kg-troubleshooting` and never bypass; a new request, classify first.
+**Form (owner, 2026-12-11): diagrams and steps, few words.** The skill is a workflow diagram first: one ASCII
+flow of the whole loop at the top, then each block as numbered one-line steps (`do X -> tool -> done when Y`),
+the if-then rules as a two-column table, the examples as block sequences (`Understand -> Locate -> ...`). No
+paragraph longer than two lines; target under 150 lines in total. A test checks the line budget.
+
 4. **Worked examples** (a few lines each, the order of blocks only): a client complaint screenshot, a bug to
    track on the team's tracker, a production hotfix, a feature from a design link, a refactor. The two early
    drafts (`bug-from-screenshot`, `track-bug` in upcoz `wt/workflow-skills`) become examples here; the worktree
