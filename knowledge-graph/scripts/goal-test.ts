@@ -128,7 +128,7 @@ function runCli(args: string[], stdin: string, cwd: string, env: Record<string, 
 function runCliRaw(args: string[], stdin: string, cwd: string, env: Record<string, string> = {}): { code: number; out: string; err: string } {
   const r = spawnSync(process.execPath, [cliJs, ...args], {
     input: stdin, cwd, encoding: 'utf-8',
-    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), CLAUDE_PROJECT_DIR: cwd, ...env },
+    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), CLAUDE_PROJECT_DIR: cwd, TMPDIR: join(cwd, '.tmp'), ...env },
   });
   return { code: r.status ?? -1, out: r.stdout ?? '', err: r.stderr ?? '' };
 }
@@ -706,7 +706,8 @@ function partN(): void {
   assert(pre('lib/x.dart') === '', 'D5: flow not required (no kg-work record): silent');
   writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
   assert(pre('lib/x.dart') === nudge('main'), 'D5: required, on the target branch, no packet: the nudge', pre('lib/x.dart'));
-  assert(pre(join(proj, 'lib/x.dart')) === nudge('main'), 'D5: an absolute path inside the project is judged the same');
+  // the same nudge; an absolute path inside the project also gets the one-time `KG push:` line (no daemon here)
+  assert(pre(join(proj, 'lib/x.dart')) === `${nudge('main')}\n\nKG push: no KG daemon running`, 'D5: an absolute path inside the project is judged the same');
   assert(pre(join(kgDir, 'notes.md')) === '' && pre(join(proj, '.claude/skills/kg-work/SKILL.md')) === '', 'D5: a KG-owned file: silent');
   sh('checkout', '-q', '-b', 'feat/x');
   assert(pre('lib/x.dart') === nudge('feat/x'), 'D5: a feature branch with no packet: the nudge');

@@ -1,10 +1,12 @@
 /**
- * The KG push of `kg goal pre-edit` (consult-push R-2, R-4): before an Edit or Write, the file's beads
+ * The KG push of `kg goal pre-edit` (consult-push R-2, R-3, R-4): before an Edit or Write, the file's beads
  * (links R-1 ranking), their decisions and rules, and the strong search hits, as one short block.
  * One time budget covers git, the daemon and the search; a failed part becomes one reason, never a throw.
- * Reads the daemon port file and never starts a daemon. Prints nothing.
+ * The same block is not shown twice to one agent, and the same reason is not repeated (a record per agent in the
+ * hook marks folder). Reads the daemon port file and never starts a daemon. Prints nothing.
  */
-import { readFileSync } from 'fs';
+import { createHash } from 'crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join, relative, resolve } from 'path';
 import type { ProjectInfo } from './project.js';
 import { briefsFromSync } from './links/bead-links.js';
@@ -21,6 +23,8 @@ const MAX_HITS = 3;
 export interface PushResult {
   /** The block, '' when nothing is relevant (or the lookup failed before anything was found). */
   block: string;
+  /** The repository-relative path in the block's heading; '' when there is no block. */
+  heading: string;
   /** Why a part of the lookup failed; null when every part ran. */
   reason: string | null;
 }
@@ -30,14 +34,14 @@ interface QueryHit { id: string; metadata: { category: string; summary: string }
 
 const clip = (s: string, n = 160): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 3)}...` : t; };
 
-/** `limit` at most; `timeoutMs` passed to every call. `env`/`userFile` reach the layered settings (tests). */
+/** `timeoutMs` passed to every git and daemon call. `env`/`userFile` reach the layered settings (tests). */
 export async function buildPush(i: {
   project: ProjectInfo; filePath: string; sessionId: string; budgetMs?: number; userFile?: string; env?: NodeJS.ProcessEnv;
 }): Promise<PushResult> {
   const { project } = i;
   const deadline = Date.now() + (i.budgetMs ?? PUSH_BUDGET_MS);
   const left = (): number => deadline - Date.now();
-  const none: PushResult = { block: '', reason: null };
+  const none: PushResult = { block: '', heading: '', reason: null };
   const reasons: string[] = [];
   const fail = (r: string): void => { if (!reasons.includes(r)) reasons.push(r); };
 
@@ -48,8 +52,8 @@ export async function buildPush(i: {
 
   // Git: the repository prefix of the project folder (also tells "not a repository" from "git broke").
   const pre = runGit(project.projectDir, ['rev-parse', '--show-prefix'], Math.max(1, left()));
-  if (pre.timedOut) return { block: '', reason: 'git timed out' };
-  if (!pre.ok) return /not a git repository/i.test(pre.stderr) ? none : { block: '', reason: 'git failed' };
+  if (pre.timedOut) return { ...none, reason: 'git timed out' };
+  if (!pre.ok) return /not a git repository/i.test(pre.stderr) ? none : { ...none, reason: 'git failed' };
   const heading = `${pre.stdout.trim()}${file}`;
 
   const settings: LinksSettings = linksSettings(project.projectDir, { userFile: i.userFile, env: i.env });
@@ -130,5 +134,53 @@ export async function buildPush(i: {
     lines.push(`Search hits (similarity >= ${settings.meaning_floor}):`);
     for (const h of hits) lines.push(`  ${h.id.slice(0, 8)} ${h.category}: ${clip(h.summary)} (${h.similarity.toFixed(2)})`);
   }
-  return { block: lines.length ? `KG for ${heading}:\n${lines.join('\n')}` : '', reason: reasons[0] ?? null };
+  return { block: lines.length ? `KG for ${heading}:\n${lines.join('\n')}` : '', heading: lines.length ? heading : '', reason: reasons[0] ?? null };
+}
+
+// ---- the record of what one agent was shown (R-3) ----
+
+interface PushedRecord { blocks: Record<string, string>; reason: string | null }
+
+/** The hook marks folder of the generated shell hooks (`${TMPDIR:-/tmp}/claude-kg-hooks-<uid>`). */
+export function markerDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(env.TMPDIR || '/tmp', `claude-kg-hooks-${process.getuid?.() ?? 0}`);
+}
+
+/** `kg-pushed-<session_id>[-<agent_id>]`, the same actor key as kg_marker_key in the generated hooks. */
+export function pushedFile(sessionId: string, agentId?: string, env: NodeJS.ProcessEnv = process.env): string {
+  return join(markerDir(env), `kg-pushed-${sessionId}${agentId ? `-${agentId}` : ''}`);
+}
+
+function readPushed(path: string): PushedRecord {
+  try {
+    const r = JSON.parse(readFileSync(path, 'utf-8')) as Partial<PushedRecord>;
+    return { blocks: r.blocks && typeof r.blocks === 'object' ? r.blocks : {}, reason: typeof r.reason === 'string' ? r.reason : null };
+  } catch { return { blocks: {}, reason: null }; }
+}
+
+/**
+ * The text the hook adds for one edit: the block unless this agent already got the identical one for the file,
+ * plus one `KG push: <reason>` line unless it is the reason it got last. Never throws.
+ */
+export async function consultPush(i: {
+  project: ProjectInfo; filePath: string; sessionId: string; agentId?: string; budgetMs?: number; userFile?: string; env?: NodeJS.ProcessEnv;
+}): Promise<string> {
+  try {
+    const push = await buildPush(i);
+    const path = pushedFile(i.sessionId, i.agentId);
+    const rec = readPushed(path);
+    const lines: string[] = [];
+    let changed = false;
+    if (push.block) {
+      const hash = createHash('sha256').update(push.block).digest('hex').slice(0, 16);
+      if (rec.blocks[push.heading] !== hash) { lines.push(push.block); rec.blocks[push.heading] = hash; changed = true; }
+    }
+    if (push.reason) {
+      if (rec.reason !== push.reason) { lines.push(`KG push: ${push.reason}`); rec.reason = push.reason; changed = true; }
+    } else if (rec.reason !== null) { rec.reason = null; changed = true; } // a lookup succeeded: the reason may show again
+    if (changed) {
+      try { mkdirSync(markerDir(), { recursive: true }); writeFileSync(path, JSON.stringify(rec)); } catch { /* a read-only folder only costs the dedupe */ }
+    }
+    return lines.join('\n');
+  } catch { return ''; }
 }
