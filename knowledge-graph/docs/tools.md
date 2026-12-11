@@ -127,6 +127,7 @@ Each `QueryChunk` contains:
 - `content` — full knowledge text
 - `metadata` — includes all `ChunkMetadata` fields (summary, keywords, domain, category, importance, entities, tags, source, layer) plus: `version`, `created_at`, `updated_at`, `confidence` (raw stored value — no temporal decay applied), `lifecycle`, `validation_count`, `access_count`
 - `score` — relevance score (0-1)
+- `similarity` — cosine similarity to the query (1 - distance) of a vector hit, unrounded; absent for a hit added by graph expansion or by the keyword-only fallback (consult-push: the pre-edit block compares it with `links.meaning_floor`)
 
 Note: `knowledge_query` returns raw `confidence`. For effective confidence with temporal decay, use `knowledge_list` which returns both `confidence` and `effective_confidence`.
 
@@ -510,7 +511,7 @@ Propose a link: `{issue_ref, other_ref, relation, note?}`, `relation` one of `fi
 
 ### Related-bead fields on other tools
 
-`issue_create` returns `related_beads` (earlier beads that read alike, meaning hints only, never linked) and a `next_step` sentence naming `issue_relate` and `kg links confirm`. `issue_show` returns `files` (W2: the files of the commits whose `Refs:` trailer names the bead, with commit counts; empty outside a git repository, `missing` says why). `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer.
+`issue_create` returns `related_beads` (earlier beads that read alike, meaning hints only, never linked) and a `next_step` sentence naming `issue_relate` and `kg links confirm`. `issue_show` returns `linked` (each neighbour with `id`, `category`, `summary`, `created_at`) and `files` (W2: the files of the commits whose `Refs:` trailer names the bead, with commit counts; empty outside a git repository, `missing` says why). `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer.
 
 Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are the TODO items of an Epic's packet (no approval needed; `(after T-x)` on a task adds a blocker), written only by `kg pr todo sync` or `kg pr tick` through the daemon method `issue_steps_sync` (`/rpc` only, not an MCP tool: the tool count stays 47). `issue_list` and `issue_ready` take `include_steps` (default false: steps are hidden); `issue_stale` and the meaning hints of `issue_create` / `issue_related` never show them; `issue_show` on the Epic returns `steps` (`issue_ref`, `title`, `status`, `blocked_by`, `dropped`); `issue_close` on the Epic is refused while any step is open (`Cannot close <ref>: N step bead(s) still open (...)`, a `validation` error): tick them (`kg pr tick T-x`) or drop the packet (`kg pr abandon`, dropped steps are closed). It no longer sweeps steps closed and returns no `closed_steps`.
 
