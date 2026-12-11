@@ -12,7 +12,14 @@ const projectRoot = new URL('..', import.meta.url).pathname;
 const srcDir = join(projectRoot, 'src');
 const distDir = join(projectRoot, 'dist');
 const templatesDir = join(projectRoot, 'assets', 'pr', 'templates');
-const templateFiles = existsSync(templatesDir) ? readdirSync(templatesDir).filter(f => statSync(join(templatesDir, f)).isFile()).sort() : [];
+/** Every file under assets/pr/templates, recursively (the short/ folder too), relative with `/`. */
+function listTemplateFiles(dir: string, rel = ''): string[] {
+  return readdirSync(dir).sort().flatMap(f => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory() ? listTemplateFiles(p, `${rel}${f}/`) : [`${rel}${f}`];
+  });
+}
+const templateFiles = existsSync(templatesDir) ? listTemplateFiles(templatesDir) : [];
 
 let passed = 0;
 let failed = 0;
@@ -88,7 +95,7 @@ function main(): void {
     `expected=${tsSourceCount * 4 + 1 + templateFiles.length}, actual=${expectedFiles.size}`,
   );
 
-  assert(templateFiles.length === 11, 'The shipped template set has 11 files', String(templateFiles.length));
+  assert(templateFiles.length === 15, 'The shipped template set has 15 files (11 plus the 4 short texts)', String(templateFiles.length));
 
   const newCriticalOutputs = ['http-utils.js', 'version.js', 'dashboard/index.html', 'pr/assets/templates/set.json'];
   for (const file of newCriticalOutputs) {

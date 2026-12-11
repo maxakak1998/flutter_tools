@@ -43,8 +43,13 @@ async function partA(): Promise<void> {
     assert(c.status === 0 && c.errOut.includes('step beads not synced'), 'kg pr lint keeps its exit code and says the steps were not synced', c.errOut);
     c = g.kg(['pr', 'evidence', 'sync']);
     assert(c.status === 0 && c.errOut.includes('step beads not synced'), 'kg pr evidence sync too', c.errOut);
-    writeFileSync(todo(g), `${readFileSync(todo(g), 'utf-8').trimEnd()}\n- [ ] a task line without an id\n`);
+    const good = readFileSync(todo(g), 'utf-8');
+    // inside the last phase
+    writeFileSync(todo(g), good.replace(/\n## Problems\b/, '\n- [ ] a task line without an id\n## Problems'));
     assert((desiredSteps(await opened(g)).why).includes('rejects'), 'a task line the linter rejects: no projection');
+    // below the Problems section (U4b) it is a bad problems item, and the projection is refused all the same
+    writeFileSync(todo(g), `${good.trimEnd()}\n- [ ] a task line without an id\n`);
+    assert(desiredSteps(await opened(g)).steps === null && desiredSteps(await opened(g)).why.includes('rejects'), 'a task line below Problems: no projection either');
     writeFileSync(todo(g), '# Tasks\n\nNothing yet.\n');
     const empty = desiredSteps(await opened(g));
     assert(empty.steps === null && empty.why === 'no task lines', 'a task file with zero task lines is not projected', JSON.stringify(empty));

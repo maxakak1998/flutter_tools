@@ -13,7 +13,7 @@ import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, 
 import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, PacketLookupError, listPackets, rebindPacket } from './packet-store.js';
 import { diffHash, changedPaths, git } from './diff-hash.js';
-import { runLint, fullTemplateCheck, checkEpic, formatViolation } from './lint.js';
+import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
 import { slotStates } from './status.js';
 import { createInterface } from 'readline/promises';
@@ -201,7 +201,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       if (typeof flags.dir === 'string') {
         const loaded = loadTemplateSet(resolve(process.cwd(), flags.dir), 'project');
         const full = loaded.set ? fullTemplateCheck(loaded.set, effectiveModes(loaded.set, modesSetting)) : { problems: [], info: [] };
-        const probs = [...loaded.problems, ...full.problems];
+        const probs = [...loaded.problems, ...full.problems, ...(loaded.set && !full.problems.length ? shortCheckProblems(loaded.set) : [])];
         for (const l of full.info) err(l);
         if (loaded.set) for (const l of ignoredModesInfo(loaded.set, modesSetting)) err(l);
         for (const p of probs) out(formatProblem(p));
@@ -210,18 +210,27 @@ const PR_COMMANDS: Record<string, Handler> = {
         return EXIT.OK;
       }
       const a = activeTemplateSet(project.projectDir, modesSetting, fullTemplateCheck);
+      const shortProbs = a.set ? shortCheckProblems(a.set) : [];
       const lines = a.problems.length ? a.problems.map(formatProblem) : a.k1;
       for (const l of lines) out(l);
+      for (const p of shortProbs) out(formatProblem(p));
       for (const l of a.info) err(l);
-      if (!a.set) return EXIT.TOOL;
+      if (!a.set || shortProbs.length) return EXIT.TOOL;
       out(`ok: ${a.set.set.name} v${a.set.set.version} (${a.source}, ${a.dir})`);
       return EXIT.OK;
     }
     if (sub === 'show') {
-      const { flags } = parseFlags(rest, { json: 'bool' });
+      const { flags } = parseFlags(rest, { json: 'bool', short: 'bool' });
       const a = activeTemplateSet(project.projectDir, modesSetting, fullTemplateCheck);
       if (!a.set) { for (const l of a.k1) out(l); return EXIT.TOOL; }
       const s = a.set;
+      if (flags.short) {
+        const text = s.shortTexts?.[s.set.bead];
+        if (text === undefined) throw new UsageError(`--short needs short_dir in the active template set (${a.dir})`);
+        // the bead holds the title itself, so the first line (the one with {name}) is left out
+        out(text.slice(text.indexOf('\n') + 1).replace(/\n$/, ''));
+        return EXIT.OK;
+      }
       const modes = effectiveModes(s, modesSetting);
       const packet_template = Object.fromEntries(Object.entries(modes).map(([m, files]) => [m, { name: s.set.name, version: s.set.version, files, roles_hash: rolesHash(s, files) }]));
       if (flags.json) {
@@ -233,18 +242,19 @@ const PR_COMMANDS: Record<string, Handler> = {
       for (const [m, files] of Object.entries(modes)) out(`mode ${m}: ${files.join(', ')}`);
       return EXIT.OK;
     }
-    throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json]');
+    throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json | --short]');
   },
   new: async (args) => {
-    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string' });
+    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool' });
     const id = positional[0];
-    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable]');
+    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short]');
     const grounding = typeof flags.grounding === 'string' ? flags.grounding : 'used';
     if (grounding !== 'used' && grounding !== 'empty' && grounding !== 'unavailable') throw new UsageError('--grounding takes used, empty or unavailable (spec 11.1)');
     const { project, settings } = requireAdopted();
     const modesSetting = getSetting(settings, 'pr.gate.modes');
     const active = activeTemplateSet(project.projectDir, modesSetting);
     if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
+    if (flags.short && !active.set.shortTexts) throw new UsageError(`--short needs short_dir in the active template set (${active.dir})`);
     const branch = typeof flags.branch === 'string' ? flags.branch : currentBranch(project.projectDir);
     if (!branch) throw new UsageError('HEAD is detached; pass --branch B');
     const target = typeof flags.target === 'string' ? flags.target : String(getSetting(settings, 'pr.target_branch'));
@@ -257,7 +267,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     try {
       const r = createPacket(project.kgDir, {
         id, mode: 'full', branch, target, bead, set: active.set, modeFiles,
-        scope, grounding,
+        scope, grounding, short: !!flags.short,
         architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
       });
       out(`created packet ${id} for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);

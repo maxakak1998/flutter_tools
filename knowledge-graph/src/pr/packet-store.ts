@@ -115,6 +115,8 @@ export interface NewPacketInput {
   bead: BeadRead; scope: string[]; set: TemplateSet; modeFiles: string[]; architectDocs: string[];
   /** Spec 11.1: what the generator skill found while drafting the Epic; default 'used'. */
   grounding?: PacketJson['grounding']['kg'];
+  /** Write the set's short pre-filled texts (title substituted) instead of skeletons (`kg pr new --short`). */
+  short?: boolean;
 }
 
 export function createPacket(kgDir: string, input: NewPacketInput): { dir: string; packet: PacketJson; files: string[] } {
@@ -140,7 +142,8 @@ export function createPacket(kgDir: string, input: NewPacketInput): { dir: strin
   const files: string[] = [];
   for (const name of input.modeFiles) {
     if (name === input.set.set.bead) continue;
-    writeFileSync(join(dir, `${name}.md`), renderSkeleton(input.set.roles[name], packet.title));
+    const short = input.short ? input.set.shortTexts?.[name] : undefined;
+    writeFileSync(join(dir, `${name}.md`), short !== undefined ? short.replace('{name}', () => packet.title) : renderSkeleton(input.set.roles[name], packet.title));
     files.push(`${name}.md`);
   }
   return { dir, packet, files };

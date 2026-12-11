@@ -5,7 +5,9 @@
  */
 import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacket, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
+import { makeGoodPacket, makePrProject, writeBead, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
+import { shippedTemplatesDir } from '../src/pr/templates.js';
+import { packetsDir } from '../src/pr/packet-store.js';
 import { commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { spawnSync } from 'child_process';
 import { runLint, type LintRun } from '../src/pr/lint.js';
@@ -272,6 +274,45 @@ for (const c of CASES) {
   await check('an absolute command path is not decided', ['/usr/bin/true'], 'gate:\n\t@echo\n', false, true);
   await check('`lint gate:` counts as the gate target', null, 'lint gate:\n\t@echo\n', false, false);
   await check('a missing plain target is still X4', null, 'gates:\n\t@echo\n', true, false);
+}
+
+// U4b: a short packet. Placeholders fail P3 (the short text is a P3 source, in the packet files and in the bead);
+// once every placeholder is filled, the failing-test proof is captured and the tasks are ticked, `lint --complete` is clean.
+{
+  const fx = makePrProject();
+  try {
+    const fill = (s: string) => s.replace(/<[^<>\n]+>/g, 'Concrete text.');
+    const rulesOf = (out: string) => [...new Set([...out.matchAll(/^([A-Z]\d+) /gm)].map(m => m[1]))];
+    gitc(fx.root, 'checkout', '-q', '-b', 'fix/quick');
+    writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void exportInvoices() { /* fixed */ }\n');
+    commitAll(fx.root, withRefs('fix', 'upcozm-short01'));
+    const epic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
+    const epicBody = epic.slice(epic.indexOf('\n') + 1);
+    writeBead(fx.kgDir, 'upcozm-short01', 'Export crash', epicBody, 1);
+    assert(fx.kg(['pr', 'new', 'quick', '--bead', 'upcozm-short01', '--short']).status === 0, 'short packet: kg pr new --short');
+    const dir = join(packetsDir(fx.kgDir), 'quick');
+    const before = fx.kg(['pr', 'lint', '--complete']);
+    const bRules = rulesOf(before.out);
+    assert(before.status === 1 && bRules.includes('P3') && before.out.includes('P3 EPIC.md') && before.out.includes('P3 TODO.md') && before.out.includes('P3 OUTPUT.md') && before.out.includes('P3 EVIDENCE.md'), 'short packet with placeholders: P3 in the bead and in every file', before.out);
+    writeBead(fx.kgDir, 'upcozm-short01', 'Export crash', fill(epicBody), 1);
+    for (const f of ['TODO.md', 'OUTPUT.md']) {
+      let t = fill(readFileSync(join(dir, f), 'utf-8'));
+      if (f === 'OUTPUT.md') t = t.replace('- [ ] [R-1]', '- [x] [R-1]').replace('- [ ] [EV-1] Concrete text.', '- [ ] [EV-1] Fix test `test:test/export_test.dart::exports selected invoices`');
+      writeFileSync(join(dir, f), t);
+    }
+    assert(fx.kg(['pr', 'tick', 'T-1.1']).status === 0, 'short packet: T-1.1 ticks with no passing proof (it serves E-1)');
+    assert(fx.kg(['pr', 'tick', 'T-1.2']).status === 0, 'short packet: T-1.2 ticks');
+    assert(fx.kg(['pr', 'tick', 'T-1.3']).status !== 0, 'short packet: T-1.3 (EV-1) is refused before the proof exists');
+    assert(fx.kg(['pr', 'evidence', 'run', '--row', 'EV-1', '--', 'make', 'gate', 'TEST=test/export_test.dart']).status === 0, 'short packet: the proof run is recorded');
+    assert(fx.kg(['pr', 'evidence', 'sync']).status === 0, 'short packet: evidence sync');
+    assert(fx.kg(['pr', 'tick', 'T-1.3']).status === 0, 'short packet: T-1.3 ticks once the proof passes');
+    const after = fx.kg(['pr', 'lint', '--complete']);
+    assert(after.status === 0 && !/^[A-Z]\d+ /m.test(after.out), 'a filled short packet: lint --complete has no violation (no C, E3, P3, X)', after.out);
+    // what remains is info only: P4 (nobody stamped the files), "step beads not synced" (the fixture has no session id),
+    // the bead read from the sync folder, and the bead edited after the packet was written (this test filled it in)
+    const infos = after.errOut.split('\n').filter(l => l.startsWith('info:')).filter(l => !/^info: (P4 |step beads not synced|bead read from the sync folder|bead content changed)/.test(l));
+    assert(infos.length === 0, 'a filled short packet: only the P4, step-sync, bead-read and bead-changed info lines remain', infos.join('; '));
+  } finally { fx.cleanup(); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

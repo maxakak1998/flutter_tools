@@ -5,5 +5,6 @@
   "step_prompts": { "validate": "VALIDATION_PROMPT" },
   "validation_file": "VALIDATION",
   "modes": { "full": ["EPIC", "OUTPUT", "TODO", "EVIDENCE"] },
-  "bead": "EPIC"
+  "bead": "EPIC",
+  "short_dir": "short"
 }

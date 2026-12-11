@@ -24,8 +24,9 @@ export function desiredSteps(o: Pick<Opened, 'set' | 'packet' | 'model' | 'modeF
   if (!name || !o.modeFiles.includes(name)) return { steps: null, why: `no file of mode ${o.packet.mode} declares tasks` };
   const pf = o.model?.files[name] ?? null;
   if (!pf) return { steps: null, why: `${name}.md is missing` };
-  const bad = pf.badItems.filter(b => b.role === 'tasks');
-  if (bad.length) return { steps: null, why: `${name}.md has ${bad.length} task line(s) the linter rejects (kg pr lint)` };
+  // any bad item of the file counts: a task line that landed below the Problems section is a bad problems item
+  const bad = pf.badItems;
+  if (bad.length) return { steps: null, why: `${name}.md has ${bad.length} list line(s) the linter rejects (kg pr lint)` };
   const steps = pf.items.filter(i => i.role === 'tasks').map(i => ({ tid: i.id, text: i.text, phase: i.phase ?? 0, done: i.checked === true, after: i.after }));
   if (!steps.length) return { steps: null, why: 'no task lines' };
   return { steps, why: '' };

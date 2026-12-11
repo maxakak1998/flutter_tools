@@ -10,6 +10,8 @@
           "list": { "marker": "checkbox", "id_prefix": "T", "id_scope": "phase",
                     "serves": ["requirements", "edge_cases", "evidence_required"] } },
         { "role": "definition_of_done", "line_prefix": "**Definition of Done:**", "required": true }
-      ] }
+      ] },
+    { "role": "problems", "heading": "## Problems", "required": false, "none_text": "None.",
+      "list": { "marker": "bullet", "id_prefix": "PB", "serves": [] } }
   ]
 }

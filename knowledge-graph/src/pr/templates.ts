@@ -30,10 +30,16 @@ export interface RolesFile {
 export interface SetJson {
   name: string; version: number; files: string[]; step_prompts: Record<string, string>;
   validation_file: string; modes?: Record<string, string[]>; bead: string;
+  /** Optional folder (inside the set folder) holding a short pre-filled text per file (U4b). */
+  short_dir?: string;
 }
 export interface TemplateSet {
   dir: string; source: 'project' | 'shipped'; set: SetJson;
   roles: Record<string, RolesFile>; texts: Record<string, string>;
+  /** The short pre-filled texts, one per file of the set; absent when set.json has no short_dir. */
+  shortTexts?: Record<string, string>;
+  /** Why the short texts were dropped at load (never a K1; `kg pr templates check` reports them). */
+  shortProblems?: TemplateProblem[];
 }
 export interface TemplateProblem { rule: string; file: string; reason: string }
 
@@ -85,13 +91,31 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
     if (statSync(join(dir, f)).isFile() && !expected.has(f)) t1(SET_FILE, `${f} is not part of the set`);
   }
   if (problems.length) return { set: null, problems };
-  return { set: { dir, source, set, roles, texts }, problems };
+  // The short texts never null the set (that would be a K1 and switch the gate off): a broken short_dir drops them, with problems kept on the set.
+  const shortProblems: TemplateProblem[] = [];
+  let shortTexts: Record<string, string> | undefined;
+  if (set.short_dir !== undefined) {
+    const bad = (reason: string) => shortProblems.push({ rule: 'T1', file: SET_FILE, reason });
+    const sdName = set.short_dir;
+    const sd = typeof sdName === 'string' && sdName && !/[\\/]/.test(sdName) && sdName !== '..' && sdName !== '.' ? join(dir, sdName) : '';
+    if (!sd || !existsSync(sd) || !statSync(sd).isDirectory()) bad(`short_dir ${JSON.stringify(sdName)} is not a folder directly inside the set folder`);
+    else {
+      const found: Record<string, string> = {};
+      for (const name of set.files) {
+        const p = join(sd, `${name}${TEXT_SUFFIX}`);
+        if (!existsSync(p)) bad(`${sdName}/${name}${TEXT_SUFFIX} is missing`);
+        else found[name] = readFileSync(p, 'utf-8').replace(/\r\n/g, '\n');
+      }
+      if (!shortProblems.length) shortTexts = found;
+    }
+  }
+  return { set: { dir, source, set, roles, texts, ...(shortTexts ? { shortTexts } : {}), ...(shortProblems.length ? { shortProblems } : {}) }, problems };
 }
 
 export const NAMED_ROLES = [
   'business_rules', 'acceptance_criteria', 'requirements', 'edge_cases', 'evidence_required', 'phases', 'phase_goal',
   'tasks', 'definition_of_done', 'summary', 'change_ref', 'commit_ref', 'related', 'evidence_table', 'test_result',
-  'reproduce_failure', 'notes',
+  'reproduce_failure', 'notes', 'problems',
 ];
 export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text'];
 export const FIELD_ROLES = ['evidence', 'expected', 'actual'];
@@ -296,14 +320,24 @@ export function activeTemplateSet(root: string, modesSetting: unknown, check: Se
   if (ls.status !== 0) {
     lookup.push(`K1 template: ${PROJECT_TEMPLATES_REL}/ is not in a git repository | fix: commit the template folder in the project's repository`);
   } else {
-    const tracked = new Set(ls.stdout.split('\n').filter(Boolean).map(p => basename(p)));
-    const changed = new Set(git(root, ['status', '--porcelain', '--', PROJECT_TEMPLATES_REL]).stdout.split('\n').filter(Boolean).map(l => basename(l.slice(3).trim())));
-    for (const f of readdirSync(projDir).filter(f => statSync(join(projDir, f)).isFile()).sort()) {
+    // paths relative to the template folder, so files under a subfolder (short_dir) count too
+    const rel = (p: string) => p.slice(PROJECT_TEMPLATES_REL.length + 1);
+    const tracked = new Set(ls.stdout.split('\n').filter(Boolean).map(rel));
+    const changed = new Set(git(root, ['status', '--porcelain', '--untracked-files=all', '--', PROJECT_TEMPLATES_REL]).stdout.split('\n').filter(Boolean).map(l => rel(l.slice(3).trim())));
+    for (const f of listFilesUnder(projDir).sort()) {
       if (!tracked.has(f)) lookup.push(`K1 template: ${PROJECT_TEMPLATES_REL}/${f} is not committed | fix: commit the template folder (git add ${PROJECT_TEMPLATES_REL}) or delete it`);
       else if (changed.has(f)) lookup.push(`K1 template: ${PROJECT_TEMPLATES_REL}/${f} has uncommitted edits | fix: commit or revert the template edit`);
     }
   }
   return finish(projDir, 'project', modesSetting, lookup, check);
+}
+
+/** Every file under `dir`, recursively, as a path relative to `dir` with `/`. */
+function listFilesUnder(dir: string, rel = ''): string[] {
+  return readdirSync(join(dir, rel)).flatMap(f => {
+    const p = rel ? `${rel}/${f}` : f;
+    return statSync(join(dir, p)).isDirectory() ? listFilesUnder(dir, p) : [p];
+  });
 }
 
 function finish(dir: string, source: 'project' | 'shipped', modesSetting: unknown, lookup: string[], check: SetCheck): ActiveSet {
@@ -312,6 +346,7 @@ function finish(dir: string, source: 'project' | 'shipped', modesSetting: unknow
   if (!loaded.set) return { set: null, dir, source, k1: loaded.problems.map(p => `K1 template: ${formatProblem(p)}`), problems: loaded.problems, info: [] };
   const checked = check(loaded.set, effectiveModes(loaded.set, modesSetting));
   checked.info.push(...ignoredModesInfo(loaded.set, modesSetting));
+  for (const p of loaded.set.shortProblems ?? []) checked.info.push(`info: short texts ignored: ${formatProblem(p)}`);
   const usable = checked.problems.length === 0;
   return {
     set: usable ? loaded.set : null, dir, source,

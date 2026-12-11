@@ -5,6 +5,7 @@ import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { gitc } from './fixtures/pr-git.js';
 import { makePrProject, writeBead, makeGoodPacket, TSX, CLI } from './fixtures/pr-fixture.js';
+import { shippedTemplatesDir } from '../src/pr/templates.js';
 import { findPacket, listPackets, PacketLookupError, packetsDir, openPacket } from '../src/pr/packet-store.js';
 
 let passed = 0;
@@ -34,6 +35,34 @@ try {
   assert(p.grounding.kg === 'used' && p.grounding.architect_docs.join() === 'docs/architect', 'grounding');
   assert(['OUTPUT.md', 'TODO.md', 'EVIDENCE.md'].every(f => existsSync(join(dir, f))) && !existsSync(join(dir, 'EPIC.md')), 'skeletons for every mode file except the bead');
   assert(readFileSync(join(dir, 'TODO.md'), 'utf-8').startsWith('# TODO: Bulk export'), 'skeleton title from the packet title');
+
+  // U4b: --short writes the short texts, title substituted; T-1.1 serves the edge case E-1, never EV-1 [M2]
+  const shortEpic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
+  writeBead(fx.kgDir, 'upcozm-short01', 'Bulk export', shortEpic.slice(shortEpic.indexOf('\n') + 1), 1);
+  const ns = fx.kg(['pr', 'new', 'quick', '--bead', 'upcozm-short01', '--branch', 'fix/quick', '--short']);
+  assert(ns.status === 0, 'kg pr new --short exits 0', ns.errOut);
+  const sdir = join(packetsDir(fx.kgDir), 'quick');
+  const sTodo = readFileSync(join(sdir, 'TODO.md'), 'utf-8');
+  assert(sTodo.startsWith('# TODO: Bulk export\n') && !sTodo.includes('{name}'), '--short: the title replaces {name}');
+  assert(/\[T-1\.1\][^\n]*\(E-1\)\s*$/m.test(sTodo) && !/\[T-1\.1\][^\n]*EV-1/.test(sTodo), '--short: T-1.1 serves E-1 and never EV-1');
+  assert(/\[T-1\.3\][^\n]*\(EV-1\)/.test(sTodo), '--short: T-1.3 proves EV-1');
+  assert(readFileSync(join(sdir, 'OUTPUT.md'), 'utf-8').includes('[EV-1]') && !existsSync(join(sdir, 'EPIC.md')), '--short: OUTPUT is the short text, no EPIC file');
+  const shortLint = fx.kg(['pr', 'lint', '--packet', 'quick']);
+  const shortRules = [...new Set([...shortLint.out.matchAll(/^([A-Z]\d+) /gm)].map(m => m[1]))];
+  // structure and id rules stay silent; P3 forces the agent to fill the placeholders (C/E/X are the unfinished work)
+  assert(shortLint.status === 1 && shortRules.includes('P3') && !shortRules.some(r => /^(K2|P1|P2|I\d)$/.test(r)), 'a short packet: P3 on the placeholders, no structure or id violation', shortRules.join() + '\n' + shortLint.out);
+  const tick11 = fx.kg(['pr', 'tick', 'T-1.1', '--packet', 'quick']);
+  assert(tick11.status === 0, 'W4 lets T-1.1 be ticked with no passing proof (it serves E-1, not EV-1)', tick11.out + tick11.errOut);
+  const tick13 = fx.kg(['pr', 'tick', 'T-1.3', '--packet', 'quick']);
+  assert(tick13.status !== 0 && /W4/.test(tick13.out + tick13.errOut), 'W4 refuses T-1.3 (serves EV-1) with no passing proof', tick13.out + tick13.errOut);
+  const shw = fx.kg(['pr', 'templates', 'show', '--short']);
+  assert(shw.status === 0 && shw.out.startsWith('# Problem') && !shw.out.includes('{name}') && shw.out.includes('# Acceptance criteria'), 'templates show --short prints the short EPIC text without the title line', shw.out + shw.errOut);
+  // a title with replace patterns (`$&`, `$'`) lands verbatim
+  writeBead(fx.kgDir, 'upcozm-dollar01', "Fix $& and $' and $1", shortEpic.slice(shortEpic.indexOf('\n') + 1), 1);
+  const nd = fx.kg(['pr', 'new', 'dollar', '--bead', 'upcozm-dollar01', '--branch', 'fix/dollar', '--short']);
+  assert(nd.status === 0 && readFileSync(join(packetsDir(fx.kgDir), 'dollar', 'TODO.md'), 'utf-8').startsWith("# TODO: Fix $& and $' and $1\n"), '--short: a title with $& and $\' is written verbatim', nd.errOut);
+  const nd2 = fx.kg(['pr', 'new', 'dollar2', '--bead', 'upcozm-dollar01', '--branch', 'fix/dollar2']);
+  assert(nd2.status === 0 && readFileSync(join(packetsDir(fx.kgDir), 'dollar2', 'TODO.md'), 'utf-8').startsWith("# TODO: Fix $& and $' and $1\n"), 'skeleton: the same title is written verbatim', nd2.errOut);
 
   assert(fx.kg(['pr', 'new', 'bulk2', '--bead', 'upcozm-aaa0001']).status === 2, 'a second packet for the same branch is refused (exit 2)');
   assert(fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--branch', 'other']).status === 2, 'an existing packet id is refused');

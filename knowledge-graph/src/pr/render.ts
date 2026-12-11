@@ -37,7 +37,7 @@ export function formatItem(list: ListDecl, it: ItemSpec): string {
 /** `repeats[sectionName]` = how many times a repeating section is written (default `min`, else 1). */
 export function renderDocument(roles: RolesFile, title: string, fill: Fill, repeats: Record<string, number> = {}): string {
   const lines: string[] = [];
-  if (roles.title) lines.push(roles.title.line.replace('{name}', title));
+  if (roles.title) lines.push(roles.title.line.replace('{name}', () => title));
   for (const decl of roles.sections ?? []) {
     const count = decl.repeat ? (repeats[sectionName(decl)] ?? decl.min ?? 1) : 1;
     for (let i = 0; i < count; i++) {
@@ -67,6 +67,6 @@ export function renderSkeleton(roles: RolesFile, title: string): string {
 
 /** The bead's Epic as text to parse: the title line, a blank line, the description. */
 export function epicText(roles: RolesFile, title: string, description: string): string {
-  const head = roles.title ? roles.title.line.replace('{name}', title) : title;
+  const head = roles.title ? roles.title.line.replace('{name}', () => title) : title;
   return `${head}\n\n${description}\n`;
 }

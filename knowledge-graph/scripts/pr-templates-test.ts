@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSy
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { makeRepo, gitc, commitAll } from './fixtures/pr-git.js';
-import { fullTemplateCheck } from '../src/pr/lint.js';
+import { fullTemplateCheck, shortCheckProblems } from '../src/pr/lint.js';
 import {
   shippedTemplatesDir, loadTemplateSet, activeTemplateSet, rolesHash, effectiveModes, ignoredModesInfo, checkTemplateSet, formatProblem,
   type TemplateSet,
@@ -108,6 +108,28 @@ try {
   const t6b = fullRules(copy(d => wr(d, 'OUTPUT.md', rd(d, 'OUTPUT.md').replace('(AC-2, BR-2)', '(AC-2, BR-9)'))));
   assert(t6b === 'T6', 'T6: an example reference to a missing item', t6b);
   for (const [rule, ed] of broken) assert(fullRules(copy(ed)) === rule, `${rule} broken copy: T6 stays silent`);
+
+  // --- U4b: the short pre-filled texts (short_dir) and T10
+  const shortSet = loadTemplateSet(shippedTemplatesDir(), 'shipped').set;
+  assert(!!shortSet?.shortTexts && Object.keys(shortSet.shortTexts).sort().join() === 'EPIC,EVIDENCE,OUTPUT,TODO', 'the loader reads one short text per file of the set');
+  assert(loadTemplateSet(copy(d => { const s = json(d, 'set.json'); delete s.short_dir; wjson(d, 'set.json', s); rmSync(join(d, 'short'), { recursive: true }); }), 'project').set?.shortTexts === undefined, 'no short_dir: no short texts, set still loads');
+  // a broken short folder never nulls the set (that would be a K1 and switch the gate off): the short texts are dropped, the problem is kept
+  const shortProbs = (dir: string) => { const s = loadTemplateSet(dir, 'project').set as TemplateSet | null; return s ? { set: s, probs: shortCheckProblems(s), full: fullRules(dir) } : null; };
+  const noShortFile = shortProbs(copy(d => unlinkSync(join(d, 'short', 'TODO.md'))));
+  assert(!!noShortFile && !noShortFile.set.shortTexts && noShortFile.full === '' && noShortFile.probs.some(p => p.rule === 'T1' && p.reason === 'short/TODO.md is missing'), 'a missing short text: set loads, shortTexts dropped, T1 kept for templates check', JSON.stringify(noShortFile?.probs));
+  const noShortDir = shortProbs(copy(d => rmSync(join(d, 'short'), { recursive: true })));
+  assert(!!noShortDir && !noShortDir.set.shortTexts && noShortDir.full === '' && noShortDir.probs.some(p => p.rule === 'T1' && p.reason.includes('short_dir')), 'short_dir names no folder: same', JSON.stringify(noShortDir?.probs));
+  for (const bad of ['..', 'a/b', '.']) {
+    const e = shortProbs(copy(d => { const s = json(d, 'set.json'); s.short_dir = bad; wjson(d, 'set.json', s); }));
+    assert(!!e && !e.set.shortTexts && e.probs.some(p => p.rule === 'T1'), `short_dir ${JSON.stringify(bad)} is refused`);
+  }
+  const t10 = shortProbs(copy(d => wr(d, 'short/TODO.md', rd(d, 'short/TODO.md').replace('- [ ] [T-1.1] ', '- [ ] '))));
+  assert(!!t10 && t10.full === '' && t10.probs.length > 0 && t10.probs.every(p => p.rule === 'T10'), 'T10: a short text with an item without an id (templates check only, the gate stays on)', JSON.stringify(t10?.probs));
+  const t10b = shortProbs(copy(d => wr(d, 'short/OUTPUT.md', rd(d, 'short/OUTPUT.md').replace('(AC-1, BR-1)', '(AC-9)'))));
+  assert(!!t10b && t10b.probs.some(p => p.rule === 'T10'), 'T10: a short text with a reference to a missing item');
+  const t10c = shortProbs(copy(d => wr(d, 'short/EPIC.md', rd(d, 'short/EPIC.md').replace('# Goal\n', ''))));
+  assert(!!t10c && t10c.probs.some(p => p.rule === 'T10'), 'T10: a short text that misses a declared heading');
+  assert(shortProbs(shippedTemplatesDir())?.probs.length === 0, 'the shipped short texts pass T10');
   const info = fullTemplateCheck(set, effectiveModes(set, undefined)).info;
   assert(info.length === 0, 'the full mode skips no rule', info.join('; '));
 
@@ -128,6 +150,20 @@ try {
     const a4 = activeTemplateSet(r.root, undefined);
     assert(a4.set === null && a4.k1.some(l => l === 'K1 template: .knowledge-graph/pr-templates/EPIC.md has uncommitted edits | fix: commit or revert the template edit'), 'an uncommitted edit: K1 with the spec 6.1 line', a4.k1.join('; '));
     gitc(r.root, 'checkout', '--', '.');
+    // the committed check covers the short folder too (U4b)
+    writeFileSync(join(proj, 'short', 'TODO.md'), `${readFileSync(join(proj, 'short', 'TODO.md'), 'utf-8')}\nextra\n`);
+    const a5 = activeTemplateSet(r.root, undefined);
+    assert(a5.set === null && a5.k1.some(l => l.startsWith('K1 template: .knowledge-graph/pr-templates/short/TODO.md has uncommitted edits')), 'an uncommitted edit in short/: K1 naming the file', a5.k1.join('; '));
+    gitc(r.root, 'checkout', '--', '.');
+    writeFileSync(join(proj, 'short', 'NEW.md'), 'x\n');
+    const a6 = activeTemplateSet(r.root, undefined);
+    assert(a6.set === null && a6.k1.some(l => l.includes('short/NEW.md is not committed')), 'an untracked file in short/: K1', a6.k1.join('; '));
+    rmSync(join(proj, 'short', 'NEW.md'));
+    // a broken short text never reaches K1: the set stays usable and one info line says why
+    unlinkSync(join(proj, 'short', 'OUTPUT.md'));
+    commitAll(r.root, 'break short');
+    const a7 = activeTemplateSet(r.root, undefined, fullTemplateCheck);
+    assert(a7.set !== null && a7.k1.length === 0 && a7.info.some(l => l.startsWith('info: short texts ignored: T1 set.json: short/OUTPUT.md is missing')), 'a broken short text: set usable, an info line', a7.k1.join('; ') + a7.info.join('; '));
   } finally { r.cleanup(); }
 
   // T7 (spec 6.6; sub-project 4): every {{slot}} of a step prompt is declared, and every declared slot occurs
@@ -167,7 +203,7 @@ try {
     assert(/^sha256:[0-9a-f]{64}$/.test(sj.packet_template.full.roles_hash) && Object.keys(sj.packet_template).join() === 'full', 'show --json prints the template value of the one mode');
     assert(kgc(['pr', 'templates', 'check']).status === 0, 'check: the shipped set passes');
     const init = kgc(['pr', 'templates', 'init']);
-    assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 11, 'init copies the 11 files');
+    assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 12, 'init copies the 11 files and the short folder');
     assert(kgc(['pr', 'templates', 'init']).status === 2, 'init refuses when the folder exists');
     const k1 = kgc(['pr', 'templates', 'check']);
     assert(k1.status === 4 && k1.out.includes('K1 template: .knowledge-graph/pr-templates/'), 'check on the uncommitted folder: K1, exit 4', k1.out + k1.errOut);

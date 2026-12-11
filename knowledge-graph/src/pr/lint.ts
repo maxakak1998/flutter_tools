@@ -82,7 +82,7 @@ export function checkEpic(set: TemplateSet, text: string, label: string): Violat
   const name = set.set.bead;
   const roles = set.roles[name];
   const pf = parseFile(name, text, roles);
-  const v = [...checkStructure(pf, roles), ...checkPlaceholders(pf, set.texts[name] ?? ''), ...checkIds([pf], set, () => true)];
+  const v = [...checkStructure(pf, roles), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true)];
   return v.filter(x => x.rule !== 'I2').map(x => ({ ...x, file: label }));
 }
 
@@ -122,6 +122,9 @@ export function checkStructure(pf: ParsedFile, roles: RolesFile): Violation[] {
   }
   return v;
 }
+
+/** The text P3 takes its placeholder tokens from: the full text plus the short text (U4b), when the set has one. */
+export const placeholderSource = (set: TemplateSet, name: string): string => `${set.texts[name] ?? ''}\n${set.shortTexts?.[name] ?? ''}`;
 
 export function checkPlaceholders(pf: ParsedFile, templateText: string): Violation[] {
   const tokens = [...new Set(templateText.match(/<[^<>\n]+>/g) ?? [])];
@@ -195,7 +198,7 @@ function rulesK2P(ctx: Ctx): void {
     const pf = model.files[name];
     if (!pf) continue;
     ctx.v.push(...checkStructure(pf, o.set.roles[name]).map(x => ({ ...x, fix: 'write the section, then kg pr lint' })));
-    ctx.v.push(...checkPlaceholders(pf, o.set.texts[name] ?? ''));
+    ctx.v.push(...checkPlaceholders(pf, placeholderSource(o.set, name)));
   }
   if (ctx.complete) {
     for (const name of o.modeFiles) if (!(name in o.packet.provenance)) ctx.info.push(`info: P4 ${label(name)}: nobody is recorded as its writer | fix: kg pr stamp ${name}`);
@@ -598,6 +601,21 @@ export function exampleProblems(set: TemplateSet): TemplateProblem[] {
   set.set.files.forEach((n, i) => v.push(...checkStructure(files[i], set.roles[n])));
   v.push(...checkIds(files, set, () => true));
   return v.map(x => ({ rule: 'T6', file: x.file, reason: `example text fails ${x.rule}: ${x.item ? `${x.item} ` : ''}${x.reason}` }));
+}
+
+/** T10: each short text (set.json short_dir) passes the structure and id checks; placeholders are allowed (P3 forces the agent to fill them). */
+export function shortTextProblems(set: TemplateSet): TemplateProblem[] {
+  if (!set.shortTexts) return [];
+  const files = set.set.files.map(n => parseFile(n, set.shortTexts?.[n] ?? '', set.roles[n]));
+  const v: Violation[] = [];
+  set.set.files.forEach((n, i) => v.push(...checkStructure(files[i], set.roles[n])));
+  v.push(...checkIds(files, set, () => true));
+  return v.map(x => ({ rule: 'T10', file: `${set.set.short_dir}/${x.file}`, reason: `short text fails ${x.rule}: ${x.item ? `${x.item} ` : ''}${x.reason}` }));
+}
+
+/** What `kg pr templates check` adds about the short texts: why they were dropped at load, then T10. Never a K1: a broken short text must not switch the gate off. */
+export function shortCheckProblems(set: TemplateSet): TemplateProblem[] {
+  return [...(set.shortProblems ?? []), ...shortTextProblems(set)];
 }
 
 /** checkTemplateSet, then T6 when nothing else fired, plus the skipped-rule info lines. */
