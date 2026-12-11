@@ -1,19 +1,20 @@
 /**
  * Captured evidence (spec 7.4, 9.2): the run ledger `runs/<id>.json` + `.log`, manual
- * checks. Part 2 (task C4) adds statuses and the evidence-file sync.
+ * checks, attached files (U6b). Part 2 (task C4) adds statuses and the evidence-file sync.
  * Prints nothing: the caller passes `onOutput` to tee a run to the terminal.
  */
 import { spawn } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
-import { join } from 'path';
-import { canonicalJson, diffHash, isDirty, sha256Hex } from './diff-hash.js';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'fs';
+import { createHash } from 'crypto';
+import { basename, extname, join } from 'path';
+import { canonicalJson, diffHash, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex } from './diff-hash.js';
 import { getRuntimeVersion } from '../version.js';
-import { writePacket, type PacketJson } from './packet-store.js';
+import { firstSymlink, writePacket, type PacketJson } from './packet-store.js';
 
 export interface RunRecord {
   schema: 'kg-pr-run/1';
   id: string;
-  kind: 'run' | 'manual';
+  kind: 'run' | 'manual' | 'file';
   rows: string[];
   command?: string;
   steps?: string;
@@ -25,6 +26,11 @@ export interface RunRecord {
   output_sha256?: string;
   output_bytes?: number;
   tail?: string;
+  /** kind `file` (U6b): the copy under `evidence/` (relative to the packet folder), its kind from the extension, sha256 and size. */
+  file_name?: string;
+  file_kind?: string;
+  file_sha256?: string;
+  file_bytes?: number;
   diff_hash: string;
   head_sha: string;
   dirty: boolean;
@@ -32,6 +38,8 @@ export interface RunRecord {
 }
 
 export const RUNS_DIR = 'runs';
+/** The gitignored folder of the packet holding attached files; never part of the tracked mirror or the hand-over. */
+export const EVIDENCE_DIR = 'evidence';
 
 export function recordId(rec: Partial<RunRecord> | Record<string, unknown>): string {
   const { id: _drop, ...rest } = rec as Record<string, unknown>;
@@ -63,6 +71,8 @@ export function quoteArg(a: string): string {
 }
 
 export class DirtyTreeError extends Error {}
+/** A caller mistake in `evidence attach` (missing steps or rows, a symlink, not a file): one line, exit 2. */
+export class AttachError extends Error {}
 
 export interface CaptureOptions {
   root: string; packetDir: string; packet: PacketJson; remote: string;
@@ -123,6 +133,136 @@ export function recordManual(o: { root: string; packetDir: string; packet: Packe
   return record;
 }
 
+// ---------- attached files (U6b) ----------
+
+const KIND_BY_EXT: Record<string, string> = {
+  png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', bmp: 'image', svg: 'image', heic: 'image',
+  mp4: 'video', mov: 'video', webm: 'video', mkv: 'video', m4v: 'video', avi: 'video',
+  log: 'log', txt: 'log', out: 'log', har: 'har', json: 'json', csv: 'csv',
+  md: 'report', html: 'report', htm: 'report', pdf: 'report', xml: 'report',
+};
+/** Extensions whose bytes are text a reviewer can read inline (the PR/MR body shows them in a collapsed block). */
+const TEXT_EXT = new Set(['log', 'txt', 'out', 'har', 'json', 'csv', 'md', 'xml']);
+
+const extOf = (name: string): string => extname(name).slice(1).toLowerCase();
+/** The kind of an evidence file, from its extension: image, video, log, har, json, csv, report or other. */
+export function fileKindOf(name: string): string { return KIND_BY_EXT[extOf(name)] ?? 'other'; }
+/** True when the file is text a reviewer can read inline. */
+export function isTextFile(name: string): boolean { return TEXT_EXT.has(extOf(name)); }
+
+/** `evidence/<sha8>-<name>` -> `<name>`: what a reader calls the file. */
+export function fileLabel(storedName: string): string {
+  return basename(storedName).replace(/^[0-9a-f]{8}-/, '');
+}
+
+/** True for `evidence/<one segment>`: the only shape `attachFile` writes. A record restored from a teammate's ci/runs may say anything (M2). */
+export function isSafeEvidenceName(name: string | undefined): name is string {
+  return !!name && name.startsWith(`${EVIDENCE_DIR}/`) && !/[\\/]/.test(name.slice(EVIDENCE_DIR.length + 1)) && !name.includes('..') && name.length > EVIDENCE_DIR.length + 1;
+}
+
+/** The one X3 path check for a file record: its copy under the packet folder, or null when the recorded name is not safe. */
+export function evidenceFilePath(packetDir: string, rec: Pick<RunRecord, 'file_name'>): string | null {
+  return isSafeEvidenceName(rec.file_name) ? join(packetDir, rec.file_name) : null;
+}
+
+/** sha256 of a file, read in chunks (a video never sits in memory). */
+export function hashFile(path: string): string {
+  const h = createHash('sha256');
+  const fd = openSync(path, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(1 << 20);
+    for (let n = readSync(fd, buf, 0, buf.length, null); n > 0; n = readSync(fd, buf, 0, buf.length, null)) h.update(buf.subarray(0, n));
+  } finally { closeSync(fd); }
+  return h.digest('hex');
+}
+
+/** What an evidence text file or a replay step may hold that must not leave the machine (H2): the run-record patterns plus credentials headers. */
+export const EVIDENCE_SECRET_LIKE: RegExp[] = [
+  /(api[_-]?key|token|secret|password|passwd|bearer)\s*[=:]/i, /-----BEGIN/, /=\s*["']?[A-Za-z0-9+/_-]{32,}/,
+  /["']?authorization["']?\s*[=:]/i, /["']?(set-)?cookie["']?\s*[=:]/i,
+];
+
+/** Untracked or changed paths outside the KG data folders: why a tree is dirty (M4). */
+export function dirtyPaths(root: string): string[] {
+  const owned = KG_OWNED_FILES.map(p => `:(exclude)${p}`);
+  return git(root, ['status', '--porcelain', '--untracked-files=all', '--', '.', ...KG_DATA_EXCLUDES, ...owned]).stdout
+    .split('\n').filter(Boolean).map(l => l.slice(3));
+}
+
+export interface AttachOptions { root: string; packetDir: string; packet: PacketJson; remote: string; rows: string[]; source: string; steps: string; by: string }
+
+/**
+ * `kg pr evidence attach`: copy any file into the packet's gitignored `evidence/` folder and record it in the ledger
+ * (kind `file`, X3-hashed like a run, with who attached it). The record is tied to the diff hash at attach time, so a
+ * later change makes it stale exactly like a run (E1, E2, W4 at tick); a new attach for a row after a change replaces
+ * that row's earlier files (fileProofs), and `detachFile` removes one by hand. A dirty tree is recorded and never proves
+ * a row. A symlink (the source, or the evidence folder) and an empty file are refused.
+ */
+export function attachFile(o: AttachOptions): RunRecord {
+  const steps = o.steps.replace(/\s+/g, ' ').trim();
+  if (!steps) throw new AttachError('--steps is required: write the steps a reviewer follows to replay what the file shows');
+  if (o.rows.length === 0) throw new AttachError('--row IDS is required: name the evidence item(s) the file proves');
+  let st;
+  try { st = lstatSync(o.source); } catch { throw new AttachError(`${o.source} does not exist`); }
+  if (st.isSymbolicLink()) throw new AttachError(`${o.source} is a symbolic link; attach the file itself`);
+  if (!st.isFile()) throw new AttachError(`${o.source} is not a regular file`);
+  if (st.size === 0) throw new AttachError(`${o.source} is empty; an empty file proves nothing`);
+  const sha = hashFile(o.source);
+  const dir = join(o.packetDir, EVIDENCE_DIR);
+  const link = firstSymlink(dir);
+  if (link) throw new AttachError(`${link} is a symbolic link; kg writes no evidence through it`);
+  const safe = basename(o.source).replace(/[^A-Za-z0-9._-]/g, '_').slice(-80);
+  const stored = `${sha.slice(0, 8)}-${safe}`;
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(o.source, join(dir, stored));
+  const d = diffHash(o.root, o.remote, o.packet.target);
+  const record = saveRecord(o.packetDir, {
+    schema: 'kg-pr-run/1', kind: 'file', rows: o.rows, steps, by: o.by,
+    file_name: `${EVIDENCE_DIR}/${stored}`, file_kind: fileKindOf(safe), file_sha256: sha, file_bytes: st.size,
+    exit_code: 0, started_at: new Date().toISOString(), duration_ms: 0,
+    diff_hash: d.hash, head_sha: d.range.head, dirty: isDirty(o.root), kg_version: getRuntimeVersion(),
+  });
+  noteOriginHash(o.packetDir, o.packet, d.hash);
+  return record;
+}
+
+/** `kg pr evidence detach <record id>`: drop one attached-file record and, when no other record uses it, its copy. */
+export function detachFile(packetDir: string, id: string): RunRecord {
+  const { records } = loadLedger(packetDir);
+  const rec = records.find(r => r.id === id);
+  if (!rec) throw new AttachError(`no record ${id} in the ledger`);
+  if (rec.kind !== 'file') throw new AttachError(`${id} is a ${rec.kind} record, not an attached file; only attached files are detached`);
+  rmSync(join(packetDir, RUNS_DIR, `${id}.json`), { force: true });
+  const path = evidenceFilePath(packetDir, rec);
+  if (path && !records.some(r => r.id !== id && r.kind === 'file' && r.file_name === rec.file_name)) rmSync(path, { force: true });
+  return rec;
+}
+
+/** One line of the evidence-files table: a proof row and the latest record of one file proving it. */
+export interface FileProof { row: string; rec: RunRecord }
+
+/**
+ * The attached files that count: per row, the records captured for the same diff as that row's newest file record (a
+ * new attach after a change replaces the old capture; several files for one diff add up), the latest per (row, sha256).
+ */
+export function fileProofs(records: RunRecord[]): FileProof[] {
+  const files = records.filter(r => r.kind === 'file');
+  const newest = new Map<string, string>();
+  for (const r of files) for (const row of r.rows) newest.set(row, r.diff_hash);
+  const byKey = new Map<string, FileProof>();
+  for (const r of files) for (const row of r.rows) if (newest.get(row) === r.diff_hash) byKey.set(`${row}|${r.file_sha256}`, { row, rec: r });
+  return [...byKey.values()];
+}
+
+export function fileCells(table: TableDecl, p: FileProof): string[] {
+  return table.columns.map(c => c.role === 'proof_row' ? p.row
+    : c.role === 'file' ? p.rec.file_name ?? ''
+    : c.role === 'kind' ? p.rec.file_kind ?? ''
+    : c.role === 'sha256' ? (p.rec.file_sha256 ?? '').slice(0, 12)
+    : c.role === 'steps' ? p.rec.steps ?? ''
+    : '');
+}
+
 import { existsSync as exists2 } from 'fs';
 import { parseFile, type Item, type ParsedFile, type ParsedSection } from './roles-parse.js';
 import { renderSkeleton, tableRow } from './render.js';
@@ -136,14 +276,14 @@ export interface ExpectedRow { id: string; text: string; derived: boolean; evIds
 export const BYPASS_PREFIX = '- Gate bypassed ';
 export const DIFF_LINE = /^Diff hash: (sha256:[0-9a-f]{64}) /;
 
-/** The latest record per command (manual: per steps) whose rows name `id`. */
+/** The latest record per command (manual: per steps) whose rows name `id`, plus the attached files that count for it (fileProofs). */
 export function latestProofs(id: string, records: RunRecord[]): RunRecord[] {
   const byKey = new Map<string, RunRecord>();
   for (const r of records) {
-    if (!r.rows.includes(id)) continue;
+    if (!r.rows.includes(id) || r.kind === 'file') continue;
     byKey.set(r.kind === 'run' ? `run:${r.command}` : `manual:${r.steps}`, r); // records are oldest first
   }
-  return [...byKey.values()];
+  return [...byKey.values(), ...fileProofs(records).filter(p => p.row === id).map(p => p.rec)];
 }
 
 export function directStatus(proofs: RunRecord[], hash: string): RowStatus {
@@ -159,12 +299,20 @@ export function evidenceFor(rid: string, model: PacketModel): Item[] {
 }
 
 function proofCell(p: RunRecord): string {
-  return p.kind === 'run' ? `run:${p.id} ${p.command}, exit ${p.exit_code}` : `manual:${p.id} ${p.by}, exit ${p.exit_code}`;
+  return p.kind === 'run' ? `run:${p.id} ${p.command}, exit ${p.exit_code}`
+    : p.kind === 'file' ? `attached:${p.id} ${p.file_name}, exit ${p.exit_code}` // not `file:`, which is the citation syntax (X1)
+    : `manual:${p.id} ${p.by}, exit ${p.exit_code}`;
 }
 
 export function evidenceTable(o: Pick<Opened, 'set'>, model: PacketModel): TableDecl | null {
   if (!model.evidenceName) return null;
-  return (o.set.roles[model.evidenceName].sections ?? []).find(s => s.table)?.table ?? null;
+  return (o.set.roles[model.evidenceName].sections ?? []).find(s => s.table && s.role === 'evidence_table')?.table ?? null;
+}
+
+/** The evidence-files table of the evidence file, or null when the template declares none (an older project template). */
+export function evidenceFilesTable(o: Pick<Opened, 'set'>, model: PacketModel): TableDecl | null {
+  if (!model.evidenceName) return null;
+  return (o.set.roles[model.evidenceName].sections ?? []).find(s => s.table && s.role === 'evidence_files')?.table ?? null;
 }
 
 export function computeRows(o: Pick<Opened, 'set' | 'packet'>, model: PacketModel, records: RunRecord[], hash: string): ExpectedRow[] {
@@ -192,7 +340,7 @@ export function computeRows(o: Pick<Opened, 'set' | 'packet'>, model: PacketMode
 export function rowCells(table: TableDecl, row: ExpectedRow, textCells: Record<string, string> = {}): string[] {
   return table.columns.map(c => c.role === 'requirement' ? `[${row.id}] ${row.text}`
     : c.role === 'evidence' ? row.evidence
-    : c.role === 'status' ? table.status_words[row.status]
+    : c.role === 'status' ? (table.status_words ?? {})[row.status]
     : textCells[c.header] ?? '');
 }
 
@@ -202,6 +350,9 @@ export function renderTestResultBody(o: { hash: string; targetRef: string; base:
     if (r.kind === 'run') {
       lines.push(`- run:${r.id} exit ${r.exit_code} at ${r.started_at}: ${r.command}`);
       for (const t of (r.tail ?? '').split('\n').filter(x => x.length > 0)) lines.push(`    ${t}`);
+    } else if (r.kind === 'file') {
+      lines.push(`- attached:${r.id} exit ${r.exit_code} at ${r.started_at}: ${r.file_name} (${r.file_kind}, ${(r.file_sha256 ?? '').slice(0, 12)})`);
+      lines.push(`    steps: ${r.steps}`);
     } else {
       lines.push(`- manual:${r.id} exit ${r.exit_code} at ${r.started_at} by ${r.by}`);
       lines.push(`    steps: ${r.steps}`);
@@ -236,6 +387,7 @@ export async function syncEvidence(o: Opened, sessionId?: string): Promise<{ pat
   if (!name) throw new Error('no file of this mode declares evidence_table');
   const roles = o.set.roles[name];
   const table = evidenceTable(o, model) as TableDecl;
+  const filesTable = evidenceFilesTable(o, model);
   const path = join(o.dir, `${name}.md`);
   if (!exists2(path) || readFileSync(path, 'utf-8').trim() === '') writeFileSync(path, renderSkeleton(roles, o.packet.title));
   const before = readFileSync(path, 'utf-8');
@@ -249,7 +401,7 @@ export async function syncEvidence(o: Opened, sessionId?: string): Promise<{ pat
   const partValue: Record<string, string> = { change_ref: o.packet.change.url || o.packet.branch, commit_ref: d.range.head, related: renderRelated(o.packet) };
   for (const p of pf.parts) if (p.role in partValue) edits.push({ start: p.line, end: p.line, lines: [`${p.prefix} ${partValue[p.role]}`] });
 
-  const pt = pf.tables[0];
+  const pt = pf.tables.find(t => t.role === 'evidence_table');
   if (pt) {
     const textCells = new Map<string, Record<string, string>>();
     for (const r of pt.rows) if (r.id) {
@@ -259,6 +411,13 @@ export async function syncEvidence(o: Opened, sessionId?: string): Promise<{ pat
     }
     const start = (pt.separatorLine ?? pt.headerLine) + 1;
     edits.push({ start, end: pt.rows.length ? pt.endLine : start - 1, lines: rows.map(r => tableRow(rowCells(table, r, textCells.get(r.id)))) });
+  }
+
+  // U6b: the evidence-files table is wholly computed from the ledger (kind `file`)
+  const ft = pf.tables.find(t => t.role === 'evidence_files');
+  if (ft && filesTable) {
+    const start = (ft.separatorLine ?? ft.headerLine) + 1;
+    edits.push({ start, end: ft.rows.length ? ft.endLine : start - 1, lines: fileProofs(records).map(p => tableRow(fileCells(filesTable, p))) });
   }
 
   const tr = sectionOf(pf, 'test_result');

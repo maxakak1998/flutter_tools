@@ -1,12 +1,16 @@
 #!/usr/bin/env npx tsx
 /** Evidence capture (spec 7.4, 9.2; tests 14.3 "Evidence"). Scratch repos; real `make`, `true`, `false`. */
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, unlinkSync } from 'fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, unlinkSync, existsSync, mkdtempSync, rmSync, symlinkSync, realpathSync } from 'fs';
 import { join } from 'path';
+import { tmpdir } from 'os';
+import { createHash } from 'crypto';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { makePrProject, writeBead, makeGoodPacket } from './fixtures/pr-fixture.js';
 import { loadLedger, recordId, recordManual } from '../src/pr/evidence.js';
 import { packetsDir, readPacket } from '../src/pr/packet-store.js';
 import { canonicalJson } from '../src/pr/diff-hash.js';
+import { withBeadEvidence } from '../src/client.js';
+import { evidenceFilePath } from '../src/pr/evidence.js';
 
 let passed = 0;
 let failed = 0;
@@ -114,6 +118,96 @@ try {
     await g.resync();
     assert(/^- manual:r-[0-9a-f]{8} exit 0 at \S+ by Kiet\n {4}steps: Open the export page as a viewer\n {4}seen: The export button is hidden$/m.test(ev()), 'a manual check is written out in the test result section', ev());
   } finally { g.cleanup(); }
+}
+
+// --- U6b: kg pr evidence attach (any file, a ledger record of kind file, the evidence-files table)
+{
+  const g = await makeGoodPacket();
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-ev-')));
+  try {
+    const shot = join(scratch, 'my shot.png'); writeFileSync(shot, 'fake-png-bytes');
+    const log = join(scratch, 'api.log'); writeFileSync(log, 'GET /export 200\n');
+    const ev = () => readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8');
+    const ledgerCount = () => loadLedger(g.dir).records.length;
+    const base = ledgerCount();
+    const a = g.kg(['pr', 'evidence', 'attach', '--row', 'EV-1,EV-3', '--steps', 'Open the app;  tap export', shot]);
+    assert(a.status === 0 && /^attached:r-[0-9a-f]{8} evidence\/[0-9a-f]{8}-my_shot\.png \(image, [0-9a-f]{12}, 14 bytes\) for EV-1, EV-3$/m.test(a.out), 'attach: exit 0 and one line naming the record, copy, kind, sha, size, rows', a.out + a.errOut);
+    const rec = loadLedger(g.dir).records.find(r => r.kind === 'file');
+    const sha = createHash('sha256').update('fake-png-bytes').digest('hex');
+    assert(rec?.rows.join() === 'EV-1,EV-3' && rec.file_sha256 === sha && rec.file_kind === 'image' && rec.file_bytes === 14 && rec.exit_code === 0 && rec.dirty === false, 'the record holds rows, sha256, kind, size, exit 0, clean', JSON.stringify(rec));
+    assert(typeof rec?.by === 'string' && rec.by.length > 0, 'M3: the record says who attached it (session id or git user.name)', String(rec?.by));
+    assert(rec?.steps === 'Open the app; tap export' && /^sha256:/.test(rec.diff_hash), 'steps are whitespace-normalised; the record is tied to the diff hash at attach time');
+    assert(readFileSync(join(g.dir, rec?.file_name ?? 'x'), 'utf-8') === 'fake-png-bytes', 'the file is copied under the packet evidence folder');
+    assert(loadLedger(g.dir).bad.length === 0, 'the record passes the ledger id check (X3-hashed like a run)');
+    assert(!existsSync(join(g.kgDir, 'packets', g.id, 'evidence')), 'the tracked mirror never receives the evidence folder');
+
+    // refusals
+    writeFileSync(join(scratch, 'empty.png'), '');
+    const n0 = ledgerCount();
+    const link = join(scratch, 'link.png'); symlinkSync(shot, link);
+    const refusals: [string, string[]][] = [
+      ['no --steps', ['--row', 'EV-1', shot]],
+      ['empty --steps', ['--row', 'EV-1', '--steps', '  ', shot]],
+      ['no --row', ['--steps', 's', shot]],
+      ['a symlink', ['--row', 'EV-1', '--steps', 's', link]],
+      ['a folder', ['--row', 'EV-1', '--steps', 's', scratch]],
+      ['a missing file', ['--row', 'EV-1', '--steps', 's', join(scratch, 'nope.png')]],
+      ['no file', ['--row', 'EV-1', '--steps', 's']],
+      ['an empty file', ['--row', 'EV-1', '--steps', 's', join(scratch, 'empty.png')]],
+    ];
+    for (const [what, args] of refusals) assert(g.kg(['pr', 'evidence', 'attach', ...args]).status === 2, `attach refuses ${what} (exit 2)`);
+    assert(ledgerCount() === n0 + 0 && loadLedger(g.dir).records.length === base + 1, 'a refusal records nothing');
+    assert(g.kg(['pr', 'evidence', 'attach', '--row', 'EV-1', '--steps', 's', link]).errOut.includes('symbolic link'), 'the symlink refusal names the reason');
+
+    // a log; the kind comes from the extension
+    assert(g.kg(['pr', 'evidence', 'attach', '--row', 'EV-2', '--steps', 'curl /export', log]).status === 0 && loadLedger(g.dir).records.some(r => r.file_kind === 'log' && r.rows.join() === 'EV-2'), 'a log file: kind log');
+
+    // sync: the evidence-files table is computed; the EV row names the file proof
+    const s1 = g.kg(['pr', 'evidence', 'sync']);
+    assert(s1.status === 0, 'evidence sync after an attach: exit 0', s1.errOut);
+    const text = ev();
+    const short = (rec?.file_sha256 ?? '').slice(0, 12);
+    assert(text.includes(`| EV-1 | ${rec?.file_name} | image | ${short} | Open the app; tap export |`) && text.includes(`| EV-3 | ${rec?.file_name} | image | ${short} | Open the app; tap export |`), 'the files table has one row per proof row and file');
+    assert(/\| EV-2 \| evidence\/[0-9a-f]{8}-api\.log \| log \| [0-9a-f]{12} \| curl \/export \|/.test(text), 'the log row');
+    assert(/\[EV-1\][^\n]*attached:r-[0-9a-f]{8} evidence\/[0-9a-f]{8}-my_shot\.png, exit 0[^\n]*\| PASS \|/.test(text), 'the EV row cites the file proof and stays PASS', text);
+    assert(new RegExp(`^- attached:${rec?.id} exit 0 at \\S+: ${rec?.file_name?.replace('.', '\\.')} \\(image, ${short}\\)\\n {4}steps: Open the app; tap export$`, 'm').test(text), 'the test result section writes the file out');
+    assert(g.kg(['pr', 'evidence', 'sync']).out.startsWith('unchanged'), 'a second sync changes nothing');
+
+    // issue_show: the evidence of the bead's packet on this machine; no key without a packet
+    const shown = withBeadEvidence({ issue: { issue_ref: g.beadRef } }, g.kgDir, g.beadRef) as { issue: unknown; evidence?: { packet: string; folder: string; files: { rows: string[]; file: string; kind: string; sha256: string; bytes: number; steps: string; on_disk: boolean }[] }[] };
+    const sf = shown.evidence?.[0]?.files ?? [];
+    assert(shown.evidence?.length === 1 && shown.evidence[0].packet === g.id && sf.length === 2, 'issue_show: an evidence section with one entry per distinct file', JSON.stringify(shown.evidence));
+    const sShot = sf.find(x => x.kind === 'image');
+    assert(sShot?.rows.join() === 'EV-1,EV-3' && sShot.sha256 === short && sShot.bytes === 14 && sShot.steps === 'Open the app; tap export' && sShot.file === rec?.file_name && sShot.on_disk === true && sf.some(x => x.kind === 'log' && x.rows.join() === 'EV-2') && shown.evidence?.[0]?.folder === join(g.dir, 'evidence'), 'issue_show (L10: with the absolute evidence folder): rows, kind, short sha256, size, replay steps and whether the copy is on this machine', JSON.stringify(sf));
+    assert(!('evidence' in withBeadEvidence({ a: 1 }, g.kgDir, 'upcozm-nopacket')) && withBeadEvidence({ a: 1 }, join(scratch, 'no-kg-dir'), g.beadRef).a === 1, 'issue_show: no evidence key (and no failure) without a packet or a packet folder');
+    unlinkSync(join(g.dir, rec?.file_name ?? 'x'));
+    assert((withBeadEvidence({}, g.kgDir, g.beadRef) as { evidence: { files: { on_disk: boolean; kind: string }[] }[] }).evidence[0].files.find(x => x.kind === 'image')?.on_disk === false, 'issue_show: a missing copy shows on_disk false');
+    writeFileSync(join(g.dir, rec?.file_name ?? 'x'), 'fake-png-bytes');
+
+    // dirty tree: recorded, warned
+    writeFileSync(join(g.root, 'scratch.txt'), 'x\n');
+    const d = g.kg(['pr', 'evidence', 'attach', '--row', 'EV-4', '--steps', 'dirty', shot]);
+    assert(d.errOut.includes('scratch.txt') && d.errOut.includes('/tmp'), 'M4: the dirty message names the paths and says to capture outside the work tree', d.errOut);
+    assert(d.status === 0 && d.errOut.includes('dirty') && loadLedger(g.dir).records.some(r => r.kind === 'file' && r.dirty), 'a dirty tree still attaches, records dirty and warns');
+    unlinkSync(join(g.root, 'scratch.txt'));
+
+    // a later commit makes the file stale, like a run
+    writeFileSync(join(g.root, 'lib', 'export.dart'), 'void changed() {}\n'); commitAll(g.root, 'later');
+    await g.resync();
+    assert(/\[R-1\][^\n]*\| NOT_PROVEN \|/.test(ev()), 'after a commit the attached file no longer proves its row (tied to the diff hash at attach time)');
+    // H1: a new capture after the commit replaces the row's old file; detach removes one by hand
+    const shot2 = join(scratch, 'shot2.png'); writeFileSync(shot2, 'a-new-capture');
+    assert(g.kg(['pr', 'evidence', 'attach', '--row', 'EV-1', '--steps', 'Open the app again', shot2]).status === 0, 'H1: attach a new capture after the commit');
+    g.kg(['pr', 'evidence', 'sync']);
+    const newRec = loadLedger(g.dir).records.filter(r => r.kind === 'file').pop();
+    assert(ev().includes(`| EV-1 | ${newRec?.file_name} |`) && !ev().includes(`| EV-1 | ${rec?.file_name} |`) && ev().includes(`| EV-3 | ${rec?.file_name} |`), 'H1: EV-1 lists only the new capture; a row not re-captured keeps its (now stale) file');
+    const det = g.kg(['pr', 'evidence', 'detach', newRec?.id ?? 'x']);
+    assert(det.status === 0 && !loadLedger(g.dir).records.some(r => r.id === newRec?.id) && !existsSync(join(g.dir, newRec?.file_name ?? 'x')), 'H1: detach drops the record and its copy', det.out + det.errOut);
+    const runRec = loadLedger(g.dir).records.find(r => r.kind === 'run');
+    assert(g.kg(['pr', 'evidence', 'detach', runRec?.id ?? 'x']).status === 2 && g.kg(['pr', 'evidence', 'detach', 'r-00000000']).status === 2, 'detach refuses a run record and an unknown id (exit 2)');
+    // M2: only evidence/<one segment> is a safe recorded name
+    assert(evidenceFilePath('/p', { file_name: 'evidence/a.png' }) === '/p/evidence/a.png' && [undefined, '../../secrets.json', 'evidence/../../s.json', 'evidence/a/b.png', 'evidence/', '/etc/passwd'].every(n => evidenceFilePath('/p', { file_name: n }) === null), 'M2: one shared path check accepts evidence/<name> and nothing else');
+  } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

@@ -120,7 +120,17 @@ async function partB(): Promise<void> {
     ['packet unfilled: fill it', 'review MED 3: the hook fix names both cases'],
     ['`goal_clear`, new branch, `kg pr new`', 'class 4 of the classification (commit or stash first, new branch)'],
     ['never `issue_*` on a step', 'step beads are derived'],
+    ['`kg pr evidence attach --row <ids> --steps "<replay steps>" <file>`', 'U6b: a file is attached as proof, with its replay steps'],
+    ['the person reviews them on their machine', 'U6b: the person reviews the evidence files locally before the push'],
+    ['run the command it prints', 'U6b: export prints the one host command'],
+    ['a recording or screenshots for a UI, a request/response transcript or logs for an API, a test report for QC, a query result for data', 'U6b: evidence that fits the team, not only screenshots'],
+    ['the person asks whether X is done, or where the evidence is', 'U6b: the if-then row for a status question'],
+    ['outside the work tree', 'U6b M4: capture outside the work tree'],
+    ['`kg pr evidence detach <id>` drops one', 'U6b H1: detach'],
+    ['`issue_show` on the bead (its `evidence` section)', 'U6b: issue_show carries the evidence section'],
+    ['read the report (a ticket, screenshot, log or message)', 'U6b: a report is not only a screenshot'],
   ];
+  for (const stale of ['media evidence command: next unit', 'a screenshot, a ticket']) assert(!flat.includes(stale), `U6b: the old wording is gone: ${stale}`);
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);
   assert(!/links confirm/.test(text), 'it never tells the person to run the terminal-only link confirmation');
   assert(!/\bCI\b/.test(text) && !text.includes('--resume'), 'no CI job (decision 4c6617c7) and no kg pr status --resume (U7)');

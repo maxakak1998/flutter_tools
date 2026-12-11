@@ -9,7 +9,7 @@
     { "kind": "skill", "source": "skills/kg-session-state/SKILL.md", "target": ".claude/skills/kg-session-state/SKILL.md", "previous": ["2b5f294bd630", "9362df39f20d", "b05e06dfdbb0"] },
     { "kind": "skill", "source": "skills/kg-beads/SKILL.md", "target": ".claude/skills/kg-beads/SKILL.md", "previous": ["14cc3a3794e3", "7e16082a55be", "80e4882facd3", "e3920954942e"] },
     { "kind": "skill", "source": "skills/kg-troubleshooting/SKILL.md", "target": ".claude/skills/kg-troubleshooting/SKILL.md", "previous": ["1fb0c6b26966", "17241bcbcfa7"] },
-    { "kind": "skill", "source": "skills/kg-work/SKILL.md", "target": ".claude/skills/kg-work/SKILL.md" },
+    { "kind": "skill", "source": "skills/kg-work/SKILL.md", "target": ".claude/skills/kg-work/SKILL.md", "previous": ["d79aa3983c12"] },
     { "kind": "hooks", "source": "scripts/setup-hooks.sh", "target": ".claude/hooks/" }
   ]
 }

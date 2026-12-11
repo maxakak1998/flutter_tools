@@ -1,0 +1,17 @@
+{
+  "file": "PR_BODY",
+  "slots": {
+    "bead": "{{bead}}",
+    "table": "{{table}}",
+    "files_table": "{{files_table}}",
+    "files": "{{files}}",
+    "test_result": "{{test_result}}"
+  },
+  "embeds": {
+    "image": "![{row} {label}]({path})",
+    "video": "![{row} {label}]({path})",
+    "text": "<details>\n<summary>{row} {label} ({kind}, sha256 {sha256}{note})</summary>\n\n{fence}text\n{content}\n{fence}\n\nReplay: {steps}\n\n</details>",
+    "link": "[{row} {label}]({path}) ({kind}, sha256 {sha256})"
+  },
+  "text_limit": 4000
+}

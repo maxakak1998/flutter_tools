@@ -18,7 +18,10 @@ import { fullTemplateCheck } from './lint.js';
 import { getSetting } from './settings.js';
 import { CI_DIR, firstSymlink, openPacket, OpenError, PACKET_FILE, readPacket, writePacket, type Opened, type PacketJson } from './packet-store.js';
 import { packetHash, runGate } from './gate.js';
+import { detectHost, hostCommand, remoteUrlOf, secretWarnings, writePrBody } from './pr-body.js';
 import type { RolesFile } from './templates.js';
+
+const asList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 /** Written into every folder an export fills, so a later export may empty it, and no other folder. */
 export const HANDOVER_MARK = '.kg-pr-handover';
@@ -233,6 +236,17 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   writeFileSync(join(dir, HANDOVER_MARK), `${JSON.stringify({ packet: o.packet.id, at, draft: eo.draft })}\n`);
   const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} written to ${dir}`, ...files.map(f => `  ${f}`), `  ${CI_DIR}/: ${ci}`];
   if (gate.exitCode !== 0) lines.push(`draft: the gate is not passed (${gate.lines.length} problems); the files hold what exists`, ...gate.lines);
+  // U6b: the PR/MR body into the WORKING folder (never the tracked folder) and the one host command to run after the person's ok
+  try {
+    const remoteUrl = remoteUrlOf(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')));
+    const hosts = { github: asList(getSetting(o.settings, 'pr.hosts.github')), gitlab: asList(getSetting(o.settings, 'pr.hosts.gitlab')) };
+    const body = writePrBody(o, detectHost(remoteUrl, hosts));
+    if (body) {
+      info.push(...body.info);
+      const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files });
+      lines.push(`  body: ${body.path}`, ...secretWarnings(body.files), ...cmd.warnings, ...cmd.lines);
+    } else info.push('info: no body file in the template set; no PR/MR body or host command');
+  } catch (e) { info.push(`info: PR/MR body not written: ${(e as Error).message.split('\n')[0]}`); }
   // workflow-tools W4 (design 7): a ready export records the hand-over in the session state, else prints the call
   if (!eo.draft) {
     const row = handOverRow(o.packet.id, o.packet.bead.ref, o.packet.change.url);

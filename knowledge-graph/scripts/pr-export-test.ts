@@ -3,8 +3,12 @@
  * `kg pr export` (spec 7.8, 8.6; tests 14.5 row a). The `ci/` point of row a is sub-project 6
  * (spec 16.2). Scratch repos from the fixture; no daemon, no network.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { tmpdir } from 'os';
+import { gitc } from './fixtures/pr-git.js';
+import { attachFile } from '../src/pr/evidence.js';
+import { bodyFiles, detectHost, hostCommand, hostOf, type BodyFile } from '../src/pr/pr-body.js';
 import { spawnSync } from 'child_process';
 import { makeGoodPacket, writeBead, TSX, CLI, FIX_TITLE, type GoodPacket } from './fixtures/pr-fixture.js';
 import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
@@ -311,6 +315,72 @@ console.error('\n📋 the tracked packet mirror (U5b, W5.6)');
     const m = mirrorPacket(await openPacket({ root: bad.root, packetId: bad.id, userFile: userFileOf(bad), env: {}, parse: true, check: fullTemplateCheck }));
     assert(m.files.length === 0 && m.info.some(l => l.includes('pr.handover.dir')) && !existsSync(join(bad.root, 'docs', 'handover')), 'a pr.handover.dir outside packets/ and reports/: nothing mirrored, one info line');
   } finally { bad.cleanup(); }
+}
+
+console.error('\n📋 the PR/MR body and the one host command (U6b)');
+{
+  // pure: host detection and quoting
+  const none = { github: [] as string[], gitlab: [] as string[] };
+  assert(hostOf('git@github.com:o/r.git') === 'github.com' && hostOf('https://user@gitlab.corp:8443/o/r') === 'gitlab.corp' && hostOf('ssh://git@host.example:2222/o/r.git') === 'host.example' && hostOf('/tmp/bare.git') === '', 'hostOf: scp form, https with user, ssh with port, a local path');
+  assert(detectHost('git@github.com:o/r.git', none) === 'gh' && detectHost('https://gitlab.com/o/r', none) === 'glab' && detectHost('https://git.corp.example/o/r', none) === 'both' && detectHost('https://github.corp.example/o/r', none) === 'gh', 'detectHost: github.com or a github host (Enterprise) -> gh, a gitlab host -> glab, unknown -> both');
+  assert(detectHost('https://git.corp.example/o/r', { github: ['git.corp.example'], gitlab: [] }) === 'gh' && detectHost('https://code.example/o/r', { github: [], gitlab: ['CODE.example'] }) === 'glab', 'detectHost: a configured host decides (case-insensitive)');
+  const fake = (name: string, kind: string, bytes: number): BodyFile => ({ rows: ['EV-1'], abs: `/nowhere/${name}`, rel: `evidence/${name}`, rec: { schema: 'kg-pr-run/1', id: 'r-00000000', kind: 'file', rows: ['EV-1'], exit_code: 0, started_at: '', duration_ms: 0, diff_hash: '', head_sha: '', dirty: false, kg_version: '', file_name: `evidence/${name}`, file_kind: kind, file_bytes: bytes } });
+  const quoted = hostCommand({ remoteUrl: 'git@github.com:o/r.git', hosts: none, title: "it's a title", draft: false, bodyPath: "/nowhere/my body's.md", files: [fake('a b.png', 'image', 1)] });
+  assert(quoted.lines.length === 1 && quoted.lines[0] === "next: gh pr create --title 'it'\\''s a title' --body-file '/nowhere/my body'\\''s.md' --attach '/nowhere/a b.png'", 'a gh command quotes the title, the body path and every attached path (absolute, M7)', quoted.lines.join('\n'));
+  const many = hostCommand({ remoteUrl: 'git@github.com:o/r.git', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [...Array.from({ length: 51 }, (_, i) => fake(`f${i}.log`, 'log', 1)), fake('big.png', 'image', 11 * 1048576), fake('big.mp4', 'video', 101 * 1048576), fake('ok.mp4', 'video', 99 * 1048576)] });
+  assert(many.warnings.length === 3 && !many.warnings.some(w => w.includes('files to attach')) && many.warnings.some(w => w.includes('big.png') && w.includes('10 MB')) && many.warnings.some(w => w.includes('big.mp4') && w.includes('100 MB')) && !many.warnings.some(w => w.includes('ok.mp4')) && many.warnings.some(w => w.startsWith('warning: GitHub gets no upload for')), 'warnings: an image over 10 MB, a video over 100 MB, files GitHub cannot upload (L2); the count only covers what gh attaches (L1)', many.warnings.join('\n'));
+  const manyGl = hostCommand({ remoteUrl: 'https://gitlab.com/o/r', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [...Array.from({ length: 51 }, (_, i) => fake(`f${i}.log`, 'log', 1)), fake('a.png', 'image', 1), fake('b.png', 'image', 1)] });
+  assert(manyGl.warnings.some(w => w.includes('53 files to attach')) && manyGl.lines[0].startsWith("next: glab mr create --title 't' --description-file '/b.md' --attach ") && !manyGl.warnings.some(w => w.startsWith('warning: GitHub')), 'glab: --description-file, the count is of what glab attaches (L1)', manyGl.warnings.join('\n'));
+  assert(!hostCommand({ remoteUrl: 'https://gitlab.com/o/r', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [fake('../../s.json', 'json', 1), fake('ok.png', 'image', 1)] }).lines[0].includes('s.json'), 'M2: a record with an unsafe name is left out of the command');
+  assert(bodyFiles({ dir: '/p' }, [{ ...fake('x', 'log', 1).rec, file_sha256: 'a', file_name: 'evidence/../../s.json' }]).length === 0, 'M2: bodyFiles skips an unsafe name');
+  assert(!many.lines[0].includes('f0.log') && many.lines[0].includes('big.png') && many.lines[0].includes('ok.mp4'), 'gh attaches images and videos only', many.lines[0].slice(0, 200));
+
+  const g = await makeGoodPacket();
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-exp-')));
+  try {
+    const mk = (name: string, content: string | Buffer) => { const p = join(scratch, name); writeFileSync(p, content); return p; };
+    const attach = (source: string, rows: string[], steps: string) => attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows, source, steps, by: 'test' });
+    const big = `${'x'.repeat(10)}\`\`\`\n${'y'.repeat(5000)}`;
+    const shot = attach(mk('shot.png', 'png'), ['EV-1'], 'Open the app; tap export');
+    const flow = attach(mk('flow.mp4', 'mp4'), ['EV-2'], 'Record the export flow');
+    const alog = attach(mk('api.log', 'GET /export 200\n'), ['EV-3'], 'curl the export endpoint');
+    attach(mk('big.json', big), ['EV-4'], 'Dump the response');
+    const pdf = attach(mk('report.pdf', 'pdf'), ['EV-5'], 'Run the QC suite');
+    const har = attach(mk('leak.har', '{"headers": {"Authorization": "Bearer abc"}}'), ['EV-1'], 'Record with token=abc123');
+    attach(mk('tok.log', 'see {{test_result}} here\n'), ['EV-2'], 'Read the log');
+    await g.resync();
+    const draft = await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
+    assert(draft.exitCode === 0 && draft.lines.some(l => l.startsWith('next (GitHub): gh pr create --draft ')) && draft.lines.some(l => l.startsWith('next (GitLab): glab mr create --draft ')), 'a local remote is unknown: both host forms, --draft passed on', draft.lines.join('\n'));
+    const r = await runExport({ root: g.root, draft: false, url: URL, sessionId: '', userFile: userFileOf(g), env: {} });
+    assert(r.exitCode === 0, 'a ready export with attached files succeeds', r.lines.join('\n'));
+    const body = readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8');
+    assert(!existsSync(join(hoDir(g), 'PR_BODY.md')) && !existsSync(join(hoDir(g), 'evidence')) && !readdirSync(hoDir(g)).some(n => n.includes('PR_BODY')), 'the body is written to the working folder, never the tracked folder');
+    assert(r.lines.some(l => l === `  body: ${join(g.dir, 'PR_BODY.md')}`), 'export prints the body path');
+    const leaks = r.lines.filter(l => l.startsWith('warning:') && l.includes('looks like it holds a secret'));
+    assert(leaks.length === 1 && leaks[0].includes(har.file_name ?? '?') && leaks[0].includes('its replay steps and its content'), 'H2: one warning per file that looks like it holds a secret (content and steps), nothing edited', leaks.join('\n'));
+    assert(readFileSync(join(g.dir, har.file_name ?? 'x'), 'utf-8').includes('Bearer abc') && body.includes('Bearer abc'), 'H2: the file and the body are left as they are');
+    assert(body.includes('see {{test_result}} here'), 'L3: a slot token inside an embedded log is not substituted again');
+    assert(body.includes(`## Summary\n\n${FIX_TITLE} (${g.beadRef})`) && body.includes('| Proof row | Evidence file | Kind | SHA-256 | Replay steps |') && body.includes('| Requirement | Evidence | Status |') && /^Diff hash: sha256:/m.test(body), 'the body: bead, the output table, the files table, the test result', body);
+    assert(body.includes(`![EV-1 shot.png](./${shot.file_name})`) && body.includes(`![EV-2 flow.mp4](./${flow.file_name})`), 'an image and a video: relative reference with the EV id and the label');
+    assert(body.includes(`<details>\n<summary>EV-3 api.log (log, sha256 ${alog.file_sha256})</summary>`) && body.includes('GET /export 200') && body.includes('Replay: curl the export endpoint'), 'a text file: an inline collapsed block with the full sha256 and the replay steps');
+    assert(body.includes('first 4000 of 5014 characters') && body.includes('````text\n') && !body.includes('y'.repeat(4500)), 'a long text is truncated, says so, and its fence is longer than any run of backticks inside it');
+    assert(body.includes(`[EV-5 report.pdf](./${pdf.file_name}) (report, sha256 ${pdf.file_sha256})`), 'a file that is neither media nor text: a link');
+    const gh = r.lines.find(l => l.startsWith('next (GitHub): ')) ?? '';
+    const glab = r.lines.find(l => l.startsWith('next (GitLab): ')) ?? '';
+    assert(gh.startsWith("next (GitHub): gh pr create --title '") && (gh.match(/--attach/g) ?? []).length === 2 && !gh.includes('api.log'), 'gh: the body file and --attach for the image and the video only', gh);
+    assert(gh.includes(`--body-file '${join(g.dir, 'PR_BODY.md')}'`), 'L7: the paths are absolute');
+    assert((glab.match(/--attach/g) ?? []).length === 3 && glab.includes(`--description-file '${join(g.dir, 'PR_BODY.md')}'`) && !glab.includes('api.log') && !glab.includes('big.json') && !glab.includes('leak.har') && glab.includes('report.pdf'), 'glab: --description-file and --attach for the files the body does not inline (M1)', glab);
+    assert(r.lines.filter(l => l.startsWith('next (')).length === 2 && !r.lines.some(l => l.startsWith('next: gh') || l.startsWith('next: glab')), 'an unknown host prints both forms, nothing else');
+    // a GitLab remote: media are linked, not embedded (glab does not rewrite ./evidence references)
+    gitc(g.root, 'remote', 'set-url', 'origin', 'git@gitlab.com:o/r.git');
+    const gl = await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
+    const glBody = readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8');
+    assert(gl.lines.filter(l => l.startsWith('next: glab mr create')).length === 1 && glBody.includes(`[EV-1 shot.png](./${shot.file_name}) (image, sha256 ${shot.file_sha256})`) && !glBody.includes('![EV-1'), 'M1: a gitlab remote gets one glab command and a body whose media are links', gl.lines.join('\n') + glBody);
+    // a GitHub remote prints one command
+    gitc(g.root, 'remote', 'set-url', 'origin', 'git@github.com:o/r.git');
+    const gh1 = await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
+    assert(gh1.lines.filter(l => l.startsWith('next: gh pr create')).length === 1 && !gh1.lines.some(l => l.includes('glab')), 'a github.com remote: one gh command', gh1.lines.join('\n') + gh1.info.join('\n'));
+  } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

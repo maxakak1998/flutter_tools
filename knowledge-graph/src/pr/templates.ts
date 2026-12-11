@@ -11,7 +11,9 @@ import { canonicalJson, git, sha256Hex } from './diff-hash.js';
 export interface ListDecl { marker: 'bullet' | 'checkbox'; id_prefix: string; serves?: string[]; id_scope?: 'phase' }
 export interface PartDecl { role: string; line_prefix?: string; required?: boolean; list?: ListDecl }
 export interface ColumnDecl { role: string; header: string }
-export interface TableDecl { columns: ColumnDecl[]; status_words: Record<string, string>; rows_for?: string[] }
+export interface TableDecl { columns: ColumnDecl[]; status_words?: Record<string, string>; rows_for?: string[] }
+/** How `kg pr export` writes one evidence file into the PR/MR body (PR_BODY roles): one format per kind, `{placeholders}` filled from the file. */
+export interface EmbedsDecl { image: string; video: string; text: string; link: string }
 export interface RoleSection {
   role: string; key?: string; heading: string; required: boolean;
   list?: ListDecl; repeat?: boolean; min?: number; parts?: PartDecl[]; table?: TableDecl; none_text?: string;
@@ -26,12 +28,16 @@ export interface OutputDecl {
 export interface RolesFile {
   file: string; title?: { line: string }; section_order?: 'declared' | 'any';
   sections?: RoleSection[]; slots?: Record<string, string>; output?: OutputDecl;
+  /** PR_BODY only: how each evidence file is written into the body, and the most text characters inlined per file. */
+  embeds?: EmbedsDecl; text_limit?: number;
 }
 export interface SetJson {
   name: string; version: number; files: string[]; step_prompts: Record<string, string>;
   validation_file: string; modes?: Record<string, string[]>; bead: string;
   /** Optional folder (inside the set folder) holding a short pre-filled text per file (U4b). */
   short_dir?: string;
+  /** Optional file of the set that is not a packet slot: the text `kg pr export` renders as the PR/MR body (its roles declare slots and embeds). */
+  pr_body?: string;
 }
 export interface TemplateSet {
   dir: string; source: 'project' | 'shipped'; set: SetJson;
@@ -71,7 +77,7 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
   }
   if (problems.length) return { set: null, problems };
   const set = raw as unknown as SetJson;
-  const names = [...set.files, ...Object.values(set.step_prompts)];
+  const names = [...set.files, ...Object.values(set.step_prompts), ...(set.pr_body ? [set.pr_body] : [])];
   const roles: Record<string, RolesFile> = {};
   const texts: Record<string, string> = {};
   for (const name of names) {
@@ -115,9 +121,13 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
 export const NAMED_ROLES = [
   'business_rules', 'acceptance_criteria', 'requirements', 'edge_cases', 'evidence_required', 'phases', 'phase_goal',
   'tasks', 'definition_of_done', 'summary', 'change_ref', 'commit_ref', 'related', 'evidence_table', 'test_result',
-  'reproduce_failure', 'notes', 'problems',
+  'reproduce_failure', 'notes', 'problems', 'evidence_files',
 ];
-export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text'];
+export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text', 'proof_row', 'file', 'kind', 'sha256', 'steps'];
+/** The slots `kg pr export` fills in the PR/MR body text; a declared slot outside this list would reach the host as raw {{text}} (T7). */
+export const BODY_SLOTS: readonly string[] = ['bead', 'table', 'files_table', 'files', 'test_result'];
+/** The embed formats a PR_BODY roles file must give (one per kind of evidence file). */
+export const EMBED_KEYS: readonly string[] = ['image', 'video', 'text', 'link'];
 export const FIELD_ROLES = ['evidence', 'expected', 'actual'];
 export const STATUS_KEYS = ['pass', 'fail', 'not_proven'];
 export const VERDICT_KEYS = ['pass', 'fail', 'needs_review'];
@@ -261,6 +271,7 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
     }
   }
   if (!declaredRoles.has('evidence_table')) push('T3', 'set.json', 'no file declares evidence_table');
+  if (declaredRoles.has('evidence_files') && declaredRoles.get('evidence_files') !== declaredRoles.get('evidence_table')) push('T4', `${declaredRoles.get('evidence_files')}.roles.json`, `evidence_files must be declared in ${declaredRoles.get('evidence_table')}, the file that declares evidence_table`);
 
   for (const l of lists) {
     const other = prefixes.get(l.list.id_prefix);
@@ -283,6 +294,18 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
     for (const tok of used) if (!declared.includes(tok)) push('T7', `${name}.md`, `slot ${tok} is used but not declared`);
     for (const tok of declared) if (!used.has(tok)) push('T7', `${name}.md`, `slot ${tok} is declared but absent`);
     for (const [slot, tok] of Object.entries(set.roles[name]?.slots ?? {})) if (!FILLED_SLOTS.includes(slot)) push('T7', `${name}.md`, `slot ${tok} is declared but the validator never fills it`);
+  }
+
+  // T7 for the PR/MR body: its slots are declared = used, filled by the exporter, and every embed format exists
+  if (set.set.pr_body) {
+    const name = set.set.pr_body;
+    const roles = set.roles[name];
+    const declared = Object.values(roles?.slots ?? {});
+    const used = new Set((set.texts[name] ?? '').match(/\{\{[^{}]*\}\}/g) ?? []);
+    for (const tok of used) if (!declared.includes(tok)) push('T7', `${name}.md`, `slot ${tok} is used but not declared`);
+    for (const tok of declared) if (!used.has(tok)) push('T7', `${name}.md`, `slot ${tok} is declared but absent`);
+    for (const [slot, tok] of Object.entries(roles?.slots ?? {})) if (!BODY_SLOTS.includes(slot)) push('T7', `${name}.md`, `slot ${tok} is declared but the exporter never fills it`);
+    for (const k of EMBED_KEYS) if (typeof (roles?.embeds as unknown as Record<string, unknown> | undefined)?.[k] !== 'string') push('T7', `${name}.roles.json`, `embeds has no format for ${k}`);
   }
 
   const evidenceFile = declaredRoles.get('evidence_table');

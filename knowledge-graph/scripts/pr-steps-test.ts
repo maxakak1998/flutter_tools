@@ -7,8 +7,9 @@
  *     abandon, through syncSteps and the CLI.
  * Usage: npx tsx scripts/pr-steps-test.ts [A|B]
  */
-import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, symlinkSync, lstatSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, symlinkSync, lstatSync, mkdtempSync, realpathSync } from 'fs';
 import { join } from 'path';
+import { tmpdir } from 'os';
 import { spawn, spawnSync } from 'child_process';
 import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
@@ -171,6 +172,32 @@ async function partC(): Promise<void> {
     c = s.kg(['pr', 'tick', 'T-3.2']);
     assert(c.status === 1 && c.out.includes('locked') && existsSync(lock), 'a fresh lock is respected (refused after the wait)', c.out);
   } finally { s.cleanup(); }
+  // U6b: an attached file is captured proof for W4, as a passing run is; it goes stale with the diff the same way
+  const f = await makeGoodPacket({ prefix: 'kg-tick-f-' });
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-tick-')));
+  try {
+    f.kg(['pr', 'tick', 'T-4.1', '--undo']);
+    const runs = join(f.dir, 'runs');
+    for (const n of readdirSync(runs).filter(x => x.endsWith('.json'))) {
+      if ((JSON.parse(readFileSync(join(runs, n), 'utf-8')).rows as string[]).includes('EV-4')) { unlinkSync(join(runs, n)); rmSync(join(runs, n.replace('.json', '.log')), { force: true }); }
+    }
+    let c = f.kg(['pr', 'tick', 'T-4.1']);
+    assert(c.status === 1 && c.out.includes('W4') && c.out.includes('serves EV-4, which has no captured proof'), 'U6b: with no proof for EV-4 the tick is refused', c.out);
+    const shot = join(scratch, 'flow.png'); writeFileSync(shot, 'png');
+    assert(f.kg(['pr', 'evidence', 'attach', '--row', 'EV-2,EV-4,EV-5', '--steps', 'Open the viewer page', shot]).status === 0, 'U6b: attach one file for EV-2, EV-4 and EV-5 (the task serves all three)');
+    c = f.kg(['pr', 'tick', 'T-4.1']);
+    assert(c.status === 0 && lineOf(f, 'T-4.1').startsWith('- [x]') && !!ticks(f)['T-4.1'], 'U6b: an attached file for the current diff lets the tick through', c.out + c.errOut);
+    f.kg(['pr', 'tick', 'T-4.1', '--undo']);
+    writeFileSync(join(f.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(f.root, withRefs('after the file', f.beadRef));
+    c = f.kg(['pr', 'tick', 'T-4.1']);
+    assert(c.status === 1 && c.out.includes('W4') && /file r-[0-9a-f]{8} was captured for diff/.test(c.out), 'U6b: a stale attached file refuses the tick like a stale run', c.out);
+    // H1: a new capture after the commit replaces the old one, so the rows are proven again (a re-capture is never byte-identical)
+    const shot2 = join(scratch, 'flow2.png'); writeFileSync(shot2, 'a different capture');
+    assert(f.kg(['pr', 'evidence', 'attach', '--row', 'EV-2,EV-4,EV-5', '--steps', 'Open the viewer page again', shot2]).status === 0, 'H1: attach a new capture after the commit');
+    await f.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']); // the task also serves EV-1, whose run is stale too
+    c = f.kg(['pr', 'tick', 'T-4.1']);
+    assert(c.status === 0 && lineOf(f, 'T-4.1').startsWith('- [x]'), 'H1: the new capture replaces the stale one and the tick goes through', c.out + c.errOut);
+  } finally { rmSync(scratch, { recursive: true, force: true }); f.cleanup(); }
   const k = await makeGoodPacket({ prefix: 'kg-tick-c-' });
   try {
     k.kg(['pr', 'tick', 'T-1.1', '--undo']); k.kg(['pr', 'tick', 'T-1.2', '--undo']);

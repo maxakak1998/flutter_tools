@@ -19,6 +19,16 @@
         "status_words": { "pass": "PASS", "fail": "FAIL", "not_proven": "NOT_PROVEN" },
         "rows_for": ["requirements", "evidence_required"]
       } },
+    { "role": "evidence_files", "heading": "## 2b. Evidence Files", "required": false,
+      "table": {
+        "columns": [
+          { "role": "proof_row", "header": "Proof row" },
+          { "role": "file", "header": "Evidence file" },
+          { "role": "kind", "header": "Kind" },
+          { "role": "sha256", "header": "SHA-256" },
+          { "role": "steps", "header": "Replay steps" }
+        ]
+      } },
     { "role": "test_result", "heading": "## 3. Test Result", "required": true },
     { "role": "reproduce_failure", "heading": "## 4. Reproduce Failure", "required": true, "none_text": "None." },
     { "role": "notes", "heading": "## 5. Notes", "required": true, "none_text": "None." }

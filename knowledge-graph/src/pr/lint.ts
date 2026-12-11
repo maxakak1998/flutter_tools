@@ -4,10 +4,10 @@
  */
 import { diffHash, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { stampDrift } from './stamp.js';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { getSetting } from './settings.js';
-import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, type RunRecord } from './evidence.js';
+import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, type RunRecord } from './evidence.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
 import { openPacket, OpenError, listDeclOf, HANDOVER_FIX, type Opened, type PacketModel } from './packet-store.js';
@@ -239,7 +239,7 @@ function rulesC(ctx: Ctx): void {
   }
   if (canRun(ctx, 'C6') && model.evidenceName) {
     const pf = model.files[model.evidenceName];
-    const table = pf?.tables[0];
+    const table = pf?.tables.find(t => t.role === 'evidence_table');
     const f = label(model.evidenceName);
     const expected = computeRows(o, model, [], '').map(r => r.id);
     const seen = new Set<string>();
@@ -344,10 +344,21 @@ function rulesX(ctx: Ctx): void {
   ctx.records = ledger.records;
   const evLabel = label(model.evidenceName);
   for (const b of ledger.bad) { ctx.v.push({ rule: 'X3', file: b.file, reason: b.reason }); ctx.ledgerBroken = true; }
+  // U6b: an attached file must still be what was recorded. A hand-over folder carries no files (only the records), and a
+  // file missing on this machine (a teammate's restored packet) is an info line; a changed one is X3.
+  if (!o.handover) {
+    for (const rec of ledger.records.filter(r => r.kind === 'file')) {
+      const name = rec.file_name ?? '';
+      const p = evidenceFilePath(o.dir, rec);
+      if (!p) { ctx.v.push({ rule: 'X3', file: `runs/${rec.id}.json`, reason: `file ${rec.id} names ${name}, which is not a file of the packet's evidence folder` }); ctx.ledgerBroken = true; continue; }
+      if (!existsSync(p)) { ctx.info.push(`info: X3 ${name} (file ${rec.id}) is not on this machine; its record stands`); continue; }
+      if (statSync(p).size !== rec.file_bytes || hashFile(p) !== rec.file_sha256) { ctx.v.push({ rule: 'X3', file: name, reason: `file ${rec.id}: the file changed after it was attached`, fix: 'attach the file again: kg pr evidence attach' }); ctx.ledgerBroken = true; }
+    }
+  }
   const known = new Map(ledger.records.map(r => [r.id, r]));
   const cited: RunRecord[] = [];
-  for (const row of model.files[model.evidenceName]?.tables[0]?.rows ?? []) {
-    for (const m of (row.byRole.evidence ?? '').matchAll(/\b(run|manual):(r-[0-9a-f]{8})\b/g)) {
+  for (const row of model.files[model.evidenceName]?.tables.find(t => t.role === 'evidence_table')?.rows ?? []) {
+    for (const m of (row.byRole.evidence ?? '').matchAll(/\b(run|manual|attached):(r-[0-9a-f]{8})\b/g)) {
       const rec = known.get(m[2]);
       if (!rec) { ctx.v.push({ rule: 'X3', file: evLabel, item: row.id ?? undefined, reason: `${m[1]} ${m[2]} is not in the ledger` }); ctx.ledgerBroken = true; }
       else if (!cited.includes(rec)) cited.push(rec);
@@ -396,9 +407,9 @@ function rulesE(ctx: Ctx): void {
   const pf = model.files[model.evidenceName] as ParsedFile;
   const f = label(model.evidenceName);
   const table = evidenceTable(o, model);
-  const pt = pf.tables[0];
+  const pt = pf.tables.find(t => t.role === 'evidence_table');
   if (!table || !pt) return;
-  const wordToKey = new Map(Object.entries(table.status_words).map(([k, w]) => [w, k]));
+  const wordToKey = new Map(Object.entries(table.status_words ?? {}).map(([k, w]) => [w, k]));
   const fileStatus = new Map(pt.rows.filter(r => r.id).map(r => [r.id as string, wordToKey.get(r.byRole.status ?? '') ?? 'unknown']));
   const records = loadLedger(o.handover?.ledgerDir ?? o.dir).records;
   const tr = sectionOf(pf, 'test_result');
@@ -421,6 +432,14 @@ function rulesE(ctx: Ctx): void {
     const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', records }).slice(1);
     if (JSON.stringify(trBody.slice(1)) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: 'test result section differs from the ledger', fix: 'kg pr evidence sync' });
   }
+  // U6b: the evidence-files table is exactly the ledger's attached files
+  const filesDecl = evidenceFilesTable(o, model);
+  const ft = pf.tables.find(t => t.role === 'evidence_files');
+  if (filesDecl && ft) {
+    const want = fileProofs(records).map(p => fileCells(filesDecl, p));
+    const have = ft.rows.map(r => filesDecl.columns.map(c => r.byRole[c.role] ?? ''));
+    if (JSON.stringify(have) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: ft.headerLine, reason: 'evidence files table differs from the ledger', fix: 'kg pr evidence sync' });
+  }
   const notesSec = sectionOf(pf, 'notes');
   const haveBypass = (notesSec?.body ?? []).map(b => b.text).filter(t => t.startsWith(BYPASS_PREFIX));
   if (JSON.stringify(haveBypass) !== JSON.stringify(bypassLines(o.packet))) ctx.v.push({ rule: 'E1', file: f, reason: 'bypass lines differ from packet.json', fix: 'kg pr evidence sync' });
@@ -433,7 +452,8 @@ function rulesE(ctx: Ctx): void {
       const proofs = row.derived ? row.evIds.flatMap(id => latestProofs(id, records)) : row.proofs;
       if (proofs.length === 0) { ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: 'has no captured proof' }); continue; }
       for (const p of proofs) {
-        const fix = `kg pr evidence run --row ${row.derived ? row.evIds.join(',') : row.id} -- ${p.command ?? '<command>'}`;
+        const rowIds = row.derived ? row.evIds.join(',') : row.id;
+        const fix = p.kind === 'file' ? `kg pr evidence attach --row ${rowIds} --steps "<replay steps>" <file>` : `kg pr evidence run --row ${rowIds} -- ${p.command ?? '<command>'}`;
         if (p.diff_hash !== now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(now)}`, fix });
         else if (p.dirty) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} ran in a dirty tree`, fix });
         else if (p.exit_code !== 0) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} exited ${p.exit_code}`, fix });

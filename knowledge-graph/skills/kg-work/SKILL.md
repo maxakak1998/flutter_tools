@@ -1,6 +1,6 @@
 ---
 name: kg-work
-description: Use when the person asks for any work (a bug, a feature, a fix, a screenshot, a ticket, a client request), types /kg-work, or sends a new request in the middle of a goal.
+description: Use when the person asks for any work (a bug, a feature, a fix, a report such as a ticket, screenshot, log or message, a client request), types /kg-work, or sends a new request in the middle of a goal.
 ---
 
 # kg-work: every task ends in the packet
@@ -24,17 +24,17 @@ request -> 1 Understand -> 2 Locate -> 3 Classify -> 4 Plan -> person reviews th
 Each block: do X -> tool -> done when Y. Load the named KG skill, then list `.claude/skills/` and load the project
 skills whose description fits the area of code. Never copy their rules here.
 
-1. **Understand**: read the ticket, screenshot or message -> `knowledge_query`, skill `kg-exploring` -> done when you can state the ask in one sentence.
+1. **Understand**: read the report (a ticket, screenshot, log or message) -> `knowledge_query`, skill `kg-exploring` -> done when you can state the ask in one sentence.
 2. **Locate**: `kg pr modules --paths <paths>`, `knowledge_query`, code search -> done when you know the files and the rules that hold there.
 3. **Classify**: the table below, skill `kg-beads` -> done when the request is one of the four classes.
 4. **Plan**: `git switch -c <slug>` from the target branch; draft the Epic in `/tmp/<slug>-epic.md`, `kg pr epic check --file /tmp/<slug>-epic.md`; the person reviews it.
    Then `issue_create {description: <the Epic>}`, `kg pr new <slug> --bead <ref>`, write the output contract and the task file, `kg pr lint`; the person reviews the output contract -> done when lint is clean and the person said yes.
 5. **Do one task**: `state_set_context {current_issue: <bead>/<packet>/<T-id>}` (the ref after `Next ready step:` in `kg pr status`), skill `kg-session-state`, edit, commit the code with `Refs:` -> done when the change works and is committed.
-6. **Prove**: on a clean tree, `kg pr evidence run --row <ids> -- <test command>`, then `kg pr evidence sync` -> done when the run passes and the row is proven.
+6. **Prove**: on a clean tree, `kg pr evidence run --row <ids> -- <test command>`; for a check a command cannot show, capture a file outside the work tree (`/tmp`; a file inside it makes the tree dirty) and `kg pr evidence attach --row <ids> --steps "<replay steps>" <file>` (a new attach after a change replaces the old capture; `kg pr evidence detach <id>` drops one); then `kg pr evidence sync` -> done when every proof is for the current code and the row is proven.
 7. **Tick and commit**: `kg pr tick T-x`, then run the line it prints (commits the packet mirror as `T-x done: <text>`, with `Refs:`) -> done when that commit exists.
 8. **Write back**: stop, put the problem in the file it belongs to, `kg pr lint` -> done when lint is clean.
    A change to the Epic or the output contract goes back to the person (`issue_update` for the Epic).
-9. **Hand over**: `kg pr lint --complete`, `kg pr gate`, push, open the change (`glab`, `gh`), `kg pr export --url <address>`, commit the folder it names, push again -> done when the gate passes. Merge only when every task is ticked and the proof file is complete.
+9. **Hand over**: `kg pr lint --complete`, `kg pr gate`; list each attached file with its path and replay steps in chat, the person reviews them on their machine; on their ok: push, `kg pr export`, run the command it prints, `kg pr export --url <address>`, commit the folder it names, push again -> done when the gate passes. Merge only when every task is ticked and the proof file is complete.
 10. **Learn**: `life_store` (skill `kg-life-knowledge`), `knowledge_validate` (skill `kg-lifecycle`), `issue_close` -> done when the bead is closed.
 
 Work-in-progress commits inside a task are fine. The tick commit is the "task done" commit.
@@ -52,13 +52,14 @@ Work-in-progress commits inside a task are fine. The tick commit is the "task do
 |---|---|
 | two hypotheses failed | ask the person |
 | a file outside the bead's modules | widen the scope and write the reason in the task file |
-| proof is stale (the code changed after the run) | commit, run block 6 again |
+| proof is stale (the code changed after the run or the attach) | commit, run block 6 again |
 | the Epic or the output contract must change | stop, back to the person, `issue_update` |
 | a tool or hook blocks | load `kg-troubleshooting`, never bypass |
 | the hook blocks a code commit | no packet: open it (`kg pr new`); packet unfilled: fill it, `kg pr lint` |
 | `kg pr tick` refuses (no proof, or an earlier task is open) | prove or finish the earlier task, tick again |
 | a step bead looks wrong | edit the task file, `kg pr todo sync`; `kg pr abandon --reason TEXT` drops the packet; never `issue_*` on a step |
-| a check that needs eyes | capture a screen recording or screenshots with the project's simulator or browser skill; list them in the hand-over note (media evidence command: next unit) |
+| a check that needs eyes or an outside system | capture what fits the team with the project's own skills: a recording or screenshots for a UI, a request/response transcript or logs for an API, a test report for QC, a query result for data; attach it (block 6) |
+| the person asks whether X is done, or where the evidence is | `issue_show` on the bead (its `evidence` section), `kg pr lint --complete`, then list the files with paths and replay steps |
 | a new request | block 3 first |
 
 ## Classify
@@ -72,8 +73,8 @@ Work-in-progress commits inside a task are fine. The tick commit is the "task do
 
 ## Examples
 
-- **Screenshot bug**: Understand (read the image) -> Locate -> Classify -> Plan -> [Do -> Prove -> Tick] -> Hand over -> Learn.
+- **Reported bug** (a ticket, screenshot, log or message): Understand (read the report) -> Locate -> Classify -> Plan -> [Do -> Prove -> Tick] -> Hand over -> Learn.
 - **Production hotfix**: Understand -> Locate -> Classify (class 4 if mid-goal) -> Plan with `kg pr new <slug> --bead <ref> --short` -> Do -> Prove -> Tick -> Hand over -> Learn. The production tag stops for the person.
-- **Feature from a design link**: Understand (the design) -> Locate -> Plan (tasks ordered with `(after T-x)`) -> [Do -> Prove -> Tick] per task -> Hand over -> Learn.
+- **Feature from a spec or design link**: Understand (the spec) -> Locate -> Plan (tasks ordered with `(after T-x)`) -> [Do -> Prove -> Tick] per task -> Hand over -> Learn.
 
 History of the four files: `git log -p -- .knowledge-graph/packets/<id>`

@@ -46,7 +46,7 @@ try {
   assert(shipped.problems.length === 0 && shipped.set !== null, 'the shipped set loads with no T1 problem', shipped.problems.map(formatProblem).join('; '));
   const set = shipped.set as TemplateSet;
   assert(set.set.name === 'company-2026-12' && set.set.files.join() === 'EPIC,OUTPUT,TODO,EVIDENCE', 'set.json read');
-  assert(Object.keys(set.roles).sort().join() === 'EPIC,EVIDENCE,OUTPUT,TODO,VALIDATION_PROMPT', 'roles of every file and step prompt');
+  assert(Object.keys(set.roles).sort().join() === 'EPIC,EVIDENCE,OUTPUT,PR_BODY,TODO,VALIDATION_PROMPT', 'roles of every file, step prompt and the body file');
   assert(set.texts.EPIC.startsWith('EPIC: Bulk Invoice Export'), 'template texts read');
 
   const full = rolesHash(set, ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE']);
@@ -180,6 +180,37 @@ try {
     wr(d, 'VALIDATION_PROMPT.roles.json', rd(d, 'VALIDATION_PROMPT.roles.json').replace('"repo": "{{repo}}"', '"repo": "{{repo}}", "ticket": "{{ticket}}"'));
   }), 'project').set as TemplateSet;
   assert(checkTemplateSet(t7d, t7d.set.modes).problems.some(p => p.rule === 'T7' && p.reason === 'slot {{ticket}} is declared but the validator never fills it'), 'T7: a declared slot the prompt builder does not fill');
+
+  // U6b: the evidence-files section and the PR/MR body file
+  const shipped6b = loadTemplateSet(shippedTemplatesDir(), 'shipped').set as TemplateSet;
+  assert(shipped6b.set.pr_body === 'PR_BODY' && shipped6b.roles.PR_BODY?.embeds !== undefined && !shipped6b.set.files.includes('PR_BODY'), 'U6b: set.json names the body file, which is not a packet slot');
+  assert((shipped6b.roles.EVIDENCE.sections ?? []).some(s => s.role === 'evidence_files' && s.table?.columns.map(c => c.role).join() === 'proof_row,file,kind,sha256,steps'), 'U6b: EVIDENCE declares the evidence-files table with its five column roles');
+  assert(fullTemplateCheck(shipped6b, effectiveModes(shipped6b, undefined)).problems.length === 0 && shortCheckProblems(shipped6b).length === 0, 'U6b: T-checks (T2, T6, T7, T10) pass on the shipped set with the new section and body file');
+  const bodyProblems = (edit: (d: string) => void): string[] => {
+    const s = loadTemplateSet(copy(edit), 'project').set as TemplateSet;
+    return checkTemplateSet(s, s.set.modes).problems.map(formatProblem);
+  };
+  assert((shipped6b.roles.EVIDENCE.sections ?? []).find(s => s.role === 'evidence_files')?.required === false, 'U6b M5: the evidence-files section is not required (an open packet on the old text keeps linting)');
+  assert(bodyProblems(d => {
+    const e = json(d, 'EVIDENCE.roles.json'); const sec = e.sections.find((s: { role: string }) => s.role === 'evidence_files'); e.sections = e.sections.filter((s: { role: string }) => s.role !== 'evidence_files'); wjson(d, 'EVIDENCE.roles.json', e);
+    const t = json(d, 'TODO.roles.json'); t.sections.push(sec); wjson(d, 'TODO.roles.json', t);
+  }).some(p => p.startsWith('T4 TODO.roles.json: evidence_files must be declared in EVIDENCE')), 'U6b L9: evidence_files declared outside the file of evidence_table');
+  assert(bodyProblems(d => wr(d, 'PR_BODY.md', rd(d, 'PR_BODY.md').replace('{{files}}', ''))).includes('T7 PR_BODY.md: slot {{files}} is declared but absent'), 'U6b T7: a body slot declared and absent');
+  assert(bodyProblems(d => wr(d, 'PR_BODY.md', `${rd(d, 'PR_BODY.md')}{{ticket}}\n`)).includes('T7 PR_BODY.md: slot {{ticket}} is used but not declared'), 'U6b T7: a body slot used and undeclared');
+  assert(bodyProblems(d => {
+    wr(d, 'PR_BODY.md', `${rd(d, 'PR_BODY.md')}{{ticket}}\n`);
+    wr(d, 'PR_BODY.roles.json', rd(d, 'PR_BODY.roles.json').replace('"files": "{{files}}"', '"files": "{{files}}", "ticket": "{{ticket}}"'));
+  }).includes('T7 PR_BODY.md: slot {{ticket}} is declared but the exporter never fills it'), 'U6b T7: a body slot the exporter never fills');
+  assert(bodyProblems(d => { const r = json(d, 'PR_BODY.roles.json'); delete r.embeds.link; wjson(d, 'PR_BODY.roles.json', r); }).includes('T7 PR_BODY.roles.json: embeds has no format for link'), 'U6b T7: an embed format missing');
+  assert(bodyProblems(d => wr(d, 'EVIDENCE.md', rd(d, 'EVIDENCE.md').replace('| Replay steps |', '| Steps |'))).some(p => p.startsWith('T2 EVIDENCE.md: table header "Replay steps"')), 'U6b T2: a declared evidence-files header missing from the text');
+  assert(bodyProblems(d => wr(d, 'EVIDENCE.roles.json', rd(d, 'EVIDENCE.roles.json').replace('"role": "sha256"', '"role": "digest"'))).includes('T3 EVIDENCE.roles.json: column role "digest" is unknown'), 'U6b T3: an unknown evidence-files column role');
+  const older = loadTemplateSet(copy(d => {
+    const r = json(d, 'EVIDENCE.roles.json'); r.sections = r.sections.filter((s: { role: string }) => s.role !== 'evidence_files'); wjson(d, 'EVIDENCE.roles.json', r);
+    wr(d, 'EVIDENCE.md', rd(d, 'EVIDENCE.md').replace(/## 2b\. Evidence Files\n(?:.*\n){4}/, ''));
+    const sj = json(d, 'set.json'); delete sj.pr_body; wjson(d, 'set.json', sj); unlinkSync(join(d, 'PR_BODY.md')); unlinkSync(join(d, 'PR_BODY.roles.json'));
+    wr(d, 'short/EVIDENCE.md', rd(d, 'short/EVIDENCE.md').replace(/## 2b\. Evidence Files\n(?:.*\n){3}/, ''));
+  }), 'project');
+  assert(older.set !== null && fullTemplateCheck(older.set, effectiveModes(older.set, undefined)).problems.length === 0, 'U6b: an older project set with no files section and no body file still passes');
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
@@ -203,7 +234,7 @@ try {
     assert(/^sha256:[0-9a-f]{64}$/.test(sj.packet_template.full.roles_hash) && Object.keys(sj.packet_template).join() === 'full', 'show --json prints the template value of the one mode');
     assert(kgc(['pr', 'templates', 'check']).status === 0, 'check: the shipped set passes');
     const init = kgc(['pr', 'templates', 'init']);
-    assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 12, 'init copies the 11 files and the short folder');
+    assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 14, 'init copies the 13 files and the short folder');
     assert(kgc(['pr', 'templates', 'init']).status === 2, 'init refuses when the folder exists');
     const k1 = kgc(['pr', 'templates', 'check']);
     assert(k1.status === 4 && k1.out.includes('K1 template: .knowledge-graph/pr-templates/'), 'check on the uncommitted folder: K1, exit 4', k1.out + k1.errOut);

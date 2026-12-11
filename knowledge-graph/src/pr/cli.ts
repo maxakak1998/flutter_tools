@@ -17,7 +17,7 @@ import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolat
 import { epicText } from './render.js';
 import { slotStates } from './status.js';
 import { createInterface } from 'readline/promises';
-import { captureRun, recordManual, syncEvidence, DirtyTreeError } from './evidence.js';
+import { captureRun, recordManual, syncEvidence, attachFile, detachFile, dirtyPaths, AttachError, DirtyTreeError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
@@ -344,7 +344,36 @@ const PR_COMMANDS: Record<string, Handler> = {
       await stepsAfter(flags);
       return EXIT.OK;
     }
-    throw new UsageError('usage: kg pr evidence run | manual | sync');
+    if (sub === 'attach') {
+      const { flags, positional } = parseFlags(rest, { row: 'string', steps: 'string', packet: 'string' });
+      const usage = 'usage: kg pr evidence attach --row IDS --steps "<replay steps>" [--packet ID] <file>';
+      if (positional.length !== 1 || typeof flags.row !== 'string' || typeof flags.steps !== 'string') throw new UsageError(usage);
+      const o = await open(flags); if (typeof o === 'number') return o;
+      try {
+        const rec = attachFile({
+          root: o.project.projectDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
+          rows: flags.row.split(',').map(s => s.trim()).filter(Boolean), source: resolve(positional[0]), steps: flags.steps,
+          by: cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.projectDir, ['config', 'user.name']).stdout.trim() || 'unknown',
+        });
+        out(`attached:${rec.id} ${rec.file_name} (${rec.file_kind}, ${(rec.file_sha256 ?? '').slice(0, 12)}, ${rec.file_bytes} bytes) for ${rec.rows.join(', ')}`);
+        if (rec.dirty) {
+          const paths = dirtyPaths(o.project.projectDir);
+          err(`kg pr evidence: the working tree is dirty (${paths.slice(0, 5).join(', ')}${paths.length > 5 ? `, +${paths.length - 5} more` : ''}), so this file proves no row until it is attached again on a clean tree; capture files outside the work tree (/tmp), or commit or remove these paths first`);
+        }
+        return EXIT.OK;
+      } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
+    }
+    if (sub === 'detach') {
+      const { flags, positional } = parseFlags(rest, { packet: 'string' });
+      if (positional.length !== 1) throw new UsageError('usage: kg pr evidence detach <record id> [--packet ID]');
+      const o = await open(flags); if (typeof o === 'number') return o;
+      try {
+        const rec = detachFile(o.dir, positional[0]);
+        out(`detached ${rec.id} ${rec.file_name} (rows ${rec.rows.join(', ')}); run kg pr evidence sync`);
+        return EXIT.OK;
+      } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
+    }
+    throw new UsageError('usage: kg pr evidence run | manual | attach | detach | sync');
   },
   stamp: async (args) => {
     const { flags, positional } = parseFlags(args, { producer: 'string', model: 'string', packet: 'string' });

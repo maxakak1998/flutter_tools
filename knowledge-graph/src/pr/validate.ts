@@ -29,7 +29,7 @@ export function buildPrompt(i: PromptInput): string {
   const range = [diff.range.base, diff.range.head, '--', '.', ...KG_DATA_EXCLUDES];
   const files = git(root, ['-c', 'core.quotepath=off', 'diff', '--numstat', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
     .map(l => { const [a, d, f] = l.split('\t'); return `  - ${f} (+${a} -${d})`; });
-  const runs = loadLedger(o.dir).records.map(r => `  - ${r.id} ${r.kind === 'manual' ? 'manual check' : `\`${r.command}\``}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, for the current diff: ${r.diff_hash === diff.hash ? 'yes' : 'no'}`);
+  const runs = loadLedger(o.dir).records.map(r => `  - ${r.id} ${r.kind === 'manual' ? 'manual check' : r.kind === 'file' ? `attached file ${r.file_name} (sha256 ${(r.file_sha256 ?? '').slice(0, 12)}; replay: ${r.steps})` : `\`${r.command}\``}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, for the current diff: ${r.diff_hash === diff.hash ? 'yes' : 'no'}`);
   const facts = [
     'Facts about this change, from kg pr validate (the knowledge graph tool):',
     `- repository: ${i.repo}`,

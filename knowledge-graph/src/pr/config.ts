@@ -13,6 +13,8 @@ export const PR_DEFAULTS = {
   remote: 'origin',
   evidence: { tail_lines: 20 },
   handover: { dir: '.knowledge-graph/packets' },
+  /** Extra host names `kg pr export` treats as GitHub (gh) or GitLab (glab) when it prints the host command. */
+  hosts: { github: [] as string[], gitlab: [] as string[] },
   grounding: { min_confidence: 0.5, architect_docs: [] as string[] },
   runners: {} as Record<string, unknown>,
 };

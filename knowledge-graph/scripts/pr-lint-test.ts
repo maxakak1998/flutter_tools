@@ -3,8 +3,11 @@
  * The linter (spec 9.1, tests 14.3): one good packet from the fixture, and one mutation per
  * rule; each mutation must produce its rule's id and no other. In-process (runLint).
  */
-import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync } from 'fs';
+import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync, mkdtempSync, rmSync, realpathSync } from 'fs';
 import { join } from 'path';
+import { tmpdir } from 'os';
+import { attachFile } from '../src/pr/evidence.js';
+import { readPacket } from '../src/pr/packet-store.js';
 import { makeGoodPacket, makePrProject, writeBead, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
 import { packetsDir } from '../src/pr/packet-store.js';
@@ -313,6 +316,37 @@ for (const c of CASES) {
     const infos = after.errOut.split('\n').filter(l => l.startsWith('info:')).filter(l => !/^info: (P4 |step beads not synced|bead read from the sync folder|bead content changed)/.test(l));
     assert(infos.length === 0, 'a filled short packet: only the P4, step-sync, bead-read and bead-changed info lines remain', infos.join('; '));
   } finally { fx.cleanup(); }
+}
+
+// U6b: an attached file is a proof like a run (kind file): its table (E1), its integrity (X3) and its staleness (E2) are judged
+{
+  const g = await makeGoodPacket();
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-lint-')));
+  try {
+    const shot = join(scratch, 'shot.png'); writeFileSync(shot, 'png-bytes');
+    const rec = attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-1'], source: shot, steps: 'Open the app; tap export', by: 'test' });
+    const unsynced = await lint(g, false);
+    assert(unsynced.violations.some(v => v.rule === 'E1' && v.reason === 'evidence files table differs from the ledger' && v.fix === 'kg pr evidence sync'), 'U6b E1: an attached file missing from the evidence-files table', unsynced.lines.join('; '));
+    await g.resync();
+    const clean = await lint(g, false);
+    assert(clean.violations.length === 0, 'U6b: after evidence sync the packet lints clean', clean.lines.join('; '));
+    edit(g, 'EVIDENCE.md', s => s.replace('| Open the app; tap export |', '| something else |'));
+    const hand = await lint(g, false);
+    assert(ids(hand) === 'E1' && hand.violations[0].reason === 'evidence files table differs from the ledger', 'U6b E1: a hand-edited cell of the files table (and nothing else fires)', hand.lines.join('; '));
+    await g.resync();
+    // X3: the stored copy must be what was recorded; a missing copy is info (a teammate's restored packet)
+    writeFileSync(join(g.dir, rec.file_name as string), 'tampered');
+    const tampered = await lint(g, false);
+    assert(tampered.violations.some(v => v.rule === 'X3' && v.reason.includes('the file changed after it was attached')) && tampered.info.some(l => l.startsWith('info: E rules skipped')), 'U6b X3: a stored file edited after attach', tampered.lines.join('; '));
+    unlinkSync(join(g.dir, rec.file_name as string));
+    const gone = await lint(g, false);
+    assert(gone.violations.length === 0 && gone.info.some(l => l.startsWith(`info: X3 ${rec.file_name}`) && l.includes('is not on this machine')), 'U6b X3: a stored file missing on this machine is an info line, not a violation', gone.lines.join('; ') + gone.info.join('; '));
+    writeFileSync(join(g.dir, rec.file_name as string), 'png-bytes');
+    // E2: after a commit the file is stale like a run, and the fix names attach
+    writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('later', g.beadRef));
+    const stale = await lint(g);
+    assert(stale.violations.some(v => v.rule === 'E2' && v.reason.startsWith(`file ${rec.id} was captured for diff`) && v.fix?.startsWith('kg pr evidence attach --row EV-1 ')), 'U6b E2: a stale attached file, with an attach fix', stale.lines.join('; '));
+  } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

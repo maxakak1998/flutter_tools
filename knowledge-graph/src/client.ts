@@ -28,6 +28,7 @@ import {
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { computeRelated, beadFiles, type RelatedBase } from './links/related.js';
+import { beadEvidence } from './pr/evidence-view.js';
 import { linksSettings } from './links/config.js';
 
 /** A bead's description cap (PR spec 8.3): an Epic of any realistic length; a guard against a pasted document. */
@@ -230,6 +231,12 @@ export function issueRelateRpcParams(
 export function withBeadFiles(base: Record<string, unknown>, projectRoot: string, ref: string): Record<string, unknown> {
   const f = beadFiles(projectRoot, ref, linksSettings(projectRoot));
   return { ...base, files: f.files, ...(f.missing.length ? { missing: f.missing } : {}) };
+}
+
+/** U6b: issue_show's answer plus the evidence files of the bead's packet(s) on this machine; no `evidence` key when there is no packet. */
+export function withBeadEvidence(base: Record<string, unknown>, kgDir: string, ref: string): Record<string, unknown> {
+  const e = beadEvidence(kgDir, ref);
+  return e.length ? { ...base, evidence: e } : base;
 }
 
 // ============================================================
@@ -935,7 +942,7 @@ export async function clientMain(
     },
     async (p: { issue_ref: string }) => {
       const base = await callRpc('issue_show', { ...p, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
-      return withBeadFiles(base, project.projectDir, p.issue_ref);
+      return withBeadEvidence(withBeadFiles(base, project.projectDir, p.issue_ref), project.kgDir, p.issue_ref);
     },
   );
 
