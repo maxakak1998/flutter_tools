@@ -12,7 +12,7 @@ export const PR_DEFAULTS = {
   gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: true },
   remote: 'origin',
   evidence: { tail_lines: 20 },
-  handover: { dir: '' },
+  handover: { dir: '.knowledge-graph/packets' },
   grounding: { min_confidence: 0.5, architect_docs: [] as string[] },
   runners: {} as Record<string, unknown>,
 };

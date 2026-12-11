@@ -8,12 +8,14 @@ import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { healthyDaemonUrl } from './bead.js';
 import { fileDeclaring, lightRolesFor } from './templates.js';
-import { writePacket, type Opened } from './packet-store.js';
+import { writePacket, listPackets, findTrackedBy, type Opened } from './packet-store.js';
+import type { LoadedSettings } from './settings.js';
 import { checkTick, formatViolation } from './lint.js';
 import { parseFile, type ParsedFile } from './roles-parse.js';
 import { parseStepRef } from '../tools/step-ref.js';
 import { diffHash, sha256Hex, type DiffHash } from './diff-hash.js';
 import { getSetting } from './settings.js';
+import { handoverFolder, HANDOVER_MARK } from './export.js';
 import type { StepSpec } from '../tools/step-ref.js';
 
 export interface StepsSync { synced: boolean; lines: string[]; info: string[] }
@@ -42,14 +44,19 @@ export async function syncSteps(o: Opened, sessionId: string, override?: StepSpe
     if (!d.steps) return notSynced(d.why);
     steps = d.steps;
   }
+  return pushSteps(o.project, o.packet.bead.ref, o.packet.id, steps, sessionId);
+}
+
+/** The daemon call behind syncSteps; needs no packet folder (`kg pr abandon --epic` passes an empty list). */
+async function pushSteps(project: Opened['project'], epicRef: string, packetId: string, steps: StepSpec[], sessionId: string): Promise<StepsSync> {
   if (!sessionId) return notSynced('no session id (CLAUDE_CODE_SESSION_ID, or --session ID)');
-  const url = await healthyDaemonUrl(o.project);
+  const url = await healthyDaemonUrl(project);
   if (!url) return notSynced('no running daemon of this project (kg never starts one for this)');
   let body: { result?: { created: string[]; updated: string[]; skipped: string }; error?: { message?: string } };
   try {
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_steps_sync', params: { epic_ref: o.packet.bead.ref, packet_id: o.packet.id, steps, client_session_id: sessionId }, id: 1 }),
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_steps_sync', params: { epic_ref: epicRef, packet_id: packetId, steps, client_session_id: sessionId }, id: 1 }),
       signal: AbortSignal.timeout(15000),
     });
     body = await res.json() as typeof body;
@@ -59,16 +66,16 @@ export async function syncSteps(o: Opened, sessionId: string, override?: StepSpe
   const n = r.created.length + r.updated.length;
   return {
     synced: true,
-    lines: [n ? `step beads of ${o.packet.bead.ref}: ${r.created.length} created, ${r.updated.length} updated` : `step beads of ${o.packet.bead.ref}: current`],
+    lines: [n ? `step beads of ${epicRef}: ${r.created.length} created, ${r.updated.length} updated` : `step beads of ${epicRef}: current`],
     info: r.skipped ? [`info: ${r.skipped}`] : [],
   };
 }
 
-/** Open step beads of one packet in the sync folder (no daemon). */
-export function openStepsInSync(kgDir: string, epic: string, packet: string): string[] {
+/** Open step beads of one packet (every packet of the Epic when `packet` is omitted) in the sync folder (no daemon). */
+export function openStepsInSync(kgDir: string, epic: string, packet?: string): string[] {
   const dir = join(kgDir, 'sync', 'chunks');
   if (!existsSync(dir)) return [];
-  const prefix = `${epic}/${packet}/`;
+  const prefix = packet === undefined ? `${epic}/` : `${epic}/${packet}/`;
   const open: string[] = [];
   for (const name of readdirSync(dir)) {
     if (!name.endsWith('.json')) continue;
@@ -252,8 +259,44 @@ export async function abandonPacket(o: Opened, a: { sessionId: string; reason: s
   const dest = join(base, `${o.packet.id}-${at.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`);
   writeFileSync(join(o.dir, 'abandoned.json'), `${JSON.stringify({ at, reason: a.reason, bead: o.packet.bead.ref }, null, 2)}\n`);
   renameSync(o.dir, dest);
-  return {
-    exitCode: 0, info: s.info,
-    lines: [...s.lines, `abandoned packet ${o.packet.id}: moved to ${dest}`, `bead ${o.packet.bead.ref} stays open; close it with issue_close when the work is dropped`],
-  };
+  const lines = [...s.lines, `abandoned packet ${o.packet.id}: moved to ${dest}`, `bead ${o.packet.bead.ref} stays open; close it with issue_close when the work is dropped`];
+  // U5b: a tracked copy would bring the packet back at the next command (restore): remove every folder kg wrote, under both bases
+  const root = o.project.projectDir;
+  const copies = new Set([handoverFolder(o).dir, join(root, '.knowledge-graph', 'packets', o.packet.id), join(root, '.knowledge-graph', 'reports', o.packet.id)]);
+  for (const dir of copies) {
+    if (!existsSync(join(dir, HANDOVER_MARK))) continue;
+    rmSync(dir, { recursive: true, force: true });
+    lines.push(`removed the tracked copy ${dir}: commit its removal (git add -A ${dir})`);
+  }
+  return { exitCode: 0, info: s.info, lines };
+}
+
+/**
+ * `kg pr abandon --epic <ref> --reason TEXT`: the way out when neither `state/pr/<id>/` nor its mirror is on this
+ * machine (M1 of the U1 review). Drops every open step of the Epic through issue_steps_sync with an empty list, one
+ * call per packet found in the open step refs. Refuses while a working folder or a tracked copy of a packet of that
+ * Epic exists (the next todo sync would reopen the steps): use --packet <id> then. The reason is stored in
+ * `state/pr-abandoned/<epic>-<time>/abandoned.json`, like a packet's.
+ */
+export async function abandonEpic(project: Opened['project'], settings: LoadedSettings, a: { epic: string; sessionId: string; reason: string; now?: Date }): Promise<{ exitCode: number; lines: string[]; info: string[] }> {
+  const live = listPackets(project.kgDir).find(e => e.packet?.bead.ref === a.epic)?.id
+    ?? findTrackedBy(project.projectDir, settings, p => p.bead.ref === a.epic)?.packet.id;
+  if (live) return { exitCode: 2, info: [], lines: [`abandon: packet ${live} of ${a.epic} still has a working folder or a tracked copy | fix: kg pr abandon --packet ${live} --reason TEXT`] };
+  const open = openStepsInSync(project.kgDir, a.epic);
+  if (!open.length) return { exitCode: 1, info: [], lines: [`abandon: ${a.epic} has no open step bead; nothing was dropped`] };
+  const packets = [...new Set(open.map(r => parseStepRef(r)?.packet).filter((p): p is string => !!p))];
+  const lines: string[] = [];
+  const info: string[] = [];
+  for (const p of packets) {
+    const s = await pushSteps(project, a.epic, p, [], a.sessionId);
+    info.push(...s.info);
+    if (!s.synced) return { exitCode: 4, info, lines: [`abandon: ${open.length} step bead(s) of ${a.epic} are still open (${open.join(', ')}) and no daemon dropped them | fix: run kg pr abandon --epic ${a.epic} inside a Claude Code session of this project`] };
+    lines.push(...s.lines);
+  }
+  const at = (a.now ?? new Date()).toISOString();
+  const rec = join(project.kgDir, 'state', ABANDONED_DIR, `${a.epic}-${at.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`);
+  mkdirSync(rec, { recursive: true });
+  writeFileSync(join(rec, 'abandoned.json'), `${JSON.stringify({ at, reason: a.reason, bead: a.epic, steps: open }, null, 2)}\n`);
+  lines.push(`abandoned the steps of ${a.epic} (${packets.join(', ')}); reason recorded in ${rec}`, `bead ${a.epic} stays open; close it with issue_close when the work is dropped`);
+  return { exitCode: 0, info, lines };
 }

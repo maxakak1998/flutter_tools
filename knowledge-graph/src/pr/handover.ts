@@ -9,7 +9,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { sha256Hex, diffHash, shortHash, type DiffHash } from './diff-hash.js';
 import type { BeadRead } from './bead.js';
-import { CI_DIR, PACKET_FILE, HANDOVER_FIX, OpenError, loadPacketModel, type HandoverParts, type Opened, type PacketJson } from './packet-store.js';
+import { CI_DIR, PACKET_FILE, HANDOVER_FIX, OpenError, firstSymlink, loadPacketModel, type HandoverParts, type Opened, type PacketJson } from './packet-store.js';
 import { activeTemplateSet, effectiveModes, rolesHash, type RolesFile } from './templates.js';
 import { loadSettings, getSetting, SettingsError, type LoadedSettings } from './settings.js';
 import { fullTemplateCheck, lintOpened, formatViolation, type LintRun, type Violation } from './lint.js';
@@ -62,16 +62,6 @@ export function footerMismatch(r: Pick<EpicFileRead, 'scope' | 'carries'>, packe
 }
 
 export interface HandoverOptions { root: string; dir: string; base?: string; head?: string }
-
-/** The first symlink at `path` or below it (a committed link could point a CI job at a file outside the change), or null. */
-function firstSymlink(path: string): string | null {
-  let st;
-  try { st = lstatSync(path); } catch { return null; }
-  if (st.isSymbolicLink()) return path;
-  if (!st.isDirectory()) return null;
-  for (const n of readdirSync(path)) { const hit = firstSymlink(join(path, n)); if (hit) return hit; }
-  return null;
-}
 
 /** Spec 9.5 steps 1 and 3: the Opened of a hand-over folder; the checkout gives the project, its shared settings and its template set. */
 export async function openHandover(ho: HandoverOptions): Promise<Opened> {

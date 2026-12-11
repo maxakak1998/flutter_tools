@@ -373,7 +373,7 @@ export async function handleIssueUpdate(
   if (nextStatus === 'closed' && issue.issue_status !== 'closed' && !isStepBead(issue)) {
     const open = (await listAllIssues(storage)).filter(s => s.issue_ref.startsWith(`${args.issue_ref}/`) && s.issue_status !== 'closed').map(s => s.issue_ref).sort();
     if (open.length) {
-      throw new Error(`Cannot close ${args.issue_ref}: ${open.length} step bead(s) still open (${open.join(', ')}) | fix: sync them (kg pr todo sync), tick them (kg pr tick T-x) or drop the packet (kg pr abandon)`);
+      throw new Error(`Cannot close ${args.issue_ref}: ${open.length} step bead(s) still open (${open.join(', ')}) | fix: sync them (kg pr todo sync), tick them (kg pr tick T-x) or drop the packet (kg pr abandon); with no packet folder on this machine: kg pr abandon --epic ${args.issue_ref} --reason TEXT`);
     }
   }
 

@@ -5,14 +5,15 @@ GitHub, holds no token and writes no CI file. This page is documentation: copy w
 
 ## What the author does (once per change)
 
-1. Set the hand-over folder once for the team, in `.knowledge-graph/settings.json`:
-   `{ "pr": { "handover": { "dir": ".knowledge-graph/reports/pr" } } }`. It must lie under
-   `.knowledge-graph/reports/`, which the diff hash leaves out (spec 7.5).
+1. The hand-over folder is `<pr.handover.dir>/<packet id>`; the default is `.knowledge-graph/packets`. To move it, set
+   it once for the team in `.knowledge-graph/settings.json`:
+   `{ "pr": { "handover": { "dir": ".knowledge-graph/reports/pr" } } }`. It must lie under `.knowledge-graph/packets/`
+   or `.knowledge-graph/reports/`, which the diff hash leaves out (spec 7.5).
 2. Capture the evidence and run `kg pr export --url <address>` as usual. The hand-over lands in
-   `.knowledge-graph/reports/pr/<packet id>/` (the Markdown files and `ci/`).
+   `.knowledge-graph/packets/<packet id>/` (the Markdown files and `ci/`).
 3. Commit that folder on the change's branch:
-   - one commit per change (upcoz-mobile): `git add .knowledge-graph/reports/pr/<packet id> && git commit --amend --no-edit`, then `git push --force-with-lease`;
-   - otherwise: `git add .knowledge-graph/reports/pr/<packet id> && git commit -m "chore(pr): hand-over <packet id>"`, then `git push`.
+   - one commit per change (upcoz-mobile): `git add .knowledge-graph/packets/<packet id> && git commit --amend --no-edit`, then `git push --force-with-lease`;
+   - otherwise: `git add .knowledge-graph/packets/<packet id> && git commit -m "chore(pr): hand-over <packet id>"`, then `git push`.
 
    The diff hash does not change, so the Evidence stays current and the push gate (S3) lets the push
    through; the evidence's commit line may then name the commit before the amend, and nothing judges by
@@ -36,7 +37,7 @@ base fail).
 # kg pr gate --packet-dir on every hand-over folder the change touches; a change with none fails with S0.
 set -u
 set -f
-HANDOVER_DIR=${HANDOVER_DIR:-.knowledge-graph/reports/pr}
+HANDOVER_DIR=${HANDOVER_DIR:-.knowledge-graph/packets}
 HANDOVER_DIR=${HANDOVER_DIR%/}
 git fetch -q origin "$TARGET" || exit 2
 BASE="origin/$TARGET"
@@ -135,4 +136,4 @@ In a project where the flow is required (the kg-work skill is recorded in `.know
 local gate hook also blocks a `git push` of a branch that has no packet and sends a commit not on
 `<remote>/<pr.target_branch>` that touches a path outside the KG data paths. It accepts a packet that exists only in
 the tracked hand-over folder (`<pr.handover.dir>/<id>/packet.json` or `<id>/ci/packet.json`), the same folder this CI
-job reads, so a teammate or a fresh clone is not blocked. This check is local; the CI job above does not run it.
+job reads, so a teammate or a fresh clone is not blocked. That folder is also the tracked mirror kg rewrites after most `kg pr` commands (slot files and `packet.json`, never `ci/`): a folder holding only the mirror has no `ci/packet.json`, so the job reports S0 for it until `kg pr export` has run. This check is local; the CI job above does not run it.

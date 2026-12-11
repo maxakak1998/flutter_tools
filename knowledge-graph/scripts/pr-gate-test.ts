@@ -175,5 +175,27 @@ console.error('\n📋 S4 and the CI reading of verdict overrides (sub-project 6,
   assert(o.violations.length === 0 && o.info.length === 1 && o.info[0].startsWith('info: V3 verdict.json: launcher agents.launchers.claude'), 'V3 in CI: a launcher is an info line only', o.info.join(' / '));
 }
 
+console.error('\n📋 the tracked mirror and the hand-over check (U5b M4)');
+{
+  const g = await makeGoodPacket();
+  try {
+    const folder = join(g.root, '.knowledge-graph', 'packets', g.id);
+    const e = kgIn(g, g.root, ['pr', 'export', '--url', 'https://gitlab.example/g/p/-/merge_requests/7']);
+    assert(e.status === 0, 'setup: a ready export', e.out + e.err);
+    const dirGate = () => gate(g, ['--packet-dir', folder, '--base', 'origin/main']);
+    const first = dirGate();
+    assert(first.status === 0, 'gate --packet-dir passes after the export', first.out + first.err);
+    const ciBefore = readFileSync(join(folder, 'ci', 'packet.json'), 'utf-8');
+    const m = kgIn(g, g.root, ['pr', 'evidence', 'sync']);
+    assert(m.status === 0 && dirGate().status === 0, 'and still passes after an identical mirror', m.out + m.err + dirGate().out);
+    assert(readFileSync(join(folder, 'ci', 'packet.json'), 'utf-8') === ciBefore, 'the mirror leaves ci/packet.json alone');
+    const readyBefore = JSON.stringify(readPacket(g.dir).handed_over.ready);
+    const t = kgIn(g, g.root, ['pr', 'tick', 'T-4.1', '--undo']);
+    assert(t.status === 0 && JSON.stringify(readPacket(g.dir).handed_over.ready) === readyBefore && JSON.stringify(readPacket(folder).handed_over.ready) === readyBefore, 'after a tick neither packet.json changes handed_over.ready (S5 compares against the last export)', t.out + t.err);
+    const after = gate(g);
+    assert(!/^S5/m.test(after.out), 'the mirror adds no S5 line (only the unticked task is reported)', after.out);
+  } finally { g.cleanup(); }
+}
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

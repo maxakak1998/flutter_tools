@@ -11,8 +11,8 @@ import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
 import { packetHash } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { readBead } from '../src/pr/bead.js';
-import { runLint } from '../src/pr/lint.js';
-import { runExport, HANDOVER_DIR, HANDOVER_MARK, handOverRow, handOverCallLine, recordHandOver } from '../src/pr/export.js';
+import { runLint, fullTemplateCheck } from '../src/pr/lint.js';
+import { runExport, mirrorPacket, HANDOVER_MARK, handOverRow, handOverCallLine, recordHandOver } from '../src/pr/export.js';
 
 let passed = 0;
 let failed = 0;
@@ -25,7 +25,7 @@ const exportCli = (g: GoodPacket, args: string[] = []) => {
   return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
 };
 const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledge.json');
-const hoDir = (g: GoodPacket) => join(g.dir, HANDOVER_DIR);
+const hoDir = (g: GoodPacket) => join(g.root, '.knowledge-graph', 'packets', g.id); // U5b: the default tracked folder
 const mdIn = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.md')).sort() : []);
 const beadFile = (g: GoodPacket) => join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
 const prefixOf = (g: GoodPacket, role: string): string => {
@@ -277,6 +277,39 @@ console.error('\n📋 pr.handover.dir: the tracked folder (decision 05566306)');
     const r = exportCli(bad, ['--url', URL]);
     assert(r.status === 2 && (r.out + r.err).includes('pr.handover.dir') && !existsSync(join(bad.root, 'docs', 'handover')), 'a pr.handover.dir outside .knowledge-graph/reports/: exit 2, nothing written', r.out + r.err);
     assert(readPacket(bad.dir).change.url === '', 'and nothing is recorded in packet.json');
+  } finally { bad.cleanup(); }
+}
+
+console.error('\n📋 the tracked packet mirror (U5b, W5.6)');
+{
+  const g = await makeGoodPacket();
+  try {
+    const mirror = hoDir(g);
+    const before = JSON.stringify(readPacket(g.dir).handed_over);
+    const r = g.kg(['pr', 'evidence', 'sync']);
+    assert(r.status === 0 && !existsSync(join(mirror, 'ci')), 'evidence sync mirrors the packet and writes no ci/', r.out + r.errOut);
+    assert(JSON.stringify(mdIn(mirror)) === JSON.stringify(['EPIC.md', 'EVIDENCE.md', 'OUTPUT.md', 'TODO.md']) && existsSync(join(mirror, 'packet.json')) && existsSync(join(mirror, HANDOVER_MARK)), 'the mirror holds the four slot files, packet.json and the mark', readdirSync(mirror).join(','));
+    assert(JSON.stringify(readPacket(g.dir).handed_over) === before && JSON.stringify(readPacket(mirror).handed_over) === before, 'the mirror never touches handed_over (M4)');
+    assert(readFileSync(join(mirror, 'TODO.md'), 'utf-8') === readFileSync(join(g.dir, 'TODO.md'), 'utf-8'), 'the mirror copy of TODO.md equals the working file');
+    // an export in the same folder keeps working: it writes ci/, and a later mirror leaves ci/ alone
+    const e = exportCli(g, ['--url', URL]);
+    assert(e.status === 0 && existsSync(join(mirror, 'ci', 'packet.json')), 'an export still writes ci/ into the same folder', e.out + e.err);
+    const handed = JSON.stringify(readPacket(g.dir).handed_over);
+    const again = g.kg(['pr', 'stamp', 'OUTPUT', '--producer', 'person']);
+    const m = mirrorPacket(await openPacket({ root: g.root, packetId: g.id, userFile: userFileOf(g), env: {}, parse: true, check: fullTemplateCheck }));
+    assert(m.files.includes('packet.json') && existsSync(join(mirror, 'ci', 'packet.json')) && JSON.stringify(readPacket(g.dir).handed_over) === handed, 'a later mirror keeps ci/ and the hand-over marks', again.out + again.errOut);
+    // a folder kg did not write is never overwritten
+    const foreign = join(g.root, '.knowledge-graph', 'packets', 'foreign');
+    mkdirSync(foreign, { recursive: true }); writeFileSync(join(foreign, 'mine.txt'), 'x\n');
+    const o = await openPacket({ root: g.root, packetId: g.id, userFile: userFileOf(g), env: {}, parse: true, check: fullTemplateCheck });
+    o.packet.id = 'foreign';
+    const f = mirrorPacket(o);
+    assert(f.files.length === 0 && f.info.some(l => l.includes('not empty')) && readdirSync(foreign).join() === 'mine.txt', 'a folder kg did not write is not touched', f.info.join('\n'));
+  } finally { g.cleanup(); }
+  const bad = await makeGoodPacket({ shared: { handover: { dir: 'docs/handover' } } });
+  try {
+    const m = mirrorPacket(await openPacket({ root: bad.root, packetId: bad.id, userFile: userFileOf(bad), env: {}, parse: true, check: fullTemplateCheck }));
+    assert(m.files.length === 0 && m.info.some(l => l.includes('pr.handover.dir')) && !existsSync(join(bad.root, 'docs', 'handover')), 'a pr.handover.dir outside packets/ and reports/: nothing mirrored, one info line');
   } finally { bad.cleanup(); }
 }
 

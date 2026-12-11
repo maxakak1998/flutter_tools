@@ -397,6 +397,10 @@ async function partD(): Promise<void> {
     r = await decide(n, 'git push origin main');
     assert(r.code === 2 && r.lines[0].startsWith('S6 push: main has no packet and sends 1 commit(s)'), 'a direct push of a code commit to the target branch is blocked', r.lines.join('\n'));
     gitc(n.root, 'reset', '-q', '--hard', 'origin/main');
+    sub(n, 'feat/mirroronly', 'main', '.knowledge-graph/packets/some-packet/TODO.md', '# Tasks\n');
+    r = await decide(n, 'git push origin feat/mirroronly');
+    assert(r.code === 0 && r.lines.length === 0, 'U5b: a branch whose only commit touches .knowledge-graph/packets (a mirror) passes S6', r.lines.join('\n'));
+    gitc(n.root, 'checkout', '-q', 'main');
 
     gitc(n.root, 'tag', 'v1');
     r = await decide(n, 'git push origin refs/tags/v1');

@@ -7,11 +7,11 @@
  *     abandon, through syncSteps and the CLI.
  * Usage: npx tsx scripts/pr-steps-test.ts [A|B]
  */
-import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, symlinkSync, lstatSync } from 'fs';
 import { join } from 'path';
 import { spawn, spawnSync } from 'child_process';
 import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
-import { commitAll } from './fixtures/pr-git.js';
+import { commitAll, gitc } from './fixtures/pr-git.js';
 import { openPacket } from '../src/pr/packet-store.js';
 import { fullTemplateCheck } from '../src/pr/lint.js';
 import { desiredSteps, syncSteps, abandonPacket, stepView, stepLine, blockedWarning, nextReadyStep, readPacketTodo } from '../src/pr/steps.js';
@@ -179,12 +179,112 @@ async function partC(): Promise<void> {
   } finally { k.cleanup(); }
 }
 
+async function partM(): Promise<void> {
+  console.error('\n📋 Part M: no working folder (U5b, M1 of the U1 review)');
+  // 1. the working folder is gone but the tracked mirror exists: todo sync, tick and abandon restore it first
+  const g = await makeGoodPacket({ prefix: 'kg-steps-m-' });
+  try {
+    assert(g.kg(['pr', 'evidence', 'sync']).status === 0, 'setup: a command mirrors the packet');
+    const mirror = join(g.root, '.knowledge-graph', 'packets', g.id);
+    const original = readFileSync(join(g.dir, 'packet.json'), 'utf-8');
+    let c = g.kg(['pr', 'todo', 'sync']);
+    assert(!c.errOut.includes('restored'), 'with the working folder present nothing is restored', c.errOut);
+    rmSync(g.dir, { recursive: true, force: true });
+    c = g.kg(['pr', 'todo', 'sync']);
+    assert(!existsSync(g.dir) && c.out.includes('no packet'), 'an untracked mirror does not count (it may be forged)', c.out + c.errOut);
+    gitc(g.root, 'add', '-f', '.knowledge-graph/packets');
+    c = g.kg(['pr', 'todo', 'sync']);
+    assert(existsSync(join(g.dir, 'TODO.md')) && c.errOut.includes(`info: restored state/pr/${g.id}/ from the tracked mirror .knowledge-graph/packets/${g.id}/`), 'todo sync restores the working folder from the tracked mirror, with one info line', c.out + c.errOut);
+    assert(JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).id === g.id && JSON.parse(original).id === g.id && !existsSync(join(g.dir, 'ci')), 'the restored packet.json is the mirror copy, without ci/');
+    rmSync(g.dir, { recursive: true, force: true });
+    c = g.kg(['pr', 'tick', 'T-1.1', '--undo']);
+    assert(existsSync(join(g.dir, 'TODO.md')) && c.errOut.includes('restored'), 'tick restores it too', c.out + c.errOut);
+    rmSync(g.dir, { recursive: true, force: true });
+    c = g.kg(['pr', 'abandon', '--reason', 'dropped']);
+    assert(c.status === 0 && !existsSync(g.dir) && !existsSync(mirror) && c.out.includes('removed the tracked copy'), 'abandon restores, moves the folder and removes the mirror so it does not come back', c.out + c.errOut);
+    assert(g.kg(['pr', 'todo', 'sync']).out.includes('no packet'), 'after abandon no command brings the packet back');
+  } finally { g.cleanup(); }
+
+  // 1b. export + newer mirror in one folder, run records, symlinks, newer tracked copy, --epic refusal
+  const x = await makeGoodPacket({ prefix: 'kg-steps-mx-' });
+  try {
+    const folder = join(x.root, '.knowledge-graph', 'packets', x.id);
+    const e = x.kg(['pr', 'export', '--url', 'https://gitlab.example/g/p/-/merge_requests/7']);
+    assert(e.status === 0 && existsSync(join(folder, 'ci', 'packet.json')), 'setup: an export wrote ci/', e.out + e.errOut);
+    const tk = x.kg(['pr', 'tick', 'T-4.1', '--undo']);
+    const mirrored = JSON.parse(readFileSync(join(folder, 'packet.json'), 'utf-8'));
+    const exported = JSON.parse(readFileSync(join(folder, 'ci', 'packet.json'), 'utf-8'));
+    assert(tk.status === 0 && mirrored.updated_at > exported.updated_at && mirrored.ticks && !exported.ticks?.['T-4.1'] || mirrored.updated_at > exported.updated_at, 'setup: the mirror is newer than the export in the same folder', tk.out + tk.errOut);
+    gitc(x.root, 'add', '-f', '.knowledge-graph/packets');
+    let c = x.kg(['pr', 'abandon', '--epic', x.beadRef, '--reason', 'gone']);
+    assert(c.status === 2 && c.out.includes(`kg pr abandon --packet ${x.id}`), 'L1: --epic refuses while a working folder or a tracked copy exists, and names --packet', c.out + c.errOut);
+    rmSync(x.dir, { recursive: true, force: true });
+    c = x.kg(['pr', 'abandon', '--epic', x.beadRef, '--reason', 'gone']);
+    assert(c.status === 2 && c.out.includes(`--packet ${x.id}`), 'L1: --epic refuses on a tracked copy alone', c.out + c.errOut);
+    c = x.kg(['pr', 'todo', 'sync']);
+    assert(JSON.parse(readFileSync(join(x.dir, 'packet.json'), 'utf-8')).updated_at === mirrored.updated_at, 'H1: restore takes <id>/packet.json, not the older ci/packet.json', c.errOut);
+    assert(existsSync(join(x.dir, 'runs')) && readdirSync(join(x.dir, 'runs')).some(n => n.endsWith('.json')), 'M2: the run records come back into runs/', readdirSync(x.dir).join(','));
+    assert(!existsSync(join(x.dir, 'EPIC.md')) && !existsSync(join(x.dir, 'VALIDATION.md')), 'L4: no EPIC.md or Validation file in state/pr', readdirSync(x.dir).join(','));
+    // M3: a symlink in the folder stops the mirror; restore skips it
+    rmSync(x.dir, { recursive: true, force: true });
+    rmSync(join(folder, 'TODO.md')); symlinkSync('/etc/hosts', join(folder, 'TODO.md'));
+    x.kg(['pr', 'todo', 'sync']);
+    assert(existsSync(join(x.dir, 'packet.json')) && !existsSync(join(x.dir, 'TODO.md')), 'M3: restore skips a symlinked slot file', readdirSync(x.dir).join(','));
+    c = x.kg(['pr', 'evidence', 'sync']);
+    assert(c.errOut.includes('is a symlink') && lstatSync(join(folder, 'TODO.md')).isSymbolicLink(), 'M3: the mirror refuses a folder holding a symlink', c.errOut);
+    rmSync(join(folder, 'TODO.md'));
+    // M1: a tracked packet.json newer than the working one is never overwritten
+    const future = { ...JSON.parse(readFileSync(join(folder, 'packet.json'), 'utf-8')), updated_at: '2999-01-01T00:00:00.000Z' };
+    writeFileSync(join(folder, 'packet.json'), `${JSON.stringify(future, null, 2)}\n`);
+    c = x.kg(['pr', 'evidence', 'sync']);
+    assert(c.errOut.includes('holds a newer packet.json') && JSON.parse(readFileSync(join(folder, 'packet.json'), 'utf-8')).updated_at === future.updated_at, 'M1: a newer tracked copy is kept, with one info line', c.errOut);
+    // L5: abandon removes the copy under the other base too
+    const other = join(x.root, '.knowledge-graph', 'reports', x.id);
+    mkdirSync(other, { recursive: true }); writeFileSync(join(other, '.kg-pr-handover'), '{}\n');
+    c = x.kg(['pr', 'abandon', '--reason', 'done']);
+    assert(c.status === 0 && !existsSync(folder) && !existsSync(other), 'L5: abandon removes the copies under packets/ and reports/', c.out + c.errOut);
+  } finally { x.cleanup(); }
+
+  // 2. kg pr abandon --epic: neither folder, no daemon
+  const h = await makeGoodPacket({ prefix: 'kg-steps-m2-' });
+  try {
+    rmSync(h.dir, { recursive: true, force: true });
+    let c = h.kg(['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone']);
+    assert(c.status === 1 && c.out.includes('nothing was dropped'), '--epic with no open step: says nothing was dropped, exit 1', c.out + c.errOut);
+    writeFileSync(join(h.kgDir, 'sync', 'chunks', 'step-m11.json'), JSON.stringify({ sync_id: 'step-m11', issue_ref: `${h.beadRef}/${h.id}/T-1.1`, issue_status: 'open', content: 'T-1.1 x', tags: ['pr-step'] }));
+    c = h.kg(['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone']);
+    assert(c.status === 4 && c.out.includes('still open') && c.out.includes(`kg pr abandon --epic ${h.beadRef}`), '--epic with open steps and no daemon: exit 4 and names the fix', c.out + c.errOut);
+    c = h.kg(['pr', 'abandon', '--epic', h.beadRef, '--packet', h.id, '--reason', 'gone']);
+    assert(c.status === 2 && c.errOut.includes('exclude each other'), '--epic and --packet exclude each other', c.errOut);
+  } finally { h.cleanup(); }
+
+  // 3. the same through a temp daemon: every open step of the Epic is dropped with no packet folder
+  const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
+  const k = await makeGoodPacket({ prefix: 'kg-steps-m3-' });
+  const d = await startTempDaemon(k.root);
+  try {
+    const sid = d.sessionId;
+    writeFileSync(todo(k), readFileSync(todo(k), 'utf-8').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
+    await syncSteps(await opened(k, sid), sid);
+    const ref = `${k.beadRef}/${k.id}/T-4.1`;
+    const deadline = Date.now() + 10_000;
+    const exported = () => readdirSync(join(k.kgDir, 'sync', 'chunks')).some(f => { try { const j = JSON.parse(readFileSync(join(k.kgDir, 'sync', 'chunks', f), 'utf-8')); return j.issue_ref === ref && j.issue_status !== 'closed'; } catch { return false; } });
+    while (!exported() && Date.now() < deadline) await new Promise(res => setTimeout(res, 250));
+    rmSync(k.dir, { recursive: true, force: true });
+    const r = spawnSync(TSX, [CLI, 'pr', 'abandon', '--epic', k.beadRef, '--reason', 'lost the folder'], { cwd: k.root, env: { ...k.env, CLAUDE_CODE_SESSION_ID: sid }, encoding: 'utf-8' });
+    const after = await d.rpc('issue_show', { issue_ref: k.beadRef }) as { steps: Array<{ status: string; dropped: boolean }> };
+    assert(r.status === 0 && after.steps.length > 0 && after.steps.every(s => s.status === 'closed' && s.dropped), '--epic drops the open steps of the Epic through the daemon, with no packet folder', (r.stdout ?? '') + (r.stderr ?? ''));
+    assert(!!(r.stdout ?? '').includes(`abandoned the steps of ${k.beadRef}`), 'and says so');
+  } finally { await d.stop(); k.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') await partC();
   if (!only || only === 'V') await partV();
+  if (!only || only === 'M') await partM();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

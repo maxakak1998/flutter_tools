@@ -54,6 +54,9 @@ try {
   mkdirSync(join(fx.kgDir, 'sync'), { recursive: true });
   writeFileSync(join(fx.kgDir, 'sync', 'x.json'), '{}');
   assert(fx.kg(['pr', 'evidence', 'run', '--', 'true']).status === 0, 'a change only under .knowledge-graph/sync/ is not dirty');
+  mkdirSync(join(fx.kgDir, 'packets', 'x'), { recursive: true });
+  writeFileSync(join(fx.kgDir, 'packets', 'x', 'TODO.md'), '# Tasks\n');
+  assert(fx.kg(['pr', 'evidence', 'run', '--', 'true']).status === 0, 'U5b: a change only under .knowledge-graph/packets/ (the mirror) is not dirty');
 
   // record ids: canonical JSON, tamper evidence
   ledger = loadLedger(dir);

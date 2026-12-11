@@ -6,7 +6,7 @@
 import { createHash } from 'crypto';
 import { spawnSync } from 'child_process';
 
-export const KG_DATA_PATHS = ['.knowledge-graph/sync', '.knowledge-graph/attachments', '.knowledge-graph/reports', '.knowledge-graph/state'];
+export const KG_DATA_PATHS = ['.knowledge-graph/sync', '.knowledge-graph/attachments', '.knowledge-graph/reports', '.knowledge-graph/packets', '.knowledge-graph/state'];
 export const KG_DATA_EXCLUDES = KG_DATA_PATHS.map(p => `:(exclude)${p}`);
 
 export function sha256Hex(data: string | Buffer): string {

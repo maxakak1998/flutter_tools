@@ -71,10 +71,10 @@ try {
   files({ user: T(1), local: T(3) });
   s = load({ sharedOnly: true });
   assert(getSetting(s, 'pr.validator.timeout_seconds') === 1500, 'sharedOnly with no shared value: the built-in default');
-  // pr.handover.dir (decision 05566306): default empty, locked (a local file cannot move the folder CI reads)
+  // pr.handover.dir (decision 05566306, U5b): default .knowledge-graph/packets, locked (a local file cannot move the folder CI reads)
   files({ shared: { pr: {} }, local: { pr: { handover: { dir: '.knowledge-graph/reports/mine' } } } });
   s = load();
-  assert(getSetting(s, 'pr.handover.dir') === '' && s.findings.some(f => f.rule === 'F2' && f.key === 'pr.handover.dir'), 'pr.handover.dir: default empty, locked (F2 for a local value)', JSON.stringify(s.findings));
+  assert(getSetting(s, 'pr.handover.dir') === '.knowledge-graph/packets' && s.findings.some(f => f.rule === 'F2' && f.key === 'pr.handover.dir'), 'pr.handover.dir: default .knowledge-graph/packets, locked (F2 for a local value)', JSON.stringify(s.findings));
   files({ shared: { pr: { handover: { dir: '.knowledge-graph/reports/pr' } } } });
   assert(getSetting(load(), 'pr.handover.dir') === '.knowledge-graph/reports/pr', 'pr.handover.dir from the shared file');
 
