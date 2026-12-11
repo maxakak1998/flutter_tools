@@ -23,6 +23,8 @@ export interface FakeOllamaControl {
   hangEmbed?: boolean;
   /** /api/embed answers 500. */
   failEmbed?: boolean;
+  /** A test's own vector for a text (e.g. a known cosine similarity); undefined falls back to fakeVector. */
+  vectorFor?: (text: string) => number[] | undefined;
 }
 
 /** `control` is read per request, so a test can flip a mode while the server runs. */
@@ -43,7 +45,7 @@ export async function startFakeOllama(control: FakeOllamaControl = {}): Promise<
       let input: unknown = '';
       try { input = JSON.parse(body).input; } catch { /* empty body */ }
       const texts = Array.isArray(input) ? input.map(String) : [String(input ?? '')];
-      res.end(JSON.stringify({ embeddings: texts.map(fakeVector) }));
+      res.end(JSON.stringify({ embeddings: texts.map(t => control.vectorFor?.(t) ?? fakeVector(t)) }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));

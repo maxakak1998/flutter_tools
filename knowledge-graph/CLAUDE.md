@@ -140,6 +140,11 @@ npx tsx scripts/links-cli-test.ts
 # 3-decimal score, ignore_paths, time budget. Scratch repositories, source via tsx, no daemon, no Ollama.
 npx tsx scripts/links-path-test.ts
 
+# consult-push EV-2..EV-4: the KG block of `kg goal pre-edit` (beads, decisions and rules, hits at the 0.55 floor, the limits), the
+# silences and the per-agent record (kg-pushed-<key>) with its cleanup, the failure lines (fake git, no daemon, failing or slow
+# search, keyword fallback). Temp daemon + scripts/fake-ollama.ts (its `vectorFor` sets known similarities); run `npm run build` first.
+npx tsx scripts/consult-push-test.ts
+
 # W2 a bead's files (issue_show.files, prime `Files of`, attachment_add refusal). Part B needs `npm run build`.
 npx tsx scripts/bead-files-test.ts
 
