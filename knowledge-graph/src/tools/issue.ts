@@ -471,7 +471,7 @@ export async function handleIssueShow(
   args: { issue_ref: string },
 ): Promise<{
   issue: ReturnType<typeof toIssueSummary> & { content: string; source: string };
-  linked: Array<{ id: string; category: string; summary: string }>;
+  linked: Array<{ id: string; category: string; summary: string; created_at: string }>;
   attachments: Array<{ sha256: string; caption: string; rel_path: string; filename?: string }>;
   steps: Array<{ issue_ref: string; title: string; status: string; blocked_by: string[]; dropped: boolean }>;
 }> {
@@ -481,7 +481,7 @@ export async function handleIssueShow(
   const neighbors = await storage.getRelatedChunks(issue.id, 1);
   const linked = neighbors
     .filter(n => n.id !== issue.id)
-    .map(n => ({ id: n.id, category: n.category, summary: n.summary }));
+    .map(n => ({ id: n.id, category: n.category, summary: n.summary, created_at: n.created_at }));
 
   // Parse evidence-image linkage from the issue chunk's attachment_refs, joining
   // the bytes-index row for the real (ext-bearing) filename + rel_path. Bytes are

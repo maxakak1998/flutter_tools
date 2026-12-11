@@ -38,6 +38,7 @@ import { runLinksCli } from './links/cli.js';
 import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
+import { buildPush } from './consult-push.js';
 import { primeBlock } from './pr/status.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
 import { noPacketNudge } from './pr/gate.js';
@@ -2403,6 +2404,9 @@ async function runGoal(): Promise<void> {
           // D5: no packet on this branch (or on the target branch): point at kg-work before the first code edit
           const nudge = noPacketNudge(project, filePath);
           if (nudge) text = [text, nudge].filter(Boolean).join('\n\n');
+          // consult-push R-2: the file's beads, their decisions and rules, the strong hits (after the lines above)
+          const push = await buildPush({ project, filePath, sessionId });
+          if (push.block) text = [text, push.block].filter(Boolean).join('\n\n');
         }
         if (text) emitHookContext('PreToolUse', text);
       }
