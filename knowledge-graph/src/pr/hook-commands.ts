@@ -1,6 +1,6 @@
 /**
  * Which Bash commands the PR gate hook judges (spec 9.4): the commands that open a change, mark one
- * ready, or push. These are the PR flow's trigger words (spec 1B); the neutral splitting is gate-hook.ts
+ * ready, push or commit. These are the PR flow's trigger words (spec 1B); the neutral splitting is gate-hook.ts
  * and the rules are gate.ts. Pure: no git, no files.
  */
 import { splitSegments, type Segment } from './gate-hook.js';
@@ -15,8 +15,19 @@ export function isDraftTitle(title: string | null | undefined): boolean {
 
 export interface Refspec { src: string; dst: string; del: boolean }
 
+/** What a `git commit` would record (U5c): the flags that change which paths it takes. */
+export interface CommitInfo {
+  all: boolean; amend: boolean; include: boolean; paths: string[];
+  /** An earlier command of the same line (git add, rm, mv, apply, stash, checkout) changes what the commit records. */
+  after: boolean;
+  /** With `after`: the pathspecs of the earlier `git add`s, null when anything else (or a whole-tree add) came before. */
+  addSpecs: string[] | null;
+}
+
 export interface HookAction {
-  kind: 'open' | 'ready' | 'push';
+  kind: 'open' | 'ready' | 'push' | 'commit';
+  /** Only for kind 'commit'. */
+  commit: CommitInfo | null;
   /** e.g. `glab mr create`, `gh pr ready`, `git push`, `gh api`. */
   tool: string;
   draft: boolean;
@@ -93,8 +104,41 @@ function fieldsOf(words: string[]): Record<string, string> {
 }
 
 const base = (o: Partial<HookAction> & Pick<HookAction, 'kind' | 'tool' | 'index'>): HookAction => ({
-  draft: false, branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', ...o,
+  draft: false, branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o,
 });
+
+/** `git commit` flags that take a value (a bundle letter takes the rest of the word, else the next word). */
+const COMMIT_VALUE_SHORT = 'mFCctSu';
+const COMMIT_VALUE_LONG = ['--message', '--file', '--reuse-message', '--reedit-message', '--author', '--date', '--template', '--cleanup', '--fixup', '--squash', '--trailer'];
+
+/** The flags and pathspecs of `git commit <args>`: -a/--all, --amend, -i/--include, and the named paths. */
+function parseCommit(args: string[]): CommitInfo {
+  const c: CommitInfo = { all: false, amend: false, include: false, paths: [], after: false, addSpecs: null };
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i];
+    if (w === '--') { c.paths.push(...args.slice(i + 1)); break; }
+    if (w.startsWith('--')) {
+      if (w === '--all') c.all = true;
+      else if (w === '--amend') c.amend = true;
+      else if (w === '--include') c.include = true;
+      else if (w === '--pathspec-from-file') { c.all = true; i++; } // the paths are in a file: judged like -a
+      else if (w.startsWith('--pathspec-from-file=')) c.all = true;
+      else if (COMMIT_VALUE_LONG.includes(w)) i++; // `--long value`; `--long=value` is one word
+      continue;
+    }
+    if (w.startsWith('-') && w.length > 1) {
+      for (let k = 1; k < w.length; k++) {
+        const ch = w[k];
+        if (ch === 'a') c.all = true;
+        else if (ch === 'i') c.include = true;
+        else if (COMMIT_VALUE_SHORT.includes(ch)) { if (k === w.length - 1 && 'mFCct'.includes(ch)) i++; break; }
+      }
+      continue;
+    }
+    c.paths.push(w);
+  }
+  return c;
+}
 
 const GLAB_VALUE_FLAGS = ['-t', '--title', '-d', '--description', '-l', '--label', '-a', '--assignee', '-R', '--repo', '-b', '--target-branch', '-s', '--source-branch', '-m', '--milestone', '--reviewer', '--unlabel', '--unassign'];
 const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
@@ -151,9 +195,14 @@ function classify(words: string[], env: Record<string, string>, index: number, d
     let k = 1;
     let gitDir = dir;
     while (k < words.length && words[k].startsWith('-')) {
-      if (words[k] === '-C') { gitDir = words[k + 1] ?? null; k += 2; continue; }
+      if (words[k] === '-C') { const y = words[k + 1] ?? null; gitDir = y !== null && dir !== null && !y.startsWith('/') ? `${dir.replace(/\/+$/, '')}/${y}` : y; k += 2; continue; } // `cd x && git -C y` is x/y
       if (words[k] === '-c') { k += 2; continue; }
       k++;
+    }
+    if (words[k] === 'commit') {
+      const cargs = words.slice(k + 1);
+      if (cargs.includes('--dry-run')) return null; // records nothing
+      return base({ kind: 'commit', tool: 'git commit', index, dir: gitDir, commit: parseCommit(cargs) });
     }
     if (words[k] !== 'push') return null;
     const args = words.slice(k + 1);
@@ -199,6 +248,7 @@ export function analyzeCommand(cmd: string, depth = 0): Analysis {
   let skipReason = null as string | null;
   let dir = null as string | null;
   const exported: Record<string, string> = {};
+  const mut = { seen: false, specs: [] as string[], whole: false };
   splitSegments(cmd).forEach((seg: Segment, index) => {
     const env = { ...exported, ...seg.env };
     let words = seg.words;
@@ -229,6 +279,19 @@ export function analyzeCommand(cmd: string, depth = 0): Analysis {
       }
     }
     const a = classify(words, env, index, dir);
+    if (a?.commit) { a.commit.after = mut.seen; a.commit.addSpecs = mut.seen && !mut.whole ? mut.specs : null; }
+    if (!a && words[0] === 'git') {
+      let k = 1;
+      while (k < words.length && words[k].startsWith('-')) k += words[k] === '-C' || words[k] === '-c' ? 2 : 1;
+      const sub = words[k];
+      if (['add', 'rm', 'mv', 'apply', 'stash', 'checkout'].includes(sub)) {
+        mut.seen = true;
+        const rest = words.slice(k + 1);
+        const specs = sub === 'add' ? positionals(rest, 0, []) : [];
+        if (sub !== 'add' || specs.length === 0 || has(rest, ['-A', '--all', '-u', '--update', '-a']) || specs.some(x => x === '.' || x === ':/')) mut.whole = true;
+        else mut.specs.push(...specs);
+      }
+    }
     if (a) { a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' ')); actions.push(a); }
   });
   return { actions, skipReason };

@@ -3,14 +3,14 @@
  * --complete in the packet's mode, V1-V3 when the team
  * requires Validation (task B5), and the hook's decision (task B7). No model, no host, no daemon.
  */
-import { existsSync, readFileSync } from 'fs';
-import { join, relative, resolve, isAbsolute } from 'path';
+import { existsSync, readFileSync, realpathSync } from 'fs';
+import { join, relative, resolve, isAbsolute, dirname } from 'path';
 import { diffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
-import { formatViolation, runLint, fullTemplateCheck, type Violation } from './lint.js';
+import { formatViolation, runLint, fullTemplateCheck, checkStructure, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
 import { openPacket, OpenError, currentBranch, findPacket, findTrackedPacket, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
-import { getSetting, loadSettings, SettingsError } from './settings.js';
-import { discoverProject } from '../project.js';
-import { analyzeCommand, type HookAction } from './hook-commands.js';
+import { getSetting, loadSettings, SettingsError, type LoadedSettings } from './settings.js';
+import { discoverProject, type ProjectInfo } from '../project.js';
+import { analyzeCommand, type CommitInfo, type HookAction } from './hook-commands.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
@@ -193,60 +193,142 @@ function recorded(ref: string, url: string): boolean {
   return ref.replace(/\/+$/, '') === url.replace(/\/+$/, '');
 }
 
-/** Commits of `range` (no merges) that touch a path outside the KG data paths: one git call for the whole range. */
-function codeCommitCount(root: string, range: string): number | null {
-  const prefix = git(root, ['rev-parse', '--show-prefix']);
-  if (prefix.status !== 0) return null;
-  const pre = prefix.stdout.trim();
-  const log = git(root, ['log', '--no-merges', '--name-only', '-z', '--format=%x01%H', range]);
-  if (log.status !== 0) return null;
-  let n = 0;
-  for (const chunk of log.stdout.split('\x01').slice(1)) {
-    const paths = chunk.split('\0').slice(1).map(x => x.replace(/^\n+/, '')).filter(Boolean);
-    const kgOnly = paths.length > 0 && paths.every(x => KG_DATA_PATHS.some(d => x.startsWith(`${pre}${d}/`)));
-    if (!kgOnly) n++;
-  }
-  return n;
-}
-
-/** What a push sends, per branch: refspecs of the command, else its own branch (glab --push) or the current one. Deletions and tags are left out. */
-function pushTargets(a: HookAction, current: string | null): { branch: string; src: string }[] {
-  if (a.refspecs.length === 0) {
-    const b = a.branch ?? current;
-    return b ? [{ branch: b, src: b }] : [];
-  }
-  return a.refspecs.filter(r => !r.del).map(r => {
-    const src = r.src === 'HEAD' || r.src === '' ? current ?? '' : r.src;
-    const dst = r.dst === 'HEAD' ? current ?? '' : r.dst;
-    return { branch: dst, src };
-  }).filter(t => t.branch && t.src);
-}
-
-/**
- * S6 (U5a, W5.1): a pushed branch with no packet, carrying commits that are not on <remote>/<target> and touch a path
- * outside the KG data paths [H2]. Returns a block line, an open line, or null. Never throws: an error opens.
- */
-function s6Check(root: string, remote: string, target: string, t: { branch: string; src: string }, hasTracked: () => boolean): { block?: string; open?: string } | null {
-  try {
-    if (t.branch.startsWith('refs/tags/') || t.src.startsWith('refs/tags/')) return null;
-    const isBranch = git(root, ['rev-parse', '--verify', '-q', `refs/heads/${t.src.replace(/^refs\/heads\//, '')}`]).status === 0;
-    const isTag = git(root, ['rev-parse', '--verify', '-q', `refs/tags/${t.src}`]).status === 0;
-    if (isTag && !isBranch) return null; // a bare tag name
-    const base = `refs/remotes/${remote}/${target}`;
-    if (git(root, ['rev-parse', '--verify', '-q', base]).status !== 0) return { open: `${NOT_GATED}S6: ${remote}/${target} is not fetched here` };
-    if (git(root, ['rev-parse', '--verify', '-q', `${t.src}^{commit}`]).status !== 0) return { open: `${NOT_GATED}S6: cannot read ${t.src}` };
-    const n = codeCommitCount(root, `${base}..${t.src}`);
-    if (n === null) return { open: `${NOT_GATED}S6: cannot list the commits of ${t.src}` };
-    if (n === 0 || hasTracked()) return null;
-    return { block: `S6 push: ${t.branch} has no packet and sends ${n} commit(s) not on ${remote}/${target} | fix: open its packet (kg pr new <slug> --bead <ref>)` };
-  } catch (e) { return { open: `${NOT_GATED}S6: ${(e as Error).message.split('\n')[0]}` }; }
-}
-
 /** The branches an action is about, with the commit each push sends. */
 function targetsOf(a: HookAction, current: string | null): { branch: string; src: string }[] {
   if (a.kind !== 'push') return [{ branch: a.branch ?? current ?? '', src: 'HEAD' }];
   if (a.refspecs.length === 0) return current ? [{ branch: current, src: 'HEAD' }] : [];
   return a.refspecs.map(r => ({ branch: r.dst === 'HEAD' ? current ?? '' : r.dst, src: r.src || 'HEAD' }));
+}
+
+/**
+ * The paths a `git commit` would record, relative to the repository top: the staged paths; with -a also the tracked
+ * modified ones; with pathspecs only those (unless -i); with --amend also the paths of HEAD. After a `git add`, `rm`,
+ * `mv`, `apply`, `stash` or `checkout` earlier on the same line (H2) the index is not final yet: the work tree against
+ * HEAD plus the untracked files that are not ignored, limited to the add's own pathspecs when it named some.
+ * null = git failed.
+ */
+function commitPaths(cwd: string, c: CommitInfo): string[] | null {
+  const out = new Set<string>();
+  const run = (args: string[]): boolean => {
+    const r = git(cwd, args);
+    if (r.status !== 0) return false;
+    for (const p of r.stdout.split('\0')) if (p) out.add(p);
+    return true;
+  };
+  const diff = (...a: string[]) => ['diff', '--no-renames', '--name-only', '-z', ...a];
+  const untracked = (specs: string[]) => ['ls-files', '--others', '--exclude-standard', '--full-name', '-z', ...(specs.length ? ['--', ...specs] : [])];
+  if (c.after) {
+    const specs = c.paths.length ? c.paths : c.addSpecs ?? [];
+    const sp = specs.length ? ['--', ...specs] : [];
+    if (!run(diff('--cached')) || !run(diff('HEAD', ...sp)) || !run(untracked(specs))) return null;
+  } else if (c.paths.length && !c.include && !c.all) {
+    if (!run(diff('HEAD', '--', ...c.paths))) return null; // the named paths only (git's default with pathspecs)
+  } else {
+    if (!run(diff('--cached'))) return null;
+    if (c.all && !run(diff())) return null;
+    if (c.include && !run(diff('HEAD', '--', ...c.paths))) return null;
+  }
+  if (c.amend && !run(['diff-tree', '--no-commit-id', '--no-renames', '--root', '--name-only', '-r', '-z', 'HEAD'])) return null;
+  return [...out];
+}
+
+interface CommitCtx {
+  project: ProjectInfo; root: string; where: string; settings: LoadedSettings; act: HookAction; current: string | null;
+  input: HookInput; deps: { userFile?: string; env?: NodeJS.ProcessEnv }; missing: boolean;
+}
+
+const COMMIT_READ_MS = 2000;
+
+/** Absolute path of `git rev-parse <arg>` run in `cwd`, or null. */
+function gitPath(cwd: string, arg: string): string | null {
+  const r = git(cwd, ['rev-parse', arg]);
+  if (r.status !== 0 || !r.stdout.trim()) return null;
+  try { return realpathSync(resolve(cwd, r.stdout.trim())); } catch { return null; }
+}
+
+/** For a linked worktree: the matching project folder inside the main worktree, else null. */
+function mainWorktreeRoot(root: string): string | null {
+  const gd = gitPath(root, '--git-dir');
+  const common = gitPath(root, '--git-common-dir');
+  const top = gitPath(root, '--show-toplevel');
+  if (!gd || !common || !top || gd === common) return null;
+  const mainTop = dirname(common);
+  const rel = relative(top, realpathSync(root));
+  const cand = join(mainTop, rel);
+  return existsSync(join(cand, '.knowledge-graph', 'config.json')) ? cand : null;
+}
+
+/**
+ * U5c (owner ruling 2026-12-11): a commit that records code needs a packet on its branch whose Epic, output contract and
+ * task file are filled (no K2, P1, P2 or P3). A commit of KG data only passes on any branch (and before the "flow missing"
+ * block). Fails open on a git error, another repository, a linked worktree without the packet, or an unreadable packet.
+ */
+async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
+  const info = c.act.commit as CommitInfo;
+  const open = (why: string): Outcome[] => [{ kind: 'open', line: `${NOT_GATED}commit: ${why}` }];
+  // M1: a nested repository (submodule, worktree, a clone inside the project) is not this project's
+  const here = gitPath(c.where, '--show-toplevel');
+  const mine = gitPath(c.root, '--show-toplevel');
+  if (!here || !mine) return open('git could not find the repository');
+  if (here !== mine) return open(`${c.where} is a different repository`);
+  const paths = commitPaths(c.where, info);
+  if (paths === null) return open('git could not list the paths of this commit');
+  const prefix = git(c.root, ['rev-parse', '--show-prefix']);
+  if (prefix.status !== 0) return open('git could not read the project folder');
+  const pre = prefix.stdout.trim();
+  if (paths.every(p => KG_DATA_PATHS.some(d => p.startsWith(`${pre}${d}/`)))) return []; // nothing, or KG data only
+  if (c.missing) return [{ kind: 'block', lines: ['PR flow missing: run kg init'] }];
+  const block = (...lines: string[]): Outcome[] => [{ kind: 'block', lines }];
+  if (!c.current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');
+  const noPacket = `commit: ${c.current} has no packet | fix: open one (kg pr new <slug> --bead <ref>) before committing code`;
+  const tryOpen = async (root: string): Promise<Opened> => {
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('reading the packet took too long')), COMMIT_READ_MS); });
+    try {
+      return await Promise.race([openPacket({ root, branch: c.current as string, sessionId: c.input.sessionId, userFile: c.deps.userFile, env: c.deps.env, parse: true, restore: true, check: fullTemplateCheck }), slow]);
+    } finally { if (timer) clearTimeout(timer); }
+  };
+  let o: Opened;
+  try {
+    try { o = await tryOpen(c.root); }
+    catch (e) {
+      const main = e instanceof OpenError && e.lookup === 'none' ? mainWorktreeRoot(c.root) : null; // M2
+      if (!main) throw e;
+      try { o = await tryOpen(main); }
+      catch (e2) { if (e2 instanceof OpenError && e2.lookup === 'none') return open(`${c.current} has no packet in this linked worktree or in the main one`); throw e2; }
+    }
+  } catch (e) {
+    if (!(e instanceof OpenError)) return open((e as Error).message.split('\n')[0]);
+    if (e.lookup === 'none') {
+      if (findTrackedPacket(c.root, c.settings, c.current)) return open(`the tracked packet of ${c.current} could not be restored`);
+      if (git(c.root, ['rev-parse', '--git-dir']).stdout.trim() !== git(c.root, ['rev-parse', '--git-common-dir']).stdout.trim()) return open(`${c.current} has no packet in this linked worktree`);
+      return block(noPacket);
+    }
+    if (e.message === 'K2') return block(`commit: fill the Epic, output contract and task file first (K2) | fix: kg pr lint`, ...e.lines);
+    if (e.lookup === 'unreadable') return open(e.lines[0] ?? e.message); // M3: one broken folder must not stop every commit
+    if (e.lookup) return block(...e.lines); // ambiguous
+    return open(e.lines[0] ?? e.message);
+  }
+  const model = o.model;
+  if (!model) return open('the packet could not be read');
+  const slots = [o.set.set.bead, fileDeclaring(o.set, 'requirements'), fileDeclaring(o.set, 'tasks')]
+    .filter((n, i, all): n is string => !!n && o.modeFiles.includes(n) && all.indexOf(n) === i);
+  const v: Violation[] = [];
+  const out: Outcome[] = [];
+  for (const name of slots) {
+    const pf = model.files[name];
+    if (!pf) {
+      if (name === o.set.set.bead) out.push({ kind: 'open', line: `${NOT_GATED}commit: the bead ${o.packet.bead.ref || '(none)'} cannot be read, so its Epic is not judged` });
+      else v.push({ rule: 'P1', file: `${name}.md`, reason: 'missing or empty' });
+      continue;
+    }
+    v.push(...checkStructure(pf, o.set.roles[name]), ...checkPlaceholders(pf, placeholderSource(o.set, name)));
+  }
+  if (v.length) {
+    const ids = [...new Set(v.map(x => x.rule))].sort().join(', ');
+    out.push({ kind: 'block', lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg pr lint`, ...v.slice(0, 5).map(formatViolation)] });
+  }
+  return out;
 }
 
 /**
@@ -277,7 +359,14 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     const at = new Date().toISOString();
     for (const act of a.actions) for (const t of targetsOf(act, current)) {
       try {
-        const { dir, packet } = findPacket(project.kgDir, root, { branch: t.branch });
+        let found: { dir: string; packet: PacketJson };
+        try { found = findPacket(project.kgDir, root, { branch: t.branch }); }
+        catch (e) { // a packet that exists only as a tracked mirror is restored first, so the bypass is recorded in it
+          if (!(e instanceof PacketLookupError && e.kind === 'none')) throw e;
+          const o = await openPacket({ root, branch: t.branch, restore: true, userFile: deps.userFile, env: deps.env, check: fullTemplateCheck });
+          found = { dir: o.dir, packet: o.packet };
+        }
+        const { dir, packet } = found;
         let hash = '';
         try { hash = diffHash(root, remote, packet.target).hash; } catch { /* recorded without a hash */ }
         packet.gate_bypass.push({ at, kind: 'hook', reason: a.skipReason, command: act.text, diff_hash: hash });
@@ -296,24 +385,14 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     if (rel.startsWith('..') || isAbsolute(rel)) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository` }); continue; }
     if (act.repo && repoPath(act.repo) !== repoPath(remoteUrl)) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.repo} is not this repository's ${remote}` }); continue; }
 
+    if (act.kind === 'commit') { // before the missing block: KG-data-only commits pass there too (M4)
+      if (required) outcomes.push(...await commitCheck({ project, root, where, settings, act, current, input, deps, missing }));
+      continue;
+    }
     if (missing) {
       if (act.kind === 'open' && act.draft) continue; // a draft opens ungated, as when adopted
       if (!outcomes.some(o => o.kind === 'block')) outcomes.push({ kind: 'block', lines: ['PR flow missing: run kg init'] });
       continue;
-    }
-    if (act.pushes && required) {
-      if (act.unjudged && /--(all|mirror)\b/.test(act.unjudged)) {
-        outcomes.push({ kind: 'block', lines: [`S6 push: ${act.unjudged.replace(' is not judged', '')} cannot be judged | fix: push the branch by name (git push ${remote} <branch>)`] });
-      } else if (!act.unjudged) {
-        for (const t of pushTargets(act, current)) {
-          const has = (br: string): boolean => { try { findPacket(project.kgDir, root, { branch: br }); return true; } catch (e) { return !(e instanceof PacketLookupError && e.kind === 'none'); } };
-          const srcBranch = t.src.replace(/^refs\/heads\//, '');
-          if (has(t.branch) || has(srcBranch)) continue; // a packet (or a lookup problem the S3 path reports)
-          const r = s6Check(root, remote, String(getSetting(settings, 'pr.target_branch')), t, () => findTrackedPacket(root, settings, t.branch) !== null || findTrackedPacket(root, settings, srcBranch) !== null);
-          if (r?.block) outcomes.push({ kind: 'block', lines: [r.block] });
-          else if (r?.open) outcomes.push({ kind: 'open', line: r.open });
-        }
-      }
     }
     if (act.kind === 'push') {
       if (act.unjudged) { outcomes.push({ kind: 'open', line: `kg-pr-gate: ${act.unjudged}` }); continue; }

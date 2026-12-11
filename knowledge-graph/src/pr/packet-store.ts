@@ -3,7 +3,7 @@
  * file per mode file (the bead's excepted). Lookup by id or by branch; creation; and
  * openPacket, which every packet-reading command uses (C4 adds the parsed model, C5 K2).
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { join, resolve, sep } from 'path';
 import { git, diffHash } from './diff-hash.js';
 import { renderSkeleton } from './render.js';
@@ -174,20 +174,28 @@ export function restoreFromMirror(projectDir: string, kgDir: string, settings: L
   const dest = join(packetsDir(kgDir), hit.packet.id);
   if (existsSync(join(dest, PACKET_FILE))) return null;
   const regular = (p: string): boolean => { try { return lstatSync(p).isFile(); } catch { return false; } };
-  mkdirSync(dest, { recursive: true });
-  for (const n of files) {
-    if (regular(join(src, n))) writeFileSync(join(dest, n), readFileSync(join(src, n)));
-  }
-  const runs = join(src, CI_DIR, 'runs');
-  if (existsSync(runs) && lstatSync(runs).isDirectory()) {
-    for (const n of readdirSync(runs)) {
-      if (!n.endsWith('.json') || !regular(join(runs, n))) continue;
-      mkdirSync(join(dest, 'runs'), { recursive: true });
-      writeFileSync(join(dest, 'runs', n), readFileSync(join(runs, n)));
-    }
-  }
   if (!regular(join(projectDir, hit.file))) return null;
-  writeFileSync(join(dest, PACKET_FILE), readFileSync(join(projectDir, hit.file)));
+  // M3 (U5c): built beside the packets and moved in at the end, so a failure never leaves a folder without packet.json
+  const stage = join(kgDir, 'state', `pr-restore-${process.pid}-${hit.packet.id}`);
+  try {
+    rmSync(stage, { recursive: true, force: true });
+    mkdirSync(stage, { recursive: true });
+    for (const n of files) {
+      if (regular(join(src, n))) writeFileSync(join(stage, n), readFileSync(join(src, n)));
+    }
+    const runs = join(src, CI_DIR, 'runs');
+    if (existsSync(runs) && lstatSync(runs).isDirectory()) {
+      for (const n of readdirSync(runs)) {
+        if (!n.endsWith('.json') || !regular(join(runs, n))) continue;
+        mkdirSync(join(stage, 'runs'), { recursive: true });
+        writeFileSync(join(stage, 'runs', n), readFileSync(join(runs, n)));
+      }
+    }
+    writeFileSync(join(stage, PACKET_FILE), readFileSync(join(projectDir, hit.file)));
+    mkdirSync(packetsDir(kgDir), { recursive: true });
+    rmSync(dest, { recursive: true, force: true }); // a folder without packet.json is no packet
+    renameSync(stage, dest);
+  } catch { rmSync(stage, { recursive: true, force: true }); return null; }
   return `info: restored ${join('state', 'pr', hit.packet.id)}/ from the tracked mirror ${folderRel.replace(/\/[^/]+$/, '')}/`;
 }
 

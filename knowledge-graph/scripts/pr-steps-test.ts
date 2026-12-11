@@ -133,6 +133,10 @@ async function partC(): Promise<void> {
     c = g.kg(['pr', 'tick', 'T-3.2']);
     const snap = ticks(g)['T-3.2'];
     assert(c.status === 0 && c.out.includes('ticked T-3.2') && lineOf(g, 'T-3.2').startsWith('- [x]'), 'tick sets the checkbox', c.out + c.errOut);
+    const nextLine = c.out.split('\n').find(l => l.startsWith('next: ')) ?? '';
+    assert(/^next: git add -A && git commit -m 'T-3\.2 [^']+' -m 'Refs: upcozm-[a-z0-9]+'$/.test(nextLine), 'U5c: a tick prints one suggested commit line with the Epic ref', c.out);
+    assert(!g.kg(['pr', 'tick', 'T-3.2', '--undo']).out.includes('next:'), 'U5c: --undo prints no commit line');
+    g.kg(['pr', 'tick', 'T-3.2']);
     assert(!!snap && /^[0-9a-f]{64}$/.test(snap.served['R-5'] ?? '') && snap.diff_hash.length > 0 && !!snap.at, 'a tick writes the snapshot (at, diff hash, sha256 of each served item)', JSON.stringify(snap));
     g.kg(['pr', 'tick', 'T-3.2', '--undo']);
     assert(!ticks(g)['T-3.2'], '--undo removes the snapshot');

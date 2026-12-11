@@ -115,6 +115,9 @@ async function takeLock(dir: string, token: string, info: string[]): Promise<boo
   }
 }
 
+/** One shell word: single quotes, a quote inside written as '\''. */
+const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+
 /**
  * `kg pr tick T-x [--undo]`: flip one task's checkbox under a per-packet lock, record the tick snapshot, then
  * project the steps. A tick is refused (exit 1, the lint lines) when W4 or W5 would fire for that task.
@@ -147,7 +150,9 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     writePacket(o.dir, o.packet);
     const s = await syncSteps(await open(), a.sessionId);
     info.push(...s.lines, ...s.info);
-    return { exitCode: 0, info, lines: [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`] };
+    const lines0 = [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`];
+    if (!a.undo) lines0.push(`next: git add -A && git commit -m ${shQuote(`${a.tid} ${task.text}`.replace(/\s+/g, ' ').trim().slice(0, 100))} -m ${shQuote(`Refs: ${o.packet.bead.ref}`)}`);
+    return { exitCode: 0, info, lines: lines0 };
   } finally {
     // only our own lock: a stale one broken meanwhile belongs to somebody else now
     try { if (readFileSync(join(first.dir, LOCK, 'owner'), 'utf-8') === token) rmSync(join(first.dir, LOCK), { recursive: true, force: true }); } catch { /* already gone */ }
