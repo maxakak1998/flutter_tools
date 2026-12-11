@@ -428,6 +428,15 @@ async function partD(): Promise<void> {
     stage(n, '.knowledge-graph/sync/chunks/y.json', '{}\n');
     r = await decide(n, 'git commit -m sync');
     assert(r.code === 0 && r.lines.length === 0, 'U5c: a KG-data-only commit passes on the target branch', r.lines.join('\n'));
+    // U6 MED 7: what kg init installs counts as KG data, so a branch with no packet can still commit it
+    gitc(n.root, 'reset', '-q');
+    for (const f of ['.claude/rules/knowledge-graph.md', '.claude/skills/kg-work/SKILL.md', '.claude/hooks/kg-other.sh', '.knowledge-graph/notes.txt']) stage(n, f, 'x\n');
+    r = await decide(n, 'git commit -m init');
+    assert(r.code === 0 && r.lines.length === 0, 'U6: the files kg init installs (artifact targets, kg-* hooks, .knowledge-graph/) commit with no packet', r.lines.join('\n'));
+    stage(n, '.claude/skills/own-skill/SKILL.md', 'x\n');
+    r = await decide(n, 'git commit -m own');
+    assert(r.code === 2 && r.lines[0].startsWith('commit: main has no packet'), 'U6: a project skill that is not a KG artifact is still code', r.lines.join('\n'));
+    gitc(n.root, 'reset', '-q');
     stage(n, 'lib/direct.dart');
     r = await decide(n, 'git commit -m direct');
     assert(r.code === 2 && r.lines[0].startsWith('commit: main has no packet'), 'U5c: a code commit on the target branch is blocked', r.lines.join('\n'));

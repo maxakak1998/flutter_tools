@@ -22,7 +22,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 const HEADING = '## PR packet (needed before a ready MR/PR)';
 const RULE = 'Rule: full: EPIC (the KG bead), OUTPUT, TODO, EVIDENCE.';
-const NEXT = 'Next: kg pr gate (lists each problem with its fix). Skill: kg-pr-flow.';
+const NEXT = 'Next: kg pr gate (lists each problem with its fix). Skill: kg-work.';
 const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledge.json');
 const block = (g: GoodPacket) => primeBlock(g.root, { userFile: userFileOf(g), env: {} });
 const dropPrSection = (g: GoodPacket) => {
@@ -50,7 +50,7 @@ console.error('\n📋 Part A: primeBlock (task C3)');
     assert(b.lines.some(l => /^ {2}3 TODO +missing$/.test(l)), 'a missing file: missing', all());
     gitc(g.root, 'checkout', '-q', '-b', 'feat/none');
     b = await block(g);
-    assert(JSON.stringify(b.lines) === JSON.stringify([HEADING, RULE, 'Branch feat/none has no packet. Start with the kg-pr-flow skill.']) && b.beadRef === null, 'a branch without a packet', all());
+    assert(JSON.stringify(b.lines) === JSON.stringify([HEADING, RULE, 'Branch feat/none has no packet. Start with the kg-work skill.']) && b.beadRef === null, 'a branch without a packet', all());
     gitc(g.root, 'checkout', '-q', 'main');
     b = await block(g);
     assert(JSON.stringify(b.lines) === JSON.stringify([HEADING, RULE]), 'the default branch: the rule only', all());
@@ -110,7 +110,7 @@ console.error('\n📋 Part D: the three prime states with the flow required (U5a
     assert(b.lines[0] === HEADING, 'H1: kg-work not recorded: the old heading', b.lines.join('\n'));
     gitc(g.root, 'checkout', '-q', '-b', 'feat/none');
     b = await block(g);
-    assert(b.lines.includes('Branch feat/none has no packet. Start with the kg-pr-flow skill.') && !b.lines.includes(NOPACKET), 'H1: kg-work not recorded: the old no-packet line', b.lines.join('\n'));
+    assert(b.lines.includes('Branch feat/none has no packet. Start with the kg-work skill.') && !b.lines.includes(NOPACKET), 'H1: kg-work not recorded: the old no-packet line', b.lines.join('\n'));
     dropPrSection(g);
     b = await block(g);
     assert(b.lines.length === 0, 'H1: not adopted, flow not required: silent', b.lines.join('\n'));

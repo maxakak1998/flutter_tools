@@ -5,6 +5,7 @@
  */
 import { existsSync, readFileSync, realpathSync } from 'fs';
 import { join, relative, resolve, isAbsolute, dirname } from 'path';
+import { artifactsDir, readArtifactList } from '../artifacts.js';
 import { diffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { formatViolation, runLint, fullTemplateCheck, checkStructure, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
 import { openPacket, OpenError, currentBranch, findPacket, findTrackedPacket, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
@@ -258,6 +259,31 @@ function mainWorktreeRoot(root: string): string | null {
   return existsSync(join(cand, '.knowledge-graph', 'config.json')) ? cand : null;
 }
 
+/** Targets kg init writes (the artifact list): exact files, and the prefix of the hooks folder entry. */
+function artifactTargets(): { files: Set<string>; prefixes: string[] } {
+  const files = new Set<string>();
+  const prefixes: string[] = [];
+  try {
+    for (const e of readArtifactList(artifactsDir())) {
+      if (e.target.endsWith('/')) prefixes.push(`${e.target}kg-`); else files.add(e.target);
+    }
+  } catch { /* an unreadable list adds nothing: the data paths below still count */ }
+  return { files, prefixes };
+}
+
+/**
+ * U6 (review MED 7): what a commit may record on any branch. KG data folders, everything under .knowledge-graph/,
+ * the files kg init installs (the artifact targets, the kg-* hooks), the shared settings and .gitignore (kg init edits
+ * them). `rel` is relative to the project folder; null means the path is outside it.
+ */
+function kgOwnedPath(rel: string | null): boolean {
+  if (rel === null) return false;
+  if (KG_DATA_PATHS.some(d => rel.startsWith(`${d}/`)) || rel.startsWith('.knowledge-graph/')) return true;
+  if (rel === '.claude/settings.json' || rel === '.gitignore') return true;
+  const t = artifactTargets();
+  return t.files.has(rel) || t.prefixes.some(x => rel.startsWith(x));
+}
+
 /**
  * U5c (owner ruling 2026-12-11): a commit that records code needs a packet on its branch whose Epic, output contract and
  * task file are filled (no K2, P1, P2 or P3). A commit of KG data only passes on any branch (and before the "flow missing"
@@ -276,7 +302,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   const prefix = git(c.root, ['rev-parse', '--show-prefix']);
   if (prefix.status !== 0) return open('git could not read the project folder');
   const pre = prefix.stdout.trim();
-  if (paths.every(p => KG_DATA_PATHS.some(d => p.startsWith(`${pre}${d}/`)))) return []; // nothing, or KG data only
+  if (paths.every(p => kgOwnedPath(p.startsWith(pre) ? p.slice(pre.length) : null))) return []; // nothing, or KG data only
   if (c.missing) return [{ kind: 'block', lines: ['PR flow missing: run kg init'] }];
   const block = (...lines: string[]): Outcome[] => [{ kind: 'block', lines }];
   if (!c.current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');

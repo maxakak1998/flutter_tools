@@ -5,7 +5,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { join, relative } from 'path';
 import { healthyDaemonUrl } from './bead.js';
 import { fileDeclaring, lightRolesFor } from './templates.js';
 import { writePacket, listPackets, findTrackedBy, type Opened } from './packet-store.js';
@@ -151,7 +151,10 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     const s = await syncSteps(await open(), a.sessionId);
     info.push(...s.lines, ...s.info);
     const lines0 = [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`];
-    if (!a.undo) lines0.push(`next: git add -A && git commit -m ${shQuote(`${a.tid} ${task.text}`.replace(/\s+/g, ' ').trim().slice(0, 100))} -m ${shQuote(`Refs: ${o.packet.bead.ref}`)}`);
+    if (!a.undo) { // the tick commit records the packet mirror only: the code was committed before the proof (U6)
+      const mirror = relative(o.project.projectDir, handoverFolder(o).dir) || '.';
+      lines0.push(`next: git add ${shQuote(mirror)} && git commit -m ${shQuote(`${a.tid} done: ${task.text}`.replace(/\s+/g, ' ').trim().slice(0, 100))} -m ${shQuote(`Refs: ${o.packet.bead.ref}`)}`);
+    }
     return { exitCode: 0, info, lines: lines0 };
   } finally {
     // only our own lock: a stale one broken meanwhile belongs to somebody else now

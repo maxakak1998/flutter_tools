@@ -30,8 +30,10 @@ export const LOCAL_SETTINGS_REL = '.claude/settings.local.json';
 /** installed.json key of the KG part of the shared registrations. */
 export const REGISTRATIONS_TARGET = '.claude/settings.json#hooks';
 export const LEGACY_SKILLS_REL = '.claude/skills/knowledge-graph';
-/** Installed by `kg pr setup`, not by this installer (TR4 plan decision 8): never "not managed". */
+/** Retired in U6 (replaced by kg-work): `kg init` removes it when it is a shipped version, else keeps it; never "not managed". */
 export const PR_SKILL_DIR = '.claude/skills/kg-pr-flow';
+/** Every version of the retired kg-pr-flow skill that shipped (git log -- skills/kg-pr-flow/SKILL.md, through contentVersion). */
+export const RETIRED_PR_SKILL_VERSIONS = ['d36258261ee8', 'b166beca8eb2', '40b10cc1f51c', '1fb684b50dbf'];
 export const RUN_WRAPPER = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh';
 const SKILL_TARGET = /^\.claude\/skills\/[^/]+\/SKILL\.md$/;
 
@@ -331,6 +333,17 @@ function cleanLegacySkills(root: string, targets: ShippedTarget[]): InstallLine[
   return lines;
 }
 
+/** The retired kg-pr-flow skill: removed when it equals a version that shipped, kept (and said so) when a person edited it. */
+function cleanRetiredSkill(root: string): InstallLine[] {
+  const rel = `${PR_SKILL_DIR}/SKILL.md`;
+  const p = join(root, rel);
+  if (!existsSync(p)) return [];
+  if (!RETIRED_PR_SKILL_VERSIONS.includes(contentVersion(readFileSync(p, 'utf-8')))) return [{ action: 'kept legacy', target: rel }];
+  rmSync(p);
+  removeIfEmpty(dirname(p));
+  return [{ action: 'removed legacy', target: rel }];
+}
+
 /** Files in a KG folder no entry names (spec 7.1: a note, never a state). Only the folders of `kinds` are scanned. */
 export function notManaged(root: string, targets: string[], kinds: Set<TargetKind>): { target: string; detail?: string }[] {
   const known = new Set(targets);
@@ -378,6 +391,9 @@ export function installArtifacts(root: string, o: { dir?: string; only?: Artifac
     const legacy = cleanLegacySkills(root, targets);
     if (legacy.some((l) => l.action === 'removed legacy')) changed = true;
     lines.push(...legacy);
+    const retired = cleanRetiredSkill(root);
+    if (retired.some((l) => l.action === 'removed legacy')) changed = true;
+    lines.push(...retired);
   }
   // Scan only the folders of the kinds this run ships: kg setup-skills never reports hook files, and a list without
   // a hooks entry never reports the hooks folder.
@@ -402,6 +418,7 @@ export function inspectProject(root: string, dir: string = artifactsDir()): Proj
     const rel = `${LEGACY_SKILLS_REL}/${basename(dirname(t.target))}/SKILL.md`;
     if (existsSync(join(root, rel))) notes.push(`legacy nested copy: ${rel} (kg init removes it when it equals a shipped version)`);
   }
+  if (existsSync(join(root, PR_SKILL_DIR, 'SKILL.md'))) notes.push(`retired skill: ${PR_SKILL_DIR}/SKILL.md (replaced by kg-work; kg init removes SKILL.md when it equals a shipped version; a kept or edited copy, or a leftover SKILL.md.bak, stays until you delete the folder by hand)`);
   return { targets, where, notes, projectFormat: readProjectFormat(join(root, '.knowledge-graph', 'config.json')) };
 }
 

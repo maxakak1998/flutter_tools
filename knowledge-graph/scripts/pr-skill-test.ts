@@ -1,14 +1,14 @@
 #!/usr/bin/env npx tsx
 /**
- * The generator skill kg-pr-flow and what it relies on (spec 11.1, 11.2, 12, 4.2; workflow-tools appendix A8).
+ * The kg-work skill and what it relies on (spec 11.1, 11.2, 12, 4.2; workflow-tools appendix A8).
  *   Part A (task B1): kg pr new --grounding records grounding.kg; lint reports it.
- *   Part B (task B2): the skill: frontmatter, description, the kg pr subcommands and MCP tools it names exist, the rules it must state.
- *   Part C (task B3): kg pr setup copies the shipped skill flat; --check without the installed source.
- * Usage: npx tsx scripts/pr-skill-test.ts [A|B|C]
+ *   Part B (U6): the kg-work skill: line budget, shape, the kg pr subcommands, tools and skills it names exist, the rules it must state.
+ *   (Part C, the kg pr setup skill copy, went with U6: kg init installs kg-work, tested in pr-setup-test and artifacts-test.)
+ * Usage: npx tsx scripts/pr-skill-test.ts [A|B]
  */
 import { spawnSync } from 'child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
 import { makePrProject, writeBead, epicDescription, BEAD_REF, FIX_TITLE, TSX, CLI } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
 
@@ -20,7 +20,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 
 const REPO = new URL('..', import.meta.url).pathname;
-const SKILL = join(REPO, 'skills', 'kg-pr-flow', 'SKILL.md');
+const SKILL = join(REPO, 'skills', 'kg-work', 'SKILL.md');
 
 async function partA(): Promise<void> {
   console.error('\n📋 Part A: kg pr new --grounding (task B1)');
@@ -41,75 +41,95 @@ async function partA(): Promise<void> {
   } finally { fx.cleanup(); }
 }
 
+/** Logical paragraphs of the prose: fenced code and table rows are skipped; a list item with its continuation lines is one. */
+function paragraphs(text: string): string[][] {
+  const out: string[][] = [];
+  let cur: string[] = [];
+  let fenced = false;
+  const flush = () => { if (cur.length) out.push(cur); cur = []; };
+  for (const line of text.split('\n')) {
+    if (line.startsWith('```')) { fenced = !fenced; flush(); continue; }
+    if (fenced || line.startsWith('|')) { flush(); continue; }
+    if (line.trim() === '') { flush(); continue; }
+    if (/^(\d+\.|-) /.test(line)) flush();
+    cur.push(line);
+  }
+  flush();
+  return out;
+}
+
 async function partB(): Promise<void> {
-  console.error('\n📋 Part B: the skill (task B2)');
-  assert(existsSync(SKILL), 'skills/kg-pr-flow/SKILL.md ships in the KG source (spec 15 item 5)');
+  console.error('\n📋 Part B: the kg-work skill (U6)');
+  assert(existsSync(SKILL), 'skills/kg-work/SKILL.md ships in the KG source');
+  assert(!existsSync(join(REPO, 'skills', 'kg-pr-flow')), 'skills/kg-pr-flow is gone (replaced by kg-work)');
   if (!existsSync(SKILL)) return;
   const text = readFileSync(SKILL, 'utf-8');
   const flat = text.replace(/\s+/g, ' ');
+  const lines = text.split('\n').length - 1;
+  assert(lines < 150, 'the skill is under 150 lines', `${lines}`);
+  const longP = paragraphs(text.replace(/^---\n[\s\S]*?\n---\n/, '')).filter(p => p.length > 2);
+  assert(longP.length === 0, 'no paragraph is longer than two lines', longP.map(p => p[0].slice(0, 40)).join(' | '));
   const fm = /^---\nname: (.+)\ndescription: (.+)\n---\n/.exec(text);
-  assert(fm?.[1] === 'kg-pr-flow', 'frontmatter name kg-pr-flow');
+  assert(fm?.[1] === 'kg-work', 'frontmatter name kg-work');
   const desc = fm?.[2] ?? '';
-  assert(desc.startsWith('Use when') && desc.length <= 300, 'the description starts with "Use when" and is at most 300 characters (workflow-tools 3A.3)', `${desc.length}: ${desc}`);
+  assert(desc.startsWith('Use when') && desc.length <= 300 && desc.includes('/kg-work'), 'the description starts with "Use when", has at most 300 characters and names /kg-work', `${desc.length}: ${desc}`);
+  const sections = ['## Invariants', '## Blocks', '## If-then', '## Classify', '## Examples'];
+  assert(sections.every(h => text.includes(`\n${h}\n`)) && /```\nrequest -> [^`]*```/.test(text), 'sections: flow, invariants, blocks, if-then, classification, examples');
+  const exampleBlock = text.slice(text.indexOf('## Examples'));
+  assert((exampleBlock.match(/^- \*\*/gm) ?? []).length === 3, 'three examples (screenshot bug, production hotfix, feature from a design link)');
+  assert((text.match(/^\d+\. \*\*/gm) ?? []).length === 10, 'ten numbered blocks');
+  assert(/^\| If \| Then \|$/m.test(text) && /^\| Class \| Do \|$/m.test(text) && [1, 2, 3, 4].every(n => new RegExp(`^\\| ${n}\\. `, 'm').test(text)), 'the if-then table has two columns; the classification table has classes 1 to 4');
   const help = spawnSync(TSX, [CLI, 'pr', '--help'], { cwd: REPO, encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: '' } });
   const subs = new Set((/subcommands: (.*)/.exec(help.stderr ?? '')?.[1] ?? '').split(', '));
   const named = [...new Set([...text.matchAll(/kg pr ([a-z-]+)/g)].map(m => m[1]))];
   const unknownSubs = named.filter(s => !subs.has(s));
-  assert(named.length >= 12 && unknownSubs.length === 0, 'every kg pr subcommand the skill names exists', `named ${named.join(',')}; unknown ${unknownSubs.join(',')}`);
+  assert(named.length >= 8 && unknownSubs.length === 0, 'every kg pr subcommand the skill names exists', `named ${named.join(',')}; unknown ${unknownSubs.join(',')}`);
+  const cli = readFileSync(join(REPO, 'src', 'cli.ts'), 'utf-8');
+  const others = [...new Set([...text.matchAll(/`kg ([a-z-]+)/g)].map(m => m[1]))].filter(c => c !== 'pr');
+  assert(others.every(c => cli.includes(`case '${c}':`)), 'every other kg command the skill names is a CLI command', others.join(','));
   const client = readFileSync(join(REPO, 'src', 'client.ts'), 'utf-8');
   const tools = [...new Set([...text.matchAll(/`((?:knowledge|issue|state|life|goal|decision|attachment|session)_[a-z_]+)(?: \{[^`]*)?`/g)].map(m => m[1]))];
   const unregistered = tools.filter(t => !client.includes(`'${t}'`));
-  assert(tools.length >= 12 && unregistered.length === 0, 'every MCP tool the skill names is registered in src/client.ts (workflow-tools WT-3)', `tools ${tools.join(',')}; unregistered ${unregistered.join(',')}`);
+  assert(tools.length >= 8 && unregistered.length === 0, 'every MCP tool the skill names is registered in src/client.ts', `tools ${tools.join(',')}; unregistered ${unregistered.join(',')}`);
+  const list = JSON.parse(readFileSync(join(REPO, 'artifacts.json'), 'utf-8')).artifacts as { source: string }[];
+  const skills = [...new Set([...text.matchAll(/`(kg-[a-z-]+|knowledge-graph-guide)`/g)].map(m => m[1]))];
+  const missing = skills.filter(n => !list.some(e => e.source === `skills/${n}/SKILL.md`));
+  assert(skills.length >= 5 && missing.length === 0, 'every skill the skill names is an artifacts.json entry', `skills ${skills.join(',')}; missing ${missing.join(',')}`);
   const must: Array<[string, string]> = [
-    ['kg pr epic check --file', '8.1, 11.1: the draft is checked before the bead exists'],
-    ['reviews the Epic and the output contract with you in chat', '8.4: the person reviews the Epic in chat'],
-    ['--grounding empty|unavailable', '11.1: an empty or unreachable KG is recorded'],
-    ['pr.grounding.min_confidence', '11.1: the trust rule'],
-    ['sources.json', '7.3, 11.1: every grounded item records its source'],
-    ['kg pr modules --paths', '11.1: finding the touched modules'],
-    ['adversarial subagent', '11.1: edge cases'],
-    ['filters: {layer: "operational", tags: ["pr-finding"]}', '11.1, 11.3: the next Output step queries past findings with the layer filter'],
-    ['issue_link {issue_ref: <bead ref>, chunk_id: <id>}', '11.2: a kept rule is linked to the bead'],
-    ['user-confirmed:', '11.2: the interview protocol source'],
-    ['kg pr todo sync', 'decision 6c0e065f: the tasks become step beads through the projection'],
-    ['Never create, edit, close or reopen a step bead', 'decisions 6c0e065f, 3c9c977a'],
-    ['kg pr feedback <file> --mark <keys>', '11.3: mark after storing'],
-    ['the class of gap to cover next time', '11.3: a learning states what was missing, not how to word a file'],
-    ['life_feedback {id, outcome: "success"}', '11.3: a later pass reports success'],
-    ['there is no hotfix mode', 'decision 311b346c: a hotfix is a normal packet'],
+    ['reviewed the Epic and the output contract with you in chat', 'no code before the person reviews (no approval command, decision 07a5a90c)'],
+    ['kg pr tick T-x', 'the tick of block 7'],
+    ['kg pr evidence run --row', 'the proof of block 6'],
+    ['run the line it prints', 'the commit line of block 7'],
+    ['Work-in-progress commits inside a task are fine', 'owner ruling f647c429'],
+    ['--short', 'the hotfix example uses the short set'],
+    ['Irreversible actions', 'the irreversible list stops for the person'],
+    ['Never ask the person to run one', 'the agent runs every kg command'],
+    ['git log -p -- .knowledge-graph/packets/<id>', 'history of the four files (U5b)'],
+    ['git switch -c <slug>', 'review HIGH 2: the packet gets its own branch'],
+    ['/tmp/<slug>-epic.md', 'review HIGH 3: the Epic is drafted and checked before the bead exists'],
+    ['issue_create {description: <the Epic>}', 'review HIGH 3: the Epic is the bead description'],
+    ['commit the code with `Refs:`', 'review HIGH 1: the code is committed before the proof'],
+    ['on a clean tree', 'review HIGH 1: a run on a dirty tree proves nothing'],
+    ['`T-x done: <text>`', 'review HIGH 1: the tick commit records the packet mirror'],
+    ['<bead>/<packet>/<T-id>', 'review MED 2: the step ref form'],
+    ['`kg pr export --url <address>`', 'review MED 5: the export'],
+    ['sources.json', 'review MED 6: sources'],
+    ['--grounding empty|unavailable', 'review MED 6: grounding'],
+    ['kg pr templates show --short', 'review MED 6: the short set'],
+    ['kg pr feedback <file>', 'review MED 6: a review file comes back'],
+    ['packet unfilled: fill it', 'review MED 3: the hook fix names both cases'],
+    ['`goal_clear`, new branch, `kg pr new`', 'class 4 of the classification (commit or stash first, new branch)'],
+    ['never `issue_*` on a step', 'step beads are derived'],
   ];
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);
-  assert(!text.includes('issue_steps_sync'), 'the skill never calls the daemon-only step method');
-  assert(!/EXPECTED_SKILLS = \[[^\]]*kg-pr-flow/.test(readFileSync(join(REPO, 'src', 'cli.ts'), 'utf-8')), 'kg setup-skills does not install it: only kg pr setup does (spec 4.2 step 2)');
-}
-
-async function partC(): Promise<void> {
-  console.error('\n📋 Part C: kg pr setup copies the shipped skill (task B3)');
-  const fx = makePrProject({ prefix: 'kg-skill-c-' });
-  try {
-    const src = join(fx.home, '.knowledge-graph', 'skills', 'kg-pr-flow', 'SKILL.md');
-    const dst = join(fx.root, '.claude', 'skills', 'kg-pr-flow', 'SKILL.md');
-    let r = fx.kg(['pr', 'setup']);
-    assert(r.status === 0 && r.out.includes('info: the kg-pr-flow skill is not in ~/.knowledge-graph/skills') && r.out.includes('fix: bash install.sh') && !existsSync(dst), 'no installed skill: setup names the fix and copies nothing', r.out);
-    r = fx.kg(['pr', 'setup', '--check']);
-    assert(/^FAIL: skill kg-pr-flow is not in .*\| fix: bash install\.sh/m.test(r.out), '--check: a missing installed skill is a FAIL now that it ships', r.out);
-    mkdirSync(dirname(src), { recursive: true });
-    copyFileSync(SKILL, src); // what install.sh does: skills/ -> ~/.knowledge-graph/skills/
-    r = fx.kg(['pr', 'setup']);
-    assert(r.status === 0 && existsSync(dst) && readFileSync(dst, 'utf-8') === readFileSync(SKILL, 'utf-8'), 'setup copies the shipped skill byte for byte, flat (4.2 step 2, A8)', r.out);
-    assert(!existsSync(join(fx.root, '.claude', 'skills', 'knowledge-graph', 'kg-pr-flow')), 'never the nested layout');
-    r = fx.kg(['pr', 'setup', '--check']);
-    assert(r.out.includes('ok: .claude/skills/kg-pr-flow/SKILL.md is current'), '--check: the skill is current', r.out);
-    r = fx.kg(['pr', 'setup']);
-    assert(r.out.includes('.claude/skills/kg-pr-flow/SKILL.md is current'), 'a second setup changes nothing', r.out);
-  } finally { fx.cleanup(); }
+  assert(!/links confirm/.test(text), 'it never tells the person to run the terminal-only link confirmation');
+  assert(!/\bCI\b/.test(text) && !text.includes('--resume'), 'no CI job (decision 4c6617c7) and no kg pr status --resume (U7)');
 }
 
 async function main(): Promise<void> {
   const only = process.argv[2];
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
-  if (!only || only === 'C') await partC();
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
 }

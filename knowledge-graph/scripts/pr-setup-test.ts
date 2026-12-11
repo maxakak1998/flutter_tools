@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 /**
- * `kg pr setup` (skill copy, --check) and the cut of `kg pr remove` (spec 4.2, tests 14.5 "setup").
- * A scratch repo; HOME is a temp folder holding a fake kg-pr-flow skill; setup-hooks.sh needs jq.
+ * `kg pr setup` (settings, --check; the skill copy went in U6) and the cut of `kg pr remove` (spec 4.2, tests 14.5 "setup").
+ * A scratch repo with a temp HOME; setup-hooks.sh needs jq.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -25,26 +25,24 @@ mkdirSync(kgDir, { recursive: true });
 writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ project_id: 'setup-test', project_name: 'setup-test' }));
 commitAll(root, 'kg init');
 const home = join(repo.tmp, 'home');
-const skillSrc = join(home, '.knowledge-graph', 'skills', 'kg-pr-flow', 'SKILL.md');
-mkdirSync(join(home, '.knowledge-graph', 'skills', 'kg-pr-flow'), { recursive: true });
-writeFileSync(skillSrc, '---\nname: kg-pr-flow\ndescription: test copy\n---\nWrite the packet.\n');
+mkdirSync(join(home, '.knowledge-graph'), { recursive: true });
 writeFileSync(join(home, '.knowledge-graph', 'knowledge.json'), JSON.stringify({ agents: { launchers: { claude: ['node'] } } }));
 const env = { ...process.env, ...GIT_ENV, HOME: home, KG_SETTINGS: '', CLAUDE_CODE_SESSION_ID: '', CLAUDE_PROJECT_DIR: '' };
 const kg = (args: string[]) => {
   const r = spawnSync(TSX, [CLI, ...args], { cwd: root, env, encoding: 'utf-8' });
   return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
 };
-const skillDst = join(root, '.claude', 'skills', 'kg-pr-flow', 'SKILL.md');
+const skillDst = join(root, '.claude', 'skills', 'kg-work', 'SKILL.md');
 const read = (p: string) => (existsSync(p) ? readFileSync(p, 'utf-8') : null);
-const watched = [join(kgDir, 'settings.json'), join(root, '.gitignore'), skillDst];
+const watched = [join(kgDir, 'settings.json'), join(root, '.gitignore')];
 const check = () => { const r = kg(['pr', 'setup', '--check']); return { ...r, fails: r.out.split('\n').filter(l => l.startsWith('FAIL: ')) }; };
 
 try {
-  console.error('\n📋 setup writes config and skill (task C2)');
+  console.error('\n📋 setup writes config, copies no skill (task C2, U6)');
   let r = kg(['pr', 'setup']);
   assert(r.status === 0, 'setup: exit 0', r.err);
   assert(JSON.parse(readFileSync(join(kgDir, 'settings.json'), 'utf-8')).pr?.version === 1, 'setup writes the pr section');
-  assert(read(skillDst) === read(skillSrc), 'setup copies the kg-pr-flow skill to .claude/skills/kg-pr-flow/SKILL.md');
+  assert(!existsSync(join(root, '.claude', 'skills')) && !r.out.includes('skill'), 'setup copies no skill and prints no skill line (U6: kg init installs kg-work)', r.out);
   assert(r.out.includes('next: run kg setup-hooks'), 'setup tells the author to run kg setup-hooks', r.out);
   const snap = JSON.stringify(watched.map(read));
   r = kg(['pr', 'setup']);
@@ -61,15 +59,7 @@ try {
   c = check();
   assert(c.status === 0 && c.fails.length === 0, '--check passes after setup and setup-hooks', c.out);
   assert(/^ok: .*settings/m.test(c.out) && /^ok: .*kg-pr-gate\.sh/m.test(c.out) && /^ok: .*settings\.local\.json/m.test(c.out)
-    && /^ok: template set /m.test(c.out) && /^ok: .*SKILL\.md is current/m.test(c.out) && /^ok: Launcher claude: node \(user\)/m.test(c.out) && /^ok: Runner validate: claude: node -p /m.test(c.out), '--check prints one line per item', c.out);
-  writeFileSync(skillDst, `${read(skillDst)}edited\n`);
-  c = check();
-  assert(c.status === 1 && c.fails.some(l => l.includes('SKILL.md differs')), '--check fails after the skill is edited', c.out);
-  assert(c.fails.some(l => l.includes('.bak')), 'LOW-6: --check\'s fix line says the local edits are kept as .bak', c.out);
-  const edited = read(skillDst);
-  r = kg(['pr', 'setup']);
-  assert(check().status === 0, 'setup brings the edited skill back to its source');
-  assert(read(`${skillDst}.bak`) === edited && r.out.includes('SKILL.md.bak'), 'LOW-6: setup keeps the edited skill as SKILL.md.bak and names the overwrite', r.out);
+    && /^ok: template set /m.test(c.out) && !/SKILL\.md/.test(c.out) && /^ok: Launcher claude: node \(user\)/m.test(c.out) && /^ok: Runner validate: claude: node -p /m.test(c.out), '--check prints one line per item', c.out);
   r = kg(['pr', 'templates', 'init']);
   c = check();
   assert(r.status === 0 && c.status === 1 && c.fails.some(l => l.includes('K1 template')), '--check fails when the template folder is untracked', c.out);
@@ -80,7 +70,7 @@ try {
 
   console.error('\n📋 remove is cut; flowRequired (U5a)');
   r = kg(['pr', 'remove']);
-  assert(r.status !== 0 && existsSync(join(root, '.claude', 'skills', 'kg-pr-flow')), 'kg pr remove no longer exists and deletes nothing', r.out + r.err);
+  assert(r.status !== 0 && existsSync(join(kgDir, 'settings.json')), 'kg pr remove no longer exists and deletes nothing', r.out + r.err);
   assert(!flowRequired(root), 'flowRequired is false with no installed.json');
   writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-pr-flow/SKILL.md': 'abc' } }));
   assert(!flowRequired(root), 'flowRequired is false while kg-work is not recorded (other skills do not count)');
@@ -94,8 +84,7 @@ try {
   const sj = join(kgDir, 'settings.json');
   const hasPr = () => { try { return JSON.parse(readFileSync(sj, 'utf-8')).pr !== undefined; } catch { return false; } };
   rmSync(sj, { force: true });
-  r = kg(['init']);
-  assert(r.status === 0 && !hasPr() && !/pr section/.test(r.out), 'H1: kg init without a kg-work record writes no pr section and prints nothing about it', r.out + r.err);
+  // U6: kg init itself installs and records kg-work, so "init without a record" no longer exists; the doctor line is still gated on the record.
   r = kg(['doctor']);
   assert(!/PR flow/.test(r.out), 'doctor: no PR flow line without the kg-work record', r.out);
   writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
@@ -115,13 +104,11 @@ try {
   assert(JSON.parse(readFileSync(sj, 'utf-8')).pr.enabled === undefined && r.out.includes('flow is on again'), 'M1: kg pr setup repairs a disabled section too', r.out);
   rmSync(join(kgDir, 'installed.json'), { force: true });
 
-  console.error('\n📋 no installed skill on this machine (sub-project 5, task B3)');
-  rmSync(skillSrc);
-  rmSync(join(root, '.claude', 'skills', 'kg-pr-flow'), { recursive: true, force: true }); // the removed-skill state this section starts from
-  r = kg(['pr', 'setup']);
-  assert(r.status === 0 && r.out.includes('info: the kg-pr-flow skill is not in ~/.knowledge-graph/skills') && !existsSync(skillDst), 'no skill source: setup names the fix and copies nothing', r.out);
-  c = check();
-  assert(/^FAIL: skill kg-pr-flow is not in /m.test(c.out), '--check: a FAIL line now that the skill ships with the KG', c.out);
+  console.error('\n📋 kg init installs kg-work, so the flow is required (U6)');
+  rmSync(join(kgDir, 'installed.json'), { force: true });
+  r = kg(['init']);
+  assert(r.status === 0 && read(skillDst) === read(join(ROOT, 'skills', 'kg-work', 'SKILL.md')) && flowRequired(root), 'kg init copies skills/kg-work and records it: flowRequired is true', r.out + r.err);
+  assert(!existsSync(join(root, '.claude', 'skills', 'kg-pr-flow')), 'kg init installs no kg-pr-flow');
 } finally { repo.cleanup(); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

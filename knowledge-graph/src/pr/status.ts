@@ -60,7 +60,7 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   let packet;
   try { packet = findPacket(project.kgDir, dir, { branch }).packet; }
   catch (e) {
-    lines.push(e instanceof PacketLookupError && e.kind === 'none' ? (required ? 'no packet: open one before writing code (a branch, a bead, kg pr new)' : `Branch ${branch} has no packet. Start with the kg-pr-flow skill.`) : `packet: ${(e as Error).message}`);
+    lines.push(e instanceof PacketLookupError && e.kind === 'none' ? (required ? 'no packet: open one before writing code (a branch, a bead, kg pr new)' : `Branch ${branch} has no packet. Start with the kg-work skill.`) : `packet: ${(e as Error).message}`);
     return { lines, beadRef: null };
   }
   lines.push(`Branch ${branch} -> packet ${packet.id}, bead ${packet.bead.ref}`);
@@ -76,6 +76,6 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
     for (const s of slots) lines.push(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
   }
-  lines.push('Next: kg pr gate (lists each problem with its fix). Skill: kg-pr-flow.');
+  lines.push('Next: kg pr gate (lists each problem with its fix). Skill: kg-work.');
   return { lines, beadRef: packet.bead.ref };
 }

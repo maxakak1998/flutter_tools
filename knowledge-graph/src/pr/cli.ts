@@ -6,7 +6,7 @@
  */
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, SettingsError, type LoadedSettings } from './settings.js';
-import { setupSettings, setupSkill, setupCheck, formatCheckLine } from './setup.js';
+import { setupSettings, setupCheck, formatCheckLine } from './setup.js';
 import { cpSync, existsSync, readFileSync } from 'fs';
 import { join, resolve, basename } from 'path';
 import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
@@ -168,11 +168,6 @@ const PR_COMMANDS: Record<string, Handler> = {
     const r = setupSettings(project.projectDir);
     out(r.wroteSection ? `wrote the pr section of ${r.settingsPath}` : r.removedDisabled ? `removed "enabled": false from the pr section of ${r.settingsPath}; the flow is on again` : `${r.settingsPath} already has a pr section; left as it is`);
     out('ignored: .knowledge-graph/settings.local.json');
-    const s = setupSkill(project.projectDir);
-    out(s === 'copied' ? 'copied the kg-pr-flow skill to .claude/skills/kg-pr-flow/SKILL.md'
-      : s === 'replaced' ? 'replaced .claude/skills/kg-pr-flow/SKILL.md with the installed skill; the old file is kept as SKILL.md.bak'
-      : s === 'current' ? '.claude/skills/kg-pr-flow/SKILL.md is current'
-      : 'info: the kg-pr-flow skill is not in ~/.knowledge-graph/skills (a KG install older than PR sub-project 5) | fix: bash install.sh in the knowledge-graph source, then kg pr setup');
     out('next: run kg setup-hooks (installs the gate hook; every teammate runs it on their own machine)');
     return EXIT.OK;
   },

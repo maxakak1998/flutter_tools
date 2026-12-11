@@ -42,7 +42,7 @@ console.error('\n📋 the check (task B4)');
     assert(gate(g, ['--packet-dir', join(g.repo.tmp, 'x'), '--hook']).status === 2, '--packet-dir with --hook: exit 2');
     unlinkSync(join(g.dir, 'TODO.md'));
     r = gate(g);
-    assert(r.status === 1 && /^P1 slot 3 TODO\.md: missing/m.test(r.out) && r.out.includes('| fix: write it with the kg-pr-flow skill, then kg pr lint'), 'one file missing: P1 with the slot number and its fix', r.out);
+    assert(r.status === 1 && /^P1 slot 3 TODO\.md: missing/m.test(r.out) && r.out.includes('| fix: write it with the kg-work skill, then kg pr lint'), 'one file missing: P1 with the slot number and its fix', r.out);
   } finally { g.cleanup(); }
 }
 {

@@ -191,7 +191,7 @@ function rulesK2P(ctx: Ctx): void {
   if (ctx.complete) {
     for (const name of o.modeFiles) {
       if (name === o.set.set.bead) continue;
-      if (!model.files[name]) ctx.v.push({ rule: 'P1', file: label(name), reason: `missing (mode ${o.packet.mode} requires ${o.modeFiles.join(', ')})`, fix: 'write it with the kg-pr-flow skill, then kg pr lint' });
+      if (!model.files[name]) ctx.v.push({ rule: 'P1', file: label(name), reason: `missing (mode ${o.packet.mode} requires ${o.modeFiles.join(', ')})`, fix: 'write it with the kg-work skill, then kg pr lint' });
     }
   }
   for (const name of o.modeFiles) {

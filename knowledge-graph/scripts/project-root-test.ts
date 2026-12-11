@@ -263,7 +263,7 @@ async function partC(): Promise<void> {
   const fromSub = doctor(ab);
   const fromRoot = doctor(repo);
   assert(/Project: repo\b/.test(fromSub), 'C: kg doctor from repo/a/b finds project repo', fromSub.slice(0, 300));
-  assert(/Hooks: (\d+)\/\1 scripts installed/.test(fromSub) && /Skills: 8\/8 installed/.test(fromSub),
+  assert(/Hooks: (\d+)\/\1 scripts installed/.test(fromSub) && /Skills: 9\/9 installed/.test(fromSub),
     'C: kg doctor from repo/a/b reports the root hooks and skills, not "not installed"', pick(fromSub));
   assert(pick(fromSub) !== '' && pick(fromSub) === pick(fromRoot), 'C: kg doctor prints the same hook and skill lines from repo/a/b and from repo');
   assert(fromSub.includes(`start Claude Code in ${repo}`) && !fromRoot.includes('start Claude Code in'),

@@ -2,11 +2,10 @@
  * `kg pr setup` (spec 4.2), step 1 only in sub-project 2: write the shared `pr`
  * section when the shared file has none, and add `.knowledge-graph/settings.local.json`
  * to `.gitignore` through ensureGitignoreEntries. No local file is created.
- * Sub-project 3: the skill copy (step 2), and --check (kg pr remove was cut in U5a).
+ * Sub-project 3: --check (kg pr remove was cut in U5a; the skill copy went in U6: kg init installs kg-work).
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { dirname, join, relative } from 'path';
-import { homedir } from 'os';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { join } from 'path';
 import { ensureGitignoreEntries } from '../project.js';
 import { readInstalled } from '../artifacts.js';
 import { PR_DEFAULTS } from './config.js';
@@ -53,49 +52,14 @@ export function flowRequired(projectDir: string): boolean {
   return WORK_SKILL_TARGET in readInstalled(projectDir);
 }
 
-export const SKILL_NAME = 'kg-pr-flow';
 export const GATE_HOOK_REL = '.claude/hooks/kg-pr-gate.sh';
 const LOCAL_SETTINGS_REL = '.knowledge-graph/settings.local.json';
-
-/** Where the installer puts the skill (team-readiness 7.1). */
-export function skillSource(home = homedir()): string { return join(home, '.knowledge-graph', 'skills', SKILL_NAME, 'SKILL.md'); }
-/** Flat: the only layout Claude Code discovers (spec 4.2 step 2). */
-export function skillTarget(projectRoot: string): string { return join(projectRoot, '.claude', 'skills', SKILL_NAME, 'SKILL.md'); }
-
-/** Step 2: copy the skill installed with the KG (skills/kg-pr-flow/SKILL.md in the KG source; install.sh copies it to ~/.knowledge-graph/skills). */
-export function setupSkill(projectRoot: string, home = homedir()): 'copied' | 'replaced' | 'current' | 'no-source' {
-  const src = skillSource(home);
-  if (!existsSync(src)) return 'no-source';
-  const dst = skillTarget(projectRoot);
-  const text = readFileSync(src, 'utf-8');
-  const had = existsSync(dst);
-  if (had && readFileSync(dst, 'utf-8') === text) return 'current';
-  mkdirSync(dirname(dst), { recursive: true });
-  if (had) copyFileSync(dst, `${dst}.bak`);
-  writeFileSync(dst, text);
-  return had ? 'replaced' : 'copied';
-}
 
 export interface CheckLine { status: 'ok' | 'fail' | 'info'; text: string }
 
 /** One printed line: `ok: ...`, `FAIL: ...` (the canonical key, upper-cased) or `info: ...`. */
 export function formatCheckLine(l: CheckLine): string {
   return `${l.status === 'fail' ? l.status.toUpperCase() : l.status}: ${l.text}`;
-}
-
-function skillCheck(projectRoot: string, home: string): CheckLine {
-  const src = skillSource(home);
-  const dst = skillTarget(projectRoot);
-  const rel = relative(projectRoot, dst);
-  if (!existsSync(src)) {
-    return existsSync(dst)
-      ? { status: 'info', text: `${rel} is present; its source ${src} is not installed, so currency is not checked` }
-      : { status: 'fail', text: `skill ${SKILL_NAME} is not in ${dirname(dirname(src))} (a KG install older than PR sub-project 5) | fix: bash install.sh in the knowledge-graph source, then kg pr setup` };
-  }
-  if (!existsSync(dst)) return { status: 'fail', text: `${rel} is missing | fix: kg pr setup` };
-  return readFileSync(src, 'utf-8') === readFileSync(dst, 'utf-8')
-    ? { status: 'ok', text: `${rel} is current` }
-    : { status: 'fail', text: `${rel} differs from ${src} | fix: kg pr setup (local edits are kept as SKILL.md.bak)` };
 }
 
 function hookCheck(projectRoot: string): CheckLine {
@@ -112,7 +76,7 @@ function hookCheck(projectRoot: string): CheckLine {
 }
 
 /** `kg pr setup --check` (spec 4.2): verify without writing. */
-export function setupCheck(projectRoot: string, o: { home?: string; userFile?: string; env?: NodeJS.ProcessEnv } = {}): CheckLine[] {
+export function setupCheck(projectRoot: string, o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): CheckLine[] {
   const lines: CheckLine[] = [];
   let settings: LoadedSettings | null = null;
   try { settings = loadSettings({ projectRoot, userFile: o.userFile, env: o.env }); }
@@ -128,7 +92,6 @@ export function setupCheck(projectRoot: string, o: { home?: string; userFile?: s
   if (settings) for (const l of launcherReport(settings, { env: o.env, cwd: projectRoot, adopted: settings.adopted })) {
     lines.push({ status: l.ok ? 'ok' : 'fail', text: `${l.name}: ${l.detail}` });
   }
-  lines.push(skillCheck(projectRoot, o.home ?? homedir()));
   lines.push(hookCheck(projectRoot));
   lines.push(git(projectRoot, ['check-ignore', '-q', LOCAL_SETTINGS_REL]).status === 0
     ? { status: 'ok', text: `${LOCAL_SETTINGS_REL} is ignored by git` }
