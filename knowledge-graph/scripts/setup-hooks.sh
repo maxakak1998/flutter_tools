@@ -752,36 +752,9 @@ cat > "$HOOKS_DIR/kg-tool-failure.sh" <<'HOOKEOF'
 # Classifies failure and injects remediation guidance via additionalContext.
 INPUT=$(cat)
 
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
-# Circuit breaker: mark KG consultation as failed for query/list tools (per actor: kg_marker_key)
 TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // ""')
-case "$TOOL_NAME" in
-  *knowledge_query|*knowledge_list)
-    KEY=$(kg_marker_key "$INPUT" 2>/dev/null)
-    if [ -n "$KEY" ]; then
-      MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-      mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-      touch "$MARKER_DIR/kg-consult-failed-${KEY}"
-    fi
-    ;;
-  Bash)
-    # A failed CLI kg query/list opens the same breaker (the Bash consult marker needs a success,
-    # so without this an MCP outage plus a failing CLI would block every edit). Any other failed
-    # Bash command is none of this hook's business: exit silently, no remediation text.
-    CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null)
-    case "$CMD" in
-      *kg\ list*|*kg\ query*|*knowledge-graph\ list*|*knowledge-graph\ query*)
-        KEY=$(kg_marker_key "$INPUT" 2>/dev/null)
-        if [ -n "$KEY" ]; then
-          MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-          mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-          touch "$MARKER_DIR/kg-consult-failed-${KEY}"
-        fi
-        ;;
-    esac
-    exit 0
-    ;;
-esac
+# A failed Bash command is none of this hook's business (an old settings file may still register it): print nothing.
+[ "$TOOL_NAME" = "Bash" ] && exit 0
 
 ERROR=$(echo "$INPUT" | jq -r '.error // ""')
 
@@ -823,7 +796,7 @@ cat > "$HOOKS_DIR/kg-session-end-cleanup.sh" <<'HOOKEOF'
 # Marker cleanup, three events (C1, S4). Markers are keyed by actor: kg-<name>-<session_id>[-<agent_id>].
 #   SubagentStop with agent_id: remove that agent's markers (fires twice per agent; deleting twice is harmless).
 #   SessionEnd: remove the session's markers and every actor's (kg-*-<sid>-*).
-#   SessionStart startup|resume: the same wipe, so a resumed session never inherits a stale consult marker
+#   SessionStart startup|resume: the same wipe, so a resumed session never inherits stale markers
 #   (clear keeps theirs; compact removes only kg-pushed-<sid>*, the record of the KG block shown before an edit).
 # SessionEnd has a 1.5 s timeout: one jq call, direct paths plus one glob.
 INPUT=$(cat)
@@ -837,7 +810,7 @@ MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 case "$EVENT" in
   SubagentStop)
     [ -n "$AID" ] || exit 0
-    for NAME in consulted consult-failed domains-checked plan-reviewed tool-used code-edits state-used pushed; do
+    for NAME in domains-checked plan-reviewed tool-used code-edits state-used pushed; do
       rm -f "$MARKER_DIR/kg-${NAME}-${SID}-${AID}" 2>/dev/null
     done
     exit 0
@@ -860,174 +833,11 @@ rm -f "$MARKER_DIR/kg-domains-checked-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-tool-used-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-code-edits-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-session-reminder-${SID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-consulted-${SID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-consult-failed-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-plan-reviewed-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-state-used-${SID}" 2>/dev/null
 # Every subagent's markers of this session
 rm -f "$MARKER_DIR"/kg-*-"${SID}"-* 2>/dev/null
 
-exit 0
-HOOKEOF
-
-# --------------------------------------------------------------------------
-# Hook 12: kg-require-consult-before-edit.sh (NEW)
-# PreToolUse on Edit and Write — blocks until KG is consulted
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-require-consult-before-edit.sh" <<'HOOKEOF'
-#!/bin/bash
-# PreToolUse hook for Edit and Write
-# Blocks edits until KG is consulted for this edit cycle (via MCP tools or CLI).
-# Circuit breaker: allows edits if KG consultation was attempted but failed.
-INPUT=$(cat)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-
-# 1. Already consulted (by this actor) → ALLOW
-[ -f "$MARKER_DIR/kg-consulted-${KEY}" ] && exit 0
-
-# 2. Consultation failed (circuit breaker) → ALLOW with warning
-if [ -f "$MARKER_DIR/kg-consult-failed-${KEY}" ]; then
-  echo "[KG] Warning: KG consultation failed earlier. Proceeding without KG context." >&2
-  exit 0
-fi
-
-# 3. No knowledge-graph project for this session → ALLOW (KG not configured; kg-lib.sh rule)
-[ -z "$(kg_find_dir 2>/dev/null)" ] && exit 0
-
-# kg is not installed on this machine (same PATH as kg-run.sh) → ALLOW with one line: a committed gate never blocks a
-# teammate who has no kg.
-PATH="$PATH:${KG_RUN_EXTRA_PATH-$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin}"
-command -v kg >/dev/null 2>&1 || { echo "kg not installed: KG gates skipped; install: bash install.sh from the knowledge-graph source" >&2; exit 0; }
-
-# 4. Check file path — exempt known noise patterns
-FILE_PATH=$(echo "$INPUT" | jq -r '.tool_input.file_path // ""')
-case "$FILE_PATH" in
-  # KG internal data
-  */.knowledge-graph/*) exit 0 ;;
-  # Build output directories
-  */dist/*|*/build/*|*/out/*|*/target/*|*/node_modules/*) exit 0 ;;
-  */.dart_tool/*|*/.next/*|*/.nuxt/*|*/.turbo/*|*/coverage/*) exit 0 ;;
-  # Runtime artifacts
-  *.log|*.lock|*.pid|*.port) exit 0 ;;
-  # Generated code
-  *.g.dart|*.freezed.dart) exit 0 ;;
-  *.gen.*|*.generated.*|*.pb.*) exit 0 ;;
-esac
-
-# 5. BLOCK — not consulted, not failed, not exempt
-cat >&2 <<'BLOCKMSG'
-BLOCKED: Knowledge Graph not consulted before editing.
-
-Before editing, you MUST:
-
-  1. CONSULT KG — find knowledge related to the file/feature being edited:
-       kg query '<related topic>'
-       kg list (if you need a domain overview)
-
-  2. EXPLAIN — show the user:
-       - What the KG has that is relevant (cite chunk IDs or summarize)
-       - Does this edit conflict with KG knowledge?
-       - If the KG has nothing relevant, state clearly "KG has no knowledge on this topic"
-
-  If the KG is unavailable: kg doctor -> kg serve
-
-WHY: the KG holds business rules, domain constraints, and gotchas from prior sessions.
-Explaining shows the user you cross-checked before changing code.
-BLOCKMSG
-exit 2
-HOOKEOF
-
-# --------------------------------------------------------------------------
-# Hook 12b: kg-clear-consulted-after-edit.sh (NEW)
-# PostToolUse on Edit and Write — clears consultation marker after each edit
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-clear-consulted-after-edit.sh" <<'HOOKEOF'
-#!/bin/bash
-# PostToolUse hook for Edit and Write
-# Clears KG consultation marker after each edit → enforces per-edit consultation.
-# Exempt files (same patterns as kg-require-consult-before-edit.sh) don't clear the marker.
-INPUT=$(cat)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-
-# Exempt file patterns — don't clear marker for generated/build/KG files
-FILE_PATH=$(echo "$INPUT" | jq -r '.tool_input.file_path // ""')
-case "$FILE_PATH" in
-  */.knowledge-graph/*) exit 0 ;;
-  */dist/*|*/build/*|*/out/*|*/target/*|*/node_modules/*) exit 0 ;;
-  */.dart_tool/*|*/.next/*|*/.nuxt/*|*/.turbo/*|*/coverage/*) exit 0 ;;
-  *.log|*.lock|*.pid|*.port) exit 0 ;;
-  *.g.dart|*.freezed.dart) exit 0 ;;
-  *.gen.*|*.generated.*|*.pb.*) exit 0 ;;
-esac
-
-# Clear marker — next production-file edit will require fresh KG query
-rm -f "$MARKER_DIR/kg-consulted-${KEY}" 2>/dev/null
-exit 0
-HOOKEOF
-
-# --------------------------------------------------------------------------
-# Hook 13: kg-mark-consulted.sh (NEW)
-# PostToolUse on knowledge_query and knowledge_list — marks KG consulted
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-mark-consulted.sh" <<'HOOKEOF'
-#!/bin/bash
-# PostToolUse hook for knowledge_query and knowledge_list
-# Marks that KG was consulted (read/query) in this session.
-INPUT=$(cat)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-consulted-${KEY}"
-
-exit 0
-HOOKEOF
-
-# --------------------------------------------------------------------------
-# Hook 14: kg-mark-consulted-bash.sh (NEW)
-# PostToolUse on Bash — detects kg list/query CLI usage
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-mark-consulted-bash.sh" <<'HOOKEOF'
-#!/bin/bash
-# PostToolUse hook for Bash — sets the kg-consulted marker only after a kg list / kg query that
-# SUCCEEDED (workflow-tools spec 7, WT-10). PostToolUse fires only for a command that exited 0
-# (a failure fires PostToolUseFailure, whose tool_response is the error text), but a pipeline
-# can hide a failed kg, so the CLI's own success line must also be on stdout.
-INPUT=$(cat)
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null)
-case "$COMMAND" in
-  *kg\ list*|*kg\ query*|*knowledge-graph\ list*|*knowledge-graph\ query*) ;;
-  *) exit 0 ;;
-esac
-
-# The stdout field name is unverified against a live Claude Code: when tool_response is absent or
-# an object without a stdout field, fall back to the old behaviour (command text alone) so a wrong
-# guess can never lock a session out of edits. A string tool_response is an error text: no marker.
-KIND=$(echo "$INPUT" | jq -r '(.tool_response|type) as $t | if $t == "object" then (if (.tool_response|has("stdout")) then "out" else "nofield" end) elif $t == "null" then "nofield" else "other" end' 2>/dev/null)
-case "$KIND" in
-  out)
-    OUT=$(echo "$INPUT" | jq -r '.tool_response.stdout // ""' 2>/dev/null)
-    case "$OUT" in
-      *'Results for "'*|*'No results for "'*|*'No chunks found.'*|*'chunk(s)'*) ;;
-      *) exit 0 ;;
-    esac
-    ;;
-  nofield) ;;
-  *) exit 0 ;;
-esac
-
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-consulted-${KEY}"
 exit 0
 HOOKEOF
 
@@ -1395,12 +1205,8 @@ add_hook "PreToolUse" "Bash" ".claude/hooks/kg-pr-gate.sh"
 # --- Plan exit gate (review plan findings before implementation) ---
 add_hook "PreToolUse" "ExitPlanMode" ".claude/hooks/kg-collect-plan-findings.sh"
 
-# --- Consultation gate (blocks Edit/Write until KG consulted) ---
-add_hook "PreToolUse" "Edit" ".claude/hooks/kg-require-consult-before-edit.sh"
-add_hook "PreToolUse" "Write" ".claude/hooks/kg-require-consult-before-edit.sh"
-
 # --- Goal north-star: inject the session goal + anti-drift reminder before edits ---
-# Sibling of the consult gate (same trigger); non-blocking, silent when no goal set.
+# Non-blocking: the goal block, the step and no-packet lines, then the KG block of the file (consult-push).
 add_hook "PreToolUse" "Edit" "kg goal pre-edit"
 add_hook "PreToolUse" "Write" "kg goal pre-edit"
 
@@ -1446,24 +1252,13 @@ add_hook "PostToolUse" "mcp__knowledge-graph__.*" "kg session audit"
 
 # --- Code edit tracking (for Stop nudge) ---
 add_hook "PostToolUse" "Edit" ".claude/hooks/kg-track-code-edits.sh"
-add_hook "PostToolUse" "Edit" ".claude/hooks/kg-clear-consulted-after-edit.sh"
 add_hook "PostToolUse" "Write" ".claude/hooks/kg-track-code-edits.sh"
-add_hook "PostToolUse" "Write" ".claude/hooks/kg-clear-consulted-after-edit.sh"
-
-# --- Consulted markers (MCP path) ---
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_list" ".claude/hooks/kg-mark-consulted.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_query" ".claude/hooks/kg-mark-consulted.sh"
-
-# --- Consulted markers (Bash/CLI path) ---
-add_hook "PostToolUse" "Bash" ".claude/hooks/kg-mark-consulted-bash.sh"
 
 # --- Broad activity tracking (all tools) ---
 add_hook "PostToolUse" "" ".claude/hooks/kg-activity-tracker.sh"
 
 # --- PostToolUseFailure hooks ---
 add_hook "PostToolUseFailure" "mcp__knowledge-graph__.*" ".claude/hooks/kg-tool-failure.sh"
-# --- A failed CLI `kg query` / `kg list` (Bash) opens the same consult circuit breaker (LOW-4).
-add_hook "PostToolUseFailure" "Bash" ".claude/hooks/kg-tool-failure.sh"
 add_hook "PostToolUseFailure" "" ".claude/hooks/kg-activity-tracker.sh"
 
 # --- SessionStart (kg prime replaces kg-session-start.sh) ---
@@ -1534,7 +1329,7 @@ echo "$SETTINGS" | jq '.' > "$SETTINGS_FILE"
 info "Hooks installed to $HOOKS_DIR"
 info "Settings merged into $SETTINGS_FILE"
 echo ""
-echo "Hooks installed (26 scripts + kg prime + kg context, 10 events):"
+echo "Hooks installed (22 scripts + kg prime + kg context, 10 events):"
 echo "  [PreToolUse]          kg-tag-actor.sh (actor-keyed KG tools: adds a subagent's agent_id via updatedInput, no permissionDecision; strips a forged one)"
 echo "  [PostToolUse]         kg-nudge-plan-capture.sh (ExitPlanMode → ready capture calls, additionalContext)"
 echo "  [PostToolUse]         kg-mark-state-used.sh (state_*/decision → suppress Stop checkpoint nudge)"
@@ -1545,14 +1340,10 @@ echo "  [PreToolUse]          kg-entity-decomposition-check.sh (2+ entities → 
 echo "  [PreToolUse]          kg-require-golden-evidence.sh"
 echo "  [PreToolUse]          kg-require-validate-evidence.sh"
 echo "  [PreToolUse]          kg-collect-plan-findings.sh (gate ExitPlanMode until KG review)"
-echo "  [PreToolUse]          kg-require-consult-before-edit.sh (gate Edit/Write until KG consulted + explained)"
 echo "  [PreToolUse]          kg-pr-gate.sh (Bash: opening / readying a change, or pushing one handed over as ready -> kg pr gate --hook)"
 echo "  [wrapper]             kg-run.sh (shared registrations run kg through it; exits 0 when kg is missing)"
-echo "  [PreToolUse]          kg goal pre-edit (inject session goal + anti-drift before Edit/Write)"
+echo "  [PreToolUse]          kg goal pre-edit (session goal + anti-drift, then the KG block of the file, before Edit/Write)"
 echo "  [PostToolUse]         kg-clear-plan-reviewed-after-exit.sh (re-arm plan gate after success)"
-echo "  [PostToolUse]         kg-clear-consulted-after-edit.sh (re-arm edit consult after each edit)"
-echo "  [PostToolUse]         kg-mark-consulted.sh (MCP query/list → consulted marker)"
-echo "  [PostToolUse]         kg-mark-consulted-bash.sh (Bash kg list/query → consulted marker)"
 echo "  [PostToolUse]         kg-mark-domains-checked.sh"
 echo "  [PostToolUse]         kg-activity-tracker.sh (ALL tools → session analytics)"
 echo "  [PostToolUse]         kg-track-code-edits.sh (Edit/Write → area tracker for Stop nudge)"

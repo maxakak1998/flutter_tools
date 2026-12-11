@@ -116,7 +116,6 @@ const FIVE_HOOKS = [
   'kg-sync-conflict-check.sh',
   'kg-learning-capture-check.sh',
   'kg-activity-tracker.sh',
-  'kg-require-consult-before-edit.sh',
   'kg-collect-plan-findings.sh',
 ];
 
@@ -212,16 +211,17 @@ function partB(): void {
       `B: ${h} without kg-lib.sh exits 0 and prints the missing-helper line`, `status ${r.status}, stderr ${(r.stderr ?? '').slice(0, 120)}`);
   }
 
+  let gateN = 0;
   const gate = (cwd: string, projectDir?: string): number | null => {
     const e: Record<string, string> = { ...env, PWD: cwd };
     if (projectDir) e.CLAUDE_PROJECT_DIR = projectDir;
-    return spawnSync('bash', [join(hooks, 'kg-require-consult-before-edit.sh')], {
+    return spawnSync('bash', [join(hooks, 'kg-collect-plan-findings.sh')], {
       cwd, env: e, encoding: 'utf-8',
-      input: JSON.stringify({ session_id: `pr-root-gate-${process.pid}`, tool_name: 'Edit', tool_input: { file_path: join(cwd, 'x.ts') } }),
+      input: JSON.stringify({ session_id: `pr-root-gate-${process.pid}-${gateN++}`, tool_name: 'ExitPlanMode', tool_input: {} }),
     }).status;
   };
-  assert(gate(join(c, 'd'), repo) === 2, 'B: consult gate with CLAUDE_PROJECT_DIR=repo blocks an edit after a cd into repo/c/d');
-  assert(gate(join(c, 'd')) === 0, 'B: consult gate without CLAUDE_PROJECT_DIR in repo/c/d allows (no project below the .git of c)');
+  assert(gate(join(c, 'd'), repo) === 2, 'B: plan gate with CLAUDE_PROJECT_DIR=repo blocks ExitPlanMode after a cd into repo/c/d');
+  assert(gate(join(c, 'd')) === 0, 'B: plan gate without CLAUDE_PROJECT_DIR in repo/c/d allows (no project below the .git of c)');
 
   spawnSync('bash', [join(hooks, 'kg-activity-tracker.sh')], {
     cwd: join(sub, 'x'), env: { ...env, PWD: join(sub, 'x'), CLAUDE_PROJECT_DIR: repo }, encoding: 'utf-8',

@@ -416,19 +416,19 @@ async function partB(): Promise<void> {
   const jq = jqBin();
   const noKg = `${jq}:/usr/bin:/bin`;
   assert(spawnSync('bash', ['-c', 'command -v kg'], { env: baseEnv({ PATH: noKg }) }).status !== 0, 'B: the clone\'s PATH has no kg');
-  // The table of expected codes: 0 for the two gates (consult, plan: a teammate without kg is never blocked, they
-  // print one line), 0 for every kg-run.sh registration (spec 7.1: no kg -> exit 0), and for every other shell hook the
+  // The table of expected codes: 0 for the plan gate (a teammate without kg is never blocked, it
+  // prints one line), 0 for every kg-run.sh registration (spec 7.1: no kg -> exit 0), and for every other shell hook the
   // code it gives with kg on PATH (this build through a shim): a missing kg must change nothing for them.
   const expected = runAll(p, `${kgShimBin()}:${jq}:/usr/bin:/bin`);
   const got = runAll(c, noKg);
   assert(got.size > 0 && got.size === expected.size, 'B: every shared registration was run', `${got.size} vs ${expected.size}`);
   for (const [key, g] of got) {
-    const isGate = key.includes('kg-require-consult-before-edit.sh') || key.includes('kg-collect-plan-findings.sh');
+    const isGate = key.includes('kg-collect-plan-findings.sh');
     const want = isGate || key.includes('kg-run.sh') ? 0 : expected.get(key)?.code;
     assert(g.code === want, `B: exit ${want}: ${key}`, `got ${g.code}: ${g.text.slice(0, 200)}`);
     assert(!/command not found|No such file or directory/.test(g.text), `B: no "command not found": ${key}`, g.text.slice(0, 200));
   }
-  for (const gate of ['kg-require-consult-before-edit.sh', 'kg-collect-plan-findings.sh']) {
+  for (const gate of ['kg-collect-plan-findings.sh']) {
     const keys = [...got.keys()].filter((k) => k.includes(gate));
     assert(keys.length >= 1 && keys.every((k) => got.get(k)!.code === 0 && got.get(k)!.text.includes('kg not installed: KG gates skipped; install:')), `B: ${gate} without kg exits 0 and says so`, keys.map((k) => got.get(k)!.text.slice(0, 120)).join(' | '));
     const wk = [...expected.keys()].filter((k) => k.includes(gate));

@@ -572,10 +572,6 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       const expectedGateHooks: { event: string; matcher: string; command: string }[] = [
         { event: 'PreToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-collect-plan-findings.sh' },
         { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-clear-plan-reviewed-after-exit.sh' },
-        { event: 'PreToolUse', matcher: 'Edit', command: '.claude/hooks/kg-require-consult-before-edit.sh' },
-        { event: 'PreToolUse', matcher: 'Write', command: '.claude/hooks/kg-require-consult-before-edit.sh' },
-        { event: 'PostToolUse', matcher: 'Edit', command: '.claude/hooks/kg-clear-consulted-after-edit.sh' },
-        { event: 'PostToolUse', matcher: 'Write', command: '.claude/hooks/kg-clear-consulted-after-edit.sh' },
         // Goal (per-session north star) hooks
         { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
         { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
@@ -603,7 +599,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         );
       });
       if (registeredGateHooks.length === expectedGateHooks.length) {
-        checks.push({ name: 'Gate hooks', status: 'ok', detail: `${registeredGateHooks.length}/${expectedGateHooks.length} registered (plan + per-edit consult)` });
+        checks.push({ name: 'Gate hooks', status: 'ok', detail: `${registeredGateHooks.length}/${expectedGateHooks.length} registered (plan gate, goal and KG block before edits)` });
       } else if (registeredGateHooks.length === 0) {
         checks.push({ name: 'Gate hooks', status: 'warn', detail: `not registered — run: kg setup-hooks` });
       } else {
@@ -1876,8 +1872,6 @@ async function runPrime(): Promise<void> {
         `kg-domains-checked-${sessionId}`,
         `kg-tool-used-${sessionId}`,
         `kg-code-edits-${sessionId}`,
-        `kg-consulted-${sessionId}`,
-        `kg-consult-failed-${sessionId}`,
       ];
       for (const m of markers) {
         try { unlinkSync(join(markerDir, m)); } catch { /* ignore */ }
@@ -1918,7 +1912,7 @@ async function runPrime(): Promise<void> {
     case 'startup':
       header = `# Knowledge Graph Active
 
-READ (before editing): consult KG — \`kg list\` then \`kg query '<topic>'\`. If KG down, \`kg doctor\`.
+READ (before editing): the hook shows a KG block for the file (its beads, decisions, rules, strong hits); query when it is not enough — \`kg query '<topic>'\`. If KG down, \`kg doctor\`.
 
 ANCHOR (when starting a bug/task): \`state_set_context{current_issue: <ref>}\` — every chunk/decision you then write auto-links back to that issue. Skip it and your captures become orphans (unlinked to any issue).
 
@@ -2303,8 +2297,7 @@ async function readHookStdin(): Promise<Record<string, any>> {
   }
 }
 
-// Mirror kg-require-consult-before-edit.sh exempt patterns — noise/generated files
-// should not trigger a goal reminder before every trivial write.
+// Noise/generated files should not trigger a goal reminder or a KG block before every trivial write.
 function isExemptEditPath(filePath: string): boolean {
   if (!filePath) return false;
   if (/\/\.knowledge-graph\//.test(filePath)) return true;
@@ -2732,21 +2725,6 @@ async function getDaemonUrl(project: ProjectInfo): Promise<string | null> {
   return null;
 }
 
-/**
- * Write a session marker file for hook integration.
- * Uses KG_SESSION_ID env var if available.
- */
-function writeMarker(name: string): void {
-  const sessionId = process.env.KG_SESSION_ID;
-  if (!sessionId) return;
-  const tmpDir = process.env.TMPDIR || '/tmp';
-  const markerDir = join(tmpDir, `claude-kg-hooks-${process.getuid?.() ?? 0}`);
-  try {
-    mkdirSync(markerDir, { mode: 0o700, recursive: true });
-    writeFileSync(join(markerDir, `${name}-${sessionId}`), '');
-  } catch { /* non-fatal */ }
-}
-
 // ============================================================
 // List command
 // ============================================================
@@ -2762,7 +2740,6 @@ async function runList(parsed: ParsedArgs): Promise<void> {
   // Get daemon URL
   const daemonUrl = await getDaemonUrl(project);
   if (!daemonUrl) {
-    writeMarker('kg-consult-failed');
     console.error('Daemon not running. Start with: kg serve');
     process.exit(1);
   }
@@ -2789,12 +2766,10 @@ async function runList(parsed: ParsedArgs): Promise<void> {
     const body = await res.json() as { result?: { chunks: any[] }; error?: { message: string } };
 
     if (body.error) {
-      writeMarker('kg-consult-failed');
       console.error(`Error: ${body.error.message}`);
       process.exit(1);
     }
 
-    writeMarker('kg-consulted');
 
     const allChunks = body.result?.chunks ?? [];
     if (allChunks.length === 0) {
@@ -2827,7 +2802,6 @@ async function runList(parsed: ParsedArgs): Promise<void> {
     }
     console.log('');
   } catch (e) {
-    writeMarker('kg-consult-failed');
     console.error(`Failed to connect to daemon: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
@@ -2853,7 +2827,6 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
 
   const daemonUrl = await getDaemonUrl(project);
   if (!daemonUrl) {
-    writeMarker('kg-consult-failed');
     console.error('Daemon not running. Start with: kg serve');
     process.exit(1);
   }
@@ -2876,12 +2849,10 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
     const body = await res.json() as { result?: { chunks: any[]; total: number; governing_rules?: any[] }; error?: { message: string } };
 
     if (body.error) {
-      writeMarker('kg-consult-failed');
       console.error(`Error: ${body.error.message}`);
       process.exit(1);
     }
 
-    writeMarker('kg-consulted');
 
     const results = body.result?.chunks ?? [];
     if (results.length === 0) {
@@ -2921,7 +2892,6 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
       console.log('');
     }
   } catch (e) {
-    writeMarker('kg-consult-failed');
     console.error(`Failed to connect to daemon: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
