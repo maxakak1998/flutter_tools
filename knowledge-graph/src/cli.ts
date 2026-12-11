@@ -39,6 +39,7 @@ import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { primeBlock } from './pr/status.js';
+import { flowRequired, setupSettings } from './pr/setup.js';
 import { stepViewOfRef, stepLine, blockedWarning, readStepMarker, writeStepMarker, clearStepMarker, pruneStepMarkers } from './pr/steps.js';
 import { parseStepRef } from './tools/step-ref.js';
 import { currentIssueMarker, type StateGetContextResult } from './tools/state-context.js';
@@ -632,6 +633,12 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     const defaults = Object.keys(ps.layerOf).length - own.length;
     checks.push({ name: 'Settings', status: 'ok', detail: `${own.map(k => `${k} (${ps.layerOf[k]})`).join(', ') || 'none set'}; ${defaults} at their built-in default (kg settings show lists every key)` });
     for (const l of launcherReport(ps, { adopted: ps.adopted, cwd: root })) checks.push({ name: l.name, status: l.ok ? 'ok' : 'warn', detail: l.detail });
+    // U5a: judged only once the work-loop kg init ran here (kg-work recorded); before that nothing is said.
+    if (project && flowRequired(project.projectDir)) {
+      checks.push(ps.adopted
+        ? { name: 'PR flow', status: 'ok', detail: 'the pr section is in .knowledge-graph/settings.json' }
+        : { name: 'PR flow', status: 'fail', detail: 'no pr section in .knowledge-graph/settings.json | fix: kg init' });
+    }
   } catch (e) {
     checks.push({ name: 'Settings', status: 'fail', detail: e instanceof PrSettingsError ? e.message : `could not be read: ${(e as Error).message}` });
   }
@@ -1041,6 +1048,13 @@ async function runInit(parsed: ParsedArgs): Promise<void> {
     }
   }
   installAndPrint(targetDir, undefined, !!parsed.overwrite, parsed.force);
+  // U5a [H1]: adopt only once kg-work is recorded (a kg init of the work-loop kg); before that nothing changes.
+  if (flowRequired(targetDir)) {
+    try {
+      const r = setupSettings(targetDir);
+      console.log(`  ${r.wroteSection ? 'wrote the pr section of .knowledge-graph/settings.json' : r.removedDisabled ? 'removed "enabled": false from the pr section' : 'pr section present'}`);
+    } catch (e) { console.error(`  warning: the pr section was not written: ${e instanceof Error ? e.message : String(e)}`); }
+  }
   const tracked = manifestTrackedLine(targetDir);
   if (tracked) console.log(`\n${tracked}`);
   console.log(`\nRun 'kg serve' or restart Claude Code to start using it.\n`);

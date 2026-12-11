@@ -5,9 +5,9 @@
  */
 import { existsSync, readFileSync } from 'fs';
 import { join, relative, resolve, isAbsolute } from 'path';
-import { diffHash, sha256Hex, git, type DiffHash } from './diff-hash.js';
+import { diffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { formatViolation, runLint, fullTemplateCheck, type Violation } from './lint.js';
-import { openPacket, OpenError, currentBranch, findPacket, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
+import { openPacket, OpenError, currentBranch, findPacket, findTrackedPacket, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
 import { getSetting, loadSettings, SettingsError } from './settings.js';
 import { discoverProject } from '../project.js';
 import { analyzeCommand, type HookAction } from './hook-commands.js';
@@ -16,6 +16,7 @@ import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
 import { readBead } from './bead.js';
 import { runLintDir, type HandoverOptions } from './handover.js';
+import { flowRequired } from './setup.js';
 
 export interface GateOptions { root: string; packetId?: string; branch?: string; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
 
@@ -192,6 +193,55 @@ function recorded(ref: string, url: string): boolean {
   return ref.replace(/\/+$/, '') === url.replace(/\/+$/, '');
 }
 
+/** Commits of `range` (no merges) that touch a path outside the KG data paths: one git call for the whole range. */
+function codeCommitCount(root: string, range: string): number | null {
+  const prefix = git(root, ['rev-parse', '--show-prefix']);
+  if (prefix.status !== 0) return null;
+  const pre = prefix.stdout.trim();
+  const log = git(root, ['log', '--no-merges', '--name-only', '-z', '--format=%x01%H', range]);
+  if (log.status !== 0) return null;
+  let n = 0;
+  for (const chunk of log.stdout.split('\x01').slice(1)) {
+    const paths = chunk.split('\0').slice(1).map(x => x.replace(/^\n+/, '')).filter(Boolean);
+    const kgOnly = paths.length > 0 && paths.every(x => KG_DATA_PATHS.some(d => x.startsWith(`${pre}${d}/`)));
+    if (!kgOnly) n++;
+  }
+  return n;
+}
+
+/** What a push sends, per branch: refspecs of the command, else its own branch (glab --push) or the current one. Deletions and tags are left out. */
+function pushTargets(a: HookAction, current: string | null): { branch: string; src: string }[] {
+  if (a.refspecs.length === 0) {
+    const b = a.branch ?? current;
+    return b ? [{ branch: b, src: b }] : [];
+  }
+  return a.refspecs.filter(r => !r.del).map(r => {
+    const src = r.src === 'HEAD' || r.src === '' ? current ?? '' : r.src;
+    const dst = r.dst === 'HEAD' ? current ?? '' : r.dst;
+    return { branch: dst, src };
+  }).filter(t => t.branch && t.src);
+}
+
+/**
+ * S6 (U5a, W5.1): a pushed branch with no packet, carrying commits that are not on <remote>/<target> and touch a path
+ * outside the KG data paths [H2]. Returns a block line, an open line, or null. Never throws: an error opens.
+ */
+function s6Check(root: string, remote: string, target: string, t: { branch: string; src: string }, hasTracked: () => boolean): { block?: string; open?: string } | null {
+  try {
+    if (t.branch.startsWith('refs/tags/') || t.src.startsWith('refs/tags/')) return null;
+    const isBranch = git(root, ['rev-parse', '--verify', '-q', `refs/heads/${t.src.replace(/^refs\/heads\//, '')}`]).status === 0;
+    const isTag = git(root, ['rev-parse', '--verify', '-q', `refs/tags/${t.src}`]).status === 0;
+    if (isTag && !isBranch) return null; // a bare tag name
+    const base = `refs/remotes/${remote}/${target}`;
+    if (git(root, ['rev-parse', '--verify', '-q', base]).status !== 0) return { open: `${NOT_GATED}S6: ${remote}/${target} is not fetched here` };
+    if (git(root, ['rev-parse', '--verify', '-q', `${t.src}^{commit}`]).status !== 0) return { open: `${NOT_GATED}S6: cannot read ${t.src}` };
+    const n = codeCommitCount(root, `${base}..${t.src}`);
+    if (n === null) return { open: `${NOT_GATED}S6: cannot list the commits of ${t.src}` };
+    if (n === 0 || hasTracked()) return null;
+    return { block: `S6 push: ${t.branch} has no packet and sends ${n} commit(s) not on ${remote}/${target} | fix: open its packet (kg pr new <slug> --bead <ref>)` };
+  } catch (e) { return { open: `${NOT_GATED}S6: ${(e as Error).message.split('\n')[0]}` }; }
+}
+
 /** The branches an action is about, with the commit each push sends. */
 function targetsOf(a: HookAction, current: string | null): { branch: string; src: string }[] {
   if (a.kind !== 'push') return [{ branch: a.branch ?? current ?? '', src: 'HEAD' }];
@@ -212,14 +262,18 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
   let settings;
   try { settings = loadSettings({ projectRoot: root, userFile: deps.userFile, env: deps.env }); }
   catch (e) { if (e instanceof SettingsError) return { code: 0, lines: [`${NOT_GATED}${e.message}`] }; throw e; }
-  if (!settings.adopted) return { code: 0, lines: [] };
+  // U5a [H1]: without a pr section the block applies only where the work-loop kg init ran (kg-work recorded); else silent as before.
+  let required = false;
+  try { required = flowRequired(root); } catch { /* fail open */ }
+  const missing = !settings.adopted;
+  if (missing && !required) return { code: 0, lines: [] };
   const fatal = settings.findings.filter(f => f.fatal);
   if (fatal.length) return { code: 0, lines: [`${NOT_GATED}settings refused (${fatal.map(f => f.rule).join(', ')})`] };
   if (git(root, ['rev-parse', '--show-toplevel']).status !== 0) return { code: 0, lines: [`${NOT_GATED}not a git repository`] };
   const remote = String(getSetting(settings, 'pr.remote'));
   const current = currentBranch(root);
 
-  if (a.skipReason) {
+  if (a.skipReason && !missing) {
     const at = new Date().toISOString();
     for (const act of a.actions) for (const t of targetsOf(act, current)) {
       try {
@@ -242,6 +296,25 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     if (rel.startsWith('..') || isAbsolute(rel)) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository` }); continue; }
     if (act.repo && repoPath(act.repo) !== repoPath(remoteUrl)) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.repo} is not this repository's ${remote}` }); continue; }
 
+    if (missing) {
+      if (act.kind === 'open' && act.draft) continue; // a draft opens ungated, as when adopted
+      if (!outcomes.some(o => o.kind === 'block')) outcomes.push({ kind: 'block', lines: ['PR flow missing: run kg init'] });
+      continue;
+    }
+    if (act.pushes && required) {
+      if (act.unjudged && /--(all|mirror)\b/.test(act.unjudged)) {
+        outcomes.push({ kind: 'block', lines: [`S6 push: ${act.unjudged.replace(' is not judged', '')} cannot be judged | fix: push the branch by name (git push ${remote} <branch>)`] });
+      } else if (!act.unjudged) {
+        for (const t of pushTargets(act, current)) {
+          const has = (br: string): boolean => { try { findPacket(project.kgDir, root, { branch: br }); return true; } catch (e) { return !(e instanceof PacketLookupError && e.kind === 'none'); } };
+          const srcBranch = t.src.replace(/^refs\/heads\//, '');
+          if (has(t.branch) || has(srcBranch)) continue; // a packet (or a lookup problem the S3 path reports)
+          const r = s6Check(root, remote, String(getSetting(settings, 'pr.target_branch')), t, () => findTrackedPacket(root, settings, t.branch) !== null || findTrackedPacket(root, settings, srcBranch) !== null);
+          if (r?.block) outcomes.push({ kind: 'block', lines: [r.block] });
+          else if (r?.open) outcomes.push({ kind: 'open', line: r.open });
+        }
+      }
+    }
     if (act.kind === 'push') {
       if (act.unjudged) { outcomes.push({ kind: 'open', line: `kg-pr-gate: ${act.unjudged}` }); continue; }
       for (const t of targetsOf(act, current)) {

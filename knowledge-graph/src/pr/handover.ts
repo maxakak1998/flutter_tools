@@ -82,7 +82,7 @@ export async function openHandover(ho: HandoverOptions): Promise<Opened> {
   catch (e) { if (e instanceof SettingsError) throw new OpenError(e.message, 2, [e.message]); throw e; }
   const fatal = settings.findings.filter(f => f.fatal);
   if (fatal.length) throw new OpenError('settings refused', 2, fatal.map(f => f.message));
-  if (!settings.adopted) throw new OpenError('not adopted', 2, ['this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg pr setup']);
+  if (!settings.adopted) throw new OpenError('not adopted', 2, ['this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg init']);
   const modesSetting = getSetting(settings, 'pr.gate.modes');
   const active = activeTemplateSet(project.projectDir, modesSetting, fullTemplateCheck);
   if (!active.set) throw new OpenError('template set unusable', 4, active.k1);

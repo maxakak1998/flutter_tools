@@ -6,7 +6,7 @@
  */
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, SettingsError, type LoadedSettings } from './settings.js';
-import { setupSettings, setupSkill, setupCheck, removePr, formatCheckLine } from './setup.js';
+import { setupSettings, setupSkill, setupCheck, formatCheckLine } from './setup.js';
 import { cpSync, existsSync, readFileSync } from 'fs';
 import { join, resolve, basename } from 'path';
 import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
@@ -102,8 +102,8 @@ export function loadProjectSettings(flags?: Record<string, unknown>): { project:
 /** Spec 5 "Adoption": every kg pr command except setup needs a project whose shared file has a pr section. */
 export function requireAdopted(flags?: Record<string, unknown>): ProjectContext {
   const { project, settings } = loadProjectSettings(flags);
-  if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init, then kg pr setup');
-  if (!settings.adopted) throw new UsageError('this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg pr setup');
+  if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init');
+  if (!settings.adopted) throw new UsageError('this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg init');
   return { project, settings };
 }
 
@@ -166,7 +166,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       return lines.some(l => l.status === 'fail') ? EXIT.NEGATIVE : EXIT.OK;
     }
     const r = setupSettings(project.projectDir);
-    out(r.wroteSection ? `wrote the pr section of ${r.settingsPath}` : `${r.settingsPath} already has a pr section; left as it is`);
+    out(r.wroteSection ? `wrote the pr section of ${r.settingsPath}` : r.removedDisabled ? `removed "enabled": false from the pr section of ${r.settingsPath}; the flow is on again` : `${r.settingsPath} already has a pr section; left as it is`);
     out('ignored: .knowledge-graph/settings.local.json');
     const s = setupSkill(project.projectDir);
     out(s === 'copied' ? 'copied the kg-pr-flow skill to .claude/skills/kg-pr-flow/SKILL.md'
@@ -174,13 +174,6 @@ const PR_COMMANDS: Record<string, Handler> = {
       : s === 'current' ? '.claude/skills/kg-pr-flow/SKILL.md is current'
       : 'info: the kg-pr-flow skill is not in ~/.knowledge-graph/skills (a KG install older than PR sub-project 5) | fix: bash install.sh in the knowledge-graph source, then kg pr setup');
     out('next: run kg setup-hooks (installs the gate hook; every teammate runs it on their own machine)');
-    return EXIT.OK;
-  },
-  remove: async (args) => {
-    const { flags } = parseFlags(args, { purge: 'bool' });
-    const project = discoverProject(startDir());
-    if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level');
-    for (const l of removePr(project.projectDir, !!flags.purge)) out(l);
     return EXIT.OK;
   },
   templates: async (args) => {

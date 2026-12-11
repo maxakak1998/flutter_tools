@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * `kg pr setup` (skill copy, --check) and `kg pr remove [--purge]` (spec 4.2, tests 14.5 "setup").
+ * `kg pr setup` (skill copy, --check) and the cut of `kg pr remove` (spec 4.2, tests 14.5 "setup").
  * A scratch repo; HOME is a temp folder holding a fake kg-pr-flow skill; setup-hooks.sh needs jq.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
@@ -8,6 +8,7 @@ import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makeRepo, commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { TSX, CLI } from './fixtures/pr-fixture.js';
+import { flowRequired } from '../src/pr/setup.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 let passed = 0;
@@ -77,20 +78,46 @@ try {
   c = check();
   assert(c.status === 0, '--check passes once the template folder is committed', c.out);
 
-  console.error('\n📋 remove (task C2)');
-  mkdirSync(join(kgDir, 'state', 'pr', 'x'), { recursive: true });
-  writeFileSync(join(kgDir, 'state', 'pr', 'x', 'packet.json'), '{}');
+  console.error('\n📋 remove is cut; flowRequired (U5a)');
   r = kg(['pr', 'remove']);
-  assert(r.status === 0 && !existsSync(join(root, '.claude', 'skills', 'kg-pr-flow')), 'remove deletes the skill folder', r.err);
-  assert(JSON.parse(readFileSync(join(kgDir, 'settings.json'), 'utf-8')).pr !== undefined && existsSync(join(kgDir, 'pr-templates')) && existsSync(join(kgDir, 'state', 'pr', 'x')), 'remove keeps the settings, the templates and the packets');
-  writeFileSync(join(kgDir, 'settings.local.json'), JSON.stringify({ pr: { evidence: { tail_lines: 5 } }, other: 1 }));
-  r = kg(['pr', 'remove', '--purge']);
-  const local = JSON.parse(readFileSync(join(kgDir, 'settings.local.json'), 'utf-8'));
-  assert(r.status === 0 && JSON.parse(readFileSync(join(kgDir, 'settings.json'), 'utf-8')).pr === undefined && local.pr === undefined && local.other === 1, '--purge drops the pr sections and keeps other keys', r.err);
-  assert(!existsSync(join(kgDir, 'pr-templates')) && !existsSync(join(kgDir, 'state', 'pr')), '--purge removes the templates and the packets');
+  assert(r.status !== 0 && existsSync(join(root, '.claude', 'skills', 'kg-pr-flow')), 'kg pr remove no longer exists and deletes nothing', r.out + r.err);
+  assert(!flowRequired(root), 'flowRequired is false with no installed.json');
+  writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-pr-flow/SKILL.md': 'abc' } }));
+  assert(!flowRequired(root), 'flowRequired is false while kg-work is not recorded (other skills do not count)');
+  writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc' } }));
+  assert(flowRequired(root), 'flowRequired is true once installed.json records the kg-work skill');
+  writeFileSync(join(kgDir, 'installed.json'), '{ not json');
+  assert(!flowRequired(root), 'flowRequired is false for an unreadable installed.json');
+  rmSync(join(kgDir, 'installed.json'));
+
+  console.error('\n📋 kg init adopts only with kg-work recorded; M1; doctor (U5a review)');
+  const sj = join(kgDir, 'settings.json');
+  const hasPr = () => { try { return JSON.parse(readFileSync(sj, 'utf-8')).pr !== undefined; } catch { return false; } };
+  rmSync(sj, { force: true });
+  r = kg(['init']);
+  assert(r.status === 0 && !hasPr() && !/pr section/.test(r.out), 'H1: kg init without a kg-work record writes no pr section and prints nothing about it', r.out + r.err);
+  r = kg(['doctor']);
+  assert(!/PR flow/.test(r.out), 'doctor: no PR flow line without the kg-work record', r.out);
+  writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+  r = kg(['doctor']);
+  assert(/PR flow.*no pr section.*fix: kg init/.test(r.out.replace(/\n\s+/g, ' ')), 'doctor: PR flow fails once required and the section is missing', r.out);
+  r = kg(['init']);
+  assert(r.status === 0 && hasPr() && r.out.includes('wrote the pr section'), 'H1: kg init with a kg-work record writes the pr section', r.out + r.err);
+  r = kg(['doctor']);
+  assert(/PR flow/.test(r.out) && !/PR flow.*no pr section/.test(r.out.replace(/\n\s+/g, ' ')), 'doctor: PR flow ok once adopted', r.out);
+  r = kg(['init']);
+  assert(r.out.includes('pr section present'), 'a second kg init says the section is present', r.out);
+  const obj = JSON.parse(readFileSync(sj, 'utf-8')); obj.pr.enabled = false; writeFileSync(sj, JSON.stringify(obj));
+  r = kg(['init']);
+  assert(JSON.parse(readFileSync(sj, 'utf-8')).pr.enabled === undefined && r.out.includes('"enabled": false'), 'M1: kg init removes enabled:false and says so', r.out);
+  obj.pr.enabled = false; writeFileSync(sj, JSON.stringify(obj));
+  r = kg(['pr', 'setup']);
+  assert(JSON.parse(readFileSync(sj, 'utf-8')).pr.enabled === undefined && r.out.includes('flow is on again'), 'M1: kg pr setup repairs a disabled section too', r.out);
+  rmSync(join(kgDir, 'installed.json'), { force: true });
 
   console.error('\n📋 no installed skill on this machine (sub-project 5, task B3)');
   rmSync(skillSrc);
+  rmSync(join(root, '.claude', 'skills', 'kg-pr-flow'), { recursive: true, force: true }); // the removed-skill state this section starts from
   r = kg(['pr', 'setup']);
   assert(r.status === 0 && r.out.includes('info: the kg-pr-flow skill is not in ~/.knowledge-graph/skills') && !existsSync(skillDst), 'no skill source: setup names the fix and copies nothing', r.out);
   c = check();

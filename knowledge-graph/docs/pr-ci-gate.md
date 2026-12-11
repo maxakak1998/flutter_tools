@@ -128,3 +128,11 @@ jobs:
 A project that brings the hand-over to the job another way (an upload, a note, an artifact) passes the
 folder it fetched to `kg pr gate --packet-dir <folder> --base <target ref> --head <head commit>`. The
 check is the same.
+
+## The local push block (S6)
+
+In a project where the flow is required (the kg-work skill is recorded in `.knowledge-graph/installed.json`), the
+local gate hook also blocks a `git push` of a branch that has no packet and sends a commit not on
+`<remote>/<pr.target_branch>` that touches a path outside the KG data paths. It accepts a packet that exists only in
+the tracked hand-over folder (`<pr.handover.dir>/<id>/packet.json` or `<id>/ci/packet.json`), the same folder this CI
+job reads, so a teammate or a fresh clone is not blocked. This check is local; the CI job above does not run it.

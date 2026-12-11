@@ -6,6 +6,7 @@ import { discoverProject } from '../project.js';
 import { loadSettings, getSetting, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type TemplateSet } from './templates.js';
 import { readPacketTodo, nextReadyStep } from './steps.js';
+import { flowRequired } from './setup.js';
 
 export interface SlotState { n: number; name: string; state: string; problems: number }
 
@@ -22,6 +23,7 @@ export function slotStates(o: Pick<Opened, 'set' | 'modeFiles'>, violations: Vio
   return { slots, other: violations.filter(v => !used.has(v)).length };
 }
 
+export const WORK_HEADING = '## Work packet';
 export const PRIME_HEADING = '## PR packet (needed before a ready MR/PR)';
 
 /** Spec 4.3a: the rule, from the modes and the set's bead name (no slot name in code, PR5). */
@@ -42,8 +44,9 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   let settings: LoadedSettings;
   try { settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env }); }
   catch { return { lines: [], beadRef: null }; }
-  if (!settings.adopted) return { lines: [], beadRef: null };
-  const lines = [PRIME_HEADING];
+  const required = flowRequired(project.projectDir); // U5a [H1]: the new prime lines only where kg-work is recorded
+  if (!settings.adopted) return required ? { lines: [WORK_HEADING, 'PR flow missing: run kg init'], beadRef: null } : { lines: [], beadRef: null };
+  const lines = [required ? WORK_HEADING : PRIME_HEADING];
   if (settings.findings.some(f => f.fatal)) { lines.push('settings refused | fix: kg pr setup --check'); return { lines, beadRef: null }; }
   const dir = project.projectDir;
   const modesSetting = getSetting(settings, 'pr.gate.modes');
@@ -51,11 +54,13 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   if (!active.set) { lines.push(...active.k1.slice(0, 1)); return { lines, beadRef: null }; }
   lines.push(ruleLine(active.set, effectiveModes(active.set, modesSetting)));
   const branch = currentBranch(dir);
-  if (!branch || branch === String(getSetting(settings, 'pr.target_branch'))) return { lines, beadRef: null };
+  const onTarget = !branch || branch === String(getSetting(settings, 'pr.target_branch'));
+  if (onTarget && required) { lines.push('no packet: open one before writing code (a branch, a bead, kg pr new)'); return { lines, beadRef: null }; }
+  if (onTarget) return { lines, beadRef: null };
   let packet;
   try { packet = findPacket(project.kgDir, dir, { branch }).packet; }
   catch (e) {
-    lines.push(e instanceof PacketLookupError && e.kind === 'none' ? `Branch ${branch} has no packet. Start with the kg-pr-flow skill.` : `packet: ${(e as Error).message}`);
+    lines.push(e instanceof PacketLookupError && e.kind === 'none' ? (required ? 'no packet: open one before writing code (a branch, a bead, kg pr new)' : `Branch ${branch} has no packet. Start with the kg-pr-flow skill.`) : `packet: ${(e as Error).message}`);
     return { lines, beadRef: null };
   }
   lines.push(`Branch ${branch} -> packet ${packet.id}, bead ${packet.bead.ref}`);

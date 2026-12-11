@@ -4,7 +4,7 @@
  * openPacket, which every packet-reading command uses (C4 adds the parsed model, C5 K2).
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { join, resolve, sep } from 'path';
 import { git, diffHash } from './diff-hash.js';
 import { renderSkeleton } from './render.js';
 import { rolesHash, type TemplateSet } from './templates.js';
@@ -110,6 +110,33 @@ export function findPacket(kgDir: string, root: string, o: { id?: string; branch
   return { dir: hits[0].dir, packet: hits[0].packet as PacketJson };
 }
 
+/**
+ * U5a [H3]: a packet of `branch` in the TRACKED hand-over folder, for a machine whose gitignored state/pr has none
+ * (a teammate, a fresh clone). Looks at `<base>/<id>/packet.json` (the mirror) and `<base>/<id>/ci/packet.json` (an
+ * export), where base is pr.handover.dir when set, plus the two folders kg writes to by default.
+ */
+export function findTrackedPacket(projectDir: string, settings: LoadedSettings, branch: string): PacketJson | null {
+  const defaults = ['.knowledge-graph/packets', '.knowledge-graph/reports'];
+  const set = String(getSetting(settings, 'pr.handover.dir') ?? '').trim();
+  const bases = [...defaults];
+  if (set) {
+    // the same rule as export's handoverFolder: the base lies under .knowledge-graph/reports (or packets)
+    const abs = resolve(projectDir, set);
+    if (defaults.some(d => abs === resolve(projectDir, d) || abs.startsWith(resolve(projectDir, d) + sep))) bases.unshift(set);
+  }
+  const listed = git(projectDir, ['ls-files', '-z', '--', ...bases]);
+  if (listed.status !== 0) return null;
+  for (const rel of listed.stdout.split('\0').filter(Boolean)) {
+    // <base>/<id>/packet.json or <base>/<id>/ci/packet.json, a file git tracks
+    if (!/(^|\/)packet\.json$/.test(rel)) continue;
+    try {
+      const p = JSON.parse(readFileSync(join(projectDir, rel), 'utf-8')) as PacketJson;
+      if (p && p.branch === branch) return p;
+    } catch { /* unreadable: not a packet */ }
+  }
+  return null;
+}
+
 export interface NewPacketInput {
   id: string; mode: 'full'; branch: string; target: string;
   bead: BeadRead; scope: string[]; set: TemplateSet; modeFiles: string[]; architectDocs: string[];
@@ -190,13 +217,13 @@ export interface Opened {
 
 export async function openPacket(o: OpenOptions): Promise<Opened> {
   const project = discoverProject(o.root);
-  if (!project) throw new OpenError('no project', 2, ['no .knowledge-graph/ up to the git top level | fix: kg init, then kg pr setup']);
+  if (!project) throw new OpenError('no project', 2, ['no .knowledge-graph/ up to the git top level | fix: kg init']);
   let settings: LoadedSettings;
   try { settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env }); }
   catch (e) { if (e instanceof SettingsError) throw new OpenError(e.message, 2, [e.message]); throw e; }
   const fatal = settings.findings.filter(f => f.fatal);
   if (fatal.length) throw new OpenError('settings refused', 2, fatal.map(f => f.message));
-  if (!settings.adopted) throw new OpenError('not adopted', 2, ['this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg pr setup']);
+  if (!settings.adopted) throw new OpenError('not adopted', 2, ['this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg init']);
   const modesSetting = getSetting(settings, 'pr.gate.modes');
   const active = activeTemplateSet(project.projectDir, modesSetting, o.check);
   if (!active.set) throw new OpenError('template set unusable', 4, active.k1);

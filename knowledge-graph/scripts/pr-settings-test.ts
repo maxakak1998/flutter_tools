@@ -57,6 +57,12 @@ try {
   assert(getSetting(s, 'pr.validator.timeout_seconds') === 9 && getSetting(s, 'pr.validator.max_diff_bytes') === 7, 'objects merge key by key across layers');
   assert(JSON.stringify(getSetting(s, 'pr.runners.x.args')) === '["c"]', 'an array is replaced whole, not appended');
   assert(s.adopted === true, 'a pr section in the shared file: adopted');
+  files({ shared: { pr: { enabled: false } } });
+  assert(load().adopted === false, 'U5a: enabled: false counts as missing');
+  files({ shared: { pr: { enabled: true } } });
+  assert(load().adopted === true, 'U5a: enabled: true is adopted');
+  files({ local: { pr: { enabled: false } }, shared: { pr: { validator: { timeout_seconds: 2 } } } });
+  assert(load().adopted === true, 'U5a: only the shared file decides adoption');
 
   // sub-project 6: kg pr gate --packet-dir reads the checkout's shared file alone (spec 9.5)
   files({ user: T(1), shared: { pr: { validator: { timeout_seconds: 2 } } }, local: T(3) });

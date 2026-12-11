@@ -2,20 +2,21 @@
  * `kg pr setup` (spec 4.2), step 1 only in sub-project 2: write the shared `pr`
  * section when the shared file has none, and add `.knowledge-graph/settings.local.json`
  * to `.gitignore` through ensureGitignoreEntries. No local file is created.
- * Sub-project 3: the skill copy (step 2), --check and kg pr remove.
+ * Sub-project 3: the skill copy (step 2), and --check (kg pr remove was cut in U5a).
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, relative } from 'path';
 import { homedir } from 'os';
 import { ensureGitignoreEntries } from '../project.js';
+import { readInstalled } from '../artifacts.js';
 import { PR_DEFAULTS } from './config.js';
 import { git } from './diff-hash.js';
 import { launcherReport } from './runner.js';
 import { loadSettings, getSetting, type LoadedSettings } from './settings.js';
-import { activeTemplateSet, PROJECT_TEMPLATES_REL } from './templates.js';
+import { activeTemplateSet } from './templates.js';
 import { fullTemplateCheck } from './lint.js';
 
-export interface SetupResult { settingsPath: string; wroteSection: boolean }
+export interface SetupResult { settingsPath: string; wroteSection: boolean; removedDisabled: boolean }
 
 export function setupSettings(projectRoot: string): SetupResult {
   const settingsPath = join(projectRoot, '.knowledge-graph', 'settings.json');
@@ -26,13 +27,30 @@ export function setupSettings(projectRoot: string): SetupResult {
     obj = parsed as Record<string, unknown>;
   }
   let wroteSection = false;
+  let removedDisabled = false;
   if (!(typeof obj.pr === 'object' && obj.pr !== null)) {
     obj.pr = JSON.parse(JSON.stringify(PR_DEFAULTS));
     writeFileSync(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
     wroteSection = true;
+  } else if ((obj.pr as Record<string, unknown>).enabled === false) {
+    // a disabled section counts as missing (settings.adopted): repair it instead of leaving a dead end
+    delete (obj.pr as Record<string, unknown>).enabled;
+    writeFileSync(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
+    removedDisabled = true;
   }
   ensureGitignoreEntries(projectRoot);
-  return { settingsPath, wroteSection };
+  return { settingsPath, wroteSection, removedDisabled };
+}
+
+/** The work skill whose install marks a project as one that runs the new kg init (U5a [H1]). */
+export const WORK_SKILL_TARGET = '.claude/skills/kg-work/SKILL.md';
+
+/**
+ * Flow required: installed.json records the kg-work skill, i.e. a kg init of the work-loop kg ran here.
+ * Everything new that blocks is conditioned on this, so a project that never ran that kg init changes nothing.
+ */
+export function flowRequired(projectDir: string): boolean {
+  return WORK_SKILL_TARGET in readInstalled(projectDir);
 }
 
 export const SKILL_NAME = 'kg-pr-flow';
@@ -104,7 +122,7 @@ export function setupCheck(projectRoot: string, o: { home?: string; userFile?: s
     if (!settings.findings.some(f => f.fatal)) lines.push({ status: 'ok', text: 'settings parse; F1, F3 and F4 pass' });
     lines.push(settings.adopted
       ? { status: 'ok', text: 'the pr section is in .knowledge-graph/settings.json' }
-      : { status: 'fail', text: 'no pr section in .knowledge-graph/settings.json | fix: kg pr setup' });
+      : { status: 'fail', text: 'no pr section in .knowledge-graph/settings.json | fix: kg init' });
   }
   // Spec 4.2, 5.2: each launcher on PATH, each step's runner resolved (a personal value is listed by F2 above).
   if (settings) for (const l of launcherReport(settings, { env: o.env, cwd: projectRoot, adopted: settings.adopted })) {
@@ -123,30 +141,4 @@ export function setupCheck(projectRoot: string, o: { home?: string; userFile?: s
     } else for (const l of a.k1) lines.push({ status: 'fail', text: l });
   }
   return lines;
-}
-
-/** `kg pr remove [--purge]` (spec 4.2): the skill folder; with purge also the pr sections, templates and packets. */
-export function removePr(projectRoot: string, purge: boolean): string[] {
-  const done: string[] = [];
-  const skillDir = dirname(skillTarget(projectRoot));
-  if (existsSync(skillDir)) { rmSync(skillDir, { recursive: true, force: true }); done.push(`removed ${relative(projectRoot, skillDir)}/`); }
-  if (!purge) {
-    done.push('kept: the pr settings, .knowledge-graph/pr-templates/ and the packets (pass --purge to remove them)');
-    return done;
-  }
-  for (const f of ['settings.json', 'settings.local.json']) {
-    const p = join(projectRoot, '.knowledge-graph', f);
-    if (!existsSync(p)) continue;
-    const obj = JSON.parse(readFileSync(p, 'utf-8')) as Record<string, unknown>;
-    if (!('pr' in obj)) continue;
-    delete obj.pr;
-    writeFileSync(p, `${JSON.stringify(obj, null, 2)}\n`);
-    done.push(`removed the pr section of .knowledge-graph/${f}`);
-  }
-  for (const rel of [PROJECT_TEMPLATES_REL, '.knowledge-graph/state/pr']) {
-    const p = join(projectRoot, rel);
-    if (existsSync(p)) { rmSync(p, { recursive: true, force: true }); done.push(`removed ${rel}/`); }
-  }
-  done.push('the gate hook stays installed and is silent without a pr section (kg remove-hooks removes it)');
-  return done;
 }

@@ -325,6 +325,166 @@ async function partC(): Promise<void> {
   } finally { n.cleanup(); }
 }
 
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: mandatory flow and S6 (U5a)');
+  const decide = (g: GoodPacket, command: string) =>
+    hookDecision({ command, cwd: g.root, sessionId: '' }, { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+  const require = (g: GoodPacket) => writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+  const dropPr = (g: GoodPacket, how: 'remove' | 'disable') => {
+    const sp = join(g.kgDir, 'settings.json'); const s = JSON.parse(readFileSync(sp, 'utf-8'));
+    if (how === 'remove') delete s.pr; else s.pr.enabled = false;
+    writeFileSync(sp, JSON.stringify(s));
+  };
+  // commit exactly one file: installed.json (written by require) must not ride along
+  const only = (g: GoodPacket, file: string, msg: string) => { gitc(g.root, 'add', file); gitc(g.root, 'commit', '-q', '-m', msg); };
+  const sub = (g: GoodPacket, branch: string, from: string, file: string, text: string) => {
+    gitc(g.root, 'checkout', '-q', '-b', branch, from);
+    mkdirSync(join(g.root, file, '..'), { recursive: true });
+    writeFileSync(join(g.root, file), text);
+    only(g, file, `change ${file}`);
+  };
+
+  const a = await makeGoodPacket();
+  try {
+    gitc(a.root, 'push', '-q', '-u', 'origin', a.branch);
+    dropPr(a, 'remove');
+    let r = await decide(a, 'git push');
+    assert(r.code === 0 && r.lines.length === 0, 'H1: no pr section and no kg-work record: silent, as before');
+    dropPr(a, 'remove'); 
+    require(a);
+    r = await decide(a, 'gh pr create');
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'PR flow missing: run kg init', 'no pr section + kg-work recorded: blocks with the one line', r.lines.join('\n'));
+    r = await decide(a, 'git push');
+    assert(r.code === 2 && r.lines[0] === 'PR flow missing: run kg init', 'a push is blocked the same way');
+    assert((await decide(a, 'git status')).code === 0, 'a command that is not an open, ready or push still passes');
+    for (const c of ['git -C ../other push', 'cd /tmp && git push', 'gh pr create --repo other/x', 'gh pr create -d', 'git push -o merge_request.create -o merge_request.draft']) {
+      r = await decide(a, c);
+      assert(r.code === 0 && !r.lines.includes('PR flow missing: run kg init'), `M2: ${c} stays open when the flow is missing`, r.lines.join('\n'));
+    }
+  } finally { a.cleanup(); }
+
+  const d = await makeGoodPacket();
+  try {
+    gitc(d.root, 'push', '-q', '-u', 'origin', d.branch);
+    dropPr(d, 'remove');
+    const sp = join(d.kgDir, 'settings.json'); const s = JSON.parse(readFileSync(sp, 'utf-8')); s.pr = { enabled: false }; writeFileSync(sp, JSON.stringify(s));
+    let r = await decide(d, 'gh pr create');
+    assert(r.code === 0 && r.lines.length === 0, 'H1: enabled:false without a kg-work record: silent');
+    require(d);
+    r = await decide(d, 'gh pr create');
+    assert(r.code === 2 && r.lines[0] === 'PR flow missing: run kg init', 'enabled:false counts as missing: blocks when flow is required', r.lines.join('\n'));
+  } finally { d.cleanup(); }
+
+  const n = await makeGoodPacket();
+  try {
+    gitc(n.root, 'push', '-q', '-u', 'origin', n.branch);
+    sub(n, 'feat/nopkt', 'main', 'lib/new.dart', 'void a() {}\n');
+    let r = await decide(n, 'git push origin feat/nopkt');
+    assert(r.code === 0 && r.lines.length === 0, 'H1: S6 is off without a kg-work record (a code push with no packet passes)', r.lines.join('\n'));
+    require(n);
+    r = await decide(n, 'git push origin feat/nopkt');
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'S6 push: feat/nopkt has no packet and sends 1 commit(s) not on origin/main | fix: open its packet (kg pr new <slug> --bead <ref>)', 'S6: a no-packet branch with a code commit is blocked', r.lines.join('\n'));
+
+    sub(n, 'feat/syncy', 'main', '.knowledge-graph/sync/chunks/x.json', '{}\n');
+    r = await decide(n, 'git push origin feat/syncy');
+    assert(r.code === 0 && r.lines.length === 0, 'H2: a branch whose only commit touches .knowledge-graph/sync passes', r.lines.join('\n'));
+    gitc(n.root, 'checkout', '-q', 'main');
+    mkdirSync(join(n.root, '.knowledge-graph', 'sync', 'chunks'), { recursive: true });
+    writeFileSync(join(n.root, '.knowledge-graph', 'sync', 'chunks', 'y.json'), '{}\n'); only(n, '.knowledge-graph/sync/chunks/y.json', 'sync');
+    r = await decide(n, 'git push origin main');
+    assert(r.code === 0 && r.lines.length === 0, 'H2: a KG sync commit pushed on main passes', r.lines.join('\n'));
+    writeFileSync(join(n.root, 'lib', 'direct.dart'), 'void d() {}\n'); only(n, 'lib/direct.dart', 'direct');
+    r = await decide(n, 'git push origin main');
+    assert(r.code === 2 && r.lines[0].startsWith('S6 push: main has no packet and sends 1 commit(s)'), 'a direct push of a code commit to the target branch is blocked', r.lines.join('\n'));
+    gitc(n.root, 'reset', '-q', '--hard', 'origin/main');
+
+    gitc(n.root, 'tag', 'v1');
+    r = await decide(n, 'git push origin refs/tags/v1');
+    assert(r.code === 0 && r.lines.length === 0, 'a tag push passes', r.lines.join('\n'));
+    r = await decide(n, 'git push origin :feat/nopkt');
+    assert(r.code === 0 && r.lines.every(l => !l.startsWith('S6')), 'a deletion passes');
+
+    // H3: the packet exists only in the tracked folder
+    gitc(n.root, 'checkout', '-q', 'feat/nopkt');
+    const pj = readPacket(n.dir); pj.branch = 'feat/nopkt';
+    const mirror = join(n.kgDir, 'packets', 'mirrored');
+    mkdirSync(join(mirror, 'ci'), { recursive: true });
+    writeFileSync(join(mirror, 'ci', 'packet.json'), JSON.stringify(pj));
+    r = await decide(n, 'git push origin feat/nopkt');
+    assert(r.code === 2, 'H3: an UNTRACKED packet file does not count (forged or ignored files)', r.lines.join('\n'));
+    gitc(n.root, 'add', '-f', '.knowledge-graph/packets');
+    r = await decide(n, 'git push origin feat/nopkt');
+    assert(r.code === 0 && r.lines.length === 0, 'H3: a tracked <base>/<id>/ci/packet.json lets the push pass', r.lines.join('\n'));
+    gitc(n.root, 'rm', '-q', '-rf', '--cached', '.knowledge-graph/packets'); rmSync(join(mirror, 'ci'), { recursive: true });
+    writeFileSync(join(mirror, 'packet.json'), JSON.stringify(pj)); gitc(n.root, 'add', '-f', '.knowledge-graph/packets');
+    r = await decide(n, 'git push origin feat/nopkt');
+    assert(r.code === 0 && r.lines.length === 0, 'H3: a tracked <base>/<id>/packet.json (the mirror) lets the push pass too', r.lines.join('\n'));
+    pj.branch = 'feat/other'; writeFileSync(join(mirror, 'packet.json'), JSON.stringify(pj)); gitc(n.root, 'add', '-f', '.knowledge-graph/packets');
+    r = await decide(n, 'git push origin feat/nopkt');
+    assert(r.code === 2, 'H3: a tracked packet of another branch does not help', r.lines.join('\n'));
+    gitc(n.root, 'rm', '-q', '-rf', '--cached', '.knowledge-graph/packets'); rmSync(mirror, { recursive: true });
+
+    // refspec forms (review M3 and test gaps)
+    gitc(n.root, 'tag', 'v2');
+    for (const c of ['git push origin v2', 'git push origin tag v2', 'git push origin refs/tags/v2']) {
+      r = await decide(n, c);
+      assert(r.code === 0 && r.lines.length === 0, `M3: ${c} passes (a tag, not a branch)`, r.lines.join('\n'));
+    }
+    const S6 = (l: string) => l.startsWith('S6 push: ');
+    for (const c of ['git push origin feat/nopkt', 'git push -u origin feat/nopkt', 'git push origin +feat/nopkt', 'git push origin refs/heads/feat/nopkt', 'git push origin HEAD', 'git push origin HEAD:refs/heads/xx', 'git push origin feat/nopkt:renamed', 'git push']) {
+      r = await decide(n, c);
+      assert(r.code === 2 && r.lines.some(S6), `S6 blocks: ${c}`, r.lines.join('\n'));
+    }
+    r = await decide(n, 'git push origin feat/nopkt:renamed');
+    assert(r.lines.some(l => l.startsWith('S6 push: renamed has no packet')), 'a:b names the destination branch in the line', r.lines.join('\n'));
+    r = await decide(n, 'git push --all');
+    assert(r.code === 2 && r.lines.some(l => l.includes('--all') && l.includes('push the branch by name')), 'M4: --all is blocked with a fix line when the flow is required', r.lines.join('\n'));
+    r = await decide(n, 'git push --mirror');
+    assert(r.code === 2 && r.lines.some(l => l.includes('--mirror')), 'M4: --mirror is blocked', r.lines.join('\n'));
+    r = await decide(n, 'git push origin --delete feat/nopkt');
+    assert(r.code === 0 && !r.lines.some(S6), '--delete passes', r.lines.join('\n'));
+    r = await decide(n, 'git push --tags');
+    assert(r.code === 0 && !r.lines.some(S6), '--tags passes', r.lines.join('\n'));
+    // M4: drafts do not skip S6 when they push
+    for (const c of ['git push -o merge_request.create -o merge_request.draft origin feat/nopkt', 'glab mr create --draft --push']) {
+      r = await decide(n, c);
+      assert(r.code === 2 && r.lines.some(S6), `M4: ${c} is judged by S6`, r.lines.join('\n'));
+    }
+    assert((await decide(n, 'gh pr create -d')).code === 0, 'a draft open that does not push stays ungated');
+    // LOW: packet lookup by the src branch too
+    const pk = readPacket(n.dir); const own = pk.branch; pk.branch = 'feat/nopkt'; writePacket(n.dir, pk);
+    r = await decide(n, 'git push origin feat/nopkt:renamed');
+    assert(!r.lines.some(S6), 'LOW: a packet of the src branch lets a:b pass S6', r.lines.join('\n'));
+    pk.branch = own; writePacket(n.dir, pk);
+    // detached HEAD
+    gitc(n.root, 'checkout', '-q', '--detach');
+    r = await decide(n, 'git push origin HEAD');
+    assert(r.code === 0 && !r.lines.some(S6), 'detached HEAD: nothing to judge, passes', r.lines.join('\n'));
+    r = await decide(n, 'git push origin feat/nopkt:xx');
+    assert(r.code === 2 && r.lines.some(S6), 'detached HEAD with a named branch is still judged');
+    gitc(n.root, 'checkout', '-q', 'feat/nopkt');
+    // a git error fails open
+    r = await decide(n, 'git push origin nosuchbranch');
+    assert(r.code === 0 && r.lines.some(l => l.startsWith('kg-pr-gate: not gated: S6')), 'a ref git cannot read fails open with a not gated line', r.lines.join('\n'));
+    // a merge commit adds no commit of its own
+    gitc(n.root, 'checkout', '-q', '-b', 'feat/merged', 'main');
+    gitc(n.root, 'merge', '-q', '--no-ff', '-m', 'merge sync', 'feat/syncy');
+    r = await decide(n, 'git push origin feat/merged');
+    assert(r.code === 0 && r.lines.length === 0, 'a merge of a KG-data-only branch passes (merge commit not counted)', r.lines.join('\n'));
+    gitc(n.root, 'checkout', '-q', 'feat/nopkt');
+
+    // a missing remote ref is "not gated", never a block
+    gitc(n.root, 'update-ref', '-d', 'refs/remotes/origin/main');
+    r = await decide(n, 'git push origin feat/nopkt');
+    assert(r.code === 0 && r.lines.length === 1 && r.lines[0].startsWith('kg-pr-gate: not gated: S6: origin/main is not fetched here'), 'H2: a missing remote ref gives a "not gated" line', r.lines.join('\n'));
+    // a branch with a packet is unchanged by S6
+    gitc(n.root, 'checkout', '-q', n.branch);
+    r = await decide(n, 'git push');
+    assert(r.code === 0 && r.lines.length === 0, 'a branch with its packet is not touched by S6', r.lines.join('\n'));
+  } finally { n.cleanup(); }
+}
+
 await partC();
+await partD();
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

@@ -162,7 +162,8 @@ function classify(words: string[], env: Record<string, string>, index: number, d
     const pos = positionals(args, 0, PUSH_VALUE_FLAGS);
     const remote = pos[0] ?? null;
     const del = has(args, ['--delete', '-d']);
-    const refspecs: Refspec[] = pos.slice(1).map(s => {
+    const specs = pos[1] === 'tag' ? pos.slice(2) : pos.slice(1); // `git push origin tag v1` names tags, not branches
+    const refspecs: Refspec[] = specs.map(s => {
       const t = s.replace(/^\+/, '');
       const c = t.indexOf(':');
       const src = c === -1 ? t : t.slice(0, c);

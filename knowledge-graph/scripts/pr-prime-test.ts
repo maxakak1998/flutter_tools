@@ -98,6 +98,40 @@ console.error('\n📋 Part B: kg prime and kg pr status (task C3)');
   } finally { g.cleanup(); }
 }
 
+console.error('\n📋 Part D: the three prime states with the flow required (U5a)');
+{
+  const g = await makeGoodPacket();
+  try {
+    const WORK = '## Work packet';
+    const NOPACKET = 'no packet: open one before writing code (a branch, a bead, kg pr new)';
+    const require = () => writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    // flow not required: today's block, heading unchanged (H1)
+    let b = await block(g);
+    assert(b.lines[0] === HEADING, 'H1: kg-work not recorded: the old heading', b.lines.join('\n'));
+    gitc(g.root, 'checkout', '-q', '-b', 'feat/none');
+    b = await block(g);
+    assert(b.lines.includes('Branch feat/none has no packet. Start with the kg-pr-flow skill.') && !b.lines.includes(NOPACKET), 'H1: kg-work not recorded: the old no-packet line', b.lines.join('\n'));
+    dropPrSection(g);
+    b = await block(g);
+    assert(b.lines.length === 0, 'H1: not adopted, flow not required: silent', b.lines.join('\n'));
+    // state 1: flow required, not adopted
+    require();
+    b = await block(g);
+    assert(JSON.stringify(b.lines) === JSON.stringify([WORK, 'PR flow missing: run kg init']), 'required + not adopted: PR flow missing', b.lines.join('\n'));
+    // restore the pr section
+    const p = join(g.kgDir, 'settings.json'); const sj = JSON.parse(readFileSync(p, 'utf-8')); sj.pr = {}; writeFileSync(p, JSON.stringify(sj));
+    // state 2: adopted, branch without a packet; state 3: on the target branch
+    b = await block(g);
+    assert(b.lines[0] === WORK && b.lines.includes(NOPACKET), 'required + adopted + branch without packet: no packet line under ## Work packet', b.lines.join('\n'));
+    gitc(g.root, 'checkout', '-q', 'main');
+    b = await block(g);
+    assert(b.lines[0] === WORK && b.lines[b.lines.length - 1] === NOPACKET, 'required + adopted + target branch: no packet line', b.lines.join('\n'));
+    gitc(g.root, 'checkout', '-q', g.branch);
+    b = await block(g);
+    assert(b.lines[0] === WORK && !b.lines.includes(NOPACKET) && b.lines.some(l => l.startsWith('Branch ' + g.branch)), 'a branch with its packet: the packet block under the new heading', b.lines.join('\n'));
+  } finally { g.cleanup(); }
+}
+
 console.error('\n📋 Part C: P4 edited since stamped (task C3)');
 {
   const g = await makeGoodPacket();
