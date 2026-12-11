@@ -17,8 +17,8 @@ import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
 import { discoverProject, ensureGitignoreEntries, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { ensureDaemon } from './daemon-manager.js';
-import { getRuntimeVersion } from './version.js';
-import { formatRefusal, initFormatRefusal } from './sync/kg-format.js';
+import { getRuntimeVersion, KG_FORMAT } from './version.js';
+import { formatRefusal, initFormatRefusal, raiseProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
 import { appendActivity } from './activity-log.js';
@@ -40,6 +40,7 @@ import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { primeBlock } from './pr/status.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
+import { noPacketNudge } from './pr/gate.js';
 import { stepViewOfRef, stepLine, blockedWarning, readStepMarker, writeStepMarker, clearStepMarker, pruneStepMarkers } from './pr/steps.js';
 import { parseStepRef } from './tools/step-ref.js';
 import { currentIssueMarker, type StateGetContextResult } from './tools/state-context.js';
@@ -1047,6 +1048,14 @@ async function runInit(parsed: ParsedArgs): Promise<void> {
       process.exit(1);
     }
   }
+  // Gate D G1: an older kg's kg init would put its older rule, skills and hooks back over these. The daemon raises
+  // kg_format at start too; raising it here, BEFORE the install (which may exit 1), closes the window before the first
+  // daemon start (R9 then refuses). A failure only warns.
+  try {
+    if (raiseProjectFormat(join(targetDir, '.knowledge-graph', 'config.json'))) {
+      console.log(`  raised kg_format to ${KG_FORMAT} in .knowledge-graph/config.json: older kg versions refuse to init or write here; commit it too`);
+    }
+  } catch (e) { console.error(`  warning: kg_format was not raised: ${e instanceof Error ? e.message : String(e)}`); }
   installAndPrint(targetDir, undefined, !!parsed.overwrite, parsed.force);
   // U5a [H1]: adopt only once kg-work is recorded (a kg init of the work-loop kg); before that nothing changes.
   if (flowRequired(targetDir)) {
@@ -2389,6 +2398,9 @@ async function runGoal(): Promise<void> {
             ?? (root !== sessionId ? readStepMarker(project.kgDir, root) : null);
           const v = ref ? stepViewOfRef(project.kgDir, project.projectDir, ref) : null;
           if (ref && v) text = [text, stepLine(ref, v)].filter(Boolean).join('\n\n');
+          // D5: no packet on this branch (or on the target branch): point at kg-work before the first code edit
+          const nudge = noPacketNudge(project, filePath);
+          if (nudge) text = [text, nudge].filter(Boolean).join('\n\n');
         }
         if (text) emitHookContext('PreToolUse', text);
       }

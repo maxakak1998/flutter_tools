@@ -30,8 +30,8 @@ export function shortHash(hash: string): string {
 
 export interface GitResult { status: number; stdout: string; stderr: string }
 
-export function git(root: string, args: string[]): GitResult {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf-8', maxBuffer: 512 * 1024 * 1024 });
+export function git(root: string, args: string[], timeoutMs?: number): GitResult {
+  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf-8', maxBuffer: 512 * 1024 * 1024, ...(timeoutMs ? { timeout: timeoutMs } : {}) });
   return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 

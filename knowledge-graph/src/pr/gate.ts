@@ -8,7 +8,7 @@ import { join, relative, resolve, isAbsolute, dirname } from 'path';
 import { artifactsDir, readArtifactList } from '../artifacts.js';
 import { diffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { formatViolation, runLint, fullTemplateCheck, checkStructure, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
-import { openPacket, OpenError, currentBranch, findPacket, findTrackedPacket, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
+import { openPacket, OpenError, currentBranch, findPacket, findTrackedPacket, isTargetBranch, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
 import { getSetting, loadSettings, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { analyzeCommand, type CommitInfo, type HookAction } from './hook-commands.js';
@@ -241,17 +241,17 @@ interface CommitCtx {
 const COMMIT_READ_MS = 2000;
 
 /** Absolute path of `git rev-parse <arg>` run in `cwd`, or null. */
-function gitPath(cwd: string, arg: string): string | null {
-  const r = git(cwd, ['rev-parse', arg]);
+function gitPath(cwd: string, arg: string, timeoutMs?: number): string | null {
+  const r = git(cwd, ['rev-parse', arg], timeoutMs);
   if (r.status !== 0 || !r.stdout.trim()) return null;
   try { return realpathSync(resolve(cwd, r.stdout.trim())); } catch { return null; }
 }
 
 /** For a linked worktree: the matching project folder inside the main worktree, else null. */
-function mainWorktreeRoot(root: string): string | null {
-  const gd = gitPath(root, '--git-dir');
-  const common = gitPath(root, '--git-common-dir');
-  const top = gitPath(root, '--show-toplevel');
+function mainWorktreeRoot(root: string, timeoutMs?: number): string | null {
+  const gd = gitPath(root, '--git-dir', timeoutMs);
+  const common = gitPath(root, '--git-common-dir', timeoutMs);
+  const top = gitPath(root, '--show-toplevel', timeoutMs);
   if (!gd || !common || !top || gd === common) return null;
   const mainTop = dirname(common);
   const rel = relative(top, realpathSync(root));
@@ -276,7 +276,7 @@ function artifactTargets(): { files: Set<string>; prefixes: string[] } {
  * the files kg init installs (the artifact targets, the kg-* hooks), the shared settings and .gitignore (kg init edits
  * them). `rel` is relative to the project folder; null means the path is outside it.
  */
-function kgOwnedPath(rel: string | null): boolean {
+export function kgOwnedPath(rel: string | null): boolean {
   if (rel === null) return false;
   if (KG_DATA_PATHS.some(d => rel.startsWith(`${d}/`)) || rel.startsWith('.knowledge-graph/')) return true;
   if (rel === '.claude/settings.json' || rel === '.gitignore') return true;
@@ -306,7 +306,11 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   if (c.missing) return [{ kind: 'block', lines: ['PR flow missing: run kg init'] }];
   const block = (...lines: string[]): Outcome[] => [{ kind: 'block', lines }];
   if (!c.current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');
-  const noPacket = `commit: ${c.current} has no packet | fix: open one (kg pr new <slug> --bead <ref>) before committing code`;
+  // D2 (review MED 1): the target branch itself takes no code commit, whatever the packet lookup would say below
+  const settingsTarget = String(getSetting(c.settings, 'pr.target_branch'));
+  const onTargetLine = `commit: ${c.current} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>`;
+  if (isTargetBranch(c.current, settingsTarget)) return block(onTargetLine);
+  const noPacket = `commit: ${c.current} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg pr new <slug> --bead <ref>) before committing code`;
   const tryOpen = async (root: string): Promise<Opened> => {
     let timer: NodeJS.Timeout | undefined;
     const slow = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('reading the packet took too long')), COMMIT_READ_MS); });
@@ -335,6 +339,8 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
     if (e.lookup) return block(...e.lines); // ambiguous
     return open(e.lines[0] ?? e.message);
   }
+  // D2: a packet never lives on its own target branch (an old packet made before that rule is still refused code commits)
+  if (isTargetBranch(c.current, settingsTarget, o.packet.target)) return block(onTargetLine);
   const model = o.model;
   if (!model) return open('the packet could not be read');
   const slots = [o.set.set.bead, fileDeclaring(o.set, 'requirements'), fileDeclaring(o.set, 'tasks')]
@@ -355,6 +361,39 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
     out.push({ kind: 'block', lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg pr lint`, ...v.slice(0, 5).map(formatViolation)] });
   }
   return out;
+}
+
+/**
+ * D5: the one-line nudge `kg goal pre-edit` adds before a code edit when the flow is required and the branch has no packet
+ * (working folder or tracked mirror, in a linked worktree also the main worktree's) or is a target branch. null = say nothing.
+ * Fails open on anything: no git, a KG-owned file, a file outside the project, unreadable settings. At most three short git
+ * calls (branch, the tracked-packet listing, worktree paths), each cut off after NUDGE_GIT_MS, no daemon.
+ */
+const NUDGE_GIT_MS = 500;
+export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): string | null {
+  try {
+    if (!flowRequired(project.projectDir)) return null;
+    const abs = filePath ? resolve(project.projectDir, filePath) : '';
+    const rel = abs ? relative(project.projectDir, abs) : null;
+    if (rel !== null && (rel.startsWith('..') || isAbsolute(rel))) return null; // outside the project
+    if (kgOwnedPath(rel)) return null;
+    const branch = currentBranch(project.projectDir, NUDGE_GIT_MS);
+    if (!branch) return null;
+    const settings = loadSettings({ projectRoot: project.projectDir, userFile: deps.userFile, env: deps.env });
+    const find = (kgDir: string, root: string): PacketJson | null => {
+      try { return findPacket(kgDir, root, { branch }).packet; }
+      catch (e) { if (!(e instanceof PacketLookupError && e.kind === 'none')) throw e; }
+      return findTrackedPacket(root, settings, branch, NUDGE_GIT_MS);
+    };
+    let packet = find(project.kgDir, project.projectDir);
+    if (!packet) { // a linked worktree: the gate also looks in the main worktree (state/pr is gitignored)
+      const main = mainWorktreeRoot(project.projectDir, NUDGE_GIT_MS);
+      if (main) packet = find(join(main, '.knowledge-graph'), main);
+    }
+    const onTarget = isTargetBranch(branch, String(getSetting(settings, 'pr.target_branch')), packet?.target);
+    if (packet && !onTarget) return null;
+    return 'No packet on ' + branch + ': a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.';
+  } catch { return null; }
 }
 
 /**

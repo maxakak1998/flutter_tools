@@ -86,9 +86,14 @@ export function listPackets(kgDir: string): PacketEntry[] {
   });
 }
 
-export function currentBranch(root: string): string | null {
-  const r = git(root, ['symbolic-ref', '--short', '-q', 'HEAD']);
+export function currentBranch(root: string, timeoutMs?: number): string | null {
+  const r = git(root, ['symbolic-ref', '--short', '-q', 'HEAD'], timeoutMs);
   return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** D2: one rule for every site (commit gate, the pre-edit nudge, `kg pr new`, `kg pr rebind`): a branch is a target branch when it equals any of the targets given (the setting, the packet's or the given target). */
+export function isTargetBranch(branch: string, ...targets: (string | undefined)[]): boolean {
+  return !!branch && targets.some(t => !!t && t === branch);
 }
 
 /** By id, else by branch (given, else current). Errors: none / ambiguous / unreadable (exit 2). */
@@ -125,8 +130,8 @@ export function firstSymlink(path: string): string | null {
   return null;
 }
 
-export function findTrackedPacket(projectDir: string, settings: LoadedSettings, branch: string): PacketJson | null {
-  return findTrackedBy(projectDir, settings, p => p.branch === branch)?.packet ?? null;
+export function findTrackedPacket(projectDir: string, settings: LoadedSettings, branch: string, timeoutMs?: number): PacketJson | null {
+  return findTrackedBy(projectDir, settings, p => p.branch === branch, timeoutMs)?.packet ?? null;
 }
 
 /**
@@ -134,7 +139,7 @@ export function findTrackedPacket(projectDir: string, settings: LoadedSettings, 
  * `<id>/packet.json` (the mirror, the newer record) wins over its `<id>/ci/packet.json` (an export): `git ls-files`
  * lists the nested file first, so the ci/ copy counts only when the root one is not tracked.
  */
-export function findTrackedBy(projectDir: string, settings: LoadedSettings, match: (p: PacketJson) => boolean): { packet: PacketJson; file: string } | null {
+export function findTrackedBy(projectDir: string, settings: LoadedSettings, match: (p: PacketJson) => boolean, timeoutMs?: number): { packet: PacketJson; file: string } | null {
   const defaults = ['.knowledge-graph/packets', '.knowledge-graph/reports'];
   const set = String(getSetting(settings, 'pr.handover.dir') ?? '').trim();
   const bases = [...defaults];
@@ -143,7 +148,7 @@ export function findTrackedBy(projectDir: string, settings: LoadedSettings, matc
     const abs = resolve(projectDir, set);
     if (defaults.some(d => abs === resolve(projectDir, d) || abs.startsWith(resolve(projectDir, d) + sep))) bases.unshift(set);
   }
-  const listed = git(projectDir, ['ls-files', '-z', '--', ...bases]);
+  const listed = git(projectDir, ['ls-files', '-z', '--', ...bases], timeoutMs);
   if (listed.status !== 0) return null;
   const files = listed.stdout.split('\0').filter(Boolean);
   const tracked = new Set(files);

@@ -691,11 +691,77 @@ function partS(): void {
   rmSync(proj, { recursive: true, force: true });
 }
 
+/** D5: the "no packet" nudge of pre-edit (flow required, branch without a packet or on the target branch). No daemon. */
+function partN(): void {
+  console.error('\nPart N: D5 no-packet nudge (no daemon)');
+  if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
+  const proj = makeTempProject();
+  const kgDir = join(proj, '.knowledge-graph');
+  const sh = (...a: string[]) => spawnSync('git', ['-C', proj, ...a], { encoding: 'utf-8' });
+  sh('init', '-q', '-b', 'main');
+  sh('add', '-f', '.knowledge-graph/config.json'); // tracked, so a linked worktree has its own project folder
+  sh('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+  const pre =(file: string, sid = 'N1') => hookText(runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: file } }), proj).out);
+  const nudge = (b: string) => `No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`;
+  assert(pre('lib/x.dart') === '', 'D5: flow not required (no kg-work record): silent');
+  writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+  assert(pre('lib/x.dart') === nudge('main'), 'D5: required, on the target branch, no packet: the nudge', pre('lib/x.dart'));
+  assert(pre(join(proj, 'lib/x.dart')) === nudge('main'), 'D5: an absolute path inside the project is judged the same');
+  assert(pre(join(kgDir, 'notes.md')) === '' && pre(join(proj, '.claude/skills/kg-work/SKILL.md')) === '', 'D5: a KG-owned file: silent');
+  sh('checkout', '-q', '-b', 'feat/x');
+  assert(pre('lib/x.dart') === nudge('feat/x'), 'D5: a feature branch with no packet: the nudge');
+  const pdir = join(kgDir, 'state', 'pr', 'px');
+  mkdirSync(pdir, { recursive: true });
+  const packet = { schema: 'kg-pr-packet/1', id: 'px', branch: 'feat/x', target: 'main' };
+  writeFileSync(join(pdir, 'packet.json'), JSON.stringify(packet));
+  assert(pre('lib/x.dart') === '', 'D5: a packet on the branch: silent');
+  sh('checkout', '-q', 'main');
+  writeFileSync(join(pdir, 'packet.json'), JSON.stringify({ ...packet, branch: 'main' }));
+  assert(pre('lib/x.dart') === nudge('main'), 'D5: an old packet bound to the target branch itself: the nudge');
+  rmSync(pdir, { recursive: true, force: true });
+  writeGoal(kgDir, 'N2', { goal: 'some goal' }, { kind: 'agent' });
+  const both = pre('lib/x.dart', 'N2');
+  assert(both.includes('some goal') && both.endsWith(nudge('main')), 'D5: with a goal the nudge comes after the goal block', both);
+  // review: a packet with its own target (not the setting), only a tracked mirror, outside file, linked worktree, detached HEAD
+  sh('checkout', '-q', '-b', 'feat/own');
+  mkdirSync(pdir, { recursive: true });
+  writeFileSync(join(pdir, 'packet.json'), JSON.stringify({ ...packet, branch: 'feat/own', target: 'feat/own' }));
+  assert(pre('lib/x.dart') === nudge('feat/own'), 'D5: a packet whose target is its own branch: the nudge');
+  rmSync(pdir, { recursive: true, force: true });
+  const mir = join(kgDir, 'packets', 'pm');
+  mkdirSync(mir, { recursive: true });
+  writeFileSync(join(mir, 'packet.json'), JSON.stringify({ ...packet, id: 'pm', branch: 'feat/own', target: 'main' }));
+  sh('add', '-f', '.knowledge-graph/packets');
+  assert(pre('lib/x.dart') === '', 'D5: only a tracked mirror holds the packet: silent');
+  assert(pre('/tmp/elsewhere/y.dart') === '', 'D5: a file outside the project: silent');
+  const wtd = join(proj, '..', 'kg-goal-wt-' + randomUUID().slice(0, 8));
+  sh('worktree', 'add', '-q', '-b', 'feat/wt', wtd);
+  rmSync(mir, { recursive: true, force: true }); sh('rm', '-rq', '--cached', '.knowledge-graph/packets');
+  const preWt = (file: string) => hookText(runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'N1', tool_input: { file_path: file } }), wtd, { CLAUDE_PROJECT_DIR: wtd }).out);
+  if (existsSync(join(wtd, '.knowledge-graph', 'config.json'))) {
+    writeFileSync(join(wtd, '.knowledge-graph', 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    assert(preWt('lib/x.dart') === nudge('feat/wt'), 'D5: a linked worktree with no packet anywhere: the nudge');
+    mkdirSync(pdir, { recursive: true });
+    writeFileSync(join(pdir, 'packet.json'), JSON.stringify({ ...packet, branch: 'feat/wt', target: 'main' }));
+    assert(preWt('lib/x.dart') === '', "D5: the main worktree's packet of the branch counts in a linked worktree: silent");
+    rmSync(pdir, { recursive: true, force: true });
+  } else assert(false, 'D5: the temp project tracks .knowledge-graph/config.json (needed for a worktree test)');
+  sh('worktree', 'remove', '--force', wtd);
+  sh('checkout', '-q', '--detach');
+  assert(pre('lib/x.dart') === '', 'D5: detached HEAD: silent');
+  const nogit = mkdtempSync(join(tmpdir(), 'kg-nogit-'));
+  const r = runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'N1', tool_input: { file_path: 'lib/x.dart' } }), proj, { PATH: nogit });
+  assert(hookText(r.out) === '' && r.code === 0, 'D5: no git on PATH: silent, exit 0', r.out + r.err);
+  rmSync(nogit, { recursive: true, force: true });
+  rmSync(proj, { recursive: true, force: true });
+}
+
 async function main(): Promise<void> {
   partA();
   partB();
   partW();
   partS();
+  partN();
   await partC();
   console.error(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

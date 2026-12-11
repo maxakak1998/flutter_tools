@@ -155,6 +155,12 @@ console.error('\n📋 rebind (task B6)');
     gitc(g.root, 'branch', 'feat/other');
     const r = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'feat/other', '--packet', g.id]);
     assert(r.status === 2 && /already has packet other/.test(r.err + r.out), 'rebind to a branch that has a packet: refused', r.out + r.err);
+    // D2: a packet never lives on its own target branch
+    const t = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'main', '--packet', g.id]);
+    assert(t.status === 2 && (t.err + t.out).includes('kg pr rebind: main is the target branch | fix: git switch -c <type>/<slug> first, then kg pr rebind --branch <that branch>'), 'D2: rebind --branch <target> is refused', t.out + t.err);
+    assert(readPacket(g.dir).branch === 'feat/bulk-export', 'D2: the refused rebind leaves the packet alone');
+    const t2 = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'release', '--target', 'release', '--packet', g.id]);
+    assert(t2.status === 2 && (t2.err + t2.out).includes('release is the target branch'), 'D2: rebind --branch X --target X is refused (the given target)', t2.out + t2.err);
   } finally { g.cleanup(); }
 }
 

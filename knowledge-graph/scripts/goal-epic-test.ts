@@ -141,7 +141,7 @@ console.error('\n📋 Part C: kg pr new and kg prime through the CLI (task T3)')
     writeBead(fx.kgDir, BEAD_REF, FIX_TITLE, epicDescription(fx.set()), 1, 'Kiet');
     writeBead(fx.kgDir, 'upcozm-free001', 'Free text bead', 'No Epic here.');
     const bead1 = readBeadFromSync(fx.kgDir, BEAD_REF)!;
-    let r = run(fx, ['pr', 'new', 'bulk-export', '--bead', BEAD_REF, '--scope', 'AC-2,BR-1'], 'W3-NEW');
+    let r = run(fx, ['pr', 'new', 'bulk-export', '--bead', BEAD_REF, '--scope', 'AC-2,BR-1', '--branch', 'feat/bulk-export'], 'W3-NEW');
     const g = readGoal(fx.kgDir, 'W3-NEW');
     assert(r.status === 0 && r.out.includes(`goal: the session goal is now the Epic ${BEAD_REF} v1`), 'kg pr new: exit 0 and the goal line', r.out + r.err);
     assert(g?.origin?.kind === 'epic' && g.origin.packet === 'bulk-export' && g.done_criteria === 'AC-2 An export of up to 500 invoices completes and is audited.', 'the goal carries the packet and its scope', JSON.stringify(g));

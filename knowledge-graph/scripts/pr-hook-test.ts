@@ -396,7 +396,7 @@ async function partD(): Promise<void> {
     gitc(n.root, 'push', '-q', '-u', 'origin', n.branch);
     const stage = (g: GoodPacket, file: string, text = 'void a() {}\n') => { mkdirSync(join(g.root, file, '..'), { recursive: true }); writeFileSync(join(g.root, file), text); gitc(g.root, 'add', file); };
     const activity = (g: GoodPacket) => { try { return readFileSync(join(g.kgDir, 'activity.log'), 'utf-8'); } catch { return ''; } };
-    const NOPKT = 'commit: feat/nopkt has no packet | fix: open one (kg pr new <slug> --bead <ref>) before committing code';
+    const NOPKT = 'commit: feat/nopkt has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg pr new <slug> --bead <ref>) before committing code';
 
     // U5c: not required -> silent, whatever is committed
     gitc(n.root, 'checkout', '-q', '-b', 'feat/nopkt', 'main');
@@ -435,11 +435,11 @@ async function partD(): Promise<void> {
     assert(r.code === 0 && r.lines.length === 0, 'U6: the files kg init installs (artifact targets, kg-* hooks, .knowledge-graph/) commit with no packet', r.lines.join('\n'));
     stage(n, '.claude/skills/own-skill/SKILL.md', 'x\n');
     r = await decide(n, 'git commit -m own');
-    assert(r.code === 2 && r.lines[0].startsWith('commit: main has no packet'), 'U6: a project skill that is not a KG artifact is still code', r.lines.join('\n'));
+    assert(r.code === 2 && r.lines[0].startsWith('commit: main is the target branch'), 'U6: a project skill that is not a KG artifact is still code', r.lines.join('\n'));
     gitc(n.root, 'reset', '-q');
     stage(n, 'lib/direct.dart');
     r = await decide(n, 'git commit -m direct');
-    assert(r.code === 2 && r.lines[0].startsWith('commit: main has no packet'), 'U5c: a code commit on the target branch is blocked', r.lines.join('\n'));
+    assert(r.code === 2 && r.lines[0].startsWith('commit: main is the target branch'), 'U5c: a code commit on the target branch is blocked', r.lines.join('\n'));
     r = await decide(n, 'git commit -m direct lib/direct.dart');
     assert(r.code === 2, 'U5c: a pathspec commit naming a code file is judged by that path', r.lines.join('\n'));
     r = await decide(n, 'git commit -m sync -- .knowledge-graph/sync/chunks/y.json');
@@ -451,7 +451,7 @@ async function partD(): Promise<void> {
     assert(r.code === 0 && r.lines.length === 0, 'U5c: nothing staged and no -a: nothing to judge, passes', r.lines.join('\n'));
     for (const c of ['git commit -am x', 'git commit -a -m x', 'git commit --all -m x']) {
       r = await decide(n, c);
-      assert(r.code === 2 && r.lines[0].startsWith('commit: main has no packet'), `U5c: ${c} judges the modified tracked file`, r.lines.join('\n'));
+      assert(r.code === 2 && r.lines[0].startsWith('commit: main is the target branch'), `U5c: ${c} judges the modified tracked file`, r.lines.join('\n'));
     }
     gitc(n.root, 'checkout', '-q', '--', 'lib/export.dart');
     // --amend judges the paths of HEAD
@@ -591,6 +591,56 @@ async function partD(): Promise<void> {
       mp.branch = n.branch; writePacket(n.dir, mp);
     } else assert(false, 'U5c M2: the fixture tracks .knowledge-graph/config.json (needed for a worktree test)');
     gitc(n.root, 'worktree', 'remove', '--force', wt);
+    // D2: an old packet bound to the target branch itself still refuses a code commit there
+    {
+      gitc(n.root, 'checkout', '-q', '-f', 'main'); gitc(n.root, 'reset', '-q', '--hard');
+      const tp = readPacket(n.dir); tp.branch = 'main'; writePacket(n.dir, tp);
+      stage(n, 'lib/on-target.dart');
+      r = await decide(n, 'git commit -m x');
+      assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'commit: main is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>', 'D2: a packet bound to the target branch still blocks a code commit', r.lines.join('\n'));
+      gitc(n.root, 'reset', '-q');
+      stage(n, '.knowledge-graph/sync/chunks/z.json', '{}\n');
+      r = await decide(n, 'git commit -m sync');
+      assert(r.code === 0 && r.lines.length === 0, 'D2: a KG-data-only commit on the target branch with a bound packet passes', r.lines.join('\n'));
+      gitc(n.root, 'reset', '-q', '--hard');
+      stage(n, 'lib/on-target.dart');
+      r = await decide(n, 'KG_PR_GATE_SKIP="d2 test" git commit -m x');
+      assert(r.code === 0, 'D2: KG_PR_GATE_SKIP still bypasses', r.lines.join('\n'));
+      gitc(n.root, 'reset', '-q', '--hard');
+      tp.branch = n.branch; writePacket(n.dir, tp);
+      gitc(n.root, 'checkout', '-q', '-f', 'feat/nopkt');
+    }
+    // D2 (review): the target-branch check does not wait for the packet lookup
+    {
+      const TL = 'commit: main is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>';
+      gitc(n.root, 'checkout', '-q', '-f', 'main'); gitc(n.root, 'reset', '-q', '--hard');
+      const bad = join(n.kgDir, 'state', 'pr', 'zz-broken'); mkdirSync(bad, { recursive: true }); writeFileSync(join(bad, 'packet.json'), '{ broken');
+      stage(n, 'lib/on-target.dart');
+      r = await decide(n, 'git commit -m x');
+      assert(r.code === 2 && r.lines[0] === TL, 'D2: a broken packet folder does not let a code commit on the target branch through', r.lines.join('\n'));
+      rmSync(bad, { recursive: true, force: true });
+      gitc(n.root, 'reset', '-q', '--hard');
+      // a linked worktree on the target branch with no packet of its own
+      gitc(n.root, 'checkout', '-q', '-f', 'feat/nopkt');
+      const wt2 = join(n.home, 'wt2');
+      gitc(n.root, 'worktree', 'add', '-q', wt2, 'main');
+      if (existsSync(join(wt2, '.knowledge-graph', 'config.json'))) {
+        require({ ...n, kgDir: join(wt2, '.knowledge-graph') } as GoodPacket);
+        writeFileSync(join(wt2, 'lib', 'w2.dart'), 'x'); gitc(wt2, 'add', 'lib/w2.dart');
+        r = await hookDecision({ command: 'git commit -m x', cwd: wt2, sessionId: '' }, { userFile: join(n.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+        assert(r.code === 2 && r.lines[0] === TL, 'D2: a linked worktree on the target branch is blocked, not opened', r.code + '|' + r.lines.join('\n'));
+      } else assert(false, 'D2: the fixture tracks .knowledge-graph/config.json (needed for a worktree test)');
+      gitc(n.root, 'worktree', 'remove', '--force', wt2);
+      // a packet whose own target is its branch (not the setting): blocked too
+      gitc(n.root, 'checkout', '-q', '-f', n.branch);
+      const tq = readPacket(n.dir); const was = tq.target; tq.target = n.branch; writePacket(n.dir, tq);
+      stage(n, 'lib/own-target.dart');
+      r = await decide(n, 'git commit -m x');
+      assert(r.code === 2 && r.lines[0] === `commit: ${n.branch} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>`, 'D2: a packet whose target is its own branch (not the setting) blocks', r.lines.join('\n'));
+      gitc(n.root, 'reset', '-q', '--hard');
+      tq.target = was; writePacket(n.dir, tq);
+      gitc(n.root, 'checkout', '-q', '-f', 'feat/nopkt');
+    }
     // LOWs
     gitc(n.root, 'checkout', '-q', '-f', 'feat/nopkt'); gitc(n.root, 'reset', '-q', '--hard');
     writeFileSync(join(n.root, 'lib', 'export.dart'), 'void changed() {}\n');

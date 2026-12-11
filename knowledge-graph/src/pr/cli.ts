@@ -11,7 +11,7 @@ import { cpSync, existsSync, readFileSync } from 'fs';
 import { join, resolve, basename } from 'path';
 import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
-import { createPacket, currentBranch, findPacket, PacketLookupError, listPackets, rebindPacket } from './packet-store.js';
+import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket } from './packet-store.js';
 import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
@@ -247,6 +247,8 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (!branch) throw new UsageError('HEAD is detached; pass --branch B');
     const target = typeof flags.target === 'string' ? flags.target : String(getSetting(settings, 'pr.target_branch'));
     const remote = String(getSetting(settings, 'pr.remote'));
+    // D2: a packet never lives on its own target branch
+    if (isTargetBranch(branch, target, String(getSetting(settings, 'pr.target_branch')))) throw new UsageError(branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg pr new');
     const { bead, info } = await readBead(project, flags.bead);
     for (const l of info) err(l);
     if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg pr new --bead <ref>`); return EXIT.NEGATIVE; }
@@ -402,6 +404,8 @@ const PR_COMMANDS: Record<string, Handler> = {
       }
     }
     const o = await open(flags); if (typeof o === 'number') return o;
+    // D2: a packet never lives on its own target branch
+    if (isTargetBranch(flags.branch, typeof flags.target === 'string' ? flags.target : o.packet.target, String(getSetting(o.settings, 'pr.target_branch')))) throw new UsageError(flags.branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg pr rebind --branch <that branch>');
     try {
       const r = rebindPacket({
         root: o.project.projectDir, kgDir: o.project.kgDir, dir: o.dir, packet: o.packet,

@@ -23,6 +23,18 @@ try {
   const nb = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-nope000']);
   assert(nb.status === 1 && nb.out.includes('B1 packet.json: bead upcozm-nope000 not found'), 'an unknown bead is refused with the B1 line', nb.out + nb.errOut);
 
+  // D2: a packet never lives on its own target branch (explicit --branch, and the checked-out target branch)
+  const onT = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--branch', 'main']);
+  assert(onT.status === 2 && (onT.errOut + onT.out).includes('kg pr new: main is the target branch | fix: git switch -c <type>/<slug> first, then kg pr new') && !(onT.errOut + onT.out).includes('kg pr new: kg pr new'), 'D2: kg pr new --branch <target> is refused (exit 2, one fix line)', onT.out + onT.errOut);
+  gitc(fx.root, 'checkout', '-q', 'main');
+  const onM = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001']);
+  assert(onM.status === 2 && !existsSync(join(packetsDir(fx.kgDir), 'bulk')), 'D2: kg pr new on the checked-out target branch is refused and writes nothing', onM.out + onM.errOut);
+  const onG = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--branch', 'feat/own', '--target', 'feat/own']);
+  assert(onG.status === 2 && (onG.errOut + onG.out).includes('feat/own is the target branch'), 'D2: kg pr new --branch X --target X is refused (the given target)', onG.out + onG.errOut);
+  const onS = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--branch', 'main', '--target', 'develop']);
+  assert(onS.status === 2 && (onS.errOut + onS.out).includes('main is the target branch'), 'D2: --target develop does not make main a fine branch (the pr.target_branch setting counts too)', onS.out + onS.errOut);
+  gitc(fx.root, 'checkout', '-q', 'feat/bulk');
+
   const n1 = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--scope', 'AC-1,BR-1']);
   assert(n1.status === 0, 'kg pr new exits 0', n1.errOut);
   const dir = join(packetsDir(fx.kgDir), 'bulk');

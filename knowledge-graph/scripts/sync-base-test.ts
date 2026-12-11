@@ -162,6 +162,14 @@ async function partE(): Promise<void> {
     writeFileSync(join(newer, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 2, project_id: 'n', project_name: 'n', kg_format: 99 }));
     r = cli(['init'], newer, home);
     assert(r.code === 1 && r.out.includes(`this project needs kg format 99, this kg has ${KG_FORMAT}: update kg`), 'kg init refuses a newer project (R9)', r.out);
+    // Gate D G1: the catch-up kg init raises an older project's kg_format, so an older kg cannot put its artifacts back.
+    const older = join(dir, 'older');
+    mkdirSync(older);
+    cli(['init'], older, home);
+    const olderCfg = join(older, '.knowledge-graph', 'config.json');
+    writeFileSync(olderCfg, JSON.stringify({ ...JSON.parse(readFileSync(olderCfg, 'utf-8')), kg_format: 2 }));
+    r = cli(['init'], older, home);
+    assert(r.code === 0 && JSON.parse(readFileSync(olderCfg, 'utf-8')).kg_format === KG_FORMAT && r.out.includes(`raised kg_format to ${KG_FORMAT}`), 'the catch-up kg init raises an older kg_format and says so', r.out);
 
     // kg doctor prints the tracked-manifest line (R7).
     const repo = join(dir, 'repo');
