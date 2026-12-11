@@ -8,7 +8,7 @@ This project has a knowledge graph (MCP server `knowledge-graph`, CLI `kg`). Use
 
 | Moment | Do | Call |
 |---|---|---|
-| Start of a task | anchor on the task's bead (create one only if the user wants it tracked) | `state_set_context {focus, current_issue}`, `issue_create` |
+| Start of a task | anchor on the task's bead (every work request gets a bead and a packet through `kg-work`; other issues only if the user wants them tracked) | `state_set_context {focus, current_issue}`, `issue_create` |
 | | no goal yet: make the `goal_set` call the anchor prints (hook); a subagent never sets the goal | `goal_set {goal, done_criteria, issue_ref}` |
 | | after a break, catch up | `state_resume` |
 | Before an edit (hook) | look up what the KG knows about the area | `knowledge_query` or `kg query '<topic>'` |
@@ -30,6 +30,7 @@ Load a skill at its moment:
 - `kg-session-state`: for `state_*` calls beyond this table.
 - `kg-beads`: before creating, linking or closing a bead.
 - `kg-troubleshooting`: when a KG tool fails or a KG hook blocks you.
+- `kg-work`: for any request for work (bug, feature, fix, ticket): every change goes through a work packet.
 - `knowledge-graph-guide`: when no row above fits.
 
-Only if `.knowledge-graph/settings.json` has a `pr` section: a ready MR/PR needs the PR packet; `kg pr status` at the start, `kg pr gate` before opening (hook); load `kg-pr-flow`.
+Every change goes through a work packet: load `kg-work`; `kg pr status` at the start, `kg pr gate` before handing over.

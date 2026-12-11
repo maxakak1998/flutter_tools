@@ -1,0 +1,38 @@
+{
+  "pr": {
+    "version": 1,
+    "target_branch": "main",
+    "steps": {
+      "validate": {
+        "runner": "claude"
+      }
+    },
+    "validator": {
+      "timeout_seconds": 1500,
+      "max_diff_bytes": 400000
+    },
+    "gate": {
+      "require_validation": false,
+      "accepted_status": [
+        "pass"
+      ],
+      "require_bead_ref": true
+    },
+    "remote": "origin",
+    "evidence": {
+      "tail_lines": 20
+    },
+    "handover": {
+      "dir": ".knowledge-graph/packets"
+    },
+    "hosts": {
+      "github": [],
+      "gitlab": []
+    },
+    "grounding": {
+      "min_confidence": 0.5,
+      "architect_docs": []
+    },
+    "runners": {}
+  }
+}
