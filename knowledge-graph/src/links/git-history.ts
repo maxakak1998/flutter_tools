@@ -49,6 +49,8 @@ export interface CommitInfo {
   sha: string;
   /** Committer date, YYYY-MM-DD. */
   date: string;
+  /** Committer time, epoch ms (NaN when unreadable). */
+  time: number;
   subject: string;
   /** The whole message (subject included). */
   body: string;
@@ -62,7 +64,7 @@ function parseCommits(out: string): CommitInfo[] {
   return out.split('\x1e').map(s => s.replace(/^\n+/, '')).filter(Boolean).map(rec => {
     const [sha = '', iso = '', subject = '', refs = '', body = ''] = rec.split('\x1f');
     return {
-      sha: sha.trim(), date: iso.slice(0, 10), subject, body,
+      sha: sha.trim(), date: iso.slice(0, 10), time: Date.parse(iso), subject, body,
       refs: refs.split(/[\s,]+/).map(w => w.replace(/[.,;:!?]+$/, '')).filter(Boolean),
     };
   }).filter(c => /^[0-9a-f]{40}$/.test(c.sha));
@@ -244,8 +246,8 @@ export interface PathHistory {
 }
 
 /** `git log --follow` of one file. */
-export function followLog(root: string, file: string): PathHistory {
-  const r = runGit(root, ['log', ...ALL_REFS, '--no-merges', '--follow', '-M', '--format=%x1e%H', '--name-status', '--', file]);
+export function followLog(root: string, file: string, timeoutMs?: number): PathHistory {
+  const r = runGit(root, ['log', ...ALL_REFS, '--no-merges', '--follow', '-M', '--format=%x1e%H', '--name-status', '--', file], timeoutMs);
   if (!r.ok) return { shas: [], movedBy: [] };
   const recs = r.stdout.split('\x1e').filter(s => s.trim()).map(rec => {
     const [sha = '', first = ''] = rec.split('\n').map(l => l.trim()).filter(Boolean);
