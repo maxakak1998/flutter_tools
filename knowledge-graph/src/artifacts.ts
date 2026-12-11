@@ -34,6 +34,18 @@ export const LEGACY_SKILLS_REL = '.claude/skills/knowledge-graph';
 export const PR_SKILL_DIR = '.claude/skills/kg-pr-flow';
 /** Every version of the retired kg-pr-flow skill that shipped (git log -- skills/kg-pr-flow/SKILL.md, through contentVersion). */
 export const RETIRED_PR_SKILL_VERSIONS = ['d36258261ee8', 'b166beca8eb2', '40b10cc1f51c', '1fb684b50dbf'];
+/** Retired by consult-push (R-5): the four consult-gate hook scripts and where each was registered (kg-tool-failure.sh only on Bash). */
+export const RETIRED_GATE_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh'];
+export const RETIRED_GATE_REGISTRATIONS: Array<{ event: string; matcher: string; script: string }> = [
+  { event: 'PreToolUse', matcher: 'Edit', script: 'kg-require-consult-before-edit.sh' },
+  { event: 'PreToolUse', matcher: 'Write', script: 'kg-require-consult-before-edit.sh' },
+  { event: 'PostToolUse', matcher: 'Edit', script: 'kg-clear-consulted-after-edit.sh' },
+  { event: 'PostToolUse', matcher: 'Write', script: 'kg-clear-consulted-after-edit.sh' },
+  { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__knowledge_list', script: 'kg-mark-consulted.sh' },
+  { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__knowledge_query', script: 'kg-mark-consulted.sh' },
+  { event: 'PostToolUse', matcher: 'Bash', script: 'kg-mark-consulted-bash.sh' },
+  { event: 'PostToolUseFailure', matcher: 'Bash', script: 'kg-tool-failure.sh' },
+];
 export const RUN_WRAPPER = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh';
 const SKILL_TARGET = /^\.claude\/skills\/[^/]+\/SKILL\.md$/;
 
@@ -308,6 +320,47 @@ function moveLocalRegistrations(root: string, shipped: Triple[]): InstallLine | 
   return { action: 'moved', target: LOCAL_SETTINGS_REL, detail: `${removed} KG registration(s)`, backup };
 }
 
+/**
+ * consult-push R-5: retire the consult gate. Always runs (whatever the other registrations are judged to be): removes the
+ * gate's registrations (matched by event, matcher and command) from the shared and the local settings, never moving them,
+ * deletes each of the four scripts when it equals the version installed.json recorded (else keeps it), and drops their
+ * installed.json entries. The MCP registration of kg-tool-failure.sh is not in the list and stays.
+ */
+function retireConsultGate(root: string, recorded: Record<string, string>, overwrite: boolean): { lines: InstallLine[]; changed: boolean } {
+  const lines: InstallLine[] = [];
+  let changed = false;
+  for (const rel of [SHARED_SETTINGS_REL, LOCAL_SETTINGS_REL]) {
+    const p = join(root, rel);
+    const settings = readSettings(p);
+    if (!settings?.hooks || typeof settings.hooks !== 'object') continue;
+    let removed = 0;
+    for (const [event, entries] of Object.entries(settings.hooks)) {
+      if (!Array.isArray(entries)) continue;
+      const kept = entries.map((entry) => {
+        const hooks = (entry.hooks ?? []).filter((h) => !RETIRED_GATE_REGISTRATIONS.some((r) => r.event === event && r.matcher === (entry.matcher ?? '')
+          && typeof h?.command === 'string' && (h.command as string).replace(/["']/g, '').endsWith(`.claude/hooks/${r.script}`)));
+        removed += (entry.hooks ?? []).length - hooks.length;
+        return { ...entry, hooks };
+      }).filter((entry) => (entry.hooks ?? []).length > 0);
+      if (kept.length > 0) settings.hooks[event] = kept; else delete settings.hooks[event];
+    }
+    if (removed === 0) continue;
+    writeFileSync(p, `${JSON.stringify(settings, null, 2)}\n`);
+    lines.push({ action: 'removed legacy', target: rel, detail: `${removed} consult-gate registration(s)` });
+    changed = true;
+  }
+  for (const name of RETIRED_GATE_SCRIPTS) {
+    const target = `.claude/hooks/${name}`;
+    const p = join(root, target);
+    if (existsSync(p)) {
+      if (overwrite || recorded[target] === contentVersion(readFileSync(p, 'utf-8'))) { rmSync(p); lines.push({ action: 'removed legacy', target }); changed = true; }
+      else lines.push({ action: 'kept', target });
+    }
+    delete recorded[target];
+  }
+  return { lines, changed };
+}
+
 function removeIfEmpty(dir: string): void {
   try { if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true }); } catch { /* absent */ }
 }
@@ -373,6 +426,11 @@ export function installArtifacts(root: string, o: { dir?: string; only?: Artifac
   const recorded = readInstalled(root);
   const lines: InstallLine[] = [];
   let changed = false;
+  if (!o.only || o.only === 'hooks') {
+    const retired = retireConsultGate(root, recorded, !!o.overwrite);
+    lines.push(...retired.lines);
+    if (retired.changed) changed = true;
+  }
   for (const t of targets) {
     const file = currentVersion(root, t);
     const state = artifactState({ kind: t.kind, file, recorded: recorded[t.target], shipped: t.version });
@@ -428,6 +486,6 @@ export function formatInstallLine(l: InstallLine): string {
     case 'kept legacy': return `kept legacy ${l.target} (differs from every shipped version)`;
     case 'moved': return `moved ${l.detail} out of ${l.target} (backup ${l.backup ?? `${l.target}.bak`})`;
     case 'not managed': return `not managed: ${l.target}${l.detail ? ` (${l.detail})` : ''}`;
-    default: return `${l.action} ${l.target}`;
+    default: return `${l.action} ${l.target}${l.detail ? ` (${l.detail})` : ''}`;
   }
 }
