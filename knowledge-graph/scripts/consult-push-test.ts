@@ -6,6 +6,7 @@
  *     on the top bead, hits straddling the 0.55 floor, a graph-expansion hit, no chunk twice, no daemon -> sync titles.
  *   Part B (EV-3): silences (nothing relevant, exempt, outside the project), dedupe, a changed block, another agent,
  *     and the cleanup script (SubagentStop, SessionEnd, startup, compact keeps the other marks).
+ *   Part D (EV-5): `kg init` on a project set up with the old gate retires it; doctor, kg_format 6, the format guard, ARTIFACTS_HASH.
  *   Part C (EV-4): fake git that sleeps, failing git, no daemon, a daemon with a failing search, a daemon that falls back
  *     to keywords or has no similarity field, a daemon slower than 2000 ms: one `KG push:` line, exit 0, fast, not repeated.
  * Marker files go to a temp TMPDIR; settings come from a temp HOME; the real Ollama is never called.
@@ -19,6 +20,9 @@ import { fileURLToPath } from 'url';
 import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
+import { artifactsDir, artifactsHash, contentVersion, RETIRED_GATE_SCRIPTS } from '../src/artifacts.js';
+import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
+import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -326,10 +330,95 @@ async function partFailures(): Promise<void> {
   p.cleanup();
 }
 
+
+// ---------------------------------------------------------------- Part D: kg init retires the consult gate (EV-5)
+function partRetire(): void {
+  console.error('\n📋 Part D: kg init retires the consult gate on a project that had it (EV-5)');
+  const proj = mkdtempSync(join(TMP, 'old-gate-'));
+  const kg = join(proj, '.knowledge-graph');
+  mkdirSync(kg, { recursive: true });
+  writeFileSync(join(kg, 'config.json'), JSON.stringify({ version: 1, project_id: 'old-gate', project_name: 'old-gate', kg_format: 5 }));
+  const hooksDir = join(proj, '.claude', 'hooks');
+  mkdirSync(hooksDir, { recursive: true });
+  const recorded: Record<string, string> = {};
+  for (const n of RETIRED_GATE_SCRIPTS) {
+    const text = `#!/bin/bash\n# old ${n}\nexit 0\n`;
+    writeFileSync(join(hooksDir, n), text);
+    recorded[`.claude/hooks/${n}`] = contentVersion(text);
+  }
+  const edited = 'kg-mark-consulted-bash.sh';
+  writeFileSync(join(hooksDir, edited), '#!/bin/bash\n# edited by a person\nexit 0\n');
+  writeFileSync(join(kg, 'installed.json'), JSON.stringify({ artifacts: recorded }));
+  const reg = (matcher: string, script: string) => ({ matcher, hooks: [{ type: 'command', command: `.claude/hooks/${script}` }] });
+  const GATE = 'kg-require-consult-before-edit.sh';
+  const old = {
+    hooks: {
+      PreToolUse: [reg('Edit', GATE), reg('Write', GATE)],
+      PostToolUse: [reg('Edit', 'kg-clear-consulted-after-edit.sh'), reg('Write', 'kg-clear-consulted-after-edit.sh'),
+        reg('mcp__knowledge-graph__knowledge_list', 'kg-mark-consulted.sh'), reg('mcp__knowledge-graph__knowledge_query', 'kg-mark-consulted.sh'), reg('Bash', edited)],
+      PostToolUseFailure: [reg('Bash', 'kg-tool-failure.sh'), reg('mcp__knowledge-graph__.*', 'kg-tool-failure.sh')],
+      Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }],
+    },
+  };
+  writeFileSync(join(proj, '.claude', 'settings.local.json'), JSON.stringify(old, null, 2));
+  writeFileSync(join(proj, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [reg('Edit', GATE)] } }, null, 2));
+
+  const bin = join(TMP, 'kgshim');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
+  chmodSync(join(bin, 'kg'), 0o755);
+  const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: proj, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, OLLAMA_URL: 'http://127.0.0.1:9', PATH: `${bin}:${process.env.PATH}` };
+  const init = spawnSync(process.execPath, [CLI, 'init'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 });
+  const initOut = `${init.stdout}${init.stderr}`;
+  assert(init.status === 0, 'kg init runs on the old-gate project', initOut.slice(-400));
+
+  for (const n of RETIRED_GATE_SCRIPTS.filter(x => x !== edited)) assert(!existsSync(join(hooksDir, n)), `EV-5: the unedited ${n} is deleted`);
+  assert(existsSync(join(hooksDir, edited)) && initOut.includes(`kept: locally modified .claude/hooks/${edited}`), 'EV-5: an edited script is kept with its line', initOut.slice(-500));
+  const installed = JSON.parse(readFileSync(join(kg, 'installed.json'), 'utf-8')).artifacts as Record<string, string>;
+  assert(!Object.keys(installed).some(k => RETIRED_GATE_SCRIPTS.some(n => k.includes(n))), 'EV-5: their installed.json entries are gone', JSON.stringify(Object.keys(installed)));
+
+  const sharedText = readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8');
+  const localText = readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8');
+  const shared = JSON.parse(sharedText);
+  assert(![...RETIRED_GATE_SCRIPTS].some(n => sharedText.includes(n) && n !== 'kg-mark-consulted-bash.sh') && !sharedText.includes('kg-mark-consulted-bash.sh'), 'EV-5: .claude/settings.json holds no registration of the four scripts (none was moved there)');
+  assert(!RETIRED_GATE_SCRIPTS.some(n => localText.includes(n)), 'EV-5: .claude/settings.local.json holds none either');
+  const failureBash = (shared.hooks?.PostToolUseFailure ?? []).filter((e: any) => e.matcher === 'Bash');
+  assert(failureBash.length === 0, 'EV-5: the Bash failure registration of kg-tool-failure.sh is gone');
+  const mcpFailure = (shared.hooks?.PostToolUseFailure ?? []).find((e: any) => e.matcher === 'mcp__knowledge-graph__.*' && (e.hooks ?? []).some((h: any) => String(h.command).includes('kg-tool-failure.sh')));
+  assert(!!mcpFailure, 'EV-5: the MCP registration of kg-tool-failure.sh is still there');
+  assert(localText.includes('echo mine'), "EV-5: a person's own hook stays");
+
+  // every PreToolUse Edit and Write hook still registered exits 0 for an Edit and a Write input
+  const cmds: string[] = [];
+  for (const e of shared.hooks?.PreToolUse ?? []) if (e.matcher === 'Edit' || e.matcher === 'Write') for (const h of e.hooks ?? []) cmds.push(h.command);
+  assert(cmds.length >= 1 && cmds.every(c => !c.includes('consult')), 'EV-5: the Edit and Write hooks left in the shared settings', cmds.join(' | '));
+  const codes = cmds.flatMap(c => ['Edit', 'Write'].map(tool => spawnSync('bash', ['-c', c], {
+    cwd: proj, env, encoding: 'utf-8', timeout: 30_000,
+    input: JSON.stringify({ session_id: 'old-gate-s', tool_name: tool, tool_input: { file_path: join(proj, 'src', 'x.ts') } }),
+  }).status));
+  assert(codes.length >= 2 && codes.every(c => c === 0), 'EV-5: an Edit and a Write input exit 0 through every PreToolUse Edit/Write hook', codes.join(','));
+
+  const fail = spawnSync('bash', [join(hooksDir, 'kg-tool-failure.sh')], {
+    cwd: proj, env, encoding: 'utf-8',
+    input: JSON.stringify({ session_id: 'old-gate-s', hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: "kg query 'x'" }, error: 'Exit code 1' }),
+  });
+  assert(fail.status === 0 && fail.stdout === '' && fail.stderr === '', 'EV-5: a failed Bash input to kg-tool-failure.sh prints nothing');
+
+  const doctor = (spawnSync(process.execPath, [CLI, 'doctor'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 }).stdout ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+  const hooks = /Hooks: (\d+)\/(\d+) scripts installed/.exec(doctor);
+  assert(!!hooks && hooks[1] === hooks[2] && Number(hooks[2]) > 0, 'EV-5: kg doctor reports every hook installed', doctor.split('\n').filter(l => l.includes('Hooks')).join(' | '));
+  assert(!/Hooks:.*missing/.test(doctor) && !/Gate hooks:.*missing/.test(doctor), 'EV-5: and none missing');
+
+  assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === 6 && KG_FORMAT === 6, 'EV-5: config.json says kg_format 6');
+  assert(formatRefusal(6, 5)?.includes('needs kg format 6') === true && initFormatRefusal(proj, 5)?.includes('needs kg format 6') === true, 'EV-5: an older kg (format 5) is refused by the format guard');
+  assert(artifactsHash(artifactsDir()) === ARTIFACTS_HASH, 'EV-5: the ARTIFACTS_HASH check passes');
+}
+
 if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build'); process.exit(1); }
 try {
   await partDaemon();
   await partFailures();
+  partRetire();
 } finally {
   rmSync(TMP, { recursive: true, force: true });
 }
