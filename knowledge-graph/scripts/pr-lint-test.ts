@@ -66,7 +66,7 @@ const CASES: Case[] = [
   { rule: 'X0', opts: { emptyDiff: true }, mutate: () => {} },
   { rule: 'X1', mutate: async g => { edit(g, 'OUTPUT.md', s => s.replace('Audit log test (R-5)', 'Audit log test `file:lib/missing.dart` (R-5)')); await g.resync(); } },
   { rule: 'X1', note: 'line', mutate: async g => { edit(g, 'OUTPUT.md', s => s.replace('Audit log test (R-5)', 'Audit log test `file:lib/export.dart:99` (R-5)')); await g.resync(); } },
-  { rule: 'X2', mutate: async g => { edit(g, 'OUTPUT.md', s => s.replace('::rejects 501 invoices', '::rejects 502 invoices')); await g.resync(); }, also: r => r.violations[0]?.reason === 'no test named "rejects 502 invoices" in test/export_test.dart' },
+  { rule: 'X2', mutate: async g => { edit(g, 'OUTPUT.md', s => s.replace('::rejects 501 invoices', '::rejects 502 invoices')); await g.resync(); }, also: r => /^no test named "rejects 502 invoices" in test\/export_test\.dart at the head [0-9a-f]{7}$/.test(r.violations[0]?.reason ?? '') },
   { rule: 'X3', mutate: g => { const runs = join(g.dir, 'runs'); const f = readdirSync(runs).find(n => n.endsWith('.json')) as string; const rec = JSON.parse(readFileSync(join(runs, f), 'utf-8')); rec.exit_code = 1; writeFileSync(join(runs, f), JSON.stringify(rec)); } },
   { rule: 'X3', note: 'cited run missing', mutate: g => { const runs = join(g.dir, 'runs'); const f = readdirSync(runs).find(n => n.endsWith('.json')) as string; unlinkSync(join(runs, f)); } },
   { rule: 'X4', mutate: g => injectRun(g, 'make nothere'), also: r => r.violations[0]?.reason.includes('nothere') === true },
@@ -477,6 +477,56 @@ for (const c of CASES) {
     const stale = await lint(g);
     assert(stale.violations.some(v => v.rule === 'E2' && v.reason.startsWith(`file ${rec.id} was captured for diff`) && v.fix?.startsWith('kg pr evidence attach --row EV-1 ')), 'U6b E2: a stale attached file, with an attach fix', stale.lines.join('; '));
   } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
+}
+
+// EV-1 (packet epic-citations-at-base): the Epic's file and test citations are read at the merge base, the other files' at the head
+{
+  const rev = (g: GoodPacket) => gitc(g.root, 'rev-parse', 'HEAD').slice(0, 7);
+  const base = (g: GoodPacket) => gitc(g.root, 'merge-base', 'HEAD', 'origin/main').slice(0, 7);
+  /** The Epic with one citation added to its BR-1 line (same ids, same text otherwise). */
+  const epicCite = (g: GoodPacket, cite: string) => {
+    const content: string = JSON.parse(readFileSync(join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`), 'utf-8')).content;
+    const description = content.split('\n').slice(2).join('\n').replace('Only accessible invoices can be exported.', `Only accessible invoices can be exported. \`${cite}\``);
+    writeBead(g.kgDir, g.beadRef, 'Bulk invoice export', description, 1, 'Kiet');
+  };
+  const fileCite = (g: GoodPacket, file: string, from: string, cite: string) => edit(g, file, s => s.replace(from, from.replace(/ \(/, ` \`${cite}\` (`)));
+  const inOutput = (g: GoodPacket, cite: string) => fileCite(g, 'OUTPUT.md', 'Audit log test (R-5)', cite);
+  const inTask = (g: GoodPacket, cite: string) => fileCite(g, 'TODO.md', 'Define the request type. (R-3)', cite);
+  const delExport = (g: GoodPacket) => { gitc(g.root, 'rm', '-q', 'lib/export.dart'); };
+  const dropFail = (g: GoodPacket) => writeFileSync(join(g.root, 'Makefile'), 'gate:\n\t@echo gate $(TEST)\n');
+  const renameTest = (g: GoodPacket) => {
+    writeFileSync(join(g.root, 'test', 'export_test.dart'), "test('exports selected invoices', () {});\ntest('turns away 501 invoices', () {});\n");
+    edit(g, 'OUTPUT.md', s => s.replace('::rejects 501 invoices', '::turns away 501 invoices'));
+  };
+  interface Cite { name: string; repo?: (g: GoodPacket) => void; edit: (g: GoodPacket) => void; noDiff?: boolean; rule: string; reason?: (g: GoodPacket) => RegExp }
+  const CITES: Cite[] = [
+    { name: 'an Epic citing a file the change deletes passes', repo: delExport, edit: g => epicCite(g, 'file:lib/export.dart'), rule: '' },
+    { name: 'the same citation in the output contract is X1 at the head', repo: delExport, edit: g => inOutput(g, 'file:lib/export.dart'), rule: 'X1', reason: g => new RegExp(`^lib/export\\.dart does not exist at the head ${rev(g)}$`) },
+    { name: 'an Epic citing a line the change removes passes', repo: dropFail, edit: g => epicCite(g, 'file:Makefile:4'), rule: '' },
+    { name: 'the same line in the output contract is X1 at the head', repo: dropFail, edit: g => inOutput(g, 'file:Makefile:4'), rule: 'X1', reason: g => new RegExp(`^Makefile has no line 4 at the head ${rev(g)}$`) },
+    { name: 'an Epic naming a test the change renames passes X2', repo: g => { /* the rename is in edit */ renameTest(g); }, edit: g => epicCite(g, 'test:test/export_test.dart::rejects 501 invoices'), rule: '' },
+    { name: 'the same test name in the task file is X2 at the head', repo: renameTest, edit: g => inTask(g, 'test:test/export_test.dart::rejects 501 invoices'), rule: 'X2', reason: g => new RegExp(`^no test named "rejects 501 invoices" in test/export_test\\.dart at the head ${rev(g)}$`) },
+    { name: 'an Epic citing a file the change adds passes (guard)', repo: g => writeFileSync(join(g.root, 'lib', 'added.dart'), 'void added() {}\n'), edit: g => epicCite(g, 'file:lib/added.dart'), rule: '' },
+    { name: 'an Epic citing a path at neither revision is X1 at both', edit: g => epicCite(g, 'file:lib/nowhere.dart'), rule: 'X1', reason: g => new RegExp(`^lib/nowhere\\.dart does not exist at the merge base ${base(g)} or the head ${rev(g)}$`) },
+    { name: 'an Epic line past the end at the merge base fails though the head has it', repo: g => writeFileSync(join(g.root, 'Makefile'), 'gate:\n\t@echo gate $(TEST)\nfail:\n\t@exit 1\n' + '# c\n'.repeat(6)), edit: g => epicCite(g, 'file:Makefile:9'), rule: 'X1', reason: g => new RegExp(`^Makefile has no line 9 at the merge base ${base(g)}$`) },
+    { name: 'an Epic test name missing at the merge base fails X2', repo: g => writeFileSync(join(g.root, 'test', 'export_test.dart'), "test('exports selected invoices', () {});\ntest('rejects 501 invoices', () {});\ntest('brand new test', () {});\n"), edit: g => epicCite(g, 'test:test/export_test.dart::brand new test'), rule: 'X2', reason: g => new RegExp(`^no test named "brand new test" in test/export_test\\.dart at the merge base ${base(g)}$`) },
+    { name: 'no diff: an Epic citation of an existing file passes', noDiff: true, edit: g => epicCite(g, 'file:Makefile'), rule: '' },
+    { name: 'no diff: a missing file is X1 at HEAD', noDiff: true, edit: g => epicCite(g, 'file:lib/nowhere.dart'), rule: 'X1', reason: () => /^lib\/nowhere\.dart does not exist at HEAD$/ },
+  ];
+  for (const c of CITES) {
+    const g = await makeGoodPacket();
+    try {
+      if (c.repo) { c.repo(g); commitAll(g.root, withRefs('change', g.beadRef)); }
+      c.edit(g);
+      if (c.noDiff) gitc(g.root, 'update-ref', '-d', 'refs/remotes/origin/main'); else await reprove(g);
+      const r = await lint(g, !c.noDiff);
+      const hits = r.violations.filter(v => v.rule === 'X1' || v.rule === 'X2');
+      const shown = r.violations.map(v => `${v.rule} ${v.file} ${v.reason}`).join(' / ');
+      if (c.noDiff) assert((c.rule === '' ? hits.length === 0 : hits.length === 1 && hits[0].rule === c.rule && c.reason!(g).test(hits[0].reason)), `EV-1: ${c.name}`, shown);
+      // an OUTPUT citation is echoed into EVIDENCE.md too, so every violation must match, not just one
+      else assert(ids(r) === c.rule && (!c.reason || (r.violations.length > 0 && r.violations.every(v => c.reason!(g).test(v.reason)))), `EV-1: ${c.name}`, shown);
+    } finally { g.cleanup(); }
+  }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
