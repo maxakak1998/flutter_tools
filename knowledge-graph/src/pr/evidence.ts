@@ -10,6 +10,7 @@ import { basename, extname, join } from 'path';
 import { canonicalJson, diffHash, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex } from './diff-hash.js';
 import { getRuntimeVersion } from '../version.js';
 import { firstSymlink, writePacket, type PacketJson } from './packet-store.js';
+import { checkProofCommand, formatProofProblems } from './proof-command.js';
 
 export interface RunRecord {
   schema: 'kg-pr-run/1';
@@ -70,7 +71,30 @@ export function quoteArg(a: string): string {
   return /^[A-Za-z0-9_/.=:,+@%-]+$/.test(a) ? a : JSON.stringify(a);
 }
 
+/** The exact inverse of `quoteArg` joined by spaces: a bare word, or a JSON string. */
+export function splitCommand(s: string): string[] {
+  const words: string[] = [];
+  let i = 0;
+  while (i < s.length) {
+    if (s[i] === ' ') { i++; continue; }
+    if (s[i] === '"') {
+      let j = i + 1;
+      while (j < s.length && s[j] !== '"') j += s[j] === '\\' ? 2 : 1;
+      words.push(JSON.parse(s.slice(i, j + 1)) as string);
+      i = j + 1;
+    } else {
+      let j = i;
+      while (j < s.length && s[j] !== ' ') j++;
+      words.push(s.slice(i, j));
+      i = j;
+    }
+  }
+  return words;
+}
+
 export class DirtyTreeError extends Error {}
+/** A command that cannot serve as proof (a machine path, an uncommitted file): nothing is run or recorded; exit 2. */
+export class CommandRefusedError extends Error {}
 /** A caller mistake in `evidence attach` (missing steps or rows, a symlink, not a file): one line, exit 2. */
 export class AttachError extends Error {}
 
@@ -97,6 +121,8 @@ function noteOriginHash(packetDir: string, packet: PacketJson, hash: string): vo
 
 export async function captureRun(o: CaptureOptions): Promise<{ record: RunRecord; exitCode: number }> {
   if (o.argv.length === 0) throw new Error('no command after --');
+  const refused = checkProofCommand({ mode: 'record', root: o.root, head: 'HEAD', words: o.argv });
+  if (refused.length > 0) throw new CommandRefusedError(formatProofProblems(refused));
   const dirty = isDirty(o.root);
   if (dirty && !o.allowDirty) throw new DirtyTreeError('the working tree has changes outside the KG data folders; commit them, or pass --allow-dirty (such a run never proves a row)');
   const d = diffHash(o.root, o.remote, o.packet.target);

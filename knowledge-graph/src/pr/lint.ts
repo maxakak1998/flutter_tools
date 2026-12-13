@@ -7,7 +7,8 @@ import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { getSetting } from './settings.js';
-import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, type RunRecord } from './evidence.js';
+import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, type RunRecord } from './evidence.js';
+import { checkProofCommand } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
 import { openPacket, OpenError, listDeclOf, HANDOVER_FIX, type Opened, type PacketModel } from './packet-store.js';
@@ -364,24 +365,25 @@ function rulesX(ctx: Ctx): void {
       else if (!cited.includes(rec)) cited.push(rec);
     }
   }
+  // X4 judges the command's text and the head tree only (never the working tree), so every machine reaches the same verdict
+  const x4Head = ctx.diff?.range.head ?? 'HEAD';
   if (canRun(ctx, 'X4')) for (const rec of cited.filter(r => r.kind === 'run')) {
-    const words = (rec.command ?? '').split(' ');
+    const words = splitCommand(rec.command ?? '');
     const undecided = (): void => { ctx.info.push(`info: X4 ${evLabel} ${rec.id}: "${rec.command}" is not checked`); };
+    for (const p of checkProofCommand({ mode: 'lint', root, head: x4Head, words })) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `${p.piece}: ${p.reason}`, fix: p.fix });
     if (words[0] === 'make') {
-      const mk = existsSync(join(root, 'Makefile')) ? readFileSync(join(root, 'Makefile'), 'utf-8') : '';
+      const mk = headFile(root, 'Makefile', x4Head) ?? '';
       const redirected = words.some(w => /^(-C|-f|--directory|--file|--makefile)/.test(w));
       if (redirected || /^\s*-?(include|sinclude)\s/m.test(mk)) { undecided(); continue; }
       const target = words.slice(1).find(w => !w.startsWith('-') && !w.includes('='));
       if (target && !new RegExp(`^([^:\\n]*\\s)?${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'm').test(mk)) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `Makefile has no target "${target}"` });
-    } else if (['npm', 'pnpm', 'yarn'].includes(words[0]) && words[1] === 'run' && words[2]) {
+    } else if (['npm', 'pnpm', 'yarn'].includes(words[0]) && ((words[1] === 'run' && words[2]) || words[1] === 'test')) {
+      const script = words[1] === 'test' ? 'test' : words[2];
       let scripts: Record<string, unknown> = {};
-      try { scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf-8')).scripts ?? {}; } catch { /* none */ }
-      if (!(words[2] in scripts)) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `package.json has no script "${words[2]}"` });
-    } else if (words[0].startsWith('/')) {
-      undecided();
-    } else if (words[0].includes('/')) {
-      if (!existsSync(join(root, words[0]))) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `${words[0]} does not exist` });
-    } else undecided();
+      try { scripts = JSON.parse(headFile(root, 'package.json', x4Head) ?? '{}').scripts ?? {}; } catch { /* none */ }
+      if (!(script in scripts)) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `package.json has no script "${script}"` });
+    }
+    // any other first word is a program found on PATH or a path word checked above: accepted without a line
   }
   if (canRun(ctx, 'X5')) for (const it of model.items) {
     for (const c of (model.files[it.file.replace(/\.md$/, '')]?.citations ?? []).filter(x => x.kind === 'test' && x.item === it.id)) {
