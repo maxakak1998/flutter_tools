@@ -11,7 +11,7 @@
  *     to keywords or has no similarity field, a daemon slower than 2000 ms: one `KG push:` line, exit 0, fast, not repeated.
  * Marker files go to a temp TMPDIR; settings come from a temp HOME; the real Ollama is never called.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { createServer, type Server } from 'http';
 import { spawn, spawnSync } from 'child_process';
 import { tmpdir } from 'os';
@@ -269,6 +269,11 @@ async function partFailures(): Promise<void> {
   commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
   put(p.root, 'lib/a.dart', 'a1\n');
   commitAt(p.root, '2026-12-11T09:00:00+00:00', 'feat: x1\n\nRefs: kg-x1');
+  // a second bead on the same file (M4: one bead the daemon does not know must not fail the others)
+  put(p.root, '.knowledge-graph/sync/chunks/kg-x2.json', JSON.stringify({ issue_ref: 'kg-x2', summary: 'Second stub bead', issue_status: 'open' }));
+  put(p.root, 'lib/a.dart', 'a2\n');
+  put(p.root, 'lib/a2.dart', 'a2\n');
+  commitAt(p.root, '2026-12-11T09:30:00+00:00', 'feat: x2\n\nRefs: kg-x2');
   const file = join(p.root, 'lib', 'a.dart');
   const portFile = join(p.kgDir, 'daemon.port');
 
@@ -279,14 +284,25 @@ async function partFailures(): Promise<void> {
   assert((await hook(p.root, 'F1', file)).text === '', 'EV-4: the same reason (and the same block) is not repeated to the same agent');
 
   // a stub daemon
-  let mode: 'ok' | 'searcherr' | 'nosim' | 'slow' = 'ok';
+  let mode: 'ok' | 'searcherr' | 'nosim' | 'slow' | 'notfound' | 'foreign' = 'ok';
+  let lastQuery: Record<string, unknown> = {};
   const server: Server = createServer((req, res) => {
     let body = '';
     req.on('data', c => { body += c; });
     req.on('end', () => {
       let method = '';
-      try { method = JSON.parse(body).method; } catch { /* not JSON */ }
+      let params: Record<string, any> = {};
+      try { const j = JSON.parse(body); method = j.method; params = j.params ?? {}; } catch { /* not JSON */ }
+      // M3: the hook asks /health first and compares project_id with this project's (makeProject('f') = cp-f)
+      if (req.url === '/health') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ status: 'ok', project_id: mode === 'foreign' ? 'some-other-project' : 'cp-f' })); return; }
       const reply = (result: unknown, error?: { message: string }) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(error ? { jsonrpc: '2.0', id: 1, error } : { jsonrpc: '2.0', id: 1, result })); };
+      if (method === 'knowledge_query') lastQuery = params;
+      // M4: in 'notfound' mode the daemon does not know kg-x1 yet (pulled, not imported); kg-x2 has a decision
+      if (method === 'issue_show' && mode === 'notfound') {
+        return params.issue_ref === 'kg-x1'
+          ? reply(undefined, { message: 'Issue not found: kg-x1' })
+          : reply({ issue: { title: 'Title two from the daemon' }, linked: [{ id: 'dddddddd-9999', category: 'decision', summary: 'Decision of bead two', created_at: '2026-12-11T10:00:00Z' }] });
+      }
       if (method === 'issue_show') return reply({ issue: { title: 'Title from the daemon' }, linked: [] });
       if (mode === 'searcherr') return reply(undefined, { message: 'search exploded' });
       if (mode === 'nosim') return reply({ total: 1, chunks: [{ id: 'aaaaaaaa-1111', metadata: { category: 'fact', summary: 'no similarity field' } }] });
@@ -308,11 +324,52 @@ async function partFailures(): Promise<void> {
     mode = 'slow';
     const sl = (await hook(p.root, 'F5', file));
     assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && sl.ms < 2500, 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms', `${sl.ms} ms: ${sl.text}`);
+
+    mode = 'ok';
+    await hook(p.root, 'F6', file);
+    assert(lastQuery.filters !== undefined && (lastQuery.filters as { limit?: number }).limit === 10, 'M6: the push search asks the daemon for 10 chunks, not the default 25', JSON.stringify(lastQuery));
+    assert(existsSync(markDir) && (statSync(markDir).mode & 0o777) === 0o700, 'L5: the hook marks folder is created with mode 0700', (statSync(markDir).mode & 0o777).toString(8));
+
+    mode = 'notfound';
+    const nf = (await hook(p.root, 'F7', file));
+    assert(nf.code === 0 && pushLines(nf.text).length === 0, 'M4: one bead the daemon does not know adds no reason line', nf.text);
+    assert(nf.text.includes('kg-x1 Stub bead from the sync folder'), 'M4: the unknown bead keeps its sync title', nf.text);
+    assert(nf.text.includes('kg-x2 Title two from the daemon') && nf.text.includes('decision dddddddd: Decision of bead two'), 'M4: the other bead still gets its daemon title and its decision', nf.text);
+
+    mode = 'foreign';
+    const fo = (await hook(p.root, 'F8', file));
+    assert(pushLines(fo.text).join('|') === 'KG push: no KG daemon running' && !fo.text.includes('bbbbbbbb') && !fo.text.includes('Title from the daemon'), "M3: a daemon of another project (project_id differs) is 'no KG daemon running' and its hits never show", fo.text);
   } finally {
     server.closeAllConnections?.();
     await new Promise<void>(r => server.close(() => r()));
     rmSync(portFile, { force: true });
   }
+
+  // M3: a port file left behind by a dead daemon (nothing listens there)
+  writeFileSync(portFile, '1');
+  const stale = (await hook(p.root, 'F9', file));
+  assert(pushLines(stale.text).join('|') === 'KG push: no KG daemon running', "M3: a stale port file is 'no KG daemon running'", stale.text);
+  rmSync(portFile, { force: true });
+
+  // M6: the per-file ranking is cached under the ref tips; a git that logs its calls shows when the history is walked
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+  const logBin = join(TMP, 'loggit');
+  const gitLog = join(TMP, 'git-calls.log');
+  mkdirSync(logBin, { recursive: true });
+  writeFileSync(join(logBin, 'git'), `#!/bin/sh\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
+  chmodSync(join(logBin, 'git'), 0o755);
+  const logPath = `${logBin}:${process.env.PATH}`;
+  const walks = (): number => (existsSync(gitLog) ? readFileSync(gitLog, 'utf-8').split('\n').filter(l => l.includes('--follow')).length : 0);
+  const file2 = join(p.root, 'lib', 'a2.dart');
+  const cold = await hook(p.root, 'C1', file2, { path: logPath });
+  const afterCold = walks();
+  assert(cold.text.includes('kg-x2') && afterCold === 1, 'M6: a cold lookup walks the file history once', `${afterCold} walks: ${cold.text}`);
+  const warm = await hook(p.root, 'C2', file2, { path: logPath });
+  assert(warm.text.includes('kg-x2') && walks() === afterCold, 'M6: a second lookup (another session) reads the cached ranking, no history walk', `${walks()} walks: ${warm.text}`);
+  put(p.root, 'lib/a2.dart', 'a3\n');
+  commitAt(p.root, '2026-12-11T10:00:00+00:00', 'feat: x2 again\n\nRefs: kg-x2');
+  const moved = await hook(p.root, 'C3', file2, { path: logPath });
+  assert(moved.text.includes('kg-x2') && walks() === afterCold + 1, 'M6: a new commit moves the ref tips and the ranking is computed again', `${walks()} walks`);
 
   // fake git on PATH
   const bin = join(TMP, 'fakegit');
@@ -414,11 +471,97 @@ function partRetire(): void {
   assert(artifactsHash(artifactsDir()) === ARTIFACTS_HASH, 'EV-5: the ARTIFACTS_HASH check passes');
 }
 
+// ---------------------------------------------------------------- Part E: any matcher, any command form, --local, hand-run script (H1, L3, L1)
+function partRetireForms(): void {
+  console.error('\n📋 Part E: the gate goes under any matcher and command form, also by --local and a hand-run setup-hooks.sh (H1, L3, L1)');
+  const bin = join(TMP, 'kgshim');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
+  chmodSync(join(bin, 'kg'), 0o755);
+  const mkOld = (label: string): { proj: string; kg: string; hooksDir: string; env: NodeJS.ProcessEnv } => {
+    const proj = mkdtempSync(join(TMP, `forms-${label}-`));
+    const kg = join(proj, '.knowledge-graph');
+    mkdirSync(kg, { recursive: true });
+    writeFileSync(join(kg, 'config.json'), JSON.stringify({ version: 1, project_id: `forms-${label}`, project_name: `forms-${label}`, kg_format: 5 }));
+    const hooksDir = join(proj, '.claude', 'hooks');
+    mkdirSync(hooksDir, { recursive: true });
+    const recorded: Record<string, string> = {};
+    for (const n of RETIRED_GATE_SCRIPTS) {
+      const text = `#!/bin/bash\n# old ${n}\nexit 0\n`;
+      writeFileSync(join(hooksDir, n), text);
+      recorded[`.claude/hooks/${n}`] = contentVersion(text);
+    }
+    writeFileSync(join(kg, 'installed.json'), JSON.stringify({ artifacts: recorded }));
+    const cmd = (c: string) => [{ type: 'command', command: c }];
+    const W = '"$CLAUDE_PROJECT_DIR"/.claude/hooks';
+    const old = {
+      hooks: {
+        PreToolUse: [
+          { matcher: 'Edit|Write', hooks: cmd(`${W}/kg-run.sh .claude/hooks/kg-require-consult-before-edit.sh`) },
+          { matcher: 'MultiEdit', hooks: cmd(`${W}/kg-require-consult-before-edit.sh`) },
+        ],
+        PostToolUse: [
+          { matcher: '', hooks: cmd(`${join(proj, '.claude', 'hooks')}/kg-clear-consulted-after-edit.sh`) },
+          { matcher: 'mcp__knowledge-graph__.*', hooks: cmd(`${W}/kg-mark-consulted.sh`) },
+          { matcher: 'Bash|Edit', hooks: cmd('.claude/hooks/kg-mark-consulted-bash.sh') },
+        ],
+        PostToolUseFailure: [
+          { matcher: 'Bash', hooks: cmd('.claude/hooks/kg-tool-failure.sh') },
+          { matcher: 'mcp__knowledge-graph__.*', hooks: cmd('.claude/hooks/kg-tool-failure.sh') },
+        ],
+        Stop: [{ hooks: cmd('echo mine') }],
+      },
+    };
+    mkdirSync(join(proj, '.claude'), { recursive: true });
+    writeFileSync(join(proj, '.claude', 'settings.local.json'), JSON.stringify(old, null, 2));
+    const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: proj, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, OLLAMA_URL: 'http://127.0.0.1:9', PATH: `${bin}:${process.env.PATH}` };
+    return { proj, kg, hooksDir, env };
+  };
+  const gateLeft = (text: string): string[] => RETIRED_GATE_SCRIPTS.filter(n => text.includes(n));
+  const failureEntries = (text: string): Array<{ matcher: string }> => (JSON.parse(text).hooks?.PostToolUseFailure ?? []).filter((e: any) => (e.hooks ?? []).some((h: any) => String(h.command).includes('kg-tool-failure.sh')));
+  const settingsOf = (proj: string) => ({
+    shared: existsSync(join(proj, '.claude', 'settings.json')) ? readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8') : '{}',
+    local: readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8'),
+  });
+
+  // 1: kg init, every matcher and command form (L3), and the --overwrite wording (L1)
+  const a = mkOld('init');
+  const edited = 'kg-require-consult-before-edit.sh';
+  writeFileSync(join(a.hooksDir, edited), '#!/bin/bash\n# edited by a person\nexit 0\n');
+  const init = spawnSync(process.execPath, [CLI, 'init'], { cwd: a.proj, env: a.env, encoding: 'utf-8', timeout: 60_000 });
+  const initOut = `${init.stdout}${init.stderr}`;
+  assert(init.status === 0, 'kg init runs on the project with every form', initOut.slice(-300));
+  let s = settingsOf(a.proj);
+  assert(gateLeft(s.shared).length === 0 && gateLeft(s.local).length === 0, 'L3: no registration of the four scripts is left, under any matcher or command form (none moved to the shared file)', `${gateLeft(s.shared)} | ${gateLeft(s.local)}`);
+  assert(failureEntries(s.shared).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*' && failureEntries(s.local).length === 0, 'L3: only the Bash failure registration of kg-tool-failure.sh goes, the MCP one stays');
+  assert(initOut.includes(`kept: locally modified .claude/hooks/${edited} (kg init --overwrite deletes it)`), 'L1: the kept line says --overwrite deletes an edited gate script', initOut.slice(-500));
+  const again = spawnSync(process.execPath, [CLI, 'init', '--overwrite'], { cwd: a.proj, env: a.env, encoding: 'utf-8', timeout: 60_000 });
+  assert(again.status === 0 && !existsSync(join(a.hooksDir, edited)), 'L1: kg init --overwrite deletes it', `${again.stdout}${again.stderr}`.slice(-300));
+
+  // 2: kg setup-hooks --local (H1)
+  const b = mkOld('local');
+  const loc = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: b.proj, env: b.env, encoding: 'utf-8', timeout: 60_000 });
+  assert(loc.status === 0, 'kg setup-hooks --local runs', `${loc.stdout}${loc.stderr}`.slice(-300));
+  s = settingsOf(b.proj);
+  assert(gateLeft(s.local).length === 0 && failureEntries(s.local).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*', 'H1: --local leaves no gate registration and keeps the MCP failure one', gateLeft(s.local).join());
+  assert(RETIRED_GATE_SCRIPTS.every(n => !existsSync(join(b.hooksDir, n))), 'H1: --local deletes the unedited gate scripts');
+  assert(!Object.keys(JSON.parse(readFileSync(join(b.kg, 'installed.json'), 'utf-8')).artifacts).some(k => RETIRED_GATE_SCRIPTS.some(n => k.includes(n))), 'H1: and drops their installed.json entries');
+  assert(s.local.includes('echo mine'), "H1: a person's own hook stays");
+
+  // 3: the generator run by hand
+  const c = mkOld('hand');
+  const hand = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: c.proj, env: c.env, encoding: 'utf-8', timeout: 60_000 });
+  assert(hand.status === 0, 'a hand-run setup-hooks.sh runs', `${hand.stdout}${hand.stderr}`.slice(-300));
+  s = settingsOf(c.proj);
+  assert(gateLeft(s.local).length === 0 && failureEntries(s.local).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*', 'H1: the generator removes the gate registrations itself (any matcher, any form), keeps the MCP failure one', gateLeft(s.local).join());
+}
+
 if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build'); process.exit(1); }
 try {
   await partDaemon();
   await partFailures();
   partRetire();
+  partRetireForms();
 } finally {
   rmSync(TMP, { recursive: true, force: true });
 }

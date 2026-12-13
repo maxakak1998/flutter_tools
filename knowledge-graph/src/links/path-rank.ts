@@ -8,7 +8,7 @@ import { basename, dirname, join, relative, resolve } from 'path';
 import type { BeadBrief } from './bead-links.js';
 import type { LinksSettings } from './config.js';
 import { epicOfStep } from '../tools/step-ref.js';
-import { commitNamesRef, commitsNaming, filesOfCommits, followLog, gitState, readCommits, runGit } from './git-history.js';
+import { commitNamesRef, commitsNaming, filesOfCommits, followLog, gitState, readCommits, runGit, timeLeft } from './git-history.js';
 import { isIgnored } from './related.js';
 
 export interface RankedBead {
@@ -44,38 +44,41 @@ export function relToRoot(root: string, cwd: string, p: string): string {
  * Beads whose non-sweep commits changed `file` (relative to `root`, the project folder, which may sit in
  * a subfolder of the repository). Best first: score, then the newer commit, then the lower ref; no floor.
  */
-export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBrief[]; settings: LinksSettings; timeoutMs?: number }): FileRank {
+export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBrief[]; settings: LinksSettings; deadline?: number }): FileRank {
   const { root, file, settings: s } = i;
-  const deadline = i.timeoutMs ? Date.now() + i.timeoutMs : 0;
-  const left = (): number | undefined => (deadline ? Math.max(1, deadline - Date.now()) : undefined);
-  const timedOut = (): boolean => deadline > 0 && Date.now() >= deadline;
+  const { deadline } = i; // epoch ms; every git call below gets the time left (timeLeft), not a fresh duration
+  const timedOut = (): boolean => !!deadline && Date.now() >= deadline;
   const res: FileRank = { beads: [], history: false, missing: [] };
-  const fail = (): FileRank => { res.missing.push('code: git timed out'); return res; };
+  const sortBeads = (): void => { res.beads.sort((a, b) => b.score - a.score || b.newest - a.newest || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)); };
+  // A timeout keeps the beads found so far (R-4), best first.
+  const fail = (): FileRank => { res.missing.push('code: git timed out'); sortBeads(); return res; };
 
-  const st = gitState(root, left());
+  const st = gitState(root, deadline);
   res.missing.push(...st.missing);
   if (!st.ok) return res;
   // Git lists paths from the repository top; ignore_paths are written from the project folder.
-  const prefix = runGit(root, ['rev-parse', '--show-prefix'], left()).stdout.trim();
+  const pre = runGit(root, ['rev-parse', '--show-prefix'], timeLeft(deadline));
+  if (pre.timedOut) return fail(); // a timed-out prefix must not silently turn ignore_paths off
+  const prefix = pre.stdout.trim();
   const ignored = (f: string): boolean => isIgnored(f.startsWith(prefix) ? f.slice(prefix.length) : f, s.ignore_paths);
 
-  const hist = followLog(root, file, left());
+  const hist = followLog(root, file, deadline);
   if (timedOut()) return fail();
   if (!hist.shas.length) return res;
   res.history = true;
 
   const touching = new Set(hist.shas);
-  const info = readCommits(root, hist.shas, left());
+  const info = readCommits(root, hist.shas, deadline);
   if (timedOut()) return fail();
   // A step bead counts for its Epic: one candidate per Epic.
   const epics = [...new Set(i.beads.map(b => epicOfStep(b.ref) ?? b.ref))];
   const candidates = epics.filter(e => [...info.values()].some(c => commitNamesRef(c, e, s.refs_only_since)));
 
   for (const ref of candidates) {
-    const named = commitsNaming(root, [ref], [], s.refs_only_since, left());
+    const named = commitsNaming(root, [ref], [], s.refs_only_since, deadline);
     if (!named.ok || timedOut()) return fail();
     const shas = named.commits.map(c => c.sha);
-    const filesOf = filesOfCommits(root, shas, left());
+    const filesOf = filesOfCommits(root, shas, deadline);
     if (timedOut()) return fail();
     const distinct = new Set<string>();
     let commits = 0;
@@ -89,6 +92,6 @@ export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBri
     if (!commits) continue;
     res.beads.push({ ref, score: commits / Math.max(distinct.size, 1), newest, commits, files: distinct.size });
   }
-  res.beads.sort((a, b) => b.score - a.score || b.newest - a.newest || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
+  sortBeads();
   return res;
 }

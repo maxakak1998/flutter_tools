@@ -1316,6 +1316,19 @@ SETTINGS=$(echo "$SETTINGS" | jq '
       .hooks |= map(select(.command != ".claude/hooks/kg-audit-log.sh"))
     ) |
     .value |= map(select(.hooks | length > 0))
+  ) | from_entries) |
+  # Remove the retired consult gate (consult-push R-5): its four scripts under ANY event and matcher, in any
+  # command form; kg-tool-failure.sh only on PostToolUseFailure + Bash (its MCP registration stays)
+  .hooks |= (to_entries | map(
+    .key as $ev |
+    .value |= map(
+      (.matcher // "") as $m |
+      .hooks |= map(select(
+        ((.command // "") | test("(^|[ /\"])(kg-require-consult-before-edit|kg-mark-consulted|kg-mark-consulted-bash|kg-clear-consulted-after-edit)\\.sh([\" ]|$)") | not)
+        and (($ev == "PostToolUseFailure" and $m == "Bash" and ((.command // "") | test("kg-tool-failure\\.sh"))) | not)
+      ))
+    ) |
+    .value |= map(select(.hooks | length > 0))
   ) | from_entries)
 ')
 

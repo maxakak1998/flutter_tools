@@ -6,7 +6,7 @@
  * to the current folder and absolute). Also: the two empty lines, a sweep commit ignored, a focused bead above
  * a broad one, a tie broken by the committer timestamp, 3-decimal scores, links.ignore_paths kept, a time budget.
  */
-import { mkdirSync, writeFileSync } from 'fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
@@ -99,9 +99,30 @@ async function scenario(sub: string): Promise<void> {
     const two = formatPathLinks(await run(['lib/a.dart', 'lib/free.dart'], proj));
     assert(two.includes('Related to lib/a.dart\n') && two.includes('no linked beads for lib/free.dart'), 'several --path values: one list per file', two);
 
-    const beads = [{ ref: 'kg-focus', title: '', status: 'open', source: '', bead_links: [] }];
-    const slow = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads, settings: LINKS_DEFAULTS, timeoutMs: 1 });
-    assert(slow.missing.includes('code: git timed out') && slow.beads.length === 0, 'a time budget ends with a reason, no partial list', JSON.stringify(slow));
+    const brief = (ref: string) => ({ ref, title: '', status: 'open', source: '', bead_links: [] });
+    const slow = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-focus')], settings: LINKS_DEFAULTS, deadline: Date.now() + 1 });
+    assert(slow.missing.includes('code: git timed out') && slow.beads.length === 0, 'a deadline already past ends with a reason and nothing found yet', JSON.stringify(slow));
+
+    // A git that hangs on one call: the beads found before it are kept, sorted (R-4); a hung `--show-prefix` is a timeout, never "no ignore_paths".
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+    const bin = join(repo.tmp, 'fakegit');
+    mkdirSync(bin, { recursive: true });
+    const fake = (pattern: string) => { writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *${pattern}*) sleep 5;; esac\nexec ${real} "$@"\n`); chmodSync(join(bin, 'git'), 0o755); };
+    const oldPath = process.env.PATH;
+    process.env.PATH = `${bin}:${oldPath}`;
+    try {
+      fake('kg-ign');
+      // candidates run in the order given: kg-broad (0.167) then kg-focus (1.0) are found, kg-ign hangs
+      const t0 = Date.now();
+      const partial = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-broad'), brief('kg-focus'), brief('kg-ign')], settings: LINKS_DEFAULTS, deadline: Date.now() + 2500 });
+      assert(partial.missing.includes('code: git timed out') && Date.now() - t0 < 4500, 'a timeout after the first candidates ends with the reason within the budget', JSON.stringify(partial.missing));
+      assert(partial.beads.map(b => b.ref).join(',') === 'kg-focus,kg-broad', 'R-4: the beads found before the timeout are kept, best first (sorted on the failure path)', partial.beads.map(b => b.ref).join(','));
+      fake('--show-prefix');
+      const noPrefix = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-focus')], settings: LINKS_DEFAULTS, deadline: Date.now() + 1500 });
+      assert(noPrefix.missing.includes('code: git timed out') && noPrefix.beads.length === 0, 'M1: a timed-out `--show-prefix` is a timeout, not an empty prefix that turns ignore_paths off', JSON.stringify(noPrefix));
+    } finally {
+      process.env.PATH = oldPath;
+    }
   } finally {
     repo.cleanup();
   }

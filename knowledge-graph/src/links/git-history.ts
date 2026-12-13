@@ -20,14 +20,22 @@ export function runGit(root: string, args: string[], timeoutMs = 30_000): GitRun
   return { ok: r.status === 0 && !r.error, stdout: r.stdout ?? '', stderr: r.stderr ?? '', timedOut };
 }
 
+/**
+ * Time left until `deadline` (epoch ms), at least 1 ms; undefined when there is no deadline (runGit's own default).
+ * A helper that takes a deadline calls this before every git call, so one budget covers a whole sequence of calls.
+ */
+export const timeLeft = (deadline?: number): number | undefined => (deadline ? Math.max(1, deadline - Date.now()) : undefined);
+const pastDeadline = (deadline?: number): boolean => !!deadline && Date.now() >= deadline;
+
 /** The `missing` lines of links 9 for git; `ok` is false when there is no repository (or git timed out). */
-export function gitState(root: string, timeoutMs?: number): { ok: boolean; missing: string[] } {
-  const inside = runGit(root, ['rev-parse', '--is-inside-work-tree'], timeoutMs);
+export function gitState(root: string, deadline?: number): { ok: boolean; missing: string[] } {
+  const inside = runGit(root, ['rev-parse', '--is-inside-work-tree'], timeLeft(deadline));
   if (inside.timedOut) return { ok: false, missing: ['code: git timed out'] };
   if (!inside.ok || inside.stdout.trim() !== 'true') return { ok: false, missing: ['code: not a git repository'] };
-  const shallow = runGit(root, ['rev-parse', '--is-shallow-repository'], timeoutMs);
+  const shallow = runGit(root, ['rev-parse', '--is-shallow-repository'], timeLeft(deadline));
+  if (shallow.timedOut) return { ok: false, missing: ['code: git timed out'] };
   if (shallow.ok && shallow.stdout.trim() === 'true') {
-    const oldest = runGit(root, ['log', ...ALL_REFS, '--format=%cs'], timeoutMs).stdout.trim().split('\n').pop() ?? '';
+    const oldest = runGit(root, ['log', ...ALL_REFS, '--format=%cs'], timeLeft(deadline)).stdout.trim().split('\n').pop() ?? '';
     return { ok: true, missing: [`code: history starts at ${oldest} (shallow); git fetch --unshallow`] };
   }
   return { ok: true, missing: [] };
@@ -78,10 +86,10 @@ export function commitNamesRef(c: CommitInfo, ref: string, since: string): boole
 }
 
 /** Commits naming any of `refs` (route 1) or `keys` (route 2, anywhere in the message, word-bounded). */
-export function commitsNaming(root: string, refs: string[], keys: string[], since: string, timeoutMs?: number): { commits: CommitInfo[]; ok: boolean; timedOut: boolean } {
+export function commitsNaming(root: string, refs: string[], keys: string[], since: string, deadline?: number): { commits: CommitInfo[]; ok: boolean; timedOut: boolean } {
   const tokens = [...refs, ...keys];
   if (!tokens.length) return { commits: [], ok: true, timedOut: false };
-  const r = runGit(root, ['log', ...ALL_REFS, '--no-merges', '-E', '-i', ...tokens.map(t => `--grep=${grepPattern(t)}`), `--format=${COMMIT_FORMAT}`], timeoutMs);
+  const r = runGit(root, ['log', ...ALL_REFS, '--no-merges', '-E', '-i', ...tokens.map(t => `--grep=${grepPattern(t)}`), `--format=${COMMIT_FORMAT}`], timeLeft(deadline));
   if (!r.ok) return { commits: [], ok: false, timedOut: r.timedOut };
   const commits = parseCommits(r.stdout).filter(c => refs.some(ref => commitNamesRef(c, ref, since)) || keys.some(k => namesToken(c.body, k)));
   return { commits, ok: true, timedOut: false };
@@ -95,10 +103,11 @@ export function ticketKeys(title: string, source: string, pattern: string): stri
 }
 
 /** Messages of the given commits, in batches. */
-export function readCommits(root: string, shas: string[], timeoutMs?: number): Map<string, CommitInfo> {
+export function readCommits(root: string, shas: string[], deadline?: number): Map<string, CommitInfo> {
   const out = new Map<string, CommitInfo>();
   for (let i = 0; i < shas.length; i += 200) {
-    const r = runGit(root, ['log', '--no-walk=unsorted', `--format=${COMMIT_FORMAT}`, ...shas.slice(i, i + 200)], timeoutMs);
+    if (pastDeadline(deadline)) break; // the caller sees the deadline passed and reports a timeout
+    const r = runGit(root, ['log', '--no-walk=unsorted', `--format=${COMMIT_FORMAT}`, ...shas.slice(i, i + 200)], timeLeft(deadline));
     if (r.ok) for (const c of parseCommits(r.stdout)) out.set(c.sha, c);
   }
   return out;
@@ -112,10 +121,11 @@ function nameOnlyRecords(out: string): Array<[string, string[]]> {
 }
 
 /** Paths each commit changed (a rename by its new path). */
-export function filesOfCommits(root: string, shas: string[], timeoutMs?: number): Map<string, string[]> {
+export function filesOfCommits(root: string, shas: string[], deadline?: number): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (let i = 0; i < shas.length; i += 200) {
-    const r = runGit(root, ['log', '--no-walk=unsorted', '-M', '--name-only', '--format=%x1e%H', ...shas.slice(i, i + 200)], timeoutMs);
+    if (pastDeadline(deadline)) break; // the caller sees the deadline passed and reports a timeout
+    const r = runGit(root, ['log', '--no-walk=unsorted', '-M', '--name-only', '--format=%x1e%H', ...shas.slice(i, i + 200)], timeLeft(deadline));
     if (r.ok) for (const [sha, files] of nameOnlyRecords(r.stdout)) out.set(sha, files);
   }
   return out;
@@ -246,8 +256,8 @@ export interface PathHistory {
 }
 
 /** `git log --follow` of one file. */
-export function followLog(root: string, file: string, timeoutMs?: number): PathHistory {
-  const r = runGit(root, ['log', ...ALL_REFS, '--no-merges', '--follow', '-M', '--format=%x1e%H', '--name-status', '--', file], timeoutMs);
+export function followLog(root: string, file: string, deadline?: number): PathHistory {
+  const r = runGit(root, ['log', ...ALL_REFS, '--no-merges', '--follow', '-M', '--format=%x1e%H', '--name-status', '--', file], timeLeft(deadline));
   if (!r.ok) return { shas: [], movedBy: [] };
   const recs = r.stdout.split('\x1e').filter(s => s.trim()).map(rec => {
     const [sha = '', first = ''] = rec.split('\n').map(l => l.trim()).filter(Boolean);

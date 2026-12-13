@@ -11,14 +11,16 @@ import { join, relative, resolve } from 'path';
 import type { ProjectInfo } from './project.js';
 import { briefsFromSync } from './links/bead-links.js';
 import { linksSettings, type LinksSettings } from './links/config.js';
-import { runGit } from './links/git-history.js';
-import { rankBeadsForFile, relToRoot } from './links/path-rank.js';
+import { runGit, timeLeft } from './links/git-history.js';
+import { rankBeadsForFile, relToRoot, type FileRank } from './links/path-rank.js';
 
 /** Total time of the lookup (git, daemon, search), in ms. */
 export const PUSH_BUDGET_MS = 2000;
 const MAX_BEADS = 3;
 const MAX_CHUNKS = 3;
 const MAX_HITS = 3;
+/** `filters.limit` of the push search: the block shows 3 hits and the floor cuts most of the rest, so 25 chunks come back for nothing. */
+const QUERY_LIMIT = 10;
 
 export interface PushResult {
   /** The block, '' when nothing is relevant (or the lookup failed before anything was found). */
@@ -33,6 +35,23 @@ interface RpcChunk { id: string; category: string; summary: string; created_at?:
 interface QueryHit { id: string; metadata: { category: string; summary: string }; similarity?: number }
 
 const clip = (s: string, n = 160): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 3)}...` : t; };
+
+// ---- the per-file ranking cache (M6): the git ranking is the slow part and only changes when a ref moves ----
+
+/** Ranked files of one project under one key (hash of the ref tips, the ranking settings and the bead refs). */
+interface RankCache { key: string; files: Record<string, FileRank> }
+const RANK_CACHE_FILES = 200;
+const rankCachePath = (projectDir: string): string => join(markerDir(), `kg-rank-${createHash('sha256').update(projectDir).digest('hex').slice(0, 12)}`);
+
+function readRankCache(path: string, key: string): RankCache {
+  try {
+    const c = JSON.parse(readFileSync(path, 'utf-8')) as Partial<RankCache>;
+    if (c.key === key && c.files && typeof c.files === 'object') return { key, files: c.files };
+  } catch { /* no cache yet, or an unreadable one */ }
+  return { key, files: {} };
+}
+
+function ensureMarkerDir(): void { mkdirSync(markerDir(), { recursive: true, mode: 0o700 }); }
 
 /** `timeoutMs` passed to every git and daemon call. `env`/`userFile` reach the layered settings (tests). */
 export async function buildPush(i: {
@@ -51,14 +70,25 @@ export async function buildPush(i: {
   const file = relToRoot(project.projectDir, project.projectDir, abs);
 
   // Git: the repository prefix of the project folder (also tells "not a repository" from "git broke").
-  const pre = runGit(project.projectDir, ['rev-parse', '--show-prefix'], Math.max(1, left()));
+  const pre = runGit(project.projectDir, ['rev-parse', '--show-prefix'], timeLeft(deadline));
   if (pre.timedOut) return { ...none, reason: 'git timed out' };
   if (!pre.ok) return /not a git repository/i.test(pre.stderr) ? none : { ...none, reason: 'git failed' };
   const heading = `${pre.stdout.trim()}${file}`;
 
   const settings: LinksSettings = linksSettings(project.projectDir, { userFile: i.userFile, env: i.env });
   const beads = briefsFromSync(project.kgDir);
-  const rank = rankBeadsForFile({ root: project.projectDir, file, beads, settings, timeoutMs: Math.max(1, left()) });
+  // The ranking is cached per file under (ref tips, ranking settings, bead refs): it only changes when a ref moves.
+  const tips = runGit(project.projectDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], timeLeft(deadline));
+  const cacheKey = tips.ok ? createHash('sha256').update(JSON.stringify([tips.stdout, settings.refs_only_since, settings.sweep_files, settings.ignore_paths, beads.map(b => b.ref).sort()])).digest('hex') : '';
+  const cachePath = rankCachePath(project.projectDir);
+  const cache = cacheKey ? readRankCache(cachePath, cacheKey) : null;
+  const rank: FileRank = cache?.files[file] ?? rankBeadsForFile({ root: project.projectDir, file, beads, settings, deadline });
+  if (cache && !cache.files[file] && !rank.missing.some(m => /timed out|not a git repository/.test(m))) {
+    cache.files[file] = rank;
+    const names = Object.keys(cache.files);
+    for (const n of names.slice(0, Math.max(0, names.length - RANK_CACHE_FILES))) delete cache.files[n];
+    try { ensureMarkerDir(); writeFileSync(cachePath, JSON.stringify(cache)); } catch { /* a read-only folder only costs speed */ }
+  }
   if (rank.missing.some(m => m === 'code: git timed out')) fail('git timed out');
   else if (rank.missing.some(m => m === 'code: not a git repository')) fail('git failed');
   const top = rank.beads.slice(0, MAX_BEADS);
@@ -69,12 +99,19 @@ export async function buildPush(i: {
   let hits: Array<{ id: string; category: string; summary: string; similarity: number }> = [];
 
   // Daemon: titles, linked decisions and rules, search. Never started here.
-  const url = (() => {
-    try {
-      const port = parseInt(readFileSync(join(project.kgDir, 'daemon.port'), 'utf-8').trim(), 10);
-      return port > 0 ? `http://127.0.0.1:${port}` : null;
-    } catch { return null; }
-  })();
+  const isTimeout = (e: unknown): boolean => /timed out|timeout|aborted/i.test(`${(e as Error)?.name} ${(e as Error)?.message}`);
+  // A port file alone is not a daemon (a crash leaves it behind, a port may be reused): one /health call within the
+  // budget, and its project_id must be this project's, as in getDaemonUrl (cli.ts). A foreign daemon's hits never show.
+  let url: string | null = null;
+  let healthTimedOut = false;
+  try {
+    const port = parseInt(readFileSync(join(project.kgDir, 'daemon.port'), 'utf-8').trim(), 10);
+    if (port > 0 && left() >= 1) {
+      const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(left()) });
+      const h = await res.json() as { status?: string; project_id?: string };
+      if (h.status === 'ok' && h.project_id === project.projectId) url = `http://127.0.0.1:${port}`;
+    }
+  } catch (e) { healthTimedOut = isTimeout(e); /* refused or stale port: no daemon */ }
   const rpc = async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
     const ms = left();
     if (ms < 1) throw new Error('lookup timed out');
@@ -87,24 +124,26 @@ export async function buildPush(i: {
     if (body.error) throw new Error(body.error.message ?? `${method} failed`);
     return body.result as T;
   };
-  const isTimeout = (e: unknown): boolean => /timed out|timeout|aborted/i.test(`${(e as Error)?.name} ${(e as Error)?.message}`);
-
-  if (!url) fail('no KG daemon running');
+  if (!url) fail(healthTimedOut ? 'lookup timed out' : 'no KG daemon running');
   else {
-    try {
-      for (const b of top) {
+    // One try per bead: a bead the daemon does not know yet (pulled, not imported) keeps its sync title, the others go on.
+    for (const b of top) {
+      try {
         const shown = await rpc<{ issue: { title: string }; linked: RpcChunk[] }>('issue_show', { issue_ref: b.ref });
         if (shown.issue?.title) titles.set(b.ref, shown.issue.title);
         chunksOf.set(b.ref, (shown.linked ?? [])
           .filter(c => c.category === 'decision' || c.category === 'rule')
           .sort((a, c) => (a.created_at ?? '') < (c.created_at ?? '') ? 1 : (a.created_at ?? '') > (c.created_at ?? '') ? -1 : 0)
           .slice(0, MAX_CHUNKS));
+      } catch (e) {
+        if (isTimeout(e)) { fail('lookup timed out'); break; }
+        if (!/not.?found/i.test((e as Error)?.message ?? '')) fail('KG daemon failed');
       }
-    } catch (e) { fail(isTimeout(e) ? 'lookup timed out' : 'KG daemon failed'); }
+    }
     if (!reasons.includes('lookup timed out')) {
       try {
         const query = [heading, ...top.map(b => titles.get(b.ref) ?? '')].filter(Boolean).join(' ');
-        const r = await rpc<{ chunks?: QueryHit[]; total?: number }>('knowledge_query', { query });
+        const r = await rpc<{ chunks?: QueryHit[]; total?: number }>('knowledge_query', { query, filters: { limit: QUERY_LIMIT } });
         const all = r.chunks ?? [];
         // A reply whose hits carry no similarity (keyword-only fallback, or an old daemon) is a failed search.
         if (all.length && !all.some(h => typeof h.similarity === 'number')) fail('KG search fell back to keywords (Ollama down?)');
@@ -179,7 +218,7 @@ export async function consultPush(i: {
       if (rec.reason !== push.reason) { lines.push(`KG push: ${push.reason}`); rec.reason = push.reason; changed = true; }
     } else if (rec.reason !== null) { rec.reason = null; changed = true; } // a lookup succeeded: the reason may show again
     if (changed) {
-      try { mkdirSync(markerDir(), { recursive: true }); writeFileSync(path, JSON.stringify(rec)); } catch { /* a read-only folder only costs the dedupe */ }
+      try { ensureMarkerDir(); writeFileSync(path, JSON.stringify(rec)); } catch { /* a read-only folder only costs the dedupe */ }
     }
     return lines.join('\n');
   } catch { return ''; }

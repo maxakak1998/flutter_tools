@@ -36,16 +36,22 @@ export const PR_SKILL_DIR = '.claude/skills/kg-pr-flow';
 export const RETIRED_PR_SKILL_VERSIONS = ['d36258261ee8', 'b166beca8eb2', '40b10cc1f51c', '1fb684b50dbf'];
 /** Retired by consult-push (R-5): the four consult-gate hook scripts and where each was registered (kg-tool-failure.sh only on Bash). */
 export const RETIRED_GATE_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh'];
+/** A script that is not retired but whose registration under one event and matcher is (the MCP registration of it stays). */
 export const RETIRED_GATE_REGISTRATIONS: Array<{ event: string; matcher: string; script: string }> = [
-  { event: 'PreToolUse', matcher: 'Edit', script: 'kg-require-consult-before-edit.sh' },
-  { event: 'PreToolUse', matcher: 'Write', script: 'kg-require-consult-before-edit.sh' },
-  { event: 'PostToolUse', matcher: 'Edit', script: 'kg-clear-consulted-after-edit.sh' },
-  { event: 'PostToolUse', matcher: 'Write', script: 'kg-clear-consulted-after-edit.sh' },
-  { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__knowledge_list', script: 'kg-mark-consulted.sh' },
-  { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__knowledge_query', script: 'kg-mark-consulted.sh' },
-  { event: 'PostToolUse', matcher: 'Bash', script: 'kg-mark-consulted-bash.sh' },
   { event: 'PostToolUseFailure', matcher: 'Bash', script: 'kg-tool-failure.sh' },
 ];
+
+const namesScript = (command: string, script: string): boolean => new RegExp(`(^|[\\s/"'])${script.replace(/\./g, '\\.')}(["']|\\s|$)`).test(command);
+
+/**
+ * A registration of the retired gate: any of the four gate scripts under ANY event and matcher, in any command form
+ * (bare path, `"$CLAUDE_PROJECT_DIR"/...`, absolute path, through kg-run.sh); kg-tool-failure.sh only on PostToolUseFailure + Bash.
+ */
+export function isRetiredGateRegistration(event: string, matcher: string, command: unknown): boolean {
+  if (typeof command !== 'string') return false;
+  return RETIRED_GATE_SCRIPTS.some((s) => namesScript(command, s))
+    || RETIRED_GATE_REGISTRATIONS.some((r) => r.event === event && r.matcher === matcher && namesScript(command, r.script));
+}
 export const RUN_WRAPPER = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh';
 const SKILL_TARGET = /^\.claude\/skills\/[^/]+\/SKILL\.md$/;
 
@@ -306,7 +312,7 @@ function moveLocalRegistrations(root: string, shipped: Triple[]): InstallLine | 
   let moved = 0;
   for (const [event, entries] of Object.entries(local.hooks ?? {})) {
     for (const entry of Array.isArray(entries) ? entries : []) for (const h of entry.hooks ?? []) {
-      if (!isKgCommand(h?.command)) continue;
+      if (!isKgCommand(h?.command) || isRetiredGateRegistration(event, entry.matcher ?? '', h.command)) continue;
       const t = { event, matcher: entry.matcher ?? '', command: toSharedCommand(h.command as string) };
       if (keep.has(line(t))) continue;
       addHook(shared, event, t.matcher, { ...h, command: t.command });
@@ -326,7 +332,7 @@ function moveLocalRegistrations(root: string, shipped: Triple[]): InstallLine | 
  * deletes each of the four scripts when it equals the version installed.json recorded (else keeps it), and drops their
  * installed.json entries. The MCP registration of kg-tool-failure.sh is not in the list and stays.
  */
-function retireConsultGate(root: string, recorded: Record<string, string>, overwrite: boolean): { lines: InstallLine[]; changed: boolean } {
+export function retireConsultGate(root: string, recorded: Record<string, string>, overwrite: boolean): { lines: InstallLine[]; changed: boolean } {
   const lines: InstallLine[] = [];
   let changed = false;
   for (const rel of [SHARED_SETTINGS_REL, LOCAL_SETTINGS_REL]) {
@@ -337,8 +343,7 @@ function retireConsultGate(root: string, recorded: Record<string, string>, overw
     for (const [event, entries] of Object.entries(settings.hooks)) {
       if (!Array.isArray(entries)) continue;
       const kept = entries.map((entry) => {
-        const hooks = (entry.hooks ?? []).filter((h) => !RETIRED_GATE_REGISTRATIONS.some((r) => r.event === event && r.matcher === (entry.matcher ?? '')
-          && typeof h?.command === 'string' && (h.command as string).replace(/["']/g, '').endsWith(`.claude/hooks/${r.script}`)));
+        const hooks = (entry.hooks ?? []).filter((h) => !isRetiredGateRegistration(event, entry.matcher ?? '', h?.command));
         removed += (entry.hooks ?? []).length - hooks.length;
         return { ...entry, hooks };
       }).filter((entry) => (entry.hooks ?? []).length > 0);
@@ -359,6 +364,16 @@ function retireConsultGate(root: string, recorded: Record<string, string>, overw
     delete recorded[target];
   }
   return { lines, changed };
+}
+
+/** The retirement alone, for `kg setup-hooks --local` (which runs setup-hooks.sh, not the installer): reads and rewrites installed.json. */
+export function retireConsultGateInProject(root: string, overwrite = false): InstallLine[] {
+  const refusal = formatRefusal(readProjectFormat(join(root, '.knowledge-graph', 'config.json')));
+  if (refusal) throw new Error(refusal);
+  const recorded = readInstalled(root);
+  const retired = retireConsultGate(root, recorded, overwrite);
+  writeInstalled(root, recorded);
+  return retired.lines;
 }
 
 function removeIfEmpty(dir: string): void {
@@ -482,7 +497,7 @@ export function inspectProject(root: string, dir: string = artifactsDir()): Proj
 
 export function formatInstallLine(l: InstallLine): string {
   switch (l.action) {
-    case 'kept': return `kept: locally modified ${l.target} (kg init --overwrite replaces it)`;
+    case 'kept': return `kept: locally modified ${l.target} (kg init --overwrite ${RETIRED_GATE_SCRIPTS.some((s) => l.target.endsWith(`/${s}`)) ? 'deletes' : 'replaces'} it)`;
     case 'kept legacy': return `kept legacy ${l.target} (differs from every shipped version)`;
     case 'moved': return `moved ${l.detail} out of ${l.target} (backup ${l.backup ?? `${l.target}.bak`})`;
     case 'not managed': return `not managed: ${l.target}${l.detail ? ` (${l.detail})` : ''}`;

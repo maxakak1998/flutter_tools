@@ -19,7 +19,7 @@ import { discoverProject, ensureGitignoreEntries, packetsIgnoreWarning, initProj
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat } from './sync/kg-format.js';
-import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
+import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireConsultGateInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
 import { appendActivity } from './activity-log.js';
 import {
@@ -1378,6 +1378,13 @@ async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
       execSync(`bash "${scriptPath}"`, { cwd: root, stdio: 'inherit' });
     } catch {
       console.error('Hook setup failed.');
+      process.exit(1);
+    }
+    // consult-push R-5: the script does not know the retired gate; a --local project keeps none of it either.
+    try {
+      for (const l of retireConsultGateInProject(root, !!parsed.overwrite)) console.log(formatInstallLine(l));
+    } catch (e) {
+      console.error(`Retiring the consult gate failed: ${(e as Error).message}`);
       process.exit(1);
     }
   } else {
