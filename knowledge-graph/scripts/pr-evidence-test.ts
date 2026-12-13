@@ -83,6 +83,54 @@ try {
 } finally {
   fx.cleanup();
 }
+// --- proof commands: a run names only committed files (EV-1)
+{
+  const evMod = await import('../src/pr/evidence.js');
+  const splitCommand = (evMod as unknown as { splitCommand?: (s: string) => string[] }).splitCommand;
+  const sets = [['a', 'b'], ['sh', '-c', 'echo "x y"; echo z'], ['a b', '', 'c"d', 'e\\f', '--o=v w']];
+  assert(!!splitCommand && sets.every(w => JSON.stringify(splitCommand(w.map(evMod.quoteArg).join(' '))) === JSON.stringify(w)), 'splitCommand is the exact inverse of quoteArg (bare, spaced, quoted, empty)');
+
+  const pc = makePrProject();
+  try {
+    writeBead(pc.kgDir, 'upcozm-pc00001', 'Proof commands', '# Problem\nx');
+    gitc(pc.root, 'checkout', '-q', '-b', 'feat/pc');
+    mkdirSync(join(pc.root, 'scripts'), { recursive: true });
+    writeFileSync(join(pc.root, 'scripts', 'ok.sh'), 'echo ok\n');
+    writeFileSync(join(pc.root, '.gitignore'), 'dist/\ncoverage/\n');
+    symlinkSync('/tmp', join(pc.root, 'link-out'));
+    commitAll(pc.root, 'scripts');
+    mkdirSync(join(pc.root, 'dist'), { recursive: true }); writeFileSync(join(pc.root, 'dist', 'cli.js'), '1\n');
+    mkdirSync(join(pc.root, 'coverage'), { recursive: true }); writeFileSync(join(pc.root, 'coverage', 'lcov.info'), '1\n');
+    pc.kg(['pr', 'new', 'pc', '--bead', 'upcozm-pc00001']);
+    const pdir = join(packetsDir(pc.kgDir), 'pc');
+    const nRuns = () => (existsSync(join(pdir, 'runs')) ? readdirSync(join(pdir, 'runs')).length : 0);
+    writeFileSync(join(pc.root, 'scripts', 'new.sh'), 'echo new\n'); // on disk, not committed
+    const refused: Array<[string[], string]> = [
+      [['/tmp/x.sh'], 'machine path'], [['bash', '/abs/path/x.sh'], 'machine path'], [['bash', '../outside/x.sh'], 'machine path'],
+      [['make', 'gate', 'SCRIPT=/tmp/x.sh'], 'machine path'], [['node', '--import=/tmp/h.mjs', 'x'], 'machine path'],
+      [['sh', '-c', 'bash /tmp/x.sh'], 'machine path'], [['sh', '-c', 'bash $HOME/x.sh'], 'machine path'], [['sh', '-c', 'cd ..; bash x.sh'], 'machine path'],
+      [['node', 'dist/cli.js'], 'not committed'], [['bash', 'scripts/new.sh'], 'not committed'], [['bash', 'link-out/x.sh'], 'symbolic link'],
+    ];
+    for (const [argv, why] of refused) {
+      const before = nRuns();
+      const r = pc.kg(['pr', 'evidence', 'run', '--row', 'EV-1', '--', ...argv]);
+      assert(r.status === 2 && r.errOut.includes(why) && r.errOut.includes('fix:') && nRuns() === before, `refused (exit 2, ${why}, nothing recorded): ${argv.join(' ')}`, `${r.status} ${r.errOut}`);
+    }
+    unlinkSync(join(pc.root, 'scripts', 'new.sh'));
+    const accepted: string[][] = [
+      ['bash', 'scripts/ok.sh'], ['make', 'gate', 'TEST=test/export_test.dart'], ['sh', '-c', 'echo a'], ['git', 'diff', 'origin/main'],
+      ['bash', 'scripts/ok.sh', '--coverage-path=coverage/lcov.info'], ['echo', './...'], ['echo', 'tests/a.py::name'],
+    ];
+    for (const argv of accepted) {
+      for (const turn of ['first', 'second']) {
+        const before = nRuns();
+        const r = pc.kg(['pr', 'evidence', 'run', '--row', 'EV-1', '--', ...argv]);
+        assert(r.status === 0 && nRuns() === before + 2, `recorded (${turn} time): ${argv.join(' ')}`, `${r.status} ${r.errOut}`);
+      }
+    }
+  } finally { pc.cleanup(); }
+}
+
 // --- C4: statuses and sync
 {
   const g = await makeGoodPacket();

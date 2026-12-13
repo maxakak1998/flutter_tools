@@ -122,7 +122,7 @@ import { existsSync, mkdirSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { gitc, commitAll, GIT_ENV } from './fixtures/pr-git.js';
-import { withRefs, writeCurrentVerdict } from './fixtures/pr-fixture.js';
+import { withRefs, writeCurrentVerdict, injectRun } from './fixtures/pr-fixture.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { runGateDir } from '../src/pr/gate.js';
 import { diffHash, shortHash } from '../src/pr/diff-hash.js';
@@ -256,6 +256,20 @@ async function partE(): Promise<void> {
     try {
       const r = await runGateDir({ root: g.root, dir: await exportOk(g, true) });
       assert(r.violations.some(x => x.rule === 'S5' && x.reason.includes('draft')), 'MED-1: a draft hand-over: S5', r.lines.join('; '));
+    } finally { g.cleanup(); }
+  }
+  {
+    // X4 applies to the runs shipped in the hand-over folder (AC-3)
+    const g = await makeGoodPacket({ prefix: 'kg-pr-ho-x4-' });
+    try {
+      await injectRun(g, '/usr/bin/true');
+      const dir = await exportOk(g);
+      const gate = await runGateDir({ root: g.root, dir });
+      assert(gate.violations.some(x => x.rule === 'X4' && x.reason.includes('machine path')), 'gate --packet-dir: a shipped run with an absolute command fails X4', gate.lines.join('; '));
+      const lintRun = await runLintDir({ root: g.root, dir, complete: true });
+      assert(lintRun.violations.some(x => x.rule === 'X4' && x.reason.includes('machine path')), 'lint --packet-dir: the same X4 line', lintRun.lines.join('; '));
+      const cli = g.kg(['pr', 'gate', '--packet-dir', dir, '--base', 'origin/main']);
+      assert(cli.status === 1 && (cli.out + cli.errOut).includes('X4'), 'kg pr gate --packet-dir: exit 1 naming X4', cli.out + cli.errOut);
     } finally { g.cleanup(); }
   }
   {
