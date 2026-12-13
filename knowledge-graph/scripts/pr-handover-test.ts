@@ -122,7 +122,7 @@ import { existsSync, mkdirSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { gitc, commitAll, GIT_ENV } from './fixtures/pr-git.js';
-import { withRefs, writeCurrentVerdict, injectRun } from './fixtures/pr-fixture.js';
+import { withRefs, writeCurrentVerdict, injectRun, writeBead } from './fixtures/pr-fixture.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { runGateDir } from '../src/pr/gate.js';
 import { diffHash, shortHash } from '../src/pr/diff-hash.js';
@@ -346,6 +346,30 @@ async function partE(): Promise<void> {
       assert(/required/i.test(doc) && /allow_failure/.test(doc) && /ci\.skip/.test(doc), 'LOW-5: the doc says the job must be required (allow_failure, ci.skip)');
       assert(/secret/i.test(doc), 'MED-2: the doc warns about secrets in ci/runs');
     } finally { rmSync(tmp, { recursive: true, force: true }); }
+  }
+  {
+    // EV-2 (epic-citations-at-base): the target deletes a file after the branch was made and the change deletes it too;
+    // the Epic cites it. The Epic is read at merge-base(head, base), where the file exists, not at the given base or the head.
+    const g = await makeGoodPacket({ prefix: 'kg-pr-ho-e7-' });
+    try {
+      gitc(g.root, 'rm', '-q', 'README.md');
+      commitAll(g.root, withRefs('the change deletes README', g.beadRef));
+      const chunk = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
+      const content: string = JSON.parse(readFileSync(chunk, 'utf-8')).content;
+      writeBead(g.kgDir, g.beadRef, 'Bulk invoice export', content.split('\n').slice(2).join('\n').replace('Only accessible invoices can be exported.', 'Only accessible invoices can be exported. `file:README.md`'), 1, 'Kiet');
+      await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']);
+      await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']);
+      await g.resync();
+      const dir = await exportOk(g, true);
+      commitAll(g.root, withRefs('kg data of the packet', g.beadRef)); // the bead file is tracked; a KG-data-only commit leaves the diff alone
+      gitc(g.root, 'checkout', '-q', 'main');
+      gitc(g.root, 'rm', '-q', 'README.md');
+      commitAll(g.root, 'the target deletes README after the branch was made');
+      gitc(g.root, 'push', '-q', 'origin', 'main');
+      gitc(g.root, 'checkout', '-q', g.branch);
+      const c = g.kg(['pr', 'gate', '--packet-dir', dir, '--base', 'origin/main']);
+      assert(!(c.out + c.errOut).includes('X1 EPIC.md'), 'EV-2: a moved target: the Epic is read at the merge base, no X1 EPIC.md', c.out + c.errOut);
+    } finally { g.cleanup(); }
   }
 }
 
