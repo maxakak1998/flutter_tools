@@ -36,6 +36,17 @@ export const PR_SKILL_DIR = '.claude/skills/kg-pr-flow';
 export const RETIRED_PR_SKILL_VERSIONS = ['d36258261ee8', 'b166beca8eb2', '40b10cc1f51c', '1fb684b50dbf'];
 /** Retired by consult-push (R-5): the four consult-gate hook scripts and where each was registered (kg-tool-failure.sh only on Bash). */
 export const RETIRED_GATE_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh'];
+/**
+ * Every version of each gate script that the generator shipped (setup-hooks.sh at each commit that changed it before 250b4ba,
+ * run in a scratch project, through contentVersion). A project with no installed.json (`kg setup-hooks --local`) still
+ * has its unedited copy removed.
+ */
+export const RETIRED_GATE_VERSIONS: Record<string, string[]> = {
+  'kg-require-consult-before-edit.sh': ['2907f0b136d9', '3ace516b9604', '653cdc241371', 'aa5bc3d820c9', 'bd08985f03d9', 'cd4be357ff68'],
+  'kg-mark-consulted.sh': ['b76fbe81c0b2', 'ebb5cb78cfaa'],
+  'kg-mark-consulted-bash.sh': ['240e7ce76dd8', '45f113768a88', '7f1672fa155e'],
+  'kg-clear-consulted-after-edit.sh': ['658e2f3e43f1', 'f6b226033d82'],
+};
 /** A script that is not retired but whose registration under one event and matcher is (the MCP registration of it stays). */
 export const RETIRED_GATE_REGISTRATIONS: Array<{ event: string; matcher: string; script: string }> = [
   { event: 'PostToolUseFailure', matcher: 'Bash', script: 'kg-tool-failure.sh' },
@@ -358,7 +369,8 @@ export function retireConsultGate(root: string, recorded: Record<string, string>
     const target = `.claude/hooks/${name}`;
     const p = join(root, target);
     if (existsSync(p)) {
-      if (overwrite || recorded[target] === contentVersion(readFileSync(p, 'utf-8'))) { rmSync(p); lines.push({ action: 'removed legacy', target }); changed = true; }
+      const v = contentVersion(readFileSync(p, 'utf-8'));
+      if (overwrite || recorded[target] === v || (RETIRED_GATE_VERSIONS[name] ?? []).includes(v)) { rmSync(p); lines.push({ action: 'removed legacy', target }); changed = true; }
       else lines.push({ action: 'kept', target });
     }
     delete recorded[target];
@@ -372,7 +384,7 @@ export function retireConsultGateInProject(root: string, overwrite = false): Ins
   if (refusal) throw new Error(refusal);
   const recorded = readInstalled(root);
   const retired = retireConsultGate(root, recorded, overwrite);
-  writeInstalled(root, recorded);
+  if (existsSync(join(root, INSTALLED_REL))) writeInstalled(root, recorded); // a --local project has none: never create one
   return retired.lines;
 }
 

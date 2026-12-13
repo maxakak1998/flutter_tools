@@ -1325,11 +1325,11 @@ SETTINGS=$(echo "$SETTINGS" | jq '
       (.matcher // "") as $m |
       .hooks |= map(select(
         ((.command // "") | test("(^|[ /\"])(kg-require-consult-before-edit|kg-mark-consulted|kg-mark-consulted-bash|kg-clear-consulted-after-edit)\\.sh([\" ]|$)") | not)
-        and (($ev == "PostToolUseFailure" and $m == "Bash" and ((.command // "") | test("kg-tool-failure\\.sh"))) | not)
+        and (($ev == "PostToolUseFailure" and $m == "Bash" and ((.command // "") | test("(^|[ /\"'"'"'])kg-tool-failure\\.sh([\"'"'"' ]|$)"))) | not)
       ))
     ) |
     .value |= map(select(.hooks | length > 0))
-  ) | from_entries)
+  ) | map(select(.value | length > 0)) | from_entries)
 ')
 
 # Write back (pretty-printed)

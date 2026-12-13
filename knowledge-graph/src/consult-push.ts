@@ -6,7 +6,7 @@
  * hook marks folder). Reads the daemon port file and never starts a daemon. Prints nothing.
  */
 import { createHash } from 'crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { join, relative, resolve } from 'path';
 import type { ProjectInfo } from './project.js';
 import { isArchived } from './types.js';
@@ -20,8 +20,6 @@ export const PUSH_BUDGET_MS = 2000;
 const MAX_BEADS = 3;
 const MAX_CHUNKS = 3;
 const MAX_HITS = 3;
-/** `filters.limit` of the push search: the block shows 3 hits and the floor cuts most of the rest, so 25 chunks come back for nothing. */
-const QUERY_LIMIT = 10;
 
 export interface PushResult {
   /** The block, '' when nothing is relevant (or the lookup failed before anything was found). */
@@ -84,11 +82,17 @@ export async function buildPush(i: {
   const cachePath = rankCachePath(project.projectDir);
   const cache = cacheKey ? readRankCache(cachePath, cacheKey) : null;
   const rank: FileRank = cache?.files[file] ?? rankBeadsForFile({ root: project.projectDir, file, beads, settings, deadline });
-  if (cache && !cache.files[file] && !rank.missing.some(m => /timed out|not a git repository/.test(m))) {
+  // Never cache a cut-short ranking, nor one made on a shallow clone (`git fetch --unshallow` would not change the ref tips).
+  if (cache && !cache.files[file] && !rank.missing.some(m => /timed out|not a git repository|\(shallow\)/.test(m))) {
     cache.files[file] = rank;
     const names = Object.keys(cache.files);
     for (const n of names.slice(0, Math.max(0, names.length - RANK_CACHE_FILES))) delete cache.files[n];
-    try { ensureMarkerDir(); writeFileSync(cachePath, JSON.stringify(cache)); } catch { /* a read-only folder only costs speed */ }
+    try {
+      ensureMarkerDir();
+      const tmp = `${cachePath}.${process.pid}.tmp`; // temp file + rename: a parallel hook never reads half a file
+      writeFileSync(tmp, JSON.stringify(cache));
+      renameSync(tmp, cachePath);
+    } catch { /* a read-only folder only costs speed */ }
   }
   if (rank.missing.some(m => m === 'code: git timed out')) fail('git timed out');
   else if (rank.missing.some(m => m === 'code: not a git repository')) fail('git failed');
@@ -107,7 +111,8 @@ export async function buildPush(i: {
   let healthTimedOut = false;
   try {
     const port = parseInt(readFileSync(join(project.kgDir, 'daemon.port'), 'utf-8').trim(), 10);
-    if (port > 0 && left() >= 1) {
+    if (port > 0 && left() < 1) healthTimedOut = true; // the budget went on git: a timeout, not a missing daemon
+    else if (port > 0) {
       const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(left()) });
       const h = await res.json() as { status?: string; project_id?: string };
       if (h.status === 'ok' && h.project_id === project.projectId) url = `http://127.0.0.1:${port}`;
@@ -144,7 +149,7 @@ export async function buildPush(i: {
     if (!reasons.includes('lookup timed out')) {
       try {
         const query = [heading, ...top.map(b => titles.get(b.ref) ?? '')].filter(Boolean).join(' ');
-        const r = await rpc<{ chunks?: QueryHit[]; total?: number }>('knowledge_query', { query, filters: { limit: QUERY_LIMIT } });
+        const r = await rpc<{ chunks?: QueryHit[]; total?: number }>('knowledge_query', { query });
         const all = r.chunks ?? [];
         // A reply whose hits carry no similarity (keyword-only fallback, or an old daemon) is a failed search.
         if (all.length && !all.some(h => typeof h.similarity === 'number')) fail('KG search fell back to keywords (Ollama down?)');

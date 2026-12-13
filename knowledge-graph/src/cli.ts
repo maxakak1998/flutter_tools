@@ -18,7 +18,7 @@ import { execSync } from 'child_process';
 import { discoverProject, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
-import { formatRefusal, initFormatRefusal, raiseProjectFormat } from './sync/kg-format.js';
+import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireConsultGateInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
 import { appendActivity } from './activity-log.js';
@@ -1371,6 +1371,13 @@ async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
   const root = requireProject();
   if (parsed.local) {
     refuseHome(root, parsed.force);
+    // R9 before anything is written (the script writes first), then raise kg_format as `kg init` does.
+    const cfgPath = join(root, '.knowledge-graph', 'config.json');
+    const refusal = formatRefusal(readProjectFormat(cfgPath));
+    if (refusal) { console.error(refusal); process.exit(1); }
+    try {
+      if (raiseProjectFormat(cfgPath)) console.log(`  raised kg_format to ${KG_FORMAT} in .knowledge-graph/config.json: older kg versions refuse to init or write here; commit it too`);
+    } catch (e) { console.error(`  warning: kg_format was not raised: ${e instanceof Error ? e.message : String(e)}`); }
     // Spec 7.1 --local: today's behaviour for a project that is not shared (bare kg commands in the local file).
     const scriptPath = join(artifactsDir(), 'scripts', 'setup-hooks.sh');
     console.log('Installing KG hooks into .claude/settings.local.json (--local)...\n');

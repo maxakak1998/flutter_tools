@@ -12,6 +12,7 @@
  * Marker files go to a temp TMPDIR; settings come from a temp HOME; the real Ollama is never called.
  */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
+import { createHash } from 'crypto';
 import { createServer, type Server } from 'http';
 import { spawn, spawnSync } from 'child_process';
 import { tmpdir } from 'os';
@@ -21,6 +22,8 @@ import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
 import { artifactsDir, artifactsHash, contentVersion, RETIRED_GATE_SCRIPTS } from '../src/artifacts.js';
+import { buildPush } from '../src/consult-push.js';
+import { discoverProject } from '../src/project.js';
 import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
 import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
 
@@ -339,7 +342,7 @@ async function partFailures(): Promise<void> {
 
     mode = 'ok';
     await hook(p.root, 'F6', file);
-    assert(lastQuery.filters !== undefined && (lastQuery.filters as { limit?: number }).limit === 10, 'M6: the push search asks the daemon for 10 chunks, not the default 25', JSON.stringify(lastQuery));
+    assert((lastQuery.filters as { limit?: number } | undefined)?.limit === undefined, 'L5: the push search sets no limit (the default 25 cuts after the similarity filter, not by combined score first)', JSON.stringify(lastQuery));
     assert(existsSync(markDir) && (statSync(markDir).mode & 0o777) === 0o700, 'L5: the hook marks folder is created with mode 0700', (statSync(markDir).mode & 0o777).toString(8));
 
     mode = 'notfound';
@@ -378,10 +381,57 @@ async function partFailures(): Promise<void> {
   assert(cold.text.includes('kg-x2') && afterCold === 1, 'M6: a cold lookup walks the file history once', `${afterCold} walks: ${cold.text}`);
   const warm = await hook(p.root, 'C2', file2, { path: logPath });
   assert(warm.text.includes('kg-x2') && walks() === afterCold, 'M6: a second lookup (another session) reads the cached ranking, no history walk', `${walks()} walks: ${warm.text}`);
+  const cacheName = `kg-rank-${createHash('sha256').update(p.root).digest('hex').slice(0, 12)}`; // this project's file (Part A left another)
+  const inoBefore = cacheName ? statSync(join(markDir, cacheName)).ino : -1;
   put(p.root, 'lib/a2.dart', 'a3\n');
   commitAt(p.root, '2026-12-11T10:00:00+00:00', 'feat: x2 again\n\nRefs: kg-x2');
   const moved = await hook(p.root, 'C3', file2, { path: logPath });
   assert(moved.text.includes('kg-x2') && walks() === afterCold + 1, 'M6: a new commit moves the ref tips and the ranking is computed again', `${walks()} walks`);
+  assert(cacheName !== '' && statSync(join(markDir, cacheName)).ino !== inoBefore && !readdirSync(markDir).some(n => n.endsWith('.tmp')), 'L2: the rank cache is replaced by a rename (new inode, no temp file left), never rewritten in place', `${cacheName} ${inoBefore}`);
+
+  // L1: a ranking made on a shallow clone is not cached (`git fetch --unshallow` moves no ref tip)
+  const shallowBin = join(TMP, 'shallowgit');
+  mkdirSync(shallowBin, { recursive: true });
+  writeFileSync(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) echo true; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
+  chmodSync(join(shallowBin, 'git'), 0o755);
+  const shallowPath = `${shallowBin}:${process.env.PATH}`;
+  put(p.root, 'lib/a3.dart', 'a3\n'); // a new file and commit: nothing of it is cached under the new ref tips
+  commitAt(p.root, '2026-12-11T11:00:00+00:00', 'feat: x2 third file\n\nRefs: kg-x2');
+  const file3 = join(p.root, 'lib', 'a3.dart');
+  const before = walks();
+  const sh1 = await hook(p.root, 'C4', file3, { path: shallowPath });
+  await hook(p.root, 'C5', file3, { path: shallowPath });
+  assert(sh1.text.includes('kg-x2') && walks() === before + 2, 'L1: on a shallow clone the second lookup walks the history again (nothing cached)', `${walks() - before} walks: ${sh1.text}`);
+
+  // L3: a budget used up before /health is "lookup timed out", not "no KG daemon running". In-process buildPush; the fake git
+  // drops a flag when `for-each-ref` ends and Date.now jumps 60 s ahead from then on, so the ranking (cached) costs nothing
+  // and the clock is past the deadline exactly when the port file is read. No timing luck involved.
+  {
+    const proj = discoverProject(p.root)!;
+    const oldTmp = process.env.TMPDIR;
+    const oldPath = process.env.PATH;
+    const realNow = Date.now;
+    const flag = join(TMP, 'tips-done');
+    const flagBin = join(TMP, 'flaggit');
+    mkdirSync(flagBin, { recursive: true });
+    writeFileSync(join(flagBin, 'git'), `#!/bin/sh\ncase "$*" in *for-each-ref*) ${realGit} "$@"; r=$?; touch "${flag}"; exit $r;; esac\nexec ${realGit} "$@"\n`);
+    chmodSync(join(flagBin, 'git'), 0o755);
+    process.env.TMPDIR = HOOK_TMP;
+    try {
+      await buildPush({ project: proj, filePath: file2, sessionId: 'L3warm', env: { ...process.env } }); // warms the ranking cache for this file and these tips
+      rmSync(flag, { force: true });
+      writeFileSync(portFile, '12345');
+      process.env.PATH = `${flagBin}:${oldPath}`;
+      Date.now = () => realNow() + (existsSync(flag) ? 60_000 : 0);
+      const r = await buildPush({ project: proj, filePath: file2, sessionId: 'L3', env: { ...process.env } });
+      assert(existsSync(flag) && r.reason === 'lookup timed out', 'L3: the budget gone before /health reports `lookup timed out`, not `no KG daemon running`', `${r.reason}`);
+    } finally {
+      Date.now = realNow;
+      process.env.PATH = oldPath;
+      if (oldTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = oldTmp;
+      rmSync(portFile, { force: true });
+    }
+  }
 
   // fake git on PATH
   const bin = join(TMP, 'fakegit');
@@ -557,15 +607,45 @@ function partRetireForms(): void {
   s = settingsOf(b.proj);
   assert(gateLeft(s.local).length === 0 && failureEntries(s.local).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*', 'H1: --local leaves no gate registration and keeps the MCP failure one', gateLeft(s.local).join());
   assert(RETIRED_GATE_SCRIPTS.every(n => !existsSync(join(b.hooksDir, n))), 'H1: --local deletes the unedited gate scripts');
+  assert(JSON.parse(readFileSync(join(b.kg, 'config.json'), 'utf-8')).kg_format === KG_FORMAT, 'L6: --local raises kg_format like kg init', readFileSync(join(b.kg, 'config.json'), 'utf-8'));
   assert(!Object.keys(JSON.parse(readFileSync(join(b.kg, 'installed.json'), 'utf-8')).artifacts).some(k => RETIRED_GATE_SCRIPTS.some(n => k.includes(n))), 'H1: and drops their installed.json entries');
   assert(s.local.includes('echo mine'), "H1: a person's own hook stays");
 
   // 3: the generator run by hand
   const c = mkOld('hand');
+  // L7: an event left with no entry is deleted, and the Bash failure match needs a word boundary (my-kg-tool-failure.sh stays)
+  const cSettings = JSON.parse(readFileSync(join(c.proj, '.claude', 'settings.local.json'), 'utf-8'));
+  cSettings.hooks.OnlyGate = [{ matcher: 'x', hooks: [{ type: 'command', command: '.claude/hooks/kg-mark-consulted.sh' }] }];
+  cSettings.hooks.PostToolUseFailure.push({ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo my-kg-tool-failure.sh' }] });
+  writeFileSync(join(c.proj, '.claude', 'settings.local.json'), JSON.stringify(cSettings, null, 2));
   const hand = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: c.proj, env: c.env, encoding: 'utf-8', timeout: 60_000 });
   assert(hand.status === 0, 'a hand-run setup-hooks.sh runs', `${hand.stdout}${hand.stderr}`.slice(-300));
   s = settingsOf(c.proj);
-  assert(gateLeft(s.local).length === 0 && failureEntries(s.local).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*', 'H1: the generator removes the gate registrations itself (any matcher, any form), keeps the MCP failure one', gateLeft(s.local).join());
+  assert(gateLeft(s.local).length === 0 && failureEntries(s.local).map(e => e.matcher).sort().join() === 'Bash,mcp__knowledge-graph__.*', 'H1: the generator removes the gate registrations itself (any matcher, any form), keeps the MCP failure one', gateLeft(s.local).join());
+  assert(!('OnlyGate' in (JSON.parse(s.local).hooks ?? {})), 'L7: an event whose only entries were gate ones is deleted, not left as an empty array', JSON.stringify(JSON.parse(s.local).hooks?.OnlyGate));
+  assert(s.local.includes('echo my-kg-tool-failure.sh'), 'L7: kg-tool-failure.sh is matched on a word boundary (a person\'s my-kg-tool-failure.sh stays)');
+
+  // 4: MED-1: a --local project has no installed.json: unedited gate scripts (any shipped version) go, an edited one stays, no installed.json appears
+  const d = mkOld('nofile');
+  rmSync(join(d.kg, 'installed.json'));
+  const fx = join(ROOT, 'scripts', 'fixtures', 'consult-gate');
+  for (const n of RETIRED_GATE_SCRIPTS) writeFileSync(join(d.hooksDir, n), readFileSync(join(fx, n)));
+  const editedD = 'kg-mark-consulted.sh';
+  writeFileSync(join(d.hooksDir, editedD), '#!/bin/bash\n# edited by a person\nexit 0\n');
+  const noFile = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: d.proj, env: d.env, encoding: 'utf-8', timeout: 60_000 });
+  const noFileOut = `${noFile.stdout}${noFile.stderr}`;
+  assert(noFile.status === 0, 'kg setup-hooks --local runs on a project with no installed.json', noFileOut.slice(-300));
+  assert(RETIRED_GATE_SCRIPTS.filter(n => n !== editedD).every(n => !existsSync(join(d.hooksDir, n))), 'MED-1: unedited gate scripts are deleted by their shipped content version, with no installed.json', noFileOut.slice(-400));
+  assert(existsSync(join(d.hooksDir, editedD)) && noFileOut.includes(`kept: locally modified .claude/hooks/${editedD}`), 'MED-1: an edited gate script is kept, with the kept line', noFileOut.slice(-400));
+  assert(!existsSync(join(d.kg, 'installed.json')), 'MED-1: --local does not create installed.json', '');
+
+  // 5: L6: a project with a newer kg_format is refused BEFORE anything is written
+  const e = mkOld('newer');
+  writeFileSync(join(e.kg, 'config.json'), JSON.stringify({ version: 1, project_id: 'forms-newer', project_name: 'forms-newer', kg_format: KG_FORMAT + 1 }));
+  const settingsBefore = readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8');
+  const newer = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: e.proj, env: e.env, encoding: 'utf-8', timeout: 60_000 });
+  assert(newer.status === 1 && readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8') === settingsBefore && !existsSync(join(e.hooksDir, 'kg-prime.sh')) && readdirSync(e.hooksDir).sort().join() === [...RETIRED_GATE_SCRIPTS].sort().join(),
+    'L6: --local on a newer kg_format exits 1 and writes nothing (no hook scripts, settings untouched)', `${newer.status} ${readdirSync(e.hooksDir)}`);
 }
 
 if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build'); process.exit(1); }
