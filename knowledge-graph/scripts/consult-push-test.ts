@@ -189,6 +189,18 @@ async function partDaemon(): Promise<void> {
     assert((hitLines[0] ?? '').includes('(0.80)') && (hitLines[1] ?? '').includes('(0.70)') && (hitLines[2] ?? '').includes('(0.60)'), 'EV-2: the best 3 by similarity (0.5501 is cut by the limit)');
     assert(!t2.includes(id8(g)), 'EV-2: still no graph-expansion hit');
 
+    // refuted and archived decisions linked to the top bead are left out; a newer valid one still shows (T-3.7)
+    const dRef = await decide('A refuted decision', 'refuted decision text'); await sleep(15);
+    await call('knowledge_validate', { id: dRef.id, action: 'refute', evidence: 'test' });
+    await call('knowledge_validate', { id: dRef.id, action: 'refute', evidence: 'test' });
+    const dArc = await call('knowledge_store', { content: 'archived rule text', metadata: { summary: 'An archived rule', keywords: ['cp', 'test'], domain: 'cp-test', category: 'rule', importance: 'medium', tags: ['archived'] } }); await sleep(15);
+    const dNew = await decide('A newer valid decision', 'newer valid decision text');
+    const shownA = (await call('issue_show', { issue_ref: beads.A })).linked as any[];
+    assert(shownA.find(c => c.id === dRef.id)?.lifecycle === 'refuted' && shownA.find(c => c.id === dArc.id)?.tags.includes('archived'), 'EV-2: issue_show linked carries lifecycle and tags', JSON.stringify(shownA.map(c => [c.id.slice(0, 8), c.lifecycle, c.tags])));
+    const t2b = (await hook(p.root, 'S2', file)).text; // the block changed since s2, so it shows again; Part B then repeats this one
+    assert(!t2b.includes(id8(dRef)) && !t2b.includes(id8(dArc)), 'EV-2: a refuted and an archived chunk of the top bead are not shown', t2b);
+    assert(t2b.includes(id8(dNew)) && t2b.includes(id8(d4)) && t2b.includes(id8(d3)) && !t2b.includes(id8(d2)), 'EV-2: the 3 newest valid ones show (newer valid, D4, D3)', t2b);
+
     // ---- Part B: silences, dedupe
     console.error('\n📋 Part B: silences, dedupe, a changed block, another agent, the cleanup script');
     assert((await hook(p.root, 'S2', file)).text === '', 'EV-3: the identical block for the same agent and file is not shown twice');

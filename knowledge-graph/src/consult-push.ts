@@ -9,6 +9,7 @@ import { createHash } from 'crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join, relative, resolve } from 'path';
 import type { ProjectInfo } from './project.js';
+import { isArchived } from './types.js';
 import { briefsFromSync } from './links/bead-links.js';
 import { linksSettings, type LinksSettings } from './links/config.js';
 import { runGit, timeLeft } from './links/git-history.js';
@@ -31,7 +32,7 @@ export interface PushResult {
   reason: string | null;
 }
 
-interface RpcChunk { id: string; category: string; summary: string; created_at?: string }
+interface RpcChunk { id: string; category: string; summary: string; created_at?: string; lifecycle?: string; tags?: string[] }
 interface QueryHit { id: string; metadata: { category: string; summary: string }; similarity?: number }
 
 const clip = (s: string, n = 160): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 3)}...` : t; };
@@ -132,7 +133,7 @@ export async function buildPush(i: {
         const shown = await rpc<{ issue: { title: string }; linked: RpcChunk[] }>('issue_show', { issue_ref: b.ref });
         if (shown.issue?.title) titles.set(b.ref, shown.issue.title);
         chunksOf.set(b.ref, (shown.linked ?? [])
-          .filter(c => c.category === 'decision' || c.category === 'rule')
+          .filter(c => (c.category === 'decision' || c.category === 'rule') && c.lifecycle !== 'refuted' && !isArchived(c))
           .sort((a, c) => (a.created_at ?? '') < (c.created_at ?? '') ? 1 : (a.created_at ?? '') > (c.created_at ?? '') ? -1 : 0)
           .slice(0, MAX_CHUNKS));
       } catch (e) {
