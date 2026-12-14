@@ -229,6 +229,7 @@ async function partD(): Promise<void> {
 }
 
 import { symlinkSync, rmSync, mkdtempSync, realpathSync } from 'fs';
+import { recordId } from '../src/pr/evidence.js';
 import { tmpdir } from 'os';
 import { commitIsKgDataOnly } from '../src/pr/lint.js';
 import { makeRepo } from './fixtures/pr-git.js';
@@ -262,8 +263,19 @@ async function partE(): Promise<void> {
     // X4 applies to the runs shipped in the hand-over folder (AC-3)
     const g = await makeGoodPacket({ prefix: 'kg-pr-ho-x4-' });
     try {
-      await injectRun(g, '/usr/bin/true');
-      const dir = await exportOk(g);
+      // export refuses such a run itself, so a clean hand-over is exported and its shipped records are rewritten
+      const dir = join(g.repo.tmp, 'x4-handover');
+      cpSync(await exportOk(g), dir, { recursive: true });
+      const runs = join(dir, 'ci', 'runs');
+      for (const f of readdirSync(runs).filter(n => n.endsWith('.json'))) {
+        const rec = JSON.parse(readFileSync(join(runs, f), 'utf-8')) as Record<string, unknown>;
+        const oldId = String(rec.id);
+        rec.command = '/usr/bin/true';
+        rec.id = recordId(rec);
+        rmSync(join(runs, f));
+        writeFileSync(join(runs, `${rec.id}.json`), `${JSON.stringify(rec, null, 2)}\n`);
+        for (const md of readdirSync(dir).filter(n => n.endsWith('.md'))) editFile(join(dir, md), s => s.split(oldId).join(String(rec.id)));
+      }
       const gate = await runGateDir({ root: g.root, dir });
       assert(gate.violations.some(x => x.rule === 'X4' && x.reason.includes('machine path')), 'gate --packet-dir: a shipped run with an absolute command fails X4', gate.lines.join('; '));
       const lintRun = await runLintDir({ root: g.root, dir, complete: true });

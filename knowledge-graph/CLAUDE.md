@@ -41,6 +41,8 @@ bash install.sh      # Full install: jq, build in ~/.knowledge-graph/src, link k
 
 ### Testing
 
+`npm test` is the full suite: it builds, then runs every `scripts/*-test.ts` one after another (`scripts/run-tests.sh`), prints one `PASS`/`FAIL` line per file and exits 1 when any file fails; the per-file commands below run one test.
+
 ```bash
 # Regression test — all tool handlers (store, query, validate, promote, evolve, list, delete)
 # Requires Ollama running with bge-m3. Uses a temp KuzuDB, cleans up after.
