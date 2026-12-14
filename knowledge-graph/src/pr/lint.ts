@@ -330,13 +330,32 @@ function rulesX(ctx: Ctx): void {
   for (const name of o.modeFiles) {
     const pf = model.files[name];
     if (!pf) continue;
+    // The Epic is written before the change, so its citations describe the merge base (a path missing there is read at the
+    // head: a file the change adds); every other file describes the result, read at the head. No diff: HEAD, as before.
+    const isEpic = name === o.set.set.bead;
+    const diff = ctx.diff;
+    const head = diff?.range.head ?? 'HEAD';
+    const h7 = diff ? head.slice(0, 7) : 'HEAD';
     for (const c of pf.citations) {
-      const text = headFile(root, c.path, ctx.diff?.range.head ?? 'HEAD');
+      let text: string | null;
+      let where: string;
+      if (isEpic && diff) {
+        const b7 = diff.range.base.slice(0, 7);
+        text = headFile(root, c.path, diff.range.base);
+        where = `the merge base ${b7}`;
+        if (text === null) {
+          text = headFile(root, c.path, head);
+          where = text === null ? `the merge base ${b7} or the head ${h7}` : `the head ${h7}`;
+        }
+      } else {
+        text = headFile(root, c.path, head);
+        where = diff ? `the head ${h7}` : 'HEAD';
+      }
       if (c.kind === 'file') {
-        if (text === null) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} does not exist` });
-        else if (c.line && text.split('\n').length - (text.endsWith('\n') ? 1 : 0) < c.line) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} has no line ${c.line}` });
+        if (text === null) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} does not exist at ${where}` });
+        else if (c.line && text.split('\n').length - (text.endsWith('\n') ? 1 : 0) < c.line) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} has no line ${c.line} at ${where}` });
       } else if (text === null || !text.includes(c.name ?? '')) {
-        ctx.v.push({ rule: 'X2', file: pf.label, item: c.item ?? undefined, reason: `no test named "${c.name}" in ${c.path}` });
+        ctx.v.push({ rule: 'X2', file: pf.label, item: c.item ?? undefined, reason: `no test named "${c.name}" in ${c.path} at ${where}` });
       }
     }
   }
