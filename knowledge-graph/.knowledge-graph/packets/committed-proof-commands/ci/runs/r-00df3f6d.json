@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "R-3",
+    "EV-3"
+  ],
+  "command": "npx tsx scripts/pr-handover-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-14T01:41:01.913Z",
+  "duration_ms": 80637,
+  "output_sha256": "f2549ae4874c38005b623055ba57aaa451865eb23de2116401bcd9d7149a0dfa",
+  "output_bytes": 18527,
+  "tail": "[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-ho-e5-5lxsBy/work\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-ho-e5-5lxsBy/work\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-ho-e5-5lxsBy/work\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-ho-e5-5lxsBy/work\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-ho-e5-5lxsBy/work\n  ✅ LOW-6: kg pr gate --packet-dir without --base: exit 2 and a usage line\n  ✅ LOW-6: with --base it runs\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-ho-e5-5lxsBy/work\n  ✅ LOW-7: a symlinked file in the folder: refused, exit 2\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-ho-e5-5lxsBy/work\n  ✅ LOW-7: a symlinked folder: refused, exit 2\n  ✅ LOW-5: the job script parses (sh -n)\n  ✅ LOW-5: set -f and a newline IFS around the folder loop\n  ✅ LOW-5: a trailing slash of HANDOVER_DIR is stripped\n  ✅ LOW-5: exit codes 2 and 4 stay distinct (not collapsed to 1)\n  ✅ MED-3: the KG package path and a required KG_REF pin\n  ✅ LOW-5: the doc says the job must be required (allow_failure, ci.skip)\n  ✅ MED-2: the doc warns about secrets in ci/runs\n\n📊 Results: 75 passed, 0 failed",
+  "diff_hash": "sha256:5a006f3b85cc5b54667069d8eca8c53bc254eb84516f97bc3a25e3bf14202f6b",
+  "head_sha": "0de241b06f5809f4565ef4f847e3924b44df53eb",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-00df3f6d"
+}

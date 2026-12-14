@@ -67,25 +67,25 @@
     }
   },
   "change": {
-    "url": "",
-    "opened_at": ""
+    "url": "https://github.com/maxakak1998/flutter_tools.git",
+    "opened_at": "2026-12-14T02:41:56.195Z"
   },
   "handed_over": {
-    "at": "",
-    "diff_hash": "",
-    "packet_hash": "",
+    "at": "2026-12-14T02:41:56.195Z",
+    "diff_hash": "sha256:98b9d50085336fe9b4daa1f28e61a78b297b64ce3b7fc5dabf719e8ef2bbdb24",
+    "packet_hash": "sha256:ef6e9c61a837657660057f6a9908dfc4ef35df593282022885f4c2f4b0471cbd",
     "draft": false,
     "ready": {
-      "at": "",
-      "diff_hash": "",
-      "packet_hash": ""
+      "at": "2026-12-14T02:41:56.195Z",
+      "diff_hash": "sha256:98b9d50085336fe9b4daa1f28e61a78b297b64ce3b7fc5dabf719e8ef2bbdb24",
+      "packet_hash": "sha256:ef6e9c61a837657660057f6a9908dfc4ef35df593282022885f4c2f4b0471cbd"
     }
   },
   "rebinds": [],
   "feedback_marked": [],
   "gate_bypass": [],
   "created_at": "2026-12-13T19:01:05.599Z",
-  "updated_at": "2026-12-14T02:36:03.684Z",
+  "updated_at": "2026-12-14T02:41:57.622Z",
   "ticks": {
     "T-0.1": {
       "at": "2026-12-14T00:25:35.328Z",

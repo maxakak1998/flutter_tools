@@ -1,0 +1,22 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "R-1",
+    "R-2",
+    "EV-1",
+    "EV-6"
+  ],
+  "command": "npx tsx scripts/pr-evidence-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-14T02:26:30.462Z",
+  "duration_ms": 56518,
+  "output_sha256": "f8cd61126bdec88b76368320c0cfc3438939cde22b34b2e1755708ecfe709a48",
+  "output_bytes": 7456,
+  "tail": "  ✅ the files table has one row per proof row and file\n  ✅ the log row\n  ✅ the EV row cites the file proof and stays PASS\n  ✅ the test result section writes the file out\n  ✅ a second sync changes nothing\n  ✅ issue_show: an evidence section with one entry per distinct file\n  ✅ issue_show (L10: with the absolute evidence folder): rows, kind, short sha256, size, replay steps and whether the copy is on this machine\n  ✅ issue_show: no evidence key (and no failure) without a packet or a packet folder\n  ✅ issue_show: a missing copy shows on_disk false\n  ✅ M4: the dirty message names the paths and says to capture outside the work tree\n  ✅ a dirty tree still attaches, records dirty and warns\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-Xe5oPE/work\n  ✅ after a commit the attached file no longer proves its row (tied to the diff hash at attach time)\n  ✅ H1: attach a new capture after the commit\n  ✅ H1: EV-1 lists only the new capture; a row not re-captured keeps its (now stale) file\n  ✅ H1: detach drops the record and its copy\n  ✅ detach refuses a run record and an unknown id (exit 2)\n  ✅ M2: one shared path check accepts evidence/<name> and nothing else\n\n📊 Results: 104 passed, 0 failed",
+  "diff_hash": "sha256:98b9d50085336fe9b4daa1f28e61a78b297b64ce3b7fc5dabf719e8ef2bbdb24",
+  "head_sha": "941298b7664589fb06d3ab4501ba27f18109f0c9",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-b901d89d"
+}

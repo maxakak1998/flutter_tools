@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "R-5",
+    "EV-6"
+  ],
+  "command": "npx tsx scripts/pr-parse-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-14T01:42:26.651Z",
+  "duration_ms": 493,
+  "output_sha256": "f0ea070e98838b0937b45597dc28d464d1d1d3c410605f1e988ce8b1b0313d2c",
+  "output_bytes": 1834,
+  "tail": "  ✅ a ticked task\n  ✅ a heading inside a fenced block is not a heading\n  ✅ splitRow honours \\|\n  ✅ test citation with a name holding spaces, attributed to its item\n  ✅ file citation with a line\n  ✅ a file:// URL is not a file: citation; file:src/a.ts:3 still is\n  ✅ skeleton of EPIC: 8 sections, no items\n  ✅ skeleton of OUTPUT: 5 sections, no items\n  ✅ skeleton of TODO: 2 sections, no items\n  ✅ skeleton of EVIDENCE: 6 sections, no items\n  ✅ skeleton writes the table header and separator\n  ✅ skeleton has no example text\n  ✅ a repeating heading is written once with n=1 and the title\n  ✅ items render and parse back\n  ✅ formatItem: an unchecked item without refs\n  ✅ tableRow escapes |\n  ✅ repeating sections render with their parts\n  ✅ epicText: title line, blank line, description\n\n📊 Results: 38 passed, 0 failed",
+  "diff_hash": "sha256:5a006f3b85cc5b54667069d8eca8c53bc254eb84516f97bc3a25e3bf14202f6b",
+  "head_sha": "0de241b06f5809f4565ef4f847e3924b44df53eb",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-3ff72e33"
+}
