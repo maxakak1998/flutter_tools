@@ -58,7 +58,8 @@ try {
   assert(ignored('.knowledge-graph/state/goals/x.json'), 'B: git ignores state/');
   assert(!ignored('.knowledge-graph/config.json'), 'B: config.json stays tracked');
   assert(!ignored('.knowledge-graph/sync/chunks/x.json'), 'B: sync/chunks stays tracked');
-  assert(!ignored('.knowledge-graph/packets/x/packet.json'), 'B: packets/ (the tracked packet mirror, U5b) stays tracked');
+  assert(ignored('.knowledge-graph/packets/x/packet.json'), 'B: packets/ (packets are local only, knowle-xnzgw4r) is ignored');
+  assert(read(b).split('.knowledge-graph/packets/').length === 2, 'B: the packets line is written once');
 
   // C. `.git` is a FILE in a parent (submodule or linked worktree).
   const sub = join(root, 'submodule');
@@ -78,6 +79,7 @@ try {
   assert(once.startsWith('node_modules/\n'), 'D: existing lines are kept');
   assert(once.split('.knowledge-graph/data/').length === 2, 'D: an entry already present is not repeated');
   assert(read(d) === once, 'D: a second call changes nothing');
+  assert(once.split('.knowledge-graph/packets/').length === 2, 'D (E-3): the packets line is there once after two calls');
 
   // E. the PR flow's local settings file is ignored; the shared one stays tracked.
   assert(read(b).includes('.knowledge-graph/settings.local.json'), 'E: settings.local.json is in the entries');

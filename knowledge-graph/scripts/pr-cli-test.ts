@@ -59,6 +59,11 @@ try {
     assert(hh.status === 0 && hh.all.includes('Semantic knowledge base MCP server'), `kg ${c} ${fl} prints the global help and exits 0 (LOW-7)`, `status ${hh.status}: ${hh.all.slice(0, 200)}`);
   }
 
+  for (const c of ['lint', 'gate']) {
+    const pd = kg(['pr', c, '--packet-dir', 'x']);
+    assert(pd.status === 2 && /unknown/i.test(pd.all), `kg pr ${c} --packet-dir x exits 2 as an unknown option (knowle-xnzgw4r)`, `status ${pd.status}: ${pd.all}`);
+  }
+
   const serve = kg(['serve:notaport']);
   assert(serve.all.includes('Invalid port number'), 'serve:PORT parsing is unchanged for other commands', serve.all);
 } finally {
