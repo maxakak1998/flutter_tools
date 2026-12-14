@@ -1,6 +1,6 @@
 id: D007
 title: "The hand-over reaches CI in the change's own commit"
-status: DECIDED
+status: SUPERSEDED
 date: "2026-12-10"
 decided_by: "agent in automated mode (PR flow sub-project 6; KG decision 05566306, D12, D14)"
 global_ref: null
@@ -13,4 +13,4 @@ chosen: C
 consequences: ["pr.handover.dir is a shared, locked key and must lie under .knowledge-graph/reports/", "nothing judges a hand-over by commit id, only by diff hash", "B5 does not judge a commit of KG data paths only", "the KG stays transport-agnostic: --packet-dir takes any folder"]
 evidence: ["scripts/pr-handover-test.ts", "scripts/pr-export-test.ts", "docs/pr-ci-gate.md"]
 supersedes: null
-superseded_by: null
+superseded_by: D008

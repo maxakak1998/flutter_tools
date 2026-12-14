@@ -1034,7 +1034,7 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 | `src/pr/steps.ts` | `kg pr todo sync` / `kg pr tick` / `kg pr abandon`: TODO.md to step specs (with `(after T-x)` blockers), `tickTask` (per-packet `.tick.lock`, W4/W5 refusal, the tick snapshot in `packet.json` `ticks`), the call to `issue_steps_sync` (never starts a daemon), packet abandon |
 | `src/pr/runner.ts`, `src/pr/verdict.ts`, `src/pr/validate.ts` | The runner seam (built-in `claude` runner, per-machine launcher, the only place that starts a process from runner settings), the Validation parser and status tightening, `kg pr validate` (prompt assembly, retry, timeout, `VALIDATION.md` + `verdict.json`) |
 | `scripts/fixtures/fake-runner.mjs`, `scripts/fixtures/validation-answer.ts` | A fake runner program (answers from `FAKE_RUNNER_ANSWERS`) and a well-formed Validation answer for the runner / validate tests |
-| `src/pr/export.ts` | `kg pr export`: the hand-over folder, one file per slot, the Epic file with its footer; the W4 hand-over row (`state_set_context`) |
+| `src/pr/export.ts` | `kg pr export`: the hashes in `handed_over`, the PR body in local state, the W4 hand-over row (`state_set_context`); `renderEpicFile` (the Epic text the validation prompt reads) |
 | `src/pr/epic-goal.ts` | W3: the session goal written from the Epic (roles acceptance_criteria and out_of_scope), root only, origin epic |
 | `scripts/goal-epic-test.ts` | W3: decideEpicGoal, epicGoalInput / applyEpicGoal, kg pr new and kg prime |
 | `src/pr/feedback.ts` | `kg pr feedback`: findings keyed by a hash of their text, the copy in validations/, ready life_store calls (W4) |

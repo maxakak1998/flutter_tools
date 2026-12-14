@@ -15,7 +15,7 @@
    "name": "PR packet",
    "c4_type": "component",
    "technology": "Node.js, TypeScript",
-   "description": "Checks that a change's packet of files is complete and true before hand-over."
+   "description": "Checks that a change's packet of files is complete and true before review."
   },
   {
    "id": "daemon",
@@ -50,7 +50,7 @@
   {
    "from": "M10",
    "to": "M09",
-   "label": "lint report\ngate decision\nhand-over folder\nEpic goal\nlocal verdict\nreview findings",
+   "label": "lint report\ngate decision\nEpic goal\nlocal verdict\nreview findings",
    "technology": "in-process call"
   },
   {

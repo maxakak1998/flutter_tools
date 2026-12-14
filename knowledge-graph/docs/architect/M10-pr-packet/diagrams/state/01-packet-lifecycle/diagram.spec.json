@@ -35,7 +35,7 @@
   {
    "from": "complete",
    "to": "handed_over",
-   "event": "export writes the hand-over"
+   "event": "export records the hand-over"
   },
   {
    "from": "handed_over",

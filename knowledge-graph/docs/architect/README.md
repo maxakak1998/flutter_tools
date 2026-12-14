@@ -19,7 +19,7 @@ view, edit drafts and render pngs with arch-kit (`arch-kit serve`, generators/ca
 | M07 | [Storage](M07-storage/README.md) | daemon | PROPOSED | Reads and writes chunks, links, session state and attachments behind one storage interface. |
 | M08 | [Dashboard](M08-dashboard/README.md) | daemon | PROPOSED | Serves a local web page that shows the graph, statistics, search and live events. |
 | M09 | [Hooks, goal and sessions](M09-hooks-goal-and-sessions/README.md) | hook_cli | PROPOSED | Runs the hook commands that push briefing, goal and session identity into Claude Code. |
-| M10 | [PR packet](M10-pr-packet/README.md) | hook_cli | PROPOSED | Checks that a change's packet of files is complete and true before hand-over. |
+| M10 | [PR packet](M10-pr-packet/README.md) | hook_cli | PROPOSED | Checks that a change's packet of files is complete and true before review. |
 
 ## Guidebook evidence still missing
 

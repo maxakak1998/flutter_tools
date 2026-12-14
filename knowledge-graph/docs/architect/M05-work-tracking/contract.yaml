@@ -33,7 +33,7 @@ inputs:
     format: row
   - id: handover_row
     from: M10
-    step: 53
+    step: 52
     format: http
 outputs:
   - id: task_rows_request

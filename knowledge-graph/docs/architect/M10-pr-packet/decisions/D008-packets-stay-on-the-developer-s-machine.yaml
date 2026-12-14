@@ -1,0 +1,15 @@
+id: D008
+title: "Packets stay on the developer's machine"
+status: DECIDED
+date: "2026-12-14"
+decided_by: "owner ruling 2026-12-14 (KG decision 5fe4ca5d; packet local-only-packets, bead knowle-xnzgw4r)"
+global_ref: null
+context: "Committing the packet (a tracked mirror and a hand-over folder with ci/) put 23 packet files beside 16 files of code in one pull request; reviewers read the change, not the packet."
+options:
+  - {id: A, summary: "Keep the tracked mirror and hand-over folder", pros: ["a teammate or a fresh clone has the packet", "a project CI can judge it"], cons: ["packet files swamp the review", "every tick and proof run made a commit"]}
+  - {id: B, summary: "Keep the packet only in .knowledge-graph/state/pr/ and ignore .knowledge-graph/packets/", pros: ["the pull request holds code only", "no tick commit, no restore path to forge"], cons: ["a packet does not move between machines", "no CI gate can judge a packet"]}
+chosen: B
+consequences: ["kg writes no packet file outside state/pr/<id>/; kg init ignores .knowledge-graph/packets/ and kg prime warns when git does not", "kg pr export keeps the hashes, the PR body in local state and the hand-over row; it writes no folder and no ci/", "kg pr lint and kg pr gate have no --packet-dir; pr.handover.dir is gone", "the commit gate and the pre-edit nudge look for a packet in local state only"]
+evidence: ["scripts/local-packets-test.ts", "scripts/pr-export-test.ts"]
+supersedes: D007
+superseded_by: null

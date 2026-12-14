@@ -45,10 +45,9 @@ Does not:
 | 12 | session_briefing | M02 | http |
 | 49 | lint_report | M10 | file |
 | 50 | gate_decision | M10 | file |
-| 51 | handover_folder | M10 | file |
-| 52 | epic_goal | M10 | file |
-| 54 | local_verdict | M10 | file |
-| 55 | review_findings | M10 | file |
+| 51 | epic_goal | M10 | file |
+| 53 | local_verdict | M10 | file |
+| 54 | review_findings | M10 | file |
 
 ## Outputs
 
