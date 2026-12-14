@@ -209,9 +209,13 @@ function partB(): void {
   assert(t4.includes(`kept legacy ${A.LEGACY_SKILLS_REL}/kg-b/SKILL.md (differs from every shipped version)`), 'legacy: an edited copy is kept');
   assert(t4.includes(`not managed: ${A.LEGACY_SKILLS_REL}/SKILL.md (a hand-written hub; it routes to nested copies that may be gone)`), 'legacy: the hub is not managed', t4.join(' | '));
   assert(!t4.includes('not managed: .claude/hooks/kg-safe-prime.sh'), 'install without a hooks entry does not scan the hooks folder');
-  assert(!t4.some((l) => l.includes('kg-pr-flow')), 'kg-pr-flow is never reported (decision 8)');
+  assert(t4.includes('kept legacy .claude/skills/kg-pr-flow/SKILL.md (differs from every shipped version)') && !t4.some((l) => l.startsWith('not managed: .claude/skills/kg-pr-flow')), 'retired kg-pr-flow: an unknown copy is kept, said once, never "not managed" (U6)', t4.join(' | '));
   const rep2 = A.inspectProject(leg, fx2);
   assert(rep2.notes.includes(`legacy nested copy: ${A.LEGACY_SKILLS_REL}/kg-b/SKILL.md (kg init removes it when it equals a shipped version)`), 'inspect: a remaining nested copy is a note', rep2.notes.join(' | '));
+  assert(rep2.notes.some((n) => n.startsWith('retired skill: .claude/skills/kg-pr-flow/SKILL.md') && n.includes('delete the folder by hand')), 'inspect: a remaining retired skill is a note', rep2.notes.join(' | '));
+  A.RETIRED_PR_SKILL_VERSIONS.push(sha12('pr\n'));                                              // pretend the copy is a shipped version
+  r = A.installArtifacts(leg, { dir: fx2 });
+  assert(texts(r).includes('removed legacy .claude/skills/kg-pr-flow/SKILL.md') && !existsSync(join(leg, '.claude', 'skills', 'kg-pr-flow')), 'retired kg-pr-flow: a shipped version is removed with its folder (U6)', texts(r).join(' | '));
 
   // The hooks folder is scanned when the hooks kind is in scope.
   const leg2 = tmp('kg-tr4-legacy2-');

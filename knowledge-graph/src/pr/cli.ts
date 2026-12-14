@@ -6,26 +6,26 @@
  */
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, SettingsError, type LoadedSettings } from './settings.js';
-import { setupSettings, setupSkill, setupCheck, removePr, formatCheckLine } from './setup.js';
+import { setupSettings, setupCheck, formatCheckLine } from './setup.js';
 import { cpSync, existsSync, readFileSync } from 'fs';
 import { join, resolve, basename } from 'path';
-import { activeTemplateSet, checkTemplateSet, effectiveModes, formatProblem, loadTemplateSet, rolesHash, fileDeclaring, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
+import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
-import { createPacket, currentBranch, findPacket, PacketLookupError, listPackets, rebindPacket, RebindRefused } from './packet-store.js';
+import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket } from './packet-store.js';
 import { diffHash, changedPaths, git } from './diff-hash.js';
-import { runLint, fullTemplateCheck, checkEpic, formatViolation } from './lint.js';
+import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
-import { slotStates, approveLine } from './status.js';
+import { slotStates } from './status.js';
 import { createInterface } from 'readline/promises';
-import { captureRun, recordManual, addClaim, syncEvidence, DirtyTreeError } from './evidence.js';
+import { captureRun, recordManual, syncEvidence, attachFile, detachFile, dirtyPaths, AttachError, DirtyTreeError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
-import { readBead, approvalLabel, approveBead, waitForSyncApproval, approvalValid } from './bead.js';
+import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
 import { cliSessionId } from '../session-store.js';
-import { runExport } from './export.js';
-import { architectDocFolders, globMatch, readModules, mapPaths } from './modules.js';
+import { runExport, mirrorPacket } from './export.js';
+import { architectDocFolders, readModules, mapPaths } from './modules.js';
 import { stampSlot, StampError } from './stamp.js';
-import { syncSteps, abandonPacket } from './steps.js';
+import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
 import { runFeedback } from './feedback.js';
 import { runGate, runGateDir, hookDecision } from './gate.js';
@@ -102,8 +102,8 @@ export function loadProjectSettings(flags?: Record<string, unknown>): { project:
 /** Spec 5 "Adoption": every kg pr command except setup needs a project whose shared file has a pr section. */
 export function requireAdopted(flags?: Record<string, unknown>): ProjectContext {
   const { project, settings } = loadProjectSettings(flags);
-  if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init, then kg pr setup');
-  if (!settings.adopted) throw new UsageError('this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg pr setup');
+  if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init');
+  if (!settings.adopted) throw new UsageError('this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg init');
   return { project, settings };
 }
 
@@ -119,7 +119,7 @@ function targetOf(ctx: ProjectContext): string {
 /** openPacket for the cwd; prints notes; OpenError -> its lines and exit code. */
 async function open(flags: Record<string, string | boolean>): Promise<Opened | number> {
   try {
-    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined });
+    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, restore: true });
     for (const n of o.notes) err(n);
     return o;
   } catch (e) {
@@ -131,7 +131,7 @@ async function open(flags: Record<string, string | boolean>): Promise<Opened | n
 /** openPacket with the parsed model (the step beads need the tasks). */
 async function openParsed(flags: Record<string, string | boolean>, sessionId: string): Promise<Opened | number> {
   try {
-    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId });
+    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId, restore: true });
     for (const n of o.notes) err(n);
     return o;
   } catch (e) {
@@ -150,43 +150,6 @@ async function stepsAfter(flags: Record<string, string | boolean>): Promise<void
   } catch { /* the command itself already said why the packet cannot be read */ }
 }
 
-export interface ApproveOptions {
-  root: string; ref: string; by: string; sessionId: string; waitMs: number;
-  userFile?: string; env?: NodeJS.ProcessEnv;
-  /** Shows the Epic and returns the person's answer. */
-  confirm: (epic: string) => Promise<boolean>;
-  print: (line: string) => void;
-}
-
-/** `kg pr approve` after the terminal and session checks (spec 4.1, 8.4). Exit 0 approved and exported, 1 refused or export pending, 4 template set broken. */
-export async function runApprove(o: ApproveOptions): Promise<number> {
-  const project = discoverProject(o.root);
-  if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level');
-  const settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env });
-  const active = activeTemplateSet(project.projectDir, getSetting(settings, 'pr.gate.modes'), fullTemplateCheck);
-  if (!active.set) { for (const l of active.k1) o.print(l); return EXIT.TOOL; }
-  const set = active.set;
-  const { bead } = await readBead(project, o.ref, o.sessionId);
-  if (!bead || bead.via !== 'daemon') throw new UsageError('no running daemon of this project answered for this bead (kg pr approve never starts one) | fix: open a Claude Code session in this project, or start one with `kg serve-standalone` in another terminal, then run the command again');
-  const text = epicText(set.roles[set.set.bead], bead.title, bead.description);
-  const v = checkEpic(set, text, `bead ${o.ref}`);
-  if (v.length) { for (const x of v) o.print(formatViolation(x)); o.print('not approved: the Epic fails the role check'); return EXIT.NEGATIVE; }
-  if (approvalValid(bead)) {
-    o.print(`already approved by ${bead.approval!.by} ${bead.approval!.at.slice(0, 10)}`);
-    // W3 (design 5.2): an approved Epic becomes the root's goal; re-running approve is the way back after a kept goal
-    for (const l of applyEpicGoal({ kgDir: project.kgDir, sessionId: o.sessionId, bead, approval: bead.approval!, set, scope: [], by: 'person' })) o.print(l);
-    return EXIT.OK;
-  }
-  if (!(await o.confirm(text))) { o.print('not approved'); return EXIT.NEGATIVE; }
-  const a = await approveBead(project, { ref: o.ref, by: o.by, expectedVersion: bead.version, expectedContentSha256: bead.contentSha256, sessionId: o.sessionId });
-  for (const l of applyEpicGoal({ kgDir: project.kgDir, sessionId: o.sessionId, bead, approval: a, set, scope: [], by: 'person' })) o.print(l);
-  if (await waitForSyncApproval(project.kgDir, o.ref, a.content_sha256, o.waitMs)) {
-    o.print(`approved ${o.ref} by ${a.by}; the bead's sync file carries it`);
-    return EXIT.OK;
-  }
-  o.print(`approved ${o.ref} by ${a.by} in the database; the sync export is still pending (check .knowledge-graph/sync/chunks before pushing)`);
-  return EXIT.NEGATIVE;
-}
 
 type Handler = (args: string[]) => Promise<number>;
 
@@ -203,21 +166,9 @@ const PR_COMMANDS: Record<string, Handler> = {
       return lines.some(l => l.status === 'fail') ? EXIT.NEGATIVE : EXIT.OK;
     }
     const r = setupSettings(project.projectDir);
-    out(r.wroteSection ? `wrote the pr section of ${r.settingsPath}` : `${r.settingsPath} already has a pr section; left as it is`);
+    out(r.wroteSection ? `wrote the pr section of ${r.settingsPath}` : r.removedDisabled ? `removed "enabled": false from the pr section of ${r.settingsPath}; the flow is on again` : `${r.settingsPath} already has a pr section; left as it is`);
     out('ignored: .knowledge-graph/settings.local.json');
-    const s = setupSkill(project.projectDir);
-    out(s === 'copied' ? 'copied the kg-pr-flow skill to .claude/skills/kg-pr-flow/SKILL.md'
-      : s === 'replaced' ? 'replaced .claude/skills/kg-pr-flow/SKILL.md with the installed skill; the old file is kept as SKILL.md.bak'
-      : s === 'current' ? '.claude/skills/kg-pr-flow/SKILL.md is current'
-      : 'info: the kg-pr-flow skill is not in ~/.knowledge-graph/skills (a KG install older than PR sub-project 5) | fix: bash install.sh in the knowledge-graph source, then kg pr setup');
     out('next: run kg setup-hooks (installs the gate hook; every teammate runs it on their own machine)');
-    return EXIT.OK;
-  },
-  remove: async (args) => {
-    const { flags } = parseFlags(args, { purge: 'bool' });
-    const project = discoverProject(startDir());
-    if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level');
-    for (const l of removePr(project.projectDir, !!flags.purge)) out(l);
     return EXIT.OK;
   },
   templates: async (args) => {
@@ -238,26 +189,36 @@ const PR_COMMANDS: Record<string, Handler> = {
       if (typeof flags.dir === 'string') {
         const loaded = loadTemplateSet(resolve(process.cwd(), flags.dir), 'project');
         const full = loaded.set ? fullTemplateCheck(loaded.set, effectiveModes(loaded.set, modesSetting)) : { problems: [], info: [] };
-        const probs = [...loaded.problems, ...full.problems];
+        const probs = [...loaded.problems, ...full.problems, ...(loaded.set && !full.problems.length ? shortCheckProblems(loaded.set) : [])];
         for (const l of full.info) err(l);
+        if (loaded.set) for (const l of ignoredModesInfo(loaded.set, modesSetting)) err(l);
         for (const p of probs) out(formatProblem(p));
         if (probs.length) return EXIT.TOOL;
         out(`ok: ${flags.dir}`);
         return EXIT.OK;
       }
       const a = activeTemplateSet(project.projectDir, modesSetting, fullTemplateCheck);
+      const shortProbs = a.set ? shortCheckProblems(a.set) : [];
       const lines = a.problems.length ? a.problems.map(formatProblem) : a.k1;
       for (const l of lines) out(l);
+      for (const p of shortProbs) out(formatProblem(p));
       for (const l of a.info) err(l);
-      if (!a.set) return EXIT.TOOL;
+      if (!a.set || shortProbs.length) return EXIT.TOOL;
       out(`ok: ${a.set.set.name} v${a.set.set.version} (${a.source}, ${a.dir})`);
       return EXIT.OK;
     }
     if (sub === 'show') {
-      const { flags } = parseFlags(rest, { json: 'bool' });
+      const { flags } = parseFlags(rest, { json: 'bool', short: 'bool' });
       const a = activeTemplateSet(project.projectDir, modesSetting, fullTemplateCheck);
       if (!a.set) { for (const l of a.k1) out(l); return EXIT.TOOL; }
       const s = a.set;
+      if (flags.short) {
+        const text = s.shortTexts?.[s.set.bead];
+        if (text === undefined) throw new UsageError(`--short needs short_dir in the active template set (${a.dir})`);
+        // the bead holds the title itself, so the first line (the one with {name}) is left out
+        out(text.slice(text.indexOf('\n') + 1).replace(/\n$/, ''));
+        return EXIT.OK;
+      }
       const modes = effectiveModes(s, modesSetting);
       const packet_template = Object.fromEntries(Object.entries(modes).map(([m, files]) => [m, { name: s.set.name, version: s.set.version, files, roles_hash: rolesHash(s, files) }]));
       if (flags.json) {
@@ -269,49 +230,41 @@ const PR_COMMANDS: Record<string, Handler> = {
       for (const [m, files] of Object.entries(modes)) out(`mode ${m}: ${files.join(', ')}`);
       return EXIT.OK;
     }
-    throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json]');
+    throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json | --short]');
   },
   new: async (args) => {
-    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', hotfix: 'bool', grounding: 'string' });
+    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool' });
     const id = positional[0];
-    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--hotfix] [--grounding used|empty|unavailable]');
+    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short]');
     const grounding = typeof flags.grounding === 'string' ? flags.grounding : 'used';
     if (grounding !== 'used' && grounding !== 'empty' && grounding !== 'unavailable') throw new UsageError('--grounding takes used, empty or unavailable (spec 11.1)');
     const { project, settings } = requireAdopted();
     const modesSetting = getSetting(settings, 'pr.gate.modes');
     const active = activeTemplateSet(project.projectDir, modesSetting);
     if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
+    if (flags.short && !active.set.shortTexts) throw new UsageError(`--short needs short_dir in the active template set (${active.dir})`);
     const branch = typeof flags.branch === 'string' ? flags.branch : currentBranch(project.projectDir);
     if (!branch) throw new UsageError('HEAD is detached; pass --branch B');
     const target = typeof flags.target === 'string' ? flags.target : String(getSetting(settings, 'pr.target_branch'));
     const remote = String(getSetting(settings, 'pr.remote'));
-    let mode: 'full' | 'hotfix' = 'full';
-    if (flags.hotfix) {
-      const bp = (getSetting(settings, 'pr.hotfix.branch_patterns') as string[]) ?? [];
-      const tp = (getSetting(settings, 'pr.hotfix.target_patterns') as string[]) ?? [];
-      const t = `${remote}/${target}`;
-      if (!bp.some(g => globMatch(g, branch))) out(`hotfix mode refused: branch ${branch} matches no hotfix.branch_patterns (${bp.join(', ')}); the packet is created in full mode`);
-      else if (!tp.some(g => globMatch(g, t))) out(`hotfix mode refused: ${t} matches no hotfix.target_patterns (${tp.length ? tp.join(', ') : 'empty: name the branches hotfixes are cut from in .knowledge-graph/settings.json'}); the packet is created in full mode`);
-      else mode = 'hotfix';
-    }
+    // D2: a packet never lives on its own target branch
+    if (isTargetBranch(branch, target, String(getSetting(settings, 'pr.target_branch')))) throw new UsageError(branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg pr new');
     const { bead, info } = await readBead(project, flags.bead);
     for (const l of info) err(l);
     if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg pr new --bead <ref>`); return EXIT.NEGATIVE; }
-    const modeFiles = effectiveModes(active.set, modesSetting)[mode];
+    const modeFiles = effectiveModes(active.set, modesSetting).full;
     const scope = typeof flags.scope === 'string' ? flags.scope.split(',').map(s => s.trim()).filter(Boolean) : [];
     try {
       const r = createPacket(project.kgDir, {
-        id, mode, branch, target, bead, set: active.set, modeFiles,
-        scope, grounding,
+        id, mode: 'full', branch, target, bead, set: active.set, modeFiles,
+        scope, grounding, short: !!flags.short,
         architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
       });
-      out(`created packet ${id} (${mode}) for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
+      out(`created packet ${id} for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
       out(`folder: ${r.dir}`);
       for (const f of r.files) out(`  ${f}`);
-      // W3 (design 5.2): on an approved Epic the packet's scope becomes the root's goal; a hotfix's free-text bead says nothing
-      const goalLines = bead.approval && approvalValid(bead)
-        ? applyEpicGoal({ kgDir: project.kgDir, sessionId: cliSessionId(), bead, approval: bead.approval, set: active.set, scope, packet: id, by: 'agent' })
-        : mode === 'full' ? [`info: no goal written: bead ${bead.ref} has no valid approval (kg pr approve ${bead.ref})`] : [];
+      // W3 (design 5.2): the packet's scope becomes the root's goal (there is no approval step, KG decision 07a5a90c)
+      const goalLines = applyEpicGoal({ kgDir: project.kgDir, sessionId: cliSessionId(), bead, set: active.set, scope, packet: id });
       for (const l of goalLines) (l.startsWith('info:') ? err : out)(l);
       return EXIT.OK;
     } catch (e) {
@@ -385,17 +338,6 @@ const PR_COMMANDS: Record<string, Handler> = {
       out(rec.id);
       return EXIT.OK;
     }
-    if (sub === 'claim') {
-      const { flags, positional } = parseFlags(rest, { packet: 'string' });
-      const text = positional.join(' ').trim();
-      if (!text) throw new UsageError('usage: kg pr evidence claim "<text>"');
-      const o = await open(flags); if (typeof o === 'number') return o;
-      const evName = fileDeclaring(o.set, 'evidence_table');
-      const table = evName ? (o.set.roles[evName].sections ?? []).find(s => s.table)?.table : undefined;
-      if (!table?.claim_id_prefix) throw new UsageError('the evidence table declares no claim_id_prefix');
-      out(addClaim(o.dir, o.packet, text, table.claim_id_prefix));
-      return EXIT.OK;
-    }
     if (sub === 'sync') {
       const { flags } = parseFlags(rest, { packet: 'string' });
       const o = await open(flags); if (typeof o === 'number') return o;
@@ -404,7 +346,36 @@ const PR_COMMANDS: Record<string, Handler> = {
       await stepsAfter(flags);
       return EXIT.OK;
     }
-    throw new UsageError('usage: kg pr evidence run | manual | claim | sync');
+    if (sub === 'attach') {
+      const { flags, positional } = parseFlags(rest, { row: 'string', steps: 'string', packet: 'string' });
+      const usage = 'usage: kg pr evidence attach --row IDS --steps "<replay steps>" [--packet ID] <file>';
+      if (positional.length !== 1 || typeof flags.row !== 'string' || typeof flags.steps !== 'string') throw new UsageError(usage);
+      const o = await open(flags); if (typeof o === 'number') return o;
+      try {
+        const rec = attachFile({
+          root: o.project.projectDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
+          rows: flags.row.split(',').map(s => s.trim()).filter(Boolean), source: resolve(positional[0]), steps: flags.steps,
+          by: cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.projectDir, ['config', 'user.name']).stdout.trim() || 'unknown',
+        });
+        out(`attached:${rec.id} ${rec.file_name} (${rec.file_kind}, ${(rec.file_sha256 ?? '').slice(0, 12)}, ${rec.file_bytes} bytes) for ${rec.rows.join(', ')}`);
+        if (rec.dirty) {
+          const paths = dirtyPaths(o.project.projectDir);
+          err(`kg pr evidence: the working tree is dirty (${paths.slice(0, 5).join(', ')}${paths.length > 5 ? `, +${paths.length - 5} more` : ''}), so this file proves no row until it is attached again on a clean tree; capture files outside the work tree (/tmp), or commit or remove these paths first`);
+        }
+        return EXIT.OK;
+      } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
+    }
+    if (sub === 'detach') {
+      const { flags, positional } = parseFlags(rest, { packet: 'string' });
+      if (positional.length !== 1) throw new UsageError('usage: kg pr evidence detach <record id> [--packet ID]');
+      const o = await open(flags); if (typeof o === 'number') return o;
+      try {
+        const rec = detachFile(o.dir, positional[0]);
+        out(`detached ${rec.id} ${rec.file_name} (rows ${rec.rows.join(', ')}); run kg pr evidence sync`);
+        return EXIT.OK;
+      } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
+    }
+    throw new UsageError('usage: kg pr evidence run | manual | attach | detach | sync');
   },
   stamp: async (args) => {
     const { flags, positional } = parseFlags(args, { producer: 'string', model: 'string', packet: 'string' });
@@ -419,10 +390,8 @@ const PR_COMMANDS: Record<string, Handler> = {
     } catch (e2) { if (e2 instanceof StampError) throw new UsageError(e2.message); throw e2; }
   },
   rebind: async (args) => {
-    const { flags } = parseFlags(args, { branch: 'string', target: 'string', packet: 'string', full: 'bool', bypass: 'string' });
-    if (typeof flags.branch !== 'string') throw new UsageError('usage: kg pr rebind --branch B [--target T] [--packet ID] [--full | --bypass REASON]');
-    if (flags.full && flags.bypass !== undefined) throw new UsageError('--full and --bypass exclude each other');
-    if (flags.bypass !== undefined && !String(flags.bypass).trim()) throw new UsageError('--bypass needs a reason');
+    const { flags } = parseFlags(args, { branch: 'string', target: 'string', packet: 'string' });
+    if (typeof flags.branch !== 'string') throw new UsageError('usage: kg pr rebind --branch B [--target T] [--packet ID]');
     // The author is usually already on the new branch, which has no packet yet: use the project's only packet then.
     const proj = discoverProject(startDir());
     if (proj && typeof flags.packet !== 'string') {
@@ -435,18 +404,17 @@ const PR_COMMANDS: Record<string, Handler> = {
       }
     }
     const o = await open(flags); if (typeof o === 'number') return o;
+    // D2: a packet never lives on its own target branch
+    if (isTargetBranch(flags.branch, typeof flags.target === 'string' ? flags.target : o.packet.target, String(getSetting(o.settings, 'pr.target_branch')))) throw new UsageError(flags.branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg pr rebind --branch <that branch>');
     try {
       const r = rebindPacket({
-        root: o.project.projectDir, kgDir: o.project.kgDir, dir: o.dir, packet: o.packet, set: o.set, modes: o.modes,
+        root: o.project.projectDir, kgDir: o.project.kgDir, dir: o.dir, packet: o.packet,
         branch: flags.branch, target: typeof flags.target === 'string' ? flags.target : undefined, remote: String(getSetting(o.settings, 'pr.remote')),
-        full: !!flags.full, bypass: typeof flags.bypass === 'string' ? flags.bypass : undefined, command: ['kg', 'pr', 'rebind', ...args].join(' '),
       });
-      out(`packet ${r.packet.id} -> ${r.packet.branch} (target ${r.packet.target}), mode ${r.packet.mode}${r.matched ? ', diff matches a run captured on the origin branch' : ''}`);
-      for (const f of r.created) out(`  wrote skeleton ${f}`);
+      out(`packet ${r.packet.id} -> ${r.packet.branch} (target ${r.packet.target})${r.matched ? ', diff matches a run captured on the origin branch' : ''}`);
       out('next: kg pr evidence sync (the change line names the new branch), then kg pr gate');
       return EXIT.OK;
     } catch (e) {
-      if (e instanceof RebindRefused) { out(e.message); return EXIT.NEGATIVE; }
       if (e instanceof PacketLookupError) throw new UsageError(e.message);
       throw e;
     }
@@ -514,13 +482,9 @@ const PR_COMMANDS: Record<string, Handler> = {
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
     for (const s of slots) out(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
     if (other) out(`  other: ${other} problems`);
-    if (o.packet.mode === 'full') {
-      const { bead } = await readBead(o.project, o.packet.bead.ref);
-      if (bead && !approvalValid(bead)) out(approveLine(bead.ref, o.project.projectDir));
-    }
     let sd: ReturnType<typeof diffHash> | null = null;
     try { sd = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
-    const vl = verdictLine(o, sd, o.packet.mode === 'full' ? (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null : null);
+    const vl = verdictLine(o, sd, (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null);
     if (vl) out(vl);
     out('Next: kg pr lint --complete (lists each problem with its fix).');
     for (const l of r.info) err(l);
@@ -549,32 +513,12 @@ const PR_COMMANDS: Record<string, Handler> = {
       label = `bead ${ref}`;
       if (!bead) { out(`B1 ${label}: not found | fix: create it with issue_create`); return EXIT.NEGATIVE; }
       text = epicText(set.roles[set.set.bead], bead.title, bead.description);
-      err(`info: B2 ${label}: ${approvalLabel(bead)}`);
     }
     const v = checkEpic(set, text, label);
     for (const x of v) out(formatViolation(x));
     if (v.length) return EXIT.NEGATIVE;
     out(`ok: ${label} passes the Epic roles of ${set.set.name} v${set.set.version}`);
     return EXIT.OK;
-  },
-  approve: async (args) => {
-    const { flags, positional } = parseFlags(args, { by: 'string', session: 'string' });
-    const ref = positional[0];
-    if (!ref) throw new UsageError('usage: kg pr approve <ref> [--by NAME] [--session ID]');
-    if (!process.stdin.isTTY) throw new UsageError('kg pr approve needs a terminal: a person approves an Epic (run it yourself, not through an agent)');
-    const sessionId = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
-    if (!sessionId) throw new UsageError('no session id | fix: pass --session <id> (kg pr status prints the line to copy; `kg session list` lists ids; CLAUDE_CODE_SESSION_ID is set only inside Claude Code)');
-    const { project } = requireAdopted();
-    const by = typeof flags.by === 'string' ? flags.by : git(project.projectDir, ['config', 'user.name']).stdout.trim();
-    if (!by) throw new UsageError('no name | fix: pass --by NAME, or set git config user.name');
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
-    try {
-      return await runApprove({
-        root: startDir(), ref, by, sessionId, waitMs: Number(process.env.KG_PR_APPROVE_WAIT_MS ?? 30000),
-        confirm: async (epic) => { out(epic); return /^y/i.test((await rl.question(`Approve this Epic as ${by}? [y/N] `)).trim()); },
-        print: out,
-      });
-    } finally { rl.close(); }
   },
   export: async (args) => {
     const { flags } = parseFlags(args, { url: 'string', out: 'string', draft: 'bool' });
@@ -598,10 +542,40 @@ const PR_COMMANDS: Record<string, Handler> = {
     for (const l of r.info) err(l);
     return r.synced ? EXIT.OK : EXIT.USAGE;
   },
-  abandon: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', reason: 'string', session: 'string' });
-    if (typeof flags.reason !== 'string' || !flags.reason.trim()) throw new UsageError('usage: kg pr abandon [--packet ID] --reason TEXT [--session ID]');
+  tick: async (args) => {
+    const { flags, positional } = parseFlags(args, { packet: 'string', session: 'string', undo: 'bool' });
+    if (positional.length !== 1) throw new UsageError('usage: kg pr tick <T-id> [--undo] [--packet ID] [--session ID]');
     const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
+    try {
+      const r = await tickTask(
+        async () => {
+          const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId: sid, restore: true });
+          for (const n of o.notes) if (n.startsWith('info: restored ')) err(n); // only the first open restores
+          return o;
+        },
+        { tid: positional[0], undo: flags.undo === true, sessionId: sid },
+      );
+      for (const l of r.lines) out(l);
+      for (const l of r.info) err(l);
+      return r.exitCode;
+    } catch (e) {
+      if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
+      throw e;
+    }
+  },
+  abandon: async (args) => {
+    const { flags } = parseFlags(args, { packet: 'string', reason: 'string', session: 'string', epic: 'string' });
+    if (typeof flags.reason !== 'string' || !flags.reason.trim()) throw new UsageError('usage: kg pr abandon [--packet ID | --epic REF] --reason TEXT [--session ID]');
+    const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
+    if (typeof flags.epic === 'string') {
+      // the way out with neither state/pr/<id>/ nor its mirror on this machine: drops the Epic's open steps only
+      if (flags.packet !== undefined) throw new UsageError('--epic and --packet exclude each other');
+      const { project, settings } = requireAdopted();
+      const r = await abandonEpic(project, settings, { epic: flags.epic, sessionId: sid, reason: flags.reason.trim() });
+      for (const l of r.lines) out(l);
+      for (const l of r.info) err(l);
+      return r.exitCode;
+    }
     const o = await open(flags); if (typeof o === 'number') return o;
     const r = await abandonPacket(o, { sessionId: sid, reason: flags.reason.trim() });
     for (const l of r.lines) out(l);
@@ -671,10 +645,34 @@ export async function runPrCli(argv: string[]): Promise<number> {
     return EXIT.USAGE;
   }
   try {
-    return await handler(rest);
+    const code = await handler(rest);
+    if (family === 'pr' && MIRROR_AFTER.includes(sub)) await mirrorAfter(sub, rest);
+    return code;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     err(`kg ${family} ${sub}: ${msg}`);
     return e instanceof UsageError ? EXIT.USAGE : EXIT.TOOL;
+  }
+}
+
+/** U5b: the commands after which the tracked mirror of the packet is rewritten (the epic is edited by issue_update, so EPIC.md catches up at the next one). */
+/** Every flag of the commands in MIRROR_AFTER (parseFlags stops at a bare `--`, so `evidence run -- CMD` cannot confuse it). */
+const MIRROR_FLAGS: Record<string, FlagKind> = {
+  packet: 'string', bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool', row: 'string', 'allow-dirty': 'bool',
+  session: 'string', undo: 'bool', producer: 'string', model: 'string', mark: 'string', json: 'bool', runner: 'string', base: 'string', 'print-prompt': 'string', 'packet-dir': 'string',
+};
+const MIRROR_AFTER = ['new', 'evidence', 'stamp', 'rebind', 'todo', 'tick', 'feedback', 'validate'];
+
+/** Best effort: one stderr info line on failure. A command that found no packet already said so, so that stays silent. */
+async function mirrorAfter(sub: string, args: string[]): Promise<void> {
+  try {
+    const { flags, positional } = parseFlags(args, MIRROR_FLAGS);
+    const id = sub === 'new' ? positional[0] : typeof flags.packet === 'string' ? flags.packet : undefined;
+    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: id, parse: true, sessionId: cliSessionId() });
+    const m = mirrorPacket(o);
+    for (const l of m.info) err(l);
+  } catch (e) {
+    if (e instanceof OpenError || e instanceof UsageError) return;
+    err(`info: mirror not written: ${(e as Error).message.split('\n')[0]}`);
   }
 }

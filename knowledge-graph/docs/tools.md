@@ -1,6 +1,6 @@
 # MCP Tool Reference
 
-31 tools exposed to Claude via JSON-RPC over stdio, in six groups: domain-knowledge, operational-learning, decision-record, session-state, goal, and session-dictionary. (The kg-beads issue tools and attachment tools are also exposed to Claude but documented in CLAUDE.md rather than here.) Bead changes of the PR flow: `issue_create` takes `source` (a ticket address or "prompt"); `issue_create` and `issue_update` accept a description of up to 20,000 characters (only the first 5,000 are embedded, `MAX_EMBED_CHARS`); `issue_show` and `issue_list` return `approval` (`{by, at, content_sha256, valid}` or null) and `issue_show` also `source`. `issue_approve` is not an MCP tool.
+31 tools exposed to Claude via JSON-RPC over stdio, in six groups: domain-knowledge, operational-learning, decision-record, session-state, goal, and session-dictionary. (The kg-beads issue tools and attachment tools are also exposed to Claude but documented in CLAUDE.md rather than here.) Bead changes of the PR flow: `issue_create` takes `source` (a ticket address or "prompt"); `issue_create` and `issue_update` accept a description of up to 20,000 characters (only the first 5,000 are embedded, `MAX_EMBED_CHARS`); `issue_show` also returns `source`. There is no approval: `issue_show` / `issue_list` carry no `approval` and the daemon method `issue_approve` is gone (KG decision 07a5a90c).
 
 **Chunk ids accept a unique prefix.** Every parameter that names a chunk (`id` on evolve/delete/validate/promote/life_feedback, `source_id`/`target_id` on link, `supersedes_id`, `chunk_id` on issue_link/attachment_*) takes the full UUID or a unique prefix of at least 8 hex characters (the short id shown in listings). The daemon resolves it before the handler runs; an ambiguous prefix fails with a `validation` error listing the candidates; an unknown prefix fails `not_found` as before.
 
@@ -328,6 +328,8 @@ Append a working-context entry (append-only trail). Call when starting or pivoti
 
 **Returns**: `{ id, session_id, focus, next_step, refs, created_at }`. Opportunistically triggers `state_compact` when the session runs far over the keep-recent window.
 
+**Per actor (F3)**: the row is written under the caller's *actor* (`session_id` in the result): the root for the lead, the teammate's own id for a pane teammate, `<root>/<agent_id>` for a subagent. A subagent's anchor (`current_issue`) therefore never moves the lead's. `agent_id` is set by the `kg-tag-actor.sh` PreToolUse hook; never pass it yourself. The same applies to `state_get_context`, `state_checkpoint`, `knowledge_store`, `life_store`, `decision_record`, `issue_close`, `issue_related` and `state_projection`.
+
 ### state_get_context
 
 Read back the current working context (own session by default).
@@ -338,7 +340,7 @@ Read back the current working context (own session by default).
 | `limit` | number | no | Max trail entries (default 10) |
 | `since` | string | no | ISO timestamp — only entries at/after this time |
 
-**Returns**: `{ session_id, latest, trail[], total }`. `session_id` is `null` when spanning all sessions; `latest` is the newest entry or `null`.
+**Returns**: `{ session_id, latest, trail[], total }`. `session_id` is `null` when spanning all sessions; `latest` is the newest entry or `null`. By default it reads the caller's *actor* trail (see `state_set_context`), falling back to the root's trail when the actor has none.
 
 ### state_save_plan
 
@@ -424,7 +426,7 @@ Merged cross-session focus/task board across all live sessions of the project.
 |-------|------|----------|-------------|
 | `project_id` | string | no | Project to view (defaults to current) |
 
-**Returns**: `{ project_id, sessions[], edited_files[], open_tasks[], generated_at, markdown }`. `sessions[]` is each session's latest focus; `edited_files` is the union of active-context refs; `open_tasks` is the combined non-done task board.
+**Returns**: `{ project_id, sessions[], edited_files[], open_tasks[], generated_at, markdown }`. `sessions[]` is one entry per *actor* (F4: `session_id` = actor key, `root_id`, `kind` lead|teammate|subagent, `anchor` = that actor's own current issue, plus its latest focus), sorted by root with the lead first; the markdown groups them in a `### <root8>` block per root (at most 5 subagents each, the JSON keeps all); `edited_files` is the union of active-context refs (anchor markers excluded); `open_tasks` is the combined non-done task board.
 
 ### state_prune
 
@@ -510,7 +512,7 @@ Propose a link: `{issue_ref, other_ref, relation, note?}`, `relation` one of `fi
 
 `issue_create` returns `related_beads` (earlier beads that read alike, meaning hints only, never linked) and a `next_step` sentence naming `issue_relate` and `kg links confirm`. `issue_show` returns `files` (W2: the files of the commits whose `Refs:` trailer names the bead, with commit counts; empty outside a git repository, `missing` says why). `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer.
 
-Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are the TODO items of an approved Epic's packet, written only by `kg pr todo sync` through the daemon method `issue_steps_sync` (`/rpc` only, not an MCP tool: the tool count stays 47). `issue_list` and `issue_ready` take `include_steps` (default false: steps are hidden); `issue_stale` and the meaning hints of `issue_create` / `issue_related` never show them; `issue_show` on the Epic returns `steps` (`issue_ref`, `title`, `status`, `blocked_by`, `dropped`); `issue_close` on the Epic closes its open steps and returns their refs as `closed_steps`.
+Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are the TODO items of an Epic's packet (no approval needed; `(after T-x)` on a task adds a blocker), written only by `kg pr todo sync` or `kg pr tick` through the daemon method `issue_steps_sync` (`/rpc` only, not an MCP tool: the tool count stays 47). `issue_list` and `issue_ready` take `include_steps` (default false: steps are hidden); `issue_stale` and the meaning hints of `issue_create` / `issue_related` never show them; `issue_show` on the Epic returns `steps` (`issue_ref`, `title`, `status`, `blocked_by`, `dropped`); `issue_close` on the Epic is refused while any step is open (`Cannot close <ref>: N step bead(s) still open (...)`, a `validation` error): tick them (`kg pr tick T-x`) or drop the packet (`kg pr abandon`, dropped steps are closed). It no longer sweeps steps closed and returns no `closed_steps`.
 
 ## Typical Workflows
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 /** roles-parse over the shipped template texts and hand-made texts (spec 6.3, 7.2). Pure. */
 import { loadTemplateSet, shippedTemplatesDir, type TemplateSet } from '../src/pr/templates.js';
-import { parseFile, sectionName, splitRow } from '../src/pr/roles-parse.js';
+import { parseFile, parseItemLine, sectionName, splitRow } from '../src/pr/roles-parse.js';
 import { renderSkeleton, renderDocument, formatItem, epicText, tableRow } from '../src/pr/render.js';
 
 let passed = 0;
@@ -26,7 +26,21 @@ assert(output.items.filter(i => i.role === 'edge_cases').length === 3 && output.
 const todo = P('TODO');
 assert(todo.sections.filter(s => s.decl.role === 'phases').length === 4, 'TODO: four phase sections');
 assert(todo.items.find(i => i.id === 'T-2.1')?.phase === 2, 'a task knows its phase');
+// U4b: the optional Problems section (role problems, bullet list, prefix PB)
+assert(todo.sections.some(s => s.decl.role === 'problems') && !todo.items.some(i => i.role === 'problems') && todo.badItems.length === 0, 'Problems: the none-text section parses with no item');
+const withPb = P('TODO', set.texts.TODO.replace(/## Problems\nNone\.\n?$/, '## Problems\n- [PB-1] The fixture is flaky on CI.\n- [PB-2] The mock hides the 500 case.\n'));
+assert(withPb.items.filter(i => i.role === 'problems').map(i => i.id).join() === 'PB-1,PB-2' && withPb.items.find(i => i.id === 'PB-1')?.text === 'The fixture is flaky on CI.' && withPb.badItems.length === 0, 'Problems: bullet items PB-n are parsed with their text', JSON.stringify(withPb.items.filter(i => i.role === 'problems')));
 assert(todo.parts.filter(p => p.role === 'phase_goal').length === 4 && todo.parts.every(p => p.value.length > 0), 'parts: four goals and definitions of done, none empty');
+{
+  const list = { marker: 'checkbox', id_prefix: 'T', id_scope: 'phase' } as never;
+  const at = (raw: string) => parseItemLine(raw, list, 'tasks', 'TODO.md', 1, 1) as { refs: string[]; after: string[]; text: string };
+  const both = at('- [ ] [T-1.2] Do it (R-1) (after T-1.1, T-1.3)');
+  assert(both.refs.join() === 'R-1' && both.after.join() === 'T-1.1,T-1.3' && both.text === 'Do it', '(after T-x) after the refs: refs, after and text split', JSON.stringify(both));
+  const only = at('- [ ] [T-1.2] Do it (after T-1.1)');
+  assert(only.refs.length === 0 && only.after.join() === 'T-1.1' && only.text === 'Do it', '(after T-x) alone', JSON.stringify(only));
+  const none = at('- [ ] [T-1.2] Do it (R-1)');
+  assert(none.after.length === 0 && none.refs.join() === 'R-1', 'an item without it has after = []');
+}
 const t13 = todo.items.find(i => i.id === 'T-1.1');
 assert(t13?.text.includes('(invoice IDs, requester, scope)') === true && t13.refs.join() === 'R-3', 'parentheses inside the text are text; only the trailing id list is refs');
 

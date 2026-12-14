@@ -6,7 +6,7 @@
 import { randomUUID } from 'crypto';
 import type { IStorage } from '../storage/interface.js';
 import { log, type StoredChunk } from '../types.js';
-import { ISSUE_LIST_CAP, approvalView } from './issue.js';
+import { ISSUE_LIST_CAP } from './issue.js';
 import { STEP_TAG, checkStepRequest, isStepBead, placeholderEmbedding, planStepSync, type StepSpec } from './step-ref.js';
 
 export interface StepsSyncResult {
@@ -32,7 +32,7 @@ export async function handleIssueStepsSync(storage: IStorage, args: { epic_ref: 
   const prefix = `${args.epic_ref}/${args.packet_id}/`;
   const existing = all.filter(c => c.issue_ref.startsWith(prefix));
   const plan = planStepSync(
-    { ref: epic.issue_ref, status: epic.issue_status, approved: approvalView(epic)?.valid === true, blocked_by: epic.blocked_by ?? [] },
+    { ref: epic.issue_ref, status: epic.issue_status, blocked_by: epic.blocked_by ?? [] },
     args.packet_id, steps,
     existing.map(c => ({ ref: c.issue_ref, status: c.issue_status, content: c.content, blocked_by: c.blocked_by ?? [], tags: c.tags ?? [] })),
   );
@@ -57,7 +57,7 @@ export async function handleIssueStepsSync(storage: IStorage, args: { epic_ref: 
     res.changed_ids.push(c.id);
   }
   if (plan.epicBlockedBy) {
-    // Derived data, like an approval: the Epic's version is not raised (a packet compares it).
+    // Derived data: the Epic's version is not raised (a packet compares it).
     await storage.updateChunk(epic.id, { blocked_by: plan.epicBlockedBy });
     res.epic_blocked_by_changed = true;
     res.changed_ids.push(epic.id);

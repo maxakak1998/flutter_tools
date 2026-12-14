@@ -263,7 +263,7 @@ async function partC(): Promise<void> {
   const fromSub = doctor(ab);
   const fromRoot = doctor(repo);
   assert(/Project: repo\b/.test(fromSub), 'C: kg doctor from repo/a/b finds project repo', fromSub.slice(0, 300));
-  assert(/Hooks: (\d+)\/\1 scripts installed/.test(fromSub) && /Skills: 8\/8 installed/.test(fromSub),
+  assert(/Hooks: (\d+)\/\1 scripts installed/.test(fromSub) && /Skills: 9\/9 installed/.test(fromSub),
     'C: kg doctor from repo/a/b reports the root hooks and skills, not "not installed"', pick(fromSub));
   assert(pick(fromSub) !== '' && pick(fromSub) === pick(fromRoot), 'C: kg doctor prints the same hook and skill lines from repo/a/b and from repo');
   assert(fromSub.includes(`start Claude Code in ${repo}`) && !fromRoot.includes('start Claude Code in'),
@@ -298,7 +298,7 @@ async function partC(): Promise<void> {
     const portFile = join(repo, '.knowledge-graph', 'daemon.port');
     if (existsSync(portFile)) {
       const port = readFileSync(portFile, 'utf-8').trim();
-      await fetch(`http://127.0.0.1:${port}/rpc/shutdown`, { method: 'POST' }).catch(() => {});
+      await fetch(`http://127.0.0.1:${port}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
       for (let i = 0; i < 50 && existsSync(join(repo, '.knowledge-graph', 'daemon.pid')); i++) await sleep(200);
     }
   }

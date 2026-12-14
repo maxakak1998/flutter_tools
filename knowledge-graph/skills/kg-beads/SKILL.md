@@ -38,7 +38,8 @@ The anchor (`current_issue`) is the thread stitching memory + chunks back to the
 
 | WHEN | DO |
 |---|---|
-| User reports a bug / asks to track work | `issue_create` — but only on user request/confirmation, never speculative "resolve later" |
+| A request for work (bug, feature, fix, ticket) | `issue_create` through the `kg-work` skill: every work request gets a bead and a packet |
+| The user asks to track something else | `issue_create` on request/confirmation, never speculative "resolve later" |
 | You start working an issue | `state_set_context {current_issue: <ref>}` — anchor so chunks auto-link |
 | You commit to a fix decision while working | `decision_record` (auto-links to the anchored issue) |
 | You make a git commit while working an issue | End the message with the trailer `Refs: <ref>` (several issues: `Refs: upcozm-a, upcozm-b`). A ref in the body text does not count. `kg prime` reminds you with `Commits on this branch end with: Refs: <ref>` |
@@ -48,7 +49,7 @@ The anchor (`current_issue`) is the thread stitching memory + chunks back to the
 | "What have we forgotten?" | `issue_stale` (open issues untouched > N days) |
 | A decision/insight wasn't linked to its issue | `issue_orphans` → `issue_link` |
 
-**Anti-graveyard:** the old beads tracker rotted into 200 unresolved issues because AI created them speculatively. Do NOT repeat that: create issues only when the user wants one tracked. Use `issue_stale` to catch backlog nobody returned to, and close aggressively.
+**Anti-graveyard:** the old beads tracker rotted into 200 unresolved issues because AI created them speculatively. Do NOT repeat that: outside a work request (`kg-work`), create issues only when the user wants one tracked. A step bead is never closed or edited by hand: closing an Epic is refused while its steps are open (tick the task, `kg pr todo sync`, or `kg pr abandon`). Use `issue_stale` to catch backlog nobody returned to, and close aggressively.
 
 ## Answering the classic questions
 - "What bugs are open?" → `issue_list`

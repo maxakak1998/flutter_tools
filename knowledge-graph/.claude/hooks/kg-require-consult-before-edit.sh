@@ -3,22 +3,21 @@
 # Blocks edits until KG is consulted for this edit cycle (via MCP tools or CLI).
 # Circuit breaker: allows edits if KG consultation was attempted but failed.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 
-# 1. Already consulted → ALLOW
-[ -f "$MARKER_DIR/kg-consulted-${SESSION_ID}" ] && exit 0
+# 1. Already consulted (by this actor) → ALLOW
+[ -f "$MARKER_DIR/kg-consulted-${KEY}" ] && exit 0
 
 # 2. Consultation failed (circuit breaker) → ALLOW with warning
-if [ -f "$MARKER_DIR/kg-consult-failed-${SESSION_ID}" ]; then
+if [ -f "$MARKER_DIR/kg-consult-failed-${KEY}" ]; then
   echo "[KG] Warning: KG consultation failed earlier. Proceeding without KG context." >&2
   exit 0
 fi
 
 # 3. No knowledge-graph project for this session → ALLOW (KG not configured; kg-lib.sh rule)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
 [ -z "$(kg_find_dir 2>/dev/null)" ] && exit 0
 
 # kg is not installed on this machine (same PATH as kg-run.sh) → ALLOW with one line: a committed gate never blocks a

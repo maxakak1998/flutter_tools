@@ -2,7 +2,7 @@
 /**
  * protocol-test: workflow-tools W0 (wt 3A.2, 3A.3, 9; rulings WT-3, WT-8, WT-9) and the content entries of
  * artifacts.json (team-readiness 7.1, TR4 plan part c).
- * R: the rule file and artifacts.json. S: the 8 KG skills. L: the reader and the previous hashes. P: kg prime (dist).
+ * R: the rule file and artifacts.json. S: the 9 KG skills. L: the reader and the previous hashes. P: kg prime (dist).
  * Run: npx tsx scripts/protocol-test.ts [R|S|L|P]. P needs `npm run build`; HOME and KG_SESSIONS_DIR are temp folders.
  */
 import { spawnSync } from 'child_process';
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RULE = join(ROOT, 'rules', 'knowledge-graph.md');
-const SKILLS = ['knowledge-graph-guide', 'kg-storing', 'kg-exploring', 'kg-lifecycle', 'kg-life-knowledge', 'kg-session-state', 'kg-beads', 'kg-troubleshooting'];
+const SKILLS = ['knowledge-graph-guide', 'kg-storing', 'kg-exploring', 'kg-lifecycle', 'kg-life-knowledge', 'kg-session-state', 'kg-beads', 'kg-troubleshooting', 'kg-work'];
 let passed = 0; let failed = 0;
 function assert(c: boolean, name: string, detail?: string): void {
   if (c) { console.error(`  ok   ${name}`); passed++; } else { console.error(`  FAIL ${name}${detail ? ` -- ${detail}` : ''}`); failed++; }
@@ -102,16 +102,16 @@ function partR(): void {
     const k = skill(s);
     assert(k !== null && k.fmName === s, `R: skill ${s} named by the rule exists with frontmatter name ${s}`);
   }
-  for (const s of [...SKILLS, 'kg-pr-flow']) assert(named.has(s), `R: the rule names ${s}`);
+  for (const s of SKILLS) assert(named.has(s), `R: the rule names ${s}`);
 
   const list = JSON.parse(readFileSync(join(ROOT, 'artifacts.json'), 'utf-8')).artifacts as { kind: string; source: string; target: string; previous?: string[] }[];
   const rules = list.filter((e) => e.kind === 'rule');
   const skills = list.filter((e) => e.kind === 'skill');
   const hooks = list.filter((e) => e.kind === 'hooks');
   assert(rules.length === 1 && rules[0].source === 'rules/knowledge-graph.md' && rules[0].target === '.claude/rules/knowledge-graph.md', 'R: artifacts.json has the one rule entry');
-  assert(skills.length === 8 && SKILLS.every((s) => skills.some((e) => e.source === `skills/${s}/SKILL.md` && e.target === `.claude/skills/${s}/SKILL.md`)), 'R: artifacts.json has the 8 skills, flat (wt 3A.3)');
+  assert(skills.length === 9 && SKILLS.every((s) => skills.some((e) => e.source === `skills/${s}/SKILL.md` && e.target === `.claude/skills/${s}/SKILL.md`)), 'R: artifacts.json has the 9 skills, flat (wt 3A.3)');
   assert(hooks.length === 1 && hooks[0].source === 'scripts/setup-hooks.sh' && hooks[0].target === '.claude/hooks/', 'R: artifacts.json has the hooks entry');
-  assert(!list.some((e) => e.source.includes('kg-pr-flow')), 'R: kg-pr-flow is not an artifacts.json entry (decision 8)');
+  assert(!list.some((e) => e.source.includes('kg-pr-flow')), 'R: the retired kg-pr-flow is not an artifacts.json entry (replaced by kg-work in U6)');
   assert(list.every((e) => existsSync(join(ROOT, e.source))), 'R: every source exists');
   lintAll();
 }
@@ -124,7 +124,7 @@ function lintAll(): void {
   assert(cmds.has('prime') && cmds.has('pr') && cmds.has('links') && cmds.size >= 20, 'X: the CLI command list is read from src/cli.ts', [...cmds].join(' '));
   const sample = lintProtocolText('Run `kg foo` then `knowledge_frob {x}`, and `kg query` with `knowledge_list`.', tools, params, cmds);
   assert(sample.length === 2 && sample.some((b) => b.startsWith('kg foo')) && sample.some((b) => b.startsWith('knowledge_frob')), 'X: the lint flags `kg foo` and `knowledge_frob`, not a real command or tool', sample.join(' | '));
-  const files = [['rules/knowledge-graph.md', RULE], ...[...SKILLS, 'kg-pr-flow'].map((n) => [`skills/${n}/SKILL.md`, join(ROOT, 'skills', n, 'SKILL.md')])];
+  const files = [['rules/knowledge-graph.md', RULE], ...SKILLS.map((n) => [`skills/${n}/SKILL.md`, join(ROOT, 'skills', n, 'SKILL.md')])];
   for (const [name, path] of files) {
     if (!existsSync(path)) continue;
     const bad = lintProtocolText(readFileSync(path, 'utf-8'), tools, params, cmds);
@@ -133,7 +133,7 @@ function lintAll(): void {
 }
 
 function partS(): void {
-  console.error('\n[Part S] the 8 KG skills');
+  console.error('\n[Part S] the 9 KG skills');
   const reg = registered();
   for (const s of SKILLS) {
     const k = skill(s);
@@ -199,7 +199,8 @@ async function partL(): Promise<void> {
   catch (e) { assert(false, 'L: readArtifactList accepts the shipped artifacts.json', (e as Error).message); }
   for (const e of list.filter((x) => x.kind === 'skill')) {
     const current = sha12(readFileSync(join(ROOT, e.source), 'utf-8'));
-    assert(Array.isArray(e.previous) && e.previous.length > 0, `L: ${e.source} lists its earlier versions (decision 7)`);
+    const isNew = e.source === 'skills/kg-work/SKILL.md'; // new in U6: nothing earlier shipped, so `previous` may be absent until its first change (U7 adds one)
+    assert(isNew || (Array.isArray(e.previous) && e.previous.length > 0), `L: ${e.source} lists its earlier versions (decision 7)`);
     assert(!(e.previous ?? []).includes(current), `L: ${e.source}: previous does not hold the current version`);
   }
   assert(/^[0-9a-f]{16}$/.test(A.artifactsHash(ROOT)), 'L: artifactsHash computes over the shipped set');

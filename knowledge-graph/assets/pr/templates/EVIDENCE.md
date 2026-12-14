@@ -9,6 +9,11 @@ Briefly describe what was implemented.
 | ------------------------- | ---------------------------------- | ------------------------ |
 | `<OUTPUT.md requirement>` | `<code / test / API / screenshot>` | PASS / FAIL / NOT_PROVEN |
 | `<OUTPUT.md requirement>` | `<code / test / API / screenshot>` | PASS / FAIL / NOT_PROVEN |
+## 2b. Evidence Files
+Files that prove a row (a recording or screenshots for a UI, a request/response transcript or logs for an API, a test report, a query result). Attach each with `kg pr evidence attach`; `kg pr evidence sync` fills this table.
+| Proof row | Evidence file | Kind | SHA-256 | Replay steps |
+| --- | --- | --- | --- | --- |
+| `<EV id>` | `<file under evidence/>` | `<image / video / log / har / json / csv / report>` | `<sha256>` | `<replay steps>` |
 ## 3. Test Result
 ```text
 <Test command>

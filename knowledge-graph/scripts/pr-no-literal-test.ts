@@ -28,7 +28,7 @@ function collectTokens(s: TemplateSet): string[] {
       heading(sec.heading);
       if (sec.none_text) t.add(sec.none_text);
       for (const p of sec.parts ?? []) if (p.line_prefix) t.add(p.line_prefix);
-      if (sec.table) { for (const c of sec.table.columns) t.add(c.header); for (const w of Object.values(sec.table.status_words)) t.add(w); }
+      if (sec.table) { for (const c of sec.table.columns) t.add(c.header); for (const w of Object.values(sec.table.status_words ?? {})) t.add(w); }
     }
     const o = r.output;
     if (o) {
@@ -40,7 +40,7 @@ function collectTokens(s: TemplateSet): string[] {
       for (const nt of [o.issues?.none_text, o.missing_evidence?.none_text]) if (nt) t.add(nt);
     }
   }
-  for (const f of [...s.set.files, ...Object.values(s.set.step_prompts), s.set.validation_file, s.set.bead]) t.add(f);
+  for (const f of [...s.set.files, ...Object.values(s.set.step_prompts), s.set.validation_file, s.set.bead, ...(s.set.pr_body ? [s.set.pr_body] : [])]) t.add(f);
   return [...t].filter(x => x.trim().length > 0);
 }
 
@@ -86,10 +86,10 @@ const violations: string[] = [];
 for (const f of walk(join(REPO, 'src', 'pr'))) {
   for (const [line, text] of literals(f)) { const tok = find(text); if (tok) violations.push(`${relative(REPO, f)}:${line}: "${tok}" in ${JSON.stringify(text.slice(0, 60))}`); }
 }
-const skill = join(REPO, 'skills', 'kg-pr-flow', 'SKILL.md');
-assert(existsSync(skill), 'the generator skill ships (sub-project 5), so it is always scanned');
+const skill = join(REPO, 'skills', 'kg-work', 'SKILL.md');
+assert(existsSync(skill), 'the kg-work skill ships (U6), so it is always scanned');
 if (existsSync(skill)) {
-  readFileSync(skill, 'utf-8').split('\n').forEach((l, i) => { const tok = find(l); if (tok) violations.push(`skills/kg-pr-flow/SKILL.md:${i + 1}: "${tok}"`); });
+  readFileSync(skill, 'utf-8').split('\n').forEach((l, i) => { const tok = find(l); if (tok) violations.push(`skills/kg-work/SKILL.md:${i + 1}: "${tok}"`); });
 }
 assert(violations.length === 0, 'no template literal in src/pr (and the skill)', `\n    ${violations.join('\n    ')}`);
 

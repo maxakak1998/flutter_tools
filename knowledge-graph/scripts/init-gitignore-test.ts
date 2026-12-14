@@ -58,6 +58,7 @@ try {
   assert(ignored('.knowledge-graph/state/goals/x.json'), 'B: git ignores state/');
   assert(!ignored('.knowledge-graph/config.json'), 'B: config.json stays tracked');
   assert(!ignored('.knowledge-graph/sync/chunks/x.json'), 'B: sync/chunks stays tracked');
+  assert(!ignored('.knowledge-graph/packets/x/packet.json'), 'B: packets/ (the tracked packet mirror, U5b) stays tracked');
 
   // C. `.git` is a FILE in a parent (submodule or linked worktree).
   const sub = join(root, 'submodule');

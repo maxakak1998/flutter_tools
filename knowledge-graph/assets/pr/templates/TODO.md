@@ -24,3 +24,5 @@ Goal: Deliver the finished file and confirm the existing single-invoice download
 - [ ] [T-4.2] Handle `failed` jobs with a status message instead of a broken download link. (E-3)
 - [ ] [T-4.3] Run the existing single-invoice download flow end-to-end to confirm no regression. (EV-4)
 **Definition of Done:** A completed job's file downloads successfully; a failed job surfaces its failure reason; single-invoice download is unaffected.
+## Problems
+None.

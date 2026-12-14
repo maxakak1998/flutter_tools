@@ -5,7 +5,8 @@ import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { gitc } from './fixtures/pr-git.js';
 import { makePrProject, writeBead, makeGoodPacket, TSX, CLI } from './fixtures/pr-fixture.js';
-import { findPacket, listPackets, PacketLookupError, packetsDir } from '../src/pr/packet-store.js';
+import { shippedTemplatesDir } from '../src/pr/templates.js';
+import { findPacket, listPackets, PacketLookupError, packetsDir, openPacket } from '../src/pr/packet-store.js';
 
 let passed = 0;
 let failed = 0;
@@ -14,13 +15,25 @@ function assert(condition: boolean, name: string, detail?: string): void {
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
 
-const fx = makePrProject({ shared: { hotfix: { branch_patterns: ['hotfix/*'], target_patterns: ['origin/env/*'] } } });
+const fx = makePrProject();
 try {
   writeBead(fx.kgDir, 'upcozm-aaa0001', 'Bulk export', '# Problem\nSlow.', 4);
   gitc(fx.root, 'checkout', '-q', '-b', 'feat/bulk');
 
   const nb = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-nope000']);
   assert(nb.status === 1 && nb.out.includes('B1 packet.json: bead upcozm-nope000 not found'), 'an unknown bead is refused with the B1 line', nb.out + nb.errOut);
+
+  // D2: a packet never lives on its own target branch (explicit --branch, and the checked-out target branch)
+  const onT = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--branch', 'main']);
+  assert(onT.status === 2 && (onT.errOut + onT.out).includes('kg pr new: main is the target branch | fix: git switch -c <type>/<slug> first, then kg pr new') && !(onT.errOut + onT.out).includes('kg pr new: kg pr new'), 'D2: kg pr new --branch <target> is refused (exit 2, one fix line)', onT.out + onT.errOut);
+  gitc(fx.root, 'checkout', '-q', 'main');
+  const onM = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001']);
+  assert(onM.status === 2 && !existsSync(join(packetsDir(fx.kgDir), 'bulk')), 'D2: kg pr new on the checked-out target branch is refused and writes nothing', onM.out + onM.errOut);
+  const onG = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--branch', 'feat/own', '--target', 'feat/own']);
+  assert(onG.status === 2 && (onG.errOut + onG.out).includes('feat/own is the target branch'), 'D2: kg pr new --branch X --target X is refused (the given target)', onG.out + onG.errOut);
+  const onS = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--branch', 'main', '--target', 'develop']);
+  assert(onS.status === 2 && (onS.errOut + onS.out).includes('main is the target branch'), 'D2: --target develop does not make main a fine branch (the pr.target_branch setting counts too)', onS.out + onS.errOut);
+  gitc(fx.root, 'checkout', '-q', 'feat/bulk');
 
   const n1 = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--scope', 'AC-1,BR-1']);
   assert(n1.status === 0, 'kg pr new exits 0', n1.errOut);
@@ -34,6 +47,34 @@ try {
   assert(p.grounding.kg === 'used' && p.grounding.architect_docs.join() === 'docs/architect', 'grounding');
   assert(['OUTPUT.md', 'TODO.md', 'EVIDENCE.md'].every(f => existsSync(join(dir, f))) && !existsSync(join(dir, 'EPIC.md')), 'skeletons for every mode file except the bead');
   assert(readFileSync(join(dir, 'TODO.md'), 'utf-8').startsWith('# TODO: Bulk export'), 'skeleton title from the packet title');
+
+  // U4b: --short writes the short texts, title substituted; T-1.1 serves the edge case E-1, never EV-1 [M2]
+  const shortEpic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
+  writeBead(fx.kgDir, 'upcozm-short01', 'Bulk export', shortEpic.slice(shortEpic.indexOf('\n') + 1), 1);
+  const ns = fx.kg(['pr', 'new', 'quick', '--bead', 'upcozm-short01', '--branch', 'fix/quick', '--short']);
+  assert(ns.status === 0, 'kg pr new --short exits 0', ns.errOut);
+  const sdir = join(packetsDir(fx.kgDir), 'quick');
+  const sTodo = readFileSync(join(sdir, 'TODO.md'), 'utf-8');
+  assert(sTodo.startsWith('# TODO: Bulk export\n') && !sTodo.includes('{name}'), '--short: the title replaces {name}');
+  assert(/\[T-1\.1\][^\n]*\(E-1\)\s*$/m.test(sTodo) && !/\[T-1\.1\][^\n]*EV-1/.test(sTodo), '--short: T-1.1 serves E-1 and never EV-1');
+  assert(/\[T-1\.3\][^\n]*\(EV-1\)/.test(sTodo), '--short: T-1.3 proves EV-1');
+  assert(readFileSync(join(sdir, 'OUTPUT.md'), 'utf-8').includes('[EV-1]') && !existsSync(join(sdir, 'EPIC.md')), '--short: OUTPUT is the short text, no EPIC file');
+  const shortLint = fx.kg(['pr', 'lint', '--packet', 'quick']);
+  const shortRules = [...new Set([...shortLint.out.matchAll(/^([A-Z]\d+) /gm)].map(m => m[1]))];
+  // structure and id rules stay silent; P3 forces the agent to fill the placeholders (C/E/X are the unfinished work)
+  assert(shortLint.status === 1 && shortRules.includes('P3') && !shortRules.some(r => /^(K2|P1|P2|I\d)$/.test(r)), 'a short packet: P3 on the placeholders, no structure or id violation', shortRules.join() + '\n' + shortLint.out);
+  const tick11 = fx.kg(['pr', 'tick', 'T-1.1', '--packet', 'quick']);
+  assert(tick11.status === 0, 'W4 lets T-1.1 be ticked with no passing proof (it serves E-1, not EV-1)', tick11.out + tick11.errOut);
+  const tick13 = fx.kg(['pr', 'tick', 'T-1.3', '--packet', 'quick']);
+  assert(tick13.status !== 0 && /W4/.test(tick13.out + tick13.errOut), 'W4 refuses T-1.3 (serves EV-1) with no passing proof', tick13.out + tick13.errOut);
+  const shw = fx.kg(['pr', 'templates', 'show', '--short']);
+  assert(shw.status === 0 && shw.out.startsWith('# Problem') && !shw.out.includes('{name}') && shw.out.includes('# Acceptance criteria'), 'templates show --short prints the short EPIC text without the title line', shw.out + shw.errOut);
+  // a title with replace patterns (`$&`, `$'`) lands verbatim
+  writeBead(fx.kgDir, 'upcozm-dollar01', "Fix $& and $' and $1", shortEpic.slice(shortEpic.indexOf('\n') + 1), 1);
+  const nd = fx.kg(['pr', 'new', 'dollar', '--bead', 'upcozm-dollar01', '--branch', 'fix/dollar', '--short']);
+  assert(nd.status === 0 && readFileSync(join(packetsDir(fx.kgDir), 'dollar', 'TODO.md'), 'utf-8').startsWith("# TODO: Fix $& and $' and $1\n"), '--short: a title with $& and $\' is written verbatim', nd.errOut);
+  const nd2 = fx.kg(['pr', 'new', 'dollar2', '--bead', 'upcozm-dollar01', '--branch', 'fix/dollar2']);
+  assert(nd2.status === 0 && readFileSync(join(packetsDir(fx.kgDir), 'dollar2', 'TODO.md'), 'utf-8').startsWith("# TODO: Fix $& and $' and $1\n"), 'skeleton: the same title is written verbatim', nd2.errOut);
 
   assert(fx.kg(['pr', 'new', 'bulk2', '--bead', 'upcozm-aaa0001']).status === 2, 'a second packet for the same branch is refused (exit 2)');
   assert(fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--branch', 'other']).status === 2, 'an existing packet id is refused');
@@ -58,18 +99,21 @@ try {
   assert(kind === 'unreadable', 'an unreadable packet.json stops lookup by branch');
   assert(listPackets(fx.kgDir).some(e => e.id === 'twin' && e.error !== null), 'listPackets reports the parse error');
 
-  // hotfix mode
-  gitc(fx.root, 'branch', 'env/prod', 'main'); gitc(fx.root, 'push', '-q', 'origin', 'env/prod');
-  gitc(fx.root, 'checkout', '-q', '-b', 'hotfix/login', 'env/prod');
+  // hotfix mode is gone (decision 311b346c): the flag is a usage error, an old hotfix packet opens as full
+  gitc(fx.root, 'checkout', '-q', '-b', 'hotfix/login', 'main');
   writeBead(fx.kgDir, 'upcozm-hot0001', 'Login crash', 'Crashes on an expired token.');
-  const h = fx.kg(['pr', 'new', 'login', '--bead', 'upcozm-hot0001', '--hotfix', '--target', 'env/prod']);
-  const hp = JSON.parse(readFileSync(join(packetsDir(fx.kgDir), 'login', 'packet.json'), 'utf-8'));
-  assert(h.status === 0 && hp.mode === 'hotfix' && hp.template.files.join() === 'EVIDENCE', 'hotfix branch + matching target: hotfix mode, evidence only', h.errOut);
-  assert(existsSync(join(packetsDir(fx.kgDir), 'login', 'EVIDENCE.md')) && !existsSync(join(packetsDir(fx.kgDir), 'login', 'OUTPUT.md')), 'a hotfix packet has the evidence file only');
-  gitc(fx.root, 'checkout', '-q', '-b', 'hotfix/x', 'main');
-  const hx = fx.kg(['pr', 'new', 'hx', '--bead', 'upcozm-hot0001', '--hotfix']);
-  const hxp = JSON.parse(readFileSync(join(packetsDir(fx.kgDir), 'hx', 'packet.json'), 'utf-8'));
-  assert(hx.status === 0 && hxp.mode === 'full' && hx.out.includes('origin/main matches no hotfix.target_patterns'), 'hotfix/x against main: a full packet, and the command says why', hx.out);
+  const h = fx.kg(['pr', 'new', 'login', '--bead', 'upcozm-hot0001', '--hotfix']);
+  assert(h.status === 2 && !existsSync(join(packetsDir(fx.kgDir), 'login')), 'kg pr new --hotfix: a usage error, no packet', h.out + h.errOut);
+  const nf = fx.kg(['pr', 'new', 'login', '--bead', 'upcozm-hot0001']);
+  const np = JSON.parse(readFileSync(join(packetsDir(fx.kgDir), 'login', 'packet.json'), 'utf-8'));
+  assert(nf.status === 0 && np.mode === 'full' && np.template.files.join() === 'EPIC,OUTPUT,TODO,EVIDENCE', 'a hotfix/* branch gets a full packet', nf.errOut);
+  assert(['OUTPUT', 'TODO', 'EVIDENCE'].every(n => existsSync(join(packetsDir(fx.kgDir), 'login', `${n}.md`))), 'with every file');
+  np.mode = 'hotfix'; np.claims = [{ id: 'H-1', text: 'Login no longer crashes' }];
+  writeFileSync(join(packetsDir(fx.kgDir), 'login', 'packet.json'), JSON.stringify(np, null, 2));
+  const old = await openPacket({ root: fx.root, packetId: 'login', userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+  assert(old.packet.mode === 'full' && old.modeFiles.join() === 'EPIC,OUTPUT,TODO,EVIDENCE' && old.notes.includes('info: packet login was a hotfix packet; it now needs every file (decision 311b346c)'), 'an old hotfix packet opens as full, with the info line', old.notes.join('; '));
+  const rb = fx.kg(['pr', 'rebind', '--branch', 'x', '--full']);
+  assert(rb.status === 2, 'rebind --full is gone: usage error', rb.out + rb.errOut);
   // --- C2: kg pr diff-hash, kg pr modules
   rmSync(join(packetsDir(fx.kgDir), 'twin'), { recursive: true, force: true }); // the broken twin above would stop every lookup
   gitc(fx.root, 'checkout', '-q', 'feat/bulk');

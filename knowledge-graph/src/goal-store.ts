@@ -28,6 +28,7 @@ import {
   closeSync,
   fstatSync,
 } from 'fs';
+import { epicOfStep } from './tools/step-ref.js';
 
 // No hard length cap on goal fields (by user decision). The block is injected
 // at session start, before edits and periodically by `kg context` (see the
@@ -39,11 +40,9 @@ export type GoalOriginKind = 'agent' | 'manual' | 'epic';
 
 export interface GoalOrigin {
   kind: GoalOriginKind;
-  /** `epic` only (written by W3 from a valid approval). */
+  /** `epic` only (written by W3: kg pr new). Old files may carry approved_by/approved_at; they are ignored. */
   bead_version?: number;
   content_sha256?: string;
-  approved_by?: string;
-  approved_at?: string;
   packet?: string;
 }
 
@@ -183,8 +182,8 @@ export function archiveGoal(kgDir: string, sessionId: string, reason: string): A
 }
 
 /** The two fixed replacement reasons; a goal_clear reason that merely starts with `replaced` is a real ending. */
-export const EPIC_REPLACED_REASON = 'replaced by the approved Epic';
-const isReplacement = (r: unknown): boolean => r === 'replaced' || r === EPIC_REPLACED_REASON;
+export const EPIC_REPLACED_REASON = 'replaced by the Epic';
+const isReplacement = (r: unknown): boolean => r === 'replaced' || r === EPIC_REPLACED_REASON || r === 'replaced by the approved Epic';
 
 /**
  * The newest ending of a session's goal not yet reported (a replacement, reason `replaced` or the Epic one, never counts), so
@@ -257,8 +256,8 @@ export function goalSourceLine(rec: GoalRecord, now?: number): string {
   if (o.kind === 'manual') {
     src = 'typed at a terminal (kg goal set)';
   } else if (o.kind === 'epic') {
-    src = `Epic ${rec.issue_ref ?? '?'} v${o.bead_version ?? '?'}, approved by ${o.approved_by ?? '?'} ` +
-      `${(o.approved_at ?? '').slice(0, 10)} (content ${(o.content_sha256 ?? '').slice(0, 8)})`;
+    src = `Epic ${rec.issue_ref ?? '?'} v${o.bead_version ?? '?'} (content ${(o.content_sha256 ?? '').slice(0, 8)})` +
+      (o.packet ? `, packet ${o.packet}` : '');
   } else {
     src = 'set by agent, unverified (goal_set)';
   }
@@ -289,9 +288,8 @@ export function goalSetCallLine(ref: string, title?: string): string {
  */
 export function goalMismatchLine(goalRef: string, anchorRef: string, where: 'anchor' | 'prime' = 'anchor'): string {
   if (where === 'prime') {
-    return `The goal belongs to bead ${goalRef}, but this session is anchored on ${anchorRef} ` +
-      `(a subagent or teammate may have moved the shared anchor): state_set_context {current_issue: "${goalRef}"} ` +
-      `to restore it, goal_clear, or goal_set for ${anchorRef}.`;
+    return `The goal belongs to bead ${goalRef}, but this session is anchored on ${anchorRef}: ` +
+      `state_set_context {current_issue: "${goalRef}"} to restore it, goal_clear, or goal_set for ${anchorRef}.`;
   }
   return `The goal belongs to bead ${goalRef}, you anchored ${anchorRef}: goal_clear, or goal_set for ${anchorRef}.`;
 }
@@ -301,11 +299,16 @@ export function originForCliSet(stdinIsTTY: boolean | undefined): GoalOrigin {
   return { kind: stdinIsTTY === true ? 'manual' : 'agent' };
 }
 
-/** W3 (design 5.2): what an approved Epic does to the root's current goal. */
+/** A step bead belongs to its Epic: goals and anchors compare the Epic, so anchoring a step is not a mismatch. */
+export function beadFamily(ref: string): string {
+  return epicOfStep(ref) ?? ref;
+}
+
+/** W3 (design 5.2): what the Epic does to the root's current goal. */
 export type EpicGoalDecision = { action: 'write' } | { action: 'same' } | { action: 'keep'; line: string };
 
 /**
- * No goal, or a goal for the same bead -> write (the approved Epic replaces an agent or manual goal,
+ * No goal, or a goal for the same bead -> write (the Epic replaces an agent or manual goal,
  * and an older epic goal of other content or another packet). The same Epic again (same hash, and no
  * other packet named) -> same. A goal for another bead, or one tied to no bead, is kept (5.4).
  */
@@ -314,7 +317,7 @@ export function decideEpicGoal(
   epic: { issue_ref: string; content_sha256: string; packet?: string },
 ): EpicGoalDecision {
   if (!current) return { action: 'write' };
-  if (current.issue_ref !== epic.issue_ref) return { action: 'keep', line: epicGoalKeptLine(current, epic.issue_ref) };
+  if (beadFamily(current.issue_ref ?? '') !== beadFamily(epic.issue_ref)) return { action: 'keep', line: epicGoalKeptLine(current, epic.issue_ref) };
   const o = current.origin;
   if (o?.kind === 'epic' && o.content_sha256 === epic.content_sha256 && (epic.packet === undefined || epic.packet === o.packet)) {
     return { action: 'same' };
@@ -325,8 +328,8 @@ export function decideEpicGoal(
 /** The line printed when the root's goal is kept (mech 2: names the ready calls). */
 export function epicGoalKeptLine(current: GoalRecord, ref: string): string {
   const owner = current.issue_ref ? `belongs to bead ${current.issue_ref}` : 'is not tied to a bead';
-  return `Goal kept: the session goal ${owner}. To make the approved Epic ${ref} the goal: ` +
-    `goal_clear {reason: "switching to ${ref}"}, then kg pr new or kg pr approve ${ref} again.`;
+  return `Goal kept: the session goal ${owner}. To make the Epic ${ref} the goal: ` +
+    `goal_clear {reason: "switching to ${ref}"}, then kg pr new again.`;
 }
 
 // ============================================================

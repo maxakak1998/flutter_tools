@@ -1,4 +1,4 @@
-import { randomBytes, createHash } from 'crypto';
+import { randomBytes } from 'crypto';
 import { IStorage } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
@@ -369,6 +369,14 @@ export async function handleIssueUpdate(
   const nextPriority = args.priority ?? (issue.issue_priority as IssuePriority);
   const nextBlockedBy = args.blocked_by !== undefined ? args.blocked_by.filter(Boolean) : issue.blocked_by;
 
+  // An Epic cannot close (issue_close or issue_update) while a step bead (`<ref>/<packet>/<T-id>`) is open.
+  if (nextStatus === 'closed' && issue.issue_status !== 'closed' && !isStepBead(issue)) {
+    const open = (await listAllIssues(storage)).filter(s => s.issue_ref.startsWith(`${args.issue_ref}/`) && s.issue_status !== 'closed').map(s => s.issue_ref).sort();
+    if (open.length) {
+      throw new Error(`Cannot close ${args.issue_ref}: ${open.length} step bead(s) still open (${open.join(', ')}) | fix: sync them (kg pr todo sync), tick them (kg pr tick T-x) or drop the packet (kg pr abandon); with no packet folder on this machine: kg pr abandon --epic ${args.issue_ref} --reason TEXT`);
+    }
+  }
+
   // Text edit: content is `title` + blank line + `description` (same shape as issue_create).
   // Replaced in place, never archived: the sync file's git history is the history.
   const textUpdates: Partial<StoredChunk> = {};
@@ -415,26 +423,13 @@ export async function handleIssueUpdate(
 export async function handleIssueClose(
   storage: IStorage,
   args: { issue_ref: string; expected_version?: number },
-): Promise<{ issue_ref: string; status: string; version: number; already_closed: boolean; closed_steps: string[]; closed_step_ids: string[] }> {
+): Promise<{ issue_ref: string; status: string; version: number; already_closed: boolean }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
   assertStepWritable(issue);
 
-  // Decision 6c0e065f: closing an Epic closes its leftover step beads (`<ref>/<packet>/<T-id>`).
-  const sweep = async (): Promise<{ refs: string[]; ids: string[] }> => {
-    const out = { refs: [] as string[], ids: [] as string[] };
-    if (isStepBead(issue)) return out;
-    for (const s of await listAllIssues(storage)) {
-      if (!s.issue_ref.startsWith(`${args.issue_ref}/`) || s.issue_status === 'closed') continue;
-      await storage.updateChunk(s.id, { issue_status: 'closed', version: s.version + 1 });
-      out.refs.push(s.issue_ref);
-      out.ids.push(s.id);
-    }
-    return out;
-  };
   if (issue.issue_status === 'closed') {
-    const s = await sweep();
-    return { issue_ref: args.issue_ref, status: 'closed', version: issue.version, already_closed: true, closed_steps: s.refs, closed_step_ids: s.ids };
+    return { issue_ref: args.issue_ref, status: 'closed', version: issue.version, already_closed: true };
   }
 
   const updated = await handleIssueUpdate(storage, {
@@ -442,9 +437,8 @@ export async function handleIssueClose(
     status: 'closed',
     expected_version: args.expected_version,
   });
-  const s = await sweep();
-  log('Closed issue:', args.issue_ref, s.refs.length ? `and ${s.refs.length} step(s)` : '');
-  return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false, closed_steps: s.refs, closed_step_ids: s.ids };
+  log('Closed issue:', args.issue_ref);
+  return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false };
 }
 
 // ============================================================
@@ -730,54 +724,6 @@ export async function handleIssueOrphans(
 // ============================================================
 
 /** Find an issue chunk by its sync-stable ref. */
-// ============================================================
-// The approved mark of a bead (PR spec 8.4)
-// ============================================================
-
-export interface IssueApproval { by: string; at: string; content_sha256: string }
-
-/** The stored JSON, or null when empty or unreadable (an unreadable mark approves nothing). */
-export function parseApproval(raw: string | undefined): IssueApproval | null {
-  if (!raw) return null;
-  try {
-    const a = JSON.parse(raw) as Partial<IssueApproval>;
-    return typeof a.by === 'string' && typeof a.at === 'string' && typeof a.content_sha256 === 'string'
-      ? { by: a.by, at: a.at, content_sha256: a.content_sha256 } : null;
-  } catch { return null; }
-}
-
-/** Valid only while the approved hash equals the hash of the current content: any edit voids it. */
-export function approvalView(c: StoredChunk): (IssueApproval & { valid: boolean }) | null {
-  const a = parseApproval(c.issue_approval);
-  if (!a) return null;
-  return { ...a, valid: a.content_sha256 === createHash('sha256').update(c.content).digest('hex') };
-}
-
-/**
- * Daemon method only (never an MCP tool, spec 8.2): reached through `kg pr approve`, which
- * refuses a non-terminal stdin and runs the role check first. Does not raise the version.
- */
-export async function handleIssueApprove(
-  storage: IStorage,
-  args: { issue_ref: string; by: string; expected_version?: number; expected_content_sha256?: string },
-): Promise<{ issue_ref: string; id: string; approval: IssueApproval }> {
-  const issue = await findByRef(storage, args.issue_ref);
-  if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
-  if (args.expected_version !== undefined && args.expected_version !== issue.version) {
-    throw new Error(`Version conflict for ${args.issue_ref}: expected ${args.expected_version}, current ${issue.version}. Re-read and retry.`);
-  }
-  const currentSha = createHash('sha256').update(issue.content).digest('hex');
-  if (args.expected_content_sha256 !== undefined && args.expected_content_sha256 !== currentSha) {
-    throw new Error(`Content changed for ${args.issue_ref}: the approver confirmed ${args.expected_content_sha256.slice(0, 12)}, current ${currentSha.slice(0, 12)}. Re-read and retry.`);
-  }
-  const by = (args.by ?? '').trim();
-  if (!by) throw new Error('issue_approve requires by (the name of the person approving)');
-  const approval: IssueApproval = { by, at: new Date().toISOString(), content_sha256: currentSha };
-  await storage.updateChunk(issue.id, { issue_approval: JSON.stringify(approval) });
-  log('Approved issue:', args.issue_ref, `by ${by}`);
-  return { issue_ref: args.issue_ref, id: issue.id, approval };
-}
-
 export async function findByRef(storage: IStorage, ref: string): Promise<StoredChunk | null> {
   const issues = await listAllIssues(storage);
   return issues.find(i => i.issue_ref === ref) ?? null;
@@ -792,7 +738,6 @@ function toIssueSummary(c: StoredChunk) {
     blocked_by: c.blocked_by,
     version: c.version,
     updated_at: c.updated_at,
-    approval: approvalView(c),
   };
 }
 

@@ -2,11 +2,12 @@
 # PreToolUse hook for knowledge_store
 # Blocks store if knowledge_list was not called first in this session.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-MARKER="$MARKER_DIR/kg-domains-checked-${SESSION_ID}"
+MARKER="$MARKER_DIR/kg-domains-checked-${KEY}"
 
 if [ -f "$MARKER" ]; then
   exit 0

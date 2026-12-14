@@ -194,7 +194,7 @@ async function partD(): Promise<void> {
     const d2 = await call('A1', 'decision_record', { ...decP, content: 'Governing test decision two about odds drift.', summary: 'gov decision two' });
     assert(orphan(s2).length === 0 && orphan(l2).length === 0 && orphan(d2).length === 0, 'anchored: no orphan warning', JSON.stringify([s2.warnings, l2.warnings, d2.warnings]));
   } finally {
-    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1500) }); } catch { /* gone */ } }
+    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* gone */ } }
     await fake.close();
     rmSync(projectDir, { recursive: true, force: true });
   }

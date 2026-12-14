@@ -6,7 +6,7 @@
  * Marker files go to a temp TMPDIR, never the real one. The doctor part (plan task A6) needs `npm run build`.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { dirname, join, resolve } from 'path';
 import { tmpdir } from 'os';
@@ -145,6 +145,95 @@ function partBreaker(proj: string, tmp: string): void {
   assert(existsSync(breaker), 'MCP knowledge_query failure still opens the breaker (unchanged)');
 }
 
+// ---------------------------------------------------------------- markers keyed by actor (C1, S4)
+function partActor(proj: string, tmp: string): void {
+  console.error('\n[actor] markers are keyed by session_id plus agent_id: a subagent and its lead never share one');
+  const dir = markerDir(tmp);
+  mkdirSync(dir, { recursive: true });
+  const m = (name: string, key: string) => join(dir, `kg-${name}-${key}`);
+  const file = join(proj, 'src', 'a.ts');
+  const edit = (pre: boolean, sid: string, aid?: string) =>
+    runHook(proj, pre ? 'kg-require-consult-before-edit.sh' : 'kg-clear-consulted-after-edit.sh',
+      { session_id: sid, ...(aid ? { agent_id: aid } : {}), hook_event_name: pre ? 'PreToolUse' : 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: file } }, tmp);
+  const consult = (sid: string, aid?: string) =>
+    runHook(proj, 'kg-mark-consulted.sh', { session_id: sid, ...(aid ? { agent_id: aid } : {}), hook_event_name: 'PostToolUse', tool_name: 'mcp__knowledge-graph__knowledge_query' }, tmp);
+
+  // a) kg_marker_key
+  const key = (payload: unknown) => {
+    const r = spawnSync('bash', ['-c', '. "$1"; kg_marker_key "$2"', '_', join(proj, '.claude', 'hooks', 'kg-lib.sh'), JSON.stringify(payload)], { encoding: 'utf-8' });
+    return { code: r.status ?? -1, out: r.stdout ?? '' };
+  };
+  let k = key({});
+  assert(k.code === 1 && k.out === '', 'a) kg_marker_key {} -> nothing, status 1', JSON.stringify(k));
+  k = key({ session_id: 'S' });
+  assert(k.code === 0 && k.out === 'S\n', 'a) kg_marker_key {session_id} -> S', JSON.stringify(k));
+  k = key({ session_id: 'S', agent_id: 'A' });
+  assert(k.code === 0 && k.out === 'S-A\n', 'a) kg_marker_key {session_id, agent_id} -> S-A', JSON.stringify(k));
+  k = key({ session_id: 'S', agent_id: null });
+  assert(k.out === 'S\n', 'a) a null agent_id (the lead) -> S', JSON.stringify(k));
+
+  // b) replay of 01-consult-marker-replay: the lead consulted, a subagent that never did is blocked
+  consult('S');
+  assert(existsSync(m('consulted', 'S')) && !existsSync(m('consulted', 'S-A')), 'b) the lead\'s query writes kg-consulted-S only');
+  assert(edit(true, 'S', 'A').code === 2, 'b) subagent A edit is BLOCKED although the lead consulted');
+  assert(edit(true, 'S').code === 0, 'b) the lead\'s own edit passes');
+  // c) A consults: A passes; the lead without its own consult stays blocked
+  consult('S', 'A');
+  assert(existsSync(m('consulted', 'S-A')), 'c) A\'s query writes kg-consulted-S-A');
+  assert(edit(true, 'S', 'A').code === 0, 'c) A\'s edit is allowed after A consulted');
+  rmSync(m('consulted', 'S'), { force: true });
+  assert(edit(true, 'S').code === 2, 'c) the lead without its own consult is blocked although A consulted');
+  // d) A's clear-after-edit removes only A's marker
+  consult('S');
+  edit(false, 'S', 'A');
+  assert(!existsSync(m('consulted', 'S-A')) && existsSync(m('consulted', 'S')), 'd) A\'s clear-after-edit removes kg-consulted-S-A and keeps kg-consulted-S');
+  // e) A's failed query opens the breaker for A only
+  rmSync(m('consulted', 'S'), { force: true });
+  runHook(proj, 'kg-tool-failure.sh', { session_id: 'S', agent_id: 'A', hook_event_name: 'PostToolUseFailure', tool_name: 'mcp__knowledge-graph__knowledge_query', error: 'boom' }, tmp);
+  assert(existsSync(m('consult-failed', 'S-A')) && !existsSync(m('consult-failed', 'S')), 'e) A\'s failed query writes kg-consult-failed-S-A only');
+  assert(edit(true, 'S', 'A').code === 0 && edit(true, 'S').code === 2, 'e) the breaker lets A through; the lead stays blocked');
+  rmSync(m('consult-failed', 'S-A'), { force: true });
+
+  // f) a tracked edit goes to code-edits-S-A; Stop counts none for the lead
+  rmSync(m('code-edits', 'S'), { force: true });
+  runHook(proj, 'kg-track-code-edits.sh', { session_id: 'S', agent_id: 'A', hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: join(proj, 'lib', 'features', 'x', 'a.dart') } }, tmp);
+  assert(existsSync(m('code-edits', 'S-A')) && !existsSync(m('code-edits', 'S')), 'f) A\'s tracked edit lands in kg-code-edits-S-A, not the lead\'s file');
+  const stop = runHook(proj, 'kg-learning-capture-check.sh', { session_id: 'S', hook_event_name: 'Stop', stop_hook_active: false }, tmp);
+  assert(stop.code === 0 && !/Edited [1-9]/.test(stop.err), 'f) Stop counts 0 edits for the lead', stop.err.slice(0, 200));
+
+  // g) SubagentStop(A) removes only the *-S-A markers
+  for (const name of ['consulted', 'consult-failed', 'domains-checked', 'plan-reviewed', 'tool-used', 'code-edits', 'state-used']) {
+    writeFileSync(m(name, 'S-A'), 'x\n');
+    writeFileSync(m(name, 'S'), 'x\n');
+  }
+  runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', agent_id: 'A', hook_event_name: 'SubagentStop' }, tmp);
+  const names = ['consulted', 'consult-failed', 'domains-checked', 'plan-reviewed', 'tool-used', 'code-edits', 'state-used'];
+  assert(names.every((n) => !existsSync(m(n, 'S-A'))) && names.every((n) => existsSync(m(n, 'S'))), 'g) SubagentStop(A) removes the 7 *-S-A markers and none of the lead\'s');
+  runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SubagentStop' }, tmp);
+  assert(names.every((n) => existsSync(m(n, 'S'))), 'g) a SubagentStop without agent_id removes nothing');
+
+  // h) SessionEnd(S) removes S and S-*, keeps another session T
+  for (const name of names) { writeFileSync(m(name, 'S-B'), 'x\n'); writeFileSync(m(name, 'T'), 'x\n'); writeFileSync(m(name, 'T-A'), 'x\n'); }
+  runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionEnd' }, tmp);
+  assert(names.every((n) => !existsSync(m(n, 'S')) && !existsSync(m(n, 'S-B'))), 'h) SessionEnd(S) removes kg-*-S and kg-*-S-*');
+  assert(names.every((n) => existsSync(m(n, 'T')) && existsSync(m(n, 'T-A'))), 'h) SessionEnd(S) keeps session T');
+
+  // i) SessionStart: resume and startup clear S; compact keeps it
+  writeFileSync(m('consulted', 'S'), 'x\n');
+  runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source: 'compact' }, tmp);
+  assert(existsSync(m('consulted', 'S')), 'i) SessionStart(compact) keeps the markers');
+  runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source: 'resume' }, tmp);
+  assert(!existsSync(m('consulted', 'S')), 'i) SessionStart(resume) clears S');
+  writeFileSync(m('consulted', 'S'), 'x\n');
+  runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source: 'startup' }, tmp);
+  assert(!existsSync(m('consulted', 'S')), 'i) SessionStart(startup) clears S');
+
+  // fail-open: no session_id -> every marker hook exits 0 and writes nothing
+  const before = existsSync(dir) ? readdirSync(dir).length : 0;
+  const r = runHook(proj, 'kg-mark-consulted.sh', { hook_event_name: 'PostToolUse' }, tmp);
+  assert(r.code === 0 && (existsSync(dir) ? readdirSync(dir).length : 0) === before, 'no session_id: the marker hook exits 0 and writes nothing');
+}
+
 // ---------------------------------------------------------------- registrations + removal
 const W1_REGS: Array<{ event: string; matcher: string; cmd: string }> = [
   { event: 'PostToolUseFailure', matcher: 'Bash', cmd: '.claude/hooks/kg-tool-failure.sh' },
@@ -155,6 +244,10 @@ const W1_REGS: Array<{ event: string; matcher: string; cmd: string }> = [
   { event: 'PostToolUse', matcher: 'Task', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
   { event: 'SubagentStop', matcher: '', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
   { event: 'PostToolUse', matcher: 'ExitPlanMode', cmd: '.claude/hooks/kg-nudge-plan-capture.sh' },
+  // F2 (C1): actor-keyed marker cleanup on three events
+  { event: 'SessionEnd', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
+  { event: 'SubagentStop', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
+  { event: 'SessionStart', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
 ];
 
 function countReg(settings: any, event: string, matcher: string, cmd: string): number {
@@ -220,6 +313,7 @@ function main(): void {
       partStop(proj, tmp);
       partConsult(proj, tmp);
       partBreaker(proj, tmp);
+      partActor(proj, tmp);
       partRegistrations(proj);
     } catch (e) {
       console.error(`  CRASH ${e instanceof Error ? e.stack : e}`);

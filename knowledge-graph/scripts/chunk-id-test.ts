@@ -143,7 +143,7 @@ async function partB(projectDir: string): Promise<void> {
     const miss = await rpc('knowledge_validate', { id: 'cccc3333', action: 'confirm', evidence: 'test' });
     assert(/not found/i.test(miss.error?.message ?? ''), 'unknown prefix over RPC → not found (unchanged behaviour)', JSON.stringify(miss).slice(0, 160));
   } finally {
-    await fetch(`${url}/rpc/shutdown`, { method: 'POST' }).catch(() => {});
+    await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
     const start = Date.now();
     while (Date.now() - start < 10_000) {
       try {

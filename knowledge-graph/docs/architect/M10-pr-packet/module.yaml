@@ -6,7 +6,7 @@ container: hook_cli
 technology: "Node.js, TypeScript"
 status: PROPOSED
 build: PARTIAL
-build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook, hand-over; workflow tools W3 (goal from the approved Epic) and W4's hand-over row; sub-project 4: step beads (CLI side), the claude runner and launcher, the local validator; sub-project 5: kg pr feedback, the grounding flag, the generator skill kg-pr-flow; sub-project 6: the hand-over's ci/ part, the tracked hand-over folder, the CI gate on a hand-over folder"
+build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook, hand-over; workflow tools W3 (goal from the approved Epic) and W4's hand-over row; sub-project 4: step beads (CLI side), the claude runner and launcher, the local validator; sub-project 5: kg pr feedback, the grounding flag, the generator skill kg-pr-flow (replaced by the kg-work skill in the work loop, U6); sub-project 6: the hand-over's ci/ part, the tracked hand-over folder, the CI gate on a hand-over folder"
 purpose: "Checks that a change's packet of files is complete and true before hand-over."
 responsibilities:
   does:

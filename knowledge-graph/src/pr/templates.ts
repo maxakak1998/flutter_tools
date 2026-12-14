@@ -11,7 +11,9 @@ import { canonicalJson, git, sha256Hex } from './diff-hash.js';
 export interface ListDecl { marker: 'bullet' | 'checkbox'; id_prefix: string; serves?: string[]; id_scope?: 'phase' }
 export interface PartDecl { role: string; line_prefix?: string; required?: boolean; list?: ListDecl }
 export interface ColumnDecl { role: string; header: string }
-export interface TableDecl { columns: ColumnDecl[]; status_words: Record<string, string>; rows_for?: string[]; claim_id_prefix?: string }
+export interface TableDecl { columns: ColumnDecl[]; status_words?: Record<string, string>; rows_for?: string[] }
+/** How `kg pr export` writes one evidence file into the PR/MR body (PR_BODY roles): one format per kind, `{placeholders}` filled from the file. */
+export interface EmbedsDecl { image: string; video: string; text: string; link: string }
 export interface RoleSection {
   role: string; key?: string; heading: string; required: boolean;
   list?: ListDecl; repeat?: boolean; min?: number; parts?: PartDecl[]; table?: TableDecl; none_text?: string;
@@ -26,14 +28,24 @@ export interface OutputDecl {
 export interface RolesFile {
   file: string; title?: { line: string }; section_order?: 'declared' | 'any';
   sections?: RoleSection[]; slots?: Record<string, string>; output?: OutputDecl;
+  /** PR_BODY only: how each evidence file is written into the body, and the most text characters inlined per file. */
+  embeds?: EmbedsDecl; text_limit?: number;
 }
 export interface SetJson {
   name: string; version: number; files: string[]; step_prompts: Record<string, string>;
-  validation_file: string; modes: Record<string, string[]>; bead: string;
+  validation_file: string; modes?: Record<string, string[]>; bead: string;
+  /** Optional folder (inside the set folder) holding a short pre-filled text per file (U4b). */
+  short_dir?: string;
+  /** Optional file of the set that is not a packet slot: the text `kg pr export` renders as the PR/MR body (its roles declare slots and embeds). */
+  pr_body?: string;
 }
 export interface TemplateSet {
   dir: string; source: 'project' | 'shipped'; set: SetJson;
   roles: Record<string, RolesFile>; texts: Record<string, string>;
+  /** The short pre-filled texts, one per file of the set; absent when set.json has no short_dir. */
+  shortTexts?: Record<string, string>;
+  /** Why the short texts were dropped at load (never a K1; `kg pr templates check` reports them). */
+  shortProblems?: TemplateProblem[];
 }
 export interface TemplateProblem { rule: string; file: string; reason: string }
 
@@ -60,12 +72,12 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
   let raw: unknown;
   try { raw = JSON.parse(readFileSync(join(dir, SET_FILE), 'utf-8')); } catch (e) { t1(SET_FILE, `does not parse: ${(e as Error).message}`); return { set: null, problems }; }
   if (!isObj(raw)) { t1(SET_FILE, 'is not a JSON object'); return { set: null, problems }; }
-  for (const k of ['name', 'version', 'files', 'step_prompts', 'validation_file', 'modes', 'bead']) {
+  for (const k of ['name', 'version', 'files', 'step_prompts', 'validation_file', 'bead']) {
     if (!(k in raw)) t1(SET_FILE, `key ${k} is missing`);
   }
   if (problems.length) return { set: null, problems };
   const set = raw as unknown as SetJson;
-  const names = [...set.files, ...Object.values(set.step_prompts)];
+  const names = [...set.files, ...Object.values(set.step_prompts), ...(set.pr_body ? [set.pr_body] : [])];
   const roles: Record<string, RolesFile> = {};
   const texts: Record<string, string> = {};
   for (const name of names) {
@@ -85,15 +97,37 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
     if (statSync(join(dir, f)).isFile() && !expected.has(f)) t1(SET_FILE, `${f} is not part of the set`);
   }
   if (problems.length) return { set: null, problems };
-  return { set: { dir, source, set, roles, texts }, problems };
+  // The short texts never null the set (that would be a K1 and switch the gate off): a broken short_dir drops them, with problems kept on the set.
+  const shortProblems: TemplateProblem[] = [];
+  let shortTexts: Record<string, string> | undefined;
+  if (set.short_dir !== undefined) {
+    const bad = (reason: string) => shortProblems.push({ rule: 'T1', file: SET_FILE, reason });
+    const sdName = set.short_dir;
+    const sd = typeof sdName === 'string' && sdName && !/[\\/]/.test(sdName) && sdName !== '..' && sdName !== '.' ? join(dir, sdName) : '';
+    if (!sd || !existsSync(sd) || !statSync(sd).isDirectory()) bad(`short_dir ${JSON.stringify(sdName)} is not a folder directly inside the set folder`);
+    else {
+      const found: Record<string, string> = {};
+      for (const name of set.files) {
+        const p = join(sd, `${name}${TEXT_SUFFIX}`);
+        if (!existsSync(p)) bad(`${sdName}/${name}${TEXT_SUFFIX} is missing`);
+        else found[name] = readFileSync(p, 'utf-8').replace(/\r\n/g, '\n');
+      }
+      if (!shortProblems.length) shortTexts = found;
+    }
+  }
+  return { set: { dir, source, set, roles, texts, ...(shortTexts ? { shortTexts } : {}), ...(shortProblems.length ? { shortProblems } : {}) }, problems };
 }
 
 export const NAMED_ROLES = [
   'business_rules', 'acceptance_criteria', 'requirements', 'edge_cases', 'evidence_required', 'phases', 'phase_goal',
   'tasks', 'definition_of_done', 'summary', 'change_ref', 'commit_ref', 'related', 'evidence_table', 'test_result',
-  'reproduce_failure', 'notes',
+  'reproduce_failure', 'notes', 'problems', 'evidence_files',
 ];
-export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text'];
+export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text', 'proof_row', 'file', 'kind', 'sha256', 'steps'];
+/** The slots `kg pr export` fills in the PR/MR body text; a declared slot outside this list would reach the host as raw {{text}} (T7). */
+export const BODY_SLOTS: readonly string[] = ['bead', 'table', 'files_table', 'files', 'test_result'];
+/** The embed formats a PR_BODY roles file must give (one per kind of evidence file). */
+export const EMBED_KEYS: readonly string[] = ['image', 'video', 'text', 'link'];
 export const FIELD_ROLES = ['evidence', 'expected', 'actual'];
 export const STATUS_KEYS = ['pass', 'fail', 'not_proven'];
 export const VERDICT_KEYS = ['pass', 'fail', 'needs_review'];
@@ -237,6 +271,7 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
     }
   }
   if (!declaredRoles.has('evidence_table')) push('T3', 'set.json', 'no file declares evidence_table');
+  if (declaredRoles.has('evidence_files') && declaredRoles.get('evidence_files') !== declaredRoles.get('evidence_table')) push('T4', `${declaredRoles.get('evidence_files')}.roles.json`, `evidence_files must be declared in ${declaredRoles.get('evidence_table')}, the file that declares evidence_table`);
 
   for (const l of lists) {
     const other = prefixes.get(l.list.id_prefix);
@@ -250,7 +285,6 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
     }
   }
   const files = new Set(set.set.files);
-  for (const [mode, list] of Object.entries(set.set.modes)) for (const f of list) if (!files.has(f)) push('T4', 'set.json', `mode "${mode}" names ${f}, which is not a file of the set`);
   if (!files.has(set.set.bead)) push('T4', 'set.json', `bead names ${set.set.bead}, which is not a file of the set`);
 
   // T7 (spec 6.6; sub-project 4, where a step prompt is first read)
@@ -262,15 +296,24 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
     for (const [slot, tok] of Object.entries(set.roles[name]?.slots ?? {})) if (!FILLED_SLOTS.includes(slot)) push('T7', `${name}.md`, `slot ${tok} is declared but the validator never fills it`);
   }
 
+  // T7 for the PR/MR body: its slots are declared = used, filled by the exporter, and every embed format exists
+  if (set.set.pr_body) {
+    const name = set.set.pr_body;
+    const roles = set.roles[name];
+    const declared = Object.values(roles?.slots ?? {});
+    const used = new Set((set.texts[name] ?? '').match(/\{\{[^{}]*\}\}/g) ?? []);
+    for (const tok of used) if (!declared.includes(tok)) push('T7', `${name}.md`, `slot ${tok} is used but not declared`);
+    for (const tok of declared) if (!used.has(tok)) push('T7', `${name}.md`, `slot ${tok} is declared but absent`);
+    for (const [slot, tok] of Object.entries(roles?.slots ?? {})) if (!BODY_SLOTS.includes(slot)) push('T7', `${name}.md`, `slot ${tok} is declared but the exporter never fills it`);
+    for (const k of EMBED_KEYS) if (typeof (roles?.embeds as unknown as Record<string, unknown> | undefined)?.[k] !== 'string') push('T7', `${name}.roles.json`, `embeds has no format for ${k}`);
+  }
+
   const evidenceFile = declaredRoles.get('evidence_table');
-  const t8 = (source: string, m: Record<string, string[]>) => {
-    for (const [mode, list] of Object.entries(m)) {
-      if (evidenceFile && !list.includes(evidenceFile)) push('T8', source, `mode "${mode}" has no evidence file`);
-      if (source !== 'set.json') for (const f of list) if (!files.has(f)) push('T4', source, `mode "${mode}" names ${f}, which is not a file of the set`);
-    }
-  };
-  t8('set.json', set.set.modes);
-  if (modes !== set.set.modes) t8('settings pr.gate.modes', modes);
+  // Only `full` exists (decision 311b346c); extra modes are ignored with an info line, never a problem [M1].
+  for (const [mode, list] of Object.entries(modes)) {
+    if (evidenceFile && !list.includes(evidenceFile)) push('T8', 'set.json', `mode "${mode}" has no evidence file`);
+    for (const f of list) if (!files.has(f)) push('T4', 'set.json', `mode "${mode}" names ${f}, which is not a file of the set`);
+  }
   return { problems, info: [] };
 }
 
@@ -300,9 +343,11 @@ export function activeTemplateSet(root: string, modesSetting: unknown, check: Se
   if (ls.status !== 0) {
     lookup.push(`K1 template: ${PROJECT_TEMPLATES_REL}/ is not in a git repository | fix: commit the template folder in the project's repository`);
   } else {
-    const tracked = new Set(ls.stdout.split('\n').filter(Boolean).map(p => basename(p)));
-    const changed = new Set(git(root, ['status', '--porcelain', '--', PROJECT_TEMPLATES_REL]).stdout.split('\n').filter(Boolean).map(l => basename(l.slice(3).trim())));
-    for (const f of readdirSync(projDir).filter(f => statSync(join(projDir, f)).isFile()).sort()) {
+    // paths relative to the template folder, so files under a subfolder (short_dir) count too
+    const rel = (p: string) => p.slice(PROJECT_TEMPLATES_REL.length + 1);
+    const tracked = new Set(ls.stdout.split('\n').filter(Boolean).map(rel));
+    const changed = new Set(git(root, ['status', '--porcelain', '--untracked-files=all', '--', PROJECT_TEMPLATES_REL]).stdout.split('\n').filter(Boolean).map(l => rel(l.slice(3).trim())));
+    for (const f of listFilesUnder(projDir).sort()) {
       if (!tracked.has(f)) lookup.push(`K1 template: ${PROJECT_TEMPLATES_REL}/${f} is not committed | fix: commit the template folder (git add ${PROJECT_TEMPLATES_REL}) or delete it`);
       else if (changed.has(f)) lookup.push(`K1 template: ${PROJECT_TEMPLATES_REL}/${f} has uncommitted edits | fix: commit or revert the template edit`);
     }
@@ -310,11 +355,21 @@ export function activeTemplateSet(root: string, modesSetting: unknown, check: Se
   return finish(projDir, 'project', modesSetting, lookup, check);
 }
 
+/** Every file under `dir`, recursively, as a path relative to `dir` with `/`. */
+function listFilesUnder(dir: string, rel = ''): string[] {
+  return readdirSync(join(dir, rel)).flatMap(f => {
+    const p = rel ? `${rel}/${f}` : f;
+    return statSync(join(dir, p)).isDirectory() ? listFilesUnder(dir, p) : [p];
+  });
+}
+
 function finish(dir: string, source: 'project' | 'shipped', modesSetting: unknown, lookup: string[], check: SetCheck): ActiveSet {
   if (lookup.length) return { set: null, dir, source, k1: lookup, problems: [], info: [] };
   const loaded = loadTemplateSet(dir, source);
   if (!loaded.set) return { set: null, dir, source, k1: loaded.problems.map(p => `K1 template: ${formatProblem(p)}`), problems: loaded.problems, info: [] };
   const checked = check(loaded.set, effectiveModes(loaded.set, modesSetting));
+  checked.info.push(...ignoredModesInfo(loaded.set, modesSetting));
+  for (const p of loaded.set.shortProblems ?? []) checked.info.push(`info: short texts ignored: ${formatProblem(p)}`);
   const usable = checked.problems.length === 0;
   return {
     set: usable ? loaded.set : null, dir, source,
@@ -323,10 +378,22 @@ function finish(dir: string, source: 'project' | 'shipped', modesSetting: unknow
   };
 }
 
-/** The locked gate.modes setting when the shared file sets it, else set.json `modes` (spec 5.0). */
-export function effectiveModes(set: TemplateSet, modesSetting: unknown): Record<string, string[]> {
-  if (isObj(modesSetting)) return modesSetting as Record<string, string[]>;
-  return set.set.modes;
+/** Every packet needs every file of the set: one mode, `full` (decision 311b346c). */
+export function effectiveModes(set: TemplateSet, _modesSetting?: unknown): Record<string, string[]> {
+  return { full: [...set.set.files] };
+}
+
+/** One info line per mode named in set.json or pr.gate.modes other than `full`, or a `full` list that differs from the set's files. */
+export function ignoredModesInfo(set: TemplateSet, modesSetting: unknown): string[] {
+  const lines: string[] = [];
+  const same = (l: unknown) => Array.isArray(l) && l.length === set.set.files.length && set.set.files.every(f => l.includes(f));
+  for (const m of [set.set.modes, isObj(modesSetting) ? modesSetting : {}]) {
+    for (const [mode, list] of Object.entries(m ?? {})) {
+      if (mode === 'full' && same(list)) continue;
+      lines.push(`info: pr.gate.modes ${mode} ignored: every packet needs every file (decision 311b346c)`);
+    }
+  }
+  return [...new Set(lines)];
 }
 
 /** Spec 6.7: sha256 of the canonical JSON of the roles of `files`, in that order. */
@@ -335,6 +402,23 @@ export function rolesHash(set: TemplateSet, files: string[]): string {
 }
 
 /** The name of the file whose roles declare `role` (a section or a part), or null. */
+/**
+ * The file declaring `role` and its roles, read straight from the template folder (the project's if it has one, else the
+ * shipped one) with NO set check and no git: for the hot hooks that only need one file's roles. null when unreadable.
+ */
+export function lightRolesFor(root: string, role: string): { name: string; textFile: string; roles: RolesFile } | null {
+  try {
+    const proj = join(root, PROJECT_TEMPLATES_REL);
+    const dir = existsSync(proj) ? proj : shippedTemplatesDir();
+    const files = (JSON.parse(readFileSync(join(dir, SET_FILE), 'utf-8')) as { files: string[] }).files;
+    for (const name of files) {
+      const roles = JSON.parse(readFileSync(join(dir, `${name}${ROLES_SUFFIX}`), 'utf-8')) as RolesFile;
+      if ((roles.sections ?? []).some(s => s.role === role || (s.parts ?? []).some(p => p.role === role))) return { name, textFile: `${name}${TEXT_SUFFIX}`, roles };
+    }
+  } catch { /* unreadable: no view */ }
+  return null;
+}
+
 export function fileDeclaring(set: TemplateSet, role: string): string | null {
   for (const name of set.set.files) {
     for (const s of set.roles[name]?.sections ?? []) {

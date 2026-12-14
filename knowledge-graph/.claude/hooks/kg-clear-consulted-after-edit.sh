@@ -3,8 +3,8 @@
 # Clears KG consultation marker after each edit → enforces per-edit consultation.
 # Exempt files (same patterns as kg-require-consult-before-edit.sh) don't clear the marker.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 
@@ -20,5 +20,5 @@ case "$FILE_PATH" in
 esac
 
 # Clear marker — next production-file edit will require fresh KG query
-rm -f "$MARKER_DIR/kg-consulted-${SESSION_ID}" 2>/dev/null
+rm -f "$MARKER_DIR/kg-consulted-${KEY}" 2>/dev/null
 exit 0

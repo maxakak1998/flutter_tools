@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 /**
  * kg pr validate (spec 10, 7.7; tests 14.6, 14.8). Fixture packets and the fake runner; no model.
- *   Part A (task C2): the prompt: order, slots, hotfix fact, a diff above max_diff_bytes; --print-prompt needs no runner.
+ *   Part A (task C2): the prompt: order, slots, a diff above max_diff_bytes; --print-prompt needs no runner.
  *   Part B (task C3): the run: verdicts, retries, timeout, setup errors, provenance, the status line.
  * Usage: npx tsx scripts/pr-validate-test.ts [A|B]
  */
@@ -34,12 +34,11 @@ async function partA(): Promise<void> {
     assert(p.includes('on branch feat/bulk-export at repos ') && !p.includes('{{'), 'the slots are filled');
     assert(p.includes('- mode: full') && p.includes('Bead: upcozm-fix0001') && p.includes('- diff hash: sha256:'), 'the facts and the Epic footer');
   } finally { g.cleanup(); }
-  const h = await makeGoodPacket({ prefix: 'kg-val-h-', mode: 'hotfix', shared: { validator: { timeout_seconds: 1500, max_diff_bytes: 10 } } });
+  const h = await makeGoodPacket({ prefix: 'kg-val-h-', shared: { validator: { timeout_seconds: 1500, max_diff_bytes: 10 } } });
   try {
     const file = join(h.repo.tmp, 'prompt.md');
     await runValidate({ root: h.root, printPrompt: file, sessionId: '', userFile: userFileOf(h), env: {} });
     const p = readFileSync(file, 'utf-8');
-    assert(p.includes('- mode: hotfix: there is no output contract') && !p.includes('----- EPIC.md -----'), 'hotfix: the fact, and no Epic file');
     assert(p.includes('above 10; read each changed file') && !p.includes('diff --git'), 'a diff above max_diff_bytes: the list and the git instruction');
   } finally { h.cleanup(); }
 }

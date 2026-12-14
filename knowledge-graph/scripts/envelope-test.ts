@@ -128,6 +128,12 @@ const CASES: Case[] = [
     retryable: false,
   },
   {
+    name: 'issue.ts "Cannot close <epic>: N step bead(s) still open" → validation/no-retry',
+    error: new Error('Cannot close kg-epic001: 2 step bead(s) still open (kg-epic001/p/T-1.2, kg-epic001/p/T-2.1) | fix: tick them (kg pr tick T-x) or drop the packet (kg pr abandon)'),
+    code: 'validation',
+    retryable: false,
+  },
+  {
     name: 'link.ts:29 "Cannot link across layers" → validation/no-retry',
     error: new Error('Cannot link across layers: operational ↔ non-operational. Both chunks must be in the same layer.'),
     code: 'validation',

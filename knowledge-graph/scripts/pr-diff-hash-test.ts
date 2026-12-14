@@ -104,7 +104,7 @@ assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'norma
       assert(now !== prev, `5: a ${name} changes the hash`);
       prev = now;
     }
-    for (const d of ['sync', 'attachments', 'reports']) {
+    for (const d of ['sync', 'attachments', 'reports', 'packets']) {
       mkdirSync(join(r.root, '.knowledge-graph', d), { recursive: true });
       writeFileSync(join(r.root, '.knowledge-graph', d, 'c.json'), `{"d":"${d}"}`);
       commitAll(r.root, `kg ${d}`);

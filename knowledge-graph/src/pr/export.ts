@@ -3,23 +3,26 @@
  * evidence file, runs the gate, writes one Markdown file per slot and records the hashes in
  * `handed_over`; a ready export also records the hand-over row in the session state (workflow-tools W4).
  * The Epic file's footer names the bead's stored related beads (links L2).
- * Beside the Markdown files it writes `ci/` for a project's own CI gate (sub-project 6, spec 9.5); with
- * `pr.handover.dir` the folder is a tracked one under `.knowledge-graph/reports/` (spec 16.1). Calls no
+ * Beside the Markdown files it writes `ci/` for a project's own CI gate (sub-project 6, spec 9.5). The folder is
+ * `<pr.handover.dir>/<id>` (default `.knowledge-graph/packets`, or under `.knowledge-graph/reports/`), tracked, and
+ * shared with the packet mirror (`mirrorPacket`, U5b), which writes the slot files and `packet.json` but never `ci/`. Calls no
  * host: the agent attaches the files itself (D12, D14). Prints nothing.
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join, resolve, sep } from 'path';
-import { approvalValid, healthyDaemonUrl, type BeadProject, type BeadRead } from './bead.js';
+import { healthyDaemonUrl, type BeadProject, type BeadRead } from './bead.js';
 import { cliSessionId, resolveRoot } from '../session-store.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { RUNS_DIR, syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
 import { getSetting } from './settings.js';
-import { CI_DIR, openPacket, OpenError, PACKET_FILE, writePacket, type Opened, type PacketJson } from './packet-store.js';
+import { CI_DIR, firstSymlink, openPacket, OpenError, PACKET_FILE, readPacket, writePacket, type Opened, type PacketJson } from './packet-store.js';
 import { packetHash, runGate } from './gate.js';
+import { detectHost, hostCommand, remoteUrlOf, secretWarnings, writePrBody } from './pr-body.js';
 import type { RolesFile } from './templates.js';
 
-export const HANDOVER_DIR = 'handover';
+const asList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
 /** Written into every folder an export fills, so a later export may empty it, and no other folder. */
 export const HANDOVER_MARK = '.kg-pr-handover';
 
@@ -32,11 +35,9 @@ export interface ExportRun { exitCode: number; dir: string; files: string[]; lin
 /** Spec 8.6: title line, blank, the description as stored, blank, `---`, the footer (this tool's fixed keys). */
 export function renderEpicFile(roles: RolesFile, bead: BeadRead, packet: Pick<PacketJson, 'scope' | 'related'>, relatedBeads: string | null = null): string {
   const head = roles.title ? roles.title.line.replace('{name}', bead.title) : bead.title;
-  const a = bead.approval;
-  const approved = !a ? 'no' : approvalValid(bead) ? `${a.by} on ${a.at} (content ${a.content_sha256})` : `no (void: edited after ${a.by} approved it)`;
   const lines = [head, ''];
   if (bead.description) lines.push(bead.description, '');
-  lines.push('---', `Bead: ${bead.ref}`, `Source: ${bead.source || 'none'}`, `Approved: ${approved}`, `Version: ${bead.version}`);
+  lines.push('---', `Bead: ${bead.ref}`, `Source: ${bead.source || 'none'}`, `Version: ${bead.version}`);
   if (relatedBeads) lines.push(relatedBeads); // links 7.5: stored links only, each marked confirmed or proposed
   if (packet.scope.length) {
     lines.push(`This change delivers: ${packet.scope.join(', ')}`);
@@ -62,18 +63,20 @@ export function handOverCallLine(row: HandOverRow): string {
   return `next: record the hand-over: state_set_context ${JSON.stringify(row)}`;
 }
 
+/** U5b: the tracked folder of a packet when pr.handover.dir is empty (an empty value means this one, it cannot be unset). */
+export const DEFAULT_HANDOVER_BASE = '.knowledge-graph/packets';
+
 /**
- * The export's folder (spec 16.1, decision 05566306): `<pr.handover.dir>/<packet id>` when the team set the
- * key, which must lie under `.knowledge-graph/reports/` (outside the diff hash, so the folder can be
- * committed in the change), else `<packet>/handover`.
+ * The tracked folder of a packet (spec 16.1, decision 05566306, U5b): `<pr.handover.dir>/<packet id>`, which must
+ * lie under `.knowledge-graph/packets/` or `.knowledge-graph/reports/` (both outside the diff hash, so the folder
+ * can be committed in the change). The mirror and the export share it.
  */
-export function handoverFolder(o: Pick<Opened, 'project' | 'settings' | 'dir' | 'packet'>): { dir: string; error: string } {
-  const base = String(getSetting(o.settings, 'pr.handover.dir') ?? '').trim();
-  if (!base) return { dir: join(o.dir, HANDOVER_DIR), error: '' };
+export function handoverFolder(o: Pick<Opened, 'project' | 'settings' | 'packet'>): { dir: string; error: string } {
+  const base = String(getSetting(o.settings, 'pr.handover.dir') ?? '').trim() || DEFAULT_HANDOVER_BASE;
   const dir = resolve(o.project.projectDir, base, o.packet.id);
-  const reports = join(o.project.projectDir, '.knowledge-graph', 'reports');
-  if (!dir.startsWith(reports + sep)) {
-    return { dir, error: `export: pr.handover.dir "${base}" is not under .knowledge-graph/reports/, so committing the hand-over would change the diff hash | fix: set pr.handover.dir in .knowledge-graph/settings.json to a folder under .knowledge-graph/reports/` };
+  const allowed = ['packets', 'reports'].map(n => join(o.project.projectDir, '.knowledge-graph', n));
+  if (!allowed.some(a => dir.startsWith(a + sep))) {
+    return { dir, error: `export: pr.handover.dir "${base}" is not under .knowledge-graph/packets/ or .knowledge-graph/reports/, so committing the hand-over would change the diff hash | fix: set pr.handover.dir in .knowledge-graph/settings.json to a folder under .knowledge-graph/packets/ or .knowledge-graph/reports/` };
   }
   return { dir, error: '' };
 }
@@ -135,6 +138,54 @@ export async function recordHandOver(project: BeadProject, sessionId: string, ro
   }
 }
 
+/** One file per slot into `dir`: the bead's file rendered from the bead, the others copied from the working folder. Returns the file names written. */
+export function writeSlotFiles(o: Pick<Opened, 'project' | 'set' | 'modeFiles' | 'dir' | 'packet' | 'model'>, dir: string, info: string[]): string[] {
+  const files: string[] = [];
+  const bead = o.model?.bead ?? null;
+  for (const name of o.modeFiles) {
+    const file = `${name}.md`;
+    if (name === o.set.set.bead) {
+      if (!bead) { info.push(`info: ${file} not written: bead ${o.packet.bead.ref} not found`); continue; }
+      writeFileSync(join(dir, file), renderEpicFile(o.set.roles[name], bead, o.packet, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))));
+      files.push(file);
+      continue;
+    }
+    if (!existsSync(join(o.dir, file))) { info.push(`info: ${file} not written: it does not exist`); continue; }
+    copyFileSync(join(o.dir, file), join(dir, file));
+    files.push(file);
+  }
+  return files;
+}
+
+/**
+ * U5b (W5.6): the tracked mirror of the working packet folder, so a teammate or a fresh clone has the packet.
+ * Writes only the slot files, `packet.json` and the hand-over mark to `handoverFolder(o)`. No gate; it never changes
+ * `handed_over` (S5 in CI compares against the last ready export, M4) and never writes `ci/` (run records with
+ * output tails are export-only).
+ */
+export function mirrorPacket(o: Pick<Opened, 'project' | 'settings' | 'set' | 'modeFiles' | 'dir' | 'packet' | 'model'>, now: Date = new Date()): { dir: string; files: string[]; info: string[] } {
+  const info: string[] = [];
+  const where = handoverFolder(o);
+  if (where.error) return { dir: where.dir, files: [], info: [`info: mirror not written: ${where.error}`] };
+  const dir = where.dir;
+  if (existsSync(dir) && readdirSync(dir).length > 0 && !existsSync(join(dir, HANDOVER_MARK))) {
+    return { dir, files: [], info: [`info: mirror not written: ${dir} is not empty and kg did not write it`] };
+  }
+  const link = firstSymlink(dir);
+  if (link) return { dir, files: [], info: [`info: mirror not written: ${link} is a symlink`] };
+  // a tracked copy newer than this working folder (a teammate's later tick) is never overwritten
+  try {
+    const tracked = readPacket(dir).updated_at;
+    if (tracked > o.packet.updated_at) return { dir, files: [], info: [`info: mirror not written: ${dir} holds a newer packet.json (${tracked}) than the working folder (${o.packet.updated_at}) | fix: pull, then run the command again`] };
+  } catch { /* no mirror yet, or unreadable: written below */ }
+  mkdirSync(dir, { recursive: true });
+  const files = writeSlotFiles(o, dir, info);
+  copyFileSync(join(o.dir, PACKET_FILE), join(dir, PACKET_FILE));
+  files.push(PACKET_FILE);
+  writeFileSync(join(dir, HANDOVER_MARK), `${JSON.stringify({ packet: o.packet.id, at: now.toISOString(), mirror: true })}\n`);
+  return { dir, files, info };
+}
+
 export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   let o: Opened;
   try { o = await openPacket({ root: eo.root, sessionId: eo.sessionId, userFile: eo.userFile, env: eo.env, parse: true, check: fullTemplateCheck }); }
@@ -160,22 +211,9 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   // step 4: one file per slot
-  const files: string[] = [];
   const bead = o.model?.bead ?? null;
-  for (const name of o.modeFiles) {
-    const file = `${name}.md`;
-    if (name === o.set.set.bead) {
-      if (o.packet.mode !== 'full') continue;
-      if (!bead) { info.push(`info: ${file} not written: bead ${o.packet.bead.ref} not found`); continue; }
-      writeFileSync(join(dir, file), renderEpicFile(o.set.roles[name], bead, o.packet, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))));
-      files.push(file);
-      continue;
-    }
-    if (!existsSync(join(o.dir, file))) { info.push(`info: ${file} not written: it does not exist`); continue; }
-    copyFileSync(join(o.dir, file), join(dir, file));
-    files.push(file);
-  }
-  const ph = packetHash(o, o.packet.mode === 'full' ? bead?.contentSha256 ?? null : null);
+  const files = writeSlotFiles(o, dir, info);
+  const ph = packetHash(o, bead?.contentSha256 ?? null);
   const dh = gate.diff?.hash ?? '';
   // the Validation file only when its verdict is current and status equals model_status (7.7)
   const vFile = `${o.set.set.validation_file}.md`;
@@ -198,6 +236,17 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   writeFileSync(join(dir, HANDOVER_MARK), `${JSON.stringify({ packet: o.packet.id, at, draft: eo.draft })}\n`);
   const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} written to ${dir}`, ...files.map(f => `  ${f}`), `  ${CI_DIR}/: ${ci}`];
   if (gate.exitCode !== 0) lines.push(`draft: the gate is not passed (${gate.lines.length} problems); the files hold what exists`, ...gate.lines);
+  // U6b: the PR/MR body into the WORKING folder (never the tracked folder) and the one host command to run after the person's ok
+  try {
+    const remoteUrl = remoteUrlOf(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')));
+    const hosts = { github: asList(getSetting(o.settings, 'pr.hosts.github')), gitlab: asList(getSetting(o.settings, 'pr.hosts.gitlab')) };
+    const body = writePrBody(o, detectHost(remoteUrl, hosts));
+    if (body) {
+      info.push(...body.info);
+      const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files });
+      lines.push(`  body: ${body.path}`, ...secretWarnings(body.files), ...cmd.warnings, ...cmd.lines);
+    } else info.push('info: no body file in the template set; no PR/MR body or host command');
+  } catch (e) { info.push(`info: PR/MR body not written: ${(e as Error).message.split('\n')[0]}`); }
   // workflow-tools W4 (design 7): a ready export records the hand-over in the session state, else prints the call
   if (!eo.draft) {
     const row = handOverRow(o.packet.id, o.packet.bead.ref, o.packet.change.url);

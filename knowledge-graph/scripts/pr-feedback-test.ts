@@ -129,13 +129,6 @@ async function partB(): Promise<void> {
     const markLine = r.lines.find(l => l.startsWith('after storing them: ')) ?? '';
     assert(markLine.startsWith(`after storing them: kg pr feedback '${oddName.replace(/'/g, "'\\''")}' --mark `), 'LOW-3: the printed --mark line single-quotes the path (a quote becomes \'\\\'\')', markLine);
   } finally { g.cleanup(); }
-  const h = await makeGoodPacket({ prefix: 'kg-fb-h-', mode: 'hotfix' });
-  try {
-    const file = join(h.repo.tmp, 'returned.md');
-    writeFileSync(file, answer({ status: 'NEEDS_REVIEW', rows: [['Login no longer crashes', 'NOT_PROVEN', 'no run on the device']] }));
-    const r = await runFeedback({ root: h.root, file, sessionId: '', userFile: userFileOf(h), env: {} });
-    assert(r.exitCode === 0 && r.lines[0].startsWith('feedback: needs_review') && callsOf(r.lines).length === 1, 'a hotfix packet reads a returned file the same way', r.lines.join(' / '));
-  } finally { h.cleanup(); }
 }
 
 async function partC(): Promise<void> {

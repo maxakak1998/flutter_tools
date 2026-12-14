@@ -3,9 +3,14 @@
  * The linter (spec 9.1, tests 14.3): one good packet from the fixture, and one mutation per
  * rule; each mutation must produce its rule's id and no other. In-process (runLint).
  */
-import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync } from 'fs';
+import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync, mkdtempSync, rmSync, realpathSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacket, approvalFor, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
+import { tmpdir } from 'os';
+import { attachFile } from '../src/pr/evidence.js';
+import { readPacket } from '../src/pr/packet-store.js';
+import { makeGoodPacket, makePrProject, writeBead, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
+import { shippedTemplatesDir } from '../src/pr/templates.js';
+import { packetsDir } from '../src/pr/packet-store.js';
 import { commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { spawnSync } from 'child_process';
 import { runLint, type LintRun } from '../src/pr/lint.js';
@@ -40,9 +45,9 @@ const CASES: Case[] = [
   { rule: 'I2', mutate: g => edit(g, 'TODO.md', s => s.replace('Enforce the 500 maximum. (R-1, E-1)', 'Enforce the 500 maximum. (R-1, E-9)')) },
   { rule: 'I2', note: 'role', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('Boundary test `test:test/export_test.dart::rejects 501 invoices` (R-1, E-1)', 'Boundary test `test:test/export_test.dart::rejects 501 invoices` (R-1, E-1, BR-2)')) },
   // C7: coverage and bead rules (fixture graph: see makeGoodPacket in scripts/fixtures/pr-fixture.ts)
-  { rule: 'C1', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] A third criterion nobody serves.'; b.issue_approval = approvalFor(b.content); writeFileSync(f, JSON.stringify(b)); } },
+  { rule: 'C1', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] A third criterion nobody serves.'; writeFileSync(f, JSON.stringify(b)); } },
   { rule: 'C2', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('A failed job shows its failure. (R-4)', 'A failed job shows its failure.')) },
-  { rule: 'C3', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('- [BR-3] Audit trail must be preserved.', '- [BR-3] Audit trail must be preserved.\n- [BR-4] A rule nothing implements.'); b.issue_approval = approvalFor(b.content); writeFileSync(f, JSON.stringify(b)); } },
+  { rule: 'C3', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('- [BR-3] Audit trail must be preserved.', '- [BR-3] Audit trail must be preserved.\n- [BR-4] A rule nothing implements.'); writeFileSync(f, JSON.stringify(b)); } },
   { rule: 'C4', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('Regression test for the single download (R-4, E-3)', 'Regression test for the single download (R-4)')) },
   { rule: 'C5', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-4)')) },
   { rule: 'C6', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/(\| \[R-1\][^\n]*\n)/, '$1| [R-7] An extra row. | EV-1 | PASS |\n')) },
@@ -50,15 +55,10 @@ const CASES: Case[] = [
   { rule: 'B1', mutate: g => editJson(g, 'packet.json', p => { p.bead.ref = 'upcozm-gone000'; }), also: r => r.info.some(l => l.includes('skipped')) },
   { rule: 'B3', opts: { scope: ['AC-1', 'AC-2', 'BR-1', 'BR-2', 'BR-3', 'AC-7'] }, mutate: () => {} },
   { rule: 'B4', opts: { scope: ['AC-1', 'BR-1'] }, mutate: () => {} },
-  { rule: 'B2', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.issue_approval = ''; writeFileSync(f, JSON.stringify(b)); },
-    also: r => r.violations[0]?.file === 'bead upcozm-fix0001' && r.violations[0]?.reason === 'not approved' && r.violations[0]?.fix === 'kg pr approve upcozm-fix0001' },
-  { rule: 'B2', note: 'edited after approval', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('Text for problem.', 'Text for problem, reworded.'); writeFileSync(f, JSON.stringify(b)); },
-    also: r => r.violations[0]?.reason === 'edited after Kiet approved it on 2026-12-09' },
   { rule: 'B5', mutate: async g => { writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'no trailer'); await reprove(g); },
     also: r => /^commit [0-9a-f]{7,}$/.test(r.violations[0]?.file ?? '') && r.violations[0]?.reason === 'no Refs: trailer names upcozm-fix0001'
       && (r.violations[0]?.fix ?? '').startsWith('git rebase ') && (r.violations[0]?.fix ?? '').includes('--trailer "Refs: upcozm-fix0001"') },
   { rule: 'B5', note: 'ref in the body only', mutate: async g => { writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'body names it\n\nThis is for upcozm-fix0001, honestly.'); await reprove(g); } },
-  { rule: 'B5', note: 'hotfix mode too', opts: { mode: 'hotfix' }, mutate: async g => { writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'no trailer'); await reprove(g); } },
   { rule: 'P1', note: 'skip info', mutate: g => unlinkSync(join(g.dir, 'TODO.md')), also: r => r.info.some(l => l.startsWith('info: C5 skipped: TODO.md is missing')) },
   { rule: 'G2', mutate: g => editJson(g, 'sources.json', s => { s['E-2'][0].path = 'docs/architect/M09-nope/contract.yaml'; }) },
   { rule: 'G2', note: 'kind', mutate: g => editJson(g, 'sources.json', s => { s['AC-1'].push({ kind: 'rumour' }); }) },
@@ -74,13 +74,24 @@ const CASES: Case[] = [
   { rule: 'E1', note: 'test result', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/^- run:(r-[0-9a-f]{8}) exit 0/m, '- run:$1 exit 9')) },
   { rule: 'E1', note: 'status cell', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace('| [R-1] User can export up to 500 invoices. | EV-3 | PASS |', '| [R-1] User can export up to 500 invoices. | EV-3 | NOT_PROVEN |').replace(/## 5\. Notes\n/, '## 5. Notes\n- [R-1] not proven: hand edit\n')) },
   { rule: 'X3', note: 'E rules skipped', mutate: g => { const runs = join(g.dir, 'runs'); const f = readdirSync(runs).find(n => n.endsWith('.json')) as string; const rec = JSON.parse(readFileSync(join(runs, f), 'utf-8')); rec.exit_code = 1; writeFileSync(join(runs, f), JSON.stringify(rec)); }, also: r => r.info.some(l => l.startsWith('info: E rules skipped')) },
-  { rule: 'E1,E2', note: 'stale diff: the Diff hash line is stale too (MED-2)', mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef)); } },
-  { rule: 'E3', mutate: async g => { await g.capture(['EV-4'], ['make', 'fail']); await g.resync(); } },
-  { rule: 'E4', complete: false, mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
-  { rule: 'E5', mutate: g => edit(g, 'TODO.md', s => s.replace('- [x] [T-3.2]', '- [ ] [T-3.2]')) },
+  { rule: 'E1,E2,W4', note: 'stale diff: the Diff hash line is stale too (MED-2)', mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef)); } },
+  { rule: 'E3,W4', mutate: async g => { await g.capture(['EV-4'], ['make', 'fail']); await g.resync(); } },
+  { rule: 'E4,W4', complete: false, mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
+  { rule: 'I3', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-3) (after T-9.9)')) },
+  { rule: 'I3', note: 'itself', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-3) (after T-1.1)')), also: r => r.violations[0]?.reason === 'after T-1.1, the task itself' },
+  { rule: 'I3', note: 'later phase', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-3) (after T-2.1)')), also: r => r.violations[0]?.reason.includes('later phase') },
+  { rule: 'I3', note: 'cycle', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-3) (after T-1.2)').replace('Resolve permitted invoices. (R-2)', 'Resolve permitted invoices. (R-2) (after T-1.1)')), also: r => r.violations.length === 2 && r.violations.every(v => v.reason.includes('cycle')) },
+  { rule: 'E4,W4', note: 'no captured proof', complete: false, mutate: async g => { const runs = join(g.dir, 'runs'); for (const n of readdirSync(runs).filter(x => x.endsWith('.json'))) { if (JSON.parse(readFileSync(join(runs, n), 'utf-8')).rows.includes('EV-4')) unlinkSync(join(runs, n)); } await g.resync(); },
+    also: r => r.violations.some(v => v.rule === 'W4' && v.reason.includes('no captured proof')) },
+  { rule: 'E7,W4', note: 'no captured proof, --complete', mutate: async g => { const runs = join(g.dir, 'runs'); for (const n of readdirSync(runs).filter(x => x.endsWith('.json'))) { if (JSON.parse(readFileSync(join(runs, n), 'utf-8')).rows.includes('EV-4')) unlinkSync(join(runs, n)); } await g.resync(); },
+    also: r => r.violations.some(v => v.rule === 'W4' && v.reason.includes('no captured proof')) },
+  { rule: 'E5,W5', note: 'after', mutate: g => edit(g, 'TODO.md', s => s.replace('Resolve permitted invoices. (R-2)', 'Resolve permitted invoices. (R-2) (after T-1.1)').replace('- [x] [T-1.1]', '- [ ] [T-1.1]')),
+    also: r => r.violations.some(v => v.rule === 'W5' && v.item === 'T-1.2' && v.reason === 'ticked before its blocker T-1.1') },
+  { rule: 'E1,E2', note: 'stale run is W4 only under --complete', complete: false, mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef)); } },
+  { rule: 'E5,W5', mutate: g => edit(g, 'TODO.md', s => s.replace('- [x] [T-3.2]', '- [ ] [T-3.2]')) },
   { rule: 'E6', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace('- PR: feat/bulk-export', '- PR: feat/other')) },
   { rule: 'E6', note: 'related', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace('- Related: none', '- Related: !212 (depends_on)')) },
-  { rule: 'E7', mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
+  { rule: 'E7,W4', mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
   { rule: 'E7', note: 'floor', mutate: async g => {
       writeFileSync(join(g.root, 'scratch.txt'), 'x');
       await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart'], true);
@@ -92,10 +103,6 @@ const CASES: Case[] = [
       writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-5'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync();
       edit(g, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n[\s\S]*$/, '## 5. Notes\n- [EV-5] not proven: no audit store here\n- [R-5] not proven: EV-5 is not proven\n'));
     }, also: r => r.violations.length === 1 && r.violations[0].item === 'R-5' && r.violations[0].reason === 'no pass row proves it' },
-  { rule: 'E7', note: 'hotfix floor', opts: { mode: 'hotfix' }, mutate: async g => {
-      writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['H-1'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync();
-      edit(g, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n[\s\S]*$/, '## 5. Notes\n- [H-1] not proven: needs a device\n'));
-    } },
 ];
 
 const good = await makeGoodPacket();
@@ -113,6 +120,16 @@ for (const c of CASES) {
     const r = await lint(g, c.complete ?? true);
     const label = `${c.rule}${c.note ? ` (${c.note})` : ''}`;
     assert(ids(r) === c.rule && (c.also ? c.also(r) : true), `${label}: exactly ${c.rule}`, `got [${ids(r)}] ${r.violations.map(v => `${v.rule} ${v.file}:${v.line ?? ''} ${v.item ?? ''} ${v.reason}`).join(' / ')}`);
+  } finally { g.cleanup(); }
+}
+
+// L4: a misplaced "(after ...)" is only text; lint says so
+{
+  const g = await makeGoodPacket();
+  try {
+    edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request (After T-1.2) type. (R-3)'));
+    const r = await lint(g);
+    assert(r.exitCode === 0 && r.info.some(l => l.includes('T-1.1') && l.includes('"(after" in the task text')), 'a misplaced (after ...) gives an info line', r.info.join('; ') + r.lines.join('; '));
   } finally { g.cleanup(); }
 }
 
@@ -165,7 +182,7 @@ for (const c of CASES) {
   const g = await makeGoodPacket({ scope: ['AC-1', 'BR-1', 'BR-2', 'BR-3'], related: [{ ref: 'feat/bulk-later', relation: 'follows', carries: ['AC-2'] }] });
   try {
     const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
-    const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] Out of scope here.'; b.issue_approval = approvalFor(b.content); writeFileSync(f, JSON.stringify(b));
+    const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] Out of scope here.'; writeFileSync(f, JSON.stringify(b));
     editJson(g, 'packet.json', p => { p.related[0].carries.push('AC-3'); });
     await g.resync();
     const r = await lint(g);
@@ -193,7 +210,7 @@ for (const c of CASES) {
   } finally { g.cleanup(); }
 }
 
-// E7 with a reason passes, in both modes (EV-4 and R-4 not proven, R-4 still has EV-1)
+// E7 with a reason passes (EV-4 and R-4 not proven, R-4 still has EV-1)
 {
   const g = await makeGoodPacket();
   try {
@@ -202,17 +219,6 @@ for (const c of CASES) {
     const r = await lint(g);
     assert(r.exitCode === 0, 'E7: a not_proven row with a reason in the notes passes', r.lines.join('; '));
   } finally { g.cleanup(); }
-  // the same in hotfix mode: H-1 passes, a second claim H-2 is not proven
-  const h = await makeGoodPacket({ mode: 'hotfix' });
-  try {
-    h.kg(['pr', 'evidence', 'claim', 'Token refresh retried once']);
-    await h.resync();
-    const r1 = await lint(h);
-    assert(ids(r1) === 'E7', 'hotfix: a not_proven claim without a notes entry is E7', r1.lines.join('; '));
-    edit(h, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n[\s\S]*$/, '## 5. Notes\n- [H-2] not proven: needs a device\n'));
-    const r2 = await lint(h);
-    assert(r2.exitCode === 0, 'hotfix: with a notes entry it passes', r2.lines.join('; '));
-  } finally { h.cleanup(); }
 }
 
 
@@ -241,10 +247,14 @@ for (const c of CASES) {
 
 // MED-4: skipped-rule info lines do not print on every lint
 {
-  const h = await makeGoodPacket({ mode: 'hotfix' });
+  const h = await makeGoodPacket();
   try {
     const r = await lint(h);
     assert(!r.info.some(l => l.includes('will not run')), 'MED-4: no "will not run" info in lint output', r.info.join('; '));
+    // an old packet that still holds claims: one info line, nothing else changes
+    editJson(h, 'packet.json', p => { p.claims = [{ id: 'H-1', text: 'a claim' }, { id: 'H-2', text: 'another' }]; });
+    const r2 = await lint(h);
+    assert(r2.exitCode === 0 && r2.info.includes('info: packet bulk-export holds claims (H-1, H-2); write each as a required proof item'), 'old claims: one info line', r2.info.join('; '));
   } finally { h.cleanup(); }
 }
 
@@ -267,6 +277,76 @@ for (const c of CASES) {
   await check('an absolute command path is not decided', ['/usr/bin/true'], 'gate:\n\t@echo\n', false, true);
   await check('`lint gate:` counts as the gate target', null, 'lint gate:\n\t@echo\n', false, false);
   await check('a missing plain target is still X4', null, 'gates:\n\t@echo\n', true, false);
+}
+
+// U4b: a short packet. Placeholders fail P3 (the short text is a P3 source, in the packet files and in the bead);
+// once every placeholder is filled, the failing-test proof is captured and the tasks are ticked, `lint --complete` is clean.
+{
+  const fx = makePrProject();
+  try {
+    const fill = (s: string) => s.replace(/<[^<>\n]+>/g, 'Concrete text.');
+    const rulesOf = (out: string) => [...new Set([...out.matchAll(/^([A-Z]\d+) /gm)].map(m => m[1]))];
+    gitc(fx.root, 'checkout', '-q', '-b', 'fix/quick');
+    writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void exportInvoices() { /* fixed */ }\n');
+    commitAll(fx.root, withRefs('fix', 'upcozm-short01'));
+    const epic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
+    const epicBody = epic.slice(epic.indexOf('\n') + 1);
+    writeBead(fx.kgDir, 'upcozm-short01', 'Export crash', epicBody, 1);
+    assert(fx.kg(['pr', 'new', 'quick', '--bead', 'upcozm-short01', '--short']).status === 0, 'short packet: kg pr new --short');
+    const dir = join(packetsDir(fx.kgDir), 'quick');
+    const before = fx.kg(['pr', 'lint', '--complete']);
+    const bRules = rulesOf(before.out);
+    assert(before.status === 1 && bRules.includes('P3') && before.out.includes('P3 EPIC.md') && before.out.includes('P3 TODO.md') && before.out.includes('P3 OUTPUT.md') && before.out.includes('P3 EVIDENCE.md'), 'short packet with placeholders: P3 in the bead and in every file', before.out);
+    writeBead(fx.kgDir, 'upcozm-short01', 'Export crash', fill(epicBody), 1);
+    for (const f of ['TODO.md', 'OUTPUT.md']) {
+      let t = fill(readFileSync(join(dir, f), 'utf-8'));
+      if (f === 'OUTPUT.md') t = t.replace('- [ ] [R-1]', '- [x] [R-1]').replace('- [ ] [EV-1] Concrete text.', '- [ ] [EV-1] Fix test `test:test/export_test.dart::exports selected invoices`');
+      writeFileSync(join(dir, f), t);
+    }
+    assert(fx.kg(['pr', 'tick', 'T-1.1']).status === 0, 'short packet: T-1.1 ticks with no passing proof (it serves E-1)');
+    assert(fx.kg(['pr', 'tick', 'T-1.2']).status === 0, 'short packet: T-1.2 ticks');
+    assert(fx.kg(['pr', 'tick', 'T-1.3']).status !== 0, 'short packet: T-1.3 (EV-1) is refused before the proof exists');
+    assert(fx.kg(['pr', 'evidence', 'run', '--row', 'EV-1', '--', 'make', 'gate', 'TEST=test/export_test.dart']).status === 0, 'short packet: the proof run is recorded');
+    assert(fx.kg(['pr', 'evidence', 'sync']).status === 0, 'short packet: evidence sync');
+    assert(fx.kg(['pr', 'tick', 'T-1.3']).status === 0, 'short packet: T-1.3 ticks once the proof passes');
+    const after = fx.kg(['pr', 'lint', '--complete']);
+    assert(after.status === 0 && !/^[A-Z]\d+ /m.test(after.out), 'a filled short packet: lint --complete has no violation (no C, E3, P3, X)', after.out);
+    // what remains is info only: P4 (nobody stamped the files), "step beads not synced" (the fixture has no session id),
+    // the bead read from the sync folder, and the bead edited after the packet was written (this test filled it in)
+    const infos = after.errOut.split('\n').filter(l => l.startsWith('info:')).filter(l => !/^info: (P4 |step beads not synced|bead read from the sync folder|bead content changed)/.test(l));
+    assert(infos.length === 0, 'a filled short packet: only the P4, step-sync, bead-read and bead-changed info lines remain', infos.join('; '));
+  } finally { fx.cleanup(); }
+}
+
+// U6b: an attached file is a proof like a run (kind file): its table (E1), its integrity (X3) and its staleness (E2) are judged
+{
+  const g = await makeGoodPacket();
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-lint-')));
+  try {
+    const shot = join(scratch, 'shot.png'); writeFileSync(shot, 'png-bytes');
+    const rec = attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-1'], source: shot, steps: 'Open the app; tap export', by: 'test' });
+    const unsynced = await lint(g, false);
+    assert(unsynced.violations.some(v => v.rule === 'E1' && v.reason === 'evidence files table differs from the ledger' && v.fix === 'kg pr evidence sync'), 'U6b E1: an attached file missing from the evidence-files table', unsynced.lines.join('; '));
+    await g.resync();
+    const clean = await lint(g, false);
+    assert(clean.violations.length === 0, 'U6b: after evidence sync the packet lints clean', clean.lines.join('; '));
+    edit(g, 'EVIDENCE.md', s => s.replace('| Open the app; tap export |', '| something else |'));
+    const hand = await lint(g, false);
+    assert(ids(hand) === 'E1' && hand.violations[0].reason === 'evidence files table differs from the ledger', 'U6b E1: a hand-edited cell of the files table (and nothing else fires)', hand.lines.join('; '));
+    await g.resync();
+    // X3: the stored copy must be what was recorded; a missing copy is info (a teammate's restored packet)
+    writeFileSync(join(g.dir, rec.file_name as string), 'tampered');
+    const tampered = await lint(g, false);
+    assert(tampered.violations.some(v => v.rule === 'X3' && v.reason.includes('the file changed after it was attached')) && tampered.info.some(l => l.startsWith('info: E rules skipped')), 'U6b X3: a stored file edited after attach', tampered.lines.join('; '));
+    unlinkSync(join(g.dir, rec.file_name as string));
+    const gone = await lint(g, false);
+    assert(gone.violations.length === 0 && gone.info.some(l => l.startsWith(`info: X3 ${rec.file_name}`) && l.includes('is not on this machine')), 'U6b X3: a stored file missing on this machine is an info line, not a violation', gone.lines.join('; ') + gone.info.join('; '));
+    writeFileSync(join(g.dir, rec.file_name as string), 'png-bytes');
+    // E2: after a commit the file is stale like a run, and the fix names attach
+    writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('later', g.beadRef));
+    const stale = await lint(g);
+    assert(stale.violations.some(v => v.rule === 'E2' && v.reason.startsWith(`file ${rec.id} was captured for diff`) && v.fix?.startsWith('kg pr evidence attach --row EV-1 ')), 'U6b E2: a stale attached file, with an attach fix', stale.lines.join('; '));
+  } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

@@ -3,16 +3,15 @@
 # Blocks plan exit until Claude reviews findings for KG-worthy knowledge.
 # Uses a marker so Claude only needs to do this once per plan exit retry cycle.
 INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
-[ -z "$SESSION_ID" ] && exit 0
+. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
+KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
 
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 
 # Already reviewed findings for this plan exit retry cycle → ALLOW
-[ -f "$MARKER_DIR/kg-plan-reviewed-${SESSION_ID}" ] && exit 0
+[ -f "$MARKER_DIR/kg-plan-reviewed-${KEY}" ] && exit 0
 
 # No knowledge-graph project for this session → ALLOW (kg-lib.sh rule)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
 [ -z "$(kg_find_dir 2>/dev/null)" ] && exit 0
 
 # kg is not installed on this machine (same PATH as kg-run.sh) → ALLOW with one line: a committed gate never blocks a
@@ -22,7 +21,7 @@ command -v kg >/dev/null 2>&1 || { echo "kg not installed: KG gates skipped; ins
 
 # Create marker so retry can pass after review
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-plan-reviewed-${SESSION_ID}"
+touch "$MARKER_DIR/kg-plan-reviewed-${KEY}"
 
 cat >&2 <<'BLOCKMSG'
 BLOCKED: Before exiting plan mode, review plan findings for the Knowledge Graph.

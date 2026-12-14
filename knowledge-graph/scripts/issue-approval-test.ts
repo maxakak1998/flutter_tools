@@ -1,12 +1,12 @@
 #!/usr/bin/env npx tsx
 /**
- * The approved mark on a bead (PR spec 8.2, 8.4, 14.4), server side. Temp KuzuDB, fake
+ * The legacy issue_approval column of a bead (PR spec 8.2, 8.4, 14.4; never written since U3), server side. Temp KuzuDB, fake
  * embedder, no Ollama, no daemon.
  *   Part A (task A1): the issue_approval column round-trips through create, update and the
  *     delete-and-recreate path of a re-embed.
  *   Part B (task A2): the sync file carries it (new, updated, metadata-only import).
  *   Part C (task A3): issue_create source, the 20,000 cap, MAX_EMBED_CHARS.
- *   Part D (task A4): issue_approve, approval in issue_show / issue_list, void after an edit.
+ *   Part D (U3): there is no approval command; the column stays legacy and is never written.
  */
 import { mkdtempSync, rmSync, realpathSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -17,8 +17,7 @@ import { exportChunkToFile } from '../src/sync/export.js';
 import { importAll } from '../src/sync/import.js';
 import { Embedder, MAX_EMBED_CHARS } from '../src/engine/embedder.js';
 import { ISSUE_DESCRIPTION_MAX, issueDescriptionSchema } from '../src/client.js';
-import { handleIssueCreate, handleIssueApprove, handleIssueShow, handleIssueList, handleIssueUpdate } from '../src/tools/issue.js';
-import { createHash } from 'crypto';
+import { handleIssueCreate, handleIssueShow, handleIssueList, handleIssueUpdate } from '../src/tools/issue.js';
 
 let passed = 0;
 let failed = 0;
@@ -146,43 +145,20 @@ async function partC(): Promise<void> {
 
 await partC();
 async function partD(): Promise<void> {
-  console.error('\n📋 Part D: issue_approve, approval in issue_show / issue_list (task A4)');
+  console.error('\n📋 Part D: no approval command: issue_show / issue_list carry none, issue_approve is gone (U3)');
   const embedder = { embed: async () => ONE } as any;
   const linker = { relinkChunk: async () => [], autoLink: async () => [] } as any;
   await withStorage('kg-approval-d-', async (s) => {
     const created = await handleIssueCreate(s, embedder, linker, { title: 'Epic', description: '# Problem\nSlow.', source: 'prompt' }, 'kg');
     const ref = created.issue_ref;
-    let show = await handleIssueShow(s, { issue_ref: ref });
-    assert(show.issue.approval === null, 'issue_show: approval is null before approval');
+    const show = await handleIssueShow(s, { issue_ref: ref });
+    assert(!('approval' in show.issue), 'issue_show carries no approval field');
     assert(show.issue.source === 'prompt', 'issue_show returns source');
-
-    let err = '';
-    try { await handleIssueApprove(s, { issue_ref: ref, by: 'Kiet', expected_version: 99 }); } catch (e) { err = (e as Error).message; }
-    assert(/Version conflict/.test(err), 'issue_approve with a stale expected_version is refused', err);
-    err = '';
-    try { await handleIssueApprove(s, { issue_ref: ref, by: 'Kiet', expected_content_sha256: 'f'.repeat(64) }); } catch (e) { err = (e as Error).message; }
-    assert(/Content changed/.test(err) && !(await handleIssueShow(s, { issue_ref: ref })).issue.approval, 'issue_approve with a stale expected_content_sha256 is refused and stores nothing', err);
-    err = '';
-    try { await handleIssueApprove(s, { issue_ref: ref, by: '  ' }); } catch (e) { err = (e as Error).message; }
-    assert(/requires by/.test(err), 'issue_approve needs a name', err);
-
-    const before = await s.getChunk(created.id);
-    const r = await handleIssueApprove(s, { issue_ref: ref, by: 'Kiet', expected_version: before!.version });
-    const sha = createHash('sha256').update(before!.content).digest('hex');
-    assert(r.approval.by === 'Kiet' && r.approval.content_sha256 === sha && /^\d{4}-\d\d-\d\dT/.test(r.approval.at), 'issue_approve stores name, time and the content hash');
-    assert((await s.getChunk(created.id))!.version === before!.version, 'an approval does not raise the version');
-    show = await handleIssueShow(s, { issue_ref: ref });
-    assert(show.issue.approval?.valid === true && show.issue.approval.by === 'Kiet' && show.issue.approval.content_sha256 === sha, 'issue_show reports the approval valid');
     const listed = (await handleIssueList(s, {})).find(i => i.issue_ref === ref);
-    assert(listed?.approval?.valid === true, 'issue_list returns the approval');
-
+    assert(!!listed && !('approval' in listed), 'issue_list carries no approval field');
+    assert((await s.getChunk(created.id))?.issue_approval === '', 'issue_approval is never written: it stays empty on a new bead');
     await handleIssueUpdate(s, { issue_ref: ref, description: '# Problem\nSlow and edited.' }, embedder);
-    show = await handleIssueShow(s, { issue_ref: ref });
-    assert(show.issue.approval?.valid === false && show.issue.approval.by === 'Kiet', 'an edit of the description voids it, with no call that clears it');
-
-    err = '';
-    try { await handleIssueApprove(s, { issue_ref: 'kg-nope', by: 'Kiet' }); } catch (e) { err = (e as Error).message; }
-    assert(/not found/i.test(err), 'issue_approve on an unknown ref: not found', err);
+    assert((await s.getChunk(created.id))?.issue_approval === '', 'issue_update does not write it either');
   });
   await withStorage('kg-approval-crlf-', async (s) => {
     const r = await handleIssueCreate(s, embedder, linker, { title: '  Epic with CRLF \r\n', description: '# Problem\r\nSlow.\r\n\r\nMore.\r\n', source: 'prompt' }, 'kg');
@@ -191,7 +167,7 @@ async function partD(): Promise<void> {
   });
   const repo = new URL('..', import.meta.url).pathname;
   assert(!readFileSync(join(repo, 'src', 'client.ts'), 'utf-8').includes("'issue_approve'"), 'issue_approve is not registered as an MCP tool');
-  assert(readFileSync(join(repo, 'src', 'daemon.ts'), 'utf-8').includes("case 'issue_approve':"), 'the daemon routes issue_approve');
+  assert(!readFileSync(join(repo, 'src', 'daemon.ts'), 'utf-8').includes("issue_approve"), 'the daemon no longer routes issue_approve');
 }
 
 await partD();

@@ -11,7 +11,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { ensureDaemon } from '../dist/daemon-manager.js';
 import { loadConfig } from '../dist/config.js';
 import { rpcCall, DaemonUnreachableError } from '../dist/client.js';
@@ -152,7 +152,7 @@ async function shutdownDaemon(baseUrl: string | null): Promise<void> {
   if (!baseUrl) return;
 
   try {
-    await fetch(`${baseUrl}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1_500) });
+    await fetch(`${baseUrl}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1_500) });
   } catch {
     // Ignore shutdown races.
   }
@@ -285,6 +285,54 @@ async function main() {
     assert(hNew?.status === 'ok' && newPid !== dyingPid, 'ensureDaemon during shutdown returns a FRESH daemon', `pid ${dyingPid} -> ${newPid}, status=${hNew?.status}`);
     const logText = readFileSync(join(project.kgDir, 'logs', 'daemon.log'), 'utf-8');
     assert(!logText.includes('Storage is closing'), 'No "Storage is closing" failure in daemon.log');
+
+    console.error('\n📋 Test 8: shutdown is refused while other clients are registered (F1)');
+    const sidA = randomUUID();
+    const sidB = randomUUID();
+    await connectAs(daemonUrl, sidA, process.pid);
+    await connectAs(daemonUrl, sidB, process.pid);
+    const refused = await postJson(daemonUrl, '/rpc/shutdown');
+    assert(refused.status === 409, 'Plain /rpc/shutdown with 2 clients returns 409', `got: ${refused.status}`);
+    assert(refused.body?.ok === false && refused.body?.clients === 2, '409 body names the client count', JSON.stringify(refused.body));
+    await new Promise((r) => setTimeout(r, 400));
+    const hStill = await getHealth(daemonUrl);
+    assert(hStill?.status === 'ok' && hStill?.clients === 2, 'Daemon is still ok with both clients after the refusal', JSON.stringify(hStill));
+
+    console.error('\n📋 Test 9: a real client receiving SIGINT disconnects and leaves the daemon running (F1)');
+    const sessionsDir = mkdtempSync(join(tmpdir(), 'kg-sigint-sessions-'));
+    const childEnv = {
+      ...process.env,
+      CLAUDE_CODE_SESSION_ID: randomUUID(),
+      KG_SESSIONS_DIR: sessionsDir,
+    } as NodeJS.ProcessEnv;
+    const child = spawn(process.execPath, [join(process.cwd(), 'dist', 'cli.js'), 'serve'], {
+      cwd: project.projectDir,
+      env: childEnv,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let exitCode: number | null | undefined;
+    child.on('exit', (code) => { exitCode = code; });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } } }) + '\n');
+    const joined = await waitFor(async () => (await getHealth(daemonUrl!))?.clients === 3, 20_000);
+    assert(joined, 'Real client registers with the daemon (clients=3)', `clients=${(await getHealth(daemonUrl))?.clients}`);
+    child.kill('SIGINT');
+    const exited = await waitFor(() => exitCode !== undefined, 10_000);
+    assert(exited && exitCode === 0, 'Client exits 0 on SIGINT', `exit=${exitCode}`);
+    const left = await waitFor(async () => (await getHealth(daemonUrl!))?.clients === 2, 5_000);
+    const hAfterSigint = await getHealth(daemonUrl);
+    assert(left && hAfterSigint?.status === 'ok', 'Daemon survives the SIGINT with the other 2 clients still registered', JSON.stringify(hAfterSigint));
+    rmSync(sessionsDir, { recursive: true, force: true });
+
+    console.error('\n📋 Test 10: force shutdown overrides the refusal (kg stop)');
+    const forced = await fetch(`${daemonUrl}/rpc/shutdown`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force: true }),
+    });
+    assert(forced.status === 200, 'Forced /rpc/shutdown returns 200 with clients registered', `got: ${forced.status}`);
+    const forcedStopped = await waitFor(async () => (await getHealth(daemonUrl!)) === null, 10_000);
+    assert(forcedStopped, 'Daemon exits after a forced shutdown');
+    daemonUrl = null;
   } catch (e) {
     console.error(`\n💥 FATAL: ${e}`);
     if (e instanceof Error) console.error(e.stack);

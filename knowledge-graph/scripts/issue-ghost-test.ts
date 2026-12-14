@@ -182,7 +182,7 @@ async function partB(): Promise<void> {
     assert(left.length === 2 && left.includes(created.id) && left.includes(keeper.id), 'apply kept the real issue and the non-archive chunk', JSON.stringify(left));
     assert(existsSync(syncFile(files[0])) && existsSync(syncFile(files[3])), 'kept chunks keep their sync files');
   } finally {
-    try { await fetch(`${url}/rpc/shutdown`, { method: 'POST' }); } catch { /* ignore */ }
+    try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }); } catch { /* ignore */ }
     await new Promise(r => setTimeout(r, 1500));
     rmSync(projectDir, { recursive: true, force: true });
   }

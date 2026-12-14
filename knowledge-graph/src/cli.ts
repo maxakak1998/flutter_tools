@@ -17,8 +17,8 @@ import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
 import { discoverProject, ensureGitignoreEntries, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { ensureDaemon } from './daemon-manager.js';
-import { getRuntimeVersion } from './version.js';
-import { formatRefusal, initFormatRefusal } from './sync/kg-format.js';
+import { getRuntimeVersion, KG_FORMAT } from './version.js';
+import { formatRefusal, initFormatRefusal, raiseProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
 import { appendActivity } from './activity-log.js';
@@ -39,13 +39,18 @@ import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { primeBlock } from './pr/status.js';
-import { currentIssueFromRows, type StateGetContextResult } from './tools/state-context.js';
+import { flowRequired, setupSettings } from './pr/setup.js';
+import { noPacketNudge } from './pr/gate.js';
+import { stepViewOfRef, stepLine, blockedWarning, readStepMarker, writeStepMarker, clearStepMarker, pruneStepMarkers } from './pr/steps.js';
+import { parseStepRef } from './tools/step-ref.js';
+import { currentIssueMarker, type StateGetContextResult } from './tools/state-context.js';
 import {
   readGoal,
   writeGoal,
   archiveGoal,
   goalSetCallLine,
   goalMismatchLine,
+  beadFamily,
   readBeadsFromSync,
   endGoalIfBeadGone,
   takeLastEnding,
@@ -71,6 +76,7 @@ import {
   readSession,
   listSessions,
   resolveRoot,
+  actorBase,
   resolveRootDetailed,
   repairSessions,
   swapProcPointer,
@@ -628,6 +634,12 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     const defaults = Object.keys(ps.layerOf).length - own.length;
     checks.push({ name: 'Settings', status: 'ok', detail: `${own.map(k => `${k} (${ps.layerOf[k]})`).join(', ') || 'none set'}; ${defaults} at their built-in default (kg settings show lists every key)` });
     for (const l of launcherReport(ps, { adopted: ps.adopted, cwd: root })) checks.push({ name: l.name, status: l.ok ? 'ok' : 'warn', detail: l.detail });
+    // U5a: judged only once the work-loop kg init ran here (kg-work recorded); before that nothing is said.
+    if (project && flowRequired(project.projectDir)) {
+      checks.push(ps.adopted
+        ? { name: 'PR flow', status: 'ok', detail: 'the pr section is in .knowledge-graph/settings.json' }
+        : { name: 'PR flow', status: 'fail', detail: 'no pr section in .knowledge-graph/settings.json | fix: kg init' });
+    }
   } catch (e) {
     checks.push({ name: 'Settings', status: 'fail', detail: e instanceof PrSettingsError ? e.message : `could not be read: ${(e as Error).message}` });
   }
@@ -1036,7 +1048,22 @@ async function runInit(parsed: ParsedArgs): Promise<void> {
       process.exit(1);
     }
   }
+  // Gate D G1: an older kg's kg init would put its older rule, skills and hooks back over these. The daemon raises
+  // kg_format at start too; raising it here, BEFORE the install (which may exit 1), closes the window before the first
+  // daemon start (R9 then refuses). A failure only warns.
+  try {
+    if (raiseProjectFormat(join(targetDir, '.knowledge-graph', 'config.json'))) {
+      console.log(`  raised kg_format to ${KG_FORMAT} in .knowledge-graph/config.json: older kg versions refuse to init or write here; commit it too`);
+    }
+  } catch (e) { console.error(`  warning: kg_format was not raised: ${e instanceof Error ? e.message : String(e)}`); }
   installAndPrint(targetDir, undefined, !!parsed.overwrite, parsed.force);
+  // U5a [H1]: adopt only once kg-work is recorded (a kg init of the work-loop kg); before that nothing changes.
+  if (flowRequired(targetDir)) {
+    try {
+      const r = setupSettings(targetDir);
+      console.log(`  ${r.wroteSection ? 'wrote the pr section of .knowledge-graph/settings.json' : r.removedDisabled ? 'removed "enabled": false from the pr section' : 'pr section present'}`);
+    } catch (e) { console.error(`  warning: the pr section was not written: ${e instanceof Error ? e.message : String(e)}`); }
+  }
   const tracked = manifestTrackedLine(targetDir);
   if (tracked) console.log(`\n${tracked}`);
   console.log(`\nRun 'kg serve' or restart Claude Code to start using it.\n`);
@@ -1097,7 +1124,11 @@ async function stopProjectDaemon(project: ProjectInfo): Promise<boolean> {
     const port = readFileSync(portFile, 'utf-8').trim();
     const daemonUrl = `http://127.0.0.1:${port}`;
     try {
-      const res = await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST' });
+      const res = await fetch(`${daemonUrl}/rpc/shutdown`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: true }),
+      });
       if (res.ok) {
         console.log(`  Daemon stopped (was on port ${port})`);
         await new Promise((r) => setTimeout(r, 300));
@@ -1611,19 +1642,28 @@ async function fetchDaemonCurrentIssue(project: ProjectInfo, sessionId: string):
     if (!existsSync(project.daemonPortFile)) return null;
     const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
     if (!(port > 0)) return null;
-    const rpcRes = await fetch(`http://127.0.0.1:${port}/rpc`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        method: 'state_get_context',
-        params: { session_id: rootOf(sessionId), limit: 200, client_session_id: sessionId },
-        id: 1,
-      }),
-      signal: AbortSignal.timeout(3000),
-    });
-    const body = await rpcRes.json() as { result?: StateGetContextResult };
-    return body.result ? currentIssueFromRows(body.result.trail) : null;
+    const marker = async (key: string): Promise<string | null | undefined> => {
+      const rpcRes = await fetch(`http://127.0.0.1:${port}/rpc`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          method: 'state_get_context',
+          params: { session_id: key, limit: 200, client_session_id: sessionId },
+          id: 1,
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+      const body = await rpcRes.json() as { result?: StateGetContextResult };
+      return body.result ? currentIssueMarker(body.result.trail) : undefined;
+    };
+    // F3 (C2): the session's own actor first (a teammate is its own actor, the lead and its /clear
+    // chain share the root); only without any marker of its own, the root's.
+    const root = rootOf(sessionId);
+    const base = actorBaseOf(sessionId);
+    const own = await marker(base);
+    if (own !== undefined) return own;
+    return base !== root ? ((await marker(root)) ?? null) : null;
   } catch {
     return null;
   }
@@ -1933,7 +1973,7 @@ If working on domain tasks:
   // mismatch line when the anchor names another bead, and the Refs line only for an open bead.
   const root = sessionId ? rootOf(sessionId) : '';
   let goalRecord: GoalRecord | null = project && sessionId ? readGoal(project.kgDir, root) : null;
-  const beadRefs = [goalRecord?.issue_ref, anchorRef].filter((r): r is string => !!r);
+  const beadRefs = [goalRecord?.issue_ref, anchorRef, anchorRef ? beadFamily(anchorRef) : ''].filter((r): r is string => !!r);
   const beads = project && beadRefs.length > 0 ? readBeadsFromSync(project.kgDir, beadRefs) : null;
   if (project && goalRecord?.issue_ref) {
     writeBeadCheck(project.kgDir, root, Date.now());
@@ -1947,7 +1987,7 @@ If working on domain tasks:
   let goalText = '';
   if (goalRecord) {
     goalText = `${formatGoalBlock(goalRecord, { now: Date.now() })}\n\n(Session: ${sessionId})`;
-    if (anchorOpen && goalRecord.issue_ref && goalRecord.issue_ref !== anchorRef) {
+    if (anchorOpen && goalRecord.issue_ref && beadFamily(goalRecord.issue_ref) !== beadFamily(anchorRef!)) {
       goalText += `\n\n${goalMismatchLine(goalRecord.issue_ref, anchorRef!, 'prime')}`;
     }
     // Ledger: hash the block WITHOUT the age, exactly what `kg context` hashes, so the first
@@ -1955,17 +1995,23 @@ If working on domain tasks:
     if (project) writeInjection(project.kgDir, sessionId, goalHash(formatGoalBlock(goalRecord)), lastContextTokens(transcriptPath));
   } else if (sessionId && source !== 'clear') {
     goalText = anchorOpen
-      ? `${goalSetCallLine(anchorRef!, anchorBead?.title)}\n\n(Session: ${sessionId})`
+      ? `${goalSetCallLine(beadFamily(anchorRef!), beads?.get(beadFamily(anchorRef!))?.title)}\n\n(Session: ${sessionId})`
       : `(Session: ${sessionId} — no goal set; if this session has a clear objective, set it: goal_set {goal, done_criteria})`;
   }
   if (lastEnded) goalText = [`Last goal ended: ${lastEnded.end_reason}`, goalText].filter(Boolean).join('\n\n');
   let refsText = anchorOpen ? refsPrimeLine(anchorRef!) : '';
+  // U2: the step the anchor names (a local read of the packet's TODO.md; no daemon, no git).
+  let stepText = '';
+  if (project && anchorOpen && parseStepRef(anchorRef!)) {
+    const v = stepViewOfRef(project.kgDir, project.projectDir, anchorRef!);
+    if (v) stepText = stepLine(anchorRef!, v);
+  }
   let primeBeadRef: string | null = anchorOpen ? anchorRef! : null;
   // PR packet block (PR spec 4.3a): no daemon; silent unless the project adopted the flow; never breaks prime.
   let prText = '';
   if (project) {
     try {
-      const pr = await primeBlock(project.projectDir);
+      const pr = await primeBlock(project.projectDir, { skipNextStep: !!stepText });
       prText = pr.lines.join('\n');
       if (!refsText && pr.beadRef) { refsText = refsPrimeLine(pr.beadRef); primeBeadRef = pr.beadRef; }
     } catch { /* best effort */ }
@@ -1995,6 +2041,7 @@ If working on domain tasks:
   else if (!ruleInstalled) parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
   if (project && !ruleInstalled) parts.push('KG protocol rule missing: run kg init, then commit .claude/');
   if (prText) parts.push(prText);
+  if (stepText) parts.push(stepText);
   if (refsText) parts.push(refsText);
   const additionalContext = parts.join('\n\n');
 
@@ -2202,6 +2249,15 @@ function rootOf(sessionId: string): string {
   }
 }
 
+/** F3: the actor key (before any /agent_id) a session's anchor lives under. Fail-open: the root. */
+function actorBaseOf(sessionId: string): string {
+  try {
+    return actorBase(sessionId);
+  } catch {
+    return rootOf(sessionId);
+  }
+}
+
 /**
  * WT-1: a hook input that carries agent_id (an in-process subagent: its hooks carry the
  * PARENT's session_id) or a session whose dictionary record has parent_id (a pane teammate)
@@ -2333,6 +2389,19 @@ async function runGoal(): Promise<void> {
           if (ended) { text = ended.line; goal = null; }
         }
         if (goal) text = formatGoalBlock(goal, { antiDrift: true, now });
+        // U2: the anchored step, from the local marker and the packet's TODO.md (no openPacket, no git, no daemon).
+        if (project) {
+          // the actor's own marker, else (a subagent) the session's, else (a /clear successor) the root's
+          const agent = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
+          const ref = readStepMarker(project.kgDir, sessionId, agent)
+            ?? (agent ? readStepMarker(project.kgDir, sessionId) : null)
+            ?? (root !== sessionId ? readStepMarker(project.kgDir, root) : null);
+          const v = ref ? stepViewOfRef(project.kgDir, project.projectDir, ref) : null;
+          if (ref && v) text = [text, stepLine(ref, v)].filter(Boolean).join('\n\n');
+          // D5: no packet on this branch (or on the target branch): point at kg-work before the first code edit
+          const nudge = noPacketNudge(project, filePath);
+          if (nudge) text = [text, nudge].filter(Boolean).join('\n\n');
+        }
         if (text) emitHookContext('PreToolUse', text);
       }
     } catch { /* never break the edit */ }
@@ -2356,6 +2425,8 @@ async function runGoal(): Promise<void> {
         const goal = readGoal(project.kgDir, root);
         if (sub === 'on-close') {
           const ref = String(ti.issue_ref || '').trim();
+          // the anchor went with the closed bead, so the local step marker of this actor goes too
+          if (env.data?.anchor_cleared === true) clearStepMarker(project.kgDir, sessionId, typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined);
           if (goal && ref && goal.issue_ref === ref) {
             // mech 1: the close of ITS bead ends the goal, whoever closed it (a closed bead is a fact).
             archiveGoal(project.kgDir, root, `bead ${ref} closed`);
@@ -2365,16 +2436,32 @@ async function runGoal(): Promise<void> {
           }
         } else {
           const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
+          const agentId = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
+          const lines: string[] = [];
+          // U2: every caller's step anchor is remembered locally for the pre-edit hook; any other anchor clears it.
+          // A call that does not set current_issue leaves the marker alone.
+          if (typeof ti.current_issue === 'string') {
+            pruneStepMarkers(project.kgDir);
+            if (parseStepRef(ref)) {
+              writeStepMarker(project.kgDir, sessionId, agentId, ref);
+              const v = stepViewOfRef(project.kgDir, project.projectDir, ref);
+              const warn = v ? blockedWarning(v) : null;
+              if (warn) lines.push(warn);
+            } else clearStepMarker(project.kgDir, sessionId, agentId);
+          }
           // A cleared or absent anchor changes nothing; a subagent's or teammate's anchor never
           // touches the goal and gets no goal line (WT-1).
           if (ref && !isNonRootCaller(sessionId, hook.agent_id)) {
             if (!goal) {
-              const bead = readBeadsFromSync(project.kgDir, [ref])?.get(ref);
-              if (!bead || bead.status !== 'closed') emitHookContext('PostToolUse', goalSetCallLine(ref, bead?.title));
-            } else if (goal.issue_ref && goal.issue_ref !== ref) {
-              emitHookContext('PostToolUse', goalMismatchLine(goal.issue_ref, ref));
+              // a step anchor proposes the goal for its EPIC (one goal per epic, not per step)
+              const fam = beadFamily(ref);
+              const bead = readBeadsFromSync(project.kgDir, [fam])?.get(fam);
+              if (!bead || bead.status !== 'closed') lines.push(goalSetCallLine(fam, bead?.title));
+            } else if (goal.issue_ref && beadFamily(goal.issue_ref) !== beadFamily(ref)) {
+              lines.push(goalMismatchLine(goal.issue_ref, ref));
             }
           }
+          if (lines.length) emitHookContext('PostToolUse', lines.join('\n\n'));
         }
       }
     } catch { /* never break the tool */ }

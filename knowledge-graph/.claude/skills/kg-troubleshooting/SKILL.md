@@ -19,6 +19,7 @@ description: "Use when a knowledge-graph tool returns an error or a KG hook bloc
 | `BLOCKED: Golden evidence` | Promote hook | Cite all 4 sources |
 | `Cannot link across layers` | Cross-layer guard | Both chunks same layer |
 | `Not an operational chunk` | Layer mismatch | `life_feedback` only for operational |
+| `commit: <branch> has no packet` / `commit: fill the Epic, output contract and task file first` | The PR gate hook judges `git commit` where the work loop is installed | Open the packet (`kg pr new <slug> --bead <ref>`), fill the three files, run `kg pr lint`; KG-data-only commits always pass |
 
 ## Error codes (every KG tool answers `{ok:false, error:{code, retryable, hint}}`)
 

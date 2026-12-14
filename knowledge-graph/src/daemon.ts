@@ -35,10 +35,10 @@ import { handleIngest } from './tools/ingest.js';
 import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
-import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueApprove, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue } from './tools/issue.js';
+import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue } from './tools/issue.js';
 import { handleIssueStepsSync } from './tools/issue-steps.js';
 import { linksSettings } from './links/config.js';
-import { getCurrentIssue } from './tools/state-context.js';
+import { resolveAnchor } from './tools/state-context.js';
 import { handleAttachmentAdd, handleAttachmentList, handleAttachmentRemove, handleAttachmentGc } from './tools/attachment.js';
 import { handleLifeFeedback } from './tools/life-feedback.js';
 import { handleLifeDraftSkill } from './tools/life-draft-skill.js';
@@ -515,7 +515,7 @@ async function daemonMain(): Promise<void> {
   const MUTATING_METHODS = new Set([
     'knowledge_store', 'knowledge_evolve', 'knowledge_delete', 'knowledge_validate', 'knowledge_promote', 'knowledge_link',
     'decision_record',
-    'issue_create', 'issue_update', 'issue_close', 'issue_link', 'issue_approve', 'issue_steps_sync', 'issue_relate',
+    'issue_create', 'issue_update', 'issue_close', 'issue_link', 'issue_steps_sync', 'issue_relate',
     'attachment_add', 'attachment_remove', 'attachment_gc',
   ]);
 
@@ -525,6 +525,14 @@ async function daemonMain(): Promise<void> {
     if (typeof params?.client_session_id !== 'string' || !params.client_session_id.trim()) {
       throw new Error(MISSING_CLIENT_SESSION_ID_MESSAGE);
     }
+    // F3 (C2): the ACTOR owns anchor + focus trail (root, teammate id, or root/agent_id). Old clients and
+    // the CLI send no actor_id, so they act as the root (today's behaviour). Tasks, plans, goal stay root-keyed.
+    // `root_session_id` (always sent by the client) keeps the root when `session_id` was repointed at the
+    // actor (state_get_context default); old clients and the CLI send only `session_id`.
+    const rootSessionId: string = params.root_session_id || params.session_id || '';
+    const actor: string = (typeof params.actor_id === 'string' && params.actor_id) || rootSessionId;
+    const anchorRef = async (): Promise<string | null> =>
+      (await resolveAnchor(storage, actor, rootSessionId, projectId ?? '')).ref;
     // Refresh session liveness: any RPC from a tracked session advances last_seen.
     // Cheap in-memory update — lets listActiveSessions() report recent activity.
     // `client_session_id` is the real client process id (params.session_id may be
@@ -575,7 +583,7 @@ async function daemonMain(): Promise<void> {
           // its capture joined the loop or landed as an orphan (the anchor was an
           // invisible precondition before — a fresh AI never knew it missed it).
           if (!sResult.duplicate_of && params.metadata?.category !== 'issue') {
-            const anchor = await getCurrentIssue(storage, params.session_id ?? '', projectId ?? '');
+            const anchor = await anchorRef();
             const linkedIssueId = await autoLinkToIssue(storage, sResult.id, anchor);
             if (linkedIssueId) {
               autoExporter.queueEdgeRefresh();
@@ -701,7 +709,7 @@ async function daemonMain(): Promise<void> {
           // decision_record. Life chunks are operational (never synced), so the edge stays local
           // and no edge refresh is queued.
           if (!lsResult.duplicate_of) {
-            const lsAnchor = await getCurrentIssue(storage, params.session_id ?? '', projectId ?? '');
+            const lsAnchor = await anchorRef();
             const lsLinkedIssueId = await autoLinkToIssue(storage, lsResult.id, lsAnchor);
             lsResult.anchored_issue = lsLinkedIssueId ? lsAnchor : null;
             if (!lsAnchor) lsResult.warnings.push(NO_ANCHOR_WARNING);
@@ -747,7 +755,7 @@ async function daemonMain(): Promise<void> {
           autoExporter.queueChunkExport(drResult.id);
           // Auto-link the decision to the session's current issue (closed loop).
           // Surface the outcome on `anchored_issue` (same rationale as knowledge_store).
-          const drAnchor = await getCurrentIssue(storage, params.session_id ?? '', projectId ?? '');
+          const drAnchor = await anchorRef();
           const drLinkedIssueId = await autoLinkToIssue(storage, drResult.id, drAnchor);
           if (drLinkedIssueId) {
             drResult.anchored_issue = drAnchor;
@@ -833,21 +841,7 @@ async function daemonMain(): Promise<void> {
           break;
         }
 
-        // Approved mark of a bead (PR spec 8.4): daemon method only, never an MCP tool.
-        case 'issue_approve': {
-          const iaResult = await handleIssueApprove(storage, {
-            issue_ref: params.issue_ref,
-            by: params.by,
-            expected_version: params.expected_version,
-            expected_content_sha256: params.expected_content_sha256,
-          });
-          scheduleCacheRegen();
-          autoExporter.queueChunkExport(iaResult.id); // the team's copy carries the approval
-          result = iaResult;
-          break;
-        }
-
-        // Step beads (KG decision 6c0e065f): the TODO of an approved Epic's packet, written by
+        // Step beads (KG decision 6c0e065f): the TODO of an Epic's packet, written by
         // `kg pr todo sync`. Daemon method only, never an MCP tool (an agent edits TODO.md instead).
         case 'issue_steps_sync': {
           const ssResult = await handleIssueStepsSync(storage, { epic_ref: params.epic_ref, packet_id: params.packet_id, steps: params.steps });
@@ -869,19 +863,19 @@ async function daemonMain(): Promise<void> {
             return findByRef(storage, params.issue_ref);
           })();
           if (closed) autoExporter.queueChunkExport(closed.id);
-          for (const id of closeResult.closed_step_ids) autoExporter.queueChunkExport(id);
           // Clear the session anchor if it pointed at the issue we just closed, so
           // later captures don't silently attach to a finished issue (blind-spot #6).
           // An empty current_issue marker clears the anchor (state-context.ts:59-60).
           let anchorCleared = false;
           if (!closeResult.already_closed) {
-            const curAnchor = await getCurrentIssue(storage, params.session_id ?? '', projectId ?? '');
-            if (curAnchor === params.issue_ref) {
+            const cur = await resolveAnchor(storage, actor, rootSessionId, projectId ?? '');
+            if (cur.ref === params.issue_ref) {
               await handleStateSetContext(
-                storage, params.session_id ?? '', projectId ?? '',
+                storage, cur.owner, projectId ?? '',
                 `Closed ${params.issue_ref}`, undefined, undefined,
                 'Anchor cleared on issue close.',
                 '', // empty current_issue → clears the anchor
+                rootSessionId,
               );
               invalidateProjection(projectId ?? '');
               anchorCleared = true;
@@ -902,7 +896,7 @@ async function daemonMain(): Promise<void> {
                 (held.length > 10 ? `\n(+${held.length - 10} more: issue_show ${ref})` : '');
             }
           }
-          result = { ...(({ closed_step_ids, ...rest }) => rest)(closeResult), anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}) };
+          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}) };
           break;
         }
 
@@ -955,7 +949,7 @@ async function daemonMain(): Promise<void> {
             with_meaning: params.with_meaning,
             meaning_floor: linksSettings(dirname(kgDir!)).meaning_floor,
           });
-          const current_issue = params.session_id ? await getCurrentIssue(storage, params.session_id, projectId ?? '') : null;
+          const current_issue = rootSessionId ? await anchorRef() : null;
           result = { ...base, current_issue };
           break;
         }
@@ -1037,7 +1031,7 @@ async function daemonMain(): Promise<void> {
 
         // Session state tools (active_context — append-only working focus)
         case 'state_set_context': {
-          const setSessionId = params.session_id ?? '';
+          const setSessionId = actor;
           result = await handleStateSetContext(
             storage,
             setSessionId,
@@ -1047,6 +1041,7 @@ async function daemonMain(): Promise<void> {
             params.refs,
             params.note,
             params.current_issue,
+            rootSessionId,
           );
           invalidateProjection(projectId ?? '');
           // Opportunistic compaction: keep the append-only active_context stream
@@ -1082,6 +1077,8 @@ async function daemonMain(): Promise<void> {
             params.session_id,
             params.limit ?? 10,
             params.since,
+            // root fallback only when the caller reads its own actor trail, never for a foreign session
+            params.session_id === actor ? rootSessionId : undefined,
           );
           break;
         }
@@ -1142,8 +1139,9 @@ async function daemonMain(): Promise<void> {
         case 'state_checkpoint': {
           result = await handleStateCheckpoint(
             storage,
-            params.session_id ?? '',
+            rootSessionId,
             projectId ?? '',
+            actor, // context rows per actor; tasks and plans stay root-keyed
           );
           break;
         }
@@ -1334,6 +1332,27 @@ async function daemonMain(): Promise<void> {
         if (activeClientCount() <= 0) startIdleTimer();
         sendJson(res, { ok: true, clients: activeClientCount() });
       } else if (path === '/rpc/shutdown' && req.method === 'POST') {
+        // The body is optional JSON. Other live sessions share this daemon, so a plain
+        // request is refused while any client is registered; `force: true` (kg stop) wins.
+        let force = false;
+        try {
+          const raw = await readRequestBody(req);
+          force = raw.trim() ? JSON.parse(raw)?.force === true : false;
+        } catch (e) {
+          if (isHttpRequestError(e)) throw e;
+          // unparseable body = no force
+        }
+        const remaining = activeClientCount();
+        if (remaining > 0 && !force) {
+          log(`Daemon: shutdown refused, ${remaining} client(s) still registered (send force: true to override)`);
+          res.writeHead(409, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            ok: false,
+            error: `Shutdown refused: ${remaining} client(s) still connected. Send {"force": true} to stop anyway.`,
+            clients: remaining,
+          }));
+          return;
+        }
         log('Daemon: shutdown requested via /rpc/shutdown');
         sendJson(res, { ok: true });
         // Flush the response before shutting down

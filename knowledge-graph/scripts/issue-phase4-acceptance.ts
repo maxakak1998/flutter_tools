@@ -110,7 +110,7 @@ async function main() {
     if (e instanceof Error) console.error(e.stack);
     failed++;
   } finally {
-    if (daemonUrl) await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST' }).catch(() => {});
+    if (daemonUrl) await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
     try { rmSync(project.projectDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 

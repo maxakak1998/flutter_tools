@@ -321,7 +321,7 @@ async function daemonW1(): Promise<void> {
     const again = await call('issue_close', { issue_ref: ref });
     assert(again.already_closed === true && again.anchor_cleared === false && again.next_step === undefined, 'a second close: no anchor change, no next_step');
   } finally {
-    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
+    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
     await fake.close();
     rmSync(projectDir, { recursive: true, force: true });
   }

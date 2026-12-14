@@ -57,6 +57,12 @@ try {
   assert(getSetting(s, 'pr.validator.timeout_seconds') === 9 && getSetting(s, 'pr.validator.max_diff_bytes') === 7, 'objects merge key by key across layers');
   assert(JSON.stringify(getSetting(s, 'pr.runners.x.args')) === '["c"]', 'an array is replaced whole, not appended');
   assert(s.adopted === true, 'a pr section in the shared file: adopted');
+  files({ shared: { pr: { enabled: false } } });
+  assert(load().adopted === false, 'U5a: enabled: false counts as missing');
+  files({ shared: { pr: { enabled: true } } });
+  assert(load().adopted === true, 'U5a: enabled: true is adopted');
+  files({ local: { pr: { enabled: false } }, shared: { pr: { validator: { timeout_seconds: 2 } } } });
+  assert(load().adopted === true, 'U5a: only the shared file decides adoption');
 
   // sub-project 6: kg pr gate --packet-dir reads the checkout's shared file alone (spec 9.5)
   files({ user: T(1), shared: { pr: { validator: { timeout_seconds: 2 } } }, local: T(3) });
@@ -65,10 +71,10 @@ try {
   files({ user: T(1), local: T(3) });
   s = load({ sharedOnly: true });
   assert(getSetting(s, 'pr.validator.timeout_seconds') === 1500, 'sharedOnly with no shared value: the built-in default');
-  // pr.handover.dir (decision 05566306): default empty, locked (a local file cannot move the folder CI reads)
+  // pr.handover.dir (decision 05566306, U5b): default .knowledge-graph/packets, locked (a local file cannot move the folder CI reads)
   files({ shared: { pr: {} }, local: { pr: { handover: { dir: '.knowledge-graph/reports/mine' } } } });
   s = load();
-  assert(getSetting(s, 'pr.handover.dir') === '' && s.findings.some(f => f.rule === 'F2' && f.key === 'pr.handover.dir'), 'pr.handover.dir: default empty, locked (F2 for a local value)', JSON.stringify(s.findings));
+  assert(getSetting(s, 'pr.handover.dir') === '.knowledge-graph/packets' && s.findings.some(f => f.rule === 'F2' && f.key === 'pr.handover.dir'), 'pr.handover.dir: default .knowledge-graph/packets, locked (F2 for a local value)', JSON.stringify(s.findings));
   files({ shared: { pr: { handover: { dir: '.knowledge-graph/reports/pr' } } } });
   assert(getSetting(load(), 'pr.handover.dir') === '.knowledge-graph/reports/pr', 'pr.handover.dir from the shared file');
 
@@ -84,6 +90,11 @@ try {
   files({ shared: { pr: {} }, local: { pr: { gate: { modes: { hotfix: ['EVIDENCE', 'TODO'] } } } } });
   s = load();
   assert(getSetting(s, 'pr.gate.modes') === undefined && s.findings.some(f => f.rule === 'F2' && f.key.startsWith('pr.gate.modes')), 'a local gate.modes is ignored with F2');
+
+  // an old settings file with pr.hotfix: the key is ignored, no F rule fires (decision 311b346c)
+  files({ shared: { pr: { hotfix: { branch_patterns: ['hotfix/*'], target_patterns: ['origin/env/*'] } } } });
+  s = load();
+  assert(s.findings.length === 0 && getSetting(s, 'pr.target_branch') === 'main', 'an old pr.hotfix section is ignored: no finding', s.findings.map(f => f.message).join('; '));
 
   // stricter only
   files({ shared: { pr: {} }, local: { pr: { gate: { require_validation: true } } } });

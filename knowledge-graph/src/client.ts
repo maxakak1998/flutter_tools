@@ -19,6 +19,7 @@ import {
   listSessions,
   readSession,
   resolveRoot,
+  actorBase,
   touchLastSeen,
   detectTeammate,
   readProcessArgv,
@@ -27,6 +28,7 @@ import {
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { computeRelated, beadFiles, type RelatedBase } from './links/related.js';
+import { beadEvidence } from './pr/evidence-view.js';
 import { linksSettings } from './links/config.js';
 
 /** A bead's description cap (PR spec 8.3): an Epic of any realistic length; a guard against a pasted document. */
@@ -199,7 +201,7 @@ function classifyCode(e: unknown, message: string): ErrorCode {
   // <path> (not found)" carries the "not found" substring the next branch claims.
   if (/invalid source|too large|exceeds/i.test(message)) return 'validation';
   if (/not found|does not exist/i.test(message)) return 'not_found';
-  if (/invalid|must be|require|needs?|not enough|already|too_big|too large|exceeds|ambiguous|cannot (promote|delete|link|record)|without a reason|not an operational|across layers/i.test(message)) return 'validation';
+  if (/invalid|must be|require|needs?|not enough|already|too_big|too large|exceeds|ambiguous|cannot (promote|delete|link|record|close)|without a reason|not an operational|across layers/i.test(message)) return 'validation';
   return 'internal';
 }
 
@@ -229,6 +231,12 @@ export function issueRelateRpcParams(
 export function withBeadFiles(base: Record<string, unknown>, projectRoot: string, ref: string): Record<string, unknown> {
   const f = beadFiles(projectRoot, ref, linksSettings(projectRoot));
   return { ...base, files: f.files, ...(f.missing.length ? { missing: f.missing } : {}) };
+}
+
+/** U6b: issue_show's answer plus the evidence files of the bead's packet(s) on this machine; no `evidence` key when there is no packet. */
+export function withBeadEvidence(base: Record<string, unknown>, kgDir: string, ref: string): Record<string, unknown> {
+  const e = beadEvidence(kgDir, ref);
+  return e.length ? { ...base, evidence: e } : base;
 }
 
 // ============================================================
@@ -307,6 +315,15 @@ function currentGitBranch(dir: string): string {
   }
 }
 
+// F3 (C2): tools that act per ACTOR (anchor / focus trail). Keep in step with the matcher of the generated
+// PreToolUse hook kg-tag-actor.sh (scripts/setup-hooks.sh): the hook adds `agent_id` for a subagent and strips a
+// forged one; only these tools honour it.
+export const ACTOR_TOOLS = new Set([
+  'state_set_context', 'state_get_context', 'state_checkpoint', 'knowledge_store', 'life_store',
+  'decision_record', 'issue_close', 'issue_related', 'state_projection',
+]);
+const AGENT_ID_SCHEMA = z.string().optional().describe('Set by the KG hook for a subagent; never pass it');
+
 // ============================================================
 // Client main
 // ============================================================
@@ -365,6 +382,21 @@ export async function clientMain(
     }
   }
 
+  // F3 (C2): the key this caller's anchor and focus trail live under: the actor base (own id for a pane
+  // teammate, else the root) plus `/agent_id` for an in-process subagent. The lead's actor equals its root.
+  function currentActor(agentId?: string): string {
+    let base = sessionId;
+    let isTeammate = false;
+    try {
+      base = actorBase(sessionId);
+      isTeammate = base !== resolveRoot(sessionId);
+    } catch {
+      /* fail open to the own id */
+    }
+    // A pane teammate is its own actor; an agent_id on its call is ignored (the board would misclassify T/<agent>).
+    return agentId && !isTeammate ? `${base}/${agentId}` : base;
+  }
+
   // Register (or re-register) this session with the daemon. Called at startup and
   // again after every revive — without re-connecting, the freshly respawned daemon
   // would count clients=0 and idle-shut-down in ~5min even while we're working.
@@ -403,9 +435,13 @@ export async function clientMain(
     schema: Record<string, z.ZodTypeAny>,
     methodName: string,
   ) {
-    server.tool(name, description, schema, async (params) => {
+    const actorTool = ACTOR_TOOLS.has(name);
+    server.tool(name, description, actorTool ? { ...schema, agent_id: AGENT_ID_SCHEMA } : schema, async (rawParams) => {
       try {
         requireSession(); // strict: no session id => validation error, never a silent fallback
+        // F3: agent_id is trusted only on the tools the kg-tag-actor.sh hook tags (it strips a forged one).
+        const { agent_id: agentId, ...params } = rawParams as Record<string, unknown> & { agent_id?: string };
+        const actor = currentActor(actorTool ? agentId : undefined);
         // Thread session identity into every RPC as an extra field the daemon
         // can read. Does not alter the existing tool param shape. A caller-supplied
         // session_id wins (e.g. state_get_context/state_get_plan reading another
@@ -414,9 +450,13 @@ export async function clientMain(
         // teammates and /clear chains all write under one id. `client_session_id`
         // keeps the real process id for daemon liveness tracking.
         const callerSessionId = (params as { session_id?: string }).session_id;
+        const root = currentRoot();
         const result = await callRpc(methodName, {
           ...params,
-          session_id: callerSessionId ?? currentRoot(),
+          // state_get_context reads the ACTOR's own trail by default (the daemon falls back to the root's).
+          session_id: callerSessionId ?? (name === 'state_get_context' ? actor : root),
+          root_session_id: root,
+          actor_id: actor,
           client_session_id: sessionId,
         });
         // Success envelope: { ok:true, data }. See "Unified response envelope".
@@ -440,7 +480,7 @@ export async function clientMain(
     schema: Record<string, z.ZodTypeAny>,
     handler: (params: any) => Promise<unknown>,
   ) {
-    server.tool(name, description, schema, async (params) => {
+    server.tool(name, description, ACTOR_TOOLS.has(name) ? { ...schema, agent_id: AGENT_ID_SCHEMA } : schema, async (params) => {
       try {
         requireSession();
         return { content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(await handler(params)), null, 2) }] };
@@ -902,7 +942,7 @@ export async function clientMain(
     },
     async (p: { issue_ref: string }) => {
       const base = await callRpc('issue_show', { ...p, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
-      return withBeadFiles(base, project.projectDir, p.issue_ref);
+      return withBeadEvidence(withBeadFiles(base, project.projectDir, p.issue_ref), project.kgDir, p.issue_ref);
     },
   );
 
@@ -929,11 +969,12 @@ export async function clientMain(
       limit: z.number().int().positive().optional().describe('Beads shown (default 5)'),
       all: z.boolean().optional().describe('Also list the pairs a person rejected, with the reason'),
     },
-    async (p: { issue_ref?: string; paths?: string[]; kinds?: Array<'confirmed' | 'code' | 'meaning'>; limit?: number; all?: boolean }) => {
+    async (p: { issue_ref?: string; paths?: string[]; kinds?: Array<'confirmed' | 'code' | 'meaning'>; limit?: number; all?: boolean; agent_id?: string }) => {
       if (Number(!!p.issue_ref) + Number(!!p.paths?.length) !== 1) throw new Error('issue_related requires exactly one subject: issue_ref or paths');
       const base = await callRpc('issue_related', {
         issue_ref: p.issue_ref ?? '',
         with_meaning: !p.kinds || p.kinds.includes('meaning'),
+        actor_id: currentActor(p.agent_id),
         session_id: currentRoot(),
         client_session_id: sessionId,
       }) as RelatedBase;
@@ -1095,18 +1136,11 @@ export async function clientMain(
   await server.connect(transport);
   log(`MCP client connected (project: ${projectId}, daemon: ${daemonUrl})`);
 
-  // SIGINT (Ctrl+C): user explicitly wants to stop everything — kill daemon
-  process.on('SIGINT', async () => {
-    try {
-      await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST' }).catch(() => {});
-      await server.close();
-    } catch { /* ignore */ }
-    process.exit(0);
-  });
-
   // Claude Code exiting: disconnect, preserve daemon for other sessions. Claude Code
-  // usually just closes our stdin (no SIGTERM), which is why disconnects were almost
-  // never seen; stdin end/close and SIGHUP take the same path. SIGKILL cannot be
+  // stops stdio MCP servers with SIGINT on every normal exit, so SIGINT must NOT kill
+  // the shared daemon (it used to, taking down every other session); it takes the same
+  // path as SIGTERM. Claude Code can also just close our stdin, so stdin end/close and
+  // SIGHUP take the same path. `kg stop` is the explicit daemon kill. SIGKILL cannot be
   // caught — the daemon's pid reaper covers that.
   let leaving = false;
   async function disconnectAndExit(): Promise<void> {
@@ -1123,6 +1157,7 @@ export async function clientMain(
     } catch { /* ignore */ }
     process.exit(0);
   }
+  process.on('SIGINT', disconnectAndExit);
   process.on('SIGTERM', disconnectAndExit);
   process.on('SIGHUP', disconnectAndExit);
   process.stdin.on('end', disconnectAndExit);
