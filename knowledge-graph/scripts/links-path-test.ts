@@ -108,15 +108,19 @@ async function scenario(sub: string): Promise<void> {
     const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
     const bin = join(repo.tmp, 'fakegit');
     mkdirSync(bin, { recursive: true });
-    const fake = (pattern: string) => { writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *${pattern}*) sleep 5;; esac\nexec ${real} "$@"\n`); chmodSync(join(bin, 'git'), 0o755); };
+    // Each fake is a new file: run it once (--version matches no pattern) so the OS scan of a fresh executable
+    // never eats the deadline of the timed call that follows.
+    const fake = (pattern: string, hangSeconds = 5) => { writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *${pattern}*) sleep ${hangSeconds};; esac\nexec ${real} "$@"\n`); chmodSync(join(bin, 'git'), 0o755); spawnSync(join(bin, 'git'), ['--version']); };
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}:${oldPath}`;
     try {
-      fake('kg-ign');
+      // The hang (20 s) is far past the deadline (8 s), and the deadline leaves room for the ten or so normal git calls
+      // before it even on a loaded machine (a 2.5 s deadline failed in the 4-wide parallel suite).
+      fake('kg-ign', 20);
       // candidates run in the order given: kg-broad (0.167) then kg-focus (1.0) are found, kg-ign hangs
       const t0 = Date.now();
-      const partial = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-broad'), brief('kg-focus'), brief('kg-ign')], settings: LINKS_DEFAULTS, deadline: Date.now() + 2500 });
-      assert(partial.missing.includes('code: git timed out') && Date.now() - t0 < 4500, 'a timeout after the first candidates ends with the reason within the budget', JSON.stringify(partial.missing));
+      const partial = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-broad'), brief('kg-focus'), brief('kg-ign')], settings: LINKS_DEFAULTS, deadline: Date.now() + 8000 });
+      assert(partial.missing.includes('code: git timed out') && Date.now() - t0 < 10000, 'a timeout after the first candidates ends with the reason within the budget', JSON.stringify(partial.missing));
       assert(partial.beads.map(b => b.ref).join(',') === 'kg-focus,kg-broad', 'R-4: the beads found before the timeout are kept, best first (sorted on the failure path)', partial.beads.map(b => b.ref).join(','));
       fake('--show-prefix');
       const noPrefix = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-focus')], settings: LINKS_DEFAULTS, deadline: Date.now() + 1500 });
@@ -145,6 +149,9 @@ async function scenario(sub: string): Promise<void> {
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--no-walk*) n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}; [ $n -ge 2 ] && sleep 5;; esac\nexec ${real} "$@"\n`);
     chmodSync(join(bin, 'git'), 0o755);
+    // Run the new wrapper once (not a --no-walk call, so the counter stays 0): the first run of a freshly written
+    // executable can wait seconds on the OS scan, which would eat the 1500 ms deadline of both timed calls below.
+    spawnSync(join(bin, 'git'), ['--version']);
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}:${oldPath}`;
     try {
