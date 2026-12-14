@@ -20,7 +20,7 @@ Goal: the whole suite is green through `npm test`.
 ## Phase 4: Code review fixes
 Goal: close the holes the opus code review found (PB-2) with the shell-code rule, nested values and file references without `/`.
 - [ ] [T-4.1] Add the EV-6 cases and record them failing. (EV-6) (after T-3.1)
-- [ ] [T-4.2] Change src/pr/proof-command.ts, evidence.ts, lint.ts and scripts/run-tests.sh to the amended Epic (shell code, value pieces, `file:` URLs, file references without `/`, the ignored exemption for values only, one head-tree read per lint, head not available, unsplittable command, absolute runner arguments). (R-1, R-2, R-3, R-4) (after T-4.1)
+- [ ] [T-4.2] Change src/pr/proof-command.ts, evidence.ts, lint.ts and scripts/run-tests.sh to the amended Epic (shell code, value pieces, `file:` URLs, file references without `/`, the ignored exemption for values only, one head-tree read per lint, head not available, unsplittable command, absolute runner arguments), and make the citation parser skip `file:` URLs (R-5: outside the bead's modules, widened because the amended Epic's own example `node --import=file:///tmp/h.mjs x` fails X1 as a citation of `///tmp/h.mjs`). (R-1, R-2, R-3, R-4, R-5) (after T-4.1)
 - [ ] [T-4.3] Re-record every proof (the changed tests and `npm test`). (EV-1, EV-2, EV-3, EV-4, EV-5, EV-6) (after T-4.2)
 **Definition of Done:** The EV-6 cases pass and every row is proven again on the final code.
 ## Problems
