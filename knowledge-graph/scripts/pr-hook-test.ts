@@ -504,7 +504,7 @@ async function partD(): Promise<void> {
     r = await decide(n, 'git commit -m x');
     assert(r.code === 2 && r.lines[0].includes('(K2)'), 'U5c: a packet written against other roles is K2', r.lines.join('\n'));
     pk.template.roles_hash = hash; writePacket(n.dir, pk);
-    // the packet exists only as a tracked mirror: restored, judged, passes
+    // knowle-xnzgw4r: the packet exists only as an old tracked folder: it is not restored, the commit is blocked with the no-packet line
     const folder = join(n.kgDir, 'packets', pk.id);
     mkdirSync(folder, { recursive: true });
     for (const f of ['OUTPUT.md', 'TODO.md', 'EVIDENCE.md', 'packet.json']) writeFileSync(join(folder, f), readFileSync(join(n.dir, f)));
@@ -512,7 +512,8 @@ async function partD(): Promise<void> {
     const moved = join(n.home, 'moved-packet'); rmSync(moved, { recursive: true, force: true });
     cpSync(n.dir, moved, { recursive: true }); rmSync(n.dir, { recursive: true });
     r = await decide(n, 'git commit -m x');
-    assert(r.code === 0 && existsSync(join(n.dir, 'packet.json')), 'U5c: a tracked mirror stands in for a missing working folder (restored, then judged)', r.lines.join('\n'));
+    assert(r.code === 2 && r.lines[0] === NOPKT.replace('feat/nopkt', n.branch) && !existsSync(n.dir), 'knowle-xnzgw4r: an old tracked folder does not stand in for a missing packet (no restore)', r.lines.join('\n'));
+    cpSync(moved, n.dir, { recursive: true }); // the later parts need the packet back
     rmSync(moved, { recursive: true, force: true });
 
     // a daemon that answers /health and hangs on /rpc: the hook returns by itself within ~3 s (2 s read timeout, no lingering fetch timer)
@@ -562,21 +563,6 @@ async function partD(): Promise<void> {
     r = await decide(n, 'git add -A && git commit -m x');
     assert(r.code === 2 && r.lines.some(l => l.includes('claimed by packets')), 'U5c M3: an ambiguous branch still blocks', r.lines.join('\n'));
     rmSync(dup, { recursive: true, force: true });
-    // the tracked mirror again (the checkout above dropped it)
-    mkdirSync(join(n.kgDir, 'packets', pk.id), { recursive: true });
-    for (const f of ['OUTPUT.md', 'TODO.md', 'EVIDENCE.md', 'packet.json']) writeFileSync(join(n.kgDir, 'packets', pk.id, f), readFileSync(join(n.dir, f)));
-    gitc(n.root, 'add', '-f', '.knowledge-graph/packets');
-    // restore never leaves a folder without packet.json
-    const rest = join(n.kgDir, 'packets', pk.id, 'packet.json'); const restBak = readFileSync(rest);
-    writeFileSync(rest, '{ not json');
-    rmSync(n.dir, { recursive: true, force: true });
-    await decide(n, 'git add -A && git commit -m x');
-    assert(!existsSync(n.dir) || existsSync(join(n.dir, 'packet.json')), 'U5c M3: a failed restore leaves no folder without packet.json');
-    writeFileSync(rest, restBak);
-    // a bypass with a mirror-only packet is recorded in the restored packet
-    rmSync(n.dir, { recursive: true, force: true });
-    r = await decide(n, 'KG_PR_GATE_SKIP="mirror only" git add -A && git commit -m x');
-    assert(r.code === 0 && existsSync(join(n.dir, 'packet.json')) && readPacket(n.dir).gate_bypass.some(b => b.reason === 'mirror only'), 'U5c: a bypass with a mirror-only packet is recorded in the packet', r.lines.join('\n'));
     // M2: a linked worktree
     const wt = join(n.home, 'wt');
     gitc(n.root, 'worktree', 'add', '-q', '-b', 'feat/wt', wt, 'main');

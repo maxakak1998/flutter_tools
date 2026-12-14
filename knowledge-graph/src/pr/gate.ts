@@ -8,7 +8,7 @@ import { join, relative, resolve, isAbsolute, dirname } from 'path';
 import { artifactsDir, readArtifactList } from '../artifacts.js';
 import { diffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { formatViolation, runLint, fullTemplateCheck, checkStructure, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
-import { openPacket, OpenError, currentBranch, findPacket, findTrackedPacket, isTargetBranch, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
+import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
 import { getSetting, loadSettings, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { analyzeCommand, type CommitInfo, type HookAction } from './hook-commands.js';
@@ -315,7 +315,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
     let timer: NodeJS.Timeout | undefined;
     const slow = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('reading the packet took too long')), COMMIT_READ_MS); });
     try {
-      return await Promise.race([openPacket({ root, branch: c.current as string, sessionId: c.input.sessionId, userFile: c.deps.userFile, env: c.deps.env, parse: true, restore: true, check: fullTemplateCheck }), slow]);
+      return await Promise.race([openPacket({ root, branch: c.current as string, sessionId: c.input.sessionId, userFile: c.deps.userFile, env: c.deps.env, parse: true, check: fullTemplateCheck }), slow]);
     } finally { if (timer) clearTimeout(timer); }
   };
   let o: Opened;
@@ -330,7 +330,6 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   } catch (e) {
     if (!(e instanceof OpenError)) return open((e as Error).message.split('\n')[0]);
     if (e.lookup === 'none') {
-      if (findTrackedPacket(c.root, c.settings, c.current)) return open(`the tracked packet of ${c.current} could not be restored`);
       if (git(c.root, ['rev-parse', '--git-dir']).stdout.trim() !== git(c.root, ['rev-parse', '--git-common-dir']).stdout.trim()) return open(`${c.current} has no packet in this linked worktree`);
       return block(noPacket);
     }
@@ -365,9 +364,9 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
 
 /**
  * D5: the one-line nudge `kg goal pre-edit` adds before a code edit when the flow is required and the branch has no packet
- * (working folder or tracked mirror, in a linked worktree also the main worktree's) or is a target branch. null = say nothing.
- * Fails open on anything: no git, a KG-owned file, a file outside the project, unreadable settings. At most three short git
- * calls (branch, the tracked-packet listing, worktree paths), each cut off after NUDGE_GIT_MS, no daemon.
+ * (working folder only; in a linked worktree also the main worktree's) or is a target branch. null = say nothing.
+ * Fails open on anything: no git, a KG-owned file, a file outside the project, unreadable settings. At most two short git
+ * calls (branch, worktree paths), each cut off after NUDGE_GIT_MS, no daemon.
  */
 const NUDGE_GIT_MS = 500;
 export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): string | null {
@@ -383,7 +382,7 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
     const find = (kgDir: string, root: string): PacketJson | null => {
       try { return findPacket(kgDir, root, { branch }).packet; }
       catch (e) { if (!(e instanceof PacketLookupError && e.kind === 'none')) throw e; }
-      return findTrackedPacket(root, settings, branch, NUDGE_GIT_MS);
+      return null;
     };
     let packet = find(project.kgDir, project.projectDir);
     if (!packet) { // a linked worktree: the gate also looks in the main worktree (state/pr is gitignored)
@@ -424,14 +423,7 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     const at = new Date().toISOString();
     for (const act of a.actions) for (const t of targetsOf(act, current)) {
       try {
-        let found: { dir: string; packet: PacketJson };
-        try { found = findPacket(project.kgDir, root, { branch: t.branch }); }
-        catch (e) { // a packet that exists only as a tracked mirror is restored first, so the bypass is recorded in it
-          if (!(e instanceof PacketLookupError && e.kind === 'none')) throw e;
-          const o = await openPacket({ root, branch: t.branch, restore: true, userFile: deps.userFile, env: deps.env, check: fullTemplateCheck });
-          found = { dir: o.dir, packet: o.packet };
-        }
-        const { dir, packet } = found;
+        const { dir, packet } = findPacket(project.kgDir, root, { branch: t.branch });
         let hash = '';
         try { hash = diffHash(root, remote, packet.target).hash; } catch { /* recorded without a hash */ }
         packet.gate_bypass.push({ at, kind: 'hook', reason: a.skipReason, command: act.text, diff_hash: hash });

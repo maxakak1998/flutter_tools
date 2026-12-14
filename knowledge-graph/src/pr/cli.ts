@@ -22,7 +22,7 @@ import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
 import { cliSessionId } from '../session-store.js';
-import { runExport, mirrorPacket } from './export.js';
+import { runExport } from './export.js';
 import { architectDocFolders, readModules, mapPaths } from './modules.js';
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
@@ -119,7 +119,7 @@ function targetOf(ctx: ProjectContext): string {
 /** openPacket for the cwd; prints notes; OpenError -> its lines and exit code. */
 async function open(flags: Record<string, string | boolean>): Promise<Opened | number> {
   try {
-    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, restore: true });
+    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined });
     for (const n of o.notes) err(n);
     return o;
   } catch (e) {
@@ -131,7 +131,7 @@ async function open(flags: Record<string, string | boolean>): Promise<Opened | n
 /** openPacket with the parsed model (the step beads need the tasks). */
 async function openParsed(flags: Record<string, string | boolean>, sessionId: string): Promise<Opened | number> {
   try {
-    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId, restore: true });
+    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId });
     for (const n of o.notes) err(n);
     return o;
   } catch (e) {
@@ -521,11 +521,10 @@ const PR_COMMANDS: Record<string, Handler> = {
     return EXIT.OK;
   },
   export: async (args) => {
-    const { flags } = parseFlags(args, { url: 'string', out: 'string', draft: 'bool' });
+    const { flags } = parseFlags(args, { url: 'string', draft: 'bool' });
     const r = await runExport({
       root: startDir(), draft: !!flags.draft,
       url: typeof flags.url === 'string' ? flags.url : undefined,
-      out: typeof flags.out === 'string' ? resolve(process.cwd(), flags.out) : undefined,
     });
     for (const l of r.lines) out(l);
     for (const l of r.info) err(l);
@@ -548,11 +547,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
     try {
       const r = await tickTask(
-        async () => {
-          const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId: sid, restore: true });
-          for (const n of o.notes) if (n.startsWith('info: restored ')) err(n); // only the first open restores
-          return o;
-        },
+        () => openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId: sid }),
         { tid: positional[0], undo: flags.undo === true, sessionId: sid },
       );
       for (const l of r.lines) out(l);
@@ -568,10 +563,10 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (typeof flags.reason !== 'string' || !flags.reason.trim()) throw new UsageError('usage: kg pr abandon [--packet ID | --epic REF] --reason TEXT [--session ID]');
     const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
     if (typeof flags.epic === 'string') {
-      // the way out with neither state/pr/<id>/ nor its mirror on this machine: drops the Epic's open steps only
+      // the way out with no state/pr/<id>/ on this machine: drops the Epic's open steps only
       if (flags.packet !== undefined) throw new UsageError('--epic and --packet exclude each other');
-      const { project, settings } = requireAdopted();
-      const r = await abandonEpic(project, settings, { epic: flags.epic, sessionId: sid, reason: flags.reason.trim() });
+      const { project } = requireAdopted();
+      const r = await abandonEpic(project, { epic: flags.epic, sessionId: sid, reason: flags.reason.trim() });
       for (const l of r.lines) out(l);
       for (const l of r.info) err(l);
       return r.exitCode;
@@ -646,33 +641,10 @@ export async function runPrCli(argv: string[]): Promise<number> {
   }
   try {
     const code = await handler(rest);
-    if (family === 'pr' && MIRROR_AFTER.includes(sub)) await mirrorAfter(sub, rest);
     return code;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     err(`kg ${family} ${sub}: ${msg}`);
     return e instanceof UsageError ? EXIT.USAGE : EXIT.TOOL;
-  }
-}
-
-/** U5b: the commands after which the tracked mirror of the packet is rewritten (the epic is edited by issue_update, so EPIC.md catches up at the next one). */
-/** Every flag of the commands in MIRROR_AFTER (parseFlags stops at a bare `--`, so `evidence run -- CMD` cannot confuse it). */
-const MIRROR_FLAGS: Record<string, FlagKind> = {
-  packet: 'string', bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool', row: 'string', 'allow-dirty': 'bool',
-  session: 'string', undo: 'bool', producer: 'string', model: 'string', mark: 'string', json: 'bool', runner: 'string', base: 'string', 'print-prompt': 'string', 'packet-dir': 'string',
-};
-const MIRROR_AFTER = ['new', 'evidence', 'stamp', 'rebind', 'todo', 'tick', 'feedback', 'validate'];
-
-/** Best effort: one stderr info line on failure. A command that found no packet already said so, so that stays silent. */
-async function mirrorAfter(sub: string, args: string[]): Promise<void> {
-  try {
-    const { flags, positional } = parseFlags(args, MIRROR_FLAGS);
-    const id = sub === 'new' ? positional[0] : typeof flags.packet === 'string' ? flags.packet : undefined;
-    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: id, parse: true, sessionId: cliSessionId() });
-    const m = mirrorPacket(o);
-    for (const l of m.info) err(l);
-  } catch (e) {
-    if (e instanceof OpenError || e instanceof UsageError) return;
-    err(`info: mirror not written: ${(e as Error).message.split('\n')[0]}`);
   }
 }

@@ -11,7 +11,7 @@ import { readInstalled } from '../artifacts.js';
 import { PR_DEFAULTS } from './config.js';
 import { git } from './diff-hash.js';
 import { launcherReport } from './runner.js';
-import { loadSettings, getSetting, type LoadedSettings } from './settings.js';
+import { loadSettings, getSetting, SOURCE_OF, type LoadedSettings } from './settings.js';
 import { activeTemplateSet } from './templates.js';
 import { fullTemplateCheck } from './lint.js';
 
@@ -83,6 +83,9 @@ export function setupCheck(projectRoot: string, o: { userFile?: string; env?: No
   catch (e) { lines.push({ status: 'fail', text: `settings: ${(e as Error).message}` }); }
   if (settings) {
     for (const f of settings.findings) lines.push({ status: f.fatal ? 'fail' : 'info', text: f.message });
+    // knowle-xnzgw4r: packets stay local, so the hand-over folder setting is gone; a value left in a file is only reported
+    const left = getSetting(settings, 'pr.handover.dir');
+    if (left !== undefined) lines.push({ status: 'info', text: `pr.handover.dir is no longer used: packets stay on this machine | fix: remove it from ${SOURCE_OF[settings.layerOf['pr.handover.dir'] ?? 'shared']}` });
     if (!settings.findings.some(f => f.fatal)) lines.push({ status: 'ok', text: 'settings parse; F1, F3 and F4 pass' });
     lines.push(settings.adopted
       ? { status: 'ok', text: 'the pr section is in .knowledge-graph/settings.json' }
