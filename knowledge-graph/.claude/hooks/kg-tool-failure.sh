@@ -3,36 +3,9 @@
 # Classifies failure and injects remediation guidance via additionalContext.
 INPUT=$(cat)
 
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
-# Circuit breaker: mark KG consultation as failed for query/list tools (per actor: kg_marker_key)
 TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // ""')
-case "$TOOL_NAME" in
-  *knowledge_query|*knowledge_list)
-    KEY=$(kg_marker_key "$INPUT" 2>/dev/null)
-    if [ -n "$KEY" ]; then
-      MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-      mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-      touch "$MARKER_DIR/kg-consult-failed-${KEY}"
-    fi
-    ;;
-  Bash)
-    # A failed CLI kg query/list opens the same breaker (the Bash consult marker needs a success,
-    # so without this an MCP outage plus a failing CLI would block every edit). Any other failed
-    # Bash command is none of this hook's business: exit silently, no remediation text.
-    CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null)
-    case "$CMD" in
-      *kg\ list*|*kg\ query*|*knowledge-graph\ list*|*knowledge-graph\ query*)
-        KEY=$(kg_marker_key "$INPUT" 2>/dev/null)
-        if [ -n "$KEY" ]; then
-          MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-          mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-          touch "$MARKER_DIR/kg-consult-failed-${KEY}"
-        fi
-        ;;
-    esac
-    exit 0
-    ;;
-esac
+# A failed Bash command is none of this hook's business (an old settings file may still register it): print nothing.
+[ "$TOOL_NAME" = "Bash" ] && exit 0
 
 ERROR=$(echo "$INPUT" | jq -r '.error // ""')
 

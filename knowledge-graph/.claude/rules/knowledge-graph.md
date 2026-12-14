@@ -11,7 +11,7 @@ This project has a knowledge graph (MCP server `knowledge-graph`, CLI `kg`). Use
 | Start of a task | anchor on the task's bead (every work request gets a bead and a packet through `kg-work`; other issues only if the user wants them tracked) | `state_set_context {focus, current_issue}`, `issue_create` |
 | | no goal yet: make the `goal_set` call the anchor prints (hook); a subagent never sets the goal | `goal_set {goal, done_criteria, issue_ref}` |
 | | after a break, catch up | `state_resume` |
-| Before an edit (hook) | look up what the KG knows about the area | `knowledge_query` or `kg query '<topic>'` |
+| Before an edit (hook) | read the KG block the hook shows for the file; query when it is not enough | `knowledge_query` or `kg query '<topic>'` |
 | While working | a design decision you committed to | `decision_record` |
 | | a coding gotcha you hit and solved | `life_store` (tag `life:*`) |
 | | a business rule the user confirmed (ask before storing an inference) | `knowledge_store` |
