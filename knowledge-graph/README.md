@@ -11,7 +11,7 @@ hooks, skills and protocol rule), nothing else is needed: they come with `git cl
 git clone --recurse-submodules <project>       # or, in an existing clone: git submodule update --init
 bash flutter_tools/knowledge-graph/install.sh  # in a project that carries the KG as a submodule
 # or, anywhere:
-curl -fsSL https://raw.githubusercontent.com/maxakak1998/flutter_tools/main/knowledge-graph/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/maxakak1998/flutter_tools/refs/heads/env/live/knowledge-graph/install.sh | bash
 claude                                         # started in the project root
 ```
 
@@ -19,7 +19,9 @@ The installer:
 
 1. Checks Node.js >= 18, npm, `rsync` and `jq` (the KG hooks need `jq`; on macOS with Homebrew it installs it, otherwise it
    stops and names the command to run; a missing `rsync` stops it the same way).
-2. Copies the source (without the package's `.mcp.json`) to `~/.knowledge-graph/src.new/` (the curl form clones into
+2. Remote form: fetches every branch and tag of the repository and installs the commit of `KG_REF` (default `env/live`, the
+   tested release; resolved as a branch, then a tag, then a commit id; a ref that does not exist stops the installer
+   before anything is changed). The local form ignores `KG_REF`. Copies the source (without the package's `.mcp.json`) to `~/.knowledge-graph/src.new/` (the curl form clones into
    `~/.knowledge-graph/repo/` first, following a changed `KG_REPO_URL`), runs `npm install` and the build there, and only
    when the build succeeds swaps it in as `~/.knowledge-graph/src/` (a failed upgrade leaves the old install). It restarts this install's running KG daemons.
 3. Links `kg` and `knowledge-graph` into `/usr/local/bin`, or `~/.local/bin` when that is not writable (a file or link
@@ -30,7 +32,19 @@ The installer:
    named `knowledge-graph` is already registered; without `claude` on `PATH` it prints that command.
 6. Started inside a KG project, it ends with that project's `kg doctor` page.
 
-**Update:** run the same command again.
+**Update:** run the same command again. `kg doctor` says which ref and commit is installed (`Installed from:`) and warns
+when the branch it follows has moved on.
+
+## Releases
+
+- `env/dev` is the owner's build (the tip of `main` after a merge); `env/live` is what teammates install. Both are
+  branches that only move forward, and every live release also gets an annotated tag `live-<YYYY.MM.DD>-r<N>`.
+- Release: `bash scripts/release.sh dev` moves `env/dev` to `origin/main`; `bash scripts/release.sh live` moves `env/live`
+  to `origin/env/dev` and tags it. Make a live release only on the owner's word. Both take an optional commit and
+  `--dry-run`; nothing is pushed when a move would not be a fast-forward.
+- Install another build: give `bash` the variable `KG_REF` (`env/dev`, a tag or a commit id):
+  `curl -fsSL <the install URL above> | KG_REF=env/dev bash`. `KG_REF=env/dev curl ... | bash` does not work: the
+  variable would reach `curl`, not the installer.
 
 **First session in a clone:** the KG imports the project's whole sync folder once (one embedding per chunk, so it
 needs Ollama); KG calls made meanwhile wait for it.

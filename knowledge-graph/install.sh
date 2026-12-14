@@ -21,6 +21,9 @@
 # Environment:
 #   KG_HOME                 Install directory (default: ~/.knowledge-graph); normalised (no trailing slash, symlinks resolved)
 #   KG_REPO_URL             Repository the remote form clones (default: https://github.com/maxakak1998/flutter_tools.git)
+#   KG_REF                  Remote form: what to install, resolved in this order: a branch of KG_REPO_URL, a tag, a commit id
+#                           (default: env/live, the tested release); a ref that does not exist stops the install before
+#                           $KG_HOME/src changes. The local form ignores it.
 #   KG_BIN_DIR              Folder for the kg / knowledge-graph links (default: /usr/local/bin if writable, else ~/.local/bin)
 #   KG_INSTALL_SKIP_OLLAMA  1 = skip step 7 (Ollama install, start, model pull); used by scripts/install-test.ts
 
@@ -34,6 +37,9 @@ START_DIR="$PWD"
 BUILD_DIR=""   # set when step 2 made a fresh copy in $KG_HOME/src.new; empty = build in place (the script runs from $KG_HOME/src)
 KG_HOME="${KG_HOME:-$HOME/.knowledge-graph}"
 REPO_URL="${KG_REPO_URL:-https://github.com/maxakak1998/flutter_tools.git}"
+KG_REF="${KG_REF:-env/live}"
+SRC_FORM=""    # local | remote: what step 2 did; the install record and the last lines name it
+SRC_FOLDER=""; SRC_COMMIT=""; SRC_DIRTY="false"; SRC_KIND=""   # filled by step 2
 
 # Colors
 RED='\033[0;31m'
@@ -89,6 +95,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)"
 
 if [ -f "$SCRIPT_DIR/package.json" ] && grep -q '"knowledge-graph-mcp"' "$SCRIPT_DIR/package.json" 2>/dev/null; then
   info "Installing from local source: $SCRIPT_DIR"
+  SRC_FORM=local; SRC_FOLDER="$SCRIPT_DIR"
+  if SRC_COMMIT="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null)"; then
+    [ -z "$(git -C "$SCRIPT_DIR" status --porcelain -- . 2>/dev/null)" ] || SRC_DIRTY=true
+  else
+    SRC_COMMIT=""
+  fi
   if [ "$SCRIPT_DIR" != "$KG_HOME/src" ]; then
     rm -rf "$KG_HOME/src.new"
     mkdir -p "$KG_HOME/src.new"
@@ -99,14 +111,29 @@ else
   # Remote: clone (or update) KG_REPO_URL into $KG_HOME/repo, then copy its package folder to $KG_HOME/src, the same
   # place the local form uses, so every later step, the kg links and the MCP registration have one layout.
   # The package is the clone's root, or its knowledge-graph/ folder (the flutter_tools layout).
-  info "Cloning from $REPO_URL"
+  info "Cloning from $REPO_URL (ref $KG_REF)"
   if [ -d "$KG_HOME/repo/.git" ]; then
     git -C "$KG_HOME/repo" remote set-url origin "$REPO_URL"
-    git -C "$KG_HOME/repo" pull --ff-only
   else
     rm -rf "$KG_HOME/repo"
     git clone "$REPO_URL" "$KG_HOME/repo"
   fi
+  # Every branch and tag, so KG_REF resolves whatever it names; nothing in $KG_HOME/src has changed yet.
+  git -C "$KG_HOME/repo" fetch --quiet --force --prune --tags origin '+refs/heads/*:refs/remotes/origin/*' || error "Could not fetch $REPO_URL"
+  if SRC_COMMIT="$(git -C "$KG_HOME/repo" rev-parse --verify -q "refs/remotes/origin/$KG_REF^{commit}")"; then
+    SRC_KIND=branch
+  elif SRC_COMMIT="$(git -C "$KG_HOME/repo" rev-parse --verify -q "refs/tags/$KG_REF^{commit}")"; then
+    SRC_KIND=tag
+  elif [[ "$KG_REF" =~ ^[0-9a-fA-F]{7,40}$ ]] \
+    && SRC_COMMIT="$(git -C "$KG_HOME/repo" rev-parse --verify -q "$KG_REF^{commit}")" \
+    && [ -n "$(git -C "$KG_HOME/repo" for-each-ref --contains "$SRC_COMMIT" --count=1 refs/remotes/origin refs/tags)" ]; then
+    SRC_KIND=commit   # a commit id counts only when a branch or tag of the repository reaches it
+  else
+    error "KG_REF $KG_REF not found in $REPO_URL"
+  fi
+  # Detached: an older clone sitting on main (the old installer pulled) moves the same way, with no merge.
+  git -C "$KG_HOME/repo" checkout --quiet --force --detach "$SRC_COMMIT"
+  SRC_FORM=remote
   PKG_SRC="$KG_HOME/repo"
   [ -f "$PKG_SRC/package.json" ] || PKG_SRC="$KG_HOME/repo/knowledge-graph"
   grep -q '"knowledge-graph-mcp"' "$PKG_SRC/package.json" 2>/dev/null || error "No knowledge-graph-mcp package in $REPO_URL (looked in its root and in knowledge-graph/)"
@@ -133,6 +160,17 @@ else
   (cd "$KG_HOME/src" && npm install && npm run build)
 fi
 cd "$KG_HOME/src"
+
+# The record of where this install came from, written only after the build and swap succeeded (a failed upgrade keeps
+# the old one). kg doctor reads it.
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+if [ "$SRC_FORM" = remote ]; then
+  jq -n --arg repo "$REPO_URL" --arg ref "$KG_REF" --arg kind "$SRC_KIND" --arg commit "$SRC_COMMIT" --arg at "$NOW" \
+    '{form: "remote", repo: $repo, ref: $ref, kind: $kind, commit: $commit, installed_at: $at}' > "$KG_HOME/src/.install-source.json"
+else
+  jq -n --arg folder "$SRC_FOLDER" --arg commit "$SRC_COMMIT" --argjson dirty "$SRC_DIRTY" --arg at "$NOW" \
+    '{form: "local", folder: $folder, commit: $commit, dirty: $dirty, installed_at: $at}' > "$KG_HOME/src/.install-source.json"
+fi
 
 chmod +x "$KG_HOME/src/dist/cli.js"
 
@@ -307,6 +345,13 @@ echo ""
 if (cd "$START_DIR" && node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const m = await import(pathToFileURL(process.argv[1]).href); process.exit(m.discoverProject(process.env.CLAUDE_PROJECT_DIR || process.cwd()) ? 0 : 1);' "$KG_HOME/src/dist/project.js") 2>/dev/null; then
   info "Checking the KG project you started in (kg doctor)..."
   (cd "$START_DIR" && node "$KG_HOME/src/dist/cli.js" doctor) || true
+fi
+
+# The source of this install, on the last lines.
+if [ "$SRC_FORM" = remote ]; then
+  info "Installed from: $KG_REF ($SRC_KIND) @ ${SRC_COMMIT:0:7} of $REPO_URL"
+else
+  info "Installed from: local folder $SRC_FOLDER @ ${SRC_COMMIT:0:7}$([ "$SRC_DIRTY" = true ] && echo ', uncommitted changes') (not a release)"
 fi
 
 }
