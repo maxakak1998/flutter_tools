@@ -1,0 +1,179 @@
+{
+  "schema": "kg-pr-packet/1",
+  "id": "committed-proof-commands",
+  "title": "A proof run uses only commands anyone can re-run from the change: files committed in the repository and project scripts, never a machine path",
+  "mode": "full",
+  "branch": "fix/committed-proof-commands",
+  "origin_branch": "fix/committed-proof-commands",
+  "origin_diff_hashes": [
+    "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
+    "sha256:5a006f3b85cc5b54667069d8eca8c53bc254eb84516f97bc3a25e3bf14202f6b",
+    "sha256:98b9d50085336fe9b4daa1f28e61a78b297b64ce3b7fc5dabf719e8ef2bbdb24"
+  ],
+  "origin_target": "feat/kg-goal-session-prime",
+  "target": "feat/kg-goal-session-prime",
+  "bead": {
+    "ref": "knowle-j6eo0y7",
+    "version": 1,
+    "content_sha256": "2a09c8da246e6ea1734301c687266cb85b20420b23aae08f895b2c4604484bc7"
+  },
+  "scope": [],
+  "related": [],
+  "claims": [],
+  "template": {
+    "name": "company-2026-12",
+    "version": 2,
+    "files": [
+      "EPIC",
+      "OUTPUT",
+      "TODO",
+      "EVIDENCE"
+    ],
+    "roles_hash": "sha256:acec2c6befc14e84860dc7a05efa73b9fdf9a7432fd1c3862f6c67f92d61b667"
+  },
+  "grounding": {
+    "kg": "used",
+    "architect_docs": [
+      "docs/architect"
+    ]
+  },
+  "provenance": {
+    "OUTPUT": {
+      "producer": "session",
+      "runner": "",
+      "model": "claude-opus-5-5",
+      "model_source": "transcript",
+      "session_id": "c406acac-6ecd-4d92-a0d4-ac4c4872a2b6",
+      "at": "2026-12-14T01:43:08.119Z",
+      "sha256": "5c5f31e687750ece4ddbca3fa76d826de40292918faf691d73f49f19413a8dcc"
+    },
+    "TODO": {
+      "producer": "session",
+      "runner": "",
+      "model": "claude-opus-5-5",
+      "model_source": "transcript",
+      "session_id": "c406acac-6ecd-4d92-a0d4-ac4c4872a2b6",
+      "at": "2026-12-14T02:36:03.415Z",
+      "sha256": "86420bdb7a3612ea0d84aab876252363c34e453e002a9ca79c23395b4854bc20"
+    },
+    "EVIDENCE": {
+      "producer": "session",
+      "runner": "",
+      "model": "claude-opus-5-5",
+      "model_source": "transcript",
+      "session_id": "c406acac-6ecd-4d92-a0d4-ac4c4872a2b6",
+      "at": "2026-12-14T02:36:03.684Z",
+      "sha256": "02c644ddae98340ca73f42df74ad23e22c09665f7d13b11b08ad52685b4075c8"
+    }
+  },
+  "change": {
+    "url": "https://github.com/maxakak1998/flutter_tools.git",
+    "opened_at": "2026-12-14T02:41:56.195Z"
+  },
+  "handed_over": {
+    "at": "2026-12-14T02:41:56.195Z",
+    "diff_hash": "sha256:98b9d50085336fe9b4daa1f28e61a78b297b64ce3b7fc5dabf719e8ef2bbdb24",
+    "packet_hash": "sha256:ef6e9c61a837657660057f6a9908dfc4ef35df593282022885f4c2f4b0471cbd",
+    "draft": false,
+    "ready": {
+      "at": "2026-12-14T02:41:56.195Z",
+      "diff_hash": "sha256:98b9d50085336fe9b4daa1f28e61a78b297b64ce3b7fc5dabf719e8ef2bbdb24",
+      "packet_hash": "sha256:ef6e9c61a837657660057f6a9908dfc4ef35df593282022885f4c2f4b0471cbd"
+    }
+  },
+  "rebinds": [],
+  "feedback_marked": [],
+  "gate_bypass": [],
+  "created_at": "2026-12-13T19:01:05.599Z",
+  "updated_at": "2026-12-14T02:41:57.622Z",
+  "ticks": {
+    "T-0.1": {
+      "at": "2026-12-14T00:25:35.328Z",
+      "diff_hash": "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
+      "served": {
+        "EV-5": "abc82de0838833670f9eb4b8aaa4f828fbca47ee8ef136aad20a794f6ddfbbd7"
+      }
+    },
+    "T-1.1": {
+      "at": "2026-12-14T00:25:35.523Z",
+      "diff_hash": "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
+      "served": {
+        "EV-1": "3f4a44f7efac5aeb1122a4d12e5043dee9e4cfccbe7eb51b47fe4745ef76f822",
+        "EV-2": "fdc6f3e752003252fa381be624446609f6052a2d0ad1d9b033cdb7cecdfbe2ef",
+        "EV-3": "2b28b0aa4e5a6d1fae34a3ec33b88357c3e0af61ce587f6c0942e12568f10155"
+      }
+    },
+    "T-1.2": {
+      "at": "2026-12-14T00:25:35.718Z",
+      "diff_hash": "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
+      "served": {
+        "EV-4": "948cb92ef1ae39f73162529776d9ddd63756e741ecfd9bd8bdbdcb83366a5b86"
+      }
+    },
+    "T-2.1": {
+      "at": "2026-12-14T00:25:35.908Z",
+      "diff_hash": "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
+      "served": {
+        "R-1": "78f3692edfbb6b388029fd229237d28bc114acb5ca7062870b44622b2d515e67",
+        "R-2": "8502a03a92f568e72eca5682401b7084fc025bca9a028c6e20e3c28f133495fe",
+        "R-3": "5fa57afc932be4a24687230a1ec1ac6a61c322725d426439f5441e6100bdd542"
+      }
+    },
+    "T-2.2": {
+      "at": "2026-12-14T00:25:36.093Z",
+      "diff_hash": "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
+      "served": {
+        "R-4": "030883362615098019972b02c424aea0f2b0a1015fb08889f24ddb67a3916581"
+      }
+    },
+    "T-3.1": {
+      "at": "2026-12-14T00:25:36.282Z",
+      "diff_hash": "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
+      "served": {
+        "EV-1": "3f4a44f7efac5aeb1122a4d12e5043dee9e4cfccbe7eb51b47fe4745ef76f822",
+        "EV-2": "fdc6f3e752003252fa381be624446609f6052a2d0ad1d9b033cdb7cecdfbe2ef",
+        "EV-3": "2b28b0aa4e5a6d1fae34a3ec33b88357c3e0af61ce587f6c0942e12568f10155",
+        "EV-4": "948cb92ef1ae39f73162529776d9ddd63756e741ecfd9bd8bdbdcb83366a5b86",
+        "EV-5": "abc82de0838833670f9eb4b8aaa4f828fbca47ee8ef136aad20a794f6ddfbbd7"
+      }
+    },
+    "T-4.1": {
+      "at": "2026-12-14T01:42:31.675Z",
+      "diff_hash": "sha256:5a006f3b85cc5b54667069d8eca8c53bc254eb84516f97bc3a25e3bf14202f6b",
+      "served": {
+        "EV-6": "89731beb97a84b26e0e7309dfc57782105feb880fc0f560151c03298ab8ab7b0"
+      }
+    },
+    "T-4.2": {
+      "at": "2026-12-14T01:42:32.180Z",
+      "diff_hash": "sha256:5a006f3b85cc5b54667069d8eca8c53bc254eb84516f97bc3a25e3bf14202f6b",
+      "served": {
+        "R-1": "862873e9b33a65cf6576e9608aadbf0cc368ca1143f18aacb08bf5a44e9d8ec7",
+        "R-2": "8502a03a92f568e72eca5682401b7084fc025bca9a028c6e20e3c28f133495fe",
+        "R-3": "5fa57afc932be4a24687230a1ec1ac6a61c322725d426439f5441e6100bdd542",
+        "R-4": "030883362615098019972b02c424aea0f2b0a1015fb08889f24ddb67a3916581",
+        "R-5": "4eec2df7467d101276d956dcab61e7d689b50189f9a8504612c059c4863fdc39"
+      }
+    },
+    "T-4.3": {
+      "at": "2026-12-14T01:42:32.647Z",
+      "diff_hash": "sha256:5a006f3b85cc5b54667069d8eca8c53bc254eb84516f97bc3a25e3bf14202f6b",
+      "served": {
+        "EV-1": "3f4a44f7efac5aeb1122a4d12e5043dee9e4cfccbe7eb51b47fe4745ef76f822",
+        "EV-2": "fdc6f3e752003252fa381be624446609f6052a2d0ad1d9b033cdb7cecdfbe2ef",
+        "EV-3": "2b28b0aa4e5a6d1fae34a3ec33b88357c3e0af61ce587f6c0942e12568f10155",
+        "EV-4": "948cb92ef1ae39f73162529776d9ddd63756e741ecfd9bd8bdbdcb83366a5b86",
+        "EV-5": "abc82de0838833670f9eb4b8aaa4f828fbca47ee8ef136aad20a794f6ddfbbd7",
+        "EV-6": "89731beb97a84b26e0e7309dfc57782105feb880fc0f560151c03298ab8ab7b0"
+      }
+    },
+    "T-4.4": {
+      "at": "2026-12-14T02:36:02.375Z",
+      "diff_hash": "sha256:98b9d50085336fe9b4daa1f28e61a78b297b64ce3b7fc5dabf719e8ef2bbdb24",
+      "served": {
+        "R-5": "12ad8f62073b7331e9cddf0ff29f5f92af644db1395db8dbbbe970affc0f64a2",
+        "EV-6": "e3462cdaee1b5b01b2935b796b5c02401319242562f34a59a2bf6a3f022f73ad"
+      }
+    }
+  }
+}

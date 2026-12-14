@@ -3,15 +3,15 @@
  * The linter (spec 9.1, tests 14.3): one good packet from the fixture, and one mutation per
  * rule; each mutation must produce its rule's id and no other. In-process (runLint).
  */
-import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync, mkdtempSync, rmSync, realpathSync } from 'fs';
+import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync, mkdtempSync, rmSync, realpathSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { attachFile } from '../src/pr/evidence.js';
 import { readPacket } from '../src/pr/packet-store.js';
-import { makeGoodPacket, makePrProject, writeBead, withRefs, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
+import { makeGoodPacket, makePrProject, writeBead, withRefs, injectRun, type GoodPacket, type GoodOptions } from './fixtures/pr-fixture.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
 import { packetsDir } from '../src/pr/packet-store.js';
-import { commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
+import { commitAll, gitc, makeRepo, GIT_ENV } from './fixtures/pr-git.js';
 import { spawnSync } from 'child_process';
 import { runLint, type LintRun } from '../src/pr/lint.js';
 
@@ -69,7 +69,7 @@ const CASES: Case[] = [
   { rule: 'X2', mutate: async g => { edit(g, 'OUTPUT.md', s => s.replace('::rejects 501 invoices', '::rejects 502 invoices')); await g.resync(); }, also: r => r.violations[0]?.reason === 'no test named "rejects 502 invoices" in test/export_test.dart' },
   { rule: 'X3', mutate: g => { const runs = join(g.dir, 'runs'); const f = readdirSync(runs).find(n => n.endsWith('.json')) as string; const rec = JSON.parse(readFileSync(join(runs, f), 'utf-8')); rec.exit_code = 1; writeFileSync(join(runs, f), JSON.stringify(rec)); } },
   { rule: 'X3', note: 'cited run missing', mutate: g => { const runs = join(g.dir, 'runs'); const f = readdirSync(runs).find(n => n.endsWith('.json')) as string; unlinkSync(join(runs, f)); } },
-  { rule: 'X4', mutate: g => writeFileSync(join(g.root, 'Makefile'), 'gates:\n\t@echo gate\n') },
+  { rule: 'X4', mutate: g => injectRun(g, 'make nothere'), also: r => r.violations[0]?.reason.includes('nothere') === true },
   { rule: 'E1', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/(\[EV-2\][^\n]*), exit 0/, '$1, exit 7')) },
   { rule: 'E1', note: 'test result', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/^- run:(r-[0-9a-f]{8}) exit 0/m, '- run:$1 exit 9')) },
   { rule: 'E1', note: 'status cell', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace('| [R-1] User can export up to 500 invoices. | EV-3 | PASS |', '| [R-1] User can export up to 500 invoices. | EV-3 | NOT_PROVEN |').replace(/## 5\. Notes\n/, '## 5. Notes\n- [R-1] not proven: hand edit\n')) },
@@ -263,8 +263,12 @@ for (const c of CASES) {
   const check = async (name: string, argv: string[] | null, makefile: string, expectViolation: boolean, expectInfo: boolean) => {
     const g = await makeGoodPacket();
     try {
-      if (argv) { await g.capture(['EV-1', 'EV-2', 'EV-3', 'EV-4', 'EV-5'], argv, true); await g.resync(); }
+      // a path leading outside the repository cannot be recorded any more: such a record is written straight to the ledger
+      if (argv && argv[0].startsWith('/')) await injectRun(g, argv.join(' '));
+      else if (argv) { await g.capture(['EV-1', 'EV-2', 'EV-3', 'EV-4', 'EV-5'], argv, true); await g.resync(); }
+      // X4 reads the Makefile at the head of the change, so the Makefile under test is committed
       writeFileSync(join(g.root, 'Makefile'), makefile);
+      commitAll(g.root, withRefs('makefile', g.beadRef));
       const r = await lint(g);
       const x4 = r.violations.filter(v => v.rule === 'X4');
       assert(expectViolation ? x4.length > 0 : x4.length === 0, `LOW-6: ${name}`, r.lines.join('; '));
@@ -274,9 +278,135 @@ for (const c of CASES) {
   await check('make -C is not decided', ['make', '-C', '.', 'gate'], 'gate:\n\t@echo\n', false, true);
   await check('make -f is not decided', ['make', '-f', 'Makefile', 'gate'], 'gate:\n\t@echo\n', false, true);
   await check('a Makefile with include is not decided', null, 'include other.mk\n', false, true);
-  await check('an absolute command path is not decided', ['/usr/bin/true'], 'gate:\n\t@echo\n', false, true);
+  await check('an absolute command path is an X4 violation', ['/usr/bin/true'], 'gate:\n\t@echo\n', true, false);
   await check('`lint gate:` counts as the gate target', null, 'lint gate:\n\t@echo\n', false, false);
   await check('a missing plain target is still X4', null, 'gates:\n\t@echo\n', true, false);
+}
+
+// EV-6 (R-5): a `file:` citation printed by a run is copied into the test-result section and is not judged; the same one in the notes is
+{
+  const g = await makeGoodPacket();
+  try {
+    await injectRun(g, 'make gate', { tail: 'see file:lib/nothere.dart' });
+    assert(readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8').includes('file:lib/nothere.dart'), 'EV-6: the run output tail is copied into EVIDENCE.md');
+    let r = await lint(g);
+    assert(!r.violations.some(v => v.rule === 'X1'), 'EV-6: a file: citation of a missing path inside the copied run output gives no X1 line', r.lines.join('; '));
+    edit(g, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n/, '## 5. Notes\nSee `file:lib/nothere.dart`.\n')); await g.resync();
+    r = await lint(g);
+    assert(r.violations.filter(v => v.rule === 'X1').length === 1, 'EV-6: the same citation in the notes is still X1', r.lines.join('; '));
+  } finally { g.cleanup(); }
+}
+
+// Proof commands (EV-2): X4 judges every cited run's command at the head, from its text and the head tree only
+{
+  const x4 = (r: LintRun) => r.violations.filter(v => v.rule === 'X4');
+  const commit = (g: GoodPacket, msg: string) => commitAll(g.root, withRefs(msg, g.beadRef));
+  const bad: Array<[string, string, string, ((g: GoodPacket) => void) | null]> = [
+    ['an absolute path', '/usr/bin/true', 'machine path', null],
+    ['a path leaving the repository', 'bash ../outside/x.sh', 'machine path', null],
+    ['a committed symbolic link to /tmp', 'bash link-out/x.sh', 'symbolic link', g => { symlinkSync('/tmp', join(g.root, 'link-out')); commit(g, 'link'); }],
+  ];
+  for (const [name, cmd, why, prep] of bad) {
+    const g = await makeGoodPacket();
+    try {
+      if (prep) { prep(g); await reprove(g); }
+      const id = await injectRun(g, cmd);
+      const r = await lint(g);
+      assert(x4(r).length === 1 && x4(r)[0].item === id && x4(r)[0].reason.includes(why) && x4(r)[0].reason.includes(cmd.split(' ').pop() as string) && (x4(r)[0].fix ?? '').includes('commit the script'), `X4: ${name} fails with the piece and the reason`, r.lines.join('; '));
+      const gate = g.kg(['pr', 'gate']);
+      assert(gate.status !== 0 && (gate.out + gate.errOut).includes('X4'), `gate: ${name} fails X4`, gate.out + gate.errOut);
+    } finally { g.cleanup(); }
+  }
+  {
+    const g = await makeGoodPacket();
+    try {
+      await injectRun(g, 'node dist/cli.js');
+      const without = x4(await lint(g)).map(v => v.reason);
+      mkdirSync(join(g.root, 'dist'), { recursive: true }); writeFileSync(join(g.root, 'dist', 'cli.js'), '1\n');
+      const withFile = x4(await lint(g)).map(v => v.reason);
+      assert(without.length === 0 && JSON.stringify(without) === JSON.stringify(withFile), 'X4: the same record gives the same lines with and without an ignored file of that name on disk', `${without} / ${withFile}`);
+    } finally { g.cleanup(); }
+  }
+  {
+    const g = await makeGoodPacket();
+    try {
+      mkdirSync(join(g.root, 'scripts'), { recursive: true });
+      writeFileSync(join(g.root, 'scripts', 'x.sh'), 'echo x\n'); writeFileSync(join(g.root, 'scripts', 'x-test.ts'), 'console.log(1)\n');
+      commit(g, 'scripts'); await reprove(g);
+      for (const cmd of ['bash scripts/x.sh', 'ls scripts/', 'npx tsx scripts/x-test.ts']) {
+        await injectRun(g, cmd);
+        assert(x4(await lint(g)).length === 0, `X4: a committed script, folder or test passes: ${cmd}`);
+      }
+      await injectRun(g, 'bash scripts/x.sh');
+      unlinkSync(join(g.root, 'scripts', 'x.sh')); commit(g, 'drop the script');
+      const r = await lint(g);
+      assert(r.violations.some(v => v.rule === 'E2'), 'a script deleted after the run changes the diff: E2 reports the run as stale', r.lines.join('; '));
+    } finally { g.cleanup(); }
+  }
+  {
+    // E-3: a project in a repository subfolder judges paths against the top level
+    const pcMod = await import('../src/pr/proof-command.js').catch(() => null);
+    const repo = makeRepo('kg-pr-sub-');
+    try {
+      mkdirSync(join(repo.root, 'proj'), { recursive: true }); mkdirSync(join(repo.root, 'tools'), { recursive: true });
+      writeFileSync(join(repo.root, 'tools', 'x.sh'), 'echo x\n'); writeFileSync(join(repo.root, 'proj', 'a.txt'), 'a\n');
+      commitAll(repo.root, 'sub');
+      const judge = (words: string[]) => pcMod?.checkProofCommand({ mode: 'lint', root: join(repo.root, 'proj'), head: 'HEAD', words }) ?? null;
+      assert(judge(['bash', '../tools/x.sh'])?.length === 0, 'a project in a subfolder accepts bash ../tools/x.sh (committed above the project)');
+      const above = judge(['bash', '../../x.sh']);
+      assert(above?.length === 1 && above[0].reason.includes('machine path'), 'a path above the top level is a machine path');
+    } finally { repo.cleanup(); }
+  }
+}
+
+// Proof commands, code review findings (EV-6)
+{
+  const x4 = (r: LintRun) => r.violations.filter(v => v.rule === 'X4');
+  const pcMod = await import('../src/pr/proof-command.js').catch(() => null);
+  {
+    const g = await makeGoodPacket();
+    try {
+      await injectRun(g, 'sh -c "unterminated');
+      const r: LintRun | null = await lint(g).catch(() => null);
+      assert(!!r && x4(r).length === 1 && x4(r)[0].reason.includes('cannot be split'), 'X4: a command splitCommand cannot split is one X4 line, never a crash', r ? r.lines.join('; ') : 'lint threw');
+    } finally { g.cleanup(); }
+  }
+  {
+    const repo = makeRepo('kg-pr-head-');
+    try {
+      const res = pcMod?.checkProofCommand({ mode: 'lint', root: repo.root, head: '0'.repeat(40), words: ['bash', 'x.sh'] }) ?? null;
+      assert(res?.length === 1 && `${res[0].piece} ${res[0].reason}`.includes('is not available') && `${res[0].piece} ${res[0].reason}`.includes('0000000'), 'a head that is not available is one problem, not a pass', JSON.stringify(res));
+    } finally { repo.cleanup(); }
+  }
+  {
+    // an ignored, uncommitted symbolic link on disk changes nothing: lint reads the head tree only
+    const g = await makeGoodPacket();
+    try {
+      writeFileSync(join(g.root, '.gitignore'), 'link-out\n'); commitAll(g.root, withRefs('ignore', g.beadRef)); await reprove(g);
+      await injectRun(g, 'bash link-out/x.sh');
+      const without = x4(await lint(g)).map(v => v.reason);
+      symlinkSync('/tmp', join(g.root, 'link-out'));
+      const withLink = x4(await lint(g)).map(v => v.reason);
+      assert(without.length === 0 && JSON.stringify(without) === JSON.stringify(withLink), 'X4: an ignored uncommitted symbolic link on disk adds no X4 line', `${without} / ${withLink}`);
+    } finally { g.cleanup(); }
+  }
+  {
+    // one head-tree read per lint: a command of 60 path words costs a fixed number of git processes for X4
+    const g = await makeGoodPacket();
+    const wrap = join(g.repo.tmp, 'gitwrap'); const log = join(g.repo.tmp, 'git.log');
+    const realGit = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+    const oldPath = process.env.PATH;
+    try {
+      mkdirSync(wrap, { recursive: true });
+      writeFileSync(join(wrap, 'git'), `#!/bin/sh\necho "$@" >> "${log}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+      const words = Array.from({ length: 60 }, (_, i) => `d${i}/e${i}/f${i}.txt`).join(' ');
+      await injectRun(g, `bash scripts/x.sh ${words}`);
+      process.env.PATH = `${wrap}:${oldPath}`;
+      await lint(g);
+      const n = readFileSync(log, 'utf-8').split('\n').filter(l => /\b(ls-tree|cat-file)\b/.test(l) || /\bshow\b.*(Makefile|package\.json)$/.test(l)).length;
+      assert(n <= 6, `X4: a command of 60 path words reads the head with at most 6 git processes (got ${n})`, String(n));
+    } finally { process.env.PATH = oldPath; g.cleanup(); }
+  }
 }
 
 // U4b: a short packet. Placeholders fail P3 (the short text is a P3 source, in the packet files and in the bead);

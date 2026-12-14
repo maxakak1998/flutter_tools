@@ -16,6 +16,7 @@
     "dev": "tsx src/cli.ts serve",
     "doctor": "tsx src/cli.ts doctor",
     "setup": "tsx src/cli.ts setup",
+    "test": "npm run build && bash scripts/run-tests.sh",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {

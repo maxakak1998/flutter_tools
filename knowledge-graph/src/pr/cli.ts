@@ -17,7 +17,7 @@ import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolat
 import { epicText } from './render.js';
 import { slotStates } from './status.js';
 import { createInterface } from 'readline/promises';
-import { captureRun, recordManual, syncEvidence, attachFile, detachFile, dirtyPaths, AttachError, DirtyTreeError } from './evidence.js';
+import { captureRun, recordManual, syncEvidence, attachFile, detachFile, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
@@ -320,7 +320,7 @@ const PR_COMMANDS: Record<string, Handler> = {
         });
         err(`kg pr evidence: recorded ${r.record.id} (exit ${r.exitCode})`);
         return r.exitCode;
-      } catch (e) { if (e instanceof DirtyTreeError) throw new UsageError(e.message); throw e; }
+      } catch (e) { if (e instanceof DirtyTreeError || e instanceof CommandRefusedError) throw new UsageError(e.message); throw e; }
     }
     if (sub === 'manual') {
       const { flags } = parseFlags(rest, { row: 'string', packet: 'string' });

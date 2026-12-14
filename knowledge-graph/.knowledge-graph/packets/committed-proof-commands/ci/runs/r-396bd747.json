@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "R-4",
+    "EV-4"
+  ],
+  "command": "npx tsx scripts/run-tests-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-14T00:25:23.701Z",
+  "duration_ms": 1210,
+  "output_sha256": "e688ee4562c726650d0f30256717930b18e4bcfae66432544a0cf235cc63f20d",
+  "output_bytes": 309,
+  "tail": "  ✅ one PASS or FAIL line per file (two files, two lines)\n  ✅ the failing file prints FAIL <file> <seconds>s\n  ✅ the file after the failing one still runs and prints PASS <file> <seconds>s\n  ✅ exit 1 when one file failed\n  ✅ the passing file alone: PASS and exit 0\n\n📊 Results: 5 passed, 0 failed",
+  "diff_hash": "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
+  "head_sha": "e61fd5c18d25785589908c198b42155906dc71ba",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-396bd747"
+}
