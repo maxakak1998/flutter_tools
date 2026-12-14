@@ -15,7 +15,7 @@ import {
 } from 'fs';
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
-import { discoverProject, ensureGitignoreEntries, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
+import { discoverProject, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat } from './sync/kg-format.js';
@@ -2041,6 +2041,8 @@ If working on domain tasks:
   else if (!ruleInstalled) parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
   if (project && !ruleInstalled) parts.push('KG protocol rule missing: run kg init, then commit .claude/');
   if (prText) parts.push(prText);
+  const packetsWarning = project ? packetsIgnoreWarning(project.projectDir) : null; // knowle-xnzgw4r: every prime source
+  if (packetsWarning) parts.push(packetsWarning);
   if (stepText) parts.push(stepText);
   if (refsText) parts.push(refsText);
   const additionalContext = parts.join('\n\n');
