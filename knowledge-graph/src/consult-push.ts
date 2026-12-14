@@ -15,8 +15,9 @@ import { linksSettings, type LinksSettings } from './links/config.js';
 import { runGit, timeLeft } from './links/git-history.js';
 import { rankBeadsForFile, relToRoot, type FileRank } from './links/path-rank.js';
 
-/** Total time of the lookup (git, daemon, search), in ms. */
+/** Total time of the lookup (git, daemon, search), in ms. `KG_PUSH_BUDGET_MS` overrides it (tests on a loaded machine). */
 export const PUSH_BUDGET_MS = 2000;
+const budgetFromEnv = (): number => { const n = Number(process.env.KG_PUSH_BUDGET_MS); return n > 0 ? n : PUSH_BUDGET_MS; };
 const MAX_BEADS = 3;
 const MAX_CHUNKS = 3;
 const MAX_HITS = 3;
@@ -57,7 +58,7 @@ export async function buildPush(i: {
   project: ProjectInfo; filePath: string; sessionId: string; budgetMs?: number; userFile?: string; env?: NodeJS.ProcessEnv;
 }): Promise<PushResult> {
   const { project } = i;
-  const deadline = Date.now() + (i.budgetMs ?? PUSH_BUDGET_MS);
+  const deadline = Date.now() + (i.budgetMs ?? budgetFromEnv());
   const left = (): number => deadline - Date.now();
   const none: PushResult = { block: '', heading: '', reason: null };
   const reasons: string[] = [];

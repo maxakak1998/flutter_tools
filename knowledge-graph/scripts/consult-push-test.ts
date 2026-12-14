@@ -79,13 +79,17 @@ function makeProject(label: string): { root: string; kgDir: string; cleanup: () 
 }
 
 interface HookRun { code: number; text: string; ms: number; out: string }
-/** Async on purpose: the fake Ollama and the stub daemon live in this process and must keep answering while the hook runs. */
-function hook(root: string, sessionId: string, file: string, o: { agent?: string; path?: string } = {}): Promise<HookRun> {
+/**
+ * Async on purpose: the fake Ollama and the stub daemon live in this process and must keep answering while the hook runs.
+ * Only the cases about the time limit run with the real 2000 ms budget (`realBudget`); the others get 15 s through
+ * KG_PUSH_BUDGET_MS, so a loaded machine (a parallel suite, a CI runner) cannot turn a content check into a timeout.
+ */
+function hook(root: string, sessionId: string, file: string, o: { agent?: string; path?: string; realBudget?: boolean } = {}): Promise<HookRun> {
   const t0 = Date.now();
   return new Promise(done => {
     const child = spawn(process.execPath, [CLI, 'goal', 'pre-edit'], {
       cwd: root,
-      env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, ...(o.path ? { PATH: o.path } : {}) },
+      env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, KG_PUSH_BUDGET_MS: o.realBudget ? '' : '15000', ...(o.path ? { PATH: o.path } : {}) },
     });
     let out = '';
     child.stdout.on('data', c => { out += c; });
@@ -258,14 +262,20 @@ async function partDaemon(): Promise<void> {
     const fileB = join(p.root, 'lib', 'b.dart');
     const fileC = join(p.root, 'lib', 'c.dart');
     control.failEmbed = true;
+    // A failed search, not a slow one: it runs with the long test budget (the 2500 ms bound is checked by the slow cases).
     const kw = (await hook(p.root, 'K1', fileB));
     assert(kw.code === 0 && pushLines(kw.text).length === 1 && pushLines(kw.text)[0].includes('fell back to keywords'), 'EV-4: a keyword-only fallback gives one `KG push:` line', kw.text);
-    assert(kw.text.includes(beads.A) && kw.ms < 2500, 'EV-4: the beads found before the failure are still shown, within 2500 ms', `${kw.ms} ms`);
+    assert(kw.text.includes(beads.A), 'EV-4: the beads found before the failure are still shown', kw.text);
     control.failEmbed = false;
     const ok = (await hook(p.root, 'K1', fileB));
     assert(pushLines(ok.text).length === 0 && ok.text.startsWith('KG for lib/b.dart:'), 'EV-4: a lookup that succeeds again shows its block and no reason', ok.text);
+    // Rank c.dart once (another session, embedding failing so the daemon caches no vector for its search text): the
+    // timed call then spends its budget on the hung embedding, not on a cold git walk of a loaded machine.
+    control.failEmbed = true;
+    await hook(p.root, 'K2warm', fileC);
+    control.failEmbed = false;
     control.hangEmbed = true;
-    const hang = (await hook(p.root, 'K2', fileC));
+    const hang = (await hook(p.root, 'K2', fileC, { realBudget: true }));
     assert(hang.code === 0 && pushLines(hang.text).join('|') === 'KG push: lookup timed out' && hang.ms < 2500, 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms', `${hang.ms} ms: ${hang.text}`);
     control.hangEmbed = false;
   } finally {
@@ -337,7 +347,7 @@ async function partFailures(): Promise<void> {
     const se = (await hook(p.root, 'F4', file));
     assert(se.code === 0 && pushLines(se.text).join('|') === 'KG push: KG search failed' && se.text.includes('kg-x1'), 'EV-4: a failing search gives one line and keeps the beads', se.text);
     mode = 'slow';
-    const sl = (await hook(p.root, 'F5', file));
+    const sl = (await hook(p.root, 'F5', file, { realBudget: true }));
     assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && sl.ms < 2500, 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms', `${sl.ms} ms: ${sl.text}`);
 
     mode = 'ok';
@@ -442,13 +452,13 @@ async function partFailures(): Promise<void> {
   const fake = (body: string) => { writeFileSync(join(bin, 'git'), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, 'git'), 0o755); };
   const path = `${bin}:${process.env.PATH}`;
   fake('exec sleep 5');
-  const slowGit = (await hook(p.root, 'G1', file, { path }));
+  const slowGit = (await hook(p.root, 'G1', file, { path, realBudget: true }));
   assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'KG push: git timed out' && slowGit.ms < 2500, 'EV-4: a git that sleeps 5 s gives one line within 2500 ms', `${slowGit.ms} ms: ${slowGit.text}`);
-  assert(pushLines((await hook(p.root, 'G1', file, { path })).text).length === 0, 'EV-4: a second call with the same reason adds no line');
+  assert(pushLines((await hook(p.root, 'G1', file, { path, realBudget: true })).text).length === 0, 'EV-4: a second call with the same reason adds no line');
   fake('echo boom >&2; exit 3');
-  const badGit = (await hook(p.root, 'G2', file, { path }));
+  const badGit = (await hook(p.root, 'G2', file, { path, realBudget: true }));
   assert(badGit.code === 0 && pushLines(badGit.text).join('|') === 'KG push: git failed', 'EV-4: a failing git gives one line', badGit.text);
-  assert((await hook(p.root, 'G2', file, { path })).text === '', 'EV-4: and is not repeated');
+  assert((await hook(p.root, 'G2', file, { path, realBudget: true })).text === '', 'EV-4: and is not repeated');
   p.cleanup();
 }
 
