@@ -7,7 +7,8 @@
   "origin_branch": "fix/committed-proof-commands",
   "origin_diff_hashes": [
     "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
-    "sha256:5a006f3b85cc5b54667069d8eca8c53bc254eb84516f97bc3a25e3bf14202f6b"
+    "sha256:5a006f3b85cc5b54667069d8eca8c53bc254eb84516f97bc3a25e3bf14202f6b",
+    "sha256:98b9d50085336fe9b4daa1f28e61a78b297b64ce3b7fc5dabf719e8ef2bbdb24"
   ],
   "origin_target": "feat/kg-goal-session-prime",
   "target": "feat/kg-goal-session-prime",
@@ -52,8 +53,8 @@
       "model": "claude-opus-5-5",
       "model_source": "transcript",
       "session_id": "c406acac-6ecd-4d92-a0d4-ac4c4872a2b6",
-      "at": "2026-12-14T01:43:08.324Z",
-      "sha256": "b504ad9cbca40fe933bc3aa30cf985c1fede3f093e950c4d6a5e6054b0036bd6"
+      "at": "2026-12-14T02:36:03.415Z",
+      "sha256": "86420bdb7a3612ea0d84aab876252363c34e453e002a9ca79c23395b4854bc20"
     },
     "EVIDENCE": {
       "producer": "session",
@@ -61,8 +62,8 @@
       "model": "claude-opus-5-5",
       "model_source": "transcript",
       "session_id": "c406acac-6ecd-4d92-a0d4-ac4c4872a2b6",
-      "at": "2026-12-14T00:25:43.125Z",
-      "sha256": "07537ae4a59a46e15950694f7cec73c4b447e64688f047542704d3365eb6a799"
+      "at": "2026-12-14T02:36:03.684Z",
+      "sha256": "02c644ddae98340ca73f42df74ad23e22c09665f7d13b11b08ad52685b4075c8"
     }
   },
   "change": {
@@ -84,7 +85,7 @@
   "feedback_marked": [],
   "gate_bypass": [],
   "created_at": "2026-12-13T19:01:05.599Z",
-  "updated_at": "2026-12-14T01:43:08.324Z",
+  "updated_at": "2026-12-14T02:36:03.684Z",
   "ticks": {
     "T-0.1": {
       "at": "2026-12-14T00:25:35.328Z",
@@ -164,6 +165,14 @@
         "EV-4": "948cb92ef1ae39f73162529776d9ddd63756e741ecfd9bd8bdbdcb83366a5b86",
         "EV-5": "abc82de0838833670f9eb4b8aaa4f828fbca47ee8ef136aad20a794f6ddfbbd7",
         "EV-6": "89731beb97a84b26e0e7309dfc57782105feb880fc0f560151c03298ab8ab7b0"
+      }
+    },
+    "T-4.4": {
+      "at": "2026-12-14T02:36:02.375Z",
+      "diff_hash": "sha256:98b9d50085336fe9b4daa1f28e61a78b297b64ce3b7fc5dabf719e8ef2bbdb24",
+      "served": {
+        "R-5": "12ad8f62073b7331e9cddf0ff29f5f92af644db1395db8dbbbe970affc0f64a2",
+        "EV-6": "e3462cdaee1b5b01b2935b796b5c02401319242562f34a59a2bf6a3f022f73ad"
       }
     }
   }
