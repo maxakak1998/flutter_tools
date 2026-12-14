@@ -1,0 +1,289 @@
+#!/usr/bin/env npx tsx
+/**
+ * The linter, part 3 of 3: proof commands (X4), run-output citations, short packets, attached files and the Epic's
+ * citations at the merge base. See pr-lint-test.ts; shared helpers: fixtures/pr-lint-helpers.ts.
+ */
+import { readFileSync, writeFileSync, unlinkSync, mkdirSync, mkdtempSync, rmSync, realpathSync, symlinkSync } from 'fs';
+import { join } from 'path';
+import { tmpdir } from 'os';
+import { attachFile } from '../src/pr/evidence.js';
+import { readPacket, packetsDir } from '../src/pr/packet-store.js';
+import { makeGoodPacket, makePrProject, writeBead, withRefs, injectRun, type GoodPacket } from './fixtures/pr-fixture.js';
+import { shippedTemplatesDir } from '../src/pr/templates.js';
+import { commitAll, gitc, makeRepo } from './fixtures/pr-git.js';
+import { spawnSync } from 'child_process';
+import { type LintRun } from '../src/pr/lint.js';
+import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-helpers.js';
+
+// LOW-6: X4 cannot decide -> info, not violation
+{
+  const check = async (name: string, argv: string[] | null, makefile: string, expectViolation: boolean, expectInfo: boolean) => {
+    const g = await makeGoodPacket();
+    try {
+      // a path leading outside the repository cannot be recorded any more: such a record is written straight to the ledger
+      if (argv && argv[0].startsWith('/')) await injectRun(g, argv.join(' '));
+      else if (argv) { await g.capture(['EV-1', 'EV-2', 'EV-3', 'EV-4', 'EV-5'], argv, true); await g.resync(); }
+      // X4 reads the Makefile at the head of the change, so the Makefile under test is committed
+      writeFileSync(join(g.root, 'Makefile'), makefile);
+      commitAll(g.root, withRefs('makefile', g.beadRef));
+      const r = await lint(g);
+      const x4 = r.violations.filter(v => v.rule === 'X4');
+      assert(expectViolation ? x4.length > 0 : x4.length === 0, `LOW-6: ${name}`, r.lines.join('; '));
+      if (expectInfo) assert(r.info.some(l => l.startsWith('info: X4')), `LOW-6: ${name} gives an info line`, r.info.join('; '));
+    } finally { g.cleanup(); }
+  };
+  await check('make -C is not decided', ['make', '-C', '.', 'gate'], 'gate:\n\t@echo\n', false, true);
+  await check('make -f is not decided', ['make', '-f', 'Makefile', 'gate'], 'gate:\n\t@echo\n', false, true);
+  await check('a Makefile with include is not decided', null, 'include other.mk\n', false, true);
+  await check('an absolute command path is an X4 violation', ['/usr/bin/true'], 'gate:\n\t@echo\n', true, false);
+  await check('`lint gate:` counts as the gate target', null, 'lint gate:\n\t@echo\n', false, false);
+  await check('a missing plain target is still X4', null, 'gates:\n\t@echo\n', true, false);
+}
+
+// EV-6 (R-5): a `file:` citation printed by a run is copied into the test-result section and is not judged; the same one in the notes is
+{
+  const g = await makeGoodPacket();
+  try {
+    await injectRun(g, 'make gate', { tail: 'see file:lib/nothere.dart' });
+    assert(readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8').includes('file:lib/nothere.dart'), 'EV-6: the run output tail is copied into EVIDENCE.md');
+    let r = await lint(g);
+    assert(!r.violations.some(v => v.rule === 'X1'), 'EV-6: a file: citation of a missing path inside the copied run output gives no X1 line', r.lines.join('; '));
+    edit(g, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n/, '## 5. Notes\nSee `file:lib/nothere.dart`.\n')); await g.resync();
+    r = await lint(g);
+    assert(r.violations.filter(v => v.rule === 'X1').length === 1, 'EV-6: the same citation in the notes is still X1', r.lines.join('; '));
+  } finally { g.cleanup(); }
+}
+
+// Proof commands (EV-2): X4 judges every cited run's command at the head, from its text and the head tree only
+{
+  const x4 = (r: LintRun) => r.violations.filter(v => v.rule === 'X4');
+  const commit = (g: GoodPacket, msg: string) => commitAll(g.root, withRefs(msg, g.beadRef));
+  const bad: Array<[string, string, string, ((g: GoodPacket) => void) | null]> = [
+    ['an absolute path', '/usr/bin/true', 'machine path', null],
+    ['a path leaving the repository', 'bash ../outside/x.sh', 'machine path', null],
+    ['a committed symbolic link to /tmp', 'bash link-out/x.sh', 'symbolic link', g => { symlinkSync('/tmp', join(g.root, 'link-out')); commit(g, 'link'); }],
+  ];
+  for (const [name, cmd, why, prep] of bad) {
+    const g = await makeGoodPacket();
+    try {
+      if (prep) { prep(g); await reprove(g); }
+      const id = await injectRun(g, cmd);
+      const r = await lint(g);
+      assert(x4(r).length === 1 && x4(r)[0].item === id && x4(r)[0].reason.includes(why) && x4(r)[0].reason.includes(cmd.split(' ').pop() as string) && (x4(r)[0].fix ?? '').includes('commit the script'), `X4: ${name} fails with the piece and the reason`, r.lines.join('; '));
+      const gate = g.kg(['pr', 'gate']);
+      assert(gate.status !== 0 && (gate.out + gate.errOut).includes('X4'), `gate: ${name} fails X4`, gate.out + gate.errOut);
+    } finally { g.cleanup(); }
+  }
+  {
+    const g = await makeGoodPacket();
+    try {
+      await injectRun(g, 'node dist/cli.js');
+      const without = x4(await lint(g)).map(v => v.reason);
+      mkdirSync(join(g.root, 'dist'), { recursive: true }); writeFileSync(join(g.root, 'dist', 'cli.js'), '1\n');
+      const withFile = x4(await lint(g)).map(v => v.reason);
+      assert(without.length === 0 && JSON.stringify(without) === JSON.stringify(withFile), 'X4: the same record gives the same lines with and without an ignored file of that name on disk', `${without} / ${withFile}`);
+    } finally { g.cleanup(); }
+  }
+  {
+    const g = await makeGoodPacket();
+    try {
+      mkdirSync(join(g.root, 'scripts'), { recursive: true });
+      writeFileSync(join(g.root, 'scripts', 'x.sh'), 'echo x\n'); writeFileSync(join(g.root, 'scripts', 'x-test.ts'), 'console.log(1)\n');
+      commit(g, 'scripts'); await reprove(g);
+      for (const cmd of ['bash scripts/x.sh', 'ls scripts/', 'npx tsx scripts/x-test.ts']) {
+        await injectRun(g, cmd);
+        assert(x4(await lint(g)).length === 0, `X4: a committed script, folder or test passes: ${cmd}`);
+      }
+      await injectRun(g, 'bash scripts/x.sh');
+      unlinkSync(join(g.root, 'scripts', 'x.sh')); commit(g, 'drop the script');
+      const r = await lint(g);
+      assert(r.violations.some(v => v.rule === 'E2'), 'a script deleted after the run changes the diff: E2 reports the run as stale', r.lines.join('; '));
+    } finally { g.cleanup(); }
+  }
+  {
+    // E-3: a project in a repository subfolder judges paths against the top level
+    const pcMod = await import('../src/pr/proof-command.js').catch(() => null);
+    const repo = makeRepo('kg-pr-sub-');
+    try {
+      mkdirSync(join(repo.root, 'proj'), { recursive: true }); mkdirSync(join(repo.root, 'tools'), { recursive: true });
+      writeFileSync(join(repo.root, 'tools', 'x.sh'), 'echo x\n'); writeFileSync(join(repo.root, 'proj', 'a.txt'), 'a\n');
+      commitAll(repo.root, 'sub');
+      const judge = (words: string[]) => pcMod?.checkProofCommand({ mode: 'lint', root: join(repo.root, 'proj'), head: 'HEAD', words }) ?? null;
+      assert(judge(['bash', '../tools/x.sh'])?.length === 0, 'a project in a subfolder accepts bash ../tools/x.sh (committed above the project)');
+      const above = judge(['bash', '../../x.sh']);
+      assert(above?.length === 1 && above[0].reason.includes('machine path'), 'a path above the top level is a machine path');
+    } finally { repo.cleanup(); }
+  }
+}
+
+// Proof commands, code review findings (EV-6)
+{
+  const x4 = (r: LintRun) => r.violations.filter(v => v.rule === 'X4');
+  const pcMod = await import('../src/pr/proof-command.js').catch(() => null);
+  {
+    const g = await makeGoodPacket();
+    try {
+      await injectRun(g, 'sh -c "unterminated');
+      const r: LintRun | null = await lint(g).catch(() => null);
+      assert(!!r && x4(r).length === 1 && x4(r)[0].reason.includes('cannot be split'), 'X4: a command splitCommand cannot split is one X4 line, never a crash', r ? r.lines.join('; ') : 'lint threw');
+    } finally { g.cleanup(); }
+  }
+  {
+    const repo = makeRepo('kg-pr-head-');
+    try {
+      const res = pcMod?.checkProofCommand({ mode: 'lint', root: repo.root, head: '0'.repeat(40), words: ['bash', 'x.sh'] }) ?? null;
+      assert(res?.length === 1 && `${res[0].piece} ${res[0].reason}`.includes('is not available') && `${res[0].piece} ${res[0].reason}`.includes('0000000'), 'a head that is not available is one problem, not a pass', JSON.stringify(res));
+    } finally { repo.cleanup(); }
+  }
+  {
+    // an ignored, uncommitted symbolic link on disk changes nothing: lint reads the head tree only
+    const g = await makeGoodPacket();
+    try {
+      writeFileSync(join(g.root, '.gitignore'), 'link-out\n'); commitAll(g.root, withRefs('ignore', g.beadRef)); await reprove(g);
+      await injectRun(g, 'bash link-out/x.sh');
+      const without = x4(await lint(g)).map(v => v.reason);
+      symlinkSync('/tmp', join(g.root, 'link-out'));
+      const withLink = x4(await lint(g)).map(v => v.reason);
+      assert(without.length === 0 && JSON.stringify(without) === JSON.stringify(withLink), 'X4: an ignored uncommitted symbolic link on disk adds no X4 line', `${without} / ${withLink}`);
+    } finally { g.cleanup(); }
+  }
+  {
+    // one head-tree read per lint: a command of 60 path words costs a fixed number of git processes for X4
+    const g = await makeGoodPacket();
+    const wrap = join(g.repo.tmp, 'gitwrap'); const log = join(g.repo.tmp, 'git.log');
+    const realGit = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+    const oldPath = process.env.PATH;
+    try {
+      mkdirSync(wrap, { recursive: true });
+      writeFileSync(join(wrap, 'git'), `#!/bin/sh\necho "$@" >> "${log}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+      const words = Array.from({ length: 60 }, (_, i) => `d${i}/e${i}/f${i}.txt`).join(' ');
+      await injectRun(g, `bash scripts/x.sh ${words}`);
+      process.env.PATH = `${wrap}:${oldPath}`;
+      await lint(g);
+      const n = readFileSync(log, 'utf-8').split('\n').filter(l => /\b(ls-tree|cat-file)\b/.test(l) || /\bshow\b.*(Makefile|package\.json)$/.test(l)).length;
+      assert(n <= 6, `X4: a command of 60 path words reads the head with at most 6 git processes (got ${n})`, String(n));
+    } finally { process.env.PATH = oldPath; g.cleanup(); }
+  }
+}
+
+// U4b: a short packet. Placeholders fail P3 (the short text is a P3 source, in the packet files and in the bead);
+// once every placeholder is filled, the failing-test proof is captured and the tasks are ticked, `lint --complete` is clean.
+{
+  const fx = makePrProject();
+  try {
+    const fill = (s: string) => s.replace(/<[^<>\n]+>/g, 'Concrete text.');
+    const rulesOf = (out: string) => [...new Set([...out.matchAll(/^([A-Z]\d+) /gm)].map(m => m[1]))];
+    gitc(fx.root, 'checkout', '-q', '-b', 'fix/quick');
+    writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void exportInvoices() { /* fixed */ }\n');
+    commitAll(fx.root, withRefs('fix', 'upcozm-short01'));
+    const epic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
+    const epicBody = epic.slice(epic.indexOf('\n') + 1);
+    writeBead(fx.kgDir, 'upcozm-short01', 'Export crash', epicBody, 1);
+    assert(fx.kg(['pr', 'new', 'quick', '--bead', 'upcozm-short01', '--short']).status === 0, 'short packet: kg pr new --short');
+    const dir = join(packetsDir(fx.kgDir), 'quick');
+    const before = fx.kg(['pr', 'lint', '--complete']);
+    const bRules = rulesOf(before.out);
+    assert(before.status === 1 && bRules.includes('P3') && before.out.includes('P3 EPIC.md') && before.out.includes('P3 TODO.md') && before.out.includes('P3 OUTPUT.md') && before.out.includes('P3 EVIDENCE.md'), 'short packet with placeholders: P3 in the bead and in every file', before.out);
+    writeBead(fx.kgDir, 'upcozm-short01', 'Export crash', fill(epicBody), 1);
+    for (const f of ['TODO.md', 'OUTPUT.md']) {
+      let t = fill(readFileSync(join(dir, f), 'utf-8'));
+      if (f === 'OUTPUT.md') t = t.replace('- [ ] [R-1]', '- [x] [R-1]').replace('- [ ] [EV-1] Concrete text.', '- [ ] [EV-1] Fix test `test:test/export_test.dart::exports selected invoices`');
+      writeFileSync(join(dir, f), t);
+    }
+    assert(fx.kg(['pr', 'tick', 'T-1.1']).status === 0, 'short packet: T-1.1 ticks with no passing proof (it serves E-1)');
+    assert(fx.kg(['pr', 'tick', 'T-1.2']).status === 0, 'short packet: T-1.2 ticks');
+    assert(fx.kg(['pr', 'tick', 'T-1.3']).status !== 0, 'short packet: T-1.3 (EV-1) is refused before the proof exists');
+    assert(fx.kg(['pr', 'evidence', 'run', '--row', 'EV-1', '--', 'make', 'gate', 'TEST=test/export_test.dart']).status === 0, 'short packet: the proof run is recorded');
+    assert(fx.kg(['pr', 'evidence', 'sync']).status === 0, 'short packet: evidence sync');
+    assert(fx.kg(['pr', 'tick', 'T-1.3']).status === 0, 'short packet: T-1.3 ticks once the proof passes');
+    const after = fx.kg(['pr', 'lint', '--complete']);
+    assert(after.status === 0 && !/^[A-Z]\d+ /m.test(after.out), 'a filled short packet: lint --complete has no violation (no C, E3, P3, X)', after.out);
+    // what remains is info only: P4 (nobody stamped the files), "step beads not synced" (the fixture has no session id),
+    // the bead read from the sync folder, and the bead edited after the packet was written (this test filled it in)
+    const infos = after.errOut.split('\n').filter(l => l.startsWith('info:')).filter(l => !/^info: (P4 |step beads not synced|bead read from the sync folder|bead content changed)/.test(l));
+    assert(infos.length === 0, 'a filled short packet: only the P4, step-sync, bead-read and bead-changed info lines remain', infos.join('; '));
+  } finally { fx.cleanup(); }
+}
+
+// U6b: an attached file is a proof like a run (kind file): its table (E1), its integrity (X3) and its staleness (E2) are judged
+{
+  const g = await makeGoodPacket();
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-lint-')));
+  try {
+    const shot = join(scratch, 'shot.png'); writeFileSync(shot, 'png-bytes');
+    const rec = attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-1'], source: shot, steps: 'Open the app; tap export', by: 'test' });
+    const unsynced = await lint(g, false);
+    assert(unsynced.violations.some(v => v.rule === 'E1' && v.reason === 'evidence files table differs from the ledger' && v.fix === 'kg pr evidence sync'), 'U6b E1: an attached file missing from the evidence-files table', unsynced.lines.join('; '));
+    await g.resync();
+    const clean = await lint(g, false);
+    assert(clean.violations.length === 0, 'U6b: after evidence sync the packet lints clean', clean.lines.join('; '));
+    edit(g, 'EVIDENCE.md', s => s.replace('| Open the app; tap export |', '| something else |'));
+    const hand = await lint(g, false);
+    assert(ids(hand) === 'E1' && hand.violations[0].reason === 'evidence files table differs from the ledger', 'U6b E1: a hand-edited cell of the files table (and nothing else fires)', hand.lines.join('; '));
+    await g.resync();
+    // X3: the stored copy must be what was recorded; a missing copy is info (a teammate's restored packet)
+    writeFileSync(join(g.dir, rec.file_name as string), 'tampered');
+    const tampered = await lint(g, false);
+    assert(tampered.violations.some(v => v.rule === 'X3' && v.reason.includes('the file changed after it was attached')) && tampered.info.some(l => l.startsWith('info: E rules skipped')), 'U6b X3: a stored file edited after attach', tampered.lines.join('; '));
+    unlinkSync(join(g.dir, rec.file_name as string));
+    const gone = await lint(g, false);
+    assert(gone.violations.length === 0 && gone.info.some(l => l.startsWith(`info: X3 ${rec.file_name}`) && l.includes('is not on this machine')), 'U6b X3: a stored file missing on this machine is an info line, not a violation', gone.lines.join('; ') + gone.info.join('; '));
+    writeFileSync(join(g.dir, rec.file_name as string), 'png-bytes');
+    // E2: after a commit the file is stale like a run, and the fix names attach
+    writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('later', g.beadRef));
+    const stale = await lint(g);
+    assert(stale.violations.some(v => v.rule === 'E2' && v.reason.startsWith(`file ${rec.id} was captured for diff`) && v.fix?.startsWith('kg pr evidence attach --row EV-1 ')), 'U6b E2: a stale attached file, with an attach fix', stale.lines.join('; '));
+  } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
+}
+
+// EV-1 (packet epic-citations-at-base): the Epic's file and test citations are read at the merge base, the other files' at the head
+{
+  const rev = (g: GoodPacket) => gitc(g.root, 'rev-parse', 'HEAD').slice(0, 7);
+  const base = (g: GoodPacket) => gitc(g.root, 'merge-base', 'HEAD', 'origin/main').slice(0, 7);
+  /** The Epic with one citation added to its BR-1 line (same ids, same text otherwise). */
+  const epicCite = (g: GoodPacket, cite: string) => {
+    const content: string = JSON.parse(readFileSync(join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`), 'utf-8')).content;
+    const description = content.split('\n').slice(2).join('\n').replace('Only accessible invoices can be exported.', `Only accessible invoices can be exported. \`${cite}\``);
+    writeBead(g.kgDir, g.beadRef, 'Bulk invoice export', description, 1, 'Kiet');
+  };
+  const fileCite = (g: GoodPacket, file: string, from: string, cite: string) => edit(g, file, s => s.replace(from, from.replace(/ \(/, ` \`${cite}\` (`)));
+  const inOutput = (g: GoodPacket, cite: string) => fileCite(g, 'OUTPUT.md', 'Audit log test (R-5)', cite);
+  const inTask = (g: GoodPacket, cite: string) => fileCite(g, 'TODO.md', 'Define the request type. (R-3)', cite);
+  const delExport = (g: GoodPacket) => { gitc(g.root, 'rm', '-q', 'lib/export.dart'); };
+  const dropFail = (g: GoodPacket) => writeFileSync(join(g.root, 'Makefile'), 'gate:\n\t@echo gate $(TEST)\n');
+  const renameTest = (g: GoodPacket) => {
+    writeFileSync(join(g.root, 'test', 'export_test.dart'), "test('exports selected invoices', () {});\ntest('turns away 501 invoices', () {});\n");
+    edit(g, 'OUTPUT.md', s => s.replace('::rejects 501 invoices', '::turns away 501 invoices'));
+  };
+  interface Cite { name: string; repo?: (g: GoodPacket) => void; edit: (g: GoodPacket) => void; noDiff?: boolean; rule: string; reason?: (g: GoodPacket) => RegExp }
+  const CITES: Cite[] = [
+    { name: 'an Epic citing a file the change deletes passes', repo: delExport, edit: g => epicCite(g, 'file:lib/export.dart'), rule: '' },
+    { name: 'the same citation in the output contract is X1 at the head', repo: delExport, edit: g => inOutput(g, 'file:lib/export.dart'), rule: 'X1', reason: g => new RegExp(`^lib/export\\.dart does not exist at the head ${rev(g)}$`) },
+    { name: 'an Epic citing a line the change removes passes', repo: dropFail, edit: g => epicCite(g, 'file:Makefile:4'), rule: '' },
+    { name: 'the same line in the output contract is X1 at the head', repo: dropFail, edit: g => inOutput(g, 'file:Makefile:4'), rule: 'X1', reason: g => new RegExp(`^Makefile has no line 4 at the head ${rev(g)}$`) },
+    { name: 'an Epic naming a test the change renames passes X2', repo: g => { /* the rename is in edit */ renameTest(g); }, edit: g => epicCite(g, 'test:test/export_test.dart::rejects 501 invoices'), rule: '' },
+    { name: 'the same test name in the task file is X2 at the head', repo: renameTest, edit: g => inTask(g, 'test:test/export_test.dart::rejects 501 invoices'), rule: 'X2', reason: g => new RegExp(`^no test named "rejects 501 invoices" in test/export_test\\.dart at the head ${rev(g)}$`) },
+    { name: 'an Epic citing a file the change adds passes (guard)', repo: g => writeFileSync(join(g.root, 'lib', 'added.dart'), 'void added() {}\n'), edit: g => epicCite(g, 'file:lib/added.dart'), rule: '' },
+    { name: 'an Epic citing a path at neither revision is X1 at both', edit: g => epicCite(g, 'file:lib/nowhere.dart'), rule: 'X1', reason: g => new RegExp(`^lib/nowhere\\.dart does not exist at the merge base ${base(g)} or the head ${rev(g)}$`) },
+    { name: 'an Epic line past the end at the merge base fails though the head has it', repo: g => writeFileSync(join(g.root, 'Makefile'), 'gate:\n\t@echo gate $(TEST)\nfail:\n\t@exit 1\n' + '# c\n'.repeat(6)), edit: g => epicCite(g, 'file:Makefile:9'), rule: 'X1', reason: g => new RegExp(`^Makefile has no line 9 at the merge base ${base(g)}$`) },
+    { name: 'an Epic test name missing at the merge base fails X2', repo: g => writeFileSync(join(g.root, 'test', 'export_test.dart'), "test('exports selected invoices', () {});\ntest('rejects 501 invoices', () {});\ntest('brand new test', () {});\n"), edit: g => epicCite(g, 'test:test/export_test.dart::brand new test'), rule: 'X2', reason: g => new RegExp(`^no test named "brand new test" in test/export_test\\.dart at the merge base ${base(g)}$`) },
+    { name: 'no diff: an Epic citation of an existing file passes', noDiff: true, edit: g => epicCite(g, 'file:Makefile'), rule: '' },
+    { name: 'no diff: a missing file is X1 at HEAD', noDiff: true, edit: g => epicCite(g, 'file:lib/nowhere.dart'), rule: 'X1', reason: () => /^lib\/nowhere\.dart does not exist at HEAD$/ },
+  ];
+  for (const c of CITES) {
+    const g = await makeGoodPacket();
+    try {
+      if (c.repo) { c.repo(g); commitAll(g.root, withRefs('change', g.beadRef)); }
+      c.edit(g);
+      if (c.noDiff) gitc(g.root, 'update-ref', '-d', 'refs/remotes/origin/main'); else await reprove(g);
+      const r = await lint(g, !c.noDiff);
+      const hits = r.violations.filter(v => v.rule === 'X1' || v.rule === 'X2');
+      const shown = r.violations.map(v => `${v.rule} ${v.file} ${v.reason}`).join(' / ');
+      if (c.noDiff) assert((c.rule === '' ? hits.length === 0 : hits.length === 1 && hits[0].rule === c.rule && c.reason!(g).test(hits[0].reason)), `EV-1: ${c.name}`, shown);
+      // an OUTPUT citation is echoed into EVIDENCE.md too, so every violation must match, not just one
+      else assert(ids(r) === c.rule && (!c.reason || (r.violations.length > 0 && r.violations.every(v => c.reason!(g).test(v.reason)))), `EV-1: ${c.name}`, shown);
+    } finally { g.cleanup(); }
+  }
+}
+
+finish();

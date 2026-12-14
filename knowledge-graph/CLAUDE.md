@@ -41,7 +41,7 @@ bash install.sh      # Full install: jq, build in ~/.knowledge-graph/src, link k
 
 ### Testing
 
-`npm test` is the full suite: it builds, then runs every `scripts/*-test.ts` one after another (`scripts/run-tests.sh`), prints one `PASS`/`FAIL` line per file and exits 1 when any file fails; the per-file commands below run one test.
+`npm test` is the full suite: it builds, then runs every `scripts/*-test.ts` one after another (`scripts/run-tests.sh`), prints one `PASS`/`FAIL` line per file and exits 1 when any file fails; the per-file commands below run one test. `bash scripts/run-suite-parallel.sh [FILE...]` is the faster form: it builds once, runs the files 4 at a time, re-runs each failed file alone once and prints `FLAKY <file>` (passes alone) or `REAL <file>` (fails again); it ends with `WALL <seconds>s` and exits 1 only for a real failure, or when `KG_SUITE_MAX_WALL=<seconds>` is set and the run took that long (`OVER` line). `KG_SUITE_SKIP_BUILD=1` skips the build. Its own test is `scripts/run-suite-parallel-test.ts`.
 
 ```bash
 # Regression test — all tool handlers (store, query, validate, promote, evolve, list, delete)
@@ -160,10 +160,11 @@ npx tsx scripts/install-test.ts
 npx tsx scripts/serve-noproject-test.ts
 
 # PR flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
-# scratch git repos in temp folders, no daemon, no Ollama. pr-lint, pr-evidence, pr-change-table take minutes.
+# scratch git repos in temp folders, no daemon, no Ollama. pr-lint (split in three files, helpers in `scripts/fixtures/pr-lint-helpers.ts`), pr-evidence, pr-change-table take minutes.
 for t in pr-cli pr-diff-hash pr-settings pr-bead pr-modules pr-templates pr-parse pr-no-literal \
-         pr-packet pr-evidence pr-lint pr-change-table pr-gate pr-hook pr-stamp pr-export pr-setup pr-prime \
+         pr-packet pr-evidence pr-lint pr-lint-extra pr-lint-proof pr-change-table pr-gate pr-hook pr-stamp pr-export pr-setup pr-prime \
          pr-steps pr-runner pr-verdict pr-validate pr-feedback pr-skill; do npx tsx scripts/$t-test.ts; done
+# The parallel suite runner marks PASS / FLAKY / REAL on scratch files (sets KG_SUITE_SKIP_BUILD): npx tsx scripts/run-suite-parallel-test.ts
 # kg pr feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
 
