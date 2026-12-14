@@ -31,13 +31,13 @@ skills whose description fits the area of code. Never copy their rules here.
    Then `issue_create {description: <the Epic>}`, `kg pr new <slug> --bead <ref>`, write the output contract and the task file, `kg pr lint`; the person reviews the output contract -> done when lint is clean and the person said yes.
 5. **Do one task**: `state_set_context {current_issue: <bead>/<packet>/<T-id>}` (the ref after `Next ready step:` in `kg pr status`), skill `kg-session-state`, edit, commit the code with `Refs:` -> done when the change works and is committed.
 6. **Prove**: on a clean tree, `kg pr evidence run --row <ids> -- <test command>`; for a check a command cannot show, capture a file outside the work tree (`/tmp`; a file inside it makes the tree dirty) and `kg pr evidence attach --row <ids> --steps "<replay steps>" <file>` (a new attach after a change replaces the old capture; `kg pr evidence detach <id>` drops one); then `kg pr evidence sync` -> done when every proof is for the current code and the row is proven.
-7. **Tick and commit**: `kg pr tick T-x`, then run the line it prints (commits the packet mirror as `T-x done: <text>`, with `Refs:`) -> done when that commit exists.
+7. **Tick**: `kg pr tick T-x` -> done when it prints `ticked T-x`. The packet stays in `.knowledge-graph/state/pr/` on this machine; nothing of it is committed.
 8. **Write back**: stop, put the problem in the file it belongs to, `kg pr lint` -> done when lint is clean.
    A change to the Epic or the output contract goes back to the person (`issue_update` for the Epic).
-9. **Hand over**: `kg pr lint --complete`, `kg pr gate`; list each attached file with its path and replay steps in chat, the person reviews them on their machine; on their ok: push, `kg pr export`, run the command it prints, `kg pr export --url <address>`, commit the folder it names, push again -> done when the gate passes. Merge only when every task is ticked and the proof file is complete.
+9. **Hand over**: `kg pr lint --complete`, `kg pr gate`; list each attached file with its path and replay steps in chat, the person reviews them on their machine; on their ok: push the code, `kg pr export`, run the command it prints, `kg pr export --url <address>` -> done when the gate passes (the packet is never pushed). Merge only when every task is ticked and the proof file is complete.
 10. **Learn**: `life_store` (skill `kg-life-knowledge`), `knowledge_validate` (skill `kg-lifecycle`), `issue_close` -> done when the bead is closed.
 
-Work-in-progress commits inside a task are fine. The tick commit is the "task done" commit.
+Work-in-progress commits inside a task are fine; they hold code, never packet files.
 
 ## Also
 
@@ -76,5 +76,3 @@ Work-in-progress commits inside a task are fine. The tick commit is the "task do
 - **Reported bug** (a ticket, screenshot, log or message): Understand (read the report) -> Locate -> Classify -> Plan -> [Do -> Prove -> Tick] -> Hand over -> Learn.
 - **Production hotfix**: Understand -> Locate -> Classify (class 4 if mid-goal) -> Plan with `kg pr new <slug> --bead <ref> --short` -> Do -> Prove -> Tick -> Hand over -> Learn. The production tag stops for the person.
 - **Feature from a spec or design link**: Understand (the spec) -> Locate -> Plan (tasks ordered with `(after T-x)`) -> [Do -> Prove -> Tick] per task -> Hand over -> Learn.
-
-History of the four files: `git log -p -- .knowledge-graph/packets/<id>`

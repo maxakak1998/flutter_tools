@@ -18,7 +18,7 @@ Does:
 - Capture evidence runs keyed by the diff hash
 - Lint packets for presence, ids, coverage and evidence
 - Gate opening, readying and pushing of a change: local gate, Bash hook
-- Write the hand-over folder from the packet
+- Record the hand-over hashes and write the PR body into local state
 - Record who wrote each slot (provenance)
 - Write the root session goal from an approved Epic
 - Record a ready hand-over in the session state
@@ -26,7 +26,6 @@ Does:
 - Start a step's runner through the launcher, the only process start
 - Read a returned review into findings and ready life_store calls
 - Run the optional local validation and write the verdict
-- Judge a hand-over folder against a diff for a project's CI
 
 Does not:
 
@@ -62,7 +61,6 @@ Does not:
 - `src/pr/verdict.ts`
 - `src/pr/validate.ts`
 - `src/pr/feedback.ts`
-- `src/pr/handover.ts`
 
 ## Inputs
 
