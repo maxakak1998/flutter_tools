@@ -722,7 +722,7 @@ function partN(): void {
   writeGoal(kgDir, 'N2', { goal: 'some goal' }, { kind: 'agent' });
   const both = pre('lib/x.dart', 'N2');
   assert(both.includes('some goal') && both.endsWith(nudge('main')), 'D5: with a goal the nudge comes after the goal block', both);
-  // review: a packet with its own target (not the setting), only a tracked mirror, outside file, linked worktree, detached HEAD
+  // review: a packet with its own target (not the setting), only an old tracked folder, outside file, linked worktree, detached HEAD
   sh('checkout', '-q', '-b', 'feat/own');
   mkdirSync(pdir, { recursive: true });
   writeFileSync(join(pdir, 'packet.json'), JSON.stringify({ ...packet, branch: 'feat/own', target: 'feat/own' }));
@@ -732,7 +732,7 @@ function partN(): void {
   mkdirSync(mir, { recursive: true });
   writeFileSync(join(mir, 'packet.json'), JSON.stringify({ ...packet, id: 'pm', branch: 'feat/own', target: 'main' }));
   sh('add', '-f', '.knowledge-graph/packets');
-  assert(pre('lib/x.dart') === '', 'D5: only a tracked mirror holds the packet: silent');
+  assert(pre('lib/x.dart') === nudge('feat/own'), 'D5: an old tracked folder holds the packet: it does not count (knowle-xnzgw4r), the nudge');
   assert(pre('/tmp/elsewhere/y.dart') === '', 'D5: a file outside the project: silent');
   const wtd = join(proj, '..', 'kg-goal-wt-' + randomUUID().slice(0, 8));
   sh('worktree', 'add', '-q', '-b', 'feat/wt', wtd);

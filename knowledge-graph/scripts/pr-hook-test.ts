@@ -421,9 +421,6 @@ async function partD(): Promise<void> {
     stage(n, '.knowledge-graph/sync/chunks/x.json', '{}\n');
     r = await decide(n, 'git commit -m sync');
     assert(r.code === 0 && r.lines.length === 0, 'U5c: a KG-data-only commit passes on a feature branch', r.lines.join('\n'));
-    stage(n, '.knowledge-graph/packets/p/TODO.md', '# x\n');
-    r = await decide(n, 'git commit -m mirror');
-    assert(r.code === 0 && r.lines.length === 0, 'U5c: sync + mirror paths pass together', r.lines.join('\n'));
     gitc(n.root, 'reset', '-q'); gitc(n.root, 'checkout', '-q', 'main');
     stage(n, '.knowledge-graph/sync/chunks/y.json', '{}\n');
     r = await decide(n, 'git commit -m sync');
