@@ -4,7 +4,9 @@
 # continuous 4-wide pool (a free slot takes the next file at once; no batches, no ordering, no per-file timeout).
 # Prints `logs: <dir>`, then per file `PASS|FAIL <file> <seconds>s <passed>/<failed>` (`-` when the file prints no
 # Results line). Each failed file is then re-run once, alone: `FLAKY <file>` when it passes, `REAL <file>` when it
-# fails again. Exits 1 when any failure is real, 0 otherwise. Works with bash 3.2 (no mapfile, no wait -n).
+# fails again. Ends with `WALL <seconds>s` (build and re-runs included). Exits 1 when any failure is real, or when
+# KG_SUITE_MAX_WALL=<seconds> is set and the wall time reached it (`OVER <seconds>s >= <limit>s`), 0 otherwise.
+# Works with bash 3.2 (no mapfile, no wait -n).
 SEP='|'   # xargs turns a tab into a space, so the name and the path are joined by a bar
 lines=()      # "<name printed><SEP><absolute path>": an argument is relative to where the runner was started
 for a in "$@"; do
@@ -15,6 +17,7 @@ if [ "$#" -eq 0 ]; then
   for f in scripts/*-test.ts; do lines+=("$f$SEP$PWD/$f"); done
 fi
 
+wall_start=$SECONDS
 logs=$(mktemp -d "${TMPDIR:-/tmp}/kg-suite.XXXXXX")
 echo "logs: $logs"
 if [ -z "$KG_SUITE_SKIP_BUILD" ]; then
@@ -50,4 +53,7 @@ if [ -s "$logs/failed.list" ]; then
     if npx tsx "$path" >"$logs/$(basename "$name").rerun.log" 2>&1; then echo "FLAKY $name"; else echo "REAL $name"; real=1; fi
   done <"$logs/failed.list"
 fi
+wall=$((SECONDS - wall_start))
+echo "WALL ${wall}s"
+if [ -n "$KG_SUITE_MAX_WALL" ] && [ "$wall" -ge "$KG_SUITE_MAX_WALL" ]; then echo "OVER ${wall}s >= ${KG_SUITE_MAX_WALL}s"; real=1; fi
 exit "$real"

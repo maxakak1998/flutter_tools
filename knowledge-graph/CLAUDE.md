@@ -41,7 +41,7 @@ bash install.sh      # Full install: jq, build in ~/.knowledge-graph/src, link k
 
 ### Testing
 
-`npm test` is the full suite: it builds, then runs every `scripts/*-test.ts` one after another (`scripts/run-tests.sh`), prints one `PASS`/`FAIL` line per file and exits 1 when any file fails; the per-file commands below run one test. `bash scripts/run-suite-parallel.sh [FILE...]` is the faster form: it builds once, runs the files 4 at a time, re-runs each failed file alone once and prints `FLAKY <file>` (passes alone) or `REAL <file>` (fails again); it exits 1 only for a real failure. `KG_SUITE_SKIP_BUILD=1` skips the build. Its own test is `scripts/run-suite-parallel-test.ts`.
+`npm test` is the full suite: it builds, then runs every `scripts/*-test.ts` one after another (`scripts/run-tests.sh`), prints one `PASS`/`FAIL` line per file and exits 1 when any file fails; the per-file commands below run one test. `bash scripts/run-suite-parallel.sh [FILE...]` is the faster form: it builds once, runs the files 4 at a time, re-runs each failed file alone once and prints `FLAKY <file>` (passes alone) or `REAL <file>` (fails again); it ends with `WALL <seconds>s` and exits 1 only for a real failure, or when `KG_SUITE_MAX_WALL=<seconds>` is set and the run took that long (`OVER` line). `KG_SUITE_SKIP_BUILD=1` skips the build. Its own test is `scripts/run-suite-parallel-test.ts`.
 
 ```bash
 # Regression test — all tool handlers (store, query, validate, promote, evolve, list, delete)

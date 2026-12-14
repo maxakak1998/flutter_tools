@@ -27,7 +27,7 @@ if (!existsSync(marker)) { writeFileSync(marker, 'x'); console.error('📊 Resul
 console.error('📊 Results: 2 passed, 0 failed');
 `);
 const real = file('real-test.ts', "console.error('📊 Results: 0 passed, 1 failed');\nprocess.exit(1);\n");
-const run = (files: string[]) => { const r = spawnSync('bash', [runner, ...files], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP_BUILD: '1' } }); return { status: r.status, out: r.stdout + r.stderr }; };
+const run = (files: string[], extra: Record<string, string> = {}) => { const r = spawnSync('bash', [runner, ...files], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };
 
 try {
   const a = run([pass, flaky, real]);
@@ -44,6 +44,12 @@ try {
   const b = run([pass, flaky]);
   assert(b.status === 0, 'only the passing and the flaky file: exit 0', `${b.status}\n${b.out}`);
   assert(new RegExp(`^FLAKY ${flaky}$`, 'm').test(b.out) && !/^REAL /m.test(b.out), 'the flaky file is FLAKY and nothing is REAL', b.out);
+  assert(/^WALL \d+s$/m.test(b.out) && !/^OVER /m.test(b.out), 'the wall time is printed; no limit, no OVER line', b.out);
+
+  const c = run([pass], { KG_SUITE_MAX_WALL: '0' });
+  assert(c.status === 1 && /^OVER \d+s >= 0s$/m.test(c.out), 'KG_SUITE_MAX_WALL reached: OVER line and exit 1', `${c.status}\n${c.out}`);
+  const d = run([pass], { KG_SUITE_MAX_WALL: '600' });
+  assert(d.status === 0 && !/^OVER /m.test(d.out), 'KG_SUITE_MAX_WALL not reached: exit 0', `${d.status}\n${d.out}`);
 } finally { rmSync(dir, { recursive: true, force: true }); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
