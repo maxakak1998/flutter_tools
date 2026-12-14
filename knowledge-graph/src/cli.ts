@@ -16,6 +16,7 @@ import {
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
 import { discoverProject, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
+import { readInstallSource, formatInstalledFrom, checkUpdate } from './install-source.js';
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
@@ -653,6 +654,12 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       checks.push({ name: 'Logs', status: 'warn', detail: 'no log file yet — start the daemon to create logs' });
     }
   }
+
+  // 8. Where this kg came from (release channel): warnings only, never a failure.
+  const installSource = readInstallSource();
+  checks.push(formatInstalledFrom(installSource));
+  const update = await checkUpdate(installSource);
+  if (update) checks.push(update);
 
   // Print results
   console.log('\nknowledge-graph doctor\n');
