@@ -9,7 +9,7 @@ lifecycle:
   transitions:
     - {from: drafting, to: complete, event: "gate passes"}
     - {from: complete, to: drafting, event: "file or diff changes"}
-    - {from: complete, to: handed_over, event: "export writes the hand-over"}
+    - {from: complete, to: handed_over, event: "export records the hand-over"}
     - {from: handed_over, to: stale, event: "diff or bead changes"}
     - {from: stale, to: handed_over, event: "export runs again"}
 inputs: []
@@ -30,19 +30,11 @@ outputs:
     format: file
     schema: examples/gate.schema.yaml
     trigger: "the Bash hook runs kg pr gate --hook before a command that opens, readies or pushes a change"
-  - id: handover_folder
-    label: "hand-over folder"
-    to: M09
-    stage: 6
-    step: 51
-    format: file
-    schema: examples/gate.schema.yaml
-    trigger: "an agent or a person runs kg pr export"
   - id: epic_goal
     label: "Epic goal"
     to: M09
     stage: 6
-    step: 52
+    step: 51
     format: file
     schema: examples/epic_goal.schema.yaml
     trigger: "a person runs kg pr approve, or an agent runs kg pr new on an approved bead"
@@ -50,7 +42,7 @@ outputs:
     label: "hand-over row"
     to: M05
     stage: 6
-    step: 53
+    step: 52
     format: http
     schema: examples/handover_row.schema.yaml
     trigger: "an agent or a person runs kg pr export without --draft"
@@ -58,7 +50,7 @@ outputs:
     label: "local verdict"
     to: M09
     stage: 6
-    step: 54
+    step: 53
     format: file
     schema: examples/verdict.schema.yaml
     trigger: "an agent or a person runs kg pr validate"
@@ -66,7 +58,7 @@ outputs:
     label: "review findings"
     to: M09
     stage: 6
-    step: 55
+    step: 54
     format: file
     schema: examples/feedback.schema.yaml
     trigger: "an agent or a person runs kg pr feedback on a review file that came back"

@@ -26,21 +26,17 @@ inputs:
     from: M10
     step: 50
     format: file
-  - id: handover_folder
+  - id: epic_goal
     from: M10
     step: 51
     format: file
-  - id: epic_goal
-    from: M10
-    step: 52
-    format: file
   - id: local_verdict
     from: M10
-    step: 54
+    step: 53
     format: file
   - id: review_findings
     from: M10
-    step: 55
+    step: 54
     format: file
 outputs:
   - id: briefing_request

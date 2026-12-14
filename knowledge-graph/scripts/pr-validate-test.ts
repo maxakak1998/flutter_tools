@@ -111,7 +111,7 @@ async function partB(): Promise<void> {
     r = await run([answer()], { PATH: `${bin}:${NODE_PATH}` }, { base: 'no-such-ref' });
     assert(r.exitCode === 2 && r.lines[0].includes('cannot compute the diff hash'), 'no diff hash: exit 2 (index deviation 13)');
     const c = g.kg(['pr', 'validate', '--packet-dir', 'x']);
-    assert(c.status === 2 && c.errOut.includes('deferred'), '--packet-dir is deferred');
+    assert(c.status === 2 && /unknown flag --packet-dir/.test(c.errOut), '--packet-dir is an unknown flag (knowle-xnzgw4r)', c.errOut);
   } finally { g.cleanup(); }
 }
 

@@ -6,8 +6,8 @@ container: hook_cli
 technology: "Node.js, TypeScript"
 status: PROPOSED
 build: PARTIAL
-build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook, hand-over; workflow tools W3 (goal from the approved Epic) and W4's hand-over row; sub-project 4: step beads (CLI side), the claude runner and launcher, the local validator; sub-project 5: kg pr feedback, the grounding flag, the generator skill kg-pr-flow (replaced by the kg-work skill in the work loop, U6); sub-project 6: the hand-over's ci/ part, the tracked hand-over folder, the CI gate on a hand-over folder"
-purpose: "Checks that a change's packet of files is complete and true before hand-over."
+build_note: "sub-projects 2 and 3: settings, templates, linter, evidence capture, bead approval, gate, hook; workflow tools W3 (goal from the approved Epic) and W4's hand-over row; sub-project 4: step beads (CLI side), the claude runner and launcher, the local validator; sub-project 5: kg pr feedback, the grounding flag, the generator skill kg-pr-flow (replaced by the kg-work skill in the work loop, U6); sub-project 6 built a tracked hand-over folder and a CI gate on it; local-only packets (D008) removed both"
+purpose: "Checks that a change's packet of files is complete and true before review."
 responsibilities:
   does:
     - "Load layered settings and refuse secrets and team overrides"
@@ -16,15 +16,14 @@ responsibilities:
     - "Capture evidence runs keyed by the diff hash"
     - "Lint packets for presence, ids, coverage and evidence"
     - "Gate opening, readying and pushing of a change: local gate, Bash hook"
-    - "Write the hand-over folder from the packet"
+    - "Record the hand-over hashes and write the PR body into local state"
     - "Record who wrote each slot (provenance)"
     - "Write the root session goal from an approved Epic"
-    - "Record a ready hand-over in the session state"
+    - "Record a ready hand-over row in the session state"
     - "Project an approved Epic's TODO into step beads through the daemon"
     - "Start a step's runner through the launcher, the only process start"
     - "Read a returned review into findings and ready life_store calls"
     - "Run the optional local validation and write the verdict"
-    - "Judge a hand-over folder against a diff for a project's CI"
   does_not:
     - "Call a git host, a model or CI"
     - "Write a bead's text; M05 does"
@@ -57,16 +56,18 @@ owns:
   - "src/pr/verdict.ts"
   - "src/pr/validate.ts"
   - "src/pr/feedback.ts"
-  - "src/pr/handover.ts"
+  - "src/pr/evidence-view.ts"
+  - "src/pr/pr-body.ts"
+  - "src/pr/proof-command.ts"
 diagrams:
   - dir: sequence/01-lint-a-packet
     title: "lint a packet"
     shows: []
-    source_sha256: c58533638336f11b727fb6d4bebc3cc703f60875d3c931cced8d71b8a75583e6
+    source_sha256: 4bcb00e3ec946d0876861e61c1c0d045837b27d1b83b6583c9df6b8cd41d71cf
   - dir: state/01-packet-lifecycle
     title: "packet lifecycle"
     shows: []
-    source_sha256: ec772cec1b118238d8b5a5b4f01c7227e127ce9e9e1c4b669d8264933bc682cf
+    source_sha256: 83f75035df0132e1e406c75db2943522ac334e6e8228aa84c1cab291269990be
   - dir: flow/01-main-path
     title: "main path"
     shows: []

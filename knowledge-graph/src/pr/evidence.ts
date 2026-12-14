@@ -39,7 +39,7 @@ export interface RunRecord {
 }
 
 export const RUNS_DIR = 'runs';
-/** The gitignored folder of the packet holding attached files; never part of the tracked mirror or the hand-over. */
+/** The gitignored folder of the packet holding attached files. */
 export const EVIDENCE_DIR = 'evidence';
 
 export function recordId(rec: Partial<RunRecord> | Record<string, unknown>): string {
@@ -181,7 +181,7 @@ export function fileLabel(storedName: string): string {
   return basename(storedName).replace(/^[0-9a-f]{8}-/, '');
 }
 
-/** True for `evidence/<one segment>`: the only shape `attachFile` writes. A record restored from a teammate's ci/runs may say anything (M2). */
+/** True for `evidence/<one segment>`: the only shape `attachFile` writes. A hand-edited record may say anything (M2). */
 export function isSafeEvidenceName(name: string | undefined): name is string {
   return !!name && name.startsWith(`${EVIDENCE_DIR}/`) && !/[\\/]/.test(name.slice(EVIDENCE_DIR.length + 1)) && !name.includes('..') && name.length > EVIDENCE_DIR.length + 1;
 }

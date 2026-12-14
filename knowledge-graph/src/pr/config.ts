@@ -12,7 +12,6 @@ export const PR_DEFAULTS = {
   gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: true },
   remote: 'origin',
   evidence: { tail_lines: 20 },
-  handover: { dir: '.knowledge-graph/packets' },
   /** Extra host names `kg pr export` treats as GitHub (gh) or GitLab (glab) when it prints the host command. */
   hosts: { github: [] as string[], gitlab: [] as string[] },
   grounding: { min_confidence: 0.5, architect_docs: [] as string[] },
@@ -23,7 +22,6 @@ export const PR_DEFAULTS = {
 export const LOCKED_KEYS = [
   'pr.gate.modes', 'pr.target_branch', 'pr.remote',
   'pr.gate.accepted_status', 'pr.gate.require_bead_ref', 'pr.grounding.min_confidence', 'pr.grounding.architect_docs',
-  'pr.handover.dir',
 ];
 /** Another layer may turn these on, never off. */
 export const STRICTER_ONLY_KEYS = ['pr.gate.require_validation'];

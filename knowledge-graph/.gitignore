@@ -20,3 +20,4 @@ docs/architect/_site/
 .knowledge-graph/sync/.status.json
 .knowledge-graph/sync/.status.json.tmp
 .knowledge-graph/settings.local.json
+.knowledge-graph/packets/

@@ -5,17 +5,15 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { randomUUID } from 'crypto';
-import { join, relative } from 'path';
+import { join } from 'path';
 import { healthyDaemonUrl } from './bead.js';
 import { fileDeclaring, lightRolesFor } from './templates.js';
-import { writePacket, listPackets, findTrackedBy, type Opened } from './packet-store.js';
-import type { LoadedSettings } from './settings.js';
+import { writePacket, listPackets, type Opened } from './packet-store.js';
 import { checkTick, formatViolation } from './lint.js';
 import { parseFile, type ParsedFile } from './roles-parse.js';
 import { parseStepRef } from '../tools/step-ref.js';
 import { diffHash, sha256Hex, type DiffHash } from './diff-hash.js';
 import { getSetting } from './settings.js';
-import { handoverFolder, HANDOVER_MARK } from './export.js';
 import type { StepSpec } from '../tools/step-ref.js';
 
 export interface StepsSync { synced: boolean; lines: string[]; info: string[] }
@@ -115,9 +113,6 @@ async function takeLock(dir: string, token: string, info: string[]): Promise<boo
   }
 }
 
-/** One shell word: single quotes, a quote inside written as '\''. */
-const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
-
 /**
  * `kg pr tick T-x [--undo]`: flip one task's checkbox under a per-packet lock, record the tick snapshot, then
  * project the steps. A tick is refused (exit 1, the lint lines) when W4 or W5 would fire for that task.
@@ -150,12 +145,7 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     writePacket(o.dir, o.packet);
     const s = await syncSteps(await open(), a.sessionId);
     info.push(...s.lines, ...s.info);
-    const lines0 = [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`];
-    if (!a.undo) { // the tick commit records the packet mirror only: the code was committed before the proof (U6)
-      const mirror = relative(o.project.projectDir, handoverFolder(o).dir) || '.';
-      lines0.push(`next: git add ${shQuote(mirror)} && git commit -m ${shQuote(`${a.tid} done: ${task.text}`.replace(/\s+/g, ' ').trim().slice(0, 100))} -m ${shQuote(`Refs: ${o.packet.bead.ref}`)}`);
-    }
-    return { exitCode: 0, info, lines: lines0 };
+    return { exitCode: 0, info, lines: [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`] };
   } finally {
     // only our own lock: a stale one broken meanwhile belongs to somebody else now
     try { if (readFileSync(join(first.dir, LOCK, 'owner'), 'utf-8') === token) rmSync(join(first.dir, LOCK), { recursive: true, force: true }); } catch { /* already gone */ }
@@ -268,28 +258,19 @@ export async function abandonPacket(o: Opened, a: { sessionId: string; reason: s
   writeFileSync(join(o.dir, 'abandoned.json'), `${JSON.stringify({ at, reason: a.reason, bead: o.packet.bead.ref }, null, 2)}\n`);
   renameSync(o.dir, dest);
   const lines = [...s.lines, `abandoned packet ${o.packet.id}: moved to ${dest}`, `bead ${o.packet.bead.ref} stays open; close it with issue_close when the work is dropped`];
-  // U5b: a tracked copy would bring the packet back at the next command (restore): remove every folder kg wrote, under both bases
-  const root = o.project.projectDir;
-  const copies = new Set([handoverFolder(o).dir, join(root, '.knowledge-graph', 'packets', o.packet.id), join(root, '.knowledge-graph', 'reports', o.packet.id)]);
-  for (const dir of copies) {
-    if (!existsSync(join(dir, HANDOVER_MARK))) continue;
-    rmSync(dir, { recursive: true, force: true });
-    lines.push(`removed the tracked copy ${dir}: commit its removal (git add -A ${dir})`);
-  }
   return { exitCode: 0, info: s.info, lines };
 }
 
 /**
- * `kg pr abandon --epic <ref> --reason TEXT`: the way out when neither `state/pr/<id>/` nor its mirror is on this
+ * `kg pr abandon --epic <ref> --reason TEXT`: the way out when no `state/pr/<id>/` is on this
  * machine (M1 of the U1 review). Drops every open step of the Epic through issue_steps_sync with an empty list, one
- * call per packet found in the open step refs. Refuses while a working folder or a tracked copy of a packet of that
+ * call per packet found in the open step refs. Refuses while a working folder of a packet of that
  * Epic exists (the next todo sync would reopen the steps): use --packet <id> then. The reason is stored in
  * `state/pr-abandoned/<epic>-<time>/abandoned.json`, like a packet's.
  */
-export async function abandonEpic(project: Opened['project'], settings: LoadedSettings, a: { epic: string; sessionId: string; reason: string; now?: Date }): Promise<{ exitCode: number; lines: string[]; info: string[] }> {
-  const live = listPackets(project.kgDir).find(e => e.packet?.bead.ref === a.epic)?.id
-    ?? findTrackedBy(project.projectDir, settings, p => p.bead.ref === a.epic)?.packet.id;
-  if (live) return { exitCode: 2, info: [], lines: [`abandon: packet ${live} of ${a.epic} still has a working folder or a tracked copy | fix: kg pr abandon --packet ${live} --reason TEXT`] };
+export async function abandonEpic(project: Opened['project'], a: { epic: string; sessionId: string; reason: string; now?: Date }): Promise<{ exitCode: number; lines: string[]; info: string[] }> {
+  const live = listPackets(project.kgDir).find(e => e.packet?.bead.ref === a.epic)?.id;
+  if (live) return { exitCode: 2, info: [], lines: [`abandon: packet ${live} of ${a.epic} still has a working folder | fix: kg pr abandon --packet ${live} --reason TEXT`] };
   const open = openStepsInSync(project.kgDir, a.epic);
   if (!open.length) return { exitCode: 1, info: [], lines: [`abandon: ${a.epic} has no open step bead; nothing was dropped`] };
   const packets = [...new Set(open.map(r => parseStepRef(r)?.packet).filter((p): p is string => !!p))];

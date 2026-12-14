@@ -22,7 +22,7 @@ export interface BeadRead {
   contentSha256: string;
   /** The chunk's `source` (known from the sync file; '' through the daemon). */
   source: string;
-  via: 'daemon' | 'sync' | 'handover';
+  via: 'daemon' | 'sync';
 }
 
 export interface BeadReadResult { bead: BeadRead | null; info: string[] }

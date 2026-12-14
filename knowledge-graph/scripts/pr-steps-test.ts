@@ -7,7 +7,7 @@
  *     abandon, through syncSteps and the CLI.
  * Usage: npx tsx scripts/pr-steps-test.ts [A|B]
  */
-import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, symlinkSync, lstatSync, mkdtempSync, realpathSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, cpSync, mkdtempSync, realpathSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawn, spawnSync } from 'child_process';
@@ -134,9 +134,7 @@ async function partC(): Promise<void> {
     c = g.kg(['pr', 'tick', 'T-3.2']);
     const snap = ticks(g)['T-3.2'];
     assert(c.status === 0 && c.out.includes('ticked T-3.2') && lineOf(g, 'T-3.2').startsWith('- [x]'), 'tick sets the checkbox', c.out + c.errOut);
-    const nextLine = c.out.split('\n').find(l => l.startsWith('next: ')) ?? '';
-    assert(/^next: git add '?\.knowledge-graph\/packets\/[^' ]+'? && git commit -m 'T-3\.2 done: [^']+' -m 'Refs: upcozm-[a-z0-9]+'$/.test(nextLine), 'U6: a tick prints one commit line for the packet mirror ("T-x done: text") with the Epic ref', c.out);
-    assert(!g.kg(['pr', 'tick', 'T-3.2', '--undo']).out.includes('next:'), 'U5c: --undo prints no commit line');
+    assert(!/next: |git add|git commit/.test(c.out + c.errOut), 'knowle-xnzgw4r: a tick prints no git command (the packet is never committed)', c.out + c.errOut);
     g.kg(['pr', 'tick', 'T-3.2']);
     assert(!!snap && /^[0-9a-f]{64}$/.test(snap.served['R-5'] ?? '') && snap.diff_hash.length > 0 && !!snap.at, 'a tick writes the snapshot (at, diff hash, sha256 of each served item)', JSON.stringify(snap));
     g.kg(['pr', 'tick', 'T-3.2', '--undo']);
@@ -212,68 +210,26 @@ async function partC(): Promise<void> {
 
 async function partM(): Promise<void> {
   console.error('\n📋 Part M: no working folder (U5b, M1 of the U1 review)');
-  // 1. the working folder is gone but the tracked mirror exists: todo sync, tick and abandon restore it first
+  // 1. the working folder is gone: no command restores it, not even from an old tracked folder (knowle-xnzgw4r R-3)
   const g = await makeGoodPacket({ prefix: 'kg-steps-m-' });
   try {
-    assert(g.kg(['pr', 'evidence', 'sync']).status === 0, 'setup: a command mirrors the packet');
-    const mirror = join(g.root, '.knowledge-graph', 'packets', g.id);
-    const original = readFileSync(join(g.dir, 'packet.json'), 'utf-8');
+    const old = join(g.root, '.knowledge-graph', 'packets', g.id);
+    cpSync(g.dir, old, { recursive: true });
+    gitc(g.root, 'add', '-f', '.knowledge-graph/packets'); // what an older kg left tracked
+    rmSync(g.dir, { recursive: true, force: true });
     let c = g.kg(['pr', 'todo', 'sync']);
-    assert(!c.errOut.includes('restored'), 'with the working folder present nothing is restored', c.errOut);
-    rmSync(g.dir, { recursive: true, force: true });
-    c = g.kg(['pr', 'todo', 'sync']);
-    assert(!existsSync(g.dir) && c.out.includes('no packet'), 'an untracked mirror does not count (it may be forged)', c.out + c.errOut);
-    gitc(g.root, 'add', '-f', '.knowledge-graph/packets');
-    c = g.kg(['pr', 'todo', 'sync']);
-    assert(existsSync(join(g.dir, 'TODO.md')) && c.errOut.includes(`info: restored state/pr/${g.id}/ from the tracked mirror .knowledge-graph/packets/${g.id}/`), 'todo sync restores the working folder from the tracked mirror, with one info line', c.out + c.errOut);
-    assert(JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).id === g.id && JSON.parse(original).id === g.id && !existsSync(join(g.dir, 'ci')), 'the restored packet.json is the mirror copy, without ci/');
-    rmSync(g.dir, { recursive: true, force: true });
+    assert(!existsSync(g.dir) && c.out.includes('no packet') && !c.errOut.includes('restored'), 'todo sync: no packet, nothing restored from a tracked folder', c.out + c.errOut);
     c = g.kg(['pr', 'tick', 'T-1.1', '--undo']);
-    assert(existsSync(join(g.dir, 'TODO.md')) && c.errOut.includes('restored'), 'tick restores it too', c.out + c.errOut);
-    rmSync(g.dir, { recursive: true, force: true });
+    assert(!existsSync(g.dir) && c.out.includes('no packet'), 'tick: no packet, nothing restored', c.out + c.errOut);
     c = g.kg(['pr', 'abandon', '--reason', 'dropped']);
-    assert(c.status === 0 && !existsSync(g.dir) && !existsSync(mirror) && c.out.includes('removed the tracked copy'), 'abandon restores, moves the folder and removes the mirror so it does not come back', c.out + c.errOut);
-    assert(g.kg(['pr', 'todo', 'sync']).out.includes('no packet'), 'after abandon no command brings the packet back');
+    assert(c.status === 2 && !existsSync(g.dir) && existsSync(old), 'abandon: no packet, the old tracked folder is left alone', c.out + c.errOut);
   } finally { g.cleanup(); }
 
-  // 1b. export + newer mirror in one folder, run records, symlinks, newer tracked copy, --epic refusal
+  // 1b. --epic refuses while a working folder exists, and names --packet
   const x = await makeGoodPacket({ prefix: 'kg-steps-mx-' });
   try {
-    const folder = join(x.root, '.knowledge-graph', 'packets', x.id);
-    const e = x.kg(['pr', 'export', '--url', 'https://gitlab.example/g/p/-/merge_requests/7']);
-    assert(e.status === 0 && existsSync(join(folder, 'ci', 'packet.json')), 'setup: an export wrote ci/', e.out + e.errOut);
-    const tk = x.kg(['pr', 'tick', 'T-4.1', '--undo']);
-    const mirrored = JSON.parse(readFileSync(join(folder, 'packet.json'), 'utf-8'));
-    const exported = JSON.parse(readFileSync(join(folder, 'ci', 'packet.json'), 'utf-8'));
-    assert(tk.status === 0 && mirrored.updated_at > exported.updated_at && mirrored.ticks && !exported.ticks?.['T-4.1'] || mirrored.updated_at > exported.updated_at, 'setup: the mirror is newer than the export in the same folder', tk.out + tk.errOut);
-    gitc(x.root, 'add', '-f', '.knowledge-graph/packets');
-    let c = x.kg(['pr', 'abandon', '--epic', x.beadRef, '--reason', 'gone']);
-    assert(c.status === 2 && c.out.includes(`kg pr abandon --packet ${x.id}`), 'L1: --epic refuses while a working folder or a tracked copy exists, and names --packet', c.out + c.errOut);
-    rmSync(x.dir, { recursive: true, force: true });
-    c = x.kg(['pr', 'abandon', '--epic', x.beadRef, '--reason', 'gone']);
-    assert(c.status === 2 && c.out.includes(`--packet ${x.id}`), 'L1: --epic refuses on a tracked copy alone', c.out + c.errOut);
-    c = x.kg(['pr', 'todo', 'sync']);
-    assert(JSON.parse(readFileSync(join(x.dir, 'packet.json'), 'utf-8')).updated_at === mirrored.updated_at, 'H1: restore takes <id>/packet.json, not the older ci/packet.json', c.errOut);
-    assert(existsSync(join(x.dir, 'runs')) && readdirSync(join(x.dir, 'runs')).some(n => n.endsWith('.json')), 'M2: the run records come back into runs/', readdirSync(x.dir).join(','));
-    assert(!existsSync(join(x.dir, 'EPIC.md')) && !existsSync(join(x.dir, 'VALIDATION.md')), 'L4: no EPIC.md or Validation file in state/pr', readdirSync(x.dir).join(','));
-    // M3: a symlink in the folder stops the mirror; restore skips it
-    rmSync(x.dir, { recursive: true, force: true });
-    rmSync(join(folder, 'TODO.md')); symlinkSync('/etc/hosts', join(folder, 'TODO.md'));
-    x.kg(['pr', 'todo', 'sync']);
-    assert(existsSync(join(x.dir, 'packet.json')) && !existsSync(join(x.dir, 'TODO.md')), 'M3: restore skips a symlinked slot file', readdirSync(x.dir).join(','));
-    c = x.kg(['pr', 'evidence', 'sync']);
-    assert(c.errOut.includes('is a symlink') && lstatSync(join(folder, 'TODO.md')).isSymbolicLink(), 'M3: the mirror refuses a folder holding a symlink', c.errOut);
-    rmSync(join(folder, 'TODO.md'));
-    // M1: a tracked packet.json newer than the working one is never overwritten
-    const future = { ...JSON.parse(readFileSync(join(folder, 'packet.json'), 'utf-8')), updated_at: '2999-01-01T00:00:00.000Z' };
-    writeFileSync(join(folder, 'packet.json'), `${JSON.stringify(future, null, 2)}\n`);
-    c = x.kg(['pr', 'evidence', 'sync']);
-    assert(c.errOut.includes('holds a newer packet.json') && JSON.parse(readFileSync(join(folder, 'packet.json'), 'utf-8')).updated_at === future.updated_at, 'M1: a newer tracked copy is kept, with one info line', c.errOut);
-    // L5: abandon removes the copy under the other base too
-    const other = join(x.root, '.knowledge-graph', 'reports', x.id);
-    mkdirSync(other, { recursive: true }); writeFileSync(join(other, '.kg-pr-handover'), '{}\n');
-    c = x.kg(['pr', 'abandon', '--reason', 'done']);
-    assert(c.status === 0 && !existsSync(folder) && !existsSync(other), 'L5: abandon removes the copies under packets/ and reports/', c.out + c.errOut);
+    const c = x.kg(['pr', 'abandon', '--epic', x.beadRef, '--reason', 'gone']);
+    assert(c.status === 2 && c.out.includes(`kg pr abandon --packet ${x.id}`), 'L1: --epic refuses while a working folder exists, and names --packet', c.out + c.errOut);
   } finally { x.cleanup(); }
 
   // 2. kg pr abandon --epic: neither folder, no daemon

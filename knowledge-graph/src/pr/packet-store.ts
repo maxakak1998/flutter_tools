@@ -3,8 +3,8 @@
  * file per mode file (the bead's excepted). Lookup by id or by branch; creation; and
  * openPacket, which every packet-reading command uses (C4 adds the parsed model, C5 K2).
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
-import { join, resolve, sep } from 'path';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
+import { join } from 'path';
 import { git, diffHash } from './diff-hash.js';
 import { renderSkeleton } from './render.js';
 import { rolesHash, type TemplateSet } from './templates.js';
@@ -36,24 +36,6 @@ export interface PacketJson {
 export interface TickSnapshot { at: string; diff_hash: string; served: Record<string, string> }
 
 export const PACKET_FILE = 'packet.json';
-/** The hand-over's machine part for a project's CI (spec 7.8 step 5, 9.5). */
-export const CI_DIR = 'ci';
-
-import type { Violation } from './lint.js';
-
-/** The fix of every problem found in a hand-over folder: it is regenerated on the author's machine. */
-export const HANDOVER_FIX = "on the author's machine: kg pr export --url <address>, then commit the hand-over folder";
-
-/** Set only by openHandover (spec 9.5): what differs when the packet comes from a hand-over folder. */
-export interface HandoverParts {
-  /** Found while reading the folder (B3 footer), reported before the lint rules. */
-  violations: Violation[];
-  /** Why the bead could not be read from the folder; '' when it could. */
-  beadProblem: string;
-  /** The folder holding `runs/` (the hand-over's `ci/`). */
-  ledgerDir: string;
-  verdictPath: string;
-}
 export const SLUG = /^[a-z0-9][a-z0-9._-]*$/;
 
 export function packetsDir(kgDir: string): string { return join(kgDir, 'state', 'pr'); }
@@ -115,11 +97,6 @@ export function findPacket(kgDir: string, root: string, o: { id?: string; branch
   return { dir: hits[0].dir, packet: hits[0].packet as PacketJson };
 }
 
-/**
- * U5a [H3]: a packet of `branch` in the TRACKED hand-over folder, for a machine whose gitignored state/pr has none
- * (a teammate, a fresh clone). Looks at `<base>/<id>/packet.json` (the mirror) and `<base>/<id>/ci/packet.json` (an
- * export), where base is pr.handover.dir when set, plus the two folders kg writes to by default.
- */
 /** The first symlink at `path` or below it (a committed link could point kg at a file outside the change), or null. */
 export function firstSymlink(path: string): string | null {
   let st;
@@ -128,80 +105,6 @@ export function firstSymlink(path: string): string | null {
   if (!st.isDirectory()) return null;
   for (const n of readdirSync(path)) { const hit = firstSymlink(join(path, n)); if (hit) return hit; }
   return null;
-}
-
-export function findTrackedPacket(projectDir: string, settings: LoadedSettings, branch: string, timeoutMs?: number): PacketJson | null {
-  return findTrackedBy(projectDir, settings, p => p.branch === branch, timeoutMs)?.packet ?? null;
-}
-
-/**
- * The tracked packet.json whose parsed packet `match` accepts; `file` is relative to the project. A folder's own
- * `<id>/packet.json` (the mirror, the newer record) wins over its `<id>/ci/packet.json` (an export): `git ls-files`
- * lists the nested file first, so the ci/ copy counts only when the root one is not tracked.
- */
-export function findTrackedBy(projectDir: string, settings: LoadedSettings, match: (p: PacketJson) => boolean, timeoutMs?: number): { packet: PacketJson; file: string } | null {
-  const defaults = ['.knowledge-graph/packets', '.knowledge-graph/reports'];
-  const set = String(getSetting(settings, 'pr.handover.dir') ?? '').trim();
-  const bases = [...defaults];
-  if (set) {
-    // the same rule as export's handoverFolder: the base lies under .knowledge-graph/reports (or packets)
-    const abs = resolve(projectDir, set);
-    if (defaults.some(d => abs === resolve(projectDir, d) || abs.startsWith(resolve(projectDir, d) + sep))) bases.unshift(set);
-  }
-  const listed = git(projectDir, ['ls-files', '-z', '--', ...bases], timeoutMs);
-  if (listed.status !== 0) return null;
-  const files = listed.stdout.split('\0').filter(Boolean);
-  const tracked = new Set(files);
-  for (const rel of files) {
-    // <base>/<id>/packet.json or <base>/<id>/ci/packet.json, a file git tracks
-    if (!/(^|\/)packet\.json$/.test(rel)) continue;
-    if (/\/ci\/packet\.json$/.test(rel) && tracked.has(rel.replace(/\/ci\/packet\.json$/, '/packet.json'))) continue;
-    try {
-      const p = JSON.parse(readFileSync(join(projectDir, rel), 'utf-8')) as PacketJson;
-      if (p && match(p)) return { packet: p, file: rel };
-    } catch { /* unreadable: not a packet */ }
-  }
-  return null;
-}
-
-/**
- * U5b (M1 of the U1 review): the working folder `state/pr/<id>/` is gone (another machine, a fresh clone) but the
- * tracked mirror of the packet exists: copy the slot files named in `files` (the mode files minus the bead's, so no
- * EPIC.md and no Validation file), `packet.json` and the run records (`ci/runs/*.json` into `runs/`) back; never
- * the mark, never a symlink. `by` is the packet id, else the branch. Returns the info line, or null.
- */
-export function restoreFromMirror(projectDir: string, kgDir: string, settings: LoadedSettings, by: { id?: string; branch?: string }, files: string[]): string | null {
-  if (by.id ? existsSync(join(packetsDir(kgDir), by.id, PACKET_FILE)) : !by.branch) return null;
-  const hit = findTrackedBy(projectDir, settings, p => (by.id ? p.id === by.id : p.branch === by.branch));
-  if (!hit || !SLUG.test(hit.packet.id)) return null;
-  const folderRel = hit.file.replace(/\/ci\/packet\.json$/, '/packet.json'); // an export-only folder keeps the slot files beside ci/
-  const src = join(projectDir, folderRel, '..');
-  const dest = join(packetsDir(kgDir), hit.packet.id);
-  if (existsSync(join(dest, PACKET_FILE))) return null;
-  const regular = (p: string): boolean => { try { return lstatSync(p).isFile(); } catch { return false; } };
-  if (!regular(join(projectDir, hit.file))) return null;
-  // M3 (U5c): built beside the packets and moved in at the end, so a failure never leaves a folder without packet.json
-  const stage = join(kgDir, 'state', `pr-restore-${process.pid}-${hit.packet.id}`);
-  try {
-    rmSync(stage, { recursive: true, force: true });
-    mkdirSync(stage, { recursive: true });
-    for (const n of files) {
-      if (regular(join(src, n))) writeFileSync(join(stage, n), readFileSync(join(src, n)));
-    }
-    const runs = join(src, CI_DIR, 'runs');
-    if (existsSync(runs) && lstatSync(runs).isDirectory()) {
-      for (const n of readdirSync(runs)) {
-        if (!n.endsWith('.json') || !regular(join(runs, n))) continue;
-        mkdirSync(join(stage, 'runs'), { recursive: true });
-        writeFileSync(join(stage, 'runs', n), readFileSync(join(runs, n)));
-      }
-    }
-    writeFileSync(join(stage, PACKET_FILE), readFileSync(join(projectDir, hit.file)));
-    mkdirSync(packetsDir(kgDir), { recursive: true });
-    rmSync(dest, { recursive: true, force: true }); // a folder without packet.json is no packet
-    renameSync(stage, dest);
-  } catch { rmSync(stage, { recursive: true, force: true }); return null; }
-  return `info: restored ${join('state', 'pr', hit.packet.id)}/ from the tracked mirror ${folderRel.replace(/\/[^/]+$/, '')}/`;
 }
 
 export interface NewPacketInput {
@@ -271,8 +174,6 @@ export class OpenError extends Error {
 export interface OpenOptions {
   root: string; packetId?: string; branch?: string; sessionId?: string;
   userFile?: string; env?: NodeJS.ProcessEnv; check?: SetCheck; parse?: boolean;
-  /** Restore a missing `state/pr/<id>/` from the tracked mirror first (todo sync, tick, abandon; U5b). */
-  restore?: boolean;
 }
 
 export interface Opened {
@@ -280,8 +181,6 @@ export interface Opened {
   modeFiles: string[]; dir: string; packet: PacketJson; model: PacketModel | null;
   /** F2 lines and info lines for stderr. */
   notes: string[];
-  /** Only for a hand-over folder (kg pr lint|gate --packet-dir). */
-  handover?: HandoverParts;
 }
 
 export async function openPacket(o: OpenOptions): Promise<Opened> {
@@ -297,20 +196,8 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   const active = activeTemplateSet(project.projectDir, modesSetting, o.check);
   if (!active.set) throw new OpenError('template set unusable', 4, active.k1);
   const notes = settings.findings.map(f => f.message);
-  const restoreFiles = (effectiveModes(active.set, modesSetting).full ?? []).filter(n => n !== active.set!.set.bead).map(n => `${n}.md`);
   let found: { dir: string; packet: PacketJson };
-  try {
-    // U5b: no working folder but a tracked mirror: restore it first (only the commands that ask for it)
-    if (o.restore && o.packetId) { const r = restoreFromMirror(project.projectDir, project.kgDir, settings, { id: o.packetId }, restoreFiles); if (r) notes.push(r); }
-    try { found = findPacket(project.kgDir, project.projectDir, { id: o.packetId, branch: o.branch }); }
-    catch (e) {
-      if (!(o.restore && !o.packetId && e instanceof PacketLookupError && e.kind === 'none')) throw e;
-      const r = restoreFromMirror(project.projectDir, project.kgDir, settings, { branch: o.branch ?? currentBranch(project.projectDir) ?? undefined }, restoreFiles);
-      if (!r) throw e;
-      notes.push(r);
-      found = findPacket(project.kgDir, project.projectDir, { branch: o.branch });
-    }
-  }
+  try { found = findPacket(project.kgDir, project.projectDir, { id: o.packetId, branch: o.branch }); }
   catch (e) { if (e instanceof PacketLookupError) throw new OpenError(e.message, 2, [`packet: ${e.message}`], e.kind); throw e; }
   const modes = effectiveModes(active.set, modesSetting);
   if ((found.packet.mode as string) !== 'full') {

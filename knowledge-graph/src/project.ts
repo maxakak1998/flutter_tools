@@ -2,6 +2,7 @@ import { join, dirname, basename, resolve } from 'path';
 import { homedir } from 'os';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { randomUUID } from 'crypto';
+import { spawnSync } from 'child_process';
 import { log } from './types.js';
 import { KG_FORMAT } from './version.js';
 
@@ -141,6 +142,7 @@ export function ensureGitignoreEntries(targetDir: string): void {
     '.knowledge-graph/sync/.status.json.tmp',
     '.knowledge-graph/sync/manifest.json',
     '.knowledge-graph/settings.local.json',
+    '.knowledge-graph/packets/',
   ];
   const existing = existsSync(gitignorePath) ? readFileSync(gitignorePath, 'utf-8') : '';
   const missing = requiredEntries.filter(e => !existing.includes(e));
@@ -148,6 +150,18 @@ export function ensureGitignoreEntries(targetDir: string): void {
     const prefix = existing ? existing.trimEnd() + '\n' : '';
     writeFileSync(gitignorePath, prefix + missing.join('\n') + '\n');
   }
+}
+
+/** The `kg prime` line when packets (kept on this machine, knowle-xnzgw4r) are not ignored by git. */
+export const PACKETS_NOT_IGNORED_LINE = 'packets are local only but .gitignore lacks .knowledge-graph/packets/ | fix: kg init, then commit .gitignore';
+
+/**
+ * Ask git whether `.knowledge-graph/packets/` is ignored (a broader line counts). Returns the warning line only when git
+ * says "not ignored" (exit 1); silent outside a git repository, on a timeout (500 ms) or on any other git error. Never edits .gitignore.
+ */
+export function packetsIgnoreWarning(projectDir: string): string | null {
+  const r = spawnSync('git', ['check-ignore', '-q', '.knowledge-graph/packets/x'], { cwd: projectDir, timeout: 500, stdio: 'ignore' });
+  return r.error || r.status !== 1 ? null : PACKETS_NOT_IGNORED_LINE;
 }
 
 export function initProject(targetDir: string, name?: string, force?: boolean): ProjectInfo {

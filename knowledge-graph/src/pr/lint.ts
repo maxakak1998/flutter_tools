@@ -11,7 +11,7 @@ import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTes
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
-import { openPacket, OpenError, listDeclOf, HANDOVER_FIX, type Opened, type PacketModel } from './packet-store.js';
+import { openPacket, OpenError, listDeclOf, type Opened, type PacketModel } from './packet-store.js';
 
 export interface Violation { rule: string; file: string; line?: number; item?: string; reason: string; fix?: string }
 
@@ -257,10 +257,7 @@ function rulesC(ctx: Ctx): void {
 function rulesB(ctx: Ctx): void {
   const { o, model } = ctx;
   if (!o.packet.bead.ref || !model.bead) {
-    if (o.handover) {
-      const file = label(o.set.set.bead);
-      ctx.v.push({ rule: 'B1', file, reason: o.handover.beadProblem || `bead ${o.packet.bead.ref || '(none)'} is not in the hand-over`, fix: HANDOVER_FIX });
-    } else ctx.v.push({ rule: 'B1', file: 'packet.json', reason: `bead ${o.packet.bead.ref || '(none)'} not found`, fix: 'create it with issue_create, or kg pr new --bead <ref>' });
+    ctx.v.push({ rule: 'B1', file: 'packet.json', reason: `bead ${o.packet.bead.ref || '(none)'} not found`, fix: 'create it with issue_create, or kg pr new --bead <ref>' });
     ctx.info.push('info: B3 B4 C1 C3 skipped: the bead cannot be read');
     return;
   }
@@ -285,7 +282,6 @@ const SOURCE_FIELDS: Record<string, Array<[string, 'string' | 'number']>> = {
 
 function rulesG(ctx: Ctx): void {
   const { o, model } = ctx;
-  if (o.handover) { ctx.info.push("info: G2 G3 not judged: sources.json stays on the author's machine (spec 9.5)"); return; }
   if (o.packet.grounding.kg !== 'used') ctx.info.push(`info: packet.json grounding.kg is "${o.packet.grounding.kg}": no KG source was used`);
   const path = join(o.dir, 'sources.json');
   if (!existsSync(path)) return;
@@ -360,20 +356,17 @@ function rulesX(ctx: Ctx): void {
     }
   }
   if (!model.evidenceName || !canRun(ctx, 'X3')) return;
-  const ledger = loadLedger(o.handover?.ledgerDir ?? o.dir);
+  const ledger = loadLedger(o.dir);
   ctx.records = ledger.records;
   const evLabel = label(model.evidenceName);
   for (const b of ledger.bad) { ctx.v.push({ rule: 'X3', file: b.file, reason: b.reason }); ctx.ledgerBroken = true; }
-  // U6b: an attached file must still be what was recorded. A hand-over folder carries no files (only the records), and a
-  // file missing on this machine (a teammate's restored packet) is an info line; a changed one is X3.
-  if (!o.handover) {
-    for (const rec of ledger.records.filter(r => r.kind === 'file')) {
-      const name = rec.file_name ?? '';
-      const p = evidenceFilePath(o.dir, rec);
-      if (!p) { ctx.v.push({ rule: 'X3', file: `runs/${rec.id}.json`, reason: `file ${rec.id} names ${name}, which is not a file of the packet's evidence folder` }); ctx.ledgerBroken = true; continue; }
-      if (!existsSync(p)) { ctx.info.push(`info: X3 ${name} (file ${rec.id}) is not on this machine; its record stands`); continue; }
-      if (statSync(p).size !== rec.file_bytes || hashFile(p) !== rec.file_sha256) { ctx.v.push({ rule: 'X3', file: name, reason: `file ${rec.id}: the file changed after it was attached`, fix: 'attach the file again: kg pr evidence attach' }); ctx.ledgerBroken = true; }
-    }
+  // U6b: an attached file must still be what was recorded; a file missing on this machine is an info line, a changed one is X3.
+  for (const rec of ledger.records.filter(r => r.kind === 'file')) {
+    const name = rec.file_name ?? '';
+    const p = evidenceFilePath(o.dir, rec);
+    if (!p) { ctx.v.push({ rule: 'X3', file: `runs/${rec.id}.json`, reason: `file ${rec.id} names ${name}, which is not a file of the packet's evidence folder` }); ctx.ledgerBroken = true; continue; }
+    if (!existsSync(p)) { ctx.info.push(`info: X3 ${name} (file ${rec.id}) is not on this machine; its record stands`); continue; }
+    if (statSync(p).size !== rec.file_bytes || hashFile(p) !== rec.file_sha256) { ctx.v.push({ rule: 'X3', file: name, reason: `file ${rec.id}: the file changed after it was attached`, fix: 'attach the file again: kg pr evidence attach' }); ctx.ledgerBroken = true; }
   }
   const known = new Map(ledger.records.map(r => [r.id, r]));
   const cited: RunRecord[] = [];
@@ -442,7 +435,7 @@ function rulesE(ctx: Ctx): void {
   if (!table || !pt) return;
   const wordToKey = new Map(Object.entries(table.status_words ?? {}).map(([k, w]) => [w, k]));
   const fileStatus = new Map(pt.rows.filter(r => r.id).map(r => [r.id as string, wordToKey.get(r.byRole.status ?? '') ?? 'unknown']));
-  const records = loadLedger(o.handover?.ledgerDir ?? o.dir).records;
+  const records = loadLedger(o.dir).records;
   const tr = sectionOf(pf, 'test_result');
   const trBody = (tr?.body ?? []).map(b => b.text);
   while (trBody.length && !trBody[trBody.length - 1].trim()) trBody.pop();
@@ -533,7 +526,7 @@ function rulesE(ctx: Ctx): void {
 }
 
 /** Every rule function, in output order. Tasks C7-C10 add theirs here. */
-/** True when EVERY path the commit changes, read from the repository top level, is KG data of this project (a committed hand-over, sync files). */
+/** True when EVERY path the commit changes, read from the repository top level, is KG data of this project (sync files, attachments). */
 export function commitIsKgDataOnly(projectDir: string, sha: string): boolean {
   const top = git(projectDir, ['rev-parse', '--show-toplevel']);
   const prefix = git(projectDir, ['rev-parse', '--show-prefix']);
@@ -544,7 +537,7 @@ export function commitIsKgDataOnly(projectDir: string, sha: string): boolean {
   return paths.length > 0 && paths.every(p => KG_DATA_PATHS.some(d => p.startsWith(`${prefix.stdout.trim()}${d}/`)));
 }
 
-/** B5 (links 6.1): every non-merge commit in <merge base>..HEAD names the bead, or one of its step beads (<ref>/<packet>/<T-id>, decision 6c0e065f), in a Refs: trailer. Both modes. A commit that changes only KG data paths (a committed hand-over, decision 05566306) is an info line. */
+/** B5 (links 6.1): every non-merge commit in <merge base>..HEAD names the bead, or one of its step beads (<ref>/<packet>/<T-id>, decision 6c0e065f), in a Refs: trailer. Both modes. A commit that changes only KG data paths (under .knowledge-graph/) is an info line. */
 function ruleB5(ctx: Ctx): void {
   const { o } = ctx;
   if (getSetting(o.settings, 'pr.gate.require_bead_ref') === false) return;
@@ -557,7 +550,7 @@ function ruleB5(ctx: Ctx): void {
     const [sha, refs = ''] = rec.trim().split('\x1f');
     if (!sha) continue;
     if (refs.split(/[\s,]+/).map(w => w.replace(/[.,;:!?]+$/, '')).some(w => w === ref || w.startsWith(`${ref}/`))) continue;
-    // outside the diff hash: the tracked hand-over folder, sync files (decision 05566306)
+    // outside the diff hash: KG data such as sync files
     if (commitIsKgDataOnly(o.project.projectDir, sha)) { ctx.info.push(`info: B5 commit ${sha} changes only KG data paths of this project (under .knowledge-graph/); not judged`); continue; }
     ctx.v.push({ rule: 'B5', file: `commit ${sha}`, reason: `no Refs: trailer names ${ref}`, fix });
   }
@@ -617,7 +610,7 @@ export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { viola
 export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesW];
 
 export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
-  const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [...(o.handover?.violations ?? [])], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.handover?.ledgerDir ?? o.dir).records };
+  const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.dir).records };
   for (const rule of RULES) rule(ctx);
   const claims = o.packet.claims ?? [];
   if (claims.length) ctx.info.push(`info: packet ${o.packet.id} holds claims (${claims.map(c => c.id).join(', ')}); write each as a required proof item`);

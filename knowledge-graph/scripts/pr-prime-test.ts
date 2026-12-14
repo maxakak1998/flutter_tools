@@ -4,7 +4,8 @@
  * P4 "edited since stamped" (spec 5.3, 9.1). Part A in-process; Part B `kg prime` and `kg pr status`
  * from source with no daemon; Part C the lint info line.
  */
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makeGoodPacket, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
@@ -148,6 +149,38 @@ console.error('\n📋 Part C: P4 edited since stamped (task C3)');
     r = await lint();
     assert(r.exitCode === 0 && r.info.includes('info: P4 OUTPUT.md: edited since stamped'), 'a stamp of other content: one info line, never a violation', r.info.join('\n'));
   } finally { g.cleanup(); }
+}
+
+console.error('\n📋 Part E: the local-only warning (knowle-xnzgw4r, R-6, E-2)');
+{
+  const WARN = 'packets are local only but .gitignore lacks .knowledge-graph/packets/ | fix: kg init, then commit .gitignore';
+  const g = await makeGoodPacket();
+  try {
+    const sessions = join(g.repo.tmp, 'sessions');
+    const gi = join(g.root, '.gitignore');
+    // the fixture's setup already ran ensureGitignoreEntries: take the packets line out to model an older project
+    const strip = () => writeFileSync(gi, readFileSync(gi, 'utf-8').split('\n').filter(l => !l.includes('.knowledge-graph/packets/')).join('\n'));
+    strip();
+    const before = readFileSync(gi, 'utf-8');
+    let ctx = prime(g, sessions);
+    assert(ctx.includes(WARN), 'no ignore line: kg prime prints the warning', ctx.slice(-500));
+    assert(readFileSync(gi, 'utf-8') === before, 'kg prime never edits .gitignore');
+    const init = g.kg(['init']);
+    ctx = prime(g, sessions);
+    assert(readFileSync(gi, 'utf-8').includes('.knowledge-graph/packets/') && !ctx.includes(WARN), 'after kg init the warning is gone', `${init.status}: ${init.out}${init.errOut}\n${ctx.slice(-500)}`);
+    writeFileSync(gi, '.knowledge-graph/\n');
+    ctx = prime(g, sessions);
+    assert(!ctx.includes(WARN), 'E-2: a broader .knowledge-graph/ line: no warning', ctx.slice(-500));
+  } finally { g.cleanup(); }
+}
+{
+  const tmp = mkdtempSync(join(tmpdir(), 'kg-prime-nogit-'));
+  try {
+    mkdirSync(join(tmp, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(tmp, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'nogit', project_name: 'nogit' }));
+    const r = spawnSync(TSX, [CLI, 'prime'], { cwd: tmp, input: JSON.stringify({ session_id: 'P2', source: 'startup' }), encoding: 'utf-8', env: { ...process.env, HOME: tmp, KG_SESSIONS_DIR: join(tmp, 'sessions'), CLAUDE_CODE_SESSION_ID: '', CLAUDE_PROJECT_DIR: '' } });
+    assert(r.status === 0 && !(r.stdout ?? '').includes('packets are local only'), 'outside a git repository: no warning', `${r.status}: ${r.stdout}${r.stderr}`);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
