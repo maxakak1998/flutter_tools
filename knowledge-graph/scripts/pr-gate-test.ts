@@ -9,7 +9,7 @@ import { spawnSync } from 'child_process';
 import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
-import { runGate, packetHash, ruleS4, overridesInCi } from '../src/pr/gate.js';
+import { runGate, packetHash } from '../src/pr/gate.js';
 import { formatViolation } from '../src/pr/lint.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { readBead } from '../src/pr/bead.js';
@@ -37,9 +37,6 @@ console.error('\n📋 the check (task B4)');
     assert(r.status === 0, 'run from a subfolder of the project it finds the packet', r.out + r.err);
     const j = JSON.parse(gate(g, ['--json']).out);
     assert(j.exit === 0 && Array.isArray(j.lines) && j.lines.length === 0, '--json gives exit and lines');
-    const pd = gate(g, ['--packet-dir', join(g.repo.tmp, 'no-such-handover'), '--base', 'origin/main']);
-    assert(pd.status === 1 && pd.out.startsWith('S0 packet: no hand-over'), '--packet-dir on a folder without ci/packet.json: S0, exit 1', pd.out + pd.err);
-    assert(gate(g, ['--packet-dir', join(g.repo.tmp, 'x'), '--hook']).status === 2, '--packet-dir with --hook: exit 2');
     unlinkSync(join(g.dir, 'TODO.md'));
     r = gate(g);
     assert(r.status === 1 && /^P1 slot 3 TODO\.md: missing/m.test(r.out) && r.out.includes('| fix: write it with the kg-work skill, then kg pr lint'), 'one file missing: P1 with the slot number and its fix', r.out);
@@ -161,45 +158,6 @@ console.error('\n📋 rebind (task B6)');
     assert(readPacket(g.dir).branch === 'feat/bulk-export', 'D2: the refused rebind leaves the packet alone');
     const t2 = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'release', '--target', 'release', '--packet', g.id]);
     assert(t2.status === 2 && (t2.err + t2.out).includes('release is the target branch'), 'D2: rebind --branch X --target X is refused (the given target)', t2.out + t2.err);
-  } finally { g.cleanup(); }
-}
-
-console.error('\n📋 S4 and the CI reading of verdict overrides (sub-project 6, task B2)');
-{
-  const P = (kinds: string[]) => ({ gate_bypass: kinds.map((kind, i) => ({ at: `2026-12-0${i + 1}T10:00:00Z`, kind, reason: `r${i}`, command: 'x', diff_hash: '' })) });
-  let s = ruleS4(P([]));
-  assert(s.violations.length === 0 && s.info.length === 0, 'S4: no bypass, nothing');
-  s = ruleS4(P(['hook']));
-  assert(s.violations.length === 0 && s.info[0] === 'info: S4 packet.json: the hook was bypassed on 2026-12-01 ("r0"); the full gate above judged the change', 'S4: a hook bypass is an info line', s.info.join(' / '));
-  s = ruleS4(P(['hook', 'rebind']));
-  assert(s.violations.length === 0 && s.info.length === 1, 'S4: an old rebind bypass is no violation (hotfix mode is gone)', s.violations.map(formatViolation).join(' / '));
-  let o = overridesInCi([{ key: 'pr.runners.claude', layer: 'local' }]);
-  assert(o.violations.length === 1 && o.violations[0].rule === 'V3' && o.violations[0].file === 'verdict.json' && o.info.length === 0, 'V3 in CI: a local runner fails');
-  o = overridesInCi([{ key: 'pr.steps.validate.runner', layer: 'flag' }]);
-  assert(o.violations.length === 1 && o.violations[0].reason.includes('flag'), 'V3 in CI: a --runner flag fails');
-  o = overridesInCi([{ key: 'agents.launchers.claude', layer: 'user' }]);
-  assert(o.violations.length === 0 && o.info.length === 1 && o.info[0].startsWith('info: V3 verdict.json: launcher agents.launchers.claude'), 'V3 in CI: a launcher is an info line only', o.info.join(' / '));
-}
-
-console.error('\n📋 the tracked mirror and the hand-over check (U5b M4)');
-{
-  const g = await makeGoodPacket();
-  try {
-    const folder = join(g.root, '.knowledge-graph', 'packets', g.id);
-    const e = kgIn(g, g.root, ['pr', 'export', '--url', 'https://gitlab.example/g/p/-/merge_requests/7']);
-    assert(e.status === 0, 'setup: a ready export', e.out + e.err);
-    const dirGate = () => gate(g, ['--packet-dir', folder, '--base', 'origin/main']);
-    const first = dirGate();
-    assert(first.status === 0, 'gate --packet-dir passes after the export', first.out + first.err);
-    const ciBefore = readFileSync(join(folder, 'ci', 'packet.json'), 'utf-8');
-    const m = kgIn(g, g.root, ['pr', 'evidence', 'sync']);
-    assert(m.status === 0 && dirGate().status === 0, 'and still passes after an identical mirror', m.out + m.err + dirGate().out);
-    assert(readFileSync(join(folder, 'ci', 'packet.json'), 'utf-8') === ciBefore, 'the mirror leaves ci/packet.json alone');
-    const readyBefore = JSON.stringify(readPacket(g.dir).handed_over.ready);
-    const t = kgIn(g, g.root, ['pr', 'tick', 'T-4.1', '--undo']);
-    assert(t.status === 0 && JSON.stringify(readPacket(g.dir).handed_over.ready) === readyBefore && JSON.stringify(readPacket(folder).handed_over.ready) === readyBefore, 'after a tick neither packet.json changes handed_over.ready (S5 compares against the last export)', t.out + t.err);
-    const after = gate(g);
-    assert(!/^S5/m.test(after.out), 'the mirror adds no S5 line (only the unticked task is reported)', after.out);
   } finally { g.cleanup(); }
 }
 

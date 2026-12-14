@@ -11,7 +11,7 @@ import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTes
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
-import { openPacket, OpenError, listDeclOf, HANDOVER_FIX, type Opened, type PacketModel } from './packet-store.js';
+import { openPacket, OpenError, listDeclOf, type Opened, type PacketModel } from './packet-store.js';
 
 export interface Violation { rule: string; file: string; line?: number; item?: string; reason: string; fix?: string }
 
@@ -257,10 +257,7 @@ function rulesC(ctx: Ctx): void {
 function rulesB(ctx: Ctx): void {
   const { o, model } = ctx;
   if (!o.packet.bead.ref || !model.bead) {
-    if (o.handover) {
-      const file = label(o.set.set.bead);
-      ctx.v.push({ rule: 'B1', file, reason: o.handover.beadProblem || `bead ${o.packet.bead.ref || '(none)'} is not in the hand-over`, fix: HANDOVER_FIX });
-    } else ctx.v.push({ rule: 'B1', file: 'packet.json', reason: `bead ${o.packet.bead.ref || '(none)'} not found`, fix: 'create it with issue_create, or kg pr new --bead <ref>' });
+    ctx.v.push({ rule: 'B1', file: 'packet.json', reason: `bead ${o.packet.bead.ref || '(none)'} not found`, fix: 'create it with issue_create, or kg pr new --bead <ref>' });
     ctx.info.push('info: B3 B4 C1 C3 skipped: the bead cannot be read');
     return;
   }
@@ -285,7 +282,6 @@ const SOURCE_FIELDS: Record<string, Array<[string, 'string' | 'number']>> = {
 
 function rulesG(ctx: Ctx): void {
   const { o, model } = ctx;
-  if (o.handover) { ctx.info.push("info: G2 G3 not judged: sources.json stays on the author's machine (spec 9.5)"); return; }
   if (o.packet.grounding.kg !== 'used') ctx.info.push(`info: packet.json grounding.kg is "${o.packet.grounding.kg}": no KG source was used`);
   const path = join(o.dir, 'sources.json');
   if (!existsSync(path)) return;
@@ -360,13 +356,12 @@ function rulesX(ctx: Ctx): void {
     }
   }
   if (!model.evidenceName || !canRun(ctx, 'X3')) return;
-  const ledger = loadLedger(o.handover?.ledgerDir ?? o.dir);
+  const ledger = loadLedger(o.dir);
   ctx.records = ledger.records;
   const evLabel = label(model.evidenceName);
   for (const b of ledger.bad) { ctx.v.push({ rule: 'X3', file: b.file, reason: b.reason }); ctx.ledgerBroken = true; }
-  // U6b: an attached file must still be what was recorded. A hand-over folder carries no files (only the records), and a
-  // file missing on this machine (a teammate's restored packet) is an info line; a changed one is X3.
-  if (!o.handover) {
+  // U6b: an attached file must still be what was recorded; a file missing on this machine is an info line, a changed one is X3.
+  {
     for (const rec of ledger.records.filter(r => r.kind === 'file')) {
       const name = rec.file_name ?? '';
       const p = evidenceFilePath(o.dir, rec);
@@ -442,7 +437,7 @@ function rulesE(ctx: Ctx): void {
   if (!table || !pt) return;
   const wordToKey = new Map(Object.entries(table.status_words ?? {}).map(([k, w]) => [w, k]));
   const fileStatus = new Map(pt.rows.filter(r => r.id).map(r => [r.id as string, wordToKey.get(r.byRole.status ?? '') ?? 'unknown']));
-  const records = loadLedger(o.handover?.ledgerDir ?? o.dir).records;
+  const records = loadLedger(o.dir).records;
   const tr = sectionOf(pf, 'test_result');
   const trBody = (tr?.body ?? []).map(b => b.text);
   while (trBody.length && !trBody[trBody.length - 1].trim()) trBody.pop();
@@ -617,7 +612,7 @@ export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { viola
 export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesW];
 
 export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
-  const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [...(o.handover?.violations ?? [])], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.handover?.ledgerDir ?? o.dir).records };
+  const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.dir).records };
   for (const rule of RULES) rule(ctx);
   const claims = o.packet.claims ?? [];
   if (claims.length) ctx.info.push(`info: packet ${o.packet.id} holds claims (${claims.map(c => c.id).join(', ')}); write each as a required proof item`);

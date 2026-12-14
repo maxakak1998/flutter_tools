@@ -64,13 +64,6 @@ try {
   files({ local: { pr: { enabled: false } }, shared: { pr: { validator: { timeout_seconds: 2 } } } });
   assert(load().adopted === true, 'U5a: only the shared file decides adoption');
 
-  // sub-project 6: kg pr gate --packet-dir reads the checkout's shared file alone (spec 9.5)
-  files({ user: T(1), shared: { pr: { validator: { timeout_seconds: 2 } } }, local: T(3) });
-  s = load({ env: { KG_SETTINGS: JSON.stringify(T(4)) }, sharedOnly: true });
-  assert(getSetting(s, 'pr.validator.timeout_seconds') === 2 && s.layerOf['pr.validator.timeout_seconds'] === 'shared', 'sharedOnly: user, local and KG_SETTINGS are not read');
-  files({ user: T(1), local: T(3) });
-  s = load({ sharedOnly: true });
-  assert(getSetting(s, 'pr.validator.timeout_seconds') === 1500, 'sharedOnly with no shared value: the built-in default');
   // pr.handover.dir is gone (knowle-xnzgw4r): no default, and a value left in a file is read as any plain key
   files({ shared: { pr: {} } });
   assert(getSetting(load(), 'pr.handover.dir') === undefined, 'pr.handover.dir has no default');

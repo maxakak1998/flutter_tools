@@ -16,7 +16,6 @@ import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
 import { readBead } from './bead.js';
-import { runLintDir, type HandoverOptions } from './handover.js';
 import { flowRequired } from './setup.js';
 
 export interface GateOptions { root: string; packetId?: string; branch?: string; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
@@ -50,29 +49,6 @@ export function packetHash(o: Pick<Opened, 'set' | 'modeFiles' | 'dir' | 'packet
   return `sha256:${sha256Hex(lines.join('\n'))}`;
 }
 
-/** S4 (spec 9.4, 9.5): a hook bypass is an info line, because the full gate has just judged the change. */
-export function ruleS4(p: Pick<PacketJson, 'gate_bypass'>): { violations: Violation[]; info: string[] } {
-  const violations: Violation[] = [];
-  const info: string[] = [];
-  for (const b of p.gate_bypass ?? []) {
-    const day = b.at.slice(0, 10);
-    if (b.kind === 'hook') info.push(`info: S4 packet.json: the hook was bypassed on ${day} ("${b.reason}"); the full gate above judged the change`);
-  }
-  return { violations, info };
-}
-
-/** V3 from a hand-over (spec 9.5 step 5): only the team's shared runners and steps count; a launcher is per machine (D18), so an info line. */
-export function overridesInCi(overrides: { key: string; layer: string }[]): { violations: Violation[]; info: string[] } {
-  const violations: Violation[] = [];
-  const info: string[] = [];
-  for (const x of overrides) {
-    if (x.key.startsWith('pr.runners.') || x.key.startsWith('pr.steps.')) {
-      violations.push({ rule: 'V3', file: 'verdict.json', reason: `made with ${x.key} from the ${x.layer} settings; in CI only the team's shared runners and steps count`, fix: `remove ${x.key} from the ${x.layer} settings, then kg pr validate` });
-    } else if (x.key.startsWith('agents.launchers.')) info.push(`info: V3 verdict.json: launcher ${x.key} from the ${x.layer} settings (a launcher is per machine, never shared)`);
-  }
-  return { violations, info };
-}
-
 /** The gate's form of a violation: `slot N` for P1 and the bead rules; the evidence slot's own P1 fix. */
 export function gateLine(v: Violation, o: Opened): string {
   const ev = fileDeclaring(o.set, 'evidence_table');
@@ -91,7 +67,7 @@ const short = (h: string | undefined): string => (h ?? '').replace(/^sha256:/, '
 export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
   if (getSetting(o.settings, 'pr.gate.require_validation') !== true) return [];
   const vName = `${o.set.set.validation_file}.md`;
-  const verdictPath = o.handover?.verdictPath ?? join(o.dir, 'verdict.json');
+  const verdictPath = join(o.dir, 'verdict.json');
   if (!existsSync(join(o.dir, vName)) || !existsSync(verdictPath)) return [{ rule: 'V1', file: 'packet', reason: 'no local validation', fix: 'kg pr validate' }];
   let verdict: { diff_hash?: string; packet_hash?: string; mode?: string; status?: string };
   try { verdict = JSON.parse(readFileSync(verdictPath, 'utf-8')); }
@@ -128,47 +104,6 @@ export async function runGate(go: GateOptions): Promise<GateRun> {
   const beadSha = (await readBead(o.project, o.packet.bead.ref, go.sessionId)).bead?.contentSha256 ?? null;
   v.push(...rulesV(o, diff, beadSha));
   return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info: lint.info, opened: o, diff };
-}
-
-/** S5: the folder is what the export handed over as ready: not a draft, same diff, same files (a slot edited after the export changes the packet hash). */
-export function ruleS5(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
-  const h = o.packet.handed_over;
-  const fix = 'kg pr export --url <address> on the author\'s machine, then commit the folder again';
-  if (!h || h.draft || !h.ready?.at) return [{ rule: 'S5', file: 'packet.json', reason: 'the hand-over is a draft or was never exported as ready', fix }];
-  const out: Violation[] = [];
-  if (diff && h.ready.diff_hash !== diff.hash) out.push({ rule: 'S5', file: 'packet.json', reason: `handed over as ready for diff ${short(h.ready.diff_hash)}, the change is now ${short(diff.hash)}`, fix });
-  const now = packetHash(o, beadSha);
-  if (h.ready.packet_hash !== now) out.push({ rule: 'S5', file: 'packet.json', reason: `a file of the folder was edited after the export (packet ${short(h.ready.packet_hash)}, now ${short(now)})`, fix });
-  return out;
-}
-
-/** What a CI run cannot judge from a hand-over (spec 9.5). */
-export const HANDOVER_SKIPPED = "info: not judged from a hand-over (spec 9.5): the dirty state (read from the run records), S2 and S3 (they need the author's push), whether a person made a manual check";
-
-/**
- * `kg pr gate --packet-dir` (spec 9.5): lint --complete on the folder against base..head of this
- * checkout, S4, V1-V3 (V3 also reads the verdict's overrides). No daemon, no state/, no host.
- */
-export async function runGateDir(go: HandoverOptions): Promise<GateRun> {
-  const lint = await runLintDir({ ...go, complete: true });
-  const o = lint.opened;
-  if (!o || lint.exitCode === 2 || lint.exitCode === 4) return { exitCode: lint.exitCode, violations: lint.violations, lines: lint.lines, info: lint.info, opened: o, diff: lint.diff };
-  const s4 = ruleS4(o.packet);
-  const v: Violation[] = [...lint.violations, ...s4.violations];
-  const info = [...lint.info, ...s4.info];
-  const rv = rulesV(o, lint.diff, o.model?.bead?.contentSha256 ?? null);
-  v.push(...rv);
-  if (rv.length === 0 && getSetting(o.settings, 'pr.gate.require_validation') === true && o.handover) {
-    try {
-      const verdict = JSON.parse(readFileSync(o.handover.verdictPath, 'utf-8')) as { overrides?: { key: string; layer: string }[] };
-      const ov = overridesInCi(verdict.overrides ?? []);
-      v.push(...ov.violations);
-      info.push(...ov.info);
-    } catch { /* V1 reported a missing or broken verdict */ }
-  }
-  v.push(...ruleS5(o, lint.diff, o.model?.bead?.contentSha256 ?? null));
-  info.push(HANDOVER_SKIPPED);
-  return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info, opened: o, diff: lint.diff };
 }
 
 export interface HookInput { command: string; cwd: string; sessionId?: string }

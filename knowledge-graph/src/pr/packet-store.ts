@@ -36,24 +36,6 @@ export interface PacketJson {
 export interface TickSnapshot { at: string; diff_hash: string; served: Record<string, string> }
 
 export const PACKET_FILE = 'packet.json';
-/** The hand-over's machine part for a project's CI (spec 7.8 step 5, 9.5). */
-export const CI_DIR = 'ci';
-
-import type { Violation } from './lint.js';
-
-/** The fix of every problem found in a hand-over folder: it is regenerated on the author's machine. */
-export const HANDOVER_FIX = "on the author's machine: kg pr export --url <address>, then commit the hand-over folder";
-
-/** Set only by openHandover (spec 9.5): what differs when the packet comes from a hand-over folder. */
-export interface HandoverParts {
-  /** Found while reading the folder (B3 footer), reported before the lint rules. */
-  violations: Violation[];
-  /** Why the bead could not be read from the folder; '' when it could. */
-  beadProblem: string;
-  /** The folder holding `runs/` (the hand-over's `ci/`). */
-  ledgerDir: string;
-  verdictPath: string;
-}
 export const SLUG = /^[a-z0-9][a-z0-9._-]*$/;
 
 export function packetsDir(kgDir: string): string { return join(kgDir, 'state', 'pr'); }
@@ -199,8 +181,6 @@ export interface Opened {
   modeFiles: string[]; dir: string; packet: PacketJson; model: PacketModel | null;
   /** F2 lines and info lines for stderr. */
   notes: string[];
-  /** Only for a hand-over folder (kg pr lint|gate --packet-dir). */
-  handover?: HandoverParts;
 }
 
 export async function openPacket(o: OpenOptions): Promise<Opened> {
