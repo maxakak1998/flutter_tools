@@ -83,6 +83,7 @@ function leadsOutsideAtHead(ctx: ProofContext, rel: string): boolean {
 }
 
 const lstatOk = (p: string): boolean => { try { lstatSync(p); return true; } catch { return false; } };
+const isDir = (p: string): boolean => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
 
 export const formatProofProblem = (p: ProofProblem): string => (p.piece ? `${p.piece}: ${p.reason}` : p.reason);
 
@@ -105,8 +106,10 @@ export function checkProofCommand(o: ProofCheck): ProofProblem[] {
     if (leadsOutsideAtHead(ctx, rel)) { add(p, 'leads through a symbolic link'); return; }
     if (o.mode !== 'record' || rel === '.' || rel === '') return;
     const disk = join(tl.top, rel);
-    const onDisk = lstatOk(disk);
-    const inHead = ctx.files.has(rel) || ctx.dirs.has(rel) || ctx.links.has(rel);
+    // a word without `/` (`build`, `test`) is a file reference only when it names a file; a folder of that name is an argument
+    const bare = !p.includes('/');
+    const onDisk = lstatOk(disk) && !(bare && isDir(disk));
+    const inHead = ctx.files.has(rel) || ctx.links.has(rel) || (!bare && ctx.dirs.has(rel));
     if (!onDisk && !inHead) return; // names nothing: an argument (a git ref, a pattern, a test id)
     if (!inHead) {
       // an ignored value of an option or assignment is an output path the run itself writes

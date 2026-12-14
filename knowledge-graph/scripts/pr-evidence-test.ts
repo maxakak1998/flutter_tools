@@ -96,10 +96,11 @@ try {
     gitc(pc.root, 'checkout', '-q', '-b', 'feat/pc');
     mkdirSync(join(pc.root, 'scripts'), { recursive: true });
     writeFileSync(join(pc.root, 'scripts', 'ok.sh'), 'echo ok\n');
-    writeFileSync(join(pc.root, '.gitignore'), 'dist/\ncoverage/\ntmp/\n');
+    writeFileSync(join(pc.root, '.gitignore'), 'dist/\ncoverage/\ntmp/\nbuild/\n');
     symlinkSync('/tmp', join(pc.root, 'link-out'));
     commitAll(pc.root, 'scripts');
     mkdirSync(join(pc.root, 'dist'), { recursive: true }); writeFileSync(join(pc.root, 'dist', 'cli.js'), '1\n');
+    mkdirSync(join(pc.root, 'build'), { recursive: true }); writeFileSync(join(pc.root, 'build', 'out.txt'), '1\n'); // an ignored build folder
     mkdirSync(join(pc.root, 'coverage'), { recursive: true }); writeFileSync(join(pc.root, 'coverage', 'lcov.info'), '1\n');
     pc.kg(['pr', 'new', 'pc', '--bead', 'upcozm-pc00001']);
     const pdir = join(packetsDir(pc.kgDir), 'pc');
@@ -127,6 +128,7 @@ try {
     const accepted: string[][] = [
       ['bash', 'scripts/ok.sh'], ['make', 'gate', 'TEST=test/export_test.dart'], ['sh', '-c', 'echo a'], ['git', 'diff', 'origin/main'],
       ['bash', 'scripts/ok.sh', '--coverage-path=coverage/lcov.info'], ['echo', './...'], ['echo', 'tests/a.py::name'],
+      ['make', 'build'], ['echo', 'build', 'apk'], // a bare word naming an ignored folder is an argument
     ];
     for (const argv of accepted) {
       for (const turn of ['first', 'second']) {
