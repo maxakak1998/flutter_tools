@@ -2,7 +2,7 @@
 /**
  * scripts/run-suite-parallel.sh marks failures: three scratch test files (one passes, one fails only on its first
  * run, one always fails) must come out PASS, FLAKY and REAL with exit 1; a second run with only the passing and the
- * flaky file exits 0. Each run starts with `npm run build`, so this file takes a minute or two.
+ * flaky file exits 0. It sets KG_SUITE_SKIP_BUILD=1: the runner's build would delete dist/ under other test files of a parallel run.
  */
 import { mkdtempSync, writeFileSync, rmSync, existsSync, realpathSync } from 'fs';
 import { join } from 'path';
@@ -27,7 +27,7 @@ if (!existsSync(marker)) { writeFileSync(marker, 'x'); console.error('📊 Resul
 console.error('📊 Results: 2 passed, 0 failed');
 `);
 const real = file('real-test.ts', "console.error('📊 Results: 0 passed, 1 failed');\nprocess.exit(1);\n");
-const run = (files: string[]) => { const r = spawnSync('bash', [runner, ...files], { encoding: 'utf-8' }); return { status: r.status, out: r.stdout + r.stderr }; };
+const run = (files: string[]) => { const r = spawnSync('bash', [runner, ...files], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP_BUILD: '1' } }); return { status: r.status, out: r.stdout + r.stderr }; };
 
 try {
   const a = run([pass, flaky, real]);

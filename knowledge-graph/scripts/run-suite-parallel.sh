@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the test suite 4 files at a time: scripts/run-suite-parallel.sh [FILE...]
-# Runs `npm run build` once (exit 2 when it fails), then every scripts/*-test.ts (or the files given) through a
+# Runs `npm run build` once (exit 2 when it fails; KG_SUITE_SKIP_BUILD=1 skips it), then every scripts/*-test.ts (or the files given) through a
 # continuous 4-wide pool (a free slot takes the next file at once; no batches, no ordering, no per-file timeout).
 # Prints `logs: <dir>`, then per file `PASS|FAIL <file> <seconds>s <passed>/<failed>` (`-` when the file prints no
 # Results line). Each failed file is then re-run once, alone: `FLAKY <file>` when it passes, `REAL <file>` when it
@@ -17,7 +17,9 @@ fi
 
 logs=$(mktemp -d "${TMPDIR:-/tmp}/kg-suite.XXXXXX")
 echo "logs: $logs"
-npm run build >"$logs/build.log" 2>&1 || { echo "build failed: see $logs/build.log"; exit 2; }
+if [ -z "$KG_SUITE_SKIP_BUILD" ]; then
+  npm run build >"$logs/build.log" 2>&1 || { echo "build failed: see $logs/build.log"; exit 2; }
+fi
 
 # run_one "<name><SEP><path>": one file, one result line; a first-run failure is queued for the re-run
 run_one() {
