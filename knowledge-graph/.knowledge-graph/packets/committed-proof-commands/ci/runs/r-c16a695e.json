@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "R-1",
+    "R-3",
+    "EV-2"
+  ],
+  "command": "npx tsx scripts/pr-lint-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-14T00:24:18.046Z",
+  "duration_ms": 50672,
+  "output_sha256": "59d132f7ebf91a99c79a4f12deae5a720c8a5c802b39933f1e4593c3e0d0dace",
+  "output_bytes": 41281,
+  "tail": "  ✅ a filled short packet: lint --complete has no violation (no C, E3, P3, X)\n  ✅ a filled short packet: only the P4, step-sync, bead-read and bead-changed info lines remain\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n  ✅ U6b E1: an attached file missing from the evidence-files table\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n  ✅ U6b: after evidence sync the packet lints clean\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n  ✅ U6b E1: a hand-edited cell of the files table (and nothing else fires)\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n  ✅ U6b X3: a stored file edited after attach\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n  ✅ U6b X3: a stored file missing on this machine is an info line, not a violation\n[knowledge-graph] Discovered project \"fixture\" at /private/var/folders/tp/_nwnb5yx4lj3qw9g9vj3h54j_s_qkn/T/kg-pr-fx-7kWUCt/work\n  ✅ U6b E2: a stale attached file, with an attach fix\n\n📊 Results: 111 passed, 0 failed",
+  "diff_hash": "sha256:ea4d8774bbd0284ba97c2f9e5d0bfce95dfacaffa3671cd73089740124ae100a",
+  "head_sha": "e61fd5c18d25785589908c198b42155906dc71ba",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-c16a695e"
+}

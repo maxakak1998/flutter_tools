@@ -69,6 +69,8 @@ const cited = P('OUTPUT', set.texts.OUTPUT.replace('Happy-path test', 'Happy-pat
 const c = cited.citations;
 assert(c.some(x => x.kind === 'test' && x.path === 'test/export_test.dart' && x.name === 'exports selected invoices' && x.item === 'EV-1'), 'test citation with a name holding spaces, attributed to its item', JSON.stringify(c));
 assert(c.some(x => x.kind === 'file' && x.path === 'lib/export.dart' && x.line === 12), 'file citation with a line');
+const urlCited = P('OUTPUT', set.texts.OUTPUT.replace('Happy-path test', 'Happy-path test `node --import=file:///tmp/x` and `file:src/a.ts:3`')).citations;
+assert(!urlCited.some(x => x.path.includes('tmp/x')) && urlCited.some(x => x.kind === 'file' && x.path === 'src/a.ts' && x.line === 3), 'a file:// URL is not a file: citation; file:src/a.ts:3 still is', JSON.stringify(urlCited));
 
 // --- render.ts: skeletons parse back with every section found and nothing filled
 for (const name of set.set.files) {
