@@ -13,7 +13,8 @@ import { git } from '../pr/diff-hash.js';
 import { BEAD_RELATIONS, briefsFromSync } from './bead-links.js';
 import { computeRelated, type RelatedBase, type RelatedResult } from './related.js';
 import { linksSettings } from './config.js';
-import { formatRelatedText } from './format.js';
+import { formatPathLinks, formatRelatedText, type PathLinks } from './format.js';
+import { rankBeadsForFile, relToRoot } from './path-rank.js';
 
 const USAGE = 'usage: kg links <ref> | --path P [--path P2 ...] | --commit SHA [--all] [--json] [--session ID]\n'
   + '       kg links confirm <ref> <other> --relation fixes|fixed_by|related|rejected [--by NAME] [--note TEXT] [--session ID]';
@@ -90,6 +91,26 @@ export async function runLinks(a: LinksArgs, o: { root: string; cwd?: string; se
   }
 }
 
+/** `kg links --path`: one ranked list of beads per file (consult-push R-1); `root` is the folder the command runs from. */
+export async function runPathLinks(a: LinksArgs, o: { root: string; cwd?: string; sessionId: string; userFile?: string; env?: NodeJS.ProcessEnv }): Promise<PathLinks> {
+  const project = discoverProject(o.root);
+  if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init');
+  const base = await relatedBase(project, undefined, o.sessionId);
+  const settings = linksSettings(project.projectDir, { userFile: o.userFile, env: o.env });
+  const byRef = new Map(base.beads.map(b => [b.ref, b]));
+  const missing = new Set<string>();
+  const files = a.paths.map(p => {
+    const rank = rankBeadsForFile({ root: project.projectDir, file: relToRoot(project.projectDir, o.cwd ?? o.root, p), beads: base.beads, settings });
+    rank.missing.forEach(m => missing.add(m));
+    return {
+      file: p,
+      history: rank.history,
+      beads: rank.beads.map(b => ({ ...b, title: byRef.get(b.ref)?.title ?? '', status: byRef.get(b.ref)?.status ?? 'unknown' })),
+    };
+  });
+  return { files, missing: [...missing] };
+}
+
 export interface ConfirmOptions { root: string; ref: string; other: string; relation: string; by: string; note: string; sessionId: string }
 
 /** `kg links confirm` after the terminal check: a person's link, written by the daemon (links 7.3, 8). */
@@ -126,9 +147,10 @@ export async function runLinksCli(argv: string[]): Promise<number> {
     if (args[0] === '--help' || args[0] === '-h') { err(USAGE); return EXIT.OK; }
     if (args[0] === 'confirm') return await confirmCommand(args.slice(1));
     const a = parseLinksArgs(args);
-    const r = await runLinks(a, { root: startDir(), cwd: process.cwd(), sessionId: cliSessionId(a.session) });
+    const o = { root: startDir(), cwd: process.cwd(), sessionId: cliSessionId(a.session) };
+    const r = a.paths.length ? await runPathLinks(a, o) : await runLinks(a, o);
     if (a.json) out(JSON.stringify(r, null, 2));
-    else process.stdout.write(formatRelatedText(r));
+    else process.stdout.write('files' in r ? formatPathLinks(r) : formatRelatedText(r));
     return EXIT.OK;
   } catch (e) {
     err(`kg links: ${(e as Error).message}`);

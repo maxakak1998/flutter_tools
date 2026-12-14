@@ -345,13 +345,12 @@ export function computeRelated(i: RelatedInput): RelatedResult {
 /** Files of the commits whose Refs: trailer (or, before refs_only_since, message) names `ref`; ignore_paths left out. */
 export function beadFiles(root: string, ref: string, s: LinksSettings, timeoutMs?: number): { files: Array<{ path: string; commits: number }>; missing: string[] } {
   const deadline = timeoutMs ? Date.now() + timeoutMs : 0;
-  const left = (): number | undefined => (deadline ? Math.max(1, deadline - Date.now()) : undefined);
-  const st = gitState(root, left());
+  const st = gitState(root, deadline);
   if (!st.ok) return { files: [], missing: st.missing };
-  const named = commitsNaming(root, [ref], [], s.refs_only_since, left());
+  const named = commitsNaming(root, [ref], [], s.refs_only_since, deadline);
   if (!named.ok) return { files: [], missing: [named.timedOut ? 'code: git timed out' : 'code: git log failed'] };
   const shas = named.commits.map(c => c.sha);
-  const byCommit = filesOfCommits(root, shas, left());
+  const byCommit = filesOfCommits(root, shas, deadline);
   if (shas.length && byCommit.size === 0) return { files: [], missing: [deadline && Date.now() >= deadline ? 'code: git timed out' : 'code: git log failed'] };
   const counts = new Map<string, number>();
   for (const fs of byCommit.values()) for (const f of fs) if (!isIgnored(f, s.ignore_paths)) counts.set(f, (counts.get(f) ?? 0) + 1);

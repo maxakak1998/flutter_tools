@@ -18,8 +18,8 @@ import { execSync } from 'child_process';
 import { discoverProject, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
-import { formatRefusal, initFormatRefusal, raiseProjectFormat } from './sync/kg-format.js';
-import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
+import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
+import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireConsultGateInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
 import { appendActivity } from './activity-log.js';
 import {
@@ -38,6 +38,7 @@ import { runLinksCli } from './links/cli.js';
 import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
+import { consultPush } from './consult-push.js';
 import { primeBlock } from './pr/status.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
 import { noPacketNudge } from './pr/gate.js';
@@ -571,10 +572,6 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       const expectedGateHooks: { event: string; matcher: string; command: string }[] = [
         { event: 'PreToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-collect-plan-findings.sh' },
         { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-clear-plan-reviewed-after-exit.sh' },
-        { event: 'PreToolUse', matcher: 'Edit', command: '.claude/hooks/kg-require-consult-before-edit.sh' },
-        { event: 'PreToolUse', matcher: 'Write', command: '.claude/hooks/kg-require-consult-before-edit.sh' },
-        { event: 'PostToolUse', matcher: 'Edit', command: '.claude/hooks/kg-clear-consulted-after-edit.sh' },
-        { event: 'PostToolUse', matcher: 'Write', command: '.claude/hooks/kg-clear-consulted-after-edit.sh' },
         // Goal (per-session north star) hooks
         { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
         { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
@@ -602,7 +599,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         );
       });
       if (registeredGateHooks.length === expectedGateHooks.length) {
-        checks.push({ name: 'Gate hooks', status: 'ok', detail: `${registeredGateHooks.length}/${expectedGateHooks.length} registered (plan + per-edit consult)` });
+        checks.push({ name: 'Gate hooks', status: 'ok', detail: `${registeredGateHooks.length}/${expectedGateHooks.length} registered (plan gate, goal and KG block before edits)` });
       } else if (registeredGateHooks.length === 0) {
         checks.push({ name: 'Gate hooks', status: 'warn', detail: `not registered — run: kg setup-hooks` });
       } else {
@@ -1374,6 +1371,13 @@ async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
   const root = requireProject();
   if (parsed.local) {
     refuseHome(root, parsed.force);
+    // R9 before anything is written (the script writes first), then raise kg_format as `kg init` does.
+    const cfgPath = join(root, '.knowledge-graph', 'config.json');
+    const refusal = formatRefusal(readProjectFormat(cfgPath));
+    if (refusal) { console.error(refusal); process.exit(1); }
+    try {
+      if (raiseProjectFormat(cfgPath)) console.log(`  raised kg_format to ${KG_FORMAT} in .knowledge-graph/config.json: older kg versions refuse to init or write here; commit it too`);
+    } catch (e) { console.error(`  warning: kg_format was not raised: ${e instanceof Error ? e.message : String(e)}`); }
     // Spec 7.1 --local: today's behaviour for a project that is not shared (bare kg commands in the local file).
     const scriptPath = join(artifactsDir(), 'scripts', 'setup-hooks.sh');
     console.log('Installing KG hooks into .claude/settings.local.json (--local)...\n');
@@ -1381,6 +1385,13 @@ async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
       execSync(`bash "${scriptPath}"`, { cwd: root, stdio: 'inherit' });
     } catch {
       console.error('Hook setup failed.');
+      process.exit(1);
+    }
+    // consult-push R-5: the script does not know the retired gate; a --local project keeps none of it either.
+    try {
+      for (const l of retireConsultGateInProject(root, !!parsed.overwrite)) console.log(formatInstallLine(l));
+    } catch (e) {
+      console.error(`Retiring the consult gate failed: ${(e as Error).message}`);
       process.exit(1);
     }
   } else {
@@ -1875,8 +1886,6 @@ async function runPrime(): Promise<void> {
         `kg-domains-checked-${sessionId}`,
         `kg-tool-used-${sessionId}`,
         `kg-code-edits-${sessionId}`,
-        `kg-consulted-${sessionId}`,
-        `kg-consult-failed-${sessionId}`,
       ];
       for (const m of markers) {
         try { unlinkSync(join(markerDir, m)); } catch { /* ignore */ }
@@ -1917,7 +1926,7 @@ async function runPrime(): Promise<void> {
     case 'startup':
       header = `# Knowledge Graph Active
 
-READ (before editing): consult KG — \`kg list\` then \`kg query '<topic>'\`. If KG down, \`kg doctor\`.
+READ (before editing): the hook shows a KG block for the file (its beads, decisions, rules, strong hits); query when it is not enough — \`kg query '<topic>'\`. If KG down, \`kg doctor\`.
 
 ANCHOR (when starting a bug/task): \`state_set_context{current_issue: <ref>}\` — every chunk/decision you then write auto-links back to that issue. Skip it and your captures become orphans (unlinked to any issue).
 
@@ -2302,8 +2311,7 @@ async function readHookStdin(): Promise<Record<string, any>> {
   }
 }
 
-// Mirror kg-require-consult-before-edit.sh exempt patterns — noise/generated files
-// should not trigger a goal reminder before every trivial write.
+// Noise/generated files should not trigger a goal reminder or a KG block before every trivial write.
 function isExemptEditPath(filePath: string): boolean {
   if (!filePath) return false;
   if (/\/\.knowledge-graph\//.test(filePath)) return true;
@@ -2403,6 +2411,10 @@ async function runGoal(): Promise<void> {
           // D5: no packet on this branch (or on the target branch): point at kg-work before the first code edit
           const nudge = noPacketNudge(project, filePath);
           if (nudge) text = [text, nudge].filter(Boolean).join('\n\n');
+          // consult-push R-2: the file's beads, their decisions and rules, the strong hits (after the lines above)
+          // R-3/R-4: once per agent and file, one `KG push:` reason line when the lookup failed; never blocks
+          const push = await consultPush({ project, filePath, sessionId, agentId: agent });
+          if (push) text = [text, push].filter(Boolean).join('\n\n');
         }
         if (text) emitHookContext('PreToolUse', text);
       }
@@ -2727,21 +2739,6 @@ async function getDaemonUrl(project: ProjectInfo): Promise<string | null> {
   return null;
 }
 
-/**
- * Write a session marker file for hook integration.
- * Uses KG_SESSION_ID env var if available.
- */
-function writeMarker(name: string): void {
-  const sessionId = process.env.KG_SESSION_ID;
-  if (!sessionId) return;
-  const tmpDir = process.env.TMPDIR || '/tmp';
-  const markerDir = join(tmpDir, `claude-kg-hooks-${process.getuid?.() ?? 0}`);
-  try {
-    mkdirSync(markerDir, { mode: 0o700, recursive: true });
-    writeFileSync(join(markerDir, `${name}-${sessionId}`), '');
-  } catch { /* non-fatal */ }
-}
-
 // ============================================================
 // List command
 // ============================================================
@@ -2757,7 +2754,6 @@ async function runList(parsed: ParsedArgs): Promise<void> {
   // Get daemon URL
   const daemonUrl = await getDaemonUrl(project);
   if (!daemonUrl) {
-    writeMarker('kg-consult-failed');
     console.error('Daemon not running. Start with: kg serve');
     process.exit(1);
   }
@@ -2784,12 +2780,10 @@ async function runList(parsed: ParsedArgs): Promise<void> {
     const body = await res.json() as { result?: { chunks: any[] }; error?: { message: string } };
 
     if (body.error) {
-      writeMarker('kg-consult-failed');
       console.error(`Error: ${body.error.message}`);
       process.exit(1);
     }
 
-    writeMarker('kg-consulted');
 
     const allChunks = body.result?.chunks ?? [];
     if (allChunks.length === 0) {
@@ -2822,7 +2816,6 @@ async function runList(parsed: ParsedArgs): Promise<void> {
     }
     console.log('');
   } catch (e) {
-    writeMarker('kg-consult-failed');
     console.error(`Failed to connect to daemon: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
@@ -2848,7 +2841,6 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
 
   const daemonUrl = await getDaemonUrl(project);
   if (!daemonUrl) {
-    writeMarker('kg-consult-failed');
     console.error('Daemon not running. Start with: kg serve');
     process.exit(1);
   }
@@ -2871,12 +2863,10 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
     const body = await res.json() as { result?: { chunks: any[]; total: number; governing_rules?: any[] }; error?: { message: string } };
 
     if (body.error) {
-      writeMarker('kg-consult-failed');
       console.error(`Error: ${body.error.message}`);
       process.exit(1);
     }
 
-    writeMarker('kg-consulted');
 
     const results = body.result?.chunks ?? [];
     if (results.length === 0) {
@@ -2916,7 +2906,6 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
       console.log('');
     }
   } catch (e) {
-    writeMarker('kg-consult-failed');
     console.error(`Failed to connect to daemon: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }

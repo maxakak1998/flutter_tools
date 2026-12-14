@@ -21,3 +21,7 @@ docs/architect/_site/
 .knowledge-graph/sync/.status.json.tmp
 .knowledge-graph/settings.local.json
 .knowledge-graph/packets/
+
+# Backups (kg init / setup-hooks write settings .bak files; editors too)
+*.bak
+*.bak.*

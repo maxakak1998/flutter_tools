@@ -85,9 +85,11 @@ export class Retriever {
     // Step 5: Merge and score all candidates
     const scoredChunks = new Map<string, { chunk: StoredChunk; score: number }>();
 
-    // Score vector hits (weight: 0.55)
+    // Score vector hits (weight: 0.55); the cosine similarity itself is returned beside the score (consult-push R-2)
+    const similarity = new Map<string, number>();
     for (const hit of vectorHits) {
       const vectorScore = 1 - hit.distance; // cosine distance → similarity
+      similarity.set(hit.chunk.id, vectorScore);
       scoredChunks.set(hit.chunk.id, {
         chunk: hit.chunk,
         score: vectorScore * 0.55,
@@ -208,6 +210,7 @@ export class Retriever {
         access_count: chunk.access_count,
       },
       score: Math.round(score * 1000) / 1000,
+      ...(similarity.has(chunk.id) ? { similarity: similarity.get(chunk.id)! } : {}),
     }));
 
     return { chunks, total: chunks.length, governing_rules: await this.governingRules(chunks.map(c => c.id)) };

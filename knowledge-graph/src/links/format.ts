@@ -50,6 +50,24 @@ export function formatRelatedText(r: RelatedResult): string {
   return `${lines.join('\n')}\n`;
 }
 
+export interface PathLinks {
+  files: Array<{ file: string; history: boolean; beads: Array<{ ref: string; title: string; status: string; score: number; newest: number; commits: number; files: number }> }>;
+  missing: string[];
+}
+
+/** `kg links --path` (consult-push R-1): one list per file, score with 3 decimals, or one of the two empty lines. */
+export function formatPathLinks(r: PathLinks): string {
+  const lines: string[] = [];
+  for (const f of r.files) {
+    if (!f.history) { lines.push(`no git history for ${f.file}`); continue; }
+    if (!f.beads.length) { lines.push(`no linked beads for ${f.file}`); continue; }
+    lines.push(`Related to ${f.file}`);
+    for (const b of f.beads) lines.push(`  ${b.ref} ${b.title} (${b.status})  ${b.score.toFixed(3)}  ${plural(b.commits, 'commit')} of ${plural(b.files, 'file')}`);
+  }
+  if (r.missing.length) lines.push(`Missing: ${r.missing.map(m => m.replace(/^([a-z]+): (.*)$/s, '$1 ($2)')).join('; ')}.`);
+  return `${lines.join('\n')}\n`;
+}
+
 /** Workflow-tools 6.2 (W2): the prime line of a bead's files; '' when there is nothing to show. */
 export function filesPrimeLine(ref: string, paths: string[], missing?: string): string {
   if (missing) return `Files of ${ref}: not checked (${missing.replace(/^code: /, '')})`;

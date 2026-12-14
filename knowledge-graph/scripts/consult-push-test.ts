@@ -1,0 +1,674 @@
+#!/usr/bin/env npx tsx
+/**
+ * consult-push EV-2, EV-3, EV-4: the KG block of `kg goal pre-edit` (src/consult-push.ts).
+ * Feeds the hook's JSON to the built CLI. Needs `npm run build`, bash + jq (cleanup part), git.
+ *   Part A (EV-2): temp daemon + fake Ollama with known similarities; 4 beads with a known ranking, decisions and rules
+ *     on the top bead, hits straddling the 0.55 floor, a graph-expansion hit, no chunk twice, no daemon -> sync titles.
+ *   Part B (EV-3): silences (nothing relevant, exempt, outside the project), dedupe, a changed block, another agent,
+ *     and the cleanup script (SubagentStop, SessionEnd, startup, compact keeps the other marks).
+ *   Part D (EV-5): `kg init` on a project set up with the old gate retires it; doctor, kg_format 7, the format guard, ARTIFACTS_HASH.
+ *   Part C (EV-4): fake git that sleeps, failing git, no daemon, a daemon with a failing search, a daemon that falls back
+ *     to keywords or has no similarity field, a daemon slower than 2000 ms: one `KG push:` line, exit 0, fast, not repeated.
+ * Marker files go to a temp TMPDIR; settings come from a temp HOME; the real Ollama is never called.
+ */
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
+import { createHash } from 'crypto';
+import { createServer, type Server } from 'http';
+import { spawn, spawnSync } from 'child_process';
+import { tmpdir } from 'os';
+import { dirname, join, resolve } from 'path';
+import { fileURLToPath } from 'url';
+import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
+import { startTempDaemon } from './fixtures/pr-daemon.js';
+import type { FakeOllamaControl } from './fake-ollama.js';
+import { artifactsDir, artifactsHash, contentVersion, RETIRED_GATE_SCRIPTS } from '../src/artifacts.js';
+import { buildPush } from '../src/consult-push.js';
+import { discoverProject } from '../src/project.js';
+import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
+import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const CLI = join(ROOT, 'dist', 'cli.js');
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- fake vectors with a known cosine
+const DIM = 1024;
+const basis = (k: number, s = 1): number[] => { const v = new Array<number>(DIM).fill(0); v[k] = s; return v; };
+/** Search text (a path) -> e0 (or e500 for `zz/`); `[sim=S k=K]` content -> cosine S with e0. Anything else: fakeVector. */
+function vectorFor(text: string): number[] | undefined {
+  if (/^lib\//.test(text)) return basis(0);
+  if (/^zz\//.test(text)) return basis(500);
+  const m = /^\[sim=([0-9.]+) k=(\d+)\]/.exec(text);
+  if (!m) return undefined;
+  const s = Number(m[1]);
+  const v = basis(0, s);
+  v[Number(m[2])] = Math.sqrt(1 - s * s);
+  return v;
+}
+
+// ---------------------------------------------------------------- scratch project + hook runner
+const TMP = mkdtempSync(join(tmpdir(), 'kg-consult-push-'));
+const HOOK_TMP = join(TMP, 'hook-tmp');
+const HOME = join(TMP, 'home');
+mkdirSync(HOME, { recursive: true });
+const markDir = join(HOOK_TMP, `claude-kg-hooks-${process.getuid!()}`);
+
+function commitAt(root: string, iso: string, message: string): void {
+  gitc(root, 'add', '-A');
+  const r = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', message], {
+    cwd: root, encoding: 'utf-8', env: { ...process.env, ...GIT_ENV, GIT_AUTHOR_DATE: iso, GIT_COMMITTER_DATE: iso },
+  });
+  if (r.status !== 0) throw new Error(`commit failed: ${r.stderr}`);
+}
+function put(root: string, rel: string, text: string): void {
+  mkdirSync(join(root, rel, '..'), { recursive: true });
+  writeFileSync(join(root, rel), text);
+}
+function makeProject(label: string): { root: string; kgDir: string; cleanup: () => void } {
+  const repo = makeRepo(`kg-cp-${label}-`);
+  const kgDir = join(repo.root, '.knowledge-graph');
+  put(repo.root, '.knowledge-graph/config.json', JSON.stringify({ project_id: `cp-${label}`, project_name: `cp-${label}` }));
+  put(repo.root, 'lib/a.dart', 'a0\n');
+  return { root: repo.root, kgDir, cleanup: repo.cleanup };
+}
+
+interface HookRun { code: number; text: string; ms: number; out: string }
+/**
+ * Async on purpose: the fake Ollama and the stub daemon live in this process and must keep answering while the hook runs.
+ * Only the cases about the time limit run with the real 2000 ms budget (`realBudget`); the others get 15 s through
+ * KG_PUSH_BUDGET_MS, so a loaded machine (a parallel suite, a CI runner) cannot turn a content check into a timeout.
+ */
+function hook(root: string, sessionId: string, file: string, o: { agent?: string; path?: string; realBudget?: boolean } = {}): Promise<HookRun> {
+  const t0 = Date.now();
+  return new Promise(done => {
+    const child = spawn(process.execPath, [CLI, 'goal', 'pre-edit'], {
+      cwd: root,
+      env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, KG_PUSH_BUDGET_MS: o.realBudget ? '' : '15000', ...(o.path ? { PATH: o.path } : {}) },
+    });
+    let out = '';
+    child.stdout.on('data', c => { out += c; });
+    const killer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+    child.on('close', code => {
+      clearTimeout(killer);
+      const line = out.trim().split('\n').filter(l => l.startsWith('{')).pop();
+      let text = '';
+      try { text = line ? JSON.parse(line).hookSpecificOutput?.additionalContext ?? '' : ''; } catch { /* no hook JSON */ }
+      done({ code: code ?? -1, text, ms: Date.now() - t0, out });
+    });
+    child.stdin.end(JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: file } }));
+  });
+}
+const pushLines = (t: string): string[] => t.split('\n').filter(l => l.startsWith('KG push:'));
+const waitFor = async (cond: () => boolean, ms = 20_000): Promise<boolean> => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (cond()) return true; await sleep(200); }
+  return cond();
+};
+
+// ---------------------------------------------------------------- Part A + B + keyword/hang cases: real daemon
+async function partDaemon(): Promise<void> {
+  console.error('\n📋 Part A/B: block, silences, dedupe, cleanup (temp daemon + fake Ollama)');
+  const p = makeProject('d');
+  const control: FakeOllamaControl = { vectorFor };
+  const d = await startTempDaemon(p.root, control);
+  // a connected client (this process) keeps the daemon from its 60 s idle shutdown while the test runs
+  await fetch(`${d.url}/rpc/connect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: d.sessionId, pid: process.pid }) });
+  const call = (method: string, params: Record<string, unknown>) => d.rpc(method, params) as Promise<any>;
+  const store = (category: string, summary: string, content: string) => call('knowledge_store', { content, metadata: { summary, keywords: ['cp', 'test'], domain: 'cp-test', category, importance: 'medium' } });
+  const decide = (summary: string, content: string) => call('decision_record', { content, summary, domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium' });
+  const anchor = (ref: string) => call('state_set_context', { focus: 'cp test', current_issue: ref });
+  const id8 = (r: { id: string }) => r.id.slice(0, 8);
+  const file = join(p.root, 'lib', 'a.dart');
+  try {
+    // unanchored chunks first: hits around the floor, a graph neighbour, 55 fillers so the neighbour is outside the top 50
+    const h1 = await store('fact', 'Hit one', '[sim=0.8 k=1] hit one text');
+    const h2 = await store('fact', 'Hit at the floor', '[sim=0.5501 k=2] hit two text');
+    const h3 = await store('fact', 'Hit below the floor', '[sim=0.549 k=3] hit three text');
+    const g = await store('fact', 'Graph neighbour only', 'graph neighbour text, no vector of its own');
+    await call('knowledge_link', { source_id: h1.id, target_id: g.id, relation: 'relates_to' });
+    // (similarity 0.1: they outrank the neighbour in the vector search, but not in the combined score)
+    for (let i = 0; i < 55; i++) await store('fact', `Filler ${i}`, `[sim=0.1 k=${10 + i}] filler ${i}`);
+
+    const q = await call('knowledge_query', { query: 'lib/new.dart' });
+    const byId = new Map<string, any>((q.chunks ?? []).map((c: any) => [c.id, c]));
+    assert(byId.get(h1.id)?.similarity !== undefined && Math.abs(byId.get(h1.id).similarity - 0.8) < 1e-3, 'T-2.1: knowledge_query returns the cosine similarity of a vector hit', JSON.stringify(byId.get(h1.id)?.similarity));
+    assert(byId.has(g.id) && byId.get(g.id).similarity === undefined, 'T-2.1: a graph-expansion hit has no similarity field');
+
+    // S1: a file with no history; only hits, at or above the floor
+    const s1 = (await hook(p.root, 'S1', join(p.root, 'lib', 'new.dart')));
+    assert(s1.code === 0 && s1.text.startsWith('KG for lib/new.dart:\nSearch hits (similarity >= 0.55):'), 'EV-2: no bead, hits only', s1.text);
+    assert(s1.text.includes(id8(h1)) && s1.text.includes('(0.80)'), 'EV-2: the 0.80 hit shows with 2 decimals');
+    assert(s1.text.includes(id8(h2)) && s1.text.includes('(0.55)'), 'EV-2: similarity 0.5501 (just above the floor) shows');
+    assert(!s1.text.includes(id8(h3)), 'EV-2: similarity 0.549 (just below the floor) does not show');
+    assert(!s1.text.includes(id8(g)), 'EV-2: a graph-expansion hit (no similarity) is never shown');
+    assert(s1.text.indexOf(id8(h1)) < s1.text.indexOf(id8(h2)), 'EV-2: hits best first');
+
+    await store('fact', 'Hit four', '[sim=0.7 k=4] hit four text');
+    await store('fact', 'Hit five', '[sim=0.6 k=5] hit five text');
+
+    // beads with a known ranking: A 3 commits, B 2, C 1 (each only lib/a.dart), D 1 commit with 3 other files
+    const beads: Record<string, string> = {};
+    for (const [k, t] of [['A', 'Top bead A'], ['B', 'Second bead B'], ['C', 'Third bead C'], ['D', 'Fourth bead D']] as const) beads[k] = (await call('issue_create', { title: t, description: `bead ${k} for the consult push test` })).issue_ref;
+    let n = 0;
+    const edit = (ref: string, extra: string[] = []) => {
+      put(p.root, 'lib/a.dart', `a${++n}\n`);
+      for (const e of extra) put(p.root, e, `${e}${n}\n`);
+      commitAt(p.root, `2026-12-11T${String(9 + n).padStart(2, '0')}:00:00+00:00`, `feat: ${ref} change ${n}\n\nRefs: ${ref}`);
+    };
+    gitc(p.root, 'add', '-A'); // the scaffold
+    commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
+    edit(beads.A); edit(beads.A); edit(beads.A); edit(beads.B); edit(beads.B); edit(beads.C);
+    edit(beads.D, ['lib/d1.dart', 'lib/d2.dart', 'lib/d3.dart']);
+    const synced = (ref: string): boolean => { const dir = join(p.kgDir, 'sync', 'chunks'); return existsSync(dir) && readdirSync(dir).some(f => { try { return JSON.parse(readFileSync(join(dir, f), 'utf-8')).issue_ref === ref; } catch { return false; } }); };
+    assert(await waitFor(() => Object.values(beads).every(synced)), 'the beads reach the sync folder');
+
+    // decisions and rules on A (4, plus a fact), one decision on B; D4 also has a 0.9 similarity to the search text
+    await anchor(beads.A);
+    const d1 = await decide('A decision one', 'decision one text'); await sleep(15);
+    const d2 = await store('rule', 'A rule two', 'rule two text'); await sleep(15);
+    const d3 = await decide('A decision three', 'decision three text'); await sleep(15);
+    const d4 = await store('rule', 'A rule four', '[sim=0.9 k=6] rule four text'); await sleep(15);
+    await store('fact', 'A plain fact', 'plain fact text');
+    await anchor(beads.B);
+    const db = await decide('B decision', 'b decision text');
+    await anchor(beads.A);
+
+    const s2 = (await hook(p.root, 'S2', file));
+    const t2 = s2.text;
+    assert(s2.code === 0 && t2.startsWith('KG for lib/a.dart:\nBeads of this file (best first):'), 'EV-2: the block heading and the beads section', t2);
+    const pos = (s: string) => t2.indexOf(s);
+    assert(pos(beads.A) >= 0 && pos(beads.A) < pos(beads.B) && pos(beads.B) < pos(beads.C), 'EV-2: beads A, B, C in ranking order');
+    assert(!t2.includes(beads.D), 'EV-2: the 4th bead is cut (3 beads at most)');
+    assert(t2.includes('Top bead A') && t2.includes('Second bead B'), 'EV-2: bead titles from the daemon');
+    assert(t2.includes(id8(d4)) && t2.includes(id8(d3)) && t2.includes(id8(d2)) && !t2.includes(id8(d1)), 'EV-2: 3 decisions or rules of the top bead, the oldest cut');
+    assert(pos(id8(d4)) < pos(id8(d3)) && pos(id8(d3)) < pos(id8(d2)), 'EV-2: linked chunks newest first');
+    assert(t2.includes(id8(db)) && pos(id8(db)) > pos(beads.B) && pos(id8(db)) < pos(beads.C), 'EV-2: the second bead shows its own decision under it');
+    assert(!t2.includes('A plain fact'), 'EV-2: only decisions and rules under a bead (a fact is left out)');
+    assert(t2.split(id8(d4)).length === 2, 'EV-2: no chunk twice (D4 has similarity 0.9 and is already under its bead)');
+    const hitLines = t2.split('\n').filter(l => /^  [0-9a-f]{8} \w+: .* \(\d\.\d\d\)$/.test(l));
+    assert(hitLines.length === 3, 'EV-2: 3 search hits at most', t2);
+    assert((hitLines[0] ?? '').includes('(0.80)') && (hitLines[1] ?? '').includes('(0.70)') && (hitLines[2] ?? '').includes('(0.60)'), 'EV-2: the best 3 by similarity (0.5501 is cut by the limit)');
+    assert(!t2.includes(id8(g)), 'EV-2: still no graph-expansion hit');
+
+    // refuted and archived decisions linked to the top bead are left out; a newer valid one still shows (T-3.7)
+    const dRef = await decide('A refuted decision', 'refuted decision text'); await sleep(15);
+    await call('knowledge_validate', { id: dRef.id, action: 'refute', evidence: 'test' });
+    await call('knowledge_validate', { id: dRef.id, action: 'refute', evidence: 'test' });
+    const dArc = await call('knowledge_store', { content: 'archived rule text', metadata: { summary: 'An archived rule', keywords: ['cp', 'test'], domain: 'cp-test', category: 'rule', importance: 'medium', tags: ['archived'] } }); await sleep(15);
+    const dNew = await decide('A newer valid decision', 'newer valid decision text');
+    const shownA = (await call('issue_show', { issue_ref: beads.A })).linked as any[];
+    assert(shownA.find(c => c.id === dRef.id)?.lifecycle === 'refuted' && shownA.find(c => c.id === dArc.id)?.tags.includes('archived'), 'EV-2: issue_show linked carries lifecycle and tags', JSON.stringify(shownA.map(c => [c.id.slice(0, 8), c.lifecycle, c.tags])));
+    const t2b = (await hook(p.root, 'S2', file)).text; // the block changed since s2, so it shows again; Part B then repeats this one
+    assert(!t2b.includes(id8(dRef)) && !t2b.includes(id8(dArc)), 'EV-2: a refuted and an archived chunk of the top bead are not shown', t2b);
+    assert(t2b.includes(id8(dNew)) && t2b.includes(id8(d4)) && t2b.includes(id8(d3)) && !t2b.includes(id8(d2)), 'EV-2: the 3 newest valid ones show (newer valid, D4, D3)', t2b);
+
+    // ---- Part B: silences, dedupe
+    console.error('\n📋 Part B: silences, dedupe, a changed block, another agent, the cleanup script');
+    assert((await hook(p.root, 'S2', file)).text === '', 'EV-3: the identical block for the same agent and file is not shown twice');
+    const other = (await hook(p.root, 'S2', file, { agent: 'ag1' }));
+    assert(other.text.startsWith('KG for lib/a.dart:'), 'EV-3: the same file from another agent_id is shown', other.text);
+    assert((await hook(p.root, 'S2', file, { agent: 'ag1' })).text === '', 'EV-3: and not again to that agent');
+    await store('rule', 'A rule five', 'rule five text');
+    const changed = (await hook(p.root, 'S2', file));
+    assert(changed.text.startsWith('KG for lib/a.dart:') && changed.text.includes('A rule five'), 'EV-3: a changed block is shown again', changed.text);
+    assert((await hook(p.root, 'S3', join(p.root, 'zz', 'none.txt'))).text === '', 'EV-3: a file with nothing relevant adds no text');
+    assert((await hook(p.root, 'S3', join(p.root, 'node_modules', 'x', 'y.js'))).text === '', 'EV-3: an exempt path adds no text');
+    const outside = join(TMP, 'outside', 'o.ts');
+    mkdirSync(dirname(outside), { recursive: true });
+    assert((await hook(p.root, 'S3', outside)).text === '', 'EV-3: a file outside the project adds no text');
+    assert(existsSync(join(markDir, 'kg-pushed-S2')) && existsSync(join(markDir, 'kg-pushed-S2-ag1')), 'R-3: the record is one file per agent in the hook marks folder');
+    const rec = JSON.parse(readFileSync(join(markDir, 'kg-pushed-S2'), 'utf-8'));
+    assert(typeof rec.blocks?.['lib/a.dart'] === 'string' && rec.blocks['lib/a.dart'].length > 8, 'R-3: it holds a hash of the block per file', JSON.stringify(rec));
+
+    // cleanup script (generated by setup-hooks.sh)
+    const hp = mkdtempSync(join(TMP, 'hooks-proj-'));
+    mkdirSync(join(hp, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(hp, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 1, project_id: 'cp-hooks', project_name: 'cp-hooks' }) + '\n');
+    const inst = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: hp, encoding: 'utf-8' });
+    assert(inst.status === 0, 'setup-hooks.sh installs the hooks into a temp project', (inst.stderr || inst.stdout).slice(-300));
+    const cleanup = (payload: Record<string, string>) => spawnSync('bash', [join(hp, '.claude', 'hooks', 'kg-session-end-cleanup.sh')], {
+      cwd: hp, input: JSON.stringify(payload), encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: hp, TMPDIR: HOOK_TMP },
+    });
+    const mk = (name: string) => writeFileSync(join(markDir, name), '{}');
+    const has = (name: string) => existsSync(join(markDir, name));
+    mk('kg-pushed-X'); mk('kg-pushed-X-a1'); mk('kg-pushed-Y'); mk('kg-tool-used-X');
+    cleanup({ hook_event_name: 'SubagentStop', session_id: 'X', agent_id: 'a1' });
+    assert(!has('kg-pushed-X-a1') && has('kg-pushed-X') && has('kg-pushed-Y'), 'EV-3: SubagentStop removes that agent\'s record only');
+    mk('kg-pushed-X-a1');
+    cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'compact' });
+    assert(!has('kg-pushed-X') && !has('kg-pushed-X-a1'), 'EV-3: a compact start removes the session\'s records (lead and agents)');
+    assert(has('kg-tool-used-X') && has('kg-pushed-Y'), 'EV-3: and keeps every other mark, and other sessions\' records');
+    mk('kg-pushed-X'); mk('kg-pushed-X-a1');
+    cleanup({ hook_event_name: 'SessionEnd', session_id: 'X' });
+    assert(!has('kg-pushed-X') && !has('kg-pushed-X-a1') && !has('kg-tool-used-X'), 'EV-3: SessionEnd removes the record with the other marks');
+    mk('kg-pushed-X'); mk('kg-tool-used-X');
+    cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'startup' });
+    assert(!has('kg-pushed-X') && !has('kg-tool-used-X') && has('kg-pushed-Y'), 'EV-3: a startup start removes the record with the other marks');
+    mk('kg-pushed-X');
+    cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'clear' });
+    assert(has('kg-pushed-X'), 'EV-3: a clear start leaves it (a new session id starts with an empty record anyway)');
+
+    // ---- Part C with the real daemon: keyword-only fallback, then the daemon slower than the budget
+    console.error('\n📋 Part C (real daemon): keyword-only fallback and a daemon slower than 2000 ms');
+    // new files, so their search texts are not in the daemon's embedding cache
+    edit(beads.A, ['lib/b.dart']);
+    edit(beads.A, ['lib/c.dart']);
+    const fileB = join(p.root, 'lib', 'b.dart');
+    const fileC = join(p.root, 'lib', 'c.dart');
+    control.failEmbed = true;
+    // A failed search, not a slow one: it runs with the long test budget (the 2500 ms bound is checked by the slow cases).
+    const kw = (await hook(p.root, 'K1', fileB));
+    assert(kw.code === 0 && pushLines(kw.text).length === 1 && pushLines(kw.text)[0].includes('fell back to keywords'), 'EV-4: a keyword-only fallback gives one `KG push:` line', kw.text);
+    assert(kw.text.includes(beads.A), 'EV-4: the beads found before the failure are still shown', kw.text);
+    control.failEmbed = false;
+    const ok = (await hook(p.root, 'K1', fileB));
+    assert(pushLines(ok.text).length === 0 && ok.text.startsWith('KG for lib/b.dart:'), 'EV-4: a lookup that succeeds again shows its block and no reason', ok.text);
+    // Rank c.dart once (another session, embedding failing so the daemon caches no vector for its search text): the
+    // timed call then spends its budget on the hung embedding, not on a cold git walk of a loaded machine.
+    control.failEmbed = true;
+    await hook(p.root, 'K2warm', fileC);
+    control.failEmbed = false;
+    control.hangEmbed = true;
+    const hang = (await hook(p.root, 'K2', fileC, { realBudget: true }));
+    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'KG push: lookup timed out' && hang.ms < 2500, 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms', `${hang.ms} ms: ${hang.text}`);
+    control.hangEmbed = false;
+  } finally {
+    if (failed > 0) { try { console.error(`--- daemon.log (tail) ---\n${readFileSync(join(p.kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-25).join('\n')}`); } catch { /* no log */ } }
+    await d.stop();
+    p.cleanup();
+  }
+}
+
+// ---------------------------------------------------------------- Part C: no daemon, stub daemon, fake git
+async function partFailures(): Promise<void> {
+  console.error('\n📋 Part C: failures with no goal and no packet (no daemon, a stub daemon, a fake git)');
+  const p = makeProject('f');
+  put(p.root, '.knowledge-graph/sync/chunks/kg-x1.json', JSON.stringify({ issue_ref: 'kg-x1', summary: 'Stub bead from the sync folder', issue_status: 'open' }));
+  gitc(p.root, 'add', '-A');
+  commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
+  put(p.root, 'lib/a.dart', 'a1\n');
+  commitAt(p.root, '2026-12-11T09:00:00+00:00', 'feat: x1\n\nRefs: kg-x1');
+  // a second bead on the same file (M4: one bead the daemon does not know must not fail the others)
+  put(p.root, '.knowledge-graph/sync/chunks/kg-x2.json', JSON.stringify({ issue_ref: 'kg-x2', summary: 'Second stub bead', issue_status: 'open' }));
+  put(p.root, 'lib/a.dart', 'a2\n');
+  put(p.root, 'lib/a2.dart', 'a2\n');
+  commitAt(p.root, '2026-12-11T09:30:00+00:00', 'feat: x2\n\nRefs: kg-x2');
+  const file = join(p.root, 'lib', 'a.dart');
+  const portFile = join(p.kgDir, 'daemon.port');
+
+  // no daemon: the title comes from the sync folder, one reason line, not repeated
+  const nd = (await hook(p.root, 'F1', file));
+  assert(nd.code === 0 && nd.text.includes('kg-x1 Stub bead from the sync folder'), 'EV-2: with no daemon the bead titles come from the sync folder', nd.text);
+  assert(pushLines(nd.text).join('|') === 'KG push: no KG daemon running', 'EV-4: no daemon gives exactly one `KG push:` line', nd.text);
+  assert((await hook(p.root, 'F1', file)).text === '', 'EV-4: the same reason (and the same block) is not repeated to the same agent');
+
+  // a stub daemon
+  let mode: 'ok' | 'searcherr' | 'nosim' | 'slow' | 'notfound' | 'foreign' = 'ok';
+  let lastQuery: Record<string, unknown> = {};
+  const server: Server = createServer((req, res) => {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      let method = '';
+      let params: Record<string, any> = {};
+      try { const j = JSON.parse(body); method = j.method; params = j.params ?? {}; } catch { /* not JSON */ }
+      // M3: the hook asks /health first and compares project_id with this project's (makeProject('f') = cp-f)
+      if (req.url === '/health') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ status: 'ok', project_id: mode === 'foreign' ? 'some-other-project' : 'cp-f' })); return; }
+      const reply = (result: unknown, error?: { message: string }) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(error ? { jsonrpc: '2.0', id: 1, error } : { jsonrpc: '2.0', id: 1, result })); };
+      if (method === 'knowledge_query') lastQuery = params;
+      // M4: in 'notfound' mode the daemon does not know kg-x1 yet (pulled, not imported); kg-x2 has a decision
+      if (method === 'issue_show' && mode === 'notfound') {
+        return params.issue_ref === 'kg-x1'
+          ? reply(undefined, { message: 'Issue not found: kg-x1' })
+          : reply({ issue: { title: 'Title two from the daemon' }, linked: [{ id: 'dddddddd-9999', category: 'decision', summary: 'Decision of bead two', created_at: '2026-12-11T10:00:00Z' }] });
+      }
+      if (method === 'issue_show') return reply({ issue: { title: 'Title from the daemon' }, linked: [] });
+      if (mode === 'searcherr') return reply(undefined, { message: 'search exploded' });
+      if (mode === 'nosim') return reply({ total: 1, chunks: [{ id: 'aaaaaaaa-1111', metadata: { category: 'fact', summary: 'no similarity field' } }] });
+      if (mode === 'slow') { setTimeout(() => reply({ total: 0, chunks: [] }), 3000); return; }
+      reply({ total: 1, chunks: [{ id: 'bbbbbbbb-2222', metadata: { category: 'fact', summary: 'stub hit' }, similarity: 0.9 }] });
+    });
+  });
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()));
+  writeFileSync(portFile, String((server.address() as { port: number }).port));
+  try {
+    const okRun = (await hook(p.root, 'F2', file));
+    assert(okRun.text.includes('kg-x1 Title from the daemon') && okRun.text.includes('bbbbbbbb') && pushLines(okRun.text).length === 0, 'EV-2: a stub daemon: the daemon title and a hit, no reason line', okRun.text);
+    mode = 'nosim';
+    const ns = (await hook(p.root, 'F3', file));
+    assert(pushLines(ns.text).join('|') === 'KG push: KG search fell back to keywords (Ollama down?)' && !ns.text.includes('aaaaaaaa'), 'EV-2/EV-4: a reply without the similarity field is a failed search and shows no hit', ns.text);
+    mode = 'searcherr';
+    const se = (await hook(p.root, 'F4', file));
+    assert(se.code === 0 && pushLines(se.text).join('|') === 'KG push: KG search failed' && se.text.includes('kg-x1'), 'EV-4: a failing search gives one line and keeps the beads', se.text);
+    mode = 'slow';
+    const sl = (await hook(p.root, 'F5', file, { realBudget: true }));
+    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && sl.ms < 2500, 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms', `${sl.ms} ms: ${sl.text}`);
+
+    mode = 'ok';
+    await hook(p.root, 'F6', file);
+    assert((lastQuery.filters as { limit?: number } | undefined)?.limit === undefined, 'L5: the push search sets no limit (the default 25 cuts after the similarity filter, not by combined score first)', JSON.stringify(lastQuery));
+    assert(existsSync(markDir) && (statSync(markDir).mode & 0o777) === 0o700, 'L5: the hook marks folder is created with mode 0700', (statSync(markDir).mode & 0o777).toString(8));
+
+    mode = 'notfound';
+    const nf = (await hook(p.root, 'F7', file));
+    assert(nf.code === 0 && pushLines(nf.text).length === 0, 'M4: one bead the daemon does not know adds no reason line', nf.text);
+    assert(nf.text.includes('kg-x1 Stub bead from the sync folder'), 'M4: the unknown bead keeps its sync title', nf.text);
+    assert(nf.text.includes('kg-x2 Title two from the daemon') && nf.text.includes('decision dddddddd: Decision of bead two'), 'M4: the other bead still gets its daemon title and its decision', nf.text);
+
+    mode = 'foreign';
+    const fo = (await hook(p.root, 'F8', file));
+    assert(pushLines(fo.text).join('|') === 'KG push: no KG daemon running' && !fo.text.includes('bbbbbbbb') && !fo.text.includes('Title from the daemon'), "M3: a daemon of another project (project_id differs) is 'no KG daemon running' and its hits never show", fo.text);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise<void>(r => server.close(() => r()));
+    rmSync(portFile, { force: true });
+  }
+
+  // M3: a port file left behind by a dead daemon (nothing listens there)
+  writeFileSync(portFile, '1');
+  const stale = (await hook(p.root, 'F9', file));
+  assert(pushLines(stale.text).join('|') === 'KG push: no KG daemon running', "M3: a stale port file is 'no KG daemon running'", stale.text);
+  rmSync(portFile, { force: true });
+
+  // M6: the per-file ranking is cached under the ref tips; a git that logs its calls shows when the history is walked
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+  const logBin = join(TMP, 'loggit');
+  const gitLog = join(TMP, 'git-calls.log');
+  mkdirSync(logBin, { recursive: true });
+  writeFileSync(join(logBin, 'git'), `#!/bin/sh\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
+  chmodSync(join(logBin, 'git'), 0o755);
+  // Run the new wrapper once before the timed calls: the first run of a freshly written executable can wait
+  // seconds on the OS (a malware scan took 3.3 s in every other run here) and would eat the 2000 ms budget.
+  spawnSync(join(logBin, 'git'), ['--version']);
+  const logPath = `${logBin}:${process.env.PATH}`;
+  const walks = (): number => (existsSync(gitLog) ? readFileSync(gitLog, 'utf-8').split('\n').filter(l => l.includes('--follow')).length : 0);
+  const file2 = join(p.root, 'lib', 'a2.dart');
+  const cold = await hook(p.root, 'C1', file2, { path: logPath });
+  const afterCold = walks();
+  assert(cold.text.includes('kg-x2') && afterCold === 1, 'M6: a cold lookup walks the file history once', `${afterCold} walks: ${cold.text}`);
+  const warm = await hook(p.root, 'C2', file2, { path: logPath });
+  assert(warm.text.includes('kg-x2') && walks() === afterCold, 'M6: a second lookup (another session) reads the cached ranking, no history walk', `${walks()} walks: ${warm.text}`);
+  const cacheName = `kg-rank-${createHash('sha256').update(p.root).digest('hex').slice(0, 12)}`; // this project's file (Part A left another)
+  const inoBefore = cacheName ? statSync(join(markDir, cacheName)).ino : -1;
+  put(p.root, 'lib/a2.dart', 'a3\n');
+  commitAt(p.root, '2026-12-11T10:00:00+00:00', 'feat: x2 again\n\nRefs: kg-x2');
+  const moved = await hook(p.root, 'C3', file2, { path: logPath });
+  assert(moved.text.includes('kg-x2') && walks() === afterCold + 1, 'M6: a new commit moves the ref tips and the ranking is computed again', `${walks()} walks`);
+  assert(cacheName !== '' && statSync(join(markDir, cacheName)).ino !== inoBefore && !readdirSync(markDir).some(n => n.endsWith('.tmp')), 'L2: the rank cache is replaced by a rename (new inode, no temp file left), never rewritten in place', `${cacheName} ${inoBefore}`);
+
+  // L1: a ranking made on a shallow clone is not cached (`git fetch --unshallow` moves no ref tip)
+  const shallowBin = join(TMP, 'shallowgit');
+  mkdirSync(shallowBin, { recursive: true });
+  writeFileSync(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) echo true; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
+  chmodSync(join(shallowBin, 'git'), 0o755);
+  const shallowPath = `${shallowBin}:${process.env.PATH}`;
+  put(p.root, 'lib/a3.dart', 'a3\n'); // a new file and commit: nothing of it is cached under the new ref tips
+  commitAt(p.root, '2026-12-11T11:00:00+00:00', 'feat: x2 third file\n\nRefs: kg-x2');
+  const file3 = join(p.root, 'lib', 'a3.dart');
+  const before = walks();
+  const sh1 = await hook(p.root, 'C4', file3, { path: shallowPath });
+  await hook(p.root, 'C5', file3, { path: shallowPath });
+  assert(sh1.text.includes('kg-x2') && walks() === before + 2, 'L1: on a shallow clone the second lookup walks the history again (nothing cached)', `${walks() - before} walks: ${sh1.text}`);
+
+  // L3: a budget used up before /health is "lookup timed out", not "no KG daemon running". In-process buildPush; the fake git
+  // drops a flag when `for-each-ref` ends and Date.now jumps 60 s ahead from then on, so the ranking (cached) costs nothing
+  // and the clock is past the deadline exactly when the port file is read. No timing luck involved.
+  {
+    const proj = discoverProject(p.root)!;
+    const oldTmp = process.env.TMPDIR;
+    const oldPath = process.env.PATH;
+    const realNow = Date.now;
+    const flag = join(TMP, 'tips-done');
+    const flagBin = join(TMP, 'flaggit');
+    mkdirSync(flagBin, { recursive: true });
+    writeFileSync(join(flagBin, 'git'), `#!/bin/sh\ncase "$*" in *for-each-ref*) ${realGit} "$@"; r=$?; touch "${flag}"; exit $r;; esac\nexec ${realGit} "$@"\n`);
+    chmodSync(join(flagBin, 'git'), 0o755);
+    process.env.TMPDIR = HOOK_TMP;
+    try {
+      await buildPush({ project: proj, filePath: file2, sessionId: 'L3warm', env: { ...process.env } }); // warms the ranking cache for this file and these tips
+      rmSync(flag, { force: true });
+      writeFileSync(portFile, '12345');
+      process.env.PATH = `${flagBin}:${oldPath}`;
+      Date.now = () => realNow() + (existsSync(flag) ? 60_000 : 0);
+      const r = await buildPush({ project: proj, filePath: file2, sessionId: 'L3', env: { ...process.env } });
+      assert(existsSync(flag) && r.reason === 'lookup timed out', 'L3: the budget gone before /health reports `lookup timed out`, not `no KG daemon running`', `${r.reason}`);
+    } finally {
+      Date.now = realNow;
+      process.env.PATH = oldPath;
+      if (oldTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = oldTmp;
+      rmSync(portFile, { force: true });
+    }
+  }
+
+  // fake git on PATH
+  const bin = join(TMP, 'fakegit');
+  mkdirSync(bin, { recursive: true });
+  const fake = (body: string) => { writeFileSync(join(bin, 'git'), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, 'git'), 0o755); };
+  const path = `${bin}:${process.env.PATH}`;
+  fake('exec sleep 5');
+  const slowGit = (await hook(p.root, 'G1', file, { path, realBudget: true }));
+  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'KG push: git timed out' && slowGit.ms < 2500, 'EV-4: a git that sleeps 5 s gives one line within 2500 ms', `${slowGit.ms} ms: ${slowGit.text}`);
+  assert(pushLines((await hook(p.root, 'G1', file, { path, realBudget: true })).text).length === 0, 'EV-4: a second call with the same reason adds no line');
+  fake('echo boom >&2; exit 3');
+  const badGit = (await hook(p.root, 'G2', file, { path, realBudget: true }));
+  assert(badGit.code === 0 && pushLines(badGit.text).join('|') === 'KG push: git failed', 'EV-4: a failing git gives one line', badGit.text);
+  assert((await hook(p.root, 'G2', file, { path, realBudget: true })).text === '', 'EV-4: and is not repeated');
+  p.cleanup();
+}
+
+
+// ---------------------------------------------------------------- Part D: kg init retires the consult gate (EV-5)
+function partRetire(): void {
+  console.error('\n📋 Part D: kg init retires the consult gate on a project that had it (EV-5)');
+  const proj = mkdtempSync(join(TMP, 'old-gate-'));
+  const kg = join(proj, '.knowledge-graph');
+  mkdirSync(kg, { recursive: true });
+  writeFileSync(join(kg, 'config.json'), JSON.stringify({ version: 1, project_id: 'old-gate', project_name: 'old-gate', kg_format: 5 }));
+  const hooksDir = join(proj, '.claude', 'hooks');
+  mkdirSync(hooksDir, { recursive: true });
+  const recorded: Record<string, string> = {};
+  for (const n of RETIRED_GATE_SCRIPTS) {
+    const text = `#!/bin/bash\n# old ${n}\nexit 0\n`;
+    writeFileSync(join(hooksDir, n), text);
+    recorded[`.claude/hooks/${n}`] = contentVersion(text);
+  }
+  const edited = 'kg-mark-consulted-bash.sh';
+  writeFileSync(join(hooksDir, edited), '#!/bin/bash\n# edited by a person\nexit 0\n');
+  writeFileSync(join(kg, 'installed.json'), JSON.stringify({ artifacts: recorded }));
+  const reg = (matcher: string, script: string) => ({ matcher, hooks: [{ type: 'command', command: `.claude/hooks/${script}` }] });
+  const GATE = 'kg-require-consult-before-edit.sh';
+  const old = {
+    hooks: {
+      PreToolUse: [reg('Edit', GATE), reg('Write', GATE)],
+      PostToolUse: [reg('Edit', 'kg-clear-consulted-after-edit.sh'), reg('Write', 'kg-clear-consulted-after-edit.sh'),
+        reg('mcp__knowledge-graph__knowledge_list', 'kg-mark-consulted.sh'), reg('mcp__knowledge-graph__knowledge_query', 'kg-mark-consulted.sh'), reg('Bash', edited)],
+      PostToolUseFailure: [reg('Bash', 'kg-tool-failure.sh'), reg('mcp__knowledge-graph__.*', 'kg-tool-failure.sh')],
+      Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }],
+    },
+  };
+  writeFileSync(join(proj, '.claude', 'settings.local.json'), JSON.stringify(old, null, 2));
+  writeFileSync(join(proj, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [reg('Edit', GATE)] } }, null, 2));
+
+  const bin = join(TMP, 'kgshim');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
+  chmodSync(join(bin, 'kg'), 0o755);
+  const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: proj, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, OLLAMA_URL: 'http://127.0.0.1:9', PATH: `${bin}:${process.env.PATH}` };
+  const init = spawnSync(process.execPath, [CLI, 'init'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 });
+  const initOut = `${init.stdout}${init.stderr}`;
+  assert(init.status === 0, 'kg init runs on the old-gate project', initOut.slice(-400));
+
+  for (const n of RETIRED_GATE_SCRIPTS.filter(x => x !== edited)) assert(!existsSync(join(hooksDir, n)), `EV-5: the unedited ${n} is deleted`);
+  assert(existsSync(join(hooksDir, edited)) && initOut.includes(`kept: locally modified .claude/hooks/${edited}`), 'EV-5: an edited script is kept with its line', initOut.slice(-500));
+  const installed = JSON.parse(readFileSync(join(kg, 'installed.json'), 'utf-8')).artifacts as Record<string, string>;
+  assert(!Object.keys(installed).some(k => RETIRED_GATE_SCRIPTS.some(n => k.includes(n))), 'EV-5: their installed.json entries are gone', JSON.stringify(Object.keys(installed)));
+
+  const sharedText = readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8');
+  const localText = readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8');
+  const shared = JSON.parse(sharedText);
+  assert(![...RETIRED_GATE_SCRIPTS].some(n => sharedText.includes(n) && n !== 'kg-mark-consulted-bash.sh') && !sharedText.includes('kg-mark-consulted-bash.sh'), 'EV-5: .claude/settings.json holds no registration of the four scripts (none was moved there)');
+  assert(!RETIRED_GATE_SCRIPTS.some(n => localText.includes(n)), 'EV-5: .claude/settings.local.json holds none either');
+  const failureBash = (shared.hooks?.PostToolUseFailure ?? []).filter((e: any) => e.matcher === 'Bash');
+  assert(failureBash.length === 0, 'EV-5: the Bash failure registration of kg-tool-failure.sh is gone');
+  const mcpFailure = (shared.hooks?.PostToolUseFailure ?? []).find((e: any) => e.matcher === 'mcp__knowledge-graph__.*' && (e.hooks ?? []).some((h: any) => String(h.command).includes('kg-tool-failure.sh')));
+  assert(!!mcpFailure, 'EV-5: the MCP registration of kg-tool-failure.sh is still there');
+  assert(localText.includes('echo mine'), "EV-5: a person's own hook stays");
+
+  // every PreToolUse Edit and Write hook still registered exits 0 for an Edit and a Write input
+  const cmds: string[] = [];
+  for (const e of shared.hooks?.PreToolUse ?? []) if (e.matcher === 'Edit' || e.matcher === 'Write') for (const h of e.hooks ?? []) cmds.push(h.command);
+  assert(cmds.length >= 1 && cmds.every(c => !c.includes('consult')), 'EV-5: the Edit and Write hooks left in the shared settings', cmds.join(' | '));
+  const codes = cmds.flatMap(c => ['Edit', 'Write'].map(tool => spawnSync('bash', ['-c', c], {
+    cwd: proj, env, encoding: 'utf-8', timeout: 30_000,
+    input: JSON.stringify({ session_id: 'old-gate-s', tool_name: tool, tool_input: { file_path: join(proj, 'src', 'x.ts') } }),
+  }).status));
+  assert(codes.length >= 2 && codes.every(c => c === 0), 'EV-5: an Edit and a Write input exit 0 through every PreToolUse Edit/Write hook', codes.join(','));
+
+  const fail = spawnSync('bash', [join(hooksDir, 'kg-tool-failure.sh')], {
+    cwd: proj, env, encoding: 'utf-8',
+    input: JSON.stringify({ session_id: 'old-gate-s', hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: "kg query 'x'" }, error: 'Exit code 1' }),
+  });
+  assert(fail.status === 0 && fail.stdout === '' && fail.stderr === '', 'EV-5: a failed Bash input to kg-tool-failure.sh prints nothing');
+
+  const doctor = (spawnSync(process.execPath, [CLI, 'doctor'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 }).stdout ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+  const hooks = /Hooks: (\d+)\/(\d+) scripts installed/.exec(doctor);
+  assert(!!hooks && hooks[1] === hooks[2] && Number(hooks[2]) > 0, 'EV-5: kg doctor reports every hook installed', doctor.split('\n').filter(l => l.includes('Hooks')).join(' | '));
+  assert(!/Hooks:.*missing/.test(doctor) && !/Gate hooks:.*missing/.test(doctor), 'EV-5: and none missing');
+
+  assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === 7 && KG_FORMAT === 7, 'EV-5: config.json says kg_format 7');
+  assert(formatRefusal(7, 6)?.includes('needs kg format 7') === true && initFormatRefusal(proj, 6)?.includes('needs kg format 7') === true, 'EV-5: an older kg (format 6) is refused by the format guard');
+  assert(artifactsHash(artifactsDir()) === ARTIFACTS_HASH, 'EV-5: the ARTIFACTS_HASH check passes');
+}
+
+// ---------------------------------------------------------------- Part E: any matcher, any command form, --local, hand-run script (H1, L3, L1)
+function partRetireForms(): void {
+  console.error('\n📋 Part E: the gate goes under any matcher and command form, also by --local and a hand-run setup-hooks.sh (H1, L3, L1)');
+  const bin = join(TMP, 'kgshim');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
+  chmodSync(join(bin, 'kg'), 0o755);
+  const mkOld = (label: string): { proj: string; kg: string; hooksDir: string; env: NodeJS.ProcessEnv } => {
+    const proj = mkdtempSync(join(TMP, `forms-${label}-`));
+    const kg = join(proj, '.knowledge-graph');
+    mkdirSync(kg, { recursive: true });
+    writeFileSync(join(kg, 'config.json'), JSON.stringify({ version: 1, project_id: `forms-${label}`, project_name: `forms-${label}`, kg_format: 5 }));
+    const hooksDir = join(proj, '.claude', 'hooks');
+    mkdirSync(hooksDir, { recursive: true });
+    const recorded: Record<string, string> = {};
+    for (const n of RETIRED_GATE_SCRIPTS) {
+      const text = `#!/bin/bash\n# old ${n}\nexit 0\n`;
+      writeFileSync(join(hooksDir, n), text);
+      recorded[`.claude/hooks/${n}`] = contentVersion(text);
+    }
+    writeFileSync(join(kg, 'installed.json'), JSON.stringify({ artifacts: recorded }));
+    const cmd = (c: string) => [{ type: 'command', command: c }];
+    const W = '"$CLAUDE_PROJECT_DIR"/.claude/hooks';
+    const old = {
+      hooks: {
+        PreToolUse: [
+          { matcher: 'Edit|Write', hooks: cmd(`${W}/kg-run.sh .claude/hooks/kg-require-consult-before-edit.sh`) },
+          { matcher: 'MultiEdit', hooks: cmd(`${W}/kg-require-consult-before-edit.sh`) },
+        ],
+        PostToolUse: [
+          { matcher: '', hooks: cmd(`${join(proj, '.claude', 'hooks')}/kg-clear-consulted-after-edit.sh`) },
+          { matcher: 'mcp__knowledge-graph__.*', hooks: cmd(`${W}/kg-mark-consulted.sh`) },
+          { matcher: 'Bash|Edit', hooks: cmd('.claude/hooks/kg-mark-consulted-bash.sh') },
+        ],
+        PostToolUseFailure: [
+          { matcher: 'Bash', hooks: cmd('.claude/hooks/kg-tool-failure.sh') },
+          { matcher: 'mcp__knowledge-graph__.*', hooks: cmd('.claude/hooks/kg-tool-failure.sh') },
+        ],
+        Stop: [{ hooks: cmd('echo mine') }],
+      },
+    };
+    mkdirSync(join(proj, '.claude'), { recursive: true });
+    writeFileSync(join(proj, '.claude', 'settings.local.json'), JSON.stringify(old, null, 2));
+    const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: proj, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, OLLAMA_URL: 'http://127.0.0.1:9', PATH: `${bin}:${process.env.PATH}` };
+    return { proj, kg, hooksDir, env };
+  };
+  const gateLeft = (text: string): string[] => RETIRED_GATE_SCRIPTS.filter(n => text.includes(n));
+  const failureEntries = (text: string): Array<{ matcher: string }> => (JSON.parse(text).hooks?.PostToolUseFailure ?? []).filter((e: any) => (e.hooks ?? []).some((h: any) => String(h.command).includes('kg-tool-failure.sh')));
+  const settingsOf = (proj: string) => ({
+    shared: existsSync(join(proj, '.claude', 'settings.json')) ? readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8') : '{}',
+    local: readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8'),
+  });
+
+  // 1: kg init, every matcher and command form (L3), and the --overwrite wording (L1)
+  const a = mkOld('init');
+  const edited = 'kg-require-consult-before-edit.sh';
+  writeFileSync(join(a.hooksDir, edited), '#!/bin/bash\n# edited by a person\nexit 0\n');
+  const init = spawnSync(process.execPath, [CLI, 'init'], { cwd: a.proj, env: a.env, encoding: 'utf-8', timeout: 60_000 });
+  const initOut = `${init.stdout}${init.stderr}`;
+  assert(init.status === 0, 'kg init runs on the project with every form', initOut.slice(-300));
+  let s = settingsOf(a.proj);
+  assert(gateLeft(s.shared).length === 0 && gateLeft(s.local).length === 0, 'L3: no registration of the four scripts is left, under any matcher or command form (none moved to the shared file)', `${gateLeft(s.shared)} | ${gateLeft(s.local)}`);
+  assert(failureEntries(s.shared).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*' && failureEntries(s.local).length === 0, 'L3: only the Bash failure registration of kg-tool-failure.sh goes, the MCP one stays');
+  assert(initOut.includes(`kept: locally modified .claude/hooks/${edited} (kg init --overwrite deletes it)`), 'L1: the kept line says --overwrite deletes an edited gate script', initOut.slice(-500));
+  const again = spawnSync(process.execPath, [CLI, 'init', '--overwrite'], { cwd: a.proj, env: a.env, encoding: 'utf-8', timeout: 60_000 });
+  assert(again.status === 0 && !existsSync(join(a.hooksDir, edited)), 'L1: kg init --overwrite deletes it', `${again.stdout}${again.stderr}`.slice(-300));
+
+  // 2: kg setup-hooks --local (H1)
+  const b = mkOld('local');
+  const loc = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: b.proj, env: b.env, encoding: 'utf-8', timeout: 60_000 });
+  assert(loc.status === 0, 'kg setup-hooks --local runs', `${loc.stdout}${loc.stderr}`.slice(-300));
+  s = settingsOf(b.proj);
+  assert(gateLeft(s.local).length === 0 && failureEntries(s.local).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*', 'H1: --local leaves no gate registration and keeps the MCP failure one', gateLeft(s.local).join());
+  assert(RETIRED_GATE_SCRIPTS.every(n => !existsSync(join(b.hooksDir, n))), 'H1: --local deletes the unedited gate scripts');
+  assert(JSON.parse(readFileSync(join(b.kg, 'config.json'), 'utf-8')).kg_format === KG_FORMAT, 'L6: --local raises kg_format like kg init', readFileSync(join(b.kg, 'config.json'), 'utf-8'));
+  assert(!Object.keys(JSON.parse(readFileSync(join(b.kg, 'installed.json'), 'utf-8')).artifacts).some(k => RETIRED_GATE_SCRIPTS.some(n => k.includes(n))), 'H1: and drops their installed.json entries');
+  assert(s.local.includes('echo mine'), "H1: a person's own hook stays");
+
+  // 3: the generator run by hand
+  const c = mkOld('hand');
+  // L7: an event left with no entry is deleted, and the Bash failure match needs a word boundary (my-kg-tool-failure.sh stays)
+  const cSettings = JSON.parse(readFileSync(join(c.proj, '.claude', 'settings.local.json'), 'utf-8'));
+  cSettings.hooks.OnlyGate = [{ matcher: 'x', hooks: [{ type: 'command', command: '.claude/hooks/kg-mark-consulted.sh' }] }];
+  cSettings.hooks.PostToolUseFailure.push({ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo my-kg-tool-failure.sh' }] });
+  writeFileSync(join(c.proj, '.claude', 'settings.local.json'), JSON.stringify(cSettings, null, 2));
+  const hand = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: c.proj, env: c.env, encoding: 'utf-8', timeout: 60_000 });
+  assert(hand.status === 0, 'a hand-run setup-hooks.sh runs', `${hand.stdout}${hand.stderr}`.slice(-300));
+  s = settingsOf(c.proj);
+  assert(gateLeft(s.local).length === 0 && failureEntries(s.local).map(e => e.matcher).sort().join() === 'Bash,mcp__knowledge-graph__.*', 'H1: the generator removes the gate registrations itself (any matcher, any form), keeps the MCP failure one', gateLeft(s.local).join());
+  assert(!('OnlyGate' in (JSON.parse(s.local).hooks ?? {})), 'L7: an event whose only entries were gate ones is deleted, not left as an empty array', JSON.stringify(JSON.parse(s.local).hooks?.OnlyGate));
+  assert(s.local.includes('echo my-kg-tool-failure.sh'), 'L7: kg-tool-failure.sh is matched on a word boundary (a person\'s my-kg-tool-failure.sh stays)');
+
+  // 4: MED-1: a --local project has no installed.json: unedited gate scripts (any shipped version) go, an edited one stays, no installed.json appears
+  const d = mkOld('nofile');
+  rmSync(join(d.kg, 'installed.json'));
+  const fx = join(ROOT, 'scripts', 'fixtures', 'consult-gate');
+  for (const n of RETIRED_GATE_SCRIPTS) writeFileSync(join(d.hooksDir, n), readFileSync(join(fx, n)));
+  const editedD = 'kg-mark-consulted.sh';
+  writeFileSync(join(d.hooksDir, editedD), '#!/bin/bash\n# edited by a person\nexit 0\n');
+  const noFile = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: d.proj, env: d.env, encoding: 'utf-8', timeout: 60_000 });
+  const noFileOut = `${noFile.stdout}${noFile.stderr}`;
+  assert(noFile.status === 0, 'kg setup-hooks --local runs on a project with no installed.json', noFileOut.slice(-300));
+  assert(RETIRED_GATE_SCRIPTS.filter(n => n !== editedD).every(n => !existsSync(join(d.hooksDir, n))), 'MED-1: unedited gate scripts are deleted by their shipped content version, with no installed.json', noFileOut.slice(-400));
+  assert(existsSync(join(d.hooksDir, editedD)) && noFileOut.includes(`kept: locally modified .claude/hooks/${editedD}`), 'MED-1: an edited gate script is kept, with the kept line', noFileOut.slice(-400));
+  assert(!existsSync(join(d.kg, 'installed.json')), 'MED-1: --local does not create installed.json', '');
+
+  // 5: L6: a project with a newer kg_format is refused BEFORE anything is written
+  const e = mkOld('newer');
+  writeFileSync(join(e.kg, 'config.json'), JSON.stringify({ version: 1, project_id: 'forms-newer', project_name: 'forms-newer', kg_format: KG_FORMAT + 1 }));
+  const settingsBefore = readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8');
+  const newer = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: e.proj, env: e.env, encoding: 'utf-8', timeout: 60_000 });
+  assert(newer.status === 1 && readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8') === settingsBefore && !existsSync(join(e.hooksDir, 'kg-prime.sh')) && readdirSync(e.hooksDir).sort().join() === [...RETIRED_GATE_SCRIPTS].sort().join(),
+    'L6: --local on a newer kg_format exits 1 and writes nothing (no hook scripts, settings untouched)', `${newer.status} ${readdirSync(e.hooksDir)}`);
+}
+
+if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build'); process.exit(1); }
+try {
+  await partDaemon();
+  await partFailures();
+  partRetire();
+  partRetireForms();
+} finally {
+  rmSync(TMP, { recursive: true, force: true });
+}
+console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
+process.exit(failed > 0 ? 1 : 0);
