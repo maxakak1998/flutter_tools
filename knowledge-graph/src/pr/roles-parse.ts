@@ -29,7 +29,7 @@ const AFTER_AT_END = /\s*\(after\s+([A-Z]+-\d+(?:\.\d+)?(?:\s*,\s*[A-Z]+-\d+(?:\
 const ROW_ID =/^\[([A-Z]+-\d+(?:\.\d+)?)\]/;
 const FENCE = /^\s*```/;
 const TEST_CITE = /\btest:([^\s`|,)]+?)::([^`|,)\n]+)/g;
-const FILE_CITE = /\bfile:([^\s`|,):]+)(?::(\d+))?/g;
+const FILE_CITE = /\bfile:(?!\/\/)([^\s`|,):]+)(?::(\d+))?/g; // `file://` is a URL, not a citation
 
 export function sectionName(decl: RoleSection): string {
   return decl.role === 'section' ? (decl.key ?? '') : decl.role;
