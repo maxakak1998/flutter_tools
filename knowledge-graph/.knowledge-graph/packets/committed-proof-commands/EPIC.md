@@ -11,7 +11,7 @@ Every run recorded as proof can be read by a reviewer and re-run by a teammate o
 - Shell code: a word holding `$`, a backquote, `;`, `|`, `&`, `<`, `>` or a newline. No shell runs a proof's command, so such a word is code meant for a shell (as in `sh -c '...'`): an uncommitted script.
 - Path word: a word holding `/` or starting with `~`, `..` alone, each piece of a word holding spaces (split on spaces and quotes), and each piece of the value of an option or assignment (`--opt=v`, `-Cv`, `NAME=v`; the value split on `=`, `:` and `,`, so `NODE_OPTIONS=--import=/tmp/h.mjs` and `PYTHONPATH=src:/tmp/x` are judged piece by piece). A URL (holding `://`) is not a path word unless it is a `file:` URL, whose path is judged.
 - Machine path: a path word that is absolute, starts with `~`, or leads outside the repository's top-level folder from the project folder, or that leads there through a symbolic link committed at the head.
-- File reference: at record time, any word or piece (with or without `/`, so `bash ev3.sh` counts) that names a file or folder in the working tree or at HEAD; a git-ignored name that is the value of an option or assignment stays an argument, because it is an output path the run itself writes (`--coverage-path=coverage/lcov.info`). Any other word (a git ref such as origin/main, a pattern such as ./..., a test id such as tests/a.py::name) is an argument.
+- File reference: at record time, a word or piece holding `/` that names a file or folder in the working tree or at HEAD, or a word or piece without `/` that names a file there (so `bash ev3.sh` counts, while `make build` with an ignored build folder does not); a git-ignored name that is the value of an option or assignment stays an argument, because it is an output path the run itself writes (`--coverage-path=coverage/lcov.info`). Any other word (a git ref such as origin/main, a pattern such as ./..., a test id such as tests/a.py::name) is an argument.
 - Committed: present in the head commit of the change, not merely on disk.
 - Project command: a Makefile target (`make <target>`) or a package script (`npm run <name>`, `npm test`, and the same for pnpm and yarn), which X4 already checks.
 - Hand-over check: `kg pr lint --packet-dir` and `kg pr gate --packet-dir`, which a project's CI runs on a hand-over folder.
@@ -49,4 +49,4 @@ Constraints:
 ---
 Bead: knowle-j6eo0y7
 Source: prompt
-Version: 2
+Version: 3
