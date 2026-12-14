@@ -42,11 +42,11 @@ try {
   assert(packet().origin_diff_hashes.includes(rTrue?.diff_hash), 'on the origin branch the diff hash joins origin_diff_hashes');
 
   // tail and log
-  fx.kg(['pr', 'evidence', 'run', '--', 'sh', '-c', 'echo one; echo two; echo three']);
-  const rEcho = loadLedger(dir).records.find(r => r.command.startsWith('sh'));
+  fx.kg(['pr', 'evidence', 'run', '--', 'printf', 'one\\ntwo\\nthree\\n']); // no shell code: a word with `;` is refused
+  const rEcho = loadLedger(dir).records.find(r => r.command.startsWith('printf'));
   assert(rEcho?.tail === 'two\nthree' && rEcho.rows.length === 0, 'tail keeps evidence.tail_lines lines; no --row proves nothing', JSON.stringify(rEcho));
   assert(readFileSync(join(dir, 'runs', `${rEcho?.id}.log`), 'utf-8') === 'one\ntwo\nthree\n', 'the .log file holds the whole output');
-  assert(rEcho?.command === 'sh -c "echo one; echo two; echo three"', 'command quoting', rEcho?.command);
+  assert(rEcho?.command === 'printf "one\\\\ntwo\\\\nthree\\\\n"', 'command quoting', rEcho?.command);
 
   // dirty tree
   writeFileSync(join(fx.root, 'scratch.txt'), 'x\n');
@@ -96,7 +96,7 @@ try {
     gitc(pc.root, 'checkout', '-q', '-b', 'feat/pc');
     mkdirSync(join(pc.root, 'scripts'), { recursive: true });
     writeFileSync(join(pc.root, 'scripts', 'ok.sh'), 'echo ok\n');
-    writeFileSync(join(pc.root, '.gitignore'), 'dist/\ncoverage/\n');
+    writeFileSync(join(pc.root, '.gitignore'), 'dist/\ncoverage/\ntmp/\n');
     symlinkSync('/tmp', join(pc.root, 'link-out'));
     commitAll(pc.root, 'scripts');
     mkdirSync(join(pc.root, 'dist'), { recursive: true }); writeFileSync(join(pc.root, 'dist', 'cli.js'), '1\n');
@@ -105,18 +105,25 @@ try {
     const pdir = join(packetsDir(pc.kgDir), 'pc');
     const nRuns = () => (existsSync(join(pdir, 'runs')) ? readdirSync(join(pdir, 'runs')).length : 0);
     writeFileSync(join(pc.root, 'scripts', 'new.sh'), 'echo new\n'); // on disk, not committed
+    writeFileSync(join(pc.root, 'ev3.sh'), 'echo ev3\n'); writeFileSync(join(pc.root, 'check.mjs'), '1\n');
+    mkdirSync(join(pc.root, 'tmp'), { recursive: true }); writeFileSync(join(pc.root, 'tmp', 'x.ts'), '1\n'); // ignored input
     const refused: Array<[string[], string]> = [
       [['/tmp/x.sh'], 'machine path'], [['bash', '/abs/path/x.sh'], 'machine path'], [['bash', '../outside/x.sh'], 'machine path'],
       [['make', 'gate', 'SCRIPT=/tmp/x.sh'], 'machine path'], [['node', '--import=/tmp/h.mjs', 'x'], 'machine path'],
-      [['sh', '-c', 'bash /tmp/x.sh'], 'machine path'], [['sh', '-c', 'bash $HOME/x.sh'], 'machine path'], [['sh', '-c', 'cd ..; bash x.sh'], 'machine path'],
+      [['sh', '-c', 'bash /tmp/x.sh'], 'machine path'], [['sh', '-c', 'bash $HOME/x.sh'], 'shell code'], [['sh', '-c', 'cd ..; bash x.sh'], 'shell code'],
       [['node', 'dist/cli.js'], 'not committed'], [['bash', 'scripts/new.sh'], 'not committed'], [['bash', 'link-out/x.sh'], 'symbolic link'],
+      // code review findings (EV-6)
+      [['bash', 'ev3.sh'], 'not committed'], [['node', 'check.mjs'], 'not committed'], [['npx', 'tsx', 'tmp/x.ts'], 'not committed'],
+      [['sh', '-c', '$HOME/x.sh'], 'shell code'], [['sh', '-c', 'x;/tmp/y.sh'], 'shell code'],
+      [['env', 'NODE_OPTIONS=--import=/tmp/h.mjs', 'npm', 'test'], 'machine path'], [['env', 'PYTHONPATH=src:/tmp/x', 'make', 'gate'], 'machine path'],
+      [['node', '--import=file:///tmp/h.mjs', 'x'], 'machine path'],
     ];
     for (const [argv, why] of refused) {
       const before = nRuns();
       const r = pc.kg(['pr', 'evidence', 'run', '--row', 'EV-1', '--', ...argv]);
       assert(r.status === 2 && r.errOut.includes(why) && r.errOut.includes('fix:') && nRuns() === before, `refused (exit 2, ${why}, nothing recorded): ${argv.join(' ')}`, `${r.status} ${r.errOut}`);
     }
-    unlinkSync(join(pc.root, 'scripts', 'new.sh'));
+    for (const f of ['scripts/new.sh', 'ev3.sh', 'check.mjs']) unlinkSync(join(pc.root, f));
     const accepted: string[][] = [
       ['bash', 'scripts/ok.sh'], ['make', 'gate', 'TEST=test/export_test.dart'], ['sh', '-c', 'echo a'], ['git', 'diff', 'origin/main'],
       ['bash', 'scripts/ok.sh', '--coverage-path=coverage/lcov.info'], ['echo', './...'], ['echo', 'tests/a.py::name'],

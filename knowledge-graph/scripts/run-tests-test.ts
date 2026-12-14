@@ -29,5 +29,9 @@ assert(both.status === 1, 'exit 1 when one file failed', String(both.status));
 const one = run([PASS]);
 assert(one.status === 0 && one.lines.length === 1 && one.lines[0].startsWith('PASS '), 'the passing file alone: PASS and exit 0', one.all);
 
+// a file argument is relative to the folder the runner is started from, not to the repository
+const other = spawnSync('bash', ['../run-tests.sh', 'runner-pass.ts'], { cwd: `${REPO}scripts/fixtures`, encoding: 'utf-8' });
+assert(other.status === 0 && /^PASS runner-pass\.ts \d+s$/m.test(other.stdout ?? ''), 'a relative file argument from another folder runs', `${other.status} ${other.stdout}${other.stderr}`);
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

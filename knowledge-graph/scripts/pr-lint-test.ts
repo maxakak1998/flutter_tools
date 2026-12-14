@@ -345,6 +345,56 @@ for (const c of CASES) {
   }
 }
 
+// Proof commands, code review findings (EV-6)
+{
+  const x4 = (r: LintRun) => r.violations.filter(v => v.rule === 'X4');
+  const pcMod = await import('../src/pr/proof-command.js').catch(() => null);
+  {
+    const g = await makeGoodPacket();
+    try {
+      await injectRun(g, 'sh -c "unterminated');
+      const r: LintRun | null = await lint(g).catch(() => null);
+      assert(!!r && x4(r).length === 1 && x4(r)[0].reason.includes('cannot be split'), 'X4: a command splitCommand cannot split is one X4 line, never a crash', r ? r.lines.join('; ') : 'lint threw');
+    } finally { g.cleanup(); }
+  }
+  {
+    const repo = makeRepo('kg-pr-head-');
+    try {
+      const res = pcMod?.checkProofCommand({ mode: 'lint', root: repo.root, head: '0'.repeat(40), words: ['bash', 'x.sh'] }) ?? null;
+      assert(res?.length === 1 && `${res[0].piece} ${res[0].reason}`.includes('is not available') && `${res[0].piece} ${res[0].reason}`.includes('0000000'), 'a head that is not available is one problem, not a pass', JSON.stringify(res));
+    } finally { repo.cleanup(); }
+  }
+  {
+    // an ignored, uncommitted symbolic link on disk changes nothing: lint reads the head tree only
+    const g = await makeGoodPacket();
+    try {
+      writeFileSync(join(g.root, '.gitignore'), 'link-out\n'); commitAll(g.root, withRefs('ignore', g.beadRef)); await reprove(g);
+      await injectRun(g, 'bash link-out/x.sh');
+      const without = x4(await lint(g)).map(v => v.reason);
+      symlinkSync('/tmp', join(g.root, 'link-out'));
+      const withLink = x4(await lint(g)).map(v => v.reason);
+      assert(without.length === 0 && JSON.stringify(without) === JSON.stringify(withLink), 'X4: an ignored uncommitted symbolic link on disk adds no X4 line', `${without} / ${withLink}`);
+    } finally { g.cleanup(); }
+  }
+  {
+    // one head-tree read per lint: a command of 60 path words costs a fixed number of git processes for X4
+    const g = await makeGoodPacket();
+    const wrap = join(g.repo.tmp, 'gitwrap'); const log = join(g.repo.tmp, 'git.log');
+    const realGit = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+    const oldPath = process.env.PATH;
+    try {
+      mkdirSync(wrap, { recursive: true });
+      writeFileSync(join(wrap, 'git'), `#!/bin/sh\necho "$@" >> "${log}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+      const words = Array.from({ length: 60 }, (_, i) => `d${i}/e${i}/f${i}.txt`).join(' ');
+      await injectRun(g, `bash scripts/x.sh ${words}`);
+      process.env.PATH = `${wrap}:${oldPath}`;
+      await lint(g);
+      const n = readFileSync(log, 'utf-8').split('\n').filter(l => /\b(ls-tree|cat-file)\b/.test(l) || /\bshow\b.*(Makefile|package\.json)$/.test(l)).length;
+      assert(n <= 6, `X4: a command of 60 path words reads the head with at most 6 git processes (got ${n})`, String(n));
+    } finally { process.env.PATH = oldPath; g.cleanup(); }
+  }
+}
+
 // U4b: a short packet. Placeholders fail P3 (the short text is a P3 source, in the packet files and in the bead);
 // once every placeholder is filled, the failing-test proof is captured and the tasks are ticked, `lint --complete` is clean.
 {
