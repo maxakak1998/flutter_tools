@@ -145,8 +145,11 @@ export function parseFile(name: string, text: string, roles: RolesFile): ParsedF
 
   const itemAtLine = new Map(items.map(i => [i.line, i.id]));
   const citations: Citation[] = [];
+  // the test-result section holds run output copied by `kg pr evidence sync`: written by programs, not cited by a person
+  const computed = new Set<number>();
+  for (const sec of sections) if (sec.decl.role === 'test_result') for (const b of sec.body) computed.add(b.line);
   lines.forEach((l, i) => {
-    if (fenced[i]) return;
+    if (fenced[i] || computed.has(i + 1)) return;
     for (const m of l.matchAll(TEST_CITE)) citations.push({ kind: 'test', path: m[1], name: m[2].trim(), at: i + 1, item: itemAtLine.get(i + 1) ?? null });
     for (const m of l.matchAll(FILE_CITE)) citations.push({ kind: 'file', path: m[1], ...(m[2] ? { line: Number(m[2]) } : {}), at: i + 1, item: itemAtLine.get(i + 1) ?? null });
   });

@@ -210,10 +210,10 @@ import { loadLedger, recordId } from '../../src/pr/evidence.js';
  * machine paths, then sync so EVIDENCE.md cites it for every EV row. The record copies the fixture's `make gate`
  * run (same diff hash and head), with `command` and a later start time.
  */
-export async function injectRun(g: GoodPacket, command: string): Promise<string> {
+export async function injectRun(g: GoodPacket, command: string, extra: Record<string, unknown> = {}): Promise<string> {
   const base = loadLedger(g.dir).records.filter(r => r.command === 'make gate').pop(); // the latest: it carries the current diff after a reprove
   if (!base) throw new Error('injectRun: no make gate record in the ledger');
-  const rec: Record<string, unknown> = { ...base, rows: ['EV-1', 'EV-2', 'EV-3', 'EV-4', 'EV-5'], command, started_at: new Date(Date.now() + 5000).toISOString() };
+  const rec: Record<string, unknown> = { ...base, rows: ['EV-1', 'EV-2', 'EV-3', 'EV-4', 'EV-5'], command, started_at: new Date(Date.now() + 5000).toISOString(), ...extra };
   rec.id = recordId(rec);
   writeFileSync(join(g.dir, 'runs', `${rec.id}.json`), `${JSON.stringify(rec, null, 2)}\n`);
   await g.resync();

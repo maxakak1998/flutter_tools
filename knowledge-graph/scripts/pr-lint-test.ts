@@ -283,6 +283,20 @@ for (const c of CASES) {
   await check('a missing plain target is still X4', null, 'gates:\n\t@echo\n', true, false);
 }
 
+// EV-6 (R-5): a `file:` citation printed by a run is copied into the test-result section and is not judged; the same one in the notes is
+{
+  const g = await makeGoodPacket();
+  try {
+    await injectRun(g, 'make gate', { tail: 'see file:lib/nothere.dart' });
+    assert(readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8').includes('file:lib/nothere.dart'), 'EV-6: the run output tail is copied into EVIDENCE.md');
+    let r = await lint(g);
+    assert(!r.violations.some(v => v.rule === 'X1'), 'EV-6: a file: citation of a missing path inside the copied run output gives no X1 line', r.lines.join('; '));
+    edit(g, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n/, '## 5. Notes\nSee `file:lib/nothere.dart`.\n')); await g.resync();
+    r = await lint(g);
+    assert(r.violations.filter(v => v.rule === 'X1').length === 1, 'EV-6: the same citation in the notes is still X1', r.lines.join('; '));
+  } finally { g.cleanup(); }
+}
+
 // Proof commands (EV-2): X4 judges every cited run's command at the head, from its text and the head tree only
 {
   const x4 = (r: LintRun) => r.violations.filter(v => v.rule === 'X4');
