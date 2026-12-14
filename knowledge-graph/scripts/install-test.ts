@@ -5,14 +5,16 @@
  * installs jq, claude registers the MCP server at user scope, the run ends with kg doctor); D2 the local form
  * (`bash <source>/install.sh`) outside a project with the server already registered; D3 the remote form again: the
  * existing clone is pulled, and without claude the registration command is printed; D4 the review hardening (rsync, KG_HOME with a
- * trailing slash and a space, a foreign kg kept, a failed upgrade build, a changed KG_REPO_URL).
+ * trailing slash and a space, a foreign kg kept, a failed upgrade build, a changed KG_REPO_URL); D5 the release channel
+ * (KG_REF: a branch, a tag, a commit id, a missing ref, an old clone on main) and .install-source.json (also in D1-D4).
+ * The fixture remote has an env/live branch, the default KG_REF.
  * Never touches ~/.knowledge-graph, ~/.claude.json, /usr/local/bin or the network: HOME, KG_HOME and KG_BIN_DIR are
  * temp folders; PATH is hermetic (fake claude, brew, npm; node alone; an allow-list of /usr/bin tools; /bin), so the
  * real kg, ccs and claude are never found; Ollama is skipped (KG_INSTALL_SKIP_OLLAMA=1); npm runs offline and the fake
  * `npm install` links this checkout's node_modules. The remote is a temp bare repository laid out like flutter_tools
  * (no package.json at its root, the package in knowledge-graph/), made from THIS working tree, so the uncommitted
- * install.sh and source are what gets installed. Three real builds: a few minutes.
- * Run: npx tsx scripts/install-test.ts [D0|D1|D2|D3|D4]   (no argument = all; D2 and D3 run D1 first)
+ * install.sh and source are what gets installed. Six real builds: several minutes.
+ * Run: npx tsx scripts/install-test.ts [D0|D1|D2|D3|D4|D5]   (no argument = all; D2 and D3 run D1 first)
  */
 import { spawnSync } from 'child_process';
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
@@ -115,7 +117,12 @@ function makeFixture(): void {
   git(FIX, 'add', '-A');
   git(FIX, 'commit', '-qm', 'fixture');
   git(BASE, 'clone', '-q', '--bare', FIX, REMOTE);
+  git(FIX, 'push', '-q', REMOTE, 'HEAD:refs/heads/env/live');   // the default KG_REF
 }
+function rev(dir: string, ref: string): string { return spawnSync('git', ['-C', dir, 'rev-parse', ref], { encoding: 'utf-8' }).stdout.trim(); }
+function record(home: string): Record<string, unknown> { try { return JSON.parse(read(join(home, 'src', '.install-source.json'))); } catch { return {}; } }
+/** The last non-empty output line of an install. */
+function lastLine(out: string): string { return out.split('\n').map((l) => l.trim()).filter(Boolean).pop()?.replace(/^==> /, '') ?? ''; }
 
 function preflight(path: string, label: string): void {
   for (const c of ['kg', 'knowledge-graph', 'ccs']) assert(onPath(c, path) === '', `${label}: ${c} is not on the test PATH`, onPath(c, path));
@@ -156,6 +163,9 @@ function d1(): void {
   const calls = read(log);
   assert(/^brew install jq$/m.test(calls), 'D1: jq missing on macOS with Homebrew: brew install jq ran', calls);
   assert(existsSync(join(K1, 'repo', '.git')) && existsSync(join(K1, 'repo', 'knowledge-graph', 'package.json')), 'D1: the remote form cloned KG_REPO_URL into KG_HOME/repo');
+  const r1 = record(K1);
+  assert(r1.form === 'remote' && r1.ref === 'env/live' && r1.kind === 'branch' && r1.commit === rev(REMOTE, 'refs/heads/env/live') && r1.repo === `file://${REMOTE}` && typeof r1.installed_at === 'string', 'D1: no KG_REF installs env/live; .install-source.json names the remote, ref, kind, commit and time', JSON.stringify(r1));
+  assert(lastLine(r.out).startsWith('Installed from: env/live (branch) @ '), 'D1: the installer\'s last line names the source', lastLine(r.out));
   assert(existsSync(join(K1, 'src', 'dist', 'cli.js')) && existsSync(join(K1, 'src', 'package.json')) && !existsSync(join(K1, 'src', '.git')), 'D1: the clone\'s knowledge-graph/ was copied to KG_HOME/src and built there');
   const bin = `${K1}-bin`;
   assert(existsSync(join(bin, 'kg')) && realpathSync(join(bin, 'kg')) === realpathSync(join(K1, 'src', 'dist', 'cli.js')), 'D1: KG_BIN_DIR/kg links to KG_HOME/src/dist/cli.js');
@@ -188,6 +198,9 @@ function d2(): void {
   const r = install('local', out, installEnv(k2, path), join(FIX, 'knowledge-graph', 'install.sh'));
   assert(r.code === 0, 'D2: the install exits 0', tail(r.all));
   const calls = read(log);
+  const r2r = record(k2);
+  assert(r2r.form === 'local' && r2r.folder === join(FIX, 'knowledge-graph') && r2r.commit === rev(FIX, 'HEAD') && r2r.dirty === false && typeof r2r.installed_at === 'string', 'D2: the local form records the folder, its HEAD and dirty=false', JSON.stringify(r2r));
+  assert(lastLine(r.out).includes('local folder') && lastLine(r.out).includes('(not a release)'), 'D2: the last line says the install is not a release', lastLine(r.out));
   assert(!existsSync(join(k2, 'src', '.mcp.json')), 'D2: the local copy leaves the package .mcp.json out too');
   assert(existsSync(join(k2, 'src', 'dist', 'cli.js')) && !existsSync(join(k2, 'repo')), 'D2: the local form copies the source folder (no clone) and builds it');
   assert(/^claude mcp get knowledge-graph$/m.test(calls) && !calls.includes('mcp add'), 'D2: already registered: nothing added', calls);
@@ -198,11 +211,13 @@ function d2(): void {
 
 // ---------------------------------------------------------------- D3: remote form again, update, no claude
 function d3(): void {
+  const r1Commit = record(K1).commit;
   console.error('\n[Part D3] the remote form again: the existing clone is pulled; without claude the registration command is printed');
   write(join(FIX, 'knowledge-graph', 'PULLED.txt'), 'pulled\n');
   git(FIX, 'add', '-A');
   git(FIX, 'commit', '-qm', 'second commit');
   git(FIX, 'push', '-q', REMOTE, 'HEAD:main');
+  git(FIX, 'push', '-q', REMOTE, 'HEAD:refs/heads/env/live');   // env/live moves: the re-run installs the new commit
   const log = join(BASE, 'd3.log');
   const f = fakeBin({ log });
   const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
@@ -211,7 +226,8 @@ function d3(): void {
   const out = tmp('outside-'); git(out, 'init', '-q');
   const r = install('curl', out, installEnv(K1, path));
   assert(r.code === 0, 'D3: the install exits 0', tail(r.all));
-  assert(existsSync(join(K1, 'src', 'PULLED.txt')), 'D3: the existing clone was pulled and copied again');
+  assert(existsSync(join(K1, 'src', 'PULLED.txt')), 'D3: env/live moved, the re-run installed the new commit');
+  assert(record(K1).commit === rev(REMOTE, 'refs/heads/env/live') && record(K1).commit !== r1Commit, 'D3: the record names the new commit', JSON.stringify(record(K1)));
   assert(r.all.includes(`claude mcp add --scope user knowledge-graph -- node ${K1}/src/dist/cli.js serve`), 'D3: claude not on PATH: the registration command is printed', tail(r.all));
   assert(!read(log).includes('claude '), 'D3: no claude was run', read(log));
 }
@@ -264,16 +280,66 @@ function d4(): void {
     git(BASE, 'clone', '-q', '--bare', REMOTE, REMOTE2);
     git(BASE, 'clone', '-q', REMOTE2, W2);
     write(join(W2, 'knowledge-graph', 'NEW.txt'), 'new\n');
-    git(W2, 'add', '-A'); git(W2, 'commit', '-qm', 'new remote'); git(W2, 'push', '-q', 'origin', 'HEAD:main');
+    git(W2, 'add', '-A'); git(W2, 'commit', '-qm', 'new remote'); git(W2, 'push', '-q', 'origin', 'HEAD:main'); git(W2, 'push', '-q', 'origin', 'HEAD:refs/heads/env/live');
+    const recBefore = read(join(K4R, 'src', '.install-source.json'));
     const f2 = fakeBin({ log });
     const path2 = `${f2.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
     const r2 = install('curl', tmp('outside-'), { ...installEnv(`${K4R}/`, path2), KG_BIN_DIR: bin4, KG_REPO_URL: `file://${REMOTE2}`, FAKE_NPM_FAIL: '1' });
     assert(r2.code !== 0, 'D4: a build that fails on upgrade fails the install', tail(r2.all));
     assert(existsSync(join(K4R, 'src', 'dist', 'cli.js')), 'D4: the old KG_HOME/src/dist/cli.js is still there after the failed upgrade', tail(r2.all));
     assert(!existsSync(join(K4R, 'src', 'NEW.txt')), 'D4: the failed upgrade did not replace the old source');
+    assert(recBefore.includes('"form"') && read(join(K4R, 'src', '.install-source.json')) === recBefore, 'D4: the failed build kept the old .install-source.json', read(join(K4R, 'src', '.install-source.json')));
     const origin = spawnSync('git', ['-C', join(K4R, 'repo'), 'remote', 'get-url', 'origin'], { encoding: 'utf-8' }).stdout.trim();
     assert(origin === `file://${REMOTE2}` && existsSync(join(K4R, 'repo', 'knowledge-graph', 'NEW.txt')), 'D4: the existing clone follows a changed KG_REPO_URL', origin);
   } finally { for (const p of sleepers) if (alive(p)) process.kill(p, 'SIGKILL'); }
+}
+
+// ---------------------------------------------------------------- D5: release channel (KG_REF)
+function d5(): void {
+  console.error('\n[Part D5] KG_REF: a branch (that also exists as a tag), a tag, a commit id, a missing ref, an old clone left on main');
+  const W5 = join(BASE, 'work5');
+  git(BASE, 'clone', '-q', REMOTE, W5);
+  const commit = (file: string): string => { write(join(W5, 'knowledge-graph', file), `${file}\n`); git(W5, 'add', '-A'); git(W5, 'commit', '-qm', file); return rev(W5, 'HEAD'); };
+  const c1 = commit('TAG.txt');
+  const c2 = commit('DEV.txt');                      // env/dev
+  git(W5, 'push', '-q', 'origin', 'HEAD:refs/heads/env/dev');
+  git(W5, 'tag', 'rel-1', c1); git(W5, 'push', '-q', 'origin', 'refs/tags/rel-1');
+  git(W5, 'checkout', '-q', '-b', 'decoy', c1);
+  const c3 = commit('DECOY.txt');                    // a TAG named env/dev, like the branch: the branch must win
+  git(W5, 'tag', 'env/dev', c3); git(W5, 'push', '-q', 'origin', 'refs/tags/env/dev');
+
+  const log = join(BASE, 'd5.log');
+  const f = fakeBin({ log });
+  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  preflight(path, 'D5');
+  const K5 = join(BASE, 'kg-home-5');
+  // An old installer's clone: on main, with a local commit of its own.
+  mkdirSync(K5, { recursive: true });
+  git(K5, 'clone', '-q', REMOTE, join(K5, 'repo'));
+  write(join(K5, 'repo', 'knowledge-graph', 'LOCAL-ONLY.txt'), 'local\n');
+  git(join(K5, 'repo'), 'add', '-A'); git(join(K5, 'repo'), 'commit', '-qm', 'local work');
+  const run = (ref: string, extra: Record<string, string> = {}) => install('curl', tmp('outside-'), { ...installEnv(K5, path), KG_REF: ref, ...extra });
+
+  const a = run('env/dev');
+  assert(a.code === 0, 'D5: KG_REF=env/dev (branch, and a tag of the same name) installs', tail(a.all));
+  assert(record(K5).kind === 'branch' && record(K5).ref === 'env/dev' && record(K5).commit === c2, 'D5: the branch won over the tag of the same name (E-2)', JSON.stringify(record(K5)));
+  assert(existsSync(join(K5, 'src', 'DEV.txt')) && !existsSync(join(K5, 'src', 'DECOY.txt')), 'D5: the branch\'s files are installed, the tag\'s are not');
+  const sym = spawnSync('git', ['-C', join(K5, 'repo'), 'symbolic-ref', '-q', 'HEAD'], { encoding: 'utf-8' });
+  assert(sym.status !== 0 && rev(join(K5, 'repo'), 'HEAD') === c2 && !existsSync(join(K5, 'src', 'LOCAL-ONLY.txt')), 'D5: a clone left on main with local history was moved to the ref, detached, no merge (E-1)', sym.stdout);
+  assert(lastLine(a.out).startsWith('Installed from: env/dev (branch) @ '), 'D5: the last line names the source', lastLine(a.out));
+
+  const t = run('rel-1');
+  assert(t.code === 0 && record(K5).kind === 'tag' && record(K5).commit === c1 && existsSync(join(K5, 'src', 'TAG.txt')) && !existsSync(join(K5, 'src', 'DEV.txt')), 'D5: KG_REF=<tag> installs the tagged commit', tail(t.all) + JSON.stringify(record(K5)));
+
+  const c = run(c2);
+  assert(c.code === 0 && record(K5).kind === 'commit' && record(K5).ref === c2 && record(K5).commit === c2 && existsSync(join(K5, 'src', 'DEV.txt')), 'D5: KG_REF=<commit id> installs that commit', tail(c.all) + JSON.stringify(record(K5)));
+
+  const before = read(join(K5, 'src', '.install-source.json'));
+  const m = run('no-such-ref');
+  assert(m.code !== 0 && m.all.includes(`KG_REF no-such-ref not found in file://${REMOTE}`), 'D5: a missing ref stops and names the ref and the repository', tail(m.all));
+  assert(read(join(K5, 'src', '.install-source.json')) === before && existsSync(join(K5, 'src', 'dist', 'cli.js')) && existsSync(join(K5, 'src', 'DEV.txt')) && !existsSync(join(K5, 'src.new')), 'D5: the old install and its record are untouched, nothing half-built is left', tail(m.all));
+  const short = run('deadbeefdeadbeef');
+  assert(short.code !== 0 && short.all.includes('KG_REF deadbeefdeadbeef not found'), 'D5: an unknown commit id stops the same way', tail(short.all));
 }
 
 /**
@@ -301,6 +367,7 @@ function main(): void {
     if (want('D2')) d2();
     if (want('D3')) d3();
     if (want('D4')) d4();
+    if (want('D5')) d5();
   } catch (e) { console.error(`  CRASH ${e instanceof Error ? e.stack : e}`); failed++; }
   finally { rmSync(BASE, { recursive: true, force: true }); }
   console.error(`\nResults: ${passed} passed, ${failed} failed\n`);
