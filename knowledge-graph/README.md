@@ -42,8 +42,9 @@ when the branch it follows has moved on.
 - Release: `bash scripts/release.sh dev` moves `env/dev` to `origin/main`; `bash scripts/release.sh live` moves `env/live`
   to `origin/env/dev` and tags it. Make a live release only on the owner's word. Both take an optional commit and
   `--dry-run`; nothing is pushed when a move would not be a fast-forward.
-- Install another build: `KG_REF=env/dev` or `KG_REF=<tag or commit id>` before the install command
-  (`curl ... | KG_REF=env/dev bash`).
+- Install another build: give `bash` the variable `KG_REF` (`env/dev`, a tag or a commit id):
+  `curl -fsSL <the install URL above> | KG_REF=env/dev bash`. `KG_REF=env/dev curl ... | bash` does not work: the
+  variable would reach `curl`, not the installer.
 
 **First session in a clone:** the KG imports the project's whole sync folder once (one embedding per chunk, so it
 needs Ollama); KG calls made meanwhile wait for it.
