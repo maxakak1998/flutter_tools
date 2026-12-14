@@ -361,14 +361,12 @@ function rulesX(ctx: Ctx): void {
   const evLabel = label(model.evidenceName);
   for (const b of ledger.bad) { ctx.v.push({ rule: 'X3', file: b.file, reason: b.reason }); ctx.ledgerBroken = true; }
   // U6b: an attached file must still be what was recorded; a file missing on this machine is an info line, a changed one is X3.
-  {
-    for (const rec of ledger.records.filter(r => r.kind === 'file')) {
-      const name = rec.file_name ?? '';
-      const p = evidenceFilePath(o.dir, rec);
-      if (!p) { ctx.v.push({ rule: 'X3', file: `runs/${rec.id}.json`, reason: `file ${rec.id} names ${name}, which is not a file of the packet's evidence folder` }); ctx.ledgerBroken = true; continue; }
-      if (!existsSync(p)) { ctx.info.push(`info: X3 ${name} (file ${rec.id}) is not on this machine; its record stands`); continue; }
-      if (statSync(p).size !== rec.file_bytes || hashFile(p) !== rec.file_sha256) { ctx.v.push({ rule: 'X3', file: name, reason: `file ${rec.id}: the file changed after it was attached`, fix: 'attach the file again: kg pr evidence attach' }); ctx.ledgerBroken = true; }
-    }
+  for (const rec of ledger.records.filter(r => r.kind === 'file')) {
+    const name = rec.file_name ?? '';
+    const p = evidenceFilePath(o.dir, rec);
+    if (!p) { ctx.v.push({ rule: 'X3', file: `runs/${rec.id}.json`, reason: `file ${rec.id} names ${name}, which is not a file of the packet's evidence folder` }); ctx.ledgerBroken = true; continue; }
+    if (!existsSync(p)) { ctx.info.push(`info: X3 ${name} (file ${rec.id}) is not on this machine; its record stands`); continue; }
+    if (statSync(p).size !== rec.file_bytes || hashFile(p) !== rec.file_sha256) { ctx.v.push({ rule: 'X3', file: name, reason: `file ${rec.id}: the file changed after it was attached`, fix: 'attach the file again: kg pr evidence attach' }); ctx.ledgerBroken = true; }
   }
   const known = new Map(ledger.records.map(r => [r.id, r]));
   const cited: RunRecord[] = [];
@@ -528,7 +526,7 @@ function rulesE(ctx: Ctx): void {
 }
 
 /** Every rule function, in output order. Tasks C7-C10 add theirs here. */
-/** True when EVERY path the commit changes, read from the repository top level, is KG data of this project (a committed hand-over, sync files). */
+/** True when EVERY path the commit changes, read from the repository top level, is KG data of this project (sync files, attachments). */
 export function commitIsKgDataOnly(projectDir: string, sha: string): boolean {
   const top = git(projectDir, ['rev-parse', '--show-toplevel']);
   const prefix = git(projectDir, ['rev-parse', '--show-prefix']);
@@ -539,7 +537,7 @@ export function commitIsKgDataOnly(projectDir: string, sha: string): boolean {
   return paths.length > 0 && paths.every(p => KG_DATA_PATHS.some(d => p.startsWith(`${prefix.stdout.trim()}${d}/`)));
 }
 
-/** B5 (links 6.1): every non-merge commit in <merge base>..HEAD names the bead, or one of its step beads (<ref>/<packet>/<T-id>, decision 6c0e065f), in a Refs: trailer. Both modes. A commit that changes only KG data paths (a committed hand-over, decision 05566306) is an info line. */
+/** B5 (links 6.1): every non-merge commit in <merge base>..HEAD names the bead, or one of its step beads (<ref>/<packet>/<T-id>, decision 6c0e065f), in a Refs: trailer. Both modes. A commit that changes only KG data paths (under .knowledge-graph/) is an info line. */
 function ruleB5(ctx: Ctx): void {
   const { o } = ctx;
   if (getSetting(o.settings, 'pr.gate.require_bead_ref') === false) return;
@@ -552,7 +550,7 @@ function ruleB5(ctx: Ctx): void {
     const [sha, refs = ''] = rec.trim().split('\x1f');
     if (!sha) continue;
     if (refs.split(/[\s,]+/).map(w => w.replace(/[.,;:!?]+$/, '')).some(w => w === ref || w.startsWith(`${ref}/`))) continue;
-    // outside the diff hash: the tracked hand-over folder, sync files (decision 05566306)
+    // outside the diff hash: KG data such as sync files
     if (commitIsKgDataOnly(o.project.projectDir, sha)) { ctx.info.push(`info: B5 commit ${sha} changes only KG data paths of this project (under .knowledge-graph/); not judged`); continue; }
     ctx.v.push({ rule: 'B5', file: `commit ${sha}`, reason: `no Refs: trailer names ${ref}`, fix });
   }

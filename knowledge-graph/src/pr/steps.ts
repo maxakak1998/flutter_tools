@@ -113,8 +113,6 @@ async function takeLock(dir: string, token: string, info: string[]): Promise<boo
   }
 }
 
-/** One shell word: single quotes, a quote inside written as '\''. */
-
 /**
  * `kg pr tick T-x [--undo]`: flip one task's checkbox under a per-packet lock, record the tick snapshot, then
  * project the steps. A tick is refused (exit 1, the lint lines) when W4 or W5 would fire for that task.
