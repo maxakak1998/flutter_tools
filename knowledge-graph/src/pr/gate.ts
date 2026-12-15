@@ -4,6 +4,7 @@
  * requires Validation (task B5), and the hook's decision (task B7). No model, no host, no daemon.
  */
 import { existsSync, readFileSync, realpathSync } from 'fs';
+import { withGitCache } from '../git-cache.js';
 import { join, relative, resolve, isAbsolute, dirname } from 'path';
 import { artifactsDir, readArtifactList } from '../artifacts.js';
 import { diffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
@@ -83,7 +84,11 @@ export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null)
   return [];
 }
 
-export async function runGate(go: GateOptions): Promise<GateRun> {
+export function runGate(go: GateOptions): Promise<GateRun> {
+  return withGitCache(() => runGateRun(go));
+}
+
+async function runGateRun(go: GateOptions): Promise<GateRun> {
   let o: Opened;
   try {
     o = await openPacket({ root: go.root, packetId: go.packetId, branch: go.branch, sessionId: go.sessionId, userFile: go.userFile, env: go.env, check: fullTemplateCheck });

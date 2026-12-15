@@ -4,6 +4,7 @@
  * Prints nothing: the caller passes `onOutput` to tee a run to the terminal.
  */
 import { spawn } from 'child_process';
+import { withGitCache } from '../git-cache.js';
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { basename, extname, join } from 'path';
@@ -137,7 +138,11 @@ function noteOriginHash(packetDir: string, packet: PacketJson, hash: string): vo
   }
 }
 
-export async function captureRun(o: CaptureOptions): Promise<{ record: RunRecord; exitCode: number }> {
+export function captureRun(o: CaptureOptions): Promise<{ record: RunRecord; exitCode: number }> {
+  return withGitCache(() => captureRunRun(o));
+}
+
+async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; exitCode: number }> {
   if (o.argv.length === 0) throw new Error('no command after --');
   const refused = checkProofCommand({ mode: 'record', root: o.root, head: 'HEAD', words: o.argv });
   if (refused.length > 0) throw new CommandRefusedError(formatProofProblems(refused));
@@ -442,7 +447,11 @@ function trimEndBlank(lines: string[]): string[] {
 }
 
 /** Rewrite the computed parts of the evidence file (spec 9.2) and nothing else. */
-export async function syncEvidence(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean }> {
+export function syncEvidence(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean }> {
+  return withGitCache(() => syncEvidenceRun(o, sessionId));
+}
+
+async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean }> {
   const model = o.model ?? await loadPacketModel(o, sessionId);
   const name = model.evidenceName;
   if (!name) throw new Error('no file of this mode declares evidence_table');

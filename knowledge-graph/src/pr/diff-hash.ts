@@ -6,6 +6,7 @@
 import { createHash } from 'crypto';
 import { spawnSync } from 'child_process';
 import { gitBin } from '../git-bin.js';
+import { cachedGit } from '../git-cache.js';
 
 export const KG_DATA_PATHS = ['.knowledge-graph/sync', '.knowledge-graph/attachments', '.knowledge-graph/reports', '.knowledge-graph/packets', '.knowledge-graph/state'];
 export const KG_DATA_EXCLUDES = KG_DATA_PATHS.map(p => `:(exclude)${p}`);
@@ -32,8 +33,10 @@ export function shortHash(hash: string): string {
 export interface GitResult { status: number; stdout: string; stderr: string }
 
 export function git(root: string, args: string[], timeoutMs?: number): GitResult {
-  const r = spawnSync(gitBin(), ['-C', root, ...args], { encoding: 'utf-8', maxBuffer: 512 * 1024 * 1024, ...(timeoutMs ? { timeout: timeoutMs } : {}) });
-  return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+  return cachedGit(root, args, timeoutMs, () => {
+    const r = spawnSync(gitBin(), ['-C', root, ...args], { encoding: 'utf-8', maxBuffer: 512 * 1024 * 1024, ...(timeoutMs ? { timeout: timeoutMs } : {}) });
+    return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+  });
 }
 
 export function gitOk(root: string, args: string[]): string {

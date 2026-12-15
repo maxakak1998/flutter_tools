@@ -3,6 +3,7 @@
  * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
  */
 import { diffHash, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
@@ -660,7 +661,11 @@ export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null):
 
 export interface LintOptions { root: string; packetId?: string; branch?: string; complete: boolean; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
 
-export async function runLint(lo: LintOptions): Promise<LintRun> {
+export function runLint(lo: LintOptions): Promise<LintRun> {
+  return withGitCache(() => runLintRun(lo));
+}
+
+async function runLintRun(lo: LintOptions): Promise<LintRun> {
   let o: Opened;
   try { o = await openPacket({ root: lo.root, packetId: lo.packetId, branch: lo.branch, sessionId: lo.sessionId, userFile: lo.userFile, env: lo.env, parse: true, check: fullTemplateCheck }); }
   catch (e) {
