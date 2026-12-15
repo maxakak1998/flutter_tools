@@ -25,6 +25,7 @@ import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
 import { cliSessionId, resolveRoot } from '../session-store.js';
 import { latestUrgent } from './person-prompt.js';
+import { recordReview, ReviewRefusal } from './review.js';
 import { runExport } from './export.js';
 import { architectDocFolders, readModules, mapPaths } from './modules.js';
 import { stampSlot, StampError } from './stamp.js';
@@ -431,6 +432,17 @@ const PR_COMMANDS: Record<string, Handler> = {
       out(`stamped ${slot}: producer ${e.producer}, model ${e.model} (${e.model_source})`);
       return EXIT.OK;
     } catch (e2) { if (e2 instanceof StampError) throw new UsageError(e2.message); throw e2; }
+  },
+  review: async (args) => {
+    const { flags } = parseFlags(args, { person: 'bool', packet: 'string' });
+    if (!flags.person) throw new UsageError('usage: kg pr review --person [--packet ID]  (records the person\'s one review of an urgent packet)');
+    const o = await open(flags); if (typeof o === 'number') return o;
+    const sid = cliSessionId();
+    try {
+      const r = await recordReview(o, rootSessionOf(sid), sid);
+      out(`review recorded for ${o.packet.id}: "${r.words.slice(0, 80)}" at ${r.at}`);
+      return EXIT.OK;
+    } catch (e2) { if (e2 instanceof ReviewRefusal) throw new UsageError(e2.message); throw e2; }
   },
   rebind: async (args) => {
     const { flags } = parseFlags(args, { branch: 'string', target: 'string', packet: 'string' });

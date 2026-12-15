@@ -103,7 +103,7 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   try { await syncEvidence(o, eo.sessionId); }
   catch (e) { info.push(`info: evidence sync failed: ${(e as Error).message.split('\n')[0]}`); }
   // step 3: the gate; a violation stops a ready export
-  const gate = await runGate({ root: o.project.workDir, packetId: o.packet.id, sessionId: eo.sessionId, userFile: eo.userFile, env: eo.env });
+  const gate = await runGate({ root: o.project.workDir, packetId: o.packet.id, sessionId: eo.sessionId, userFile: eo.userFile, env: eo.env, skipReview: true }); // the urgent review comes after the hand-over
   info.push(...gate.info);
   if (gate.exitCode === 2 || gate.exitCode === 4 || (gate.exitCode !== 0 && !eo.draft)) return { exitCode: gate.exitCode, lines: gate.lines, info };
   const bead = o.model?.bead ?? null;

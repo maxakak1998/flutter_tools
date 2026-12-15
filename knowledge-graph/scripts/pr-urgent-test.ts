@@ -7,10 +7,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
-import { TSX, CLI, makePrProject, writeBead } from './fixtures/pr-fixture.js';
+import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
-import { readPacket, packetsDir } from '../src/pr/packet-store.js';
+import { readPacket, writePacket, packetsDir } from '../src/pr/packet-store.js';
 import { declaresUrgent, isAgentEnvelope, personFile, recordPersonPrompt, readPersonPrompts, latestUrgent, latestAfter, URGENT_WINDOW_MS, MAX_RECORDS } from '../src/pr/person-prompt.js';
 
 let passed = 0;
@@ -130,6 +130,50 @@ console.error('\n📋 Part B: kg pr new --urgent (T-2.1)');
     const st = kg(fx.root, 'lead-b', ['pr', 'list']);
     assert(/login2/.test(st.out), 'the lead lists it from the main checkout (BR-6)', st.out);
   } finally { fx.cleanup(); }
+}
+
+console.error('\n📋 Part C: kg pr review --person and the gate (T-3.1)');
+{
+  const g = await makeGoodPacketCopy({ prefix: 'kg-urgent-gd-' });
+  try {
+    const kg = (args: string[], sid = 'lead-c') => {
+      const r = spawnSync(TSX, [CLI, ...args], { cwd: g.root, encoding: 'utf-8', env: { ...g.env, TMPDIR: marks, KG_SESSIONS_DIR: sessions, CLAUDE_CODE_SESSION_ID: sid } });
+      return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
+    };
+    const later = (min: number) => new Date(Date.now() + min * 60_000);
+    assert(kg(['pr', 'gate']).status === 0, 'baseline: the good packet passes the gate');
+    let r = kg(['pr', 'review', '--person']);
+    assert(r.status === 2 && /not an urgent packet/.test(r.out + r.err), 'review --person on a packet that is not urgent is refused', r.out + r.err);
+    const p0 = readPacket(g.dir);
+    p0.urgent = { words: 'urgent: bulk export is broken', at: new Date().toISOString(), sha256: 'a'.repeat(64) };
+    writePacket(g.dir, p0);
+    r = kg(['pr', 'gate']);
+    assert(r.status === 1 && /^U1 packet: .*one review before merge.*\| fix: .*kg pr review --person/m.test(r.out) && r.out.trim().split('\n').length === 1, 'an urgent packet without a review: only U1 (R-4)', r.out + r.err);
+    r = kg(['pr', 'review', '--person']);
+    assert(r.status === 2 && /hand-over/.test(r.out + r.err) && !readPacket(g.dir).review, 'review before any hand-over export is refused (R-3)', r.out + r.err);
+    r = kg(['pr', 'export', '--url', 'https://gitlab.example/g/p/-/merge_requests/9']);
+    assert(r.status === 0 && readPacket(g.dir).handed_over.at !== '', 'a ready export works before the review (the gate there skips U1)', r.out + r.err);
+    r = kg(['pr', 'review', '--person']);
+    assert(r.status === 2 && /no prompt of the person after the hand-over/.test(r.out + r.err) && !readPacket(g.dir).review, 'no person prompt after the export: refused (E-4)', r.out + r.err);
+    recordPersonPrompt('lead-c', 'ok, merge it', later(1), env);
+    r = kg(['pr', 'review', '--person'], 'stranger');
+    assert(r.status === 2 && !readPacket(g.dir).review, 'another session cannot record the review (E-3)', r.out + r.err);
+    r = kg(['pr', 'review', '--person']);
+    const rv = readPacket(g.dir).review;
+    assert(r.status === 0 && rv?.words === 'ok, merge it' && rv.packet_hash === readPacket(g.dir).handed_over.packet_hash && rv.diff_hash === readPacket(g.dir).handed_over.diff_hash, 'the review stores the words and binds the packet and diff hashes (R-3)', r.out + r.err);
+    r = kg(['pr', 'gate']);
+    assert(r.status === 0 && r.out.trim() === '', 'after the review the gate passes (R-4)', r.out + r.err);
+    // the packet changes after the review
+    writeFileSync(join(g.dir, 'OUTPUT.md'), `${readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8')}\nOne more line.\n`);
+    r = kg(['pr', 'gate']);
+    assert(r.status === 1 && /^U2 packet: .*\| fix: /m.test(r.out), 'a packet file changed after the review: U2 (E-5)', r.out + r.err);
+    r = kg(['pr', 'review', '--person']);
+    assert(r.status === 2 && /changed since the hand-over/.test(r.out + r.err), 'review of a changed packet is refused until it is exported again', r.out + r.err);
+    r = kg(['pr', 'export', '--url', 'https://gitlab.example/g/p/-/merge_requests/9']);
+    recordPersonPrompt('lead-c', 'looks fine, go', later(2), env);
+    r = kg(['pr', 'review', '--person']);
+    assert(r.status === 0 && readPacket(g.dir).review?.words === 'looks fine, go' && kg(['pr', 'gate']).status === 0, 'export again, a new person prompt, a new review: the gate passes (E-5)', r.out + r.err);
+  } finally { g.cleanup(); }
 }
 
 rmSync(tmp, { recursive: true, force: true });

@@ -19,7 +19,7 @@ import { BYPASS_PREFIX } from './evidence.js';
 import { readBead } from './bead.js';
 import { flowRequired } from './setup.js';
 
-export interface GateOptions { root: string; packetId?: string; branch?: string; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
+export interface GateOptions { root: string; packetId?: string; branch?: string; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; /** `kg pr export` asks for the review only after it (Epic knowle-0579qjm): leave U1 and U2 out. */ skipReview?: boolean }
 
 export interface GateRun {
   exitCode: number;
@@ -84,6 +84,18 @@ export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null)
   return [];
 }
 
+/** U1, U2 (Epic knowle-0579qjm, BR-4): an urgent packet merges only after the person's one review of this packet and this diff. */
+export function rulesU(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
+  if (!o.packet.urgent) return [];
+  const fix = 'show the person the hand-over message, then kg pr review --person after their reply';
+  const rv = o.packet.review;
+  if (!rv) return [{ rule: 'U1', file: 'packet', reason: 'urgent: the one review before merge by the person is not recorded', fix }];
+  const ph = packetHash(o, beadSha);
+  const dh = diff?.hash ?? '';
+  if (rv.packet_hash !== ph || rv.diff_hash !== dh) return [{ rule: 'U2', file: 'packet', reason: `the person reviewed diff ${short(rv.diff_hash)} / packet ${short(rv.packet_hash)}, the change is now ${short(dh)} / ${short(ph)}`, fix: `kg pr export again, then ${fix}` }];
+  return [];
+}
+
 export function runGate(go: GateOptions): Promise<GateRun> {
   return withGitCache(() => runGateRun(go));
 }
@@ -108,6 +120,7 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
   const v: Violation[] = [...lint.violations];
   const beadSha = (await readBead(o.project, o.packet.bead.ref, go.sessionId)).bead?.contentSha256 ?? null;
   v.push(...rulesV(o, diff, beadSha));
+  if (!go.skipReview) v.push(...rulesU(o, diff, beadSha));
   return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info: lint.info, opened: o, diff };
 }
 
