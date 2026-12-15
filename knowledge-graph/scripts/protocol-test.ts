@@ -148,7 +148,7 @@ function partS(): void {
   assert(['current_issue', 'goal_set', 'goal_clear'].every((w) => ss.body.includes(w)), 'S: kg-session-state has the anchor and goal steps (WT-9)');
   assert(ss.body.includes('persists nothing') && !ss.body.includes('folds everything into a resume packet'), 'S: kg-session-state no longer says state_checkpoint persists (F12)');
   const guide = skill('knowledge-graph-guide')!;
-  assert(guide.body.includes('goal_set') && guide.body.includes('goal_clear') && /\b47 MCP tools\b/.test(guide.body), 'S: the guide has goal_set, goal_clear and the tool count (WT-9)');
+  assert(guide.body.includes('goal_set') && guide.body.includes('goal_clear') && /\b48 MCP tools\b/.test(guide.body), 'S: the guide has goal_set, goal_clear and the tool count (WT-9)');
   const tr = skill('kg-troubleshooting')!;
   for (const code of ['daemon_unreachable', 'version_conflict', 'ollama_failed', 'not_found', 'validation', 'internal']) assert(tr.body.includes(`\`${code}\``), `S: kg-troubleshooting explains ${code} (WT-9)`);
   assert(/disagree/.test(skill('kg-exploring')!.body), 'S: kg-exploring has the "results disagree" step (WT-9)');

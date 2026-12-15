@@ -37,6 +37,7 @@ import { loadSettings as loadPrSettings, SettingsError as PrSettingsError } from
 import { launcherReport } from './pr/runner.js';
 import { runLinksCli } from './links/cli.js';
 import { runPromisesCli } from './promises-cli.js';
+import { openPromises } from './promises.js';
 import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
@@ -2050,10 +2051,19 @@ If working on domain tasks:
   const skillContent = full ? buildPrimeContent() : ruleInstalled ? '' : buildPrimeContentShort();
 
   // header -> GOAL (north star) -> resume -> orphans -> briefing -> skill guide -> PR block -> Refs/Files
+  // Epic knowle-n53hs7h: one line when decisions promise work nobody is doing (sync folder only, no daemon).
+  let promisesText = '';
+  if (project && (source === 'startup' || source === 'clear' || source === 'resume')) {
+    try {
+      const n = openPromises(project.kgDir).length;
+      if (n > 0) promisesText = `Open promises: ${n} | list: kg promises`;
+    } catch { /* best effort */ }
+  }
   const parts = [header];
   if (goalText) parts.push(goalText);
   if (resumeText) parts.push(resumeText);
   if (orphanText) parts.push(orphanText);
+  if (promisesText) parts.push(promisesText);
   if (briefingText) parts.push(briefingText);
   if (skillContent) parts.push(skillContent);
   else if (!ruleInstalled) parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');

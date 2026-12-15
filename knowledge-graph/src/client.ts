@@ -3,6 +3,7 @@
  * Speaks MCP protocol to Claude Code via stdio, forwards tool calls to daemon via HTTP.
  */
 
+import { openPromises } from './promises.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -965,6 +966,14 @@ export async function clientMain(
 
   // Links L2 (spec 7.3): related beads. The daemon answers the stored and meaning kinds; the code kind
   // (git) is computed here.
+  // Decisions whose promised work is not done (Epic knowle-n53hs7h): read from the sync folder, no daemon call.
+  clientTool(
+    'decision_promises',
+    'List the open promises: active decisions (not superseded, refuted or archived) that carry no work field, or whose named beads are none of them done. Each entry has the decision id, date, summary and the reason it is open. Reads the sync folder only. Fix an entry by giving the decision its work (kg promises set <id> <bead ref>... | none) or by finishing the bead.',
+    {},
+    async () => openPromises(project.kgDir),
+  );
+
   clientTool(
     'issue_related',
     "Which beads relate to a bead, or which beads and commits touched a file or folder before, and why (read only). Kinds: confirmed (a link a person confirmed with kg links confirm, or one an agent proposed with issue_relate, marked proposed), code (local git: blame of the lines the bead's commits changed, then rarity-weighted file history; a bead's commits are found by their Refs: <bead> trailer), meaning (beads whose text reads alike: a hint only). Every kind but a person's confirmed link is a suggestion: show the evidence to the person. A pair a person rejected is hidden and counted. Exactly one subject: issue_ref or paths. 'missing' says what could not be checked.",

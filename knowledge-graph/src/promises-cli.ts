@@ -8,6 +8,7 @@ import { cliSessionId } from './session-store.js';
 import { EXIT, UsageError, err, startDir } from './pr/cli.js';
 import { healthyDaemonUrl } from './pr/bead.js';
 import { daemonRpc } from './links/cli.js';
+import { openPromises, formatPromises } from './promises.js';
 
 const USAGE = 'usage: kg promises [--json]\n       kg promises set <decision id> <bead ref>... | none [--session ID]';
 
@@ -49,7 +50,13 @@ export async function runPromisesCli(argv: string[]): Promise<number> {
       process.stdout.write(`${await runSet(parseSetArgs(args.slice(1)), startDir())}\n`);
       return EXIT.OK;
     }
-    throw new UsageError(USAGE);
+    const json = args.includes('--json');
+    if (args.some(a => a !== '--json')) throw new UsageError(USAGE);
+    const project = discoverProject(startDir());
+    if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init');
+    const list = openPromises(project.kgDir);
+    process.stdout.write(json ? `${JSON.stringify(list, null, 2)}\n` : formatPromises(list));
+    return EXIT.OK;
   } catch (e) {
     err(`kg promises: ${(e as Error).message}`);
     return e instanceof UsageError ? EXIT.USAGE : EXIT.NEGATIVE;

@@ -26,7 +26,7 @@ description: "Use when a KG situation is not in the protocol rule's table, or wh
 
 ## Tool Quick Reference
 
-The server exposes 47 MCP tools; the tables below list the ones a session uses. The protocol rule `.claude/rules/knowledge-graph.md` says when to use each.
+The server exposes 48 MCP tools; the tables below list the ones a session uses. The protocol rule `.claude/rules/knowledge-graph.md` says when to use each.
 
 ### Domain Knowledge Tools
 | Tool | Purpose |
