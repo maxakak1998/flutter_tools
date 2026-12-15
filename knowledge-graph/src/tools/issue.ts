@@ -104,6 +104,39 @@ export async function autoLinkToIssue(
 }
 
 // ============================================================
+// Capture warning (dogfood item 4): a capture that fits another open bead better than the anchored one
+// ============================================================
+
+/** The other bead must read this much closer than the anchored one, and at least `floor` close in absolute terms. */
+export const BETTER_BEAD_MARGIN = 0.15;
+
+/**
+ * Called after a capture linked to the anchored bead `anchorRef`: when the capture's text matches another OPEN bead clearly
+ * better, returns one warning naming both beads and the issue_link call; otherwise null. It never links, unlinks or blocks
+ * (BR-2), and an error here is only logged: the capture is already stored.
+ */
+export async function betterBeadWarning(
+  storage: IStorage, embedder: Embedder, text: string, chunkId: string, anchorRef: string, floor = 0.55,
+): Promise<string | null> {
+  try {
+    const hits = await storage.vectorSearchUnfiltered(await embedder.embed(text), 50);
+    const beads = hits.filter(h => h.chunk.category === 'issue' && !!h.chunk.issue_ref && !isStepBead(h.chunk) && !isArchived(h.chunk));
+    const sim = (h: { distance: number }): number => Math.round((1 - h.distance) * 100) / 100;
+    const own = beads.find(h => h.chunk.issue_ref === anchorRef);
+    const ownSim = own ? sim(own) : 0;
+    const other = beads
+      .filter(h => h.chunk.issue_ref !== anchorRef && h.chunk.issue_status !== 'closed')
+      .sort((a, b) => a.distance - b.distance)[0];
+    if (!other || sim(other) < floor || sim(other) - ownSim < BETTER_BEAD_MARGIN) return null;
+    return `This capture reads more like open bead ${other.chunk.issue_ref} (${sim(other)}) than the anchored ${anchorRef} (${ownSim}). ` +
+      `It stays linked to ${anchorRef}; if it belongs to ${other.chunk.issue_ref}, also call issue_link {issue_ref: "${other.chunk.issue_ref}", chunk_id: "${chunkId}"}.`;
+  } catch (e) {
+    log('better-bead check failed:', e);
+    return null;
+  }
+}
+
+// ============================================================
 // Related beads (links spec 4.3, 7.1, 7.3): meaning hints, never edges
 // ============================================================
 
