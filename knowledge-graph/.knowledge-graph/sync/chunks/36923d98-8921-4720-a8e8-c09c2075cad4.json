@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "On 2026-12-15 the owner accepted four Epics without changes (\"tôi accept 4 epic nhé\"; asked whether AC-5 of A, the weak-proof warning, should be cut, he said no need): D every decision names the bead that does its work and a command lists open promises (knowle-n53hs7h); A eight dogfood fixes, items 1, 2, 9, 10, 11, 12, 14, 17 of knowle-zi4muuv (knowle-jt539zw); B CI on GitHub runs the suite on every pull request touching knowledge-graph (knowle-uykhm7y); C teammate quick start plus the owner's upcoz-mobile rollout list (knowle-0xlvmyk). Order agreed: D, A, B, C, each with its own output-contract review, then a live release, which the owner already asked for (\"làm hết rồi release\"). The mandatory independent Epic review (knowle-mpwa6d9) stays out of D.",
+  "content_hash": "sha256:2bf65e56dbe5d9764edffb965ede437e9918765bf94c381e7241695d7c77205a",
+  "created_at": "2026-12-15T03:22:03.254Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "epic approval",
+    "team readiness",
+    "decision tracking",
+    "dogfood",
+    "ci",
+    "quick start",
+    "release"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 approved Epics D knowle-n53hs7h, A knowle-jt539zw, B knowle-uykhm7y, C knowle-0xlvmyk as written; order D, A, B, C, then live",
+  "sync_id": "36923d98-8921-4720-a8e8-c09c2075cad4",
+  "tags": [],
+  "updated_at": "2026-12-15T03:22:03.254Z",
+  "version": 1
+}

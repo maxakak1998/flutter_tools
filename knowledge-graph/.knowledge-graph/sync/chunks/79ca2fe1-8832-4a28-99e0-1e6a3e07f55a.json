@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Mandatory independent review of every Epic and output contract (kg pr epic review records)\n\nPromised by owner decision a0d986a8 (2026-12-11, \"gate packet 3, after the consult push\"): an independent opus review of every Epic and output contract, recorded by `kg pr epic review` (and the same for the output contract) with a record hashed to the reviewed text; `kg pr new` refuses an unreviewed Epic and the commit gate checks the records. Not built: no review command in src/pr (gap audit 2026-12-15, row 1). Tracked by nothing until now; found by the gap audit. Planned inside Epic D (decision-to-bead tracking).",
+  "content_hash": "sha256:e2162b0e13605c1eaa402782aab6305c3809c58f09cdc4ec95b4753c71cf33db",
+  "created_at": "2026-12-15T02:39:53.299Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mpwa6d9",
+  "issue_status": "open",
+  "keywords": [
+    "mandatory",
+    "independent",
+    "review",
+    "every",
+    "epic",
+    "and"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "Mandatory independent review of every Epic and output contract (kg pr epic review records)",
+  "sync_id": "79ca2fe1-8832-4a28-99e0-1e6a3e07f55a",
+  "tags": [],
+  "updated_at": "2026-12-15T02:39:53.299Z",
+  "version": 1
+}

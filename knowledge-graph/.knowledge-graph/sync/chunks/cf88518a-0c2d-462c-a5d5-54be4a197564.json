@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "A teammate has one page that takes them from nothing to their first change through the KG, and the owner has one list that rolls the KG out to upcoz-mobile\n\n# Problem\nThe KG is documented for the people who build it: CLAUDE.md and docs/ describe every subsystem, test and rule (source: file:CLAUDE.md), and the README only gives the install line and a release section (source: file:README.md:14). A teammate who joins has no short page that says what to install, what to run once in a project and what the daily work loop looks like with an agent. The owner's last checklist dates from 2026-12-10 and names steps that changed since, such as the consult gate that is gone and `kg pr approve` that was removed (source: file:docs/superpowers/acceptance/owner-checklist-2026-12-10.md:1). upcoz-mobile, the repository the team works in, still runs an older KG format with the retired consult-gate hooks and hundreds of uncommitted KG files (source: human:agent check of upcoz-mobile on 2026-12-15: kg_format 2, 725 changed paths under .knowledge-graph and .claude).\n# Goal\nA teammate follows one page and has a working KG and their first change through the work loop; the owner follows one list and upcoz-mobile is ready for the team.\n# Terms\n- Quick start: the teammate page, docs/QUICKSTART.md, linked from the README.\n- Rollout list: the owner's checklist of steps that only the owner may take (pushes to upcoz-mobile, its KG files, announcing the release).\n- Work loop: the kg-work flow: the person states the request, reviews the Epic, reviews the output contract, the agent builds and proves, the person reviews the hand-over (source: file:skills/kg-work/SKILL.md:1).\n# Users\n- Teammates who start with the KG in upcoz-mobile.\n- The owner, who prepares upcoz-mobile and announces the release.\n# User journey\n1. The owner works through the rollout list and tells the team the KG is ready.\n2. A teammate opens the README, follows the link to the quick start, installs the KG and checks it with `kg doctor`.\n3. The teammate opens a Claude session in upcoz-mobile and asks for a change; the agent leads the work loop and the teammate reviews the Epic, the output contract and the hand-over.\n4. When something fails, the teammate finds the fix in the quick start's short trouble section.\n# Business rules\n- [BR-1] The quick start holds only what a teammate does; how the KG works inside stays in CLAUDE.md and docs/.\n- [BR-2] Every command on either page is one the agent ran on the day the page was written, with the result the page shows.\n- [BR-3] The rollout list names every step that writes to upcoz-mobile or announces anything as the owner's; the agent does none of them.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- The team installs from env/live, and the owner releases this page together with the other team-readiness work (source: file:README.md:14).\nConstraints:\n- The repository is public: no machine path, token or personal name on either page.\n# Out of scope\n- Changes to upcoz-mobile itself, translations of the pages, a video, and any change to the KG's behaviour.\n# Acceptance criteria\n- [AC-1] docs/QUICKSTART.md exists, the README links it near the install line, and it covers install, the one-time `kg init` in a project, `kg doctor`, the work loop with what the person reviews at each stop, updating with the installer, and a trouble section with at least the five failures a teammate is most likely to meet.\n- [AC-2] A new rollout list in docs/superpowers/acceptance/ replaces the 2026-12-10 checklist for the team rollout: it lists the upcoz-mobile steps in order (catch-up `kg init`, the files to commit or remove, the KG chunk files to commit, a check in a fresh session) and the release and announcement steps, each marked as the owner's.\n- [AC-3] Every command on both pages was run by the agent on 2026-12-15 or later and the outputs are kept as proof (in a scratch copy for anything that would write to upcoz-mobile).",
+  "content_hash": "sha256:d446e109efea85208a3dc4a747b944f1fe67358f076cd4cfd10adf5c68273c78",
+  "created_at": "2026-12-15T03:21:48.289Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-0xlvmyk",
+  "issue_status": "open",
+  "keywords": [
+    "teammate",
+    "has",
+    "one",
+    "page",
+    "that",
+    "takes"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "A teammate has one page that takes them from nothing to their first change through the KG, and the owner has one list that rolls the KG out to upcoz-mobile",
+  "sync_id": "cf88518a-0c2d-462c-a5d5-54be4a197564",
+  "tags": [],
+  "updated_at": "2026-12-15T03:21:48.289Z",
+  "version": 1
+}

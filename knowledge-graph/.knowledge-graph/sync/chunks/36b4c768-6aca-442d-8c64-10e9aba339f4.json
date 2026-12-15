@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "PR-flow deferred set: kg settings set/unset, kg pr list, templates init --force, more runners, AGENTS.md/GEMINI.md blocks\n\nDeferred in the AI PR-flow spec section 16.2 (docs/superpowers/specs/2026-12-09-ai-pr-flow-design.md:2206-2220) by the v1 scope cut of f2848dcd: `kg settings set/unset`, `kg pr list`, `kg pr templates init --force`, runners claude-bare/codex/gemini, AGENTS.md and GEMINI.md blocks. Not built (gap audit 2026-12-15, row 21). Tracked only in the spec until now; build each only when a person asks for it.",
+  "content_hash": "sha256:6caa632ebf8ad55aa7e1e459746875138ec4e6e491ee053eeb6611417fb7c3bd",
+  "created_at": "2026-12-15T02:40:06.719Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-uwl16pz",
+  "issue_status": "open",
+  "keywords": [
+    "flow",
+    "deferred",
+    "set",
+    "settings",
+    "unset",
+    "list"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "PR-flow deferred set: kg settings set/unset, kg pr list, templates init --force, more runners, AGENTS.md/GEMINI.md blocks",
+  "sync_id": "36b4c768-6aca-442d-8c64-10e9aba339f4",
+  "tags": [],
+  "updated_at": "2026-12-15T02:40:06.719Z",
+  "version": 1
+}

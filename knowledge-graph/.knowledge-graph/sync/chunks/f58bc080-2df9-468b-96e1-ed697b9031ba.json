@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-d90xs2t"
+  ],
+  "category": "issue",
+  "content": "Multi-worktree coordinator (deferred by the owner until F5 exists)\n\nDecision 0adbd1d1 (2026-12-11): the owner deferred a multi-worktree coordinator, not cancelled it; its prerequisite is concurrency F5 (worktree sibling view, bead knowle-d90xs2t). Tracked by nothing until the gap audit of 2026-12-15 (row 25). Blocked by knowle-d90xs2t; start only when the owner asks.",
+  "content_hash": "sha256:2604ea06b240215802dd396b40afb17b1de6815fdf7edd9b95d2745f046cae7e",
+  "created_at": "2026-12-15T02:40:11.078Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-ftsge71",
+  "issue_status": "open",
+  "keywords": [
+    "multi",
+    "worktree",
+    "coordinator",
+    "deferred",
+    "the",
+    "owner"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "Multi-worktree coordinator (deferred by the owner until F5 exists)",
+  "sync_id": "f58bc080-2df9-468b-96e1-ed697b9031ba",
+  "tags": [],
+  "updated_at": "2026-12-15T02:40:11.078Z",
+  "version": 1
+}

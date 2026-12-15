@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "The KG stops tripping its users on eight known faults found while building with it\n\n# Problem\nWhile the KG built its own features the agent kept a list of faults a teammate would also hit (source: bead:knowle-zi4muuv). Eight of them are still open and each one costs a person or an agent time, or shows them something wrong:\n- A decision replaced through `decision_record` with `supersedes_id` still comes back in searches and in the prompt context, so an agent can follow a rule the owner withdrew (item 1; source: bead:knowle-zi4muuv).\n- The Stop hook that nudges for learning capture prints a shell error and a false \"Edited 0 file(s)\" nudge, because its count falls back to a second zero (item 2; source: file:scripts/setup-hooks.sh:362).\n- The placeholder rule (P3) judges the captured output of proof runs, so a run that prints a line holding angle-bracket words fails lint (item 9; source: bead:knowle-zi4muuv).\n- A proof command that no longer applies keeps its row from passing forever, and the only way out was moving run records by hand (item 10; source: bead:knowle-zi4muuv).\n- A proof that only checks an exit code passes a row without showing what the row claims (item 11; source: bead:knowle-zi4muuv).\n- The PR gate hook blocks read-only commands such as `gh pr create --help` (item 12; source: bead:knowle-zi4muuv).\n- `kg pr export --url` after the pull request exists still prints a command that would open a second one (item 14; source: bead:knowle-zi4muuv).\n- The remote installer run from inside a clone of the repository installs the local folder instead of the release branch (item 17; source: file:install.sh:94).\n# Goal\nEach of the eight faults is gone, and each fix is covered by a test, so a teammate who starts with the KG next week does not meet them.\n# Terms\n- Superseded decision: a decision another decision names as replaced, through `supersedes_id` (the SUPERSEDES edge).\n- Proof run: a command recorded with `kg pr evidence run`; its exit code and the last lines of its output are stored and shown in the proof file.\n- Retire: mark a proof run as no longer counting for its rows, with a reason, without deleting the record.\n- Remote installer: `install.sh` read by `bash` from `curl`, as the README tells a teammate to do (source: file:README.md:14).\n# Users\n- Teammates and agents who search the KG, write proofs, open pull requests and install the KG.\n- The owner, who reads what they produce.\n# User journey\n1. A teammate installs the KG with the README line from any folder and gets the release branch.\n2. An agent searches the KG and sees only rules that still hold.\n3. The agent proves its work, retires a proof that no longer applies, and gets a warning when a proof shows nothing.\n4. The agent asks the host for help and opens the pull request without a hook blocking the help call, and the export after the pull request exists prints the command that updates its body instead of a second open command.\n5. At the end of the session the Stop hook prints no shell error.\n# Business rules\n- [BR-1] A superseded decision is never shown as a current rule; it stays readable through its replacement and in lists.\n- [BR-2] A retired proof run stays in the record with who retired it, when and why; retiring never deletes evidence.\n- [BR-3] A warning about a weak proof never blocks; only the existing rules block.\n- [BR-4] The installer never installs a local folder unless it was started as a file from that folder.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- Item 7 (doctor and prime silent about the PR flow) is already fixed: `kg doctor` reports the PR flow once it is required (source: file:src/cli.ts:638). Item 3 was fixed by consult-push (source: bead:knowle-zi4muuv).\nConstraints:\n- A change to a generated hook changes an installed artifact, so it raises ARTIFACTS_HASH and KG_FORMAT as the artifact rules require, and teammates run `kg init` once (source: file:CLAUDE.md).\n# Out of scope\n- Items 4, 5, 6, 8, 13, 16 and 18 of the list, the links-cli flake, and any new PR-flow rule beyond the weak-proof warning.\n# Acceptance criteria\n- [AC-1] A decision named in another decision's `supersedes_id` is left out of `knowledge_query`, `kg query` and the prompt context, and is still returned by `knowledge_list` and as the replaced decision of its successor.\n- [AC-2] The Stop hook prints no shell error and no nudge when no file was edited, on a session with and without activity lines.\n- [AC-3] P3 does not judge the run output lines of the proof file's test result, and still judges every other line.\n- [AC-4] `kg pr evidence retire <run id> --reason TEXT` marks a run as not counting for its rows, `kg pr evidence sync` and lint ignore it, and the proof file names it as retired with the reason; a missing reason or an unknown run is refused.\n- [AC-5] Lint prints a warning, never a violation, for a row whose only current proofs are runs with no captured output lines.\n- [AC-6] The PR gate hook lets `gh pr create --help`, `gh pr create -h` and `glab mr create --help` run, and still judges the same commands without the help flag.\n- [AC-7] `kg pr export` with a recorded change address prints no `gh pr create` or `glab mr create` command; it prints the one host command that replaces the open change's body with the new body file.\n- [AC-8] `curl ... install.sh | bash` started inside a clone of the repository installs the release branch, and `bash install.sh` from the folder still installs the folder; an install test covers both.",
+  "content_hash": "sha256:b656def7793bb9e5d12a564a80b15fd2fb6b8d892c800017c164cfd27b985478",
+  "created_at": "2026-12-15T03:21:47.632Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-jt539zw",
+  "issue_status": "open",
+  "keywords": [
+    "the",
+    "stops",
+    "tripping",
+    "its",
+    "users",
+    "eight"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "The KG stops tripping its users on eight known faults found while building with it",
+  "sync_id": "679522c0-0465-49d1-afed-7a37336372ca",
+  "tags": [],
+  "updated_at": "2026-12-15T03:21:47.632Z",
+  "version": 1
+}
