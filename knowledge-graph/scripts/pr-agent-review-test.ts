@@ -2,17 +2,20 @@
 /**
  * The independent agent review of Epics and output contracts (Epic knowle-mpwa6d9; folds in knowle-vf22pc0).
  *   Part A (T-1.1): the reviewer's start (runner variant, isolation flags, working folder) and the review record.
+ *   Part B (T-2.1): `kg pr epic review` and `kg pr output review`: exit codes, records, urgent note.
  * Fixture packets and the fake runner (scripts/fixtures/fake-runner.mjs); no model is ever started.
- * Usage: npx tsx scripts/pr-agent-review-test.ts [A]
+ * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B]
  */
+import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
-import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
+import { TSX, CLI, makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
 import { runReview, currentRecord, readRecord, textHash, normalizeText, reviewsDir, listRecords, type ReviewKind } from '../src/pr/agent-review.js';
 import { readBead } from '../src/pr/bead.js';
 import { epicText } from '../src/pr/render.js';
+import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { loadSettings } from '../src/pr/settings.js';
 import { resolveRunnerCommand } from '../src/pr/runner.js';
 
@@ -128,9 +131,77 @@ async function partA(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: the commands (T-2.1)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-rev-b-' });
+  const log = join(g.repo.tmp, 'fake.log');
+  const answers = join(g.repo.tmp, 'answers.json');
+  const set = g.set();
+  const bead = (await readBead(g.project(), g.beadRef, '')).bead;
+  if (!bead) throw new Error('fixture bead missing');
+  const epic = epicText(set.roles[set.set.bead], bead.title, bead.description);
+  const output = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8');
+  const cli = (args: string[], texts: string[] = [reviewAnswer()]) => {
+    writeFileSync(answers, JSON.stringify(texts));
+    rmSync(log, { force: true });
+    const r = spawnSync(TSX, [CLI, ...args], { cwd: g.root, encoding: 'utf-8', env: { ...g.env, PATH: NODE_PATH, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers } });
+    return { status: r.status, out: r.stdout ?? '', errOut: r.stderr ?? '' };
+  };
+  const startsN = () => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0);
+  try {
+    writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: [process.execPath, FAKE] } } }));
+    const draft = join(g.repo.tmp, 'draft-epic.md');
+    writeFileSync(draft, epic.replace(/\n/g, '\r\n'));
+    let r = cli(['pr', 'epic', 'review', '--file', draft]);
+    assert(r.status === 0 && r.out.includes('Epic review pass') && currentRecord(g.kgDir, 'epic', epic)?.source === 'draft-epic.md', 'epic review --file F: exit 0, a record for that text (R-1)', r.out + r.errOut);
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    r = cli(['pr', 'epic', 'review', g.beadRef]);
+    assert(r.status === 0 && currentRecord(g.kgDir, 'epic', epic)?.source === `bead ${g.beadRef}`, 'epic review <bead ref>: the record of the bead\'s Epic text', r.out + r.errOut);
+    r = cli(['pr', 'epic', 'review', g.beadRef], [reviewAnswer({ status: 'FAIL', issues: ['* [HIGH] The goal cannot be proven'] })]);
+    assert(r.status === 1 && r.out.includes('The goal cannot be proven'), 'a fail: exit 1, the finding on stdout', r.out + r.errOut);
+    r = cli(['pr', 'epic', 'review', g.beadRef], [reviewAnswer({ status: 'NEEDS_REVIEW' })]);
+    assert(r.status === 3, 'needs_review: exit 3');
+    r = cli(['pr', 'epic', 'review', g.beadRef], ['garbage', 'garbage']);
+    assert(r.status === 4 && startsN() === 2 && r.out.includes('no verdict'), 'unreadable twice: exit 4', r.out + r.errOut);
+    r = cli(['pr', 'epic', 'review']);
+    assert(r.status === 2 && /usage: kg pr epic review/.test(r.errOut) && startsN() === 0, 'no ref and no file: usage, exit 2');
+    r = cli(['pr', 'epic', 'review', 'no-such-bead']);
+    assert(r.status === 1 && r.out.includes('not found') && startsN() === 0, 'an unknown bead: exit 1 before any start');
+    r = cli(['pr', 'epic', 'review', '--file', join(g.repo.tmp, 'nope.md')]);
+    assert(r.status === 2 && r.errOut.includes('does not exist'), 'a missing file: exit 2');
+    r = cli(['pr', 'epic', 'review', g.beadRef, '--runner', 'nope']);
+    assert(r.status === 2 && startsN() === 0, 'an unknown runner: exit 2, no start (setup error)', r.out + r.errOut);
+
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    r = cli(['pr', 'output', 'review']);
+    assert(r.status === 0 && r.out.includes('output contract review pass') && currentRecord(g.kgDir, 'output', output) !== null, 'output review on the current packet: exit 0, a record for its output file (R-1)', r.out + r.errOut);
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    const od = join(g.repo.tmp, 'draft-output.md');
+    writeFileSync(od, output);
+    r = cli(['pr', 'output', 'review', '--file', od, '--epic-file', draft]);
+    assert(r.status === 0 && currentRecord(g.kgDir, 'output', output)?.source === 'draft-output.md', 'output review --file F --epic-file F: a draft output contract', r.out + r.errOut);
+    r = cli(['pr', 'output', 'review', '--file', od, '--bead', g.beadRef]);
+    assert(r.status === 0, 'output review --file F --bead REF');
+    r = cli(['pr', 'output', 'bogus']);
+    assert(r.status === 2 && /usage: kg pr output review/.test(r.errOut), 'an unknown subcommand: usage, exit 2');
+
+    // BR-5: an urgent packet's review that cannot start says the hotfix goes on, and nothing refuses
+    const p = readPacket(g.dir);
+    p.urgent = { words: 'urgent: bulk export is broken', at: new Date().toISOString(), sha256: 'a'.repeat(64) };
+    writePacket(g.dir, p);
+    writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: ['ccs', 'claude'] } } }));
+    r = cli(['pr', 'output', 'review']);
+    assert(r.status === 2 && r.out.includes('the review never blocks it, the hotfix goes on'), 'an urgent packet: a setup error prints the note (R-7, BR-5)', r.out + r.errOut);
+    const q = readPacket(g.dir); delete q.urgent; writePacket(g.dir, q);
+    r = cli(['pr', 'output', 'review']);
+    assert(r.status === 2 && !r.out.includes('hotfix goes on'), 'a packet that is not urgent gets no such note');
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
+  if (!only || only === 'B') await partB();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   rmSync(NODE_BIN, { recursive: true, force: true });
