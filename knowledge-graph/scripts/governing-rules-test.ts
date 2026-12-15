@@ -116,16 +116,19 @@ async function partB(): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-governing-b-')));
   const s = await createStorage('kuzu', join(root, 'knowledge'));
   try {
+    // The rules sit at distinct angles (71..79 degrees), never at one shared vector: the query is the hit's own vector, so the hit is
+    // the exact nearest neighbour; eight identical vectors beside it left the approximate vector index free to miss the hit on some
+    // machines (CI runner: the query returned a rule, not the hit). Every rule still scores well below the hit (cos 71 deg = 0.33).
     const hit = await mk(s, 'hit', { category: 'insight', deg: 0 });
-    const R1 = await mk(s, 'r1', { confidence: 0.5, deg: 90 });
-    const R5 = await mk(s, 'r5', { confidence: 0.9, deg: 90 });
-    const R6 = await mk(s, 'r6', { confidence: 0.8, category: 'decision', deg: 90 });
-    const R7 = await mk(s, 'r7', { confidence: 0.7, deg: 90 });
-    const R8 = await mk(s, 'r8', { confidence: 0.6, deg: 90 });
-    const unlinked = await mk(s, 'unlinked', { confidence: 0.99, deg: 90 });
-    const refuted = await mk(s, 'refuted', { confidence: 0.99, lifecycle: 'refuted', deg: 90 });
-    const archived = await mk(s, 'archived', { confidence: 0.99, tags: ['archived'], deg: 90 });
-    const notRule = await mk(s, 'notrule', { category: 'fact', confidence: 0.99, deg: 90 });
+    const R1 = await mk(s, 'r1', { confidence: 0.5, deg: 71 });
+    const R5 = await mk(s, 'r5', { confidence: 0.9, deg: 72 });
+    const R6 = await mk(s, 'r6', { confidence: 0.8, category: 'decision', deg: 73 });
+    const R7 = await mk(s, 'r7', { confidence: 0.7, deg: 74 });
+    const R8 = await mk(s, 'r8', { confidence: 0.6, deg: 75 });
+    const unlinked = await mk(s, 'unlinked', { confidence: 0.99, deg: 76 });
+    const refuted = await mk(s, 'refuted', { confidence: 0.99, lifecycle: 'refuted', deg: 77 });
+    const archived = await mk(s, 'archived', { confidence: 0.99, tags: ['archived'], deg: 78 });
+    const notRule = await mk(s, 'notrule', { category: 'fact', confidence: 0.99, deg: 79 });
     await handleLink(s, R1, hit, 'constrains');
     await handleLink(s, R5, hit, 'constrains');
     await handleLink(s, hit, R6, 'governed_by'); // the other direction and relation
