@@ -3,8 +3,8 @@
   "bead_links": [],
   "blocked_by": [],
   "category": "issue",
-  "content": "kg pr measures the diff against a stale remote target on stacked local branches\n\nFound 2026-12-11 while opening the split-pr-lint packet (knowle-6xzezuc) on test/split-pr-lint, a branch stacked on the local feat/kg-goal-session-prime. kg pr builds the diff range from `<pr.remote>/<target>` (src/pr/diff-hash.ts diffRange), and origin/feat/kg-goal-session-prime was 34 unpushed commits behind, so the packet's diff and its B5 Refs check covered every unpushed commit of the parent branch. Unblocked by pushing the parent (owner choice: push now and fix KG too). Proposed fix (Epic to be reviewed with the owner): when the local branch `<target>` exists and contains `<remote>/<target>` (the remote ref is its ancestor), use the local branch as the diff target, so stacked branches work before the parent is pushed; CI recomputes against the remote and agrees once the parent is pushed. Owner ordering: build right after the split, before the Epic Terms bead (knowle-5odbtfj).",
-  "content_hash": "sha256:4e58d8027b818edfd752698deb2b179220b9503ac2511e76df0c879194c3e215",
+  "content": "kg pr measures the diff against a stale remote target on stacked local branches\n\nFound 2026-12-11 while opening the split-pr-lint packet (knowle-6xzezuc) on test/split-pr-lint, a branch stacked on the local feat/kg-goal-session-prime. kg pr builds the diff range from `<pr.remote>/<target>` (src/pr/diff-hash.ts diffRange), and origin/feat/kg-goal-session-prime was 34 unpushed commits behind, so the packet's diff and its B5 Refs check covered every unpushed commit of the parent branch. Unblocked by pushing the parent (owner choice: push now and fix KG too). Proposed fix (Epic to be reviewed with the owner): when the local branch `<target>` exists and contains `<remote>/<target>` (the remote ref is its ancestor), use the local branch as the diff target, so stacked branches work before the parent is pushed; CI recomputes against the remote and agrees once the parent is pushed. Owner ordering: build right after the split, before the Epic Terms bead (knowle-5odbtfj).\n\nClosed by unknown on 2026-12-15 without a packet: Fixed by Epic knowle-ftsge71 (BR-7, T-3.3; packet worktree-shared-kg passed the complete lint on PR #21): the diff is measured from the local target branch when it contains the remote one",
+  "content_hash": "sha256:5b6e3b71eed7f63a5413a80fe69665fa33b1517075f6753857de1321632f9145",
   "created_at": "2026-12-11T09:36:21.067Z",
   "domain": "kg-roadmap",
   "entities": [],
@@ -12,7 +12,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-x7c6f15",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "measures",
     "the",
@@ -26,7 +26,9 @@
   "source": "",
   "summary": "kg pr measures the diff against a stale remote target on stacked local branches",
   "sync_id": "e4d086ca-3ade-4841-a97a-9297c3c08fb4",
-  "tags": [],
-  "updated_at": "2026-12-11T09:36:21.067Z",
-  "version": 1
+  "tags": [
+    "closed-no-packet"
+  ],
+  "updated_at": "2026-12-15T09:17:20.431Z",
+  "version": 2
 }

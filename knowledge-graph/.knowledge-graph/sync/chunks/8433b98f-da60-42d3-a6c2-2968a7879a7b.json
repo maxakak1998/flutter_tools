@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "On 2026-12-15 the owner chose option 3 of the capture audit (bead knowle-7ztnu3i, report capture-audit-report.md): no visible Stop reminder; instead issue_close prints how many decisions, learnings and rules the bead and its steps produced, and a ready life_store call when the count is zero; it never refuses. The numbers behind it: all 11 beads closed since W1 produced at least one capture (43 decisions, 19 learnings, 1 rule); captures linked to no bead fell from 28 of 32 on 2026-12-09 to 1 of 59 from 2026-12-11 once work ran through packets; 570 turns ended with edits over 81 sessions, so a reminder per turn would cost up to 570 extra model turns, while option 3 costs one line per close (10 closes since W1) and no extra turn. Spec row 11.4 stays: the Stop hook stays silent to the model. The agent had recommended option 1 (nothing); the owner preferred a cheap check at the moment work ends. Bead knowle-ig3nuc4 builds it.",
+  "content_hash": "sha256:3b0bfddbc9cf2e4b9db184097391331db430383a5929e6a6c7d2e27b53cc6c71",
+  "created_at": "2026-12-15T07:49:39.754Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "capture audit",
+    "stop reminder",
+    "issue_close",
+    "capture count",
+    "11.4"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 capture audit: no visible Stop reminder (row 11.4 stays); issue_close prints the bead's capture count instead (option 3), built by knowle-ig3nuc4.",
+  "sync_id": "8433b98f-da60-42d3-a6c2-2968a7879a7b",
+  "tags": [
+    "work:knowle-ig3nuc4"
+  ],
+  "updated_at": "2026-12-15T07:49:39.754Z",
+  "version": 1
+}

@@ -11,7 +11,7 @@ description: "Use when about to call knowledge_store or decision_record, or righ
 2. Reuse existing domain if one matches — never create synonyms
 3. If inferring from code → store as `insight` with `source: observed:*`
 4. Interview user to confirm → `knowledge_evolve` to `fact`/`rule`
-5. Store it with `knowledge_store` (a business rule, fact or workflow). A design decision you committed to goes to `decision_record` instead: it is your own decision, so no interview, and it links to the anchored bead.
+5. Store it with `knowledge_store` (a business rule, fact or workflow). A design decision you committed to goes to `decision_record` instead: it is your own decision, so no interview, and it links to the anchored bead. Every `decision_record` carries `work: ["<bead ref>"]` (the bead that will do the work it promises) or `work: ["none"]` (it promises no work); a call without it is refused, and `open_bead {title, description}` creates the bead in the same call.
 
 ## Category Decision
 

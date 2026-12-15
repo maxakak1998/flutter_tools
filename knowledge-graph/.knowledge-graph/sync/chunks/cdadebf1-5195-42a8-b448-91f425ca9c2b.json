@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 (\"ghi lại đi, bạn tự merge\"): for the KG roadmap pull requests of this repository the agent merges by itself, without asking, once the PR's CI is green with no REAL failure, `kg pr lint --complete` and `kg pr gate` exit 0 on the final commit, and the bead was closed before the merge. The owner no longer reviews the evidence before merge; the agent reports what it merged with the evidence table. This replaces the \"evidence still reviewed before merge\" part of decision 9c7efe57 (the Epic-only review before code stays). Still the owner's word: `release.sh live`, any write to the upcoz-mobile project (rollout bead knowle-8qa14at), and a PR whose CI or lint fails or that needed a choice the Epic did not cover.",
+  "content_hash": "sha256:102f6f4475a2c4cb5379b919d377631d705a25006fb896707c3921cb78d0f16d",
+  "created_at": "2026-12-15T07:59:10.309Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "agent merges",
+    "merge rule",
+    "roadmap prs",
+    "evidence review",
+    "release live"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: agent merges KG roadmap PRs itself when CI is green, lint --complete and gate pass and the bead is closed; release live and upcoz writes stay the owner's.",
+  "sync_id": "cdadebf1-5195-42a8-b448-91f425ca9c2b",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:59:10.309Z",
+  "version": 1
+}
