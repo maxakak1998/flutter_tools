@@ -396,3 +396,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | State compaction keep-recent | 50 events/session | `daemon.ts` |
 | Orphan age cutoff | 7 days (default) | `state-prune.ts` / `state-checkpoint.ts` |
 | Checkpoint recent-decisions limit | 10 | `state-checkpoint.ts` |
+
+## Git process cost
+
+Every git question is a process start (20-30 ms) and on macOS `/usr/bin/git` is the Xcode shim, which costs about 35 ms more per call. `src/git-bin.ts` returns the real binary behind the shim (no process start, once per process; a fake or Homebrew git first on PATH is kept; `KG_GIT` overrides). `src/git-cache.ts` gives each command run (lint, gate, export, evidence capture, evidence sync) a cache of read-only answers, so the same cwd + arguments start one process; status, ls-files, check-ignore and writers are never cached and nothing is shared between runs. Test: `scripts/git-binary-test.ts`.
