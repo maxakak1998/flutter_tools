@@ -27,7 +27,15 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
     url, sessionId,
     rpc: (method, params) => rpcCall(url, method, { client_session_id: sessionId, session_id: sessionId, ...params }),
     stop: async () => {
+      let pid = 0;
+      try { pid = Number(readFileSync(project.daemonPidFile, 'utf-8').trim()); } catch { /* no pid file: nothing to wait for */ }
       try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* gone */ }
+      // The shutdown RPC only starts the daemon's drain: it still flushes its exporter into the project folder. Return once the
+      // process is gone, or a test that removes the folder next races the flush (ENOTEMPTY from rmSync).
+      const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+      const deadline = Date.now() + 30_000;
+      while (pid > 0 && alive() && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+      if (pid > 0 && alive()) throw new Error(`the temp daemon (pid ${pid}) did not exit within 30 s of its shutdown RPC`);
       await fake.close();
     },
   };
