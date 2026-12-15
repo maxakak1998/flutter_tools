@@ -71,7 +71,7 @@ try {
   const tick13 = fx.kg(['pr', 'tick', 'T-1.3', '--packet', 'quick']);
   assert(tick13.status !== 0 && /W4/.test(tick13.out + tick13.errOut), 'W4 refuses T-1.3 (serves EV-1) with no passing proof', tick13.out + tick13.errOut);
   const shw = fx.kg(['pr', 'templates', 'show', '--short']);
-  assert(shw.status === 0 && shw.out.startsWith('# Problem') && !shw.out.includes('{name}') && shw.out.includes('# Acceptance criteria'), 'templates show --short prints the short EPIC text without the title line', shw.out + shw.errOut);
+  assert(shw.status === 0 && shw.out.startsWith('# In short') && !shw.out.includes('{name}') && shw.out.includes('# Acceptance criteria'), 'templates show --short prints the short EPIC text without the title line', shw.out + shw.errOut);
   // a title with replace patterns (`$&`, `$'`) lands verbatim
   writeBead(fx.kgDir, 'upcozm-dollar01', "Fix $& and $' and $1", shortEpic.slice(shortEpic.indexOf('\n') + 1), 1);
   const nd = fx.kg(['pr', 'new', 'dollar', '--bead', 'upcozm-dollar01', '--branch', 'fix/dollar', '--short']);

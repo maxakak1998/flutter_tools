@@ -12,6 +12,7 @@ import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTes
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
+import { checkEpicQuality } from './epic-quality.js';
 import { openStepsInSync } from './steps.js';
 import { openPacket, OpenError, listDeclOf, ensureAccountFile, type Opened, type PacketModel } from './packet-store.js';
 
@@ -123,6 +124,7 @@ export function checkStructure(pf: ParsedFile, roles: RolesFile): Violation[] {
   if ((roles.section_order ?? 'declared') === 'declared') {
     for (let i = 1; i < firsts.length; i++) if (firsts[i].at < firsts[i - 1].at) v.push({ rule: 'P2', file: f, line: firsts[i].at, reason: `section (${firsts[i].decl}) is out of the declared order` });
   }
+  v.push(...checkEpicQuality(pf, roles));
   return v;
 }
 

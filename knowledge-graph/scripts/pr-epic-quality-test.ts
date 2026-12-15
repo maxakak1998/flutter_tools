@@ -1,0 +1,141 @@
+#!/usr/bin/env npx tsx
+/**
+ * Epic wording checks (P5: a name the terms section does not explain; P6: a claimed number with no source; P2: no summary),
+ * against `kg pr epic check` and `kg pr lint`, plus the shipped template text (version 4, R/E/EV lines, summary, examples).
+ * Temp folders only.
+ */
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'fs';
+import { join } from 'path';
+import { tmpdir } from 'os';
+import { checkEpic, fullTemplateCheck, shortCheckProblems } from '../src/pr/lint.js';
+import { sentencesOf } from '../src/pr/epic-quality.js';
+import { shippedTemplatesDir, loadTemplateSet, type TemplateSet } from '../src/pr/templates.js';
+import { makePrProject, epicDescription, FIX_TITLE } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy } from './fixtures/pr-fixture.js';
+import { assert, lint, ids, finish } from './fixtures/pr-lint-helpers.js';
+
+const set = loadTemplateSet(shippedTemplatesDir(), 'shipped').set as TemplateSet;
+const roles = set.roles[set.set.bead];
+const heading = (key: string) => roles.sections!.find(s => s.key === key || s.role === key)!.heading;
+const termsH = heading('terms');
+const problemH = heading('problem');
+const journeyH = heading('user_journey');
+const summaryH = heading('in_short');
+const goodEpic = epicDescription(set);
+const rules = (text: string) => checkEpic(set, text, 'draft').map(v => v.rule).join(',');
+/** Replace the body line of a section (`Text for <key>.` lines of the fixture) with `text`. */
+const put = (epic: string, key: string, text: string) => epic.replace(`Text for ${key}.`, text);
+
+assert(rules(goodEpic) === '', 'a generated Epic with Terms None passes (no backticked name, no file path)', rules(goodEpic));
+
+// ---------- terms ----------
+const withName = put(goodEpic, 'goal', 'Make `kg pr lint` stricter.');
+assert(rules(withName) === 'P5', 'a backticked name that Terms (None) does not explain gives P5', rules(withName));
+const v = checkEpic(set, withName, 'draft');
+assert(v[0].reason.includes('kg pr lint') && v[0].file === 'draft' && v[0].line !== undefined, 'P5 names the term and its line', JSON.stringify(v[0]));
+const explained = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`kg pr lint\`: checks the four packet files.`);
+assert(rules(explained) === '', 'the same Epic with a Terms item passes', rules(explained));
+const plainItem = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- kg pr lint: checks the four packet files.`);
+assert(rules(plainItem) === '', 'a Terms item whose name has no backticks explains the backticked name', rules(plainItem));
+const noExplanation = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`kg pr lint\`:`);
+assert(rules(noExplanation).includes('P5'), 'a Terms item with a name and no explanation does not explain it', rules(noExplanation));
+const withPath = put(goodEpic, 'goal', 'Edit src/pr/lint.ts and see https://example.com/a/b.html (source: file:src/pr/lint.ts:12).');
+const pathHits = checkEpic(set, withPath, 'draft');
+assert(pathHits.length === 1 && pathHits[0].reason.includes('src/pr/lint.ts'), 'a file path outside sources gives P5 once; a URL and the path inside a source do not', JSON.stringify(pathHits));
+const twice = put(put(goodEpic, 'goal', 'Use `x`.'), 'problem', 'Also `x` here.');
+assert(checkEpic(set, twice, 'draft').filter(x => x.rule === 'P5').length === 1, 'a name used twice is reported once');
+const cited = put(goodEpic, 'goal', 'See `file:lib/export.dart`, `file:Makefile:4` and `test:test/export_test.dart::rejects 501 invoices`, also file:src/pr/lint.ts:9.');
+assert(rules(cited) === '', 'a file or test citation is a source, not a P5 term', rules(cited));
+const barePath = put(goodEpic, 'goal', 'See `lib/export.dart` for it.');
+assert(rules(barePath) === 'P5', 'a bare backticked path is still a P5 term', rules(barePath));
+const inTerms = put(goodEpic, 'goal', 'Use `x`.').replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`x\`: a thing.\n- \`y\`: another thing, never used.`);
+assert(rules(inTerms) === '', 'names inside Terms are not checked, and an unused item is harmless', rules(inTerms));
+
+// the terms section holds items or exactly the none-text, nothing else (BR-4)
+const noneText = roles.sections!.find(s => s.role === 'terms')!.none_text!;
+const termsWith = (epic: string, body: string) => epic.replace(`${termsH}\n${noneText}`, `${termsH}\n${body}`);
+const prose = termsWith(goodEpic, 'This Epic has nothing to explain.');
+assert(rules(prose) === 'P5' && checkEpic(set, prose, 'draft')[0].reason.includes('This Epic has nothing to explain.'), 'free prose under Terms gives P5 and names the line', rules(prose));
+assert(rules(termsWith(goodEpic, `${noneText}\nBut also this.`)).includes('P5'), 'None plus other text under Terms gives P5');
+assert(rules(termsWith(goodEpic, `${noneText}\n- a: b.`)).includes('P5'), 'None plus an item under Terms gives P5');
+assert(rules(termsWith(goodEpic, '- a name with no colon')) === 'P5', 'an item with no explanation under Terms gives P5');
+assert(rules(termsWith(goodEpic, '- a: its meaning.\n- b: another meaning.')) === '', 'only real items under Terms pass');
+
+// paths without an extension, and folders (BR-4 / AC-1); plain words with a slash are not paths
+for (const [path, word] of [['scripts/setup-hooks', 'an extensionless file'], ['.knowledge-graph/state/pr/', 'a folder with a trailing slash'], ['src/pr/epic', 'a path with two slashes'], ['.claude/rules', 'a hidden folder']] as const) {
+  const hit = checkEpic(set, put(goodEpic, 'goal', `See ${path} for it.`), 'draft');
+  assert(hit.length === 1 && hit[0].rule === 'P5' && hit[0].reason.includes(path), `${word} (${path}) gives P5`, JSON.stringify(hit));
+}
+assert(rules(put(goodEpic, 'goal', 'Use and/or, read/write, yes/no, input/output, 1/2, km/h and 2026/12/16 freely.')) === '', 'and/or, read/write, fractions and slash dates are not paths');
+
+// ---------- sources ----------
+const unsourced = put(goodEpic, 'problem', 'The owner needed 4 chat rounds.');
+const u = checkEpic(set, unsourced, 'draft');
+assert(u.length === 1 && u[0].rule === 'P6' && u[0].reason.includes('The owner needed 4 chat rounds.'), 'a number in Problem with no source gives P6 naming the sentence', JSON.stringify(u));
+assert(rules(put(goodEpic, 'problem', 'The owner needed 4 chat rounds (source: human:owner chat).')) === '', 'the same sentence with a source passes');
+assert(rules(put(goodEpic, 'problem', 'It cost 4 rounds (source: file:a/b.ts:3; kg:chunk 12).')) === '', 'several sources joined by semicolons pass');
+assert(rules(put(goodEpic, 'user_journey', 'Step takes 3 seconds.')) === 'P6', 'a number in User journey with no source gives P6');
+assert(rules(put(goodEpic, 'goal', 'Allow 500 invoices.')) === '', 'a number in Goal is a target: no source needed');
+assert(rules(put(goodEpic, 'problem', 'On 2026-12-11 AC-1 and T6 and PR5 failed (item BR-2).')) === '', 'dates, ids and mixed words are not numbers');
+assert(rules(put(goodEpic, 'user_journey', '1. Run the step.')) === '' && rules(put(goodEpic, 'problem', 'See `step 4`.').replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- step 4: the fourth step.`)) === '', 'a list number and a number inside backticks are not claims');
+assert(rules(put(goodEpic, 'problem', 'It cost 4 rounds (source: rumor:somebody).')) === 'P6', 'a source of an unknown kind gives P6');
+assert(rules(put(goodEpic, 'problem', 'It cost 4 rounds (source: file:).')) === 'P6', 'a source with no value gives P6');
+assert(rules(put(goodEpic, 'problem', 'It cost 4 rounds (source: file:x) and more.')) === 'P6', 'a source not at the sentence end gives P6');
+assert(rules(put(goodEpic, 'problem', 'Sad. It cost 4 rounds (source: human:owner, "a. b"). Fine.')) === '', 'only the sentence with the number needs the source, and a dot inside brackets does not split');
+assert(sentencesOf('One. Two (a. b). Three').join('|') === 'One.|Two (a. b).|Three', 'sentencesOf splits outside brackets only');
+
+// ---------- summary ----------
+const noSummary = goodEpic.replace(new RegExp(`${summaryH}\\n[^\\n]*\\n`), '');
+const ns = checkEpic(set, noSummary, 'draft');
+assert(ns.length >= 1 && ns.every(x => x.rule === 'P2') && ns.some(x => x.reason.includes('in_short')), 'an Epic with no summary section gives P2', JSON.stringify(ns));
+assert(rules(goodEpic.replace(/Text for in_short\.\n/, '')).includes('P2'), 'an Epic with an empty summary gives P2');
+
+// ---------- both commands, end to end ----------
+{
+  const fx = makePrProject({ prefix: 'kg-epic-quality-' });
+  try {
+    const draft = join(fx.root, 'draft-epic.md');
+    const title = roles.title!.line.replace('{name}', FIX_TITLE);
+    const run = (body: string) => { writeFileSync(draft, `${title}\n\n${body}\n`); return fx.kg(['pr', 'epic', 'check', '--file', draft]); };
+    let r = run(goodEpic);
+    assert(r.status === 0 && r.out.includes('ok: draft-epic.md'), 'epic check: a good draft passes', r.out + r.errOut);
+    r = run(withName);
+    assert(r.status === 1 && /^P5 draft-epic\.md:\d+.*kg pr lint/m.test(r.out), 'epic check: an unexplained term exits 1 and names it', r.out + r.errOut);
+    r = run(unsourced);
+    assert(r.status === 1 && /^P6 draft-epic\.md:\d+.*4 chat rounds/m.test(r.out), 'epic check: an unsourced number exits 1 and names the sentence', r.out + r.errOut);
+    r = run(noSummary);
+    assert(r.status === 1 && /^P2 draft-epic\.md/m.test(r.out), 'epic check: no summary exits 1', r.out + r.errOut);
+  } finally { fx.cleanup(); }
+}
+for (const [name, text, rule] of [['a missing term', withName, 'P5'], ['an unsourced number', unsourced, 'P6'], ['a missing summary', noSummary, 'P2']] as const) {
+  const g = await makeGoodPacketCopy();
+  try {
+    assert((await lint(g)).exitCode === 0, `lint: the good packet passes before ${name}`);
+    const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
+    const b = JSON.parse(readFileSync(f, 'utf-8'));
+    b.content = `${b.content.split('\n')[0]}\n\n${text}`;
+    writeFileSync(f, JSON.stringify(b));
+    await g.resync();
+    const r = await lint(g);
+    assert(r.exitCode === 1 && ids(r) === rule, `lint: ${name} exits 1 with ${rule}`, `[${ids(r)}] ${r.lines.join(' / ')}`);
+  } finally { g.cleanup(); }
+}
+
+// ---------- the shipped template text ----------
+assert(set.set.version === 4, 'the shipped set is version 4');
+assert(fullTemplateCheck(set, { full: [...set.set.files] }).problems.length === 0 && shortCheckProblems(set).length === 0, 'kg pr templates check passes on the shipped set and its short texts (T6, T10)', JSON.stringify(fullTemplateCheck(set, { full: [...set.set.files] }).problems.concat(shortCheckProblems(set))));
+const order = roles.sections!.map(s => s.role === 'section' ? s.key : s.role);
+assert(order[0] === 'in_short' && order.indexOf('terms') === order.indexOf('goal') + 1, 'the summary opens the Epic and Terms follows Goal');
+assert(roles.sections!.find(s => s.role === 'terms')!.required === true && roles.sections!.find(s => s.key === 'in_short')!.required === true, 'Terms and the summary are required');
+for (const [label, texts] of [['full', set.texts], ['short', set.shortTexts!]] as const) {
+  const e = texts[set.set.bead];
+  assert(e.includes(summaryH) && e.includes(termsH), `${label} Epic text carries the summary and the Terms section`);
+  const o = texts[set.roles[set.set.files.find(f => f !== set.set.bead && set.roles[f].sections?.some(s => s.role === 'requirements'))!].file];
+  const out = (h: string, word: RegExp) => { const body = o.slice(o.indexOf(h) + h.length).split('\n')[1] ?? ''; return word.test(body); };
+  assert(out('## Acceptance Criteria', /\bR id\b/) && out('## Edge Cases / Failure Cases', /\bE id\b/) && out('## Evidence Required', /\bEV id\b/), `${label} output contract: one line under each heading says what an R, an E and an EV id is`);
+}
+assert(/Example:/.test(set.texts[set.set.bead]) && /When .*, then /.test(set.texts[set.set.bead]) && set.shortTexts![set.set.bead].includes('Example:') && /When .*, then /.test(set.shortTexts![set.set.bead]), 'the Epic templates ask for an example per rule and "When X, then Y" criteria');
+const vp = readFileSync(join(shippedTemplatesDir(), `${set.set.step_prompts.validate}.md`), 'utf-8');
+assert(/plain|everyday/i.test(vp), 'the validation prompt tells the reviewer to judge plain wording');
+
+finish();
