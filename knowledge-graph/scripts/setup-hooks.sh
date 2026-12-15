@@ -1067,6 +1067,11 @@ case "$INPUT" in
   *) exit 0 ;;
 esac
 command -v kg >/dev/null 2>&1 || { echo "kg-pr-gate: not gated: kg is not on PATH" >&2; exit 0; }
+# kg is a node script: with no node on this PATH it would only print env's own error (GNU env adds a second hint line), so say it once here.
+if ! command -v node >/dev/null 2>&1 && head -n 1 "$(command -v kg)" 2>/dev/null | grep -q 'node'; then
+  echo "kg-pr-gate: not gated: node is not on PATH" >&2
+  exit 0
+fi
 # exit 2 blocks only with the marker line `kg pr gate --hook` prints on a real block: an older kg
 # without `pr gate` also exits 2 (unknown command) and must not block every push.
 ERR=$(printf '%s' "$INPUT" | kg pr gate --hook 2>&1 >/dev/null)
@@ -1093,6 +1098,16 @@ if ! command -v kg >/dev/null 2>&1; then
   [ -t 0 ] || cat >/dev/null 2>&1
   if [ "${1:-}" = prime ]; then
     echo "KG not installed on this machine (kg is not on PATH): install it with bash install.sh from the knowledge-graph source, then restart Claude Code."
+  fi
+  exit 0
+fi
+# `kg` is a node script (its first line names node): a hook PATH that finds kg but not node (a GUI-launched Claude, nvm) would make
+# every hook exit 127 with `env: node: No such file`. Fail open like the no-kg case: exit 0, one line for `prime` only.
+KG_BIN="$(command -v kg)"
+if ! command -v node >/dev/null 2>&1 && head -n 1 "$KG_BIN" 2>/dev/null | grep -q 'node'; then
+  [ -t 0 ] || cat >/dev/null 2>&1
+  if [ "${1:-}" = prime ]; then
+    echo "KG needs node on the hook PATH (kg is on PATH, node is not): start Claude Code from a shell where node works, or add node's folder to PATH."
   fi
   exit 0
 fi
@@ -1246,6 +1261,8 @@ add_hook "PreToolUse" "ExitPlanMode" ".claude/hooks/kg-collect-plan-findings.sh"
 # Non-blocking: the goal block, the step and no-packet lines, then the KG block of the file (consult-push).
 add_hook "PreToolUse" "Edit" "kg goal pre-edit"
 add_hook "PreToolUse" "Write" "kg goal pre-edit"
+# A shell command that rewrites a tracked file (sed -i, a formatter, a generator) gets the same block afterwards (non-blocking).
+add_hook "PostToolUse" "Bash" "kg goal post-shell"
 
 # --- PostToolUse hooks (KG-specific markers) ---
 add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_list" ".claude/hooks/kg-mark-domains-checked.sh"

@@ -23,6 +23,7 @@ import { runLint } from '../src/pr/lint.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { shippedTemplatesDir, loadTemplateSet } from '../src/pr/templates.js';
 import { renderSkeleton } from '../src/pr/render.js';
+import { writeExe } from './fixtures/exe.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 
 let passed = 0;
@@ -144,8 +145,8 @@ function partB(): void {
   const bin = realpathSync(mkdtempSync(join(tmpdir(), 'kg-pr-hook-bin-')));
   const log = join(bin, 'calls.log');
   // a fake kg: records its arguments and stdin, exits with $FAKE_KG_EXIT
-  writeFileSync(join(bin, 'kg'), `#!/bin/bash\n{ echo "ARGS: $*"; echo "STDIN: $(cat)"; } >> "${log}"\necho "fake kg says no" >&2\n[ "\${FAKE_KG_EXIT:-0}" = 2 ] && [ -z "\${FAKE_KG_NOMARK:-}" ] && echo "kg-pr-gate: blocked" >&2\nexit "\${FAKE_KG_EXIT:-0}"\n`);
-  chmodSync(join(bin, 'kg'), 0o755);
+  writeExe(join(bin, 'kg'), `#!/bin/bash\n{ echo "ARGS: $*"; echo "STDIN: $(cat)"; } >> "${log}"\necho "fake kg says no" >&2\n[ "\${FAKE_KG_EXIT:-0}" = 2 ] && [ -z "\${FAKE_KG_NOMARK:-}" ] && echo "kg-pr-gate: blocked" >&2\nexit "\${FAKE_KG_EXIT:-0}"\n`);
+  rmSync(log, { force: true }); // the warm-up run of writeExe logged its call
   const hook = join(proj, '.claude', 'hooks', 'kg-pr-gate.sh');
   const run = (command: string, fakeExit: number, path = `${bin}:${process.env.PATH}`, extra: Record<string, string> = {}) => spawnSync('bash', [hook], {
     cwd: proj, input: bashJson(command, proj), encoding: 'utf-8',

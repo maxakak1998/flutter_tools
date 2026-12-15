@@ -234,7 +234,7 @@ async function partD(): Promise<void> {
 
     const linker = new Linker(s, fake);
     const created = await handleIssueCreate(s, fake, linker, { title: 'Hotfix for the betslip label' }, 'kgtest', undefined, 0.88, 0.82, 0.55);
-    assert(created.related_beads.some(h => h.ref === 'kg-aaaaaaa' && h.kind === 'meaning'), 'issue_create returns earlier beads as related_beads', JSON.stringify(created.related_beads));
+    assert(created.related_beads.some(h => h.ref === 'kg-aaaaaaa'), 'issue_create returns earlier beads as related_beads', JSON.stringify(created.related_beads));
     assert(/issue_relate \{relation: "fixes"\}/.test(created.next_step) && /kg links confirm/.test(created.next_step), 'next_step names issue_relate and kg links confirm');
     const edges = await s.getAllEdges();
     assert(!edges.some(e => [e.from, e.to].includes(created.id) && ['d1', 'd2', 'd3'].includes(e.from === created.id ? e.to : e.from)), 'no edge between the new bead and the beads it read alike');

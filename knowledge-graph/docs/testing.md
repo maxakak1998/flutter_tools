@@ -168,7 +168,7 @@ for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-mo
          pr-packet pr-evidence pr-lint pr-lint-extra pr-lint-proof pr-change-table pr-gate pr-hook pr-honest pr-resume pr-stamp pr-export pr-setup pr-prime \
          pr-steps pr-runner pr-verdict pr-validate pr-feedback pr-skill; do npx tsx scripts/$t-test.ts; done
 # The parallel suite runner marks PASS / FLAKY / REAL on scratch files (sets KG_SUITE_SKIP_BUILD): npx tsx scripts/run-suite-parallel-test.ts
-# CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt): npx tsx scripts/ci-workflow-test.ts
+# CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt; the job also prints the last 80 lines of the FAILED FIRST ATTEMPT of every FLAKY file and uploads the runner's logs folder as the artifact kg-suite-logs): npx tsx scripts/ci-workflow-test.ts
 # kg pr feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
 # Urgent work (Epic knowle-0579qjm; the person record and the kg context hook, new --urgent, review --person, U1/U2, status line; no daemon): npx tsx scripts/pr-urgent-test.ts
@@ -223,6 +223,9 @@ npx tsx scripts/init-gitignore-test.ts
 npx tsx scripts/issue-ghost-test.ts
 # Local-only packets (knowle-xnzgw4r): a packet stays in .knowledge-graph/state/pr/<id>/, kg never writes a packet file git tracks. Scratch repository, no daemon.
 npx tsx scripts/local-packets-test.ts
+# Dogfood list 2 (knowle-p4knd8w): the shared executable helper (scripts/fixtures/exe.ts writeExe: writes, chmods and runs a fake executable once, because the first exec of a new file can wait ~3.3 s on the macOS scan; a scan test forbids hand-written chmod 0o7xx), citations outside the project folder, brief issue_create, the capture warning, the PR-flow-off line, the epic-goal refresh, OLLAMA_URL, identical vectors / mixed int-fraction lists in kuzu, hooks without node, the shell-edit hook, and a slow git for the prime warning.
+npx tsx scripts/exe-helper-test.ts && npx tsx scripts/pr-citation-outside-test.ts && npx tsx scripts/issue-create-brief-test.ts && npx tsx scripts/capture-bead-warning-test.ts && npx tsx scripts/doctor-flow-line-test.ts && npx tsx scripts/epic-goal-refresh-test.ts && npx tsx scripts/ollama-url-test.ts && npx tsx scripts/vector-duplicates-test.ts && npx tsx scripts/hook-no-node-test.ts && npx tsx scripts/shell-edit-hook-test.ts && npx tsx scripts/prime-slow-git-test.ts
+# Tests that start a daemon never block the event loop for more than 5 s between two daemon calls (spawnSync, a run of git commits): the daemon closes an idle keep-alive socket after 5 s and the next fetch fails with ECONNRESET (dogfood items 36, 38, 40; use an async spawn). consult-push-test prints its hook runs and the daemon log when a check fails.
 # CLAUDE.md size guard (knowle-mnfpi7c): the package CLAUDE.md stays at or under 30000 characters; detail goes to docs/ or .claude/rules/. Pure.
 npx tsx scripts/claude-md-size-test.ts
 ```

@@ -26,7 +26,7 @@ Detail for editing the PR flow (`kg pr`, the packet, lint, gate, evidence). Load
 - `renderTestResultBody` lists only the records at the current diff hash and adds `- earlier: <n> record(s) made at older diffs are not shown; the ledger keeps them`; E1, `evidence sync` and the PR body copy use it (the Output Validation table still cites every proof of a row).
 - `kg pr status --resume [--json]` (`src/pr/resume.ts`) lists, never unticks or writes; exit 0.
 - The PR gate hook skips `runGate` when the branch's change against its target is non-empty and all KG-owned (`changeIsKgDataOnly`, `kgOwnedPath`); other files keep S0.
-- Shipping: the kg-work skill uses `--planning` in block 4 and has rows for a failed run and a restart; KG_FORMAT 11.
+- Shipping: the kg-work skill uses `--planning` in block 4 and has rows for a failed run and a restart; KG_FORMAT 11; later raised to 12 (knowle-p4knd8w: kg-work row for briefs to agents that cannot write files, `kg-run.sh` fails open without node, the `kg goal post-shell` registration). `kg prime` and `kg doctor` print one `PR flow is off here ... | to turn it on: kg init` line (`PR_FLOW_OFF_LINE`) when the project has not adopted the flow. `kg pr` commands typed in a shell start from the current folder (`startDir()`; CLAUDE_PROJECT_DIR is for hook processes only); `kg pr gate --hook` uses its input `cwd`, else the variable (`hookStartDir`). X1 reads a `file:` citation from the project folder first, then from the repository top (`fileAtRev`).
 
 ## Urgent work (Epic knowle-0579qjm)
 

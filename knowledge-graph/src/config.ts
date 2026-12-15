@@ -225,6 +225,16 @@ function mergeWithDefaults(
 // ============================================================
 
 export function loadConfig(): KnowledgeConfig {
+  return withEnvOllama(loadConfigFile());
+}
+
+/** OLLAMA_URL wins over the file for every caller of loadConfig, not only the CLI (dogfood item 24): a test can point a daemon at a closed port. */
+function withEnvOllama(config: KnowledgeConfig): KnowledgeConfig {
+  const url = process.env.OLLAMA_URL;
+  return url ? { ...config, ollama: { ...config.ollama, url } } : config;
+}
+
+function loadConfigFile(): KnowledgeConfig {
   if (!existsSync(CONFIG_PATH)) {
     return { ...DEFAULT_CONFIG };
   }

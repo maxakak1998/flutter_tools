@@ -341,10 +341,16 @@ function rulesG(ctx: Ctx): void {
 
 
 
-function headFile(root: string, path: string, rev: string): string | null {
+/** A file at a revision: relative to the project folder first, else from the repository top (a project in a sub-folder cites `.github/...`). */
+export function fileAtRev(root: string, path: string, rev: string): string | null {
   const r = git(root, ['show', `${rev}:./${path}`]);
-  return r.status === 0 ? r.stdout : null;
+  if (r.status === 0) return r.stdout;
+  const top = git(root, ['rev-parse', '--show-toplevel']);
+  if (top.status !== 0) return null;
+  const r2 = git(top.stdout.trim(), ['show', `${rev}:${path}`]);
+  return r2.status === 0 ? r2.stdout : null;
 }
+const headFile = fileAtRev;
 
 function rulesX(ctx: Ctx): void {
   const { o, model } = ctx;

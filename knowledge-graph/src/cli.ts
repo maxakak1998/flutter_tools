@@ -45,6 +45,8 @@ import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
 import { editFolder } from './edit-folder.js';
 import { primeBlock } from './pr/status.js';
+import { freshGoal } from './pr/epic-goal.js';
+import { shellEditBlocks } from './post-shell.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
 import { noPacketNudge } from './pr/gate.js';
 import { recordPersonPrompt } from './pr/person-prompt.js';
@@ -583,6 +585,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         // Goal (per-session north star) hooks
         { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
         { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
+        { event: 'PostToolUse', matcher: 'Bash', command: 'kg goal post-shell' },
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_set', command: 'kg goal bind' },
         // W1 (workflow-tools spec 4.3): goal lifecycle hooks and the visible nudges
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_clear', command: 'kg goal bind' },
@@ -644,6 +647,9 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       checks.push(ps.adopted
         ? { name: 'PR flow', status: 'ok', detail: 'the pr section is in .knowledge-graph/settings.json' }
         : { name: 'PR flow', status: 'fail', detail: 'no pr section in .knowledge-graph/settings.json | fix: kg init' });
+    } else if (project && !ps.adopted) {
+      // dogfood item 7: before kg-work is recorded nothing was said, so a project could run for weeks without the flow unnoticed
+      checks.push({ name: 'PR flow', status: 'warn', detail: 'off: no pr section in .knowledge-graph/settings.json | to turn it on: kg init' });
     }
   } catch (e) {
     checks.push({ name: 'Settings', status: 'fail', detail: e instanceof PrSettingsError ? e.message : `could not be read: ${(e as Error).message}` });
@@ -2002,7 +2008,7 @@ If working on domain tasks:
   const sessionRoot = sessionId ? rootOf(sessionId) : '';
   // BR-4: a teammate's own Epic goal first, then its root's
   const root = project && sessionId ? goalKeyFor(project.kgDir, sessionId, sessionRoot) : sessionRoot;
-  let goalRecord: GoalRecord | null = project && sessionId ? readGoal(project.kgDir, root) : null;
+  let goalRecord: GoalRecord | null = project && sessionId ? freshGoal(project, root) : null;
   const beadRefs = [goalRecord?.issue_ref, anchorRef, anchorRef ? beadFamily(anchorRef) : ''].filter((r): r is string => !!r);
   const beads = project && beadRefs.length > 0 ? readBeadsFromSync(project.kgDir, beadRefs) : null;
   if (project && goalRecord?.issue_ref) {
@@ -2212,7 +2218,7 @@ async function runContext(): Promise<void> {
   //    only when the injection ledger says so (goal changed, context shrank or grew
   //    by KG_GOAL_REFRESH_TOKENS, or size unknown); KG_GOAL_EVERY_TURN=1 = every prompt.
   //    Local file reads, no daemon.
-  const goalRecord = sessionId ? readGoal(project.kgDir, goalKeyFor(project.kgDir, sessionId, rootOf(sessionId))) : null;
+  const goalRecord = sessionId ? freshGoal(project, goalKeyFor(project.kgDir, sessionId, rootOf(sessionId))) : null;
   let goalBlock = goalRecord ? formatGoalBlock(goalRecord) : '';
   if (goalBlock) {
     const hash = goalHash(goalBlock);
@@ -2422,7 +2428,7 @@ async function runGoal(): Promise<void> {
         const project = discoverProject(cliStartDir());
         const root = rootOf(sessionId);
         const goalKey = project ? goalKeyFor(project.kgDir, sessionId, root) : root; // BR-4
-        let goal = project ? readGoal(project.kgDir, goalKey) : null;
+        let goal = project ? freshGoal(project, goalKey) : null;
         let text = '';
         // WT-6: re-check the goal's bead in the sync folder (local read, no daemon) at most once
         // per KG_GOAL_BEAD_CHECK_MS (10 minutes); a closed or absent bead ends the goal here.
@@ -2455,6 +2461,25 @@ async function runGoal(): Promise<void> {
         if (text) emitHookContext('PreToolUse', text);
       }
     } catch { /* never break the edit */ }
+    process.exit(0);
+    return;
+  }
+
+  // --- PostToolUse(Bash): the KG block of every tracked file a shell command changed (AC-5, dogfood item 6). Non-blocking, silent on error. ---
+  if (sub === 'post-shell') {
+    try {
+      const hook = await readHookStdin();
+      const sessionId: string = hook.session_id || '';
+      requireHookSession(sessionId, 'goal post-shell');
+      const project = sessionId ? discoverProject(cliStartDir()) : null;
+      if (project) {
+        const agent = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
+        // Epic knowle-rh8cloq: the KG is the session's, the changed files are the command folder's (a worktree)
+        const edit = editFolder(project, { cwd: typeof hook.cwd === 'string' ? hook.cwd : undefined });
+        const text = await shellEditBlocks({ project: edit.project, sessionId, agentId: agent, exempt: isExemptEditPath });
+        if (text) emitHookContext('PostToolUse', text);
+      }
+    } catch { /* never break the command */ }
     process.exit(0);
     return;
   }
@@ -2565,7 +2590,7 @@ async function runGoal(): Promise<void> {
       break;
     }
     default:
-      console.error('Usage: kg goal <set|get|clear|list|bind|pre-edit|on-close|on-anchor> [options]');
+      console.error('Usage: kg goal <set|get|clear|list|bind|pre-edit|post-shell|on-close|on-anchor> [options]');
       process.exit(1);
   }
 }

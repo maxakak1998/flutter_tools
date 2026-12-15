@@ -22,6 +22,7 @@ import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readd
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { writeExe } from './fixtures/exe.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const INSTALL = join(ROOT, 'install.sh');
@@ -38,7 +39,7 @@ function assert(c: boolean, name: string, detail?: string): void {
 let n = 0;
 function tmp(prefix: string): string { const d = join(BASE, `${prefix}${++n}`); mkdirSync(d, { recursive: true }); return d; }
 function write(p: string, text: string): void { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); }
-function exe(p: string, text: string): void { write(p, text); chmodSync(p, 0o755); }
+function exe(p: string, text: string): void { writeExe(p, text); }
 const read = (p: string) => (existsSync(p) ? readFileSync(p, 'utf-8') : '');
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
 const tail = (s: string) => s.slice(-1500);

@@ -104,6 +104,39 @@ export async function autoLinkToIssue(
 }
 
 // ============================================================
+// Capture warning (dogfood item 4): a capture that fits another open bead better than the anchored one
+// ============================================================
+
+/** The other bead must read this much closer than the anchored one, and at least `floor` close in absolute terms. */
+export const BETTER_BEAD_MARGIN = 0.15;
+
+/**
+ * Called after a capture linked to the anchored bead `anchorRef`: when the capture's text matches another OPEN bead clearly
+ * better, returns one warning naming both beads and the issue_link call; otherwise null. It never links, unlinks or blocks
+ * (BR-2), and an error here is only logged: the capture is already stored.
+ */
+export async function betterBeadWarning(
+  storage: IStorage, embedder: Embedder, text: string, chunkId: string, anchorRef: string, floor = 0.55,
+): Promise<string | null> {
+  try {
+    const hits = await storage.vectorSearchUnfiltered(await embedder.embed(text), 50);
+    const beads = hits.filter(h => h.chunk.category === 'issue' && !!h.chunk.issue_ref && !isStepBead(h.chunk) && !isArchived(h.chunk));
+    const sim = (h: { distance: number }): number => Math.round((1 - h.distance) * 100) / 100;
+    const own = beads.find(h => h.chunk.issue_ref === anchorRef);
+    const ownSim = own ? sim(own) : 0;
+    const other = beads
+      .filter(h => h.chunk.issue_ref !== anchorRef && h.chunk.issue_status !== 'closed')
+      .sort((a, b) => a.distance - b.distance)[0];
+    if (!other || sim(other) < floor || sim(other) - ownSim < BETTER_BEAD_MARGIN) return null;
+    return `This capture reads more like open bead ${other.chunk.issue_ref} (${sim(other)}) than the anchored ${anchorRef} (${ownSim}). ` +
+      `It stays linked to ${anchorRef}; if it belongs to ${other.chunk.issue_ref}, also call issue_link {issue_ref: "${other.chunk.issue_ref}", chunk_id: "${chunkId}"}.`;
+  } catch (e) {
+    log('better-bead check failed:', e);
+    return null;
+  }
+}
+
+// ============================================================
 // Related beads (links spec 4.3, 7.1, 7.3): meaning hints, never edges
 // ============================================================
 
@@ -150,6 +183,21 @@ export interface BackscanCandidate {
   /** True if the chunk is already linked to SOME issue (possibly a different one). */
   already_linked_to_issue: boolean;
 }
+/** What `issue_create` answers per neighbour (dogfood item 20): the full text stays in issue_show and issue_orphans. */
+export interface BriefChunk { id: string; similarity: number; title: string }
+export interface BriefBead { ref: string; title: string; status: string; score: number }
+/** At most this many entries of each list come back from issue_create; the totals say how many the scan found. */
+export const ISSUE_CREATE_BRIEF_LIMIT = 3;
+const BRIEF_TITLE_CHARS = 60;
+const briefTitle = (t: string): string => { const one = t.replace(/\s+/g, ' ').trim(); return one.length <= BRIEF_TITLE_CHARS ? one : `${one.slice(0, BRIEF_TITLE_CHARS - 1)}…`; };
+export const briefChunks = (xs: Array<{ id: string; summary: string; similarity: number }>): BriefChunk[] =>
+  xs.slice(0, ISSUE_CREATE_BRIEF_LIMIT).map(x => ({ id: x.id, similarity: x.similarity, title: briefTitle(x.summary) }));
+/** Chunks that are already linked need no decision: id and similarity only. */
+export const briefLinked = (xs: Array<{ id: string; similarity: number }>): Array<{ id: string; similarity: number }> =>
+  xs.slice(0, ISSUE_CREATE_BRIEF_LIMIT).map(x => ({ id: x.id, similarity: x.similarity }));
+export const briefBeads = (xs: RelatedBeadHint[]): BriefBead[] =>
+  xs.slice(0, ISSUE_CREATE_BRIEF_LIMIT).map(x => ({ ref: x.ref, title: briefTitle(x.title), status: x.status, score: x.score }));
+
 export interface BackscanResult {
   auto_linked: BackscanAutoLink[];
   candidates: BackscanCandidate[];
@@ -271,7 +319,7 @@ export async function handleIssueCreate(
   dedupThreshold = 0.88,
   autoLinkCeil = 0.82,
   meaningFloor = 0.55,
-): Promise<StoreResult & { issue_ref: string; next_step: string; auto_linked_chunks: BackscanAutoLink[]; candidate_orphans: BackscanCandidate[]; related_beads: RelatedBeadHint[] }> {
+): Promise<StoreResult & { issue_ref: string; next_step: string; auto_linked_chunks: Array<{ id: string; similarity: number }>; auto_linked_total: number; candidate_orphans: BriefChunk[]; candidate_total: number; related_beads: BriefBead[]; related_total: number }> {
   const priority = args.priority && VALID_PRIORITY.includes(args.priority) ? args.priority : 'p2';
 
   // Mint a collision-free ref (checked against existing issues under the daemon mutex).
@@ -322,19 +370,19 @@ export async function handleIssueCreate(
   // Model-visible next-step so a fresh AI is pulled into the closed loop at bug-start:
   // it reports what the backward scan gathered AND nudges anchoring for future captures.
   const next_step =
-    `Backward scan auto-linked ${backscan.auto_linked.length} existing chunk(s); ` +
-    `${backscan.candidates.length} borderline match(es) in candidate_orphans — reason over them and issue_link the relevant ones. ` +
-    `Then anchor this session so future captures auto-link: state_set_context{current_issue: "${ref}"}. ` +
-    `After that, knowledge_store / decision_record / attachment_add link back to ${ref}, and issue_show ${ref} gathers everything.` +
-    ` ${backscan.related_beads.length} earlier bead(s) read alike (related_beads, hints only): show them to the person; for a hotfix ask which earlier bead it fixes, ` +
-    `then propose it with issue_relate {relation: "fixes"}; the person confirms it at a terminal (kg links confirm).`;
+    `Auto-linked ${backscan.auto_linked.length}. ${backscan.candidates.length} candidate(s) (${ISSUE_CREATE_BRIEF_LIMIT} shown, issue_orphans lists all): issue_link the relevant ones. ` +
+    `${backscan.related_beads.length} earlier bead(s) read alike (hints): show the person; for a hotfix propose issue_relate {relation: "fixes"} (kg links confirm). ` +
+    `Anchor: state_set_context{current_issue: "${ref}"}.`;
   return {
     ...result,
     issue_ref: ref,
     next_step,
-    auto_linked_chunks: backscan.auto_linked,
-    candidate_orphans: backscan.candidates,
-    related_beads: backscan.related_beads,
+    auto_linked_chunks: briefLinked(backscan.auto_linked),
+    auto_linked_total: backscan.auto_linked.length,
+    candidate_orphans: briefChunks(backscan.candidates),
+    candidate_total: backscan.candidates.length,
+    related_beads: briefBeads(backscan.related_beads),
+    related_total: backscan.related_beads.length,
   };
 }
 

@@ -19,6 +19,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { writeExe } from './fixtures/exe.js';
 
 const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
 const cliJs = join(repoRoot, 'dist', 'cli.js');
@@ -273,8 +274,7 @@ function partB(): void {
   // cases below judge the project walk, not the machine they run on (a CI runner has no kg).
   const stubBin = join(root, 'stub-bin');
   mkdirSync(stubBin, { recursive: true });
-  writeFileSync(join(stubBin, 'kg'), '#!/bin/sh\nexit 0\n');
-  chmodSync(join(stubBin, 'kg'), 0o755);
+  writeExe(join(stubBin, 'kg'), '#!/bin/sh\nexit 0\n');
   let gateN = 0;
   const gate = (cwd: string, projectDir?: string): number | null => {
     const e: Record<string, string> = { ...env, PWD: cwd, KG_RUN_EXTRA_PATH: stubBin };

@@ -13,7 +13,7 @@ import { gitc } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { sha256Hex } from '../src/pr/diff-hash.js';
 import { runLint } from '../src/pr/lint.js';
-import { primeBlock } from '../src/pr/status.js';
+import { primeBlock, PR_FLOW_OFF_LINE } from '../src/pr/status.js';
 
 let passed = 0;
 let failed = 0;
@@ -57,7 +57,7 @@ console.error('\n📋 Part A: primeBlock (task C3)');
     assert(JSON.stringify(b.lines) === JSON.stringify([HEADING, RULE]), 'the default branch: the rule only', all());
     dropPrSection(g);
     b = await block(g);
-    assert(b.lines.length === 0 && b.beadRef === null, 'no pr section: nothing', all());
+    assert(JSON.stringify(b.lines) === JSON.stringify([PR_FLOW_OFF_LINE]) && b.beadRef === null, 'no pr section: the one PR-flow-off line (AC-3)', all());
   } finally { g.cleanup(); }
 }
 
@@ -114,7 +114,7 @@ console.error('\n📋 Part D: the three prime states with the flow required (U5a
     assert(b.lines.includes('Branch feat/none has no packet. Start with the kg-work skill.') && !b.lines.includes(NOPACKET), 'H1: kg-work not recorded: the old no-packet line', b.lines.join('\n'));
     dropPrSection(g);
     b = await block(g);
-    assert(b.lines.length === 0, 'H1: not adopted, flow not required: silent', b.lines.join('\n'));
+    assert(JSON.stringify(b.lines) === JSON.stringify([PR_FLOW_OFF_LINE]), 'AC-3: not adopted, flow not required: the one PR-flow-off line, naming kg init', b.lines.join('\n'));
     // state 1: flow required, not adopted
     require();
     b = await block(g);

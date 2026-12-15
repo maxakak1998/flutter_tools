@@ -37,7 +37,7 @@ import { handleDecisionRecord } from './tools/decision.js';
 import { recordDecisionWithWork, handleDecisionSetWork } from './tools/decision-work.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
 import { closeCapture, captureLine, type CaptureCount } from './close-capture.js';
-import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue, findByRef } from './tools/issue.js';
+import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue, betterBeadWarning, findByRef } from './tools/issue.js';
 import { handleIssueStepsSync } from './tools/issue-steps.js';
 import { linksSettings } from './links/config.js';
 import { resolveAnchor } from './tools/state-context.js';
@@ -600,6 +600,8 @@ async function daemonMain(): Promise<void> {
             if (linkedIssueId) {
               autoExporter.queueEdgeRefresh();
               sResult.anchored_issue = anchor;
+              const better = await betterBeadWarning(storage, embedder, params.content, sResult.id, anchor!, linksSettings(dirname(kgDir!)).meaning_floor);
+              if (better) sResult.warnings.push(better);
             } else {
               sResult.anchored_issue = null;
               sResult.warnings.push(
@@ -725,6 +727,10 @@ async function daemonMain(): Promise<void> {
             const lsLinkedIssueId = await autoLinkToIssue(storage, lsResult.id, lsAnchor);
             lsResult.anchored_issue = lsLinkedIssueId ? lsAnchor : null;
             if (!lsAnchor) lsResult.warnings.push(NO_ANCHOR_WARNING);
+            else if (lsLinkedIssueId) {
+              const better = await betterBeadWarning(storage, embedder, params.content, lsResult.id, lsAnchor, linksSettings(dirname(kgDir!)).meaning_floor);
+              if (better) lsResult.warnings.push(better);
+            }
           }
           result = lsResult;
           break;
@@ -779,6 +785,8 @@ async function daemonMain(): Promise<void> {
           const drLinkedIssueId = await autoLinkToIssue(storage, drResult.id, drAnchor);
           if (drLinkedIssueId) {
             drResult.anchored_issue = drAnchor;
+            const better = await betterBeadWarning(storage, embedder, params.content, drResult.id, drAnchor!, linksSettings(dirname(kgDir!)).meaning_floor);
+            if (better) drResult.warnings.push(better);
           } else {
             drResult.anchored_issue = null;
             drResult.warnings.push(

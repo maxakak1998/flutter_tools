@@ -138,6 +138,7 @@ async function partB(): Promise<void> {
     ['`issue_create` a p0 bead', 'knowle-0579qjm AC-3: the lead makes a p0 bead'],
     ['`kg pr new <slug> --bead <ref> --urgent`', 'knowle-0579qjm AC-1: the teammate opens the urgent packet'],
     ['`kg pr review --person`', 'knowle-0579qjm AC-4: the person\'s one review is recorded before the merge'],
+    ['a brief to an agent that cannot write files (a plan or read-only agent) | name the file the lead saves its report to', 'R-10: a brief to an agent that cannot write files names the file the lead saves its report to'],
   ];
   for (const stale of ['media evidence command: next unit', 'a screenshot, a ticket']) assert(!flat.includes(stale), `U6b: the old wording is gone: ${stale}`);
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);

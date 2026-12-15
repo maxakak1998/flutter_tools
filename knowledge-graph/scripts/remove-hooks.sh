@@ -197,7 +197,8 @@ remove_hook_command "PostToolUse" "kg goal bind"
 remove_hook_command "PostToolUse" "kg session audit"
 remove_hook_command "PostToolUse" "kg goal on-close"
 remove_hook_command "PostToolUse" "kg goal on-anchor"
-echo "  Removed kg goal pre-edit from PreToolUse and kg goal bind/on-close/on-anchor from PostToolUse"
+remove_hook_command "PostToolUse" "kg goal post-shell"
+echo "  Removed kg goal pre-edit from PreToolUse and kg goal bind/post-shell/on-close/on-anchor from PostToolUse"
 
 # Remove per-edit consulted marker cleanup from PostToolUse
 remove_hook_command "PostToolUse" ".claude/hooks/kg-clear-consulted-after-edit.sh"

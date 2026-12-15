@@ -26,6 +26,7 @@ import { buildPush } from '../src/consult-push.js';
 import { discoverProject } from '../src/project.js';
 import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
 import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
+import { writeExe } from './fixtures/exe.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -59,11 +60,23 @@ const HOME = join(TMP, 'home');
 mkdirSync(HOME, { recursive: true });
 const markDir = join(HOOK_TMP, `claude-kg-hooks-${process.getuid!()}`);
 
-function commitAt(root: string, iso: string, message: string): void {
-  gitc(root, 'add', '-A');
-  const r = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', message], {
-    cwd: root, encoding: 'utf-8', env: { ...process.env, ...GIT_ENV, GIT_AUTHOR_DATE: iso, GIT_COMMITTER_DATE: iso },
+/**
+ * Async, not spawnSync (dogfood item 38, proven cause as item 36): the temp daemon closes an idle keep-alive socket after 5 s, and a
+ * run of synchronous git calls (16 for the commits of Part A under load) blocks this process longer, so the next rpc reused the dead
+ * socket and failed with ECONNRESET (3 of 4 copies of this test failed that way under 6 CPU burners).
+ */
+function gitAsync(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ status: number | null; stderr: string }> {
+  return new Promise(done => {
+    const c = spawn('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], { cwd, env: { ...process.env, ...GIT_ENV, ...env }, stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    c.stderr.on('data', x => { stderr += x; });
+    c.on('close', status => done({ status, stderr }));
   });
+}
+async function commitAt(root: string, iso: string, message: string): Promise<void> {
+  const add = await gitAsync(root, ['add', '-A']);
+  if (add.status !== 0) throw new Error(`add failed: ${add.stderr}`);
+  const r = await gitAsync(root, ['commit', '-q', '--allow-empty', '-m', message], { GIT_AUTHOR_DATE: iso, GIT_COMMITTER_DATE: iso });
   if (r.status !== 0) throw new Error(`commit failed: ${r.stderr}`);
 }
 function put(root: string, rel: string, text: string): void {
@@ -79,6 +92,8 @@ function makeProject(label: string): { root: string; kgDir: string; cleanup: () 
 }
 
 interface HookRun { code: number; text: string; ms: number; out: string }
+/** Every hook run (session, file, exit code, time, stdout, stderr): printed when a check fails, so a failure by chance keeps its evidence (dogfood item 38). */
+const hookTrace: string[] = [];
 /**
  * Async on purpose: the fake Ollama and the stub daemon live in this process and must keep answering while the hook runs.
  * Only the cases about the time limit run with the real 2000 ms budget (`realBudget`); the others get 15 s through
@@ -92,10 +107,13 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
       env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, KG_PUSH_BUDGET_MS: o.realBudget ? '' : '15000', ...(o.path ? { PATH: o.path } : {}) },
     });
     let out = '';
+    let err = '';
     child.stdout.on('data', c => { out += c; });
+    child.stderr.on('data', c => { err += c; });
     const killer = setTimeout(() => child.kill('SIGKILL'), 20_000);
     child.on('close', code => {
       clearTimeout(killer);
+      hookTrace.push(`${new Date().toISOString()} ${sessionId} ${file.replace(root, '')} exit=${code} ${Date.now() - t0}ms stdout=${JSON.stringify(out.slice(0, 400))} stderr=${JSON.stringify(err.slice(0, 600))}`);
       const line = out.trim().split('\n').filter(l => l.startsWith('{')).pop();
       let text = '';
       try { text = line ? JSON.parse(line).hookSpecificOutput?.additionalContext ?? '' : ''; } catch { /* no hook JSON */ }
@@ -104,6 +122,12 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
     child.stdin.end(JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: file } }));
   });
 }
+/**
+ * What a hook run costs with nothing to look up (an exempt path): node start and exit under the load of this moment. The time bounds
+ * of the real-budget cases are the 2000 ms budget plus 500 ms PLUS this cost: a bound of 2500 ms flat failed on a loaded runner
+ * (2581 ms, the hook had answered `lookup timed out` correctly; node start alone took ~600 ms), dogfood item 38.
+ */
+const startupMs = async (root: string): Promise<number> => (await hook(root, 'BASE', join(root, 'node_modules', 'x', 'y.js'))).ms;
 const pushLines = (t: string): string[] => t.split('\n').filter(l => l.startsWith('KG push:'));
 const waitFor = async (cond: () => boolean, ms = 20_000): Promise<boolean> => {
   const end = Date.now() + ms;
@@ -156,15 +180,15 @@ async function partDaemon(): Promise<void> {
     const beads: Record<string, string> = {};
     for (const [k, t] of [['A', 'Top bead A'], ['B', 'Second bead B'], ['C', 'Third bead C'], ['D', 'Fourth bead D']] as const) beads[k] = (await call('issue_create', { title: t, description: `bead ${k} for the consult push test` })).issue_ref;
     let n = 0;
-    const edit = (ref: string, extra: string[] = []) => {
+    const edit = async (ref: string, extra: string[] = []): Promise<void> => {
       put(p.root, 'lib/a.dart', `a${++n}\n`);
       for (const e of extra) put(p.root, e, `${e}${n}\n`);
-      commitAt(p.root, `2026-12-11T${String(9 + n).padStart(2, '0')}:00:00+00:00`, `feat: ${ref} change ${n}\n\nRefs: ${ref}`);
+      await commitAt(p.root, `2026-12-11T${String(9 + n).padStart(2, '0')}:00:00+00:00`, `feat: ${ref} change ${n}\n\nRefs: ${ref}`);
     };
     gitc(p.root, 'add', '-A'); // the scaffold
-    commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
-    edit(beads.A); edit(beads.A); edit(beads.A); edit(beads.B); edit(beads.B); edit(beads.C);
-    edit(beads.D, ['lib/d1.dart', 'lib/d2.dart', 'lib/d3.dart']);
+    await commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
+    await edit(beads.A); await edit(beads.A); await edit(beads.A); await edit(beads.B); await edit(beads.B); await edit(beads.C);
+    await edit(beads.D, ['lib/d1.dart', 'lib/d2.dart', 'lib/d3.dart']);
     const synced = (ref: string): boolean => { const dir = join(p.kgDir, 'sync', 'chunks'); return existsSync(dir) && readdirSync(dir).some(f => { try { return JSON.parse(readFileSync(join(dir, f), 'utf-8')).issue_ref === ref; } catch { return false; } }); };
     assert(await waitFor(() => Object.values(beads).every(synced)), 'the beads reach the sync folder');
 
@@ -238,8 +262,14 @@ async function partDaemon(): Promise<void> {
     const hp = mkdtempSync(join(TMP, 'hooks-proj-'));
     mkdirSync(join(hp, '.knowledge-graph'), { recursive: true });
     writeFileSync(join(hp, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 1, project_id: 'cp-hooks', project_name: 'cp-hooks' }) + '\n');
-    const inst = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: hp, encoding: 'utf-8' });
-    assert(inst.status === 0, 'setup-hooks.sh installs the hooks into a temp project', (inst.stderr || inst.stdout).slice(-300));
+    // async: setup-hooks.sh takes seconds under load, and the daemon of this part is alive (see gitAsync)
+    const inst = await new Promise<{ status: number | null; text: string }>(done => {
+      const c = spawn('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: hp, stdio: ['ignore', 'pipe', 'pipe'] });
+      let text = '';
+      c.stdout.on('data', x => { text += x; }); c.stderr.on('data', x => { text += x; });
+      c.on('close', status => done({ status, text }));
+    });
+    assert(inst.status === 0, 'setup-hooks.sh installs the hooks into a temp project', inst.text.slice(-300));
     const cleanup = (payload: Record<string, string>) => spawnSync('bash', [join(hp, '.claude', 'hooks', 'kg-session-end-cleanup.sh')], {
       cwd: hp, input: JSON.stringify(payload), encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: hp, TMPDIR: HOOK_TMP },
     });
@@ -265,8 +295,8 @@ async function partDaemon(): Promise<void> {
     // ---- Part C with the real daemon: keyword-only fallback, then the daemon slower than the budget
     console.error('\n📋 Part C (real daemon): keyword-only fallback and a daemon slower than 2000 ms');
     // new files, so their search texts are not in the daemon's embedding cache
-    edit(beads.A, ['lib/b.dart']);
-    edit(beads.A, ['lib/c.dart']);
+    await edit(beads.A, ['lib/b.dart']);
+    await edit(beads.A, ['lib/c.dart']);
     const fileB = join(p.root, 'lib', 'b.dart');
     const fileC = join(p.root, 'lib', 'c.dart');
     control.failEmbed = true;
@@ -284,7 +314,7 @@ async function partDaemon(): Promise<void> {
     control.failEmbed = false;
     control.hangEmbed = true;
     const hang = (await hook(p.root, 'K2', fileC, { realBudget: true }));
-    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'KG push: lookup timed out' && hang.ms < 2500, 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms', `${hang.ms} ms: ${hang.text}`);
+    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'KG push: lookup timed out' && hang.ms < (await startupMs(p.root)) + 2500, 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms of its start', `${hang.ms} ms: ${hang.text}`);
     control.hangEmbed = false;
   } finally {
     if (failed > 0) { try { console.error(`--- daemon.log (tail) ---\n${readFileSync(join(p.kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-25).join('\n')}`); } catch { /* no log */ } }
@@ -299,14 +329,14 @@ async function partFailures(): Promise<void> {
   const p = makeProject('f');
   put(p.root, '.knowledge-graph/sync/chunks/kg-x1.json', JSON.stringify({ issue_ref: 'kg-x1', summary: 'Stub bead from the sync folder', issue_status: 'open' }));
   gitc(p.root, 'add', '-A');
-  commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
+  await commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
   put(p.root, 'lib/a.dart', 'a1\n');
-  commitAt(p.root, '2026-12-11T09:00:00+00:00', 'feat: x1\n\nRefs: kg-x1');
+  await commitAt(p.root, '2026-12-11T09:00:00+00:00', 'feat: x1\n\nRefs: kg-x1');
   // a second bead on the same file (M4: one bead the daemon does not know must not fail the others)
   put(p.root, '.knowledge-graph/sync/chunks/kg-x2.json', JSON.stringify({ issue_ref: 'kg-x2', summary: 'Second stub bead', issue_status: 'open' }));
   put(p.root, 'lib/a.dart', 'a2\n');
   put(p.root, 'lib/a2.dart', 'a2\n');
-  commitAt(p.root, '2026-12-11T09:30:00+00:00', 'feat: x2\n\nRefs: kg-x2');
+  await commitAt(p.root, '2026-12-11T09:30:00+00:00', 'feat: x2\n\nRefs: kg-x2');
   const file = join(p.root, 'lib', 'a.dart');
   const portFile = join(p.kgDir, 'daemon.port');
 
@@ -356,7 +386,7 @@ async function partFailures(): Promise<void> {
     assert(se.code === 0 && pushLines(se.text).join('|') === 'KG push: KG search failed' && se.text.includes('kg-x1'), 'EV-4: a failing search gives one line and keeps the beads', se.text);
     mode = 'slow';
     const sl = (await hook(p.root, 'F5', file, { realBudget: true }));
-    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && sl.ms < 2500, 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms', `${sl.ms} ms: ${sl.text}`);
+    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && sl.ms < (await startupMs(p.root)) + 2500, 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms of its start', `${sl.ms} ms: ${sl.text}`);
 
     mode = 'ok';
     await hook(p.root, 'F6', file);
@@ -389,11 +419,7 @@ async function partFailures(): Promise<void> {
   const logBin = join(TMP, 'loggit');
   const gitLog = join(TMP, 'git-calls.log');
   mkdirSync(logBin, { recursive: true });
-  writeFileSync(join(logBin, 'git'), `#!/bin/sh\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
-  chmodSync(join(logBin, 'git'), 0o755);
-  // Run the new wrapper once before the timed calls: the first run of a freshly written executable can wait
-  // seconds on the OS (a malware scan took 3.3 s in every other run here) and would eat the 2000 ms budget.
-  spawnSync(join(logBin, 'git'), ['--version']);
+  writeExe(join(logBin, 'git'), `#!/bin/sh\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
   const logPath = `${logBin}:${process.env.PATH}`;
   const walks = (): number => (existsSync(gitLog) ? readFileSync(gitLog, 'utf-8').split('\n').filter(l => l.includes('--follow')).length : 0);
   const file2 = join(p.root, 'lib', 'a2.dart');
@@ -405,7 +431,7 @@ async function partFailures(): Promise<void> {
   const cacheName = `kg-rank-${createHash('sha256').update(p.root).digest('hex').slice(0, 12)}`; // this project's file (Part A left another)
   const inoBefore = cacheName ? statSync(join(markDir, cacheName)).ino : -1;
   put(p.root, 'lib/a2.dart', 'a3\n');
-  commitAt(p.root, '2026-12-11T10:00:00+00:00', 'feat: x2 again\n\nRefs: kg-x2');
+  await commitAt(p.root, '2026-12-11T10:00:00+00:00', 'feat: x2 again\n\nRefs: kg-x2');
   const moved = await hook(p.root, 'C3', file2, { path: logPath });
   assert(moved.text.includes('kg-x2') && walks() === afterCold + 1, 'M6: a new commit moves the ref tips and the ranking is computed again', `${walks()} walks`);
   assert(cacheName !== '' && statSync(join(markDir, cacheName)).ino !== inoBefore && !readdirSync(markDir).some(n => n.endsWith('.tmp')), 'L2: the rank cache is replaced by a rename (new inode, no temp file left), never rewritten in place', `${cacheName} ${inoBefore}`);
@@ -413,11 +439,10 @@ async function partFailures(): Promise<void> {
   // L1: a ranking made on a shallow clone is not cached (`git fetch --unshallow` moves no ref tip)
   const shallowBin = join(TMP, 'shallowgit');
   mkdirSync(shallowBin, { recursive: true });
-  writeFileSync(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) echo true; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
-  chmodSync(join(shallowBin, 'git'), 0o755);
+  writeExe(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) echo true; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
   const shallowPath = `${shallowBin}:${process.env.PATH}`;
   put(p.root, 'lib/a3.dart', 'a3\n'); // a new file and commit: nothing of it is cached under the new ref tips
-  commitAt(p.root, '2026-12-11T11:00:00+00:00', 'feat: x2 third file\n\nRefs: kg-x2');
+  await commitAt(p.root, '2026-12-11T11:00:00+00:00', 'feat: x2 third file\n\nRefs: kg-x2');
   const file3 = join(p.root, 'lib', 'a3.dart');
   const before = walks();
   const sh1 = await hook(p.root, 'C4', file3, { path: shallowPath });
@@ -435,8 +460,7 @@ async function partFailures(): Promise<void> {
     const flag = join(TMP, 'tips-done');
     const flagBin = join(TMP, 'flaggit');
     mkdirSync(flagBin, { recursive: true });
-    writeFileSync(join(flagBin, 'git'), `#!/bin/sh\ncase "$*" in *for-each-ref*) ${realGit} "$@"; r=$?; touch "${flag}"; exit $r;; esac\nexec ${realGit} "$@"\n`);
-    chmodSync(join(flagBin, 'git'), 0o755);
+    writeExe(join(flagBin, 'git'), `#!/bin/sh\ncase "$*" in *for-each-ref*) ${realGit} "$@"; r=$?; touch "${flag}"; exit $r;; esac\nexec ${realGit} "$@"\n`);
     process.env.TMPDIR = HOOK_TMP;
     try {
       await buildPush({ project: proj, filePath: file2, sessionId: 'L3warm', env: { ...process.env } }); // warms the ranking cache for this file and these tips
@@ -457,11 +481,11 @@ async function partFailures(): Promise<void> {
   // fake git on PATH
   const bin = join(TMP, 'fakegit');
   mkdirSync(bin, { recursive: true });
-  const fake = (body: string) => { writeFileSync(join(bin, 'git'), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, 'git'), 0o755); };
+  const fake = (body: string) => { writeExe(join(bin, 'git'), `#!/bin/sh\n[ "$1" = --version ] && exit 0\n${body}\n`); }; // --version is the warm-up run of writeExe: it never reaches the body
   const path = `${bin}:${process.env.PATH}`;
   fake('exec sleep 5');
   const slowGit = (await hook(p.root, 'G1', file, { path, realBudget: true }));
-  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'KG push: git timed out' && slowGit.ms < 2500, 'EV-4: a git that sleeps 5 s gives one line within 2500 ms', `${slowGit.ms} ms: ${slowGit.text}`);
+  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'KG push: git timed out' && slowGit.ms < (await startupMs(p.root)) + 2500, 'EV-4: a git that sleeps 5 s gives one line within 2500 ms of its start', `${slowGit.ms} ms: ${slowGit.text}`);
   assert(pushLines((await hook(p.root, 'G1', file, { path, realBudget: true })).text).length === 0, 'EV-4: a second call with the same reason adds no line');
   fake('echo boom >&2; exit 3');
   const badGit = (await hook(p.root, 'G2', file, { path, realBudget: true }));
@@ -505,8 +529,7 @@ function partRetire(): void {
 
   const bin = join(TMP, 'kgshim');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
-  chmodSync(join(bin, 'kg'), 0o755);
+  writeExe(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
   const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: proj, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, OLLAMA_URL: 'http://127.0.0.1:9', PATH: `${bin}:${process.env.PATH}` };
   const init = spawnSync(process.execPath, [CLI, 'init'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 });
   const initOut = `${init.stdout}${init.stderr}`;
@@ -559,8 +582,7 @@ function partRetireForms(): void {
   console.error('\n📋 Part E: the gate goes under any matcher and command form, also by --local and a hand-run setup-hooks.sh (H1, L3, L1)');
   const bin = join(TMP, 'kgshim');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
-  chmodSync(join(bin, 'kg'), 0o755);
+  writeExe(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
   const mkOld = (label: string): { proj: string; kg: string; hooksDir: string; env: NodeJS.ProcessEnv } => {
     const proj = mkdtempSync(join(TMP, `forms-${label}-`));
     const kg = join(proj, '.knowledge-graph');
@@ -673,12 +695,12 @@ function partRetireForms(): void {
 async function partWorktree(): Promise<void> {
   console.error('\n📋 Part F: a linked worktree: the push uses the worktree branch\'s commits and the main checkout\'s beads (R-3, E-4)');
   const p = makeProject('wt');
-  commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
+  await commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
   const wt = join(TMP, 'wt-tree');
   gitc(p.root, 'worktree', 'add', '-q', '-b', 'feat/wt-push', wt);
   put(p.kgDir, 'sync/chunks/kg-wt.json', JSON.stringify({ issue_ref: 'kg-wt', summary: 'Bead known only to the main checkout KG', issue_status: 'open' })); // not committed
   put(wt, 'lib/w.dart', 'w0\n');
-  commitAt(wt, '2026-12-11T09:00:00+00:00', 'feat: wt\n\nRefs: kg-wt');
+  await commitAt(wt, '2026-12-11T09:00:00+00:00', 'feat: wt\n\nRefs: kg-wt');
   const r = await hook(wt, 'WT1', join(wt, 'lib', 'w.dart'));
   assert(r.code === 0 && r.text.includes('kg-wt Bead known only to the main checkout KG'), 'F: the push ranks a file by the worktree branch commit and shows the main checkout bead', r.text);
   const outside = await hook(wt, 'WT2', join(p.root, 'lib', 'a.dart'));
@@ -694,6 +716,7 @@ try {
   partRetire();
   partRetireForms();
 } finally {
+  if (failed > 0) console.error(`--- hook runs (last 25) ---\n${hookTrace.slice(-25).join('\n')}`);
   rmSync(TMP, { recursive: true, force: true });
 }
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

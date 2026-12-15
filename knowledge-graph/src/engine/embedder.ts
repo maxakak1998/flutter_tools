@@ -167,6 +167,12 @@ export class Embedder {
       }
     }
 
+    // A refused connection is a bare `TypeError: fetch failed` with no word of Ollama: name it, so client.ts classifyError tags it
+    // `ollama_failed` (retryable) and not `internal` (dogfood item 24: a closed port must read as a missing Ollama).
+    if (lastErr instanceof Error && !/ollama/i.test(lastErr.message)) {
+      const code = (lastErr as { cause?: { code?: string } }).cause?.code;
+      throw new Error(`Ollama ${label} failed after ${maxAttempts} attempts: ${lastErr.message}${code ? ` (${code})` : ''}`, { cause: lastErr });
+    }
     throw lastErr instanceof Error
       ? lastErr
       : new Error(`Ollama ${label} failed after ${maxAttempts} attempts`);

@@ -51,6 +51,19 @@ const failure = stepOf('failure\\(\\)');
 assert(/tail -n 80/.test(failure) && /rerun\.log/.test(failure) && /REAL/.test(failure), 'if: failure() step prints tail -n 80 of each REAL file re-run log', failure);
 assert(/did not run/.test(summary) && /did not run/.test(failure), 'both steps say so when the runner did not run');
 
+// R-11 (Epic knowle-p4knd8w, dogfood item 41): a FLAKY file's failed first attempt is not lost, and the whole logs folder is kept
+const stepNamed = (name: string) => code.split(/^ {6}- /m).find(s => new RegExp(`^name:\\s*${name}\\s*$`, 'm').test(s)) ?? '';
+const flaky = stepNamed('Flaky first attempts');
+assert(/^\s*if:\s*always\(\)\s*$/m.test(flaky) && /grep -E '\^FLAKY '/.test(flaky), 'R-11: an if: always() step reads the FLAKY lines of the runner output', flaky);
+assert(/tail -n 80/.test(flaky) && /\.log"/.test(flaky) && !/rerun\.log/.test(flaky), 'R-11: it prints tail -n 80 of the first attempt log (NAME.log), not the passing re-run', flaky);
+assert(/did not run/.test(flaky), 'R-11: it says so when the runner did not run');
+const collect = stepNamed('Collect suite logs');
+assert(/^\s*if:\s*always\(\)\s*$/m.test(collect) && /sed -n 's\/\^logs: \/\/p'/.test(collect) && /kg-suite-logs/.test(collect) && /RUNNER_TEMP/.test(collect), 'R-11: an if: always() step copies the runner logs folder (the `logs:` line) to RUNNER_TEMP/kg-suite-logs', collect);
+const upload = stepNamed('Upload suite logs');
+assert(/uses:\s*actions\/upload-artifact@/.test(upload) && /^\s*if:\s*always\(\)\s*$/m.test(upload) && /name:\s*kg-suite-logs\b/.test(upload) && /path:\s*\$\{\{ runner\.temp \}\}\/kg-suite-logs/.test(upload) && /if-no-files-found:\s*ignore/.test(upload), 'R-11: actions/upload-artifact uploads kg-suite-logs from runner.temp, always, and never fails for an empty folder', upload);
+const order = ['Job summary', 'Flaky first attempts', 'Collect suite logs', 'Upload suite logs'].map(n => code.indexOf(`name: ${n}`));
+assert(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), 'R-11: the four steps run in that order, after the runner step', order.join(','));
+
 // no secret, no packet
 assert(!/secrets\./.test(code), 'no secrets. reference');
 assert(!/\.knowledge-graph\/(state|packets)/.test(code) && !/OUTPUT\.md|TODO\.md|EVIDENCE\.md|packet\.json/.test(code), 'no packet or state path');
