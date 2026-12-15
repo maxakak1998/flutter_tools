@@ -2,7 +2,7 @@
  * The linter (spec 9.1): deterministic, no model, no daemon. Pure rule functions over an
  * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
  */
-import { diffHash, git, shortHash, branchMergedInto, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { diffHash, git, shortHash, commitMergedInto, packetHead, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
@@ -732,7 +732,7 @@ export function runLint(lo: LintOptions): Promise<LintRun> {
  */
 function afterMerge(o: Opened, d: DiffHash): DiffHash {
   const handed = o.packet.handed_over?.diff_hash ?? '';
-  if (!d.empty || !handed || !branchMergedInto(o.project.workDir, o.packet.branch, [d.range.targetRef])) return d;
+  if (!d.empty || !handed || !commitMergedInto(o.project.workDir, packetHead(o.project.workDir, o.packet), [d.range.targetRef])) return d;
   return { ...d, hash: handed, short: shortHash(handed), empty: false };
 }
 

@@ -111,7 +111,7 @@ async function partD(): Promise<void> {
   console.error('\n📋 Part D: a bead closes after its merge (R-1, R-2, E-1, E-2, E-3)');
   const handOver = (g: Awaited<ReturnType<typeof makeGoodPacket>>, hash: string): void => {
     const p = readPacket(g.dir);
-    p.handed_over = { at: '2026-12-16T00:00:00Z', diff_hash: hash, packet_hash: 'sha256:x', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } };
+    p.handed_over = { head: gitc(g.root, 'rev-parse', g.branch).trim(), at: '2026-12-16T00:00:00Z', diff_hash: hash, packet_hash: 'sha256:x', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } };
     writePacket(g.dir, p);
   };
   const mergeIntoMain = (g: Awaited<ReturnType<typeof makeGoodPacket>>): void => {
@@ -133,6 +133,19 @@ async function partD(): Promise<void> {
       handOver(g, 'sha256:' + 'ab'.repeat(32));
       const m = await refused(closeParams(g.project(), { issue_ref: g.beadRef }, o));
       assert(m.includes('E2') && !m.includes('X0'), 'E-2: proofs for another change than the handed-over one still fail E2', m);
+    } finally { g.cleanup(); }
+  }
+  // R-1: the branch is deleted after the merge (auto-delete, git branch -d): merged is judged from the handed-over commit
+  {
+    const g = await makeGoodPacket();
+    try {
+      gitc(g.root, 'config', 'user.name', 'Ann Lee');
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      handOver(g, diffHash(g.root, 'origin', 'main').hash);
+      mergeIntoMain(g);
+      gitc(g.root, 'branch', '-d', g.branch);
+      const p = await closeParams(g.project(), { issue_ref: g.beadRef }, o);
+      assert(p.packet_lint_passed === true && p.packet_id === g.id, 'R-1: the branch deleted after the merge still closes (judged from the handed-over commit)', JSON.stringify(p));
     } finally { g.cleanup(); }
   }
   // R-2: never handed over -> X0 and E2 as today
