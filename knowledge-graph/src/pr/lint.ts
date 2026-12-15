@@ -453,7 +453,8 @@ function rulesE(ctx: Ctx): void {
   if (!table || !pt) return;
   const wordToKey = new Map(Object.entries(table.status_words ?? {}).map(([k, w]) => [w, k]));
   const fileStatus = new Map(pt.rows.filter(r => r.id).map(r => [r.id as string, wordToKey.get(r.byRole.status ?? '') ?? 'unknown']));
-  const records = loadLedger(o.dir).records;
+  const ledger = loadLedger(o.dir);
+  const records = ledger.records;
   const tr = sectionOf(pf, 'test_result');
   const trBody = (tr?.body ?? []).map(b => b.text);
   while (trBody.length && !trBody[trBody.length - 1].trim()) trBody.pop();
@@ -471,7 +472,7 @@ function rulesE(ctx: Ctx): void {
       const same = table.columns.every((c, i) => c.role === 'text' || (row.byRole[c.role] ?? '') === cells[i]);
       if (!same) ctx.v.push({ rule: 'E1', file: f, line: row.line, item: row.id ?? undefined, reason: 'table differs from the ledger', fix: 'kg pr evidence sync' });
     }
-    const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', records }).slice(1);
+    const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', records, retired: ledger.retired }).slice(1);
     if (JSON.stringify(trBody.slice(1)) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: 'test result section differs from the ledger', fix: 'kg pr evidence sync' });
   }
   // U6b: the evidence-files table is exactly the ledger's attached files

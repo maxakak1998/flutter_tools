@@ -48,13 +48,18 @@ export function recordId(rec: Partial<RunRecord> | Record<string, unknown>): str
   return `r-${sha256Hex(canonicalJson(rest)).slice(0, 8)}`;
 }
 
-export interface Ledger { records: RunRecord[]; bad: { file: string; reason: string }[] }
+/** `kg pr evidence retire`: the record stops counting. Kept in `retired/<id>.json`, apart from the record, whose id is a hash of its content (X3). */
+export interface Retirement { schema: 'kg-pr-retire/1'; id: string; reason: string; by: string; at: string }
+export const RETIRED_DIR = 'retired';
+
+export interface Ledger { records: RunRecord[]; retired: Retirement[]; bad: { file: string; reason: string }[] }
 
 export function loadLedger(packetDir: string): Ledger {
   const dir = join(packetDir, RUNS_DIR);
   const records: RunRecord[] = [];
   const bad: { file: string; reason: string }[] = [];
-  if (!existsSync(dir)) return { records, bad };
+  const retired: Retirement[] = [];
+  if (!existsSync(dir)) return { records, retired, bad };
   for (const name of readdirSync(dir).filter(n => n.endsWith('.json')).sort()) {
     const file = `${RUNS_DIR}/${name}`;
     let rec: RunRecord;
@@ -64,7 +69,20 @@ export function loadLedger(packetDir: string): Ledger {
     records.push(rec);
   }
   records.sort((a, b) => (a.started_at === b.started_at ? a.id.localeCompare(b.id) : a.started_at.localeCompare(b.started_at)));
-  return { records, bad };
+  // A retired record leaves `records` (so sync, row statuses, lint and the body ignore it); the retirement is listed in `retired`.
+  const rdir = join(packetDir, RETIRED_DIR);
+  if (existsSync(rdir)) {
+    for (const name of readdirSync(rdir).filter(n => n.endsWith('.json')).sort()) {
+      try {
+        const r = JSON.parse(readFileSync(join(rdir, name), 'utf-8')) as Retirement;
+        if (r.schema === 'kg-pr-retire/1' && typeof r.id === 'string' && name === `${r.id}.json`) retired.push(r);
+      } catch { /* an unreadable retirement retires nothing */ }
+    }
+  }
+  const gone = new Set(retired.map(r => r.id));
+  const live = records.filter(r => !gone.has(r.id));
+  const shown = retired.filter(r => records.some(x => x.id === r.id)).sort((a, b) => (a.at === b.at ? a.id.localeCompare(b.id) : a.at.localeCompare(b.at)));
+  return { records: live, retired: shown, bad };
 }
 
 export function quoteArg(a: string): string {
@@ -264,6 +282,22 @@ export function detachFile(packetDir: string, id: string): RunRecord {
   return rec;
 }
 
+/**
+ * `kg pr evidence retire <record id> --reason TEXT`: the record (run, manual check or attached file) no longer counts.
+ * There is no undo: a wrong retire is fixed by a new proof. The record's own file is not touched.
+ */
+export function retireRecord(packetDir: string, id: string, reason: string, by: string): Retirement {
+  const why = reason.replace(/\s+/g, ' ').trim();
+  if (!why) throw new AttachError('--reason is required: say why this record no longer counts');
+  const all = loadLedger(packetDir);
+  if (all.retired.some(r => r.id === id)) throw new AttachError(`${id} is already retired`);
+  if (!all.records.some(r => r.id === id)) throw new AttachError(`no record ${id} in the ledger`);
+  const rec: Retirement = { schema: 'kg-pr-retire/1', id, reason: why, by, at: new Date().toISOString() };
+  mkdirSync(join(packetDir, RETIRED_DIR), { recursive: true });
+  writeFileSync(join(packetDir, RETIRED_DIR, `${id}.json`), `${JSON.stringify(rec, null, 2)}\n`);
+  return rec;
+}
+
 /** One line of the evidence-files table: a proof row and the latest record of one file proving it. */
 export interface FileProof { row: string; rec: RunRecord }
 
@@ -370,7 +404,7 @@ export function rowCells(table: TableDecl, row: ExpectedRow, textCells: Record<s
     : textCells[c.header] ?? '');
 }
 
-export function renderTestResultBody(o: { hash: string; targetRef: string; base: string; head: string; records: RunRecord[] }): string[] {
+export function renderTestResultBody(o: { hash: string; targetRef: string; base: string; head: string; records: RunRecord[]; retired?: Retirement[] }): string[] {
   const lines = [`Diff hash: ${o.hash} (base ${o.targetRef} ${o.base}, head ${o.head})`];
   for (const r of o.records) {
     if (r.kind === 'run') {
@@ -385,6 +419,7 @@ export function renderTestResultBody(o: { hash: string; targetRef: string; base:
       lines.push(`    seen: ${r.observed}`);
     }
   }
+  for (const t of o.retired ?? []) lines.push(`- retired:${t.id} by ${t.by} at ${t.at}: ${t.reason}`);
   return lines;
 }
 
@@ -420,7 +455,8 @@ export async function syncEvidence(o: Opened, sessionId?: string): Promise<{ pat
   const pf = parseFile(name, before, roles);
   const lines = before.replace(/\r\n/g, '\n').split('\n');
   const d = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target);
-  const records = loadLedger(o.dir).records;
+  const ledger = loadLedger(o.dir);
+  const records = ledger.records;
   const rows = computeRows(o, model, records, d.hash);
   const edits: { start: number; end: number; lines: string[] }[] = [];
 
@@ -447,7 +483,7 @@ export async function syncEvidence(o: Opened, sessionId?: string): Promise<{ pat
   }
 
   const tr = sectionOf(pf, 'test_result');
-  if (tr) edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: renderTestResultBody({ hash: d.hash, targetRef: d.range.targetRef, base: d.range.base, head: d.range.head, records }) });
+  if (tr) edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: renderTestResultBody({ hash: d.hash, targetRef: d.range.targetRef, base: d.range.base, head: d.range.head, records, retired: ledger.retired }) });
 
   const notes = sectionOf(pf, 'notes');
   if (notes) {

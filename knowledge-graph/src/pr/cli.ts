@@ -17,7 +17,7 @@ import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolat
 import { epicText } from './render.js';
 import { slotStates } from './status.js';
 import { createInterface } from 'readline/promises';
-import { captureRun, recordManual, syncEvidence, attachFile, detachFile, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
+import { captureRun, recordManual, syncEvidence, attachFile, detachFile, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
@@ -374,7 +374,17 @@ const PR_COMMANDS: Record<string, Handler> = {
         return EXIT.OK;
       } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
     }
-    throw new UsageError('usage: kg pr evidence run | manual | attach | detach | sync');
+    if (sub === 'retire') {
+      const { flags, positional } = parseFlags(rest, { reason: 'string', packet: 'string' });
+      if (positional.length !== 1 || typeof flags.reason !== 'string') throw new UsageError('usage: kg pr evidence retire <record id> --reason TEXT [--packet ID]');
+      const o = await open(flags); if (typeof o === 'number') return o;
+      try {
+        const t = retireRecord(o.dir, positional[0], flags.reason, cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.projectDir, ['config', 'user.name']).stdout.trim() || 'unknown');
+        out(`retired ${t.id}: ${t.reason}; run kg pr evidence sync`);
+        return EXIT.OK;
+      } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
+    }
+    throw new UsageError('usage: kg pr evidence run | manual | attach | detach | retire | sync');
   },
   stamp: async (args) => {
     const { flags, positional } = parseFlags(args, { producer: 'string', model: 'string', packet: 'string' });
