@@ -188,9 +188,9 @@ try {
     const text = kgc(['settings', 'show']);
     assert(text.status === 0 && text.out.includes('pr.evidence.tail_lines = 5  (local)'), 'settings show prints "key = value  (layer)"', text.out);
     const set = kgc(['settings', 'set', 'pr.remote', '"x"']);
-    assert(set.status === 2 && set.errOut.includes('deferred'), 'kg settings set is deferred (exit 2)');
+    assert(set.status === 2 && set.errOut.includes('locked key') && !set.errOut.includes('deferred'), 'kg settings set refuses a locked key outside the shared file (exit 2; the write cases are in pr-settings-write-test)', set.errOut);
     const uns = kgc(['settings', 'unset', 'pr.remote']);
-    assert(uns.status === 2 && uns.errOut.includes('deferred'), 'kg settings unset is deferred (exit 2)');
+    assert(uns.status === 1 && uns.out.includes('nothing to change'), 'kg settings unset of a key the local layer does not hold: nothing to change (exit 1)', uns.out + uns.errOut);
     writeFileSync(join(r.root, '.knowledge-graph', 'settings.json'), JSON.stringify({ pr: {}, agents: { launchers: { claude: ['ccs', 'claude'] } } }));
     const f1 = kgc(['settings', 'show']);
     assert(f1.status === 2 && f1.errOut.includes('F1 .knowledge-graph/settings.json'), 'F1 makes settings show exit 2 with the F1 line');
