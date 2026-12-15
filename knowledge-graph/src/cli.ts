@@ -15,7 +15,7 @@ import {
 } from 'fs';
 import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
-import { discoverProject, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
+import { discoverProject, worktreeFormatRefusal, worktreeWriteRefusal, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { readInstallSource, formatInstalledFrom, checkUpdate } from './install-source.js';
 import { ensureDaemon } from './daemon-manager.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
@@ -3349,6 +3349,18 @@ if (parsed.help) {
 if (parsed.version) {
   printVersion();
   process.exit(0);
+}
+
+// Linked worktree of a project (worktree-shared KG): its main checkout's project is used. A newer main kg_format
+// refuses every command (BR-8); kg init, setup-hooks and setup-skills write nothing there.
+if (parsed.command && parsed.command !== 'setup') {
+  const wtProject = discoverProject(cliStartDir(), true);
+  const wtRefusal = worktreeFormatRefusal(wtProject)
+    ?? (wtProject && ['init', 'setup-hooks', 'setup-skills'].includes(parsed.command) ? worktreeWriteRefusal(wtProject, parsed.command) : null);
+  if (wtRefusal) {
+    console.error(wtRefusal);
+    process.exit(1);
+  }
 }
 
 switch (parsed.command) {

@@ -1,6 +1,6 @@
-import { join, dirname, basename, resolve } from 'path';
+import { join, dirname, basename, resolve, relative, isAbsolute } from 'path';
 import { homedir } from 'os';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync, statSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { spawnSync } from 'child_process';
 import { log } from './types.js';
@@ -27,6 +27,13 @@ export interface ProjectInfo {
   projectId: string;
   projectName: string;
   projectDir: string;
+  /**
+   * The project folder inside the checkout the command started in: the linked worktree's copy when `projectDir` was
+   * mapped to the main checkout, else equal to `projectDir`. Every git question (branch, diff, commits, file paths) uses it.
+   */
+  workDir: string;
+  /** Set when `projectDir` is the main checkout's project and this is a linked worktree: the main checkout's top folder. */
+  mainCheckout?: string;
   kgDir: string;
   dbPath: string;
   configPath: string;
@@ -68,7 +75,7 @@ const REGISTRY_PATH = join(homedir(), '.knowledge-graph', 'registry.json');
  * The generated hook helper `kg_find_dir` (scripts/setup-hooks.sh -> .claude/hooks/kg-lib.sh)
  * implements the same rule; scripts/project-root-test.ts checks that both agree.
  */
-export function discoverProject(startDir: string): ProjectInfo | null {
+export function discoverProject(startDir: string, quiet = false): ProjectInfo | null {
   let dir = resolve(startDir);
   for (;;) {
     const configPath = join(dir, KG_DIR_NAME, 'config.json');
@@ -77,19 +84,10 @@ export function discoverProject(startDir: string): ProjectInfo | null {
         const config = JSON.parse(readFileSync(configPath, 'utf-8')) as ProjectConfig;
         // kg_find_dir (shell) accepts exactly one JSON object; null, an array or a scalar is no project here too.
         if (config === null || typeof config !== 'object' || Array.isArray(config)) throw new Error('config is not a JSON object');
-        const kgDir = join(dir, KG_DIR_NAME);
-        log(`Discovered project "${config.project_name}" at ${dir}`);
-        return {
-          projectId: config.project_id,
-          projectName: config.project_name,
-          projectDir: dir,
-          kgDir,
-          dbPath: join(kgDir, 'data', 'knowledge'),
-          configPath,
-          daemonPortFile: join(kgDir, 'daemon.port'),
-          daemonPidFile: join(kgDir, 'daemon.pid'),
-          config,
-        };
+        const mapped = mapLinkedWorktree(dir);
+        if (mapped) return projectInfo(mapped.projectDir, mapped.config, dir, mapped.mainCheckout);
+        if (!quiet) log(`Discovered project "${config.project_name}" at ${dir}`);
+        return projectInfo(dir, config, dir);
       } catch (e) {
         log(`Warning: could not parse ${configPath}:`, e);
         return null;
@@ -100,6 +98,87 @@ export function discoverProject(startDir: string): ProjectInfo | null {
     if (parent === dir) return null;
     dir = parent;
   }
+}
+
+function projectInfo(projectDir: string, config: ProjectConfig, workDir: string, mainCheckout?: string): ProjectInfo {
+  const kgDir = join(projectDir, KG_DIR_NAME);
+  return {
+    projectId: config.project_id,
+    projectName: config.project_name,
+    projectDir,
+    workDir,
+    ...(mainCheckout ? { mainCheckout } : {}),
+    kgDir,
+    dbPath: join(kgDir, 'data', 'knowledge'),
+    configPath: join(kgDir, 'config.json'),
+    daemonPortFile: join(kgDir, 'daemon.port'),
+    daemonPidFile: join(kgDir, 'daemon.pid'),
+    config,
+  };
+}
+
+/** First line of a small file, trimmed; null when unreadable. */
+function firstLine(file: string): string | null {
+  try { return readFileSync(file, 'utf-8').split('\n')[0].trim(); } catch { return null; }
+}
+
+/**
+ * Linked worktree -> main checkout (worktree-shared KG). `dir` holds the project the walk found. Go up from it to
+ * the first folder holding `.git`; when that `.git` is a FILE `gitdir: <git folder>` and the git folder holds a
+ * `commondir` file (a linked worktree; a submodule has none), the common git folder is the main checkout's `.git`
+ * when it is named `.git` (a bare repository's is not). When the main checkout holds a parseable
+ * `.knowledge-graph/config.json` at the same path relative to the repository top, that is the project.
+ * Files only (no git process). Any unreadable piece gives null: today's result, the worktree's own project.
+ * scripts/setup-hooks.sh `kg_find_dir` implements the same rule.
+ */
+function mapLinkedWorktree(dir: string): { projectDir: string; config: ProjectConfig; mainCheckout: string } | null {
+  let top = dir;
+  while (!existsSync(join(top, '.git'))) {
+    const parent = dirname(top);
+    if (parent === top) return null;
+    top = parent;
+  }
+  const dotGit = join(top, '.git');
+  try {
+    if (!statSync(dotGit).isFile()) return null;
+    const line = firstLine(dotGit);
+    if (!line || !line.startsWith('gitdir:')) return null;
+    let gitDir = line.slice('gitdir:'.length).trim();
+    if (!gitDir) return null;
+    if (!isAbsolute(gitDir)) gitDir = join(top, gitDir);
+    const common = firstLine(join(gitDir, 'commondir'));
+    if (!common) return null;
+    const commonDir = realpathSync(isAbsolute(common) ? common : join(gitDir, common));
+    if (basename(commonDir) !== '.git') return null;
+    const mainCheckout = dirname(commonDir);
+    const projectDir = join(mainCheckout, relative(realpathSync(top), realpathSync(dir)));
+    const cfgPath = join(projectDir, KG_DIR_NAME, 'config.json');
+    if (!existsSync(cfgPath)) return null;
+    const config = JSON.parse(readFileSync(cfgPath, 'utf-8')) as ProjectConfig;
+    if (config === null || typeof config !== 'object' || Array.isArray(config)) return null;
+    return { projectDir, config, mainCheckout };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * BR-8: the refusal line when a linked worktree's main checkout holds a newer `kg_format` than this kg knows
+ * (an older one is raised in the main checkout as today); null otherwise.
+ */
+export function worktreeFormatRefusal(project: ProjectInfo | null): string | null {
+  if (!project?.mainCheckout) return null;
+  const fmt = project.config.kg_format;
+  if (typeof fmt === 'number' && fmt > KG_FORMAT) {
+    return `main checkout ${project.mainCheckout} holds kg_format ${fmt}, this kg knows ${KG_FORMAT} | fix: re-run the installer`;
+  }
+  return null;
+}
+
+/** The one-line refusal for `kg init`, `kg setup-hooks` and `kg setup-skills` in a mapped worktree; null elsewhere. */
+export function worktreeWriteRefusal(project: ProjectInfo | null, command: string): string | null {
+  if (!project?.mainCheckout) return null;
+  return `kg ${command}: this folder is a linked worktree of ${project.mainCheckout}, which holds the project | fix: run it there`;
 }
 
 // ============================================================
@@ -239,6 +318,7 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
     projectId,
     projectName,
     projectDir: resolve(targetDir),
+    workDir: resolve(targetDir),
     kgDir,
     dbPath: join(kgDir, 'data', 'knowledge'),
     configPath,

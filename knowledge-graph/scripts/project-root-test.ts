@@ -99,6 +99,46 @@ for (const [name, body] of BAD_CONFIGS) {
   writeFileSync(join(repo, name, '.knowledge-graph', 'config.json'), body);
 }
 
+// Linked worktrees (worktree-shared KG), real `git worktree add`:
+//   wtmain/ (project, config committed) + wtmain/sub project-free subfolder; worktrees wt1 (and wt1/deep), wt3 (relative gitdir line)
+//   nomain/ (repository, no project) + worktree wt2 holding its own config: today's result
+//   wt4: a worktree of wtmain whose commondir file is gone: unreadable, today's result
+//   bare.git (common folder not named .git) + worktree wtb with its own config: today's result
+const git = (cwd: string, ...args: string[]): void => {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf-8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr}`);
+};
+const wtmain = join(root, 'wtmain');
+mkdirSync(join(wtmain, 'deepdir'), { recursive: true });
+writeConfig(wtmain, 'wtmain');
+writeFileSync(join(wtmain, 'deepdir', 'f.txt'), 'x');
+git(wtmain, 'init', '-q', '-b', 'main');
+git(wtmain, 'add', '-A');
+git(wtmain, 'commit', '-q', '-m', 'init');
+const wt1 = join(root, 'wt1');
+const wt3 = join(root, 'wt3');
+const wt4 = join(root, 'wt4');
+git(wtmain, 'worktree', 'add', '-q', '-b', 'b1', wt1);
+git(wtmain, 'worktree', 'add', '-q', '-b', 'b3', wt3);
+git(wtmain, 'worktree', 'add', '-q', '-b', 'b4', wt4);
+writeFileSync(join(wt3, '.git'), `gitdir: ../wtmain/.git/worktrees/wt3\n`); // a relative gitdir line
+rmSync(join(wtmain, '.git', 'worktrees', 'wt4', 'commondir'));
+const nomain = join(root, 'nomain');
+mkdirSync(nomain, { recursive: true });
+writeFileSync(join(nomain, 'f.txt'), 'x');
+git(nomain, 'init', '-q', '-b', 'main');
+git(nomain, 'add', '-A');
+git(nomain, 'commit', '-q', '-m', 'init');
+const wt2 = join(root, 'wt2');
+git(nomain, 'worktree', 'add', '-q', '-b', 'b2', wt2);
+writeConfig(wt2, 'wt2');
+const bare = join(root, 'bare.git');
+git(root, 'clone', '-q', '--bare', wtmain, bare);
+const wtb = join(root, 'wtb');
+git(bare, 'worktree', 'add', '-q', '-b', 'bb', wtb);
+const wtbCfg = join(wtb, '.knowledge-graph', 'config.json');
+if (!existsSync(wtbCfg)) writeConfig(wtb, 'wtb'); // the clone carries the committed config: the worktree keeps its own
+
 /** Start folder -> expected project folder ('' = none). Parts A and B assert this same table. */
 const TABLE: Array<[string, string]> = [
   [repo, repo],
@@ -109,6 +149,12 @@ const TABLE: Array<[string, string]> = [
   [join(c, 'd'), ''],
   [join(broken, 'y'), ''],        // an unparseable config ends the walk with none
   [outer, outer],
+  [wt1, wtmain],                  // linked worktree -> the main checkout's project
+  [join(wt1, 'deepdir'), wtmain],
+  [wt3, wtmain],                  // relative gitdir line
+  [wt2, wt2],                     // the main checkout holds no project: the worktree's own
+  [wt4, wt4],                     // unreadable commondir: today's result
+  [wtb, wtb],                     // bare common folder is not named .git: today's result
   ...BAD_CONFIGS.map(([name]): [string, string] => [join(repo, name), '']), // not one JSON object: none, on both sides
 ];
 
@@ -126,6 +172,18 @@ async function partA(): Promise<void> {
     const got = discoverProject(from)?.projectDir ?? '';
     assert(got === want, `A: ${rel(from)} -> ${rel(want)}`, `got ${rel(got)}`);
   }
+
+  // BR-8: a newer main kg_format refuses the worktree; a main with no project does not.
+  const { worktreeFormatRefusal } = await import('../src/project.js');
+  const { KG_FORMAT } = await import('../src/version.js');
+  const mainCfg = join(wtmain, '.knowledge-graph', 'config.json');
+  const orig = readFileSync(mainCfg, 'utf-8');
+  assert(worktreeFormatRefusal(discoverProject(wt1)) === null && worktreeFormatRefusal(discoverProject(wtmain)) === null, 'A: no format refusal while the main kg_format is not newer');
+  writeFileSync(mainCfg, JSON.stringify({ ...JSON.parse(orig), kg_format: KG_FORMAT + 1 }));
+  const newer = worktreeFormatRefusal(discoverProject(wt1));
+  assert(newer === `main checkout ${wtmain} holds kg_format ${KG_FORMAT + 1}, this kg knows ${KG_FORMAT} | fix: re-run the installer`, 'A: a newer main kg_format gives the refusal line naming the main checkout', String(newer));
+  assert(worktreeFormatRefusal(discoverProject(wt2)) === null, 'A: a worktree whose main has no project is never refused');
+  writeFileSync(mainCfg, orig);
 
   const lines: string[] = [];
   const origError = console.error;
