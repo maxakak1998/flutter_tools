@@ -122,6 +122,12 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
     child.stdin.end(JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: file } }));
   });
 }
+/**
+ * What a hook run costs with nothing to look up (an exempt path): node start and exit under the load of this moment. The time bounds
+ * of the real-budget cases are the 2000 ms budget plus 500 ms PLUS this cost: a bound of 2500 ms flat failed on a loaded runner
+ * (2581 ms, the hook had answered `lookup timed out` correctly; node start alone took ~600 ms), dogfood item 38.
+ */
+const startupMs = async (root: string): Promise<number> => (await hook(root, 'BASE', join(root, 'node_modules', 'x', 'y.js'))).ms;
 const pushLines = (t: string): string[] => t.split('\n').filter(l => l.startsWith('KG push:'));
 const waitFor = async (cond: () => boolean, ms = 20_000): Promise<boolean> => {
   const end = Date.now() + ms;
@@ -308,7 +314,7 @@ async function partDaemon(): Promise<void> {
     control.failEmbed = false;
     control.hangEmbed = true;
     const hang = (await hook(p.root, 'K2', fileC, { realBudget: true }));
-    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'KG push: lookup timed out' && hang.ms < 2500, 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms', `${hang.ms} ms: ${hang.text}`);
+    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'KG push: lookup timed out' && hang.ms < (await startupMs(p.root)) + 2500, 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms of its start', `${hang.ms} ms: ${hang.text}`);
     control.hangEmbed = false;
   } finally {
     if (failed > 0) { try { console.error(`--- daemon.log (tail) ---\n${readFileSync(join(p.kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-25).join('\n')}`); } catch { /* no log */ } }
@@ -380,7 +386,7 @@ async function partFailures(): Promise<void> {
     assert(se.code === 0 && pushLines(se.text).join('|') === 'KG push: KG search failed' && se.text.includes('kg-x1'), 'EV-4: a failing search gives one line and keeps the beads', se.text);
     mode = 'slow';
     const sl = (await hook(p.root, 'F5', file, { realBudget: true }));
-    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && sl.ms < 2500, 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms', `${sl.ms} ms: ${sl.text}`);
+    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && sl.ms < (await startupMs(p.root)) + 2500, 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms of its start', `${sl.ms} ms: ${sl.text}`);
 
     mode = 'ok';
     await hook(p.root, 'F6', file);
@@ -479,7 +485,7 @@ async function partFailures(): Promise<void> {
   const path = `${bin}:${process.env.PATH}`;
   fake('exec sleep 5');
   const slowGit = (await hook(p.root, 'G1', file, { path, realBudget: true }));
-  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'KG push: git timed out' && slowGit.ms < 2500, 'EV-4: a git that sleeps 5 s gives one line within 2500 ms', `${slowGit.ms} ms: ${slowGit.text}`);
+  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'KG push: git timed out' && slowGit.ms < (await startupMs(p.root)) + 2500, 'EV-4: a git that sleeps 5 s gives one line within 2500 ms of its start', `${slowGit.ms} ms: ${slowGit.text}`);
   assert(pushLines((await hook(p.root, 'G1', file, { path, realBudget: true })).text).length === 0, 'EV-4: a second call with the same reason adds no line');
   fake('echo boom >&2; exit 3');
   const badGit = (await hook(p.root, 'G2', file, { path, realBudget: true }));

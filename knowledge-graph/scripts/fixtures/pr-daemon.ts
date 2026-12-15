@@ -35,7 +35,13 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
       const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
       const deadline = Date.now() + 30_000;
       while (pid > 0 && alive() && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
-      if (pid > 0 && alive()) throw new Error(`the temp daemon (pid ${pid}) did not exit within 30 s of its shutdown RPC`);
+      if (pid > 0 && alive()) {
+        // Keep the evidence: seen once in a loaded suite run (pr-steps-test, 2026-12-15) with no log left to say whether the daemon
+        // never got the shutdown (the 1.5 s POST timeout above) or got it and stayed in its drain or storage close.
+        let tail = '';
+        try { tail = readFileSync(join(kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-12).join('\n'); } catch { /* no log */ }
+        throw new Error(`the temp daemon (pid ${pid}) did not exit within 30 s of its shutdown RPC\n--- daemon.log (tail) ---\n${tail}`);
+      }
       await fake.close();
     },
   };
