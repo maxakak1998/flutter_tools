@@ -50,6 +50,7 @@ import { parseStepRef } from './tools/step-ref.js';
 import { currentIssueMarker, type StateGetContextResult } from './tools/state-context.js';
 import {
   readGoal,
+  goalKeyFor,
   writeGoal,
   archiveGoal,
   goalSetCallLine,
@@ -1990,7 +1991,9 @@ If working on domain tasks:
   // spec 5.2, 5.5, 7): end a goal whose bead is closed or gone in the sync folder (no daemon),
   // say the last ending once, print the ready goal_set call when anchored without a goal, the
   // mismatch line when the anchor names another bead, and the Refs line only for an open bead.
-  const root = sessionId ? rootOf(sessionId) : '';
+  const sessionRoot = sessionId ? rootOf(sessionId) : '';
+  // BR-4: a teammate's own Epic goal first, then its root's
+  const root = project && sessionId ? goalKeyFor(project.kgDir, sessionId, sessionRoot) : sessionRoot;
   let goalRecord: GoalRecord | null = project && sessionId ? readGoal(project.kgDir, root) : null;
   const beadRefs = [goalRecord?.issue_ref, anchorRef, anchorRef ? beadFamily(anchorRef) : ''].filter((r): r is string => !!r);
   const beads = project && beadRefs.length > 0 ? readBeadsFromSync(project.kgDir, beadRefs) : null;
@@ -1998,7 +2001,7 @@ If working on domain tasks:
     writeBeadCheck(project.kgDir, root, Date.now());
     if (endGoalIfBeadGone(project.kgDir, root, goalRecord, beads)) goalRecord = null;
   }
-  const lastEnded = project && sessionId ? takeLastEnding(project.kgDir, root) : null;
+  const lastEnded = project && sessionId ? (takeLastEnding(project.kgDir, sessionId) ?? (root !== sessionId ? takeLastEnding(project.kgDir, root) : null)) : null;
   // beads === null: the sync folder could not be read, status unknown -> keep the old behaviour.
   const anchorBead = anchorRef && beads ? beads.get(anchorRef) : undefined;
   const anchorOpen = !!anchorRef && (beads === null || (!!anchorBead && anchorBead.status !== 'closed'));
@@ -2198,7 +2201,7 @@ async function runContext(): Promise<void> {
   //    only when the injection ledger says so (goal changed, context shrank or grew
   //    by KG_GOAL_REFRESH_TOKENS, or size unknown); KG_GOAL_EVERY_TURN=1 = every prompt.
   //    Local file reads, no daemon.
-  const goalRecord = sessionId ? readGoal(project.kgDir, rootOf(sessionId)) : null;
+  const goalRecord = sessionId ? readGoal(project.kgDir, goalKeyFor(project.kgDir, sessionId, rootOf(sessionId))) : null;
   let goalBlock = goalRecord ? formatGoalBlock(goalRecord) : '';
   if (goalBlock) {
     const hash = goalHash(goalBlock);
@@ -2407,14 +2410,15 @@ async function runGoal(): Promise<void> {
       if (sessionId && !isExemptEditPath(filePath)) {
         const project = discoverProject(cliStartDir());
         const root = rootOf(sessionId);
-        let goal = project ? readGoal(project.kgDir, root) : null;
+        const goalKey = project ? goalKeyFor(project.kgDir, sessionId, root) : root; // BR-4
+        let goal = project ? readGoal(project.kgDir, goalKey) : null;
         let text = '';
         // WT-6: re-check the goal's bead in the sync folder (local read, no daemon) at most once
         // per KG_GOAL_BEAD_CHECK_MS (10 minutes); a closed or absent bead ends the goal here.
         const now = Date.now();
-        if (project && goal?.issue_ref && beadCheckDue(readBeadCheck(project.kgDir, root), now, beadCheckIntervalMs())) {
-          writeBeadCheck(project.kgDir, root, now);
-          const ended = endGoalIfBeadGone(project.kgDir, root, goal);
+        if (project && goal?.issue_ref && beadCheckDue(readBeadCheck(project.kgDir, goalKey), now, beadCheckIntervalMs())) {
+          writeBeadCheck(project.kgDir, goalKey, now);
+          const ended = endGoalIfBeadGone(project.kgDir, goalKey, goal);
           if (ended) { text = ended.line; goal = null; }
         }
         if (goal) text = formatGoalBlock(goal, { antiDrift: true, now });
@@ -2454,7 +2458,7 @@ async function runGoal(): Promise<void> {
       const project = env?.ok === true ? discoverProject(cliStartDir()) : null;
       if (project && env) {
         const ti = hook.tool_input || {};
-        const root = rootOf(sessionId);
+        const root = goalKeyFor(project.kgDir, sessionId, rootOf(sessionId)); // BR-4: the caller's own goal first, then its root's
         const goal = readGoal(project.kgDir, root);
         if (sub === 'on-close') {
           const ref = String(ti.issue_ref || '').trim();
@@ -2526,7 +2530,7 @@ async function runGoal(): Promise<void> {
     }
     case 'get': {
       const sid = requireCliSession(session);
-      const record = readGoal(project.kgDir, rootOf(sid));
+      const record = readGoal(project.kgDir, goalKeyFor(project.kgDir, sid, rootOf(sid)));
       if (!record) { console.log(`No goal set for session ${sid}.`); break; }
       console.log(JSON.stringify(record, null, 2));
       break;

@@ -768,10 +768,57 @@ function partN(): void {
   rmSync(proj, { recursive: true, force: true });
 }
 
+function partT(): void {
+  console.error('\nPart T — BR-4: a teammate reads its own goal first, then its root\'s; the lead\'s goal file is never touched');
+  if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
+  const proj = makeTempProject();
+  const kgDir = join(proj, '.knowledge-graph');
+  const raw = (args: string[], stdin: string) => runCliRaw(args, stdin, proj, { KG_GOAL_BEAD_CHECK_MS: '0' });
+  raw(['session', 'set', 'LD-T1', 'name=lead'], '');
+  raw(['session', 'set', 'TM-T1', 'parent_id=LD-T1'], '');
+  writeSyncBead(kgDir, 'kgt-lead', 'open', 'Lead bead');
+  writeSyncBead(kgDir, 'kgt-tm', 'open', 'Teammate bead');
+  writeGoal(kgDir, 'LD-T1', { goal: 'lead goal', issue_ref: 'kgt-lead' });
+  const tmGoal = writeGoal(kgDir, 'TM-T1', { goal: 'teammate goal', issue_ref: 'kgt-tm' }, { kind: 'epic', packet: 'tm-pkt' });
+  assert(tmGoal.goal === 'teammate goal', 'fixture: the teammate has its own goal file next to the lead\'s');
+  const leadBefore = readFileSync(join(kgDir, 'state', 'goals', 'LD-T1.json'), 'utf-8');
+
+  const prime = raw(['prime'], JSON.stringify({ source: 'startup', session_id: 'TM-T1' }));
+  assert(prime.out.includes('teammate goal') && !prime.out.includes('lead goal'), 'kg prime shows the teammate\'s own goal, not the lead\'s', prime.out.slice(0, 300));
+  const ctx = raw(['context'], JSON.stringify({ prompt: 'ok', session_id: 'TM-T1' }));
+  assert(ctx.out.includes('teammate goal') && !ctx.out.includes('lead goal'), 'kg context injects the teammate\'s own goal');
+  const pre = raw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'TM-T1', tool_input: { file_path: 'lib/x.dart' } }));
+  assert(hookText(pre.out).includes('teammate goal') && !hookText(pre.out).includes('lead goal'), 'kg goal pre-edit shows the teammate\'s own goal');
+  const leadPre = raw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'LD-T1', tool_input: { file_path: 'lib/x.dart' } }));
+  assert(hookText(leadPre.out).includes('lead goal') && !hookText(leadPre.out).includes('teammate goal'), 'the lead still reads its own goal');
+
+  // a teammate with no goal of its own reads the lead's, as before (E-5)
+  raw(['session', 'set', 'TM-T2', 'parent_id=LD-T1'], '');
+  const noOwn = raw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'TM-T2', tool_input: { file_path: 'lib/x.dart' } }));
+  assert(hookText(noOwn.out).includes('lead goal'), 'E-5: a teammate with no goal of its own reads the lead\'s', noOwn.out + noOwn.err);
+  // and its goal_set is still refused
+  const refused = raw(['goal', 'bind'], JSON.stringify({ session_id: 'TM-T2', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'nope' } }));
+  assert(hookText(refused.out) === GOAL_NOT_CHANGED_LINE && readGoal(kgDir, 'TM-T2') === null && readGoal(kgDir, 'LD-T1')?.goal === 'lead goal', 'E-5: a teammate\'s goal_set is still refused');
+
+  // stale check: the teammate's bead closes -> its own goal ends, the lead's stays
+  writeSyncBead(kgDir, 'kgt-tm', 'closed', 'Teammate bead');
+  const stale = raw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'TM-T1', tool_input: { file_path: 'lib/x.dart' } }), );
+  void stale;
+  assert(readGoal(kgDir, 'TM-T1') === null && archivesOf(kgDir, 'TM-T1').length === 1 && readGoal(kgDir, 'LD-T1')?.goal === 'lead goal', 'the stale check ends the teammate\'s own goal on its bead\'s close, not the lead\'s', stale.out);
+  writeSyncBead(kgDir, 'kgt-tm', 'open', 'Teammate bead');
+
+  // on-close of the teammate's bead
+  writeGoal(kgDir, 'TM-T1', { goal: 'teammate goal 2', issue_ref: 'kgt-tm' }, { kind: 'epic', packet: 'tm-pkt' });
+  raw(['goal', 'on-close'], JSON.stringify({ session_id: 'TM-T1', tool_input: { issue_ref: 'kgt-tm' }, tool_response: envelope(true, {}) }));
+  assert(readGoal(kgDir, 'TM-T1') === null && readGoal(kgDir, 'LD-T1')?.goal === 'lead goal', 'on-close of the teammate\'s bead ends its own goal, the lead\'s stays');
+  assert(readFileSync(join(kgDir, 'state', 'goals', 'LD-T1.json'), 'utf-8') === leadBefore, 'the lead\'s goal file is byte for byte unchanged');
+}
+
 async function main(): Promise<void> {
   partA();
   partB();
   partW();
+  partT();
   partS();
   partN();
   await partC();

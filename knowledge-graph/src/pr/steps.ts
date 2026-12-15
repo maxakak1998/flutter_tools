@@ -14,6 +14,7 @@ import { parseFile, type ParsedFile } from './roles-parse.js';
 import { parseStepRef } from '../tools/step-ref.js';
 import { diffHash, sha256Hex, type DiffHash } from './diff-hash.js';
 import { getSetting } from './settings.js';
+import { endPacketGoals } from './epic-goal.js';
 import type { StepSpec } from '../tools/step-ref.js';
 
 export interface StepsSync { synced: boolean; lines: string[]; info: string[] }
@@ -257,7 +258,8 @@ export async function abandonPacket(o: Opened, a: { sessionId: string; reason: s
   const dest = join(base, `${o.packet.id}-${at.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`);
   writeFileSync(join(o.dir, 'abandoned.json'), `${JSON.stringify({ at, reason: a.reason, bead: o.packet.bead.ref }, null, 2)}\n`);
   renameSync(o.dir, dest);
-  const lines = [...s.lines, `abandoned packet ${o.packet.id}: moved to ${dest}`, `bead ${o.packet.bead.ref} stays open; close it with issue_close when the work is dropped`];
+  const goalsEnded = endPacketGoals(o.project.kgDir, o.packet.id, a.sessionId);
+  const lines = [...s.lines, `abandoned packet ${o.packet.id}: moved to ${dest}`, `bead ${o.packet.bead.ref} stays open; close it with issue_close when the work is dropped`, ...(goalsEnded.length ? [`goal: ended ${goalsEnded.length} session goal(s) made for this packet`] : [])];
   return { exitCode: 0, info: s.info, lines };
 }
 

@@ -2,9 +2,10 @@
  * Workflow-tools W3 (design 5.2): the session goal the harness writes from the Epic, origin
  * `epic`. Read through the Epic roles (the role acceptance_criteria and the keyed section
  * out_of_scope), never through headings. Called by `kg pr new` (there is no approval command, KG
- * decision 07a5a90c); written only for the ROOT session (WT-1). Returns lines; prints nothing.
+ * decision 07a5a90c); written for the ROOT session, or under its own id for a pane teammate (BR-4; never the lead's file).
+ * Returns lines; prints nothing.
  */
-import { decideEpicGoal, EPIC_REPLACED_REASON, readGoal, sanitizeSessionId, writeGoal, type GoalInput, type GoalOrigin } from '../goal-store.js';
+import { archiveGoal, decideEpicGoal, EPIC_REPLACED_REASON, listGoalSessions, readGoal, sanitizeSessionId, writeGoal, type GoalInput, type GoalOrigin } from '../goal-store.js';
 import { readSession, resolveRoot } from '../session-store.js';
 import type { BeadRead } from './bead.js';
 import { parseFile } from './roles-parse.js';
@@ -60,10 +61,8 @@ function isTeammate(sessionId: string): boolean {
 
 export function applyEpicGoal(o: EpicGoalOptions): string[] {
   if (!o.sessionId || !sanitizeSessionId(o.sessionId)) return ['info: no session id; no goal written (kg pr new reads CLAUDE_CODE_SESSION_ID)'];
-  if (isTeammate(o.sessionId)) {
-    return ["info: goal not written: the session goal belongs to the lead session; the lead's kg pr new writes the Epic goal"];
-  }
-  const root = rootOf(o.sessionId);
+  // BR-4: a pane teammate's Epic goal lives under its OWN session id; the lead's goal file is never written by it.
+  const root = isTeammate(o.sessionId) ? sanitizeSessionId(o.sessionId) : rootOf(o.sessionId);
   const current = readGoal(o.kgDir, root);
   const d = decideEpicGoal(current, { issue_ref: o.bead.ref, content_sha256: o.bead.contentSha256, packet: o.packet });
   if (d.action === 'keep') return [d.line];
@@ -80,4 +79,21 @@ export function applyEpicGoal(o: EpicGoalOptions): string[] {
   }
   const replaced = current ? ` (replaced "${current.goal}")` : '';
   return [...info, `goal: the session goal is now the Epic ${o.bead.ref} v${o.bead.version}${replaced}`];
+}
+
+/**
+ * `kg pr abandon` ends the Epic goals made for the packet (BR-4). A teammate ends only its own; the lead (or a call with no
+ * session) ends every goal written for that packet, its own and its teammates'. Archived as `packet <id> abandoned`.
+ */
+export function endPacketGoals(kgDir: string, packetId: string, callerSessionId: string): string[] {
+  const own = callerSessionId ? sanitizeSessionId(callerSessionId) : '';
+  const callerIsTeammate = !!own && isTeammate(callerSessionId);
+  const ended: string[] = [];
+  for (const sid of listGoalSessions(kgDir)) {
+    const rec = readGoal(kgDir, sid);
+    if (!rec || rec.origin?.kind !== 'epic' || rec.origin.packet !== packetId) continue;
+    if (callerIsTeammate && sid !== own) continue;
+    if (archiveGoal(kgDir, sid, `packet ${packetId} abandoned`)) ended.push(sid);
+  }
+  return ended;
 }
