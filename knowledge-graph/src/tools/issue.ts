@@ -340,6 +340,16 @@ export async function handleIssueCreate(
 // issue_update — status / priority / blocked_by / title / description, with optimistic CAS
 // ============================================================
 
+/**
+ * What a close of a non-step bead must carry (Epic knowle-n53hs7h): the client's proof that the bead's packet
+ * passed the complete lint (`packet_lint_passed`, internal, never in the MCP schema; `packet_id`, `closed_by`
+ * name it in the close line), or a `no_packet_reason` (the packet is gone or lives on a machine that cannot be
+ * reached). The daemon refuses a close that carries neither.
+ */
+export interface CloseProof { packet_lint_passed?: boolean; packet_id?: string; closed_by?: string; no_packet_reason?: string }
+
+export const CLOSED_NO_PACKET_TAG = 'closed-no-packet';
+
 export async function handleIssueUpdate(
   storage: IStorage,
   args: {
@@ -350,7 +360,7 @@ export async function handleIssueUpdate(
     title?: string;
     description?: string;
     expected_version?: number;
-  },
+  } & CloseProof,
   embedder?: Embedder,
 ): Promise<{ issue_ref: string; status: string; priority: string; blocked_by: string[]; version: number }> {
   const issue = await findByRef(storage, args.issue_ref);
@@ -375,6 +385,26 @@ export async function handleIssueUpdate(
     if (open.length) {
       throw new Error(`Cannot close ${args.issue_ref}: ${open.length} step bead(s) still open (${open.join(', ')}) | fix: sync them (kg pr todo sync), tick them (kg pr tick T-x) or drop the packet (kg pr abandon); with no packet folder on this machine: kg pr abandon --epic ${args.issue_ref} --reason TEXT`);
     }
+  }
+
+  // Closing a non-step bead needs proof its work was done (a passing packet) or a stated reason why there is none.
+  const closing = nextStatus === 'closed' && issue.issue_status !== 'closed' && !isStepBead(issue);
+  const reason = (args.no_packet_reason ?? '').trim();
+  let closeLine = '';
+  let closeTags: string[] | undefined;
+  if (closing) {
+    if (!args.packet_lint_passed && !reason) {
+      throw new Error(`Cannot close ${args.issue_ref}: no proof its work was done | fix: close it on the machine that holds its packet (kg pr lint --complete must pass there), or give no_packet_reason (the packet is gone or its machine is out of reach); a bead closed that way never counts as done for kg promises`);
+    }
+    const who = (args.closed_by ?? '').replace(/\s+/g, ' ').trim() || 'unknown';
+    const on = new Date().toISOString().slice(0, 10);
+    closeLine = args.packet_lint_passed
+      ? `Closed by ${who} on ${on}: packet ${(args.packet_id ?? '').trim() || 'unknown'} passed the complete lint`
+      : `Closed by ${who} on ${on} without a packet: ${reason.replace(/\s+/g, ' ')}`;
+    closeTags = (issue.tags ?? []).filter(t => t !== CLOSED_NO_PACKET_TAG);
+    if (!args.packet_lint_passed) closeTags.push(CLOSED_NO_PACKET_TAG);
+  } else if (nextStatus !== 'closed' && (issue.tags ?? []).includes(CLOSED_NO_PACKET_TAG)) {
+    closeTags = (issue.tags ?? []).filter(t => t !== CLOSED_NO_PACKET_TAG); // reopened: the next close judges itself
   }
 
   // Text edit: content is `title` + blank line + `description` (same shape as issue_create).
@@ -403,6 +433,8 @@ export async function handleIssueUpdate(
     blocked_by: nextBlockedBy,
     importance: priorityToImportance(nextPriority),
     version: issue.version + 1,
+    ...(closeLine ? { content: `${textUpdates.content ?? issue.content}\n\n${closeLine}` } : {}),
+    ...(closeTags ? { tags: closeTags } : {}),
   });
 
   log('Updated issue:', args.issue_ref, `status=${nextStatus} priority=${nextPriority}`);
@@ -422,7 +454,7 @@ export async function handleIssueUpdate(
  */
 export async function handleIssueClose(
   storage: IStorage,
-  args: { issue_ref: string; expected_version?: number },
+  args: { issue_ref: string; expected_version?: number } & CloseProof,
 ): Promise<{ issue_ref: string; status: string; version: number; already_closed: boolean }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
@@ -436,6 +468,7 @@ export async function handleIssueClose(
     issue_ref: args.issue_ref,
     status: 'closed',
     expected_version: args.expected_version,
+    packet_lint_passed: args.packet_lint_passed, packet_id: args.packet_id, closed_by: args.closed_by, no_packet_reason: args.no_packet_reason,
   });
   log('Closed issue:', args.issue_ref);
   return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false };

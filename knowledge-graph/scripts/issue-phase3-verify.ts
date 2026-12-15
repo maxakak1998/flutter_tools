@@ -58,7 +58,7 @@ async function main() {
     assert(ready.some(r => r.issue_ref === blocker.issue_ref), 'blocker itself is ready (no blockers)');
     assert(!ready.some(r => r.issue_ref === dependent.issue_ref), 'dependent NOT ready while blocker open');
 
-    await handleIssueUpdate(s1, { issue_ref: blocker.issue_ref, status: 'closed' });
+    await handleIssueUpdate(s1, { issue_ref: blocker.issue_ref, status: 'closed', no_packet_reason: 'test' });
     ready = await handleIssueReady(s1, {});
     assert(ready.some(r => r.issue_ref === dependent.issue_ref), 'dependent becomes ready after blocker closes');
     assert(!ready.some(r => r.issue_ref === blocker.issue_ref), 'closed blocker no longer in ready list');
@@ -83,7 +83,7 @@ async function main() {
     let ready2 = await handleIssueReady(s2, {});
     assert(!ready2.some(r => r.issue_ref === xd.issue_ref), 'dependent NOT ready on DB2 (blocker still open) — join survived sync');
     // Close blocker on DB2 side via its ref, re-check.
-    await handleIssueUpdate(s2, { issue_ref: xb.issue_ref, status: 'closed' });
+    await handleIssueUpdate(s2, { issue_ref: xb.issue_ref, status: 'closed', no_packet_reason: 'test' });
     ready2 = await handleIssueReady(s2, {});
     assert(ready2.some(r => r.issue_ref === xd.issue_ref), 'dependent ready on DB2 after closing blocker by ref');
 

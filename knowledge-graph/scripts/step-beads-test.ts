@@ -164,9 +164,9 @@ async function partC(): Promise<void> {
     try { await handleIssueUpdate(storage, { issue_ref: epic, status: 'closed' }); } catch (e) { viaUpdate = (e as Error).message; }
     assert(viaUpdate.startsWith(`Cannot close ${epic}: 2 step bead(s) still open`) && viaUpdate.includes('kg pr todo sync') && (await findByRef(storage, epic))?.issue_status === 'open', 'issue_update {status: closed} is refused the same way, and the fix line names the sync', viaUpdate);
     await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED.map(d => ({ ...d, done: true })) });
-    const closed = await handleIssueClose(storage, { issue_ref: epic });
+    const closed = await handleIssueClose(storage, { issue_ref: epic, no_packet_reason: 'test' });
     assert(closed.status === 'closed' && !closed.already_closed, 'the Epic closes once every step is ticked', JSON.stringify(closed));
-    const again = await handleIssueClose(storage, { issue_ref: epic });
+    const again = await handleIssueClose(storage, { issue_ref: epic, no_packet_reason: 'test' });
     assert(again.already_closed, 'closing again is a no-op');
   } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
 }
@@ -218,10 +218,53 @@ async function partE(): Promise<void> {
     assert(dropped.tags.includes(DROPPED_TAG) && dErr === '', 'a dropped step may be deleted', `${dropped.tags} ${dErr}`);
     await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'other', steps: [S('T-1', 1)] });
     let refused = '';
-    try { await handleIssueClose(storage, { issue_ref: epic }); } catch (e) { refused = (e as Error).message; }
+    try { await handleIssueClose(storage, { issue_ref: epic, no_packet_reason: 'test' }); } catch (e) { refused = (e as Error).message; }
     assert(refused.includes(`${epic}/other/T-1`) && (await findByRef(storage, `${epic}/other/T-1`))?.issue_status === 'open', 'the Epic close no longer sweeps a step closed: it is refused');
     await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'other', steps: [] });
-    assert((await handleIssueClose(storage, { issue_ref: epic })).status === 'closed', 'after the packet is dropped (abandon) the Epic closes');
+    assert((await handleIssueClose(storage, { issue_ref: epic, no_packet_reason: 'test' })).status === 'closed', 'after the packet is dropped (abandon) the Epic closes');
+  } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
+}
+
+async function partG(): Promise<void> {
+  console.error('\n📋 Part G: a non-step bead closes only with proof or a reason (T-3.2, Epic knowle-n53hs7h)');
+  const { storage, root, epic, embedder } = await epicDb('kg-steps-g-');
+  const today = new Date().toISOString().slice(0, 10);
+  const errOf = async (f: () => Promise<unknown>): Promise<string> => { try { await f(); return ''; } catch (e) { return (e as Error).message; } };
+  try {
+    await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED.map(d => ({ ...d, done: true })) });
+    for (const [name, fn] of [
+      ['issue_close', () => handleIssueClose(storage, { issue_ref: epic })],
+      ['issue_update', () => handleIssueUpdate(storage, { issue_ref: epic, status: 'closed' })],
+    ] as const) {
+      const m = await errOf(fn);
+      assert(m.startsWith(`Cannot close ${epic}: no proof`) && m.includes('no_packet_reason') && m.includes('kg pr lint --complete'), `${name} with neither the flag nor a reason is refused (E-4)`, m);
+    }
+    assert((await findByRef(storage, epic))?.issue_status === 'open', 'the refusal changed nothing');
+    assert((await errOf(() => handleIssueClose(storage, { issue_ref: epic, no_packet_reason: '   ' }))).includes('no proof'), 'a blank reason counts as none');
+
+    const ok = await handleIssueClose(storage, { issue_ref: epic, packet_lint_passed: true, packet_id: 'bulk-export', closed_by: 'Ann Lee' });
+    const b = (await findByRef(storage, epic))!;
+    assert(ok.status === 'closed' && b.content.endsWith(`\n\nClosed by Ann Lee on ${today}: packet bulk-export passed the complete lint`) && !b.tags.includes('closed-no-packet'), 'with the flag: the close line names the packet, no closed-no-packet tag', b.content);
+    assert((await handleIssueClose(storage, { issue_ref: epic, no_packet_reason: 'x' })).already_closed && (await findByRef(storage, epic))!.content === b.content, 'closing again adds no second line');
+
+    await handleIssueUpdate(storage, { issue_ref: epic, status: 'open' });
+    await handleIssueClose(storage, { issue_ref: epic, no_packet_reason: 'the developer left;  machine lost' });
+    const c = (await findByRef(storage, epic))!;
+    assert(c.content.endsWith(`Closed by unknown on ${today} without a packet: the developer left; machine lost`) && c.tags.includes('closed-no-packet'), 'with a reason: line "without a packet: <reason>" (name unknown) and the closed-no-packet tag', c.content);
+
+    await handleIssueUpdate(storage, { issue_ref: epic, status: 'open' });
+    assert(!(await findByRef(storage, epic))!.tags.includes('closed-no-packet'), 'reopening drops the closed-no-packet tag');
+    await handleIssueUpdate(storage, { issue_ref: epic, status: 'closed', packet_lint_passed: true, packet_id: 'p2', closed_by: 'Bo' });
+    assert(!(await findByRef(storage, epic))!.tags.includes('closed-no-packet') && (await findByRef(storage, epic))!.content.endsWith('packet p2 passed the complete lint'), 'a later proven close is not marked closed-no-packet');
+
+    // an open step still blocks the close, flag or not
+    const e2 = (await handleIssueCreate(storage, embedder, new Linker(storage, embedder), { title: 'Second epic' }, 'kgtest', undefined, 0.88, 0.82, 0.55)).issue_ref;
+    await handleIssueStepsSync(storage, { epic_ref: e2, packet_id: 'p', steps: [S('T-1', 1)] });
+    const m2 = await errOf(() => handleIssueClose(storage, { issue_ref: e2, packet_lint_passed: true, packet_id: 'p', closed_by: 'Ann' }));
+    assert(m2.includes('step bead(s) still open'), 'an open step keeps refusing even with the flag', m2);
+    // a plain bead with no steps closes with the flag too (the client decides whether a packet exists)
+    const e3 = (await handleIssueCreate(storage, embedder, new Linker(storage, embedder), { title: 'Plain' }, 'kgtest', undefined, 0.88, 0.82, 0.55)).issue_ref;
+    assert((await handleIssueClose(storage, { issue_ref: e3, no_packet_reason: 'no packet needed for a typo' })).status === 'closed', 'a bead without steps closes with a reason');
   } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -258,6 +301,7 @@ async function main(): Promise<void> {
   if (!only || only === 'D') await partD();
   if (!only || only === 'E') await partE();
   if (!only || only === 'F') await partF();
+  if (!only || only === 'G') await partG();
 }
 main().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

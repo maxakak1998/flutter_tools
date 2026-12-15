@@ -307,7 +307,7 @@ async function daemonW1(): Promise<void> {
     const life = await call('life_store', { content: 'Gotcha: the fake Ollama answers every embed call in tests.', metadata: { summary: 'fake Ollama gotcha', keywords: ['gotcha', 'ollama'], domain: 'links-test', category: 'fact', importance: 'medium', tags: ['life:gotcha'] } });
     assert(life.anchored_issue === ref, 'WT-10: life_store while anchored reports anchored_issue', JSON.stringify(life).slice(0, 300));
     const rule = await call('knowledge_store', { content: 'Rule: a bead closes only when its last packet is done.', metadata: { summary: 'bead close rule', keywords: ['bead', 'close'], domain: 'links-test', category: 'rule', importance: 'medium' } });
-    const shown = await call('issue_show', { issue_ref: ref });
+    const shown = await call('issue_show', { issue_ref: ref, no_packet_reason: 'test' });
     const linkedIds: string[] = (shown.linked ?? []).map((l: { id: string }) => l.id);
     assert(linkedIds.includes(life.id), 'WT-10: life_store while anchored creates the anchor edge to the bead, as decision_record does');
     assert(linkedIds.includes(rule.id), 'control: knowledge_store while anchored is linked too');
@@ -317,7 +317,7 @@ async function daemonW1(): Promise<void> {
     const gc = await call('goal_clear', { reason: ' done ' });
     assert(gc.ok === true && gc.reason === 'done', 'daemon routes goal_clear (validate-and-echo)');
 
-    const closed = await call('issue_close', { issue_ref: ref });
+    const closed = await call('issue_close', { issue_ref: ref, no_packet_reason: 'test' });
     assert(closed.anchor_cleared === true, 'issue_close reports anchor_cleared when it cleared the anchor');
     const want = `knowledge_validate {id: "${rule.id}", action: "confirm", evidence: "held in ${ref}"}`;
     assert(typeof closed.next_step === 'string' && closed.next_step.includes(want), 'issue_close next_step names each linked rule with its ready confirm call', String(closed.next_step));

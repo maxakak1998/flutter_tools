@@ -846,6 +846,7 @@ async function daemonMain(): Promise<void> {
             title: params.title,
             description: params.description,
             expected_version: params.expected_version,
+            packet_lint_passed: params.packet_lint_passed === true, packet_id: params.packet_id, closed_by: params.closed_by, no_packet_reason: params.no_packet_reason,
           }, embedder);
           scheduleCacheRegen();
           // Re-export the changed issue chunk so status/priority/blocked_by sync.
@@ -872,6 +873,7 @@ async function daemonMain(): Promise<void> {
           const closeResult = await handleIssueClose(storage, {
             issue_ref: params.issue_ref,
             expected_version: params.expected_version,
+            packet_lint_passed: params.packet_lint_passed === true, packet_id: params.packet_id, closed_by: params.closed_by, no_packet_reason: params.no_packet_reason,
           });
           scheduleCacheRegen();
           // Re-export the closed issue so its status syncs to the team.
