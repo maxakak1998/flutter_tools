@@ -18,6 +18,7 @@ import { currentIssueMarker, resolveAnchor, handleStateSetContext } from '../src
 import { buildProjection, handleStateProjection, invalidateProjection } from '../src/engine/projection.js';
 import { ACTOR_TOOLS } from '../src/client.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
+import { gitc } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -241,6 +242,32 @@ async function daemonParts(): Promise<void> {
     const tmOwn = await call('state_get_context', 'L', 'TM', { session_id: 'TM' });
     const tmAgent = await call('state_get_context', 'L', 'ZZ', { session_id: 'TM/X' });
     assert(tmOwn.latest?.focus === 'teammate tagged call' && tmAgent.total === 0, 'teammate: agent_id on its call is ignored (row under TM, none under TM/X)', JSON.stringify([tmOwn.total, tmAgent.total]));
+    // knowle-j74is92 R-5 (dogfood item 29): a pane teammate working in a LINKED WORKTREE of the project anchors on its
+    // own bead; the lead's anchor and another teammate's stay as they were.
+    const wt = join(fx.root, '..', 'wt-teammate');
+    gitc(fx.root, 'worktree', 'add', '-q', '-b', 'wt-mate', wt);
+    const b4 = (await d.rpc('issue_create', { title: 'Worktree teammate task four' }) as { issue_ref: string }).issue_ref;
+    writeSession({ id: 'TW', parent_id: 'L' });
+    const wtChild = spawn(process.execPath, [join(REPO, 'dist', 'cli.js'), 'serve'], { cwd: wt, env: { ...env, KG_SESSIONS_DIR: process.env.KG_SESSIONS_DIR!, CLAUDE_CODE_SESSION_ID: 'TW' }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let wtBuf = '';
+    wtChild.stdout.on('data', (x) => { wtBuf += x.toString(); });
+    const wtSend = (o: unknown) => wtChild.stdin.write(JSON.stringify(o) + '\n');
+    const wtHas = (id: number) => wtBuf.split('\n').some((l) => { try { return JSON.parse(l).id === id; } catch { return false; } });
+    wtSend({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } } });
+    await waitFor(() => wtHas(1));
+    wtSend({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    wtSend({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'state_set_context', arguments: { focus: 'worktree teammate work', current_issue: b4 } } });
+    const wtAnswered = await waitFor(() => wtHas(2), 30000);
+    wtChild.kill('SIGTERM');
+    assert(wtAnswered, 'R-5: the worktree teammate\'s MCP client answered state_set_context', wtBuf.slice(0, 300));
+    let wr = await call('decision_record', 'L', 'L', dec(10));
+    assert(wr.anchored_issue === b1, 'R-5: the lead anchor is unchanged by a teammate anchoring from a linked worktree', String(wr.anchored_issue));
+    wr = await call('decision_record', 'L', 'T', dec(11));
+    assert(wr.anchored_issue === b3, 'E-6: another teammate\'s anchor is unchanged too', String(wr.anchored_issue));
+    wr = await call('decision_record', 'L', 'TW', dec(12));
+    assert(wr.anchored_issue === b4, 'R-5: the worktree teammate anchored on its own bead', String(wr.anchored_issue));
+    const leadFocus = await call('state_get_context', 'L', 'L', { root_session_id: 'L', limit: 50 });
+    assert(!leadFocus.trail.some((e: any) => e.focus === 'worktree teammate work'), 'R-5: the lead focus trail holds nothing of the worktree teammate', JSON.stringify(leadFocus.trail.map((e: any) => e.focus)));
     const tools = lines().find((m) => m.id === 4)?.result?.tools ?? [];
     const has = (n: string) => !!tools.find((t: any) => t.name === n)?.inputSchema?.properties?.agent_id;
     assert(has('state_set_context') && has('issue_related') && !has('knowledge_query'), 'agent_id is declared on the actor tools only');
