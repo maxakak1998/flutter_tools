@@ -6,7 +6,8 @@
  * (`bash <source>/install.sh`) outside a project with the server already registered; D3 the remote form again: the
  * existing clone is pulled, and without claude the registration command is printed; D4 the review hardening (rsync, KG_HOME with a
  * trailing slash and a space, a foreign kg kept, a failed upgrade build, a changed KG_REPO_URL); D5 the release channel
- * (KG_REF: a branch, a tag, a commit id, a missing ref, an old clone on main) and .install-source.json (also in D1-D4).
+ * (KG_REF: a branch, a tag, a commit id, a missing ref, an old clone on main) and .install-source.json (also in D1-D4); D6 the
+ * piped installer started inside the package folder of a clone (remote form) against `bash install.sh` there (local form).
  * The fixture remote has an env/live branch, the default KG_REF.
  * Never touches ~/.knowledge-graph, ~/.claude.json, /usr/local/bin or the network: HOME, KG_HOME and KG_BIN_DIR are
  * temp folders; PATH is hermetic (fake claude, brew, npm; node alone; an allow-list of /usr/bin tools; /bin), so the
@@ -14,7 +15,7 @@
  * `npm install` links this checkout's node_modules. The remote is a temp bare repository laid out like flutter_tools
  * (no package.json at its root, the package in knowledge-graph/), made from THIS working tree, so the uncommitted
  * install.sh and source are what gets installed. Six real builds: several minutes.
- * Run: npx tsx scripts/install-test.ts [D0|D1|D2|D3|D4|D5]   (no argument = all; D2 and D3 run D1 first)
+ * Run: npx tsx scripts/install-test.ts [D0|D1|D2|D3|D4|D5|D6]   (no argument = all; D2 and D3 run D1 first)
  */
 import { spawnSync } from 'child_process';
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
@@ -349,6 +350,31 @@ function d5(): void {
   assert(short.code !== 0 && short.all.includes('KG_REF deadbeefdeadbeef not found'), 'D5: an unknown commit id stops the same way', tail(short.all));
 }
 
+// ---------------------------------------------------------------- D6: piped from inside a clone's package folder
+function d6(): void {
+  console.error('\n[Part D6] curl | bash started in the package folder of a clone installs the release ref; bash install.sh there installs the folder');
+  const W6 = join(BASE, 'work6');
+  git(BASE, 'clone', '-q', REMOTE, W6);
+  const pkg = join(W6, 'knowledge-graph');           // a package folder: it holds package.json
+  assert(existsSync(join(pkg, 'package.json')), 'D6: the clone has a package folder with package.json');
+  const log = join(BASE, 'd6.log');
+  const f = fakeBin({ log });
+  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  preflight(path, 'D6');
+  const K6 = join(BASE, 'kg-home-6');
+  const p = install('curl', pkg, installEnv(K6, path));
+  assert(p.code === 0, 'D6: the piped installer started in the package folder runs', tail(p.all));
+  assert(record(K6).form === 'remote' && record(K6).ref === 'env/live', 'D6: it installed the release ref (form remote), not the folder', JSON.stringify(record(K6)));
+  assert(!p.all.includes('Installing from local source'), 'D6: it did not say it installs from local source');
+  // the local form from the same folder installs that folder
+  const K6b = join(BASE, 'kg-home-6b');
+  const l = install('local', pkg, installEnv(K6b, path), join(pkg, 'install.sh'));
+  assert(l.code === 0 && record(K6b).form === 'local' && record(K6b).folder === pkg, 'D6: bash install.sh in that folder still installs the folder (form local)', tail(l.all) + JSON.stringify(record(K6b)));
+  // E-9: outside any clone the piped form is remote as before
+  const o = install('curl', tmp('outside-'), installEnv(join(BASE, 'kg-home-6c'), path));
+  assert(o.code === 0 && record(join(BASE, 'kg-home-6c')).form === 'remote', 'D6/E-9: piped outside any clone: remote form', tail(o.all));
+}
+
 /**
  * Never run an install.sh that could reach the real machine: it must honour KG_REPO_URL (else it clones from GitHub),
  * KG_BIN_DIR (else it links into /usr/local/bin, where the real kg is), KG_INSTALL_SKIP_OLLAMA, and restart only
@@ -375,6 +401,7 @@ function main(): void {
     if (want('D3')) d3();
     if (want('D4')) d4();
     if (want('D5')) d5();
+    if (want('D6')) d6();
   } catch (e) { console.error(`  CRASH ${e instanceof Error ? e.stack : e}`); failed++; }
   finally { rmSync(BASE, { recursive: true, force: true }); }
   console.error(`\nResults: ${passed} passed, ${failed} failed\n`);
