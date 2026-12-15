@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { makeRpcRequest } from './rpc.js';
 import { log, DAEMON_SHUTTING_DOWN_MESSAGE, DAEMON_STARTUP_TIMEOUT_MESSAGE } from './types.js';
 import { getRuntimeVersion } from './version.js';
+import { createStaleNotice, withNotice } from './stale-client.js';
 import { ensureDaemon } from './daemon-manager.js';
 import type { ProjectInfo } from './project.js';
 import type { KnowledgeConfig } from './config.js';
@@ -442,6 +443,9 @@ export async function clientMain(
   await connectSession();
 
   const server = new McpServer({ name: 'knowledge-graph', version: getRuntimeVersion() });
+  // Knowle-jaeb8hr: a client older than the installed kg says so, once per installed build, after the result.
+  const stale = createStaleNotice();
+  const noticed = <R extends { content: Array<{ type: 'text'; text: string }> }>(r: R): R => withNotice(r, stale.next());
 
   // Helper: proxy tool call to daemon
   function proxyTool(
@@ -477,14 +481,14 @@ export async function clientMain(
           client_session_id: sessionId,
         });
         // Success envelope: { ok:true, data }. See "Unified response envelope".
-        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(result), null, 2) }] };
+        return noticed({ content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(result), null, 2) }] });
       } catch (e) {
         // Error envelope: { ok:false, error:{code,message,retryable,hint} }.
         // isError:true stays (MCP standard) — the {ok:false} lives inside text.
-        return {
+        return noticed({
           content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }],
           isError: true,
-        };
+        });
       }
     });
   }
@@ -500,9 +504,9 @@ export async function clientMain(
     server.tool(name, description, ACTOR_TOOLS.has(name) ? { ...schema, agent_id: AGENT_ID_SCHEMA } : schema, async (params) => {
       try {
         requireSession();
-        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(await handler(params)), null, 2) }] };
+        return noticed({ content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(await handler(params)), null, 2) }] });
       } catch (e) {
-        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }], isError: true };
+        return noticed({ content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }], isError: true });
       }
     });
   }
@@ -1144,9 +1148,9 @@ export async function clientMain(
     server.tool(name, description, schema, async (params) => {
       try {
         requireSession();
-        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(handler(params)), null, 2) }] };
+        return noticed({ content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(handler(params)), null, 2) }] });
       } catch (e) {
-        return { content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }], isError: true };
+        return noticed({ content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }], isError: true });
       }
     });
   }
