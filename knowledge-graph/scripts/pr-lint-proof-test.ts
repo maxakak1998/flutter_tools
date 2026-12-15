@@ -8,7 +8,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { attachFile } from '../src/pr/evidence.js';
 import { readPacket, packetsDir } from '../src/pr/packet-store.js';
-import { makeGoodPacket, makePrProject, writeBead, withRefs, injectRun, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, makePrProject, writeBead, withRefs, injectRun, type GoodPacket } from './fixtures/pr-fixture.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
 import { commitAll, gitc, makeRepo } from './fixtures/pr-git.js';
 import { spawnSync } from 'child_process';
@@ -18,7 +18,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
 // LOW-6: X4 cannot decide -> info, not violation
 {
   const check = async (name: string, argv: string[] | null, makefile: string, expectViolation: boolean, expectInfo: boolean) => {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       // a path leading outside the repository cannot be recorded any more: such a record is written straight to the ledger
       if (argv && argv[0].startsWith('/')) await injectRun(g, argv.join(' '));
@@ -42,7 +42,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
 
 // EV-6 (R-5): a `file:` citation printed by a run is copied into the test-result section and is not judged; the same one in the notes is
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     await injectRun(g, 'make gate', { tail: 'see file:lib/nothere.dart' });
     assert(readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8').includes('file:lib/nothere.dart'), 'EV-6: the run output tail is copied into EVIDENCE.md');
@@ -64,7 +64,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
     ['a committed symbolic link to /tmp', 'bash link-out/x.sh', 'symbolic link', g => { symlinkSync('/tmp', join(g.root, 'link-out')); commit(g, 'link'); }],
   ];
   for (const [name, cmd, why, prep] of bad) {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       if (prep) { prep(g); await reprove(g); }
       const id = await injectRun(g, cmd);
@@ -75,7 +75,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
     } finally { g.cleanup(); }
   }
   {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       await injectRun(g, 'node dist/cli.js');
       const without = x4(await lint(g)).map(v => v.reason);
@@ -85,7 +85,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
     } finally { g.cleanup(); }
   }
   {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       mkdirSync(join(g.root, 'scripts'), { recursive: true });
       writeFileSync(join(g.root, 'scripts', 'x.sh'), 'echo x\n'); writeFileSync(join(g.root, 'scripts', 'x-test.ts'), 'console.log(1)\n');
@@ -121,7 +121,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
   const x4 = (r: LintRun) => r.violations.filter(v => v.rule === 'X4');
   const pcMod = await import('../src/pr/proof-command.js').catch(() => null);
   {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       await injectRun(g, 'sh -c "unterminated');
       const r: LintRun | null = await lint(g).catch(() => null);
@@ -137,7 +137,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
   }
   {
     // an ignored, uncommitted symbolic link on disk changes nothing: lint reads the head tree only
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       writeFileSync(join(g.root, '.gitignore'), 'link-out\n'); commitAll(g.root, withRefs('ignore', g.beadRef)); await reprove(g);
       await injectRun(g, 'bash link-out/x.sh');
@@ -149,7 +149,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
   }
   {
     // one head-tree read per lint: a command of 60 path words costs a fixed number of git processes for X4
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     const wrap = join(g.repo.tmp, 'gitwrap'); const log = join(g.repo.tmp, 'git.log');
     const realGit = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
     const oldPath = process.env.PATH;
@@ -208,7 +208,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
 
 // U6b: an attached file is a proof like a run (kind file): its table (E1), its integrity (X3) and its staleness (E2) are judged
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-lint-')));
   try {
     const shot = join(scratch, 'shot.png'); writeFileSync(shot, 'png-bytes');
@@ -272,7 +272,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
     { name: 'no diff: a missing file is X1 at HEAD', noDiff: true, edit: g => epicCite(g, 'file:lib/nowhere.dart'), rule: 'X1', reason: () => /^lib\/nowhere\.dart does not exist at HEAD$/ },
   ];
   for (const c of CITES) {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       if (c.repo) { c.repo(g); commitAll(g.root, withRefs('change', g.beadRef)); }
       c.edit(g);
