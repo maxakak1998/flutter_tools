@@ -10,6 +10,8 @@ import { join } from 'path';
 import { readFileSync, writeFileSync } from 'fs';
 import { makeGoodPacket, makePrProject } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { closeParams } from '../src/close-gate.js';
 
@@ -68,8 +70,44 @@ async function partB(): Promise<void> {
   } finally { await d.stop(); fx.cleanup(); }
 }
 
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: the close gate lints where the packet branch is checked out (R-10, BR-6, E-8)');
+  const g = await makeGoodPacket();
+  const wt = join(realpathSync(mkdtempSync(join(tmpdir(), 'kg-close-wt-'))), 'wt');
+  try {
+    gitc(g.root, 'config', 'user.name', 'Ann Lee');
+    const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+    // the MCP client's checkout is main; the packet branch lives in a linked worktree
+    gitc(g.root, 'checkout', '-q', 'main');
+    gitc(g.root, 'worktree', 'add', '-q', wt, g.branch);
+    const project = g.project();
+    const viaMain = await closeParams(project, { issue_ref: g.beadRef }, o);
+    assert(viaMain.packet_lint_passed === true && viaMain.packet_id === g.id && viaMain.closed_by === 'Ann Lee', 'R-10: from main, the packet passes in the worktree that has its branch (main has an empty change)', JSON.stringify(viaMain));
+    // a failure in the worktree is still a failure: the worktree's change is what is judged
+    const todo = join(g.dir, 'TODO.md');
+    const text = readFileSync(todo, 'utf-8');
+    writeFileSync(todo, text.replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
+    const bad = await refused(closeParams(project, { issue_ref: g.beadRef }, o));
+    assert(bad.startsWith(`Cannot close ${g.beadRef}: packet ${g.id} fails the complete lint`) && !bad.includes('X0'), 'R-10: a packet failing in its worktree refuses the close, and not for main\'s empty change', bad);
+    writeFileSync(todo, text);
+    // the branch is checked out nowhere
+    gitc(g.root, 'worktree', 'remove', '--force', wt);
+    const none = await refused(closeParams(project, { issue_ref: g.beadRef, no_packet_reason: 'does not bypass' }, o));
+    assert(none.includes(`Cannot close ${g.beadRef}`) && none.includes(g.branch) && none.includes('checked out') && !none.includes('X0'), 'E-8: with the branch checked out nowhere the close is refused naming the branch, never judged on main', none);
+    // the current checkout is on the branch: it is the folder (the older behaviour)
+    gitc(g.root, 'checkout', '-q', g.branch);
+    const here = await closeParams(project, { issue_ref: g.beadRef }, o);
+    assert(here.packet_lint_passed === true, 'R-10: the current checkout on the packet branch is linted as before');
+  } finally {
+    try { gitc(g.root, 'worktree', 'remove', '--force', wt); } catch { /* already gone */ }
+    if (existsSync(join(wt, '..'))) rmSync(join(wt, '..'), { recursive: true, force: true });
+    g.cleanup();
+  }
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') await partA();
 if (!part || part === 'B') await partB();
+if (!part || part === 'C') await partC();
 console.error(`\n${failed ? '❌' : '✅'} close-gate-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
