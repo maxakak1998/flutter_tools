@@ -132,6 +132,12 @@ async function partB(): Promise<void> {
     ['a proof run fails | write a `- [PB-n]` item in the task file\'s problem list', 'R-9: a failed run is explained in the problem list'],
     ['names the run id (`r-xxxxxxxx`)', 'R-9: the Problems item names the run'],
     ['`kg pr status --resume`, then redo each task it lists', 'R-9: after a restart, resume and redo what is listed'],
+    ['## Urgent', 'knowle-0579qjm: the urgent block'],
+    ['Only the person declares urgent', 'knowle-0579qjm BR-1: an agent never marks a task urgent'],
+    ['git worktree add -b hotfix/<slug> <repo>/.claude/worktrees/<slug> <target>', 'knowle-0579qjm AC-3: the lead makes the worktree on hotfix/<slug>'],
+    ['`issue_create` a p0 bead', 'knowle-0579qjm AC-3: the lead makes a p0 bead'],
+    ['`kg pr new <slug> --bead <ref> --urgent`', 'knowle-0579qjm AC-1: the teammate opens the urgent packet'],
+    ['`kg pr review --person`', 'knowle-0579qjm AC-4: the person\'s one review is recorded before the merge'],
   ];
   for (const stale of ['media evidence command: next unit', 'a screenshot, a ticket']) assert(!flat.includes(stale), `U6b: the old wording is gone: ${stale}`);
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);

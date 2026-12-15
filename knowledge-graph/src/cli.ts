@@ -47,6 +47,7 @@ import { editFolder } from './edit-folder.js';
 import { primeBlock } from './pr/status.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
 import { noPacketNudge } from './pr/gate.js';
+import { recordPersonPrompt } from './pr/person-prompt.js';
 import { stepViewOfRef, stepLine, blockedWarning, readStepMarker, writeStepMarker, clearStepMarker, pruneStepMarkers } from './pr/steps.js';
 import { parseStepRef } from './tools/step-ref.js';
 import { currentIssueMarker, type StateGetContextResult } from './tools/state-context.js';
@@ -2197,6 +2198,8 @@ async function runContext(): Promise<void> {
     // No stdin or invalid JSON — falls through to the missing-session error below
   }
   requireHookSession(sessionId, 'context');
+  // The person's own words (Epic knowle-0579qjm): only this hook sees them; `kg pr new --urgent` and `kg pr review --person` read the record.
+  recordPersonPrompt(rootOf(sessionId), promptText);
 
   // 2. Discover project (cheap fs walk). No project → nothing to inject.
   const project = discoverProject(cliStartDir());

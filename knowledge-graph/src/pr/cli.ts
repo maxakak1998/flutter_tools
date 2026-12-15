@@ -16,14 +16,16 @@ import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupEr
 import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
-import { slotStates } from './status.js';
+import { slotStates, urgentLine } from './status.js';
 import { resumeList, resumeLine } from './resume.js';
 import { createInterface } from 'readline/promises';
 import { captureRun, recordManual, syncEvidence, attachFile, detachFile, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
-import { cliSessionId } from '../session-store.js';
+import { cliSessionId, resolveRoot } from '../session-store.js';
+import { latestUrgent } from './person-prompt.js';
+import { recordReview, ReviewRefusal } from './review.js';
 import { runExport } from './export.js';
 import { architectDocFolders, readModules, mapPaths } from './modules.js';
 import { stampSlot, StampError } from './stamp.js';
@@ -33,6 +35,12 @@ import { runFeedback } from './feedback.js';
 import { listRows, formatRow } from './pr-list.js';
 import { runGate, hookDecision } from './gate.js';
 import { homedir } from 'os';
+
+/** The root of a session through the dictionary; the id itself when the dictionary cannot say. */
+function rootSessionOf(sessionId: string): string {
+  if (!sessionId) return '';
+  try { return resolveRoot(sessionId); } catch { return sessionId; }
+}
 
 export const EXIT ={ OK: 0, NEGATIVE: 1, USAGE: 2, NEEDS_REVIEW: 3, TOOL: 4 } as const;
 
@@ -250,22 +258,31 @@ const PR_COMMANDS: Record<string, Handler> = {
     throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json | --short]');
   },
   new: async (args) => {
-    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool' });
+    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool', urgent: 'bool' });
     const id = positional[0];
-    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short]');
+    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent]');
     const grounding = typeof flags.grounding === 'string' ? flags.grounding : 'used';
     if (grounding !== 'used' && grounding !== 'empty' && grounding !== 'unavailable') throw new UsageError('--grounding takes used, empty or unavailable (spec 11.1)');
     const { project, settings } = requireAdopted();
     const modesSetting = getSetting(settings, 'pr.gate.modes');
     const active = activeTemplateSet(project.projectDir, modesSetting);
     if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
-    if (flags.short && !active.set.shortTexts) throw new UsageError(`--short needs short_dir in the active template set (${active.dir})`);
+    if ((flags.short || flags.urgent) && !active.set.shortTexts) throw new UsageError(`--short needs short_dir in the active template set (${active.dir})`);
     const branch = typeof flags.branch === 'string' ? flags.branch : currentBranch(project.workDir);
     if (!branch) throw new UsageError('HEAD is detached; pass --branch B');
     const target = typeof flags.target === 'string' ? flags.target : String(getSetting(settings, 'pr.target_branch'));
     const remote = String(getSetting(settings, 'pr.remote'));
     // D2: a packet never lives on its own target branch
     if (isTargetBranch(branch, target, String(getSetting(settings, 'pr.target_branch')))) throw new UsageError(branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg pr new');
+    // Epic knowle-0579qjm: only the person's own prompt, seen by the hook, makes a packet urgent (BR-1)
+    let urgent;
+    if (flags.urgent) {
+      if (!branch.startsWith('hotfix/')) throw new UsageError(`an urgent packet lives on a hotfix/<slug> branch, this is ${branch} | fix: git worktree add -b hotfix/<slug> <repo>/.claude/worktrees/<slug> ${target}`);
+      const root = rootSessionOf(cliSessionId());
+      const rec = root ? latestUrgent(root) : null;
+      if (!rec) throw new UsageError('no declaration of urgent by the person in the last 30 minutes for this session | fix: the person writes "urgent" (or /kg-work urgent) with the task; an agent cannot declare it');
+      urgent = { words: rec.words, at: rec.at, sha256: rec.sha256 };
+    }
     const { bead, info } = await readBead(project, flags.bead);
     for (const l of info) err(l);
     if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg pr new --bead <ref>`); return EXIT.NEGATIVE; }
@@ -274,7 +291,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     try {
       const r = createPacket(project.kgDir, {
         id, mode: 'full', branch, target, bead, set: active.set, modeFiles,
-        scope, grounding, short: !!flags.short,
+        scope, grounding, short: !!flags.short || !!flags.urgent, urgent,
         architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
       });
       out(`created packet ${id} for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
@@ -416,6 +433,17 @@ const PR_COMMANDS: Record<string, Handler> = {
       return EXIT.OK;
     } catch (e2) { if (e2 instanceof StampError) throw new UsageError(e2.message); throw e2; }
   },
+  review: async (args) => {
+    const { flags } = parseFlags(args, { person: 'bool', packet: 'string' });
+    if (!flags.person) throw new UsageError('usage: kg pr review --person [--packet ID]  (records the person\'s one review of an urgent packet)');
+    const o = await open(flags); if (typeof o === 'number') return o;
+    const sid = cliSessionId();
+    try {
+      const r = await recordReview(o, rootSessionOf(sid), sid);
+      out(`review recorded for ${o.packet.id}: "${r.words.slice(0, 80)}" at ${r.at}`);
+      return EXIT.OK;
+    } catch (e2) { if (e2 instanceof ReviewRefusal) throw new UsageError(e2.message); throw e2; }
+  },
   rebind: async (args) => {
     const { flags } = parseFlags(args, { branch: 'string', target: 'string', packet: 'string' });
     if (typeof flags.branch !== 'string') throw new UsageError('usage: kg pr rebind --branch B [--target T] [--packet ID]');
@@ -502,6 +530,8 @@ const PR_COMMANDS: Record<string, Handler> = {
       return r.exitCode;
     }
     out(`Branch ${o.packet.branch} -> packet ${o.packet.id} (${o.packet.mode}), bead ${o.packet.bead.ref}`);
+    const urgent = urgentLine(o.packet);
+    if (urgent) out(urgent);
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
     for (const s of slots) out(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
     if (other) out(`  other: ${other} problems`);
