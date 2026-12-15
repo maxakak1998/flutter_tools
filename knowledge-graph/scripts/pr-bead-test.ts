@@ -132,7 +132,7 @@ try {
     const bead = (await readBead(g.project(), g.beadRef, '')).bead!;
     const modeFiles = effectiveModes(set, getSetting(g.settings(), 'pr.gate.modes')).full;
     const p2 = createPacket(g.kgDir, { id: 'bulk-later', mode: 'full', branch: 'feat/bulk-later', target: 'main', bead, scope: S2, set, modeFiles, architectDocs: ['docs/architect'] });
-    for (const f of ['OUTPUT.md', 'TODO.md', 'sources.json']) cpSync(join(g.dir, f), join(p2.dir, f));
+    for (const f of ['OUTPUT.md', 'TODO.md', 'ACCOUNT.md', 'sources.json']) cpSync(join(g.dir, f), join(p2.dir, f));
     const pk = readPacket(p2.dir); pk.related = [{ ref: 'feat/bulk-export', relation: 'related', carries: S1 }]; writePacket(p2.dir, pk);
     const runs: Array<[string[], string[]]> = [[['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']], [['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']]];
     for (const [rows, argv] of runs) await captureRun({ root: g.root, packetDir: p2.dir, packet: readPacket(p2.dir), remote: 'origin', rows, argv, allowDirty: false, tailLines: 2 });

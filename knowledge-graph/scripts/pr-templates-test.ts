@@ -46,7 +46,15 @@ try {
   assert(shipped.problems.length === 0 && shipped.set !== null, 'the shipped set loads with no T1 problem', shipped.problems.map(formatProblem).join('; '));
   const set = shipped.set as TemplateSet;
   assert(set.set.name === 'company-2026-12' && set.set.files.join() === 'EPIC,OUTPUT,TODO,EVIDENCE', 'set.json read');
-  assert(Object.keys(set.roles).sort().join() === 'EPIC,EVIDENCE,OUTPUT,PR_BODY,TODO,VALIDATION_PROMPT', 'roles of every file, step prompt and the body file');
+  assert(Object.keys(set.roles).sort().join() === 'ACCOUNT,EPIC,EVIDENCE,OUTPUT,PR_BODY,TODO,VALIDATION_PROMPT', 'roles of every file, step prompt, the body file and the account file');
+  // EV-1: the shipped set v3 declares and loads the account file; a set without the key loads and checks as before (E-1)
+  assert(set.set.version === 3 && set.set.account === 'ACCOUNT' && !set.set.files.includes('ACCOUNT'), 'v3: set.json declares the account file, which is not a packet slot');
+  assert((set.roles.ACCOUNT.sections ?? []).map(x => x.key).join() === 'summary,what_was_built,user_changes,choices,checks_reviews,tests,pending' && set.roles.ACCOUNT.sections?.every(x => x.required) === true && set.roles.ACCOUNT.sections?.[6].none_text === 'None.', 'the account roles declare seven required sections, Pending with its none-text');
+  assert((set.texts.ACCOUNT.match(/<[^<>\n]+>/g) ?? []).length === 7 && set.texts.ACCOUNT.startsWith('# Account: {name}\n'), 'the account text holds the title line and one placeholder per section');
+  assert(rolesHash(set, set.set.files) === rolesHash({ ...set, set: { ...set.set, account: undefined } }, set.set.files), 'the account file is outside the roles hash');
+  const noAcc = copy(d => { const sj = json(d, 'set.json'); delete sj.account; wjson(d, 'set.json', sj); unlinkSync(join(d, 'ACCOUNT.md')); unlinkSync(join(d, 'ACCOUNT.roles.json')); });
+  const noAccLoaded = loadTemplateSet(noAcc, 'project');
+  assert(noAccLoaded.set !== null && noAccLoaded.set.texts.ACCOUNT === undefined && rules(noAcc).length === 0, 'E-1: a set without the account key loads and passes the checks');
   assert(set.texts.EPIC.startsWith('EPIC: Bulk Invoice Export'), 'template texts read');
 
   const full = rolesHash(set, ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE']);
@@ -202,6 +210,13 @@ try {
     wr(d, 'PR_BODY.roles.json', rd(d, 'PR_BODY.roles.json').replace('"files": "{{files}}"', '"files": "{{files}}", "ticket": "{{ticket}}"'));
   }).includes('T7 PR_BODY.md: slot {{ticket}} is declared but the exporter never fills it'), 'U6b T7: a body slot the exporter never fills');
   assert(bodyProblems(d => { const r = json(d, 'PR_BODY.roles.json'); delete r.embeds.link; wjson(d, 'PR_BODY.roles.json', r); }).includes('T7 PR_BODY.roles.json: embeds has no format for link'), 'U6b T7: an embed format missing');
+  // EV-2 (R-6): the packet_files slot needs a block format, a list-line format and a label for each file of the set
+  assert(bodyProblems(() => {}).length === 0, 'EV-2: the shipped body template (account, packet_files, files) passes T7');
+  for (const key of ['packet_block', 'packet_line']) {
+    assert(bodyProblems(d => { const r = json(d, 'PR_BODY.roles.json'); delete r[key]; wjson(d, 'PR_BODY.roles.json', r); }).includes(`T7 PR_BODY.roles.json: ${key} is missing (the text uses packet_files)`), `EV-2 T7: ${key} missing is named`);
+  }
+  assert(bodyProblems(d => { const r = json(d, 'PR_BODY.roles.json'); delete r.packet_labels.TODO; wjson(d, 'PR_BODY.roles.json', r); }).includes('T7 PR_BODY.roles.json: packet_labels has no label for TODO (the text uses packet_files)'), 'EV-2 T7: a missing label for a file of the set is named');
+  assert(bodyProblems(d => { const r = json(d, 'PR_BODY.roles.json'); delete r.packet_block; delete r.packet_line; delete r.packet_labels; delete r.slots.packet_files; wjson(d, 'PR_BODY.roles.json', r); wr(d, 'PR_BODY.md', rd(d, 'PR_BODY.md').replace('{{packet_files}}', '')); }).length === 0, 'EV-2 T7: a body text that does not use packet_files needs none of the three keys');
   assert(bodyProblems(d => wr(d, 'EVIDENCE.md', rd(d, 'EVIDENCE.md').replace('| Replay steps |', '| Steps |'))).some(p => p.startsWith('T2 EVIDENCE.md: table header "Replay steps"')), 'U6b T2: a declared evidence-files header missing from the text');
   assert(bodyProblems(d => wr(d, 'EVIDENCE.roles.json', rd(d, 'EVIDENCE.roles.json').replace('"role": "sha256"', '"role": "digest"'))).includes('T3 EVIDENCE.roles.json: column role "digest" is unknown'), 'U6b T3: an unknown evidence-files column role');
   const older = loadTemplateSet(copy(d => {
@@ -234,7 +249,7 @@ try {
     assert(/^sha256:[0-9a-f]{64}$/.test(sj.packet_template.full.roles_hash) && Object.keys(sj.packet_template).join() === 'full', 'show --json prints the template value of the one mode');
     assert(kgc(['pr', 'templates', 'check']).status === 0, 'check: the shipped set passes');
     const init = kgc(['pr', 'templates', 'init']);
-    assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 14, 'init copies the 13 files and the short folder');
+    assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 16, 'init copies the 15 files and the short folder');
     assert(kgc(['pr', 'templates', 'init']).status === 2, 'init refuses when the folder exists');
     const k1 = kgc(['pr', 'templates', 'check']);
     assert(k1.status === 4 && k1.out.includes('K1 template: .knowledge-graph/pr-templates/'), 'check on the uncommitted folder: K1, exit 4', k1.out + k1.errOut);

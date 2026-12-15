@@ -30,6 +30,12 @@ export interface RolesFile {
   sections?: RoleSection[]; slots?: Record<string, string>; output?: OutputDecl;
   /** PR_BODY only: how each evidence file is written into the body, and the most text characters inlined per file. */
   embeds?: EmbedsDecl; text_limit?: number;
+  /**
+   * PR_BODY only, the `packet_files` slot: `packet_block` (a collapsed block per packet file: {label} {fence} {content}), `packet_line` (one list
+   * line per file for a host that gets them attached: {label} {file}), `packet_labels` (a label per file of the set; the bead's may hold {ref}),
+   * and `github_limit` (the most characters a GitHub body may hold).
+   */
+  packet_block?: string; packet_line?: string; packet_labels?: Record<string, string>; github_limit?: number;
 }
 export interface SetJson {
   name: string; version: number; files: string[]; step_prompts: Record<string, string>;
@@ -38,6 +44,8 @@ export interface SetJson {
   short_dir?: string;
   /** Optional file of the set that is not a packet slot: the text `kg pr export` renders as the PR/MR body (its roles declare slots and embeds). */
   pr_body?: string;
+  /** Optional file of the set that is not a packet slot: the written account (ACCOUNT): `kg pr new` writes it into the packet, `kg pr lint --complete` checks it, the PR/MR body starts with it. */
+  account?: string;
 }
 export interface TemplateSet {
   dir: string; source: 'project' | 'shipped'; set: SetJson;
@@ -77,7 +85,7 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
   }
   if (problems.length) return { set: null, problems };
   const set = raw as unknown as SetJson;
-  const names = [...set.files, ...Object.values(set.step_prompts), ...(set.pr_body ? [set.pr_body] : [])];
+  const names = [...set.files, ...Object.values(set.step_prompts), ...(set.pr_body ? [set.pr_body] : []), ...(set.account ? [set.account] : [])];
   const roles: Record<string, RolesFile> = {};
   const texts: Record<string, string> = {};
   for (const name of names) {
@@ -125,7 +133,7 @@ export const NAMED_ROLES = [
 ];
 export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text', 'proof_row', 'file', 'kind', 'sha256', 'steps'];
 /** The slots `kg pr export` fills in the PR/MR body text; a declared slot outside this list would reach the host as raw {{text}} (T7). */
-export const BODY_SLOTS: readonly string[] = ['bead', 'table', 'files_table', 'files', 'test_result'];
+export const BODY_SLOTS: readonly string[] = ['bead', 'table', 'files_table', 'files', 'test_result', 'account', 'packet_files'];
 /** The embed formats a PR_BODY roles file must give (one per kind of evidence file). */
 export const EMBED_KEYS: readonly string[] = ['image', 'video', 'text', 'link'];
 export const FIELD_ROLES = ['evidence', 'expected', 'actual'];
@@ -306,6 +314,11 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
     for (const tok of declared) if (!used.has(tok)) push('T7', `${name}.md`, `slot ${tok} is declared but absent`);
     for (const [slot, tok] of Object.entries(roles?.slots ?? {})) if (!BODY_SLOTS.includes(slot)) push('T7', `${name}.md`, `slot ${tok} is declared but the exporter never fills it`);
     for (const k of EMBED_KEYS) if (typeof (roles?.embeds as unknown as Record<string, unknown> | undefined)?.[k] !== 'string') push('T7', `${name}.roles.json`, `embeds has no format for ${k}`);
+    // the packet_files slot needs a block format, a list-line format and a label for each file of the set
+    if (roles?.slots?.packet_files && used.has(roles.slots.packet_files)) {
+      for (const k of ['packet_block', 'packet_line'] as const) if (typeof roles?.[k] !== 'string') push('T7', `${name}.roles.json`, `${k} is missing (the text uses packet_files)`);
+      for (const f of set.set.files) if (typeof roles?.packet_labels?.[f] !== 'string') push('T7', `${name}.roles.json`, `packet_labels has no label for ${f} (the text uses packet_files)`);
+    }
   }
 
   const evidenceFile = declaredRoles.get('evidence_table');

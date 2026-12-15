@@ -5,12 +5,12 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { tmpdir } from 'os';
-import { gitc } from './fixtures/pr-git.js';
+import { homedir, tmpdir } from 'os';
+import { commitAll, gitc } from './fixtures/pr-git.js';
 import { attachFile } from '../src/pr/evidence.js';
-import { bodyFiles, detectHost, hostCommand, hostOf, type BodyFile } from '../src/pr/pr-body.js';
+import { bodyFiles, cutRequirement, detectHost, hostCommand, hostOf, pathCleaner, type BodyFile } from '../src/pr/pr-body.js';
 import { spawnSync } from 'child_process';
-import { makeGoodPacket, writeBead, TSX, CLI, FIX_TITLE, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacket, writeBead, injectRun, withRefs, TSX, CLI, FIX_TITLE, type GoodPacket } from './fixtures/pr-fixture.js';
 import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
 import { packetHash } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
@@ -221,7 +221,7 @@ console.error('\n📋 the PR/MR body and the one host command (U6b)');
     assert(leaks.length === 1 && leaks[0].includes(har.file_name ?? '?') && leaks[0].includes('its replay steps and its content'), 'H2: one warning per file that looks like it holds a secret (content and steps), nothing edited', leaks.join('\n'));
     assert(readFileSync(join(g.dir, har.file_name ?? 'x'), 'utf-8').includes('Bearer abc') && body.includes('Bearer abc'), 'H2: the file and the body are left as they are');
     assert(body.includes('see {{test_result}} here'), 'L3: a slot token inside an embedded log is not substituted again');
-    assert(body.includes(`## Summary\n\n${FIX_TITLE} (${g.beadRef})`) && body.includes('| Proof row | Evidence file | Kind | SHA-256 | Replay steps |') && body.includes('| Requirement | Evidence | Status |') && /^Diff hash: sha256:/m.test(body), 'the body: bead, the output table, the files table, the test result', body);
+    assert(body.includes('Text for summary.') && body.includes('## Packet files') && body.includes(`<summary>EPIC.md: the Epic of ${g.beadRef}</summary>`) && body.includes('| Proof row | Evidence file | Kind | SHA-256 | Replay steps |') && body.includes('| Requirement | Evidence | Status |') && /^Diff hash: sha256:/m.test(body), 'the body: the account, the packet files, with the output table, the files table and the test result inside the proof file block', body);
     assert(body.includes(`![EV-1 shot.png](./${shot.file_name})`) && body.includes(`![EV-2 flow.mp4](./${flow.file_name})`), 'an image and a video: relative reference with the EV id and the label');
     assert(body.includes(`<details>\n<summary>EV-3 api.log (log, sha256 ${alog.file_sha256})</summary>`) && body.includes('GET /export 200') && body.includes('Replay: curl the export endpoint'), 'a text file: an inline collapsed block with the full sha256 and the replay steps');
     assert(body.includes('first 4000 of 5014 characters') && body.includes('````text\n') && !body.includes('y'.repeat(4500)), 'a long text is truncated, says so, and its fence is longer than any run of backticks inside it');
@@ -230,7 +230,7 @@ console.error('\n📋 the PR/MR body and the one host command (U6b)');
     const glab = r.lines.find(l => l.startsWith('next (GitLab): ')) ?? '';
     assert(gh.startsWith("next (GitHub): gh pr create --title '") && (gh.match(/--attach/g) ?? []).length === 2 && !gh.includes('api.log'), 'gh: the body file and --attach for the image and the video only', gh);
     assert(gh.includes(`--body-file '${join(g.dir, 'PR_BODY.md')}'`), 'L7: the paths are absolute');
-    assert((glab.match(/--attach/g) ?? []).length === 3 && glab.includes(`--description-file '${join(g.dir, 'PR_BODY.md')}'`) && !glab.includes('api.log') && !glab.includes('big.json') && !glab.includes('leak.har') && glab.includes('report.pdf'), 'glab: --description-file and --attach for the files the body does not inline (M1)', glab);
+    assert((glab.match(/--attach/g) ?? []).length === 7 && glab.includes(`--attach '${join(g.dir, 'body', 'EPIC.md')}'`) && glab.includes(`--description-file '${join(g.dir, 'PR_BODY.md')}'`) && !glab.includes('api.log') && !glab.includes('big.json') && !glab.includes('leak.har') && glab.includes('report.pdf'), 'glab: --description-file and --attach for the files the body does not inline (M1)', glab);
     assert(r.lines.filter(l => l.startsWith('next (')).length === 2 && !r.lines.some(l => l.startsWith('next: gh') || l.startsWith('next: glab')), 'an unknown host prints both forms, nothing else');
     // a GitLab remote: media are linked, not embedded (glab does not rewrite ./evidence references)
     gitc(g.root, 'remote', 'set-url', 'origin', 'git@gitlab.com:o/r.git');
@@ -242,6 +242,108 @@ console.error('\n📋 the PR/MR body and the one host command (U6b)');
     const gh1 = await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
     assert(gh1.lines.filter(l => l.startsWith('next: gh pr create')).length === 1 && !gh1.lines.some(l => l.includes('glab')), 'a github.com remote: one gh command', gh1.lines.join('\n') + gh1.info.join('\n'));
   } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
+}
+
+console.error('\n📋 the body of the account and the four packet files (EV-2)');
+{
+  const draft = (g: GoodPacket) => runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
+  const remote = (g: GoodPacket, url: string) => gitc(g.root, 'remote', 'set-url', 'origin', url);
+  const bodyOf = (g: GoodPacket) => readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8');
+  const copyOf = (g: GoodPacket, name: string) => readFileSync(join(g.dir, 'body', `${name}.md`), 'utf-8');
+  const NAMES = ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE'];
+  assert(cutRequirement('[R-1] short text') === '[R-1] short text', 'a requirement cell of 60 characters or less is not cut');
+  assert(cutRequirement(`[R-1] ${'word '.repeat(20)}`) === `[R-1] ${'word '.repeat(12).trim()} …` && cutRequirement(`[R-2] ${'x'.repeat(100)}`) === `[R-2] ${'x'.repeat(60)} …`, 'a long requirement cell is cut at a word (else at 60) and ends with a space and an ellipsis');
+
+  // GitHub: the account, then four collapsed blocks, one gh command; the unknown host gives the same blocks and both commands
+  {
+    const g = await makeGoodPacket();
+    try {
+      remote(g, 'git@github.com:o/r.git');
+      const r = await draft(g);
+      const body = bodyOf(g);
+      assert(r.exitCode === 0 && body.startsWith('## Summary\nText for summary.') && !body.includes('# Account:'), 'GitHub: the body starts with the account without its title line', body.slice(0, 200));
+      assert(body.indexOf('## Packet files') > body.indexOf('Text for summary.') && NAMES.every(n => existsSync(join(g.dir, 'body', `${n}.md`))), 'GitHub: a Packet files section follows the account and the four copies are in body/');
+      assert((body.match(/<details>\n<summary>(EPIC|OUTPUT|TODO|EVIDENCE)\.md: /g) ?? []).length === 4 && body.includes(`<summary>EPIC.md: the Epic of ${g.beadRef}</summary>`) && body.includes(`${copyOf(g, 'OUTPUT').trimEnd()}\n`), 'GitHub: each copy is one collapsed block holding the copy as it is');
+      assert(r.lines.filter(l => l.startsWith('next: gh pr create')).length === 1 && !r.lines.some(l => l.includes('glab')) && !r.lines.some(l => l.includes('body/')), 'GitHub: one gh command, unchanged (no copy attached)', r.lines.join('\n'));
+      remote(g, '/nowhere/bare.git');
+      const u = await draft(g);
+      assert(u.lines.filter(l => l.startsWith('next (')).length === 2 && (bodyOf(g).match(/<summary>(EPIC|OUTPUT|TODO|EVIDENCE)\.md: /g) ?? []).length === 4, 'unknown host: the four blocks and both commands', u.lines.join('\n'));
+    } finally { g.cleanup(); }
+  }
+
+  // GitLab: a list of the four files, a glab command attaching the four copies; no limit
+  {
+    const g = await makeGoodPacket();
+    try {
+      remote(g, 'git@gitlab.com:o/r.git');
+      const r = await draft(g);
+      const body = bodyOf(g);
+      const glab = r.lines.find(l => l.startsWith('next: glab mr create')) ?? '';
+      assert(r.exitCode === 0 && !body.includes('<summary>EPIC.md') && NAMES.every(n => body.includes(`- ${n}.md: `) || body.includes(`${n}.md: `)) && body.includes(`EPIC.md: the Epic of ${g.beadRef}`), 'GitLab: the body lists the four files, no collapsed block', body);
+      assert(NAMES.every(n => glab.includes(`--attach '${join(g.dir, 'body', `${n}.md`)}'`)) && !r.lines.some(l => l.includes('gh pr create')), 'GitLab: the glab command attaches the four copies', glab);
+    } finally { g.cleanup(); }
+  }
+
+  // the EVIDENCE copy: only the records of the current diff, requirement cells cut
+  {
+    const g = await makeGoodPacket();
+    try {
+      remote(g, 'git@github.com:o/r.git');
+      writeFileSync(join(g.dir, 'OUTPUT.md'), readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8').replace('User can export up to 500 invoices.', 'User can export up to 500 invoices in one single request without any paging'));
+      writeFileSync(join(g.root, 'lib', 'export.dart'), 'void exportInvoices() { /* later */ }\n'); commitAll(g.root, withRefs('later', g.beadRef));
+      let r = await draft(g);
+      const onDisk = (n: string) => (readFileSync(join(g.dir, n), 'utf-8').match(/^- run:/gm) ?? []).length;
+      assert(onDisk('EVIDENCE.md') === 2 && (copyOf(g, 'EVIDENCE').match(/^- run:/gm) ?? []).length === 0, 'EVIDENCE copy: records of an earlier diff are not shown, the proof file keeps them', copyOf(g, 'EVIDENCE'));
+      await g.capture(['EV-1'], ['make', 'gate']);
+      r = await draft(g);
+      const ev = copyOf(g, 'EVIDENCE');
+      assert(onDisk('EVIDENCE.md') === 3 && (ev.match(/^- run:/gm) ?? []).length === 1 && /^Diff hash: sha256:/m.test(ev), 'EVIDENCE copy: only the run made at the current diff is listed', ev);
+      assert(ev.includes('| [R-1] User can export up to 500 invoices in one single request … |') && !ev.includes('without any paging') && ev.includes('| [R-2] User can only export invoices they may access. |') && copyOf(g, 'OUTPUT').includes('without any paging'), 'EVIDENCE copy: a long requirement cell is cut to its id and 60 characters; the OUTPUT copy keeps the whole text');
+    } finally { g.cleanup(); }
+  }
+
+  // machine paths: a home path, a repository path, a temporary path in the Epic and in run output; a look-alike folder stays
+  {
+    const g = await makeGoodPacket();
+    try {
+      remote(g, 'git@github.com:o/r.git');
+      const home = homedir();
+      const repo = realpathSync(g.root);
+      const elsewhere = join(realpathSync(tmpdir()), 'kg-elsewhere');
+      const lookalike = `${home}2/keep/this.txt`;
+      const text = `home ${home}/Documents/p/a.dart, repo ${repo}/lib/export.dart, temp ${elsewhere}/out.log, like ${lookalike}, inside ${repo}x/no`;
+      const f = JSON.parse(readFileSync(beadFile(g), 'utf-8')); f.content += `\n\n${text}\n`; writeFileSync(beadFile(g), JSON.stringify(f));
+      await injectRun(g, 'make gate', { tail: `${text}\n    \`\`\`\n    after the fence` });
+      const r = await draft(g);
+      const body = bodyOf(g);
+      const wanted = ['home ~/Documents/p/a.dart', 'repo <repo>/lib/export.dart', 'temp $TMPDIR/kg-elsewhere/out.log', `like ${lookalike}`, `inside ${repo.replace(realpathSync(tmpdir()), '$TMPDIR')}x/no`]; // a folder that only starts like the repository: its own start is not cut, but it still lies under the temporary folder
+      for (const [name, text2] of [['the body', body], ['the Epic copy', copyOf(g, 'EPIC')], ['the EVIDENCE copy', copyOf(g, 'EVIDENCE')]] as const) {
+        assert(wanted.every(w => text2.includes(w)) && !text2.includes(`${home}/`) && !text2.includes(`${repo}/`) && !text2.includes(`${elsewhere}/`), `paths: ${name} has ~, <repo> and $TMPDIR, and the look-alike folders unchanged`, wanted.filter(w => !text2.includes(w)).join(' | ') || text2.slice(0, 300));
+      }
+      assert(r.exitCode === 0 && body.includes('````text\n') && (body.match(/<\/details>/g) ?? []).length === 4, 'a run output holding a fence stays inside its block (the fence is one longer)', r.lines.join('\n'));
+      const c = pathCleaner(g.root);
+      assert(c(`${home}/x ${home}`) === '~/x ~' && c(`a${home}/x`) === `a${home}/x` && c(`--p=${home}/x`) === '--p=~/x', 'pathCleaner: a whole path start only', c(`${home}/x`));
+    } finally { g.cleanup(); }
+  }
+
+  // the GitHub limit: exit 1, the largest part named, no command, the body still written; GitLab is not stopped
+  {
+    const g = await makeGoodPacket();
+    try {
+      writeFileSync(join(g.dir, 'OUTPUT.md'), `${readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8')}\n${'padding line of the output contract\n'.repeat(2000)}`);
+      remote(g, 'git@github.com:o/r.git');
+      const r = await draft(g);
+      const size = readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8').length;
+      const m = /^body: (\d+) characters, over the GitHub limit of 65536; largest part: OUTPUT\.md: the output contract \((\d+) characters\)$/m.exec(r.lines.join('\n'));
+      assert(r.exitCode === 1 && m !== null && Number(m[1]) === size && Number(m[2]) > 65000 && r.lines.some(l => l.startsWith('fix: ')) && !r.lines.some(l => l.startsWith('next')), 'GitHub: a body over the limit exits 1, names the largest part and prints no command', r.lines.join('\n'));
+      assert(existsSync(join(g.dir, 'PR_BODY.md')) && copyOf(g, 'OUTPUT').includes('padding line'), 'the body file and the unshortened copies are still written');
+      remote(g, '/nowhere/bare.git');
+      assert((await draft(g)).exitCode === 1, 'an unknown host is stopped by the GitHub limit too');
+      remote(g, 'git@gitlab.com:o/r.git');
+      const gl = await draft(g);
+      assert(gl.exitCode === 0 && gl.lines.some(l => l.startsWith('next: glab mr create')), 'GitLab: the limit is not applied', gl.lines.join('\n'));
+    } finally { g.cleanup(); }
+  }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

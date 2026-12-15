@@ -10,9 +10,10 @@ import { cliSessionId, resolveRoot } from '../session-store.js';
 import { syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
 import { getSetting } from './settings.js';
-import { openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
+import { ensureAccountFile, openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
 import { packetHash, runGate } from './gate.js';
 import { detectHost, hostCommand, remoteUrlOf, secretWarnings, writePrBody } from './pr-body.js';
+import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import type { RolesFile } from './templates.js';
 
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -86,6 +87,8 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   const at = (eo.now ?? new Date()).toISOString();
   // 7.8 step 1: record the address first (E6 then accepts only it)
   if (eo.url && eo.url !== o.packet.change.url) { o.packet.change = { url: eo.url, opened_at: at }; writePacket(o.dir, o.packet); }
+  // a packet made before the account file existed gets it now (the gate below then reports it as unfilled)
+  if (ensureAccountFile(o)) info.push(`info: ${o.set.set.account}.md did not exist and was written from the template`);
   // step 2: the computed parts of the evidence file
   try { await syncEvidence(o, eo.sessionId); }
   catch (e) { info.push(`info: evidence sync failed: ${(e as Error).message.split('\n')[0]}`); }
@@ -106,10 +109,18 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   try {
     const remoteUrl = remoteUrlOf(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')));
     const hosts = { github: asList(getSetting(o.settings, 'pr.hosts.github')), gitlab: asList(getSetting(o.settings, 'pr.hosts.gitlab')) };
-    const body = writePrBody(o, detectHost(remoteUrl, hosts));
+    const epic = bead ? renderEpicFile(o.set.roles[o.set.set.bead], bead, o.packet, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))) : null;
+    const body = writePrBody(o, detectHost(remoteUrl, hosts), epic);
     if (body) {
       info.push(...body.info);
-      const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files });
+      if (body.limit !== undefined && body.chars > body.limit) {
+        // a host would refuse this body: the file is written so the person can read it, but no command is printed
+        lines.push(`  body: ${body.path}`, ...secretWarnings(body.files),
+          `body: ${body.chars} characters, over the GitHub limit of ${body.limit}; largest part: ${body.largest.label} (${body.largest.chars} characters)`,
+          `fix: shorten the largest part (the Epic, the account or the run output), then kg pr export; ${o.packet.id} stays handed over`);
+        return { exitCode: 1, lines, info };
+      }
+      const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files, copies: body.copies });
       lines.push(`  body: ${body.path}`, ...secretWarnings(body.files), ...cmd.warnings, ...cmd.lines);
     } else info.push('info: no body file in the template set; no PR/MR body or host command');
   } catch (e) { info.push(`info: PR/MR body not written: ${(e as Error).message.split('\n')[0]}`); }

@@ -3,11 +3,11 @@
  * The linter, part 2 of 3: the second half of the one-mutation-per-rule cases, then scope, G3, X5, E7, diff-hash and
  * skipped-rule checks. See pr-lint-test.ts; shared helpers: fixtures/pr-lint-helpers.ts.
  */
-import { readFileSync, writeFileSync, unlinkSync, readdirSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, unlinkSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { makeGoodPacket, withRefs } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
-import { assert, lint, edit, editJson, runCases, finish, type Case } from './fixtures/pr-lint-helpers.js';
+import { assert, ids, lint, edit, editJson, runCases, finish, type Case } from './fixtures/pr-lint-helpers.js';
 
 const CASES: Case[] = [
   { rule: 'E1,E2,W4', note: 'stale diff: the Diff hash line is stale too (MED-2)', mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef)); } },
@@ -87,6 +87,26 @@ await runCases(CASES);
   } finally { g.cleanup(); }
 }
 
+
+// EV-1 (R-2, E-2, E-7): ACCOUNT.md is checked by P2 and P3 under --complete only; a missing one is written first
+{
+  const g = await makeGoodPacket();
+  const FIX = 'fix: write the account in ACCOUNT.md (the written part of the PR body), then kg pr lint --complete';
+  try {
+    const accPath = join(g.dir, 'ACCOUNT.md');
+    edit(g, 'ACCOUNT.md', s => s.replace('Text for summary.', '<one short paragraph: what this change does and why it was made>'));
+    const r = await lint(g);
+    assert(ids(r) === 'P3' && r.violations[0].file === 'ACCOUNT.md' && r.lines[0].endsWith(FIX), 'account: an unreplaced placeholder is P3 under --complete, with the account fix line', r.lines.join('; '));
+    assert((await lint(g, false)).exitCode === 0, 'account: plain lint does not check it');
+    edit(g, 'ACCOUNT.md', s => s.replace('<one short paragraph: what this change does and why it was made>', 'Fine.').replace('Text for tests.', ''));
+    const r2 = await lint(g);
+    assert(ids(r2) === 'P2' && r2.lines[0].endsWith(FIX), 'account: an empty section is P2 under --complete', r2.lines.join('; '));
+    unlinkSync(accPath);
+    assert((await lint(g, false)).exitCode === 0 && !existsSync(accPath), 'account: plain lint on a packet without ACCOUNT.md passes and writes nothing (E-2)');
+    const r3 = await lint(g);
+    assert(existsSync(accPath) && ids(r3) === 'P3' && r3.info.some(l => l.includes('ACCOUNT.md did not exist')), 'account: lint --complete writes a missing ACCOUNT.md and reports it unfilled (E-2, E-7)', r3.lines.join('; '));
+  } finally { g.cleanup(); }
+}
 
 // HIGH-1: a missing diff hash under --complete is X0; without --complete only an info line
 {
