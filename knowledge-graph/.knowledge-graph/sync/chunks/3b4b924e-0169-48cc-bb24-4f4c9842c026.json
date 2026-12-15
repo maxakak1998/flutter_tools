@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "CI of PR #32 (epic-quality) showed the new P5 rule reporting Epic citations such as `file:lib/export.dart`, `file:Makefile:4` and `test:test/export_test.dart::name` as unexplained terms (pr-lint-proof-test, 7 cases). Ruling (agent, automated mode): a citation in the forms X1 and X2 already check (`file:<path>[:line]`, `test:<file>::<name>`) is a source that the lint verifies, not an internal name a person must learn, so P5 never reports it; a bare backticked path or name outside Terms and sources still fails P5. The citation forms come from where lint already defines them (no duplicated literals).",
+  "content_hash": "sha256:a3a5700e252c9873cd41532aed802b35d906a206934be358501b554d645e46b5",
+  "created_at": "2026-12-15T22:15:52.877Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "p5",
+    "epic-quality",
+    "citations",
+    "terms",
+    "x1",
+    "x2",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "P5 (agent, automated mode): X1/X2 citations (`file:...`, `test:...::...`) are sources, never terms; bare backticked paths or names still need a Terms entry.",
+  "sync_id": "3b4b924e-0169-48cc-bb24-4f4c9842c026",
+  "tags": [
+    "work:knowle-5odbtfj"
+  ],
+  "updated_at": "2026-12-15T22:15:52.877Z",
+  "version": 1
+}
