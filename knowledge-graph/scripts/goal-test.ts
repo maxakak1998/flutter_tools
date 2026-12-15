@@ -140,6 +140,16 @@ function hookText(out: string): string {
   try { return JSON.parse(line).hookSpecificOutput?.additionalContext ?? ''; } catch { return ''; }
 }
 
+/**
+ * hookText without the `KG push:` lines. Those cases judge the step line or the no-packet nudge, not the KG block: whether
+ * a relative path counts as inside the project (the push block is added only then) depends on the machine (a macOS temp
+ * dir is a symlink, so a relative path resolved against the cwd lands outside the project there), and a PATH without git
+ * gives `KG push: git failed` only where git is really absent from the default path too.
+ */
+function ownText(out: string): string {
+  return hookText(out).replace(/\n*KG push: [^\n]*/g, '');
+}
+
 /** An MCP tool_response holding the KG envelope, as Claude Code passes it to PostToolUse. */
 function envelope(ok: boolean, data: unknown = null): unknown {
   return [{ type: 'text', text: JSON.stringify(ok ? { ok: true, data } : { ok: false, error: { code: 'not_found', message: 'x' } }) }];
@@ -629,7 +639,7 @@ function partS(): void {
 
   let r = onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T21 }, tool_response: envelope(true, {}) });
   assert(existsSync(marker('S1')) && JSON.parse(readFileSync(marker('S1'), 'utf-8')).ref === T21, 'on-anchor writes the step marker for the session');
-  assert(hookText(r.out) === 'T-2.1 is blocked by T-1.2 (open): finish it or untick it first', 'anchoring a blocked step warns (never refuses), and a step under the epic goal is no mismatch', hookText(r.out));
+  assert(ownText(r.out) === 'T-2.1 is blocked by T-1.2 (open): finish it or untick it first', 'anchoring a blocked step warns (never refuses), and a step under the epic goal is no mismatch', ownText(r.out));
   r = onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
   assert(r.out.trim() === '' && JSON.parse(readFileSync(marker('S1'), 'utf-8')).ref === T12, 'a ready step: no warning, marker replaced');
   onAnchor({ session_id: 'S1', agent_id: 'ag1', tool_input: { focus: 'f', current_issue: T21 }, tool_response: envelope(true, {}) });
@@ -644,7 +654,7 @@ function partS(): void {
   // M2: with no goal a step anchor proposes the goal for its EPIC, titled from the sync folder, never the step
   writeSyncBead(kgDir, 'kgt-e1', 'open', 'Epic one');
   r = onAnchor({ session_id: 'S5', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
-  assert(hookText(r.out) === 'No session goal. Set it from bead kgt-e1 now: goal_set {goal: "Epic one (kgt-e1)", issue_ref: "kgt-e1"}', 'M2: anchoring a step with no goal prints the goal_set call for the epic', hookText(r.out));
+  assert(ownText(r.out) === 'No session goal. Set it from bead kgt-e1 now: goal_set {goal: "Epic one (kgt-e1)", issue_ref: "kgt-e1"}', 'M2: anchoring a step with no goal prints the goal_set call for the epic', ownText(r.out));
 
   // L1: markers older than 7 days go at the next anchor, a fresh one stays
   const oldM = marker('old-session');
@@ -658,22 +668,22 @@ function partS(): void {
   const nogit = mkdtempSync(join(tmpdir(), 'kg-nogit-'));
   const pre = (sid: string, extra: Record<string, unknown> = {}) => runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: 'lib/x.dart' }, ...extra }), proj, { PATH: nogit });
   onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
-  let t = hookText(pre('S1').out);
+  let t = ownText(pre('S1').out);
   assert(t.includes('epic goal') && t.includes(`Step ${T12}: T-1.2 Second. | serves R-2 | ready`), 'pre-edit prints the goal and the step line (PATH has no git)', t);
   onAnchor({ session_id: 'S2', tool_input: { focus: 'f', current_issue: T21 }, tool_response: envelope(true, {}) });
-  t = hookText(pre('S2').out);
+  t = ownText(pre('S2').out);
   assert(t === `Step ${T21}: T-2.1 Third. | serves R-1, EV-2 | blocked by T-1.2 (open)`, 'with no goal the step line is printed alone; a blocked step says by what', t);
-  assert(hookText(pre('S2', { agent_id: 'ag9' }).out).includes(`Step ${T21}`), "L2: a subagent with no marker of its own falls back to the session's");
+  assert(ownText(pre('S2', { agent_id: 'ag9' }).out).includes(`Step ${T21}`), "L2: a subagent with no marker of its own falls back to the session's");
   runCliRaw(['session', 'set', 'S2', 'name=s2'], '', proj);
   runCliRaw(['session', 'set', 'S3', 'continues_id=S2'], '', proj);
-  assert(hookText(pre('S3').out).includes(`Step ${T21}`), "L2: a /clear successor falls back to the dictionary root's marker");
-  assert(hookText(pre('S9').out) === '', 'a session with no marker anywhere: no line');
+  assert(ownText(pre('S3').out).includes(`Step ${T21}`), "L2: a /clear successor falls back to the dictionary root's marker");
+  assert(ownText(pre('S9').out) === '', 'a session with no marker anywhere: no line');
   // M1: a ticked step is "done", not "ready"
   onAnchor({ session_id: 'S4', tool_input: { focus: 'f', current_issue: 'kgt-e1/p1/T-1.1' }, tool_response: envelope(true, {}) });
-  t = hookText(pre('S4').out);
+  t = ownText(pre('S4').out);
   assert(t === 'Step kgt-e1/p1/T-1.1: T-1.1 First. | done: anchor the next ready step', 'M1: a ticked step says done', t);
   rmSync(join(kgDir, 'state', 'pr', 'p1', 'TODO.md'));
-  assert(hookText(pre('S2').out) === '', 'no TODO.md on this machine: silent, never an error');
+  assert(ownText(pre('S2').out) === '', 'no TODO.md on this machine: silent, never an error');
   rmSync(nogit, { recursive: true, force: true });
 
   // L3: the close that clears the anchor clears the marker
@@ -701,13 +711,14 @@ function partN(): void {
   sh('init', '-q', '-b', 'main');
   sh('add', '-f', '.knowledge-graph/config.json'); // tracked, so a linked worktree has its own project folder
   sh('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
-  const pre =(file: string, sid = 'N1') => hookText(runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: file } }), proj).out);
+  const preRaw = (file: string, sid = 'N1') => hookText(runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: file } }), proj).out);
+  const pre =(file: string, sid = 'N1') => ownText(runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: file } }), proj).out);
   const nudge = (b: string) => `No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`;
   assert(pre('lib/x.dart') === '', 'D5: flow not required (no kg-work record): silent');
   writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
   assert(pre('lib/x.dart') === nudge('main'), 'D5: required, on the target branch, no packet: the nudge', pre('lib/x.dart'));
   // the same nudge; an absolute path inside the project also gets the one-time `KG push:` line (no daemon here)
-  assert(pre(join(proj, 'lib/x.dart')) === `${nudge('main')}\n\nKG push: no KG daemon running`, 'D5: an absolute path inside the project is judged the same');
+  assert(preRaw(join(proj, 'lib/x.dart'), 'N-abs') === `${nudge('main')}\n\nKG push: no KG daemon running`, 'D5: an absolute path inside the project is judged the same');
   assert(pre(join(kgDir, 'notes.md')) === '' && pre(join(proj, '.claude/skills/kg-work/SKILL.md')) === '', 'D5: a KG-owned file: silent');
   sh('checkout', '-q', '-b', 'feat/x');
   assert(pre('lib/x.dart') === nudge('feat/x'), 'D5: a feature branch with no packet: the nudge');
@@ -738,7 +749,7 @@ function partN(): void {
   const wtd = join(proj, '..', 'kg-goal-wt-' + randomUUID().slice(0, 8));
   sh('worktree', 'add', '-q', '-b', 'feat/wt', wtd);
   rmSync(mir, { recursive: true, force: true }); sh('rm', '-rq', '--cached', '.knowledge-graph/packets');
-  const preWt = (file: string) => hookText(runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'N1', tool_input: { file_path: file } }), wtd, { CLAUDE_PROJECT_DIR: wtd }).out);
+  const preWt = (file: string) => ownText(runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'N1', tool_input: { file_path: file } }), wtd, { CLAUDE_PROJECT_DIR: wtd }).out);
   if (existsSync(join(wtd, '.knowledge-graph', 'config.json'))) {
     writeFileSync(join(wtd, '.knowledge-graph', 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
     assert(preWt('lib/x.dart') === nudge('feat/wt'), 'D5: a linked worktree with no packet anywhere: the nudge');
@@ -752,7 +763,7 @@ function partN(): void {
   assert(pre('lib/x.dart') === '', 'D5: detached HEAD: silent');
   const nogit = mkdtempSync(join(tmpdir(), 'kg-nogit-'));
   const r = runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'N1', tool_input: { file_path: 'lib/x.dart' } }), proj, { PATH: nogit });
-  assert(hookText(r.out) === '' && r.code === 0, 'D5: no git on PATH: silent, exit 0', r.out + r.err);
+  assert(ownText(r.out) === '' && r.code === 0, 'D5: no git on PATH: silent, exit 0', r.out + r.err);
   rmSync(nogit, { recursive: true, force: true });
   rmSync(proj, { recursive: true, force: true });
 }
