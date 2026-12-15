@@ -14,7 +14,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-5odbtfj/epic-quality/T-2.2",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
@@ -26,6 +26,6 @@
   "tags": [
     "pr-step"
   ],
-  "updated_at": "2026-12-15T16:58:22.334Z",
-  "version": 1
+  "updated_at": "2026-12-15T22:33:21.145Z",
+  "version": 2
 }
