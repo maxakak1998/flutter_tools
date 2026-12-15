@@ -13,7 +13,7 @@ export const KNOWLEDGE_LAYERS = ['core-knowledge', 'learning', 'procedural', 'op
 
 export interface KnowledgeChunk { id: string; category: string; summary: string }
 export interface KnowledgeEvidence { chunk: string; category: string; summary: string }
-export interface KnowledgeHint { ref: string; title: string; status: string; kind: 'knowledge'; score: number; evidence: KnowledgeEvidence[] }
+export interface KnowledgeHint { ref: string; title: string; status: string; kind: 'knowledge'; score: number; evidence: KnowledgeEvidence[]; via?: string }
 export interface KnowledgeHit { ref: string; score: number; evidence: KnowledgeEvidence[] }
 
 export interface KnowledgeIndex {

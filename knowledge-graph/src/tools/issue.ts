@@ -6,7 +6,7 @@ import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, Ste
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
 import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
-import { loadKnowledgeIndex, knowledgeHits, type KnowledgeHint } from '../links/knowledge.js';
+import { loadKnowledgeIndex, knowledgeHits, beadsOfChunk, type KnowledgeHint } from '../links/knowledge.js';
 import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLinks, parseBeadLink, storingRef, type BeadBrief, type BeadRelation } from '../links/bead-links.js';
 
 /**
@@ -695,8 +695,8 @@ export async function handleIssueRelate(
 export async function handleIssueRelatedBase(
   storage: IStorage,
   embedder: Embedder,
-  args: { issue_ref?: string; with_meaning?: boolean; meaning_floor: number; hub_chunk_beads?: number; knowledge_floor?: number },
-): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; knowledge: KnowledgeHint[]; missing: string[] }> {
+  args: { issue_ref?: string; chunk_id?: string; with_meaning?: boolean; meaning_floor: number; hub_chunk_beads?: number; knowledge_floor?: number },
+): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; knowledge: KnowledgeHint[]; chunk_subject?: { id: string; category: string; summary: string }; missing: string[] }> {
   const all = await listAllIssues(storage);
   const missing: string[] = [];
   let meaning: RelatedBeadHint[] = [];
@@ -720,7 +720,29 @@ export async function handleIssueRelatedBase(
     knowledge = knowledgeHits(ix, args.issue_ref, { hub: args.hub_chunk_beads ?? 8, floor: args.knowledge_floor ?? 2 })
       .map(h => ({ ref: h.ref, title: byRef.get(h.ref)?.summary ?? '', status: byRef.get(h.ref)?.issue_status ?? 'unknown', kind: 'knowledge' as const, score: h.score, evidence: h.evidence }));
   }
-  return { beads: all.map(toBeadBrief), meaning, knowledge, missing };
+  let chunk_subject: { id: string; category: string; summary: string } | undefined;
+  if (args.chunk_id) {
+    const c = await storage.getChunk(args.chunk_id);
+    if (!c) throw new Error(`Chunk not found: ${args.chunk_id}`);
+    if (c.category === 'issue') throw new Error(`${args.chunk_id} is a bead (${c.issue_ref}): pass it as issue_ref`);
+    const ix = await loadKnowledgeIndex(storage, all.filter(x => !isArchived(x)), ISSUE_LIST_CAP * 10);
+    const hit = beadsOfChunk(ix, c.id);
+    chunk_subject = { id: c.id.slice(0, 8), category: c.category, summary: c.summary };
+    const byRef = new Map(all.map(x => [x.issue_ref, x]));
+    const brief = (r: string) => ({ title: byRef.get(r)?.summary ?? '', status: byRef.get(r)?.issue_status ?? 'unknown' });
+    const hub = args.hub_chunk_beads ?? 8;
+    const floor = args.knowledge_floor ?? 2;
+    const linked = hit?.beads ?? [];
+    if (!linked.length) missing.push('knowledge: chunk is linked to no bead');
+    const w = hit ? Math.round(Math.log(ix.totalBeads / Math.max(linked.length, 1)) * 10) / 10 : 0;
+    knowledge = linked.map(r => ({ ref: r, ...brief(r), kind: 'knowledge' as const, score: w, evidence: [hit!.chunk] }));
+    for (const r of linked.slice(0, 5)) {
+      for (const h of knowledgeHits(ix, r, { hub, floor }).filter(x => !linked.includes(x.ref)).slice(0, 3)) {
+        if (!knowledge.some(k => k.ref === h.ref)) knowledge.push({ ref: h.ref, ...brief(h.ref), kind: 'knowledge' as const, score: h.score, evidence: h.evidence, via: r });
+      }
+    }
+  }
+  return { beads: all.map(toBeadBrief), meaning, knowledge, ...(chunk_subject ? { chunk_subject } : {}), missing };
 }
 
 // ============================================================

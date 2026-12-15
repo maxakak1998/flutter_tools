@@ -229,17 +229,19 @@ export type LinkKind = 'confirmed' | 'code' | 'knowledge' | 'meaning';
 export interface MeaningHint { ref: string; title: string; status: string; kind: 'meaning'; score: number; evidence: Array<{ summary: string }> }
 
 /** What the daemon method issue_related answers (or the sync folder, without a daemon). */
-export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; knowledge?: KnowledgeHint[]; current_issue: string | null; missing: string[] }
+export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; knowledge?: KnowledgeHint[]; chunk_subject?: { id: string; category: string; summary: string }; current_issue: string | null; missing: string[] }
 
 export interface RelatedLink {
   ref: string; title: string; status: string; kind: LinkKind;
   score?: number; basis?: 'blame' | 'history';
   relation?: BeadRelation; by?: string; at?: string; note?: string; proposed?: boolean;
+  /** Knowledge kind of a chunk subject: the bead this one came through. */
+  via?: string;
   evidence: Array<CommitEvidence | { summary: string }>;
 }
 
 export interface RelatedResult {
-  subject: { issue_ref?: string; title?: string; status?: string; paths?: string[]; commit?: string };
+  subject: { issue_ref?: string; title?: string; status?: string; paths?: string[]; commit?: string; chunk?: { id: string; category: string; summary: string } };
   links: RelatedLink[];
   commits_without_bead: CommitWithoutBead[];
   moved_by: Array<{ file: string; commit: string }>;
@@ -251,7 +253,7 @@ export interface RelatedResult {
 
 export interface RelatedInput {
   /** Exactly one subject. */
-  subject: { issue_ref?: string; paths?: string[]; commit?: string };
+  subject: { issue_ref?: string; paths?: string[]; commit?: string; chunk_id?: string };
   base: RelatedBase;
   /** The project root and its `.knowledge-graph/`. */
   root: string;
@@ -285,7 +287,7 @@ export function branchBaseFor(root: string, kgDir: string, ref: string, currentI
 }
 
 export function computeRelated(i: RelatedInput): RelatedResult {
-  const kinds = new Set<LinkKind>(i.kinds ?? ['confirmed', 'code', 'knowledge', 'meaning']);
+  const kinds = new Set<LinkKind>(i.subject.chunk_id ? ['knowledge'] : i.kinds ?? ['confirmed', 'code', 'knowledge', 'meaning']);
   const limit = i.limit ?? 5;
   const beads = i.base.beads;
   const byRef = new Map(beads.map(b => [b.ref, b]));
@@ -330,7 +332,7 @@ export function computeRelated(i: RelatedInput): RelatedResult {
   const links = order.slice(0, limit).flatMap(r => every.filter(l => l.ref === r));
 
   return {
-    subject: { ...i.subject, ...(self ? { title: self.title, status: self.status } : {}) },
+    subject: { ...(({ chunk_id: _c, ...rest }) => rest)(i.subject), ...(i.base.chunk_subject ? { chunk: i.base.chunk_subject } : {}), ...(self ? { title: self.title, status: self.status } : {}) },
     links,
     commits_without_bead: code.commits_without_bead.slice(0, 5),
     moved_by: code.moved_by,

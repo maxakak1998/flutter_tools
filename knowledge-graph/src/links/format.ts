@@ -20,6 +20,7 @@ function itemText(l: RelatedLink): string {
     const ev = l.evidence as Array<{ chunk?: string; category?: string; summary?: string }>;
     const first = ev[0] ?? {};
     const more = ev.length > 1 ? ` + ${ev.length - 1} more` : '';
+    if (l.via) return `${col('knowledge')}${(l.score ?? 0).toFixed(1)}  via ${l.via}; shares ${first.category ?? 'chunk'} ${first.chunk ?? ''} "${clip(first.summary ?? '', 60)}"${more}`;
     return `${col('knowledge')}${(l.score ?? 0).toFixed(1)}  shares ${first.category ?? 'chunk'} ${first.chunk ?? ''} "${clip(first.summary ?? '', 60)}"${more}`;
   }
   if (l.kind === 'meaning') return `${col('meaning')}${(l.score ?? 0).toFixed(2)}  similar text (suggestion)`;
@@ -36,6 +37,7 @@ export function formatRelatedText(r: RelatedResult): string {
   const s = r.subject;
   const lines: string[] = [];
   if (s.issue_ref) lines.push(`Related to ${s.issue_ref}${s.title ? ` "${s.title}"` : ''}${s.status ? ` (${s.status})` : ''}`);
+  else if (s.chunk) lines.push(`Related to chunk ${s.chunk.id} ${s.chunk.category} "${clip(s.chunk.summary, 60)}"`);
   else if (s.paths?.length) lines.push(`Related to ${s.paths.join(', ')}`);
   else lines.push(`Related to commit ${s.commit ?? ''}`);
   const groups = new Map<string, RelatedLink[]>();
