@@ -180,8 +180,8 @@ assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'norma
     gitc(r.root, 'branch', '-q', '-D', 'main');
     assert(range('main').range.targetRef === 'origin/main', 'E-8: the local target missing: origin/main as today');
     gitc(r.root, 'branch', '-q', 'main', 'origin/main');
-    assert(range('main').range.targetRef === 'main', 'E-8: local equal to the remote ref (it is its ancestor): the local branch, same diff');
-    assert(range('main').hash === range('main', { base: 'origin/main' }).hash, 'E-8: equal refs give an equal hash');
+    assert(range('main').range.targetRef === 'origin/main', 'E-8: local at the same commit as the remote ref: origin/main as today');
+    assert(range('main').hash === range('main', { base: 'origin/main' }).hash, 'E-8: the same commit gives an equal hash either way');
     // local ahead of the remote: local
     gitc(r.root, 'checkout', '-q', 'main');
     writeFileSync(join(r.root, 'ahead.txt'), 'a\n'); commitAll(r.root, 'ahead on local main');

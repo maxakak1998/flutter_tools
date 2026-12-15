@@ -276,7 +276,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
     try {
       if (c.repo) { c.repo(g); commitAll(g.root, withRefs('change', g.beadRef)); }
       c.edit(g);
-      if (c.noDiff) gitc(g.root, 'update-ref', '-d', 'refs/remotes/origin/main'); else await reprove(g);
+      if (c.noDiff) { gitc(g.root, 'update-ref', '-d', 'refs/remotes/origin/main'); gitc(g.root, 'branch', '-D', 'main'); /* BR-7: a local target would now stand in */ } else await reprove(g);
       const r = await lint(g, !c.noDiff);
       const hits = r.violations.filter(v => v.rule === 'X1' || v.rule === 'X2');
       const shown = r.violations.map(v => `${v.rule} ${v.file} ${v.reason}`).join(' / ');
