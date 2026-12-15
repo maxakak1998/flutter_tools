@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-614t9xv/links-l3/T-3.1",
+    "knowle-614t9xv/links-l3/T-3.2"
+  ],
+  "category": "issue",
+  "content": "T-4.2 The cache `.knowledge-graph/state/links/<ref>.json` written by a default-kinds lookup of a bead, and the `## Related beads` block of `kg prime` (file:src/cli.ts:2043); test first in new scripts/links-prime-related-test.ts.",
+  "content_hash": "sha256:cc8f2db8d566be5f1e0046d31e8e6e50b96cb0e7dbe5b6e69e36494f6e075318",
+  "created_at": "2026-12-15T11:45:01.283Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-614t9xv/links-l3/T-4.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:links-l3",
+  "summary": "T-4.2 The cache `.knowledge-graph/state/links/<ref>.json` written by a default-kinds lookup of a bead, and the `## Related beads` block of `kg prime` (file:src/cli.ts:2043); test first in new scripts/",
+  "sync_id": "ddf7889b-51e0-409a-b096-ad2cbfdd8455",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:05:16.389Z",
+  "version": 2
+}

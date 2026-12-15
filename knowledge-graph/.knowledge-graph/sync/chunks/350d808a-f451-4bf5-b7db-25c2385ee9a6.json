@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p3gx8pn/pr-packet-once/T-3.1",
+    "knowle-p3gx8pn/pr-packet-once/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-4.2 Cache read-only git answers within one lint, capture, gate and export run (file:src/pr/diff-hash.ts:34); extend git-binary-test with the per-run cases; the lead measures again for R-3 and R-4.",
+  "content_hash": "sha256:255d2e05725cd5aae6f8a25ca858c592cde299f7cf709096fbd92e1b210866d0",
+  "created_at": "2026-12-15T11:16:13.563Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p3gx8pn/pr-packet-once/T-4.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-packet-once",
+  "summary": "T-4.2 Cache read-only git answers within one lint, capture, gate and export run (file:src/pr/diff-hash.ts:34); extend git-binary-test with the per-run cases; the lead measures again for R-3 and R-4.",
+  "sync_id": "350d808a-f451-4bf5-b7db-25c2385ee9a6",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:11:19.214Z",
+  "version": 2
+}

@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p3gx8pn/pr-packet-once/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-2.2 Switch every other pr-* test file that calls `makeGoodPacket` (change-table, evidence, export, feedback, gate, hook, prime, steps, validate, bead, packet, stamp); list in this file each check that keeps a fresh build and why.",
+  "content_hash": "sha256:cd9f93f7ac85ffdd2bf71dc8a79d5a9b442add6d1ddd8d69ead25c1d2777d08f",
+  "created_at": "2026-12-15T09:20:55.937Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p3gx8pn/pr-packet-once/T-2.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-packet-once",
+  "summary": "T-2.2 Switch every other pr-* test file that calls `makeGoodPacket` (change-table, evidence, export, feedback, gate, hook, prime, steps, validate, bead, packet, stamp); list in this file each check th",
+  "sync_id": "20ef1942-975c-4e91-94ef-bf81b47817c6",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:11:17.425Z",
+  "version": 2
+}

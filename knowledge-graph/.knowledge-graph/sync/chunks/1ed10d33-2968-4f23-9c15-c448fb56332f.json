@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 (\"có bug gì thì phải tìm rootcause để fix chứ ko fix chắp vá nhé\"): any bug met while building the KG, including flaky tests, failed acceptance bars and hook or tool friction, is fixed at its proven root cause. Before a fix the cause is shown with evidence (a profile, a trace, a failing test that names it). Not a fix: a retry, a sleep or longer timeout, a skip-list entry, catching and ignoring, loosening an assertion, lowering a bar. Tests labelled known flaky (links-cli-test, pr-hook-test, daemon-integration-test on CI, consult-push L3 timing) are bugs to root-cause. The retry added to worktree-kg-test in PR #21 (a daemon call retried once after ECONNRESET on an idle keep-alive socket) is such a patch: its cause (the client reusing a pooled socket the daemon's HTTP server already closed) goes to the Dogfood-2 Epic knowle-p4knd8w, whose goal includes stable tests. A cause outside the current Epic widens it or gets a bead naming the cause; a temporary workaround only together with that bead.",
+  "content_hash": "sha256:f666388f121f3e0732c7939f2df406e2c200ee8f31cf7ccf7718bc91dad724ed",
+  "created_at": "2026-12-15T11:19:23.060Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "root cause",
+    "no patchwork",
+    "flaky tests",
+    "retry",
+    "keep-alive",
+    "econnreset",
+    "owner rule"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: every bug gets its root cause found and fixed, no patchwork (retries, sleeps, timeouts, skips, loosened asserts, lowered bars); known-flaky tests are bugs.",
+  "sync_id": "1ed10d33-2968-4f23-9c15-c448fb56332f",
+  "tags": [
+    "work:knowle-p4knd8w"
+  ],
+  "updated_at": "2026-12-15T11:19:23.060Z",
+  "version": 1
+}

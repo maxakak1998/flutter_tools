@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-614t9xv/links-l3/T-2.1",
+    "knowle-614t9xv/links-l3/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-3.2 Wire the subjects: `kg links --text`, `kg links <chunk id>` (file:src/links/cli.ts:24), the MCP tool `issue_related` params `text` and `chunk_id` (file:src/client.ts:988) and the one-subject rule; extend links-cli-test first.",
+  "content_hash": "sha256:b46af09bf1e664762e55bad8156486ec7861c2c0c3fdcd8018be8bedd5a519ce",
+  "created_at": "2026-12-15T11:45:01.270Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-614t9xv/links-l3/T-3.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:links-l3",
+  "summary": "T-3.2 Wire the subjects: `kg links --text`, `kg links <chunk id>` (file:src/links/cli.ts:24), the MCP tool `issue_related` params `text` and `chunk_id` (file:src/client.ts:988) and the one-subject rul",
+  "sync_id": "2abba8ae-203b-486b-ba99-1627e8917d87",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:05:15.284Z",
+  "version": 2
+}

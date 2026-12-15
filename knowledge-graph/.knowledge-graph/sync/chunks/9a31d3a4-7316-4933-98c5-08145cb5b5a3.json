@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Add the built-once sample packet to the fixture (file:scripts/fixtures/pr-fixture.ts:161): golden copy per options key in its own temporary folder, a copy per request with every absolute path pointing into the copy, removal at exit; write scripts/pr-fixture-copy-test.ts for isolation, options keys and removal on failure.",
+  "content_hash": "sha256:fe003ee537e1b4d11ddf7e9a33365cc5bd41a47cb4d6798361769066928d304b",
+  "created_at": "2026-12-15T09:20:55.920Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p3gx8pn/pr-packet-once/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-packet-once",
+  "summary": "T-1.1 Add the built-once sample packet to the fixture (file:scripts/fixtures/pr-fixture.ts:161): golden copy per options key in its own temporary folder, a copy per request with every absolute path po",
+  "sync_id": "9a31d3a4-7316-4933-98c5-08145cb5b5a3",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:11:16.224Z",
+  "version": 2
+}

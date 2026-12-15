@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-mnfpi7c/slim-claude-md/T-2.1",
+    "knowle-mnfpi7c/slim-claude-md/T-2.2",
+    "knowle-mnfpi7c/slim-claude-md/T-2.3"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Update the sync-docs skill and its doc map to route detail to docs/ or the area rules; run the whole suite; the lead runs the two real sessions.",
+  "content_hash": "sha256:773b3c517ea65e8c8150bd16791ea047dde72f94edb20290c69872c25d409ee0",
+  "created_at": "2026-12-15T11:06:57.888Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mnfpi7c/slim-claude-md/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:slim-claude-md",
+  "summary": "T-3.1 Update the sync-docs skill and its doc map to route detail to docs/ or the area rules; run the whole suite; the lead runs the two real sessions.",
+  "sync_id": "691aa4af-6cd6-42bb-b7c4-cb538b9184ff",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T11:49:22.709Z",
+  "version": 2
+}

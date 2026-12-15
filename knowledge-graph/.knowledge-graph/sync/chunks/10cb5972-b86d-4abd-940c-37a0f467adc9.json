@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 (evening) set the release flow for the KG: each Epic is tested and released to env/dev as today (release.sh dev, reinstall from env/dev, kg doctor passes); when the roadmap's Epics are merged and the build on env/dev tests clean (full suite green, kg doctor passes, the KG works in this repository through the overnight run), the agent runs release.sh live itself, with no further test after that. The KG has only two channels, env/dev and env/live; the owner's \"dev, staging, the other envs\" means dev then live (owner chose this reading when asked). This replaces \"a live release only on the owner's word\" for this roadmap. Still the owner's: any write to upcoz-mobile (knowle-8qa14at).",
+  "content_hash": "sha256:6d396561d11975efc9e01f259a0d59501f771635ce3a9d2356c9a2e5c0c3e75c",
+  "created_at": "2026-12-15T11:01:52.044Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "release live",
+    "env/dev",
+    "env/live",
+    "release.sh",
+    "overnight",
+    "autonomy"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: the agent releases env/live itself once the roadmap is built and tested on env/dev; live no longer waits for the owner's word.",
+  "sync_id": "10cb5972-b86d-4abd-940c-37a0f467adc9",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T11:01:52.044Z",
+  "version": 1
+}

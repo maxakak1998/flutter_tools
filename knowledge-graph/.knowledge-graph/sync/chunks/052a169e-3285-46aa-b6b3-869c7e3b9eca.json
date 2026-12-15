@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-614t9xv/links-l3/T-3.1",
+    "knowle-614t9xv/links-l3/T-3.2",
+    "knowle-614t9xv/links-l3/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-4.1 `issue_show` returns `related` and a chunks-only `linked`, with `with_code` (file:src/tools/issue.ts:502, file:src/daemon.ts:941, file:src/client.ts:953); test first in new scripts/links-show-test.ts.",
+  "content_hash": "sha256:660de4eb552557b86ee45c30370bde73d4d0c603855e88d53a35326ee6dc5e9e",
+  "created_at": "2026-12-15T11:45:01.277Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-614t9xv/links-l3/T-4.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:links-l3",
+  "summary": "T-4.1 `issue_show` returns `related` and a chunks-only `linked`, with `with_code` (file:src/tools/issue.ts:502, file:src/daemon.ts:941, file:src/client.ts:953); test first in new scripts/links-show-te",
+  "sync_id": "052a169e-3285-46aa-b6b3-869c7e3b9eca",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:05:15.834Z",
+  "version": 2
+}

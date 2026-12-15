@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "While fixing the root cause of slow pr-* tests (process starts plus the Xcode git shim, life learning 6267d85e) the agent ruled in automated mode: (1) src/git-bin.ts starts the real git only when the first git on PATH is /usr/bin/git (the shim), so a fake or Homebrew git on PATH still runs; it looks at DEVELOPER_DIR, then /var/db/xcode_select_link, then the Xcode and CommandLineTools folders, because the link file is absent on the owner's Mac although xcode-select works; KG_GIT overrides. (2) src/git-cache.ts caches read-only git answers per run (AsyncLocalStorage) at runLint, runGate, runExport, captureRun and syncEvidence; a scope must never span a user's proof command, because a command that commits would leave HEAD and the diff hash stale; before and after the command are separate scopes. (3) No scope per kg pr CLI command: correctness over the extra speed. Quiet-machine measure: one lint 1.9 s to 0.56 s, one reprove 0.63 s.",
+  "content_hash": "sha256:934d6fcaf46d061517cfc70df70ed042205128f5f2b0d8345f1e47e6b25c24dd",
+  "created_at": "2026-12-15T11:46:39.176Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "git shim",
+    "git cache",
+    "asynclocalstorage",
+    "capturerun",
+    "p3gx8pn",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "p3gx8pn root-cause rulings (agent, automated mode): real git via resolver with PATH-shim check; git cache per run never spans a user command; no cache scope per kg pr CLI command.",
+  "sync_id": "8382ec07-866b-4e5b-b9de-fad65e8d29b6",
+  "tags": [
+    "work:knowle-p3gx8pn"
+  ],
+  "updated_at": "2026-12-15T11:46:39.176Z",
+  "version": 1
+}

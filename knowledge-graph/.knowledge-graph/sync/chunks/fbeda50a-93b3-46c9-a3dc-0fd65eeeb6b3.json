@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p3gx8pn/pr-packet-once/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-4.1 Add the git binary resolver and use it at the five git call sites (file:src/pr/diff-hash.ts:34, file:src/links/git-history.ts:16); write scripts/git-binary-test.ts.",
+  "content_hash": "sha256:eada54e2c3276b844caa82a5c9819de3ce68e73278cf524344ec39f4ab30e380",
+  "created_at": "2026-12-15T11:16:13.547Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p3gx8pn/pr-packet-once/T-4.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-packet-once",
+  "summary": "T-4.1 Add the git binary resolver and use it at the five git call sites (file:src/pr/diff-hash.ts:34, file:src/links/git-history.ts:16); write scripts/git-binary-test.ts.",
+  "sync_id": "fbeda50a-93b3-46c9-a3dc-0fd65eeeb6b3",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:11:18.614Z",
+  "version": 2
+}

@@ -1,0 +1,37 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 (evening) let the agent run the roadmap alone until 08:00 the next morning and answered three questions. (1) knowle-ig3nuc4: the agent writes the Epic itself from the owner's option 3 (decision 8433b98f: issue_close prints the bead's capture count and a ready life_store call at zero) and builds it without another review. (2) knowle-0579qjm, the urgent workflow: build it and merge it yourself (owner answer \"build xong tự merge\"); AC-6's real urgent fix through a teammate worktree is run by the agent with a small real fix, the owner's answer standing in for the person's declaration and pre-merge review for this one run. (3) knowle-5odbtfj, Epic quality gate v4: refresh the Epic and build it now, no re-review (owner \"làm luôn, build luôn\"), overriding Q5 of the roadmap answers. Unchanged: release.sh live, any write to upcoz-mobile (knowle-8qa14at), kg board (knowle-79m9b55, after the roadmap) and module awareness (knowle-nwzd3t9, after team distribution) stay the owner's; every merge still needs green CI, lint --complete and gate exit 0 and the bead closed first (decision ed5aae8f).",
+  "content_hash": "sha256:1a81338d9b2aff45ba89eae98eba885be65132368b277418457f1b7d6325c4f3",
+  "created_at": "2026-12-15T10:23:42.060Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "overnight",
+    "autonomy",
+    "self-merge",
+    "ig3nuc4",
+    "0579qjm",
+    "5odbtfj",
+    "roadmap"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 overnight run to 08:00: build and self-merge every approved roadmap Epic; ig3nuc4 Epic written by the agent; 0579qjm self-merged; 5odbtfj built without re-review.",
+  "sync_id": "fa8b6c6e-398e-4471-b57f-3fea67d92281",
+  "tags": [
+    "work:knowle-ig3nuc4",
+    "work:knowle-0579qjm",
+    "work:knowle-5odbtfj"
+  ],
+  "updated_at": "2026-12-15T10:23:42.060Z",
+  "version": 1
+}
