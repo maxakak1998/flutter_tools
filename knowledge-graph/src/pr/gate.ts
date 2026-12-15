@@ -18,6 +18,10 @@ import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
 import { readBead } from './bead.js';
 import { flowRequired } from './setup.js';
+import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './validation-rules.js';
+export { packetHash, rulesV, rulesAgentReview, modelFamily };
+import { currentRecord, missingRecordLine, REVIEW_FIX } from './agent-review.js';
+import { epicText } from './render.js';
 
 export interface GateOptions { root: string; packetId?: string; branch?: string; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; /** `kg pr export` asks for the review only after it (Epic knowle-0579qjm): leave U1 and U2 out. */ skipReview?: boolean }
 
@@ -31,25 +35,6 @@ export interface GateRun {
   diff: DiffHash | null;
 }
 
-/** Spec 7.6: one line per name of the mode; the change and commit lines and the bypass lines are left out. */
-export function packetHash(o: Pick<Opened, 'set' | 'modeFiles' | 'dir' | 'packet'>, beadSha: string | null): string {
-  const drop: string[] = [];
-  for (const r of Object.values(o.set.roles)) for (const s of r.sections ?? []) for (const p of s.parts ?? []) {
-    if ((p.role === 'change_ref' || p.role === 'commit_ref') && p.line_prefix) drop.push(p.line_prefix);
-  }
-  const lines: string[] = [];
-  for (const name of o.modeFiles) {
-    if (name === o.set.set.bead) { lines.push(`${name} ${beadSha ?? 'missing'}`); continue; }
-    const path = join(o.dir, `${name}.md`);
-    if (!existsSync(path)) { lines.push(`${name} missing`); continue; }
-    const kept = readFileSync(path, 'utf-8').replace(/\r\n/g, '\n').split('\n')
-      .filter(l => !drop.some(d => l.startsWith(d)) && !l.startsWith(BYPASS_PREFIX));
-    while (kept.length && !kept[kept.length - 1].trim()) kept.pop();
-    lines.push(`${name} ${sha256Hex(kept.join('\n'))}`);
-  }
-  return `sha256:${sha256Hex(lines.join('\n'))}`;
-}
-
 /** The gate's form of a violation: `slot N` for P1 and the bead rules; the evidence slot's own P1 fix. */
 export function gateLine(v: Violation, o: Opened): string {
   const ev = fileDeclaring(o.set, 'evidence_table');
@@ -60,28 +45,6 @@ export function gateLine(v: Violation, o: Opened): string {
   else if (/^B[1-4]$/.test(v.rule)) n = o.modeFiles.indexOf(o.set.set.bead) + 1;
   const line = formatViolation(x);
   return n > 0 ? line.replace(`${v.rule} `, `${v.rule} slot ${n} `) : line;
-}
-
-const short = (h: string | undefined): string => (h ?? '').replace(/^sha256:/, '').slice(0, 12) || 'none';
-
-/** V1-V3 (spec 9.4), only when gate.require_validation is on (a local file may turn it on, never off). */
-export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
-  if (getSetting(o.settings, 'pr.gate.require_validation') !== true) return [];
-  const vName = `${o.set.set.validation_file}.md`;
-  const verdictPath = join(o.dir, 'verdict.json');
-  if (!existsSync(join(o.dir, vName)) || !existsSync(verdictPath)) return [{ rule: 'V1', file: 'packet', reason: 'no local validation', fix: 'kg pr validate' }];
-  let verdict: { diff_hash?: string; packet_hash?: string; mode?: string; status?: string };
-  try { verdict = JSON.parse(readFileSync(verdictPath, 'utf-8')); }
-  catch (e) { return [{ rule: 'V1', file: 'verdict.json', reason: `does not parse: ${(e as Error).message}`, fix: 'kg pr validate' }]; }
-  const ph = packetHash(o, beadSha);
-  const dh = diff?.hash ?? '';
-  if (verdict.diff_hash !== dh || verdict.packet_hash !== ph || verdict.mode !== o.packet.mode) {
-    const mode = verdict.mode !== o.packet.mode ? ` in mode ${verdict.mode}` : '';
-    return [{ rule: 'V2', file: 'verdict.json', reason: `made for diff ${short(verdict.diff_hash)} / packet ${short(verdict.packet_hash)}${mode}, the change is now ${short(dh)} / ${short(ph)}`, fix: 'kg pr validate' }];
-  }
-  const accepted = (getSetting(o.settings, 'pr.gate.accepted_status') as string[] | undefined) ?? ['pass'];
-  if (!accepted.includes(String(verdict.status))) return [{ rule: 'V3', file: 'verdict.json', reason: `status is ${verdict.status}, accepted: ${accepted.join(', ')}`, fix: `answer the findings in ${vName}, then kg pr validate` }];
-  return [];
 }
 
 /** U1, U2 (Epic knowle-0579qjm, BR-4): an urgent packet merges only after the person's one review of this packet and this diff. */
@@ -119,7 +82,8 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
   try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
   const v: Violation[] = [...lint.violations];
   const beadSha = (await readBead(o.project, o.packet.bead.ref, go.sessionId)).bead?.contentSha256 ?? null;
-  v.push(...rulesV(o, diff, beadSha));
+  // an autonomy packet's V1 to V5 come from `kg pr lint --complete` (one implementation, validation-rules.ts); the setting-driven V1 to V3 are added here
+  if (o.packet.review_mode !== 'agent') v.push(...rulesV(o, diff, beadSha));
   if (!go.skipReview) v.push(...rulesU(o, diff, beadSha));
   return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info: lint.info, opened: o, diff };
 }
@@ -316,8 +280,31 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   if (v.length) {
     const ids = [...new Set(v.map(x => x.rule))].sort().join(', ');
     out.push({ kind: 'block', lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg pr lint`, ...v.slice(0, 5).map(formatViolation)] });
+    return out;
   }
+  // Epic knowle-mpwa6d9 BR-4: the Epic and the output contract each need a current agent review before a code commit; urgent never blocks (BR-5)
+  if (!o.packet.urgent) out.push(...reviewCheck(o));
   return out;
+}
+
+/** BR-4: block a code commit while the Epic or the output contract has no current review record (missing, or edited since). */
+function reviewCheck(o: Opened): Outcome[] {
+  const lines: string[] = [];
+  const beadName = o.set.set.bead;
+  if (o.packet.bead.ref && o.modeFiles.includes(beadName)) {
+    const bead = o.model?.bead; // read by openPacket inside the hook's time limit: a second read here could hang on a stuck daemon
+    if (bead) {
+      const text = epicText(o.set.roles[beadName], bead.title, bead.description);
+      if (!currentRecord(o.project.kgDir, 'epic', text)) lines.push(`commit: ${missingRecordLine('epic', text, REVIEW_FIX.epic(o.packet.bead.ref))}`);
+    }
+  }
+  const outName = fileDeclaring(o.set, 'requirements');
+  const outPath = outName ? join(o.dir, `${outName}.md`) : '';
+  if (outPath && existsSync(outPath)) {
+    const text = readFileSync(outPath, 'utf-8');
+    if (!currentRecord(o.project.kgDir, 'output', text)) lines.push(`commit: ${missingRecordLine('output', text, REVIEW_FIX.output)}`);
+  }
+  return lines.length ? [{ kind: 'block', lines }] : [];
 }
 
 /**

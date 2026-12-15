@@ -13,7 +13,7 @@ import { sha256Hex } from '../../src/pr/diff-hash.js';
 import { setupSettings } from '../../src/pr/setup.js';
 import { discoverProject, type ProjectInfo } from '../../src/project.js';
 import { loadSettings, getSetting, type LoadedSettings } from '../../src/pr/settings.js';
-import { activeTemplateSet, shippedTemplatesDir, type TemplateSet } from '../../src/pr/templates.js';
+import { activeTemplateSet, loadTemplateSet, shippedTemplatesDir, type TemplateSet } from '../../src/pr/templates.js';
 
 const REPO = new URL('../..', import.meta.url).pathname;
 export const TSX = join(REPO, 'node_modules', '.bin', 'tsx');
@@ -96,9 +96,11 @@ export function approvalFor(content: string, by = 'Kiet'): string {
 }
 
 /** A bead as the daemon exports it: `.knowledge-graph/sync/chunks/<ref>.json`; `approvedBy` adds a valid approval. */
-export function writeBead(kgDir: string, ref: string, title: string, description: string, version = 1, approvedBy?: string): void {
+export function writeBead(kgDir: string, ref: string, title: string, description: string, version = 1, approvedBy?: string, reviewed = true): void {
   mkdirSync(join(kgDir, 'sync', 'chunks'), { recursive: true });
   const content = description.trim() ? `${title}\n\n${description.trim()}` : title;
+  // Epic knowle-mpwa6d9: a fixture Epic counts as reviewed (a passing record of this text) unless the test says otherwise
+  if (reviewed) { const set = loadTemplateSet(shippedTemplatesDir(), 'shipped').set as TemplateSet; fakeReview(kgDir, 'epic', epicOf(set, title, description.trim())); }
   writeFileSync(join(kgDir, 'sync', 'chunks', `${ref}.json`), JSON.stringify({
     sync_id: ref, version, content_hash: '', content, summary: title, domain: 'issues', category: 'issue',
     importance: 'medium', layer: 'core-knowledge', keywords: [], entities: [], tags: [], lifecycle: 'active',
@@ -113,6 +115,24 @@ import { readBead } from '../../src/pr/bead.js';
 import { effectiveModes, type RoleSection } from '../../src/pr/templates.js';
 import { renderDocument, type FillValue, type ItemSpec } from '../../src/pr/render.js';
 import { captureRun, syncEvidence } from '../../src/pr/evidence.js';
+import { writeRecord, textHash, type ReviewKind } from '../../src/pr/agent-review.js';
+import { epicText } from '../../src/pr/render.js';
+import { fileDeclaring } from '../../src/pr/templates.js';
+
+/** A passing review record for `text`, as if the reviewer had run (Epic knowle-mpwa6d9): tests that open packets or commit need one. */
+export function fakeReview(kgDir: string, kind: ReviewKind, text: string, status: 'pass' | 'fail' | 'needs_review' | 'error' = 'pass'): void {
+  const now = new Date().toISOString();
+  writeRecord(kgDir, { schema: 'kg-review/1', kind, sha256: textHash(text), status, model_status: status, findings: [], text: '', error: null, source: 'fixture',
+    runner: 'claude', launcher: 'claude', model: 'opus', prompt_sha256: '0'.repeat(64), kg_version: 'test', started_at: now, finished_at: now });
+}
+/** The Epic text of a bead, as the reviewer and the record read it. */
+export function epicOf(set: TemplateSet, title: string, description: string): string { return epicText(set.roles[set.set.bead], title, description); }
+/** Records for the Epic and the output contract of a packet fixture's current texts. */
+export function fakeReviews(g: { kgDir: string; dir: string }, set: TemplateSet, bead: { title: string; description: string }): void {
+  fakeReview(g.kgDir, 'epic', epicOf(set, bead.title, bead.description));
+  const out = fileDeclaring(set, 'requirements');
+  if (out) fakeReview(g.kgDir, 'output', readFileSync(join(g.dir, `${out}.md`), 'utf-8'));
+}
 
 const it = (id: string, text: string, refs: string[] = [], checked?: boolean): ItemSpec => ({ id, text, refs, checked });
 /** A commit message that names the bead in a `Refs:` trailer (links 6.1, rule B5). */
@@ -200,6 +220,7 @@ export async function makeGoodPacket(opts: GoodOptions = {}): Promise<GoodPacket
     }, null, 2));
   }
   const g = bindGood(fx, dir, id, branch, target, beadRef);
+  fakeReviews(g, set, bead);
   await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']);
   await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']);
   await g.resync();

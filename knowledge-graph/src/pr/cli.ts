@@ -10,13 +10,13 @@ import { setSetting, unsetSetting, SettingsWriteError, WRITE_LAYERS, type WriteL
 import { setupSettings, setupCheck, setupInstructionFiles, formatCheckLine } from './setup.js';
 import { cpSync, existsSync, readFileSync, renameSync } from 'fs';
 import { join, resolve, basename, relative } from 'path';
-import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
+import { fileDeclaring, activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket } from './packet-store.js';
 import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
-import { slotStates, urgentLine } from './status.js';
+import { slotStates, urgentLine, reviewLine } from './status.js';
 import { resumeList, resumeLine } from './resume.js';
 import { createInterface } from 'readline/promises';
 import { captureRun, recordManual, syncEvidence, attachFile, detachFile, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
@@ -31,6 +31,7 @@ import { architectDocFolders, readModules, mapPaths } from './modules.js';
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
+import { runReview, currentRecord, missingRecordLine, REVIEW_FIX, type ReviewKind } from './agent-review.js';
 import { runFeedback } from './feedback.js';
 import { listRows, formatRow } from './pr-list.js';
 import { runGate, hookDecision } from './gate.js';
@@ -170,6 +171,82 @@ async function stepsAfter(flags: Record<string, string | boolean>): Promise<void
 }
 
 
+/** Epic knowle-mpwa6d9 BR-5: an urgent packet's hotfix goes on whatever the review did; say so after a review that did not finish. */
+function urgentReviewNote(ctx: ProjectContext, exitCode: number): void {
+  if (exitCode !== EXIT.USAGE && exitCode !== EXIT.TOOL) return;
+  try { if (findPacket(ctx.project.kgDir, ctx.project.workDir, {}).packet.urgent) out('note: this packet is urgent: the review never blocks it, the hotfix goes on'); }
+  catch { /* no packet on this branch: nothing to note */ }
+}
+
+/** The bead's Epic as the reviewer and the record read it (the same text `kg pr epic check` parses). */
+async function beadEpicText(ctx: ProjectContext, ref: string): Promise<{ text: string; label: string } | number> {
+  const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
+  if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
+  const { bead, info } = await readBead(ctx.project, ref);
+  for (const l of info) err(l);
+  if (!bead) { out(`B1 bead ${ref}: not found | fix: create it with issue_create`); return EXIT.NEGATIVE; }
+  return { text: epicText(active.set.roles[active.set.set.bead], bead.title, bead.description), label: `bead ${ref}` };
+}
+
+function readTextFile(file: string): string {
+  const path = resolve(process.cwd(), file);
+  if (!existsSync(path)) throw new UsageError(`${file} does not exist`);
+  return readFileSync(path, 'utf-8');
+}
+
+async function runReviewCommand(ctx: ProjectContext, kind: ReviewKind, text: string, epic: string, source: string, runner: string | undefined): Promise<number> {
+  const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
+  if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
+  const r = await runReview({ kgDir: ctx.project.kgDir, settings: ctx.settings, set: active.set, kind, text, epic, source, runner });
+  for (const l of r.lines) out(l);
+  urgentReviewNote(ctx, r.exitCode);
+  return r.exitCode;
+}
+
+/** `kg pr epic review <ref> | --file F [--runner NAME]` (Epic knowle-mpwa6d9, AC-1). */
+async function reviewEpic(args: string[]): Promise<number> {
+  const usage = 'usage: kg pr epic review <ref> | --file F [--runner NAME]';
+  const { flags, positional } = parseFlags(args, { file: 'string', runner: 'string' });
+  const ref = positional[0];
+  if (!ref && typeof flags.file !== 'string') throw new UsageError(usage);
+  const ctx = requireAdopted();
+  let text: string;
+  let source: string;
+  if (typeof flags.file === 'string') { text = readTextFile(flags.file); source = basename(flags.file); }
+  else { const b = await beadEpicText(ctx, ref); if (typeof b === 'number') return b; text = b.text; source = b.label; }
+  return runReviewCommand(ctx, 'epic', text, text, source, typeof flags.runner === 'string' ? flags.runner : undefined);
+}
+
+/** `kg pr output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME]`: the same review of an output contract against its Epic. */
+async function reviewOutput(args: string[]): Promise<number> {
+  const { flags } = parseFlags(args, { file: 'string', bead: 'string', 'epic-file': 'string', packet: 'string', runner: 'string' });
+  const ctx = requireAdopted();
+  let text: string;
+  let source: string;
+  let epic: string | null = null;
+  let beadRef = typeof flags.bead === 'string' ? flags.bead : '';
+  if (typeof flags.file === 'string') { text = readTextFile(flags.file); source = basename(flags.file); }
+  else {
+    const o = await open(flags); if (typeof o === 'number') return o;
+    const name = fileDeclaring(o.set, 'requirements');
+    const path = name ? join(o.dir, `${name}.md`) : '';
+    if (!path || !existsSync(path)) throw new UsageError(`the packet ${o.packet.id} has no output contract file`);
+    text = readFileSync(path, 'utf-8');
+    source = `${name}.md of packet ${o.packet.id}`;
+    if (!beadRef && typeof flags['epic-file'] !== 'string') beadRef = o.packet.bead.ref;
+  }
+  if (typeof flags['epic-file'] === 'string') epic = readTextFile(flags['epic-file']);
+  else {
+    if (!beadRef) {
+      try { beadRef = findPacket(ctx.project.kgDir, ctx.project.workDir, {}).packet.bead.ref; } catch { /* named below */ }
+    }
+    if (!beadRef) throw new UsageError('name the Epic the output contract answers: --bead REF or --epic-file F');
+    const b = await beadEpicText(ctx, beadRef); if (typeof b === 'number') return b;
+    epic = b.text;
+  }
+  return runReviewCommand(ctx, 'output', text, epic, source, typeof flags.runner === 'string' ? flags.runner : undefined);
+}
+
 type Handler = (args: string[]) => Promise<number>;
 
 // Each task of sub-project 2 adds its handlers inside these blocks (take /tmp/kg-prcli.lock).
@@ -267,9 +344,14 @@ const PR_COMMANDS: Record<string, Handler> = {
     throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json | --short]');
   },
   new: async (args) => {
-    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool', urgent: 'bool' });
+    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool', urgent: 'bool', review: 'string', 'author-model': 'string' });
     const id = positional[0];
-    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent]');
+    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]');
+    // Epic knowle-mpwa6d9 BR-6: autonomy mode; the author's model is needed so rule V4 can compare it with the validator's
+    if (flags.review !== undefined && flags.review !== 'agent') throw new UsageError('--review takes agent (the person\'s review is the default)');
+    if (flags['author-model'] !== undefined && flags.review !== 'agent') throw new UsageError('--author-model needs --review agent');
+    if (flags.review === 'agent' && (typeof flags['author-model'] !== 'string' || !flags['author-model'].trim())) throw new UsageError('--review agent needs --author-model M, the model that writes the code (rule V4 compares it with the validator\'s) | fix: kg pr new <slug> --bead REF --review agent --author-model sonnet');
+    if (flags.review === 'agent' && flags.urgent) throw new UsageError('an urgent packet takes the person\'s one review before merge, not the agent\'s');
     const grounding = typeof flags.grounding === 'string' ? flags.grounding : 'used';
     if (grounding !== 'used' && grounding !== 'empty' && grounding !== 'unavailable') throw new UsageError('--grounding takes used, empty or unavailable (spec 11.1)');
     const { project, settings } = requireAdopted();
@@ -295,12 +377,16 @@ const PR_COMMANDS: Record<string, Handler> = {
     const { bead, info } = await readBead(project, flags.bead);
     for (const l of info) err(l);
     if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg pr new --bead <ref>`); return EXIT.NEGATIVE; }
+    // Epic knowle-mpwa6d9 BR-4, BR-5: no packet without a current agent review of the Epic; an urgent packet is never refused for it
+    const epicNow = epicText(active.set.roles[active.set.set.bead], bead.title, bead.description);
+    if (!urgent && !currentRecord(project.kgDir, 'epic', epicNow)) throw new UsageError(missingRecordLine('epic', epicNow, REVIEW_FIX.epic(bead.ref)));
     const modeFiles = effectiveModes(active.set, modesSetting).full;
     const scope = typeof flags.scope === 'string' ? flags.scope.split(',').map(s => s.trim()).filter(Boolean) : [];
     try {
       const r = createPacket(project.kgDir, {
         id, mode: 'full', branch, target, bead, set: active.set, modeFiles,
         scope, grounding, short: !!flags.short || !!flags.urgent, urgent,
+        reviewMode: flags.review === 'agent' ? 'agent' : undefined, authorModel: flags.review === 'agent' ? String(flags['author-model']).trim() : undefined,
         architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
       });
       out(`created packet ${id} for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
@@ -541,6 +627,8 @@ const PR_COMMANDS: Record<string, Handler> = {
     out(`Branch ${o.packet.branch} -> packet ${o.packet.id} (${o.packet.mode}), bead ${o.packet.bead.ref}`);
     const urgent = urgentLine(o.packet);
     if (urgent) out(urgent);
+    const rl = reviewLine(o.packet);
+    if (rl) out(rl);
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
     for (const s of slots) out(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
     if (other) out(`  other: ${other} problems`);
@@ -554,7 +642,8 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   epic: async (args) => {
     const [sub, ...rest] = args;
-    if (sub !== 'check') throw new UsageError('usage: kg pr epic check <ref> | --file F');
+    if (sub === 'review') return reviewEpic(rest);
+    if (sub !== 'check') throw new UsageError('usage: kg pr epic check <ref> | --file F  or  kg pr epic review <ref> | --file F [--runner NAME]');
     const { flags, positional } = parseFlags(rest, { file: 'string' });
     const ref = positional[0];
     if (!ref && typeof flags.file !== 'string') throw new UsageError('usage: kg pr epic check <ref> | --file F');
@@ -581,6 +670,11 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (v.length) return EXIT.NEGATIVE;
     out(`ok: ${label} passes the Epic roles of ${set.set.name} v${set.set.version}`);
     return EXIT.OK;
+  },
+  output: async (args) => {
+    const [sub, ...rest] = args;
+    if (sub !== 'review') throw new UsageError('usage: kg pr output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME]');
+    return reviewOutput(rest);
   },
   export: async (args) => {
     const { flags } = parseFlags(args, { url: 'string', draft: 'bool' });

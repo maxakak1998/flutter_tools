@@ -15,6 +15,7 @@ import { hookDecision } from '../src/pr/gate.js';
 import { primeBlock } from '../src/pr/status.js';
 import { runLint } from '../src/pr/lint.js';
 import { gitc as git } from './fixtures/pr-git.js';
+import { listRecords } from '../src/pr/agent-review.js';
 import { declaresUrgent, isAgentEnvelope, personFile, recordPersonPrompt, readPersonPrompts, latestUrgent, latestAfter, URGENT_WINDOW_MS, MAX_RECORDS } from '../src/pr/person-prompt.js';
 
 let passed = 0;
@@ -90,7 +91,8 @@ console.error('\n📋 Part B: kg pr new --urgent (T-2.1)');
   const fx = makePrProject({ prefix: 'kg-urgent-fx-' });
   try {
     const epic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
-    writeBead(fx.kgDir, 'upcozm-urg0001', 'Login crashes', epic.slice(epic.indexOf('\n') + 1), 1);
+    // no review record on purpose: an urgent packet is never refused for a missing agent review (Epic knowle-mpwa6d9 BR-5, AC-5)
+    writeBead(fx.kgDir, 'upcozm-urg0001', 'Login crashes', epic.slice(epic.indexOf('\n') + 1), 1, undefined, false);
     const kg = (cwd: string, sid: string, args: string[]) => {
       const r = spawnSync(TSX, [CLI, ...args], { cwd, encoding: 'utf-8', env: { ...fx.env, TMPDIR: marks, KG_SESSIONS_DIR: sessions, CLAUDE_CODE_SESSION_ID: sid } });
       return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
@@ -120,8 +122,12 @@ console.error('\n📋 Part B: kg pr new --urgent (T-2.1)');
     const p = readPacket(folder('login')) as unknown as { urgent?: { words: string; at: string; sha256: string } };
     assert(p.urgent?.words === 'urgent: login crashes on start' && /^\d{4}-/.test(p.urgent.at) && /^[0-9a-f]{64}$/.test(p.urgent.sha256), 'packet.json holds the words, time and sha256 (R-2)');
     assert(readFileSync(join(folder('login'), 'TODO.md'), 'utf-8').startsWith('# TODO: Login crashes'), 'the short texts were written (urgent implies --short)');
+    assert(existsSync(folder('login')) && listRecords(fx.kgDir).length === 0, 'the urgent packet opened with no agent review record at all (BR-5, AC-5)');
     // a plain packet carries no urgent field
     gitc(fx.root, 'checkout', '-q', '-b', 'fix/plain');
+    r = kg(fx.root, 'lead-b', ['pr', 'new', 'plain', '--bead', 'upcozm-urg0001']);
+    assert(r.status === 2 && /no current agent review of the Epic/.test(r.out + r.err) && !existsSync(folder('plain')), 'the same bead without --urgent is refused for the missing review (BR-4)', r.out + r.err);
+    writeBead(fx.kgDir, 'upcozm-urg0001', 'Login crashes', epic.slice(epic.indexOf('\n') + 1), 1);
     r = kg(fx.root, 'lead-b', ['pr', 'new', 'plain', '--bead', 'upcozm-urg0001']);
     assert(r.status === 0 && !('urgent' in readPacket(folder('plain'))), 'a packet made without --urgent has no urgent field (AC-1)', r.out + r.err);
 

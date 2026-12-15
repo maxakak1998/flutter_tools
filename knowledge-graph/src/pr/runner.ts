@@ -16,12 +16,23 @@ export interface RunnerConfig {
   agent?: string;
   command?: string[];
   args: string[];
+  /** The start line of the independent Epic and output-contract review (Epic knowle-mpwa6d9, BR-1, BR-2); absent = the runner's `args`. */
+  review_args?: string[];
   model?: string;
   budget_usd?: number;
   prompt: 'stdin' | 'file';
   result: 'stdout' | 'file';
   credential_env?: string;
 }
+
+/**
+ * The isolated start of the review (Epic knowle-mpwa6d9, BR-2): Read as the only tool, plan mode, no user settings (so no
+ * user hooks, plugins or ~/.claude/CLAUDE.md), no MCP server and so no KG, no skills or slash commands, no saved session,
+ * a cap on turns and on spend. Its working folder is an empty temporary folder that holds only copies of the texts.
+ */
+const CLAUDE_REVIEW_ARGS = ['-p', '--model', '{model}', '--output-format', 'text', '--permission-mode', 'plan',
+  '--tools', 'Read', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', 'project,local',
+  '--disable-slash-commands', '--no-session-persistence', '--max-turns', '12', '--max-budget-usd', '{budget_usd}'];
 
 const CLAUDE_ARGS = ['-p', '--model', '{model}', '--output-format', 'text', '--permission-mode', 'dontAsk',
   '--allowedTools', 'Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)',
@@ -35,7 +46,7 @@ const CLAUDE_ARGS = ['-p', '--model', '{model}', '--output-format', 'text', '--p
  * `credential_env`; a project may set one, and an unset variable is then refused before the start.
  */
 export const BUILTIN_RUNNERS: Record<string, RunnerConfig> = {
-  claude: { agent: 'claude', args: CLAUDE_ARGS, model: 'opus', budget_usd: 5, prompt: 'stdin', result: 'stdout' },
+  claude: { agent: 'claude', args: CLAUDE_ARGS, review_args: CLAUDE_REVIEW_ARGS, model: 'opus', budget_usd: 5, prompt: 'stdin', result: 'stdout' },
   codex: {
     agent: 'codex',
     args: ['exec', '--sandbox', 'read-only', '--ephemeral', '--color', 'never', '-m', '{model}', '-C', '{workdir}', '-o', '{result_file}', '-'],
@@ -107,7 +118,8 @@ export function fillArgs(args: string[], r: RunnerConfig, ph: Placeholders): str
   return out;
 }
 
-export interface ResolveOptions { env?: NodeJS.ProcessEnv; cwd?: string; placeholders?: Placeholders; checkPath?: boolean }
+/** `variant: 'review'` starts the runner with its `review_args` (else its `args`). */
+export interface ResolveOptions { env?: NodeJS.ProcessEnv; cwd?: string; placeholders?: Placeholders; checkPath?: boolean; variant?: 'review' }
 
 /** The one resolver (spec 5.2): the launcher (or command) followed by args with the placeholders filled. */
 export function resolveRunnerCommand(name: string, settings: LoadedSettings, o: ResolveOptions = {}): Resolved {
@@ -117,6 +129,7 @@ export function resolveRunnerCommand(name: string, settings: LoadedSettings, o: 
   if (!r) throw new RunnerError(`runner "${name}" is not defined | fix: use a built-in runner (${Object.keys(BUILTIN_RUNNERS).join(', ')}) or add pr.runners.${name} to .knowledge-graph/settings.json`);
   if (!!r.agent === !!r.command) throw new RunnerError(`runner "${name}" must name exactly one of agent and command`);
   if (!Array.isArray(r.args) || !r.args.every(a => typeof a === 'string')) throw new RunnerError(`runner "${name}": args must be an array of strings`);
+  if (r.review_args !== undefined && (!Array.isArray(r.review_args) || !r.review_args.every(a => typeof a === 'string'))) throw new RunnerError(`runner "${name}": review_args must be an array of strings`);
   if (r.prompt !== 'stdin' && r.prompt !== 'file') throw new RunnerError(`runner "${name}": prompt must be "stdin" or "file"`);
   if (r.result !== 'stdout' && r.result !== 'file') throw new RunnerError(`runner "${name}": result must be "stdout" or "file"`);
   let head: string[];
@@ -137,7 +150,7 @@ export function resolveRunnerCommand(name: string, settings: LoadedSettings, o: 
     throw new RunnerError(`runner "${name}" needs the environment variable ${r.credential_env} | fix: export ${r.credential_env} before the command (settings name the variable, never its value)`);
   }
   const ph = o.placeholders ?? { workdir: cwd, prompt_file: '{prompt_file}', result_file: '{result_file}' };
-  return { name, runner: r, argv: [...head, ...fillArgs(r.args, r, ph)], launcher_program: basename(head[0]), launcher_layer: layer, model: r.model ?? 'unknown' };
+  return { name, runner: r, argv: [...head, ...fillArgs(o.variant === 'review' ? r.review_args ?? r.args : r.args, r, ph)], launcher_program: basename(head[0]), launcher_layer: layer, model: r.model ?? 'unknown' };
 }
 
 export interface StepOptions {
@@ -148,6 +161,8 @@ export interface StepOptions {
   workdir: string;
   timeoutMs: number;
   env?: NodeJS.ProcessEnv;
+  /** `'review'`: start with the runner's `review_args` (src/pr/agent-review.ts). */
+  variant?: 'review';
 }
 
 export interface StepRun {
@@ -169,8 +184,8 @@ export function runnerNameFor(step: string, settings: LoadedSettings, flag?: str
 }
 
 /** Resolve without starting, so a setup error comes out before a prompt is built (spec 5.2). */
-export function checkStep(step: string, o: Pick<StepOptions, 'settings' | 'runner' | 'workdir' | 'env'>): Resolved {
-  return resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env: o.env, cwd: o.workdir });
+export function checkStep(step: string, o: Pick<StepOptions, 'settings' | 'runner' | 'workdir' | 'env' | 'variant'>): Resolved {
+  return resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env: o.env, cwd: o.workdir, variant: o.variant });
 }
 
 /** Start the step's runner once: prompt in, result out; SIGTERM after timeoutMs, SIGKILL 5 s later. The only process start from runner settings. */
@@ -179,7 +194,7 @@ export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
   const tmp = mkdtempSync(join(tmpdir(), 'kg-runner-'));
   const ph: Placeholders = { workdir: o.workdir, prompt_file: join(tmp, 'prompt.md'), result_file: join(tmp, 'result.md') };
   try {
-    const resolved = resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env, cwd: o.workdir, placeholders: ph });
+    const resolved = resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env, cwd: o.workdir, placeholders: ph, variant: o.variant });
     if (resolved.runner.prompt === 'file') writeFileSync(ph.prompt_file, o.prompt);
     const started = Date.now();
     const r = await new Promise<{ code: number | null; out: string; errTail: string; timedOut: boolean }>((done) => {

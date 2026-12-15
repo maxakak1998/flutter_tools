@@ -139,6 +139,13 @@ async function partB(): Promise<void> {
     ['`kg pr new <slug> --bead <ref> --urgent`', 'knowle-0579qjm AC-1: the teammate opens the urgent packet'],
     ['`kg pr review --person`', 'knowle-0579qjm AC-4: the person\'s one review is recorded before the merge'],
     ['a brief to an agent that cannot write files (a plan or read-only agent) | name the file the lead saves its report to', 'R-10: a brief to an agent that cannot write files names the file the lead saves its report to'],
+    ['`kg pr epic review --file /tmp/<slug>-epic.md`', 'knowle-mpwa6d9 AC-1: the Epic is reviewed by an agent in block 4'],
+    ['`kg pr new <slug> --bead <ref>` (it refuses without a current review of the Epic text', 'knowle-mpwa6d9 AC-3: kg pr new needs the Epic review'],
+    ['`kg pr output review` (the same review for the output contract)', 'knowle-mpwa6d9 AC-1: the output contract is reviewed by an agent'],
+    ['no current agent review: `kg pr epic review <ref>` or `kg pr output review`', 'knowle-mpwa6d9 AC-4: the if-then row for the commit gate'],
+    ['## Autonomy', 'knowle-mpwa6d9 AC-6: the autonomy block'],
+    ['--review agent --author-model <the model that writes the code>', 'knowle-mpwa6d9 AC-6: the packet is opened in autonomy mode'],
+    ['(V4, `--runner` picks another)', 'knowle-mpwa6d9 BR-6: V4, another model validates'],
   ];
   for (const stale of ['media evidence command: next unit', 'a screenshot, a ticket']) assert(!flat.includes(stale), `U6b: the old wording is gone: ${stale}`);
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);

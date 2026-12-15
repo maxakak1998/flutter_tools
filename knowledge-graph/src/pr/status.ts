@@ -43,6 +43,11 @@ export function urgentLine(packet: Pick<PacketJson, 'urgent' | 'review'>): strin
   return packet.review ? `urgent: one review before merge, recorded ${packet.review.at} (kg pr gate checks it still covers the change)` : 'urgent: one review before merge, not yet recorded';
 }
 
+/** AC-6 (Epic knowle-mpwa6d9): the one line of an autonomy packet in `kg pr status`, `kg prime` and `kg pr export`; null for any other packet. */
+export function reviewLine(packet: Pick<PacketJson, 'review_mode'>): string | null {
+  return packet.review_mode === 'agent' ? 'Review: agent (the agent review stands in for the person\'s; validation is required, rules V4 and V5)' : null;
+}
+
 export interface PrimeBlock { lines: string[]; beadRef: string | null }
 
 /** The `kg prime` block (spec 4.3a): no daemon, silent unless the shared settings have a pr section. */
@@ -74,6 +79,8 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   lines.push(`Branch ${branch} -> packet ${packet.id}, bead ${packet.bead.ref}`);
   const urgent = urgentLine(packet);
   if (urgent) lines.push(urgent);
+  const rl = reviewLine(packet);
+  if (rl) lines.push(rl);
   // U2: where to go next (a local read of the packet's TODO.md); the anchored step's own line replaces it.
   const todo = o.skipNextStep ? null : readPacketTodo(project.kgDir, dir, packet.id);
   const next = todo ? nextReadyStep(todo) : null;

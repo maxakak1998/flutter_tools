@@ -1,0 +1,23 @@
+{
+  "file": "REVIEW_PROMPT",
+  "slots": {},
+  "output": {
+    "verdict": { "heading": "### Review Result", "line_prefix": "Status:",
+                 "words": { "pass": "PASS", "fail": "FAIL", "needs_review": "NEEDS_REVIEW" } },
+    "issues": {
+      "heading": "### Findings",
+      "severities": [
+        { "key": "blocker", "word": "BLOCKER", "blocking": true },
+        { "key": "high", "word": "HIGH", "blocking": true },
+        { "key": "medium", "word": "MEDIUM", "blocking": false },
+        { "key": "low", "word": "LOW", "blocking": false }
+      ],
+      "fields": [
+        { "role": "evidence", "line_prefix": "* Evidence:" },
+        { "role": "expected", "line_prefix": "* Expected:" },
+        { "role": "actual", "line_prefix": "* Actual:" }
+      ],
+      "none_text": "None." },
+    "summary": { "heading": "### Final Summary" }
+  }
+}

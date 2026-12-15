@@ -95,7 +95,7 @@ function main(): void {
     `expected=${tsSourceCount * 4 + 1 + templateFiles.length}, actual=${expectedFiles.size}`,
   );
 
-  assert(templateFiles.length === 19, 'The shipped template set has 19 files (15 plus the 4 short texts)', String(templateFiles.length));
+  assert(templateFiles.length === 21, 'The shipped template set has 21 files (17 plus the 4 short texts: the 15 of the set and the review prompt with its roles file)', String(templateFiles.length));
 
   const newCriticalOutputs = ['http-utils.js', 'version.js', 'dashboard/index.html', 'pr/assets/templates/set.json'];
   for (const file of newCriticalOutputs) {

@@ -93,7 +93,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   let diff: DiffHash;
   try { diff = diffHash(o.project.workDir, remote, o.packet.target, { base: v.base }); }
   catch (e) { return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info }; }
-  const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
+  const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);
   const prompt = buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir) });
   if (v.printPrompt) { writeFileSync(v.printPrompt, prompt); return { exitCode: 0, lines: [`wrote the prompt to ${v.printPrompt}`], info }; }
