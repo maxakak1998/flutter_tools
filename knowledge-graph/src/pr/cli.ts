@@ -16,7 +16,7 @@ import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupEr
 import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
-import { slotStates, urgentLine } from './status.js';
+import { slotStates, urgentLine, reviewLine } from './status.js';
 import { resumeList, resumeLine } from './resume.js';
 import { createInterface } from 'readline/promises';
 import { captureRun, recordManual, syncEvidence, attachFile, detachFile, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
@@ -627,6 +627,8 @@ const PR_COMMANDS: Record<string, Handler> = {
     out(`Branch ${o.packet.branch} -> packet ${o.packet.id} (${o.packet.mode}), bead ${o.packet.bead.ref}`);
     const urgent = urgentLine(o.packet);
     if (urgent) out(urgent);
+    const rl = reviewLine(o.packet);
+    if (rl) out(rl);
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
     for (const s of slots) out(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
     if (other) out(`  other: ${other} problems`);

@@ -13,6 +13,7 @@ import { fullTemplateCheck } from './lint.js';
 import { getSetting } from './settings.js';
 import { ensureAccountFile, openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
 import { packetHash, runGate } from './gate.js';
+import { reviewLine } from './status.js';
 import { detectHost, hostCommand, remoteUrlOf, secretWarnings, writePrBody } from './pr-body.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import type { RolesFile } from './templates.js';
@@ -114,6 +115,8 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   o.packet.handed_over = { head: gate.diff?.range.head ?? '', at, diff_hash: dh, packet_hash: ph, draft: eo.draft, ready };
   writePacket(o.dir, o.packet);
   const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} recorded for ${o.packet.id}`];
+  const rl = reviewLine(o.packet);
+  if (rl) lines.push(rl);
   if (gate.exitCode !== 0) lines.push(`draft: the gate is not passed (${gate.lines.length} problems)`, ...gate.lines);
   // U6b: the PR/MR body into the packet's local state and the one host command to run after the person's ok
   try {

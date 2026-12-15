@@ -5,8 +5,9 @@
  *   Part B (T-2.1): `kg pr epic review` and `kg pr output review`: exit codes, records, urgent note.
  *   Part C (T-3.1): `kg pr new` and the commit gate need current records; KG data and urgent packets do not.
  *   Part D (T-4.1): the autonomy mode: `kg pr new --review agent`, validation required, V4 (another model) and V5 (records pass).
+ *   Part E (T-5.1): `Review: agent` in `kg pr status`, `kg prime` and `kg pr export`.
  * Fixture packets and the fake runner (scripts/fixtures/fake-runner.mjs); no model is ever started.
- * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C|D]
+ * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]
  */
 import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
@@ -18,6 +19,8 @@ import { runReview, currentRecord, readRecord, textHash, normalizeText, reviewsD
 import { readBead } from '../src/pr/bead.js';
 import { epicText } from '../src/pr/render.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
+import { runExport } from '../src/pr/export.js';
+import { primeBlock } from '../src/pr/status.js';
 import { hookDecision, runGate } from '../src/pr/gate.js';
 import { gitc } from './fixtures/pr-git.js';
 import { loadSettings } from '../src/pr/settings.js';
@@ -350,12 +353,34 @@ async function partD(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: Review: agent is visible (T-5.1)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-rev-e-' });
+  try {
+    const userFile = userFileOf(g);
+    const LINE = 'Review: agent';
+    const cli = (args: string[]) => { const x = spawnSync(TSX, [CLI, ...args], { cwd: g.root, encoding: 'utf-8', env: g.env }); return { status: x.status, out: x.stdout ?? '' }; };
+    const prime = async () => (await primeBlock(g.root, { userFile, env: {} })).lines.join('\n');
+    assert(!cli(['pr', 'status']).out.includes(LINE) && !(await prime()).includes(LINE), 'a packet in the person-review mode shows no such line');
+    const q = readPacket(g.dir); q.review_mode = 'agent'; q.author_model = 'sonnet'; writePacket(g.dir, q);
+    assert(cli(['pr', 'status']).out.includes(LINE), '`kg pr status` shows Review: agent (R-9, AC-6)', cli(['pr', 'status']).out);
+    assert((await prime()).includes(LINE), '`kg prime` shows Review: agent (R-9, AC-6)', await prime());
+    await writeCurrentVerdict(g, { model: 'opus' });
+    const ex = await runExport({ root: g.root, draft: true, sessionId: '', userFile, env: g.env });
+    assert(ex.lines.some(l => l.includes(LINE)), '`kg pr export` prints Review: agent (R-9, AC-6)', ex.lines.join('\n'));
+    const p = readPacket(g.dir); delete p.review_mode; delete p.author_model; writePacket(g.dir, p);
+    const ex2 = await runExport({ root: g.root, draft: true, sessionId: '', userFile, env: g.env });
+    assert(!ex2.lines.some(l => l.includes(LINE)), 'an export of a person-review packet has no such line');
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') await partC();
   if (!only || only === 'D') await partD();
+  if (!only || only === 'E') await partE();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   rmSync(NODE_BIN, { recursive: true, force: true });
