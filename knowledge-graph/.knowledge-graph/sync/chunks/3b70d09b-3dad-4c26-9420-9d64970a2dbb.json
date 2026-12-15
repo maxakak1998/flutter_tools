@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Owner 2026-12-11: an independent opus review of every Epic and output contract becomes mandatory, enforced by review records hashed to the reviewed text (gate packet 3).",
   "sync_id": "3b70d09b-3dad-4c26-9420-9d64970a2dbb",
-  "tags": [],
-  "updated_at": "2026-12-11T11:19:54.670Z",
-  "version": 1
+  "tags": [
+    "work:knowle-mpwa6d9"
+  ],
+  "updated_at": "2026-12-15T07:13:13.778Z",
+  "version": 2
 }

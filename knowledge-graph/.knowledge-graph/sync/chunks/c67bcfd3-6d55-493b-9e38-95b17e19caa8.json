@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "On 2026-12-15 the owner accepted, unchanged, the agent's proposal for the work field of the 86 existing decisions of this repository: 55 get none (rulings, or work already delivered before the packet flow, because an old bead closed without step beads never counts as done), 31 name the open bead that does their work and stay listed by kg promises on purpose until those beads are done, and none were left without an owner. Applying it exposed that kg promises printed sync ids while kg promises set looked up chunk ids; fixed in PR 19 before the backfill.",
+  "content_hash": "sha256:62be09352acd4cd120c9a11e4ee9fecae01cdeaef8735eab48befbf1aed90881",
+  "created_at": "2026-12-15T07:23:15.675Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "decision backfill",
+    "work field",
+    "kg promises",
+    "open promises",
+    "epic d"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 accepted the decision backfill as proposed: 55 none, 31 tied to open beads (kept open on purpose), 0 unowned; sync-id bug fixed first.",
+  "sync_id": "c67bcfd3-6d55-493b-9e38-95b17e19caa8",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:23:15.675Z",
+  "version": 1
+}

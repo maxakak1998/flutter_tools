@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 approved the output contract of Epic D (packet decision-tracking, knowle-n53hs7h v2) with two rulings made in review. First: a bead cannot be closed on a machine that does not hold its packet, even when every step bead is closed (\"sao ko đủ packet mà cho đóng đc?\"); the only escape is no_packet_reason, which leaves the bead not done and its promises open. Second: every close appends a synced line to the bead text, \"Closed by <git user.name> on <date>: packet <id> passed the complete lint\" or \"Closed by <name> on <date> without a packet: <reason>\", so every machine sees who closed it and how; a machine that sees a closed bead needs no packet because everything it reads is synced.",
+  "content_hash": "sha256:36bc3108d2de2d0d386460f1ed1e1468d861e059c377d4e19163209b1029e11f",
+  "created_at": "2026-12-15T04:08:02.612Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "epic d",
+    "close rules",
+    "closed by",
+    "no packet reason",
+    "output contract"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 approved Epic D output: no close without the packet on this machine (escape: no_packet_reason, bead not done); every close appends a synced 'Closed by <name> on <date>' line.",
+  "sync_id": "ff9351c2-8018-4c07-a7fb-0020424be8bf",
+  "tags": [
+    "work:knowle-n53hs7h"
+  ],
+  "updated_at": "2026-12-15T07:13:21.032Z",
+  "version": 2
+}

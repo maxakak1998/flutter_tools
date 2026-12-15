@@ -12,7 +12,7 @@
   "issue_approval": "",
   "issue_priority": "p1",
   "issue_ref": "knowle-jt539zw",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "the",
     "stops",
@@ -27,6 +27,6 @@
   "summary": "The KG stops tripping its users on eight known faults found while building with it",
   "sync_id": "679522c0-0465-49d1-afed-7a37336372ca",
   "tags": [],
-  "updated_at": "2026-12-15T03:21:47.632Z",
-  "version": 1
+  "updated_at": "2026-12-15T06:38:45.358Z",
+  "version": 2
 }

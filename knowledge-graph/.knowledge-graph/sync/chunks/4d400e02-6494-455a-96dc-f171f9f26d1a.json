@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Sub5 review rulings: feedback keys include evidence, control chars stripped, path quoted, none-text tolerant, source = code-review:<address>, setup keeps a .bak of an edited skill.",
   "sync_id": "4d400e02-6494-455a-96dc-f171f9f26d1a",
-  "tags": [],
-  "updated_at": "2026-12-09T20:42:17.115Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:04.761Z",
+  "version": 2
 }

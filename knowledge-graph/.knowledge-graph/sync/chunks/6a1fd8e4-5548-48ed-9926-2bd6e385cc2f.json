@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-n53hs7h/decision-tracking/T-2.1",
+    "knowle-n53hs7h/decision-tracking/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-3.2 Daemon: refuse closing a non-step bead that carries neither `packet_lint_passed` nor `no_packet_reason`, append the `Closed by <name> on <date>` line (packet id, or `without a packet: <reason>` plus the `closed-no-packet` tag) (file:src/tools/issue.ts:372, file:src/tools/issue.ts:423); add the parameter to `issue_close` and `issue_update`; add the reason to the test call sites that close plain beads; extend step-beads-test.",
+  "content_hash": "sha256:cdd77fcd667ac0c830199d2aa4dadc349f9d4f6d691762b6cc386992390a22e0",
+  "created_at": "2026-12-15T03:50:26.225Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h/decision-tracking/T-3.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:decision-tracking",
+  "summary": "T-3.2 Daemon: refuse closing a non-step bead that carries neither `packet_lint_passed` nor `no_packet_reason`, append the `Closed by <name> on <date>` line (packet id, or `without a packet: <reason>` ",
+  "sync_id": "6a1fd8e4-5548-48ed-9926-2bd6e385cc2f",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T07:21:31.520Z",
+  "version": 4
+}

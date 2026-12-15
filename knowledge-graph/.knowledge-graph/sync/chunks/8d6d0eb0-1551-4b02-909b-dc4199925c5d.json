@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-5odbtfj",
+    "knowle-0xlvmyk",
+    "knowle-8qa14at"
+  ],
+  "category": "issue",
+  "content": "kg board: one local web page shows every bead of every KG project on this machine and what waits for the owner\n\nOwner brainstorm 2026-12-15 (design approved; build only after the current roadmap closes):\n- `kg board`: a read-only local web page (127.0.0.1, same origin checks as the dashboard) over every KG project in the machine registry; needs no daemon; the page polls /api/board every 5 s.\n- Reader per project: sync folder (beads, step beads, Closed-by lines), state/pr packets (bead, branch, ticks, change url), approval records, git merge state (2 s budget per project).\n- Stages: Open -> waiting Epic review -> has packet -> waiting output review -> in progress k/n -> PR open -> waiting hand-over review -> merged -> closed; blocked overlay.\n- New `kg pr approved epic|output|handover --bead <ref>`: a display-only local record (who, when, content hash) the agent writes when the person says ok; never a gate; a later edit shows \"changed after review\".\n- UI: \"waiting for you\" list on top (oldest first), board by stage below, a color per project, closed collapsed, detail panel on click; minimal, little text, inspiration researched on the web (/tmp/kg-board-ui-research.md).\n- Errors: an unreadable project is one line, the rest still shows; a git timeout drops only the merge info.\n- Tests: reader on fixture projects, server API, the approved command.",
+  "content_hash": "sha256:e4ba74dbe94316c48d2c5a0496d8d4bcc1c44be5f84ca2ca2eaf49c4b6a1ede9",
+  "created_at": "2026-12-15T05:43:45.821Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-79m9b55",
+  "issue_status": "open",
+  "keywords": [
+    "dashboard",
+    "kg board",
+    "bead stages",
+    "approval record",
+    "visualize"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "kg board: one local web page shows every bead of every KG project on this machine and what waits for the owner",
+  "sync_id": "8d6d0eb0-1551-4b02-909b-dc4199925c5d",
+  "tags": [],
+  "updated_at": "2026-12-15T05:43:45.821Z",
+  "version": 1
+}

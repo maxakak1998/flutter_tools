@@ -1,5 +1,6 @@
 {
   "attachment_refs": [],
+  "bead_links": [],
   "blocked_by": [],
   "category": "decision",
   "content": "On 2026-12-09, right after approving the PR-flow and links designs, the owner gave two more instructions. First, automated mode: no further approvals are needed; plan and build the whole roadmap to the end, team readiness included, which overrides the earlier advice to write the team-readiness spec only after one real feature went through the PR flow. Second, decision D21: he observed that agents do not set the session goal on their own and do not clear it when the work is done, and he wants every tool the KG supports to have a stated place in the workflow, used proactively. His examples were the session goal and files linked to a bead: evidence, spec and plan files. The reading taken: proactive must not depend on an agent remembering, so for each capability the strongest fitting mechanism is chosen in this order: the harness does it itself, the harness puts the exact next call in front of the agent at the right moment, or a gate rule fails when it was not done; a skill text alone is not enough. A goal set without asking may be built only from content a person already approved, such as an approved Epic bead, because an agent must never produce something that reads as confirmed by a person. Limits kept in automated mode, by the agent's own reading and not spelled out by the owner: no git push, no write to the upcoz-mobile project's live graph, the edge backfill stays a dry-run list he reviews, and session repair is not on the roadmap. Local commits were made as rollback points for builders.",
@@ -8,6 +9,7 @@
   "domain": "kg-roadmap",
   "entities": [],
   "importance": "critical",
+  "issue_approval": "",
   "issue_priority": "",
   "issue_ref": "",
   "issue_status": "",
@@ -26,7 +28,9 @@
   "source": "",
   "summary": "Owner decision D21 (2026-12-09): the workflow must use the whole KG ecosystem proactively; the roadmap runs in automated mode without further approvals.",
   "sync_id": "e1901c9c-4ff9-4395-bfb0-11cf1d66095f",
-  "tags": [],
-  "updated_at": "2026-12-09T08:11:22.017Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:07.677Z",
+  "version": 2
 }

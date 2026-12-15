@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Owner 2026-12-11: KG is an independent harness around Claude, not tied to any project's CI; Gate D ok if a new kg init provably leaves an existing project's hooks and KG files working.",
   "sync_id": "4fb5483f-a147-4bf3-bfc3-21f98dc64686",
-  "tags": [],
-  "updated_at": "2026-12-11T01:47:16.741Z",
-  "version": 1
+  "tags": [
+    "work:knowle-8qa14at"
+  ],
+  "updated_at": "2026-12-15T07:13:13.990Z",
+  "version": 2
 }

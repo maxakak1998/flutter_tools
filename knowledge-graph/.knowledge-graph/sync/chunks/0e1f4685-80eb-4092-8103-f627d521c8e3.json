@@ -25,7 +25,9 @@
   "source": "",
   "summary": "TR6 split (agent): scripted two-clone acceptance on /tmp by an agent; live claude steps and the person-resolved conflict go on the owner checklist.",
   "sync_id": "0e1f4685-80eb-4092-8103-f627d521c8e3",
-  "tags": [],
-  "updated_at": "2026-12-10T03:31:47.293Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:08.371Z",
+  "version": 2
 }

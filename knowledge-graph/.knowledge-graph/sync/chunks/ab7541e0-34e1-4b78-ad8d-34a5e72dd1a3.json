@@ -26,7 +26,9 @@
   "source": "",
   "summary": "TR6 rulings (agent): fix P1 idle shutdown during startup import, P5 stale git_conflict after markers are resolved, P4 kg list total; P6 test-only, P3 and the 2040 untracked chunks go to the owner.",
   "sync_id": "ab7541e0-34e1-4b78-ad8d-34a5e72dd1a3",
-  "tags": [],
-  "updated_at": "2026-12-10T04:18:18.214Z",
-  "version": 1
+  "tags": [
+    "work:knowle-8qa14at"
+  ],
+  "updated_at": "2026-12-15T07:13:12.222Z",
+  "version": 2
 }

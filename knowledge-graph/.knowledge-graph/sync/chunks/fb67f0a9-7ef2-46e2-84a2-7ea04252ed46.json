@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Owner 2026-12-14: packet files stay on the developer's machine only, never committed or pushed; replaces the tracked hand-over folder and mirror (16.1, U5b).",
   "sync_id": "fb67f0a9-7ef2-46e2-84a2-7ea04252ed46",
-  "tags": [],
-  "updated_at": "2026-12-14T03:50:21.430Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:18.048Z",
+  "version": 2
 }

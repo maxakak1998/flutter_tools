@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Sub-project 4 acceptance never calls the real claude/ccs automatically: the paid real-runner check (C6 step 4) goes to the owner checklist; builders use the fake runner.",
   "sync_id": "66ffe421-ce8d-46e9-a392-fc7ea6d433e5",
-  "tags": [],
-  "updated_at": "2026-12-09T19:08:28.295Z",
-  "version": 1
+  "tags": [
+    "work:knowle-8qa14at"
+  ],
+  "updated_at": "2026-12-15T07:13:05.067Z",
+  "version": 2
 }

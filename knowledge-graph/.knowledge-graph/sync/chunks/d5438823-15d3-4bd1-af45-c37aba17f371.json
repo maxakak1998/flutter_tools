@@ -28,7 +28,9 @@
   "source": "",
   "summary": "PR-flow sub6 plan (agent): pr.handover.dir locked key under .knowledge-graph/reports; handover.ts builds an Opened from the folder; B5 skips KG-data-only commits; CI job script is docs only.",
   "sync_id": "d5438823-15d3-4bd1-af45-c37aba17f371",
-  "tags": [],
-  "updated_at": "2026-12-09T20:23:58.587Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:06.588Z",
+  "version": 2
 }

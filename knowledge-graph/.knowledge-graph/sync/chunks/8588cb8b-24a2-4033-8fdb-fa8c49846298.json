@@ -25,7 +25,9 @@
   "source": "",
   "summary": "Owner 2026-12-11: no multi-worktree coordinator for now; work stays one session, one Epic at a time, sequential, until that flow is clean.",
   "sync_id": "8588cb8b-24a2-4033-8fdb-fa8c49846298",
-  "tags": [],
-  "updated_at": "2026-12-11T15:16:28.857Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:15.292Z",
+  "version": 2
 }

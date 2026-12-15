@@ -26,7 +26,9 @@
   "source": "",
   "summary": "TR5 review rulings (agent): fix all 7; claude mcp calls run from a neutral folder, the no-project MCP line never tells an agent to kg init, KG_HOME normalised, upgrade builds before swapping.",
   "sync_id": "64fef3fa-f3dc-4a37-b718-eaed6da8af93",
-  "tags": [],
-  "updated_at": "2026-12-10T03:07:26.845Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:11.021Z",
+  "version": 2
 }

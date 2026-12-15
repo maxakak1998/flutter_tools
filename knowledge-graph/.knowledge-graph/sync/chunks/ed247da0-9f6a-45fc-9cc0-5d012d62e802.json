@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Mandatory PR flow applies only after the new kg init (kg-work recorded); S6 ignores KG-data commits; mirror excludes ci/",
   "sync_id": "ed247da0-9f6a-45fc-9cc0-5d012d62e802",
-  "tags": [],
-  "updated_at": "2026-12-10T18:26:04.122Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:12.993Z",
+  "version": 2
 }

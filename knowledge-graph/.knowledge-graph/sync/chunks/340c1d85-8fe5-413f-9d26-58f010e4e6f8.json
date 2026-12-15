@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "The second dogfood list is resolved: quieter outputs, honest status lines, stable tests\n\n# Problem\nEleven items of the dogfood list are in no Epic; each makes the KG mislead, waste context or fail a test by chance (source: bead:knowle-zi4muuv items 4, 5, 6, 7, 8, 16, 20, 24, 25, 26, 27).\n- Outputs: `issue_create` returns up to 20 orphan candidates and 5 related beads with full summaries, about 5k tokens a call; 8 beads cost about 40k (source: file:src/tools/issue.ts:135, bead:knowle-zi4muuv item 20).\n- Wrong or silent state: a capture made while anchored on bead A links to A even when it is about another open bead (item 4); `kg doctor` and `kg prime` say nothing when the PR flow is off (source: file:src/cli.ts:638); the goal written by `kg pr new` keeps the Epic text of its first version after the Epic is updated (source: file:src/pr/epic-goal.ts:61, item 25).\n- Gaps in checks: an edit made through a shell command gets no pre-edit KG block, the hook watches only Edit and Write (source: file:scripts/setup-hooks.sh:1210); a file outside the KG project folder cannot be cited with `file:` (source: file:src/pr/lint.ts:334, item 26).\n- Config: `OLLAMA_URL` is read by the CLI only; the daemon's config loader ignores it, so a test cannot point a daemon at a missing Ollama (source: file:src/cli.ts:342, file:src/config.ts:227).\n- Tests and search: links-cli-test fails under load (item 8); a freshly written executable can wait ~3.3 s on first run and time-sensitive tests fail (item 16); on the CI runner a vector search among many identical vectors left out the exact match (source: file:src/storage/kuzu.ts:811, item 27).\n- Process: agents that cannot write files return reports that are lost unless the brief names the file the lead saves it to (item 5).\n# Goal\nEach of the eleven items is fixed, or checked and closed with a recorded reason, so the dogfood list can close.\n# Terms\n- Bead: a tracked work item in the KG. Anchor: the bead the session is working on; captures link to it.\n- Capture: a `knowledge_store`, `life_store` or `decision_record` call.\n- Pre-edit KG block: the goal, beads, decisions and hits the hook shows before a file is edited.\n- Epic-origin goal: a session goal written by `kg pr new` from the Epic, not by the agent.\n- Flaky: a test that fails in the 4-wide parallel suite but passes alone (source: file:scripts/run-suite-parallel.sh:2).\n# Users\n- Agents working in a KG project (context size, captures, edits through shell commands).\n- The owner and teammates reading `kg doctor`, `kg prime` and the suite results.\n# User journey\n1. An agent creates beads and reads a short answer; details come from `issue_show` when wanted.\n2. An agent stores a capture that fits another open bead better and sees a warning naming that bead.\n3. A developer runs `kg doctor` in a project with the PR flow off and reads one line saying so.\n4. The full suite runs four wide with no flaky line.\n# Business rules\n- [BR-1] `issue_create` still finds the same candidates; only what it returns shrinks; `issue_show` and `issue_orphans` still give the full text.\n- [BR-2] The capture warning never blocks or relinks; the agent decides (source: bead:knowle-zi4muuv item 4).\n- [BR-3] An epic-origin goal follows the Epic's current text; agent and manual goals are never rewritten (source: file:src/pr/epic-goal.ts:61).\n- [BR-4] Every new hook check stays non-blocking and silent on its own errors, like the pre-edit hook (source: file:scripts/setup-hooks.sh:1210).\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- Item 27 may be a KuzuDB index limit; if so the fix lives in how the KG asks, not in KuzuDB.\nConstraints:\n- Hook or skill changes raise KG_FORMAT and ARTIFACTS_HASH and merge one at a time (source: human:team-lead brief 2026-12-15).\n# Out of scope\n- Items already fixed by Epic A (1, 2, 9, 10, 11, 12, 14, 17), item 23 (worktree Epic knowle-ftsge71), items 13, 18, 19, 21, 22 (PR-flow loose ends knowle-zs1ifqo), and blocking shell edits.\n# Acceptance criteria\n- [AC-1] `issue_create` returns at most 3 candidates and 3 related beads as ids, similarity and a short title, plus the total counts; one call answers in under 1,500 characters for a bead with 20 candidates.\n- [AC-2] A capture whose text matches another open bead clearly better than the anchored one returns a warning naming both beads and the call to relink it.\n- [AC-3] `kg doctor` and `kg prime` print one line when the PR flow is off, naming the command that turns it on.\n- [AC-4] After `issue_update` raises an Epic's version, the next prime and pre-edit show the goal from the new text.\n- [AC-5] A shell command that changes a tracked file is followed by the KG block for each changed file not already shown to that agent.\n- [AC-6] A citation to a file in the repository but outside the KG project folder passes X1 when the file and line exist.\n- [AC-7] A daemon started with `OLLAMA_URL` pointing at a closed port answers a store with `ollama_failed`.\n- [AC-8] Five 4-wide parallel suite runs print no FLAKY line for links-cli-test, and every test that writes an executable uses one shared helper that runs it once first.\n- [AC-9] A test stores many chunks with one identical vector beside one exact match and checks the exact match is returned on macOS and on the CI runner; the outcome is recorded as a decision.\n- [AC-10] kg-work says a brief to an agent that cannot write files names the file the lead saves its report to.",
+  "content_hash": "sha256:e41e9305d8fbf693c277496e4380b529d67958f85ecfeb3a0049b832247c9626",
+  "created_at": "2026-12-15T06:19:03.198Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w",
+  "issue_status": "open",
+  "keywords": [
+    "dogfood",
+    "fixes",
+    "issue_create output",
+    "goal refresh",
+    "ollama url"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "The second dogfood list is resolved: quieter outputs, honest status lines, stable tests",
+  "sync_id": "340c1d85-8fe5-413f-9d26-58f010e4e6f8",
+  "tags": [],
+  "updated_at": "2026-12-15T06:19:03.198Z",
+  "version": 1
+}

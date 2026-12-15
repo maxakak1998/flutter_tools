@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-n53hs7h/decision-tracking/T-3.1",
+    "knowle-n53hs7h/decision-tracking/T-3.2",
+    "knowle-n53hs7h/decision-tracking/T-3.3",
+    "knowle-n53hs7h/decision-tracking/T-1.3",
+    "knowle-n53hs7h/decision-tracking/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-4.2 Run the `sync-docs` skill (CLAUDE.md: tool count 48, the new command, the close rules; docs/tools.md), then the whole suite.",
+  "content_hash": "sha256:f13f2342305d7229ab03fbc5a00f048390c7921ec3a8ce422c6b4550eef8a210",
+  "created_at": "2026-12-15T03:50:26.251Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h/decision-tracking/T-4.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:decision-tracking",
+  "summary": "T-4.2 Run the `sync-docs` skill (CLAUDE.md: tool count 48, the new command, the close rules; docs/tools.md), then the whole suite.",
+  "sync_id": "a82f450f-fe27-45c1-aaa0-1f58a21c5b1b",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T07:21:32.953Z",
+  "version": 2
+}

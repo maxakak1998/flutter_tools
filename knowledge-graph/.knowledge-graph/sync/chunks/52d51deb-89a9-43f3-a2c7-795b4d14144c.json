@@ -26,7 +26,10 @@
   "source": "",
   "summary": "Owner 2026-12-14: finish the KG for team use first; order: merge consult-push, release channel (env/live + KG_REF), user-facing dogfood fixes, teammate quick start, CI, owner live checks.",
   "sync_id": "52d51deb-89a9-43f3-a2c7-795b4d14144c",
-  "tags": [],
-  "updated_at": "2026-12-14T13:09:00.712Z",
-  "version": 1
+  "tags": [
+    "work:knowle-0xlvmyk",
+    "work:knowle-p4knd8w"
+  ],
+  "updated_at": "2026-12-15T07:13:16.981Z",
+  "version": 2
 }

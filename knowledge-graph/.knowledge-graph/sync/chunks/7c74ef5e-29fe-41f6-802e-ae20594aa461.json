@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Owner 2026-12-11: the hook blocks a code commit on a branch with no packet (not pushes); work runs as one commit per finished TODO task, merged when all tasks are ticked and proven.",
   "sync_id": "7c74ef5e-29fe-41f6-802e-ae20594aa461",
-  "tags": [],
-  "updated_at": "2026-12-11T02:29:26.900Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:14.873Z",
+  "version": 2
 }

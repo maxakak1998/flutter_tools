@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 (\"giữ bead 2 cấp\"): beads keep two levels only, the Epic bead and its step beads projected from the packet's task file. No unbounded nesting. Work bigger than one Epic is split into several Epics joined by blocked_by or bead links. If a grouping level above Epics is ever needed, it is one extra parent level built as its own Epic, never recursive. Reason: the unit of work is one Epic = one packet = one PR; a level below a step would have no file, no proof and no PR, and recursive close and promise rules would add complexity with no current need.",
+  "content_hash": "sha256:472655328c1957768a01d7fb7abea194d3b001d2265d0123df9f1ca3c42e2d82",
+  "created_at": "2026-12-15T03:47:05.218Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "bead levels",
+    "hierarchy",
+    "step beads",
+    "epic",
+    "nesting"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: beads stay two levels (Epic + steps); larger work = several Epics linked by blocked_by; no unbounded nesting.",
+  "sync_id": "8aa0d0ec-f11d-4da1-8d77-56bd539ab8f0",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:19.485Z",
+  "version": 2
+}

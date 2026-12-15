@@ -26,7 +26,9 @@
   "source": "",
   "summary": "U5a rulings (agent): kg init adopts only when flowRequired; no KG_PR_GATE_SKIP when not adopted (repair via kg init); draft pushes and --all/--mirror never skip S6.",
   "sync_id": "2a87c44f-464d-4661-bb6b-84d7d64c82b7",
-  "tags": [],
-  "updated_at": "2026-12-11T00:51:23.062Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:13.354Z",
+  "version": 2
 }

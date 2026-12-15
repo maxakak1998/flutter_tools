@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 brainstorm on an urgent workflow: urgent keeps all four packet files (short texts) but drops the review before code; only the person declares urgent; the person reviews once, before merge, in one message with the four files, the evidence and the change; the lead hands the urgent task to a teammate in its own worktree and keeps its own work. This narrows the 2026-12-11 rule \"no code before the person reviewed the Epic and the output contract\" for person-declared urgent tasks only. The owner chose to fix the root cause first: worktrees today have their own KG database and sync folder, so the worktree coordinator (knowle-ftsge71, after concurrency knowle-d90xs2t) comes before the urgent workflow (bead knowle-0579qjm). The owner then wants every open bead resolved before distributing work to the team.",
+  "content_hash": "sha256:1883b9e6babf7d94a2053de5d054594900fa1f211cd7eb4871d546f1b18befa5",
+  "created_at": "2026-12-15T04:36:50.782Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "urgent",
+    "hotfix",
+    "worktree coordinator",
+    "teammate",
+    "open beads",
+    "roadmap"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: urgent = person-declared, short packet, one review before merge, teammate in a worktree; build after the worktree coordinator; resolve every open bead before team distribution.",
+  "sync_id": "ce2d9e45-c5de-4dac-974d-d0d5f55d8797",
+  "tags": [
+    "work:knowle-ftsge71",
+    "work:knowle-0579qjm"
+  ],
+  "updated_at": "2026-12-15T07:13:20.101Z",
+  "version": 2
+}

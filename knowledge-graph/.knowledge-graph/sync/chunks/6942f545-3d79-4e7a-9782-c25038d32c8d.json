@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Sub4 review rulings: runner kills the launcher process group; step beads write-protected and hidden from briefing/list/query; validator tools narrowed, child env stripped.",
   "sync_id": "6942f545-3d79-4e7a-9782-c25038d32c8d",
-  "tags": [],
-  "updated_at": "2026-12-09T19:44:21.119Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:05.251Z",
+  "version": 2
 }

@@ -25,7 +25,9 @@
   "source": "",
   "summary": "U1 review rulings (agent): an Epic cannot close with open steps by any path (issue_close or issue_update); the no-packet-folder escape (M1) waits for U5b's tracked packet mirror.",
   "sync_id": "61dbf9a6-896d-48fd-917f-c42ace7570f8",
-  "tags": [],
-  "updated_at": "2026-12-10T19:09:42.662Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:10.645Z",
+  "version": 2
 }

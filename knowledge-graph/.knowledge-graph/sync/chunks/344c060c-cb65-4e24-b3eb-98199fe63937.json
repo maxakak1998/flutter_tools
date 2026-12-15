@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Owner correction 2026-12-11: the person reviews media evidence on their own machine (can replay the steps) before the PR/MR; attaching to the PR/MR records an approval already given.",
   "sync_id": "344c060c-cb65-4e24-b3eb-98199fe63937",
-  "tags": [],
-  "updated_at": "2026-12-11T04:23:42.102Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:13.559Z",
+  "version": 2
 }

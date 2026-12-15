@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 approved the worktree Epic (knowle-ftsge71 v3, packet worktree-shared-kg on feat/worktree-shared-kg) with the lead's five recommendations: a worktree never writes its own copy of the KG folder and KG data is committed only from the main checkout; KG data old worktrees wrote is copied back by hand, outside the code; a teammate's goal is keyed by its own session and ends when its bead closes or its packet is abandoned; the lead's worktree and teammate procedure belongs to the urgent workflow (knowle-0579qjm); a kg_format mismatch with the main checkout is refused with a fix line, and a main checkout without a KG project keeps today's behaviour. The owner also said \"chốt epic và output\": the output contract is pre-approved, to be shown to him before code; code starts after the W0 branches (B, A, D) merge. Beads d90xs2t (F6, F7) and x7c6f15 fold into this Epic.",
+  "content_hash": "sha256:e0a35e181e5149a6e03e3e8fbd78614aae6598d9a1b4c9dd0c42a8e565b94014",
+  "created_at": "2026-12-15T05:28:20.655Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "worktree",
+    "shared kg",
+    "ftsge71",
+    "teammate goal",
+    "kg_format",
+    "epic approval"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 approved worktree Epic ftsge71 v3 with 5 rulings (no worktree KG writes, teammate goal per session, format mismatch refused); output pre-approved; code after W0",
+  "sync_id": "eaa076f6-bee8-443e-bb8b-fe67d3382c24",
+  "tags": [
+    "work:knowle-ftsge71",
+    "work:knowle-0579qjm"
+  ],
+  "updated_at": "2026-12-15T07:13:20.507Z",
+  "version": 2
+}

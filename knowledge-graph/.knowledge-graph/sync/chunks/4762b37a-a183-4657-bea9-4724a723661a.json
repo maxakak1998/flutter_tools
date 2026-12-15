@@ -28,7 +28,9 @@
   "source": "",
   "summary": "PR-flow sub5 plan (agent): kg pr feedback in new src/pr/feedback.ts prints ready life_store calls; --grounding flag on kg pr new; setup --check fails without the shipped skill.",
   "sync_id": "4762b37a-a183-4657-bea9-4724a723661a",
-  "tags": [],
-  "updated_at": "2026-12-09T20:18:47.931Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:04.619Z",
+  "version": 2
 }

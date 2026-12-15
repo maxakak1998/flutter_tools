@@ -1,0 +1,36 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15: approved Epic B's output contract with AC-1 widened (a pull request that changes only the workflow file also runs the job; bead knowle-uykhm7y v3). Beads uwl16pz (PR-flow deferred set: kg settings set/unset, kg pr list, templates init --force, more runners, AGENTS.md/GEMINI.md) and 614t9xv (links L3: knowledge kind, kg links --text, related block in prime and issue_show) are to be BUILT, not closed. Workflow-skills bead 2zko3cv closed; its two early upcoz drafts deleted with their worktree. Instead, the owner requires that an agent understands how the KG works and how to use it; this is checked in the team-docs Epic (knowle-0xlvmyk).",
+  "content_hash": "sha256:70a7b27b91dadf03d0009b312b96336d3cf47b512faac70864b7343450fd15e0",
+  "created_at": "2026-12-15T04:51:58.525Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "epic b",
+    "ci",
+    "uwl16pz",
+    "614t9xv",
+    "workflow skills",
+    "agent onboarding"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: Epic B output ok (AC-1 incl. workflow file); build uwl16pz and 614t9xv; 2zko3cv closed, drafts deleted; agent must understand KG usage (checked in Epic C)",
+  "sync_id": "f906492c-2ec0-48a0-936f-1515917cfcf4",
+  "tags": [
+    "work:knowle-uwl16pz",
+    "work:knowle-614t9xv",
+    "work:knowle-0xlvmyk"
+  ],
+  "updated_at": "2026-12-15T07:13:20.852Z",
+  "version": 2
+}

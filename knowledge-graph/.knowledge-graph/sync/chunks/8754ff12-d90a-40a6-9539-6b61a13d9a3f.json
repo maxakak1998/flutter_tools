@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-n53hs7h/decision-tracking/T-3.1",
+    "knowle-n53hs7h/decision-tracking/T-3.2",
+    "knowle-n53hs7h/decision-tracking/T-3.3"
+  ],
+  "category": "issue",
+  "content": "T-4.1 Give every existing decision of this repository its work field with `kg promises set` (agent proposes refs or none from each decision's text and the gap audit; the person chooses which stay open); capture `kg promises`.",
+  "content_hash": "sha256:fd7bb3bf7ffaacc0bcc75620059286481894a4e8f9057efaa38f4f1cbb49c1f4",
+  "created_at": "2026-12-15T03:50:26.243Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h/decision-tracking/T-4.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:decision-tracking",
+  "summary": "T-4.1 Give every existing decision of this repository its work field with `kg promises set` (agent proposes refs or none from each decision's text and the gap audit; the person chooses which stay open",
+  "sync_id": "8754ff12-d90a-40a6-9539-6b61a13d9a3f",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T07:21:32.479Z",
+  "version": 2
+}

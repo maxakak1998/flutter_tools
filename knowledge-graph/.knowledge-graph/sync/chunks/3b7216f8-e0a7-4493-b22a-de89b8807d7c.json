@@ -25,7 +25,9 @@
   "source": "",
   "summary": "TR4 ruling (agent): upcoz's hand-edited nested knowledge-graph-guide copy is kept as a person's edit (not added to previous); the owner deletes it by hand (checklist item 3).",
   "sync_id": "3b7216f8-e0a7-4493-b22a-de89b8807d7c",
-  "tags": [],
-  "updated_at": "2026-12-10T01:50:43.973Z",
-  "version": 1
+  "tags": [
+    "work:knowle-8qa14at"
+  ],
+  "updated_at": "2026-12-15T07:13:09.675Z",
+  "version": 2
 }

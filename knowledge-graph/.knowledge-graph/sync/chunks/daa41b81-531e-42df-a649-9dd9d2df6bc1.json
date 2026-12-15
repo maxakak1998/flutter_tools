@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Owner 2026-12-15 approved the release-channel Epic (knowle-pvtkqfq, with the doctor update check) and its output contract: KG_REF install, .install-source.json, release.sh, live on owner's word.",
   "sync_id": "daa41b81-531e-42df-a649-9dd9d2df6bc1",
-  "tags": [],
-  "updated_at": "2026-12-14T17:12:06.926Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:17.537Z",
+  "version": 2
 }

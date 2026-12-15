@@ -26,7 +26,9 @@
   "source": "",
   "summary": "TR5 plan (agent): install.sh builds in $KG_HOME/src, registers via claude mcp add --scope user, kills only its own daemons; kg serve without a project answers with zero tools.",
   "sync_id": "aec832fa-799c-4e7f-80a7-9175cc467d96",
-  "tags": [],
-  "updated_at": "2026-12-10T02:57:08.401Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:12.413Z",
+  "version": 2
 }

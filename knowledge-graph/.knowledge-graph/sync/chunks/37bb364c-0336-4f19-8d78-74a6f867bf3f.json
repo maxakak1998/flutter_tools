@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Owner 2026-12-14: KG repo goes trunk-based on main; environments are moving branch pointers env/dev (owner's installed kg) and env/live (team install), with immutable release tags.",
   "sync_id": "37bb364c-0336-4f19-8d78-74a6f867bf3f",
-  "tags": [],
-  "updated_at": "2026-12-14T03:15:22.467Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:16.764Z",
+  "version": 2
 }

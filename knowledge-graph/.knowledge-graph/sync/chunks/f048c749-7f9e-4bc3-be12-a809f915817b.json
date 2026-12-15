@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-n53hs7h/decision-tracking/T-2.1",
+    "knowle-n53hs7h/decision-tracking/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-3.1 In `checkTasks` refuse a tick for a task that serves no evidence item, and add lint rule C7 for such a task (file:src/pr/lint.ts:581, file:src/pr/lint.ts:613); fix the packet fixtures that tick such tasks; extend pr-steps-test and pr-lint-test.",
+  "content_hash": "sha256:79962d21d4098089e6e179c03f43db54d80aaf098a4633d61fd75139e40b5d16",
+  "created_at": "2026-12-15T03:50:26.216Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h/decision-tracking/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:decision-tracking",
+  "summary": "T-3.1 In `checkTasks` refuse a tick for a task that serves no evidence item, and add lint rule C7 for such a task (file:src/pr/lint.ts:581, file:src/pr/lint.ts:613); fix the packet fixtures that tick ",
+  "sync_id": "f048c749-7f9e-4bc3-be12-a809f915817b",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T07:21:31.030Z",
+  "version": 2
+}

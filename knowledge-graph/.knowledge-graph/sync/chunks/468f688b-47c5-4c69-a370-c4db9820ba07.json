@@ -25,7 +25,9 @@
   "source": "",
   "summary": "Work loop plan rulings (agent, full autonomy): KG_FORMAT 5 once in U6; agent records the person's check via: agent; approval column kept; S6 also blocks pushes to main.",
   "sync_id": "468f688b-47c5-4c69-a370-c4db9820ba07",
-  "tags": [],
-  "updated_at": "2026-12-10T18:18:13.424Z",
-  "version": 1
+  "tags": [
+    "work:knowle-8qa14at"
+  ],
+  "updated_at": "2026-12-15T07:13:10.031Z",
+  "version": 2
 }

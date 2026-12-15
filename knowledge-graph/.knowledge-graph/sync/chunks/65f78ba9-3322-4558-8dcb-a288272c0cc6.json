@@ -26,7 +26,9 @@
   "source": "",
   "summary": "TR3 plan (agent): sync problems persisted in sync/.status.json and shown by hook + kg sync status; failed exports re-queued; R8 deferred embeds retried every 30 s behind a short Ollama probe.",
   "sync_id": "65f78ba9-3322-4558-8dcb-a288272c0cc6",
-  "tags": [],
-  "updated_at": "2026-12-10T00:13:27.845Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:11.197Z",
+  "version": 2
 }

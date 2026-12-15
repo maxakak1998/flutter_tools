@@ -25,7 +25,9 @@
   "source": "",
   "summary": "U4b rulings (agent): the short set's reproduce run goes to TODO's Problems section, not EVIDENCE; a broken short text drops the short set with an info line, never turns the gate off.",
   "sync_id": "39ebab3f-42bf-4eeb-b06d-c88afe0f5fef",
-  "tags": [],
-  "updated_at": "2026-12-10T23:47:54.140Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:09.466Z",
+  "version": 2
 }

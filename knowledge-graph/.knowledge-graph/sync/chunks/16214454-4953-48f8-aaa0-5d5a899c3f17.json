@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Owner chose option A for module awareness (2026-12-10): a ~18-module map of upcoz, the bead declares its modules once, edits outside warn, PR lint flags; no per-edit declaration, no blocking.",
   "sync_id": "16214454-4953-48f8-aaa0-5d5a899c3f17",
-  "tags": [],
-  "updated_at": "2026-12-10T15:57:23.771Z",
-  "version": 1
+  "tags": [
+    "work:knowle-nwzd3t9"
+  ],
+  "updated_at": "2026-12-15T07:13:08.865Z",
+  "version": 2
 }

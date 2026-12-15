@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-n53hs7h/decision-tracking/T-1.1",
+    "knowle-n53hs7h/decision-tracking/T-1.2",
+    "knowle-n53hs7h/decision-tracking/T-1.3"
+  ],
+  "category": "issue",
+  "content": "T-2.1 Write the reader `src/promises.ts` over `sync/chunks` and `sync/edges` (reuse the bead brief reader, file:src/links/bead-links.ts:102) with the done-bead rule, `kg promises [--json]` and the client-side MCP tool `decision_promises`; write scripts/promises-test.ts with fixture sync folders.",
+  "content_hash": "sha256:11459a3a602fd503be14e164a29a18b0dee676e0339de877322454a143d0c33b",
+  "created_at": "2026-12-15T03:50:25.942Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h/decision-tracking/T-2.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:decision-tracking",
+  "summary": "T-2.1 Write the reader `src/promises.ts` over `sync/chunks` and `sync/edges` (reuse the bead brief reader, file:src/links/bead-links.ts:102) with the done-bead rule, `kg promises [--json]` and the cli",
+  "sync_id": "81c42f37-6ed2-49ad-8640-282195e298d9",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T07:21:30.051Z",
+  "version": 2
+}

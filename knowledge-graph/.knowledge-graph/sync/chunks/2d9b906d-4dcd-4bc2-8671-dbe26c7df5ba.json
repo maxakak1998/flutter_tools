@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 (\"ok duyệt hết\") approved the three W1 Epics: slim the knowledge-graph CLAUDE.md (knowle-mnfpi7c), build the pr-lint sample packet once (knowle-p3gx8pn), audit learning captures after W1 (knowle-7ztnu3i). The lead filled the drafters' open questions with its recommendations, written as business rules in each bead: CLAUDE.md limit 30,000 characters with a named list of what every session needs, docs/ sections refreshed only where moved text lands, start after A, B and D merge; every pr-* test file uses the built-once packet copy and worker-seconds replace the 18-minute WALL as the measure; the capture audit covers this project only, counts closed beads as finished, and a reminder, if chosen, is its own bead. Each still gets its output contract reviewed before code.",
+  "content_hash": "sha256:357d5f5ad29199edee34d59570ae0ffaafa542c91cb27f2e9cb6533eed94ef1e",
+  "created_at": "2026-12-15T05:31:10.764Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "w1",
+    "claude.md",
+    "test fixture",
+    "capture audit",
+    "epic approval"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 approved W1 Epics mnfpi7c (CLAUDE.md 30k cap), p3gx8pn (packet built once for all pr-* tests), 7ztnu3i (capture audit, this project only)",
+  "sync_id": "2d9b906d-4dcd-4bc2-8671-dbe26c7df5ba",
+  "tags": [
+    "work:knowle-mnfpi7c",
+    "work:knowle-p3gx8pn",
+    "work:knowle-7ztnu3i"
+  ],
+  "updated_at": "2026-12-15T07:13:18.428Z",
+  "version": 2
+}

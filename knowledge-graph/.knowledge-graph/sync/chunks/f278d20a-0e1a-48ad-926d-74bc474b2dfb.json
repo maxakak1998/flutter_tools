@@ -25,7 +25,9 @@
   "source": "",
   "summary": "Owner approved the local-only-packets output contract (2026-12-14): delete the tracked mirror, restore, --packet-dir, handover.ts and the CI doc rather than disable them.",
   "sync_id": "f278d20a-0e1a-48ad-926d-74bc474b2dfb",
-  "tags": [],
-  "updated_at": "2026-12-14T03:54:27.759Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:17.869Z",
+  "version": 2
 }

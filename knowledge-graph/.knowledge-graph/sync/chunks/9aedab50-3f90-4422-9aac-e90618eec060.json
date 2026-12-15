@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Search returns current knowledge: evolve archives hidden everywhere; rules travel with what they govern via CONSTRAINS/GOVERNED_BY edges, outside the limit.",
   "sync_id": "9aedab50-3f90-4422-9aac-e90618eec060",
-  "tags": [],
-  "updated_at": "2026-12-10T13:49:30.582Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:12.017Z",
+  "version": 2
 }

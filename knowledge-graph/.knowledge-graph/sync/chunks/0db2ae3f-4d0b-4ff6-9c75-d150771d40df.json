@@ -26,7 +26,10 @@
   "source": "",
   "summary": "Owner 2026-12-11: people use only /work and plain words; in full autonomy an independent agent reviews, VALIDATION is required, irreversible actions still stop.",
   "sync_id": "0db2ae3f-4d0b-4ff6-9c75-d150771d40df",
-  "tags": [],
-  "updated_at": "2026-12-10T18:02:53.021Z",
-  "version": 1
+  "tags": [
+    "work:knowle-mpwa6d9",
+    "work:knowle-vf22pc0"
+  ],
+  "updated_at": "2026-12-15T07:13:08.106Z",
+  "version": 2
 }

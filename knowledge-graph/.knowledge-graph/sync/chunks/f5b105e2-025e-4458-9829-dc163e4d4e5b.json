@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-n53hs7h/decision-tracking/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-1.3 Name the work field in every ready `decision_record` call of the shipped skills, the protocol rule and the plan-capture nudge (scripts/setup-hooks.sh); raise `KG_FORMAT` and `ARTIFACTS_HASH`. Note: Epic A also raises both; the branch merged second rebases and recomputes them. Also update the call sites in this repo's scripts that record decisions.",
+  "content_hash": "sha256:fdd09579ff107f83d91e0c37db2a3ffbb4add051b27e4ef4524e08479c7fe8e8",
+  "created_at": "2026-12-15T03:50:25.928Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h/decision-tracking/T-1.3",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:decision-tracking",
+  "summary": "T-1.3 Name the work field in every ready `decision_record` call of the shipped skills, the protocol rule and the plan-capture nudge (scripts/setup-hooks.sh); raise `KG_FORMAT` and `ARTIFACTS_HASH`. No",
+  "sync_id": "f5b105e2-025e-4458-9829-dc163e4d4e5b",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T07:21:29.558Z",
+  "version": 2
+}

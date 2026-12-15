@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Add the required `work` list and the optional `open_bead` to `decision_record` (file:src/client.ts:689, file:src/daemon.ts:732, file:src/tools/decision.ts:23): validate before any write (bead exists via the issue lookup, no step ref, `none` alone), create the bead first when asked, store `work:` tags; write scripts/decision-work-test.ts.",
+  "content_hash": "sha256:745b0e29887fa4c9b161a058486eb67e4cfb41037801e3d7939c6f980083ea6d",
+  "created_at": "2026-12-15T03:50:25.915Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h/decision-tracking/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:decision-tracking",
+  "summary": "T-1.1 Add the required `work` list and the optional `open_bead` to `decision_record` (file:src/client.ts:689, file:src/daemon.ts:732, file:src/tools/decision.ts:23): validate before any write (bead ex",
+  "sync_id": "f3823964-bac4-476b-88b8-00106c2a0bc1",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T07:21:28.528Z",
+  "version": 2
+}

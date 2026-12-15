@@ -26,7 +26,9 @@
   "source": "",
   "summary": "TR3 review rulings (agent): fix all 6; probe embeds a tiny text with a 5 s timeout and the retry embeds with 1 attempt, so a hung /api/embed costs at most ~5 s per 30 s.",
   "sync_id": "42b1bcca-ad73-40d6-bbe2-8a8a1d687209",
-  "tags": [],
-  "updated_at": "2026-12-10T00:28:48.721Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:09.850Z",
+  "version": 2
 }

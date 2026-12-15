@@ -25,7 +25,10 @@
   "source": "",
   "summary": "Owner 2026-12-11 approved the work loop spec and handed the agent full autonomy for the build (no owner review; W5.8 rules apply).",
   "sync_id": "9a784852-e849-4145-93fc-afecda61de5a",
-  "tags": [],
-  "updated_at": "2026-12-10T18:07:53.202Z",
-  "version": 1
+  "tags": [
+    "work:knowle-vf22pc0",
+    "work:knowle-mpwa6d9"
+  ],
+  "updated_at": "2026-12-15T07:13:11.802Z",
+  "version": 2
 }
