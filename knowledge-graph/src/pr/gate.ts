@@ -274,20 +274,10 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
     } finally { if (timer) clearTimeout(timer); }
   };
   let o: Opened;
-  try {
-    try { o = await tryOpen(c.root); }
-    catch (e) {
-      const main = e instanceof OpenError && e.lookup === 'none' ? mainWorktreeRoot(c.root) : null; // M2
-      if (!main) throw e;
-      try { o = await tryOpen(main); }
-      catch (e2) { if (e2 instanceof OpenError && e2.lookup === 'none') return open(`${c.current} has no packet in this linked worktree or in the main one`); throw e2; }
-    }
-  } catch (e) {
+  try { o = await tryOpen(c.root); } // a linked worktree shares the main checkout's KG, so this lookup is complete (knowle-rh8cloq)
+  catch (e) {
     if (!(e instanceof OpenError)) return open((e as Error).message.split('\n')[0]);
-    if (e.lookup === 'none') {
-      if (git(c.root, ['rev-parse', '--git-dir']).stdout.trim() !== git(c.root, ['rev-parse', '--git-common-dir']).stdout.trim()) return open(`${c.current} has no packet in this linked worktree`);
-      return block(noPacket);
-    }
+    if (e.lookup === 'none') return block(noPacket);
     if (e.message === 'K2') return block(`commit: fill the Epic, output contract and task file first (K2) | fix: kg pr lint`, ...e.lines);
     if (e.lookup === 'unreadable') return open(e.lines[0] ?? e.message); // M3: one broken folder must not stop every commit
     if (e.lookup) return block(...e.lines); // ambiguous

@@ -565,19 +565,20 @@ async function partD(): Promise<void> {
     r = await decide(n, 'git add -A && git commit -m x');
     assert(r.code === 2 && r.lines.some(l => l.includes('claimed by packets')), 'U5c M3: an ambiguous branch still blocks', r.lines.join('\n'));
     rmSync(dup, { recursive: true, force: true });
-    // M2: a linked worktree
-    const wt = join(n.home, 'wt');
+    // R-4 (Epic knowle-rh8cloq): a linked worktree under .claude/worktrees/ is judged like the main checkout
+    const wt = join(n.root, '.claude', 'worktrees', 'agent-x');
     gitc(n.root, 'worktree', 'add', '-q', '-b', 'feat/wt', wt, 'main');
     if (existsSync(join(wt, '.knowledge-graph', 'config.json'))) {
       require({ ...n, kgDir: join(wt, '.knowledge-graph') } as GoodPacket); // installed.json is untracked: the worktree needs its own
       writeFileSync(join(wt, 'lib', 'w.dart'), 'x'); gitc(wt, 'add', 'lib/w.dart');
-      r = await hookDecision({ command: 'git commit -m x', cwd: wt, sessionId: '' }, { userFile: join(n.home, '.knowledge-graph', 'knowledge.json'), env: {} });
-      assert(r.code === 0 && r.lines.some(l => l.includes('linked worktree')), 'U5c M2: a linked worktree without a packet in either place opens', r.code + '|' + r.lines.join('\n'));
+      const hookOpts = { userFile: join(n.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+      r = await hookDecision({ command: 'git commit -m x', cwd: wt, sessionId: '' }, hookOpts);
+      assert(r.code === 2 && r.lines[0] === NOPKT.replace('feat/nopkt', 'feat/wt'), 'R-4: a code commit in a linked worktree whose branch has no packet is blocked like the main checkout', r.code + '|' + r.lines.join('\n'));
       const mp = readPacket(n.dir); mp.branch = 'feat/wt'; writePacket(n.dir, mp);
-      r = await hookDecision({ command: 'git commit -m x', cwd: wt, sessionId: '' }, { userFile: join(n.home, '.knowledge-graph', 'knowledge.json'), env: {} });
-      assert(r.code === 0 && !r.lines.some(l => l.startsWith('commit: ')), "U5c M2: the main worktree's packet of the branch is found and judged", r.lines.join('\n'));
+      r = await hookDecision({ command: 'git commit -m x', cwd: wt, sessionId: '' }, hookOpts);
+      assert(r.code === 0 && !r.lines.some(l => l.startsWith('commit: ')), "R-4: with a filled packet for the worktree's branch the commit passes", r.lines.join('\n'));
       mp.branch = n.branch; writePacket(n.dir, mp);
-    } else assert(false, 'U5c M2: the fixture tracks .knowledge-graph/config.json (needed for a worktree test)');
+    } else assert(false, 'R-4: the fixture tracks .knowledge-graph/config.json (needed for a worktree test)');
     gitc(n.root, 'worktree', 'remove', '--force', wt);
     // D2: an old packet bound to the target branch itself still refuses a code commit there
     {
