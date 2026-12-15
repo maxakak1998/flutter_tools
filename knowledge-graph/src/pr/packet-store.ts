@@ -32,8 +32,11 @@ export interface PacketJson {
   created_at: string; updated_at: string;
 }
 
-/** What a tick saw: when, the diff hash, and the sha256 of the text of each item the task serves. */
-export interface TickSnapshot { at: string; diff_hash: string; served: Record<string, string> }
+/**
+ * What a tick saw: when, the diff hash, and the sha256 of the text of each item the task serves.
+ * `steps_open`: the tick could not reach a daemon, so the task's step bead was not closed (rule W6); a later step sync clears it.
+ */
+export interface TickSnapshot { at: string; diff_hash: string; served: Record<string, string>; steps_open?: boolean }
 
 export const PACKET_FILE = 'packet.json';
 export const SLUG = /^[a-z0-9][a-z0-9._-]*$/;

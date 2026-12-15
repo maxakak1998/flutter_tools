@@ -8,7 +8,7 @@ import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { healthyDaemonUrl } from './bead.js';
 import { fileDeclaring, lightRolesFor } from './templates.js';
-import { writePacket, listPackets, type Opened } from './packet-store.js';
+import { readPacket, writePacket, listPackets, type Opened } from './packet-store.js';
 import { checkTick, formatViolation } from './lint.js';
 import { parseFile, type ParsedFile } from './roles-parse.js';
 import { parseStepRef } from '../tools/step-ref.js';
@@ -43,7 +43,18 @@ export async function syncSteps(o: Opened, sessionId: string, override?: StepSpe
     if (!d.steps) return notSynced(d.why);
     steps = d.steps;
   }
-  return pushSteps(o.project, o.packet.bead.ref, o.packet.id, steps, sessionId);
+  const r = await pushSteps(o.project, o.packet.bead.ref, o.packet.id, steps, sessionId);
+  if (r.synced && !override) clearStepsOpen(o.dir);
+  return r;
+}
+
+/** A step sync through the daemon closed the beads of the ticked tasks: forget every `steps_open` flag (re-read from disk, so a tick written meanwhile is kept). */
+function clearStepsOpen(dir: string): void {
+  const p = readPacket(dir);
+  const open = Object.values(p.ticks ?? {}).filter(t => t.steps_open);
+  if (!open.length) return;
+  for (const t of open) delete t.steps_open;
+  writePacket(dir, p);
 }
 
 /** The daemon call behind syncSteps; needs no packet folder (`kg pr abandon --epic` passes an empty list). */
@@ -141,11 +152,13 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     writeFileSync(path, lines.join('\n'));
     const ticks = { ...(o.packet.ticks ?? {}) };
     if (a.undo) delete ticks[a.tid];
-    else ticks[a.tid] = { at: new Date().toISOString(), diff_hash: diff?.hash ?? '', served: Object.fromEntries(task.refs.map(id => [id, sha256Hex(o.model?.byId.get(id)?.text ?? '')])) };
+    else ticks[a.tid] = { at: new Date().toISOString(), diff_hash: diff?.hash ?? '', served: Object.fromEntries(task.refs.map(id => [id, sha256Hex(o.model?.byId.get(id)?.text ?? '')])), steps_open: true };
     o.packet.ticks = ticks;
     writePacket(o.dir, o.packet);
     const s = await syncSteps(await open(), a.sessionId);
     info.push(...s.lines, ...s.info);
+    // BR-3: the tick never starts a daemon; without one the step bead is left as it was, and the person is told how to catch up
+    if (!s.synced) info.push(`warning: ${a.tid} is ${a.undo ? 'unticked' : 'ticked'} and its step bead stays ${a.undo ? 'closed' : 'open'} | fix: kg pr todo sync inside a Claude Code session of this project`);
     return { exitCode: 0, info, lines: [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`] };
   } finally {
     // only our own lock: a stale one broken meanwhile belongs to somebody else now

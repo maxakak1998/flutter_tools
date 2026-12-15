@@ -3,6 +3,7 @@
  * The work packet stays honest from planning to hand-over (Epic knowle-zs1ifqo).
  *   Part A: planning scope (R-7, E-9) and a test citation written before its test (R-8, E-10).
  *   Part C: the test result shows the records of the current diff hash and counts the rest (R-4, E-3).
+ *   Part D: W6, a ticked task whose step bead a daemon never closed (R-5).
  *   Part B: failed runs and marked findings explained in the task file (R-1, R-2, E-1, E-2).
  * Usage: npx tsx scripts/pr-honest-test.ts [A]
  */
@@ -147,8 +148,23 @@ async function partC(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: W6 (R-5)');
+  const g = await makeGoodPacketCopy();
+  try {
+    editJson(g, 'packet.json', p => { p.ticks = { 'T-1.1': { at: new Date().toISOString(), diff_hash: '', served: {}, steps_open: true } }; });
+    const w6 = (r: { violations: { rule: string; item?: string }[] }) => r.violations.filter(v => v.rule === 'W6');
+    assert(w6(await lint(g, false)).length === 0 && w6(await planning(g)).length === 0, 'W6 is a --complete rule: plain and planning lint do not report it');
+    const full = await lint(g, true);
+    assert(w6(full).length === 1 && w6(full)[0].item === 'T-1.1', 'W6: --complete reports the ticked task whose step bead is still open', ids(full));
+    edit(g, 'TODO.md', s => s.replace('- [x] [T-1.1]', '- [ ] [T-1.1]'));
+    assert(w6(await lint(g, true)).length === 0, 'W6: an unticked task is not reported');
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 if (!only || only === 'C') await partC();
 if (!only || only === 'A') await partA();
 if (!only || only === 'B') await partB();
+if (!only || only === 'D') await partD();
 finish();

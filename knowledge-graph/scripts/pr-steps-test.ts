@@ -5,7 +5,8 @@
  *     kg pr abandon with and without open steps in the sync folder.
  *   Part B: a temp daemon from dist/ (npm run build first) and the fake Ollama: create, hide, list, untick,
  *     abandon, through syncSteps and the CLI.
- * Usage: npx tsx scripts/pr-steps-test.ts [A|B]
+ *   Part D: a tick with no daemon warns, records steps_open, and a step sync clears it.
+ * Usage: npx tsx scripts/pr-steps-test.ts [A|B|C|V|M|D]
  */
 import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, cpSync, mkdtempSync, realpathSync } from 'fs';
 import { join } from 'path';
@@ -274,6 +275,42 @@ async function partM(): Promise<void> {
   } finally { await d.stop(); k.cleanup(); }
 }
 
+const ticksOf = (g: GoodPacket): Record<string, { steps_open?: boolean }> => JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).ticks ?? {};
+
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: a tick without a daemon leaves its step bead open, and says so (R-5, E-4, E-5; needs npm run build)');
+  const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
+  const g = await makeGoodPacketCopy();
+  const d = await startTempDaemon(g.root);
+  try {
+    const sid = d.sessionId;
+    const run = (args: string[], session: string) => spawnSync(TSX, [CLI, ...args], { cwd: g.root, env: { ...g.env, CLAUDE_CODE_SESSION_ID: session }, encoding: 'utf-8' });
+    await syncSteps(await opened(g, sid), sid); // the seven steps exist and are closed (all ticked in the fixture)
+    const untick = () => writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
+    untick();
+    // no session id: nothing can reach the daemon
+    let c = run(['pr', 'tick', 'T-4.1'], '');
+    assert(c.status === 0 && (c.stdout ?? '').includes('ticked T-4.1'), 'E-5/BR-3: with no session the tick still ticks and exits 0', (c.stdout ?? '') + (c.stderr ?? ''));
+    assert((c.stderr ?? '').includes('warning: T-4.1 is ticked and its step bead stays open') && (c.stderr ?? '').includes('kg pr todo sync'), 'R-5: it warns that the step stays open and names kg pr todo sync', c.stderr);
+    assert(ticksOf(g)['T-4.1']?.steps_open === true, 'R-5: the tick snapshot records steps_open');
+    const lintSteps = await lintComplete(g);
+    assert(lintSteps.some(l => l.startsWith('W6') && l.includes('T-4.1') && l.includes('kg pr todo sync')), 'R-5: lint --complete reports the ticked task whose step stays open (W6)', lintSteps.join('; '));
+    // a step sync from a session clears it (E-4)
+    c = run(['pr', 'todo', 'sync'], sid);
+    assert(c.status === 0 && ticksOf(g)['T-4.1']?.steps_open !== true, 'E-4: a later successful step sync clears steps_open', (c.stdout ?? '') + (c.stderr ?? ''));
+    assert(!(await lintComplete(g)).some(l => l.startsWith('W6')), 'E-4: and W6 stops reporting it');
+    // a tick made with the daemon never flags the step
+    c = run(['pr', 'tick', 'T-4.1', '--undo'], sid);
+    c = run(['pr', 'tick', 'T-4.1'], sid);
+    assert(c.status === 0 && !(c.stderr ?? '').includes('warning:') && ticksOf(g)['T-4.1']?.steps_open !== true, 'E-4: a tick with a daemon records no open step and prints no warning', (c.stdout ?? '') + (c.stderr ?? ''));
+  } finally { await d.stop(); g.cleanup(); }
+}
+
+async function lintComplete(g: GoodPacket): Promise<string[]> {
+  const { runLint } = await import('../src/pr/lint.js');
+  return (await runLint({ root: g.root, packetId: g.id, complete: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} })).lines;
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
@@ -281,6 +318,7 @@ const only = process.argv[2];
   if (!only || only === 'C') await partC();
   if (!only || only === 'V') await partV();
   if (!only || only === 'M') await partM();
+  if (!only || only === 'D') await partD();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

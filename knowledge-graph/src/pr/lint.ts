@@ -670,6 +670,10 @@ function rulesW(ctx: Ctx): void {
   const w4 = !ctx.ledgerBroken && canRun(ctx, 'W4');
   const w5 = canRun(ctx, 'W5');
   checkTasks(ctx, ticked, { w4, w5, stale: ctx.complete });
+  // W6 (AC-5, `--complete` only): a tick made with no daemon left the task's step bead open; the Epic cannot close until it is closed
+  if (ctx.complete) for (const t of ticked) {
+    if (ctx.o.packet.ticks?.[t.id]?.steps_open) ctx.v.push({ rule: 'W6', file: t.file, line: t.line, item: t.id, reason: 'ticked while no daemon closed its step bead, which is still open', fix: 'kg pr todo sync inside a Claude Code session of this project' });
+  }
 }
 
 /** What `kg pr tick` refuses on: W4 (with staleness) and W5 for ONE task, judged as ticked. Opened must be parsed. */
