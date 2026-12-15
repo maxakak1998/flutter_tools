@@ -1067,6 +1067,11 @@ case "$INPUT" in
   *) exit 0 ;;
 esac
 command -v kg >/dev/null 2>&1 || { echo "kg-pr-gate: not gated: kg is not on PATH" >&2; exit 0; }
+# kg is a node script: with no node on this PATH it would only print env's own error (GNU env adds a second hint line), so say it once here.
+if ! command -v node >/dev/null 2>&1 && head -n 1 "$(command -v kg)" 2>/dev/null | grep -q 'node'; then
+  echo "kg-pr-gate: not gated: node is not on PATH" >&2
+  exit 0
+fi
 # exit 2 blocks only with the marker line `kg pr gate --hook` prints on a real block: an older kg
 # without `pr gate` also exits 2 (unknown command) and must not block every push.
 ERR=$(printf '%s' "$INPUT" | kg pr gate --hook 2>&1 >/dev/null)

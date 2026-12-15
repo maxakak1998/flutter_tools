@@ -47,6 +47,8 @@ try {
     const r = run(script, args, input);
     const l = lines(r);
     assert(r.status === 0 && l.length <= 1 && (l.length === 0 || /node/i.test(l[0])), `${name}: exit 0, at most one line, naming node`, `exit ${r.status}: ${JSON.stringify(l)}`);
+    // the line must be the hook's own: env's wording differs between macOS and GNU (GNU adds a second hint line), so a hook must never relay it
+    assert(!l.some(x => /^env:/.test(x)), `${name}: never relays env's own output`, JSON.stringify(l));
   }
   const prime = run('kg-run.sh', ['prime'], JSON.stringify({ session_id: 'NN1', source: 'startup' }));
   assert(/node/i.test(prime.stdout ?? ''), 'kg-run.sh prime says so on stdout (the one line the session sees)', JSON.stringify(prime.stdout));
