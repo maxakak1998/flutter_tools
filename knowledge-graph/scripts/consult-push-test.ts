@@ -210,7 +210,7 @@ async function partDaemon(): Promise<void> {
 
     // a decision that another decision supersedes is marked by issue_show and left out of the block (R-10)
     const dSup = await decide('A superseded decision', 'superseded decision text'); await sleep(15);
-    const dSucc = await call('decision_record', { content: 'successor decision text', summary: 'A successor decision', domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium', supersedes_id: dSup.id });
+    const dSucc = await call('decision_record', { content: 'successor decision text', summary: 'A successor decision', domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium', work: ['none'], supersedes_id: dSup.id });
     const shownS = (await call('issue_show', { issue_ref: beads.A })).linked as any[];
     assert(shownS.find(c => c.id === dSup.id)?.superseded === true && shownS.find(c => c.id === dSucc.id)?.superseded === undefined, 'EV-10: issue_show marks the superseded decision, not its successor', JSON.stringify(shownS.map(c => [c.id.slice(0, 8), c.superseded])));
     const t2c = (await hook(p.root, 'S2', file)).text;
