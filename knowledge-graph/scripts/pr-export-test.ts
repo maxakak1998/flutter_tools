@@ -10,7 +10,7 @@ import { commitAll, gitc } from './fixtures/pr-git.js';
 import { attachFile } from '../src/pr/evidence.js';
 import { bodyFiles, cutRequirement, detectHost, hostCommand, hostOf, pathCleaner, type BodyFile } from '../src/pr/pr-body.js';
 import { spawnSync } from 'child_process';
-import { makeGoodPacket, writeBead, injectRun, withRefs, TSX, CLI, FIX_TITLE, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, writeBead, injectRun, withRefs, TSX, CLI, FIX_TITLE, type GoodPacket } from './fixtures/pr-fixture.js';
 import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
 import { packetHash } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
@@ -40,7 +40,7 @@ const URL = 'https://gitlab.example/g/p/-/merge_requests/7';
 
 console.error('\n📋 incomplete, then --draft (task C1)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     unlinkSync(join(g.dir, 'TODO.md'));
     let r = exportCli(g);
@@ -57,7 +57,7 @@ console.error('\n📋 incomplete, then --draft (task C1)');
 
 console.error('\n📋 complete, --url, draft after ready (task C1)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const changePrefix = prefixOf(g, 'change_ref');
     let r = exportCli(g);
@@ -90,7 +90,7 @@ console.error('\n📋 complete, --url, draft after ready (task C1)');
 
 console.error('\n📋 the Epic text the validation prompt reads (renderEpicFile)');
 {
-  const g = await makeGoodPacket({ scope: ['AC-1', 'BR-1', 'BR-2', 'BR-3'], related: [{ ref: 'feat/bulk-later', relation: 'follows', carries: ['AC-2'] }] });
+  const g = await makeGoodPacketCopy({ scope: ['AC-1', 'BR-1', 'BR-2', 'BR-3'], related: [{ ref: 'feat/bulk-later', relation: 'follows', carries: ['AC-2'] }] });
   try {
     const set = g.set();
     const bead = (await readBead(g.project(), g.beadRef, '')).bead!;
@@ -103,7 +103,7 @@ console.error('\n📋 the Epic text the validation prompt reads (renderEpicFile)
   } finally { g.cleanup(); }
 }
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     writeBead(g.kgDir, 'upcozm-0000001', 'Old feature', 'The feature the fix repairs.');
     const older = join(g.kgDir, 'sync', 'chunks', 'upcozm-0000001.json');
@@ -122,7 +122,7 @@ console.error('\n📋 the Epic text the validation prompt reads (renderEpicFile)
 
 console.error('\n📋 bypass notes in the evidence file (task C1)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const p = readPacket(g.dir);
     p.gate_bypass.push({ at: '2026-12-09T05:00:00Z', kind: 'hook', reason: 'host down', command: 'gh pr create', diff_hash: '' });
@@ -133,7 +133,7 @@ console.error('\n📋 bypass notes in the evidence file (task C1)');
   } finally { g.cleanup(); }
 }
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const r = exportCli(g, ['--out', join(g.repo.tmp, 'mine')]);
     assert(r.status === 2 && /unknown flag --out/.test(r.err + r.out), '--out is gone: an unknown flag, exit 2', r.out + r.err);
@@ -142,7 +142,7 @@ console.error('\n📋 bypass notes in the evidence file (task C1)');
 
 console.error('\n📋 W4: the hand-over row (workflow-tools design 7; task T4)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     let r = await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
     assert(r.exitCode === 0 && !r.lines.some(l => l.includes('state_set_context')), 'a draft export records no hand-over and prints no call', r.lines.join('\n'));
@@ -197,7 +197,7 @@ console.error('\n📋 the PR/MR body and the one host command (U6b)');
   assert(bodyFiles({ dir: '/p' }, [{ ...fake('x', 'log', 1).rec, file_sha256: 'a', file_name: 'evidence/../../s.json' }]).length === 0, 'M2: bodyFiles skips an unsafe name');
   assert(!many.lines[0].includes('f0.log') && many.lines[0].includes('big.png') && many.lines[0].includes('ok.mp4'), 'gh attaches images and videos only', many.lines[0].slice(0, 200));
 
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-exp-')));
   try {
     const mk = (name: string, content: string | Buffer) => { const p = join(scratch, name); writeFileSync(p, content); return p; };
@@ -271,7 +271,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
 
   // GitHub: the account, then four collapsed blocks, one gh command; the unknown host gives the same blocks and both commands
   {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       remote(g, 'git@github.com:o/r.git');
       const r = await draft(g);
@@ -290,7 +290,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
 
   // GitLab: a list of the four files, a glab command attaching the four copies; no limit
   {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       remote(g, 'git@gitlab.com:o/r.git');
       const r = await draft(g);
@@ -303,7 +303,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
 
   // the EVIDENCE copy: only the records of the current diff, requirement cells cut
   {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       remote(g, 'git@github.com:o/r.git');
       writeFileSync(join(g.dir, 'OUTPUT.md'), readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8').replace('User can export up to 500 invoices.', 'User can export up to 500 invoices in one single request without any paging'));
@@ -321,7 +321,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
 
   // machine paths: a home path, a repository path, a temporary path in the Epic and in run output; a look-alike folder stays
   {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       remote(g, 'git@github.com:o/r.git');
       const home = homedir();
@@ -345,7 +345,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
 
   // the GitHub limit: exit 1, the largest part named, no command, the body still written; GitLab is not stopped
   {
-    const g = await makeGoodPacket();
+    const g = await makeGoodPacketCopy();
     try {
       writeFileSync(join(g.dir, 'OUTPUT.md'), `${readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8')}\n${'padding line of the output contract\n'.repeat(2000)}`);
       remote(g, 'git@github.com:o/r.git');

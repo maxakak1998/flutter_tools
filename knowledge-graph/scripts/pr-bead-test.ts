@@ -107,7 +107,7 @@ try {
 
 // ---------- sub-project 3 (task A6): bead rules on real packets (spec 14.4) ----------
 {
-  const { makeGoodPacket } = await import('./fixtures/pr-fixture.js');
+  const { makeGoodPacketCopy } = await import('./fixtures/pr-fixture.js');
   const { createPacket, readPacket, writePacket, openPacket } = await import('../src/pr/packet-store.js');
   const { runLint } = await import('../src/pr/lint.js');
   const { captureRun, syncEvidence } = await import('../src/pr/evidence.js');
@@ -118,7 +118,7 @@ try {
   const S1 = ['AC-1', 'BR-1', 'BR-2'];
   const S2 = ['AC-2', 'BR-3'];
   // packet 1 delivers S1 and says that feat/bulk-later carries S2
-  const g = await makeGoodPacket({ scope: S1, related: [{ ref: 'feat/bulk-later', relation: 'follows', carries: S2 }] });
+  const g = await makeGoodPacketCopy({ scope: S1, related: [{ ref: 'feat/bulk-later', relation: 'follows', carries: S2 }] });
   try {
     const userFile = join(g.home, '.knowledge-graph', 'knowledge.json');
     const lint = (id: string) => runLint({ root: g.root, packetId: id, complete: true, sessionId: '', userFile, env: {} });

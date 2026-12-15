@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdir
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawn, spawnSync } from 'child_process';
-import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
 import { openPacket } from '../src/pr/packet-store.js';
 import { fullTemplateCheck } from '../src/pr/lint.js';
@@ -28,7 +28,7 @@ const todo = (g: GoodPacket) => join(g.dir, 'TODO.md');
 
 async function partA(): Promise<void> {
   console.error('\n📋 Part A: no daemon (task A5)');
-  const g = await makeGoodPacket({ prefix: 'kg-steps-a-' });
+  const g = await makeGoodPacketCopy();
   try {
     const d = desiredSteps(await opened(g));
     assert(d.steps?.map(s => s.tid).join() === 'T-1.1,T-1.2,T-2.1,T-2.2,T-3.1,T-3.2,T-4.1', 'the tasks become step specs in order', JSON.stringify(d));
@@ -62,7 +62,7 @@ async function partA(): Promise<void> {
     assert(c.status === 2 && existsSync(g.dir) && c.out.includes('still open'), 'abandon refuses while a step is open and no daemon can close it', c.out + c.errOut);
     unlinkSync(join(g.kgDir, 'sync', 'chunks', 'step-t11.json'));
   } finally { g.cleanup(); }
-  const h = await makeGoodPacket({ prefix: 'kg-steps-h-' });
+  const h = await makeGoodPacketCopy();
   try {
     const c = h.kg(['pr', 'abandon', '--reason', 'not needed']);
     const moved = join(h.kgDir, 'state', 'pr-abandoned');
@@ -75,7 +75,7 @@ async function partA(): Promise<void> {
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: a temp daemon (task A5; needs npm run build)');
   const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
-  const g = await makeGoodPacket({ prefix: 'kg-steps-b-' });
+  const g = await makeGoodPacketCopy();
   const d = await startTempDaemon(g.root);
   try {
     const sid = d.sessionId;
@@ -105,7 +105,7 @@ async function partB(): Promise<void> {
 
 async function partV(): Promise<void> {
   console.error('\n📋 Part V: stepView (U2, pure over the packet folder)');
-  const g = await makeGoodPacket({ prefix: 'kg-view-' });
+  const g = await makeGoodPacketCopy();
   try {
     writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [x] [T-1.2]', '- [ ] [T-1.2]').replace('- [x] [T-2.1]', '- [ ] [T-2.1]').replace('Resolve permitted invoices. (R-2, EV-2)', 'Resolve permitted invoices. (R-2, EV-2) (after T-1.1)').replace('- [x] [T-3.2]', '- [ ] [T-3.2]'));
     const t = readPacketTodo(g.kgDir, g.root, g.id)!;
@@ -127,7 +127,7 @@ async function partC(): Promise<void> {
   console.error('\n📋 Part C: kg pr tick (no daemon)');
   const lineOf = (g: GoodPacket, tid: string) => readFileSync(todo(g), 'utf-8').split('\n').find(l => l.includes(`[${tid}]`)) ?? '';
   const ticks = (g: GoodPacket) => (JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).ticks ?? {}) as Record<string, { at: string; diff_hash: string; served: Record<string, string> }>;
-  const g = await makeGoodPacket({ prefix: 'kg-tick-' });
+  const g = await makeGoodPacketCopy();
   try {
     let c = g.kg(['pr', 'tick', 'T-3.2', '--undo']);
     assert(c.status === 0 && c.out.includes('unticked T-3.2') && lineOf(g, 'T-3.2').startsWith('- [ ]') && lineOf(g, 'T-3.1').startsWith('- [x]'), 'tick --undo clears one checkbox and no other', c.out + c.errOut);
@@ -162,7 +162,7 @@ async function partC(): Promise<void> {
     c = g.kg(['pr', 'tick', 'T-4.1']);
     assert(c.status === 1 && c.out.includes('W4') && c.out.includes('exited 2') && lineOf(g, 'T-4.1').startsWith('- [ ]'), 'tick refuses when W4 would fire (a failing run) and leaves the line alone', c.out);
   } finally { g.cleanup(); }
-  const s = await makeGoodPacket({ prefix: 'kg-tick-s-' });
+  const s = await makeGoodPacketCopy();
   try {
     s.kg(['pr', 'tick', 'T-4.1', '--undo']);
     writeFileSync(join(s.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(s.root, withRefs('after the runs', s.beadRef));
@@ -180,7 +180,7 @@ async function partC(): Promise<void> {
     assert(c.status === 1 && c.out.includes('locked') && existsSync(lock), 'a fresh lock is respected (refused after the wait)', c.out);
   } finally { s.cleanup(); }
   // U6b: an attached file is captured proof for W4, as a passing run is; it goes stale with the diff the same way
-  const f = await makeGoodPacket({ prefix: 'kg-tick-f-' });
+  const f = await makeGoodPacketCopy();
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-tick-')));
   try {
     f.kg(['pr', 'tick', 'T-4.1', '--undo']);
@@ -205,7 +205,7 @@ async function partC(): Promise<void> {
     c = f.kg(['pr', 'tick', 'T-4.1']);
     assert(c.status === 0 && lineOf(f, 'T-4.1').startsWith('- [x]'), 'H1: the new capture replaces the stale one and the tick goes through', c.out + c.errOut);
   } finally { rmSync(scratch, { recursive: true, force: true }); f.cleanup(); }
-  const k = await makeGoodPacket({ prefix: 'kg-tick-c-' });
+  const k = await makeGoodPacketCopy();
   try {
     k.kg(['pr', 'tick', 'T-1.1', '--undo']); k.kg(['pr', 'tick', 'T-1.2', '--undo']);
     const run = (tid: string) => new Promise<number | null>(res => { const p = spawn(TSX, [CLI, 'pr', 'tick', tid, '--undo'], { cwd: k.root, env: k.env }); p.on('close', res); });
@@ -220,7 +220,7 @@ async function partC(): Promise<void> {
 async function partM(): Promise<void> {
   console.error('\n📋 Part M: no working folder (U5b, M1 of the U1 review)');
   // 1. the working folder is gone: no command restores it, not even from an old tracked folder (knowle-xnzgw4r R-3)
-  const g = await makeGoodPacket({ prefix: 'kg-steps-m-' });
+  const g = await makeGoodPacketCopy();
   try {
     const old = join(g.root, '.knowledge-graph', 'packets', g.id);
     cpSync(g.dir, old, { recursive: true });
@@ -235,14 +235,14 @@ async function partM(): Promise<void> {
   } finally { g.cleanup(); }
 
   // 1b. --epic refuses while a working folder exists, and names --packet
-  const x = await makeGoodPacket({ prefix: 'kg-steps-mx-' });
+  const x = await makeGoodPacketCopy();
   try {
     const c = x.kg(['pr', 'abandon', '--epic', x.beadRef, '--reason', 'gone']);
     assert(c.status === 2 && c.out.includes(`kg pr abandon --packet ${x.id}`), 'L1: --epic refuses while a working folder exists, and names --packet', c.out + c.errOut);
   } finally { x.cleanup(); }
 
   // 2. kg pr abandon --epic: neither folder, no daemon
-  const h = await makeGoodPacket({ prefix: 'kg-steps-m2-' });
+  const h = await makeGoodPacketCopy();
   try {
     rmSync(h.dir, { recursive: true, force: true });
     let c = h.kg(['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone']);
@@ -256,7 +256,7 @@ async function partM(): Promise<void> {
 
   // 3. the same through a temp daemon: every open step of the Epic is dropped with no packet folder
   const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
-  const k = await makeGoodPacket({ prefix: 'kg-steps-m3-' });
+  const k = await makeGoodPacketCopy();
   const d = await startTempDaemon(k.root);
   try {
     const sid = d.sessionId;

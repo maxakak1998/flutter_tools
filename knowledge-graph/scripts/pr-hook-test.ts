@@ -13,7 +13,7 @@ import { createServer } from 'http';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { cpSync } from 'fs';
-import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { hookDecision, packetHash } from '../src/pr/gate.js';
@@ -210,7 +210,7 @@ async function partC(): Promise<void> {
   const reprove = async (g: GoodPacket) => { await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']); await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']); await g.resync(); };
   const short = (h: string) => h.replace(/^sha256:/, '').slice(0, 12);
 
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
     let r = await decide(g, 'gh pr create --title x');
@@ -256,7 +256,7 @@ async function partC(): Promise<void> {
     assert(r.code === 0 && r.lines.length === 1 && r.lines[0].includes('outside this repository'), 'cd out of the repository: open with a note', r.lines.join('\n'));
   } finally { g.cleanup(); }
 
-  const i = await makeGoodPacket();
+  const i = await makeGoodPacketCopy();
   try {
     gitc(i.root, 'push', '-q', '-u', 'origin', i.branch);
     unlinkSync(join(i.dir, 'TODO.md'));
@@ -291,7 +291,7 @@ async function partC(): Promise<void> {
     assert(cli('git status').status === 0, 'kg pr gate --hook: no judged command, exit 0');
   } finally { i.cleanup(); }
 
-  const hb = await makeGoodPacket();
+  const hb = await makeGoodPacketCopy();
   try {
     gitc(hb.root, 'push', '-q', '-u', 'origin', hb.branch);
     const uf = join(hb.home, '.knowledge-graph', 'knowledge.json');
@@ -317,7 +317,7 @@ async function partC(): Promise<void> {
     assert(long.code === 0 && readPacket(hb.dir).gate_bypass.at(-1)!.command.length <= 300, 'HIGH-1: the recorded command is capped at 300 chars');
   } finally { hb.cleanup(); }
 
-  const k = await makeGoodPacket();
+  const k = await makeGoodPacketCopy();
   try {
     gitc(k.root, 'push', '-q', '-u', 'origin', k.branch);
     const p = readPacket(k.dir); p.template.roles_hash = 'sha256:' + '0'.repeat(64); writePacket(k.dir, p);
@@ -325,7 +325,7 @@ async function partC(): Promise<void> {
     writeFileSync(join(k.dir, 'packet.json'), '{ broken');
     assert((await decide(k, 'gh pr create')).code === 2, 'an unparsable packet.json: block');
   } finally { k.cleanup(); }
-  const t = await makeGoodPacket();
+  const t = await makeGoodPacketCopy();
   try {
     gitc(t.root, 'push', '-q', '-u', 'origin', t.branch);
     cpSync(shippedTemplatesDir(), join(t.kgDir, 'pr-templates'), { recursive: true }); // untracked: K1
@@ -333,7 +333,7 @@ async function partC(): Promise<void> {
     assert(r.code === 0 && r.lines.length === 1 && r.lines[0].includes('K1'), "K1 (the team's set is unusable): open with a note", r.lines.join('\n'));
   } finally { t.cleanup(); }
 
-  const n = await makeGoodPacket();
+  const n = await makeGoodPacketCopy();
   try {
     let r = await decide(n, 'gh pr create');
     assert(r.code === 2 && r.lines.includes('S2 branch feat/bulk-export: never pushed | fix: push first (git push -u origin feat/bulk-export), then run the command again'), 'a branch never pushed at gh pr create: S2 push first', r.lines.join('\n'));
@@ -364,7 +364,7 @@ async function partD(): Promise<void> {
     only(g, file, `change ${file}`);
   };
 
-  const a = await makeGoodPacket();
+  const a = await makeGoodPacketCopy();
   try {
     gitc(a.root, 'push', '-q', '-u', 'origin', a.branch);
     dropPr(a, 'remove');
@@ -383,7 +383,7 @@ async function partD(): Promise<void> {
     }
   } finally { a.cleanup(); }
 
-  const d = await makeGoodPacket();
+  const d = await makeGoodPacketCopy();
   try {
     gitc(d.root, 'push', '-q', '-u', 'origin', d.branch);
     dropPr(d, 'remove');
@@ -395,7 +395,7 @@ async function partD(): Promise<void> {
     assert(r.code === 2 && r.lines[0] === 'PR flow missing: run kg init', 'enabled:false counts as missing: blocks when flow is required', r.lines.join('\n'));
   } finally { d.cleanup(); }
 
-  const n = await makeGoodPacket();
+  const n = await makeGoodPacketCopy();
   try {
     gitc(n.root, 'push', '-q', '-u', 'origin', n.branch);
     const stage = (g: GoodPacket, file: string, text = 'void a() {}\n') => { mkdirSync(join(g.root, file, '..'), { recursive: true }); writeFileSync(join(g.root, file), text); gitc(g.root, 'add', file); };
@@ -637,7 +637,7 @@ async function partD(): Promise<void> {
     assert(r.code === 2 && r.lines[0] === NOPKT, 'U5c: --pathspec-from-file is judged like -a', r.lines.join('\n'));
     gitc(n.root, 'checkout', '-q', '--', 'lib/export.dart');
     // M4: enabled:false + required: KG data passes, code is blocked with the missing line
-    const m = await makeGoodPacket();
+    const m = await makeGoodPacketCopy();
     try {
       const sp = join(m.kgDir, 'settings.json'); const ms = JSON.parse(readFileSync(sp, 'utf-8')); ms.pr.enabled = false; writeFileSync(sp, JSON.stringify(ms));
       require(m);

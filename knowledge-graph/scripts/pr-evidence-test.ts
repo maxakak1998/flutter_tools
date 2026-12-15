@@ -5,7 +5,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { createHash } from 'crypto';
 import { gitc, commitAll } from './fixtures/pr-git.js';
-import { makePrProject, writeBead, makeGoodPacket } from './fixtures/pr-fixture.js';
+import { makePrProject, writeBead, makeGoodPacketCopy } from './fixtures/pr-fixture.js';
 import { loadLedger, recordId, recordManual } from '../src/pr/evidence.js';
 import { packetsDir, readPacket } from '../src/pr/packet-store.js';
 import { canonicalJson } from '../src/pr/diff-hash.js';
@@ -143,7 +143,7 @@ try {
 
 // --- C4: statuses and sync
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const ev = () => readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8');
     const text = ev();
@@ -180,7 +180,7 @@ try {
 
 // --- U6b: kg pr evidence attach (any file, a ledger record of kind file, the evidence-files table)
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-ev-')));
   try {
     const shot = join(scratch, 'my shot.png'); writeFileSync(shot, 'fake-png-bytes');
@@ -270,7 +270,7 @@ try {
 
 // --- knowle-jt539zw R-4: kg pr evidence retire
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-retire-ev-')));
   try {
     const ev = () => readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8');

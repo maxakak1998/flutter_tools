@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
-import { makeGoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy } from './fixtures/pr-fixture.js';
 import { TSX, CLI } from './fixtures/pr-fixture.js';
 import { readPacket, openPacket } from '../src/pr/packet-store.js';
 import { stampDrift, transcriptModel } from '../src/pr/stamp.js';
@@ -17,7 +17,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
-const g = await makeGoodPacket();
+const g = await makeGoodPacketCopy();
 try {
   const kg = (args: string[], session: string) => {
     const r = spawnSync(TSX, [CLI, ...args], { cwd: g.root, env: { ...g.env, CLAUDE_CODE_SESSION_ID: session }, encoding: 'utf-8' });
