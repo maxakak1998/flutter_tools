@@ -555,3 +555,91 @@ Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are 
 1. knowledge_store(content, metadata)                        -- store the rule
 2. knowledge_link(source_id, target_id, "depends_on")        -- link to related rules
 ```
+
+
+---
+
+## Reference moved from CLAUDE.md
+
+## Tools (48 total)
+
+### Domain-Knowledge Tools
+
+| Tool | Purpose |
+|------|---------|
+| `knowledge_store` | Store chunk with learning-aware defaults + proactive surfacing |
+| `knowledge_query` | Confidence-boosted semantic search with lifecycle filters |
+| `knowledge_list` | Browse with lifecycle/confidence/time filters, effective confidence |
+| `knowledge_link` | Create chunk→chunk relationships |
+| `knowledge_evolve` | Update content with confidence preservation (refuses beads, i.e. chunks with an `issue_ref`: use `issue_update`) |
+| `knowledge_delete` | Delete chunk (lifecycle guard: validated/promoted/canonical require reason) |
+| `knowledge_validate` | Confirm or refute knowledge (drives lifecycle) |
+| `knowledge_promote` | Graduate knowledge to higher lifecycle status |
+| `knowledge_briefing` | Domain overview briefing (summaries, open questions, stale knowledge) |
+| `knowledge_export` | Export graph as markdown/JSON grouped by domain/category/lifecycle |
+| `knowledge_ingest` | Chunk raw text into review candidates (does NOT auto-store) |
+
+### Operational-Learning Tools
+
+| Tool | Purpose |
+|------|---------|
+| `life_store` | Store an operational learning (coding gotcha/pattern/workaround); requires a `life:*` tag; links to the anchored bead (local edge, life chunks never sync) and returns `anchored_issue`. `issue_close` returns `anchor_cleared` and, for linked rule/fact/workflow chunks, a `next_step` with ready `knowledge_validate` calls |
+| `life_feedback` | Report success/failure after applying a learning (adjusts score) |
+| `life_draft_skill` | Draft a Claude skill from high-score learnings in a domain |
+
+### Attachment Tools
+
+`attachment_*` tools attach content-addressed **image evidence** to an existing chunk or issue. Bytes are copied into the KG (never a bare path), keyed by sha256, and git-synced. `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer through which a document reaches its bead (W2). Linkage + caption live on the chunk (`attachment_refs`), not on the attachment row. See [Attachment Subsystem](#attachment-subsystem).
+
+| Tool | Purpose |
+|------|---------|
+| `attachment_add` | Copy an image/pdf into the KG (content-addressed by sha256, deduped) and attach it to a chunk/issue with a display-only caption; returns `rel_path` to `Read` |
+| `attachment_list` | List images attached to a chunk/issue (`sha256`, `rel_path`, `filename`, `caption`, `mime`, `size`); missing bytes skipped with a warning |
+| `attachment_remove` | Detach an image (by sha256) from a chunk/issue; ref-count GC removes the row + bytes when no chunk references it anymore |
+| `attachment_gc` | Report (and optionally `evict`) orphaned attachments: rows with zero refs + on-disk bytes with no row (read-only by default) |
+
+
+### knowledge_validate
+
+```typescript
+// Input
+{ id: string, action: 'confirm' | 'refute', evidence?: string, context?: string }
+// Output (note: action returns past tense 'confirmed' | 'refuted')
+{ id, action: 'confirmed' | 'refuted', confidence, validation_count, refutation_count, lifecycle, auto_promoted, promotion_details? }
+```
+
+Auto-promotes hypothesis → validated when `validation_count >= 3` AND `confidence >= 0.85`. Refuted when `confidence < 0.2`. Revives refuted → hypothesis when confirmed and `confidence >= 0.2`.
+
+**Golden evidence**: Always include `evidence` citing the specific source. Weak evidence (user prompt, LLM inference) adjusts confidence but cannot trigger promotion. See [Validation Policy](#validation-policy-golden-evidence).
+
+### knowledge_promote
+
+```typescript
+// Input
+{ id: string, reason: string, new_category?: ChunkCategory, new_importance?: Importance }
+// Output
+{ id, previous_category, new_category, previous_lifecycle, new_lifecycle, confidence, reason }
+```
+
+Lifecycle transitions: hypothesis → validated → promoted → canonical (requires conf ≥ 0.9). Also supports `active` → `promoted` directly. Guards: cannot promote chunks with confidence < 0.2 (typically refuted), cannot promote low-confidence chunks (confidence < 0.5), cannot promote already-canonical chunks. Note: The promote handler has no case for `refuted` lifecycle. In practice, `knowledge_validate` always revives refuted chunks to `hypothesis` before confidence can reach the 0.5 promotion threshold.
+
+**Golden evidence**: Caller should verify ALL 4 golden evidence sources before calling. This is a behavioral policy documented in CLAUDE.md, not a runtime check enforced by the handler. Use `reason` format: `Golden Evidence: [docs:path] [code:path:line] [tests:path] [task:issue-id]`. See [Validation Policy](#validation-policy-golden-evidence).
+
+### knowledge_list (enhanced)
+
+Returns `sync_id`, `issue_ref` (empty unless an issue), `confidence`, `effective_confidence` (with temporal decay), `lifecycle`, `validation_count`, `access_count`, `last_validated_at`, `layer`. The `min_confidence` filter applies to **effective** (decayed) confidence, not raw stored value. Note: unlike `knowledge_query`, `knowledge_list` does NOT filter out refuted chunks by default.
+
+### knowledge_evolve (enhanced)
+
+Preserves confidence, validation_count, lifecycle, and other learning fields on content evolution. Always returns a `note` suggesting re-validation (unconditional). Archive chunks also copy all learning fields (confidence, validation_count, refutation_count, last_validated_at, lifecycle, access_count). Metadata provided to evolve is normalized using the same rules as store (domain→kebab-case, keywords→lowercased+deduplicated, tags→kebab-case+deduplicated, entities→deduplicated+filtered to 2+ chars). When category changes and no explicit layer is provided, the layer is automatically re-inferred from the new category. Zod constraints for evolve match store: domain max 50 chars, keywords 1–15 items with min 2 chars each, entities each min 2 chars. `source` is NOT available in evolve metadata. Order: re-embedding and metadata/entity resolution run before the first write; only then the archive chunk, the SUPERSEDES edge and `updateChunk` (a failed embedding leaves the database untouched).
+
+### knowledge_delete (lifecycle guard)
+
+```typescript
+// Input
+{ id: string, reason?: string }
+// Output
+{ deleted: true, id, snapshot: { domain, category, lifecycle, confidence, summary }, reason? }
+```
+
+**Lifecycle guard**: Chunks with lifecycle `validated`, `promoted`, or `canonical` require a `reason` field. Attempting to delete without reason returns an error: "Cannot delete {lifecycle} chunk without a reason." Chunks with lifecycle `hypothesis`, `active`, or `refuted` can be deleted without reason (low blast radius). The `snapshot` field in the result captures the chunk's metadata before deletion, enabling audit trail even after the chunk is removed.

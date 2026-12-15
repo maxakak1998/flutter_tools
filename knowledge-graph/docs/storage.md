@@ -334,3 +334,90 @@ A second SCHEMAFULL `session_state` table mirrors the KuzuDB SessionState table 
 - Schema uses `DEFINE ... IF NOT EXISTS` for idempotent creation
 - `deleteAutoRelations` wrapped in try-catch (table may be empty)
 - Empty query results return `[]` (never null)
+
+
+---
+
+## Reference moved from CLAUDE.md
+
+### Graph Schema
+
+**Node Tables**: `Chunk` (all durable knowledge — chunks with metadata + learning fields) and `SessionState` (volatile working memory, no embedding — see [Session-State Subsystem](#session-state-subsystem)). KuzuDB uses node tables; SurrealDB uses SCHEMAFULL tables with the same fields.
+
+**Chunk Fields**: Each chunk has a `layer` field (`core-knowledge`, `learning`, `procedural`, or custom). Auto-inferred from category if not provided.
+
+**Learning Fields** (per chunk):
+
+| Field | Type | Default | Purpose |
+|---|---|---|---|
+| `confidence` | DOUBLE | 0.5 | Trust score 0.0–1.0 |
+| `validation_count` | INT64 | 0 | Times confirmed |
+| `refutation_count` | INT64 | 0 | Times refuted |
+| `last_validated_at` | STRING | '' | ISO timestamp of last validation |
+| `lifecycle` | STRING | 'active' | hypothesis/validated/promoted/canonical/refuted/active |
+| `access_count` | INT64 | 0 | Times retrieved via query |
+
+### Categories (6)
+
+| Category | Meaning | Example | Size Target | Initial Lifecycle | Initial Confidence |
+|---|---|---|---|---|---|
+| `fact` | A verified domain truth or business statement | "Geo-blocked users can still see the app but cannot place bets — this is a legal requirement in AU" | 500 chars | `active` | 0.5 |
+| `rule` | A business constraint or domain guideline | "Betslip odds must be re-validated within 3 seconds of submission because WebSocket odds can drift" | 800 chars | `active` | 0.5 |
+| `insight` | A business pattern Claude inferred from code (needs user confirmation) | "It seems withdrawal limits are tiered by verification level — unverified: $500, basic: $5000, full: unlimited" | 600 chars | `hypothesis` | 0.3 |
+| `question` | An open business question to ask the user | "Why does the product soft-delete flow skip the confirmation dialog for admin users?" | 400 chars | `hypothesis` | 0.3 |
+| `workflow` | A business process or user journey with rationale | "User onboarding: signup → email verify → ID upload → manual review (24h SLA) → account activated" | 800 chars | `active` | 0.5 |
+| `decision` | A durable architectural/design decision with rationale (via `decision_record`) | "Switched session state off the Chunk table into a separate SessionState table so volatile working memory never pollutes semantic search" | 800 chars | `active` | 0.5 |
+
+**Why categories matter**: Layer auto-inference, content size warnings, predictable filtering. Categories do NOT affect search scoring, auto-linking, or deduplication. Note that `insight` and `question` start as hypotheses — Claude should interview the user to confirm before these can be promoted.
+
+### Edges
+
+Chunk→Chunk only (12 relation types, focused on domain/business relationships):
+
+| Relation | Purpose | Example |
+|---|---|---|
+| `RELATES_TO` | General association (auto-linking) | "KYC policy relates to withdrawal limits" |
+| `DEPENDS_ON` | A requires B to function | "Bet placement depends on odds validation" |
+| `CONTRADICTS` | A conflicts with B | "Old refund policy contradicts new compliance rule" |
+| `SUPERSEDES` | A replaces B (system-managed by evolve) | "Updated withdrawal rule supersedes legacy rule" |
+| `TRIGGERS` | A causes B to happen | "Failed verification triggers account review" |
+| `REQUIRES` | A needs B as prerequisite | "Withdrawal requires completed KYC" |
+| `PRODUCES` | A creates/outputs B | "Signup flow produces user profile + wallet" |
+| `IS_PART_OF` | A is a component of B | "Email verify is part of onboarding workflow" |
+| `CONSTRAINS` | A limits/restricts B | "Geo-blocking constrains bet placement" |
+| `PRECEDES` | A happens before B | "ID upload precedes manual review in KYC" |
+| `TRANSITIONS_TO` | A changes state to B | "Pending bet transitions to settled after match" |
+| `GOVERNED_BY` | A is controlled by B | "Withdrawal limits governed by compliance regulation" |
+
+Properties: `RELATES_TO` has `auto_created`. `DEPENDS_ON`, `CONTRADICTS` have `auto_created`. `SUPERSEDES` has `reason`. All others have `description` + `auto_created`.
+
+All 12 relations are available via `knowledge_link`. However, `suggested_relations` in metadata accepts only 11 — `supersedes` is excluded because it is system-managed (created automatically by `knowledge_evolve` when archiving old versions; never for beads, which `knowledge_evolve` refuses).
+
+Relation mappings defined in `types.ts`: `RELATION_TABLE_MAP`.
+
+### Storage Backends
+
+Both backends implement the `IStorage` interface (`storage/interface.ts`). Backend selection: `--storage <kuzu|surreal>` or `KNOWLEDGE_STORAGE_BACKEND` env var or `storage.backend` in config.
+
+#### KuzuDB (`storage/kuzu.ts`) — Default
+
+- **Embedding dimensions**: fixed at 1024 (`EMBEDDING_DIMENSIONS` in `types.ts`). Cast as `DOUBLE[1024]` in all create operations. Changing requires full DB migration.
+- **Vector index**: HNSW with cosine metric.
+- **Cannot SET vector-indexed columns**: `updateChunk()` works around this by saving relations → deleting node → re-creating with new embedding → restoring all relations.
+- **Primary keys**: `Chunk.id` (STRING) — must be unique.
+- **Chunk defaults**: `layer` defaults to `'core-knowledge'`, `version` starts at 1, timestamps auto-set.
+- **Learning columns**: Added via ALTER TABLE migrations — `confidence`, `validation_count`, `refutation_count`, `last_validated_at`, `lifecycle`, `access_count`.
+- **SessionState table**: separate node table for volatile working memory. **No embedding, no vector index** → `updateSessionState()` uses cheap in-place `SET` (no delete+recreate workaround). Not synced.
+
+#### SurrealDB (`storage/surreal.ts`) — Opt-in
+
+- **Embedded mode**: Uses `@surrealdb/node` with `surrealkv://` protocol. No external server needed.
+- **Namespace/database**: `knowledge` / `graph`.
+- **Schema**: SCHEMAFULL `chunk` table with all 24 fields. `embedding` field is `array<float>`.
+- **Vector index**: HNSW with COSINE distance, 1024 dimensions (same as KuzuDB).
+- **No vector-indexed column limitation**: `updateChunk()` uses direct `UPDATE` — no workaround needed.
+- **Record IDs**: SurrealDB returns `RecordId` objects (`chunk:uuid`). `extractId()` helper strips the table prefix.
+- **Reserved words**: `REQUIRES` is reserved in SurrealDB — mapped to `requires_rel` table internally.
+- **Relation tables**: 15 TYPE RELATION tables (FROM chunk TO chunk), mapped via `SURREAL_REL_TABLE`.
+- **KNN syntax**: `embedding <|K, COSINE|> $vec` with `vector::distance::knn()` for distance.
+- **SessionState table**: SCHEMAFULL `session_state` table for volatile working memory — no embedding, no vector index, direct `UPDATE`. Defined with `DEFINE ... IF NOT EXISTS`. Not synced.

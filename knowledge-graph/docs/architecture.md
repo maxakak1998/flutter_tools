@@ -283,3 +283,116 @@ The embedding cache is now an LRU with configurable max size (`cache.embeddingCa
 ### ~~relinkChunk Doesn't Remove Old Auto-Links~~ (RESOLVED)
 
 `linker.relinkChunk()` now calls `storage.deleteAutoRelations(chunkId)` first.
+
+
+---
+
+## Reference moved from CLAUDE.md
+
+### Attachment Subsystem
+
+Alongside the durable knowledge graph and the volatile session-state subsystem, the daemon runs an **attachment subsystem** for content-addressed **image evidence** — screenshots/photos/pdfs that visually prove a chunk or issue (e.g. 6 dialog screenshots documenting a bug). This is a **fifth content boundary**, orthogonal to the four routed by the `knowledge-graph-guide` skill (kg beads / session-state / knowledge chunks / life learnings): an attachment never stands alone — it always attaches to an already-existing chunk/issue. Images are NOT embedded (bge-m3 only embeds text), captions are display-only (NOT indexed for search).
+
+- **Bytes storage** — the KG COPIES the source file's bytes into `.knowledge-graph/attachments/<sha256>.<ext>` (content-addressed → natural dedup; adding the same image twice = one file). This directory is git-committed (NOT gitignored), so it is simultaneously the working store and the synced store — the team gets the evidence via git, and the original source file can be deleted. Claude views an image by calling `Read` on the returned `rel_path`.
+- **`Attachment` node table** — a separate node table (KuzuDB) / SCHEMAFULL table (SurrealDB), mirroring `SessionState`: **no embedding, no vector index**, cheap in-place `SET`. It is a pure **bytes index** (`sha256` PK, `filename`, `mime`, `size_bytes`, timestamps) used only for dedup + ref-count GC. It holds NO chunk linkage.
+- **Linkage lives on the chunk, not the attachment** — the relationship + caption are stored as `attachment_refs: string[]` on the `Chunk`, each element `"<sha256>|<caption>"` (synced through the existing chunk sync file, exactly like kg beads' `blocked_by`). This is deliberate: (a) sha256 is stable while `chunk.id` is re-minted per machine on import; (b) two machines attaching the same image to two different chunks touch two different chunk sync files → no merge conflict; (c) same-chunk edits set-union `attachment_refs` on import (never last-writer-wins); (d) deleting a chunk drops its `attachment_refs`, so linkage never dangles — only orphaned bytes need GC. There is NO Chunk→Attachment graph edge (graph edges are Chunk→Chunk only and would not sync).
+- **Sync path** — bytes are already git-committed; only per-sha bytes-metadata JSON (`sync/attachments/<sha256>.json`, no caption/linkage) is exported. `checkForNewerSyncFiles` also stats `sync/attachments/` so an attachment-only pull triggers import. `importAttachments` rebuilds rows and does delete-by-absence (a row whose sync JSON is gone → row + bytes removed). Orphaned bytes are GC'd by ref-count on chunk delete, import-delete, and `attachment_gc`.
+- **Query** — "images of chunk X" = read `X.attachment_refs`; `attachment_list` and `issue_show` parse them and join the `Attachment` row for filename/size.
+
+## Configuration (`config.ts`)
+
+File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
+
+**Resolution priority** (highest wins): CLI flags → env vars → `knowledge.json` → hard defaults.
+
+### Defaults
+
+| Setting | Default | Env Override |
+|---|---|---|
+| Storage backend | `kuzu` | `KNOWLEDGE_STORAGE_BACKEND` |
+| DB path | `~/.knowledge-graph/data/knowledge` | `KNOWLEDGE_DB_PATH` |
+| Ollama URL | `http://localhost:11434` | `OLLAMA_URL` |
+| Ollama model | `bge-m3` | `OLLAMA_MODEL` |
+| Embedding cache size | `10,000` entries | — |
+| Auto-link similarity threshold | `0.82` | — |
+| Auto-link top-K | `5` | — |
+| Dedup similarity threshold | `0.88` | — |
+
+### Learning Configuration
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `autoPromoteConfidence` | 0.85 | Min confidence for auto-promotion |
+| `autoPromoteValidations` | 3 | Min validations for auto-promotion |
+| `confirmationBoost` | 0.25 | Base boost per confirmation (diminishing) |
+| `refutationPenalty` | 0.15 | Base penalty per refutation (amplifying) |
+| `confidenceSearchWeight` | 0.1 | Weight of confidence in search scoring |
+| `hypothesisInitialConfidence` | 0.3 | Starting confidence for insights/questions |
+| `decayRates.default` | 0.95 | Monthly decay rate (default) |
+| `decayRates.fact` | 1.0 | No decay for facts |
+| `decayRates.rule` | 1.0 | No decay for rules |
+| `decayRates.insight` | 0.95 | 5% monthly decay |
+| `decayRates.question` | 0.90 | 10% monthly decay |
+| `decayRates.workflow` | 0.98 | 2% monthly decay |
+| `decayRates.decision` | 1.0 | No decay for decisions |
+
+### Project Configuration (`.knowledge-graph/config.json`)
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `daemon.port_range_start` | 0 (auto) | Starting port for daemon (0 = OS auto-assign) |
+| `daemon.idle_timeout_ms` | 300000 (5 min) | Auto-shutdown when no clients connected |
+
+## All System Constraints (Quick Reference)
+
+| Constraint | Value | Source |
+|---|---|---|
+| Max content | 1–5000 chars (Zod hard limit in `client.ts`); per-category size warnings in `store.ts` | `client.ts` / `store.ts` |
+| Max summary | 200 chars | `client.ts` zod |
+| Keywords per chunk | 1–15, each 2+ chars | `client.ts` zod |
+| Domain max length | 50 chars (no min — empty string passes) | `client.ts` zod |
+| Embedding dimensions | 1024, fixed | `types.ts` |
+| Proactive surfacing candidates | 5 (hardcoded) | `store.ts` |
+| Dedup threshold | 0.88 | `config.ts` |
+| Auto-link threshold | 0.82 | `config.ts` |
+| Auto-link max per chunk | 5 | `config.ts` |
+| issue_create backward-scan floor | 0.5 | `tools/issue.ts` (`BACKSCAN_FLOOR`) |
+| issue_create backward-scan per-band cap | 20 | `tools/issue.ts` (`BACKSCAN_LIMIT`) |
+| Suggested relation threshold | 0.50 | `linker.ts` |
+| Vector search candidates | 50 | `retriever.ts` |
+| Graph expansion sources | top 3 hits | `retriever.ts` |
+| Graph traversal depth | 1 hop | `retriever.ts` |
+| Score: vector weight | 0.55 | `retriever.ts` |
+| Score: keyword weight | 0.2 | `retriever.ts` |
+| Score: graph weight | 0.2 (in vector results), 0.15 (graph-only) | `retriever.ts` |
+| Score: confidence weight | 0.1 | `config.ts` |
+| Keyword exact match boost | +0.3 | `retriever.ts` |
+| Keyword partial match boost | +0.1 | `retriever.ts` |
+| Keyword score cap | 1.0 | `retriever.ts` |
+| Term min length (extraction) | 3 chars | `retriever.ts` |
+| Keyword-only fallback terms | first 5 | `retriever.ts` |
+| Embedding cache | 10,000 LRU | `config.ts` |
+| List default limit | 50 | `daemon.ts` |
+| Query default limit | 25 (override via `filters.limit`) | `retriever.ts` |
+
+| Chunk→Chunk relation types | 12 | `types.ts` |
+| Confirmation boost | 0.25 (diminishing) | `config.ts` |
+| Refutation penalty | 0.15 (amplifying) | `config.ts` |
+| Auto-promote threshold | conf ≥ 0.85, validations ≥ 3 | `config.ts` |
+| Refuted threshold | conf < 0.2 | hardcoded |
+| Hypothesis initial confidence | 0.3 | `config.ts` |
+| Daemon idle timeout | 300s (5 min) | `project.ts` default |
+| Daemon startup timeout | 15s | `daemon-manager.ts` |
+| Deferred-import retry (R8) | 30 s (`DEFERRED_RETRY_MS`); Ollama probe 5 s (`OLLAMA_PROBE_TIMEOUT_MS`) | `sync/import.ts` |
+| MCP tools exposed | 48 | `client.ts` |
+| Goal size | no hard cap (only `goal` required/non-empty; keep short — re-injected at start, before edits and periodically) | `goal-store.ts` |
+| Chunk categories | 7 (`fact` `rule` `insight` `question` `workflow` `decision` `issue`) | `types.ts` |
+| Issue tools (kg beads) | 9 (`issue_create` `issue_update` `issue_close` `issue_list` `issue_ready` `issue_show` `issue_link` `issue_orphans` `issue_stale`); `issue_create` takes `source`; `issue_show` also returns `source`; `issue_show` / `issue_list` no longer return `approval`, and the daemon method `issue_approve` is gone (KG decision 07a5a90c) | `tools/issue.ts` |
+| Max issue description | 20,000 chars (`ISSUE_DESCRIPTION_MAX`, `issue_create` and `issue_update`) | `client.ts` |
+| `MAX_EMBED_CHARS` | 5,000: only the first 5,000 characters of a text are embedded | `engine/embedder.ts` |
+| `issue_approval` chunk column | JSON `{by, at, content_sha256}`, `''` when none; synced in the chunk sync file, imported by the metadata-only path; legacy: never written (KG decision 07a5a90c: no approval command), kept so old values still sync | `types.ts`, `storage/*`, `sync/*` |
+| Session-state artifact types | 4 (`active_context` `task` `event` `plan`) | `types.ts` |
+| Task statuses | 5 (pending/in_progress/blocked/done/deferred) | `client.ts` zod |
+| State compaction keep-recent | 50 events/session | `daemon.ts` |
+| Orphan age cutoff | 7 days (default) | `state-prune.ts` / `state-checkpoint.ts` |
+| Checkpoint recent-decisions limit | 10 | `state-checkpoint.ts` |

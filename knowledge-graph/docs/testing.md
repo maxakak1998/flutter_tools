@@ -1,0 +1,210 @@
+# Testing
+
+Per-test commands and the suite runners, moved word for word from the package CLAUDE.md.
+
+### Testing
+
+`npm test` is the full suite: it builds, then runs every `scripts/*-test.ts` one after another (`scripts/run-tests.sh`), prints one `PASS`/`FAIL` line per file and exits 1 when any file fails; the per-file commands below run one test. `bash scripts/run-suite-parallel.sh [FILE...]` is the faster form: it builds once, runs the files 4 at a time, re-runs each failed file alone once and prints `FLAKY <file>` (passes alone) or `REAL <file>` (fails again); it ends with `WALL <seconds>s` and exits 1 only for a real failure, or when `KG_SUITE_MAX_WALL=<seconds>` is set and the run took that long (`OVER` line). `KG_SUITE_SKIP_BUILD=1` skips the build. `KG_SUITE_SKIP=<list>` (no file arguments only) leaves out the files of a skip list and prints `SKIP <file> <reason>` for each; a line without a reason or naming a missing file exits 2. Its own test is `scripts/run-suite-parallel-test.ts`. **CI**: the workflow `.github/workflows/kg-ci.yml` (job `kg-ci / suite`, ubuntu-latest, 60 minutes, no secret, no packet file) runs `npm ci`, `npm run build` and this runner with `KG_SUITE_SKIP=scripts/ci-skip.txt` on every pull request that changes `knowledge-graph/` or the workflow; `scripts/ci-skip.txt` lists each file the runner cannot run with its reason (today `regression-test.ts`, which needs a real Ollama); the job summary lists the `FLAKY` and `REAL` lines and a failed job prints the last 80 lines of each `REAL` file's re-run log. `scripts/ci-workflow-test.ts` pins the workflow and the skip list (plain text checks).
+
+```bash
+# Regression test — all tool handlers (store, query, validate, promote, evolve, list, delete)
+# Requires Ollama running with bge-m3. Uses a temp KuzuDB, cleans up after.
+npx tsx scripts/regression-test.ts
+
+# Daemon integration test — startup, health, connect/disconnect, shutdown, stale PID recovery
+# IMPORTANT: Runs against built dist/ files — run `npm run build` first
+npx tsx scripts/daemon-integration-test.ts
+
+# Build artifact test — verifies dist/ contains expected compiled outputs + copied assets
+npx tsx scripts/build-artifact-test.ts
+
+# Response-envelope test — classifyError() over REAL handler messages + wrap helpers.
+# Pure (no daemon, no Ollama). Runs against source via tsx.
+npx tsx scripts/envelope-test.ts
+
+# Chunk-id prefix test — storage prefix lookup + resolver (temp KuzuDB), then a
+# daemon RPC with an 8-char prefix. Part B uses dist/ — run `npm run build` first.
+npx tsx scripts/chunk-id-test.ts
+
+# Sync gate test — own exports keep the import gate closed, pulled add/modify/delete
+# open it; a sync file without sync_id imports exactly once. Temp KuzuDB, no Ollama.
+npx tsx scripts/sync-gate-test.ts
+
+# Sync data-loss test — unparseable/empty sync file, shutdown drain-then-flush, flush under the RPC
+# mutex, no export over pulled-but-unimported files, evolve archive export. Temp KuzuDB, no Ollama.
+npx tsx scripts/sync-dataloss-test.ts
+
+# Team readiness 2 — sync keeps both sides. sync-rules: format/merge helpers, base map, write helper, import rules
+# (parts A-D). sync-base: sync_extra column, status file, kg_format, exporter, CLI (parts A, B, C, E). All temp KuzuDB,
+# fake embedder, no Ollama.
+npx tsx scripts/sync-rules-test.ts
+npx tsx scripts/sync-base-test.ts
+# Daemon wiring (R2, R7, format raise, sync_resolve): temp daemon + fake Ollama; run `npm run build` first.
+npx tsx scripts/sync-daemon-test.ts
+# Two machines, one bare git remote: T-0..T-7, T-10..T-13 (real git in temp folders, no Ollama). One case: pass T-6.
+npx tsx scripts/team-sync-test.ts
+# Team readiness 3 — sync problems are visible. sync-visible: status helpers (A), exporter failure map and shutdown record (B), hook + kg sync status lines (D);
+# source, temp KuzuDB, no Ollama. sync-defer: R8 deferred embeddings, retryDeferred, DeferredRetry + Ollama probe, import_failed (parts A-D, P). Source, fake embedders.
+npx tsx scripts/sync-visible-test.ts
+npx tsx scripts/sync-defer-test.ts
+# T-8 (failed export) and T-9 (no Ollama on B): two clones, real git, no Ollama. One case: pass T-9.
+npx tsx scripts/team-sync-visible-test.ts
+# Daemon end to end: forced export failure -> hook + kg sync status, shutdown record, re-queue at next start. Temp daemon + fake Ollama; run `npm run build` first.
+npx tsx scripts/sync-visible-daemon-test.ts
+# TR6 P1: no idle shutdown during the startup import (temp daemon, import stretched by KG_TEST_STARTUP_IMPORT_DELAY_MS; run `npm run build` first).
+npx tsx scripts/sync-idle-daemon-test.ts
+# TR6 P4: `kg list --limit N` prints "showing N of TOTAL" when it cuts the list (temp daemon, CLI from source; run `npm run build` first).
+npx tsx scripts/list-total-test.ts
+
+# activity.log test — size-based rotation (src/activity-log.ts) + the generated
+# hook scripts (setup-hooks.sh into a temp project; rotation + turn_stop). Needs jq.
+npx tsx scripts/activity-log-test.ts
+
+# Goal test — per-session anti-drift north star. Part A pure; Part B/W against dist/
+# (bind/set/clear/on-close/on-anchor/pre-edit/prime, no daemon); Part C temp daemon + fake Ollama
+# (prime with an anchor). Run `npm run build` first.
+npx tsx scripts/goal-test.ts
+
+# W1 hooks: nudges reach the model (additionalContext), subagent nudge completed vs async_launched,
+# SubagentStop once, Stop guard, the retired consult scripts and a silent tool-failure hook, actor-keyed markers (partActor), registrations once, removal, doctor
+# (needs npm run build). bash + jq, temp project.
+npx tsx scripts/workflow-hooks-test.ts
+
+# Links L1 anchor edge — autoLinkToIssue writes a manual (synced, relink-proof) edge; backfill dry-run
+# selection + guards. Source, temp KuzuDB, no Ollama; case 9 uses a temp dist daemon +
+# scripts/fake-ollama.ts (needs npm run build).
+npx tsx scripts/links-anchor-test.ts
+
+# Links L1 prime Refs line — Part A pure; Part B temp daemon + `kg prime`. Run `npm run build` first.
+npx tsx scripts/links-format-test.ts
+
+# F3 + F4 (concurrency C2, C5): anchor and focus trail per actor, board per actor grouped by root. Part A source (temp
+# database, temp KG_SESSIONS_DIR; argument `surreal` runs SurrealDB, row checks skip there while its session_state CRUD
+# fails on `type::thing`); B, C, D (kuzu only) temp dist daemon + fake Ollama, the generated kg-tag-actor.sh and an MCP
+# stdio client. Run `npm run build` first.
+npx tsx scripts/actor-state-test.ts [kuzu|surreal]
+
+# Links L2 git reader: commits naming a bead, ticket keys, blame (-w -C), rarity-weighted file history, size cache,
+# the code kind (floors, sweeps, moved-by). Scratch git repositories, no daemon, no Ollama.
+npx tsx scripts/links-git-test.ts
+
+# Links L2 stored links: the bead_links column, element model, sync merge (latest wins, re-export of a merged
+# chunk), issue_relate / issue_related base / related_beads on create. Temp KuzuDB, fake embedder, no Ollama.
+npx tsx scripts/links-sync-test.ts
+
+# Links L2 which beads relate: no bead-to-bead auto edge (store, import relink); the assembled lookup.
+# Temp KuzuDB, fake embedder, no Ollama.
+npx tsx scripts/links-related-test.ts
+
+# Links L2 `kg links` / `kg links confirm`, MCP issue_related / issue_relate. Part B needs `npm run build`.
+npx tsx scripts/links-cli-test.ts
+
+# Decision promises (Epic knowle-n53hs7h): work field + decision_set_work (temp KuzuDB, fake embedder); the open-promise reader, kg promises, the prime line (Parts B, C need npm run build); the client close gate (needs npm run build); the daemon close rules are Part G of step-beads-test
+npx tsx scripts/decision-work-test.ts
+npx tsx scripts/promises-test.ts
+npx tsx scripts/close-gate-test.ts
+
+# consult-push R-1 `kg links --path`: ranking per file in a root project and a subfolder project, sweep, tie, empty lines,
+# 3-decimal score, ignore_paths, time budget. Scratch repositories, source via tsx, no daemon, no Ollama.
+npx tsx scripts/links-path-test.ts
+
+# consult-push EV-2..EV-5: the KG block of `kg goal pre-edit` (beads, decisions and rules, hits at the 0.55 floor, the limits), the
+# silences and the per-agent record (kg-pushed-<key>) with its cleanup, the failure lines (fake git, no daemon, failing or slow
+# search, keyword fallback), and `kg init` retiring the consult gate from an old-gate project (scripts, registrations in both settings
+# files, installed.json, doctor, kg_format 6, the format guard, ARTIFACTS_HASH). Temp daemon + scripts/fake-ollama.ts (its `vectorFor` sets known similarities); run `npm run build` first.
+npx tsx scripts/consult-push-test.ts
+
+# W2 a bead's files (issue_show.files, prime `Files of`, attachment_add refusal). Part B needs `npm run build`.
+npx tsx scripts/bead-files-test.ts
+
+# Worktree-shared KG (Epic knowle-ftsge71): a linked worktree uses the main checkout's KG (temp daemon + fake Ollama; run `npm run build` first),
+# and F7 registry.json under concurrent writers (needs `npm run build`).
+npx tsx scripts/worktree-kg-test.ts
+npx tsx scripts/registry-test.ts
+
+# One project rule — Part A source (discoverProject walk-up, .git stop, kg init); Part B kg-lib.sh
+# kg_find_dir vs the built discoverProject (bash + jq); Part C the CLI from a subfolder (doctor,
+# setup-hooks/skills, prime, serve). Run `npm run build` first for B and C. Optional argument A|B|C.
+npx tsx scripts/project-root-test.ts
+
+# Team readiness 4 — shared project artifacts. artifacts-test: the installer src/artifacts.ts (A pure, B install/states/legacy
+# cleanup/format refusal); source, temp folders, bash + jq. team-onboarding-test: kg init / setup-hooks / setup-skills / doctor
+# end to end (parts H, A, F, C, E1, B, E2: a clone with no kg on PATH, ARTIFACTS_HASH vs KG_FORMAT); needs `npm run build`.
+# protocol-test (W0): R the rule and artifacts.json, S the 9 skills, L the reader and `previous` hashes (source); P kg prime
+# with and without the rule (needs `npm run build`). All use temp HOME / KG_SESSIONS_DIR, never a real claude.
+npx tsx scripts/artifacts-test.ts
+npx tsx scripts/team-onboarding-test.ts
+npx tsx scripts/protocol-test.ts
+# Team readiness 5 — one install command. install-test: install.sh end to end (spec 8.3 Part D: no jq, curl | bash
+# from a file:// URL in a KG project, the local form, the update path); temp HOME/KG_HOME/KG_BIN_DIR, hermetic PATH,
+# fake claude/brew/npm, no network; three real builds in temp folders (minutes). serve-noproject-test: kg serve with
+# no project (Part G) and kg setup's line; needs `npm run build`. D5 covers the release channel (KG_REF branch, tag, commit id,
+# a missing ref, an old clone on main) and the install record; six real builds.
+npx tsx scripts/install-test.ts
+# Release channel: install-source-test (doctor's Installed from / Update available lines; A pure, B temp bare repo + a hanging
+# fake git, C the built CLI, needs `npm run build`); release-test (scripts/release.sh on scratch repos with a bare remote).
+npx tsx scripts/install-source-test.ts
+npx tsx scripts/release-test.ts
+npx tsx scripts/serve-noproject-test.ts
+
+# PR flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
+# scratch git repos in temp folders, no daemon, no Ollama. pr-lint (split in three files, helpers in `scripts/fixtures/pr-lint-helpers.ts`), pr-evidence, pr-change-table take minutes.
+for t in pr-cli pr-diff-hash pr-settings pr-bead pr-modules pr-templates pr-parse pr-no-literal \
+         pr-packet pr-evidence pr-lint pr-lint-extra pr-lint-proof pr-change-table pr-gate pr-hook pr-stamp pr-export pr-setup pr-prime \
+         pr-steps pr-runner pr-verdict pr-validate pr-feedback pr-skill; do npx tsx scripts/$t-test.ts; done
+# The parallel suite runner marks PASS / FLAKY / REAL on scratch files (sets KG_SUITE_SKIP_BUILD): npx tsx scripts/run-suite-parallel-test.ts
+# CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt): npx tsx scripts/ci-workflow-test.ts
+# kg pr feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
+# --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
+
+# Step beads (decision 6c0e065f, sub-project 4 part 0): ref form, placeholder embedding, sync plan (A, pure);
+# issue_steps_sync (B), hidden from issue_list/ready/stale + listed by issue_show + the Epic cannot close while a step is open (C),
+# import without embedding or relink (D). Temp KuzuDB, fake embedder, no Ollama, no daemon.
+npx tsx scripts/step-beads-test.ts
+# A step names its Epic: B5 and the links code kind / bead files fold a step into its Epic. Scratch repos.
+npx tsx scripts/step-links-test.ts
+
+# Bead as Epic, server side: the legacy issue_approval column (never written, KG decision 07a5a90c), its sync file, issue_create source,
+# the 20,000 cap, MAX_EMBED_CHARS. Temp KuzuDB, fake embedder, no Ollama, no daemon.
+npx tsx scripts/issue-approval-test.ts
+
+# W3 goal from the Epic (kg pr new): goal-store decision (pure), src/pr/epic-goal.ts, kg pr new + kg prime
+# through the CLI.
+npx tsx scripts/goal-epic-test.ts
+
+# Vector hits nearest first, also after updateChunk re-embeds a chunk and after reopen (knowle-plz7771):
+# KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.
+# Temp KuzuDB, no Ollama; argument `surreal` runs the SurrealDB backend.
+npx tsx scripts/vector-reembed-test.ts
+
+# Archived versions hidden everywhere (A), governing_rules in knowledge_query (B), the no-anchor warning on
+# knowledge_store / life_store / decision_record (D, temp dist daemon + fake Ollama; run `npm run build` first).
+# A and B: temp KuzuDB, fake embedder, no Ollama.
+npx tsx scripts/governing-rules-test.ts
+
+# Live-check findings (knowle-cwu6t2g): A `kg sync status` lists held conflicts, B PR dirty check ignores KG-owned files, D archives are never auto-link sources, E evolve writes nothing when the re-embedding fails. Temp KuzuDB / git repo, fake embedder, no Ollama.
+npx tsx scripts/live-findings-test.ts
+```
+
+**Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)
+
+**IMPORTANT**: After making any code changes, run `bash install.sh` to sync the build to `~/.knowledge-graph/` (the user-scope install). The MCP server runs from `~/.knowledge-graph/src/dist/`, not from this project directory. Without syncing, Claude Code will still use the old code.
+
+### Tests added after the list above (refreshed against scripts/)
+
+```bash
+# Capture audit (knowle-7ztnu3i): scripts/capture-audit.ts over fixture sync, sessions and activity files and a fake daemon over HTTP. No real daemon, no Ollama.
+npx tsx scripts/capture-audit-test.ts
+# Embed retry: the Embedder retries transient Ollama failures (5xx / EOF) with backoff, fails fast on permanent ones (model not found, 4xx). Fake Ollama HTTP server.
+npx tsx scripts/embed-retry-test.ts
+# Self-heal: the MCP client's callWithRevive respawns a dead daemon and retries the RPC once. Fake daemon; a well-formed JSON-RPC error does not revive.
+npx tsx scripts/self-heal-test.ts
+# `kg init` .gitignore entries when the project sits in a subfolder of a repo or under a submodule (temp folders + git).
+npx tsx scripts/init-gitignore-test.ts
+# Ghost-issue fix: knowledge_evolve refuses beads, issue_update edits in place (Part B needs `npm run build` + Ollama).
+npx tsx scripts/issue-ghost-test.ts
+# Local-only packets (knowle-xnzgw4r): a packet stays in .knowledge-graph/state/pr/<id>/, kg never writes a packet file git tracks. Scratch repository, no daemon.
+npx tsx scripts/local-packets-test.ts
+# CLAUDE.md size guard (knowle-mnfpi7c): the package CLAUDE.md stays at or under 30000 characters; detail goes to docs/ or .claude/rules/. Pure.
+npx tsx scripts/claude-md-size-test.ts
+```

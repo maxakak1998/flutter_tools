@@ -189,3 +189,79 @@ Default limit: 50 results.
   }
 }
 ```
+
+
+---
+
+## Reference moved from CLAUDE.md
+
+## Metadata Schema
+
+### Required Fields
+
+| Field | Constraint | Purpose |
+|---|---|---|
+| `summary` | 1–200 chars | One-sentence description |
+| `keywords` | 1–15 items, each 2+ chars | Search terms |
+| `domain` | max 50 chars, free-form | Topic area (e.g., `"state-management"`) |
+| `category` | `fact` \| `rule` \| `insight` \| `question` \| `workflow` | Drives layer inference + content size targets |
+| `importance` | `critical` \| `high` \| `medium` \| `low` | Priority signal for retrieval |
+
+### Optional Fields
+
+| Field | Constraint | Purpose |
+|---|---|---|
+| `layer` | string, auto-inferred if omitted | `core-knowledge`, `learning`, `procedural`, or custom |
+| `entities` | strings, filtered to 2+ chars, deduplicated | Named things (class names, tools) |
+| `tags` | strings, normalized to kebab-case, deduplicated | Free-form labels |
+| `source` | string, trimmed | Origin of the knowledge |
+| `suggested_relations` | `{concept, relation}[]` | Hints for the linker — matched via domain (0.9), keyword (0.7), or embedding similarity (≥0.5), tried in order |
+
+### Layer Auto-Inference
+
+When `layer` is omitted, inferred from `category` in `store.ts:inferLayer()`:
+
+- `fact`, `rule`, `decision` → `core-knowledge`
+- `insight`, `question` → `learning`
+- `workflow` → `procedural`
+
+### Normalization on Store
+
+- **domain** → kebab-case (`"State Management"` → `"state-management"`, `"DI"` → `"di"`)
+- **keywords** → lowercased + deduplicated
+- **tags** → kebab-case (`My Tag` → `my-tag`) + deduplicated
+- **entities** → deduplicated + filtered to length >= 2
+- **source** → trimmed
+
+### Domain Reuse Policy
+
+Before storing a new chunk, Claude MUST check existing domains to avoid fragmentation:
+
+1. Call `knowledge_list` (no filters, or filter by relevant category) to see existing domains
+2. Reuse an existing domain if one matches the topic — do NOT invent a synonym (e.g., use `"dependency-injection"` if it already exists, not `"di"` or `"injection"`)
+3. Only create a new domain when no existing domain covers the topic
+
+Normalization catches case/format variants automatically (`"DI"` → `"di"`), but cannot catch semantic synonyms (`"di"` vs `"dependency-injection"`). That requires Claude's judgment.
+
+### What's NOT Constrained
+
+- **`domain`** — free-form string after kebab-case normalization. No controlled vocabulary. Semantic synonyms like `"di"` and `"dependency-injection"` are distinct — follow the Domain Reuse Policy above to prevent fragmentation.
+- **`entities`** — not lowercased (unlike keywords), so `"ProductCubit"` and `"productcubit"` are distinct.
+- **`suggested_relations.concept`** — free-text matched against existing chunks via domain match (0.9), keyword match (0.7), or embedding similarity (≥0.5), tried in order. Not exact match.
+
+## Content Philosophy: Domain Knowledge, Not Code Index
+
+Each node should capture **one business rule, domain fact, or workflow rationale** — expressed in natural language. Think "domain expert's notebook", not "code documentation". Content must be plain natural language — no markdown formatting, no code snippets, no class names as primary content.
+
+**Litmus test**: If you can answer "is this true?" by reading a single source file — it does NOT belong in the knowledge graph. If you need to reason across multiple files, user context, and domain knowledge to understand it — it belongs here.
+
+The server warns when content exceeds category-specific size targets (fact: 500, rule: 800, insight: 600, question: 400, workflow: 800 chars). The Zod hard limit is 5000 chars (enforced in client.ts). Smaller nodes produce richer graphs with more edges and better search results.
+
+### Interview-First Approach
+
+When Claude encounters code that implies a business rule but the "why" is unclear, Claude MUST:
+1. **Hypothesize** — form a natural language inference about the business logic
+2. **Ask the user** — propose the hypothesis and let the user confirm, correct, or expand
+3. **Store the confirmed answer** — only after user confirmation, store as `fact` or `rule`
+
+If the user says "I don't know", store as `question` (hypothesis lifecycle, confidence 0.3) for future investigation.
