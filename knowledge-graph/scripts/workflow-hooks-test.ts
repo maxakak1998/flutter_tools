@@ -96,6 +96,22 @@ function partStop(proj: string, tmp: string): void {
   r = runHook(proj, 'kg-learning-capture-check.sh', { session_id: 'ST1', hook_event_name: 'Stop', stop_hook_active: false }, tmp);
   assert(r.code === 0 && r.out === '', 'Stop hook stays silent to the model (no stdout)');
   assert(r.err.includes('state_set_context {focus, next_step}') && !r.err.includes('state_checkpoint'), 'Stop texts name state_set_context, not state_checkpoint', r.err.slice(0, 400));
+  assert(r.err.includes('[KG Nudge] Edited 3 file(s)'), 'Stop with edits and no KG use keeps the KG nudge', r.err.slice(0, 400));
+
+  // knowle-jt539zw R-2: activity lines but no edits -> no shell error, no "Edited 0 file(s)" line
+  const log = join(proj, '.knowledge-graph', 'activity.log');
+  const lines = (sid: string, n: number) => Array.from({ length: n }, () => JSON.stringify({ ts: '2026-12-15T00:00:00Z', session: sid, tool: 'Read' })).join('\n') + '\n';
+  const stop = (sid: string) => runHook(proj, 'kg-learning-capture-check.sh', { session_id: sid, hook_event_name: 'Stop', stop_hook_active: false }, tmp);
+  rmSync(log, { force: true });
+  r = stop('ST2');
+  assert(r.code === 0 && r.err === '' && r.out === '', 'Stop with no activity log at all is silent', r.err);
+  writeFileSync(log, lines('ST3', 3) + lines('OTHER', 20));
+  r = stop('ST3');
+  assert(r.code === 0 && r.err === '' && r.out === '', 'Stop with a few activity lines and no edits is silent (no integer expression error, no nudge)', r.err.slice(0, 300));
+  writeFileSync(log, lines('ST4', 12));
+  r = stop('ST4');
+  assert(r.code === 0 && r.err.includes('research-heavy turn (12 tool calls') && !r.err.includes('Edited 0 file') && !r.err.includes('integer expression'), 'Stop with 12 activity lines and no edits keeps the Session-State research nudge only', r.err.slice(0, 400));
+  rmSync(log, { force: true });
 }
 
 // ---------------------------------------------------------------- the consult gate is gone (consult-push R-5)

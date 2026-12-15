@@ -359,7 +359,7 @@ fi
 # findings deserve capture — the previous edit-only gate silently missed these.
 RESEARCH_ACTIVITY=0
 if [ -n "$KG_DIR" ] && [ -f "$KG_DIR/activity.log" ]; then
-  RESEARCH_ACTIVITY=$(tail -c 200000 "$KG_DIR/activity.log" 2>/dev/null | grep -c "\"session\":\"${SESSION_ID}\"" 2>/dev/null || echo 0)
+  RESEARCH_ACTIVITY=$(tail -c 200000 "$KG_DIR/activity.log" 2>/dev/null | grep -c "\"session\":\"${SESSION_ID}\"" 2>/dev/null || true)
 fi
 
 KG_USED="false"
@@ -413,6 +413,9 @@ fi
 if [ "$KG_USED" = "true" ]; then
   exit 0
 fi
+
+# Nothing was edited: the "Edited N file(s)" nudge has nothing to say (the research nudge above covers this case)
+[ "${EDIT_COUNT:-0}" -eq 0 ] && exit 0
 
 # Files edited but KG not consulted — give specific nudge
 echo "" >&2

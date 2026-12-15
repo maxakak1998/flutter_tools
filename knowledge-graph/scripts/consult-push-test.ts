@@ -6,7 +6,7 @@
  *     on the top bead, hits straddling the 0.55 floor, a graph-expansion hit, no chunk twice, no daemon -> sync titles.
  *   Part B (EV-3): silences (nothing relevant, exempt, outside the project), dedupe, a changed block, another agent,
  *     and the cleanup script (SubagentStop, SessionEnd, startup, compact keeps the other marks).
- *   Part D (EV-5): `kg init` on a project set up with the old gate retires it; doctor, kg_format 7, the format guard, ARTIFACTS_HASH.
+ *   Part D (EV-5): `kg init` on a project set up with the old gate retires it; doctor, kg_format 8, the format guard, ARTIFACTS_HASH.
  *   Part C (EV-4): fake git that sleeps, failing git, no daemon, a daemon with a failing search, a daemon that falls back
  *     to keywords or has no similarity field, a daemon slower than 2000 ms: one `KG push:` line, exit 0, fast, not repeated.
  * Marker files go to a temp TMPDIR; settings come from a temp HOME; the real Ollama is never called.
@@ -549,7 +549,7 @@ function partRetire(): void {
   assert(!!hooks && hooks[1] === hooks[2] && Number(hooks[2]) > 0, 'EV-5: kg doctor reports every hook installed', doctor.split('\n').filter(l => l.includes('Hooks')).join(' | '));
   assert(!/Hooks:.*missing/.test(doctor) && !/Gate hooks:.*missing/.test(doctor), 'EV-5: and none missing');
 
-  assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === 7 && KG_FORMAT === 7, 'EV-5: config.json says kg_format 7');
+  assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === 8 && KG_FORMAT === 8, 'EV-5: config.json says kg_format 8');
   assert(formatRefusal(7, 6)?.includes('needs kg format 7') === true && initFormatRefusal(proj, 6)?.includes('needs kg format 7') === true, 'EV-5: an older kg (format 6) is refused by the format guard');
   assert(artifactsHash(artifactsDir()) === ARTIFACTS_HASH, 'EV-5: the ARTIFACTS_HASH check passes');
 }
