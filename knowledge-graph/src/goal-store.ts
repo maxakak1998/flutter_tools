@@ -351,6 +351,8 @@ export function epicGoalKeptLine(current: GoalRecord, ref: string): string {
 export interface SyncBead {
   status: string;
   title: string;
+  /** The bead's tags (`module:<id>` names its modules). */
+  tags: string[];
 }
 
 /**
@@ -377,12 +379,12 @@ export function readBeadsFromSync(kgDir: string, refs: string[]): Map<string, Sy
     let named = false;
     for (const r of wanted) if (text.includes(r)) { named = true; break; }
     if (!named) continue;
-    let o: { issue_ref?: string; issue_status?: string; summary?: string };
+    let o: { issue_ref?: string; issue_status?: string; summary?: string; tags?: unknown };
     try { o = JSON.parse(text); } catch { return null; }
     if (!o.issue_ref || !wanted.has(o.issue_ref)) continue;
     const prev = found.get(o.issue_ref);
     if (!prev || prev.status === 'closed') {
-      found.set(o.issue_ref, { status: o.issue_status || 'open', title: o.summary ?? '' });
+      found.set(o.issue_ref, { status: o.issue_status || 'open', title: o.summary ?? '', tags: Array.isArray(o.tags) ? o.tags.map(String) : [] });
     }
   }
   return found;

@@ -842,6 +842,7 @@ async function daemonMain(): Promise<void> {
               domain: params.domain,
               keywords: params.keywords,
               source: params.source,
+              modules: params.modules,
             },
             projectName,
             onStep,
@@ -865,6 +866,7 @@ async function daemonMain(): Promise<void> {
             title: params.title,
             description: params.description,
             expected_version: params.expected_version,
+            modules: params.modules, modules_reason: params.modules_reason,
             packet_lint_passed: params.packet_lint_passed === true, packet_id: params.packet_id, closed_by: params.closed_by, no_packet_reason: params.no_packet_reason,
           }, embedder);
           scheduleCacheRegen();
@@ -954,6 +956,7 @@ async function daemonMain(): Promise<void> {
             priority: params.priority,
             include_closed: params.include_closed,
             include_steps: params.include_steps,
+            module: params.module,
           });
           break;
         }

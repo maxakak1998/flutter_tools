@@ -13,6 +13,10 @@ export interface ModuleInfo {
   contractYaml: string;
   decisionsDir: string;
   owns: string[];
+  /** One sentence: what the module is for ('' when module.yaml has none). */
+  purpose: string;
+  /** The `responsibilities.does_not` list ([] when module.yaml has none). */
+  doesNot: string[];
 }
 
 export function globToRegExp(glob: string): RegExp {
@@ -61,24 +65,44 @@ function ownsList(text: string): string[] {
   return owns;
 }
 
-export function readModules(root: string, folders: string[]): ModuleInfo[] {
-  const mods: ModuleInfo[] = [];
+/** The items of the block list that follows `<key>:` (any indent), e.g. `does_not:`; the list ends at the first non-item line. */
+function blockList(text: string, key: string): string[] {
+  const lines = text.split('\n');
+  const start = lines.findIndex(l => new RegExp(`^\\s*${key}:\\s*$`).test(l));
+  if (start === -1) return [];
+  const items: string[] = [];
+  for (const l of lines.slice(start + 1)) {
+    const m = /^\s+-\s+"?([^"]+?)"?\s*$/.exec(l);
+    if (!m) break;
+    items.push(m[1]);
+  }
+  return items;
+}
+
+/** The module.yaml of every M<digits> folder under each docs folder, in folder then name order (the module template is not one). */
+export function moduleYamlFiles(root: string, folders: string[]): Array<{ rel: string; abs: string }> {
+  const files: Array<{ rel: string; abs: string }> = [];
   for (const folder of folders) {
     const abs = join(root, folder);
     if (!existsSync(abs)) continue;
     for (const dir of readdirSync(abs).filter(n => /^M\d+/.test(n)).sort()) {
       const yamlPath = join(abs, dir, 'module.yaml');
-      if (!existsSync(yamlPath)) continue;
-      const text = readFileSync(yamlPath, 'utf-8');
-      const rel = `${folder}/${dir}`;
-      mods.push({
-        id: scalar(text, 'id'), name: scalar(text, 'name'),
-        moduleYaml: `${rel}/module.yaml`, contractYaml: `${rel}/contract.yaml`, decisionsDir: `${rel}/decisions/`,
-        owns: ownsList(text),
-      });
+      if (existsSync(yamlPath)) files.push({ rel: `${folder}/${dir}`, abs: yamlPath });
     }
   }
-  return mods;
+  return files;
+}
+
+export function readModules(root: string, folders: string[]): ModuleInfo[] {
+  return moduleYamlFiles(root, folders).map(({ rel, abs }) => {
+    const text = readFileSync(abs, 'utf-8');
+    return {
+      id: scalar(text, 'id'), name: scalar(text, 'name'),
+      moduleYaml: `${rel}/module.yaml`, contractYaml: `${rel}/contract.yaml`, decisionsDir: `${rel}/decisions/`,
+      owns: ownsList(text),
+      purpose: scalar(text, 'purpose'), doesNot: blockList(text, 'does_not'),
+    };
+  });
 }
 
 function ownsPath(m: ModuleInfo, path: string): boolean {

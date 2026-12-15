@@ -117,6 +117,7 @@ This file holds what every session needs. Detail is in `docs/` (read on demand) 
 | Session state, goals, session dictionary, state and goal tools | `.claude/rules/sessions-goals.md` |
 | Daemon, daemon manager, client proxy, response envelope | `.claude/rules/daemon-client.md` |
 | Bead links, consult push, decision promises, close gate, links settings | `.claude/rules/links-push.md` |
+| Module awareness: a bead's modules, the module card and scope line before an edit, `modules.pre_edit` | `.claude/rules/module-awareness.md` (`src/module-awareness.ts`, `src/bead-modules.ts`, `scripts/module-*`) |
 | Project discovery, shared artifacts, installer | `.claude/rules/artifacts-install.md` |
 | Protocol for using the KG tools | `.claude/rules/knowledge-graph.md` (not edited here) |
 

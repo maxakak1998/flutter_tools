@@ -947,6 +947,7 @@ export async function clientMain(
       blocked_by: z.array(z.string()).optional().describe('issue_ref values (short IDs, NOT UUIDs) this issue is blocked by'),
       domain: z.string().max(50).optional().describe('Topic area (default "issues")'),
       keywords: z.array(z.string().min(2)).max(15).optional().describe('Search terms (auto-derived from title if omitted)'),
+      modules: z.array(z.string()).optional().describe('Architecture module ids this work touches, e.g. ["M03"] (stored as tags module:M03; before an edit the KG warns when a file is in a module the bead does not name)'),
     },
     'issue_create',
   );
@@ -962,6 +963,8 @@ export async function clientMain(
       title: z.string().min(1).max(200).optional().describe('New title (replaces the old one; the description is kept)'),
       description: issueDescriptionSchema.optional().describe('New description (replaces the old one; empty string clears it; up to 20,000 characters)'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
+      modules: z.array(z.string()).optional().describe('Replace the bead\'s architecture module ids, e.g. ["M03","M07"]. Adding a module to a bead that already names some needs modules_reason'),
+      modules_reason: z.string().max(500).optional().describe('Why the work spans the added module; added to the description with the date. Required when widening, ignored otherwise'),
       no_packet_reason: NO_PACKET_REASON.optional(),
     },
     'issue_update',
@@ -988,6 +991,7 @@ export async function clientMain(
       priority: issuePriorityEnum.optional().describe('Filter to one priority'),
       include_closed: z.boolean().optional().describe('Include closed issues (default false)'),
       include_steps: z.boolean().optional().describe('Also list step beads (tag pr-step: the TODO items of an Epic packet, written by kg pr todo sync); default false'),
+      module: z.string().optional().describe('Only beads that name this architecture module id (e.g. "M03")'),
     },
     'issue_list',
   );

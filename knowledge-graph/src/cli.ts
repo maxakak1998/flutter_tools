@@ -43,6 +43,7 @@ import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
+import { moduleLines, primeModulesLine } from './module-awareness.js';
 import { editFolder } from './edit-folder.js';
 import { primeBlock } from './pr/status.js';
 import { freshGoal } from './pr/epic-goal.js';
@@ -2035,6 +2036,13 @@ If working on domain tasks:
       : `(Session: ${sessionId} — no goal set; if this session has a clear objective, set it: goal_set {goal, done_criteria})`;
   }
   if (lastEnded) goalText = [`Last goal ended: ${lastEnded.end_reason}`, goalText].filter(Boolean).join('\n\n');
+  // module awareness: the modules of the bead the session works on (the anchor, else the goal's bead), next to the goal
+  const moduleRef = anchorOpen ? beadFamily(anchorRef!) : (goalRecord?.issue_ref ?? '');
+  const moduleBead = moduleRef && beads ? beads.get(moduleRef) : undefined;
+  if (project && moduleBead && moduleBead.status !== 'closed') {
+    const modulesText = primeModulesLine(workProject ?? project, moduleRef, moduleBead.tags);
+    if (modulesText) goalText = [goalText, modulesText].filter(Boolean).join('\n\n');
+  }
   let refsText = anchorOpen ? refsPrimeLine(anchorRef!) : '';
   // U2: the step the anchor names (a local read of the packet's TODO.md; no daemon, no git).
   let stepText = '';
@@ -2453,6 +2461,10 @@ async function runGoal(): Promise<void> {
           const edit = editFolder(project, { filePath, cwd: typeof hook.cwd === 'string' ? hook.cwd : undefined });
           const nudge = noPacketNudge(edit.project, edit.filePath);
           if (nudge) text = [text, nudge].filter(Boolean).join('\n\n');
+          // module awareness: the card of the module that owns the file, the scope line of the anchored bead (the step's Epic, else the goal's bead)
+          const anchored = ref ? beadFamily(ref) : (goal?.issue_ref ?? null);
+          const mods = moduleLines({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent, beadRef: anchored });
+          if (mods) text = [text, mods].filter(Boolean).join('\n\n');
           // consult-push R-2: the file's beads, their decisions and rules, the strong hits (after the lines above)
           // R-3/R-4: once per agent and file, one `KG push:` reason line when the lookup failed; never blocks
           const push = await consultPush({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent });
