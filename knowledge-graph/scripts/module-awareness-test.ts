@@ -234,6 +234,15 @@ async function partC(): Promise<void> {
     put(p.root, 'docs/arch/M01-alpha/module.yaml', moduleYaml('M01', 'Alpha Renamed', 'Does the alpha work.', ['Hold any data'], ['src/a/**']));
     r = await hook(p.root, 'C3', 'src/a/x.ts');
     assert(cards(r.text).join() === 'Module M01 Alpha Renamed', 'a changed module.yaml: the files are read again', r.text);
+    // E-3 with a warm cache: a module.yaml that was readable and is not any more must not be served from the index
+    const yaml = join(p.root, 'docs/arch/M01-alpha/module.yaml');
+    chmodSync(yaml, 0o000);
+    try {
+      r = await hook(p.root, 'C4', 'src/a/x.ts');
+      assert(r.code === 0 && !/Module M/.test(r.text), 'E-3: a module.yaml that becomes unreadable gives no module line, not the cached card', r.text);
+    } finally { chmodSync(yaml, 0o644); }
+    r = await hook(p.root, 'C5', 'src/a/x.ts');
+    assert(cards(r.text).join() === 'Module M01 Alpha Renamed', 'readable again: the card is back');
   } finally { p.cleanup(); }
 }
 

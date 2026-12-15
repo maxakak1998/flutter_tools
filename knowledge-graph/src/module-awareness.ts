@@ -6,7 +6,7 @@
  * the docs folder, the bead's file in the sync folder and two small files in the hook marks folder are all it reads.
  */
 import { createHash } from 'crypto';
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
+import { accessSync, constants, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { join, relative, resolve } from 'path';
 import type { ProjectInfo } from './project.js';
 import { readBeadsFromSync } from './goal-store.js';
@@ -38,12 +38,13 @@ function writeJson(path: string, value: unknown): void {
   } catch { /* a read-only folder only costs speed or the dedupe */ }
 }
 
-/** The modules of the docs folders; cached in the marks folder under a key of the module.yaml paths, sizes and mtimes. */
+/** The modules of the docs folders; cached in the marks folder under a key of the module.yaml paths, sizes, mtimes, ctimes and readability. */
 export function moduleIndex(root: string, folders: string[], env: NodeJS.ProcessEnv = process.env): ModuleInfo[] {
   const files = moduleYamlFiles(root, folders);
   if (files.length === 0) return [];
   const key = createHash('sha256').update(JSON.stringify(files.map(f => {
-    try { const st = statSync(f.abs); return [f.rel, st.size, st.mtimeMs]; } catch { return [f.rel, -1, -1]; }
+    // size and mtime catch an edit; ctime and readability catch a permission change (chmod moves neither size nor mtime)
+    try { const st = statSync(f.abs); accessSync(f.abs, constants.R_OK); return [f.rel, st.size, st.mtimeMs, st.ctimeMs, 1]; } catch { return [f.rel, -1, -1, -1, 0]; }
   }))).digest('hex');
   const path = join(markerDir(env), `kg-modules-index-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`);
   try {
