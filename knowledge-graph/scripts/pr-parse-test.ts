@@ -14,9 +14,9 @@ const set = loadTemplateSet(shippedTemplatesDir(), 'shipped').set as TemplateSet
 const P = (name: string, text?: string) => parseFile(name, text ?? set.texts[name], set.roles[name]);
 
 const epic = P('EPIC');
-assert(epic.sections.map(s => sectionName(s.decl)).join() === 'problem,goal,users,user_journey,business_rules,assumptions_constraints,out_of_scope,acceptance_criteria', 'EPIC: every declared section found in order');
+assert(epic.sections.map(s => sectionName(s.decl)).join() === 'in_short,problem,goal,terms,users,user_journey,business_rules,assumptions_constraints,out_of_scope,acceptance_criteria', 'EPIC: every declared section found in order');
 assert(epic.items.map(i => i.id).join() === 'BR-1,BR-2,BR-3,AC-1,AC-2', 'EPIC: items of the declared lists only (the Users bullets are prose)');
-assert(epic.items[3].role === 'acceptance_criteria' && epic.items[3].text.startsWith('A customer can export'), 'item role and text');
+assert(epic.items[3].role === 'acceptance_criteria' && epic.items[3].text.startsWith('When a customer selects invoices'), 'item role and text');
 
 const output = P('OUTPUT');
 const r1 = output.items.find(i => i.id === 'R-1');

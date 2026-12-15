@@ -14,8 +14,12 @@ export interface ColumnDecl { role: string; header: string }
 export interface TableDecl { columns: ColumnDecl[]; status_words?: Record<string, string>; rows_for?: string[] }
 /** How `kg pr export` writes one evidence file into the PR/MR body (PR_BODY roles): one format per kind, `{placeholders}` filled from the file. */
 export interface EmbedsDecl { image: string; video: string; text: string; link: string }
+/** The form of a source at the end of a claiming sentence: `prefix` kind `:` value (parts joined by `separator`) `suffix`. */
+export interface SourcesDecl { prefix: string; suffix: string; separator: string; kinds: string[] }
 export interface RoleSection {
   role: string; key?: string; heading: string; required: boolean;
+  /** Every sentence of this section that states a number must end in a source (see RolesFile.sources). */
+  sourced?: boolean;
   list?: ListDecl; repeat?: boolean; min?: number; parts?: PartDecl[]; table?: TableDecl; none_text?: string;
 }
 export interface OutputDecl {
@@ -27,6 +31,8 @@ export interface OutputDecl {
 }
 export interface RolesFile {
   file: string; title?: { line: string }; section_order?: 'declared' | 'any';
+  /** The source form the `sourced` sections are checked against. */
+  sources?: SourcesDecl;
   sections?: RoleSection[]; slots?: Record<string, string>; output?: OutputDecl;
   /** PR_BODY only: how each evidence file is written into the body, and the most text characters inlined per file. */
   embeds?: EmbedsDecl; text_limit?: number;
@@ -129,7 +135,7 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
 export const NAMED_ROLES = [
   'business_rules', 'acceptance_criteria', 'requirements', 'edge_cases', 'evidence_required', 'phases', 'phase_goal',
   'tasks', 'definition_of_done', 'summary', 'change_ref', 'commit_ref', 'related', 'evidence_table', 'test_result',
-  'reproduce_failure', 'notes', 'problems', 'evidence_files',
+  'reproduce_failure', 'notes', 'problems', 'evidence_files', 'terms',
 ];
 export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text', 'proof_row', 'file', 'kind', 'sha256', 'steps'];
 /** The slots `kg pr export` fills in the PR/MR body text; a declared slot outside this list would reach the host as raw {{text}} (T7). */
@@ -254,6 +260,7 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
       } else if (!NAMED_ROLES.includes(s.role)) push('T3', rf, `role "${s.role}" is unknown`);
       else if (declaredRoles.has(s.role)) push('T3', rf, `role "${s.role}" is declared twice in the set`);
       else declaredRoles.set(s.role, name);
+      if (s.sourced && !(roles.sources?.kinds?.length && roles.sources.prefix && roles.sources.suffix && roles.sources.separator)) push('T3', rf, `section "${s.heading}" is sourced but the file declares no sources (prefix, suffix, separator, kinds)`);
       if (s.list) lists.push({ file: rf, owner: s.role, list: s.list });
       for (const p of s.parts ?? []) {
         if (!NAMED_ROLES.includes(p.role)) push('T3', rf, `role "${p.role}" is unknown`);

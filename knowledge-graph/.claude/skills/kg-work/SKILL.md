@@ -41,6 +41,7 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 
 ## Also
 
+- An Epic is for a reader who is not an engineer: judge it for plain wording before the person sees it (a 2-3 line summary first, everyday words, short sentences, every internal name explained, one example per rule, each criterion as "When X, then Y").
 - Sources: record each item's source in `sources.json`; a stored chunk is a rule only if trusted (`pr.grounding.min_confidence`).
 - An empty or unreachable KG: `kg pr new ... --grounding empty|unavailable`.
 - A small fix: `kg pr templates show --short`, then `kg pr new ... --short`.

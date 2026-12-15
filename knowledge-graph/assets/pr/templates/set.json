@@ -1,6 +1,6 @@
 {
   "name": "company-2026-12",
-  "version": 3,
+  "version": 4,
   "files": ["EPIC", "OUTPUT", "TODO", "EVIDENCE"],
   "step_prompts": { "validate": "VALIDATION_PROMPT" },
   "validation_file": "VALIDATION",

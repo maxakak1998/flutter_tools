@@ -1,0 +1,124 @@
+/**
+ * Epic wording checks read from the roles file (the terms section, the sections whose numbers are claims, the source form):
+ * every backticked name and file path is explained, every claimed number is sourced. Neutral seam module: no template word here.
+ */
+import type { ParsedFile } from './roles-parse.js';
+import type { RolesFile, SourcesDecl } from './templates.js';
+import type { Violation } from './lint.js';
+
+const FENCE = /^\s*```/;
+const BACKTICKED = /`([^`\n]+)`/g;
+/** A path with at least one slash and an extension; a URL's slash is not preceded by a path character. */
+const FILE_PATH = /(?<![\w./:@-])[\w@.-]+(?:\/[\w@.-]+)+\.[A-Za-z][A-Za-z0-9]*/g;
+const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+const ID = /\b[A-Z]+-\d+(?:\.\d+)?\b/g;
+const MIXED_WORD = /\b(?=\w*\d)(?=\w*[A-Za-z_])\w+\b/g;
+const LIST_LEAD = /^(?:[-*]\s+|\d+[.)]\s+)/;
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The text with every source group (opening, anything, closing) taken out. */
+function withoutSources(text: string, src: SourcesDecl | undefined): string {
+  if (!src) return text;
+  return text.replace(new RegExp(`${esc(src.prefix)}.*?${esc(src.suffix)}`, 'g'), '');
+}
+
+/** Name of a terms item ("- name: explanation", the name backticked or not), or null when the item explains nothing. */
+function termName(line: string): string | null {
+  const rest = line.slice(2).trim();
+  const m = /^`([^`]+)`\s*:\s*\S/.exec(rest) ?? /^([^`:][^:]*?)\s*:\s+\S/.exec(rest);
+  return m ? m[1].trim() : null;
+}
+
+/** Names the text uses as internal names: backticked words, then file paths in the rest of the line. */
+function namesIn(line: string): string[] {
+  const found: string[] = [];
+  const rest = line.replace(BACKTICKED, (_m, inner: string) => { found.push(inner.trim()); return ' '; });
+  for (const m of rest.matchAll(FILE_PATH)) found.push(m[0]);
+  return found;
+}
+
+function checkTerms(pf: ParsedFile, roles: RolesFile): Violation[] {
+  const terms = pf.sections.filter(s => s.decl.role === 'terms');
+  if (terms.length === 0) return [];
+  const inTerms = new Set<number>();
+  const explained = new Set<string>();
+  for (const s of terms) {
+    inTerms.add(s.headingLine);
+    for (const b of s.body) {
+      inTerms.add(b.line);
+      const n = !b.fenced && b.text.startsWith('- ') ? termName(b.text) : null;
+      if (n) explained.add(n.replace(/`/g, '').trim());
+    }
+  }
+  const v: Violation[] = [];
+  const reported = new Set<string>();
+  let fenced = false;
+  pf.lines.forEach((raw, i) => {
+    const isFence = FENCE.test(raw);
+    const skip = fenced || isFence || inTerms.has(i + 1);
+    if (isFence) fenced = !fenced;
+    if (skip) return;
+    for (const name of namesIn(withoutSources(raw, roles.sources))) {
+      if (explained.has(name) || reported.has(name)) continue;
+      reported.add(name);
+      v.push({ rule: 'P5', file: pf.label, line: i + 1, reason: `"${name}" is used but the terms section does not explain it`, fix: `add the item "- ${name}: <what it means in everyday words>" to the terms section, or write it in plain words` });
+    }
+  });
+  return v;
+}
+
+/** Sentences of a line: a break at . ! or ? followed by a space or the end, never inside brackets. */
+export function sentencesOf(line: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && '.!?'.includes(c) && (i + 1 === line.length || /\s/.test(line[i + 1]))) { out.push(line.slice(start, i + 1)); start = i + 1; }
+  }
+  out.push(line.slice(start));
+  return out.map(s => s.trim()).filter(Boolean);
+}
+
+/** True when the sentence states a number: digits left once dates, ids, mixed words, backticked text and sources are taken out. */
+function holdsNumber(sentence: string, src: SourcesDecl): boolean {
+  const plain = withoutSources(sentence, src).replace(BACKTICKED, ' ').replace(DATE, ' ').replace(ID, ' ').replace(MIXED_WORD, ' ');
+  return /\d/.test(plain);
+}
+
+/** True when the sentence ends in one source group whose every part is `kind<sep>value` with a declared kind. */
+function endsInSource(sentence: string, src: SourcesDecl): boolean {
+  const t = sentence.replace(/[.!?]+$/, '').trim();
+  if (!t.endsWith(src.suffix)) return false;
+  const at = t.lastIndexOf(src.prefix);
+  if (at === -1) return false;
+  const inner = t.slice(at + src.prefix.length, t.length - src.suffix.length);
+  const kinds = src.kinds.map(esc).join('|');
+  return inner.split(src.separator).every(part => new RegExp(`^\\s*(?:${kinds}):\\S`).test(part));
+}
+
+function checkSources(pf: ParsedFile, roles: RolesFile): Violation[] {
+  const src = roles.sources;
+  const v: Violation[] = [];
+  for (const s of pf.sections) {
+    if (!s.decl.sourced || !src) continue;
+    for (const b of s.body) {
+      if (b.fenced || !b.text.trim()) continue;
+      for (const sentence of sentencesOf(b.text.trim().replace(LIST_LEAD, ''))) {
+        if (holdsNumber(sentence, src) && !endsInSource(sentence, src)) {
+          const shown = sentence.length > 80 ? `${sentence.slice(0, 77)}...` : sentence;
+          v.push({ rule: 'P6', file: pf.label, line: b.line, reason: `the sentence "${shown}" holds a number without a source`, fix: `end the sentence with ${src.prefix}<${src.kinds.join('|')}>:<value>${src.suffix}, or write the number out of the claim` });
+        }
+      }
+    }
+  }
+  return v;
+}
+
+/** P5 (a name the terms section does not explain) and P6 (a claimed number with no source), over one parsed file. */
+export function checkEpicQuality(pf: ParsedFile, roles: RolesFile): Violation[] {
+  return [...checkTerms(pf, roles), ...checkSources(pf, roles)];
+}

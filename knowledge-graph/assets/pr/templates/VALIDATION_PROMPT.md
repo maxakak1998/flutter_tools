@@ -24,6 +24,7 @@ You will receive:
    * edge cases
    * regressions
    * mismatch between documentation and implementation
+   * plain wording: an EPIC.md or OUTPUT.md that a person deciding on it cannot read easily (a missing short summary, jargon, long sentences, an internal name or an id that is never explained, a number with no source)
    * tests that exist but do not actually prove the requirement
 7. Do not fail the PR because of personal coding-style preferences unless they create a real correctness, security, maintainability, or requirement issue.
 8. Spawn adversarial subagents to find more bugs and edge cases
