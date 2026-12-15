@@ -1,0 +1,98 @@
+#!/usr/bin/env npx tsx
+/**
+ * `kg settings set` and `unset` (spec 5 "Setting a key", Epic knowle-uwl16pz R-1, R-2): a temp project and HOME, spawned from source; no daemon.
+ */
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { join } from 'path';
+import { spawnSync } from 'child_process';
+import { makePrProject, TSX, CLI } from './fixtures/pr-fixture.js';
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+
+const fx = makePrProject({ prefix: 'kg-settings-write-' });
+const shared = join(fx.kgDir, 'settings.json');
+const local = join(fx.kgDir, 'settings.local.json');
+const userFile = join(fx.home, '.knowledge-graph', 'knowledge.json');
+const read = (p: string): string | null => (existsSync(p) ? readFileSync(p, 'utf-8') : null);
+const json = (p: string): any => JSON.parse(readFileSync(p, 'utf-8'));
+const text = (r: { out: string; errOut: string }): string => r.out + r.errOut;
+
+try {
+  console.error('\n📋 set and unset write the named layer (R-1)');
+  assert(!existsSync(local), 'setup: no local file yet');
+  const sharedBefore = read(shared);
+  let r = fx.kg(['settings', 'set', 'pr.validator.timeout_seconds', '900']);
+  assert(r.status === 0 && r.out.includes('settings.local.json') && r.out.includes('(local)'), 'set defaults to --local and prints the layer', text(r));
+  assert(json(local).pr.validator.timeout_seconds === 900, 'the local file is created holding the value (JSON number)');
+  assert(read(shared) === sharedBefore, 'the shared file is untouched');
+  r = fx.kg(['settings', 'show']);
+  assert(r.out.includes('pr.validator.timeout_seconds = 900  (local)'), 'show reflects it with its layer', r.out);
+
+  r = fx.kg(['settings', 'unset', 'pr.validator.timeout_seconds']);
+  assert(r.status === 0 && r.out.includes('(local)'), 'unset prints the layer', text(r));
+  assert(json(local).pr === undefined || json(local).pr.validator === undefined, 'the key and its emptied parents are gone from the local file', read(local) ?? '');
+  r = fx.kg(['settings', 'show']);
+  assert(r.out.includes('pr.validator.timeout_seconds = 1500  (shared)') || r.out.includes('pr.validator.timeout_seconds = 1500  (default)'), 'show falls back to the lower layer', r.out);
+  const localAfter = read(local);
+  r = fx.kg(['settings', 'unset', 'pr.validator.timeout_seconds']);
+  assert(r.status === 1 && r.out.includes('nothing to change') && read(local) === localAfter, 'E-3: unset of a key the layer does not hold: nothing to change, exit 1, file untouched', text(r));
+
+  r = fx.kg(['settings', 'set', 'pr.evidence.tail_lines', '7', '--shared']);
+  assert(r.status === 0 && r.out.includes('(shared)') && json(shared).pr.evidence.tail_lines === 7 && json(shared).pr.version === 1, '--shared writes the shared file and keeps its other keys', text(r));
+  r = fx.kg(['settings', 'unset', 'pr.evidence.tail_lines', '--shared']);
+  assert(r.status === 0 && json(shared).pr !== undefined && json(shared).pr.version === 1, 'unset --shared keeps the pr section (the project stays adopted)', text(r));
+  assert(fx.kg(['settings', 'set', 'pr.version', '1', '--shared']).status === 0, 'setup: put pr.version back');
+
+  mkdirSync(join(fx.home, '.knowledge-graph'), { recursive: true });
+  writeFileSync(userFile, JSON.stringify({ ollama: { url: 'http://x' } }));
+  r = fx.kg(['settings', 'set', 'agents.launchers.claude', '["ccs","claude"]', '--user']);
+  assert(r.status === 0 && r.out.includes('(user)'), '--user writes the user file', text(r));
+  assert(JSON.stringify(json(userFile).agents.launchers.claude) === '["ccs","claude"]' && json(userFile).ollama.url === 'http://x', 'E-2: the user file keeps its other sections');
+  const free = spawnSync(TSX, [CLI, 'settings', 'set', 'pr.evidence.tail_lines', '9', '--user'], { cwd: fx.home, env: fx.env, encoding: 'utf-8' });
+  assert(free.status === 0 && json(userFile).pr.evidence.tail_lines === 9, 'E-2: --user works outside a project', free.stderr);
+  const noProj = spawnSync(TSX, [CLI, 'settings', 'set', 'pr.evidence.tail_lines', '9'], { cwd: fx.home, env: fx.env, encoding: 'utf-8' });
+  assert(noProj.status === 2 && /no \.knowledge-graph\//.test(noProj.stderr), 'a local set outside a project is refused', noProj.stderr);
+
+  console.error('\n📋 refusals write nothing (R-2, E-1, E-4)');
+  const snap = () => JSON.stringify([read(shared), read(local), read(userFile)]);
+  const refuse = (name: string, args: string[], expect: RegExp[]): void => {
+    const before = snap();
+    const x = fx.kg(['settings', 'set', ...args]);
+    const t = text(x);
+    assert(x.status === 2 && expect.every(e => e.test(t)) && /fix:/.test(t) && snap() === before, name, `status ${x.status}: ${t}`);
+  };
+  refuse('F1: agents.launchers in the shared file', ['agents.launchers.claude', '["claude"]', '--shared'], [/F1/]);
+  refuse('F3: a key named api_token', ['pr.runners.x.api_token', '"abc"'], [/F3/]);
+  refuse('F3: a value that looks like a token', ['pr.runners.x.model', '"sk-abcdefgh"'], [/F3/]);
+  refuse('F3: credential_env that is not a variable name', ['pr.runners.x.credential_env', '"my key"'], [/F3/]);
+  refuse('F4: a codex launcher starting ccs', ['agents.launchers.codex', '["ccs","codex"]', '--user'], [/F4/]);
+  refuse('a locked key outside the shared file', ['pr.target_branch', '"dev"'], [/locked/, /pr\.target_branch/]);
+  refuse('a stricter-only key turned off in the local layer', ['pr.gate.require_validation', 'false'], [/stricter/, /pr\.gate\.require_validation/]);
+  refuse('a stricter-only key turned off in the user layer', ['pr.gate.require_validation', 'false', '--user'], [/stricter/]);
+  refuse('E-1: a value that is not JSON', ['pr.remote', 'origin', '--shared'], [/JSON/]);
+  refuse('E-1: a key outside pr, agents and links', ['ollama.url', '"x"'], [/pr, agents|agents, links|pr\.|section/]);
+  refuse('a key that runs through a scalar', ['pr.version.deep', '1', '--shared'], [/not an object|scalar|is 1/]);
+  assert(fx.kg(['settings', 'set', 'pr.gate.require_validation', 'true']).status === 0, 'a stricter-only key turned ON is allowed');
+  assert(fx.kg(['settings', 'set', 'pr.target_branch', '"develop"', '--shared']).status === 0 && json(shared).pr.target_branch === 'develop', 'a locked key is allowed in the shared file');
+  assert(fx.kg(['settings', 'set', 'pr.gate.require_validation', 'false', '--shared']).status === 0, 'the team layer may turn a stricter-only key off (it defines the team value)');
+  assert(fx.kg(['settings', 'set', 'pr.gate.require_validation', 'true', '--shared']).status === 0, 'setup: shared back on');
+
+  writeFileSync(userFile, JSON.stringify({ pr: { runners: { old: { api_token: 'x' } } } }));
+  r = fx.kg(['settings', 'set', 'pr.evidence.tail_lines', '5']);
+  assert(r.status === 0 && json(local).pr.evidence.tail_lines === 5, 'E-4: a problem already in another file does not block an unrelated set', text(r));
+  r = fx.kg(['settings', 'set', 'pr.runners.x.api_token', '"abc"', '--user']);
+  assert(r.status === 2 && /F3/.test(text(r)), 'but the same kind of change is still refused');
+  r = fx.kg(['settings', 'frobnicate']);
+  assert(r.status === 2 && !/deferred/.test(text(r)), 'no message says deferred any more', text(r));
+  assert(!/deferred/.test(fx.kg(['settings', '--help']).errOut), 'usage has no deferred word');
+} finally {
+  fx.cleanup();
+}
+
+console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
+process.exit(failed > 0 ? 1 : 0);

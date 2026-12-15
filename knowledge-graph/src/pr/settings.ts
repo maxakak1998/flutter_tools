@@ -179,6 +179,16 @@ function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
   return found;
 }
 
+/**
+ * The fatal findings (F1, F3, F4) of the layers as they stand, or with one layer's file object swapped for `replace`
+ * (what `kg settings set` would write): the write is refused when the swap adds a finding.
+ */
+export function fatalFindings(opts: LoadOptions, replace?: { layer: Layer; obj: Record<string, unknown> }): SettingsFinding[] {
+  const { raw } = readLayers(opts);
+  if (replace) raw[replace.layer] = sections(replace.obj);
+  return checkFatal(raw);
+}
+
 export function loadSettings(opts: LoadOptions): LoadedSettings {
   const { maps, raw } = readLayers(opts);
   const findings: SettingsFinding[] = checkFatal(raw);
