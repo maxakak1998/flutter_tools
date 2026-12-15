@@ -58,7 +58,7 @@ for hook in "${NEW_HOOKS[@]}"; do
   if [ -f "$hook_path" ]; then
     rm "$hook_path"
     echo "  Removed: $hook"
-    ((removed_count++))
+    removed_count=$((removed_count + 1))   # not ((removed_count++)): it returns 1 at 0, which set -e turns into an exit (bash 5)
   else
     echo "  Skipped (not found): $hook"
   fi
