@@ -2,12 +2,13 @@
 /**
  * The work packet stays honest from planning to hand-over (Epic knowle-zs1ifqo).
  *   Part A: planning scope (R-7, E-9) and a test citation written before its test (R-8, E-10).
+ *   Part C: the test result shows the records of the current diff hash and counts the rest (R-4, E-3).
  *   Part B: failed runs and marked findings explained in the task file (R-1, R-2, E-1, E-2).
  * Usage: npx tsx scripts/pr-honest-test.ts [A]
  */
-import { readFileSync, writeFileSync, rmSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, rmSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, injectRun, withRefs } from './fixtures/pr-fixture.js';
 import { commitAll } from './fixtures/pr-git.js';
 import { assert, lint, edit, editJson, ids, finish } from './fixtures/pr-lint-helpers.js';
 import { loadLedger } from '../src/pr/evidence.js';
@@ -124,7 +125,30 @@ async function partB(): Promise<void> {
   } finally { t.cleanup(); }
 }
 
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: the test result shows the current runs only (R-4, E-3)');
+  const g = await makeGoodPacketCopy();
+  try {
+    const section = (t: string) => (/## 3\. Test Result\n([\s\S]*?)\n## 4\./.exec(t)?.[1]) ?? '';
+    const evidence = () => section(readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8'));
+    assert(!evidence().includes('- earlier:') && evidence().includes('- run:'), 'E-3: records all at the current hash: no count line, the runs are listed');
+    const oldId = await injectRun(g, 'make gate TEST=old', { diff_hash: '0'.repeat(64), head_sha: '1'.repeat(40) });
+    const oldId2 = await injectRun(g, 'make gate TEST=older', { diff_hash: '2'.repeat(64), head_sha: '3'.repeat(40) });
+    const text = evidence();
+    assert(!text.includes(`run:${oldId}`) && !text.includes(`run:${oldId2}`), 'R-4: runs of older diff hashes are not written to the proof file', text.split('\n').filter(l => l.includes(oldId)).join('|'));
+    assert(text.includes('- earlier: 2 record(s) made at older diffs are not shown; the ledger keeps them'), 'R-4: one line counts the records left out');
+    assert(loadLedger(g.dir).records.some(r => r.id === oldId) && loadLedger(g.dir).records.length >= 2, 'R-4: the ledger keeps every record');
+    const r = await lint(g, true);
+    assert(!r.violations.some(v => v.rule === 'E1'), 'R-4: E1 agrees with the shortened test result', r.lines.filter(l => l.startsWith('E1')).join('; '));
+    const ex = g.kg(['pr', 'export', '--draft']);
+    const body = join(g.dir, 'body', 'EVIDENCE.md');
+    const bodyText = existsSync(body) ? section(readFileSync(body, 'utf-8')) : '';
+    assert(bodyText.includes('- earlier: 2 record(s)') && !bodyText.includes(`run:${oldId}`), 'R-4: the PR body copy shows the same test result', ex.out + ex.errOut);
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
+if (!only || only === 'C') await partC();
 if (!only || only === 'A') await partA();
 if (!only || only === 'B') await partB();
 finish();

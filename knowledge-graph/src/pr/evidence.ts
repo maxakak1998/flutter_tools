@@ -412,7 +412,9 @@ export function rowCells(table: TableDecl, row: ExpectedRow, textCells: Record<s
 
 export function renderTestResultBody(o: { hash: string; targetRef: string; base: string; head: string; records: RunRecord[]; retired?: Retirement[] }): string[] {
   const lines = [`Diff hash: ${o.hash} (base ${o.targetRef} ${o.base}, head ${o.head})`];
-  for (const r of o.records) {
+  // AC-4: only the records made at this diff hash; the ledger keeps the older ones, one line counts them
+  const shown = o.records.filter(r => r.diff_hash === o.hash);
+  for (const r of shown) {
     if (r.kind === 'run') {
       lines.push(`- run:${r.id} exit ${r.exit_code} at ${r.started_at}: ${r.command}`);
       for (const t of (r.tail ?? '').split('\n').filter(x => x.length > 0)) lines.push(`    ${t}`);
@@ -425,6 +427,8 @@ export function renderTestResultBody(o: { hash: string; targetRef: string; base:
       lines.push(`    seen: ${r.observed}`);
     }
   }
+  const older = o.records.length - shown.length;
+  if (older > 0) lines.push(`- earlier: ${older} record(s) made at older diffs are not shown; the ledger keeps them`);
   for (const t of o.retired ?? []) lines.push(`- retired:${t.id} by ${t.by} at ${t.at}: ${t.reason}`);
   return lines;
 }

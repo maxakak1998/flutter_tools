@@ -310,11 +310,11 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
       writeFileSync(join(g.root, 'lib', 'export.dart'), 'void exportInvoices() { /* later */ }\n'); commitAll(g.root, withRefs('later', g.beadRef));
       let r = await draft(g);
       const onDisk = (n: string) => (readFileSync(join(g.dir, n), 'utf-8').match(/^- run:/gm) ?? []).length;
-      assert(onDisk('EVIDENCE.md') === 2 && (copyOf(g, 'EVIDENCE').match(/^- run:/gm) ?? []).length === 0, 'EVIDENCE copy: records of an earlier diff are not shown, the proof file keeps them', copyOf(g, 'EVIDENCE'));
+      assert(onDisk('EVIDENCE.md') === 0 && (copyOf(g, 'EVIDENCE').match(/^- run:/gm) ?? []).length === 0 && copyOf(g, 'EVIDENCE').includes('- earlier: 2 record(s)'), 'EVIDENCE copy and proof file: records of an earlier diff are not listed, one line counts them (R-4)', copyOf(g, 'EVIDENCE'));
       await g.capture(['EV-1'], ['make', 'gate']);
       r = await draft(g);
       const ev = copyOf(g, 'EVIDENCE');
-      assert(onDisk('EVIDENCE.md') === 3 && (ev.match(/^- run:/gm) ?? []).length === 1 && /^Diff hash: sha256:/m.test(ev), 'EVIDENCE copy: only the run made at the current diff is listed', ev);
+      assert(onDisk('EVIDENCE.md') === 1 && (ev.match(/^- run:/gm) ?? []).length === 1 && /^Diff hash: sha256:/m.test(ev) && ev.includes('- earlier: 2 record(s)'), 'EVIDENCE copy: only the run made at the current diff is listed, the proof file agrees', ev);
       assert(ev.includes('| [R-1] User can export up to 500 invoices in one single request … |') && !ev.includes('without any paging') && ev.includes('| [R-2] User can only export invoices they may access. |') && copyOf(g, 'OUTPUT').includes('without any paging'), 'EVIDENCE copy: a long requirement cell is cut to its id and 60 characters; the OUTPUT copy keeps the whole text');
     } finally { g.cleanup(); }
   }
