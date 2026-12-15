@@ -44,6 +44,11 @@ export function expandSyncId(kgDir: string, id: string): string {
   return hits[0];
 }
 
+/** The confirmation line of `kg promises set`: the id the person gave (the shared id `kg promises` lists), never the daemon's local chunk id. */
+export function setLine(givenId: string, work: string[]): string {
+  return `${givenId.slice(0, 8)} work: ${work.join(', ')} (its sync file is written within seconds)`;
+}
+
 /** `kg promises set`: one daemon call, never starts a daemon. */
 export async function runSet(a: SetArgs, root: string): Promise<string> {
   const project = discoverProject(root);
@@ -54,7 +59,7 @@ export async function runSet(a: SetArgs, root: string): Promise<string> {
   if (!url) throw new UsageError('no running daemon for this project (kg promises set never starts one) | fix: open a Claude Code session in this project, then run the command again');
   const id = expandSyncId(project.kgDir, a.id);
   const r = await daemonRpc(url, 'decision_set_work', { id, work: a.work }, sessionId) as { id: string; work: string[] };
-  return `${r.id.slice(0, 8)} work: ${r.work.join(', ')} (its sync file is written within seconds)`;
+  return setLine(id, r.work);
 }
 
 /** argv = process.argv.slice(2), so argv[0] is 'promises'. Exit 0 ok, 1 refused or failed, 2 usage. */

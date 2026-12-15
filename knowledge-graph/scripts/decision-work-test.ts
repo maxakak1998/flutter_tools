@@ -14,7 +14,7 @@ import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 import { Linker } from '../src/engine/linker.js';
 import { handleIssueCreate } from '../src/tools/issue.js';
 import { handleDecisionRecord } from '../src/tools/decision.js';
-import { parseSetArgs, expandSyncId } from '../src/promises-cli.js';
+import { parseSetArgs, expandSyncId, setLine } from '../src/promises-cli.js';
 import { recordDecisionWithWork, handleDecisionSetWork, WORK_FORMS_HINT, workOf } from '../src/tools/decision-work.js';
 
 let passed = 0;
@@ -141,6 +141,10 @@ async function partB(): Promise<void> {
     assert(expandSyncId(kgDir, '12345678') === '12345678', 'no sync file: the id is passed on unchanged');
     assert(expandSyncId(kgDir, syncId) === syncId, 'a full sync id is kept');
     assert((await refused(Promise.resolve().then(() => expandSyncId(kgDir, 'f00dfeed')))).includes('ambiguous'), 'an ambiguous prefix is refused');
+    // knowle-j74is92 R-4: the confirmation prints the id the person gave (the sync id), never the daemon's local chunk id
+    assert(d.id.slice(0, 8) !== syncId.slice(0, 8), 'the local chunk id differs from the sync id here (the importing-machine case)');
+    assert(setLine(expandSyncId(kgDir, 'f00dfeed-0000-4000-8000-000000000001'), [b1, b2]) === `f00dfeed work: ${b1}, ${b2} (its sync file is written within seconds)`, 'R-4: kg promises set prints the sync id given', setLine(syncId, [b1, b2]));
+    assert(setLine('abcdef12-0000-4000-8000-000000000003', ['none']).startsWith('abcdef12 work: none'), 'R-4: a prefix expanded from a short id prints the same 8 characters');
     const pa = parseSetArgs(['abcd1234', 'kg-x', 'kg-y', '--session', 's1']);
     assert(pa.id === 'abcd1234' && pa.work.join() === 'kg-x,kg-y' && pa.session === 's1', 'kg promises set parses id, refs and --session');
     assert((await refused(Promise.resolve().then(() => parseSetArgs(['abcd1234'])))).includes('usage'), 'kg promises set without refs is a usage error');
