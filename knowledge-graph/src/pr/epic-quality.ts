@@ -8,8 +8,8 @@ import type { Violation } from './lint.js';
 
 const FENCE = /^\s*```/;
 const BACKTICKED = /`([^`\n]+)`/g;
-/** A path with at least one slash and an extension; a URL's slash is not preceded by a path character. */
-const FILE_PATH = /(?<![\w./:@-])[\w@.-]+(?:\/[\w@.-]+)+\.[A-Za-z][A-Za-z0-9]*/g;
+/** A candidate path: segments joined by slashes (a URL's slash is not preceded by a path character); `isPath` decides. */
+const PATH_CANDIDATE = /(?<![\w./:@-])\.?[\w@.-]+(?:\/[\w@.-]+)+\/?/g;
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 const ID = /\b[A-Z]+-\d+(?:\.\d+)?\b/g;
 const MIXED_WORD = /\b(?=\w*\d)(?=\w*[A-Za-z_])\w+\b/g;
@@ -30,11 +30,24 @@ function termName(line: string): string | null {
   return m ? m[1].trim() : null;
 }
 
+/**
+ * A candidate is a path when it cannot be two plain words joined by a slash: it has an extension, a trailing slash, two or more
+ * slashes, a leading dot, or a hyphen or underscore in a segment; numbers only (a date, a fraction) is never a path.
+ */
+function isPath(tok: string): boolean {
+  const segs = tok.split('/').filter(Boolean);
+  if (segs.every(x => /^\d+$/.test(x))) return false;
+  return /\.[A-Za-z][A-Za-z0-9]*$/.test(tok) || tok.endsWith('/') || segs.length >= 3 || tok.startsWith('.') || segs.some(x => /[-_]/.test(x));
+}
+
 /** Names the text uses as internal names: backticked words, then file paths in the rest of the line. */
 function namesIn(line: string): string[] {
   const found: string[] = [];
   const rest = line.replace(BACKTICKED, (_m, inner: string) => { found.push(inner.trim()); return ' '; });
-  for (const m of rest.matchAll(FILE_PATH)) found.push(m[0]);
+  for (const m of rest.matchAll(PATH_CANDIDATE)) {
+    const tok = m[0].replace(/[.,;:]+$/, '');
+    if (isPath(tok)) found.push(tok);
+  }
   return found;
 }
 
@@ -52,6 +65,18 @@ function checkTerms(pf: ParsedFile, roles: RolesFile): Violation[] {
     }
   }
   const v: Violation[] = [];
+  for (const s of terms) {
+    const lines = s.body.filter(b => !b.fenced && b.text.trim());
+    const none = s.decl.none_text;
+    const isNone = (t: string) => none !== undefined && t.trim() === none;
+    const mixed = lines.length > 1 && lines.some(b => isNone(b.text));
+    for (const b of lines) {
+      if (b.text.startsWith('- ') && termName(b.text) && !isNone(b.text)) continue;
+      if (isNone(b.text) && !mixed) continue;
+      const why = isNone(b.text) ? 'says it explains nothing and also holds other lines' : 'is neither an item (a dash, the name, a colon, the explanation) nor the none-text';
+      v.push({ rule: 'P5', file: pf.label, line: b.line, reason: `the terms section line "${b.text.trim().slice(0, 60)}" ${why}`, fix: 'keep one item per name, or only the none-text when the Epic uses no name or path' });
+    }
+  }
   const reported = new Set<string>();
   let fenced = false;
   pf.lines.forEach((raw, i) => {

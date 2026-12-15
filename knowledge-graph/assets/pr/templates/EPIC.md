@@ -6,7 +6,6 @@ Customers managing many invoices must currently download each invoice individual
 # Goal
 Allow users to export multiple invoices together.
 # Terms
-Explain each internal name written in backticks and each file path here, one item each: a dash, the name, a colon, the explanation. Write None. when the Epic uses none.
 - Export ID: the number the system gives each export request, so the user can check its status later.
 # Users
 - Finance administrators

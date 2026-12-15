@@ -47,6 +47,23 @@ assert(checkEpic(set, twice, 'draft').filter(x => x.rule === 'P5').length === 1,
 const inTerms = put(goodEpic, 'goal', 'Use `x`.').replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`x\`: a thing.\n- \`y\`: another thing, never used.`);
 assert(rules(inTerms) === '', 'names inside Terms are not checked, and an unused item is harmless', rules(inTerms));
 
+// the terms section holds items or exactly the none-text, nothing else (BR-4)
+const noneText = roles.sections!.find(s => s.role === 'terms')!.none_text!;
+const termsWith = (epic: string, body: string) => epic.replace(`${termsH}\n${noneText}`, `${termsH}\n${body}`);
+const prose = termsWith(goodEpic, 'This Epic has nothing to explain.');
+assert(rules(prose) === 'P5' && checkEpic(set, prose, 'draft')[0].reason.includes('This Epic has nothing to explain.'), 'free prose under Terms gives P5 and names the line', rules(prose));
+assert(rules(termsWith(goodEpic, `${noneText}\nBut also this.`)).includes('P5'), 'None plus other text under Terms gives P5');
+assert(rules(termsWith(goodEpic, `${noneText}\n- a: b.`)).includes('P5'), 'None plus an item under Terms gives P5');
+assert(rules(termsWith(goodEpic, '- a name with no colon')) === 'P5', 'an item with no explanation under Terms gives P5');
+assert(rules(termsWith(goodEpic, '- a: its meaning.\n- b: another meaning.')) === '', 'only real items under Terms pass');
+
+// paths without an extension, and folders (BR-4 / AC-1); plain words with a slash are not paths
+for (const [path, word] of [['scripts/setup-hooks', 'an extensionless file'], ['.knowledge-graph/state/pr/', 'a folder with a trailing slash'], ['src/pr/epic', 'a path with two slashes'], ['.claude/rules', 'a hidden folder']] as const) {
+  const hit = checkEpic(set, put(goodEpic, 'goal', `See ${path} for it.`), 'draft');
+  assert(hit.length === 1 && hit[0].rule === 'P5' && hit[0].reason.includes(path), `${word} (${path}) gives P5`, JSON.stringify(hit));
+}
+assert(rules(put(goodEpic, 'goal', 'Use and/or, read/write, yes/no, input/output, 1/2, km/h and 2026/12/16 freely.')) === '', 'and/or, read/write, fractions and slash dates are not paths');
+
 // ---------- sources ----------
 const unsourced = put(goodEpic, 'problem', 'The owner needed 4 chat rounds.');
 const u = checkEpic(set, unsourced, 'draft');
