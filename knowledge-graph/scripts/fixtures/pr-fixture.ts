@@ -134,9 +134,9 @@ export function fixItems(): Record<string, ItemSpec[]> {
   };
 }
 export const FIX_PHASES = [
-  { title: 'Model', goal: 'Shape the request.', done: 'A request returns an id.', tasks: [it('T-1.1', 'Define the request type.', ['R-3'], true), it('T-1.2', 'Resolve permitted invoices.', ['R-2'], true)] },
-  { title: 'Rules', goal: 'Reject bad requests.', done: 'Bad requests fail early.', tasks: [it('T-2.1', 'Enforce the 500 maximum.', ['R-1', 'E-1'], true), it('T-2.2', 'Reject unauthorized invoices.', ['R-2', 'E-2'], true)] },
-  { title: 'Jobs', goal: 'Run in the background.', done: 'Jobs finish or fail visibly.', tasks: [it('T-3.1', 'Run the export job.', ['R-4', 'E-3'], true), it('T-3.2', 'Write the audit entry.', ['R-5'], true)] },
+  { title: 'Model', goal: 'Shape the request.', done: 'A request returns an id.', tasks: [it('T-1.1', 'Define the request type.', ['R-3', 'EV-1'], true), it('T-1.2', 'Resolve permitted invoices.', ['R-2', 'EV-2'], true)] },
+  { title: 'Rules', goal: 'Reject bad requests.', done: 'Bad requests fail early.', tasks: [it('T-2.1', 'Enforce the 500 maximum.', ['R-1', 'E-1', 'EV-3'], true), it('T-2.2', 'Reject unauthorized invoices.', ['R-2', 'E-2', 'EV-2'], true)] },
+  { title: 'Jobs', goal: 'Run in the background.', done: 'Jobs finish or fail visibly.', tasks: [it('T-3.1', 'Run the export job.', ['R-4', 'E-3', 'EV-4'], true), it('T-3.2', 'Write the audit entry.', ['R-5', 'EV-5'], true)] },
   { title: 'Proof', goal: 'Prove every item.', done: 'Every evidence item has a run.', tasks: [it('T-4.1', 'Run every evidence test.', ['EV-1', 'EV-2', 'EV-3', 'EV-4', 'EV-5'], true)] },
 ];
 
