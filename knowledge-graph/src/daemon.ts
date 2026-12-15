@@ -36,6 +36,7 @@ import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
 import { recordDecisionWithWork, handleDecisionSetWork } from './tools/decision-work.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
+import { closeCapture, captureLine, type CaptureCount } from './close-capture.js';
 import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue, findByRef } from './tools/issue.js';
 import { handleIssueStepsSync } from './tools/issue-steps.js';
 import { linksSettings } from './links/config.js';
@@ -925,7 +926,17 @@ async function daemonMain(): Promise<void> {
                 (held.length > 10 ? `\n(+${held.length - 10} more: issue_show ${ref})` : '');
             }
           }
-          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}) };
+          // Epic knowle-ig3nuc4: what the work left in the KG. Information only: a failure here never fails the close.
+          let capture: { capture: CaptureCount; capture_line: string } | undefined;
+          if (closed && !closeResult.already_closed) {
+            try {
+              const n = await closeCapture(storage, closed);
+              capture = { capture: n, capture_line: captureLine(params.issue_ref, n) };
+            } catch (e) {
+              log('close capture count failed:', e instanceof Error ? e.message : String(e));
+            }
+          }
+          result = { ...closeResult, anchor_cleared: anchorCleared, ...(closeNextStep ? { next_step: closeNextStep } : {}), ...(capture ?? {}) };
           break;
         }
 
