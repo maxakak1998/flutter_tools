@@ -452,8 +452,9 @@ const PR_COMMANDS: Record<string, Handler> = {
     return r.exitCode;
   },
   lint: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', complete: 'bool', json: 'bool' });
-    const r = await runLint({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, complete: !!flags.complete });
+    const { flags } = parseFlags(args, { packet: 'string', complete: 'bool', planning: 'bool', json: 'bool' });
+    if (flags.planning && flags.complete) throw new UsageError('--planning and --complete exclude each other: planning judges the plan before any code, --complete the finished change');
+    const r = await runLint({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, complete: !!flags.complete, planning: !!flags.planning });
     if (flags.json) out(JSON.stringify({ exit: r.exitCode, violations: r.violations, info: r.info, lines: r.lines }, null, 2));
     else { for (const l of r.lines) out(l); for (const l of r.info) err(l); }
     if (r.exitCode !== 2 && r.exitCode !== 4) await stepsAfter(flags);

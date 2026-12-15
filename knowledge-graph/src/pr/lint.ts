@@ -33,7 +33,7 @@ export const RULE_NEEDS: Record<string, string[]> = {
 };
 
 export interface Ctx {
-  o: Opened; model: PacketModel; complete: boolean; diff: DiffHash | null;
+  o: Opened; model: PacketModel; complete: boolean; planning?: boolean; diff: DiffHash | null;
   v: Violation[]; info: string[]; ledgerBroken: boolean; records: RunRecord[];
 }
 
@@ -207,7 +207,7 @@ function rulesK2P(ctx: Ctx): void {
   }
   for (const name of o.modeFiles) {
     const pf = model.files[name];
-    if (!pf) continue;
+    if (!pf || (ctx.planning && name === model.evidenceName)) continue; // planning judges no proof file
     ctx.v.push(...checkStructure(pf, o.set.roles[name]).map(x => ({ ...x, fix: 'write the section, then kg pr lint' })));
     ctx.v.push(...checkPlaceholders(pf, placeholderSource(o.set, name)));
   }
@@ -227,7 +227,7 @@ function rulesK2P(ctx: Ctx): void {
 }
 
 function rulesI(ctx: Ctx): void {
-  const files = ctx.o.modeFiles.map(n => ctx.model.files[n]).filter((x): x is ParsedFile => !!x);
+  const files = ctx.o.modeFiles.filter(n => !(ctx.planning && n === ctx.model.evidenceName)).map(n => ctx.model.files[n]).filter((x): x is ParsedFile => !!x);
   const present = (role: string) => { const f = fileOfRole(ctx.o, role); return !!f && !!ctx.model.files[f]; };
   ctx.v.push(...checkIds(files, ctx.o.set, present));
 }
@@ -264,7 +264,7 @@ function rulesC(ctx: Ctx): void {
   if (canRun(ctx, 'C7')) for (const t of T) {
     if (!servesEvidence(t, EV)) ctx.v.push(noEvidenceViolation(t));
   }
-  if (canRun(ctx, 'C6') && model.evidenceName) {
+  if (!ctx.planning && canRun(ctx, 'C6') && model.evidenceName) {
     const pf = model.files[model.evidenceName];
     const table = pf?.tables.find(t => t.role === 'evidence_table');
     const f = label(model.evidenceName);
@@ -348,10 +348,10 @@ function headFile(root: string, path: string, rev: string): string | null {
 function rulesX(ctx: Ctx): void {
   const { o, model } = ctx;
   const root = o.project.workDir;
-  if (ctx.diff?.empty) ctx.v.push({ rule: 'X0', file: 'change', reason: 'no difference between the merge base and the head' });
+  if (!ctx.planning && ctx.diff?.empty) ctx.v.push({ rule: 'X0', file: 'change', reason: 'no difference between the merge base and the head' });
   for (const name of o.modeFiles) {
     const pf = model.files[name];
-    if (!pf) continue;
+    if (!pf || (ctx.planning && name === model.evidenceName)) continue;
     // The Epic is written before the change, so its citations describe the merge base (a path missing there is read at the
     // head: a file the change adds); every other file describes the result, read at the head. No diff: HEAD, as before.
     const isEpic = name === o.set.set.bead;
@@ -377,11 +377,14 @@ function rulesX(ctx: Ctx): void {
         if (text === null) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} does not exist at ${where}` });
         else if (c.line && text.split('\n').length - (text.endsWith('\n') ? 1 : 0) < c.line) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} has no line ${c.line} at ${where}` });
       } else if (text === null || !text.includes(c.name ?? '')) {
-        ctx.v.push({ rule: 'X2', file: pf.label, item: c.item ?? undefined, reason: `no test named "${c.name}" in ${c.path} at ${where}` });
+        const reason = `no test named "${c.name}" in ${c.path} at ${where}`;
+        // BR-5: the plan cites tests its tasks will add; only the complete lint, which judges the finished change, fails them (the Epic describes the merge base, so it keeps the violation)
+        if (!ctx.complete && !isEpic) ctx.info.push(`info: X2 ${pf.label}${c.item ? ` ${c.item}` : ''}: ${reason}; accepted until --complete: a task will add it`);
+        else ctx.v.push({ rule: 'X2', file: pf.label, item: c.item ?? undefined, reason });
       }
     }
   }
-  if (!model.evidenceName || !canRun(ctx, 'X3')) return;
+  if (ctx.planning || !model.evidenceName || !canRun(ctx, 'X3')) return;
   const ledger = loadLedger(o.dir);
   ctx.records = ledger.records;
   const evLabel = label(model.evidenceName);
@@ -650,16 +653,18 @@ export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { viola
 }
 
 export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesW];
+/** AC-7: planning judges the Epic, the output contract and the task file only: no diff, no proof file, no ledger, no ticks. */
+export const PLANNING_RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, rulesG, rulesX];
 
-export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
-  const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.dir).records };
-  for (const rule of RULES) rule(ctx);
+export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null, planning = false): { violations: Violation[]; info: string[] } {
+  const ctx: Ctx = { o, model: o.model as PacketModel, complete, planning, diff, v: [], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: planning ? [] : loadLedger(o.dir).records };
+  for (const rule of planning ? PLANNING_RULES : RULES) rule(ctx);
   const claims = o.packet.claims ?? [];
   if (claims.length) ctx.info.push(`info: packet ${o.packet.id} holds claims (${claims.map(c => c.id).join(', ')}); write each as a required proof item`);
   return { violations: ctx.v, info: ctx.info };
 }
 
-export interface LintOptions { root: string; packetId?: string; branch?: string; complete: boolean; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
+export interface LintOptions { root: string; packetId?: string; branch?: string; complete: boolean; planning?: boolean; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
 
 export function runLint(lo: LintOptions): Promise<LintRun> {
   return withGitCache(() => runLintRun(lo));
@@ -675,10 +680,12 @@ async function runLintRun(lo: LintOptions): Promise<LintRun> {
   let diff: DiffHash | null = null;
   const info: string[] = [...o.notes];
   let hashError = '';
-  try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
-  catch (e) { hashError = (e as Error).message.split('\n')[0]; }
+  if (!lo.planning) {
+    try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
+    catch (e) { hashError = (e as Error).message.split('\n')[0]; }
+  }
   if (hashError && !lo.complete) info.push(`info: no diff hash (${hashError}); X0 and E2 skipped`);
-  const r = lintOpened(o, lo.complete, diff);
+  const r = lintOpened(o, lo.complete, diff, !!lo.planning);
   if (hashError && lo.complete) r.violations.unshift({ rule: 'X0', file: 'change', reason: `cannot compute the diff hash: ${hashError}` });
   return { exitCode: r.violations.length ? 1 : 0, violations: r.violations, info: [...info, ...r.info], lines: r.violations.map(formatViolation) };
 }
