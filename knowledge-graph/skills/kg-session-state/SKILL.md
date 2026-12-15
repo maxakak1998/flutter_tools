@@ -17,7 +17,7 @@ Volatile per-work-session scratch: current focus, plans, tasks, checkpoints. Sto
 - `state_set_context` when you start or pivot a task — record focus + next step + files being touched. Append-only, so it builds a trail.
 - `state_task_upsert` to track subtasks with status (`pending`/`in_progress`/`blocked`/`done`/`deferred`). Use `deferred` for "someday/maybe" — these are prime orphan candidates.
 - `state_save_plan <path>` right after finalizing a plan `.md` — clones it immutably. Version 1 is always the original ("what was the original plan?").
-- `decision_record` when you commit to a design choice — goes to the durable Chunk graph with SUPERSEDES lineage (bypasses dedup, so iterative near-identical decisions each persist).
+- `decision_record` (with `work: ["<bead ref>"]` or `work: ["none"]`) when you commit to a design choice — goes to the durable Chunk graph with SUPERSEDES lineage (bypasses dedup, so iterative near-identical decisions each persist).
 
 **At boundaries (before a long pause / compaction / end of session):** write the hand-over note: `state_set_context {focus, next_step}`. `state_checkpoint` returns a read-only snapshot and persists nothing; the next session reads the context trail, the tasks and the plans back with `state_resume`.
 
@@ -40,7 +40,7 @@ Do not wait for the user to say "save state". Capture proactively at these exact
 | You break work into steps, OR the user gives a multi-item request | `state_task_upsert` once per item (status `pending`; the one you start now → `in_progress`) |
 | A task changes state (start / finish / get blocked / park) | `state_task_upsert` {task_id, status} — update in place, do NOT create a new row |
 | You finalize a plan `.md` (e.g. after ExitPlanMode) | `state_save_plan` {source_path} |
-| You commit to a design choice with a rationale | `decision_record` |
+| You commit to a design choice with a rationale | `decision_record {..., work: ["<bead ref>"] or ["none"]}` |
 | Before a long pause, before compaction, or when wrapping up | `state_set_context` {focus, next_step} |
 
 **Anti-dithering rules (avoid the "called 4 times" thrash):**
