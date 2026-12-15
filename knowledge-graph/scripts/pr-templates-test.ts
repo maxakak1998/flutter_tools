@@ -210,6 +210,13 @@ try {
     wr(d, 'PR_BODY.roles.json', rd(d, 'PR_BODY.roles.json').replace('"files": "{{files}}"', '"files": "{{files}}", "ticket": "{{ticket}}"'));
   }).includes('T7 PR_BODY.md: slot {{ticket}} is declared but the exporter never fills it'), 'U6b T7: a body slot the exporter never fills');
   assert(bodyProblems(d => { const r = json(d, 'PR_BODY.roles.json'); delete r.embeds.link; wjson(d, 'PR_BODY.roles.json', r); }).includes('T7 PR_BODY.roles.json: embeds has no format for link'), 'U6b T7: an embed format missing');
+  // EV-2 (R-6): the packet_files slot needs a block format, a list-line format and a label for each file of the set
+  assert(bodyProblems(() => {}).length === 0, 'EV-2: the shipped body template (account, packet_files, files) passes T7');
+  for (const key of ['packet_block', 'packet_line']) {
+    assert(bodyProblems(d => { const r = json(d, 'PR_BODY.roles.json'); delete r[key]; wjson(d, 'PR_BODY.roles.json', r); }).includes(`T7 PR_BODY.roles.json: ${key} is missing (the text uses packet_files)`), `EV-2 T7: ${key} missing is named`);
+  }
+  assert(bodyProblems(d => { const r = json(d, 'PR_BODY.roles.json'); delete r.packet_labels.TODO; wjson(d, 'PR_BODY.roles.json', r); }).includes('T7 PR_BODY.roles.json: packet_labels has no label for TODO (the text uses packet_files)'), 'EV-2 T7: a missing label for a file of the set is named');
+  assert(bodyProblems(d => { const r = json(d, 'PR_BODY.roles.json'); delete r.packet_block; delete r.packet_line; delete r.packet_labels; delete r.slots.packet_files; wjson(d, 'PR_BODY.roles.json', r); wr(d, 'PR_BODY.md', rd(d, 'PR_BODY.md').replace('{{packet_files}}', '')); }).length === 0, 'EV-2 T7: a body text that does not use packet_files needs none of the three keys');
   assert(bodyProblems(d => wr(d, 'EVIDENCE.md', rd(d, 'EVIDENCE.md').replace('| Replay steps |', '| Steps |'))).some(p => p.startsWith('T2 EVIDENCE.md: table header "Replay steps"')), 'U6b T2: a declared evidence-files header missing from the text');
   assert(bodyProblems(d => wr(d, 'EVIDENCE.roles.json', rd(d, 'EVIDENCE.roles.json').replace('"role": "sha256"', '"role": "digest"'))).includes('T3 EVIDENCE.roles.json: column role "digest" is unknown'), 'U6b T3: an unknown evidence-files column role');
   const older = loadTemplateSet(copy(d => {
