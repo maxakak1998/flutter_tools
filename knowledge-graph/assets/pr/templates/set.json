@@ -1,11 +1,12 @@
 {
   "name": "company-2026-12",
-  "version": 2,
+  "version": 3,
   "files": ["EPIC", "OUTPUT", "TODO", "EVIDENCE"],
   "step_prompts": { "validate": "VALIDATION_PROMPT" },
   "validation_file": "VALIDATION",
   "modes": { "full": ["EPIC", "OUTPUT", "TODO", "EVIDENCE"] },
   "bead": "EPIC",
   "short_dir": "short",
-  "pr_body": "PR_BODY"
+  "pr_body": "PR_BODY",
+  "account": "ACCOUNT"
 }

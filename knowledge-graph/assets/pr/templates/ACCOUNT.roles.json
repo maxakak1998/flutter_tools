@@ -1,0 +1,14 @@
+{
+  "file": "ACCOUNT",
+  "title": { "line": "# Account: {name}" },
+  "section_order": "declared",
+  "sections": [
+    { "role": "section", "key": "summary", "heading": "## Summary", "required": true },
+    { "role": "section", "key": "what_was_built", "heading": "## What was built", "required": true },
+    { "role": "section", "key": "user_changes", "heading": "## What changes for its users", "required": true },
+    { "role": "section", "key": "choices", "heading": "## Choices", "required": true },
+    { "role": "section", "key": "checks_reviews", "heading": "## Checks and reviews", "required": true },
+    { "role": "section", "key": "tests", "heading": "## Tests", "required": true },
+    { "role": "section", "key": "pending", "heading": "## Pending", "required": true, "none_text": "None." }
+  ]
+}

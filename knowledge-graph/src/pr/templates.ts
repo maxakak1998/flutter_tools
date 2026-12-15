@@ -38,6 +38,8 @@ export interface SetJson {
   short_dir?: string;
   /** Optional file of the set that is not a packet slot: the text `kg pr export` renders as the PR/MR body (its roles declare slots and embeds). */
   pr_body?: string;
+  /** Optional file of the set that is not a packet slot: the written account (ACCOUNT): `kg pr new` writes it into the packet, `kg pr lint --complete` checks it, the PR/MR body starts with it. */
+  account?: string;
 }
 export interface TemplateSet {
   dir: string; source: 'project' | 'shipped'; set: SetJson;
@@ -77,7 +79,7 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
   }
   if (problems.length) return { set: null, problems };
   const set = raw as unknown as SetJson;
-  const names = [...set.files, ...Object.values(set.step_prompts), ...(set.pr_body ? [set.pr_body] : [])];
+  const names = [...set.files, ...Object.values(set.step_prompts), ...(set.pr_body ? [set.pr_body] : []), ...(set.account ? [set.account] : [])];
   const roles: Record<string, RolesFile> = {};
   const texts: Record<string, string> = {};
   for (const name of names) {
