@@ -35,6 +35,11 @@ export function withGitCache<T>(fn: () => T): T {
   return scope.getStore() ? fn() : scope.run(new Map(), fn);
 }
 
+/** Forget every answer of the current scope: call it after anything outside kg (a user command) may have changed the repository. */
+export function dropGitCache(): void {
+  scope.getStore()?.clear();
+}
+
 export function cachedGit<T>(root: string, args: string[], timeoutMs: number | undefined, run: () => T): T {
   const store = scope.getStore();
   if (!store || timeoutMs || !cacheable(args)) return run();

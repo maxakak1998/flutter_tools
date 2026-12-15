@@ -8,8 +8,10 @@
 import { chmodSync, readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { commitAll, makeRepo } from './fixtures/pr-git.js';
-import { cacheable, withGitCache } from '../src/git-cache.js';
+import { commitAll, gitc, makeRepo } from './fixtures/pr-git.js';
+import { dropGoldenPackets, makeGoodPacketCopy } from './fixtures/pr-fixture.js';
+import { readdirSync } from 'fs';
+import { cacheable, dropGitCache, withGitCache } from '../src/git-cache.js';
 import { git, gitOk } from '../src/pr/diff-hash.js';
 import { FALLBACK_DEVELOPER_DIRS, resolveGit, SHIM_GIT, XCODE_SELECT_LINK, type GitBinDeps } from '../src/git-bin.js';
 
@@ -99,6 +101,37 @@ try {
   assert(calls().length === 2, 'a call with a timeout is never cached (a timeout is not an answer)');
 } finally {
   repo.cleanup(); rmSync(tmp, { recursive: true, force: true });
+}
+
+console.error('\n[Part C] a proof command that commits never leaves stale answers behind');
+delete process.env.KG_GIT;
+{
+  withGitCache(() => {
+    const repo2 = makeRepo('kg-git-binary-drop-');
+    try {
+      const h1 = git(repo2.root, ['rev-parse', 'HEAD']).stdout.trim();
+      writeFileSync(join(repo2.root, 'n.txt'), 'n\n'); const h2 = commitAll(repo2.root, 'n');
+      assert(git(repo2.root, ['rev-parse', 'HEAD']).stdout.trim() === h1, 'inside a scope the answer is kept even after a commit');
+      dropGitCache();
+      assert(git(repo2.root, ['rev-parse', 'HEAD']).stdout.trim() === h2, 'dropGitCache forgets every answer of the scope');
+    } finally { repo2.cleanup(); }
+  });
+  const g = await makeGoodPacketCopy();
+  try {
+    writeFileSync(join(g.root, 'ci-commit.sh'), '#!/bin/sh\ngit -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m "made by the proof command"\n');
+    commitAll(g.root, 'add the committing proof script');
+    await withGitCache(async () => {
+      const before = git(g.root, ['rev-parse', 'HEAD']).stdout.trim();
+      const runs = (): string[] => { const d = join(g.dir, 'runs'); return existsSync(d) ? readdirSync(d).filter(f => f.endsWith('.json')) : []; };
+      const n0 = runs().length;
+      await g.capture(['EV-1'], ['sh', 'ci-commit.sh']);
+      const after = git(g.root, ['rev-parse', 'HEAD']).stdout.trim();
+      const rec = runs().map(f => JSON.parse(readFileSync(join(g.dir, 'runs', f), 'utf-8'))).find(r => r.command === 'sh ci-commit.sh');
+      assert(runs().length === n0 + 1 && rec?.exit_code === 0, 'the committing proof command ran and was recorded', JSON.stringify(rec));
+      assert(after !== before && after === gitc(g.root, 'rev-parse', 'HEAD'), 'a question asked after the capture, in the same outer scope, sees the commit the command made', `${before} ${after}`);
+      assert(rec?.head_sha === before, 'the run is recorded against the state it started from');
+    });
+  } finally { g.cleanup(); dropGoldenPackets(); }
 }
 
 console.error(`\n${passed} passed, ${failed} failed`);
