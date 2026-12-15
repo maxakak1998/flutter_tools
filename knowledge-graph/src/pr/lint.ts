@@ -2,7 +2,7 @@
  * The linter (spec 9.1): deterministic, no model, no daemon. Pure rule functions over an
  * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
  */
-import { diffHash, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { diffHash, git, shortHash, branchMergedInto, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
@@ -719,6 +719,17 @@ export function runLint(lo: LintOptions): Promise<LintRun> {
   return withGitCache(() => runLintRun(lo));
 }
 
+/**
+ * BR-1 (knowle-j74is92): once the packet's branch is merged into its target the merge-base diff is empty, so X0 and E2 would
+ * refuse every closed bead. A packet that was handed over is then judged against the hash `kg pr export` recorded; a packet
+ * never handed over, or a branch not merged, keeps the diff as computed.
+ */
+function afterMerge(o: Opened, d: DiffHash): DiffHash {
+  const handed = o.packet.handed_over?.diff_hash ?? '';
+  if (!d.empty || !handed || !branchMergedInto(o.project.workDir, o.packet.branch, [d.range.targetRef])) return d;
+  return { ...d, hash: handed, short: shortHash(handed), empty: false };
+}
+
 async function runLintRun(lo: LintOptions): Promise<LintRun> {
   let o: Opened;
   try { o = await openPacket({ root: lo.root, packetId: lo.packetId, branch: lo.branch, sessionId: lo.sessionId, userFile: lo.userFile, env: lo.env, parse: true, check: fullTemplateCheck }); }
@@ -730,7 +741,7 @@ async function runLintRun(lo: LintOptions): Promise<LintRun> {
   const info: string[] = [...o.notes];
   let hashError = '';
   if (!lo.planning) {
-    try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
+    try { diff = afterMerge(o, diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target)); }
     catch (e) { hashError = (e as Error).message.split('\n')[0]; }
   }
   if (hashError && !lo.complete) info.push(`info: no diff hash (${hashError}); X0 and E2 skipped`);

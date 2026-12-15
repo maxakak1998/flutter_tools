@@ -91,6 +91,14 @@ export function diffRange(root: string, remote: string, target: string, opts: { 
   return { targetRef, base, head };
 }
 
+/** True when the tip of local branch `branch` is an ancestor of one of `refs` (the change was merged or fast-forwarded). A missing branch or ref is not merged. */
+export function branchMergedInto(root: string, branch: string, refs: string[]): boolean {
+  const tip = git(root, ['rev-parse', '--verify', '-q', `refs/heads/${branch}^{commit}`]);
+  if (tip.status !== 0) return false;
+  return refs.some(ref => git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).status === 0
+    && git(root, ['merge-base', '--is-ancestor', tip.stdout.trim(), ref]).status === 0);
+}
+
 export function rawDiff(root: string, base: string, head: string): string {
   return gitOk(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
     '--diff-algorithm=myers', '--unified=1', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', '--inter-hunk-context=0', '-O/dev/null', base, head, '--', '.', ...KG_DATA_EXCLUDES]);

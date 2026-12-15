@@ -11,7 +11,7 @@
 import type { ProjectInfo } from './project.js';
 import { listPackets } from './pr/packet-store.js';
 import { runLint } from './pr/lint.js';
-import { git } from './pr/diff-hash.js';
+import { git, branchMergedInto } from './pr/diff-hash.js';
 import { briefsFromSync } from './links/bead-links.js';
 import { realpathSync } from 'fs';
 import { join, relative } from 'path';
@@ -35,6 +35,13 @@ export function folderOfBranch(projectDir: string, branch: string): string | nul
     }
   }
   return git(projectDir, ['branch', '--show-current']).stdout.trim() === branch ? projectDir : null;
+}
+
+/** The branch tip is an ancestor of the local target or of a remote-tracking copy of it. */
+function mergedHere(projectDir: string, branch: string, target: string): boolean {
+  if (!target) return false;
+  const refs = git(projectDir, ['for-each-ref', '--format=%(refname)', `refs/heads/${target}`, `refs/remotes/*/${target}`]).stdout.split('\n').filter(Boolean);
+  return branchMergedInto(projectDir, branch, refs);
 }
 
 export interface CloseGateOptions { userFile?: string; env?: NodeJS.ProcessEnv; sessionId?: string }
@@ -68,7 +75,9 @@ export async function closeParams(
   }
   for (const e of packets) {
     const branch = e.packet?.branch ?? '';
-    const folder = branch ? folderOfBranch(project.projectDir, branch) : project.projectDir;
+    // BR-1: a branch merged into its target has no work folder to find any more; the complete lint then judges the packet
+    // against the hash handed over (src/pr/lint.ts afterMerge), from the current checkout.
+    const folder = branch ? folderOfBranch(project.projectDir, branch) ?? (mergedHere(project.projectDir, branch, e.packet?.target ?? '') ? project.projectDir : null) : project.projectDir;
     if (!folder) {
       throw new Error(`Cannot close ${ref}: packet ${e.id} belongs to branch ${branch}, which is checked out in no folder of this repository, so its change cannot be judged | fix: git worktree add <folder> ${branch} (or check it out here), then close again`);
     }
