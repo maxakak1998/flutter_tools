@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zin5tpk/pr-body-narrative/T-2.1",
+    "knowle-zin5tpk/pr-body-narrative/T-2.2",
+    "knowle-zin5tpk/pr-body-narrative/T-2.3",
+    "knowle-zin5tpk/pr-body-narrative/T-2.4",
+    "knowle-zin5tpk/pr-body-narrative/T-1.2"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Update CLAUDE.md and docs/ for the account file, the body and T7.",
+  "content_hash": "sha256:6b7a61625c31559e7efbe3a37ff87402e8ecfdf84c4118fe2f21488696943aa8",
+  "created_at": "2026-12-15T00:31:26.261Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-zin5tpk/pr-body-narrative/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-body-narrative",
+  "summary": "T-3.1 Update CLAUDE.md and docs/ for the account file, the body and T7.",
+  "sync_id": "4d47670d-94c2-487f-a1ca-cfe5b5f0e916",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T01:15:39.575Z",
+  "version": 2
+}

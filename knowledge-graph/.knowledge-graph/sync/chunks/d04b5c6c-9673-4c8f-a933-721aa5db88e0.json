@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-pvtkqfq/release-channel/T-2.1",
+    "knowle-pvtkqfq/release-channel/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Write scripts/release.sh as in R-5.",
+  "content_hash": "sha256:20d180bd40b45e4581ab6551bd066c274a0a0392f138960a34c0ad779a0fd3f3",
+  "created_at": "2026-12-14T17:07:29.922Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-pvtkqfq/release-channel/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:release-channel",
+  "summary": "T-3.1 Write scripts/release.sh as in R-5.",
+  "sync_id": "d04b5c6c-9673-4c8f-a933-721aa5db88e0",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T17:40:44.494Z",
+  "version": 2
+}

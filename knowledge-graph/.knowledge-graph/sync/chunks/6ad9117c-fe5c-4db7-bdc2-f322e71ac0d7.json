@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the Gate D dry run showed a fresh agent still edits a file before the person reviews the Epic (the D5 pre-edit line is only a nudge), the owner was asked whether kg goal pre-edit should block code edits when the flow is required and the branch has no packet. Owner answer 2026-12-11: not needed. Enforcement stays at commit time (decision f647c429): the commit gate blocks code commits without a packet and on the target branch, and the pre-edit line nudges toward kg-work. Uncommitted edits are acceptable because they leave the machine only through a commit.",
+  "content_hash": "sha256:edcf3f4ff44152fbf628224190a03bb6743a97b2723ad6b09ca55b68c4d98252",
+  "created_at": "2026-12-11T07:33:53.496Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "owner ruling",
+    "pre-edit",
+    "edit block",
+    "commit gate",
+    "kg-work",
+    "gate d"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: no block on Edit/Write before the Epic review; the commit gate plus the pre-edit nudge are enough (uncommitted code goes nowhere).",
+  "sync_id": "6ad9117c-fe5c-4db7-bdc2-f322e71ac0d7",
+  "tags": [],
+  "updated_at": "2026-12-11T07:33:53.496Z",
+  "version": 1
+}

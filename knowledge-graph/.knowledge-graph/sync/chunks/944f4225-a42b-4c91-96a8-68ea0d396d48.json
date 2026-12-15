@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zin5tpk/pr-body-narrative/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-1.2 Write ACCOUNT.md in `kg pr new`; check it with P2 and P3 under `--complete` in src/pr/lint.ts with the fix line; write a missing ACCOUNT.md from lint --complete and export.",
+  "content_hash": "sha256:d9d34ddf1ac0ea30b1d2476275ce5c019c4897a8fa210bbc052296dcfacfba5c",
+  "created_at": "2026-12-15T00:31:26.218Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-zin5tpk/pr-body-narrative/T-1.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-body-narrative",
+  "summary": "T-1.2 Write ACCOUNT.md in `kg pr new`; check it with P2 and P3 under `--complete` in src/pr/lint.ts with the fix line; write a missing ACCOUNT.md from lint --complete and export.",
+  "sync_id": "944f4225-a42b-4c91-96a8-68ea0d396d48",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T01:15:37.393Z",
+  "version": 2
+}

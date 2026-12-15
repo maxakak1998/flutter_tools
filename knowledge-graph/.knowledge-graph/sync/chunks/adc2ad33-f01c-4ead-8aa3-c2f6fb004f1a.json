@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "CI on GitHub runs the KG test suite on every pull request\n\nOwner 2026-12-14 (\"cũng được\"): today nothing runs the KG tests automatically (no .github/workflows, no git hooks; install.sh only builds). The packet gate checks the author's claims on the author's machine; a CI job would re-run the suite independently of that machine and catch a bypassed or forgotten run. Scope: one GitHub Actions workflow on pull_request that installs, builds and runs scripts/run-suite-parallel.sh (or npm test), with Ollama replaced by the fake embedder the tests already use. It never reads packet files (they stay on the developer's machine, knowle-xnzgw4r). Public repository: no secrets needed.",
+  "content_hash": "sha256:56c6725c7a965629e7acbb9eb5474b9bb2e58a3ca711353a642c308a9a221bcb",
+  "created_at": "2026-12-14T12:12:27.768Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-uykhm7y",
+  "issue_status": "open",
+  "keywords": [
+    "github",
+    "runs",
+    "the",
+    "test",
+    "suite",
+    "every"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "CI on GitHub runs the KG test suite on every pull request",
+  "sync_id": "adc2ad33-f01c-4ead-8aa3-c2f6fb004f1a",
+  "tags": [],
+  "updated_at": "2026-12-14T12:12:27.768Z",
+  "version": 1
+}

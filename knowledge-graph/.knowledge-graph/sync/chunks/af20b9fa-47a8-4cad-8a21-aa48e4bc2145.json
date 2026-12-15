@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "On 2026-12-15 the owner approved, in two separate chat reviews, the Epic of knowle-zin5tpk (PR body reads like other teams' pull requests and carries all four packet files) and its output contract. The contract's own choices, approved with it: the written account is a file ACCOUNT.md declared by a new optional set.json key account (not a packet slot, so the roles hash and older packets are unaffected); seven required sections (Summary, What was built, What changes for its users, Choices, Checks and reviews, Tests, Pending with None. allowed); the shipped set goes to version 3; lint --complete and export write a missing ACCOUNT.md for an older packet; copies of the four files go into state/pr/<id>/body/, the EVIDENCE copy keeps only current-diff records and cuts requirement cells to id plus 60 characters; paths are cleaned repository top folder to <repo>, home to ~, temp folder to $TMPDIR; github_limit 65,536 in the body roles, over it export exits 1 after writing the body; GitLab gets a list plus glab attachments; the kg-work skill is not changed, so no KG_FORMAT raise.",
+  "content_hash": "sha256:193ca3bc37f77bc41ce91664f9fb289b98984937f95888ca5c0e4e8c87514256",
+  "created_at": "2026-12-15T00:32:19.280Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "pr body",
+    "account file",
+    "kg pr export",
+    "output contract",
+    "team readiness",
+    "t3"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 approved the T3 Epic (knowle-zin5tpk) and its output contract: ACCOUNT.md via set.json account key, body = account + 4 packet files, path cleaning, GitHub 65,536 stop",
+  "sync_id": "af20b9fa-47a8-4cad-8a21-aa48e4bc2145",
+  "tags": [],
+  "updated_at": "2026-12-15T00:32:19.280Z",
+  "version": 1
+}

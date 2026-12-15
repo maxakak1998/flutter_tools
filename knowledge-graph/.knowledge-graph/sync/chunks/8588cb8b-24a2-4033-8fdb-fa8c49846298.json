@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner deferred a coordinator that spawns worktrees and leads parallel Epics. Work stays one session, one Epic at a time, sequentially. Prerequisites noted for when it comes back: goal and kg pr new are root-only and refuse teammate sessions, so each worktree would need its own independent root session; worktrees do not see each other's beads or board until F5 (concurrency spec C4); review requests would have to be queued one at a time, each naming its file.",
+  "content_hash": "sha256:890375ed97c271c2aee0715a83ebd3b9ce5f7d6b60c2a967a2b2da73748d8eb6",
+  "created_at": "2026-12-11T15:16:28.857Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "coordinator",
+    "worktree",
+    "parallel epics",
+    "one session one epic",
+    "deferred"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: no multi-worktree coordinator for now; work stays one session, one Epic at a time, sequential, until that flow is clean.",
+  "sync_id": "8588cb8b-24a2-4033-8fdb-fa8c49846298",
+  "tags": [],
+  "updated_at": "2026-12-11T15:16:28.857Z",
+  "version": 1
+}

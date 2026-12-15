@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zin5tpk/pr-body-narrative/T-1.1",
+    "knowle-zin5tpk/pr-body-narrative/T-1.2",
+    "knowle-zin5tpk/pr-body-narrative/T-1.3",
+    "knowle-zin5tpk/pr-body-narrative/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-2.2 Render the Packet files slot per host (collapsed blocks, or list lines plus the glab attachments), the new PR_BODY v3 text and roles, and the GitHub limit stop in src/pr/export.ts.",
+  "content_hash": "sha256:d1958be9005af2479633a316b420baa1253cdff66308220b620331c6747648c2",
+  "created_at": "2026-12-15T00:31:26.240Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-zin5tpk/pr-body-narrative/T-2.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-body-narrative",
+  "summary": "T-2.2 Render the Packet files slot per host (collapsed blocks, or list lines plus the glab attachments), the new PR_BODY v3 text and roles, and the GitHub limit stop in src/pr/export.ts.",
+  "sync_id": "202b10bc-767d-4b37-8d8d-885d3485d851",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T01:15:38.495Z",
+  "version": 2
+}

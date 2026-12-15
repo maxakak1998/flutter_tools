@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-2.1",
+    "knowle-rq6swij/consult-push/T-2.2",
+    "knowle-rq6swij/consult-push/T-2.3",
+    "knowle-rq6swij/consult-push/T-2.4",
+    "knowle-rq6swij/consult-push/T-3.7"
+  ],
+  "category": "issue",
+  "content": "T-3.8 Fix the second opus review findings listed in PB-4 (MED-1, L1-L7) with tests that fail without the fix, and keep docs/hooks-deep-dive.md true.",
+  "content_hash": "sha256:cf69fe79ae2371c6b0e4a4575b3cc074fafe565d7ed389bf610773772e8a28b9",
+  "created_at": "2026-12-13T08:36:24.473Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-3.8",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-3.8 Fix the second opus review findings listed in PB-4 (MED-1, L1-L7) with tests that fail without the fix, and keep docs/hooks-deep-dive.md true.",
+  "sync_id": "03436ba9-a480-4539-9894-b182d9cdcadd",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-13T08:45:04.685Z",
+  "version": 2
+}

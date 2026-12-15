@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "On 2026-12-11 the agent rewrote an approved Epic (split-pr-lint, knowle-6xzezuc) and renumbered its acceptance criteria, so AC-2 silently changed meaning while the output contract still said R-2 serves AC-2; the owner noticed the Epic looked inconsistent between versions. Ruling (agent, owner chose the corrected v2): IDs in the four packet files are stable once a person has reviewed them. A new item takes the next free number (AC-3, T-1.5), a dropped item's number is never reused, and task ids keep their step beads. A possible later lint check: compare a bead's items by id across versions and report an id whose text changed meaning.",
+  "content_hash": "sha256:e9603e2204f6035892e4e16c36e2b76425c09ecd1a0febc83abaf5ddba02b3e4",
+  "created_at": "2026-12-11T09:56:23.376Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "stable ids",
+    "acceptance criteria",
+    "renumber",
+    "epic version",
+    "output contract",
+    "packet"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Approved packet IDs (AC, BR, R, E, EV, T) never change meaning across versions; a new item takes the next free number, a dropped one is never reused.",
+  "sync_id": "5df5ad56-8f6b-4f75-b6fe-7d02c00f2913",
+  "tags": [],
+  "updated_at": "2026-12-11T09:56:23.376Z",
+  "version": 1
+}

@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "On 2026-12-11 the owner approved the output contract of packet consult-push (bead knowle-rq6swij) after two opus pre-review passes. Choices made where the Epic left room: the 0.55 score floor (links.meaning_floor) is compared with a hit's cosine similarity, the same scale the links meaning kind uses, because the combined knowledge_query score caps its vector part at 0.55 and only passes the floor through keyword or graph bonuses; a search that falls back to keywords because Ollama is down counts as a failed search; the record of what was pushed is reset at /compact because the agent no longer holds the text; a failure reason line is shown once per agent until a lookup succeeds; kg links --path uses bead refs only (no ticket keys) and gives one list per file. kg init retires the four consult-gate hooks in a step that always runs and never moves them into the shared settings, because today's merge keeps unknown kg-*.sh registrations as a person's own and moves local ones into the shared file.",
+  "content_hash": "sha256:967b6da3aa08f6034f2100dc8b28299215d5ea71be1918cd9d4dc0d59cae3240",
+  "created_at": "2026-12-11T14:50:10.254Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "consult push",
+    "output contract",
+    "meaning floor",
+    "cosine similarity",
+    "consult gate",
+    "kg init retire",
+    "pre-edit hook"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner approved the consult-push output contract (2026-12-11) with five choices: cosine floor, keyword fallback = failure, reset at /compact, one reason line per agent, refs-only per-file links.",
+  "sync_id": "c452564e-1cd5-4184-82a5-79952ba2e3d8",
+  "tags": [],
+  "updated_at": "2026-12-11T14:50:10.254Z",
+  "version": 1
+}

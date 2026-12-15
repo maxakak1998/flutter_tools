@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Opus review of TR5: 1 HIGH, 2 MED, 4 LOW, all accepted. HIGH: install.sh ran claude mcp get with cwd $KG_HOME/src, which holds the package's committed .mcp.json, so claude saw a project-scope server and the script skipped the user-scope registration on every fresh machine; both claude calls now run from a neutral temp folder and the rsyncs exclude .mcp.json. MED: the no-project MCP instructions line went into the model context of every non-KG repo and said \"run kg init\", inviting an agent to init an unrelated repo; it is now neutral (KG tools are off here), the hint stays on stderr and in the README; the test fails on unparsable stdout lines. LOW: KG_HOME normalised with pwd -P (pkill pattern and self-copy guard), rsync checked in step 1 and the upgrade builds into src.new and swaps only on success, ln never replaces a kg binary that is not ours, the printed MCP command is quoted, a changed KG_REPO_URL updates the clone's origin.",
+  "content_hash": "sha256:e474da5f584084e7af3edd0d53b8f4e3f0000ea810ba49dffaa360562ce661f6",
+  "created_at": "2026-12-10T03:07:26.845Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr5",
+    "review",
+    "install.sh",
+    "mcp registration",
+    "no project"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR5 review rulings (agent): fix all 7; claude mcp calls run from a neutral folder, the no-project MCP line never tells an agent to kg init, KG_HOME normalised, upgrade builds before swapping.",
+  "sync_id": "64fef3fa-f3dc-4a37-b718-eaed6da8af93",
+  "tags": [],
+  "updated_at": "2026-12-10T03:07:26.845Z",
+  "version": 1
+}

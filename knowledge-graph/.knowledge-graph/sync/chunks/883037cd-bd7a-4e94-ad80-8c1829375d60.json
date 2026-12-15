@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Workflow skills: one skill per recurring case so agents follow the owner's steps\n\nOwner request 2026-12-10: a set of skills (each also a /command, auto-triggered by its description) that walk an agent through the owner's standard steps for recurring cases, e.g. a client complaint screenshot from WhatsApp, tracking a bug on Jira. Use cases NOT chosen yet: wait for the owner's list before building. Drafts of bug-from-screenshot and track-bug exist uncommitted in upcoz wt/workflow-skills (branch claude/workflow-skills), made too early; keep or delete per owner.",
+  "content_hash": "sha256:e55bf98f08c8a5c41d2c603d6e14049cfc1631bfdd3970a893a6b40cb4b84c8a",
+  "created_at": "2026-12-10T16:52:06.763Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-2zko3cv",
+  "issue_status": "open",
+  "keywords": [
+    "workflow skills",
+    "slash command",
+    "screenshot bug",
+    "jira",
+    "hotfix",
+    "figma"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Workflow skills: one skill per recurring case so agents follow the owner's steps",
+  "sync_id": "883037cd-bd7a-4e94-ad80-8c1829375d60",
+  "tags": [],
+  "updated_at": "2026-12-10T16:52:06.763Z",
+  "version": 1
+}

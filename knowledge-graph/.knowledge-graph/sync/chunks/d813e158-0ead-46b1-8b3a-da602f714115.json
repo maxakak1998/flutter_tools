@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner rulings on 2026-12-14 while consult-push was being finished. First, the agent merges its own knowledge-graph PRs: consult-push and every PR of the team-readiness plan T2 to T5, as merge commits, only after kg pr lint --complete and kg pr gate exit 0 (owner: \"bạn tự merge đi\", then \"Bạn làm hết\"); this replaces the earlier rule that merging is the owner's. Second, a PR made through the KG work flow gets a body a person reads like other teams' PRs (the HELM-157 example: summary, code-structure tree, what changes for users, deliberate choices with who decided, review and build checks, tests, pending) and it covers all four packet files, because packets are local-only since PR 8 and the PR body is the only place a reviewer sees the contract and the proof. On GitHub the four files go in collapsed details blocks: the token upload endpoint that gh --attach uses (uploads.github.com/user-attachments/assets) rejects .md for every content type tried, and the web route other teams use needs the browser session cookie, a full account credential, so the agent chose not to use it. On GitLab the official uploads API may attach them; to be checked when the template is fixed. The template fix (kg pr export renders these sections) is the first item of T3.",
+  "content_hash": "sha256:7778646bee0dee6dea95bb84d11c85d6fbbf53598615f8809ecefaee7a65602d",
+  "created_at": "2026-12-14T14:42:14.426Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "merge",
+    "pr body",
+    "packet files",
+    "attach",
+    "team readiness",
+    "consult-push",
+    "template"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-14: agent merges consult-push and T2-T5 PRs itself; KG-flow PR bodies are narrative (HELM-157 style) covering all 4 packet files, embedded on GitHub",
+  "sync_id": "d813e158-0ead-46b1-8b3a-da602f714115",
+  "tags": [],
+  "updated_at": "2026-12-14T14:42:14.426Z",
+  "version": 1
+}

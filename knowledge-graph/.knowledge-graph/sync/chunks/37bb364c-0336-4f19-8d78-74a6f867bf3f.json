@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner decision 2026-12-14 for the flutter_tools KG repository. The long-lived integration branch feat/kg-goal-session-prime retires once it is merged into main (PR 5); every change branch is cut from main and every PR targets main. Environments are moving branch pointers, not moving tags, because git treats tags as immutable and a fetch does not update a tag another clone already holds: env/dev points at the build the owner installed and uses on their machine, env/live at the build teammates install. Pointers move fast-forward only, so live stays an ancestor of dev and dev of main; each move to live also gets an immutable release tag. install.sh must install from a ref (env/live for the team) instead of the default branch, so moving env/live is the act of releasing. Rationale: one trunk keeps each PR to its own commits, removes the stacked-branch bookkeeping, and makes it visible which commit each installed kg came from (the KG_FORMAT 6 vs 5 mismatch of 2026-12-14 came from not knowing it). Mirrors the upcoz-mobile app repo's env/* branches.",
+  "content_hash": "sha256:f4412928a3342d105786511d6f9c4d9424118064a0ac027601ae68326ab91c6e",
+  "created_at": "2026-12-14T03:15:22.467Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "trunk-based",
+    "env/dev",
+    "env/live",
+    "release pointer",
+    "install.sh",
+    "branching",
+    "main"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-14: KG repo goes trunk-based on main; environments are moving branch pointers env/dev (owner's installed kg) and env/live (team install), with immutable release tags.",
+  "sync_id": "37bb364c-0336-4f19-8d78-74a6f867bf3f",
+  "tags": [],
+  "updated_at": "2026-12-14T03:15:22.467Z",
+  "version": 1
+}

@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-j6eo0y7/committed-proof-commands/T-3.1",
+    "knowle-j6eo0y7/committed-proof-commands/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-4.2 Change src/pr/proof-command.ts, evidence.ts, lint.ts and scripts/run-tests.sh to the amended Epic (shell code, value pieces, `file:` URLs, file references without `/`, the ignored exemption for values only, one head-tree read per lint, head not available, unsplittable command, absolute runner arguments), and make the citation parser skip `file:` URLs (R-5: outside the bead's modules, widened because the amended Epic's own example `node --import=file:///tmp/h.mjs x` fails X1 as a citation of `///tmp/h.mjs`).",
+  "content_hash": "sha256:eaaed4ecab56b2394896cead6ed9deb6613c25de59082b2a670f07f2a03c5bf9",
+  "created_at": "2026-12-14T00:30:38.939Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-j6eo0y7/committed-proof-commands/T-4.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:committed-proof-commands",
+  "summary": "T-4.2 Change src/pr/proof-command.ts, evidence.ts, lint.ts and scripts/run-tests.sh to the amended Epic (shell code, value pieces, `file:` URLs, file references without `/`, the ignored exemption for ",
+  "sync_id": "ab01c4b9-02ee-4bbf-9210-5756672fef27",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T01:42:32.244Z",
+  "version": 3
+}

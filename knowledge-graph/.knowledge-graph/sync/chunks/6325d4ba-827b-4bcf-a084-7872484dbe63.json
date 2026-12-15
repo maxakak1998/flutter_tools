@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner set the shape of the work loop. Phase 1, human with agent: an epic can come from a Jira ticket, a developer's request, a client's request or a bug a developer found; the agent and the person review and enrich it together, while the KG retrieves earlier knowledge (chunks, decisions, past beads) to inform the person, to decide what the agent may decide, and to propose solutions such as an architecture; chunks, attachments and plans are linked to the epic. From the epic they derive the output file: what the end result must be. Who approves does not matter; what matters is that the person reviewed the epic and the output with the agent before the agent goes on. Phase 2, the agent alone: from epic and output it writes the task file; each task is a step bead, ordered (A before B), all linked to the epic bead. Phase 3, the agent alone: it codes, runs tests and writes the proof file. Phase 4: the validation file when the project's settings require it. Purpose: a developer runs many projects at once and only makes decisions.",
+  "content_hash": "sha256:c0e0592887a4391bc34897c4884474b86dc6ef6d58066e9800255cf886901a3f",
+  "created_at": "2026-12-10T17:45:00.882Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "work loop",
+    "epic",
+    "output",
+    "human review",
+    "phases",
+    "step beads",
+    "developer decides"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11 work model: human and agent co-write EPIC then OUTPUT with KG support; then the agent alone makes TODO step beads, code, EVIDENCE, optional VALIDATION.",
+  "sync_id": "6325d4ba-827b-4bcf-a084-7872484dbe63",
+  "tags": [],
+  "updated_at": "2026-12-10T17:45:00.882Z",
+  "version": 1
+}

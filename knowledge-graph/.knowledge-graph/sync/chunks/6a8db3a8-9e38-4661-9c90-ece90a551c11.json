@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner accepted that evidence files (recordings, screenshots, logs, traces) are stored only on the developer's machine in the packet's gitignored evidence folder. The durable trace is the record in the proof file, tracked in git through the packet mirror: file name, sha256, kind, replay steps, and the PR/MR attachment link once the change is opened. If the local folder is lost before the PR/MR exists, the record and the replay steps remain and the evidence is captured again. Lookup path for \"is this epic done, where is the evidence\": issue_show on the bead, kg pr lint --complete, the proof file's evidence list; U6b adds an evidence section to issue_show and an if-then row in kg-work for this question.",
+  "content_hash": "sha256:ae6a4892b0ec8ffb3604beb84020504b58c2e5f7290c157c8977f08d0993d520",
+  "created_at": "2026-12-11T04:26:01.515Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "evidence-storage",
+    "local-machine",
+    "sha256",
+    "replay-steps",
+    "owner-ruling",
+    "u6b"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: evidence files may live only on the developer's machine (gitignored); git keeps the record (file, sha256, replay steps, PR/MR link). Accepted limit.",
+  "sync_id": "6a8db3a8-9e38-4661-9c90-ece90a551c11",
+  "tags": [],
+  "updated_at": "2026-12-11T04:26:01.515Z",
+  "version": 1
+}

@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the opus review of work-loop unit U5a (mandatory flow, S6 push block), the agent ruled: kg init writes the pr settings section only when the flow is required (the kg-work skill is recorded as installed), so a repair kg init before U6 never switches the gate on for a team. When the flow is required and the project is not adopted, the hook blocks even with KG_PR_GATE_SKIP, because the spec says a missing or disabled section is not off; the escape is kg init or kg pr setup, which also removes `enabled: false`, after which the skip works. A push that opens a draft merge request and `--all` / `--mirror` pushes never escape S6. Merge commits stay excluded from the S6 count. Review file: docs/superpowers/plans/2026-12-11-kg-work-loop-u5a-review.md.",
+  "content_hash": "sha256:fbe2b4a54421844241daa60985b769d546c17a134d54b5f3713ad621280209c5",
+  "created_at": "2026-12-11T00:51:23.062Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "work-loop",
+    "s6",
+    "flow-required",
+    "kg-init",
+    "bypass",
+    "u5a-review"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "U5a rulings (agent): kg init adopts only when flowRequired; no KG_PR_GATE_SKIP when not adopted (repair via kg init); draft pushes and --all/--mirror never skip S6.",
+  "sync_id": "2a87c44f-464d-4661-bb6b-84d7d64c82b7",
+  "tags": [],
+  "updated_at": "2026-12-11T00:51:23.062Z",
+  "version": 1
+}

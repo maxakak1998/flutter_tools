@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.5 Add scripts/run-suite-parallel.sh as R-3 states: keep 4 files running at all times, not batches of 4 (bash 3.2: no `wait -n`; for example `xargs -P 4`); no per-file timeout, no longest-first ordering, no retry beyond one; name it in CLAUDE.md.",
+  "content_hash": "sha256:4397402415b75bccf2acb77c90505896236d52c2e802c10100a0d5b54b9d74bb",
+  "created_at": "2026-12-11T09:56:43.841Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-6xzezuc/split-pr-lint/T-1.5",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:split-pr-lint",
+  "summary": "T-1.5 Add scripts/run-suite-parallel.sh as R-3 states: keep 4 files running at all times, not batches of 4 (bash 3.2: no `wait -n`; for example `xargs -P 4`); no per-file timeout, no longest-first ord",
+  "sync_id": "625629b6-0849-451e-8ebf-4857c70b7a51",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T11:52:40.006Z",
+  "version": 3
+}

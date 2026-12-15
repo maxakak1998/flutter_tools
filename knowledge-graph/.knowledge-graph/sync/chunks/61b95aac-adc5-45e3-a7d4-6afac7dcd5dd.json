@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner defined how work must run in a KG project. The final output of every task is the four packet files: the epic, the output contract, the task file and the proof file; the validation file stays optional. Everything inside the KG (beads, links, decisions, goal, anchor) exists to produce them. The flow is mandatory: a project with the KG has no way to turn it off. The files are the source of truth while working: whenever a problem appears, the agent stops, writes it back into the right file, and resumes from the files; on a restart it re-reads all four and keeps the done steps whose evidence is still valid, redoing only what the change affects (option a, not a full redo). Agents get one general skill, not one skill per use case: invariants, reusable step blocks, if-then rules, and a few common worked examples, so the agent infers which blocks fit a new case. A new task arriving mid-goal is classified: same scope (a task line), changed scope (edit the epic, approval voids, re-approve), independent and not urgent (its own bead and packet, queued), urgent (own packet, current one paused); one goal equals one packet.",
+  "content_hash": "sha256:73a919a94c6d65c96d86550ee6d8060510be38339bbc4aa7a1d1ce91ecc2bc5f",
+  "created_at": "2026-12-10T17:16:16.932Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "work loop",
+    "pr packet",
+    "mandatory",
+    "write back",
+    "general skill",
+    "new task",
+    "goal"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: every task ends in the mandatory packet (4 files, VALIDATION optional), no off switch; write problems back first; one general skill.",
+  "sync_id": "61b95aac-adc5-45e3-a7d4-6afac7dcd5dd",
+  "tags": [],
+  "updated_at": "2026-12-10T17:16:16.932Z",
+  "version": 1
+}

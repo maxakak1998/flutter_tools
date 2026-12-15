@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The TR4 fixer kept a person's own kg-*.sh registrations by removing only installer-owned ones (bare kg commands or kg-run.sh) during merge; registrations version compares only shipped/installer triples so a person's own hook never makes the state stale forever. Consequence accepted: if a future release stops shipping a kg-*.sh hook, its old registration stays in the shared settings pointing at a missing script. Rule for that future change: it raises KG_FORMAT anyway (artifact change) and must add an explicit removal list for the dropped triples. ARTIFACTS_HASH became 1ad8aea2a73041c7 (setup-hooks.sh changed for the no-kg gate skip); KG_FORMAT stays 1 because no release carried the earlier TR4 hash.",
+  "content_hash": "sha256:9381a31e88f4a1d41efdeb89d10adb1b1776e9dcb0d5b3c088e7398adbde7118",
+  "created_at": "2026-12-10T02:19:09.363Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr4",
+    "hook registrations",
+    "artifacts hash",
+    "kg_format",
+    "future removal"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR4 fix rulings (agent): merge removes only installer-owned KG registrations; a once-shipped hook dropped later must be removed by that future change (list it when raising KG_FORMAT).",
+  "sync_id": "88b982a9-ed45-4280-a946-f38913bc03d1",
+  "tags": [],
+  "updated_at": "2026-12-10T02:19:09.363Z",
+  "version": 1
+}

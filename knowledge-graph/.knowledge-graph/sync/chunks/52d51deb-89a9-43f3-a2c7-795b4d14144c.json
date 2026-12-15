@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner asked to focus on how finished the KG is, so the team can use it, before new features. Order chosen by the agent: (1) rebase feat/consult-push (15/15 tasks ticked, 43 files) onto main, KG_FORMAT 7, drop its tracked packet files, prove and merge, because the owner's installed kg is built from that unmerged branch; then install from main. (2) Release channel per decision bb6fa7e3: env/live and env/dev branch pointers plus KG_REF in install.sh, so teammates install a pinned, tested version. (3) Dogfood fixes that every user hits (knowle-zi4muuv: stop hook '0\\n0' nudge, P3 reading run output, retiring an obsolete proof, proofs that only check an exit code, doctor/prime silent when the PR flow is off, superseded decisions still surfacing). (4) A one-page teammate quick start (install, kg init, the kg-work loop). (5) CI on pull requests (knowle-uykhm7y). (6) The owner's live checklist. Deferred until after: CLAUDE.md slimming, concurrency F5-F7, module awareness, workflow skills, the shared test fixture (knowle-p3gx8pn).",
+  "content_hash": "sha256:ba3758804e5bb198f29feb18a2285c5f15143702cf6f7595cff5ed124d6431b3",
+  "created_at": "2026-12-14T13:09:00.712Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team readiness",
+    "priorities",
+    "consult-push",
+    "release channel",
+    "dogfood",
+    "quick start"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-14: finish the KG for team use first; order: merge consult-push, release channel (env/live + KG_REF), user-facing dogfood fixes, teammate quick start, CI, owner live checks.",
+  "sync_id": "52d51deb-89a9-43f3-a2c7-795b4d14144c",
+  "tags": [],
+  "updated_at": "2026-12-14T13:09:00.712Z",
+  "version": 1
+}

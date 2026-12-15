@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-0.1 Build and run every scripts/*-test.ts on the base, ; if a file fails, stop and list it with its first error under Problems for a decision.",
+  "content_hash": "sha256:58d3e4ec786bdcf76516ffefb532b8f0a6e20a59ebe9234431578934d17268a5",
+  "created_at": "2026-12-13T19:01:05.774Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-j6eo0y7/committed-proof-commands/T-0.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:committed-proof-commands",
+  "summary": "T-0.1 Build and run every scripts/*-test.ts on the base, ; if a file fails, stop and list it with its first error under Problems for a decision.",
+  "sync_id": "b2e7ec3d-a6bd-44e5-9c46-0647db191b22",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T00:25:35.356Z",
+  "version": 2
+}

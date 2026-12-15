@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "For knowle-6xzezuc the owner chose to judge the parallel test suite by its whole wall time instead of a per-file limit. The first full 4-wide run took about 16 minutes (serial about 30), but pr-lint-test took 447 s and pr-lint-proof-test 414 s, over the 360 s of AC-2: three files sum to about 1122 worker-seconds under load, so no balance meets it. AC-2, R-2, E-2, EV-2 and T-1.4 are dropped (ids never reused) and AC-4, R-4, E-4, EV-4 and T-1.7 added. Because a proof must be a committed command, the runner itself prints WALL and fails when KG_SUITE_MAX_WALL is reached. The real cost driver, the sample packet rebuilt per check, is queued as knowle-p3gx8pn (build once, copy per check); CI on pull requests is queued as knowle-uykhm7y.",
+  "content_hash": "sha256:89b28640c46109b5f5e1cb7dd4cbd4da6fdc47ddf9102318af2448f685bf82d3",
+  "created_at": "2026-12-14T12:12:40.723Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "parallel suite",
+    "split-pr-lint",
+    "wall time",
+    "acceptance criteria",
+    "test speed"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-14: split-pr-lint measures the goal directly; AC-2 (each pr-lint file under 6 min) dropped, replaced by AC-4 (full parallel run under 18 min wall).",
+  "sync_id": "d3fb1396-cab4-4dc3-89ab-5003a95f67cf",
+  "tags": [],
+  "updated_at": "2026-12-14T12:12:40.723Z",
+  "version": 1
+}

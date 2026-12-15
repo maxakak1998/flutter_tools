@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-pvtkqfq/release-channel/T-3.1",
+    "knowle-pvtkqfq/release-channel/T-3.2",
+    "knowle-pvtkqfq/release-channel/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-4.2 Capture the README and CLAUDE.md grep.",
+  "content_hash": "sha256:86bc03eec2c8de05aedcee1bff94f678a7c8c02444a920b43032cd7db039d751",
+  "created_at": "2026-12-14T17:07:29.940Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-pvtkqfq/release-channel/T-4.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:release-channel",
+  "summary": "T-4.2 Capture the README and CLAUDE.md grep.",
+  "sync_id": "8763fd05-223d-49bf-8986-66730bca1edf",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T17:40:45.561Z",
+  "version": 2
+}

@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The consult gate only checks that a query's output contained a results line, so an agent cut the output with head -3 before every edit and never read it (2026-12-11). A path-word query returns generic decisions at scores 0.29 to 0.47, and kg links --path on src/pr/gate.ts returned no bead although many commits with Refs: knowle-2zko3cv changed it. The owner chose the file-linked push: first make kg links --path find the beads whose commits changed a file, then before every Edit or Write a hook pushes into the agent's context those beads with the decisions and rules linked to them, plus semantic hits only above a score floor, and nothing when nothing is relevant; the ritual gate is removed. Bigger than a score-floor push, chosen for real relevance. Hook changes raise KG_FORMAT to 6.",
+  "content_hash": "sha256:7d128d7d9eb928535509568fbcc7aa1449116e07fabdef5eb8f7ab58c5a565c3",
+  "created_at": "2026-12-11T10:45:57.899Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "consult gate",
+    "ritual",
+    "file-linked push",
+    "kg links",
+    "pre-edit",
+    "owner ruling"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: replace the ritual consult gate with a file-linked push: fix kg links --path, then push the file's beads, their linked decisions/rules and floor-passing hits before each edit.",
+  "sync_id": "ec9232d5-20ff-462f-972d-7a10465f3d5a",
+  "tags": [],
+  "updated_at": "2026-12-11T10:45:57.899Z",
+  "version": 1
+}

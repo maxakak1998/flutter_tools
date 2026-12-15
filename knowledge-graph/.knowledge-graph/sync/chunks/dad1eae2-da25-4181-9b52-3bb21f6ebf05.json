@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-0.1 Run `npm test` on the base; if a file fails, stop and list it with its first error under Problems for a decision.",
+  "content_hash": "sha256:ed18a53630fdf4f6ab86ced0fe926b7eeac362ad9b7c4ad51228e195a3e62fb1",
+  "created_at": "2026-12-14T03:52:12.119Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-xnzgw4r/local-only-packets/T-0.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:local-only-packets",
+  "summary": "T-0.1 Run `npm test` on the base; if a file fails, stop and list it with its first error under Problems for a decision.",
+  "sync_id": "dad1eae2-da25-4181-9b52-3bb21f6ebf05",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T11:11:58.189Z",
+  "version": 2
+}

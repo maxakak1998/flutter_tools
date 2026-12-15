@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner approved docs/superpowers/specs/2026-12-11-kg-work-loop-design.md and gave the agent full authority to build it without the owner's review. Under the spec's own full-autonomy rules: an independent agent on another model reviews in the owner's place at the epic/output stage and at the evidence stage, a validation run is required, every packet records that an agent reviewed it, assumptions are listed, and irreversible actions (a production release tag, deleting data, sending anything outside the team) still stop for the owner. The advisor review of the spec counts as the independent review of the epic stage for this bead.",
+  "content_hash": "sha256:89136744091017a1f8ff4eb3c4177a81edaa87c92d1579c0c44dba8b470a256b",
+  "created_at": "2026-12-10T18:07:53.202Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "work loop",
+    "approved",
+    "full autonomy",
+    "agent review",
+    "build"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11 approved the work loop spec and handed the agent full autonomy for the build (no owner review; W5.8 rules apply).",
+  "sync_id": "9a784852-e849-4145-93fc-afecda61de5a",
+  "tags": [],
+  "updated_at": "2026-12-10T18:07:53.202Z",
+  "version": 1
+}

@@ -1,0 +1,39 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-3.1",
+    "knowle-rq6swij/consult-push/T-3.2",
+    "knowle-rq6swij/consult-push/T-3.3",
+    "knowle-rq6swij/consult-push/T-3.4",
+    "knowle-rq6swij/consult-push/T-3.5",
+    "knowle-rq6swij/consult-push/T-3.6",
+    "knowle-rq6swij/consult-push/T-3.7",
+    "knowle-rq6swij/consult-push/T-3.8",
+    "knowle-rq6swij/consult-push/T-2.4"
+  ],
+  "category": "issue",
+  "content": "T-4.1 Run the full suite and the gate-name grep and capture both.",
+  "content_hash": "sha256:5f5c5a8038c8acd5fe5123fa2772d73c15f9858e6df02d784c5bde16c66a654c",
+  "created_at": "2026-12-11T11:26:08.414Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-4.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-4.1 Run the full suite and the gate-name grep and capture both.",
+  "sync_id": "05d98251-2d02-4eee-a5c4-0eb1dabbe493",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-13T08:45:04.852Z",
+  "version": 6
+}

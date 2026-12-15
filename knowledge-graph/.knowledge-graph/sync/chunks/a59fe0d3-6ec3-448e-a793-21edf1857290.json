@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the opus review of PR-flow sub-project 3 (1 HIGH, 3 MED, 5 LOW; trust mark, B5 and export guard held), the agent ruled: (1) a gate bypass records only the judged command words, without env assignments other than KG_PR_GATE_SKIP, newlines collapsed, capped at 300 chars, because raw commands leaked tokens into packet.json and the MR hand-over and a heredoc broke EVIDENCE.md. (2) When the hook gates a named branch that is not checked out, it opens with an info line instead of judging the current HEAD (D002: the hook opens what it cannot judge). (3) issue_approve carries the content hash the person confirmed; the daemon refuses on mismatch, since a sync import during the prompt could otherwise approve unseen text. (4) The installed hook blocks only when the gate prints its block marker, so an older kg without `pr gate` never blocks every push. Also: shell-prefix forms of PR commands are recognised, a failed export changes nothing, V1-V3 read the bead like lint, B5 strips punctuation. The pre-existing stale-sync overwrite of a pending approval is left; runApprove's wait reports it.",
+  "content_hash": "sha256:0d2dbd963be34f263393cfd56123fe6e287f44e3b454da1866e72e500a272989",
+  "created_at": "2026-12-09T16:25:47.346Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "pr-flow",
+    "sub-project 3",
+    "review",
+    "bypass",
+    "approve",
+    "hook",
+    "version skew"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "PR-flow sub3 review rulings (agent): bypass records sanitized words only; hook opens with info for a branch not checked out; approve carries the confirmed content hash; old kg never blocks.",
+  "sync_id": "a59fe0d3-6ec3-448e-a793-21edf1857290",
+  "tags": [],
+  "updated_at": "2026-12-09T16:25:47.346Z",
+  "version": 1
+}

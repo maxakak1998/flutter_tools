@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "TR5 plan docs/superpowers/plans/2026-12-09-team-readiness-tr5.md (15 decisions). One install command: install.sh (local or curl | bash; the body wrapped in main() so the whole script is read first) clones the remote form into $KG_HOME/repo and copies the package to $KG_HOME/src so the build always runs there (keeps today's registration path valid; spec 7.2 said src/knowledge-graph). Registration: claude mcp add --scope user knowledge-graph -- node $KG_HOME/src/dist/cli.js serve, never touching an existing one. pkill only matches this install's daemon path (today it killed every daemon on the machine). New env KG_BIN_DIR and KG_INSTALL_SKIP_OLLAMA; tests use a hermetic PATH with a fake claude and a static guard refusing an unsafe install.sh. kg serve outside a project answers with zero tools plus one instructions line and exits 0 when stdin closes. kg setup prints the claude mcp add command. No shipped artifact changes (ARTIFACTS_HASH, KG_FORMAT unchanged). The README is the only documented procedure and names claude mcp remove for uninstall.",
+  "content_hash": "sha256:e2f8cc248b5337feec807b244bdc5a4f41863481987590f5d0f717d4687f4b71",
+  "created_at": "2026-12-10T02:57:08.401Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr5",
+    "install",
+    "install.sh",
+    "mcp registration",
+    "kg serve"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR5 plan (agent): install.sh builds in $KG_HOME/src, registers via claude mcp add --scope user, kills only its own daemons; kg serve without a project answers with zero tools.",
+  "sync_id": "aec832fa-799c-4e7f-80a7-9175cc467d96",
+  "tags": [],
+  "updated_at": "2026-12-10T02:57:08.401Z",
+  "version": 1
+}

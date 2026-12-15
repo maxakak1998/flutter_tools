@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner ruled that the kg-work skill must not be mobile-specific: it must fit every team (backend, frontend, mobile, QC, data and others). The examples and if-then rows name work in neutral terms, and the evidence a person replays is whatever fits the task: a screen recording or screenshots for a UI flow, a request and response transcript or logs for an API, a test report for QC, a query result for data. The evidence command built in U6b therefore attaches any file type to a proof row together with the replay steps, and the skill points the agent to the project's own skills (simulator, browser, API client) to capture it.",
+  "content_hash": "sha256:5e46e8dd2c80f0af6c9576e53f0fd6e609a1c55ea003598fb7efd9ad2e02c565",
+  "created_at": "2026-12-11T04:24:32.283Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "kg-work",
+    "team-neutral",
+    "evidence-artifacts",
+    "backend",
+    "qc",
+    "owner-ruling"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: kg-work and the evidence command are team-neutral (backend, frontend, mobile, QC, data); evidence is any artifact a person can replay, not only video or screenshots.",
+  "sync_id": "7e3ad3ce-2f20-4848-8d24-66b59491cb4a",
+  "tags": [],
+  "updated_at": "2026-12-11T04:24:32.283Z",
+  "version": 1
+}

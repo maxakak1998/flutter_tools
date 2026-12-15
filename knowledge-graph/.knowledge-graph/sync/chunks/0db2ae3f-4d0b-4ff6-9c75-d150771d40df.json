@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The person never types kg commands: the general skill, invoked as /work or triggered by its description, runs every kg pr command for them. When the person hands the agent full autonomy, the five phases and four files stay the same; an independent agent reviewer (fresh context, another model) takes the person's place at phases 1 and 5, the validation file becomes required, the packet records who reviewed, the epic lists the assumptions the agent made alone, and irreversible actions (a production release tag, deleting data, sending anything to a client) still stop for the person, as the owner chose (option a).",
+  "content_hash": "sha256:8368b4bdcab1e52326764492581409bb6581fe6a7a0d3fa1b4cb07f779f576c7",
+  "created_at": "2026-12-10T18:02:53.021Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "work skill",
+    "full autonomy",
+    "agent review",
+    "validation",
+    "irreversible actions",
+    "human interface"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: people use only /work and plain words; in full autonomy an independent agent reviews, VALIDATION is required, irreversible actions still stop.",
+  "sync_id": "0db2ae3f-4d0b-4ff6-9c75-d150771d40df",
+  "tags": [],
+  "updated_at": "2026-12-10T18:02:53.021Z",
+  "version": 1
+}

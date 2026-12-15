@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner approved the U6b design: kg pr evidence attach records any evidence file with sha256 and replay steps in the gitignored evidence folder; kg pr export writes a PR/MR body with relative references to the files and prints one gh or glab command with an --attach per file, gh rewriting the references to uploaded URLs; text evidence goes inline. Condition from the owner: the structure of every file must come from the template. So the evidence list is a section of the proof file declared in the template set (roles file: a table with the proof row id, file, kind, sha256 and replay steps), checked by lint like every other section, and the PR/MR body is rendered from a template file in the set, not from text hard-coded in the code (PR5).",
+  "content_hash": "sha256:c25d61021e1601d6bd31a73041a0d62e9c866bee9f57b704d489973528d4536e",
+  "created_at": "2026-12-11T04:46:36.624Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "u6b",
+    "evidence-attach",
+    "pr-body",
+    "template-structure",
+    "owner-ruling"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner ok on U6b evidence design (pr-body + one gh/glab --attach line); every file it writes follows the template set: evidence list and PR body defined by templates/roles, linted.",
+  "sync_id": "b33e2496-fc70-444f-ad23-d7a5c5a9eafc",
+  "tags": [],
+  "updated_at": "2026-12-11T04:46:36.624Z",
+  "version": 1
+}

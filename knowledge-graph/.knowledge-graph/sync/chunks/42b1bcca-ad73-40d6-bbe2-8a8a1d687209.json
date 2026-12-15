@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Opus review of TR3: no HIGH, 2 MED, 4 LOW, TR2 import behaviour unchanged. All accepted. MED-1: GET /api/tags answers 200 even when /api/embed hangs (the brew-upgrade case on the owner's machine), so the probe now POSTs a tiny embed with a 5 s timeout (a cold model load fails the probe once; the load continues server-side and the next round passes), and retryDeferred embeds with one attempt. MED-2: an env-overridable retry interval and a daemon test of the real wiring plus unit tests of the real probe (fake-ollama up, closed port, never answering). LOW: deferral keeps the file key (name may differ from sync_id); a removal stays queued while its sync_id is held (deferred or conflicted); status/hook wording says \"retried at the next KG call, at most every 30 s\"; .status.json.tmp gitignored.",
+  "content_hash": "sha256:f0ea8ee6405bdbef22c8cbb6abbf879f131e9c7ac6ffb533af5cf3254af63bcc",
+  "created_at": "2026-12-10T00:28:48.721Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr3",
+    "review",
+    "ollama probe",
+    "deferred retry",
+    "mutex"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR3 review rulings (agent): fix all 6; probe embeds a tiny text with a 5 s timeout and the retry embeds with 1 attempt, so a hung /api/embed costs at most ~5 s per 30 s.",
+  "sync_id": "42b1bcca-ad73-40d6-bbe2-8a8a1d687209",
+  "tags": [],
+  "updated_at": "2026-12-10T00:28:48.721Z",
+  "version": 1
+}

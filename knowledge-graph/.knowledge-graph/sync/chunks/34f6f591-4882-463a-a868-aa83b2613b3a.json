@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner ruled that the hotfix mode of the PR flow is not an exception to the work loop. Anything the agent or a developer does, a production hotfix included, goes through the full flow: the epic approved by a person, the output contract, the task file and the proof file. The current hotfix mode, which skips the epic approval and uses claims instead of acceptance criteria, must change accordingly; urgency is handled by speed of the same steps, not by skipping them.",
+  "content_hash": "sha256:14a21f1b45f00f1254ffd00a38b10c646f9c887329943b95907ffb0e25acc8e8",
+  "created_at": "2026-12-10T17:21:18.077Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "hotfix",
+    "work loop",
+    "pr packet",
+    "approval",
+    "mandatory"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: hotfix is never an exception; every piece of work, hotfix included, goes through the full packet flow with a person-approved epic.",
+  "sync_id": "34f6f591-4882-463a-a868-aa83b2613b3a",
+  "tags": [],
+  "updated_at": "2026-12-10T17:21:18.077Z",
+  "version": 1
+}

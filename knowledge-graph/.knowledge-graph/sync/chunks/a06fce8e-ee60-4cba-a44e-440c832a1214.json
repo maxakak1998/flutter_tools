@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Vector search may miss a chunk after updateChunk re-embeds it (KuzuDB HNSW)\n\nSuspicion from life chunk bc93111f, never verified: KuzuDB cannot SET a vector-indexed column, so updateChunk deletes the Chunk node and re-creates it with the new embedding (knowledge_evolve, issue_update title/description). If the HNSW index does not pick up the re-created node, vectorSearch stops returning that chunk and every evolved chunk silently drops out of knowledge_query (keyword fallback would still find it, which hides the bug).\n\nRepro: temp KuzuDB, fake deterministic embedder; store chunk A, vector search by A's embedding finds A; updateChunk A with new content + new embedding; vector search by the NEW embedding must return A (and by the old one must not rank it first). Also check SurrealDB backend for parity.\n\nDone when: a test in scripts/ proves either (a) no bug, closing this with the evidence, or (b) the bug, plus a fix and the test passing; full suite green.",
+  "content_hash": "sha256:e5a78f8d04a6b5f91a6f9de3ad4b0f510b99dcc49a4eed2cc3663d29edd30acc",
+  "created_at": "2026-12-10T09:40:50.618Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-plz7771",
+  "issue_status": "closed",
+  "keywords": [
+    "hnsw",
+    "vector search",
+    "updatechunk",
+    "re-embed",
+    "kuzudb",
+    "knowledge_evolve"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Vector search may miss a chunk after updateChunk re-embeds it (KuzuDB HNSW)",
+  "sync_id": "a06fce8e-ee60-4cba-a44e-440c832a1214",
+  "tags": [],
+  "updated_at": "2026-12-10T10:08:22.229Z",
+  "version": 2
+}

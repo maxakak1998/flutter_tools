@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Slim the knowledge-graph CLAUDE.md: keep what every session needs, move the detail to docs/ and path-scoped rules, cap its size with a test\n\nProblem: the knowledge-graph CLAUDE.md is 142,413 characters (source: cmd:wc -c CLAUDE.md, 2026-12-13), about 35k tokens, loaded into every request of every session and subagent in this repository; Claude Code warns that the instruction files add up to 168.5k characters, over its 150k-character total limit (source: human:owner screenshot 2026-12-13). The biggest sections are Architecture 51k, Commands 32k, Key Files 21k and Tools 11k characters (source: cmd:awk section sizes, 2026-12-13). It grows because every change adds lines (38 commits touched it since 2026-12-01, source: cmd:git log --since=2026-12-01 -- CLAUDE.md) and nothing removes any. Direction (owner 2026-12-13): keep what every session needs, move the detail to docs/ and path-scoped .claude/rules/ files that load only when their paths are touched, and add a test that fails when CLAUDE.md grows past a set size (about 30k characters). Queued right after consult-push (knowle-rq6swij), before epic-quality-gate. The Epic is written and reviewed with the owner when the work starts.",
+  "content_hash": "sha256:52ce4ae059f401e00e854aeedb33f0fb9c0835196f1de7a84074a23491242ecc",
+  "created_at": "2026-12-13T08:06:25.942Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mnfpi7c",
+  "issue_status": "open",
+  "keywords": [
+    "slim",
+    "the",
+    "knowledge",
+    "graph",
+    "claude",
+    "keep"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "Slim the knowledge-graph CLAUDE.md: keep what every session needs, move the detail to docs/ and path-scoped rules, cap its size with a test",
+  "sync_id": "1f27caf8-c1a2-454d-92ca-9b13c0263a0a",
+  "tags": [],
+  "updated_at": "2026-12-13T08:06:25.942Z",
+  "version": 1
+}

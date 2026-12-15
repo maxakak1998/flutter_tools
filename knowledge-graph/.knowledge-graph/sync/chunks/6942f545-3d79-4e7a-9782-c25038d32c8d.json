@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the opus review of PR-flow sub-project 4 (1 HIGH, 3 MED, 2 LOW), the agent ruled: (1) the runner spawns detached and kills the whole process group on timeout, settling on exit plus a short grace, because a wrapper launcher (ccs claude) kept the real claude running and spending past the timeout. (2) Step beads are write-protected: issue_update, issue_close, knowledge_delete and issue_relate refuse them (\"edit TODO.md, then kg pr todo sync\"); only the steps sync, the Epic close sweep and abandon write them, keeping decision 6c0e065f's one-way projection. (3) Steps are dropped from knowledge_briefing, knowledge_list (unless asked for issues/steps) and knowledge_query in both vector and keyword paths, since small KGs let placeholder vectors fill the candidates. (4) The validator drops Bash(git grep *) (git grep -O runs a command) and disallows git diff --output; the child env loses CLAUDE_CODE_*, CLAUDECODE and TMUX_PANE but keeps other variables because the launcher may need its own credentials; spec 5.1 notes it. (5) A TODO.md without task lines is not projected. (6) F4 compares the launcher's base name past npx; T7 catches spaced tokens and slots the prompt builder does not fill. Accepted: a hand-edited verdict.json still passes V3 locally (tamper-evident, the hard gate is CI in sub-project 6).",
+  "content_hash": "sha256:f43b202fd2803adf28f2f618a06812c84a9e4379a5fcd529b796778570276c3f",
+  "created_at": "2026-12-09T19:44:21.119Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "sub-project 4",
+    "review",
+    "runner timeout",
+    "process group",
+    "step beads",
+    "validator",
+    "env"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Sub4 review rulings: runner kills the launcher process group; step beads write-protected and hidden from briefing/list/query; validator tools narrowed, child env stripped.",
+  "sync_id": "6942f545-3d79-4e7a-9782-c25038d32c8d",
+  "tags": [],
+  "updated_at": "2026-12-09T19:44:21.119Z",
+  "version": 1
+}

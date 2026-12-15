@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner idea 2026-12-09: every TODO item should be a bead linked to the others and to the Epic bead, enforced underneath, invisible to people on top. Asked which form is clean and scales for a big team, the agent decided (advisor opus agreed independently): step beads as a one-way projection of TODO.md. Only `kg pr todo sync` (also run by lint and evidence sync) writes them, keyed by packet id + T-id; tick closes, untick reopens, removed id closes as dropped; dependencies only from phase order (phase n blocked_by phase n-1); the Epic is blocked_by its steps; steps are tagged pr-step and hidden from issue_list, issue_ready and prime by default, listed by issue_show on the Epic; no embedding, no backward scan, no auto-link; created only after the Epic is approved; closing or abandoning the Epic closes leftovers. Refs and the goal anchor stay on the Epic; B5 accepts the Epic or one of its steps. Needs an amendment to the upcoz rule that beads are created only on user request (derived step beads exempt). Lands as the first part of sub-project 4 (its runner is the first consumer); sub-project 3 is untouched. Why: TODO.md stays the single linted source, teammates and parallel agents get a synced ready queue, commits and learnings link to steps (D20), and the cost per step stays near zero.",
+  "content_hash": "sha256:a9a8d0a8569224eea75fadc8d623cc8e56b9d0d2836d3a175b6ec4a386336c78",
+  "created_at": "2026-12-09T16:18:23.372Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "step beads",
+    "todo",
+    "epic",
+    "issue_ready",
+    "projection",
+    "big team",
+    "sub-project 4"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TODO items become hidden step beads of the Epic: a one-way projection of TODO.md, lightweight (no embed/scan/autolink), created after Epic approval; built first in PR-flow sub-project 4.",
+  "sync_id": "b99a7e9b-ac10-4747-94d3-0546c3441886",
+  "tags": [],
+  "updated_at": "2026-12-09T16:18:23.372Z",
+  "version": 1
+}

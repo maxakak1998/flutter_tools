@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-1.1",
+    "knowle-rq6swij/consult-push/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-2.2 Add the KG block to `kg goal pre-edit`: beads from the T-1.1 ranking, titles from the daemon or the sync folder, linked decisions and rules, search hits by similarity, the limits, after the existing lines.",
+  "content_hash": "sha256:c819f209bd4c087f575329c420736230fd50577f5eea85b13caef5a33f22d890",
+  "created_at": "2026-12-11T11:26:08.293Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-2.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-2.2 Add the KG block to `kg goal pre-edit`: beads from the T-1.1 ranking, titles from the daemon or the sync folder, linked decisions and rules, search hits by similarity, the limits, after the exis",
+  "sync_id": "eb4fa235-fb76-40a5-a58b-e7854d516507",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-11T15:19:13.789Z",
+  "version": 3
+}

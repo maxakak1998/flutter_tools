@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The /tmp clone check of upcoz-mobile removed 7 legacy nested skill copies and kept the knowledge-graph-guide copy, because the committed one was edited by hand (a \"(like bd ready)\" phrase removed) and its hash is in no KG release. Keeping it is the installer's rule working as designed (never remove a person's edit), so the hash is not added to the previous list (that would also break the artifact freeze and force an ARTIFACTS_HASH recompute). The owner deletes the nested guide copy by hand with the hub and the kg-safe-*.sh scripts (owner checklist item 3).",
+  "content_hash": "sha256:284120c434106e2528049dbe55fffa65d884338898fd09f249b0365788793dc5",
+  "created_at": "2026-12-10T01:50:43.973Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr4",
+    "legacy skill",
+    "knowledge-graph-guide",
+    "owner checklist"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR4 ruling (agent): upcoz's hand-edited nested knowledge-graph-guide copy is kept as a person's edit (not added to previous); the owner deletes it by hand (checklist item 3).",
+  "sync_id": "3b7216f8-e0a7-4493-b22a-de89b8807d7c",
+  "tags": [],
+  "updated_at": "2026-12-10T01:50:43.973Z",
+  "version": 1
+}

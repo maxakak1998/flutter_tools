@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Work loop plan (lead ruling after an independent opus review, 2026-12-11): the mandatory PR flow bites only in a project where the new kg init has run, recognised by installed.json recording the kg-work skill. Without that record a missing pr section stays silent, because upcoz and the KG repo already register the gate hook, and blocking there would stop every push the moment install.sh deploys. The S6 push block counts only commits that touch paths outside the KG data folders, so KG sync and packet-mirror commits always pass. S6 also finds a packet in the tracked hand-over folder, not only in the per-machine state folder. The tracked mirror holds only the four packet files and packet.json; the ci folder with run output stays export-only because it may hold secrets. Any deploy that contains the mandatory flow waits for the owner (upcoz) and for this branch's own packet.",
+  "content_hash": "sha256:870f3059840212e169a84a60483ebb2cc3e6e7c34e51eed76495a1a937764804",
+  "created_at": "2026-12-10T18:26:04.122Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "work loop",
+    "mandatory flow",
+    "s6",
+    "packet mirror",
+    "deploy",
+    "kg-work",
+    "gate hook"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Mandatory PR flow applies only after the new kg init (kg-work recorded); S6 ignores KG-data commits; mirror excludes ci/",
+  "sync_id": "ed247da0-9f6a-45fc-9cc0-5d012d62e802",
+  "tags": [],
+  "updated_at": "2026-12-10T18:26:04.122Z",
+  "version": 1
+}

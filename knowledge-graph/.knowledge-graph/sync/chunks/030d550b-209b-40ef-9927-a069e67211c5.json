@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Opus review of TR2 found no automatic data loss but 1 HIGH, 2 MED, 2 LOW; all accepted. HIGH: merge-field order ping-pong (local items first on both sides, the re-export check compares raw arrays) made every pull rewrite the file forever; the re-export is now judged on sets. MED: a local edit whose pending export was lost (crash inside the debounce, a thrown export) was never exported again, because the 'local' outcome only continued; 'local' chunks now re-export (the file equals the base, so nothing remote is overwritten). MED: kg sync export overwrote unimported pulled files and held conflicts; it now imports pulled files first and skips held chunks. LOW: the base was set even when the re-export was refused; now only after written/unchanged. LOW: resolveConflict accepted 1-char prefixes; now 8+ chars or an exact id.",
+  "content_hash": "sha256:f6e8579a5ca5ca6c9d5675b15df98a051874ed50636ff26093f20d909490ea91",
+  "created_at": "2026-12-09T23:21:46.190Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr2",
+    "review",
+    "sync",
+    "merge fields",
+    "ping-pong",
+    "sync_export"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR2 review rulings (agent): fix all 5 findings; merge-field re-export judged on sets, 'local' re-exports, sync_export imports first, base set only after a write.",
+  "sync_id": "030d550b-209b-40ef-9927-a069e67211c5",
+  "tags": [],
+  "updated_at": "2026-12-09T23:21:46.190Z",
+  "version": 1
+}

@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the opus review of work-loop unit U4b (short pre-filled set), the agent ruled: in the short set, task T-1.1 records the failing reproduction run in the task file's Problems section, and the proof file's reproduce section stays the none-text, because rule E3 requires that section to be empty when no table row fails (the plan text had it the other way and would always fail at the gate). A missing or broken short text never nulls the template set (which would turn the PR gate hook to \"not gated\" for every packet); the loader drops the short texts with an info line and the template check still reports it. Placeholder detection (P3) covers the short texts too, so a short packet cannot reach the gate with placeholders left. Review file: docs/superpowers/plans/2026-12-11-kg-work-loop-u4b-review.md.",
+  "content_hash": "sha256:d3da7cc4aded259c52d2a89538b4c7a600688744f8a744d6c2ce4629a685a5cb",
+  "created_at": "2026-12-10T23:47:54.140Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "work-loop",
+    "short-set",
+    "problems-section",
+    "gate-not-gated",
+    "u4b-review"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "U4b rulings (agent): the short set's reproduce run goes to TODO's Problems section, not EVIDENCE; a broken short text drops the short set with an info line, never turns the gate off.",
+  "sync_id": "39ebab3f-42bf-4eeb-b06d-c88afe0f5fef",
+  "tags": [],
+  "updated_at": "2026-12-10T23:47:54.140Z",
+  "version": 1
+}

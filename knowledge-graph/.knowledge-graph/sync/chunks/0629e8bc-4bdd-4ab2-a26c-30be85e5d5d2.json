@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "On 2026-12-14 the owner approved the output contract of packet epic-citations-at-base (bead knowle-873osko) after an opus pre-review. Choices made where the Epic left room: every X1 and X2 failure, not only the Epic's, ends with where the file was read (the merge base, the head, both, or HEAD when there is no diff, with a 7-character commit id); an Epic naming a test the change adds to a file that already exists at the merge base still fails X2, because the fallback to the head applies only to a path missing at the merge base; AC-5 is proven before the fix lands, without moving any branch, in a detached worktree at feat/consult-push with its packet folder and daemon.port copied in, running this branch's CLI, showing no X1, X2 or B1 for its Epic, next to a control run with the target's code that shows the X1. Tests are written first and recorded failing before rulesX changes.",
+  "content_hash": "sha256:cb63cf061c14e4a48eb824b56a3de8e9fa5408b7ad7608266940d4d101c48c07",
+  "created_at": "2026-12-13T18:11:46.799Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "epic-citations-at-base",
+    "x1",
+    "x2",
+    "merge-base",
+    "output-contract",
+    "approval"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner approved the epic-citations-at-base output contract (2026-12-14): every X1/X2 failure names its revision; AC-5 proven pre-merge in a detached consult-push worktree with a control run.",
+  "sync_id": "0629e8bc-4bdd-4ab2-a26c-30be85e5d5d2",
+  "tags": [],
+  "updated_at": "2026-12-13T18:11:46.799Z",
+  "version": 1
+}

@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Module awareness: agents know which architecture module they edit (option A)\n\nOwner chose option A (decision 9eb06132). Slice 1 (steps 1-4): architect-docs map stage (PROPOSED modules need only owns + purpose + does/does_not; G5/D1/C2 waived); draft ~18 bounded-context modules for upcoz lib/ by script, owner confirms grouping; O1/O2 ownership gates in make gate; KG module card once per actor per module (derived from path via mapPaths), bead names its modules once, edits outside warn with a ready widen call. Slice 2: kg modules build -> module-impact.json (import graph from the upcoz gate, contracts, co-change, KG tags); PR lint flags touched modules the bead never named; contract-vs-import drift gate with a transport field.\n\nSpec first (docs/superpowers/specs/), owner review, then plan and build.",
+  "content_hash": "sha256:81de230413249feb8ebadbcc60015aea8fc41a79ed9fc00a5ab95dd0e404b46a",
+  "created_at": "2026-12-10T16:04:41.038Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-nwzd3t9",
+  "issue_status": "open",
+  "keywords": [
+    "module awareness",
+    "architect-docs",
+    "module map",
+    "owns",
+    "bead scope",
+    "ripple",
+    "upcoz"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Module awareness: agents know which architecture module they edit (option A)",
+  "sync_id": "57f9ec05-320e-479b-b4db-7417cb5ac91e",
+  "tags": [],
+  "updated_at": "2026-12-10T16:04:41.038Z",
+  "version": 1
+}

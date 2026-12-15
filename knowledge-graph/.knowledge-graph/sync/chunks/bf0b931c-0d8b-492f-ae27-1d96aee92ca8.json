@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-1.1",
+    "knowle-rq6swij/consult-push/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-2.3 Add the `kg-pushed-<key>` record and its cleanup lines, the 2000 ms budget passed to every call, the per-file sweep check, and the `KG push:` reason lines with their dedupe.",
+  "content_hash": "sha256:ed80e3ee3700767b11a33d99630377258e794dcd324f5f596611e08eb263b285",
+  "created_at": "2026-12-11T11:26:08.298Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-2.3",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-2.3 Add the `kg-pushed-<key>` record and its cleanup lines, the 2000 ms budget passed to every call, the per-file sweep check, and the `KG push:` reason lines with their dedupe.",
+  "sync_id": "bf0b931c-0d8b-492f-ae27-1d96aee92ca8",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-11T15:19:14.043Z",
+  "version": 3
+}
