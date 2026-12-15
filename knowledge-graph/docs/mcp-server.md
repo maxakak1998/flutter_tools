@@ -106,6 +106,7 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
 1. CLI parses args and resolves config:
    CLI flags → env vars → knowledge.json → hard defaults (highest priority first)
 2. discoverProject(cwd) → walk up to the nearest .knowledge-graph/config.json (stop after the first .git)
+   (a linked git worktree whose main checkout holds the project at the same relative path uses the main checkout's project: one daemon, one database; ProjectInfo.workDir keeps the worktree folder for git questions)
    └─ If not found: serveNoProject() — answer the MCP handshake with zero tools and one instructions line
       ("knowledge-graph: no KG project in <folder>; KG tools are off here."; the kg init hint is stderr only), stay up until stdin ends (exit 0)
 3. ensureDaemon(project, config):
@@ -196,7 +197,7 @@ Idle auto-shutdown is now harmless to a live session: if the daemon dies while a
 
 The daemon keeps a lightweight **in-memory** registry of live sessions, keyed on the client-minted `session_id` (an object of `{ connectedAt, lastSeen }` per session). It is not persisted — a client restart is a new session, and a daemon restart clears the registry.
 
-- **`POST /rpc/connect`** reads `session_id` (+ optional `pid`) from the body and records the session (`connectedAt`/`lastSeen` = now). Keyed by session id, so a re-connect after a revive overwrites the same entry (no double count; `connectedAt` kept). A client with no `session_id` (older clients) falls back to an anonymous counter. Resets the idle timer.
+- **`POST /rpc/connect`** reads `session_id` (+ optional `pid`) from the body and records the session (`connectedAt`/`lastSeen` = now). Keyed by session id, so a re-connect after a revive overwrites the same entry (no double count; `connectedAt` kept). A client with no `session_id` (older clients) falls back to an anonymous counter. Resets the idle timer. Since F6 the MCP client also sends `client_pid` on every proxied `/rpc` call, and a call from an untracked session with a live pid registers it the same way (a restarted daemon counts a client that only sends calls); calls without a pid (CLI, hooks) register nothing.
 - **Reaper**: every 60s (`KG_SESSION_REAP_MS`) sessions whose `pid` no longer exists are dropped (clients killed without a disconnect inflated `clients` to 13 with ~3 live sessions and kept the daemon from idling out). Sessions without a pid are kept.
 - **`POST /rpc/disconnect`** reads `session_id` and removes that session (or decrements the anonymous counter). Restarts the idle timer when no clients remain.
 - Every RPC advances the calling session's `lastSeen`.
