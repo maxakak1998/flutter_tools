@@ -96,8 +96,14 @@ npx tsx scripts/links-sync-test.ts
 # Temp KuzuDB, fake embedder, no Ollama.
 npx tsx scripts/links-related-test.ts
 
-# Links L2 `kg links` / `kg links confirm`, MCP issue_related / issue_relate. Part B needs `npm run build`.
+# Links L2 `kg links` / `kg links confirm`, MCP issue_related / issue_relate; L3 --text and chunk id. Part B needs `npm run build`.
 npx tsx scripts/links-cli-test.ts
+
+# Links L3: the knowledge kind (links-related-test Part C), a chunk as subject, a text as subject (scratch git repo), issue_show related, the prime cache (Part B needs `npm run build`).
+npx tsx scripts/links-chunk-test.ts
+npx tsx scripts/links-text-test.ts
+npx tsx scripts/links-show-test.ts
+npx tsx scripts/links-prime-related-test.ts
 
 # Decision promises (Epic knowle-n53hs7h): work field + decision_set_work (temp KuzuDB, fake embedder); the open-promise reader, kg promises, the prime line (Parts B, C need npm run build); the client close gate (needs npm run build); the daemon close rules are Part G of step-beads-test
 npx tsx scripts/decision-work-test.ts

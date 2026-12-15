@@ -216,7 +216,7 @@ Note: The "cannot promote refuted" guard checks confidence (< 0.2), not lifecycl
 
 ## issue_related base (`issue.ts`)
 
-`handleIssueRelatedBase(storage, embedder, {issue_ref?, with_meaning?, meaning_floor})`: every bead as a `BeadBrief` (with its `bead_links`), and for a subject bead the meaning kind (`beadHintsFromHits`: vector hits that are beads, at or above the floor, never itself, one per ref, top 5). If the embedder fails the meaning list is empty and `missing` holds `meaning: Ollama not reachable`. The daemon route adds the session's `current_issue`. Git is not read here.
+`handleIssueRelatedBase(storage, embedder, {issue_ref?, chunk_id?, text?, with_meaning?, meaning_floor, hub_chunk_beads?, knowledge_floor?})`: every bead as a `BeadBrief` (with its `bead_links`), for a subject bead the knowledge kind (`src/links/knowledge.ts`, read from the graph's edges), for a `chunk_id` the beads linked to it and their relatives (`chunk_subject`, `knowledge`), for a `text` the meaning kind and up to 5 chunks by search (`chunks`), and for a subject bead the meaning kind (`beadHintsFromHits`: vector hits that are beads, at or above the floor, never itself, one per ref, top 5). If the embedder fails the meaning list is empty and `missing` holds `meaning: Ollama not reachable`. The daemon route adds the session's `current_issue`. Git is not read here.
 
 `handleIssueCreate` also takes `meaningFloor` and returns `related_beads` from the backward scan (`scanBackwardCandidates`), plus a `next_step` sentence; no edge is created to those beads.
 
