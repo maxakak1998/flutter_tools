@@ -2,13 +2,15 @@
 /**
  * The work packet stays honest from planning to hand-over (Epic knowle-zs1ifqo).
  *   Part A: planning scope (R-7, E-9) and a test citation written before its test (R-8, E-10).
+ *   Part B: failed runs and marked findings explained in the task file (R-1, R-2, E-1, E-2).
  * Usage: npx tsx scripts/pr-honest-test.ts [A]
  */
 import { readFileSync, writeFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { commitAll } from './fixtures/pr-git.js';
-import { assert, lint, edit, ids, finish } from './fixtures/pr-lint-helpers.js';
+import { assert, lint, edit, editJson, ids, finish } from './fixtures/pr-lint-helpers.js';
+import { loadLedger } from '../src/pr/evidence.js';
 import { runLint } from '../src/pr/lint.js';
 import type { GoodPacket } from './fixtures/pr-fixture.js';
 
@@ -73,6 +75,56 @@ async function partA(): Promise<void> {
   } finally { h.cleanup(); }
 }
 
+const problems = (g: GoodPacket, line: string) => edit(g, 'TODO.md', s => s.replace(/## Problems\n[\s\S]*$/, `## Problems\n${line}\n`));
+const e8 = (r: { violations: { rule: string }[] }) => r.violations.filter(v => v.rule === 'E8');
+const e9 = (r: { violations: { rule: string }[] }) => r.violations.filter(v => v.rule === 'E9');
+
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: failed runs and marked findings (R-1, R-2, E-1, E-2)');
+  const g = await makeGoodPacketCopy();
+  try {
+    await g.capture(['EV-4'], ['make', 'fail']);
+    await g.resync();
+    const bad = loadLedger(g.dir).records.find(r => r.kind === 'run' && r.exit_code !== 0);
+    assert(!!bad, 'setup: the ledger holds a failed run');
+    const id = bad?.id ?? '';
+    assert(e8(await lint(g, false)).length === 0 && e8(await planning(g)).length === 0, 'R-1/BR-1: plain and planning lint never report a failed run');
+    const full = await lint(g, true);
+    assert(e8(full).length === 1 && e8(full)[0].reason.includes(id) && (e8(full) as { fix?: string }[])[0].fix?.includes('## Problems') === true, 'R-1: --complete reports the failed run no Problems item names, with its fix', full.lines.filter(l => l.startsWith('E8')).join('; '));
+    problems(g, `- [PB-1] make fail exited 1 because the target is a probe (${id}); fixed by running make gate`);
+    { const ok = await lint(g, true); assert(e8(ok).length === 0, 'R-1: a PB-n item naming the run id passes', ok.lines.filter(l => /^(E8|I1)/.test(l)).join('; ')); }
+    problems(g, '- [PB-1] something failed once');
+    assert(e8(await lint(g, true)).length === 1, 'R-1: a PB-n item that does not name the run does not');
+    const r = g.kg(['pr', 'evidence', 'retire', id, '--reason', 'the probe was a mistake']);
+    assert(r.status === 0, 'setup: the run is retired', r.out + r.errOut);
+    assert(e8(await lint(g, true)).length === 0, 'E-1: a retired failed run needs no explanation');
+  } finally { g.cleanup(); }
+
+  const h = await makeGoodPacketCopy();
+  try {
+    editJson(h, 'packet.json', p => { p.feedback_marked = ['f-0123456789']; });
+    assert(e9(await lint(h, false)).length === 0 && e9(await planning(h)).length === 0, 'R-2/BR-1: plain and planning lint never report a marked key');
+    const full = await lint(h, true);
+    assert(e9(full).length === 1 && e9(full)[0].reason.includes('f-0123456789'), 'R-2: --complete reports a marked key no item mentions', full.lines.filter(l => l.startsWith('E9')).join('; '));
+    problems(h, '- [PB-1] review finding f-0123456789 was a false alarm: the cap is 500, not 50');
+    { const ok = await lint(h, true); assert(e9(ok).length === 0, 'R-2: a Problems item that names the key passes', ok.lines.filter(l => /^(E9|I1)/.test(l)).join('; ')); }
+    problems(h, 'None.');
+    edit(h, 'OUTPUT.md', s => s.replace('- [E-1] More than 500 invoices are rejected. (R-1)', '- [E-1] More than 500 invoices are rejected (finding f-0123456789). (R-1)'));
+    assert(e9(await lint(h, true)).length === 0, 'R-2: an edge case that names the key passes');
+  } finally { h.cleanup(); }
+
+  const t = await makeGoodPacketCopy({
+    prefix: 'kg-honest-noprob-',
+    editTemplates: dir => { const f = join(dir, 'TODO.roles.json'); const j = JSON.parse(readFileSync(f, 'utf-8')); j.sections = j.sections.filter((x: { role: string }) => x.role !== 'problems'); writeFileSync(f, JSON.stringify(j, null, 2)); },
+  });
+  try {
+    await t.capture(['EV-4'], ['make', 'fail']);
+    const full = await lint(t, true);
+    assert(e8(full).length === 0 && e9(full).length === 0 && full.info.some(l => l.includes('E8 skipped')), 'E-2: no Problems section: E8 and E9 are skipped with an info line', full.info.join(' | '));
+  } finally { t.cleanup(); }
+}
+
 const only = process.argv[2];
 if (!only || only === 'A') await partA();
+if (!only || only === 'B') await partB();
 finish();

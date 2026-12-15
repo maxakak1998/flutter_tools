@@ -28,7 +28,7 @@ export const RULE_NEEDS: Record<string, string[]> = {
   C5: ['tasks', 'requirements'], C6: ['evidence_table'], C7: ['tasks', 'evidence_required'], G3: ['business_rules|requirements'],
   X3: ['evidence_table'], X4: ['evidence_table'], X5: ['evidence_table'],
   E1: ['evidence_table'], E2: ['evidence_table'], E3: ['evidence_table', 'reproduce_failure'], E4: ['tasks', 'evidence_table'],
-  E5: ['tasks'], E6: ['summary'], E7: ['evidence_table', 'notes'],
+  E5: ['tasks'], E6: ['summary'], E7: ['evidence_table', 'notes'], E8: ['problems'], E9: ['problems'],
   W4: ['tasks', 'evidence_table'], W5: ['tasks'],
 };
 
@@ -567,6 +567,36 @@ function rulesE(ctx: Ctx): void {
   }
 }
 
+/** The raw text of an item's line (an item's text does not keep a trailing `(...)` group such as `(r-xxxxxxxx)`). */
+const itemLine = (ctx: Ctx, it: Item): string => ctx.model.files[it.file.replace(/\.md$/, '')]?.lines[it.line - 1] ?? it.text;
+
+/**
+ * E8 and E9 (BR-1: `--complete` only): the task file must tell what went wrong. E8: every failed run of the ledger (a
+ * retired one is not in it) is named, by its id, by a Problems item. E9: every feedback key marked as acted on is named
+ * by a task, an edge case, an evidence item or a Problems item.
+ */
+function rulesH(ctx: Ctx): void {
+  if (!ctx.complete) return;
+  const { o, model } = ctx;
+  if (ctx.ledgerBroken) { ctx.info.push('info: E8 skipped: the ledger fails X3'); return; }
+  const problems = model.byRole.problems ?? [];
+  if (canRun(ctx, 'E8')) {
+    const file = label(fileOfRole(o, 'problems') as string);
+    const named = problems.map(p => itemLine(ctx, p)).join('\n');
+    for (const r of ctx.records.filter(x => x.kind === 'run' && x.exit_code !== 0)) {
+      if (named.includes(r.id)) continue;
+      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no Problems item names it`, fix: `add "- [PB-n] <what failed and why> (${r.id})" under ## Problems in ${file}, or kg pr evidence retire ${r.id} --reason TEXT when the run itself was wrong` });
+    }
+  }
+  if (canRun(ctx, 'E9')) {
+    const file = label(fileOfRole(o, 'problems') as string);
+    const texts = ['tasks', 'edge_cases', 'evidence_required', 'problems'].flatMap(role => (model.byRole[role] ?? []).map(it => itemLine(ctx, it))).join('\n');
+    for (const key of o.packet.feedback_marked ?? []) {
+      if (!texts.includes(key)) ctx.v.push({ rule: 'E9', file, reason: `review finding ${key} was marked as handled and no task, edge case, evidence item or Problems item mentions it`, fix: `say what was done about ${key} in a task, an edge case, an evidence item or a "- [PB-n] ..." line of ${file}` });
+    }
+  }
+}
+
 /** Every rule function, in output order. Tasks C7-C10 add theirs here. */
 /** True when EVERY path the commit changes, read from the repository top level, is KG data of this project (sync files, attachments). */
 export function commitIsKgDataOnly(projectDir: string, sha: string): boolean {
@@ -652,7 +682,7 @@ export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { viola
   return { violations: ctx.v, info: ctx.info };
 }
 
-export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesW];
+export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, rulesW];
 /** AC-7: planning judges the Epic, the output contract and the task file only: no diff, no proof file, no ledger, no ticks. */
 export const PLANNING_RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, rulesG, rulesX];
 
