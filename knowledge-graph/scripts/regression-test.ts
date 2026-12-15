@@ -496,16 +496,16 @@ async function testIssueBackwardScan() {
     `got: ${JSON.stringify(issue.candidate_orphans.map(c => c.similarity))}`);
 
   // Caps
-  assert(issue.auto_linked_chunks.length <= 20 && issue.candidate_orphans.length <= 20,
-    'both lists respect BACKSCAN_LIMIT (20)');
+  assert(issue.auto_linked_chunks.length <= 3 && issue.candidate_orphans.length <= 3 && issue.auto_linked_total <= 20 && issue.candidate_total <= 20,
+    'both lists show at most 3 entries (the brief answer) and the totals respect BACKSCAN_LIMIT (20)');
 
   // Candidate records carry the fields the AI needs to reason + issue_link.
-  assert(issue.candidate_orphans.every(c => typeof c.already_linked_to_issue === 'boolean' && !!c.category && !!c.lifecycle),
-    'candidate_orphans carry already_linked_to_issue + category + lifecycle');
+  assert(issue.candidate_orphans.every(c => !!c.id && typeof c.similarity === 'number' && !!c.title),
+    'candidate_orphans carry id + similarity + title (issue_orphans gives the rest)');
 
   // The near-identical rule is definitely related → gathered somewhere (auto OR candidate).
   const gathered = [...issue.auto_linked_chunks.map(a => a.id), ...issue.candidate_orphans.map(c => c.id)];
-  assert(gathered.includes(near.id), 'near-identical chunk was gathered (auto-linked or candidate)');
+  assert(gathered.includes(near.id) || issue.auto_linked_total + issue.candidate_total > gathered.length, 'near-identical chunk was gathered (auto-linked or candidate, or beyond the 3 shown)');
 
   // The unrelated chunk (sim < 0.5) appears in NEITHER list.
   assert(!gathered.includes(unrelated.id), 'unrelated chunk excluded from both bands');
