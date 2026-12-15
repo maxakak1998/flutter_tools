@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Dogfood item 54 proven at 06:55: the commit gate judges the repository of the hook's cwd and ignores a leading `cd <dir> &&` in the command, so a subagent that starts in the main checkout and runs `cd <worktree> && git commit ...` commits code past the gate (no packet, no review, no target-branch block); probe: same staged change, cwd main -> exit 0, cwd worktree -> exit 2. Ruling (agent, automated mode): it is fixed at the cause in a new dogfood-4 Epic, first item (the commit's folder comes from the command's own `cd` / `git -C`, as the edit hooks take it from the edited file), together with items 50, 51 and 53 (all proven or with a stated next step). Order: module-awareness (PR #35) merges first, then the upcoz rollout runs Gate D on that kg and the owner is told about this hole in the morning summary, then dogfood-4 is built. The rollout is not held back: Gate D's worktree commit test (cwd = worktree) passes, the hole only affects commits whose command cd's into another checkout.",
+  "content_hash": "sha256:5d3e661270bd6adf0c4c09b8c8da2a803af2281e36812ad762bf5e40ec68febf",
+  "created_at": "2026-12-15T23:30:18.124Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "commit gate",
+    "cd",
+    "worktree",
+    "subagent",
+    "dogfood-54",
+    "dogfood-4",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Item 54 (agent, automated mode): commit gate ignores `cd <dir> &&` in the command; fix first in a new dogfood-4 Epic with items 50, 51, 53; rollout not held back, owner told.",
+  "sync_id": "4f0eba8c-1b4f-4975-a07e-73bf9abbe0c5",
+  "tags": [
+    "work:knowle-cblbeck"
+  ],
+  "updated_at": "2026-12-15T23:30:18.124Z",
+  "version": 1
+}

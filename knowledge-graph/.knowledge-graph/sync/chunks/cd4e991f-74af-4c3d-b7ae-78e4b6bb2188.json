@@ -12,7 +12,7 @@
   "issue_approval": "",
   "issue_priority": "p1",
   "issue_ref": "knowle-nwzd3t9/module-awareness/T-1.1",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
@@ -24,6 +24,6 @@
   "tags": [
     "pr-step"
   ],
-  "updated_at": "2026-12-15T20:03:56.998Z",
-  "version": 1
+  "updated_at": "2026-12-15T23:33:12.916Z",
+  "version": 2
 }

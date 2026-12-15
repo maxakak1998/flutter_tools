@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "At 06:30 the ccs codex validator/reviewer (agents.launchers.claude=[\"ccs\",\"codex\"], pr.runners.claude.model gpt-5.6-terra, set the evening before because the owner asked to try it) failed every run: a direct test showed \"API Error 429: usage_limit_reached\" for gpt-5.6-terra; the \"[claude-code:unrecognized_model]\" line before it is only a warning. Since PR #33 made the agent review mandatory for `kg pr new` and code commits, the agent (automated mode) restored the default runner (claude, model opus; ~/.knowledge-graph/knowledge.json from /tmp/knowledge.json.bak) and kept the ccs copy at /tmp/knowledge.json.ccs-codex for the owner to re-enable. The opus review of knowle-0xlvmyk then ran in 34 s with a real verdict. Opus also matches the rule that reviewers run on opus.",
+  "content_hash": "sha256:6543845624ae95cc991329c3dee01201a57123ffdeec6465e0eab894dae35fd8",
+  "created_at": "2026-12-15T23:24:49.411Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "ccs",
+    "codex",
+    "runner",
+    "usage limit",
+    "agent review",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Runner back to claude opus (agent, automated mode): ccs codex hit its usage limit (429); the ccs config is kept at /tmp/knowledge.json.ccs-codex for the owner.",
+  "sync_id": "8aaf9702-e5ea-4272-8936-1a7394d6555d",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T23:24:49.411Z",
+  "version": 1
+}

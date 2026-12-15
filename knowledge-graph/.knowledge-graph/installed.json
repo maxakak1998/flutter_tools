@@ -16,7 +16,7 @@
     ".claude/hooks/kg-require-golden-evidence.sh": "935cd848ebe9",
     ".claude/hooks/kg-require-validate-evidence.sh": "1367f6dc64bc",
     ".claude/hooks/kg-run.sh": "3de47dde4d49",
-    ".claude/hooks/kg-session-end-cleanup.sh": "8f083d92e5c5",
+    ".claude/hooks/kg-session-end-cleanup.sh": "0c7fb954902d",
     ".claude/hooks/kg-source-category-check.sh": "0a2e39ddb4cd",
     ".claude/hooks/kg-sync-conflict-check.sh": "7ef8e5fddf18",
     ".claude/hooks/kg-tag-actor.sh": "7a1904b87890",
