@@ -117,4 +117,19 @@ await runCases(CASES);
   } finally { g.cleanup(); }
 }
 
+// knowle-jt539zw R-3: a placeholder inside a run's captured output is not P3; the same text elsewhere in the section still is
+{
+  const g = await makeGoodPacket();
+  try {
+    await injectRun(g, 'make gate', { tail: 'pick <commit SHA> from the log\nsecond line\n' });
+    const text = readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8');
+    assert(text.includes('    pick <commit SHA> from the log'), 'P3 setup: the run output with a placeholder is in the test result');
+    let r = await lint(g);
+    assert(!r.violations.some(v => v.rule === 'P3'), 'P3: a placeholder in a run output line is skipped', r.violations.map(v => `${v.rule} ${v.reason}`).join('; '));
+    edit(g, 'EVIDENCE.md', s => s.replace(/^Diff hash: /m, 'Diff hash <commit SHA>: '));
+    r = await lint(g);
+    assert(r.violations.some(v => v.rule === 'P3'), 'P3: the same placeholder on the Diff hash line is still reported', r.violations.map(v => v.rule).join(','));
+  } finally { g.cleanup(); }
+}
+
 finish();

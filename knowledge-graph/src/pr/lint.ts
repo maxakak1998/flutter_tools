@@ -130,7 +130,16 @@ export const placeholderSource = (set: TemplateSet, name: string): string => `${
 export function checkPlaceholders(pf: ParsedFile, templateText: string): Violation[] {
   const tokens = [...new Set(templateText.match(/<[^<>\n]+>/g) ?? [])];
   const v: Violation[] = [];
-  pf.lines.forEach((l, i) => { for (const t of tokens) if (l.includes(t)) v.push({ rule: 'P3', file: pf.label, line: i + 1, reason: `placeholder ${t} was not replaced` }); });
+  // The indented lines under a `- run:` line of the test result are a run's captured output (kg pr evidence sync writes them): not the author's text
+  const output = new Set<number>();
+  const tr = sectionOf(pf, 'test_result');
+  let inRun = false;
+  for (const b of tr?.body ?? []) {
+    if (b.text.startsWith('- run:')) inRun = true;
+    else if (inRun && b.text.startsWith('    ')) output.add(b.line);
+    else inRun = false;
+  }
+  pf.lines.forEach((l, i) => { if (output.has(i + 1)) return; for (const t of tokens) if (l.includes(t)) v.push({ rule: 'P3', file: pf.label, line: i + 1, reason: `placeholder ${t} was not replaced` }); });
   return v;
 }
 
