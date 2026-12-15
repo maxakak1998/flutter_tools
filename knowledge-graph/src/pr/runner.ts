@@ -23,15 +23,32 @@ export interface RunnerConfig {
   credential_env?: string;
 }
 
-/** 16.2: the claude runner only. Flags as read from `claude --help` 2.1.340 (spec 5.1, 5.2). */
+const CLAUDE_ARGS = ['-p', '--model', '{model}', '--output-format', 'text', '--permission-mode', 'dontAsk',
+  '--allowedTools', 'Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)',
+  '--disallowedTools', 'Bash(git diff *--output*) Bash(git diff --output*)',
+  '--no-session-persistence', '--max-budget-usd', '{budget_usd}'];
+
+/**
+ * The built-in runners (spec 5.1). Flags as read from `claude --help` 2.1.340, `codex exec --help` (codex-cli 0.145.0)
+ * and `gemini --help` 0.36.0; each has one recorded real smoke run (Epic knowle-uwl16pz R-6). `claude-bare` keeps the
+ * claude runner's `--disallowedTools` so it is as read only as `claude`. `codex` and `gemini` sign in through their own
+ * login, so they carry no `credential_env`; a project may set one, and an unset variable is then refused before the start.
+ */
 export const BUILTIN_RUNNERS: Record<string, RunnerConfig> = {
-  claude: {
-    agent: 'claude',
-    args: ['-p', '--model', '{model}', '--output-format', 'text', '--permission-mode', 'dontAsk',
-      '--allowedTools', 'Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)',
-      '--disallowedTools', 'Bash(git diff *--output*) Bash(git diff --output*)',
-      '--no-session-persistence', '--max-budget-usd', '{budget_usd}'],
-    model: 'opus', budget_usd: 5, prompt: 'stdin', result: 'stdout',
+  claude: { agent: 'claude', args: CLAUDE_ARGS, model: 'opus', budget_usd: 5, prompt: 'stdin', result: 'stdout' },
+  'claude-bare': {
+    agent: 'claude', args: ['-p', '--bare', ...CLAUDE_ARGS.slice(1)],
+    model: 'opus', budget_usd: 5, prompt: 'stdin', result: 'stdout', credential_env: 'ANTHROPIC_API_KEY',
+  },
+  codex: {
+    agent: 'codex',
+    args: ['exec', '--sandbox', 'read-only', '--ephemeral', '--color', 'never', '-m', '{model}', '-C', '{workdir}', '-o', '{result_file}', '-'],
+    prompt: 'stdin', result: 'file',
+  },
+  gemini: {
+    agent: 'gemini',
+    args: ['-m', '{model}', '--approval-mode', 'plan', '-o', 'text', '-p', 'Follow the instructions given on standard input.'],
+    prompt: 'stdin', result: 'stdout',
   },
 };
 
@@ -73,7 +90,7 @@ export function launcherOf(family: string, settings: LoadedSettings): { argv: st
 
 /** The setup error of spec 5.2, also printed by kg doctor and kg pr setup --check. */
 export function missingLauncher(family: string, program: string): string {
-  return `launcher "${program}" for ${family} is not on PATH | fix: set agents.launchers.${family} to ["<program>", ...] in ~/.knowledge-graph/knowledge.json (kg settings set is deferred), or install ${program}`;
+  return `launcher "${program}" for ${family} is not on PATH | fix: kg settings set agents.launchers.${family} '["<program>"]' --user, or install ${program}`;
 }
 
 /** The program's full path (PATH, or a path relative to `cwd`) when it is executable, else null. */

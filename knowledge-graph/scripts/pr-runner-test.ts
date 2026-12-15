@@ -11,7 +11,7 @@ import { basename, dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
 import { loadSettings } from '../src/pr/settings.js';
-import { resolveRunnerCommand, RunnerError, runStep, launcherReport } from '../src/pr/runner.js';
+import { resolveRunnerCommand, RunnerError, runStep, launcherReport, missingLauncher } from '../src/pr/runner.js';
 
 let passed = 0;
 let failed = 0;
@@ -37,7 +37,7 @@ function files(f: { user?: object; shared?: object; local?: object }): void {
 const load = () => loadSettings({ projectRoot: root, userFile, env: {} });
 const bin = join(tmp, 'bin');
 mkdirSync(bin);
-for (const p of ['claude', 'ccs', 'codex']) { writeFileSync(join(bin, p), '#!/bin/sh\nexit 0\n'); chmodSync(join(bin, p), 0o755); }
+for (const p of ['claude', 'ccs', 'codex', 'gemini']) { writeFileSync(join(bin, p), '#!/bin/sh\nexit 0\n'); chmodSync(join(bin, p), 0o755); }
 const PATHENV = { PATH: bin };
 const TOOLS = 'Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)';
 const DENY = 'Bash(git diff *--output*) Bash(git diff --output*)';
@@ -80,6 +80,37 @@ function partA(): void {
   assert(r.launcher_layer === 'shared' && r.launcher_program === 'review.sh', 'a project command with its credential set');
   files({ shared: { pr: { version: 1, runners: { both: { agent: 'claude', command: ['x'], args: [], prompt: 'stdin', result: 'stdout' } } } } });
   assert(errOf(() => resolveRunnerCommand('both', load(), { env: PATHENV })).includes('exactly one of agent and command'), 'agent and command together');
+
+  // Epic knowle-uwl16pz R-5: the runners claude-bare, codex and gemini (spec 5.1)
+  files({});
+  const ph = { workdir: root, prompt_file: '/p', result_file: '/r' };
+  const bare = resolveRunnerCommand('claude-bare', load(), { env: { ...PATHENV, ANTHROPIC_API_KEY: 'secret-value-1' }, cwd: root, placeholders: ph });
+  const wantBare = ['claude', '-p', '--bare', '--model', 'opus', '--output-format', 'text', '--permission-mode', 'dontAsk', '--allowedTools', TOOLS, '--disallowedTools', DENY, '--no-session-persistence', '--max-budget-usd', '5'];
+  assert(JSON.stringify(bare.argv) === JSON.stringify(wantBare) && bare.model === 'opus', 'claude-bare: the claude argv with --bare, still read only', JSON.stringify(bare.argv));
+  const bareMiss = errOf(() => resolveRunnerCommand('claude-bare', load(), { env: PATHENV, cwd: root }));
+  assert(bareMiss.includes('ANTHROPIC_API_KEY') && bareMiss.includes('before the command'), 'claude-bare: ANTHROPIC_API_KEY unset is refused before the start, naming the variable', bareMiss);
+  files({ user: { agents: { launchers: { claude: ['ccs', 'claude'] } } } });
+  const viaCcs = resolveRunnerCommand('claude-bare', load(), { env: { ...PATHENV, ANTHROPIC_API_KEY: 'v' }, cwd: root, placeholders: ph });
+  assert(viaCcs.argv.slice(0, 3).join(' ') === 'ccs claude -p' && viaCcs.launcher_layer === 'user', 'claude-bare follows the claude launcher');
+  files({});
+  const cx = resolveRunnerCommand('codex', load(), { env: PATHENV, cwd: root, placeholders: ph });
+  assert(JSON.stringify(cx.argv) === JSON.stringify(['codex', 'exec', '--sandbox', 'read-only', '--ephemeral', '--color', 'never', '-C', root, '-o', '/r', '-']) && cx.runner.prompt === 'stdin' && cx.runner.result === 'file' && cx.model === 'unknown', 'codex: exec, read-only sandbox, the result in a file, no -m while no model is set', JSON.stringify(cx.argv));
+  const gm = resolveRunnerCommand('gemini', load(), { env: PATHENV, cwd: root, placeholders: ph });
+  assert(JSON.stringify(gm.argv) === JSON.stringify(['gemini', '--approval-mode', 'plan', '-o', 'text', '-p', 'Follow the instructions given on standard input.']) && gm.runner.result === 'stdout', 'gemini: plan (read-only) mode, text output, the prompt text after -p, no -m while no model is set', JSON.stringify(gm.argv));
+  files({ shared: { pr: { version: 1, runners: { codex: { model: 'gpt-x' }, gemini: { model: 'gem-x' } } } } });
+  assert(resolveRunnerCommand('codex', load(), { env: PATHENV, cwd: root, placeholders: ph }).argv.join(' ').includes('-m gpt-x') && resolveRunnerCommand('gemini', load(), { env: PATHENV, cwd: root, placeholders: ph }).argv.join(' ').startsWith('gemini -m gem-x'), 'a project model puts -m back for codex and gemini');
+  for (const fam of ['codex', 'gemini']) {
+    files({ user: { agents: { launchers: { [fam]: ['npx', fam] } } } });
+    assert(errOf(() => resolveRunnerCommand(fam, load(), { env: { PATH: join(tmp, 'empty') }, cwd: root })).startsWith(`launcher "npx" for ${fam} is not on PATH`), `${fam}: a launcher not on PATH is a setup error`);
+    files({ shared: { pr: { version: 1, runners: { [fam]: { credential_env: 'KG_TEST_CRED' } } } } });
+    const miss = errOf(() => resolveRunnerCommand(fam, load(), { env: PATHENV, cwd: root }));
+    assert(miss.includes('KG_TEST_CRED') && miss.includes('before the command'), `${fam}: a credential_env a project sets is refused before the start when unset`, miss);
+    const okc = resolveRunnerCommand(fam, load(), { env: { ...PATHENV, KG_TEST_CRED: 'secret-value-2' }, cwd: root, placeholders: ph });
+    assert(okc.argv[0] === fam && !okc.argv.join(' ').includes('secret-value-2'), `E-7: ${fam}: with the variable set it resolves and no value is in the argv`);
+  }
+  assert(!errOf(() => resolveRunnerCommand('claude-bare', load(), { env: { PATH: join(tmp, 'empty'), ANTHROPIC_API_KEY: 'secret-value-3' }, cwd: root })).includes('secret-value-3'), 'E-7: no error line holds a credential value');
+  const ml = missingLauncher('codex', 'codex');
+  assert(ml.includes("kg settings set agents.launchers.codex '[\"<program>\"]' --user") && !ml.includes('deferred'), 'the launcher error names kg settings set, not "deferred"', ml);
 }
 
 const TSX = join(REPO, 'node_modules', '.bin', 'tsx');
