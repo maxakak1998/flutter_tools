@@ -44,7 +44,7 @@ export function parseLinksArgs(args: string[]): LinksArgs {
   return a;
 }
 
-async function daemonRpc(url: string, method: string, params: Record<string, unknown>, sessionId: string): Promise<unknown> {
+export async function daemonRpc(url: string, method: string, params: Record<string, unknown>, sessionId: string): Promise<unknown> {
   const res = await fetch(`${url}/rpc`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', method, params: { ...params, client_session_id: sessionId }, id: 1 }),

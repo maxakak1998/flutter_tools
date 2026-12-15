@@ -121,7 +121,7 @@ async function partDaemon(): Promise<void> {
   await fetch(`${d.url}/rpc/connect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: d.sessionId, pid: process.pid }) });
   const call = (method: string, params: Record<string, unknown>) => d.rpc(method, params) as Promise<any>;
   const store = (category: string, summary: string, content: string) => call('knowledge_store', { content, metadata: { summary, keywords: ['cp', 'test'], domain: 'cp-test', category, importance: 'medium' } });
-  const decide = (summary: string, content: string) => call('decision_record', { content, summary, domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium' });
+  const decide = (summary: string, content: string) => call('decision_record', { content, summary, domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium', work: ['none'] });
   const anchor = (ref: string) => call('state_set_context', { focus: 'cp test', current_issue: ref });
   const id8 = (r: { id: string }) => r.id.slice(0, 8);
   const file = join(p.root, 'lib', 'a.dart');

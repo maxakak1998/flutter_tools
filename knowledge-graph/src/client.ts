@@ -687,7 +687,7 @@ export async function clientMain(
 
   proxyTool(
     'decision_record',
-    'Record an architectural/design decision with rationale and what it supersedes. Stored as durable, queryable knowledge (semantic search + supersede lineage), NOT subject to dedup so near-identical iterative decisions each persist.',
+    'Record an architectural/design decision with rationale and what it supersedes. Every decision must say which bead will do the work it promises (work: ["<bead ref>"]) or that it promises none (work: ["none"]); a call without it is refused. Stored as durable, queryable knowledge (semantic search + supersede lineage), NOT subject to dedup so near-identical iterative decisions each persist.',
     {
       content: z.string().min(1).max(5000).describe('Natural-language description of the decision and its rationale'),
       summary: z.string().min(1).max(200).describe('One-sentence description of the decision'),
@@ -696,6 +696,12 @@ export async function clientMain(
       importance: importanceEnum.optional().describe('Priority signal (defaults to high)'),
       supersedes_id: z.string().optional().describe('Chunk id of the decision this one replaces (full UUID or unique >= 8-hex-char prefix)'),
       rationale: z.string().optional().describe('Reason for superseding the prior decision (used on the SUPERSEDES edge)'),
+      work: z.array(z.string()).optional().describe('REQUIRED unless open_bead is given. The bead ref(s) that will do the work this decision promises, e.g. ["upcozm-a3f9k2x"], or ["none"] when it promises no work. "none" stands alone; step refs are refused; the KG lists decisions whose beads are not done (kg promises).'),
+      open_bead: z.object({
+        title: z.string().min(1),
+        description: z.string().optional(),
+        priority: issuePriorityEnum.optional(),
+      }).optional().describe('Create the bead that will do the promised work in the same call; its ref joins work and is returned as opened_bead'),
     },
     'decision_record',
   );

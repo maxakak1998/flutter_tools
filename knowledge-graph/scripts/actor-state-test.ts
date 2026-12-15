@@ -128,7 +128,7 @@ async function daemonParts(): Promise<void> {
   const d = await startTempDaemon(fx.root);
   const call = (method: string, session: string, actor: string, params: Record<string, unknown> = {}) =>
     d.rpc(method, { session_id: session, root_session_id: session, actor_id: actor, client_session_id: actor, ...params }) as Promise<any>;
-  const dec = (n: number) => ({ content: `Actor state decision number ${n} about odds drift windows.`, summary: `actor decision ${n}`, domain: 'actor-state', keywords: ['odds', `n${n}`] });
+  const dec = (n: number) => ({ content: `Actor state decision number ${n} about odds drift windows.`, summary: `actor decision ${n}`, domain: 'actor-state', keywords: ['odds', `n${n}`], work: ['none'] });
   try {
     console.error('\n📋 Part B: C2 replay on a temp daemon (lead, subagent, teammate)');
     const mk = async (t: string) => (await d.rpc('issue_create', { title: t }) as { issue_ref: string }).issue_ref;

@@ -34,8 +34,9 @@ import { handleExport } from './tools/export.js';
 import { handleIngest } from './tools/ingest.js';
 import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
+import { recordDecisionWithWork, handleDecisionSetWork } from './tools/decision-work.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
-import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue } from './tools/issue.js';
+import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue, findByRef } from './tools/issue.js';
 import { handleIssueStepsSync } from './tools/issue-steps.js';
 import { linksSettings } from './links/config.js';
 import { resolveAnchor } from './tools/state-context.js';
@@ -514,7 +515,7 @@ async function daemonMain(): Promise<void> {
    */
   const MUTATING_METHODS = new Set([
     'knowledge_store', 'knowledge_evolve', 'knowledge_delete', 'knowledge_validate', 'knowledge_promote', 'knowledge_link',
-    'decision_record',
+    'decision_record', 'decision_set_work',
     'issue_create', 'issue_update', 'issue_close', 'issue_link', 'issue_steps_sync', 'issue_relate',
     'attachment_add', 'attachment_remove', 'attachment_gc',
   ]);
@@ -731,24 +732,32 @@ async function daemonMain(): Promise<void> {
         // Decision record (durable, dedup-bypassed architectural/design decisions)
         case 'decision_record': {
           onStep('start', `Decision: "${(params.summary || '').slice(0, 50)}"`);
-          const drResult = await handleDecisionRecord(
-            storage,
-            embedder,
-            linker,
-            params.content,
-            params.summary,
-            params.domain,
-            params.keywords,
-            params.importance,
-            params.supersedes_id,
-            params.rationale,
-            onStep,
-            config.dedup.similarityThreshold,
-            config.learning.hypothesisInitialConfidence,
-            config.domains.aliases,
-            config.domains.canonical,
-            entityRegistry,
+          const drResult = await recordDecisionWithWork(
+            storage, embedder, linker,
+            { work: params.work, open_bead: params.open_bead },
+            projectName,
+            (workTags) => handleDecisionRecord(
+              storage,
+              embedder,
+              linker,
+              params.content,
+              params.summary,
+              params.domain,
+              params.keywords,
+              params.importance,
+              params.supersedes_id,
+              params.rationale,
+              onStep,
+              config.dedup.similarityThreshold,
+              config.learning.hypothesisInitialConfidence,
+              config.domains.aliases,
+              config.domains.canonical,
+              entityRegistry,
+              workTags,
+            ),
+            { dedup: config.dedup.similarityThreshold, autoLinkCeil: config.search.similarityThreshold, meaningFloor: linksSettings(dirname(kgDir!)).meaning_floor },
           );
+          if (drResult.opened_bead) autoExporter.queueChunkExport((await findByRef(storage, drResult.opened_bead))!.id);
           scheduleCacheRegen();
           onStep('complete', `Recorded ${drResult.id}`, { duration_ms: Math.round(performance.now() - t0), id: drResult.id, auto_links: drResult.auto_links.length });
           // Auto-export: decisions are durable knowledge and never deduped
@@ -772,6 +781,14 @@ async function daemonMain(): Promise<void> {
             autoExporter.queueEdgeRefresh();
           }
           result = drResult;
+          break;
+        }
+
+        // decision_set_work: replace the work tags of an existing decision in place (kg promises set).
+        case 'decision_set_work': {
+          const dsw = await handleDecisionSetWork(storage, { id: params.id, work: params.work });
+          autoExporter.queueChunkExport(dsw.id);
+          result = dsw;
           break;
         }
 

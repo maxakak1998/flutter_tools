@@ -37,6 +37,7 @@ export async function handleDecisionRecord(
   domainAliases?: Record<string, string>,
   canonicalDomains?: string[],
   entityRegistry?: EntityAliasRegistry,
+  workTags: string[] = [],
 ): Promise<StoreResult> {
   const metadata: ChunkMetadata = {
     summary,
@@ -44,6 +45,7 @@ export async function handleDecisionRecord(
     domain,
     category: 'decision',
     importance: importance ?? 'high',
+    ...(workTags.length ? { tags: workTags } : {}),
   };
 
   // Reuse the shared store path with forced dedup bypass so iterative decisions persist.

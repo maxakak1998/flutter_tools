@@ -80,7 +80,7 @@ async function main() {
     const dec = await rpc('decision_record', {
       content: 'Compare boosted odds against boosted baseline, not preBoost, to avoid false drift.',
       summary: 'Odds gate compares boosted vs boosted',
-      domain: 'betslip', keywords: ['odds', 'boost', 'gate'],
+      domain: 'betslip', keywords: ['odds', 'boost', 'gate'], work: ['none'],
     });
     assert(!!dec.id, 'decision recorded', dec.id);
 

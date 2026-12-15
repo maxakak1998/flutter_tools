@@ -1,0 +1,142 @@
+#!/usr/bin/env npx tsx
+/**
+ * Decision work field (Epic knowle-n53hs7h). Temp KuzuDB, fake embedder, no Ollama, no daemon.
+ *   Part A (T-1.1): decision_record needs a work list (bead refs or "none"), validated before any write;
+ *     open_bead creates the bead first.
+ *   Part B (T-1.2): decision_set_work sets the field in place.
+ * Usage: npx tsx scripts/decision-work-test.ts [A|B]   (no argument: every part)
+ */
+import { mkdtempSync, rmSync, realpathSync } from 'fs';
+import { join } from 'path';
+import { tmpdir } from 'os';
+import { createStorage, type IStorage } from '../src/storage/interface.js';
+import { EMBEDDING_DIMENSIONS } from '../src/types.js';
+import { Linker } from '../src/engine/linker.js';
+import { handleIssueCreate } from '../src/tools/issue.js';
+import { handleDecisionRecord } from '../src/tools/decision.js';
+import { parseSetArgs } from '../src/promises-cli.js';
+import { recordDecisionWithWork, handleDecisionSetWork, WORK_FORMS_HINT, workOf } from '../src/tools/decision-work.js';
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const V = new Array(EMBEDDING_DIMENSIONS).fill(0).map((_, j) => (j === 0 ? 1 : 0));
+
+async function fixture(prefix: string, fn: (f: Fx) => Promise<void>): Promise<void> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const storage = await createStorage('kuzu', join(root, 'data', 'knowledge'));
+  const embedder = { embed: async () => V } as any;
+  const linker = new Linker(storage, embedder);
+  try { await fn({ storage, embedder, linker }); } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
+}
+interface Fx { storage: IStorage; embedder: any; linker: Linker }
+
+async function bead(f: Fx, title: string): Promise<string> {
+  return (await handleIssueCreate(f.storage, f.embedder, f.linker, { title, description: 'text' }, 'kgtest', undefined, 0.88, 0.82, 0.55)).issue_ref;
+}
+const decisions = async (f: Fx) => f.storage.listChunks({ category: 'decision' }, 1000);
+const issues = async (f: Fx) => (await f.storage.listChunks({ category: 'issue' }, 1000)).filter(c => !!c.issue_ref);
+
+function rec(f: Fx, p: { work?: unknown; open_bead?: any; summary?: string }, failWrite = false) {
+  return recordDecisionWithWork(
+    f.storage, f.embedder, f.linker, { work: p.work as any, open_bead: p.open_bead }, 'kgtest',
+    async (tags) => {
+      if (failWrite) throw new Error('write blew up');
+      return handleDecisionRecord(f.storage, f.embedder, f.linker, 'We decided X.', p.summary ?? 'Decision X', 'kg-test', ['decision', 'test'],
+        undefined, undefined, undefined, undefined, 0.88, 0.3, undefined, undefined, undefined, tags);
+    },
+  );
+}
+async function refused(p: Promise<unknown>): Promise<string> {
+  try { await p; return ''; } catch (e) { return e instanceof Error ? e.message : String(e); }
+}
+
+async function partA(): Promise<void> {
+  console.error('\n📋 Part A: decision_record work field (T-1.1)');
+  await fixture('kg-dwork-a-', async (f) => {
+    const b1 = await bead(f, 'Do the thing');
+    let m = await refused(rec(f, {}));
+    assert(m.includes('work: ["<bead ref>"') && m.includes('work: ["none"]') && m.includes(WORK_FORMS_HINT.slice(0, 20)), 'missing work: refused, message names both forms', m);
+    assert((await decisions(f)).length === 0, 'nothing written after the refusal');
+    m = await refused(rec(f, { work: [] }));
+    assert(m.includes('work: ["none"]'), 'an empty list is refused');
+    m = await refused(rec(f, { work: ['none', b1] }));
+    assert(m.includes('none') && m.includes('alone'), 'none mixed with refs is refused', m);
+    m = await refused(rec(f, { work: ['kgtest-nosuch1'] }));
+    assert(m.includes('kgtest-nosuch1') && m.includes('work: ["none"]'), 'an unknown ref is refused', m);
+    m = await refused(rec(f, { work: [`${b1}/pkt/T-1.1`] }));
+    assert(m.toLowerCase().includes('step'), 'a step ref is refused', m);
+    assert((await decisions(f)).length === 0, 'still nothing written');
+
+    const r1 = await rec(f, { work: [b1, b1] });
+    const c1 = (await decisions(f))[0];
+    assert(c1.tags.includes(`work:${b1}`) && c1.tags.filter(t => t.startsWith('work:')).length === 1, 'success stores one work:<ref> tag (deduped)', JSON.stringify(c1.tags));
+    assert(JSON.stringify(workOf(c1.tags)) === JSON.stringify([b1]) && r1.id === c1.id, 'workOf reads the tags');
+    await rec(f, { work: ['none'], summary: 'No work' });
+    const c2 = (await decisions(f)).find(c => c.summary === 'No work')!;
+    assert(c2.tags.includes('work:none') && workOf(c2.tags)[0] === 'none', 'none stores work:none');
+  });
+  await fixture('kg-dwork-a2-', async (f) => {
+    const before = (await issues(f)).length;
+    const m = await refused(rec(f, { work: ['none'], open_bead: { title: 'T', description: 'd' } }));
+    assert(m.includes('none') && (await issues(f)).length === before, 'E-1: open_bead with an invalid work list creates no bead', m);
+    const m2 = await refused(rec(f, { work: ['kgtest-nosuch1'], open_bead: { title: 'T', description: 'd' } }));
+    assert(m2.includes('kgtest-nosuch1') && (await issues(f)).length === before, 'E-1: open_bead with an unknown ref creates no bead');
+    const r = await rec(f, { open_bead: { title: 'Build it', description: 'do it', priority: 'p1' } }) as any;
+    const all = await issues(f);
+    assert(all.length === 1 && r.opened_bead === all[0].issue_ref && all[0].issue_priority === 'p1', 'open_bead creates the bead and names it in the result');
+    const c = (await decisions(f))[0];
+    assert(c.tags.includes(`work:${all[0].issue_ref}`), 'the new bead joins the work tags');
+  });
+  await fixture('kg-dwork-a3-', async (f) => {
+    const b = await bead(f, 'Existing');
+    const m = await refused(rec(f, { work: [b], open_bead: { title: 'Second', description: 'd' } }, true));
+    const all = await issues(f);
+    const created = all.find(c => c.issue_ref !== b);
+    assert(m.includes('write blew up') && !!created && m.includes(created.issue_ref), 'E-1: a failing write after open_bead keeps the bead and names it in the error', m);
+    assert((await decisions(f)).length === 0, 'no decision stored');
+  });
+}
+
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: decision_set_work (T-1.2)');
+  await fixture('kg-dwork-b-', async (f) => {
+    const b1 = await bead(f, 'First');
+    const b2 = await bead(f, 'Second');
+    await rec(f, { work: ['none'] });
+    const d = (await decisions(f))[0];
+    const version = d.version;
+    d.tags.push('keep-me');
+    await f.storage.updateChunk(d.id, { tags: d.tags });
+    const r = await handleDecisionSetWork(f.storage, { id: d.id, work: [b1, b2] });
+    const after = (await f.storage.getChunk(d.id))!;
+    assert(JSON.stringify(workOf(after.tags)) === JSON.stringify([b1, b2]) && !after.tags.includes('work:none') && after.tags.includes('keep-me'), 'work tags replaced in place, other tags kept', JSON.stringify(after.tags));
+    assert((await decisions(f)).length === 1 && after.id === d.id, 'no archive version, same chunk');
+    assert(after.version > version && r.id === d.id && JSON.stringify(r.work) === JSON.stringify([b1, b2]), 'version raised, result reports the work');
+    await handleDecisionSetWork(f.storage, { id: d.id, work: ['none'] });
+    assert(JSON.stringify(workOf((await f.storage.getChunk(d.id))!.tags)) === JSON.stringify(['none']), 'back to none');
+    let m = await refused(handleDecisionSetWork(f.storage, { id: d.id, work: ['kgtest-nosuch1'] }));
+    assert(m.includes('kgtest-nosuch1'), 'same checks: unknown ref refused', m);
+    m = await refused(handleDecisionSetWork(f.storage, { id: d.id, work: ['none', b1] }));
+    assert(m.includes('alone'), 'same checks: mixed none refused');
+    m = await refused(handleDecisionSetWork(f.storage, { id: d.id, work: [] }));
+    assert(m.includes('work: ["none"]'), 'same checks: empty refused');
+    const issueChunk = (await issues(f))[0];
+    m = await refused(handleDecisionSetWork(f.storage, { id: issueChunk.id, work: ['none'] }));
+    assert(m.toLowerCase().includes('not a decision'), 'E-5: a chunk that is not a decision is refused', m);
+    m = await refused(handleDecisionSetWork(f.storage, { id: 'no-such-id', work: ['none'] }));
+    assert(m.toLowerCase().includes('not found'), 'E-5: an unknown id is refused', m);
+    const pa = parseSetArgs(['abcd1234', 'kg-x', 'kg-y', '--session', 's1']);
+    assert(pa.id === 'abcd1234' && pa.work.join() === 'kg-x,kg-y' && pa.session === 's1', 'kg promises set parses id, refs and --session');
+    assert((await refused(Promise.resolve().then(() => parseSetArgs(['abcd1234'])))).includes('usage'), 'kg promises set without refs is a usage error');
+  });
+}
+
+const part = process.argv[2]?.toUpperCase();
+if (!part || part === 'A') await partA();
+if (!part || part === 'B') await partB();
+console.error(`\n${failed ? '❌' : '✅'} decision-work-test: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

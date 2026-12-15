@@ -194,6 +194,7 @@ async function main() {
         summary: 'project-scoped resume',
         domain: 'session-state',
         keywords: ['resume', 'session'],
+        work: ['none'],
         session_id: sA,
       });
       decisionRan = true;
