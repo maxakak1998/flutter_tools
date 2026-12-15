@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "The fourth dogfood list is resolved: the commit gate follows the command's own folder, runner errors show their real cause, and load-sensitive tests measure their own baseline\n\nItems 54 (commit gate ignores `cd <dir> &&` in the command: subagent worktree commits pass ungated; PROVEN), 53 (runner error shows the first stderr line, hid a 429; PROVEN by hand), 51 (wall-clock budgets in pr-hook U5c and KG push tests under load), 50 (goal-test D5 flake, suspected NUDGE_GIT_MS 500) and 52 (re-judge after 53) of knowle-zi4muuv. Epic to be written in v4 form and reviewed (kg pr epic review) before kg pr new.",
+  "content_hash": "sha256:b2a31cd8db4ff5c3f17b047c7f50d6fd568017f5c36b3e4a86d635631becf312",
+  "created_at": "2026-12-15T23:30:17.840Z",
+  "domain": "issues",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-cblbeck",
+  "issue_status": "open",
+  "keywords": [
+    "the",
+    "fourth",
+    "dogfood",
+    "list",
+    "resolved",
+    "commit"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "The fourth dogfood list is resolved: the commit gate follows the command's own folder, runner errors show their real cause, and load-sensitive tests measure their own baseline",
+  "sync_id": "8204fb82-75a6-4a13-8642-72a5b8b95fc5",
+  "tags": [],
+  "updated_at": "2026-12-15T23:30:17.840Z",
+  "version": 1
+}
