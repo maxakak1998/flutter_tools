@@ -16,6 +16,7 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 
 function itemText(l: RelatedLink): string {
   if (l.kind === 'confirmed') return `${col(l.relation ?? '')}${l.proposed ? 'proposed by agent' : `confirmed by ${l.by}`} ${(l.at ?? '').slice(0, 10)}`;
+  if (l.kind === 'edge') return `${col('edge')}${(l.evidence[0] as { summary?: string } | undefined)?.summary ?? 'linked'}  graph edge`;
   if (l.kind === 'knowledge') {
     const ev = l.evidence as Array<{ chunk?: string; category?: string; summary?: string }>;
     const first = ev[0] ?? {};

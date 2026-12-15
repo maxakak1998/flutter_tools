@@ -29,7 +29,8 @@ import {
 } from './session-store.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
-import { computeRelated, beadFiles, type RelatedBase } from './links/related.js';
+import { computeRelated, beadFiles, type RelatedBase, type RelatedLink } from './links/related.js';
+import { mergeCode } from './links/show-related.js';
 import { beadEvidence } from './pr/evidence-view.js';
 import { linksSettings } from './links/config.js';
 
@@ -958,16 +959,27 @@ export async function clientMain(
     'issue_list',
   );
 
+  // issue_show {with_code}: the code kind (local git, never the daemon) merged into the daemon's `related`.
+  async function withRelatedCode(shown: Record<string, unknown>, ref: string): Promise<Record<string, unknown>> {
+    const base = await callRpc('issue_related', { issue_ref: ref, with_meaning: false, session_id: currentRoot(), client_session_id: sessionId }) as RelatedBase;
+    const code = computeRelated({ subject: { issue_ref: ref }, base, root: project.workDir, kgDir: project.kgDir, settings: linksSettings(project.workDir), kinds: ['code'] });
+    const m = mergeCode((shown.related as RelatedLink[] | undefined) ?? [], code);
+    const missing = [...((shown.related_missing as string[] | undefined) ?? []), ...m.missing];
+    return { ...shown, related: m.related, ...(missing.length ? { related_missing: missing } : {}) };
+  }
+
   // W2 (workflow-tools 6.2): issue_show adds the bead's files, derived here from local git (links 7.3).
   clientTool(
     'issue_show',
-    "Show one issue (full content + status/priority/blocked_by) plus its linked neighborhood: the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'. Also returns files: the files of the commits whose Refs: trailer names the bead, each with its commit count (nothing is stored; outside a git repository files is empty and missing says why).",
+    "Show one issue (full content + status/priority/blocked_by) plus its linked neighborhood: the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'. Also returns files: the files of the commits whose Refs: trailer names the bead, each with its commit count (nothing is stored; outside a git repository files is empty and missing says why). `linked` holds chunks only; `related` lists the beads related to this one, each with its kind (edge, confirmed, knowledge, meaning, and code only with with_code) and evidence.",
     {
       issue_ref: z.string().describe("The issue to show (short ref, e.g. 'upcozm-a3f9')"),
+      with_code: z.boolean().optional().describe('Also run the code kind of related beads (local git, 1-2 s); default off'),
     },
-    async (p: { issue_ref: string }) => {
-      const base = await callRpc('issue_show', { ...p, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
-      return withBeadEvidence(withBeadFiles(base, project.workDir, p.issue_ref), project.kgDir, p.issue_ref);
+    async (p: { issue_ref: string; with_code?: boolean }) => {
+      const base = await callRpc('issue_show', { issue_ref: p.issue_ref, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
+      const withCode = p.with_code ? await withRelatedCode(base, p.issue_ref) : base;
+      return withBeadEvidence(withBeadFiles(withCode, project.workDir, p.issue_ref), project.kgDir, p.issue_ref);
     },
   );
 

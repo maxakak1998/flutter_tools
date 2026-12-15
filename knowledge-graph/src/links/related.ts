@@ -227,14 +227,14 @@ export function codeKind(i: CodeInput): CodeResult {
 // The assembled lookup (links 4, 7, 8): stored, code and meaning kinds of one subject
 // ============================================================
 
-export type LinkKind = 'confirmed' | 'code' | 'knowledge' | 'meaning';
+export type LinkKind = 'confirmed' | 'edge' | 'code' | 'knowledge' | 'meaning';
 
 export interface MeaningHint { ref: string; title: string; status: string; kind: 'meaning'; score: number; evidence: Array<{ summary: string }> }
 
 /** What the daemon method issue_related answers (or the sync folder, without a daemon). */
 export interface TextChunk { id: string; category: string; summary: string; similarity: number; beads: string[] }
 
-export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; chunks?: TextChunk[]; knowledge?: KnowledgeHint[]; chunk_subject?: { id: string; category: string; summary: string }; current_issue: string | null; missing: string[] }
+export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; chunks?: TextChunk[]; knowledge?: KnowledgeHint[]; /** issue_show: beads joined to the subject by a graph edge. */ edges?: Array<{ ref: string; relation: string }>; chunk_subject?: { id: string; category: string; summary: string }; current_issue: string | null; missing: string[] }
 
 export interface RelatedLink {
   ref: string; title: string; status: string; kind: LinkKind;
@@ -336,11 +336,13 @@ export function computeRelated(i: RelatedInput): RelatedResult {
   }
   const codeLinks: RelatedLink[] = [...code.links, ...textLinks].filter(l => keep(l.ref))
     .map(l => ({ ref: l.ref, title: brief(l.ref).title, status: brief(l.ref).status, kind: 'code', score: l.score, basis: l.basis, evidence: l.evidence }));
+  const edges: RelatedLink[] = !kinds.has('edge') ? [] : (i.base.edges ?? []).filter(e => keep(e.ref))
+    .map(e => ({ ref: e.ref, title: brief(e.ref).title, status: brief(e.ref).status, kind: 'edge' as const, evidence: [{ summary: e.relation }] }));
   const knowledge: RelatedLink[] = !kinds.has('knowledge') ? [] : (i.base.knowledge ?? []).filter(k => keep(k.ref)).map(k => ({ ...k }));
   const meaning: RelatedLink[] = !kinds.has('meaning') ? [] : i.base.meaning.filter(m => keep(m.ref)).map(m => ({ ...m }));
 
   // Grouped by bead: a bead's place is its best kind (confirmed, then code, knowledge, meaning); at most `limit` beads.
-  const every = [...confirmed, ...codeLinks, ...knowledge, ...meaning];
+  const every = [...confirmed, ...edges, ...codeLinks, ...knowledge, ...meaning];
   const order: string[] = [];
   for (const l of every) if (!order.includes(l.ref)) order.push(l.ref);
   const links = order.slice(0, limit).flatMap(r => every.filter(l => l.ref === r));

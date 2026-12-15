@@ -516,8 +516,9 @@ export async function handleIssueShow(
   const neighbors = await storage.getRelatedChunks(issue.id, 1);
   // A chunk that another chunk supersedes is marked, never dropped: the bead still records it.
   const superseded = new Set((await storage.getSupersessionEdges(neighbors.map(n => n.id))).map(e => e.older));
+  // Beads are listed under `related` (links 7.2), so `linked` holds chunks only.
   const linked = neighbors
-    .filter(n => n.id !== issue.id)
+    .filter(n => n.id !== issue.id && n.category !== 'issue')
     .map(n => ({ id: n.id, category: n.category, summary: n.summary, created_at: n.created_at, lifecycle: n.lifecycle, tags: n.tags ?? [], ...(superseded.has(n.id) ? { superseded: true as const } : {}) }));
 
   // Parse evidence-image linkage from the issue chunk's attachment_refs, joining
