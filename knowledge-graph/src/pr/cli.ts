@@ -8,8 +8,8 @@ import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, SettingsError, SOURCE_OF, type LoadedSettings } from './settings.js';
 import { setSetting, unsetSetting, SettingsWriteError, WRITE_LAYERS, type WriteLayer } from './settings-write.js';
 import { setupSettings, setupCheck, formatCheckLine } from './setup.js';
-import { cpSync, existsSync, readFileSync } from 'fs';
-import { join, resolve, basename } from 'path';
+import { cpSync, existsSync, readFileSync, renameSync } from 'fs';
+import { join, resolve, basename, relative } from 'path';
 import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket } from './packet-store.js';
@@ -178,9 +178,17 @@ const PR_COMMANDS: Record<string, Handler> = {
     const { project, settings } = requireAdopted();
     const modesSetting = getSetting(settings, 'pr.gate.modes');
     if (sub === 'init') {
-      parseFlags(rest, {});
+      const { flags } = parseFlags(rest, { force: 'bool' });
       const dest = join(project.projectDir, PROJECT_TEMPLATES_REL);
-      if (existsSync(dest)) throw new UsageError(`${PROJECT_TEMPLATES_REL}/ exists (init --force is deferred, spec 16.2) | fix: edit it, or delete it first`);
+      if (existsSync(dest)) {
+        if (!flags.force) throw new UsageError(`${PROJECT_TEMPLATES_REL}/ exists | fix: edit it, or kg pr templates init --force (moves it aside and writes a fresh copy)`);
+        // BR-4: never delete the old copy: move it next to itself under a stamped name, a number added when that name is taken
+        const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+        let aside = `${dest}.old-${stamp}`;
+        for (let n = 2; existsSync(aside); n++) aside = `${dest}.old-${stamp}-${n}`;
+        renameSync(dest, aside);
+        out(`moved the old copy to ${relative(project.projectDir, aside)}/`);
+      }
       cpSync(shippedTemplatesDir(), dest, { recursive: true });
       out(`copied the shipped template set to ${PROJECT_TEMPLATES_REL}/`);
       out(`next: commit it (git add ${PROJECT_TEMPLATES_REL}); until then it is not used (K1)`);

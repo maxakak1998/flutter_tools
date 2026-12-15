@@ -251,6 +251,23 @@ try {
     const init = kgc(['pr', 'templates', 'init']);
     assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 16, 'init copies the 15 files and the short folder');
     assert(kgc(['pr', 'templates', 'init']).status === 2, 'init refuses when the folder exists');
+    const noForce = kgc(['pr', 'templates', 'init']);
+    assert(noForce.errOut.includes('--force') && !noForce.errOut.includes('deferred'), 'init without --force names --force in its refusal', noForce.errOut);
+    // R-4: --force moves the old copy aside (BR-4), prints its path, writes a fresh one
+    const tdir = join(r.root, '.knowledge-graph', 'pr-templates');
+    writeFileSync(join(tdir, 'MY-NOTE.md'), 'mine');
+    const f1 = kgc(['pr', 'templates', 'init', '--force']);
+    const asides = () => readdirSync(join(r.root, '.knowledge-graph')).filter(n => n.startsWith('pr-templates.old-'));
+    assert(f1.status === 0 && asides().length === 1, 'init --force: exit 0 and one aside folder', f1.out + f1.errOut);
+    assert(f1.out.includes(join('.knowledge-graph', asides()[0] ?? '?')), 'init --force prints the path of the old copy', f1.out);
+    assert(existsSync(join(r.root, '.knowledge-graph', asides()[0] ?? '?', 'MY-NOTE.md')) && !existsSync(join(tdir, 'MY-NOTE.md')), 'the old copy (with the person\'s file) is kept aside, the new copy is fresh');
+    assert(readdirSync(tdir).length === 16 && kgc(['pr', 'templates', 'check', '--dir', '.knowledge-graph/pr-templates']).status === 0, 'the fresh copy passes check --dir');
+    const f2 = kgc(['pr', 'templates', 'init', '--force']);
+    assert(f2.status === 0 && asides().length === 2, 'E-6: a second --force keeps both old copies (no name collision)', f2.out + f2.errOut);
+    rmSync(tdir, { recursive: true, force: true });
+    const f3 = kgc(['pr', 'templates', 'init', '--force']);
+    assert(f3.status === 0 && asides().length === 2 && readdirSync(tdir).length === 16, 'E-6: --force with no copy behaves as init', f3.out + f3.errOut);
+    assert(kgc(['pr', 'templates', 'init', '--nope']).status === 2, 'init: an unknown flag is a usage error');
     const k1 = kgc(['pr', 'templates', 'check']);
     assert(k1.status === 4 && k1.out.includes('K1 template: .knowledge-graph/pr-templates/'), 'check on the uncommitted folder: K1, exit 4', k1.out + k1.errOut);
     const dir = kgc(['pr', 'templates', 'check', '--dir', '.knowledge-graph/pr-templates']);
