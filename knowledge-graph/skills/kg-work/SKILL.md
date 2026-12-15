@@ -28,7 +28,7 @@ skills whose description fits the area of code. Never copy their rules here.
 2. **Locate**: `kg pr modules --paths <paths>`, `knowledge_query`, code search -> done when you know the files and the rules that hold there.
 3. **Classify**: the table below, skill `kg-beads` -> done when the request is one of the four classes.
 4. **Plan**: `git switch -c <slug>` from the target branch; draft the Epic in `/tmp/<slug>-epic.md`, `kg pr epic check --file /tmp/<slug>-epic.md`; the person reviews it.
-   Then `issue_create {description: <the Epic>}`, `kg pr new <slug> --bead <ref>`, write the output contract and the task file, `kg pr lint`; the person reviews the output contract -> done when lint is clean and the person said yes.
+   Then `issue_create {description: <the Epic>}`, `kg pr new <slug> --bead <ref>`, write the output contract and the task file, `kg pr lint --planning` (it judges the plan only: no diff, no proof file yet); the person reviews the output contract -> done when `--planning` exits 0 and the person said yes.
 5. **Do one task**: `state_set_context {current_issue: <bead>/<packet>/<T-id>}` (the ref after `Next ready step:` in `kg pr status`), skill `kg-session-state`, edit, commit the code with `Refs:` -> done when the change works and is committed.
 6. **Prove**: on a clean tree, `kg pr evidence run --row <ids> -- <test command>`; for a check a command cannot show, capture a file outside the work tree (`/tmp`; a file inside it makes the tree dirty) and `kg pr evidence attach --row <ids> --steps "<replay steps>" <file>` (a new attach after a change replaces the old capture; `kg pr evidence detach <id>` drops one); then `kg pr evidence sync` -> done when every proof is for the current code and the row is proven.
 7. **Tick**: `kg pr tick T-x` -> done when it prints `ticked T-x`. The packet stays in `.knowledge-graph/state/pr/` on this machine; nothing of it is committed.
@@ -57,6 +57,8 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 | a tool or hook blocks | load `kg-troubleshooting`, never bypass |
 | the hook blocks a code commit | no packet: open it (`kg pr new`); packet unfilled: fill it, `kg pr lint` |
 | `kg pr tick` refuses (no proof, or an earlier task is open) | prove or finish the earlier task, tick again |
+| a proof run fails | write a `- [PB-n]` item under `## Problems` in the task file that names the run id (`r-xxxxxxxx`), fix the code, prove again; `kg pr lint --complete` fails (E8) until it does |
+| a restart (new session, `/clear`, a rebase) | `kg pr status --resume`, then redo each task it lists: untick, prove, tick |
 | a step bead looks wrong | edit the task file, `kg pr todo sync`; `kg pr abandon --reason TEXT` drops the packet; never `issue_*` on a step |
 | a check that needs eyes or an outside system | capture what fits the team with the project's own skills: a recording or screenshots for a UI, a request/response transcript or logs for an API, a test report for QC, a query result for data; attach it (block 6) |
 | the person asks whether X is done, or where the evidence is | `issue_show` on the bead (its `evidence` section), `kg pr lint --complete`, then list the files with paths and replay steps |
