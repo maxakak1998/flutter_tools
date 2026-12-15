@@ -59,6 +59,7 @@ import { raiseProjectFormat, writeGuardFor } from './sync/kg-format.js';
 import { KG_FORMAT } from './version.js';
 import { MISSING_CLIENT_SESSION_ID_MESSAGE } from './session-store.js';
 import { resolveChunkIdParams } from './tools/chunk-id.js';
+import { showRelated } from './links/show-related.js';
 
 // Default newest-N active_context/event rows per session protected from
 // compaction. Opportunistic compaction only triggers past 2x this window.
@@ -939,7 +940,9 @@ async function daemonMain(): Promise<void> {
         }
 
         case 'issue_show': {
-          result = await handleIssueShow(storage, { issue_ref: params.issue_ref });
+          const shown = await handleIssueShow(storage, { issue_ref: params.issue_ref });
+          const rel = await showRelated(storage, embedder, params.issue_ref, { kgDir: kgDir!, root: dirname(kgDir!), settings: linksSettings(dirname(kgDir!)) });
+          result = { ...shown, related: rel.links, ...(rel.missing.length ? { related_missing: rel.missing } : {}) };
           break;
         }
 
@@ -974,8 +977,12 @@ async function daemonMain(): Promise<void> {
         case 'issue_related': {
           const base = await handleIssueRelatedBase(storage, embedder, {
             issue_ref: params.issue_ref || undefined,
+            chunk_id: params.chunk_id || undefined,
+            text: params.text || undefined,
             with_meaning: params.with_meaning,
             meaning_floor: linksSettings(dirname(kgDir!)).meaning_floor,
+            hub_chunk_beads: linksSettings(dirname(kgDir!)).hub_chunk_beads,
+            knowledge_floor: linksSettings(dirname(kgDir!)).knowledge_floor,
           });
           const current_issue = rootSessionId ? await anchorRef() : null;
           result = { ...base, current_issue };

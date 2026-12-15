@@ -119,13 +119,21 @@ Moved word for word from the package CLAUDE.md.
 | `src/promises.ts`, `src/promises-cli.ts` | `openPromises` (sync folder only, the done-bead rule), `kg promises`, `kg promises set` |
 | `src/close-gate.ts` | `closeParams`: the client's packet lint before a close, sends `packet_lint_passed` / `packet_id` / `closed_by` or refuses |
 | `scripts/decision-work-test.ts`, `scripts/promises-test.ts`, `scripts/close-gate-test.ts` | Decision promises: work field and `decision_set_work` (temp KuzuDB); the reader, `kg promises` and the prime line (fixture sync folders, needs `npm run build`); the client close gate and a raw-RPC refusal (needs `npm run build`) |
+| `src/links/knowledge.ts` | The knowledge kind (links 4.2): `buildKnowledgeIndex`, `knowledgeHits` (ln(B / k), hub, floor, steps folded), `beadsOfChunk` |
+| `src/links/text-kind.ts` | The code part of a text lookup: `translationKeys`, `textCode` |
+| `src/links/show-related.ts` | `issue_show`'s `related` (`showRelated`) and `mergeCode` |
+| `src/links/cache.ts` | The prime cache `state/links/<ref>.json` and the `## Related beads` block |
 | `src/links/cli.ts` | `kg links` and `kg links confirm` (the only file under `src/links` that prints) |
 | `scripts/links-anchor-test.ts` | Links L1: anchor edge is manual/synced/relink-proof, backfill dry-run selection + guards (source, temp KuzuDB, no Ollama) |
 | `scripts/links-format-test.ts` | Links L1: prime `Refs:` line; Part A pure, Part B temp daemon + `kg prime` (needs `npm run build`); L2: the text block |
 | `scripts/links-git-test.ts` | Links L2: the git reader and the code kind on scratch repositories |
 | `scripts/links-sync-test.ts` | Links L2: `bead_links` column, element model, sync merge and re-export, `issue_relate`, the issue_related base |
-| `scripts/links-related-test.ts` | Links L2: no bead-to-bead auto edge; the assembled lookup |
-| `scripts/links-cli-test.ts` | Links L2: `kg links`, `kg links confirm`, MCP `issue_related` / `issue_relate` (Part B needs `npm run build`) |
+| `scripts/links-related-test.ts` | Links L2: no bead-to-bead auto edge; the assembled lookup; L3 Part C: the knowledge kind |
+| `scripts/links-chunk-test.ts` | Links L3: a chunk as the subject (id, prefix, relatives, errors) |
+| `scripts/links-text-test.ts` | Links L3: a text as the subject (translation key, `git log -S`, meaning and chunks by search) |
+| `scripts/links-show-test.ts` | Links L3: `issue_show` `related` and chunks-only `linked`, `with_code` merge |
+| `scripts/links-prime-related-test.ts` | Links L3: the prime cache and the `## Related beads` block |
+| `scripts/links-cli-test.ts` | Links L2, L3: `kg links` (bead, `--text`, chunk id), `kg links confirm`, MCP `issue_related` / `issue_relate` (Part B needs `npm run build`) |
 | `scripts/bead-files-test.ts` | W2: `issue_show.files`, prime `Files of`, `attachment_add` refusal (Part B needs `npm run build`) |
 | `scripts/backfill-bead-edges.ts` | One-time backfill of lost anchor edges: dry run on a COPY of a database by default; `--apply` is owner only |
 | `scripts/setup-hooks.sh` | Installs KG enforcement hooks into `.claude/hooks/` (also generates `kg-run.sh`); the TypeScript installer runs it in a temp folder and writes the shared registrations itself, `kg setup-hooks --local` runs it in place |

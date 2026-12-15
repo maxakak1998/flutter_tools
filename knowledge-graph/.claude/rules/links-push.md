@@ -25,10 +25,10 @@ A `Chunk` column on bead chunks only: `string[]` of `"<other ref>|<relation>|<by
 
 | Tool | Purpose |
 |------|---------|
-| `issue_related` | Read: beads related to a bead (`issue_ref`) or to files (`paths`): code (local git), meaning (embedding, >= `links.meaning_floor`), stored links; computed in the client from the daemon's stored and meaning kinds plus the local git code kind |
+| `issue_related` | Read: beads related to a bead (`issue_ref`), files (`paths`), a text (`text`) or a chunk (`chunk_id`; exactly one): confirmed links, code (local git), knowledge (shared decisions and learnings), meaning (embedding, >= `links.meaning_floor`); a bead lookup with the default kinds writes the prime cache; computed in the client from the daemon's stored and meaning kinds plus the local git code kind |
 | `issue_relate` | Propose a link between two beads (`fixes`, `fixed_by`, `related`, `rejected` with a note); `by` = `agent:<session>` set by the client; never confirmed, never hides a pair, cannot replace a person's link; a person confirms with `kg links confirm` |
 
-`issue_create` also returns `related_beads` (meaning hints, never linked) and a `next_step` sentence; `issue_show` returns `files` (W2: files of the commits whose `Refs:` trailer names the bead, with commit counts) and, U6b, an `evidence` section when a packet of the bead is on this machine (`withBeadEvidence` in `client.ts`, read from `state/pr/<id>/` by `src/pr/evidence-view.ts`, never the daemon): per packet `{packet, branch, files: [{rows, file, kind, sha256 (short), bytes, steps, on_disk}]}`, one entry per distinct file; no `evidence` key (and no failure) without a packet. `issue_relate` and `issue_related` are also daemon RPC methods.
+`issue_create` also returns `related_beads` (meaning hints, never linked) and a `next_step` sentence; `issue_show` returns `related` (beads with kind `edge`, `confirmed`, `knowledge`, `meaning`, and `code` only with `with_code: true`, each with evidence; `related_missing` lists gaps) while `linked` holds chunks only, and `files` (W2: files of the commits whose `Refs:` trailer names the bead, with commit counts) and, U6b, an `evidence` section when a packet of the bead is on this machine (`withBeadEvidence` in `client.ts`, read from `state/pr/<id>/` by `src/pr/evidence-view.ts`, never the daemon): per packet `{packet, branch, files: [{rows, file, kind, sha256 (short), bytes, steps, on_disk}]}`, one entry per distinct file; no `evidence` key (and no failure) without a packet. `issue_relate` and `issue_related` are also daemon RPC methods.
 
 ### Decision promises
 
@@ -44,4 +44,4 @@ An **open promise** is an active decision (category decision; not refuted, not a
 
 ### Links settings (`links.*`)
 
-Read from the layered settings (`links` section, `src/pr/settings.ts`); defaults in `src/links/config.ts`: `ticket_pattern`, `ignore_paths`, `sweep_files` (50), `code_min_score` (3), `code_relative_floor` (0.5), `refs_only_since` (2026-12-10), `meaning_floor` (0.55), `git_timeout_ms` (2000). The git reader keeps a commit-size cache in `.knowledge-graph/cache/commit-sizes.json`.
+Read from the layered settings (`links` section, `src/pr/settings.ts`); defaults in `src/links/config.ts`: `ticket_pattern`, `ignore_paths`, `sweep_files` (50), `code_min_score` (3), `code_relative_floor` (0.5), `refs_only_since` (2026-12-10), `meaning_floor` (0.55), `git_timeout_ms` (2000), `hub_chunk_beads` (8), `knowledge_floor` (2.0), `text_paths` (`assets/translations/**`), `source_paths` (empty = the whole repository). The git reader keeps a commit-size cache in `.knowledge-graph/cache/commit-sizes.json`.

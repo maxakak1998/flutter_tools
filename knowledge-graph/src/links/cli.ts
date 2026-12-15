@@ -13,13 +13,14 @@ import { git } from '../pr/diff-hash.js';
 import { BEAD_RELATIONS, briefsFromSync } from './bead-links.js';
 import { computeRelated, type RelatedBase, type RelatedResult } from './related.js';
 import { linksSettings } from './config.js';
+import { writeLinksCache } from './cache.js';
 import { formatPathLinks, formatRelatedText, type PathLinks } from './format.js';
 import { rankBeadsForFile, relToRoot } from './path-rank.js';
 
-const USAGE = 'usage: kg links <ref> | --path P [--path P2 ...] | --commit SHA [--all] [--json] [--session ID]\n'
+const USAGE = 'usage: kg links <ref> | <chunk id or 8+ char prefix> | --path P [--path P2 ...] | --commit SHA | --text "..." [--all] [--json] [--session ID]\n'
   + '       kg links confirm <ref> <other> --relation fixes|fixed_by|related|rejected [--by NAME] [--note TEXT] [--session ID]';
 
-export interface LinksArgs { ref?: string; paths: string[]; commit?: string; json: boolean; all: boolean; session?: string }
+export interface LinksArgs { ref?: string; paths: string[]; commit?: string; text?: string; json: boolean; all: boolean; session?: string }
 
 export function parseLinksArgs(args: string[]): LinksArgs {
   const a: LinksArgs = { paths: [], json: false, all: false };
@@ -35,12 +36,12 @@ export function parseLinksArgs(args: string[]): LinksArgs {
     else if (w === '--path') a.paths.push(value());
     else if (w === '--commit') a.commit = value();
     else if (w === '--session') a.session = value();
-    else if (w === '--text') throw new UsageError('kg links --text comes in a later sub-project (links spec 12); use --path or a bead ref');
+    else if (w === '--text') { a.text = value(); if (!a.text.trim()) throw new UsageError('text is empty'); }
     else if (w.startsWith('--')) throw new UsageError(`unknown flag ${w}`);
     else if (!a.ref) a.ref = w;
     else throw new UsageError(`one bead ref only (got ${a.ref} and ${w})`);
   }
-  if (Number(!!a.ref) + Number(a.paths.length > 0) + Number(!!a.commit) !== 1) throw new UsageError(USAGE);
+  if (Number(!!a.ref) + Number(a.paths.length > 0) + Number(!!a.commit) + Number(a.text !== undefined) !== 1) throw new UsageError(USAGE);
   return a;
 }
 
@@ -56,35 +57,41 @@ export async function daemonRpc(url: string, method: string, params: Record<stri
 }
 
 /** The stored and meaning parts: a healthy daemon of this project when a session id is known, else the sync folder. */
-export async function relatedBase(project: ProjectInfo, ref: string | undefined, sessionId: string): Promise<RelatedBase> {
+export async function relatedBase(project: ProjectInfo, ref: string | undefined, sessionId: string, more: { text?: string; chunkId?: string } = {}): Promise<RelatedBase> {
   if (sessionId) {
     const url = await healthyDaemonUrl(project);
     if (url) {
       let root = sessionId;
       try { root = resolveRoot(sessionId); } catch { /* the id itself */ }
       try {
-        return await daemonRpc(url, 'issue_related', { issue_ref: ref ?? '', with_meaning: true, session_id: root }, sessionId) as RelatedBase;
+        return await daemonRpc(url, 'issue_related', { issue_ref: ref ?? '', text: more.text ?? '', chunk_id: more.chunkId ?? '', with_meaning: true, session_id: root }, sessionId) as RelatedBase;
       } catch (e) {
         if (/not found/i.test((e as Error).message)) throw new UsageError((e as Error).message);
         // any other daemon failure: fall back to the sync folder
       }
     }
   }
-  return { beads: briefsFromSync(project.kgDir), meaning: [], current_issue: null, missing: ref ? ['meaning: daemon not running'] : [] };
+  if (more.chunkId) throw new UsageError('a chunk lookup needs a running daemon for this project | fix: open a Claude Code session in this project (or run kg serve), then run the command again');
+  return { beads: briefsFromSync(project.kgDir), meaning: [], current_issue: null, missing: ref ? ['meaning: daemon not running', 'knowledge: daemon not running'] : more.text !== undefined ? ['meaning: daemon not running'] : [] };
 }
 
 export async function runLinks(a: LinksArgs, o: { root: string; cwd?: string; sessionId: string; userFile?: string; env?: NodeJS.ProcessEnv }): Promise<RelatedResult> {
   const project = discoverProject(o.root);
   if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init');
-  const base = await relatedBase(project, a.ref, o.sessionId);
+  // A ref that is no bead but looks like a chunk id (8+ hex characters, dashes allowed) is a chunk subject.
+  const chunkId = a.ref && !briefsFromSync(project.kgDir).some(b => b.ref === a.ref) && /^[0-9a-f][0-9a-f-]{7,}$/i.test(a.ref) ? a.ref : undefined;
+  const base = await relatedBase(project, chunkId ? undefined : a.ref, o.sessionId, { text: a.text, chunkId });
   const paths = a.paths.map(p => relative(project.workDir, resolve(o.cwd ?? o.root, p)) || '.');
   try {
-    return computeRelated({
-      subject: a.ref ? { issue_ref: a.ref } : a.commit ? { commit: a.commit } : { paths },
+    const result = computeRelated({
+      subject: a.text !== undefined ? { text: a.text } : chunkId ? { chunk_id: chunkId } : a.ref ? { issue_ref: a.ref } : a.commit ? { commit: a.commit } : { paths },
       base, root: project.workDir, kgDir: project.kgDir,
       settings: linksSettings(project.projectDir, { userFile: o.userFile, env: o.env }),
       all: a.all, userFile: o.userFile, env: o.env,
     });
+    // The cache `kg prime` reads: the whole answer for a bead (not --all, never a text, chunk, path or commit).
+    if (a.ref && !chunkId && !a.all) writeLinksCache(project.kgDir, a.ref, result);
+    return result;
   } catch (e) {
     if (/not found/i.test((e as Error).message)) throw new UsageError((e as Error).message);
     throw e;

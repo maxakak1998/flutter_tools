@@ -26,6 +26,7 @@ export const CHUNK_ID_PARAMS: Record<string, readonly string[]> = {
   decision_record: ['supersedes_id'],
   decision_set_work: ['id'],
   issue_link: ['chunk_id'],
+  issue_related: ['chunk_id'],
   attachment_add: ['chunk_id'],
   attachment_list: ['chunk_id'],
   attachment_remove: ['chunk_id'],

@@ -39,6 +39,7 @@ import { runLinksCli } from './links/cli.js';
 import { runPromisesCli } from './promises-cli.js';
 import { openPromises } from './promises.js';
 import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
+import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
@@ -2045,7 +2046,8 @@ If working on domain tasks:
       const ls = linksSettings(project.projectDir);
       const f = beadFiles(project.workDir, primeBeadRef, ls, ls.git_timeout_ms);
       const why = f.files.length ? undefined : f.missing.find(m => !m.includes('(shallow)'));
-      refsText = [filesPrimeLine(primeBeadRef, f.files.map(x => x.path), why), refsText, fullListPrimeLine(primeBeadRef)].filter(Boolean).join('\n');
+      // Links L3 (links 7.4): the related beads of the last lookup, read from the cache only (no git, no model).
+      refsText = [filesPrimeLine(primeBeadRef, f.files.map(x => x.path), why), primeRelatedBlock(project.kgDir, primeBeadRef), refsText, fullListPrimeLine(primeBeadRef)].filter(Boolean).join('\n');
     } catch { /* best effort */ }
   }
 

@@ -29,7 +29,9 @@ import {
 } from './session-store.js';
 import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
-import { computeRelated, beadFiles, type RelatedBase } from './links/related.js';
+import { computeRelated, beadFiles, type RelatedBase, type RelatedLink } from './links/related.js';
+import { mergeCode } from './links/show-related.js';
+import { cacheable, writeLinksCache } from './links/cache.js';
 import { beadEvidence } from './pr/evidence-view.js';
 import { linksSettings } from './links/config.js';
 
@@ -227,6 +229,14 @@ export function issueRelateRpcParams(
     issue_ref: p.issue_ref, other_ref: p.other_ref, relation: p.relation, note: p.note ?? '',
     by: `agent:${sessionId}`, session_id: rootSessionId, client_session_id: sessionId,
   };
+}
+
+/** `issue_related` takes exactly one subject (links 7.3); a text must not be blank. */
+export function assertOneSubject(p: { issue_ref?: string; paths?: string[]; text?: string; chunk_id?: string }): void {
+  if (Number(!!p.issue_ref) + Number(!!p.paths?.length) + Number(p.text !== undefined) + Number(!!p.chunk_id) !== 1) {
+    throw new Error('issue_related requires exactly one subject: issue_ref, paths, text or chunk_id');
+  }
+  if (p.text !== undefined && !p.text.trim()) throw new Error('text is empty');
 }
 
 /** Workflow-tools 6.2 (W2): issue_show's answer plus the bead's files from local git (never in the daemon). */
@@ -950,16 +960,27 @@ export async function clientMain(
     'issue_list',
   );
 
+  // issue_show {with_code}: the code kind (local git, never the daemon) merged into the daemon's `related`.
+  async function withRelatedCode(shown: Record<string, unknown>, ref: string): Promise<Record<string, unknown>> {
+    const base = await callRpc('issue_related', { issue_ref: ref, with_meaning: false, session_id: currentRoot(), client_session_id: sessionId }) as RelatedBase;
+    const code = computeRelated({ subject: { issue_ref: ref }, base, root: project.workDir, kgDir: project.kgDir, settings: linksSettings(project.workDir), kinds: ['code'] });
+    const m = mergeCode((shown.related as RelatedLink[] | undefined) ?? [], code);
+    const missing = [...((shown.related_missing as string[] | undefined) ?? []), ...m.missing];
+    return { ...shown, related: m.related, ...(missing.length ? { related_missing: missing } : {}) };
+  }
+
   // W2 (workflow-tools 6.2): issue_show adds the bead's files, derived here from local git (links 7.3).
   clientTool(
     'issue_show',
-    "Show one issue (full content + status/priority/blocked_by) plus its linked neighborhood: the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'. Also returns files: the files of the commits whose Refs: trailer names the bead, each with its commit count (nothing is stored; outside a git repository files is empty and missing says why).",
+    "Show one issue (full content + status/priority/blocked_by) plus its linked neighborhood: the decisions, insights, and knowledge chunks connected to it by graph edges (auto-linked while working, or attached via issue_link). This is the closed-loop payoff — 'what do we know about this bug, what did we decide, what was learned, even after it's closed'. Also returns files: the files of the commits whose Refs: trailer names the bead, each with its commit count (nothing is stored; outside a git repository files is empty and missing says why). `linked` holds chunks only; `related` lists the beads related to this one, each with its kind (edge, confirmed, knowledge, meaning, and code only with with_code) and evidence.",
     {
       issue_ref: z.string().describe("The issue to show (short ref, e.g. 'upcozm-a3f9')"),
+      with_code: z.boolean().optional().describe('Also run the code kind of related beads (local git, 1-2 s); default off'),
     },
-    async (p: { issue_ref: string }) => {
-      const base = await callRpc('issue_show', { ...p, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
-      return withBeadEvidence(withBeadFiles(base, project.workDir, p.issue_ref), project.kgDir, p.issue_ref);
+    async (p: { issue_ref: string; with_code?: boolean }) => {
+      const base = await callRpc('issue_show', { issue_ref: p.issue_ref, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
+      const withCode = p.with_code ? await withRelatedCode(base, p.issue_ref) : base;
+      return withBeadEvidence(withBeadFiles(withCode, project.workDir, p.issue_ref), project.kgDir, p.issue_ref);
     },
   );
 
@@ -986,28 +1007,34 @@ export async function clientMain(
 
   clientTool(
     'issue_related',
-    "Which beads relate to a bead, or which beads and commits touched a file or folder before, and why (read only). Kinds: confirmed (a link a person confirmed with kg links confirm, or one an agent proposed with issue_relate, marked proposed), code (local git: blame of the lines the bead's commits changed, then rarity-weighted file history; a bead's commits are found by their Refs: <bead> trailer), meaning (beads whose text reads alike: a hint only). Every kind but a person's confirmed link is a suggestion: show the evidence to the person. A pair a person rejected is hidden and counted. Exactly one subject: issue_ref or paths. 'missing' says what could not be checked.",
+    "Which beads relate to a bead, a file or folder, a piece of text (an error message, a log line, a user's words) or a chunk (a decision or learning), and why (read only). Kinds: confirmed (a link a person confirmed with kg links confirm, or one an agent proposed with issue_relate, marked proposed), code (local git: blame of the lines the bead's commits changed, then rarity-weighted file history; for a text, the commits whose change contains the text or its translation key; a bead's commits are found by their Refs: <bead> trailer), knowledge (beads linked to the same decisions or learnings, scored; shared chunks as evidence), meaning (beads whose text reads alike: a hint only). A text also lists chunks found by search; a chunk lists the beads linked to it and their relatives. Every kind but a person's confirmed link is a suggestion: show the evidence to the person. A pair a person rejected is hidden and counted. Exactly one subject: issue_ref, paths, text or chunk_id (an 8+ char prefix works). 'missing' says what could not be checked.",
     {
       issue_ref: z.string().optional().describe("The bead to start from (short ref, e.g. 'upcozm-a3f9k2x')"),
       paths: z.array(z.string()).optional().describe('Files or folders, relative to the project root, to start from instead'),
-      kinds: z.array(z.enum(['confirmed', 'code', 'meaning'])).optional().describe('Kinds to compute (default all three)'),
+      text: z.string().optional().describe('An error message, log line or a user\'s words to start from instead'),
+      chunk_id: z.string().optional().describe('A chunk (decision, rule, learning) to start from instead; an 8+ char prefix works'),
+      kinds: z.array(z.enum(['confirmed', 'code', 'knowledge', 'meaning'])).optional().describe('Kinds to compute (default: all that fit the subject)'),
       limit: z.number().int().positive().optional().describe('Beads shown (default 5)'),
       all: z.boolean().optional().describe('Also list the pairs a person rejected, with the reason'),
     },
-    async (p: { issue_ref?: string; paths?: string[]; kinds?: Array<'confirmed' | 'code' | 'meaning'>; limit?: number; all?: boolean; agent_id?: string }) => {
-      if (Number(!!p.issue_ref) + Number(!!p.paths?.length) !== 1) throw new Error('issue_related requires exactly one subject: issue_ref or paths');
+    async (p: { issue_ref?: string; paths?: string[]; text?: string; chunk_id?: string; kinds?: Array<'confirmed' | 'code' | 'knowledge' | 'meaning'>; limit?: number; all?: boolean; agent_id?: string }) => {
+      assertOneSubject(p);
       const base = await callRpc('issue_related', {
         issue_ref: p.issue_ref ?? '',
+        text: p.text ?? '',
+        chunk_id: p.chunk_id ?? '',
         with_meaning: !p.kinds || p.kinds.includes('meaning'),
         actor_id: currentActor(p.agent_id),
         session_id: currentRoot(),
         client_session_id: sessionId,
       }) as RelatedBase;
-      return computeRelated({
-        subject: p.issue_ref ? { issue_ref: p.issue_ref } : { paths: p.paths },
+      const result = computeRelated({
+        subject: p.issue_ref ? { issue_ref: p.issue_ref } : p.text !== undefined ? { text: p.text } : p.chunk_id ? { chunk_id: p.chunk_id } : { paths: p.paths },
         base, root: project.workDir, kgDir: project.kgDir, settings: linksSettings(project.workDir),
         kinds: p.kinds, limit: p.limit, all: p.all,
       });
+      if (p.issue_ref && cacheable({ kinds: p.kinds, limit: p.limit, all: p.all })) writeLinksCache(project.kgDir, p.issue_ref, result);
+      return result;
     },
   );
 
