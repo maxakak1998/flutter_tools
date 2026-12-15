@@ -187,7 +187,7 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   while (testResult.length && !testResult[testResult.length - 1].trim()) testResult.pop();
   const files = bodyFiles(o, loadLedger(o.dir).records);
   const limit = typeof roles.text_limit === 'number' && roles.text_limit > 0 ? roles.text_limit : 4000;
-  const clean = pathCleaner(o.project.projectDir);
+  const clean = pathCleaner(o.project.workDir);
   const parts: { label: string; chars: number }[] = [];
   const copies = writeBodyCopies(o, epic, clean);
   const packetFiles = (): string => {

@@ -1,0 +1,122 @@
+#!/usr/bin/env npx tsx
+/**
+ * Worktree-shared KG (Epic knowle-ftsge71, EV-2): a linked git worktree uses the main checkout's KG.
+ * A temp repository with a real `git worktree add`, a temp daemon in the main checkout (fake Ollama), temp HOME.
+ * Checks: commands, `kg serve` and the generated hook helper reach the main project with no second daemon;
+ * a packet is read in the main checkout from the worktree (gate, todo sync, tick, evidence run on the worktree
+ * branch); the worktree's git status lists no .knowledge-graph path; kg init / setup-hooks / setup-skills are
+ * refused; a newer main kg_format refuses every command. Needs `npm run build` (the daemon runs from dist/).
+ */
+import { spawn, spawnSync } from 'child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
+import { gitc, commitAll } from './fixtures/pr-git.js';
+import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { loadLedger } from '../src/pr/evidence.js';
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+const g: GoodPacket = await makeGoodPacket();
+const sessions = join(g.repo.tmp, 'sessions');
+mkdirSync(sessions, { recursive: true });
+process.env.KG_SESSIONS_DIR = sessions;
+const env: NodeJS.ProcessEnv = { ...g.env, KG_SESSIONS_DIR: sessions, CLAUDE_CODE_SESSION_ID: 'wt-e2e-session' };
+const kg = (cwd: string, args: string[]) => {
+  const r = spawnSync(TSX, [CLI, ...args], { cwd, env, encoding: 'utf-8' });
+  return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
+};
+
+// The main checkout goes back to main; the worktree takes the packet's branch (a branch is checked out once).
+gitc(g.root, 'checkout', '-q', 'main');
+const wt = join(g.repo.tmp, 'wt');
+gitc(g.root, 'worktree', 'add', '-q', wt, g.branch);
+const daemon = await startTempDaemon(g.root);
+try {
+  const mainPort = readFileSync(join(g.kgDir, 'daemon.port'), 'utf-8').trim();
+  console.error('\n📋 one project, one daemon');
+  assert(existsSync(join(wt, '.knowledge-graph', 'config.json')), 'fixture: the worktree carries its own tracked config.json');
+
+  const sync = kg(wt, ['pr', 'todo', 'sync', '--packet', g.id]);
+  assert(sync.status === 0, 'kg pr todo sync in the worktree reaches the main daemon and the main packet', sync.out + sync.err);
+  const shown = await daemon.rpc('issue_show', { issue_ref: g.beadRef }) as { steps?: unknown[] };
+  assert(Array.isArray(shown.steps) && shown.steps.length > 0, 'the main daemon holds the step beads made from the worktree', JSON.stringify(shown).slice(0, 200));
+
+  const child = spawn(process.execPath, [new URL('../dist/cli.js', import.meta.url).pathname, 'serve'], {
+    cwd: wt, env: { ...env, PWD: wt, CLAUDE_CODE_SESSION_ID: 'wt-serve-session' }, stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  try {
+    const rec = join(sessions, 'wt-serve-session.json');
+    const end = Date.now() + 20_000;
+    while (Date.now() < end && !existsSync(rec)) await sleep(200);
+    const pd = existsSync(rec) ? JSON.parse(readFileSync(rec, 'utf-8')).project_dir : '';
+    assert(pd === g.root, 'kg serve started in the worktree runs on the main checkout project', `project_dir ${pd}`);
+  } finally { child.kill('SIGTERM'); }
+  assert(readFileSync(join(g.kgDir, 'daemon.port'), 'utf-8').trim() === mainPort, 'still one daemon: the main daemon.port is unchanged');
+
+  // the hook helper
+  const gen = join(g.repo.tmp, 'gen');
+  mkdirSync(gen, { recursive: true });
+  spawnSync('bash', [new URL('./setup-hooks.sh', import.meta.url).pathname], { cwd: gen, env: { ...env, PWD: gen }, encoding: 'utf-8' });
+  const found = spawnSync('bash', ['-c', '. "$1"; kg_find_dir', 'x', join(gen, '.claude', 'hooks', 'kg-lib.sh')], { cwd: wt, env: { ...env, PWD: wt, CLAUDE_PROJECT_DIR: wt }, encoding: 'utf-8' });
+  assert(found.stdout.trim() === g.root, 'kg_find_dir from the worktree prints the main checkout project', found.stdout + found.stderr);
+
+  console.error('\n📋 a packet seen from both checkouts');
+  const gateRun = kg(wt, ['pr', 'gate']);
+  assert(gateRun.status === 0, 'kg pr gate in the worktree finds the packet of the worktree branch and passes (lint, diff hash on the worktree)', gateRun.out + gateRun.err);
+  const tick = kg(wt, ['pr', 'tick', 'T-1.1', '--packet', g.id]);
+  assert(tick.status === 0 && /ticked T-1\.1/.test(tick.out), 'kg pr tick in the worktree', tick.out + tick.err);
+  assert(/\[x\]\s*\[T-1\.1\]/.test(readFileSync(join(g.dir, 'TODO.md'), 'utf-8')), 'the tick is in the main checkout packet at once');
+  assert(!existsSync(join(wt, '.knowledge-graph', 'state')), 'the worktree holds no packet or state folder');
+
+  writeFileSync(join(wt, 'lib', 'wtonly.dart'), 'void wtOnly() {}\n');
+  commitAll(wt, withRefs('worktree only', g.beadRef));
+  const ev = kg(wt, ['pr', 'evidence', 'run', '--row', 'EV-1', '--', 'make', 'gate', 'TEST=test/export_test.dart']);
+  const last = loadLedger(g.dir).records.at(-1);
+  const wtHead = gitc(wt, 'rev-parse', 'HEAD');
+  assert(ev.status === 0 && last?.head_sha === wtHead && wtHead !== gitc(g.root, 'rev-parse', 'HEAD'), 'kg pr evidence run in the worktree records the worktree head, in the main checkout ledger', ev.out + ev.err + JSON.stringify(last));
+
+  // R-2: a bead made through the main daemon and never committed opens as a packet in a worktree.
+  const wt2 = join(g.repo.tmp, 'wt2');
+  gitc(g.root, 'worktree', 'add', '-q', '-b', 'feat/wt-new', wt2, 'main');
+  const created = await daemon.rpc('issue_create', { title: 'A bead made in the main checkout', description: 'Not committed anywhere.', priority: 'p2' }) as { ref?: string; issue_ref?: string };
+  const newRef = String(created.issue_ref ?? created.ref ?? '');
+  const made = kg(wt2, ['pr', 'new', 'wt-new', '--bead', newRef]);
+  assert(newRef !== '' && made.status === 0 && existsSync(join(g.kgDir, 'state', 'pr', 'wt-new', 'packet.json')), 'kg pr new in a worktree opens a packet for a bead only the main KG holds, in the main checkout', `${newRef} ${made.out}${made.err}`);
+  assert(JSON.parse(readFileSync(join(g.kgDir, 'state', 'pr', 'wt-new', 'packet.json'), 'utf-8')).branch === 'feat/wt-new', 'the packet is bound to the worktree branch, not the main checkout branch');
+  assert(!existsSync(join(wt2, '.knowledge-graph', 'state')) && !gitc(wt2, 'status', '--porcelain').includes('.knowledge-graph'), 'the second worktree stays clean');
+
+  console.error('\n📋 nothing is written into the worktree');
+  const porcelain = gitc(wt, 'status', '--porcelain');
+  assert(!porcelain.includes('.knowledge-graph'), 'git status --porcelain in the worktree lists no .knowledge-graph path', porcelain);
+  const stray = ['daemon.port', 'daemon.pid', 'data', 'activity.log', 'cache', 'logs', 'sync/manifest.json'].filter(f => existsSync(join(wt, '.knowledge-graph', f)));
+  assert(stray.length === 0, 'the worktree has no daemon files, database, activity log or manifest', stray.join(','));
+  for (const cmd of ['init', 'setup-hooks', 'setup-skills']) {
+    const r = kg(wt, [cmd]);
+    assert(r.status === 1 && r.err.includes(g.root) && r.err.includes('linked worktree'), `kg ${cmd} in the worktree is refused and names the main checkout`, r.out + r.err);
+  }
+  assert(!existsSync(join(wt, '.claude')), 'the refused commands wrote no .claude folder');
+  const entries = readdirSync(join(wt, '.knowledge-graph'));
+  assert(!entries.includes('installed.json') || gitc(wt, 'ls-files', '.knowledge-graph/installed.json') !== '', 'no untracked installed.json appeared in the worktree', entries.join(','));
+
+  console.error('\n📋 a newer main kg_format refuses the worktree');
+  const cfgPath = join(g.kgDir, 'config.json');
+  const cfg = JSON.parse(readFileSync(cfgPath, 'utf-8'));
+  writeFileSync(cfgPath, JSON.stringify({ ...cfg, kg_format: 99 }));
+  const refused = kg(wt, ['pr', 'status']);
+  assert(refused.status === 1 && refused.err.includes(`main checkout ${g.root} holds kg_format 99`) && refused.err.includes('fix: re-run the installer'), 'every command in the worktree is refused with the fix line', refused.out + refused.err);
+  const main = kg(g.root, ['pr', 'status']);
+  assert(!main.err.includes('holds kg_format'), 'the main checkout itself is not refused by this rule');
+  writeFileSync(cfgPath, JSON.stringify(cfg));
+} finally {
+  await daemon.stop();
+  g.cleanup();
+}
+console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
+process.exit(failed > 0 ? 1 : 0);

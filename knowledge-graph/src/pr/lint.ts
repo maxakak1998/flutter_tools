@@ -670,7 +670,7 @@ export async function runLint(lo: LintOptions): Promise<LintRun> {
   let diff: DiffHash | null = null;
   const info: string[] = [...o.notes];
   let hashError = '';
-  try { diff = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
+  try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
   catch (e) { hashError = (e as Error).message.split('\n')[0]; }
   if (hashError && !lo.complete) info.push(`info: no diff hash (${hashError}); X0 and E2 skipped`);
   const r = lintOpened(o, lo.complete, diff);
