@@ -47,6 +47,14 @@ try {
   const set = shipped.set as TemplateSet;
   assert(set.set.name === 'company-2026-12' && set.set.files.join() === 'EPIC,OUTPUT,TODO,EVIDENCE', 'set.json read');
   assert(Object.keys(set.roles).sort().join() === 'ACCOUNT,EPIC,EVIDENCE,OUTPUT,PR_BODY,TODO,VALIDATION_PROMPT', 'roles of every file, step prompt, the body file and the account file');
+  // EV-1: the shipped set v3 declares and loads the account file; a set without the key loads and checks as before (E-1)
+  assert(set.set.version === 3 && set.set.account === 'ACCOUNT' && !set.set.files.includes('ACCOUNT'), 'v3: set.json declares the account file, which is not a packet slot');
+  assert((set.roles.ACCOUNT.sections ?? []).map(x => x.key).join() === 'summary,what_was_built,user_changes,choices,checks_reviews,tests,pending' && set.roles.ACCOUNT.sections?.every(x => x.required) === true && set.roles.ACCOUNT.sections?.[6].none_text === 'None.', 'the account roles declare seven required sections, Pending with its none-text');
+  assert((set.texts.ACCOUNT.match(/<[^<>\n]+>/g) ?? []).length === 7 && set.texts.ACCOUNT.startsWith('# Account: {name}\n'), 'the account text holds the title line and one placeholder per section');
+  assert(rolesHash(set, set.set.files) === rolesHash({ ...set, set: { ...set.set, account: undefined } }, set.set.files), 'the account file is outside the roles hash');
+  const noAcc = copy(d => { const sj = json(d, 'set.json'); delete sj.account; wjson(d, 'set.json', sj); unlinkSync(join(d, 'ACCOUNT.md')); unlinkSync(join(d, 'ACCOUNT.roles.json')); });
+  const noAccLoaded = loadTemplateSet(noAcc, 'project');
+  assert(noAccLoaded.set !== null && noAccLoaded.set.texts.ACCOUNT === undefined && rules(noAcc).length === 0, 'E-1: a set without the account key loads and passes the checks');
   assert(set.texts.EPIC.startsWith('EPIC: Bulk Invoice Export'), 'template texts read');
 
   const full = rolesHash(set, ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE']);

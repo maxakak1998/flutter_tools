@@ -47,6 +47,9 @@ try {
   assert(p.grounding.kg === 'used' && p.grounding.architect_docs.join() === 'docs/architect', 'grounding');
   assert(['OUTPUT.md', 'TODO.md', 'EVIDENCE.md'].every(f => existsSync(join(dir, f))) && !existsSync(join(dir, 'EPIC.md')), 'skeletons for every mode file except the bead');
   assert(readFileSync(join(dir, 'TODO.md'), 'utf-8').startsWith('# TODO: Bulk export'), 'skeleton title from the packet title');
+  const acct = existsSync(join(dir, 'ACCOUNT.md')) ? readFileSync(join(dir, 'ACCOUNT.md'), 'utf-8') : '';
+  assert(acct.startsWith('# Account: Bulk export\n') && (acct.match(/^## /gm) ?? []).length === 7 && (acct.match(/<[^<>\n]+>/g) ?? []).length === 7 && n1.out.includes('ACCOUNT.md'), 'EV-1: kg pr new writes ACCOUNT.md with the title filled, seven sections and their placeholders', acct);
+  assert(!('ACCOUNT' in p.provenance) && !p.template.files.includes('ACCOUNT'), 'the account file is not a packet slot');
 
   // U4b: --short writes the short texts, title substituted; T-1.1 serves the edge case E-1, never EV-1 [M2]
   const shortEpic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
