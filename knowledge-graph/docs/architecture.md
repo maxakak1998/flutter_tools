@@ -311,7 +311,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 |---|---|---|
 | Storage backend | `kuzu` | `KNOWLEDGE_STORAGE_BACKEND` |
 | DB path | `~/.knowledge-graph/data/knowledge` | `KNOWLEDGE_DB_PATH` |
-| Ollama URL | `http://localhost:11434` | `OLLAMA_URL` |
+| Ollama URL | `http://localhost:11434` | `OLLAMA_URL` (read by `loadConfig` itself since knowle-p4knd8w, so a daemon started by a test sees it; a refused connection reaches the client as `ollama_failed`) |
 | Ollama model | `bge-m3` | `OLLAMA_MODEL` |
 | Embedding cache size | `10,000` entries | — |
 | Auto-link similarity threshold | `0.82` | — |
