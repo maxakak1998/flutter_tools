@@ -3,11 +3,14 @@
  * Urgent work (Epic knowle-0579qjm): Part A the person record and the `kg context` hook; Part B `kg pr new --urgent`;
  * Part C `kg pr review --person` and the gate rules U1/U2; Part D the status and prime line. Scratch repos, no daemon.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
-import { TSX, CLI } from './fixtures/pr-fixture.js';
+import { TSX, CLI, makePrProject, writeBead } from './fixtures/pr-fixture.js';
+import { gitc } from './fixtures/pr-git.js';
+import { shippedTemplatesDir } from '../src/pr/templates.js';
+import { readPacket, packetsDir } from '../src/pr/packet-store.js';
 import { declaresUrgent, isAgentEnvelope, personFile, recordPersonPrompt, readPersonPrompts, latestUrgent, latestAfter, URGENT_WINDOW_MS, MAX_RECORDS } from '../src/pr/person-prompt.js';
 
 let passed = 0;
@@ -76,6 +79,57 @@ console.error('\n📋 Part A: the kg context hook writes the record (R-1)');
   writeFileSync(join(sessions, 'hs-2.json'), JSON.stringify({ id: 'hs-2', parent_id: 'hs-1' }));
   hook('hs-2', 'a prompt typed in the teammate pane');
   assert(readPersonPrompts('hs-1', env).some(x => x.words.startsWith('a prompt typed in the teammate')), 'a prompt of a teammate pane is recorded under its lead\'s root');
+}
+
+console.error('\n📋 Part B: kg pr new --urgent (T-2.1)');
+{
+  const fx = makePrProject({ prefix: 'kg-urgent-fx-' });
+  try {
+    const epic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
+    writeBead(fx.kgDir, 'upcozm-urg0001', 'Login crashes', epic.slice(epic.indexOf('\n') + 1), 1);
+    const kg = (cwd: string, sid: string, args: string[]) => {
+      const r = spawnSync(TSX, [CLI, ...args], { cwd, encoding: 'utf-8', env: { ...fx.env, TMPDIR: marks, KG_SESSIONS_DIR: sessions, CLAUDE_CODE_SESSION_ID: sid } });
+      return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
+    };
+    const folder = (slug: string) => join(packetsDir(fx.kgDir), slug);
+    gitc(fx.root, 'checkout', '-q', '-b', 'hotfix/login');
+    let r = kg(fx.root, 'lead-b', ['pr', 'new', 'login', '--bead', 'upcozm-urg0001', '--urgent']);
+    assert(r.status === 2 && /no declaration of urgent by the person.*\| fix:/.test(r.out + r.err) && !existsSync(folder('login')), 'no record: refused, exit 2, nothing created (E-2)', r.out + r.err);
+    recordPersonPrompt('lead-b', 'urgent: login crashes on start', new Date(Date.now() - URGENT_WINDOW_MS - 60_000), env);
+    r = kg(fx.root, 'lead-b', ['pr', 'new', 'login', '--bead', 'upcozm-urg0001', '--urgent']);
+    assert(r.status === 2 && !existsSync(folder('login')), 'a record older than 30 minutes: refused (E-2)', r.out + r.err);
+    recordPersonPrompt('other-lead', 'urgent: not mine', new Date(), env);
+    r = kg(fx.root, 'lead-b', ['pr', 'new', 'login', '--bead', 'upcozm-urg0001', '--urgent']);
+    assert(r.status === 2, 'a record of another root session does not count (E-3)', r.out + r.err);
+    recordPersonPrompt('lead-b', 'urgent: login crashes on start', new Date(), env);
+    gitc(fx.root, 'checkout', '-q', '-b', 'fix/not-hotfix');
+    r = kg(fx.root, 'lead-b', ['pr', 'new', 'login', '--bead', 'upcozm-urg0001', '--urgent']);
+    assert(r.status === 2 && /hotfix\//.test(r.out + r.err) && !existsSync(folder('login')), 'a branch outside hotfix/ is refused', r.out + r.err);
+    gitc(fx.root, 'checkout', '-q', 'hotfix/login');
+    // a teammate pane: its dictionary entry points at the lead
+    writeFileSync(join(sessions, 'lead-b.json'), JSON.stringify({ id: 'lead-b' }));
+    writeFileSync(join(sessions, 'mate-b.json'), JSON.stringify({ id: 'mate-b', parent_id: 'lead-b' }));
+    r = kg(fx.root, 'stranger', ['pr', 'new', 'login', '--bead', 'upcozm-urg0001', '--urgent']);
+    assert(r.status === 2, 'an unrelated session is refused (E-3)', r.out + r.err);
+    r = kg(fx.root, 'mate-b', ['pr', 'new', 'login', '--bead', 'upcozm-urg0001', '--urgent']);
+    assert(r.status === 0 && existsSync(folder('login')), 'the teammate uses its lead\'s record', r.out + r.err);
+    const p = readPacket(folder('login')) as unknown as { urgent?: { words: string; at: string; sha256: string } };
+    assert(p.urgent?.words === 'urgent: login crashes on start' && /^\d{4}-/.test(p.urgent.at) && /^[0-9a-f]{64}$/.test(p.urgent.sha256), 'packet.json holds the words, time and sha256 (R-2)');
+    assert(readFileSync(join(folder('login'), 'TODO.md'), 'utf-8').startsWith('# TODO: Login crashes'), 'the short texts were written (urgent implies --short)');
+    // a plain packet carries no urgent field
+    gitc(fx.root, 'checkout', '-q', '-b', 'fix/plain');
+    r = kg(fx.root, 'lead-b', ['pr', 'new', 'plain', '--bead', 'upcozm-urg0001']);
+    assert(r.status === 0 && !('urgent' in readPacket(folder('plain'))), 'a packet made without --urgent has no urgent field (AC-1)', r.out + r.err);
+
+    // R-8: from a linked worktree the packet lands in the main checkout's folder
+    const wt = join(tmp, 'wt-login2');
+    gitc(fx.root, 'worktree', 'add', '-q', '-b', 'hotfix/login2', wt, 'main');
+    recordPersonPrompt('lead-b', 'urgent again', new Date(), env);
+    r = kg(wt, 'mate-b', ['pr', 'new', 'login2', '--bead', 'upcozm-urg0001', '--urgent']);
+    assert(r.status === 0 && existsSync(folder('login2')) && !existsSync(join(wt, '.knowledge-graph', 'state', 'pr', 'login2')), 'run in a linked worktree: the packet is in the main checkout (R-8, BR-6)', r.out + r.err);
+    const st = kg(fx.root, 'lead-b', ['pr', 'list']);
+    assert(/login2/.test(st.out), 'the lead lists it from the main checkout (BR-6)', st.out);
+  } finally { fx.cleanup(); }
 }
 
 rmSync(tmp, { recursive: true, force: true });

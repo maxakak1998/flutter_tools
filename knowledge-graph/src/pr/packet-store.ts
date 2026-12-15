@@ -12,6 +12,8 @@ import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, getSetting, SettingsError, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type SetCheck } from './templates.js';
 
+/** The person's words from the UserPromptSubmit hook record: the text (500 chars), the time, the sha256 of the whole prompt. */
+export interface PersonWords { words: string; at: string; sha256: string }
 export interface RelatedEntry { ref: string; relation: 'depends_on' | 'follows' | 'related'; carries: string[] }
 export interface Bypass { at: string; kind: string; reason: string; command: string; diff_hash: string }
 export interface Rebind { at: string; from: string; to: string; target: string; diff_hash: string; matched: boolean }
@@ -27,6 +29,10 @@ export interface PacketJson {
   change: { url: string; opened_at: string };
   handed_over: { at: string; diff_hash: string; packet_hash: string; draft: boolean; ready: { at: string; diff_hash: string; packet_hash: string } };
   rebinds: Rebind[]; feedback_marked: string[]; gate_bypass: Bypass[];
+  /** The person's declaration (Epic knowle-0579qjm): set by `kg pr new --urgent` from the hook's record, never by hand. */
+  urgent?: PersonWords;
+  /** The person's single review before merge (`kg pr review --person`), bound to the hashes it covered. */
+  review?: PersonWords & { packet_hash: string; diff_hash: string };
   /** `kg pr tick` snapshots by task id; absent in older packets (read as `{}`). */
   ticks?: Record<string, TickSnapshot>;
   created_at: string; updated_at: string;
@@ -133,6 +139,8 @@ export interface NewPacketInput {
   grounding?: PacketJson['grounding']['kg'];
   /** Write the set's short pre-filled texts (title substituted) instead of skeletons (`kg pr new --short`). */
   short?: boolean;
+  /** The person's urgent declaration to record in packet.json. */
+  urgent?: PersonWords;
 }
 
 export function createPacket(kgDir: string, input: NewPacketInput): { dir: string; packet: PacketJson; files: string[] } {
@@ -153,6 +161,7 @@ export function createPacket(kgDir: string, input: NewPacketInput): { dir: strin
     handed_over: { at: '', diff_hash: '', packet_hash: '', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } },
     rebinds: [], feedback_marked: [], gate_bypass: [], created_at: now, updated_at: now,
   };
+  if (input.urgent) packet.urgent = input.urgent;
   mkdirSync(dir, { recursive: true });
   writePacket(dir, packet);
   const files: string[] = [];
