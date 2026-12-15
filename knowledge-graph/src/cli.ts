@@ -644,6 +644,9 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       checks.push(ps.adopted
         ? { name: 'PR flow', status: 'ok', detail: 'the pr section is in .knowledge-graph/settings.json' }
         : { name: 'PR flow', status: 'fail', detail: 'no pr section in .knowledge-graph/settings.json | fix: kg init' });
+    } else if (project && !ps.adopted) {
+      // dogfood item 7: before kg-work is recorded nothing was said, so a project could run for weeks without the flow unnoticed
+      checks.push({ name: 'PR flow', status: 'warn', detail: 'off: no pr section in .knowledge-graph/settings.json | to turn it on: kg init' });
     }
   } catch (e) {
     checks.push({ name: 'Settings', status: 'fail', detail: e instanceof PrSettingsError ? e.message : `could not be read: ${(e as Error).message}` });

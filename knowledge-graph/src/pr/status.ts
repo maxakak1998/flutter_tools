@@ -24,6 +24,8 @@ export function slotStates(o: Pick<Opened, 'set' | 'modeFiles'>, violations: Vio
 }
 
 export const WORK_HEADING = '## Work packet';
+/** `kg prime` and `kg doctor` say so when the project has not adopted the PR flow (dogfood item 7): one line, the command that turns it on. */
+export const PR_FLOW_OFF_LINE = 'PR flow is off here (no pr section in .knowledge-graph/settings.json) | to turn it on: kg init';
 export const PRIME_HEADING = '## PR packet (needed before a ready MR/PR)';
 
 /** Spec 4.3a: the rule, from the modes and the set's bead name (no slot name in code, PR5). */
@@ -51,7 +53,7 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   try { settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env }); }
   catch { return { lines: [], beadRef: null }; }
   const required = flowRequired(project.projectDir); // U5a [H1]: the new prime lines only where kg-work is recorded
-  if (!settings.adopted) return required ? { lines: [WORK_HEADING, 'PR flow missing: run kg init'], beadRef: null } : { lines: [], beadRef: null };
+  if (!settings.adopted) return required ? { lines: [WORK_HEADING, 'PR flow missing: run kg init'], beadRef: null } : { lines: [PR_FLOW_OFF_LINE], beadRef: null };
   const lines = [required ? WORK_HEADING : PRIME_HEADING];
   if (settings.findings.some(f => f.fatal)) { lines.push('settings refused | fix: kg pr setup --check'); return { lines, beadRef: null }; }
   const dir = project.projectDir;
