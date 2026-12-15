@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Owner 2026-12-11 work model: human and agent co-write EPIC then OUTPUT with KG support; then the agent alone makes TODO step beads, code, EVIDENCE, optional VALIDATION.",
   "sync_id": "6325d4ba-827b-4bcf-a084-7872484dbe63",
-  "tags": [],
-  "updated_at": "2026-12-10T17:45:00.882Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:10.841Z",
+  "version": 2
 }

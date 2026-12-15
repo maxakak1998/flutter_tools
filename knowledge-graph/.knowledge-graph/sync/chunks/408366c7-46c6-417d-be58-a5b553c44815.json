@@ -27,7 +27,9 @@
   "source": "",
   "summary": "TR2 plan (agent, automated mode): per-database base map <dbPath>.synced.json, three-way import decide(db,file,base), projection without version/updated_at/merge fields, KG_FORMAT=1.",
   "sync_id": "408366c7-46c6-417d-be58-a5b553c44815",
-  "tags": [],
-  "updated_at": "2026-12-09T22:58:40.369Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:04.434Z",
+  "version": 2
 }

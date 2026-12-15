@@ -1,5 +1,6 @@
 {
   "attachment_refs": [],
+  "bead_links": [],
   "blocked_by": [],
   "category": "decision",
   "content": "The L2 planner marked C7 step 4 (rank real fix commits on a clone of upcoz-mobile, issue_create with real Ollama, a person runs kg links confirm) as needing the owner's go. In automated mode the agent ruled: the steps run on a throwaway clone under /tmp with its own .knowledge-graph, never on upcoz-mobile's live KG or working tree, which is within the owner's limits (no writes to the live KG). Any step that by design needs a person (kg links confirm from a terminal) is not simulated by an agent; it goes to the owner checklist with the exact commands. W2 joins L2 as task C4 (small, needs beadFiles, same files).",
@@ -25,7 +26,9 @@
   "source": "",
   "summary": "L2 acceptance C7 step 4 runs without asking the owner, only on a /tmp clone; the person-only `kg links confirm` step becomes an owner checklist item.",
   "sync_id": "dde4ca6a-c5e1-48c7-a273-02769cf007b5",
-  "tags": [],
-  "updated_at": "2026-12-09T17:39:24.892Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:06.792Z",
+  "version": 2
 }

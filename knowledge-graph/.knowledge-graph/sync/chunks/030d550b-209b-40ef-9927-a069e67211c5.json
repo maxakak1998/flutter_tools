@@ -27,7 +27,9 @@
   "source": "",
   "summary": "TR2 review rulings (agent): fix all 5 findings; merge-field re-export judged on sets, 'local' re-exports, sync_export imports first, base set only after a write.",
   "sync_id": "030d550b-209b-40ef-9927-a069e67211c5",
-  "tags": [],
-  "updated_at": "2026-12-09T23:21:46.190Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:03.537Z",
+  "version": 2
 }

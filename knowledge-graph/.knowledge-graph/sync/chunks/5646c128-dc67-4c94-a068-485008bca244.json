@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Owner 2026-12-11: the person verifies EVIDENCE with the agent (test again together) and is accountable; the KG is a lean, trustworthy support tool.",
   "sync_id": "5646c128-dc67-4c94-a068-485008bca244",
-  "tags": [],
-  "updated_at": "2026-12-10T17:45:34.277Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:10.248Z",
+  "version": 2
 }

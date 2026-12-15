@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Owner approved the epic-citations-at-base output contract (2026-12-14): every X1/X2 failure names its revision; AC-5 proven pre-merge in a detached consult-push worktree with a control run.",
   "sync_id": "0629e8bc-4bdd-4ab2-a26c-30be85e5d5d2",
-  "tags": [],
-  "updated_at": "2026-12-13T18:11:46.799Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:16.068Z",
+  "version": 2
 }

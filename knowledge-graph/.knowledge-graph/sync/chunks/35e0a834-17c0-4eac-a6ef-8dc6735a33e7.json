@@ -28,7 +28,9 @@
   "source": "",
   "summary": "Concurrency plan rulings (agent): lead's actor = its root, teammate = own id, subagent = id/agent_id; actor hook never sets permissionDecision; RPC registers a client only with a live pid.",
   "sync_id": "35e0a834-17c0-4eac-a6ef-8dc6735a33e7",
-  "tags": [],
-  "updated_at": "2026-12-10T15:06:03.413Z",
-  "version": 1
+  "tags": [
+    "work:knowle-ftsge71"
+  ],
+  "updated_at": "2026-12-15T07:13:09.294Z",
+  "version": 2
 }

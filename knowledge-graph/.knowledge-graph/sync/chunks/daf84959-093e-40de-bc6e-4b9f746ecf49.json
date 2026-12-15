@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 (\"có, giờ chỉ duyệt epic thôi\"): for the rest of the KG roadmap the owner reviews only the Epic before code; the output contract (OUTPUT.md) is no longer waited on. The agent still opens OUTPUT.md for him to skim and changes course if he objects, and he still reviews the evidence before merge. This narrows the 2026-12-11 rule of two separate reviews for the agent's own roadmap work; it does not change the kg-work skill the team uses (that would be its own Epic).",
+  "content_hash": "sha256:74cc379181b638d601beda536da298e804ffcb0b7748496f6d7f0510e05840fe",
+  "created_at": "2026-12-15T06:04:36.972Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "review",
+    "output contract",
+    "epic only",
+    "speed",
+    "roadmap"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: for the rest of the roadmap only the Epic is reviewed before code; OUTPUT.md is opened for skimming, not awaited; evidence still reviewed before merge",
+  "sync_id": "daf84959-093e-40de-bc6e-4b9f746ecf49",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:20.315Z",
+  "version": 2
+}

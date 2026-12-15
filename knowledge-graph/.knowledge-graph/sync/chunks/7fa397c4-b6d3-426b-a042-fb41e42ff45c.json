@@ -1,0 +1,41 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15: merged Epic B (PR 13, CI on every KG pull request, main 3e65adc); approved the seven remaining Epics with every lead recommendation (PR-flow loose ends zs1ifqo with kg pr lint --plan; Dogfood-2 new bead knowle-p4knd8w with a non-blocking Bash KG block and repo-root file: citations; Links L3 614t9xv via issue_related text and chunk_id, no new tool; Review mpwa6d9 + vf22pc0 where a fail verdict blocks kg pr new unless the person records an override; Urgent 0579qjm where the lead merges after the person's yes; PR-flow deferred uwl16pz shipping only runners with a real smoke run; Quality gate 5odbtfj abandoning old unhanded packets before set v4). Capture audit choice: option 3, issue_close prints the bead's capture count and a ready life_store call at zero (bead knowle-ig3nuc4), no visible Stop reminder.",
+  "content_hash": "sha256:b9bc5c8e4939618dfb9daee0c6db38a599d863006f5afc4d5dfb5b74f8070cd3",
+  "created_at": "2026-12-15T06:19:10.828Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "epic b merged",
+    "epics approved",
+    "dogfood-2",
+    "capture reminder",
+    "roadmap"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: B merged (3e65adc); 7 Epics approved with lead recommendations; Dogfood-2 = p4knd8w; capture reminder option 3 at issue_close (ig3nuc4)",
+  "sync_id": "7fa397c4-b6d3-426b-a042-fb41e42ff45c",
+  "tags": [
+    "work:knowle-zs1ifqo",
+    "work:knowle-p4knd8w",
+    "work:knowle-614t9xv",
+    "work:knowle-mpwa6d9",
+    "work:knowle-vf22pc0",
+    "work:knowle-0579qjm",
+    "work:knowle-uwl16pz",
+    "work:knowle-5odbtfj",
+    "work:knowle-ig3nuc4"
+  ],
+  "updated_at": "2026-12-15T07:13:19.320Z",
+  "version": 2
+}

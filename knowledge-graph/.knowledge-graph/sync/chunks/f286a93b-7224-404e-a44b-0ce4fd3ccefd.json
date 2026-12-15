@@ -27,7 +27,9 @@
   "source": "",
   "summary": "TR4 review rulings (agent): fix all 7; installs refused in $HOME and outside a project; KG hook extras kept; a teammate without kg is never blocked by the gates.",
   "sync_id": "f286a93b-7224-404e-a44b-0ce4fd3ccefd",
-  "tags": [],
-  "updated_at": "2026-12-10T01:58:06.094Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:13.164Z",
+  "version": 2
 }

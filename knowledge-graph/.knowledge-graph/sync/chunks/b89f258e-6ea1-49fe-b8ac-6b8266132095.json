@@ -1,5 +1,6 @@
 {
   "attachment_refs": [],
+  "bead_links": [],
   "blocked_by": [],
   "category": "decision",
   "content": "While planning PR-flow sub-project 3 (part c and the index), the agent decided in automated mode: (1) Workflow-tools W3 (the goal written from the approved Epic) and W4's hand-over row are not part of sub-project 3; they get one separate plan written right after sub-project 3 is built, because W3 edits the goal module with its own test, the workflow-tools design orders W1, W0, W2, W3, W4, and W3's acceptance needs a person's real approval. (2) kg pr export empties its folder only when it is empty or holds the mark file an export writes, so an --out that names a person's own folder is refused instead of deleted. (3) The export default folder stays the packet's handover folder; sub-project 6 can point --out at the tracked reports folder that decision 05566306 chose, which the diff hash already excludes. (4) The prime block's rule line is built from the active modes, because the slot names may not appear as text in code.",
@@ -8,6 +9,7 @@
   "domain": "kg-roadmap",
   "entities": [],
   "importance": "medium",
+  "issue_approval": "",
   "issue_priority": "",
   "issue_ref": "",
   "issue_status": "",
@@ -25,7 +27,9 @@
   "source": "",
   "summary": "PR-flow sub3 plan (agent, automated mode): W3/W4 get a separate plan after sub3 is built; the export empties only folders it wrote.",
   "sync_id": "b89f258e-6ea1-49fe-b8ac-6b8266132095",
-  "tags": [],
-  "updated_at": "2026-12-09T15:31:25.871Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:05.983Z",
+  "version": 2
 }

@@ -27,7 +27,10 @@
   "source": "",
   "summary": "Owner 2026-12-15 approved Epics D knowle-n53hs7h, A knowle-jt539zw, B knowle-uykhm7y, C knowle-0xlvmyk as written; order D, A, B, C, then live",
   "sync_id": "36923d98-8921-4720-a8e8-c09c2075cad4",
-  "tags": [],
-  "updated_at": "2026-12-15T03:22:03.254Z",
-  "version": 1
+  "tags": [
+    "work:knowle-n53hs7h",
+    "work:knowle-0xlvmyk"
+  ],
+  "updated_at": "2026-12-15T07:13:18.639Z",
+  "version": 2
 }

@@ -25,7 +25,9 @@
   "source": "",
   "summary": "Owner 2026-12-14: split-pr-lint measures the goal directly; AC-2 (each pr-lint file under 6 min) dropped, replaced by AC-4 (full parallel run under 18 min wall).",
   "sync_id": "d3fb1396-cab4-4dc3-89ab-5003a95f67cf",
-  "tags": [],
-  "updated_at": "2026-12-14T12:12:40.723Z",
-  "version": 1
+  "tags": [
+    "work:knowle-p3gx8pn"
+  ],
+  "updated_at": "2026-12-15T07:13:17.355Z",
+  "version": 2
 }

@@ -27,7 +27,9 @@
   "source": "",
   "summary": "PR-flow sub4 plan (agent): step ref <epic>/<packet>/<T-id> with a placeholder embedding via a daemon-only method; a step names its Epic; runner.ts is the only process starter.",
   "sync_id": "de1444d1-0123-4c9f-b345-6af4187e5d9b",
-  "tags": [],
-  "updated_at": "2026-12-09T19:07:53.283Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:07.490Z",
+  "version": 2
 }

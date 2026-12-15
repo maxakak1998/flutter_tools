@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Owner 2026-12-15 approved the T3 Epic (knowle-zin5tpk) and its output contract: ACCOUNT.md via set.json account key, body = account + 4 packet files, path cleaning, GitHub 65,536 stop",
   "sync_id": "af20b9fa-47a8-4cad-8a21-aa48e4bc2145",
-  "tags": [],
-  "updated_at": "2026-12-15T00:32:19.280Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:19.665Z",
+  "version": 2
 }

@@ -1,0 +1,30 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "issue_close prints the bead's capture count and a ready life_store call when it is zero\n\nOwner choice 2026-12-15 on the capture audit (knowle-7ztnu3i, report ~/.claude/handoffs/knowledge-graph/capture-audit-report.md, option 3): no visible Stop reminder; instead issue_close prints how many decisions, learnings and rules the bead produced, and when the count is zero a ready life_store call. One line per close. Small change, can join the Dogfood-2 Epic.",
+  "content_hash": "sha256:5c3bf20fe8e6c121f433f582113afc14f56a5593cdd557ccceb3896783303e63",
+  "created_at": "2026-12-15T06:19:03.756Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-ig3nuc4",
+  "issue_status": "open",
+  "keywords": [
+    "capture",
+    "issue_close",
+    "life_store",
+    "reminder"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "issue_close prints the bead's capture count and a ready life_store call when it is zero",
+  "sync_id": "b44ed585-deaa-47df-8cfd-6ee3e288c9a8",
+  "tags": [],
+  "updated_at": "2026-12-15T06:19:03.756Z",
+  "version": 1
+}

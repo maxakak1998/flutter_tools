@@ -28,7 +28,9 @@
   "source": "",
   "summary": "Gate D rulings (agent): kg init raises kg_format; a packet never lives on its target branch (kg pr new/rebind refuse, commit gate blocks); kg-work named in blocks and pre-edit.",
   "sync_id": "7678bfa0-77cb-4a1e-9ee6-bb52ccf285d2",
-  "tags": [],
-  "updated_at": "2026-12-11T06:40:21.404Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:14.710Z",
+  "version": 2
 }

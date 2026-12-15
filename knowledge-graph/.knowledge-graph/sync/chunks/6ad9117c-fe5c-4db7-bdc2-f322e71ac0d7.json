@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Owner 2026-12-11: no block on Edit/Write before the Epic review; the commit gate plus the pre-edit nudge are enough (uncommitted code goes nowhere).",
   "sync_id": "6ad9117c-fe5c-4db7-bdc2-f322e71ac0d7",
-  "tags": [],
-  "updated_at": "2026-12-11T07:33:53.496Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:14.524Z",
+  "version": 2
 }

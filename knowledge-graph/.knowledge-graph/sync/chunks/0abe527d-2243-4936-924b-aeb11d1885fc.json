@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-n53hs7h/decision-tracking/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-1.2 Add the daemon method `decision_set_work` (in MUTATING_METHODS, chunk-id prefix resolution, export queued) and `kg promises set`; extend decision-work-test.",
+  "content_hash": "sha256:c51ab7a529f82040eb5bbc24941e118715c831c71785bc3257118213b88ae468",
+  "created_at": "2026-12-15T03:50:25.922Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h/decision-tracking/T-1.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:decision-tracking",
+  "summary": "T-1.2 Add the daemon method `decision_set_work` (in MUTATING_METHODS, chunk-id prefix resolution, export queued) and `kg promises set`; extend decision-work-test.",
+  "sync_id": "0abe527d-2243-4936-924b-aeb11d1885fc",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T07:21:29.071Z",
+  "version": 2
+}

@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 brainstorm approved a bead dashboard, kg board (bead knowle-79m9b55, blocked by the last roadmap beads 5odbtfj, 0xlvmyk, 8qa14at): this machine only, every KG project in the registry, read-only local web page served by kg board on 127.0.0.1 with no daemon needed, polling every 5 s. It shows each bead's stage from synced beads and steps, local packets and git, and a \"waiting for you\" list fed by a new display-only approval record (kg pr approved epic|output|handover) that the agent writes when the person says ok; the record holds a content hash so a later edit shows as changed after review. It is never a gate, so it does not bring back the approval command dropped by decision 07a5a90c. UI minimal with little text, inspiration researched on the web.",
+  "content_hash": "sha256:0ad8941f07da7c3f69dc5338617d188ca9667f67d4372dcc90358bd59d386977",
+  "created_at": "2026-12-15T05:43:52.572Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "dashboard",
+    "kg board",
+    "approval record",
+    "bead stages",
+    "visualize"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: kg board dashboard (knowle-79m9b55): local web, all projects on this machine, stages + 'waiting for you' via display-only approval records; after roadmap",
+  "sync_id": "47a8dd47-5b11-40f3-a86e-335f337d34f3",
+  "tags": [
+    "work:knowle-79m9b55"
+  ],
+  "updated_at": "2026-12-15T07:13:18.802Z",
+  "version": 2
+}

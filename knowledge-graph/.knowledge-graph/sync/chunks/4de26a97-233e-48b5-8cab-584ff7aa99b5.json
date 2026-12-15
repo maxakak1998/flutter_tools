@@ -1,0 +1,38 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 answered the open-beads roadmap questions: (1) linked worktrees share the main checkout's KG (one daemon, database, sync folder and state/pr), replacing the read-only sibling view of the 2026-12-10 ruling; concurrency F5 is dropped. (2) A teammate working its own packet gets its own goal per packet, like a normal session. (5) Epic quality gate 1 (knowle-5odbtfj) is re-reviewed and the template set raised to v4 in the last wave. (6) The independent reviewer of an Epic and output contract is an opus agent run as isolated as Claude Code flags allow (flags being researched). (7) Module awareness (knowle-nwzd3t9) goes to the team after distribution. (8) The dogfood list closes after Dogfood-2, with a new list per release. Questions 3 and 4 await explanation. Roadmap: /tmp/kg-open-beads-roadmap.md, waves W0-W4.",
+  "content_hash": "sha256:8aac37b37f8315bf820022c7ab67743cb03d173f74203da9ebe8503ad9227360",
+  "created_at": "2026-12-15T04:46:37.036Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "roadmap",
+    "worktree",
+    "shared kg",
+    "independent review",
+    "open beads",
+    "waves"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 roadmap answers: worktrees share main KG (F5 dropped); teammate packet gets own goal; reviewer = isolated opus agent; module awareness after team split",
+  "sync_id": "4de26a97-233e-48b5-8cab-584ff7aa99b5",
+  "tags": [
+    "work:knowle-ftsge71",
+    "work:knowle-5odbtfj",
+    "work:knowle-mpwa6d9",
+    "work:knowle-nwzd3t9",
+    "work:knowle-p4knd8w"
+  ],
+  "updated_at": "2026-12-15T07:13:19.043Z",
+  "version": 2
+}

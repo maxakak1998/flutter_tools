@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 found the Epic files hard to read (\"file epic nó hơi khó hiểu, dùng từ hơi khó\"). From now on every Epic drafter writes plain English: a 2-3 line summary at the top (what changes for the user and why now), everyday words in short sentences, internal terms explained or avoided, one concrete example per business rule, acceptance criteria as \"When X, then Y\", and no file paths or code names in Goal and User journey (they stay in the sources). The rule is folded into the Epic quality gate (knowle-5odbtfj v4: BR and AC added) so the template, the epic check, the kg-work skill and the independent reviewer enforce it.",
+  "content_hash": "sha256:c873038820937bd9d337eeee6e1e0d85a6d6a7a5023433bed8a661952f1b17c9",
+  "created_at": "2026-12-15T06:20:32.495Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "epic",
+    "plain language",
+    "readability",
+    "quality gate",
+    "writing"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: Epics must read plainly (summary first, everyday words, one example per rule, When X then Y criteria); enforced via quality gate 5odbtfj",
+  "sync_id": "b9ffab64-80a7-4baf-8245-1288ddbdfff2",
+  "tags": [
+    "work:knowle-5odbtfj"
+  ],
+  "updated_at": "2026-12-15T07:13:19.869Z",
+  "version": 2
+}

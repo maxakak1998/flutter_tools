@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Owner approved the consult-push output contract (2026-12-11) with five choices: cosine floor, keyword fallback = failure, reset at /compact, one reason line per agent, refs-only per-file links.",
   "sync_id": "c452564e-1cd5-4184-82a5-79952ba2e3d8",
-  "tags": [],
-  "updated_at": "2026-12-11T14:50:10.254Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:15.745Z",
+  "version": 2
 }

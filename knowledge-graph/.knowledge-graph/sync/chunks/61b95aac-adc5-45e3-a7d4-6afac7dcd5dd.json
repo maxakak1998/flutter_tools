@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Owner 2026-12-11: every task ends in the mandatory packet (4 files, VALIDATION optional), no off switch; write problems back first; one general skill.",
   "sync_id": "61b95aac-adc5-45e3-a7d4-6afac7dcd5dd",
-  "tags": [],
-  "updated_at": "2026-12-10T17:16:16.932Z",
-  "version": 1
+  "tags": [
+    "work:knowle-zs1ifqo"
+  ],
+  "updated_at": "2026-12-15T07:13:10.476Z",
+  "version": 2
 }

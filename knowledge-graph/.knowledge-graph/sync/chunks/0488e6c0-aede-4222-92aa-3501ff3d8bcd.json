@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 approved Epic D v2 (knowle-n53hs7h, bead version 2) and the output contract of Epic A (knowle-jt539zw, packet dogfood-fixes). Epic D v2 adds the owner's close rules: a step bead is ticked only with at least one passing, clean, current proof on an evidence item it serves, and an Epic bead closes only when its packet passes the complete lint and every step is closed; a bead with no packet closes only with a stated reason. A kept promise is a decision naming at least one done bead (closed, with step beads, every non-dropped step closed). The owner also approved running D, A and B in parallel in separate worktrees, with C last.",
+  "content_hash": "sha256:8d642565b96b1156d0990b8cdc4610a97e22ba4d6ab0cd1ec5120de3c669059e",
+  "created_at": "2026-12-15T03:48:21.332Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "epic d",
+    "decision tracking",
+    "close rules",
+    "promises",
+    "parallel epics",
+    "dogfood fixes"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 approved Epic D v2 (step closes only with proof, Epic only with complete packet; kept promise = done bead) and Epic A's output contract; D, A, B run in parallel.",
+  "sync_id": "0488e6c0-aede-4222-92aa-3501ff3d8bcd",
+  "tags": [
+    "work:knowle-n53hs7h"
+  ],
+  "updated_at": "2026-12-15T07:13:18.220Z",
+  "version": 2
+}

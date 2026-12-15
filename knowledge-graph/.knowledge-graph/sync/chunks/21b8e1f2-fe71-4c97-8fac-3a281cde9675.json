@@ -27,7 +27,9 @@
   "source": "",
   "summary": "Sub6 review rulings: CI checks handed_over (no draft, same diff and packet hash); secret-like run output warned not stripped; KG checkout pinned; B5 skip only for KG-data-only commits from top level.",
   "sync_id": "21b8e1f2-fe71-4c97-8fac-3a281cde9675",
-  "tags": [],
-  "updated_at": "2026-12-09T21:46:33.319Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:03.750Z",
+  "version": 2
 }

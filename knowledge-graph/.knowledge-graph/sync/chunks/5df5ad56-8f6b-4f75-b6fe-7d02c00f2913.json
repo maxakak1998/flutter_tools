@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Approved packet IDs (AC, BR, R, E, EV, T) never change meaning across versions; a new item takes the next free number, a dropped one is never reused.",
   "sync_id": "5df5ad56-8f6b-4f75-b6fe-7d02c00f2913",
-  "tags": [],
-  "updated_at": "2026-12-11T09:56:23.376Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:14.174Z",
+  "version": 2
 }

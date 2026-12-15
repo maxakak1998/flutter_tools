@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-n53hs7h/decision-tracking/T-2.1",
+    "knowle-n53hs7h/decision-tracking/T-2.2",
+    "knowle-n53hs7h/decision-tracking/T-3.2"
+  ],
+  "category": "issue",
+  "content": "T-3.3 Client: before `issue_close` / `issue_update` to closed, find a packet of the bead on this machine and run the complete lint, refusing with its first violations and sending `packet_lint_passed`, the packet id and the git user.name on a pass; with no packet here refuse unless `no_packet_reason` is given; write scripts/close-gate-test.ts.",
+  "content_hash": "sha256:e6d51498f66831c562e37ecddf30b3ddc8a37ecc15a09fe61b2e05489509d151",
+  "created_at": "2026-12-15T03:50:26.233Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h/decision-tracking/T-3.3",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:decision-tracking",
+  "summary": "T-3.3 Client: before `issue_close` / `issue_update` to closed, find a packet of the bead on this machine and run the complete lint, refusing with its first violations and sending `packet_lint_passed`,",
+  "sync_id": "f4f82bc3-789e-4d90-8756-843c992730c4",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T07:21:31.995Z",
+  "version": 4
+}

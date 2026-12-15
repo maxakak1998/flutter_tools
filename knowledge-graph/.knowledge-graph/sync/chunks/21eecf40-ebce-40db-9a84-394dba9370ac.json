@@ -28,7 +28,9 @@
   "source": "",
   "summary": "TR4+W0 plan (agent): src/artifacts.ts installer, kg init installs rule + 8 flat skills + shared hooks via kg-run.sh into .claude/settings.json, installed.json, doctor 4 states, $HOME refusal.",
   "sync_id": "21eecf40-ebce-40db-9a84-394dba9370ac",
-  "tags": [],
-  "updated_at": "2026-12-10T01:33:31.428Z",
-  "version": 1
+  "tags": [
+    "work:knowle-8qa14at"
+  ],
+  "updated_at": "2026-12-15T07:13:09.074Z",
+  "version": 2
 }

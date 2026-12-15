@@ -1,13 +1,15 @@
 {
   "attachment_refs": [],
+  "bead_links": [],
   "blocked_by": [],
   "category": "decision",
   "content": "On 2026-12-09 the owner approved both designs after three review rounds by three reviewers: the AI PR flow (five files per change: Epic as a bead, Output, TODO, Evidence, optional Validation) and the links design for decision D20 (every bead shows what it relates to). He accepted the three recommended choices. First, the v1 scope cut: the CI gate on a hand-over folder, rule S4 and the ci export move to a later sub-project 6; v1 ships only the claude runner; settings set and unset, pr list and templates init force are deferred. Second, no blanket restore of the 712 lost bead edges: a dry run lists only chunk-to-bead edges whose chunk was created while the bead was open, and he reviews that list before anything is re-created. Third, rule B5 (every branch commit names the packet's bead in a Refs trailer) blocks by default. The build order answers his three standing questions. Links L1 first, because the lost anchor edges are a live data-loss bug that needs nothing from the PR flow. Then PR-flow sub-projects 2 and 3 (linter, local gate, hook), which stop agent mistakes but not cheats. Then links L2, which makes a hotfix bead find the earlier feature bead. Then sub-project 6, the CI gate, the only hard gate available to a solo owner; it stays scheduled right after 3 rather than waiting to be asked for, because without it the question whether the flow is safe for agents has no yes. Last, team readiness, which has no spec yet and is written only after one real feature went through the PR flow, so the flow's faults show on the owner's machine before a team's. Rejected: a fourth review round (remaining faults surface more cheaply while writing build plans) and merging the two specs (they belong to different modules and build independently).",
-  "content_hash": "sha256:18e945ef29c61114660acb17a4c2070410fa43581ba7421263b4127bab7e3ae6",
+  "content_hash": "sha256:6b4e43410ddc4d81779685249f78d52a143de5ebda9a91ff8c7908dfd888ba72",
   "created_at": "2026-12-09T08:05:36.200Z",
   "domain": "kg-roadmap",
   "entities": [],
   "importance": "critical",
+  "issue_approval": "",
   "issue_priority": "",
   "issue_ref": "",
   "issue_status": "",
@@ -29,7 +31,9 @@
   "source": "",
   "summary": "Owner approved the AI PR-flow spec and the KG links spec on 2026-12-09, with the v1 scope cut, filtered backfill and blocking rule B5, and a 5-step build order.",
   "sync_id": "ebe13f10-19ea-4e82-976c-2108774b3f22",
-  "tags": [],
-  "updated_at": "2026-12-09T08:05:36.200Z",
-  "version": 1
+  "tags": [
+    "work:knowle-uwl16pz"
+  ],
+  "updated_at": "2026-12-15T07:13:07.878Z",
+  "version": 2
 }

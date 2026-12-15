@@ -26,7 +26,9 @@
   "source": "",
   "summary": "Owner 2026-12-11: kg-work and the evidence command are team-neutral (backend, frontend, mobile, QC, data); evidence is any artifact a person can replay, not only video or screenshots.",
   "sync_id": "7e3ad3ce-2f20-4848-8d24-66b59491cb4a",
-  "tags": [],
-  "updated_at": "2026-12-11T04:24:32.283Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:15.051Z",
+  "version": 2
 }

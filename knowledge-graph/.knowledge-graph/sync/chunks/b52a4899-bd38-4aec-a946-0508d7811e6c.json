@@ -26,7 +26,9 @@
   "source": "",
   "summary": "committed-proof-commands v2 (agent, owner asleep): shell code in a proof command is refused whole; any word naming a file is a file reference; the path-syntax deny-list leaked.",
   "sync_id": "b52a4899-bd38-4aec-a946-0508d7811e6c",
-  "tags": [],
-  "updated_at": "2026-12-14T00:31:24.682Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:17.152Z",
+  "version": 2
 }

@@ -25,7 +25,9 @@
   "source": "",
   "summary": "Owner 2026-12-11: no chore mode; even a typo or docs-only change writes the full packet and needs an approved epic.",
   "sync_id": "c13b6107-7cf9-481e-83fd-946811421b9d",
-  "tags": [],
-  "updated_at": "2026-12-10T17:35:13.787Z",
-  "version": 1
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T07:13:12.605Z",
+  "version": 2
 }
