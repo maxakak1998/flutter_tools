@@ -6,6 +6,8 @@
 # Results line). Each failed file is then re-run once, alone: `FLAKY <file>` when it passes, `REAL <file>` when it
 # fails again. Ends with `WALL <seconds>s` (build and re-runs included). Exits 1 when any failure is real, or when
 # KG_SUITE_MAX_WALL=<seconds> is set and the wall time reached it (`OVER <seconds>s >= <limit>s`), 0 otherwise.
+# KG_SUITE_SKIP=<list> (no file arguments only) leaves out the files of a skip list and prints `SKIP <file> <reason>` for each first;
+# a line without a reason or naming a missing file exits 2 before anything runs (see scripts/ci-skip.txt).
 # Works with bash 3.2 (no mapfile, no wait -n).
 SEP='|'   # xargs turns a tab into a space, so the name and the path are joined by a bar
 lines=()      # "<name printed><SEP><absolute path>": an argument is relative to where the runner was started
@@ -14,7 +16,27 @@ for a in "$@"; do
 done
 cd "$(dirname "$0")/.." || exit 2
 if [ "$#" -eq 0 ]; then
-  for f in scripts/*-test.ts; do lines+=("$f$SEP$PWD/$f"); done
+  # KG_SUITE_SKIP=<file>: a skip list, read only here (never with file arguments), relative to the package folder or absolute.
+  # Every line is checked before any test runs: `scripts/<name>-test.ts <reason>`; blank lines and `#` lines are ignored.
+  skipped=()
+  if [ -n "$KG_SUITE_SKIP" ]; then
+    [ -f "$KG_SUITE_SKIP" ] || { echo "skip list not found: $KG_SUITE_SKIP"; exit 2; }
+    n=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      n=$((n + 1))
+      case "$line" in ''|'#'*) continue ;; esac
+      read -r sf reason <<<"$line"
+      [ -n "$reason" ] || { echo "skip list $KG_SUITE_SKIP line $n: no reason: $line"; exit 2; }
+      [ -f "$sf" ] || { echo "skip list $KG_SUITE_SKIP line $n: file does not exist: $sf"; exit 2; }
+      skipped+=("$sf $reason")
+    done <"$KG_SUITE_SKIP"
+    for e in "${skipped[@]}"; do echo "SKIP $e"; done
+  fi
+  for f in scripts/*-test.ts; do
+    skip=0
+    for e in "${skipped[@]}"; do [ "${e%% *}" = "$f" ] && skip=1; done
+    [ "$skip" -eq 1 ] || lines+=("$f$SEP$PWD/$f")
+  done
 fi
 
 wall_start=$SECONDS
