@@ -171,6 +171,7 @@ for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-mo
 # CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt; the job also prints the last 80 lines of the FAILED FIRST ATTEMPT of every FLAKY file and uploads the runner's logs folder as the artifact kg-suite-logs): npx tsx scripts/ci-workflow-test.ts
 # kg pr feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
+# Agent review (Epic knowle-mpwa6d9; A the reviewer's start and the record, B epic review / output review, C kg pr new and the commit gate, D autonomy V4/V5, E Review: agent; fake runner, no daemon): npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]
 # Urgent work (Epic knowle-0579qjm; the person record and the kg context hook, new --urgent, review --person, U1/U2, status line; no daemon): npx tsx scripts/pr-urgent-test.ts
 
 # Step beads (decision 6c0e065f, sub-project 4 part 0): ref form, placeholder embedding, sync plan (A, pure);
