@@ -14,7 +14,7 @@
   "issue_approval": "",
   "issue_priority": "p1",
   "issue_ref": "knowle-mpwa6d9/agent-review/T-2.1",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
@@ -26,6 +26,6 @@
   "tags": [
     "pr-step"
   ],
-  "updated_at": "2026-12-15T20:05:01.001Z",
-  "version": 1
+  "updated_at": "2026-12-15T23:21:40.448Z",
+  "version": 2
 }

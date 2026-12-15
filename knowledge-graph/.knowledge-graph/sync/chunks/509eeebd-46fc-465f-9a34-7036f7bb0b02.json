@@ -3,8 +3,8 @@
   "bead_links": [],
   "blocked_by": [],
   "category": "issue",
-  "content": "Work-loop U8: full autonomy mode (agent review recorded, validation required, rule V4)\n\nPromised by decisions e2b4cf39 and 645b391f and plan unit U8 (docs/superpowers/plans/2026-12-11-kg-work-loop-plan.md:50): `kg pr new --review agent`, the packet records who reviewed, VALIDATION becomes required, rule V4 (the validator model differs from the author's), prime and export show \"Review: agent\". Only partly built: the kg-work skill text (gap audit 2026-12-15, row 3). Hidden under bead knowle-2zko3cv until now. Depends on the review records of the mandatory Epic review bead.",
-  "content_hash": "sha256:ec35007f913d691aad016aad528e266a93f8e68cbec93a6aa960245c975b451f",
+  "content": "Work-loop U8: full autonomy mode (agent review recorded, validation required, rule V4)\n\nPromised by decisions e2b4cf39 and 645b391f and plan unit U8 (docs/superpowers/plans/2026-12-11-kg-work-loop-plan.md:50): `kg pr new --review agent`, the packet records who reviewed, VALIDATION becomes required, rule V4 (the validator model differs from the author's), prime and export show \"Review: agent\". Only partly built: the kg-work skill text (gap audit 2026-12-15, row 3). Hidden under bead knowle-2zko3cv until now. Depends on the review records of the mandatory Epic review bead.\n\nClosed by Kiet on 2026-12-15: packet agent-review passed the complete lint",
+  "content_hash": "sha256:ae50bf1305d621d8cbfb418d403b0e1af28af28b10e187fce91bd4fdcc1016f6",
   "created_at": "2026-12-15T02:39:58.273Z",
   "domain": "kg-roadmap",
   "entities": [],
@@ -12,7 +12,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-vf22pc0",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "work",
     "loop",
@@ -27,6 +27,6 @@
   "summary": "Work-loop U8: full autonomy mode (agent review recorded, validation required, rule V4)",
   "sync_id": "509eeebd-46fc-465f-9a34-7036f7bb0b02",
   "tags": [],
-  "updated_at": "2026-12-15T02:39:58.273Z",
-  "version": 1
+  "updated_at": "2026-12-15T23:22:04.473Z",
+  "version": 2
 }

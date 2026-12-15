@@ -2,7 +2,8 @@
   "attachment_refs": [],
   "bead_links": [],
   "blocked_by": [
-    "knowle-j74is92/dogfood3/T-1.1"
+    "knowle-j74is92/dogfood3/T-1.1",
+    "knowle-j74is92/dogfood3/T-1.2"
   ],
   "category": "issue",
   "content": "T-2.1 Add the B5 cases to pr-lint-test (Refs glued to a text paragraph; no Refs at all; Refs after a blank line), then split the B5 message in `ruleB5` (file:src/pr/lint.ts).",
@@ -14,7 +15,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-j74is92/dogfood3/T-2.1",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
@@ -26,6 +27,6 @@
   "tags": [
     "pr-step"
   ],
-  "updated_at": "2026-12-15T20:04:07.532Z",
-  "version": 1
+  "updated_at": "2026-12-15T23:09:41.266Z",
+  "version": 3
 }

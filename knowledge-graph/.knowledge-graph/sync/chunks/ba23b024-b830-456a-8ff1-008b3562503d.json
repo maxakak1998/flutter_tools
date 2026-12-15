@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.2 Run the CLI of pr-steps-test Parts B, M and D through an async spawn helper (commit ce0d5d9). Cause: spawnSync blocked the test's event loop for several seconds beside a live temp daemon, the daemon closed the idle keep-alive socket (Node keepAliveTimeout 5 s) and the shutdown POST reused it: ECONNRESET after 1 ms, so the daemon never got it (dogfood item 49).",
+  "content_hash": "sha256:67ba8ce7481766612c74d94722646cdfe3f4201a7556cd73aab8475ba9c8df71",
+  "created_at": "2026-12-15T22:58:15.131Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-j74is92/dogfood3/T-1.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood3",
+  "summary": "T-1.2 Run the CLI of pr-steps-test Parts B, M and D through an async spawn helper (commit ce0d5d9). Cause: spawnSync blocked the test's event loop for several seconds beside a live temp daemon, the da",
+  "sync_id": "ba23b024-b830-456a-8ff1-008b3562503d",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T23:09:40.604Z",
+  "version": 2
+}
