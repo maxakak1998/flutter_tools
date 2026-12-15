@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Work-loop U8: full autonomy mode (agent review recorded, validation required, rule V4)\n\nPromised by decisions e2b4cf39 and 645b391f and plan unit U8 (docs/superpowers/plans/2026-12-11-kg-work-loop-plan.md:50): `kg pr new --review agent`, the packet records who reviewed, VALIDATION becomes required, rule V4 (the validator model differs from the author's), prime and export show \"Review: agent\". Only partly built: the kg-work skill text (gap audit 2026-12-15, row 3). Hidden under bead knowle-2zko3cv until now. Depends on the review records of the mandatory Epic review bead.",
+  "content_hash": "sha256:ec35007f913d691aad016aad528e266a93f8e68cbec93a6aa960245c975b451f",
+  "created_at": "2026-12-15T02:39:58.273Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-vf22pc0",
+  "issue_status": "open",
+  "keywords": [
+    "work",
+    "loop",
+    "full",
+    "autonomy",
+    "mode",
+    "agent"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "Work-loop U8: full autonomy mode (agent review recorded, validation required, rule V4)",
+  "sync_id": "509eeebd-46fc-465f-9a34-7036f7bb0b02",
+  "tags": [],
+  "updated_at": "2026-12-15T02:39:58.273Z",
+  "version": 1
+}

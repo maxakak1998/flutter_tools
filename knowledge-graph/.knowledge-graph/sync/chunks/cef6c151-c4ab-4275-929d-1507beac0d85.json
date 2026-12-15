@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Every decision that promises work names the bead that will do it, and the KG lists the promises nobody is doing\n\n# Problem\nThe KG records what was decided far better than what was promised: on 2026-12-15 it held 77 decisions and 19 beads, and 26 decided items were not built, 9 of them tracked by no bead or task at all (source: human:gap audit 2026-12-15, ~/.claude/handoffs/knowledge-graph/kg-gap-audit-2026-12-15.md). The clearest case is the owner's decision of 2026-12-11 that every Epic and output contract gets an independent review recorded by `kg pr epic review`: it was written as a decision, no bead was made, and four days later nothing in the code or the trackers showed it (source: decision:a0d986a8). `decision_record` stores the text of a promise but nothing ties it to the work (source: file:src/tools/decision.ts:1), `issue_ready` and `state_task_list` only see beads and tasks, and a later plan that reorders the work cannot see which promises it dropped (source: decision:dfd2cb96). The rule that beads are made only on the person's request also kept the agent from opening one (source: file:skills/kg-beads/SKILL.md:1).\n# Goal\nA promise made in a decision is always either tied to a bead or marked as no work, and one command shows every promise whose bead is missing or closed while the work is not done.\n# Terms\n- Promise: a decision that commits to future work (a feature, a command, a rule, a step someone must take).\n- Work field: the new part of a decision that says which beads do its work, or that it promises none.\n- Open promise: a decision whose work field names no bead, or only beads that are closed while the decision is still active and not superseded.\n# Users\n- The owner, who wants to see what was promised and not done.\n- Agents, who record decisions and plan the next work.\n# User journey\n1. The owner decides something that needs building; the agent records the decision with the bead that will build it, opening the bead in the same step when none exists.\n2. Before a plan is written or reordered, the agent runs the promises command and sees every open promise, so a new plan cannot drop one silently.\n3. When a bead closes, the decisions that named it stop being open promises.\n# Business rules\n- [BR-1] Every new decision says either which beads do its work or that it promises none; a decision with neither is refused.\n- [BR-2] A decision that promises work may open its bead in the same call; this is the person's request the bead rule asks for, because the person made the decision.\n- [BR-3] The promises command reads only the KG, works without a network, and lists a superseded or refuted decision never.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- The 77 decisions recorded before this change have no work field; the 8 beads opened from the gap audit on 2026-12-15 cover the open ones found then (source: human:gap audit 2026-12-15).\nConstraints:\n- The new field travels in the decision's sync file like the other chunk fields, so a teammate on an older kg keeps it untouched (source: file:CLAUDE.md, sync_extra).\n# Out of scope\n- The independent Epic review itself (bead knowle-mpwa6d9), reading promises out of free text with a model, and promises written only in specs or plans.\n# Acceptance criteria\n- [AC-1] `decision_record` takes a work field (bead refs, or \"none\"); without it the call is refused with a message that names both forms; with a ref that does not exist it is refused; it can open a new bead and name it in the same call.\n- [AC-2] One command (and its MCP tool) lists the open promises: decisions with no work field, or whose named beads are all closed, leaving out superseded, refuted and archived decisions; each line gives the decision id, date, summary and the reason it is open.\n- [AC-3] `kg prime` at session start prints one line with the number of open promises and the command, and nothing when there are none.\n- [AC-4] The existing decisions of this repository are given their work field, the open-promise list is empty or holds only promises the owner chose to keep open, and tests cover AC-1 to AC-3.",
+  "content_hash": "sha256:0f60e4c1840966526d70f495be53f0215e3b4885f300aa3d8a50ac02cad16481",
+  "created_at": "2026-12-15T03:21:46.693Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-n53hs7h",
+  "issue_status": "open",
+  "keywords": [
+    "every",
+    "decision",
+    "that",
+    "promises",
+    "work",
+    "names"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "Every decision that promises work names the bead that will do it, and the KG lists the promises nobody is doing",
+  "sync_id": "cef6c151-c4ab-4275-929d-1507beac0d85",
+  "tags": [],
+  "updated_at": "2026-12-15T03:21:46.693Z",
+  "version": 1
+}

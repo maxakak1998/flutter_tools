@@ -3,14 +3,14 @@
   "bead_links": [],
   "blocked_by": [],
   "category": "issue",
-  "content": "CI on GitHub runs the KG test suite on every pull request\n\nOwner 2026-12-14 (\"cũng được\"): today nothing runs the KG tests automatically (no .github/workflows, no git hooks; install.sh only builds). The packet gate checks the author's claims on the author's machine; a CI job would re-run the suite independently of that machine and catch a bypassed or forgotten run. Scope: one GitHub Actions workflow on pull_request that installs, builds and runs scripts/run-suite-parallel.sh (or npm test), with Ollama replaced by the fake embedder the tests already use. It never reads packet files (they stay on the developer's machine, knowle-xnzgw4r). Public repository: no secrets needed.",
-  "content_hash": "sha256:56c6725c7a965629e7acbb9eb5474b9bb2e58a3ca711353a642c308a9a221bcb",
+  "content": "Every pull request that changes the KG runs its test suite on GitHub\n\n# Problem\nNothing runs the KG tests automatically: the repository has no workflow and no git hook, and `install.sh` only builds (source: bead:knowle-uykhm7y). The packet gate checks the proofs the author recorded on the author's own machine (source: decision:5fe4ca5d), so a forgotten or skipped run is only caught if a person reads the proof file. Once teammates send changes, the owner needs a check that does not depend on the author's machine (source: human:owner chat 2026-12-14, \"cũng được\").\n# Goal\nA pull request that touches the KG gets a check on GitHub that builds it and runs its test suite on a clean machine, and the check fails when a test fails.\n# Terms\n- Check: the status GitHub shows on a pull request for one workflow job.\n- Suite: every `scripts/*-test.ts` file, run by `scripts/run-suite-parallel.sh` (source: file:scripts/run-suite-parallel.sh:2).\n- Runner: the clean Linux machine GitHub starts for the job.\n- Skip list: the test files that cannot run on a runner, each with the reason, kept in one committed file.\n# Users\n- Teammates who open pull requests on the KG.\n- The owner, who merges them.\n# User journey\n1. A teammate opens a pull request that changes the KG.\n2. GitHub starts the job, which installs the dependencies, builds and runs the suite.\n3. The pull request shows a passing or failing check with the failing file names in the job log.\n# Business rules\n- [BR-1] The job never reads packet files; packets stay on the developer's machine (source: decision:5fe4ca5d).\n- [BR-2] The job uses no secret, because the repository is public (source: bead:knowle-uykhm7y).\n- [BR-3] A test file is skipped on the runner only when it is in the skip list with a reason; every other file runs.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- GitHub-hosted Linux runners are free for a public repository.\nConstraints:\n- Tests that need a real Ollama run against the fake embedder the tests already ship, or go to the skip list with that reason (source: bead:knowle-uykhm7y).\n# Out of scope\n- Making the check required before merge (a branch rule is the owner's setting), running on push to env/dev or env/live, other operating systems, and a speed-up of the suite itself.\n# Acceptance criteria\n- [AC-1] A pull request that changes a file under knowledge-graph/ starts the job; a pull request that changes nothing there does not.\n- [AC-2] The job builds the KG and runs the suite except the skip list, and its check fails when any of those files fails.\n- [AC-3] The skip list exists in the repository, names each skipped file with its reason, and the job log prints the files it skipped.\n- [AC-4] The pull request that adds the job shows a passing check, and a scratch pull request with a deliberately failing test shows a failing check naming that file.",
+  "content_hash": "sha256:a519bd7d92d309dc576b5f8a8241c63ee11ce888b823feeb73d3ca829dd4e0b8",
   "created_at": "2026-12-14T12:12:27.768Z",
   "domain": "kg-roadmap",
   "entities": [],
-  "importance": "low",
+  "importance": "high",
   "issue_approval": "",
-  "issue_priority": "p3",
+  "issue_priority": "p1",
   "issue_ref": "knowle-uykhm7y",
   "issue_status": "open",
   "keywords": [
@@ -24,9 +24,9 @@
   "layer": "core-knowledge",
   "lifecycle": "active",
   "source": "prompt",
-  "summary": "CI on GitHub runs the KG test suite on every pull request",
+  "summary": "Every pull request that changes the KG runs its test suite on GitHub",
   "sync_id": "adc2ad33-f01c-4ead-8aa3-c2f6fb004f1a",
   "tags": [],
-  "updated_at": "2026-12-14T12:12:27.768Z",
-  "version": 1
+  "updated_at": "2026-12-15T03:21:48.861Z",
+  "version": 2
 }

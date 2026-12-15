@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Work-loop U7: write-back lint W1/W2 and kg pr status --resume\n\nPromised by decision 98d5ee0a and plan unit U7 (docs/superpowers/plans/2026-12-11-kg-work-loop-plan.md:49, :467): lint W1 (every failed proof run explained in the TODO Problems section), W2 (marked feedback keys referenced), `kg pr status --resume` (lists ticked tasks to redo after a restart), two kg-work rows. Not built (gap audit 2026-12-15, row 2). It was hidden under bead knowle-2zko3cv (\"Workflow skills\"), so no tracker query showed it.",
+  "content_hash": "sha256:8bd7fca1cf29a45791292ca0034a4988530762053ffcf84d9b9f1910f89d504d",
+  "created_at": "2026-12-15T02:39:55.564Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo",
+  "issue_status": "open",
+  "keywords": [
+    "work",
+    "loop",
+    "write",
+    "back",
+    "lint",
+    "and"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "Work-loop U7: write-back lint W1/W2 and kg pr status --resume",
+  "sync_id": "b852d97d-8031-4dc0-8f44-d0c8c0b8b259",
+  "tags": [],
+  "updated_at": "2026-12-15T02:39:55.564Z",
+  "version": 1
+}
