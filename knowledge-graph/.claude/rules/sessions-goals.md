@@ -80,7 +80,7 @@ A **machine-wide** registry (all projects, local only, never git-synced) that at
 
 | Tool | Purpose |
 |------|---------|
-| `decision_record` | Record a durable design decision into the Chunk table (category `decision`, dedup bypassed so iterative decisions each persist; optional `supersedes_id` forms lineage). Needs `work`: bead refs that will do the work it promises, or `["none"]` (see [Decision promises](#decision-promises)); optional `open_bead {title, description, priority}` creates that bead in the same call |
+| `decision_record` | Record a durable design decision into the Chunk table (category `decision`, dedup bypassed so iterative decisions each persist; optional `supersedes_id` forms lineage). Needs `work`: bead refs that will do the work it promises, or `["none"]` (see [Decision promises](links-push.md#decision-promises)); optional `open_bead {title, description, priority}` creates that bead in the same call |
 | `state_set_context` | Append current focus / next step / touched refs to the session's working context (append-only) |
 | `state_get_context` | Read back latest focus + recent trail (own session by default; empty `session_id` spans all project sessions) |
 | `state_save_plan` | Clone a `.md` plan file into local state as an immutable, versioned snapshot (v1 = original) |

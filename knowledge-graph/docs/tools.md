@@ -589,7 +589,7 @@ Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are 
 
 ### Attachment Tools
 
-`attachment_*` tools attach content-addressed **image evidence** to an existing chunk or issue. Bytes are copied into the KG (never a bare path), keyed by sha256, and git-synced. `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer through which a document reaches its bead (W2). Linkage + caption live on the chunk (`attachment_refs`), not on the attachment row. See [Attachment Subsystem](#attachment-subsystem).
+`attachment_*` tools attach content-addressed **image evidence** to an existing chunk or issue. Bytes are copied into the KG (never a bare path), keyed by sha256, and git-synced. `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer through which a document reaches its bead (W2). Linkage + caption live on the chunk (`attachment_refs`), not on the attachment row. See [Attachment Subsystem](architecture.md#attachment-subsystem).
 
 | Tool | Purpose |
 |------|---------|
@@ -610,7 +610,7 @@ Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are 
 
 Auto-promotes hypothesis → validated when `validation_count >= 3` AND `confidence >= 0.85`. Refuted when `confidence < 0.2`. Revives refuted → hypothesis when confirmed and `confidence >= 0.2`.
 
-**Golden evidence**: Always include `evidence` citing the specific source. Weak evidence (user prompt, LLM inference) adjusts confidence but cannot trigger promotion. See [Validation Policy](#validation-policy-golden-evidence).
+**Golden evidence**: Always include `evidence` citing the specific source. Weak evidence (user prompt, LLM inference) adjusts confidence but cannot trigger promotion. See [Validation Policy](engine.md#validation-policy-golden-evidence).
 
 ### knowledge_promote
 
@@ -623,7 +623,7 @@ Auto-promotes hypothesis → validated when `validation_count >= 3` AND `confide
 
 Lifecycle transitions: hypothesis → validated → promoted → canonical (requires conf ≥ 0.9). Also supports `active` → `promoted` directly. Guards: cannot promote chunks with confidence < 0.2 (typically refuted), cannot promote low-confidence chunks (confidence < 0.5), cannot promote already-canonical chunks. Note: The promote handler has no case for `refuted` lifecycle. In practice, `knowledge_validate` always revives refuted chunks to `hypothesis` before confidence can reach the 0.5 promotion threshold.
 
-**Golden evidence**: Caller should verify ALL 4 golden evidence sources before calling. This is a behavioral policy documented in CLAUDE.md, not a runtime check enforced by the handler. Use `reason` format: `Golden Evidence: [docs:path] [code:path:line] [tests:path] [task:issue-id]`. See [Validation Policy](#validation-policy-golden-evidence).
+**Golden evidence**: Caller should verify ALL 4 golden evidence sources before calling. This is a behavioral policy documented in CLAUDE.md, not a runtime check enforced by the handler. Use `reason` format: `Golden Evidence: [docs:path] [code:path:line] [tests:path] [task:issue-id]`. See [Validation Policy](engine.md#validation-policy-golden-evidence).
 
 ### knowledge_list (enhanced)
 
