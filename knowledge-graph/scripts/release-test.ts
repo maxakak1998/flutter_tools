@@ -12,6 +12,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { writeExe } from './fixtures/exe.js';
 
 const SCRIPT = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'scripts', 'release.sh');
 const BASE = realpathSync(mkdtempSync(join(tmpdir(), 'kg-release-')));
@@ -102,8 +103,7 @@ function main(): void {
 
     console.error('\n[a refused tag push]');
     const hook = join(BARE, 'hooks', 'pre-receive');
-    writeFileSync(hook, '#!/bin/sh\nwhile read old new ref; do case "$ref" in refs/tags/*) echo "tags refused" >&2; exit 1;; esac; done\nexit 0\n');
-    chmodSync(hook, 0o755);
+    writeExe(hook, '#!/bin/sh\nwhile read old new ref; do case "$ref" in refs/tags/*) echo "tags refused" >&2; exit 1;; esac; done\nexit 0\n');
     const liveBefore = remoteRef('refs/heads/env/live');
     before = remoteRefs();
     r = release('live');

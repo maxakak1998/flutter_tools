@@ -12,6 +12,7 @@ import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runValidate } from '../src/pr/validate.js';
 import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
 import { runGate } from '../src/pr/gate.js';
+import { writeExe } from './fixtures/exe.js';
 
 let passed = 0;
 let failed = 0;
@@ -102,8 +103,7 @@ async function partB(): Promise<void> {
     assert(r.exitCode === 2 && r.lines[0].startsWith('launcher "ccs" for claude is not on PATH') && !existsSync(join(g.dir, 'verdict.json')), 'launcher not on PATH: exit 2, no verdict (14.8)', r.lines.join('; '));
     const bin = join(g.repo.tmp, 'bin');
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, 'ccs'), `#!/bin/sh\nshift\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
-    chmodSync(join(bin, 'ccs'), 0o755);
+    writeExe(join(bin, 'ccs'), `#!/bin/sh\nshift\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
     launcher(['ccs', '--secret-profile']);
     r = await run([answer()], { PATH: `${bin}:${NODE_PATH}` });
     const raw = readFileSync(join(g.dir, 'verdict.json'), 'utf-8') + readFileSync(join(g.dir, 'packet.json'), 'utf-8');

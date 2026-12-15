@@ -14,6 +14,7 @@ import { commitAll, gitc, makeRepo } from './fixtures/pr-git.js';
 import { spawnSync } from 'child_process';
 import { type LintRun } from '../src/pr/lint.js';
 import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-helpers.js';
+import { writeExe } from './fixtures/exe.js';
 
 // LOW-6: X4 cannot decide -> info, not violation
 {
@@ -155,7 +156,8 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
     const oldPath = process.env.PATH;
     try {
       mkdirSync(wrap, { recursive: true });
-      writeFileSync(join(wrap, 'git'), `#!/bin/sh\necho "$@" >> "${log}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+      writeExe(join(wrap, 'git'), `#!/bin/sh\necho "$@" >> "${log}"\nexec "${realGit}" "$@"\n`);
+      rmSync(log, { force: true }); // the warm-up run of writeExe logged its call
       const words = Array.from({ length: 60 }, (_, i) => `d${i}/e${i}/f${i}.txt`).join(' ');
       await injectRun(g, `bash scripts/x.sh ${words}`);
       process.env.PATH = `${wrap}:${oldPath}`;

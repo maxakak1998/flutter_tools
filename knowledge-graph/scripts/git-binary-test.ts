@@ -14,6 +14,7 @@ import { readdirSync } from 'fs';
 import { cacheable, dropGitCache, withGitCache } from '../src/git-cache.js';
 import { git, gitOk } from '../src/pr/diff-hash.js';
 import { FALLBACK_DEVELOPER_DIRS, resolveGit, SHIM_GIT, XCODE_SELECT_LINK, type GitBinDeps } from '../src/git-bin.js';
+import { writeExe } from './fixtures/exe.js';
 
 let passed = 0; let failed = 0;
 function assert(c: boolean, name: string, detail?: string): void {
@@ -52,8 +53,8 @@ console.error('\n[Part B] the per-run cache');
 const tmp = mkdtempSync(join(tmpdir(), 'kg-git-binary-'));
 const logFile = join(tmp, 'calls.log');
 const wrapper = join(tmp, 'git-spy.sh');
-writeFileSync(wrapper, `#!/bin/sh\necho "$*" >> "${logFile}"\nexec git "$@"\n`);
-chmodSync(wrapper, 0o755);
+writeExe(wrapper, `#!/bin/sh\necho "$*" >> "${logFile}"\nexec git "$@"\n`);
+rmSync(logFile, { force: true }); // the warm-up run of writeExe logged a line
 process.env.KG_GIT = wrapper;
 const calls = (): string[] => (existsSync(logFile) ? readFileSync(logFile, 'utf-8').split('\n').filter(Boolean) : []);
 const reset = (): void => { writeFileSync(logFile, ''); };

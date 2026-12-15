@@ -15,6 +15,7 @@ import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { checkUpdate, formatInstalledFrom, readInstallSource, type InstallSource } from '../src/install-source.js';
+import { writeExe } from './fixtures/exe.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = realpathSync(mkdtempSync(join(tmpdir(), 'kg-install-source-')));
@@ -85,9 +86,7 @@ async function partB(): Promise<void> {
 
   // A repository that hangs: a fake git that sleeps. Warm it once first (the first exec of a fresh executable can be slow on this Mac).
   const fake = join(BASE, 'fakegit'); mkdirSync(fake);
-  writeFileSync(join(fake, 'git'), '#!/bin/sh\nif [ "$1" = --version ]; then echo fake; exit 0; fi\nexec sleep 30\n');
-  chmodSync(join(fake, 'git'), 0o755);
-  spawnSync(join(fake, 'git'), ['--version']);
+  writeExe(join(fake, 'git'), '#!/bin/sh\nif [ "$1" = --version ]; then echo fake; exit 0; fi\nexec sleep 30\n');
   const oldPath = process.env.PATH;
   process.env.PATH = `${fake}:${oldPath}`;
   const t0 = Date.now();

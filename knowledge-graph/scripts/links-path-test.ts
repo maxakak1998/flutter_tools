@@ -15,6 +15,7 @@ import { formatPathLinks } from '../src/links/format.js';
 import { rankBeadsForFile, relToRoot } from '../src/links/path-rank.js';
 import { LINKS_DEFAULTS } from '../src/links/config.js';
 import { filesOfCommits, readCommits } from '../src/links/git-history.js';
+import { writeExe } from './fixtures/exe.js';
 
 let passed = 0;
 let failed = 0;
@@ -108,9 +109,9 @@ async function scenario(sub: string): Promise<void> {
     const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
     const bin = join(repo.tmp, 'fakegit');
     mkdirSync(bin, { recursive: true });
-    // Each fake is a new file: run it once (--version matches no pattern) so the OS scan of a fresh executable
-    // never eats the deadline of the timed call that follows.
-    const fake = (pattern: string, hangSeconds = 5) => { writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *${pattern}*) sleep ${hangSeconds};; esac\nexec ${real} "$@"\n`); chmodSync(join(bin, 'git'), 0o755); spawnSync(join(bin, 'git'), ['--version']); };
+    // Each fake is a new file: writeExe runs it once (--version matches no pattern) before the timed call that follows.
+    const fake = (pattern: string, hangSeconds = 5) => { writeExe(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *${pattern}*) sleep ${hangSeconds};; esac\nexec ${real} "$@"
+`); };
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}:${oldPath}`;
     try {
@@ -147,11 +148,8 @@ async function scenario(sub: string): Promise<void> {
     const bin = join(repo.tmp, 'fakegit2');
     const counter = join(repo.tmp, 'count');
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--no-walk*) n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}; [ $n -ge 2 ] && sleep 5;; esac\nexec ${real} "$@"\n`);
-    chmodSync(join(bin, 'git'), 0o755);
-    // Run the new wrapper once (not a --no-walk call, so the counter stays 0): the first run of a freshly written
-    // executable can wait seconds on the OS scan, which would eat the 1500 ms deadline of both timed calls below.
-    spawnSync(join(bin, 'git'), ['--version']);
+    writeExe(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--no-walk*) n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}; [ $n -ge 2 ] && sleep 5;; esac\nexec ${real} "$@"\n`);
+    // writeExe ran the wrapper once (not a --no-walk call, so the counter stays 0)
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}:${oldPath}`;
     try {

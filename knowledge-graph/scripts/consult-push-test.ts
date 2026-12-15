@@ -26,6 +26,7 @@ import { buildPush } from '../src/consult-push.js';
 import { discoverProject } from '../src/project.js';
 import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
 import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
+import { writeExe } from './fixtures/exe.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -389,11 +390,7 @@ async function partFailures(): Promise<void> {
   const logBin = join(TMP, 'loggit');
   const gitLog = join(TMP, 'git-calls.log');
   mkdirSync(logBin, { recursive: true });
-  writeFileSync(join(logBin, 'git'), `#!/bin/sh\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
-  chmodSync(join(logBin, 'git'), 0o755);
-  // Run the new wrapper once before the timed calls: the first run of a freshly written executable can wait
-  // seconds on the OS (a malware scan took 3.3 s in every other run here) and would eat the 2000 ms budget.
-  spawnSync(join(logBin, 'git'), ['--version']);
+  writeExe(join(logBin, 'git'), `#!/bin/sh\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
   const logPath = `${logBin}:${process.env.PATH}`;
   const walks = (): number => (existsSync(gitLog) ? readFileSync(gitLog, 'utf-8').split('\n').filter(l => l.includes('--follow')).length : 0);
   const file2 = join(p.root, 'lib', 'a2.dart');
@@ -413,8 +410,7 @@ async function partFailures(): Promise<void> {
   // L1: a ranking made on a shallow clone is not cached (`git fetch --unshallow` moves no ref tip)
   const shallowBin = join(TMP, 'shallowgit');
   mkdirSync(shallowBin, { recursive: true });
-  writeFileSync(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) echo true; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
-  chmodSync(join(shallowBin, 'git'), 0o755);
+  writeExe(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) echo true; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
   const shallowPath = `${shallowBin}:${process.env.PATH}`;
   put(p.root, 'lib/a3.dart', 'a3\n'); // a new file and commit: nothing of it is cached under the new ref tips
   commitAt(p.root, '2026-12-11T11:00:00+00:00', 'feat: x2 third file\n\nRefs: kg-x2');
@@ -435,8 +431,7 @@ async function partFailures(): Promise<void> {
     const flag = join(TMP, 'tips-done');
     const flagBin = join(TMP, 'flaggit');
     mkdirSync(flagBin, { recursive: true });
-    writeFileSync(join(flagBin, 'git'), `#!/bin/sh\ncase "$*" in *for-each-ref*) ${realGit} "$@"; r=$?; touch "${flag}"; exit $r;; esac\nexec ${realGit} "$@"\n`);
-    chmodSync(join(flagBin, 'git'), 0o755);
+    writeExe(join(flagBin, 'git'), `#!/bin/sh\ncase "$*" in *for-each-ref*) ${realGit} "$@"; r=$?; touch "${flag}"; exit $r;; esac\nexec ${realGit} "$@"\n`);
     process.env.TMPDIR = HOOK_TMP;
     try {
       await buildPush({ project: proj, filePath: file2, sessionId: 'L3warm', env: { ...process.env } }); // warms the ranking cache for this file and these tips
@@ -457,7 +452,7 @@ async function partFailures(): Promise<void> {
   // fake git on PATH
   const bin = join(TMP, 'fakegit');
   mkdirSync(bin, { recursive: true });
-  const fake = (body: string) => { writeFileSync(join(bin, 'git'), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, 'git'), 0o755); };
+  const fake = (body: string) => { writeExe(join(bin, 'git'), `#!/bin/sh\n[ "$1" = --version ] && exit 0\n${body}\n`); }; // --version is the warm-up run of writeExe: it never reaches the body
   const path = `${bin}:${process.env.PATH}`;
   fake('exec sleep 5');
   const slowGit = (await hook(p.root, 'G1', file, { path, realBudget: true }));
@@ -505,8 +500,7 @@ function partRetire(): void {
 
   const bin = join(TMP, 'kgshim');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
-  chmodSync(join(bin, 'kg'), 0o755);
+  writeExe(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
   const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: proj, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, OLLAMA_URL: 'http://127.0.0.1:9', PATH: `${bin}:${process.env.PATH}` };
   const init = spawnSync(process.execPath, [CLI, 'init'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 });
   const initOut = `${init.stdout}${init.stderr}`;
@@ -559,8 +553,7 @@ function partRetireForms(): void {
   console.error('\n📋 Part E: the gate goes under any matcher and command form, also by --local and a hand-run setup-hooks.sh (H1, L3, L1)');
   const bin = join(TMP, 'kgshim');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
-  chmodSync(join(bin, 'kg'), 0o755);
+  writeExe(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
   const mkOld = (label: string): { proj: string; kg: string; hooksDir: string; env: NodeJS.ProcessEnv } => {
     const proj = mkdtempSync(join(TMP, `forms-${label}-`));
     const kg = join(proj, '.knowledge-graph');

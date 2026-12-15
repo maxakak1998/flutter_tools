@@ -12,6 +12,7 @@ import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
 import { loadSettings } from '../src/pr/settings.js';
 import { resolveRunnerCommand, RunnerError, runStep, launcherReport, missingLauncher } from '../src/pr/runner.js';
+import { writeExe } from './fixtures/exe.js';
 
 let passed = 0;
 let failed = 0;
@@ -37,7 +38,7 @@ function files(f: { user?: object; shared?: object; local?: object }): void {
 const load = () => loadSettings({ projectRoot: root, userFile, env: {} });
 const bin = join(tmp, 'bin');
 mkdirSync(bin);
-for (const p of ['claude', 'ccs', 'codex']) { writeFileSync(join(bin, p), '#!/bin/sh\nexit 0\n'); chmodSync(join(bin, p), 0o755); }
+for (const p of ['claude', 'ccs', 'codex']) writeExe(join(bin, p), '#!/bin/sh\nexit 0\n');
 const PATHENV = { PATH: bin };
 const TOOLS = 'Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)';
 const DENY = 'Bash(git diff *--output*) Bash(git diff --output*)';
@@ -72,8 +73,7 @@ function partA(): void {
   files({ user: { agents: { launchers: { claude: 'ccs claude' } } } });
   assert(errOf(() => resolveRunnerCommand('claude', load(), { env: PATHENV })).includes('must be a non-empty array of strings'), 'a launcher that is not an array');
   mkdirSync(join(root, 'tools'), { recursive: true });
-  writeFileSync(join(root, 'tools', 'review.sh'), '#!/bin/sh\n');
-  chmodSync(join(root, 'tools', 'review.sh'), 0o755);
+  writeExe(join(root, 'tools', 'review.sh'), '#!/bin/sh\n');
   files({ shared: { pr: { version: 1, runners: { k: { command: ['./tools/review.sh'], args: [], prompt: 'stdin', result: 'stdout', credential_env: 'KG_TEST_KEY' } } } } });
   assert(errOf(() => resolveRunnerCommand('k', load(), { env: PATHENV, cwd: root })).includes('KG_TEST_KEY'), 'credential_env unset: refused before the start');
   r = resolveRunnerCommand('k', load(), { env: { ...PATHENV, KG_TEST_KEY: 'x' }, cwd: root });

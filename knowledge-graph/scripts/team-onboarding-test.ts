@@ -11,6 +11,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { writeExe } from './fixtures/exe.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -61,8 +62,7 @@ function jqBin(): string {
 /** A bin folder whose kg is this build (never the real /usr/local/bin/kg). */
 function kgShimBin(): string {
   const d = tmp('bin-kg-');
-  write(join(d, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
-  chmodSync(join(d, 'kg'), 0o755);
+  writeExe(join(d, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
   return d;
 }
 /** A fixture artifact folder: one rule, two skills, and (optional) the hooks entry with a copy of the real script. */
@@ -105,8 +105,7 @@ function partH(): void {
   assert(r.status === 0 && r.stdout === '' && r.stderr === '', 'H: no kg -> any other command exits 0, silent');
 
   const fake = tmp('bin-fake-');
-  write(join(fake, 'kg'), '#!/bin/sh\nif [ "$1" = prime ]; then cat >/dev/null; printf \'%s\' \'{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"FROM-KG"}}\'; exit 0; fi\nprintf \'ARGS:%s\\n\' "$*"; printf \'STDIN:%s\\n\' "$(cat)"; exit 3\n');
-  chmodSync(join(fake, 'kg'), 0o755);
+  writeExe(join(fake, 'kg'), '#!/bin/sh\nif [ "$1" = prime ]; then cat >/dev/null; printf \'%s\' \'{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"FROM-KG"}}\'; exit 0; fi\nprintf \'ARGS:%s\\n\' "$*"; printf \'STDIN:%s\\n\' "$(cat)"; exit 3\n');
   const withKg = baseEnv({ PATH: `${fake}:${jq}:/usr/bin:/bin` });
   r = run(['goal', 'bind'], withKg, 'payload');
   assert(r.status === 3 && r.stdout.includes('ARGS:goal bind') && r.stdout.includes('STDIN:payload'), 'H: kg-run.sh passes args, stdin and exit code through', `${r.status} ${r.stdout}`);
