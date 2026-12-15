@@ -57,12 +57,13 @@ function readLayerFile(path: string, label: string): Obj | null {
   return v;
 }
 
-/** Only the `agents`, `pr` and `links` sections are settings (the user file holds other config). */
+/** Only the `agents`, `pr`, `links` and `modules` sections are settings (the user file holds other config). */
 function sections(o: Obj | null): Obj {
   const r: Obj = {};
   if (o && isObj(o.pr)) r.pr = o.pr;
   if (o && isObj(o.agents)) r.agents = o.agents;
   if (o && isObj(o.links)) r.links = o.links; // links.* keys (KG links L2; src/links/config.ts holds the defaults)
+  if (o && isObj(o.modules)) r.modules = o.modules; // modules.pre_edit (module awareness; src/module-awareness.ts holds the default)
   return r;
 }
 

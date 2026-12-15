@@ -43,6 +43,7 @@ import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
+import { moduleLines } from './module-awareness.js';
 import { editFolder } from './edit-folder.js';
 import { primeBlock } from './pr/status.js';
 import { freshGoal } from './pr/epic-goal.js';
@@ -2453,6 +2454,10 @@ async function runGoal(): Promise<void> {
           const edit = editFolder(project, { filePath, cwd: typeof hook.cwd === 'string' ? hook.cwd : undefined });
           const nudge = noPacketNudge(edit.project, edit.filePath);
           if (nudge) text = [text, nudge].filter(Boolean).join('\n\n');
+          // module awareness: the card of the module that owns the file, the scope line of the anchored bead (the step's Epic, else the goal's bead)
+          const anchored = ref ? beadFamily(ref) : (goal?.issue_ref ?? null);
+          const mods = moduleLines({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent, beadRef: anchored });
+          if (mods) text = [text, mods].filter(Boolean).join('\n\n');
           // consult-push R-2: the file's beads, their decisions and rules, the strong hits (after the lines above)
           // R-3/R-4: once per agent and file, one `KG push:` reason line when the lookup failed; never blocks
           const push = await consultPush({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent });
