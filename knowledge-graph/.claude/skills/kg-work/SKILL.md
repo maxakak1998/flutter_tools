@@ -59,6 +59,7 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 | `kg pr tick` refuses (no proof, or an earlier task is open) | prove or finish the earlier task, tick again |
 | a proof run fails | write a `- [PB-n]` item in the task file's problem list that names the run id (`r-xxxxxxxx`), fix the code, prove again; `kg pr lint --complete` fails (E8) until it does |
 | a restart (new session, `/clear`, a rebase) | `kg pr status --resume`, then redo each task it lists: untick, prove, tick |
+| a brief to an agent that cannot write files (a plan or read-only agent) | name the file the lead saves its report to, or the report is lost |
 | a step bead looks wrong | edit the task file, `kg pr todo sync`; `kg pr abandon --reason TEXT` drops the packet; never `issue_*` on a step |
 | a check that needs eyes or an outside system | capture what fits the team with the project's own skills: a recording or screenshots for a UI, a request/response transcript or logs for an API, a test report for QC, a query result for data; attach it (block 6) |
 | the person asks whether X is done, or where the evidence is | `issue_show` on the bead (its `evidence` section), `kg pr lint --complete`, then list the files with paths and replay steps |
