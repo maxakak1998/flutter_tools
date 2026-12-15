@@ -239,10 +239,12 @@ export const PACKETS_NOT_IGNORED_LINE = 'packets are local only but .gitignore l
 
 /**
  * Ask git whether `.knowledge-graph/packets/` is ignored (a broader line counts). Returns the warning line only when git
- * says "not ignored" (exit 1); silent outside a git repository, on a timeout (500 ms) or on any other git error. Never edits .gitignore.
+ * says "not ignored" (exit 1); silent outside a git repository or on any other git error. Never edits .gitignore.
+ * No time limit (dogfood item 35): a kill after 500 ms made the answer depend on machine speed (4 of 40 calls under suite load
+ * printed nothing for a repository that lacks the line); `git check-ignore` reads local files only, so it ends by itself.
  */
 export function packetsIgnoreWarning(projectDir: string): string | null {
-  const r = spawnSync(gitBin(), ['check-ignore', '-q', '.knowledge-graph/packets/x'], { cwd: projectDir, timeout: 500, stdio: 'ignore' });
+  const r = spawnSync(gitBin(), ['check-ignore', '-q', '.knowledge-graph/packets/x'], { cwd: projectDir, stdio: 'ignore' });
   return r.error || r.status !== 1 ? null : PACKETS_NOT_IGNORED_LINE;
 }
 
