@@ -10,7 +10,7 @@
 import { spawn } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacket, withRefs, fakeReview, epicOf, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { loadLedger } from '../src/pr/evidence.js';
@@ -93,6 +93,7 @@ try {
   gitc(g.root, 'worktree', 'add', '-q', '-b', 'feat/wt-new', wt2, 'main');
   const created = await rpc('issue_create', { title: 'A bead made in the main checkout', description: 'Not committed anywhere.', priority: 'p2' }) as { ref?: string; issue_ref?: string };
   const newRef = String(created.issue_ref ?? created.ref ?? '');
+  fakeReview(g.kgDir, 'epic', epicOf(g.set(), 'A bead made in the main checkout', 'Not committed anywhere.')); // the Epic counts as reviewed (Epic knowle-mpwa6d9 BR-4); this test is about the worktree
   const made = await kg(wt2, ['pr', 'new', 'wt-new', '--bead', newRef]);
   assert(newRef !== '' && made.status === 0 && existsSync(join(g.kgDir, 'state', 'pr', 'wt-new', 'packet.json')), 'kg pr new in a worktree opens a packet for a bead only the main KG holds, in the main checkout', `${newRef} ${made.out}${made.err}`);
   assert(JSON.parse(readFileSync(join(g.kgDir, 'state', 'pr', 'wt-new', 'packet.json'), 'utf-8')).branch === 'feat/wt-new', 'the packet is bound to the worktree branch, not the main checkout branch');
