@@ -110,6 +110,10 @@ npx tsx scripts/decision-work-test.ts
 npx tsx scripts/promises-test.ts
 npx tsx scripts/close-gate-test.ts
 
+# Packet honest (Epic knowle-zs1ifqo): pr-honest-test = lint --planning, X2 info before --complete, E8/E9/W6, the test result with current runs only and its count line (temp git repos); pr-resume-test = kg pr status --resume; close-gate-test Part C = a close from main with the branch in a linked worktree; the tick warning is pr-steps-test Part D (needs npm run build), the KG-data-only PR gate pr-hook-test Part E
+npx tsx scripts/pr-honest-test.ts
+npx tsx scripts/pr-resume-test.ts
+
 # consult-push R-1 `kg links --path`: ranking per file in a root project and a subfolder project, sweep, tie, empty lines,
 # 3-decimal score, ignore_paths, time budget. Scratch repositories, source via tsx, no daemon, no Ollama.
 npx tsx scripts/links-path-test.ts
@@ -156,7 +160,7 @@ npx tsx scripts/serve-noproject-test.ts
 # PR flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
 # scratch git repos in temp folders, no daemon, no Ollama. pr-lint (split in three files, helpers in `scripts/fixtures/pr-lint-helpers.ts`), pr-evidence, pr-change-table take minutes. The sample packet is built once per test file and options key (`makeGoodPacketCopy`, golden copy in its own temp folder, removed at exit) and every check takes its own copy, so a check may break its packet freely; `makeGoodPacket` stays the fresh build. `npx tsx scripts/pr-fixture-copy-test.ts` covers the copy isolation.
 for t in pr-cli pr-diff-hash pr-settings pr-bead pr-modules pr-templates pr-parse pr-no-literal \
-         pr-packet pr-evidence pr-lint pr-lint-extra pr-lint-proof pr-change-table pr-gate pr-hook pr-stamp pr-export pr-setup pr-prime \
+         pr-packet pr-evidence pr-lint pr-lint-extra pr-lint-proof pr-change-table pr-gate pr-hook pr-honest pr-resume pr-stamp pr-export pr-setup pr-prime \
          pr-steps pr-runner pr-verdict pr-validate pr-feedback pr-skill; do npx tsx scripts/$t-test.ts; done
 # The parallel suite runner marks PASS / FLAKY / REAL on scratch files (sets KG_SUITE_SKIP_BUILD): npx tsx scripts/run-suite-parallel-test.ts
 # CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt): npx tsx scripts/ci-workflow-test.ts
