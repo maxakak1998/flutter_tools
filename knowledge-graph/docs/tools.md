@@ -127,6 +127,7 @@ Each `QueryChunk` contains:
 - `content` — full knowledge text
 - `metadata` — includes all `ChunkMetadata` fields (summary, keywords, domain, category, importance, entities, tags, source, layer) plus: `version`, `created_at`, `updated_at`, `confidence` (raw stored value — no temporal decay applied), `lifecycle`, `validation_count`, `access_count`
 - `score` — relevance score (0-1)
+- `supersedes` — ids of the chunks this hit supersedes (`SUPERSEDES` edges, evolve archives left out); absent when none. A chunk that another chunk supersedes is never returned (nor in `governing_rules`); `knowledge_list` still lists it
 - `similarity` — cosine similarity to the query (1 - distance) of a vector hit, unrounded; absent for a hit added by graph expansion or by the keyword-only fallback (consult-push: the pre-edit block compares it with `links.meaning_floor`)
 
 Note: `knowledge_query` returns raw `confidence`. For effective confidence with temporal decay, use `knowledge_list` which returns both `confidence` and `effective_confidence`.

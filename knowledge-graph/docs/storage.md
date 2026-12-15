@@ -190,6 +190,8 @@ MATCH (c:Chunk {id: $id})-[r:RELATES_TO|DEPENDS_ON|CONTRADICTS|SUPERSEDES|TRIGGE
 RETURN DISTINCT related.*
 ```
 
+**getSupersessionEdges(ids)**: the `SUPERSEDES` edges (newer -> older, with the older chunk's tags) that have an endpoint in `ids`; Kuzu `MATCH (a:Chunk)-[:SUPERSEDES]->(b:Chunk) WHERE a.id IN $ids OR b.id IN $ids`, SurrealDB a `SELECT in, out FROM supersedes` over the same ids. The retriever hides the older end and `issue_show` marks it.
+
 **findChunksByDomain**: `WHERE c.domain = $domain`. Exact match only. Used by the linker for suggested relation matching.
 
 Note: Hierarchical domain matching (`domain STARTS WITH $domainPrefix`) is available in `listChunks()` and `vectorSearch()` post-filters, but NOT in `findChunksByDomain()`.

@@ -83,7 +83,7 @@ Query → [1] Embed → [2] Vector Search → [3] Extract Terms
 
 **Step 6 — Sort, filter, and return**: Sort by score descending. Filter out refuted chunks (unless explicitly requested). Apply post-filters (min_confidence on effective/decayed confidence, lifecycle, since). Track access counts for returned chunks.
 
-Archived chunks (tag `archived`, from `knowledge_evolve`) are dropped from the vector hits, the graph-expansion candidates and the keyword fallback (`isArchived` in `types.ts`). After the cap, `governingRules()` asks `storage.getGoverningNeighbors(id)` (CONSTRAINS / GOVERNED_BY, either direction) for each returned chunk and returns up to 3 non-refuted, non-archived `rule`/`decision` chunks not already returned, ordered by confidence then `updated_at` desc, as `governing_rules` outside `filters.limit`.
+Archived chunks (tag `archived`, from `knowledge_evolve`) are dropped from the vector hits, the graph-expansion candidates and the keyword fallback (`isArchived` in `types.ts`). So is any chunk that another chunk supersedes (a `SUPERSEDES` edge, read with `storage.getSupersessionEdges`; `Retriever.supersession`), also from `governing_rules`; a returned successor gets `supersedes: [<id>]`. After the cap, `governingRules()` asks `storage.getGoverningNeighbors(id)` (CONSTRAINS / GOVERNED_BY, either direction) for each returned chunk and returns up to 3 non-refuted, non-archived `rule`/`decision` chunks not already returned, ordered by confidence then `updated_at` desc, as `governing_rules` outside `filters.limit`.
 
 ### Keyword Scoring Algorithm
 
