@@ -67,3 +67,4 @@ jobs:
             echo "=== REAL $name: last 80 lines of its re-run log ==="
             tail -n 80 "$logs/$(basename "$name").rerun.log"
           done || true
+# scratch: a comment-only change
