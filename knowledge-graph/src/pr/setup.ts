@@ -51,7 +51,7 @@ export function instructionBlock(): string {
   return [
     BLOCK_BEGIN,
     '## KG PR flow (written by `kg pr setup`; text between the markers is overwritten)',
-    'Every change goes through a work packet of four files: Epic (an approved KG bead), Output, TODO, Evidence.',
+    'Every change goes through a work packet: the files of the project template set (`kg pr status` lists them slot by slot), one of them an approved KG bead.',
     'This agent has no kg hook, so run the checks yourself:',
     '- Start with `kg pr status`. No packet on your branch: `kg pr new <slug> --bead <ref>`.',
     '- While you work: `kg pr lint`; prove each task with `kg pr evidence run --row <ids> -- <command>`, then `kg pr tick T-x`.',
