@@ -504,6 +504,18 @@ function rulesE(ctx: Ctx): void {
     }
   }
 
+  // weak proof (info only): a row whose only proofs for the current diff are runs that captured no output show nothing a reviewer can read
+  if (ctx.diff) {
+    const now = ctx.diff.hash;
+    for (const row of computeRows(o, model, records, now)) {
+      if (row.derived) continue;
+      const current = row.proofs.filter(p => p.diff_hash === now);
+      if (current.length > 0 && current.every(p => p.kind === 'run' && !(p.tail ?? '').trim())) {
+        ctx.info.push(`info: weak proof: ${row.id} is shown only by runs that captured no output (${current.map(p => `run:${p.id}`).join(', ')}) | fix: run a command that prints what it checked, or kg pr evidence attach --row ${row.id} --steps "<replay steps>" <file>`);
+      }
+    }
+  }
+
   // E3
   const rep = sectionOf(pf, 'reproduce_failure');
   if (rep && canRun(ctx, 'E3')) {

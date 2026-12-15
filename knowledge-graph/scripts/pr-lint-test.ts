@@ -132,4 +132,25 @@ await runCases(CASES);
   } finally { g.cleanup(); }
 }
 
+// knowle-jt539zw R-5 / E-6: a row whose only current proofs are runs with no captured output gets an info line, never a violation
+{
+  const g = await makeGoodPacket();
+  try {
+    const base = await lint(g);
+    assert(base.exitCode === 0 && !base.info.some(l => l.includes('weak proof:')), 'weak proof: the good packet (runs with output) has none', base.info.join('; '));
+    const emptyId = await injectRun(g, 'make gate', { tail: '' });
+    let r = await lint(g);
+    const weak = r.info.filter(l => l.startsWith('info: weak proof:'));
+    assert(weak.length > 0 && weak.some(l => l.includes('EV-2') && l.includes(`run:${emptyId}`)), 'weak proof: a row proven only by an empty-output run gets the info line', r.info.join('; '));
+    assert(r.exitCode === base.exitCode && !r.violations.some(v => v.rule === 'E2') , 'weak proof: no violation and the same exit code', r.violations.map(v => v.rule).join(','));
+    const full = await injectRun(g, 'make gate', { tail: 'all green', started_at: new Date(Date.now() + 9000).toISOString() });
+    r = await lint(g);
+    assert(!r.info.some(l => l.startsWith('info: weak proof:')), 'weak proof: a row with a run that captured output gets no warning (the latest run per command counts)', r.info.join('; ') + full);
+    const retired = g.kg(['pr', 'evidence', 'retire', full, '--reason', 'test']);
+    await g.resync();
+    r = await lint(g);
+    assert(retired.status === 0 && r.info.some(l => l.startsWith('info: weak proof:') && l.includes(`run:${emptyId}`)) && !r.info.some(l => l.includes(`run:${full}`)), 'weak proof: a retired run is not counted', retired.errOut + r.info.join('; '));
+  } finally { g.cleanup(); }
+}
+
 finish();
