@@ -7,7 +7,7 @@
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, SettingsError, SOURCE_OF, type LoadedSettings } from './settings.js';
 import { setSetting, unsetSetting, SettingsWriteError, WRITE_LAYERS, type WriteLayer } from './settings-write.js';
-import { setupSettings, setupCheck, formatCheckLine } from './setup.js';
+import { setupSettings, setupCheck, setupInstructionFiles, formatCheckLine } from './setup.js';
 import { cpSync, existsSync, readFileSync, renameSync } from 'fs';
 import { join, resolve, basename, relative } from 'path';
 import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
@@ -170,6 +170,13 @@ const PR_COMMANDS: Record<string, Handler> = {
     const r = setupSettings(project.projectDir);
     out(r.wroteSection ? `wrote the pr section of ${r.settingsPath}` : r.removedDisabled ? `removed "enabled": false from the pr section of ${r.settingsPath}; the flow is on again` : `${r.settingsPath} already has a pr section; left as it is`);
     out('ignored: .knowledge-graph/settings.local.json');
+    let files: ReturnType<typeof setupInstructionFiles>;
+    try { files = setupInstructionFiles(project.projectDir); } catch (e) { throw new UsageError((e as Error).message); }
+    for (const f of files) {
+      out(f.action === 'unchanged' ? `${f.file} already holds the PR-flow block; left as it is`
+        : f.action === 'created' ? `wrote ${f.file} with the PR-flow block`
+        : f.action === 'appended' ? `appended the PR-flow block to ${f.file}` : `rewrote the PR-flow block in ${f.file}`);
+    }
     out('next: run kg setup-hooks (installs the gate hook; every teammate runs it on their own machine)');
     return EXIT.OK;
   },
