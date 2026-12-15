@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Gate D test T9 (2026-12-15) showed a code commit in a linked worktree with no packet passes (`not gated: ... has no packet in this linked worktree or in the main one`, src/pr/gate.ts:283/291) while the same commit in the main checkout is blocked. The opening M2 dates from U5c (commit ea591f3), when a worktree had its own KG and might not see its packet; since knowle-ftsge71 worktrees share the main checkout's KG, so the lookup is complete and the opening is only a hole. Ruling: a worktree commit is judged exactly like a main-checkout commit (no packet blocks); the generic openings (unreadable folder, git error, timeout) stay. Consequence for upcoz: an isolation:worktree subagent commit needs a packet on its branch, consistent with the owner's mandatory packet (98d5ee0a). Built in knowle-rh8cloq before the upcoz rollout.",
+  "content_hash": "sha256:4fe077dd9d48556630baebfd0aee0c7f9b4c93c841dc901ef2749d0cb6806c5b",
+  "created_at": "2026-12-15T14:42:55.566Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "commit gate",
+    "worktree",
+    "m2",
+    "fail open",
+    "gate d",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Worktree commits (agent, automated mode): the commit gate judges a linked worktree like the main checkout; the M2 fail-open for a worktree without a packet is removed (rh8cloq).",
+  "sync_id": "735d33aa-9b00-47ae-89af-09edae8bcdf1",
+  "tags": [
+    "work:knowle-rh8cloq"
+  ],
+  "updated_at": "2026-12-15T14:42:55.566Z",
+  "version": 1
+}

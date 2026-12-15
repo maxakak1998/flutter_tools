@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zs1ifqo/packet-honest/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-3.1 `renderTestResultBody` filters by hash and adds the count line (file:src/pr/evidence.ts:413); the PR body copy uses the same renderer (file:src/pr/pr-body.ts:117); tests first in pr-honest-test.",
+  "content_hash": "sha256:1b2f5199bd7e9c582e0eb122ab2e180e8bad649dafaf05198efd825642675a2b",
+  "created_at": "2026-12-15T13:17:45.547Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo/packet-honest/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:packet-honest",
+  "summary": "T-3.1 `renderTestResultBody` filters by hash and adds the count line (file:src/pr/evidence.ts:413); the PR body copy uses the same renderer (file:src/pr/pr-body.ts:117); tests first in pr-honest-test.",
+  "sync_id": "cdc79118-726e-4687-98c7-cbc51de0d577",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:23:55.559Z",
+  "version": 2
+}

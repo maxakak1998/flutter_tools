@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zs1ifqo/packet-honest/T-6.1"
+  ],
+  "category": "issue",
+  "content": "T-7.1 `closeParams` lints in the folder where the packet's branch is checked out (file:src/close-gate.ts:46); tests first in close-gate-test with a real linked worktree.",
+  "content_hash": "sha256:1ac248d8184502d81df67bdace4e6e6ce59ec584281e92b709115a418e39e968",
+  "created_at": "2026-12-15T13:17:45.577Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo/packet-honest/T-7.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:packet-honest",
+  "summary": "T-7.1 `closeParams` lints in the folder where the packet's branch is checked out (file:src/close-gate.ts:46); tests first in close-gate-test with a real linked worktree.",
+  "sync_id": "4cfab8d6-5289-44b5-afa4-1d7efc152abb",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:23:59.119Z",
+  "version": 2
+}

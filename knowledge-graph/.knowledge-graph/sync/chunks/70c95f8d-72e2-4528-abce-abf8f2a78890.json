@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 evening, after the agent explained why three beads were left to them (\"À vậy thì bạn tự làm hết đi\"): the agent does all three itself in automated mode, superseding the same evening's \"kg board and module awareness wait for the owner\" (8d934eef). Order follows the blockers the owner set: knowle-8qa14at first (Gate D: prove on a /tmp copy, then one upcoz-mobile MR under its rules), knowle-nwzd3t9 after the rollout (decision 4de26a97: after distribution to the team), knowle-79m9b55 last (blocked by 5odbtfj, 0xlvmyk, 8qa14at). Running sessions: the agent does not kill other sessions; when the rollout lands in the upcoz-mobile main checkout it tells the owner which upcoz-mobile sessions to restart (Claude Code snapshots hooks at start, and kg init deletes the retired consult-gate scripts those snapshots still call).",
+  "content_hash": "sha256:ca46b72d4a80f807da96cc5381ad2f73797a8e0ffa0a9ac2614359080929ecf5",
+  "created_at": "2026-12-15T14:02:47.465Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "upcoz-mobile rollout",
+    "kg board",
+    "module awareness",
+    "owner decision",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: the agent does all three remaining owner beads itself: upcoz-mobile rollout (8qa14at), then module awareness (nwzd3t9), then kg board (79m9b55).",
+  "sync_id": "70c95f8d-72e2-4528-abce-abf8f2a78890",
+  "tags": [
+    "work:knowle-8qa14at",
+    "work:knowle-nwzd3t9",
+    "work:knowle-79m9b55"
+  ],
+  "updated_at": "2026-12-15T14:02:47.465Z",
+  "version": 1
+}

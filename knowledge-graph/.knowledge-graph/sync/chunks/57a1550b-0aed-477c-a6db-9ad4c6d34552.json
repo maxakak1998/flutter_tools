@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Gate D on a /tmp copy of upcoz-mobile origin/main 19b54e860: plain `kg init` kept the locally modified settings.json hooks block, so it removed the retired consult-gate registrations but left kg-tag-actor.sh and the SessionStart/SubagentStop kg-session-end-cleanup registrations missing. `kg init --overwrite` on a second copy adds exactly those 3 and differs in nothing else (no upcoz hook or other setting lost), so the rollout uses --overwrite. The MR carries only kg init output plus the CLAUDE.md lines (step beads exempt from \"beads only on user request\"; consult gate replaced by the KG push); the 621 untracked .knowledge-graph/reports files of other sessions and the unmanaged kg-update skill stay out. Consequence the owner is told: with kg-work installed every code commit in upcoz needs a packet (U5c commit gate) and glab mr create is judged by the PR gate.",
+  "content_hash": "sha256:e2fa8b18fbb0fb075fb1a38faf34386819951872e489bf7710b59f34b1a31f6d",
+  "created_at": "2026-12-15T14:17:50.392Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "upcoz-mobile rollout",
+    "gate d",
+    "kg init --overwrite",
+    "commit gate",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "upcoz rollout (agent, automated mode): kg init --overwrite (adds only 3 missing KG hooks, loses nothing); reports/ and kg-update stay out of the MR; the work loop gates upcoz commits.",
+  "sync_id": "57a1550b-0aed-477c-a6db-9ad4c6d34552",
+  "tags": [
+    "work:knowle-8qa14at"
+  ],
+  "updated_at": "2026-12-15T14:17:50.392Z",
+  "version": 1
+}

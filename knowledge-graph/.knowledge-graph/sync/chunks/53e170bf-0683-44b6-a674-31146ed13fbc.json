@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 New src/close-capture.ts (`countCaptures`, `captureLine`); test first in new scripts/close-capture-test.ts.",
+  "content_hash": "sha256:71136f37c299feab155c0712810dd0a2617a8490d92251d4c4759aa58e40c5e0",
+  "created_at": "2026-12-15T13:16:09.720Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-ig3nuc4/close-capture/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:close-capture",
+  "summary": "T-1.1 New src/close-capture.ts (`countCaptures`, `captureLine`); test first in new scripts/close-capture-test.ts.",
+  "sync_id": "53e170bf-0683-44b6-a674-31146ed13fbc",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:29:19.089Z",
+  "version": 2
+}

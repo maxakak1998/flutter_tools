@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 `kg pr lint --planning` (file:src/pr/lint.ts:664, file:src/pr/cli.ts:454) and the X2 info line before `--complete`; tests first in new scripts/pr-honest-test.ts.",
+  "content_hash": "sha256:e44f0052c53a4ec5169d77ba156ebcbdb0ce662882e484d10ef338f77d3881bc",
+  "created_at": "2026-12-15T13:17:45.526Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo/packet-honest/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:packet-honest",
+  "summary": "T-1.1 `kg pr lint --planning` (file:src/pr/lint.ts:664, file:src/pr/cli.ts:454) and the X2 info line before `--complete`; tests first in new scripts/pr-honest-test.ts.",
+  "sync_id": "b7c98180-fb7a-44dd-af35-c5e330abf1d0",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:23:53.482Z",
+  "version": 2
+}
