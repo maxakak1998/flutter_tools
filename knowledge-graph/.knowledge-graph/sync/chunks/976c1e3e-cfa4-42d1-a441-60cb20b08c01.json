@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-mpwa6d9/agent-review/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-3.1 The check in `kg pr new` (src/pr/cli.ts) and in the commit gate (src/pr/gate.ts), the urgent exemption, fixtures of the older tests that commit; tests first (Part C).",
+  "content_hash": "sha256:c1f73cafd66d685b8c64d2588cede996925a301c3eafef92a1fe5680ada4ea9f",
+  "created_at": "2026-12-15T20:05:01.012Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mpwa6d9/agent-review/T-3.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:agent-review",
+  "summary": "T-3.1 The check in `kg pr new` (src/pr/cli.ts) and in the commit gate (src/pr/gate.ts), the urgent exemption, fixtures of the older tests that commit; tests first (Part C).",
+  "sync_id": "976c1e3e-cfa4-42d1-a441-60cb20b08c01",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:05:01.012Z",
+  "version": 1
+}

@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-nwzd3t9/module-awareness/T-2.1",
+    "knowle-nwzd3t9/module-awareness/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Print `Modules of <ref>: ...` in `kg prime` (file:src/cli.ts:2013); write scripts/module-prime-test.ts.",
+  "content_hash": "sha256:29472d2f0e1cacb1123294fd3132695f2a2b19c8793f16ea7c4cd22bb998625d",
+  "created_at": "2026-12-15T20:03:57.038Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-nwzd3t9/module-awareness/T-3.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:module-awareness",
+  "summary": "T-3.1 Print `Modules of <ref>: ...` in `kg prime` (file:src/cli.ts:2013); write scripts/module-prime-test.ts.",
+  "sync_id": "a3e92a5c-20fa-4896-9649-2c292c2765b0",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:03:57.038Z",
+  "version": 1
+}

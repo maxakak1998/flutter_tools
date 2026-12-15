@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Read `purpose` and `does_not` in the module reader (file:src/pr/modules.ts:64); write scripts/module-awareness-test.ts with the reader cases on a fixture docs folder.",
+  "content_hash": "sha256:1ff53c87fd97886c34a34f5dbdfe305eada98518672c52104c67e309d8fd9129",
+  "created_at": "2026-12-15T20:03:56.998Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-nwzd3t9/module-awareness/T-1.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:module-awareness",
+  "summary": "T-1.1 Read `purpose` and `does_not` in the module reader (file:src/pr/modules.ts:64); write scripts/module-awareness-test.ts with the reader cases on a fixture docs folder.",
+  "sync_id": "cd4e991f-74af-4c3d-b7ae-78e4b6bb2188",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:03:56.998Z",
+  "version": 1
+}

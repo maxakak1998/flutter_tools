@@ -11,11 +11,11 @@
     ".claude/hooks/kg-mark-tool-used.sh": "6255a98a879e",
     ".claude/hooks/kg-nudge-plan-capture.sh": "8829cb1621a5",
     ".claude/hooks/kg-nudge-subagent-learning.sh": "7c6d3532dd89",
-    ".claude/hooks/kg-pr-gate.sh": "a95ae59aaac0",
+    ".claude/hooks/kg-pr-gate.sh": "ee11d80481c4",
     ".claude/hooks/kg-require-domain-check.sh": "238ab924d745",
     ".claude/hooks/kg-require-golden-evidence.sh": "935cd848ebe9",
     ".claude/hooks/kg-require-validate-evidence.sh": "1367f6dc64bc",
-    ".claude/hooks/kg-run.sh": "d25e67860e56",
+    ".claude/hooks/kg-run.sh": "3de47dde4d49",
     ".claude/hooks/kg-session-end-cleanup.sh": "8f083d92e5c5",
     ".claude/hooks/kg-source-category-check.sh": "0a2e39ddb4cd",
     ".claude/hooks/kg-sync-conflict-check.sh": "7ef8e5fddf18",
@@ -23,7 +23,7 @@
     ".claude/hooks/kg-tool-failure.sh": "964323deda9e",
     ".claude/hooks/kg-track-code-edits.sh": "0376c334624a",
     ".claude/rules/knowledge-graph.md": "580fa521cbe7",
-    ".claude/settings.json#hooks": "01c19c93b1c6",
+    ".claude/settings.json#hooks": "5b8d8b3dcfd3",
     ".claude/skills/kg-beads/SKILL.md": "41eb63c6b0d6",
     ".claude/skills/kg-exploring/SKILL.md": "14616b2f391c",
     ".claude/skills/kg-life-knowledge/SKILL.md": "3a99d0248ca8",
@@ -31,7 +31,7 @@
     ".claude/skills/kg-session-state/SKILL.md": "f65fb61b225c",
     ".claude/skills/kg-storing/SKILL.md": "b9058c963eae",
     ".claude/skills/kg-troubleshooting/SKILL.md": "f5eeb0a91797",
-    ".claude/skills/kg-work/SKILL.md": "2496bf0f850c",
+    ".claude/skills/kg-work/SKILL.md": "8e70b09199a5",
     ".claude/skills/knowledge-graph-guide/SKILL.md": "4032d0feaddd"
   }
 }

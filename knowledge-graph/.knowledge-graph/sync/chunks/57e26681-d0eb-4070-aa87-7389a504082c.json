@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-nwzd3t9/module-awareness/T-2.1",
+    "knowle-nwzd3t9/module-awareness/T-2.2",
+    "knowle-nwzd3t9/module-awareness/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-3.2 Run the `sync-docs` skill (docs/hooks-deep-dive.md, docs/tools.md, docs/testing.md, docs/key-files.md, `.claude/rules/links-push.md`, `.claude/rules/artifacts-install.md`), then the cross-cutting tests; the lead runs the whole suite.",
+  "content_hash": "sha256:6bc30c320247e5657d45666f7c1fd5382d3cb717943e3de6b4a2a3830398fa2c",
+  "created_at": "2026-12-15T20:03:57.048Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-nwzd3t9/module-awareness/T-3.2",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:module-awareness",
+  "summary": "T-3.2 Run the `sync-docs` skill (docs/hooks-deep-dive.md, docs/tools.md, docs/testing.md, docs/key-files.md, `.claude/rules/links-push.md`, `.claude/rules/artifacts-install.md`), then the cross-cuttin",
+  "sync_id": "57e26681-d0eb-4070-aa87-7389a504082c",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:03:57.048Z",
+  "version": 1
+}

@@ -1,0 +1,36 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "At 03:10 the agent opened packets agent-review (mpwa6d9), dogfood3 (j74is92) and module-awareness (nwzd3t9) from main (template set version 3) and started their builders in parallel, before epic-quality (5odbtfj, version 4) merged, departing from the order of decision f9298fec to use the hours left before 08:00. Consequence: once epic-quality lands, a version-3 packet stops at K2. Ruling (agent, automated mode): merge order stays #31, then epic-quality, then each of the three; when each is rebased onto the main that has epic-quality, the lead moves its packet to version 4 (files and packet.json template per `kg pr templates show --json`) and `kg pr lint` must report no K2 before its proofs. Their Epics are already in v4 form in the beads.",
+  "content_hash": "sha256:d024350bc4968eaecc151a3aba1ed02c51669cd7c091212b4e22d20c59486bd5",
+  "created_at": "2026-12-15T20:47:48.031Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "epic-quality",
+    "template v4",
+    "k2",
+    "packet order",
+    "automated mode",
+    "rebase"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Three packets opened on template v3 before epic-quality merged (agent, automated mode): merge order kept; each is moved to v4 at its rebase, lint must show no K2 before proofs.",
+  "sync_id": "2cf2fcab-ee2d-4a93-8b6d-ae4a77591104",
+  "tags": [
+    "work:knowle-mpwa6d9",
+    "work:knowle-j74is92",
+    "work:knowle-nwzd3t9"
+  ],
+  "updated_at": "2026-12-15T20:47:48.031Z",
+  "version": 1
+}

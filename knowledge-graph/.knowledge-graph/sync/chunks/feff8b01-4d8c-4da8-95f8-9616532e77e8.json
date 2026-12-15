@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-j74is92/dogfood3/T-3.1",
+    "knowle-j74is92/dogfood3/T-1.1",
+    "knowle-j74is92/dogfood3/T-2.1",
+    "knowle-j74is92/dogfood3/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-4.1 Run the sync-docs skill checks: `.claude/rules/pr-flow.md` (close gate after merge, B5) and the `kg promises` line in docs/cli.md; no change to CLAUDE.md.",
+  "content_hash": "sha256:9dc2b98f2dbbf862c15b0bf2f818c7244f0d8edff4c7f8498c9376ced71e5748",
+  "created_at": "2026-12-15T20:04:07.556Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-j74is92/dogfood3/T-4.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood3",
+  "summary": "T-4.1 Run the sync-docs skill checks: `.claude/rules/pr-flow.md` (close gate after merge, B5) and the `kg promises` line in docs/cli.md; no change to CLAUDE.md.",
+  "sync_id": "feff8b01-4d8c-4da8-95f8-9616532e77e8",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:04:07.556Z",
+  "version": 1
+}

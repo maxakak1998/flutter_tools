@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-j74is92/dogfood3/T-3.1",
+    "knowle-j74is92/dogfood3/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-4.2 Write the map of items 29, 31, 33 and 34 (B5 part) to their tests in /tmp/dogfood3-map.md, for the lead to attach.",
+  "content_hash": "sha256:8368308e17a4f529010edf9309f489691648704705feb123b2a14b2967c02562",
+  "created_at": "2026-12-15T20:04:32.187Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-j74is92/dogfood3/T-4.2",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood3",
+  "summary": "T-4.2 Write the map of items 29, 31, 33 and 34 (B5 part) to their tests in /tmp/dogfood3-map.md, for the lead to attach.",
+  "sync_id": "504d90a9-c850-44b6-9341-0c6271e4a262",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:04:32.187Z",
+  "version": 1
+}

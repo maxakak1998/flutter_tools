@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Write part D of close-gate-test first: a handed-over packet whose branch is merged into main, closed from main, refused today with X0 and E2; plus the E-1, E-2 and E-3 cases. Then make the complete lint judge a merged packet against `handed_over.diff_hash` (file:src/pr/lint.ts) and let the close gate lint a merged packet from the current checkout (file:src/close-gate.ts).",
+  "content_hash": "sha256:932950342ebc4dce71a447b6005b92d6dca652c3e5e8139835eb1da90cac3adc",
+  "created_at": "2026-12-15T20:04:07.523Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-j74is92/dogfood3/T-1.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood3",
+  "summary": "T-1.1 Write part D of close-gate-test first: a handed-over packet whose branch is merged into main, closed from main, refused today with X0 and E2; plus the E-1, E-2 and E-3 cases. Then make the compl",
+  "sync_id": "93c60dbb-8da5-4afc-bb47-012e1903544e",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:04:07.523Z",
+  "version": 1
+}
