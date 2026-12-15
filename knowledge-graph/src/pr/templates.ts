@@ -314,6 +314,11 @@ export function checkTemplateSet(set: TemplateSet, modes: Record<string, string[
     for (const tok of declared) if (!used.has(tok)) push('T7', `${name}.md`, `slot ${tok} is declared but absent`);
     for (const [slot, tok] of Object.entries(roles?.slots ?? {})) if (!BODY_SLOTS.includes(slot)) push('T7', `${name}.md`, `slot ${tok} is declared but the exporter never fills it`);
     for (const k of EMBED_KEYS) if (typeof (roles?.embeds as unknown as Record<string, unknown> | undefined)?.[k] !== 'string') push('T7', `${name}.roles.json`, `embeds has no format for ${k}`);
+    // the packet_files slot needs a block format, a list-line format and a label for each file of the set
+    if (roles?.slots?.packet_files && used.has(roles.slots.packet_files)) {
+      for (const k of ['packet_block', 'packet_line'] as const) if (typeof roles?.[k] !== 'string') push('T7', `${name}.roles.json`, `${k} is missing (the text uses packet_files)`);
+      for (const f of set.set.files) if (typeof roles?.packet_labels?.[f] !== 'string') push('T7', `${name}.roles.json`, `packet_labels has no label for ${f} (the text uses packet_files)`);
+    }
   }
 
   const evidenceFile = declaredRoles.get('evidence_table');
