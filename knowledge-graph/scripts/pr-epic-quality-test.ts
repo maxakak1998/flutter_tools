@@ -44,6 +44,10 @@ const pathHits = checkEpic(set, withPath, 'draft');
 assert(pathHits.length === 1 && pathHits[0].reason.includes('src/pr/lint.ts'), 'a file path outside sources gives P5 once; a URL and the path inside a source do not', JSON.stringify(pathHits));
 const twice = put(put(goodEpic, 'goal', 'Use `x`.'), 'problem', 'Also `x` here.');
 assert(checkEpic(set, twice, 'draft').filter(x => x.rule === 'P5').length === 1, 'a name used twice is reported once');
+const cited = put(goodEpic, 'goal', 'See `file:lib/export.dart`, `file:Makefile:4` and `test:test/export_test.dart::rejects 501 invoices`, also file:src/pr/lint.ts:9.');
+assert(rules(cited) === '', 'a file or test citation is a source, not a P5 term', rules(cited));
+const barePath = put(goodEpic, 'goal', 'See `lib/export.dart` for it.');
+assert(rules(barePath) === 'P5', 'a bare backticked path is still a P5 term', rules(barePath));
 const inTerms = put(goodEpic, 'goal', 'Use `x`.').replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`x\`: a thing.\n- \`y\`: another thing, never used.`);
 assert(rules(inTerms) === '', 'names inside Terms are not checked, and an unused item is harmless', rules(inTerms));
 

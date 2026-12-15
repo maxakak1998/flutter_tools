@@ -22,11 +22,11 @@ const js = (d: string, f: string) => JSON.parse(rd(d, f));
 const wj = (d: string, f: string, v: unknown) => wr(d, f, JSON.stringify(v, null, 2));
 
 const ROWS: Array<[string, (d: string) => void, boolean]> = [
-  ['rename an Epic heading', d => { wr(d, 'EPIC.md', rd(d, 'EPIC.md').replace('# Out of scope', '# Non-goals')); const r = js(d, 'EPIC.roles.json'); r.sections[6].heading = '# Non-goals'; wj(d, 'EPIC.roles.json', r); }, true],
+  ['rename an Epic heading', d => { wr(d, 'EPIC.md', rd(d, 'EPIC.md').replace('# Out of scope', '# Non-goals')); const r = js(d, 'EPIC.roles.json'); r.sections.find((x: { heading: string }) => x.heading === '# Out of scope').heading = '# Non-goals'; wj(d, 'EPIC.roles.json', r); }, true],
   ['reorder Output sections', d => {
     wr(d, 'OUTPUT.md', rd(d, 'OUTPUT.md').replace(/(## Expected Behavior\n[\s\S]*?)(## Expected Development Workflow\n[\s\S]*?)(## Acceptance Criteria)/, '$2$1$3'));
     const r = js(d, 'OUTPUT.roles.json'); [r.sections[0], r.sections[1]] = [r.sections[1], r.sections[0]]; wj(d, 'OUTPUT.roles.json', r); }, true],
-  ['add a required Epic section', d => { wr(d, 'EPIC.md', rd(d, 'EPIC.md').replace('# Acceptance criteria', '# Risks\n- Export may be slow.\n# Acceptance criteria')); const r = js(d, 'EPIC.roles.json'); r.sections.splice(7, 0, { role: 'section', key: 'risks', heading: '# Risks', required: true }); wj(d, 'EPIC.roles.json', r); }, true],
+  ['add a required Epic section', d => { wr(d, 'EPIC.md', rd(d, 'EPIC.md').replace('# Acceptance criteria', '# Risks\n- Export may be slow.\n# Acceptance criteria')); const r = js(d, 'EPIC.roles.json'); r.sections.splice(r.sections.findIndex((x: { heading: string }) => x.heading === '# Acceptance criteria'), 0, { role: 'section', key: 'risks', heading: '# Risks', required: true }); wj(d, 'EPIC.roles.json', r); }, true],
   ['add a text column to the evidence table', d => {
     wr(d, 'EVIDENCE.md', rd(d, 'EVIDENCE.md').replace('| Requirement | Evidence | Status |', '| Requirement | Evidence | Status | Owner |').replace('| ------------------------- | ---------------------------------- | ------------------------ |', '| --- | --- | --- | --- |').replace(/\| PASS \/ FAIL \/ NOT_PROVEN \|/g, '| PASS / FAIL / NOT_PROVEN | |'));
     const r = js(d, 'EVIDENCE.roles.json'); r.sections[1].table.columns.push({ role: 'text', header: 'Owner' }); wj(d, 'EVIDENCE.roles.json', r); }, true],

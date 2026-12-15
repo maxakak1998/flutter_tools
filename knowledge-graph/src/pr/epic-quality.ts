@@ -2,13 +2,15 @@
  * Epic wording checks read from the roles file (the terms section, the sections whose numbers are claims, the source form):
  * every backticked name and file path is explained, every claimed number is sourced. Neutral seam module: no template word here.
  */
-import type { ParsedFile } from './roles-parse.js';
+import { TEST_CITE, FILE_CITE, type ParsedFile } from './roles-parse.js';
 import type { RolesFile, SourcesDecl } from './templates.js';
 import type { Violation } from './lint.js';
 
 const FENCE = /^\s*```/;
 const BACKTICKED = /`([^`\n]+)`/g;
 /** A candidate path: segments joined by slashes (a URL's slash is not preceded by a path character); `isPath` decides. */
+/** A citation written whole inside backticks. */
+const BACKTICKED_CITE = new RegExp(`\`(?:${TEST_CITE.source}|${FILE_CITE.source})\``, 'g');
 const PATH_CANDIDATE = /(?<![\w./:@-])\.?[\w@.-]+(?:\/[\w@.-]+)+\/?/g;
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 const ID = /\b[A-Z]+-\d+(?:\.\d+)?\b/g;
@@ -16,6 +18,11 @@ const MIXED_WORD = /\b(?=\w*\d)(?=\w*[A-Za-z_])\w+\b/g;
 const LIST_LEAD = /^(?:[-*]\s+|\d+[.)]\s+)/;
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The text with every citation (`file:<path>[:line]`, `test:<file>::<name>`; lint's own forms) taken out: a citation is a source, not a name. */
+function withoutCitations(text: string): string {
+  return text.replace(BACKTICKED_CITE, ' ').replace(TEST_CITE, ' ').replace(FILE_CITE, ' ');
+}
 
 /** The text with every source group (opening, anything, closing) taken out. */
 function withoutSources(text: string, src: SourcesDecl | undefined): string {
@@ -84,7 +91,7 @@ function checkTerms(pf: ParsedFile, roles: RolesFile): Violation[] {
     const skip = fenced || isFence || inTerms.has(i + 1);
     if (isFence) fenced = !fenced;
     if (skip) return;
-    for (const name of namesIn(withoutSources(raw, roles.sources))) {
+    for (const name of namesIn(withoutCitations(withoutSources(raw, roles.sources)))) {
       if (explained.has(name) || reported.has(name)) continue;
       reported.add(name);
       v.push({ rule: 'P5', file: pf.label, line: i + 1, reason: `"${name}" is used but the terms section does not explain it`, fix: `add the item "- ${name}: <what it means in everyday words>" to the terms section, or write it in plain words` });
