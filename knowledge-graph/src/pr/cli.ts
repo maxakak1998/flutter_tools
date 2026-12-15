@@ -47,8 +47,17 @@ export const EXIT ={ OK: 0, NEGATIVE: 1, USAGE: 2, NEEDS_REVIEW: 3, TOOL: 4 } as
 export function out(line = ''): void { process.stdout.write(`${line}\n`); }
 export function err(line: string): void { process.stderr.write(`${line}\n`); }
 
-/** The folder project discovery starts from: the session's project dir when a Claude hook sets it, else the cwd (same as cliStartDir() in src/cli.ts, TR1). */
+/**
+ * The folder project discovery starts from for a command typed in a shell: the current folder (dogfood item 46). Claude Code sets
+ * CLAUDE_PROJECT_DIR for hook processes only, at the session's start folder; a shell that exports or inherits it would bind
+ * `kg pr new` in a worktree to the main checkout's branch. The hook entry (`gate --hook`) uses its input `cwd` (see hookStartDir).
+ */
 export function startDir(): string {
+  return process.cwd();
+}
+
+/** The hook entry's fallback when its input holds no `cwd`: the session's project dir, else the cwd. */
+function hookStartDir(): string {
   return process.env.CLAUDE_PROJECT_DIR || process.cwd();
 }
 
@@ -483,7 +492,7 @@ const PR_COMMANDS: Record<string, Handler> = {
         for await (const c of process.stdin) raw += c;
         const j = JSON.parse(raw || '{}') as { tool_name?: string; cwd?: string; session_id?: string; tool_input?: { command?: string } };
         if (j.tool_name && j.tool_name !== 'Bash') return EXIT.OK;
-        const r = await hookDecision({ command: String(j.tool_input?.command ?? ''), cwd: j.cwd || startDir(), sessionId: j.session_id ?? '' });
+        const r = await hookDecision({ command: String(j.tool_input?.command ?? ''), cwd: j.cwd || hookStartDir(), sessionId: j.session_id ?? '' });
         if (r.code === 2) err('kg-pr-gate: blocked');
         for (const l of r.lines) err(l);
         return r.code;

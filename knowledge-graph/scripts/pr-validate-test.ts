@@ -53,7 +53,7 @@ const NODE_PATH = `${NODE_BIN}:/usr/bin:/bin`;
 
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: the run (task C3)');
-  const g = await makeGoodPacketCopy({ prefix: 'kg-val-b-', shared: { validator: { timeout_seconds: 2, max_diff_bytes: 400000 } } });
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-b-', shared: { validator: { timeout_seconds: 120, max_diff_bytes: 400000 } } });
   const log = join(g.repo.tmp, 'fake.log');
   const answers = join(g.repo.tmp, 'answers.json');
   const launcher = (argv: string[]) => writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: argv } } }));
@@ -91,9 +91,13 @@ async function partB(): Promise<void> {
     assert(r.exitCode === 4 && starts() === 2 && verdict().status === 'error' && verdict().error.code === 'malformed_output' && !existsSync(vmd), 'malformed twice: exit 4, the runner started exactly twice, no VALIDATION.md');
     r = await run(['garbage', answer()]);
     assert(r.exitCode === 0 && starts() === 2, 'malformed once, then good: pass on the second start');
+    // Only this case has a short budget (its fake runner sleeps 30 s, so it times out whatever the load); every other case runs with a
+    // 120 s budget it never approaches (dogfood item 45: a 2 s budget for all of them turned a slow first exec into runner_timeout).
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { validator: { timeout_seconds: 2 } } }));
     const t0 = Date.now();
     r = await run([answer()], { FAKE_RUNNER_SLEEP_MS: '30000' });
     assert(r.exitCode === 4 && verdict().error.code === 'runner_timeout' && Date.now() - t0 < 12000, 'timeout: killed, error runner_timeout', `${Date.now() - t0}ms`);
+    rmSync(join(g.kgDir, 'settings.local.json'), { force: true });
 
     rmSync(join(g.dir, 'verdict.json'), { force: true });
     r = await run([answer()], {}, { runner: 'nope' });
