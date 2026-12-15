@@ -130,6 +130,9 @@ npx tsx scripts/bead-files-test.ts
 # Worktree-shared KG (Epic knowle-ftsge71): a linked worktree uses the main checkout's KG (temp daemon + fake Ollama; run `npm run build` first),
 # and F7 registry.json under concurrent writers (needs `npm run build`).
 npx tsx scripts/worktree-kg-test.ts
+
+# Worktree hook folder (Epic knowle-rh8cloq): pre-edit and prime judge the folder an edit happens in (temp git repo, real `git worktree add` under .claude/worktrees, no daemon; run `npm run build` first); the commit-gate worktree cases live in pr-hook-test
+npx tsx scripts/worktree-hook-test.ts
 npx tsx scripts/registry-test.ts
 
 # One project rule — Part A source (discoverProject walk-up, .git stop, kg init); Part B kg-lib.sh

@@ -43,6 +43,7 @@ import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
+import { editFolder } from './edit-folder.js';
 import { primeBlock } from './pr/status.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
 import { noPacketNudge } from './pr/gate.js';
@@ -1870,6 +1871,7 @@ async function runPrime(): Promise<void> {
   let source = 'startup';
   let sessionId = '';
   let transcriptPath = '';
+  let hookCwd = '';
 
   try {
     const chunks: Buffer[] = [];
@@ -1882,6 +1884,7 @@ async function runPrime(): Promise<void> {
       source = parsed.source || 'startup';
       sessionId = parsed.session_id || '';
       transcriptPath = parsed.transcript_path || '';
+      hookCwd = typeof parsed.cwd === 'string' ? parsed.cwd : '';
     }
   } catch {
     // No stdin or invalid JSON — falls through to the missing-session error below
@@ -1907,6 +1910,9 @@ async function runPrime(): Promise<void> {
 
   // Discover project early — needed for briefing + activity log
   const project = discoverProject(cliStartDir());
+  // Epic knowle-rh8cloq: the packet block and the bead's files come from the folder the session works in (a worktree), not the start folder
+  const workProject = project && hookCwd ? editFolder(project, { cwd: hookCwd }).project : project;
+  const workDir = workProject?.workDir;
   // W0: the protocol rule replaces prime's static rules (wt 3A.1); without it prime keeps them (wt 11.13).
   const ruleInstalled = !!project && existsSync(join(project.projectDir, '.claude', 'rules', 'knowledge-graph.md'));
 
@@ -2034,7 +2040,7 @@ If working on domain tasks:
   let prText = '';
   if (project) {
     try {
-      const pr = await primeBlock(project.workDir, { skipNextStep: !!stepText });
+      const pr = await primeBlock(workDir ?? project.workDir, { project: workProject ?? project, skipNextStep: !!stepText });
       prText = pr.lines.join('\n');
       if (!refsText && pr.beadRef) { refsText = refsPrimeLine(pr.beadRef); primeBeadRef = pr.beadRef; }
     } catch { /* best effort */ }
@@ -2044,7 +2050,7 @@ If working on domain tasks:
   if (project && primeBeadRef) {
     try {
       const ls = linksSettings(project.projectDir);
-      const f = beadFiles(project.workDir, primeBeadRef, ls, ls.git_timeout_ms);
+      const f = beadFiles(workDir ?? project.workDir, primeBeadRef, ls, ls.git_timeout_ms);
       const why = f.files.length ? undefined : f.missing.find(m => !m.includes('(shallow)'));
       // Links L3 (links 7.4): the related beads of the last lookup, read from the cache only (no git, no model).
       refsText = [filesPrimeLine(primeBeadRef, f.files.map(x => x.path), why), primeRelatedBlock(project.kgDir, primeBeadRef), refsText, fullListPrimeLine(primeBeadRef)].filter(Boolean).join('\n');
@@ -2434,11 +2440,13 @@ async function runGoal(): Promise<void> {
           const v = ref ? stepViewOfRef(project.kgDir, project.projectDir, ref) : null;
           if (ref && v) text = [text, stepLine(ref, v)].filter(Boolean).join('\n\n');
           // D5: no packet on this branch (or on the target branch): point at kg-work before the first code edit
-          const nudge = noPacketNudge(project, filePath);
+          // Epic knowle-rh8cloq: the KG is the session's, the branch, packet and path are the edit folder's (a worktree)
+          const edit = editFolder(project, { filePath, cwd: typeof hook.cwd === 'string' ? hook.cwd : undefined });
+          const nudge = noPacketNudge(edit.project, edit.filePath);
           if (nudge) text = [text, nudge].filter(Boolean).join('\n\n');
           // consult-push R-2: the file's beads, their decisions and rules, the strong hits (after the lines above)
           // R-3/R-4: once per agent and file, one `KG push:` reason line when the lookup failed; never blocks
-          const push = await consultPush({ project, filePath, sessionId, agentId: agent });
+          const push = await consultPush({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent });
           if (push) text = [text, push].filter(Boolean).join('\n\n');
         }
         if (text) emitHookContext('PreToolUse', text);

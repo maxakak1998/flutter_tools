@@ -2,7 +2,7 @@
 import type { Opened } from './packet-store.js';
 import { currentBranch, findPacket, openPacket, PacketLookupError } from './packet-store.js';
 import { runLint, fullTemplateCheck, type Violation } from './lint.js';
-import { discoverProject } from '../project.js';
+import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, getSetting, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type TemplateSet } from './templates.js';
 import { readPacketTodo, nextReadyStep } from './steps.js';
@@ -38,8 +38,8 @@ export function ruleLine(set: TemplateSet, modes: Record<string, string[]>): str
 export interface PrimeBlock { lines: string[]; beadRef: string | null }
 
 /** The `kg prime` block (spec 4.3a): no daemon, silent unless the shared settings have a pr section. */
-export async function primeBlock(root: string, o: { userFile?: string; env?: NodeJS.ProcessEnv; skipNextStep?: boolean } = {}): Promise<PrimeBlock> {
-  const project = discoverProject(root);
+export async function primeBlock(root: string, o: { userFile?: string; env?: NodeJS.ProcessEnv; skipNextStep?: boolean; project?: ProjectInfo } = {}): Promise<PrimeBlock> {
+  const project = o.project ?? discoverProject(root); // `project`: the session's KG with the edit folder as workDir (a worktree that holds no project folder of its own)
   if (!project) return { lines: [], beadRef: null };
   let settings: LoadedSettings;
   try { settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env }); }
@@ -68,10 +68,12 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   const todo = o.skipNextStep ? null : readPacketTodo(project.kgDir, dir, packet.id);
   const next = todo ? nextReadyStep(todo) : null;
   if (next) { const ref = `${packet.bead.ref}/${packet.id}/${next.tid}`; lines.push(`Next ready step: ${ref} ${next.text} | anchor it: state_set_context {current_issue: "${ref}"} (kg pr todo sync first if the step bead is missing)`); }
-  const lint = await runLint({ root: dir, branch, complete: true, sessionId: '', userFile: o.userFile, env: o.env });
+  // the diff is the edit folder's: lint where the branch is checked out when that folder holds the project (a worktree tracks it)
+  const lintRoot = project.workDir !== dir && discoverProject(project.workDir, true) ? project.workDir : dir;
+  const lint = await runLint({ root: lintRoot, branch, complete: true, sessionId: '', userFile: o.userFile, env: o.env });
   if (lint.exitCode === 2 || lint.exitCode === 4) lines.push(...lint.lines.slice(0, 1));
   else {
-    const opened = await openPacket({ root: dir, branch, sessionId: '', userFile: o.userFile, env: o.env, check: fullTemplateCheck });
+    const opened = await openPacket({ root: lintRoot, branch, sessionId: '', userFile: o.userFile, env: o.env, check: fullTemplateCheck });
     const { slots } = slotStates(opened, lint.violations);
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
     for (const s of slots) lines.push(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
