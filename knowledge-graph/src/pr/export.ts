@@ -10,7 +10,7 @@ import { cliSessionId, resolveRoot } from '../session-store.js';
 import { syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
 import { getSetting } from './settings.js';
-import { openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
+import { ensureAccountFile, openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
 import { packetHash, runGate } from './gate.js';
 import { detectHost, hostCommand, remoteUrlOf, secretWarnings, writePrBody } from './pr-body.js';
 import type { RolesFile } from './templates.js';
@@ -86,6 +86,8 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   const at = (eo.now ?? new Date()).toISOString();
   // 7.8 step 1: record the address first (E6 then accepts only it)
   if (eo.url && eo.url !== o.packet.change.url) { o.packet.change = { url: eo.url, opened_at: at }; writePacket(o.dir, o.packet); }
+  // a packet made before the account file existed gets it now (the gate below then reports it as unfilled)
+  if (ensureAccountFile(o)) info.push(`info: ${o.set.set.account}.md did not exist and was written from the template`);
   // step 2: the computed parts of the evidence file
   try { await syncEvidence(o, eo.sessionId); }
   catch (e) { info.push(`info: evidence sync failed: ${(e as Error).message.split('\n')[0]}`); }

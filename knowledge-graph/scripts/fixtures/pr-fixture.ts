@@ -178,6 +178,8 @@ export async function makeGoodPacket(opts: GoodOptions = {}): Promise<GoodPacket
     if (name === set.set.bead || name === evName) continue;
     writeFileSync(join(dir, `${name}.md`), renderDocument(set.roles[name], bead.title, fixFill, { phases: FIX_PHASES.length }));
   }
+  const account = set.set.account;
+  if (account) writeFileSync(join(dir, `${account}.md`), renderDocument(set.roles[account], bead.title, fixFill)); // the filled account
   const packet = readPacket(dir);
   packet.related = opts.related ?? [];
   writePacket(dir, packet);

@@ -107,6 +107,22 @@ export function firstSymlink(path: string): string | null {
   return null;
 }
 
+/** The account file's text for a packet (the set's account text, title filled), or null when the set declares no account. */
+export function accountText(set: TemplateSet, title: string): string | null {
+  const name = set.set.account;
+  if (!name || set.texts[name] === undefined) return null;
+  return set.texts[name].replace('{name}', () => title);
+}
+
+/** Write the account file into the packet when the set declares one and the packet has none; true when it was written. */
+export function ensureAccountFile(o: Pick<Opened, 'set' | 'dir' | 'packet'>): boolean {
+  const name = o.set.set.account;
+  const text = accountText(o.set, o.packet.title);
+  if (!name || text === null || existsSync(join(o.dir, `${name}.md`))) return false;
+  writeFileSync(join(o.dir, `${name}.md`), text);
+  return true;
+}
+
 export interface NewPacketInput {
   id: string; mode: 'full'; branch: string; target: string;
   bead: BeadRead; scope: string[]; set: TemplateSet; modeFiles: string[]; architectDocs: string[];
@@ -143,6 +159,7 @@ export function createPacket(kgDir: string, input: NewPacketInput): { dir: strin
     writeFileSync(join(dir, `${name}.md`), short !== undefined ? short.replace('{name}', () => packet.title) : renderSkeleton(input.set.roles[name], packet.title));
     files.push(`${name}.md`);
   }
+  if (ensureAccountFile({ set: input.set, dir, packet })) files.push(`${input.set.set.account}.md`);
   return { dir, packet, files };
 }
 

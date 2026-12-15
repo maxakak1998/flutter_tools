@@ -11,7 +11,7 @@ import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTes
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
-import { openPacket, OpenError, listDeclOf, type Opened, type PacketModel } from './packet-store.js';
+import { openPacket, OpenError, listDeclOf, ensureAccountFile, type Opened, type PacketModel } from './packet-store.js';
 
 export interface Violation { rule: string; file: string; line?: number; item?: string; reason: string; fix?: string }
 
@@ -200,6 +200,15 @@ function rulesK2P(ctx: Ctx): void {
     if (!pf) continue;
     ctx.v.push(...checkStructure(pf, o.set.roles[name]).map(x => ({ ...x, fix: 'write the section, then kg pr lint' })));
     ctx.v.push(...checkPlaceholders(pf, placeholderSource(o.set, name)));
+  }
+  const account = o.set.set.account;
+  if (ctx.complete && account && o.set.roles[account] && o.set.texts[account] !== undefined) {
+    // the account file is not a packet slot: only `--complete` reads it; a packet made before it existed gets it written here
+    if (ensureAccountFile(o)) ctx.info.push(`info: ${label(account)} did not exist and was written from the template`);
+    const text = readFileSync(join(o.dir, label(account)), 'utf-8');
+    const pf = parseFile(account, text, o.set.roles[account]);
+    const fix = `write the account in ${label(account)} (the written part of the PR body), then kg pr lint --complete`;
+    ctx.v.push(...[...checkStructure(pf, o.set.roles[account]), ...checkPlaceholders(pf, placeholderSource(o.set, account))].map(x => ({ ...x, fix })));
   }
   if (ctx.complete) {
     for (const name of o.modeFiles) if (!(name in o.packet.provenance)) ctx.info.push(`info: P4 ${label(name)}: nobody is recorded as its writer | fix: kg pr stamp ${name}`);
