@@ -11,7 +11,7 @@ import { assert, ids, lint, edit, editJson, runCases, finish, type Case } from '
 
 const CASES: Case[] = [
   { rule: 'E1,E2,W4', note: 'stale diff: the Diff hash line is stale too (MED-2)', mutate: g => { writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef)); } },
-  { rule: 'E3,W4', mutate: async g => { await g.capture(['EV-4'], ['make', 'fail']); await g.resync(); } },
+  { rule: 'E3,E8,W4', note: 'a failed run is also an unexplained failure (E8)', mutate: async g => { await g.capture(['EV-4'], ['make', 'fail']); await g.resync(); } },
   { rule: 'E4,W4', complete: false, mutate: async g => { writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync(); } },
   { rule: 'I3', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3, EV-1)', 'Define the request type. (R-3, EV-1) (after T-9.9)')) },
   { rule: 'I3', note: 'itself', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3, EV-1)', 'Define the request type. (R-3, EV-1) (after T-1.1)')), also: r => r.violations[0]?.reason === 'after T-1.1, the task itself' },

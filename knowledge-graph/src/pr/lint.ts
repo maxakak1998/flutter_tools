@@ -12,6 +12,7 @@ import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTes
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
+import { openStepsInSync } from './steps.js';
 import { openPacket, OpenError, listDeclOf, ensureAccountFile, type Opened, type PacketModel } from './packet-store.js';
 
 export interface Violation { rule: string; file: string; line?: number; item?: string; reason: string; fix?: string }
@@ -28,12 +29,12 @@ export const RULE_NEEDS: Record<string, string[]> = {
   C5: ['tasks', 'requirements'], C6: ['evidence_table'], C7: ['tasks', 'evidence_required'], G3: ['business_rules|requirements'],
   X3: ['evidence_table'], X4: ['evidence_table'], X5: ['evidence_table'],
   E1: ['evidence_table'], E2: ['evidence_table'], E3: ['evidence_table', 'reproduce_failure'], E4: ['tasks', 'evidence_table'],
-  E5: ['tasks'], E6: ['summary'], E7: ['evidence_table', 'notes'],
+  E5: ['tasks'], E6: ['summary'], E7: ['evidence_table', 'notes'], E8: ['problems'], E9: ['problems'],
   W4: ['tasks', 'evidence_table'], W5: ['tasks'],
 };
 
 export interface Ctx {
-  o: Opened; model: PacketModel; complete: boolean; diff: DiffHash | null;
+  o: Opened; model: PacketModel; complete: boolean; planning?: boolean; diff: DiffHash | null;
   v: Violation[]; info: string[]; ledgerBroken: boolean; records: RunRecord[];
 }
 
@@ -207,7 +208,7 @@ function rulesK2P(ctx: Ctx): void {
   }
   for (const name of o.modeFiles) {
     const pf = model.files[name];
-    if (!pf) continue;
+    if (!pf || (ctx.planning && name === model.evidenceName)) continue; // planning judges no proof file
     ctx.v.push(...checkStructure(pf, o.set.roles[name]).map(x => ({ ...x, fix: 'write the section, then kg pr lint' })));
     ctx.v.push(...checkPlaceholders(pf, placeholderSource(o.set, name)));
   }
@@ -227,7 +228,7 @@ function rulesK2P(ctx: Ctx): void {
 }
 
 function rulesI(ctx: Ctx): void {
-  const files = ctx.o.modeFiles.map(n => ctx.model.files[n]).filter((x): x is ParsedFile => !!x);
+  const files = ctx.o.modeFiles.filter(n => !(ctx.planning && n === ctx.model.evidenceName)).map(n => ctx.model.files[n]).filter((x): x is ParsedFile => !!x);
   const present = (role: string) => { const f = fileOfRole(ctx.o, role); return !!f && !!ctx.model.files[f]; };
   ctx.v.push(...checkIds(files, ctx.o.set, present));
 }
@@ -264,7 +265,7 @@ function rulesC(ctx: Ctx): void {
   if (canRun(ctx, 'C7')) for (const t of T) {
     if (!servesEvidence(t, EV)) ctx.v.push(noEvidenceViolation(t));
   }
-  if (canRun(ctx, 'C6') && model.evidenceName) {
+  if (!ctx.planning && canRun(ctx, 'C6') && model.evidenceName) {
     const pf = model.files[model.evidenceName];
     const table = pf?.tables.find(t => t.role === 'evidence_table');
     const f = label(model.evidenceName);
@@ -348,10 +349,10 @@ function headFile(root: string, path: string, rev: string): string | null {
 function rulesX(ctx: Ctx): void {
   const { o, model } = ctx;
   const root = o.project.workDir;
-  if (ctx.diff?.empty) ctx.v.push({ rule: 'X0', file: 'change', reason: 'no difference between the merge base and the head' });
+  if (!ctx.planning && ctx.diff?.empty) ctx.v.push({ rule: 'X0', file: 'change', reason: 'no difference between the merge base and the head' });
   for (const name of o.modeFiles) {
     const pf = model.files[name];
-    if (!pf) continue;
+    if (!pf || (ctx.planning && name === model.evidenceName)) continue;
     // The Epic is written before the change, so its citations describe the merge base (a path missing there is read at the
     // head: a file the change adds); every other file describes the result, read at the head. No diff: HEAD, as before.
     const isEpic = name === o.set.set.bead;
@@ -377,11 +378,14 @@ function rulesX(ctx: Ctx): void {
         if (text === null) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} does not exist at ${where}` });
         else if (c.line && text.split('\n').length - (text.endsWith('\n') ? 1 : 0) < c.line) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} has no line ${c.line} at ${where}` });
       } else if (text === null || !text.includes(c.name ?? '')) {
-        ctx.v.push({ rule: 'X2', file: pf.label, item: c.item ?? undefined, reason: `no test named "${c.name}" in ${c.path} at ${where}` });
+        const reason = `no test named "${c.name}" in ${c.path} at ${where}`;
+        // BR-5: the plan cites tests its tasks will add; only the complete lint, which judges the finished change, fails them (the Epic describes the merge base, so it keeps the violation)
+        if (!ctx.complete && !isEpic) ctx.info.push(`info: X2 ${pf.label}${c.item ? ` ${c.item}` : ''}: ${reason}; accepted until --complete: a task will add it`);
+        else ctx.v.push({ rule: 'X2', file: pf.label, item: c.item ?? undefined, reason });
       }
     }
   }
-  if (!model.evidenceName || !canRun(ctx, 'X3')) return;
+  if (ctx.planning || !model.evidenceName || !canRun(ctx, 'X3')) return;
   const ledger = loadLedger(o.dir);
   ctx.records = ledger.records;
   const evLabel = label(model.evidenceName);
@@ -564,6 +568,40 @@ function rulesE(ctx: Ctx): void {
   }
 }
 
+/** The raw text of an item's line (an item's text does not keep a trailing `(...)` group such as `(r-xxxxxxxx)`). */
+const itemLine = (ctx: Ctx, it: Item): string => ctx.model.files[it.file.replace(/\.md$/, '')]?.lines[it.line - 1] ?? it.text;
+
+/** The heading of the section that holds the `problems` list, read from the roles (never written here, PR5). */
+const problemsHeading = (o: Opened): string => (o.set.roles[fileOfRole(o, 'problems') as string]?.sections ?? []).find(x => x.role === 'problems')?.heading ?? 'the problems section';
+
+/**
+ * E8 and E9 (BR-1: `--complete` only): the task file must tell what went wrong. E8: every failed run of the ledger (a
+ * retired one is not in it) is named, by its id, by a Problems item. E9: every feedback key marked as acted on is named
+ * by a task, an edge case, an evidence item or a Problems item.
+ */
+function rulesH(ctx: Ctx): void {
+  if (!ctx.complete) return;
+  const { o, model } = ctx;
+  if (ctx.ledgerBroken) { ctx.info.push('info: E8 skipped: the ledger fails X3'); return; }
+  const problems = model.byRole.problems ?? [];
+  if (canRun(ctx, 'E8')) {
+    const file = label(fileOfRole(o, 'problems') as string);
+    const where = problemsHeading(o);
+    const named = problems.map(p => itemLine(ctx, p)).join('\n');
+    for (const r of ctx.records.filter(x => x.kind === 'run' && x.exit_code !== 0)) {
+      if (named.includes(r.id)) continue;
+      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no problem item names it`, fix: `add "- [PB-n] <what failed and why> (${r.id})" under ${where} in ${file}, or kg pr evidence retire ${r.id} --reason TEXT when the run itself was wrong` });
+    }
+  }
+  if (canRun(ctx, 'E9')) {
+    const file = label(fileOfRole(o, 'problems') as string);
+    const texts = ['tasks', 'edge_cases', 'evidence_required', 'problems'].flatMap(role => (model.byRole[role] ?? []).map(it => itemLine(ctx, it))).join('\n');
+    for (const key of o.packet.feedback_marked ?? []) {
+      if (!texts.includes(key)) ctx.v.push({ rule: 'E9', file, reason: `review finding ${key} was marked as handled and no task, edge case, evidence item or problem item mentions it`, fix: `say what was done about ${key} in a task, an edge case, an evidence item or a "- [PB-n] ..." line of ${file}` });
+    }
+  }
+}
+
 /** Every rule function, in output order. Tasks C7-C10 add theirs here. */
 /** True when EVERY path the commit changes, read from the repository top level, is KG data of this project (sync files, attachments). */
 export function commitIsKgDataOnly(projectDir: string, sha: string): boolean {
@@ -637,6 +675,12 @@ function rulesW(ctx: Ctx): void {
   const w4 = !ctx.ledgerBroken && canRun(ctx, 'W4');
   const w5 = canRun(ctx, 'W5');
   checkTasks(ctx, ticked, { w4, w5, stale: ctx.complete });
+  // W6 (AC-5, `--complete` only): a tick made with no daemon left the task's step bead open; the Epic cannot close until it is closed
+  const flagged = ticked.filter(t => ctx.o.packet.ticks?.[t.id]?.steps_open);
+  if (ctx.complete && flagged.length) {
+    const open = new Set(openStepsInSync(ctx.o.project.kgDir, ctx.o.packet.bead.ref, ctx.o.packet.id));
+    for (const t of flagged) if (open.has(`${ctx.o.packet.bead.ref}/${ctx.o.packet.id}/${t.id}`)) ctx.v.push({ rule: 'W6', file: t.file, line: t.line, item: t.id, reason: 'ticked while no daemon closed its step bead, which is still open', fix: 'kg pr todo sync inside a Claude Code session of this project' });
+  }
 }
 
 /** What `kg pr tick` refuses on: W4 (with staleness) and W5 for ONE task, judged as ticked. Opened must be parsed. */
@@ -649,17 +693,19 @@ export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { viola
   return { violations: ctx.v, info: ctx.info };
 }
 
-export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesW];
+export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, rulesW];
+/** AC-7: planning judges the Epic, the output contract and the task file only: no diff, no proof file, no ledger, no ticks. */
+export const PLANNING_RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, rulesG, rulesX];
 
-export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
-  const ctx: Ctx = { o, model: o.model as PacketModel, complete, diff, v: [], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: loadLedger(o.dir).records };
-  for (const rule of RULES) rule(ctx);
+export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null, planning = false): { violations: Violation[]; info: string[] } {
+  const ctx: Ctx = { o, model: o.model as PacketModel, complete, planning, diff, v: [], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: planning ? [] : loadLedger(o.dir).records };
+  for (const rule of planning ? PLANNING_RULES : RULES) rule(ctx);
   const claims = o.packet.claims ?? [];
   if (claims.length) ctx.info.push(`info: packet ${o.packet.id} holds claims (${claims.map(c => c.id).join(', ')}); write each as a required proof item`);
   return { violations: ctx.v, info: ctx.info };
 }
 
-export interface LintOptions { root: string; packetId?: string; branch?: string; complete: boolean; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
+export interface LintOptions { root: string; packetId?: string; branch?: string; complete: boolean; planning?: boolean; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
 
 export function runLint(lo: LintOptions): Promise<LintRun> {
   return withGitCache(() => runLintRun(lo));
@@ -675,10 +721,12 @@ async function runLintRun(lo: LintOptions): Promise<LintRun> {
   let diff: DiffHash | null = null;
   const info: string[] = [...o.notes];
   let hashError = '';
-  try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
-  catch (e) { hashError = (e as Error).message.split('\n')[0]; }
+  if (!lo.planning) {
+    try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
+    catch (e) { hashError = (e as Error).message.split('\n')[0]; }
+  }
   if (hashError && !lo.complete) info.push(`info: no diff hash (${hashError}); X0 and E2 skipped`);
-  const r = lintOpened(o, lo.complete, diff);
+  const r = lintOpened(o, lo.complete, diff, !!lo.planning);
   if (hashError && lo.complete) r.violations.unshift({ rule: 'X0', file: 'change', reason: `cannot compute the diff hash: ${hashError}` });
   return { exitCode: r.violations.length ? 1 : 0, violations: r.violations, info: [...info, ...r.info], lines: r.violations.map(formatViolation) };
 }

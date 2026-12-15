@@ -16,6 +16,7 @@ import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
 import { slotStates } from './status.js';
+import { resumeList, resumeLine } from './resume.js';
 import { createInterface } from 'readline/promises';
 import { captureRun, recordManual, syncEvidence, attachFile, detachFile, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
@@ -452,16 +453,29 @@ const PR_COMMANDS: Record<string, Handler> = {
     return r.exitCode;
   },
   lint: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', complete: 'bool', json: 'bool' });
-    const r = await runLint({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, complete: !!flags.complete });
+    const { flags } = parseFlags(args, { packet: 'string', complete: 'bool', planning: 'bool', json: 'bool' });
+    if (flags.planning && flags.complete) throw new UsageError('--planning and --complete exclude each other: planning judges the plan before any code, --complete the finished change');
+    const r = await runLint({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, complete: !!flags.complete, planning: !!flags.planning });
     if (flags.json) out(JSON.stringify({ exit: r.exitCode, violations: r.violations, info: r.info, lines: r.lines }, null, 2));
     else { for (const l of r.lines) out(l); for (const l of r.info) err(l); }
     if (r.exitCode !== 2 && r.exitCode !== 4) await stepsAfter(flags);
     return r.exitCode;
   },
   status: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', json: 'bool' });
+    const { flags } = parseFlags(args, { packet: 'string', json: 'bool', resume: 'bool' });
     const packetId = typeof flags.packet === 'string' ? flags.packet : undefined;
+    if (flags.resume) {
+      // BR-2: after a restart, list the ticked tasks that no longer hold; nothing is unticked or written
+      const o = await openParsed(flags, '');
+      if (typeof o === 'number') return o;
+      let rd: ReturnType<typeof diffHash> | null = null;
+      try { rd = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* W4 staleness is then skipped */ }
+      const list = resumeList(o, rd);
+      if (flags.json) out(JSON.stringify({ packet: o.packet.id, resume: list }, null, 2));
+      else if (!list.length) out(`resume: every ticked task of ${o.packet.id} still holds`);
+      else { out(`resume: ${list.length} ticked task(s) of ${o.packet.id} no longer hold; redo each (untick, prove, tick):`); for (const i of list) out(resumeLine(i)); }
+      return EXIT.OK;
+    }
     const r = await runLint({ root: startDir(), packetId, complete: true });
     if (r.exitCode === 2 || r.exitCode === 4) { for (const l of r.lines) out(l); return r.exitCode; }
     const o = await openPacket({ root: startDir(), packetId, check: fullTemplateCheck });

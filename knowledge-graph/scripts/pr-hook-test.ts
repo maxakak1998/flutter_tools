@@ -4,6 +4,7 @@
  *   Part A (task B1): command recognition, pure.
  *   Part B (task B2): the installed shell script, the installer, the remover, kg doctor (needs bash, jq; doctor needs `npm run build`).
  *   Part C (task B7): the hook's decision on real packets (scratch repos), in-process and through `kg pr gate --hook`.
+ *   Part E (Epic knowle-zs1ifqo, R-6): a pull request whose only change is KG data is not blocked by S0, as its commit is not.
  */
 import { analyzeCommand, isDraftTitle, type HookAction } from '../src/pr/hook-commands.js';
 import { splitSegments } from '../src/pr/gate-hook.js';
@@ -660,7 +661,32 @@ async function partD(): Promise<void> {
   } finally { n.cleanup(); }
 }
 
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: a KG-data-only pull request passes S0 (R-6, E-7)');
+  const decide = (g: GoodPacket, command: string) =>
+    hookDecision({ command, cwd: g.root, sessionId: '' }, { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+  const g = await makeGoodPacketCopy();
+  try {
+    gitc(g.root, 'checkout', '-q', 'main');
+    gitc(g.root, 'checkout', '-q', '-b', 'chore/kg-sync');
+    mkdirSync(join(g.kgDir, 'sync', 'chunks'), { recursive: true });
+    writeFileSync(join(g.kgDir, 'sync', 'chunks', 'c1.json'), '{"sync_id":"c1"}\n');
+    gitc(g.root, 'add', '-f', '.knowledge-graph/sync/chunks/c1.json');
+    gitc(g.root, 'commit', '-q', '-m', 'chore(kg): sync');
+    let r = await decide(g, 'gh pr create --title t --body b');
+    assert(r.code === 0 && !r.lines.some(l => l.startsWith('S0')), 'R-6: gh pr create on a branch that changes KG data only passes (no S0)', r.lines.join('\n'));
+    r = await decide(g, 'glab mr create --fill');
+    assert(r.code === 0, 'R-6: glab mr create too', r.lines.join('\n'));
+    writeFileSync(join(g.root, 'lib', 'other.dart'), 'void other() {}\n');
+    gitc(g.root, 'add', 'lib/other.dart');
+    gitc(g.root, 'commit', '-q', '-m', 'feat: other');
+    r = await decide(g, 'gh pr create --title t --body b');
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S0 packet: branch chore/kg-sync has no packet')), 'E-7: one more file and no packet: still blocked by S0', r.lines.join('\n'));
+  } finally { g.cleanup(); }
+}
+
 await partC();
 await partD();
+await partE();
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

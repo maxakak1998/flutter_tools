@@ -127,11 +127,16 @@ async function partB(): Promise<void> {
     ['`kg pr evidence detach <id>` drops one', 'U6b H1: detach'],
     ['`issue_show` on the bead (its `evidence` section)', 'U6b: issue_show carries the evidence section'],
     ['read the report (a ticket, screenshot, log or message)', 'U6b: a report is not only a screenshot'],
+    ['`kg pr lint --planning` (it judges the plan only', 'R-7: block 4 uses the planning scope'],
+    ['done when `--planning` exits 0 and the person said yes', 'R-7: block 4 is done at a clean planning lint'],
+    ['a proof run fails | write a `- [PB-n]` item in the task file\'s problem list', 'R-9: a failed run is explained in the problem list'],
+    ['names the run id (`r-xxxxxxxx`)', 'R-9: the Problems item names the run'],
+    ['`kg pr status --resume`, then redo each task it lists', 'R-9: after a restart, resume and redo what is listed'],
   ];
   for (const stale of ['media evidence command: next unit', 'a screenshot, a ticket']) assert(!flat.includes(stale), `U6b: the old wording is gone: ${stale}`);
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);
   assert(!/links confirm/.test(text), 'it never tells the person to run the terminal-only link confirmation');
-  assert(!/\bCI\b/.test(text) && !text.includes('--resume'), 'no CI job (decision 4c6617c7) and no kg pr status --resume (U7)');
+  assert(!/\bCI\b/.test(text), 'no CI job (decision 4c6617c7)');
 }
 
 async function main(): Promise<void> {

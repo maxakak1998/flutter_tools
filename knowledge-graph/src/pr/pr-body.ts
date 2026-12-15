@@ -113,8 +113,7 @@ function evidenceCopy(o: Opened, name: string, text: string): string {
   const hash = tr ? DIFF_LINE.exec(tr.body[0]?.text ?? '')?.[1] : undefined;
   if (tr && hash) {
     const ledger = loadLedger(o.dir);
-    const current = ledger.records.filter(r => r.diff_hash === hash);
-    edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: [tr.body[0].text, ...renderTestResultBody({ hash, targetRef: '', base: '', head: '', records: current, retired: ledger.retired }).slice(1)] });
+    edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: [tr.body[0].text, ...renderTestResultBody({ hash, targetRef: '', base: '', head: '', records: ledger.records, retired: ledger.retired }).slice(1)] });
   }
   const table = (roles.sections ?? []).find(s => s.role === 'evidence_table')?.table;
   const col = table ? table.columns.findIndex(c => c.role === 'requirement') : -1;

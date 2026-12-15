@@ -225,6 +225,21 @@ export function kgOwnedPath(rel: string | null): boolean {
 }
 
 /**
+ * BR-4: true when `branch` changes at least one path against its target and every changed path is KG-owned, judged by
+ * `kgOwnedPath` exactly as the commit gate does. A git error or an empty change is false: the normal gate then decides.
+ */
+function changeIsKgDataOnly(root: string, remote: string, target: string, branch: string): boolean {
+  let range;
+  try { range = diffHash(root, remote, target, { head: branch }).range; } catch { return false; }
+  const pre = git(root, ['rev-parse', '--show-prefix']);
+  const changed = git(root, ['diff', '--no-renames', '--name-only', '-z', `${range.base}..${range.head}`]); // relative to the repository top, like commitPaths
+  if (pre.status !== 0 || changed.status !== 0) return false;
+  const prefix = pre.stdout.trim();
+  const paths = changed.stdout.split('\0').filter(Boolean);
+  return paths.length > 0 && paths.every(p => kgOwnedPath(p.startsWith(prefix) ? p.slice(prefix.length) : null));
+}
+
+/**
  * U5c (owner ruling 2026-12-11): a commit that records code needs a packet on its branch whose Epic, output contract and
  * task file are filled (no K2, P1, P2 or P3). A commit of KG data only passes on any branch (and before the "flow missing"
  * block). Fails open on a git error, another repository, a linked worktree without the packet, or an unreadable packet.
@@ -423,6 +438,9 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
       try { findPacket(project.kgDir, root, { branch }); } catch { hasPacket = false; }
       if (hasPacket) { outcomes.push({ kind: 'open', line: `info: ${branch} is not checked out here; the gate judges only the current branch` }); continue; }
     }
+    let targetBranch = String(getSetting(settings, 'pr.target_branch'));
+    try { targetBranch = findPacket(project.kgDir, root, { branch }).packet.target; } catch { /* no packet: the setting names the target */ }
+    if (changeIsKgDataOnly(root, remote, targetBranch, branch)) continue; // BR-4: the commit gate lets this change land anywhere; so does the PR gate
     const g = await runGate({ root, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env });
     if (g.exitCode === 4 && !g.lines.some(l => l.startsWith('K2'))) { outcomes.push({ kind: 'open', line: `${NOT_GATED}the team's template set is unusable (K1); run kg pr templates check` }); continue; }
     const lines = g.exitCode === 0 ? [] : [...g.lines];

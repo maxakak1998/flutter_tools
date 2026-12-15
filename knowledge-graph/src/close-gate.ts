@@ -2,7 +2,7 @@
  * Client side of the close gate (Epic knowle-n53hs7h): a non-step bead closes only with proof its work was
  * done. Before `issue_close` / `issue_update` to closed the client looks for a packet of the bead on this
  * machine and runs the complete lint on it (git work belongs here, never under the daemon's RPC mutex).
- *  - a packet here: the complete lint must pass, else the close is refused with its first violations (a
+ *  - a packet here: the complete lint must pass, in the folder where the packet's branch is checked out (BR-6), else the close is refused with its first violations (a
  *    `no_packet_reason` does not bypass a failing packet); on a pass the internal flag `packet_lint_passed`,
  *    the packet id and the git user.name go to the daemon;
  *  - no packet here: refused unless `no_packet_reason` is given (its packet may live on another machine).
@@ -13,6 +13,29 @@ import { listPackets } from './pr/packet-store.js';
 import { runLint } from './pr/lint.js';
 import { git } from './pr/diff-hash.js';
 import { briefsFromSync } from './links/bead-links.js';
+import { realpathSync } from 'fs';
+import { join, relative } from 'path';
+
+/**
+ * BR-6: the folder (the project's folder inside a checkout) whose checked-out branch is `branch`: a linked worktree from
+ * `git worktree list --porcelain`, the main checkout, else the current checkout when it is on that branch. null = none
+ * has it checked out; the caller refuses and never falls back to another branch.
+ */
+export function folderOfBranch(projectDir: string, branch: string): string | null {
+  const top = git(projectDir, ['rev-parse', '--show-toplevel']);
+  if (top.status !== 0) return null;
+  let rel: string;
+  try { rel = relative(realpathSync(top.stdout.trim()), realpathSync(projectDir)); } catch { return null; }
+  const list = git(projectDir, ['worktree', 'list', '--porcelain']);
+  if (list.status === 0) {
+    for (const block of list.stdout.split(/\n\n+/)) {
+      const lines = block.split('\n');
+      const path = lines.find(l => l.startsWith('worktree '))?.slice('worktree '.length);
+      if (path && lines.includes(`branch refs/heads/${branch}`)) return join(path, rel);
+    }
+  }
+  return git(projectDir, ['branch', '--show-current']).stdout.trim() === branch ? projectDir : null;
+}
 
 export interface CloseGateOptions { userFile?: string; env?: NodeJS.ProcessEnv; sessionId?: string }
 
@@ -44,7 +67,12 @@ export async function closeParams(
     return out;
   }
   for (const e of packets) {
-    const run = await runLint({ root: project.projectDir, packetId: e.id, complete: true, sessionId: o.sessionId ?? '', userFile: o.userFile, env: o.env });
+    const branch = e.packet?.branch ?? '';
+    const folder = branch ? folderOfBranch(project.projectDir, branch) : project.projectDir;
+    if (!folder) {
+      throw new Error(`Cannot close ${ref}: packet ${e.id} belongs to branch ${branch}, which is checked out in no folder of this repository, so its change cannot be judged | fix: git worktree add <folder> ${branch} (or check it out here), then close again`);
+    }
+    const run = await runLint({ root: folder, packetId: e.id, complete: true, sessionId: o.sessionId ?? '', userFile: o.userFile, env: o.env });
     if (run.exitCode !== 0) {
       const lines = (run.lines.length ? run.lines : run.violations.map(v => `${v.rule} ${v.file}: ${v.reason}`)).slice(0, 5);
       throw new Error(`Cannot close ${ref}: packet ${e.id} fails the complete lint (${run.violations.length} violation(s)); first: ${lines.join(' / ')} | fix: kg pr lint --complete, then close again`);
