@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Declare the terms role, the claim sections and the source forms in the Epic roles; add the Terms section to the full and short Epic texts; add the R, E and EV lines to the output contract text; set version 3.",
+  "content_hash": "sha256:ded9f4385ae9c191733bab457fbcf0077d60a9252dcd0bd063876dfe5c85d1bf",
+  "created_at": "2026-12-11T10:20:32.494Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-5odbtfj/epic-quality-gate/T-1.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:epic-quality-gate",
+  "summary": "T-1.1 Declare the terms role, the claim sections and the source forms in the Epic roles; add the Terms section to the full and short Epic texts; add the R, E and EV lines to the output contract text; ",
+  "sync_id": "685705d8-9731-4fb5-8a18-7bedcb1de20f",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-11T10:20:32.494Z",
+  "version": 1
+}

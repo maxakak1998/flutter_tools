@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner ruling 2026-12-14 after seeing PR 4 of the public knowledge-graph repository carry 23 packet files beside 16 files of code: the four packet files (Epic copy, output contract, task file, proof file), run records, attachments and packet.json must never be pushed to git; they live only in the developer's local KG state. Consequences accepted with the Epic of knowle-xnzgw4r (owner approved): no tracked mirror and no hand-over folder, pr.handover.dir removed, kg pr tick makes no commit, no restore from git, no CI job judges a packet (docs/pr-ci-gate.md withdrawn), a packet belongs to one machine. Only the PR body leaves the machine. kg init ignores .knowledge-graph/packets/ and kg prime warns at session start when a repository does not ignore it, so no person has to remember (BR-7, owner asked that agents trigger it themselves). Already-pushed packets are removed from the tip only; history is not rewritten.",
+  "content_hash": "sha256:cef2491939252a28207b47fb84320c1b37794badb857504fa28cdc292d7d748f",
+  "created_at": "2026-12-14T03:50:21.430Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "packet",
+    "local only",
+    "hand-over",
+    "tracked mirror",
+    "gitignore",
+    "kg prime",
+    "public repository"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-14: packet files stay on the developer's machine only, never committed or pushed; replaces the tracked hand-over folder and mirror (16.1, U5b).",
+  "sync_id": "fb67f0a9-7ef2-46e2-84a2-7ea04252ed46",
+  "tags": [],
+  "updated_at": "2026-12-14T03:50:21.430Z",
+  "version": 1
+}

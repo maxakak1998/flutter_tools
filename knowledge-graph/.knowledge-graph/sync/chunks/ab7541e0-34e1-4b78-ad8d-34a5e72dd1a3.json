@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "TR6 two-clone acceptance on /tmp passed the scriptable criteria: doctor all ok, 1062 chunks and 376 edges in both clones, consult gate blocks then allows, same bead and different rules merged across push and two pulls with empty status and no churn except the tracked manifest. First import of 1062 chunks took about 5 min on one Ollama, a warm restart about 6 s. Fixes ruled: P1 a daemon with no client idle-shut-down after 300 s in the middle of a 5 min startup import (thousands of Storage is closing lines, relink cut); the idle timer must not run until the startup import is done. P5 after a person resolves git markers the status file and hook keep reporting git_conflict until the next import; recompute git_conflict when read. P4 kg list shows 50 rows with no total; print the total. Not fixed: P6 the consult marker dir under TMPDIR is shared across HOMEs (only seen with fake HOMEs on one machine). Owner items: the owner's upcoz working tree has 2040 untracked chunk files (only 1062 tracked), so teammates would miss them; the manifest is still tracked; the live claude part and a KG-held conflict resolution.",
+  "content_hash": "sha256:d4401ccb3e5c1d626858110c8ad5c47ea95fac60c6e7d200710d06bb6db18c2f",
+  "created_at": "2026-12-10T04:18:18.214Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr6",
+    "acceptance",
+    "idle timeout",
+    "startup import",
+    "untracked chunks"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR6 rulings (agent): fix P1 idle shutdown during startup import, P5 stale git_conflict after markers are resolved, P4 kg list total; P6 test-only, P3 and the 2040 untracked chunks go to the owner.",
+  "sync_id": "ab7541e0-34e1-4b78-ad8d-34a5e72dd1a3",
+  "tags": [],
+  "updated_at": "2026-12-10T04:18:18.214Z",
+  "version": 1
+}

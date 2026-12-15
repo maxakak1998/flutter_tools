@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-2.1",
+    "knowle-rq6swij/consult-push/T-2.2",
+    "knowle-rq6swij/consult-push/T-2.3",
+    "knowle-rq6swij/consult-push/T-2.4",
+    "knowle-rq6swij/consult-push/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-3.3 Bring the CLAUDE.md lines, docs/ and the protocol rule row about edits in line with the code.",
+  "content_hash": "sha256:056340217296a81dd7df78a12a17d164f4feb97b7b4e0b73ed7238c326270a24",
+  "created_at": "2026-12-11T11:26:08.409Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-3.3",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-3.3 Bring the CLAUDE.md lines, docs/ and the protocol rule row about edits in line with the code.",
+  "sync_id": "df79e952-0a02-40c5-991b-1fd8da10ca95",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-11T15:37:44.962Z",
+  "version": 3
+}

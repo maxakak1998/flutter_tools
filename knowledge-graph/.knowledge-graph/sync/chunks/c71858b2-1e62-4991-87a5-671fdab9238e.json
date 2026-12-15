@@ -1,0 +1,39 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-873osko/epic-citations-at-base/T-1.1",
+    "knowle-873osko/epic-citations-at-base/T-1.2",
+    "knowle-873osko/epic-citations-at-base/T-1.3",
+    "knowle-873osko/epic-citations-at-base/T-1.4",
+    "knowle-873osko/epic-citations-at-base/T-2.1",
+    "knowle-873osko/epic-citations-at-base/T-2.2"
+  ],
+  "category": "issue",
+  "content": "Lint checks the Epic's file and test citations at the merge base, where the Epic describes the code\n\nLint checks the Epic's file and test citations at the merge base, where the Epic describes the code\n\n# Problem\n`kg pr lint` and `kg pr gate` read every cited file of a packet at the change's head commit (source: file:src/pr/lint.ts:333). The Epic is written and reviewed before the change, so its citations describe the code at the merge base; the output contract, task and evidence files describe the result. When the change deletes a file the Epic cites, rule X1 reports that the path does not exist and the hand-over cannot pass: the consult-push packet cites a gate hook that the change removes, and its `kg pr lint --complete` fails on it (source: human:agent run 2026-12-13, packet consult-push). The same happens when the change shortens a cited file so the cited line is past its end, and when it renames a test the Epic names (rule X2).\n# Goal\nEach citation is checked against the revision its text describes: the Epic's at the merge base of the change, the other packet files' at the head, so an Epic that was right when the person reviewed it does not fail lint because the change did its job.\n# Terms\n- Packet: the files of one piece of work that `kg pr lint` checks; the Epic is the bead file of the template set, read from the bead locally and from `EPIC.md` in a hand-over folder.\n- Citation: a reference in a packet file: `file:` followed by a path and an optional line number (rule X1 checks the file exists and is that long), or `test:` followed by a path, two colons and a test name (rule X2 checks the file contains that name).\n- Merge base: the commit where the change's branch left its target branch; lint already computes it as the base of the diff it judges.\n- Head: the newest committed revision of the change (never the working tree).\n- Hand-over check: `kg pr lint --packet-dir` and `kg pr gate --packet-dir`, which a project's CI runs on a hand-over folder.\n# Users\n- The person who reviews an Epic and expects it to stay valid while the change is built.\n- The agents that write packets and run `kg pr lint` before every hand-over.\n# User journey\n1. The person reviews and approves an Epic that cites the code as it is.\n2. The agent builds the change, which deletes, shortens or renames cited code.\n3. Lint judges the Epic's citations at the merge base and the other files' at the head, so the Epic passes while a wrong citation in any file is still reported.\n# Business rules\n- [BR-1] A citation in the Epic is checked at the merge base of the change; a citation in the output contract, the task file or the evidence file is checked at the head, as today. The one place lint reads cited files makes this choice, so every entry point (lint, gate and both hand-over checks) follows it.\n- [BR-2] An Epic citation whose path does not exist at the merge base is checked at the head instead (a file the change adds, named as the place to build); a path that exists at neither still fails, and a line past the end at the merge base still fails.\n- [BR-3] When lint has no diff to judge (no git, the merge base cannot be found, for example in a shallow clone), Epic citations are checked at the head as today.\n- [BR-4] The hand-over check uses the merge base of its head and the base it is given, the same revision its diff hash already uses, not the given base itself.\n- [BR-5] A failure says where it was checked, for example `<path> does not exist at the merge base <short sha>`.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- The merge base approximates the revision the Epic was reviewed against; after a rebase it moves forward with the target, which only adds the target's own changes.\n- CI that runs the hand-over check fetches enough history to find the merge base.\nConstraints:\n- No change to the template set, the citation syntax or the packet files; only the revision lint reads a cited file from, and the failure text.\n# Out of scope\n- Checking that a cited line says what the text claims; the Epic quality gate work (Terms, sourced numbers); changing an approved Epic's text.\n# Acceptance criteria\n- [AC-1] An Epic citing a file the change deletes, and a line that exists at the merge base but is past the end at the head, passes X1; the same citations in the output contract fail X1; tests cover both.\n- [AC-2] An Epic naming a test that the change renames (the old name gone from the file) passes X2, and the same citation in the task file fails X2; tests cover both.\n- [AC-3] An Epic citing a file the change adds passes X1; an Epic citing a path that exists at neither revision fails X1 with the text of BR-5; tests cover both.\n- [AC-4] The hand-over check run with a base whose target has moved on since the branch was made judges the Epic at the merge base, not at that base; a test covers it.\n- [AC-5] After this change lands in the target branch and consult-push is rebased on it, `kg pr lint --complete` on the consult-push packet reports no X1 or X2 for its Epic; checked by hand and recorded as manual proof.",
+  "content_hash": "sha256:32aba4536e455c148ac95f3a24a3716745ae6ae33399bf60dbd5483767623525",
+  "created_at": "2026-12-13T17:45:48.084Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-873osko",
+  "issue_status": "closed",
+  "keywords": [
+    "lint",
+    "checks",
+    "the",
+    "epic",
+    "file",
+    "and"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "Lint checks the Epic's file and test citations at the merge base, where the Epic describes the code",
+  "sync_id": "c71858b2-1e62-4991-87a5-671fdab9238e",
+  "tags": [],
+  "updated_at": "2026-12-14T13:04:04.471Z",
+  "version": 2
+}

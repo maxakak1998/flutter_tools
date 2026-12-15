@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-1.1",
+    "knowle-rq6swij/consult-push/T-2.3"
+  ],
+  "category": "issue",
+  "content": "T-2.4 Write the hook test cases for the block, the silences and the failures.",
+  "content_hash": "sha256:ba97a1b7d9fe269185fc1c7784da7b13cb87d0d28097a9df5c9b1b0129fb5422",
+  "created_at": "2026-12-11T14:41:05.561Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-2.4",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-2.4 Write the hook test cases for the block, the silences and the failures.",
+  "sync_id": "fa674cf1-1949-4dcb-ac30-5694ece1da04",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-11T15:19:14.293Z",
+  "version": 2
+}

@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the opus review of PR-flow sub-project 5 (0 HIGH, 2 MED, 4 LOW), the agent ruled: a finding's key includes expected/actual/evidence so two issues with one title stay two findings; control characters (ESC/OSC, CR) are stripped from reviewer text before printing, because OSC 52 can write a person's clipboard; the printed `kg pr feedback` line single-quotes the path; Missing Evidence takes only list lines and compares the none text loosely; the life_store source of a finding is `code-review:<change url or packet:id>` so it meets the KG source rule (the skill and spec 11.3 follow); `kg pr setup` keeps a project's edited kg-pr-flow skill as SKILL.md.bak and says so. Secrets quoted in a finding stay local because the operational layer never syncs.",
+  "content_hash": "sha256:f591a3603807073e0a45d2ab6c9bfc36310615f05bf64146408e7b1fb90bbd66",
+  "created_at": "2026-12-09T20:42:17.115Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "sub-project 5",
+    "review",
+    "feedback",
+    "control characters",
+    "source rule",
+    "skill"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Sub5 review rulings: feedback keys include evidence, control chars stripped, path quoted, none-text tolerant, source = code-review:<address>, setup keeps a .bak of an edited skill.",
+  "sync_id": "4d400e02-6494-455a-96dc-f171f9f26d1a",
+  "tags": [],
+  "updated_at": "2026-12-09T20:42:17.115Z",
+  "version": 1
+}

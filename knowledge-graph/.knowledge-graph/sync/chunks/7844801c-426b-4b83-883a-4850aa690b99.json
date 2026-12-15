@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-6xzezuc/split-pr-lint/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-1.2 Move the shared helpers to scripts/fixtures/pr-lint-helpers.ts and the cases, unedited, into the three files balanced by run time; update the CLAUDE.md lines that name pr-lint-test and docs/architect/M10-pr-packet/decisions/D003-an-approval-is-a-hashed-mark-that-only-the-daemon-writes.yaml if it names the file as evidence (leave docs/superpowers alone).",
+  "content_hash": "sha256:eaee26a090eb1e00590f465f364ea4eaa2b5dec6503da23463328177fa5a1d9d",
+  "created_at": "2026-12-11T09:36:52.581Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-6xzezuc/split-pr-lint/T-1.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:split-pr-lint",
+  "summary": "T-1.2 Move the shared helpers to scripts/fixtures/pr-lint-helpers.ts and the cases, unedited, into the three files balanced by run time; update the CLAUDE.md lines that name pr-lint-test and docs/arch",
+  "sync_id": "7844801c-426b-4b83-883a-4850aa690b99",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T11:52:39.669Z",
+  "version": 3
+}

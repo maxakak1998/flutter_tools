@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Record the baseline under Problems below: pr-lint-test.ts 130 passed, 0 failed, 321 s alone on an idle machine (2026-12-14).",
+  "content_hash": "sha256:015a4b87f60c6cb18e97c6a1857ebb4de76b156df0076a1986e8661e2a3dcab9",
+  "created_at": "2026-12-11T09:36:52.572Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-6xzezuc/split-pr-lint/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:split-pr-lint",
+  "summary": "T-1.1 Record the baseline under Problems below: pr-lint-test.ts 130 passed, 0 failed, 321 s alone on an idle machine (2026-12-14).",
+  "sync_id": "7dd82ecf-f7e8-4d3a-b467-ddac11627060",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T11:28:57.090Z",
+  "version": 4
+}

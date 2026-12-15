@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zin5tpk/pr-body-narrative/T-1.1",
+    "knowle-zin5tpk/pr-body-narrative/T-1.2",
+    "knowle-zin5tpk/pr-body-narrative/T-1.3",
+    "knowle-zin5tpk/pr-body-narrative/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-2.3 Extend T7 for `account` and `packet_files`.",
+  "content_hash": "sha256:79bebd76daab8560c2723483b81937fcfad13b48baffc9c45e53ae072bb14122",
+  "created_at": "2026-12-15T00:31:26.246Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-zin5tpk/pr-body-narrative/T-2.3",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-body-narrative",
+  "summary": "T-2.3 Extend T7 for `account` and `packet_files`.",
+  "sync_id": "55625c5f-fae7-4022-852a-1e08b3debcae",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T01:15:38.855Z",
+  "version": 2
+}

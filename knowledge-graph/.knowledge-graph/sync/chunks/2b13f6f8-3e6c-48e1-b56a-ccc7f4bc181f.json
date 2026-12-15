@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Add ACCOUNT.md and ACCOUNT.roles.json to the shipped set, `account` to set.json (version 3), and load the account file in src/pr/templates.ts like the body file.",
+  "content_hash": "sha256:aa428e2109e6eb2a2437724f0c0c78bc19b48a066838b95effe585d57689f78c",
+  "created_at": "2026-12-15T00:31:26.207Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-zin5tpk/pr-body-narrative/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-body-narrative",
+  "summary": "T-1.1 Add ACCOUNT.md and ACCOUNT.roles.json to the shipped set, `account` to set.json (version 3), and load the account file in src/pr/templates.ts like the body file.",
+  "sync_id": "2b13f6f8-3e6c-48e1-b56a-ccc7f4bc181f",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T01:15:36.982Z",
+  "version": 2
+}

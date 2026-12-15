@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the opus review of work-loop unit U1 (steps core), the agent ruled: the refusal to close an Epic while a step bead is open must hold for every close path, including issue_update with status closed, otherwise the steps become unreachable forever. An `(after ...)` blocker that points to the task itself, a later phase or a cycle is a lint error, because tick would refuse forever. The case where a person has the step beads but not the packet folder (a teammate who imported them, or after kg pr remove --purge) is deferred to U5b, whose tracked packet mirror puts the packet folder in git; the purge case stays a known limit until then. Review file: docs/superpowers/plans/2026-12-11-kg-work-loop-u1-review.md.",
+  "content_hash": "sha256:3c479cc73f7be87180ecfa7857d843b019cbf5d69ecb4af8bf8967c2898fcd9d",
+  "created_at": "2026-12-10T19:09:42.662Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "work-loop",
+    "step-beads",
+    "epic-close",
+    "tick",
+    "u1-review"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "U1 review rulings (agent): an Epic cannot close with open steps by any path (issue_close or issue_update); the no-packet-folder escape (M1) waits for U5b's tracked packet mirror.",
+  "sync_id": "61dbf9a6-896d-48fd-917f-c42ace7570f8",
+  "tags": [],
+  "updated_at": "2026-12-10T19:09:42.662Z",
+  "version": 1
+}

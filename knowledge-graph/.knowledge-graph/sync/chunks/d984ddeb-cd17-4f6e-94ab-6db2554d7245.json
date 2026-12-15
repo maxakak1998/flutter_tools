@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-pvtkqfq/release-channel/T-3.1",
+    "knowle-pvtkqfq/release-channel/T-3.2",
+    "knowle-pvtkqfq/release-channel/T-1.1",
+    "knowle-pvtkqfq/release-channel/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-4.1 Update README (install line, Releases section), CLAUDE.md and docs/ for R-6.",
+  "content_hash": "sha256:69b080d3e08e0df01f1c67a6f12431f3ecbbd29843d8d9bf68c4d32974f32753",
+  "created_at": "2026-12-14T17:07:29.934Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-pvtkqfq/release-channel/T-4.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:release-channel",
+  "summary": "T-4.1 Update README (install line, Releases section), CLAUDE.md and docs/ for R-6.",
+  "sync_id": "d984ddeb-cd17-4f6e-94ab-6db2554d7245",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T17:40:45.205Z",
+  "version": 2
+}

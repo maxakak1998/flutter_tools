@@ -1,0 +1,41 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-xnzgw4r/local-only-packets/T-0.1",
+    "knowle-xnzgw4r/local-only-packets/T-1.1",
+    "knowle-xnzgw4r/local-only-packets/T-2.1",
+    "knowle-xnzgw4r/local-only-packets/T-2.2",
+    "knowle-xnzgw4r/local-only-packets/T-2.3",
+    "knowle-xnzgw4r/local-only-packets/T-2.4",
+    "knowle-xnzgw4r/local-only-packets/T-2.5",
+    "knowle-xnzgw4r/local-only-packets/T-3.1"
+  ],
+  "category": "issue",
+  "content": "A work packet stays on the developer's machine: its four files and run records are never committed or pushed\n\nEPIC: A work packet stays on the developer's machine: its four files and run records are never committed or pushed\n\n# Problem\nkg writes a tracked copy of every packet into the repository: after each packet command it rewrites `.knowledge-graph/packets/<id>/` (source: file:src/pr/export.ts:66), `kg pr export` adds `ci/packet.json` and every run record there (source: file:src/pr/export.ts:232), and `kg pr tick` prints a `git add <that folder> && git commit` line for every finished task (source: file:src/pr/steps.ts:156). So the Epic, the output contract, the task file, the proof file and the raw run output reach the remote and the target branch: PR 4 of the knowledge-graph repository carries 23 packet files beside 16 files of code, and that repository is public (source: human:owner 2026-12-14). The owner ruled that the packet files belong to the developer's machine only and must never be pushed to git (source: human:owner 2026-12-14).\n# Goal\nA packet lives only under the developer's local KG state; nothing kg writes for a packet is tracked by git, and a pull request carries only code, tests and its body.\n# Terms\n- Packet files: the four files of a packet (Epic, output contract, task file, proof file), its run records and attached evidence files, and `packet.json`.\n- Local state: `.knowledge-graph/state/pr/<id>/`, the gitignored working folder kg already keeps per machine.\n- Tracked mirror: the folder `<pr.handover.dir>/<id>/` (default `.knowledge-graph/packets/`) kg rewrites after packet commands so git carries the packet.\n# Users\n- Developers and agents who run the work loop on their own machine.\n- Reviewers who read a pull request.\n# User journey\n1. A developer opens a packet with `kg pr new`, fills it, proves rows and ticks tasks; every file stays in local state.\n2. Code commits carry the `Refs: <bead>` trailer as today; ticking a task makes no commit.\n3. `kg pr export` writes the pull request body from the local packet and prints the host command; nothing to commit.\n4. The reviewer reads the body on the pull request.\n# Business rules\n- [BR-1] kg never writes packet files outside local state: no tracked mirror, no hand-over folder; `pr.handover.dir` is removed.\n- [BR-2] `kg init` (and its catch-up) adds `.knowledge-graph/packets/` to the project's `.gitignore`, so a copy written by an older kg or left on disk is never committed again.\n- [BR-3] `kg pr tick` prints no commit line; the tick is recorded in local state only.\n- [BR-4] No command restores a packet from git: a packet missing from local state is missing (`kg pr new` again, or `kg pr abandon --epic`).\n- [BR-5] The pull request body `kg pr export` writes is the only thing that leaves the machine; its content is unchanged by this Epic.\n- [BR-6] Packet folders already tracked in a repository are removed from the tip by an ordinary commit (`git rm -r --cached`); history is not rewritten.\n- [BR-7] When the project is in a git repository whose `.gitignore` files do not ignore `.knowledge-graph/packets/`, `kg prime` prints one line at every session start: `packets are local only but .gitignore lacks .knowledge-graph/packets/ | fix: kg init, then commit .gitignore`. kg prime never edits `.gitignore` itself.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- One developer works a packet on one machine; moving it to another machine is not needed.\nConstraints:\n- The commit gate still requires a packet on the branch, read from local state.\n- KG_FORMAT and ARTIFACTS_HASH rise if a shipped artifact (the kg-work skill, hooks) changes.\n# Out of scope\n- The layout and content of the pull request body (a separate packet); rewriting git history to purge packets already pushed; a CI job that judges a packet (no packet reaches CI any more, so `docs/pr-ci-gate.md` is withdrawn); moving a packet between machines.\n# Acceptance criteria\n- [AC-1] After `kg pr new`, `kg pr evidence run`, `kg pr tick` and `kg pr export` on a scratch repository, `git status --porcelain` lists no path under `.knowledge-graph/` and the tick prints no git command; a test covers it.\n- [AC-2] `kg init` in a repository adds the ignore line once; a file written under `.knowledge-graph/packets/` is then ignored by git; a test covers it.\n- [AC-3] A packet missing from local state is reported missing with the fix line, never restored from a tracked folder; a test covers it.\n- [AC-4] The knowledge-graph repository's tracked packet folders are removed from the tip, and `kg pr gate` passes for this packet with nothing under `.knowledge-graph/packets/` tracked.\n- [AC-5] `kg prime` in a repository whose `.gitignore` lacks the line prints the BR-7 line and leaves `.gitignore` unchanged; after `kg init` it prints no such line; a test covers both.",
+  "content_hash": "sha256:0b2301c971d90989c9a9356c909c4064b85e31d5500f9e1130e3681ccaffb1e1",
+  "created_at": "2026-12-14T03:50:14.271Z",
+  "domain": "issues",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-xnzgw4r",
+  "issue_status": "closed",
+  "keywords": [
+    "work",
+    "packet",
+    "stays",
+    "the",
+    "developer",
+    "machine"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "A work packet stays on the developer's machine: its four files and run records are never committed or pushed",
+  "sync_id": "06432b2e-0b8e-436c-a037-0bc4279d9fb5",
+  "tags": [],
+  "updated_at": "2026-12-14T13:04:05.113Z",
+  "version": 2
+}

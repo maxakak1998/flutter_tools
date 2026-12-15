@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner approved the output contract of packet local-only-packets (bead knowle-xnzgw4r) on 2026-12-14. Choices made where the Epic left room: the tracked mirror and its restore are deleted, not switched off; with no hand-over folder the hand-over check has no input, so kg pr lint and gate --packet-dir, src/pr/handover.ts, the ci/ writer and docs/pr-ci-gate.md are deleted with their tests (this also removes the hand-over part of PR 4's AC-3); kg pr export keeps the PR body in local state and handed_over in packet.json; a leftover pr.handover.dir gets one info line; the kg prime warning asks git check-ignore with a 500 ms timeout and is silent outside git; the branch is stacked on fix/committed-proof-commands, and PR 4 merges with its packet files, which this change then removes from the tip.",
+  "content_hash": "sha256:934f6fe48d5cbd86944a8d6f81a8a61e703d78c329216b96c02800705eb1afb1",
+  "created_at": "2026-12-14T03:54:27.759Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "local-only-packets",
+    "output contract",
+    "packet-dir",
+    "tracked mirror",
+    "delete dead code"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner approved the local-only-packets output contract (2026-12-14): delete the tracked mirror, restore, --packet-dir, handover.ts and the CI doc rather than disable them.",
+  "sync_id": "f278d20a-0e1a-48ad-926d-74bc474b2dfb",
+  "tags": [],
+  "updated_at": "2026-12-14T03:54:27.759Z",
+  "version": 1
+}

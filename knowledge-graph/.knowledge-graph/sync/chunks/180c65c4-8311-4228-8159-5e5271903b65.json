@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-j6eo0y7/committed-proof-commands/T-1.1",
+    "knowle-j6eo0y7/committed-proof-commands/T-1.2"
+  ],
+  "category": "issue",
+  "content": "T-2.2 Add scripts/run-tests.sh, the `test` script and the CLAUDE.md Testing line.",
+  "content_hash": "sha256:cb0a280ca7e74f265b38e719ce8b06eaad5d9b8365afa5443d8d018f9640ab90",
+  "created_at": "2026-12-13T19:01:05.820Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-j6eo0y7/committed-proof-commands/T-2.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:committed-proof-commands",
+  "summary": "T-2.2 Add scripts/run-tests.sh, the `test` script and the CLAUDE.md Testing line.",
+  "sync_id": "180c65c4-8311-4228-8159-5e5271903b65",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T00:25:36.121Z",
+  "version": 2
+}

@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Spec 8.4 asks to start claude in two clones and have a person resolve a conflict. Starting a real claude is off limits in automated mode (decision 701f604d) and a person's resolution cannot be automated, so TR6 is split. Agent part, all under /tmp with no write to the real remote, the live KG or ~/.knowledge-graph: a bare clone of upcoz-mobile (local), clones A and B with submodules, each with its own HOME and KG_HOME; install.sh run inside each HOME with a fake claude for the registration step; kg init, kg doctor all ok, chunk count matches the owner's; the consult gate hook run directly blocks an edit before a kg query; A and B each change the same bead and a different rule through the daemon, push to the bare main, pull twice; record the status files and any conflict shown. Owner part: start claude in A and B, confirm the rule is loaded and a KG skill resolves by name, resolve any held conflict with kg sync resolve.",
+  "content_hash": "sha256:6ba07eb9eb7b9bf87c36510cf3e0decf5dca3b84de59031d90a2fb66fc749268",
+  "created_at": "2026-12-10T03:31:47.293Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr6",
+    "acceptance",
+    "two clones",
+    "owner checklist"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR6 split (agent): scripted two-clone acceptance on /tmp by an agent; live claude steps and the person-resolved conflict go on the owner checklist.",
+  "sync_id": "0e1f4685-80eb-4092-8103-f627d521c8e3",
+  "tags": [],
+  "updated_at": "2026-12-10T03:31:47.293Z",
+  "version": 1
+}

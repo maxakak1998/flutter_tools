@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "While planning PR-flow sub-project 4 (docs/superpowers/plans/2026-12-09-pr-flow-sub4*.md), the agent decided in automated mode: (1) A step bead's ref is <epic>/<packet>/<T-id>, which is the projection key itself: sync-stable, no new column, never confused with a minted ref. (2) Because the Chunk table requires a 1024-dim vector, a step stores a placeholder unit vector from the SHA-256 chain of its ref. No model is called, and the import path reuses the same vector and never relinks. (3) Steps are written only by the daemon method issue_steps_sync, never by an MCP tool. A step is created only while the Epic's approval is valid; ticks and drops always apply. A closed Epic is skipped. The Epic's blocked_by is updated without raising its version. (4) The kg pr lint and kg pr evidence sync CLI handlers run the projection afterwards; runLint does not, so the gate, the hook, status and export never write beads. kg pr abandon drops a packet's steps and moves its folder to state/pr-abandoned/. (5) commitNamesRef treats a Refs word <ref>/... as naming <ref>. That one rule covers B5, the Epic's code footprint and beadFiles. beadsOf folds a matched step into its Epic. (6) runner.ts is the only place that starts a process from runner settings. kg doctor reports a missing launcher as a warning. A missing launcher, an unknown runner or no diff hash makes kg pr validate exit 2 with no verdict. An undeclared severity word counts as malformed. On an error verdict, VALIDATION.md is removed.",
+  "content_hash": "sha256:57f20330f305e7545f7e2e7b236957f88fe7b8503de2d9f4c3531a3dcd55b179",
+  "created_at": "2026-12-09T19:07:53.283Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "pr-flow",
+    "sub-project 4",
+    "step beads",
+    "runner",
+    "validate",
+    "plan",
+    "placeholder embedding"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "PR-flow sub4 plan (agent): step ref <epic>/<packet>/<T-id> with a placeholder embedding via a daemon-only method; a step names its Epic; runner.ts is the only process starter.",
+  "sync_id": "de1444d1-0123-4c9f-b345-6af4187e5d9b",
+  "tags": [],
+  "updated_at": "2026-12-09T19:07:53.283Z",
+  "version": 1
+}

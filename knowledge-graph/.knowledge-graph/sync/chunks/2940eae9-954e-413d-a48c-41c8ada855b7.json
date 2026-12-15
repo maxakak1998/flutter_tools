@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-2.1",
+    "knowle-rq6swij/consult-push/T-2.2",
+    "knowle-rq6swij/consult-push/T-2.3",
+    "knowle-rq6swij/consult-push/T-2.4",
+    "knowle-rq6swij/consult-push/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-3.2 Make `kg init` retire the four scripts and their registrations in both settings files in a step that always runs, never moving them to the shared file, keeping an edited script, dropping their installed.json entries; keep the names in scripts/remove-hooks.sh.",
+  "content_hash": "sha256:997852c82cbde49a27504eb9fe12d12c9b3c5ec45a3425f00991d22b0c7cbdb0",
+  "created_at": "2026-12-11T11:26:08.311Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-3.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-3.2 Make `kg init` retire the four scripts and their registrations in both settings files in a step that always runs, never moving them to the shared file, keeping an edited script, dropping their i",
+  "sync_id": "2940eae9-954e-413d-a48c-41c8ada855b7",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-11T15:37:44.708Z",
+  "version": 4
+}

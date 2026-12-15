@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After four opus reviews (enforcement, coverage, impact, skeptic) the owner chose option A for making every agent know which architecture module it works in. The module is derived from the file path through the architect-docs owns globs, never trusted from an agent's claim. upcoz lib gets about 18 bounded-context modules (Sports, Racing, Betslip, Wallet, Auth and so on) with folder-level owns globs, and the O1/O2 ownership gates make every new file belong to a module, for people and agents alike. The declaration the owner asked for lives on the bead: a bead names its modules once, an edit outside them prints a warning with a ready widen call that needs a reason, and the PR lint flags touched modules the bead never named. A module card of at most six lines is shown once per actor per module, with ripple from the real import graph, contract names and KG rules and beads. Option B (block edits) was rejected because agents widen the scope whenever blocked; option C (5 to 8 areas only) leaves most of lib unmapped.",
+  "content_hash": "sha256:4457166435ef0c97f9bec25dc63bba12f0cdf1f4ac3134980d695862dbba347e",
+  "created_at": "2026-12-10T15:57:23.771Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "module awareness",
+    "architect-docs",
+    "module map",
+    "bead scope",
+    "owns globs",
+    "ripple",
+    "upcoz"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner chose option A for module awareness (2026-12-10): a ~18-module map of upcoz, the bead declares its modules once, edits outside warn, PR lint flags; no per-edit declaration, no blocking.",
+  "sync_id": "16214454-4953-48f8-aaa0-5d5a899c3f17",
+  "tags": [],
+  "updated_at": "2026-12-10T15:57:23.771Z",
+  "version": 1
+}

@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "How a KG-flow PR or MR carries the four packet files (Epic, OUTPUT, TODO, EVIDENCE), checked on 2026-12-14. GitLab: attach them as files. The official project uploads API (POST /projects/:id/uploads, PRIVATE-TOKEN, multipart) accepted a .md file on the team's GitLab server and returned a ready markdown link; glab mr create --attach uses it for any file type (marked experimental in glab 1.122). glab api -F file=@x does not send multipart and fails with \"file is invalid\". GitHub: embed them in collapsed details blocks. The token endpoint behind gh --attach rejects .md for every content type tried, and the web route other teams use needs the browser session cookie, which the agent will not use. The body is a narrative like other teams' PRs in both cases. The kg pr export template is fixed per host first in T3.",
+  "content_hash": "sha256:38717d3d4fe7534d42b2a344cd7c7575fa5912d79361e3a20eb4dcc3cf8d1428",
+  "created_at": "2026-12-14T15:05:07.709Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "gitlab",
+    "uploads api",
+    "attach",
+    "pr body",
+    "packet files",
+    "glab",
+    "github"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Packet files in a PR/MR: GitLab attaches them via the official uploads API (verified with .md); GitHub embeds them in collapsed details blocks",
+  "sync_id": "efed84b6-ba51-43d8-873c-f9c3de40037c",
+  "tags": [],
+  "updated_at": "2026-12-14T15:05:07.709Z",
+  "version": 1
+}

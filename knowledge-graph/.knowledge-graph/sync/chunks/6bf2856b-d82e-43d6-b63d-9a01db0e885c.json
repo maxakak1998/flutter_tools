@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Lint X1 resolves every packet citation at HEAD, but an Epic describes the code as it was when the person approved it, at the change's merge base; so a fix that deletes or shifts a cited file always fails X1 (consult-push cites a gate hook it removes). The owner chose the root-cause fix in a separate bead and packet (class 4, urgent because it blocks the consult-push hand-over): citations in the Epic resolve at the merge base, the output contract, task and evidence files keep resolving at HEAD; the approved Epic is not edited, and a both-revisions fallback is rejected because it would hide wrong citations. consult-push is rebased on that fix and hands over after. The owner also approved rewording R-5: the four gate scripts' registrations are removed under any event and matcher, the Bash failure registration of kg-tool-failure.sh by event, matcher and command.",
+  "content_hash": "sha256:d94b3e3d69a231664c9bd7a0ae9eb8b45d5ae022bfbf9395868c89f50bdc40a1",
+  "created_at": "2026-12-13T16:49:31.258Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "lint x1",
+    "merge base",
+    "epic citations",
+    "consult push",
+    "r-5",
+    "root cause"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-13: lint X1 gets a root-cause fix in its own bead (Epic citations resolve at the merge base); consult-push R-5 wording approved (gate scripts removed under any matcher).",
+  "sync_id": "6bf2856b-d82e-43d6-b63d-9a01db0e885c",
+  "tags": [],
+  "updated_at": "2026-12-13T16:49:31.258Z",
+  "version": 1
+}

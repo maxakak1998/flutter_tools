@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Dogfooding fixes: KG bugs and friction found while building with the KG\n\nOwner 2026-12-11: fix or improve anything wrong found while using the KG, without asking. Running list (session 74366c03):\n1. A superseded decision still surfaces in kg context retrieval (311b346c 'hotfix ... person-approved epic' came back after 07a5a90c superseded it): hide or mark chunks that are the target of a SUPERSEDES edge, like evolve archives.\n2. Stop hook kg-learning-capture-check.sh: `grep -c ... || echo 0` prints '0\\n0' -> '[: integer expression expected' and a false 'Edited 0 file(s)' nudge.\n3. Consult marker clears after every edit: one kg query per edit costs 2-5k tokens; consider keeping it per module or per file (module awareness spec, enforcement review). (Resolved by consult-push, PR #10: the gate is gone.)\n4. A capture written while anchored on bead A links to A even when it is about a side request (decision 9eb06132 went to the concurrency bead); the work loop's classify step and one goal = one packet should prevent it; consider a store-time warning when the summary matches another open bead better.\n5. Plan-type agents cannot write files: briefs must name the file the lead saves the report to (process; also put in kg-work).\n6. Bash edits bypass the pre-edit hooks (W5.1 says CI is the hard gate; consider a PostToolUse Bash check of git diff for edited files).\n7. kg doctor / kg prime do not say when the PR flow is off (W5.1 makes it mandatory).\n8. (2026-12-14) scripts/links-cli-test.ts is flaky under machine load (load avg ~26): runConfirm's healthyDaemonUrl gets `fetch failed` (connection refused, not the 2 s timeout) right after the `kg links confirm` non-TTY CLI step, while the temp daemon is alive moments later; any extra delay hides it. Root cause not found yet. Still FLAKY in every 4-wide parallel suite run of 2026-12-14 (passes alone 3 of 3).\n9. (2026-12-14) P3 judges placeholder tokens inside captured run output in the Test Result section: a proof `grep -n ... CLAUDE.md` printed a CLAUDE.md line holding the attach command's angle-bracket words and lint flagged them. P3 should skip the indented run-output lines.\n10. (2026-12-14) No way to retire a proof command for a row: latestProofs keeps the latest run of EVERY distinct command ever recorded for the row, so an obsolete command (a deleted /tmp script, X4) blocks the row forever; the workaround was moving run records to runs-retired/ by hand. Needs `kg pr evidence retire <run id> --reason`.\n11. (2026-12-14) A proof whose command only checks an exit code passes a row even when the output does not show what the row claims (EV-2 of split-pr-lint was retired for this); lint should at least warn when a row's only proof is an exit code with no captured assertion lines.\n12. (2026-12-14) kg-pr-gate.sh blocks read-only commands that only contain the trigger words: `gh pr create --help` was blocked with X1/X3/S2 findings; `--help`/`-h` (and `glab mr create --help`) should pass.\n13. (2026-12-14) `kg pr evidence sync` lists every run in the ledger in the Test Result section, including superseded runs of older diff hashes: consult-push had 27 runs (45 KB) where 5 on the current head proved every row, and the PR body went over GitHub's 65,536-character limit; list only the runs of the current diff hash (or the latest per command and row).\n14. (2026-12-14) `kg pr export --url <PR url>` after the PR exists still prints `next: gh pr create ...`; with --url it should print nothing to run, or the merge step.\n15. (2026-12-14) The PR body template has only the bead title, the R/EV table, the evidence files and the test result; the owner wants a narrative body like other teams' PRs covering all four packet files (GitLab: attach them through the uploads API; GitHub: collapsed details). Own bead, first item of T3 (decision 24491aee). DONE 2026-12-15: knowle-zin5tpk, PR #12 merged 4c83767.\n16. (2026-12-14) On this machine the first run of a freshly written executable can wait ~3.3 s on the endpoint scanner; tests that write a fake git and time a call failed (consult-push-test M6, links-path-test). Fixed there by running the wrapper once first; install-test and sync-visible-daemon-test also write wrappers: a shared fixture helper that writes and warms an executable would cover every test.\n17. (2026-12-15) install.sh piped (`curl ... | bash`) from inside a folder that holds the knowledge-graph package (a clone of flutter_tools, cwd knowledge-graph/) installs the LOCAL folder, not KG_REF: SCRIPT_DIR is `dirname ${BASH_SOURCE[0]:-$0}`, and when bash reads the script from stdin BASH_SOURCE[0] is empty and $0 is `bash`, so SCRIPT_DIR becomes the current folder, whose package.json matches. Seen on the first real `curl ... | KG_REF=env/dev bash` after PR #11 (record said local, dirty). Pre-existing since the remote form was added; fix: treat an empty BASH_SOURCE[0] as the remote form, plus an install-test case that pipes from inside a package folder. Workaround: run the curl line from another folder.\n18. (2026-12-15) `kg pr tick` with no running daemon of the project ticks the task but leaves its step bead open (prints only an info line `step beads not synced`), so the later `issue_close` of the Epic is refused until `kg pr todo sync` runs. Seen on T-3.3 of knowle-zin5tpk. Fix idea: the Epic-close refusal already names `kg pr todo sync`; better, `kg pr export` (ready) or `lint --complete` could warn that ticked tasks have open step beads.",
+  "content_hash": "sha256:82749da821bc91f0dbda4f28361c0c6c0f366c6a5efe6673d42bc6f2ec5ce4a1",
+  "created_at": "2026-12-10T18:11:34.847Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zi4muuv",
+  "issue_status": "open",
+  "keywords": [
+    "dogfooding",
+    "superseded decision",
+    "stop hook",
+    "consult marker",
+    "friction"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Dogfooding fixes: KG bugs and friction found while building with the KG",
+  "sync_id": "c658ba80-0906-4fcc-b384-38b062d17599",
+  "tags": [],
+  "updated_at": "2026-12-15T01:59:19.309Z",
+  "version": 5
+}

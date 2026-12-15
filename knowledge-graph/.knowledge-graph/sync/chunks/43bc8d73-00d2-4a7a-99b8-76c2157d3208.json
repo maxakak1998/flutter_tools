@@ -1,0 +1,39 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-6xzezuc/split-pr-lint/T-1.1",
+    "knowle-6xzezuc/split-pr-lint/T-1.2",
+    "knowle-6xzezuc/split-pr-lint/T-1.5",
+    "knowle-6xzezuc/split-pr-lint/T-1.3",
+    "knowle-6xzezuc/split-pr-lint/T-1.6",
+    "knowle-6xzezuc/split-pr-lint/T-1.7"
+  ],
+  "category": "issue",
+  "content": "Split pr-lint-test into three files so the parallel suite is not held back\n\n# Problem\nThe full KG test suite takes about 28 minutes when its 72 test files (73 on 2026-12-11) run one after another. Run 4 at a time it takes 18.6 minutes, and one file sets that time: scripts/pr-lint-test.ts alone runs over 11 minutes, so the other files finish and the run still waits for it.\n# Goal\nThe pr-lint checks are split across three files of similar length, and the 4-at-a-time runner is in the repository, so a full suite run takes clearly less than 18.6 minutes.\n# Terms\n- `kg pr lint`: the KG command that checks the four files of a work packet (Epic, output contract, task file, proof file) against the template rules and reports each broken rule by its id (K2, P1, C1, ...).\n- scripts/pr-lint-test.ts: the test file of `kg pr lint`, 130 checks (99 on 2026-12-11; the merge-base citation and local-only packet changes added cases). Most checks build a fresh sample packet (a small git repository with recorded test runs), break one thing in it, and confirm lint reports exactly that rule; building that sample packet is what makes the file slow.\n- Parallel suite: running the test files 4 at a time instead of one after another; the run ends when the slowest file ends.\n# Users\n- Developers and agents who run the full KG suite before a commit or a deploy.\n# User journey\n1. Run the full suite 4 files at a time after a change.\n2. Wait for scripts/pr-lint-test.ts, the slowest file by far: 693 s, while the next slowest takes 411 s (4-at-a-time run of 2026-12-11).\n# Business rules\n- [BR-1] Every check that runs today still runs after the split, unchanged: none is dropped, weakened or merged.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- The checks do not depend on each other, so they can live in different files.\nConstraints:\n- No change under src/: only test files, the new runner script and the doc lines that name them.\n# Out of scope\n- Making the sample packet faster to build, and splitting other slow test files.\n# Acceptance criteria\n- [AC-1] The three pr-lint files together report 130 passed, 0 failed, the same as scripts/pr-lint-test.ts today.\n- [AC-3] scripts/run-suite-parallel.sh is in the repository and runs the full suite 4 files at a time; a failed file is re-run alone once and marked flaky (passes alone) or real (fails alone).\n- [AC-4] A full run of scripts/run-suite-parallel.sh on an otherwise idle machine takes under 18 minutes wall time (owner 2026-12-14, replacing AC-2, which is dropped: its 6-minute limit per pr-lint file cannot be met by three files under 4-wide load, and the goal is the whole run).",
+  "content_hash": "sha256:8793281a4ceda656da2e3db5ff8a6d13c5972c3903d81570ea711fcf7d548483",
+  "created_at": "2026-12-11T09:33:25.319Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-6xzezuc",
+  "issue_status": "closed",
+  "keywords": [
+    "split",
+    "lint",
+    "test",
+    "into",
+    "three",
+    "files"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Split pr-lint-test into three files so the parallel suite is not held back",
+  "sync_id": "43bc8d73-00d2-4a7a-99b8-76c2157d3208",
+  "tags": [],
+  "updated_at": "2026-12-14T13:04:05.815Z",
+  "version": 6
+}

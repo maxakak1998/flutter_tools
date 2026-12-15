@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Correction of the media evidence ruling. The person does not review on the PR/MR. The agent captures the evidence (simulator recording, screenshots) into the gitignored evidence folder together with the steps it ran, so the person can replay the same steps on their machine and compare with the media. The person reviews and approves locally, in the conversation. Only then does the agent push, open the PR/MR and attach the media and the proof file; the attachment records an approval already given. The purpose of the media is to raise the chance that the agent's output is real (it must show the behaviour, not just claim it). Consequence for the work loop: the hand-over block asks the person to review the evidence locally (paths plus replay steps) before opening the change.",
+  "content_hash": "sha256:6b556d30d029843eb0fea97fadc2ff1df1b2df9a00e4b2c316fcd152c7b700bc",
+  "created_at": "2026-12-11T04:23:42.102Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "media-evidence",
+    "local-review",
+    "replay-steps",
+    "hand-over",
+    "owner-ruling",
+    "u6b"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner correction 2026-12-11: the person reviews media evidence on their own machine (can replay the steps) before the PR/MR; attaching to the PR/MR records an approval already given.",
+  "sync_id": "344c060c-cb65-4e24-b3eb-98199fe63937",
+  "tags": [],
+  "updated_at": "2026-12-11T04:23:42.102Z",
+  "version": 1
+}

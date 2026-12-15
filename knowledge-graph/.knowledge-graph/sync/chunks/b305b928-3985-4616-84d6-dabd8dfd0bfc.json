@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-j6eo0y7/committed-proof-commands/T-0.1"
+  ],
+  "category": "issue",
+  "content": "T-1.1 Add the EV-1 cases to scripts/pr-evidence-test.ts, the EV-2 cases to scripts/pr-lint-test.ts (the LOW-6 cases commit their Makefile, the `/usr/bin/true` case is written as runs/<id>.json and flips to a violation, other pre-rule records are written the same way) and the EV-3 cases to scripts/pr-handover-test.ts; run them and record which fail.",
+  "content_hash": "sha256:56a8485b8b643cc31e174f7fdebf67c50e69ea5b5525c3a97104e9c2236c4a7b",
+  "created_at": "2026-12-13T19:01:05.786Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-j6eo0y7/committed-proof-commands/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:committed-proof-commands",
+  "summary": "T-1.1 Add the EV-1 cases to scripts/pr-evidence-test.ts, the EV-2 cases to scripts/pr-lint-test.ts (the LOW-6 cases commit their Makefile, the `/usr/bin/true` case is written as runs/<id>.json and fli",
+  "sync_id": "b305b928-3985-4616-84d6-dabd8dfd0bfc",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T00:25:35.553Z",
+  "version": 2
+}

@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "While planning workflow-tools W3 (goal from the approved Epic) and W4's hand-over row (docs/superpowers/plans/2026-12-09-workflow-tools-w3.md), the agent decided in automated mode: (1) one new M10 file src/pr/epic-goal.ts builds the goal through the Epic roles (role acceptance_criteria, keyed section out_of_scope) and writes it only for the root session, only when the approval's hash equals the bead's content hash; kg pr new from a teammate session (dictionary parent_id) writes no goal, while kg pr approve, run by a person, writes for the root of the named session. (2) A pure decideEpicGoal in goal-store decides write / same / keep: an agent or manual goal for the same bead is replaced (archived as \"replaced by the approved Epic\", which prime never reports), an epic goal with the same hash is unchanged unless kg pr new names another packet, a goal for another bead or for no bead is kept with a \"Goal kept:\" line naming goal_clear and a re-run of kg pr approve. (3) kg pr approve on an already approved bead also writes the goal, so the kept line can be acted on. (4) The W4 row lives in runExport (a state_set_context RPC through a healthy daemon, else the ready call printed) and is tested in pr-export-test, because pr-feedback-test does not exist before PR sub-project 5. (5) The goal's issue_ref is always the Epic, never a step bead (decision 6c0e065f). The W3 real-session acceptance needs a person's approve and is left to the owner as a checklist.",
+  "content_hash": "sha256:50ff11d3990f33cb41618ff1cea94913cb293fd7926ba3edbaf57de35975efe3",
+  "created_at": "2026-12-09T17:12:52.051Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "w3",
+    "w4",
+    "epic goal",
+    "goal origin",
+    "kg pr approve",
+    "kg pr new",
+    "hand-over row",
+    "plan"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "W3/W4 plan (agent, automated mode): approve and new write the root's Epic goal via src/pr/epic-goal.ts; a kept goal prints a Goal kept line; the W4 row is tested in pr-export-test.",
+  "sync_id": "3fa28459-e829-4d51-baf4-9f082514660b",
+  "tags": [],
+  "updated_at": "2026-12-09T17:12:52.051Z",
+  "version": 1
+}

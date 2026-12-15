@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner agreed to make the independent reviewer mandatory by machine, not by agent promise. Design (gate packet 3, after the consult push): kg pr epic review --file F and the same for the output contract run the reviewer prompt through the existing runner seam (claude -p, opus) and store a review record with the findings and the sha256 of the exact text reviewed. kg pr new refuses an Epic bead without a record matching its content; the commit gate blocks code commits while the output contract has no record matching its current hash (a rule in the same group as K2, P1, P2, P3). An edit after the review needs a new review, so the person always reads the reviewed text. kg-work makes the agent list the remaining findings or say the review was clean. A runner failure has a recorded, visible escape (review unavailable), never a silent skip. The machine guarantees the review ran on the final text, not that it found every problem. Until packet 3 is built the agent runs the review by hand (done four times on 2026-12-11, each caught real errors).",
+  "content_hash": "sha256:03b5945b67ccaaf9e36a78e46cd1e4d62aefbd1958f8be9d2b96b0c82b28f82a",
+  "created_at": "2026-12-11T11:19:54.670Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "mandatory review",
+    "epic review",
+    "output contract",
+    "review record",
+    "hash",
+    "gate packet 3",
+    "owner ruling"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: an independent opus review of every Epic and output contract becomes mandatory, enforced by review records hashed to the reviewed text (gate packet 3).",
+  "sync_id": "3b70d09b-3dad-4c26-9420-9d64970a2dbb",
+  "tags": [],
+  "updated_at": "2026-12-11T11:19:54.670Z",
+  "version": 1
+}

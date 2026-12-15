@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zin5tpk/pr-body-narrative/T-2.1",
+    "knowle-zin5tpk/pr-body-narrative/T-2.2",
+    "knowle-zin5tpk/pr-body-narrative/T-2.3",
+    "knowle-zin5tpk/pr-body-narrative/T-2.4",
+    "knowle-zin5tpk/pr-body-narrative/T-3.2"
+  ],
+  "category": "issue",
+  "content": "T-3.3 Install this checkout, run `kg pr export`, open the pull request with the printed command and capture the export output and the body GitHub holds.",
+  "content_hash": "sha256:71573be1d30697cab2a97fbf1a5057a6fb17acbb5e4a74363f0810f618a5fcdb",
+  "created_at": "2026-12-15T00:31:26.274Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-zin5tpk/pr-body-narrative/T-3.3",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-body-narrative",
+  "summary": "T-3.3 Install this checkout, run `kg pr export`, open the pull request with the printed command and capture the export output and the body GitHub holds.",
+  "sync_id": "4843ba66-758b-4e60-a56f-03a442b245f7",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T01:58:49.676Z",
+  "version": 2
+}

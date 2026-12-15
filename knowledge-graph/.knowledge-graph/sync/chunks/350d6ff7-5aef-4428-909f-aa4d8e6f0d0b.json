@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the opus review of links L2 (1 HIGH, 3 MED, 4 LOW), the agent ruled: (1) \"moved by\" marks every follow record with status R or C (rename, split, copy) and skips it in scoring, while the file's creator stays a normal candidate; on git 2.50 --follow walks back to the creator, so the first build marked the creator and hid the feature that wrote the code. (2) In the bead-links merge and in storedLinksFor a person's element outranks any agent element; time decides only within one class, so a later agent proposal from an unsynced machine never replaces a person's confirmed link. (3) The code kind runs under one time budget with file and hunk caps and skips sweep commits, reporting \"missing: code: partial (time budget)\", because one 41-file commit took 19 s on upcoz and spawnSync blocks the MCP proxy. (4) --commit resolves short shas first. Also reported as missing instead of silent: history sizes failure, blame failure (bad .git-blame-ignore-revs); paths with spaces parse. Accepted limits: a person's confirm can be forged by a fake TTY or a direct RPC (same as kg pr approve, spec 9.6); blame-first ranking can rank the original commit last when a fix removes lines written by others (design question, maybe a minimum blame line count later).",
+  "content_hash": "sha256:f1521eb8fcf4f4784c1396f740e553879cd8a733dbe389b8633b722ed151abca",
+  "created_at": "2026-12-09T18:22:50.064Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "links l2",
+    "review",
+    "moved by",
+    "follow",
+    "merge",
+    "time budget",
+    "blame"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Links L2 review rulings (agent): moved_by = rename/copy records, never the creator; a person's link outranks agent proposals in merge; code kind gets a time budget; two limits accepted.",
+  "sync_id": "350d6ff7-5aef-4428-909f-aa4d8e6f0d0b",
+  "tags": [],
+  "updated_at": "2026-12-09T18:22:50.064Z",
+  "version": 1
+}

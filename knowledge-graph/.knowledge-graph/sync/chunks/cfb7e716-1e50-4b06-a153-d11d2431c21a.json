@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-xnzgw4r/local-only-packets/T-0.1"
+  ],
+  "category": "issue",
+  "content": "T-1.1 Add scripts/local-packets-test.ts (EV-1), the EV-2 cases to scripts/init-gitignore-test.ts, the EV-3 cases to scripts/pr-prime-test.ts and the EV-4 cases to scripts/pr-cli-test.ts; run them and record which fail.",
+  "content_hash": "sha256:a69e95d4fbbbf827b9583e8698abafdd4c1ab0ab921aaa938f86220788e04084",
+  "created_at": "2026-12-14T03:52:12.129Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-xnzgw4r/local-only-packets/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:local-only-packets",
+  "summary": "T-1.1 Add scripts/local-packets-test.ts (EV-1), the EV-2 cases to scripts/init-gitignore-test.ts, the EV-3 cases to scripts/pr-prime-test.ts and the EV-4 cases to scripts/pr-cli-test.ts; run them and ",
+  "sync_id": "cfb7e716-1e50-4b06-a153-d11d2431c21a",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T11:11:58.553Z",
+  "version": 2
+}

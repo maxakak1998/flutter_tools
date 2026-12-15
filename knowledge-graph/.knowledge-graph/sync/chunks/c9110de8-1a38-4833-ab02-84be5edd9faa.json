@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the opus review of PR-flow sub-project 2 (1 HIGH, 3 MED, 3 LOW), the agent ruled in automated mode: (1) kg pr lint --complete never passes when the diff hash cannot be computed (no origin/<target> ref); it reports X0, because a stale but self-consistent EVIDENCE.md would otherwise pass with proofs taken at an old diff. Without --complete it stays an info line, since a draft does not claim completeness. (2) E1 also fails when the Diff hash line in the file differs from the current diff hash, so a hand-kept old hash line cannot hide a failing run. (3) The diff hash pins the git diff options that user config can change (prefixes, relative, inter-hunk context, order file), because a developer with diff.noprefix would otherwise never match CI and every proof would go stale; spec 7.5 records this. (4) Skipped-rule info lines print only in kg pr templates check. (5) Packet ids must match the slug pattern (no path traversal). (6) X4 emits info instead of a violation where the gate target cannot be decided (make -C/-f, include, absolute paths). (7) kg goal/session -h keep the global help.",
+  "content_hash": "sha256:75a91ef65877f4c9d548f4581232e031d56c9e65d9c28e4b3af23509f094df41",
+  "created_at": "2026-12-09T14:02:43.174Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "pr-flow",
+    "sub-project 2",
+    "review",
+    "diff hash",
+    "x0",
+    "e1",
+    "lint complete",
+    "git config"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "PR-flow sub2 review rulings (agent, automated mode): under --complete a missing diff hash is an X0 violation; E1 compares the file's diff hash to the current one; the diff hash pins git diff options.",
+  "sync_id": "c9110de8-1a38-4833-ab02-84be5edd9faa",
+  "tags": [],
+  "updated_at": "2026-12-09T14:02:43.174Z",
+  "version": 1
+}

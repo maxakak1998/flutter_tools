@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner approved the Epic of knowle-873osko (packet epic-citations-at-base, branch fix/epic-citations-at-base, target feat/kg-goal-session-prime). Lint X1 and X2 read an Epic citation at the change's merge base and the other packet files at the head, decided in the one place lint reads cited files so lint, gate and both hand-over checks follow it. The opus pre-review showed that a strict no-fallback rule would fail an Epic that names a file the change will add, so BR-2 falls back to the head only when the path does not exist at the merge base; a path at neither revision, or a line past the end at the base, still fails. The hand-over check uses merge-base(head, --base). Failures name the revision. AC-5 requires the fix to be merged into the target before consult-push is rebased, otherwise B5 fails on the fix commits.",
+  "content_hash": "sha256:e2958fd33de9f90fad67b9d471223189ed926dba79a2ed51c979fac3a632fa36",
+  "created_at": "2026-12-13T17:46:02.953Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "lint x1",
+    "epic citations",
+    "merge base",
+    "fallback",
+    "epic approved",
+    "hand-over check"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-14 approved Epic knowle-873osko v1: Epic citations resolve at the merge base, with a narrow fallback to head for a path missing at the base (supersedes the no-fallback part of 2a68fe54).",
+  "sync_id": "6bdcbd76-6d3c-4ea4-ac45-41ddaf4402f6",
+  "tags": [],
+  "updated_at": "2026-12-13T17:46:02.953Z",
+  "version": 1
+}

@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner ruled how a check that only a person can judge is proven. The agent produces the evidence itself, depending on the task: for a login flow, a screen recording of the flow on the simulator, plus screenshots. The files go into the packet's evidence folder, which is gitignored (media never enters git). Each media file is recorded against its proof row in the proof file, which stays the text record. When the PR or MR is created, the agent attaches the media files to it as evidence next to the proof file, so the developer reviews them there. The person never types a kg command for this. Agent decision on the details: a row proven by media counts as captured proof for kg pr tick (W4), the person's review happens at the PR/MR, and the KG itself still never calls the git host (the agent uploads with the host CLI). Built as unit U6b, before U7.",
+  "content_hash": "sha256:61a518c580b3aec91eb4f3d4f56515ad181cd66a8c424e91a7de65d420862f0b",
+  "created_at": "2026-12-11T04:20:48.380Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "media-evidence",
+    "screenshot",
+    "simulator-video",
+    "manual-proof",
+    "owner-ruling",
+    "u6b"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: checks needing eyes are proven by agent-captured media (simulator video, screenshots), gitignored, attached to the PR/MR; no manual kg command.",
+  "sync_id": "99a09690-1795-4090-8713-c96752340fe5",
+  "tags": [],
+  "updated_at": "2026-12-11T04:20:48.380Z",
+  "version": 1
+}

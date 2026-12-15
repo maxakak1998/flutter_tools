@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner ruled that the epic does not need an approval and that the external approval command, run by a person in their own terminal, is removed entirely. What matters is that the person reviews the epic and the output together with the agent in the conversation; when the person says they are right, the agent goes on alone to the task file, the code and the proof file. Consequences: the approval command, its RPC and its checks go; step beads are created as soon as the task file has tasks; the goal is written from the epic when the packet is opened; the git history of the packet replaces the approval hash.",
+  "content_hash": "sha256:3b7809cbe92b810255936284fa9a2ad3a3acc8d84ce52d1f7008bd7c53ae3335",
+  "created_at": "2026-12-10T17:56:49.018Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "epic approval",
+    "kg pr approve",
+    "work loop",
+    "human review",
+    "removed"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: the epic needs no approval; the external kg pr approve step is removed entirely; the person reviews epic and output with the agent in the conversation.",
+  "sync_id": "916b1006-84c4-4c8f-811f-6b8702f917fe",
+  "tags": [],
+  "updated_at": "2026-12-10T17:56:49.018Z",
+  "version": 1
+}

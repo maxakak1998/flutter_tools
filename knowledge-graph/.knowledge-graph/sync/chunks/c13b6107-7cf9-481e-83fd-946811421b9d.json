@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Asked whether very small changes (a typo, a docs-only edit) could use a lighter chore mode as the advisor proposed, with or without approval, the owner chose no chore mode at all: every change, however small, writes the full packet (epic, output contract, task file, proof file) and needs an epic approved by a person, the same as any other work.",
+  "content_hash": "sha256:b5cbfa867ee21d4876654304ed4c5c9e6aaf3907634301d5c9db4ae1adf03a49",
+  "created_at": "2026-12-10T17:35:13.787Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "chore mode",
+    "work loop",
+    "pr packet",
+    "approval",
+    "mandatory"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: no chore mode; even a typo or docs-only change writes the full packet and needs an approved epic.",
+  "sync_id": "c13b6107-7cf9-481e-83fd-946811421b9d",
+  "tags": [],
+  "updated_at": "2026-12-10T17:35:13.787Z",
+  "version": 1
+}

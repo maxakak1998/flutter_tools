@@ -1,0 +1,39 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-3.1",
+    "knowle-rq6swij/consult-push/T-3.2",
+    "knowle-rq6swij/consult-push/T-3.3",
+    "knowle-rq6swij/consult-push/T-3.4",
+    "knowle-rq6swij/consult-push/T-3.5",
+    "knowle-rq6swij/consult-push/T-3.6",
+    "knowle-rq6swij/consult-push/T-3.7",
+    "knowle-rq6swij/consult-push/T-3.8",
+    "knowle-rq6swij/consult-push/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-4.2 Run `bash install.sh`, restart this project's KG daemon, capture the hook output of a real Edit of src/version.ts to /tmp and attach it.",
+  "content_hash": "sha256:d0c54a2d8558d5692ca410646a4641de7c1c585096e936456f2f1893fd47d040",
+  "created_at": "2026-12-11T11:26:08.419Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-4.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-4.2 Run `bash install.sh`, restart this project's KG daemon, capture the hook output of a real Edit of src/version.ts to /tmp and attach it.",
+  "sync_id": "4a797a08-3581-471a-9347-c95bcd3b0476",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-13T15:35:27.138Z",
+  "version": 7
+}

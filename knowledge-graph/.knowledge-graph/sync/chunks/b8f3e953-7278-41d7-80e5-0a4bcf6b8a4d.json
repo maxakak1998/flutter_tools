@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-xnzgw4r/local-only-packets/T-1.1",
+    "knowle-xnzgw4r/local-only-packets/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-2.2 Delete `--packet-dir`, src/pr/handover.ts, the `ci/` writer and docs/pr-ci-gate.md, with the tests and test cases that only covered them.",
+  "content_hash": "sha256:42b3984a2a86550ef0407eef90d7d54e5b301d4b27a67df0d3cf2e862683fac2",
+  "created_at": "2026-12-14T03:52:12.145Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-xnzgw4r/local-only-packets/T-2.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:local-only-packets",
+  "summary": "T-2.2 Delete `--packet-dir`, src/pr/handover.ts, the `ci/` writer and docs/pr-ci-gate.md, with the tests and test cases that only covered them.",
+  "sync_id": "b8f3e953-7278-41d7-80e5-0a4bcf6b8a4d",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T11:11:59.234Z",
+  "version": 2
+}

@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-2.1",
+    "knowle-rq6swij/consult-push/T-2.2",
+    "knowle-rq6swij/consult-push/T-2.3",
+    "knowle-rq6swij/consult-push/T-2.4",
+    "knowle-rq6swij/consult-push/T-3.4"
+  ],
+  "category": "issue",
+  "content": "T-3.5 Write the test cases for the retirement on an old-gate project, doctor, kg_format 7 and the format guard.",
+  "content_hash": "sha256:af497b5bb685dd573625391a5f578b3db3c18b3dcbe619f19c3e55e26bba6aca",
+  "created_at": "2026-12-11T14:41:05.586Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-3.5",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-3.5 Write the test cases for the retirement on an old-gate project, doctor, kg_format 7 and the format guard.",
+  "sync_id": "9b4c74e5-770e-44a7-a98b-e801876aa05d",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T15:26:09.324Z",
+  "version": 3
+}

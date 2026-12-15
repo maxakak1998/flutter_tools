@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the opus review of PR-flow sub-project 6 (0 HIGH, 3 MED, 5 LOW; replay of another change's hand-over already fails because CI recomputes the diff hash), the agent ruled: the CI gate reads ci/packet.json handed_over and fails a draft hand-over, a ready diff hash that differs from the recomputed one, or a packet hash that differs from the folder's files (slot edited after export), as spec 9.6 names handed_over as the tamper evidence. Run records under ci/runs keep command and tail because X3 hashes them, but export warns on secret-like patterns and the docs, skill and spec 16.1 say the hand-over is committed to the default branch for good. The CI example uses the knowledge-graph subfolder and a pinned KG ref (KG_REF), so the gate's rules cannot drift with the KG's main branch. B5 skips a commit only when every changed path, computed from the repository top level, is under the project's .knowledge-graph folder. Also: --packet-dir requires --base (packet.target is author-controlled), symlinks in the hand-over are refused, the job keeps exit codes 2 and 4, must be required, and issue_create normalises CRLF and trims the title so CI recomputes the same Epic hash.",
+  "content_hash": "sha256:01eec937e6003b5fe3d14f2b3b664bc4e27c732a64c198b8bd94e17e44889c3c",
+  "created_at": "2026-12-09T21:46:33.319Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "sub-project 6",
+    "ci gate",
+    "review",
+    "handed_over",
+    "secrets",
+    "kg ref",
+    "b5"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Sub6 review rulings: CI checks handed_over (no draft, same diff and packet hash); secret-like run output warned not stripped; KG checkout pinned; B5 skip only for KG-data-only commits from top level.",
+  "sync_id": "21b8e1f2-fe71-4c97-8fac-3a281cde9675",
+  "tags": [],
+  "updated_at": "2026-12-09T21:46:33.319Z",
+  "version": 1
+}

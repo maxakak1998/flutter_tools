@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-xnzgw4r/local-only-packets/T-2.1",
+    "knowle-xnzgw4r/local-only-packets/T-2.2",
+    "knowle-xnzgw4r/local-only-packets/T-2.3",
+    "knowle-xnzgw4r/local-only-packets/T-2.4",
+    "knowle-xnzgw4r/local-only-packets/T-2.5"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Record the changed tests and `npm test` as proofs with `kg pr evidence run`.",
+  "content_hash": "sha256:08760f402fadfc030b0b40863d1fdc45ad2d610b2452112650efb1b7d6d41ed6",
+  "created_at": "2026-12-14T03:52:12.176Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-xnzgw4r/local-only-packets/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:local-only-packets",
+  "summary": "T-3.1 Record the changed tests and `npm test` as proofs with `kg pr evidence run`.",
+  "sync_id": "ff66edb7-f881-44a9-aaf3-da3a14c59ab9",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T11:12:00.598Z",
+  "version": 2
+}

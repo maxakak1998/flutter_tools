@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner approved the Epic of knowle-pvtkqfq (T2 release channel) on 2026-12-15, adding option A: kg doctor checks with git ls-remote (3 s limit, silent offline) whether the branch an install follows has moved and warns to re-run the installer. GitHub rulesets on env/* and live-* tags were offered and not taken up. The owner then approved the output contract: the remote installer resolves KG_REF (default env/live) as branch, then tag, then commit, checks it out detached and stops before touching the install when the ref is missing; install.sh writes .install-source.json in the installed package folder only after a successful build; kg doctor prints an Installed from line (local form is a warning, not a release); scripts/release.sh dev|live moves pointers fast-forward only, live only within env/dev and dev within main, and each live release creates an annotated tag live-YYYY.MM.DD-rN pushed atomically with the branch; README installs from refs/heads/env/live. Rationale: teammates must get a tested build and anyone must see which commit their kg came from. env/live and the first tag are created only on the owner's word.",
+  "content_hash": "sha256:cbe171a6d0d11b9b9db2026f60e32692f710553c5b8cf576d3bbaba33978465a",
+  "created_at": "2026-12-14T17:12:06.926Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "release channel",
+    "env/live",
+    "env/dev",
+    "kg_ref",
+    "release.sh",
+    "install-source",
+    "kg doctor"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15 approved the release-channel Epic (knowle-pvtkqfq, with the doctor update check) and its output contract: KG_REF install, .install-source.json, release.sh, live on owner's word.",
+  "sync_id": "daa41b81-531e-42df-a649-9dd9d2df6bc1",
+  "tags": [],
+  "updated_at": "2026-12-14T17:12:06.926Z",
+  "version": 1
+}

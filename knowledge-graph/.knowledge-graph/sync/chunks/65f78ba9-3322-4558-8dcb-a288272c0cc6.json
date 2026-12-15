@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "TR3 plan docs/superpowers/plans/2026-12-09-team-readiness-tr3.md, 13 planner decisions plus one lead ruling. A chunk export that throws is re-queued without a timer (retried by the next flush or at the next start via requeueFailed); at shutdown persistPending records still-queued chunks except held ones. An import whose embedding fails defers the chunk (reason ollama_failed) instead of failing; one DeferredRetry class retries at most every 30 s. import_failed is also filled and shown. The hook shows \"KG sync problem\" lines (not git_conflict, which it already shows); kg sync status lists everything. writeStatus is atomic (temp + rename). Lead ruling over the plan's risk 1: a hung Ollama would let each retry hold the RPC mutex up to 3 x 60 s, blocking reads most of the time (the same deadlock class seen before with hung Ollama), so the retry first probes Ollama with one short-timeout GET /api/tags (about 2 s) and skips the round when the probe fails; built in TR3, not deferred.",
+  "content_hash": "sha256:ba82f6effeadd10f625fcf69c15620372658d16d17bc148028e41a852a5ed0ba",
+  "created_at": "2026-12-10T00:13:27.845Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr3",
+    "sync status",
+    "deferred embedding",
+    "ollama probe",
+    "export failure"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR3 plan (agent): sync problems persisted in sync/.status.json and shown by hook + kg sync status; failed exports re-queued; R8 deferred embeds retried every 30 s behind a short Ollama probe.",
+  "sync_id": "65f78ba9-3322-4558-8dcb-a288272c0cc6",
+  "tags": [],
+  "updated_at": "2026-12-10T00:13:27.845Z",
+  "version": 1
+}

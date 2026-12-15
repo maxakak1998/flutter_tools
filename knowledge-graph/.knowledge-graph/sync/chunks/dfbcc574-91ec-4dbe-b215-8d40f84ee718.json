@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-2.1",
+    "knowle-rq6swij/consult-push/T-2.2",
+    "knowle-rq6swij/consult-push/T-2.3",
+    "knowle-rq6swij/consult-push/T-2.4",
+    "knowle-rq6swij/consult-push/T-3.6"
+  ],
+  "category": "issue",
+  "content": "T-3.7 Leave refuted and archived decisions and rules out of the KG block (issue_show returns their lifecycle and archived tag), with the EV-2 test case.",
+  "content_hash": "sha256:89c010e5fee123494347942f67c918fad537b7f57361509911564f4a3fccc037",
+  "created_at": "2026-12-13T08:06:07.025Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-3.7",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-3.7 Leave refuted and archived decisions and rules out of the KG block (issue_show returns their lifecycle and archived tag), with the EV-2 test case.",
+  "sync_id": "dfbcc574-91ec-4dbe-b215-8d40f84ee718",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-13T08:45:04.521Z",
+  "version": 2
+}

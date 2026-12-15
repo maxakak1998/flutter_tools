@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner answered Gate D on 2026-12-11. KG is a standalone system, a harness around Claude; the work loop must not depend on or change a project's CI, so the upcoz CI job for kg pr gate --packet-dir is not part of this work (it stays an optional example in docs/pr-ci-gate.md). No other session is running, so raising a project's kg_format is acceptable. Re-running kg init in existing projects is allowed only when it is proven first that the old setup keeps working after it: existing hooks, settings registrations, skills, rule and KG data files must still work (verify on a copy of each real project before deploying, kg doctor all ok, hooks run).",
+  "content_hash": "sha256:8c783e99071edeb753303bacd17f38fc417b6056d5eb3a546cea2f315bf7023d",
+  "created_at": "2026-12-11T01:47:16.741Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "gate-d",
+    "kg-init",
+    "kg-format",
+    "harness",
+    "ci",
+    "owner-ruling"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: KG is an independent harness around Claude, not tied to any project's CI; Gate D ok if a new kg init provably leaves an existing project's hooks and KG files working.",
+  "sync_id": "4fb5483f-a147-4bf3-bfc3-21f98dc64686",
+  "tags": [],
+  "updated_at": "2026-12-11T01:47:16.741Z",
+  "version": 1
+}

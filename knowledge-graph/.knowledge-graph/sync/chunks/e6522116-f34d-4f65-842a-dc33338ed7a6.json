@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-2.1",
+    "knowle-rq6swij/consult-push/T-2.2",
+    "knowle-rq6swij/consult-push/T-2.3",
+    "knowle-rq6swij/consult-push/T-2.4",
+    "knowle-rq6swij/consult-push/T-3.5"
+  ],
+  "category": "issue",
+  "content": "T-3.6 Fix the opus diff review findings listed in PB-2 (H1, M1, M2, M3, M4, M6, L1, L3, L5, L8) with tests, and run the affected tests.",
+  "content_hash": "sha256:f5dd344585213373f715d99b7ba6dfb12d8943429714032ef7f3b5137e1d65ab",
+  "created_at": "2026-12-11T16:15:34.540Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-3.6",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-3.6 Fix the opus diff review findings listed in PB-2 (H1, M1, M2, M3, M4, M6, L1, L3, L5, L8) with tests, and run the affected tests.",
+  "sync_id": "e6522116-f34d-4f65-842a-dc33338ed7a6",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-13T07:39:10.435Z",
+  "version": 2
+}

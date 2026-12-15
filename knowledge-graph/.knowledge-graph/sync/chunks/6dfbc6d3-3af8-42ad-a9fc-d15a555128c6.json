@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Fix the 7 findings of the 2026-12-10 live checks\n\nFrom docs/superpowers/acceptance/2026-12-10-live-checks.md section \"Findings to fix\". Owner approved fixing them (2026-12-10).\n1. kg sync status does not list KG-held conflicts (.conflicts.json); only the prompt hook does.\n2. kg pr evidence run refuses a dirty tree that the KG itself dirtied (.knowledge-graph/config.json, sync/).\n3. kg pr approve fails when no daemon runs (no Claude session open).\n4. kg links confirm outside Claude needs --session; the error does not say how to get one.\n5. A subagent goal_set returns ok:true while the hook refuses it (the tool cannot know it is a subagent; the note already says so) - review only.\n6. Evolve archives are auto-link SOURCES (linker skips them only as targets), so derived archive edges differ per machine.\n7. knowledge_evolve writes the archive and SUPERSEDES edge before re-embedding; a later failure leaves both, never exported.\nDone when: each item fixed or ruled with a reason, tests cover the fixes, full suite green, deployed.",
+  "content_hash": "sha256:c571e814740fe4c275cccb169b99f6738ffba0561f034e709674b01e9287c14b",
+  "created_at": "2026-12-10T13:48:55.221Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-cwu6t2g",
+  "issue_status": "closed",
+  "keywords": [
+    "live checks",
+    "sync status",
+    "evidence run",
+    "pr approve",
+    "links confirm",
+    "archive autolink",
+    "evolve atomicity"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Fix the 7 findings of the 2026-12-10 live checks",
+  "sync_id": "6dfbc6d3-3af8-42ad-a9fc-d15a555128c6",
+  "tags": [],
+  "updated_at": "2026-12-10T14:14:00.164Z",
+  "version": 2
+}

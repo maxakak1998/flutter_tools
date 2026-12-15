@@ -1,0 +1,36 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rq6swij/consult-push/T-2.1",
+    "knowle-rq6swij/consult-push/T-2.2",
+    "knowle-rq6swij/consult-push/T-2.3",
+    "knowle-rq6swij/consult-push/T-2.4",
+    "knowle-rq6swij/consult-push/T-3.2",
+    "knowle-rq6swij/consult-push/T-3.3"
+  ],
+  "category": "issue",
+  "content": "T-3.4 Raise KG_FORMAT to 7 and set ARTIFACTS_HASH to the final artifact set.",
+  "content_hash": "sha256:e8c2d15460073b7980e6472d27fec2580f513f7a7be1182581095a6511acb78c",
+  "created_at": "2026-12-11T14:41:05.577Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rq6swij/consult-push/T-3.4",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:consult-push",
+  "summary": "T-3.4 Raise KG_FORMAT to 7 and set ARTIFACTS_HASH to the final artifact set.",
+  "sync_id": "c8ed5f09-8954-4f12-8053-dc29d8f8dc1f",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T15:26:09.312Z",
+  "version": 3
+}

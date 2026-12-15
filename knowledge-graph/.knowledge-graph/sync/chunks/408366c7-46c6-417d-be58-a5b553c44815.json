@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Team-readiness sub-project 2 (sync that keeps both sides), plan docs/superpowers/plans/2026-12-09-team-readiness-tr2.md, 13 decisions taken without the owner. Key ones: the base map lives beside the database (data/knowledge.synced.json, ignored, removed by reset-db), not in sync/, because five tests share one sync folder between two databases and because it describes one database. The import is three-way on both sides: database equal to file = in sync; file equal to base = local-only change kept; database equal to base = take the file; otherwise a conflict. The spec's two-way rule would raise a false conflict on any unflushed local edit (today's code silently reverts it). The projection hashed for comparison leaves out updated_at, version (raised by issue_update/issue_relate on every call) and the merge fields (attachment_refs, blocked_by, bead_links). A chunk exported and unchanged whose file vanishes is deleted (content cannot tell git stash from git rm); spec T-10 adjusted. stableStringify sorts at every depth so unknown nested fields survive (sync_extra column). KG_FORMAT=1, missing kg_format reads 0, the daemon raises a project at start; an older kg refuses to write into a newer project. Mutating set for import-before-write adds issue_approve, issue_steps_sync, issue_relate, attachment_gc. sync_resolve accepts an 8-char sync_id prefix. The exporter never rewrites unchanged files and never rewrites an edge file it did not add (fixes the 376-file churn per KG commit).",
+  "content_hash": "sha256:189d6254bfae4504ca87875f2e0b795d26221c0a7a39e687da02a0163b3e7b12",
+  "created_at": "2026-12-09T22:58:40.369Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr2",
+    "sync",
+    "base map",
+    "three-way merge",
+    "kg_format",
+    "edge churn"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR2 plan (agent, automated mode): per-database base map <dbPath>.synced.json, three-way import decide(db,file,base), projection without version/updated_at/merge fields, KG_FORMAT=1.",
+  "sync_id": "408366c7-46c6-417d-be58-a5b553c44815",
+  "tags": [],
+  "updated_at": "2026-12-09T22:58:40.369Z",
+  "version": 1
+}

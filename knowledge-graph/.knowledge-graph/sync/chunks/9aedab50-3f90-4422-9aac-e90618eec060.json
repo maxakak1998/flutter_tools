@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Decided 2026-12-10 (owner approved A-D, knowle-eg71e4d, commit 146433e): an evolve archive (tag 'archived', never the id prefix since ids are re-minted on import) is excluded from every retrieval and match path (query, dedup, surfacing, linker, backward scan, ingest) but stays in knowledge_list and behind SUPERSEDES. knowledge_query returns governing_rules: up to 3 rule/decision chunks linked by CONSTRAINS or GOVERNED_BY to a returned chunk, outside filters.limit, because a governing rule rarely ranks high by embedding against an incident question. The link is chosen over similarity on purpose: it is deliberate, so no noise. Consequence: a rule only travels with chunks that have the edge, so the kg-storing skill tells agents to link an owner-restated rule CONSTRAINS to the notes it governs. Changing the skill raised KG_FORMAT to 2.",
+  "content_hash": "sha256:aadcae6b6aa5ce33ed22b19680ca67f1300698efa6b8a519b61d729a2f285849",
+  "created_at": "2026-12-10T13:49:30.582Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "governing rules",
+    "archived",
+    "knowledge_evolve",
+    "constrains",
+    "retriever",
+    "kg_format"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Search returns current knowledge: evolve archives hidden everywhere; rules travel with what they govern via CONSTRAINS/GOVERNED_BY edges, outside the limit.",
+  "sync_id": "9aedab50-3f90-4422-9aac-e90618eec060",
+  "tags": [],
+  "updated_at": "2026-12-10T13:49:30.582Z",
+  "version": 1
+}

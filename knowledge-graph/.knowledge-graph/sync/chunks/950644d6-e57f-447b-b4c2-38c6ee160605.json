@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "KG concurrency F1-F7: sessions, subagents, teammates and worktrees without conflict\n\nBuild the fixes of docs/superpowers/specs/2026-12-10-kg-concurrency-design.md (owner requirement 80552e5f, owner rulings b3a1907c: anchor+focus per actor with tasks/plans/goal root-owned; worktrees = option C read-only sibling view; consult gate per actor).\n\nOrder: F1 (SIGINT only disconnects; /rpc/shutdown refuses while other clients are connected unless force; kg stop forces) -> F2 (hook markers keyed by session_id + agent_id; SubagentStop/SessionEnd cleanup) -> F3+F4 (anchor and focus per actor via PreToolUse updatedInput agent_id; root_id column; state_projection grouped by root) -> F6 (unregistered client_session_id registers on any RPC) -> F7 (registry.json tmp+rename, keyed by folder) -> F5 (worktree sibling beads + board).\n\nEach step: sonnet builder, opus review, full suite, deploy (install.sh).\n\nDone when: C1-C5 of the spec no longer reproduce (tests per fix), suite green, deployed.",
+  "content_hash": "sha256:01b494ffaabfad242087532e96adae5f459b6a3f6fb8e49769ecacc67d9b2d8e",
+  "created_at": "2026-12-10T14:56:08.076Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-d90xs2t",
+  "issue_status": "open",
+  "keywords": [
+    "concurrency",
+    "subagent",
+    "teammate",
+    "worktree",
+    "daemon shutdown",
+    "consult marker",
+    "anchor"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "KG concurrency F1-F7: sessions, subagents, teammates and worktrees without conflict",
+  "sync_id": "950644d6-e57f-447b-b4c2-38c6ee160605",
+  "tags": [],
+  "updated_at": "2026-12-10T14:56:08.076Z",
+  "version": 1
+}

@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "Build the pr-lint sample packet once and copy it per check, so the pr-* tests stop rebuilding it\n\nOwner 2026-12-14 (\"ok\", option c of the split-pr-lint AC-2 choice). The pr-* test files take 73% of the suite's worker time (2675 of 3650 s in the 4-wide run of 2026-12-14); each of the 130 pr-lint checks builds a fresh sample packet (git init, commits, packet files, recorded runs) only to break one thing in it. Build that fixture once per test file (golden fixture) and give each check a copy (cp -r of the scratch repository), keeping every check unchanged in what it asserts. Expected: pr-lint from 321 s alone to roughly 60-100 s. Consider a per-file time budget (about 2 minutes) once it lands. Follows knowle-6xzezuc (split + parallel runner, PR 9).",
+  "content_hash": "sha256:298ab342b2be68ae6768ccc520e97107c10069e81f988ddf316bd4c60f415c57",
+  "created_at": "2026-12-14T12:12:24.381Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p3gx8pn",
+  "issue_status": "open",
+  "keywords": [
+    "build",
+    "the",
+    "lint",
+    "sample",
+    "packet",
+    "once"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "Build the pr-lint sample packet once and copy it per check, so the pr-* tests stop rebuilding it",
+  "sync_id": "2e7d629a-cb8c-491b-be19-66be1c7268df",
+  "tags": [],
+  "updated_at": "2026-12-14T12:12:24.381Z",
+  "version": 1
+}

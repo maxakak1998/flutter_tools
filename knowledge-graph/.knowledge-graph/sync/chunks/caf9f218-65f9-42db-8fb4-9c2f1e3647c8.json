@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-6xzezuc/split-pr-lint/T-1.5"
+  ],
+  "category": "issue",
+  "content": "T-1.6 Prove the runner's marking: add scripts/run-suite-parallel-test.ts (scratch test files in a temp folder) and capture its run.",
+  "content_hash": "sha256:2e6feac8aeeee7707852c9127b6544e8dad546115f8b5113f4c34e535de93e23",
+  "created_at": "2026-12-11T09:56:43.847Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-6xzezuc/split-pr-lint/T-1.6",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:split-pr-lint",
+  "summary": "T-1.6 Prove the runner's marking: add scripts/run-suite-parallel-test.ts (scratch test files in a temp folder) and capture its run.",
+  "sync_id": "caf9f218-65f9-42db-8fb4-9c2f1e3647c8",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T11:52:40.685Z",
+  "version": 3
+}

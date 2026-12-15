@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Ruling the planner's six questions under the owner's full autonomy. KG_FORMAT rises once, to 5, in unit U6. Phase 5: the person never types kg, so the agent records the person's check from the conversation with evidence manual flags and via: agent, quoting what the person said. The issue_approval column stays in storage and sync for compatibility but leaves issue_show and every check. The upcoz kg init and the CI job MR wait until the KG side is built and are told to the owner first. S6 blocks a push of commits with no packet on any branch, main included. The upcoz worktree wt/workflow-skills holds only superseded drafts the agent made; it is deleted once kg-work's examples exist.",
+  "content_hash": "sha256:4db20d40425842851f80d5d3206fd0f7112b84fcc522df9ab173643df606e2cb",
+  "created_at": "2026-12-10T18:18:13.424Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "work loop",
+    "plan rulings",
+    "kg_format",
+    "evidence manual",
+    "push gate"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Work loop plan rulings (agent, full autonomy): KG_FORMAT 5 once in U6; agent records the person's check via: agent; approval column kept; S6 also blocks pushes to main.",
+  "sync_id": "468f688b-47c5-4c69-a370-c4db9820ba07",
+  "tags": [],
+  "updated_at": "2026-12-10T18:18:13.424Z",
+  "version": 1
+}

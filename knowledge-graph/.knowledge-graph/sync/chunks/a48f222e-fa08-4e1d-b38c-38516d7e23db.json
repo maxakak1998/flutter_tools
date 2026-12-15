@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Decision for PR-flow spec section 16.1 (how the hand-over's ci/ files reach a project's CI job), taken by the agent on 2026-12-09 under the owner's automated mode, to be applied when sub-project 6 (CI hand-over) is planned. The KG stays transport-agnostic: the hard gate takes any folder through its packet-dir option and the KG still calls no git host and holds no token (D12, D14). The documented DEFAULT a project is told to use is git itself: the export writes the hand-over into a tracked folder under the project's knowledge-graph reports area, one subfolder per packet, and the author commits it on the change's branch, so the CI job finds it in its own checkout. Why this one: the diff hash already leaves the reports area out, so committing the hand-over does not change the hash the Evidence describes and does not trip the push rule S3; it needs no host API, no CI token and no upload step, so it works the same on GitLab and GitHub and in a fresh clone, which is exactly the done-criterion of sub-project 6; and the evidence of every change then lives in the repository next to the bead's sync file, which serves the owner's goal that everything is linked. Rejected: a note or upload the job reads through the host API (needs a project token in CI and is host-specific), and a job artifact (the author's machine cannot publish one without the host API). Known costs the sub-project 6 plan must handle: the evidence file's commit line is written before the hand-over is committed, so the gate must keep judging by diff hash and never by commit id; a project with a one-commit-per-change rule amends the hand-over into that commit; the folder grows by one small subfolder per change and lands on the main branch, so a prune command may be wanted later; a change opened in the host's web UI has no folder and the job must fail on that (rule S0). For upcoz-mobile this is a recommendation only: its CI job is the project's to write and the owner can pick another transport then.",
+  "content_hash": "sha256:10e910e597b9bd4233de27c98a411054663ffea05f368ed2c348255152d0bdb2",
+  "created_at": "2026-12-09T08:40:08.143Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "pr-flow",
+    "ci gate",
+    "hand-over",
+    "transport",
+    "packet-dir",
+    "16.1",
+    "sub-project 6",
+    "diff hash"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "PR-flow 16.1 decided (agent, automated mode): the default transport of the hand-over ci/ files to a CI job is the repository itself, a tracked folder outside the diff hash.",
+  "sync_id": "a48f222e-fa08-4e1d-b38c-38516d7e23db",
+  "tags": [],
+  "updated_at": "2026-12-09T08:40:08.143Z",
+  "version": 1
+}

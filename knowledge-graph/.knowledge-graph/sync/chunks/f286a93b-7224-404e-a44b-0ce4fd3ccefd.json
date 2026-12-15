@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Opus review of TR4+W0: 1 HIGH, 3 MED, 2 LOW plus a note, all reproduced and all accepted. HIGH: setup-hooks, setup-skills and the kg init catch-up installed into $HOME (writing the user-global ~/.claude/settings.json, breaking every session in every repo); every install path now refuses $HOME unless --force and refuses outside a discovered project. MED: merge keeps an existing KG hook object (timeout, async, statusMessage) when its triple survives; remove-hooks then kg init heals (remove-hooks removes every KG registration and drops the hook keys from installed.json); the forgotten-KG_FORMAT-raise check compares with the merge base (fallback HEAD~1), not HEAD. LOW: a person's own local kg-* registration is moved into shared as is, backups timestamped when .bak exists; protocol-test checks kg subcommands and tool names in skill bodies too. Ruling over spec 8.3 Part B: committed shared hooks must not block a teammate who has no kg; the consult and plan gates exit 0 with one stderr line when kg is not found on the kg-run.sh PATH (spec amended, Part B test changed).",
+  "content_hash": "sha256:272f203c1e81809b9b6312c8f2a3a0d0021b6e3e5395ce6241c9c400d5a92231",
+  "created_at": "2026-12-10T01:58:06.094Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "team-readiness",
+    "tr4",
+    "review",
+    "home guard",
+    "hook merge",
+    "consult gate",
+    "no kg teammate"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "TR4 review rulings (agent): fix all 7; installs refused in $HOME and outside a project; KG hook extras kept; a teammate without kg is never blocked by the gates.",
+  "sync_id": "f286a93b-7224-404e-a44b-0ce4fd3ccefd",
+  "tags": [],
+  "updated_at": "2026-12-10T01:58:06.094Z",
+  "version": 1
+}

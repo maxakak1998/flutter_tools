@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-6xzezuc/split-pr-lint/T-1.2"
+  ],
+  "category": "issue",
+  "content": "T-1.3 Prove the count: run the three files and the check-name comparison and capture the runs.",
+  "content_hash": "sha256:b45dba33756ff37cb01b76eb4f3ecc0cefc1af1c955e3f2cca1842a380c18aa6",
+  "created_at": "2026-12-11T09:36:52.588Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-6xzezuc/split-pr-lint/T-1.3",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:split-pr-lint",
+  "summary": "T-1.3 Prove the count: run the three files and the check-name comparison and capture the runs.",
+  "sync_id": "48971276-df7b-4e56-b103-702302351000",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T11:52:40.347Z",
+  "version": 3
+}

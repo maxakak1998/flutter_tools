@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "On 2026-12-13 the owner approved three things. The consult-push output contract changes: the EV-6 gate-name grep leaves out all of docs/superpowers/, because those dated specs, plans and acceptance reports describe the gate as it was and are not rewritten; and the pre-edit KG block leaves refuted and archived decisions and rules out, as search already does, so a rejected rule never appears as guidance. Running install.sh with KG_FORMAT 6 is allowed, knowing the next upcoz-mobile daemon raises that project's kg_format to 6 and teammates on an older kg cannot export there until they update. A bead to slim the knowledge-graph CLAUDE.md (142k characters, loaded on every request, over the 150k instruction limit) is created and queued right after consult-push, before epic-quality-gate.",
+  "content_hash": "sha256:7afe0f5d8655d5d4ee53cf7cde026f6bdee3f4def476dbda4ca2d6b94696d55d",
+  "created_at": "2026-12-13T08:06:14.037Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "consult push",
+    "contract amendment",
+    "kg_format 6",
+    "install.sh",
+    "claude.md size",
+    "queue"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-13: consult-push contract amended (EV-6 grep skips docs/superpowers/, push drops refuted/archived chunks); install.sh with KG_FORMAT 6 allowed; CLAUDE.md slimming queued next.",
+  "sync_id": "b5706054-574b-405b-b2c3-1cc8f7243d62",
+  "tags": [],
+  "updated_at": "2026-12-13T08:06:14.037Z",
+  "version": 1
+}

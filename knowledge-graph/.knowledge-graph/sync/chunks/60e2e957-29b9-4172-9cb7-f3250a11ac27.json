@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "On 2026-12-14 the owner went to sleep and allowed autonomous work without approvals, following the goal and choosing clean, maintainable, team-scale root-cause fixes, not patches. Opus pre-review stands in for the owner's Epic and output-contract review in this window; standing limits stay: no push, no merge into shared branches. Evidence policy chosen for big teams: a proof that a command can show is a kg-recorded run of a command committed in the repository (no /tmp scripts, no machine paths), so reviewers can read it and CI can re-run it; a check by hand is recorded by a person with kg pr evidence manual (terminal only); attach is only for what a command cannot show; an agent never assembles a proof file. Applied: the agent-made AC-5 capture of epic-citations-at-base was detached and waits for the owner's manual check; a new bead makes X4 and evidence run enforce committed commands.",
+  "content_hash": "sha256:6954dd4965b0d58e1fcf1b29c0f0181021e99c905ddc7c731c24487c808a1699",
+  "created_at": "2026-12-13T18:50:45.122Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "evidence-policy",
+    "autonomous",
+    "proof-run",
+    "x4",
+    "manual-check",
+    "big-team"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-14: autonomous night work without approvals; evidence policy for big teams: kg records commands, people sign manual checks, agents never assemble proof files.",
+  "sync_id": "60e2e957-29b9-4172-9cb7-f3250a11ac27",
+  "tags": [],
+  "updated_at": "2026-12-13T18:50:45.122Z",
+  "version": 1
+}

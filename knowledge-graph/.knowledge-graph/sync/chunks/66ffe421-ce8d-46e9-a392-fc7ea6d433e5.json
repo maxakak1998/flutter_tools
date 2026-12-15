@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The sub-project 4 planner flagged that its final task C6 step 4 runs the real claude and ccs CLIs (about 3 USD each on opus, with the real HOME so user-level Claude hooks fire inside the scratch project) and that only the owner should decide. In automated mode the agent ruled: builders never run it; the runner logic is proven with the fake runner from scripts/fixtures; the exact commands of the real-runner check go to the owner checklist, together with the note that built-in args (claude -p --permission-mode dontAsk, --allowedTools) may need a correction after the first real run under ccs. Reason: spending money and running a real agent with the user's hooks is the owner's call, and nothing later in the roadmap needs that run to proceed. The upcoz-mobile CLAUDE.md amendment for step beads is proposed text only, given to the owner, not applied.",
+  "content_hash": "sha256:efdd439206037bb39240280c660a2289396b2a47a22a741f5d97c245ab419148",
+  "created_at": "2026-12-09T19:08:28.295Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "sub-project 4",
+    "runner",
+    "claude cli",
+    "cost",
+    "owner checklist",
+    "acceptance"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Sub-project 4 acceptance never calls the real claude/ccs automatically: the paid real-runner check (C6 step 4) goes to the owner checklist; builders use the fake runner.",
+  "sync_id": "66ffe421-ce8d-46e9-a392-fc7ea6d433e5",
+  "tags": [],
+  "updated_at": "2026-12-09T19:08:28.295Z",
+  "version": 1
+}

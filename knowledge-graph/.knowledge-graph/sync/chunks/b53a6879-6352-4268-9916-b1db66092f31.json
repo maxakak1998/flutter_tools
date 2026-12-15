@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-pvtkqfq/release-channel/T-3.1",
+    "knowle-pvtkqfq/release-channel/T-3.2"
+  ],
+  "category": "issue",
+  "content": "T-4.4 Run `scripts/release.sh dev` against GitHub at the current main, capture its output, the ls-remote line and the raw env/dev URL status.",
+  "content_hash": "sha256:f7bfccef1683eef3a6083f41f2996661978003179a08b2494bf06d6ffe4c52d5",
+  "created_at": "2026-12-14T17:07:29.952Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-pvtkqfq/release-channel/T-4.4",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:release-channel",
+  "summary": "T-4.4 Run `scripts/release.sh dev` against GitHub at the current main, capture its output, the ls-remote line and the raw env/dev URL status.",
+  "sync_id": "b53a6879-6352-4268-9916-b1db66092f31",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-14T17:40:46.276Z",
+  "version": 2
+}

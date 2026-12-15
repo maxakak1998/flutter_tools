@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The owner chose the commit gate over the push gate (S6 as built in U5a). The hook blocks `git commit` of code paths when the branch has no packet holding the Epic, the output contract and the task file; commits touching only KG data pass; pushes are no longer blocked; the PR/MR open and ready gate stays the full check. Work rhythm the owner described and the agent endorsed: after the Epic, output contract and task file exist, each finished task is committed (the commit carries the code and the ticked task file, with the Refs trailer and the step id), several work-in-progress commits inside one task are allowed (no forced one-to-one), and the branch merges into main only when every task is ticked and the proof file is complete. Built as unit U5c after U5b.",
+  "content_hash": "sha256:8ecd8951e54d9e1d8822b4eb1b4e47513b141782284f878e2d4a52ff36f717f9",
+  "created_at": "2026-12-11T02:29:26.900Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "commit-gate",
+    "s6",
+    "one-commit-per-task",
+    "owner-ruling",
+    "u5c",
+    "work-loop"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: the hook blocks a code commit on a branch with no packet (not pushes); work runs as one commit per finished TODO task, merged when all tasks are ticked and proven.",
+  "sync_id": "7c74ef5e-29fe-41f6-802e-ae20594aa461",
+  "tags": [],
+  "updated_at": "2026-12-11T02:29:26.900Z",
+  "version": 1
+}

@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After the agent writes the proof file, the person comes back in: they verify the evidence with the agent, testing together and re-testing what they doubt. The person is accountable for the whole project; the knowledge system is the tool that supports them. The system must not be elaborate: it must be lean and trustworthy, so every step it adds must make the result more trustworthy, and every claim in the packet files must point to a source, a run or a person's check.",
+  "content_hash": "sha256:b7867084da903d451f38c347bf5bf0430eca801c43eb1572c4777bed1d4f350c",
+  "created_at": "2026-12-10T17:45:34.277Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "evidence",
+    "human verification",
+    "accountability",
+    "lean",
+    "trustworthy",
+    "work loop"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-11: the person verifies EVIDENCE with the agent (test again together) and is accountable; the KG is a lean, trustworthy support tool.",
+  "sync_id": "5646c128-dc67-4c94-a068-485008bca244",
+  "tags": [],
+  "updated_at": "2026-12-10T17:45:34.277Z",
+  "version": 1
+}
