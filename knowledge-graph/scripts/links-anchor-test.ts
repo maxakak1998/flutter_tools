@@ -322,8 +322,13 @@ async function daemonW1(): Promise<void> {
     const want = `knowledge_validate {id: "${rule.id}", action: "confirm", evidence: "held in ${ref}"}`;
     assert(typeof closed.next_step === 'string' && closed.next_step.includes(want), 'issue_close next_step names each linked rule with its ready confirm call', String(closed.next_step));
     assert(!String(closed.next_step).includes(life.id), 'next_step leaves out operational (life) chunks');
+    assert(closed.capture?.learnings === 1 && closed.capture?.rules === 1 && closed.capture?.decisions === 0 && closed.capture_line === `Captured by ${ref}: 0 decisions, 1 learnings, 1 rules.`, 'issue_close returns the capture count and its line (life chunk = learning, rule = rule)', JSON.stringify([closed.capture, closed.capture_line]));
     const again = await call('issue_close', { issue_ref: ref });
     assert(again.already_closed === true && again.anchor_cleared === false && again.next_step === undefined, 'a second close: no anchor change, no next_step');
+    assert(again.capture === undefined && again.capture_line === undefined, 'a second close returns no capture count');
+    const bare = await call('issue_create', { title: 'W1 bare bead', description: 'bead with no capture' });
+    const bareClosed = await call('issue_close', { issue_ref: bare.issue_ref, no_packet_reason: 'test' });
+    assert(bareClosed.capture?.decisions === 0 && String(bareClosed.capture_line).includes(`life_store {content: "<what ${bare.issue_ref} taught>"`), 'a bead with nothing captured gets the zero line with a ready life_store call', String(bareClosed.capture_line));
   } finally {
     if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
     await fake.close();

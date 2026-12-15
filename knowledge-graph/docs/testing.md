@@ -201,6 +201,8 @@ npx tsx scripts/live-findings-test.ts
 ```bash
 # Capture audit (knowle-7ztnu3i): scripts/capture-audit.ts over fixture sync, sessions and activity files and a fake daemon over HTTP. No real daemon, no Ollama.
 npx tsx scripts/capture-audit-test.ts
+# issue_close capture count (knowle-ig3nuc4): src/close-capture.ts over an in-memory storage fake (classes, step fold, dedupe, archived/refuted, zero line). No daemon, no Ollama; the daemon route is case 9 of links-anchor-test.
+npx tsx scripts/close-capture-test.ts
 # Embed retry: the Embedder retries transient Ollama failures (5xx / EOF) with backoff, fails fast on permanent ones (model not found, 4xx). Fake Ollama HTTP server.
 npx tsx scripts/embed-retry-test.ts
 # Self-heal: the MCP client's callWithRevive respawns a dead daemon and retries the RPC once. Fake daemon; a well-formed JSON-RPC error does not revive.
