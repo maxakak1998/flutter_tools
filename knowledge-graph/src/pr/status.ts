@@ -1,5 +1,5 @@
 /** `kg pr status` (spec 4.1, 4.3): the packet's state slot by slot, folded from lint --complete. */
-import type { Opened } from './packet-store.js';
+import type { Opened, PacketJson } from './packet-store.js';
 import { currentBranch, findPacket, openPacket, PacketLookupError } from './packet-store.js';
 import { runLint, fullTemplateCheck, type Violation } from './lint.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
@@ -35,6 +35,12 @@ export function ruleLine(set: TemplateSet, modes: Record<string, string[]>): str
   return `Rule: ${parts.join('; ')}.`;
 }
 
+/** AC-5 (Epic knowle-0579qjm): the one line an urgent packet adds to `kg pr status` and `kg prime`; null for any other packet. */
+export function urgentLine(packet: Pick<PacketJson, 'urgent' | 'review'>): string | null {
+  if (!packet.urgent) return null;
+  return packet.review ? `urgent: one review before merge, recorded ${packet.review.at} (kg pr gate checks it still covers the change)` : 'urgent: one review before merge, not yet recorded';
+}
+
 export interface PrimeBlock { lines: string[]; beadRef: string | null }
 
 /** The `kg prime` block (spec 4.3a): no daemon, silent unless the shared settings have a pr section. */
@@ -64,6 +70,8 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
     return { lines, beadRef: null };
   }
   lines.push(`Branch ${branch} -> packet ${packet.id}, bead ${packet.bead.ref}`);
+  const urgent = urgentLine(packet);
+  if (urgent) lines.push(urgent);
   // U2: where to go next (a local read of the packet's TODO.md); the anchored step's own line replaces it.
   const todo = o.skipNextStep ? null : readPacketTodo(project.kgDir, dir, packet.id);
   const next = todo ? nextReadyStep(todo) : null;

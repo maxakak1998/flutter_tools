@@ -11,6 +11,10 @@ import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead } from './fixtur
 import { gitc } from './fixtures/pr-git.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
 import { readPacket, writePacket, packetsDir } from '../src/pr/packet-store.js';
+import { hookDecision } from '../src/pr/gate.js';
+import { primeBlock } from '../src/pr/status.js';
+import { runLint } from '../src/pr/lint.js';
+import { gitc as git } from './fixtures/pr-git.js';
 import { declaresUrgent, isAgentEnvelope, personFile, recordPersonPrompt, readPersonPrompts, latestUrgent, latestAfter, URGENT_WINDOW_MS, MAX_RECORDS } from '../src/pr/person-prompt.js';
 
 let passed = 0;
@@ -173,6 +177,41 @@ console.error('\n📋 Part C: kg pr review --person and the gate (T-3.1)');
     recordPersonPrompt('lead-c', 'looks fine, go', later(2), env);
     r = kg(['pr', 'review', '--person']);
     assert(r.status === 0 && readPacket(g.dir).review?.words === 'looks fine, go' && kg(['pr', 'gate']).status === 0, 'export again, a new person prompt, a new review: the gate passes (E-5)', r.out + r.err);
+  } finally { g.cleanup(); }
+}
+
+console.error('\n📋 Part D: urgent commits freely, passes the same lint, shows its line (T-4.1)');
+{
+  const g = await makeGoodPacketCopy({ prefix: 'kg-urgent-gd-' });
+  try {
+    const userFile = join(g.home, '.knowledge-graph', 'knowledge.json');
+    const decide = (command: string) => hookDecision({ command, cwd: g.root, sessionId: '' }, { userFile, env: {} });
+    // the flow is required here: kg init recorded the work skill
+    writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    const p = readPacket(g.dir);
+    p.urgent = { words: 'urgent: bulk export is broken', at: new Date().toISOString(), sha256: 'a'.repeat(64) };
+    writePacket(g.dir, p);
+    mkdirSync(join(g.root, 'lib'), { recursive: true });
+    writeFileSync(join(g.root, 'lib', 'urgent_fix.dart'), 'void fix() {}\n');
+    git(g.root, 'add', 'lib/urgent_fix.dart');
+    let r = await decide('git commit -m fix');
+    assert(r.code === 0 && r.lines.length === 0, 'a code commit on an urgent packet with filled Epic, output contract and task file passes, with no review recorded (R-5, AC-2)', r.lines.join('\n'));
+    const lint = await runLint({ root: g.root, complete: true, sessionId: '', userFile, env: {} });
+    assert(lint.exitCode === 0 && lint.violations.length === 0, 'the same lint passes the urgent packet (R-5, BR-2)', lint.lines.join('\n'));
+    // nothing is dropped: an unfilled file still blocks the commit, as on any packet
+    const out = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8');
+    writeFileSync(join(g.dir, 'OUTPUT.md'), '# Output\n## Expected Behavior\n');
+    r = await decide('git commit -m fix');
+    assert(r.code === 2 && /fill the Epic, output contract and task file first/.test(r.lines.join('\n')), 'an urgent packet with an unfilled output contract is still blocked (BR-2)', r.lines.join('\n'));
+    writeFileSync(join(g.dir, 'OUTPUT.md'), out);
+
+    const cli = (args: string[]) => { const x = spawnSync(TSX, [CLI, ...args], { cwd: g.root, encoding: 'utf-8', env: g.env }); return { status: x.status, out: x.stdout ?? '' }; };
+    const LINE = 'urgent: one review before merge';
+    assert(cli(['pr', 'status']).out.includes(LINE), '`kg pr status` shows the urgent line (R-6, AC-5)', cli(['pr', 'status']).out);
+    const pb = await primeBlock(g.root, { userFile, env: {} });
+    assert(pb.lines.some(l => l.includes(LINE)), '`kg prime` shows the urgent line (R-6, AC-5)', pb.lines.join('\n'));
+    const q = readPacket(g.dir); delete q.urgent; writePacket(g.dir, q);
+    assert(!cli(['pr', 'status']).out.includes(LINE) && !(await primeBlock(g.root, { userFile, env: {} })).lines.some(l => l.includes(LINE)), 'a packet that is not urgent shows no such line');
   } finally { g.cleanup(); }
 }
 
