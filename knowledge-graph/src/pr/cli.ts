@@ -30,6 +30,7 @@ import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
 import { runFeedback } from './feedback.js';
+import { listRows, formatRow } from './pr-list.js';
 import { runGate, hookDecision } from './gate.js';
 import { homedir } from 'os';
 
@@ -608,6 +609,16 @@ const PR_COMMANDS: Record<string, Handler> = {
     for (const l of r.lines) out(l);
     for (const l of r.info) err(l);
     return r.exitCode;
+  },
+  list: async (args) => {
+    const { flags } = parseFlags(args, { bead: 'string', json: 'bool' });
+    const { project, settings } = requireAdopted();
+    const a = activeTemplateSet(project.projectDir, getSetting(settings, 'pr.gate.modes'), fullTemplateCheck);
+    const rows = listRows(project.kgDir, { beadSlot: a.set?.set.bead ?? null, bead: typeof flags.bead === 'string' ? flags.bead : undefined });
+    if (flags.json) { out(JSON.stringify({ packets: rows }, null, 2)); return EXIT.OK; }
+    if (!rows.length) { out('no packets on this machine'); return EXIT.OK; }
+    for (const r of rows) out(formatRow(r));
+    return EXIT.OK;
   },
   // </pr-commands>
 };
