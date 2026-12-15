@@ -266,8 +266,12 @@ async function backfillCliSafety(): Promise<void> {
     mkdirSync(kgDir, { recursive: true });
     copyFileSync(fixture, join(kgDir, 'knowledge'));
     const typed = join(dir, 'proj', '.Knowledge-Graph', 'data', 'knowledge');
-    const r2 = runDryRun(typed, join(dir, 'out2.tsv'));
-    assert(r2.status === 2 && /Refusing/.test(r2.stderr), 'a path with .Knowledge-Graph typed in another case is refused', `${r2.status} ${r2.stderr.slice(0, 300)}`);
+    // Only a case-insensitive volume resolves the typed path to the real file; on a case-sensitive one (Linux) it is a missing
+    // path, which the script rejects as ENOENT before the guard, so only the segment match below applies there.
+    if (existsSync(typed)) {
+      const r2 = runDryRun(typed, join(dir, 'out2.tsv'));
+      assert(r2.status === 2 && /Refusing/.test(r2.stderr), 'a path with .Knowledge-Graph typed in another case is refused', `${r2.status} ${r2.stderr.slice(0, 300)}`);
+    }
     assert(isInsideKgDir('/x/proj/.Knowledge-Graph/data/knowledge'), 'guard: the segment match ignores case');
   } finally {
     rmSync(dir, { recursive: true, force: true });
