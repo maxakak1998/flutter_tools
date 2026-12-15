@@ -15,7 +15,7 @@
  * print the same paths. HOME and KG_SESSIONS_DIR point into it: nothing touches ~/.knowledge-graph.
  */
 import { spawn, spawnSync } from 'child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -211,9 +211,15 @@ function partB(): void {
       `B: ${h} without kg-lib.sh exits 0 and prints the missing-helper line`, `status ${r.status}, stderr ${(r.stderr ?? '').slice(0, 120)}`);
   }
 
+  // The plan gate allows with one line when no `kg` is on its PATH (a teammate without kg), so a stub kg stands in: the
+  // cases below judge the project walk, not the machine they run on (a CI runner has no kg).
+  const stubBin = join(root, 'stub-bin');
+  mkdirSync(stubBin, { recursive: true });
+  writeFileSync(join(stubBin, 'kg'), '#!/bin/sh\nexit 0\n');
+  chmodSync(join(stubBin, 'kg'), 0o755);
   let gateN = 0;
   const gate = (cwd: string, projectDir?: string): number | null => {
-    const e: Record<string, string> = { ...env, PWD: cwd };
+    const e: Record<string, string> = { ...env, PWD: cwd, KG_RUN_EXTRA_PATH: stubBin };
     if (projectDir) e.CLAUDE_PROJECT_DIR = projectDir;
     return spawnSync('bash', [join(hooks, 'kg-collect-plan-findings.sh')], {
       cwd, env: e, encoding: 'utf-8',
