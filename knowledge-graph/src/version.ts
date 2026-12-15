@@ -35,4 +35,4 @@ export const KG_FORMAT = 11;
  * artifact set: when you change any of them, raise KG_FORMAT AND set this to the new hash
  * (scripts/team-onboarding-test.ts Part E2 fails until both are done).
  */
-export const ARTIFACTS_HASH = '660f6e5af6633165';
+export const ARTIFACTS_HASH = 'a60d1479a955ea6e';
