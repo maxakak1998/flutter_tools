@@ -1,0 +1,125 @@
+/**
+ * Stale client notice (bead knowle-jaeb8hr): a `kg serve` process that started on one build tells its next tool
+ * result, once per installed build, that the installed KG is newer.
+ *   Part A: the notice state (src/stale-client.ts): build id, once per build, unreadable records.
+ *   Part B: a real client process (needs `npm run build`): a build change, a repeat, a second change, an error result.
+ * Run: npx tsx scripts/stale-client-test.ts
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve, dirname } from 'path';
+import { fileURLToPath } from 'url';
+import { spawn } from 'child_process';
+import { buildId, createStaleNotice } from '../src/stale-client.js';
+import { makePrProject } from './fixtures/pr-fixture.js';
+import { startTempDaemon } from './fixtures/pr-daemon.js';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const A = 'a'.repeat(40);
+const B = 'b'.repeat(40);
+const C = 'c'.repeat(40);
+const record = (commit: string) => JSON.stringify({ form: 'remote', repo: 'r', ref: 'env/dev', kind: 'branch', commit, installed_at: '2026-12-15T00:00:00Z' });
+
+function partA(): void {
+  console.error('\n📋 Part A: the notice state');
+  const dir = mkdtempSync(join(tmpdir(), 'kg-stale-a-'));
+  const f = join(dir, '.install-source.json');
+  try {
+    writeFileSync(f, record(A));
+    assert(buildId(f) === A, 'buildId: the commit of a remote record');
+    writeFileSync(f, JSON.stringify({ form: 'local', folder: '/x', commit: A, dirty: true, installed_at: 'T1' }));
+    const dirty1 = buildId(f);
+    writeFileSync(f, JSON.stringify({ form: 'local', folder: '/x', commit: A, dirty: true, installed_at: 'T2' }));
+    assert(!!dirty1 && dirty1 !== buildId(f), 'buildId: a dirty local record is a new build with each install');
+    writeFileSync(f, JSON.stringify({ form: 'local', folder: '/x', commit: '', dirty: false }));
+    assert(buildId(f) === null, 'buildId: no commit -> null');
+    writeFileSync(f, 'not json');
+    assert(buildId(f) === null && buildId(join(dir, 'missing.json')) === null, 'buildId: not JSON or missing -> null');
+
+    writeFileSync(f, record(A));
+    let n = createStaleNotice(f);
+    assert(n.next() === null, 'same build: no notice');
+    writeFileSync(f, record(B));
+    const line = n.next();
+    assert(!!line && line.includes('aaaaaaa') && line.includes('bbbbbbb') && /restart/i.test(line), 'new build: one line naming both builds and the restart', String(line));
+    assert(n.next() === null, 'same installed build again: nothing (once per build)');
+    writeFileSync(f, record(C));
+    assert(!!n.next() && n.next() === null, 'a third build: once more, then nothing');
+    writeFileSync(f, record(A));
+    assert(n.next() === null, 'back on the client\'s own build: nothing');
+
+    writeFileSync(f, 'broken');
+    n = createStaleNotice(f);
+    writeFileSync(f, record(B));
+    assert(n.next() === null, 'no id at start: never a notice (E-1)');
+    writeFileSync(f, record(A));
+    n = createStaleNotice(f);
+    rmSync(f);
+    assert(n.next() === null, 'record gone after start: nothing, no throw (E-2)');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+async function waitFor(cond: () => boolean, ms = 30000): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (cond()) return true; await new Promise((r) => setTimeout(r, 100)); }
+  return cond();
+}
+
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: a real client process');
+  const fx = makePrProject({ prefix: 'kg-stale-client-' });
+  const d = await startTempDaemon(fx.root);
+  const dir = mkdtempSync(join(tmpdir(), 'kg-stale-b-'));
+  const f = join(dir, '.install-source.json');
+  writeFileSync(f, record(A));
+  const env = { ...process.env, HOME: fx.home, KG_SESSIONS_DIR: join(fx.root, '..', 'sessions'), CLAUDE_CODE_SESSION_ID: 'S', CLAUDE_PROJECT_DIR: '', KG_INSTALL_SOURCE_FILE: f } as NodeJS.ProcessEnv;
+  const child = spawn(process.execPath, [join(REPO, 'dist', 'cli.js'), 'serve'], { cwd: fx.root, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let buf = '';
+  child.stdout.on('data', (x) => { buf += x.toString(); });
+  const lines = () => buf.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const send = (o: unknown) => child.stdin.write(JSON.stringify(o) + '\n');
+  let id = 1;
+  const call = async (name: string, args: Record<string, unknown>): Promise<any> => {
+    const mine = ++id;
+    send({ jsonrpc: '2.0', id: mine, method: 'tools/call', params: { name, arguments: args } });
+    await waitFor(() => lines().some((m) => m.id === mine));
+    return lines().find((m) => m.id === mine)?.result;
+  };
+  try {
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } } });
+    await waitFor(() => lines().some((m) => m.id === 1));
+    send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+
+    let r = await call('session_list', {});
+    assert(r?.content?.length === 1, 'on its own build: one block, no notice', JSON.stringify(r).slice(0, 200));
+    const plain = JSON.parse(r.content[0].text);
+    writeFileSync(f, record(B));
+    r = await call('session_list', {});
+    assert(r?.content?.length === 2 && /restart/i.test(r.content[1].text) && r.content[1].text.includes('aaaaaaa') && r.content[1].text.includes('bbbbbbb'), 'after a build change: a second block names both builds', JSON.stringify(r).slice(0, 300));
+    assert(JSON.parse(r.content[0].text).ok === true && plain.ok === true && !r.isError, 'the first block is still the untouched result');
+    r = await call('session_list', {});
+    assert(r?.content?.length === 1, 'same installed build again: no notice');
+    writeFileSync(f, record(C));
+    r = await call('knowledge_list', { limit: 1 });
+    assert(r?.content?.length === 2 && r.content[1].text.includes('ccccccc'), 'a proxied tool carries the notice for the next build', JSON.stringify(r).slice(0, 300));
+    writeFileSync(f, 'broken');
+    r = await call('session_list', {});
+    assert(r?.content?.length === 1 && !r.isError, 'unreadable record: no notice, no error');
+  } finally {
+    child.kill('SIGTERM');
+    await d.stop();
+    rmSync(dir, { recursive: true, force: true });
+    fx.cleanup();
+  }
+}
+
+partA();
+await partB();
+console.error(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
