@@ -31,6 +31,7 @@ import { readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { computeRelated, beadFiles, type RelatedBase, type RelatedLink } from './links/related.js';
 import { mergeCode } from './links/show-related.js';
+import { cacheable, writeLinksCache } from './links/cache.js';
 import { beadEvidence } from './pr/evidence-view.js';
 import { linksSettings } from './links/config.js';
 
@@ -1027,11 +1028,13 @@ export async function clientMain(
         session_id: currentRoot(),
         client_session_id: sessionId,
       }) as RelatedBase;
-      return computeRelated({
+      const result = computeRelated({
         subject: p.issue_ref ? { issue_ref: p.issue_ref } : p.text !== undefined ? { text: p.text } : p.chunk_id ? { chunk_id: p.chunk_id } : { paths: p.paths },
         base, root: project.workDir, kgDir: project.kgDir, settings: linksSettings(project.workDir),
         kinds: p.kinds, limit: p.limit, all: p.all,
       });
+      if (p.issue_ref && cacheable({ kinds: p.kinds, limit: p.limit, all: p.all })) writeLinksCache(project.kgDir, p.issue_ref, result);
+      return result;
     },
   );
 

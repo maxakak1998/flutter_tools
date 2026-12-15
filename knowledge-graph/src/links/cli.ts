@@ -13,6 +13,7 @@ import { git } from '../pr/diff-hash.js';
 import { BEAD_RELATIONS, briefsFromSync } from './bead-links.js';
 import { computeRelated, type RelatedBase, type RelatedResult } from './related.js';
 import { linksSettings } from './config.js';
+import { writeLinksCache } from './cache.js';
 import { formatPathLinks, formatRelatedText, type PathLinks } from './format.js';
 import { rankBeadsForFile, relToRoot } from './path-rank.js';
 
@@ -82,12 +83,15 @@ export async function runLinks(a: LinksArgs, o: { root: string; cwd?: string; se
   const base = await relatedBase(project, chunkId ? undefined : a.ref, o.sessionId, { text: a.text, chunkId });
   const paths = a.paths.map(p => relative(project.workDir, resolve(o.cwd ?? o.root, p)) || '.');
   try {
-    return computeRelated({
+    const result = computeRelated({
       subject: a.text !== undefined ? { text: a.text } : chunkId ? { chunk_id: chunkId } : a.ref ? { issue_ref: a.ref } : a.commit ? { commit: a.commit } : { paths },
       base, root: project.workDir, kgDir: project.kgDir,
       settings: linksSettings(project.projectDir, { userFile: o.userFile, env: o.env }),
       all: a.all, userFile: o.userFile, env: o.env,
     });
+    // The cache `kg prime` reads: the whole answer for a bead (not --all, never a text, chunk, path or commit).
+    if (a.ref && !chunkId && !a.all) writeLinksCache(project.kgDir, a.ref, result);
+    return result;
   } catch (e) {
     if (/not found/i.test((e as Error).message)) throw new UsageError((e as Error).message);
     throw e;
