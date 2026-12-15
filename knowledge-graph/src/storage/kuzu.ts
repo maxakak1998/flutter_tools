@@ -42,6 +42,21 @@ interface SavedRelation {
   props?: Record<string, string>;
 }
 
+/** A bound list that is a full embedding: a list of EMBEDDING_DIMENSIONS numbers. */
+const isEmbedding = (v: unknown): v is number[] => Array.isArray(v) && v.length === EMBEDDING_DIMENSIONS && v.every(x => typeof x === 'number');
+
+/**
+ * The kuzu binding types a JS number list by its FIRST element (an integer-valued number is INT64, any other DOUBLE) and then
+ * reinterprets the bits of every later element as that type: `[0.5, 1, 0, 0]` is stored as `[0.5, 5e-324, 0, 0]` and `[1, 0.5]` as
+ * `[1, 4.6e18]` (proven 2026-12-15, dogfood item 27). A vector in which some components are integral and others not was therefore
+ * stored as garbage, and a search among such vectors ordered ties arbitrarily (the CI failure of governing-rules-test Part B:
+ * rules at 90 degrees are `[6e-17, 1, 0, ...]`). Real embeddings have no exact integers but the first component or the query could,
+ * so every integral component is moved by one unit of double precision, which keeps the whole list DOUBLE. The change is far below the float32 the index keeps.
+ */
+export function asDoubleList(v: number[]): number[] {
+  return v.map(x => (Number.isInteger(x) ? (x === 0 ? Number.MIN_VALUE : x + Math.sign(x) * Math.abs(x) * Number.EPSILON) : x));
+}
+
 export class KuzuStorage implements IStorage {
   private db: Database | null = null;
   private conn: Connection | null = null;
@@ -112,9 +127,10 @@ export class KuzuStorage implements IStorage {
     cypher: string,
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>[]> {
+    const bound = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, isEmbedding(v) ? asDoubleList(v) : v]));
     const rows = await this.guarded(async (conn) => {
       const stmt = await this.prepared(conn, cypher);
-      return readAndClose(await conn.execute(stmt, params));
+      return readAndClose(await conn.execute(stmt, bound));
     });
     this.noteWrite(cypher);
     return rows;
