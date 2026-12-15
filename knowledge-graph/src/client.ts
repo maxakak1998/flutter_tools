@@ -366,7 +366,7 @@ export async function clientMain(
       started_at: new Date().toISOString(),
       status: 'active',
       project_dir: project.projectDir, // the folder that holds .knowledge-graph/, wherever the session started
-      branch: currentGitBranch(project.projectDir),
+      branch: currentGitBranch(project.workDir),
       parent_id: lead && lead !== sessionId ? lead : '',
       agent_id: mate?.agent_id ?? '',
     });
@@ -957,7 +957,7 @@ export async function clientMain(
     },
     async (p: { issue_ref: string }) => {
       const base = await callRpc('issue_show', { ...p, session_id: currentRoot(), client_session_id: sessionId }) as Record<string, unknown>;
-      return withBeadEvidence(withBeadFiles(base, project.projectDir, p.issue_ref), project.kgDir, p.issue_ref);
+      return withBeadEvidence(withBeadFiles(base, project.workDir, p.issue_ref), project.kgDir, p.issue_ref);
     },
   );
 
@@ -1003,7 +1003,7 @@ export async function clientMain(
       }) as RelatedBase;
       return computeRelated({
         subject: p.issue_ref ? { issue_ref: p.issue_ref } : { paths: p.paths },
-        base, root: project.projectDir, kgDir: project.kgDir, settings: linksSettings(project.projectDir),
+        base, root: project.workDir, kgDir: project.kgDir, settings: linksSettings(project.workDir),
         kinds: p.kinds, limit: p.limit, all: p.all,
       });
     },

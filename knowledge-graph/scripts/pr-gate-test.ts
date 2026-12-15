@@ -161,5 +161,29 @@ console.error('\n📋 rebind (task B6)');
   } finally { g.cleanup(); }
 }
 
+console.error('\n📋 a linked worktree (worktree-shared KG: the packet is the main checkout\'s, git questions are the worktree\'s)');
+{
+  const g = await makeGoodPacket();
+  try {
+    const { existsSync } = await import('fs');
+    const wt = join(g.home, 'wt-gate');
+    gitc(g.root, 'worktree', 'add', '-q', '-b', 'feat/wt-gate', wt, 'main');
+    if (!existsSync(join(wt, '.knowledge-graph', 'config.json'))) assert(false, 'the fixture tracks .knowledge-graph/config.json (needed for a worktree test)');
+    else {
+      writeFileSync(join(wt, 'lib', 'wtonly.dart'), 'void wtOnly() {}\n'); commitAll(wt, withRefs('wt only', g.beadRef));
+      const p = readPacket(g.dir); p.branch = 'feat/wt-gate'; writePacket(g.dir, p);
+      const inWt = kgIn(g, wt, ['pr', 'gate']);
+      assert(!/^S0 /m.test(inWt.out) && !(inWt.out + inWt.err).includes('has no packet'), 'worktree: the packet of the worktree branch is found in the main checkout', inWt.out + inWt.err);
+      const inMain = kgIn(g, g.root, ['pr', 'gate']);
+      assert(/^S0 packet: branch .* has no packet/m.test(inMain.out), 'main: its own branch has no packet now (the branch question is per checkout)', inMain.out + inMain.err);
+      const hWt = kgIn(g, wt, ['pr', 'diff-hash']);
+      const hMain = kgIn(g, g.root, ['pr', 'diff-hash']);
+      assert(hWt.out.trim().length > 0 && hWt.out !== hMain.out && /head [0-9a-f]+/.test(hWt.err), 'worktree: the diff hash is the worktree branch\'s, not the main checkout\'s', JSON.stringify([hWt, hMain]).slice(0, 400));
+      assert(spawnSync('git', ['status', '--porcelain', '--', '.knowledge-graph'], { cwd: wt, encoding: 'utf-8' }).stdout.trim() === '', 'worktree: git status lists no .knowledge-graph path');
+    }
+    gitc(g.root, 'worktree', 'remove', '--force', wt);
+  } finally { g.cleanup(); }
+}
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

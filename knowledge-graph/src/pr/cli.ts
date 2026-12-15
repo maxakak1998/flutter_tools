@@ -108,7 +108,7 @@ export function requireAdopted(flags?: Record<string, unknown>): ProjectContext 
 
 /** The packet's target when the current branch has one packet, else pr.target_branch. */
 function targetOf(ctx: ProjectContext): string {
-  try { return findPacket(ctx.project.kgDir, ctx.project.projectDir, {}).packet.target; }
+  try { return findPacket(ctx.project.kgDir, ctx.project.workDir, {}).packet.target; }
   catch (e) {
     if (e instanceof PacketLookupError && e.kind === 'none') return String(getSetting(ctx.settings, 'pr.target_branch'));
     throw new UsageError((e as Error).message);
@@ -242,7 +242,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     const active = activeTemplateSet(project.projectDir, modesSetting);
     if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
     if (flags.short && !active.set.shortTexts) throw new UsageError(`--short needs short_dir in the active template set (${active.dir})`);
-    const branch = typeof flags.branch === 'string' ? flags.branch : currentBranch(project.projectDir);
+    const branch = typeof flags.branch === 'string' ? flags.branch : currentBranch(project.workDir);
     if (!branch) throw new UsageError('HEAD is detached; pass --branch B');
     const target = typeof flags.target === 'string' ? flags.target : String(getSetting(settings, 'pr.target_branch'));
     const remote = String(getSetting(settings, 'pr.remote'));
@@ -274,7 +274,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   'diff-hash': async (args) => {
     const { flags } = parseFlags(args, { base: 'string', head: 'string' });
     const ctx = requireAdopted();
-    const d = diffHash(ctx.project.projectDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx), {
+    const d = diffHash(ctx.project.workDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx), {
       base: typeof flags.base === 'string' ? flags.base : undefined, head: typeof flags.head === 'string' ? flags.head : undefined,
     });
     out(d.hash);
@@ -286,8 +286,8 @@ const PR_COMMANDS: Record<string, Handler> = {
     const ctx = requireAdopted();
     let paths: string[];
     if (flags.diff) {
-      const d = diffHash(ctx.project.projectDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx));
-      paths = changedPaths(ctx.project.projectDir, d.range.base, d.range.head);
+      const d = diffHash(ctx.project.workDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx));
+      paths = changedPaths(ctx.project.workDir, d.range.base, d.range.head);
     } else if (flags.paths) paths = positional;
     else throw new UsageError('usage: kg pr modules --diff | --paths P... [--json]');
     const folders = architectDocFolders(ctx.project.projectDir, (getSetting(ctx.settings, 'pr.grounding.architect_docs') as string[]) ?? []);
@@ -312,7 +312,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
         const r = await captureRun({
-          root: o.project.projectDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
+          root: o.project.workDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
           rows: typeof flags.row === 'string' ? flags.row.split(',').map(s => s.trim()).filter(Boolean) : [],
           argv, allowDirty: !!flags['allow-dirty'], tailLines: Number(getSetting(o.settings, 'pr.evidence.tail_lines') ?? 20),
           onOutput: (c, s) => (s === 'out' ? process.stdout : process.stderr).write(c),
@@ -330,10 +330,10 @@ const PR_COMMANDS: Record<string, Handler> = {
       const steps = (await rl.question('Steps you followed: ')).trim();
       const observed = (await rl.question('What you saw: ')).trim();
       const held = /^y/i.test((await rl.question('Did it hold? [y/n] ')).trim());
-      const defaultBy = git(o.project.projectDir, ['config', 'user.name']).stdout.trim();
+      const defaultBy = git(o.project.workDir, ['config', 'user.name']).stdout.trim();
       const by = (await rl.question(`Your name [${defaultBy}]: `)).trim() || defaultBy;
       rl.close();
-      const rec = recordManual({ root: o.project.projectDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')), rows: flags.row.split(',').map(s => s.trim()).filter(Boolean), steps, observed, held, by });
+      const rec = recordManual({ root: o.project.workDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')), rows: flags.row.split(',').map(s => s.trim()).filter(Boolean), steps, observed, held, by });
       out(rec.id);
       return EXIT.OK;
     }
@@ -352,13 +352,13 @@ const PR_COMMANDS: Record<string, Handler> = {
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
         const rec = attachFile({
-          root: o.project.projectDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
+          root: o.project.workDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
           rows: flags.row.split(',').map(s => s.trim()).filter(Boolean), source: resolve(positional[0]), steps: flags.steps,
-          by: cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.projectDir, ['config', 'user.name']).stdout.trim() || 'unknown',
+          by: cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.workDir, ['config', 'user.name']).stdout.trim() || 'unknown',
         });
         out(`attached:${rec.id} ${rec.file_name} (${rec.file_kind}, ${(rec.file_sha256 ?? '').slice(0, 12)}, ${rec.file_bytes} bytes) for ${rec.rows.join(', ')}`);
         if (rec.dirty) {
-          const paths = dirtyPaths(o.project.projectDir);
+          const paths = dirtyPaths(o.project.workDir);
           err(`kg pr evidence: the working tree is dirty (${paths.slice(0, 5).join(', ')}${paths.length > 5 ? `, +${paths.length - 5} more` : ''}), so this file proves no row until it is attached again on a clean tree; capture files outside the work tree (/tmp), or commit or remove these paths first`);
         }
         return EXIT.OK;
@@ -379,7 +379,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       if (positional.length !== 1 || typeof flags.reason !== 'string') throw new UsageError('usage: kg pr evidence retire <record id> --reason TEXT [--packet ID]');
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
-        const t = retireRecord(o.dir, positional[0], flags.reason, cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.projectDir, ['config', 'user.name']).stdout.trim() || 'unknown');
+        const t = retireRecord(o.dir, positional[0], flags.reason, cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.workDir, ['config', 'user.name']).stdout.trim() || 'unknown');
         out(`retired ${t.id}: ${t.reason}; run kg pr evidence sync`);
         return EXIT.OK;
       } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
@@ -404,7 +404,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     // The author is usually already on the new branch, which has no packet yet: use the project's only packet then.
     const proj = discoverProject(startDir());
     if (proj && typeof flags.packet !== 'string') {
-      try { findPacket(proj.kgDir, proj.projectDir, {}); }
+      try { findPacket(proj.kgDir, proj.workDir, {}); }
       catch (e) {
         if (e instanceof PacketLookupError && e.kind === 'none') {
           const all = listPackets(proj.kgDir).filter(x => x.packet);
@@ -417,7 +417,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (isTargetBranch(flags.branch, typeof flags.target === 'string' ? flags.target : o.packet.target, String(getSetting(o.settings, 'pr.target_branch')))) throw new UsageError(flags.branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg pr rebind --branch <that branch>');
     try {
       const r = rebindPacket({
-        root: o.project.projectDir, kgDir: o.project.kgDir, dir: o.dir, packet: o.packet,
+        root: o.project.workDir, kgDir: o.project.kgDir, dir: o.dir, packet: o.packet,
         branch: flags.branch, target: typeof flags.target === 'string' ? flags.target : undefined, remote: String(getSetting(o.settings, 'pr.remote')),
       });
       out(`packet ${r.packet.id} -> ${r.packet.branch} (target ${r.packet.target})${r.matched ? ', diff matches a run captured on the origin branch' : ''}`);
@@ -475,7 +475,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     for (const s of slots) out(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
     if (other) out(`  other: ${other} problems`);
     let sd: ReturnType<typeof diffHash> | null = null;
-    try { sd = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
+    try { sd = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
     const vl = verdictLine(o, sd, (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null);
     if (vl) out(vl);
     out('Next: kg pr lint --complete (lists each problem with its fix).');

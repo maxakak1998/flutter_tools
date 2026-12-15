@@ -53,12 +53,12 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   const active = activeTemplateSet(dir, modesSetting, fullTemplateCheck);
   if (!active.set) { lines.push(...active.k1.slice(0, 1)); return { lines, beadRef: null }; }
   lines.push(ruleLine(active.set, effectiveModes(active.set, modesSetting)));
-  const branch = currentBranch(dir);
+  const branch = currentBranch(project.workDir);
   const onTarget = !branch || branch === String(getSetting(settings, 'pr.target_branch'));
   if (onTarget && required) { lines.push('no packet: open one before writing code (a branch, a bead, kg pr new)'); return { lines, beadRef: null }; }
   if (onTarget) return { lines, beadRef: null };
   let packet;
-  try { packet = findPacket(project.kgDir, dir, { branch }).packet; }
+  try { packet = findPacket(project.kgDir, project.workDir, { branch }).packet; }
   catch (e) {
     lines.push(e instanceof PacketLookupError && e.kind === 'none' ? (required ? 'no packet: open one before writing code (a branch, a bead, kg pr new)' : `Branch ${branch} has no packet. Start with the kg-work skill.`) : `packet: ${(e as Error).message}`);
     return { lines, beadRef: null };

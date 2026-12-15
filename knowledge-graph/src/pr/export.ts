@@ -98,7 +98,7 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   try { await syncEvidence(o, eo.sessionId); }
   catch (e) { info.push(`info: evidence sync failed: ${(e as Error).message.split('\n')[0]}`); }
   // step 3: the gate; a violation stops a ready export
-  const gate = await runGate({ root: o.project.projectDir, packetId: o.packet.id, sessionId: eo.sessionId, userFile: eo.userFile, env: eo.env });
+  const gate = await runGate({ root: o.project.workDir, packetId: o.packet.id, sessionId: eo.sessionId, userFile: eo.userFile, env: eo.env });
   info.push(...gate.info);
   if (gate.exitCode === 2 || gate.exitCode === 4 || (gate.exitCode !== 0 && !eo.draft)) return { exitCode: gate.exitCode, lines: gate.lines, info };
   const bead = o.model?.bead ?? null;
@@ -112,7 +112,7 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
   if (gate.exitCode !== 0) lines.push(`draft: the gate is not passed (${gate.lines.length} problems)`, ...gate.lines);
   // U6b: the PR/MR body into the packet's local state and the one host command to run after the person's ok
   try {
-    const remoteUrl = remoteUrlOf(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')));
+    const remoteUrl = remoteUrlOf(o.project.workDir, String(getSetting(o.settings, 'pr.remote')));
     const hosts = { github: asList(getSetting(o.settings, 'pr.hosts.github')), gitlab: asList(getSetting(o.settings, 'pr.hosts.gitlab')) };
     const epic = bead ? renderEpicFile(o.set.roles[o.set.set.bead], bead, o.packet, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))) : null;
     const body = writePrBody(o, detectHost(remoteUrl, hosts), epic);

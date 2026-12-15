@@ -2030,7 +2030,7 @@ If working on domain tasks:
   let prText = '';
   if (project) {
     try {
-      const pr = await primeBlock(project.projectDir, { skipNextStep: !!stepText });
+      const pr = await primeBlock(project.workDir, { skipNextStep: !!stepText });
       prText = pr.lines.join('\n');
       if (!refsText && pr.beadRef) { refsText = refsPrimeLine(pr.beadRef); primeBeadRef = pr.beadRef; }
     } catch { /* best effort */ }
@@ -2040,7 +2040,7 @@ If working on domain tasks:
   if (project && primeBeadRef) {
     try {
       const ls = linksSettings(project.projectDir);
-      const f = beadFiles(project.projectDir, primeBeadRef, ls, ls.git_timeout_ms);
+      const f = beadFiles(project.workDir, primeBeadRef, ls, ls.git_timeout_ms);
       const why = f.files.length ? undefined : f.missing.find(m => !m.includes('(shallow)'));
       refsText = [filesPrimeLine(primeBeadRef, f.files.map(x => x.path), why), refsText, fullListPrimeLine(primeBeadRef)].filter(Boolean).join('\n');
     } catch { /* best effort */ }

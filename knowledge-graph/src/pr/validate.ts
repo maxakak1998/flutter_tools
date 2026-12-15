@@ -25,7 +25,7 @@ export function buildPrompt(i: PromptInput): string {
   const { o, diff } = i;
   const p = o.packet;
   const set = o.set;
-  const root = o.project.projectDir;
+  const root = o.project.workDir;
   const range = [diff.range.base, diff.range.head, '--', '.', ...KG_DATA_EXCLUDES];
   const files = git(root, ['-c', 'core.quotepath=off', 'diff', '--numstat', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
     .map(l => { const [a, d, f] = l.split('\t'); return `  - ${f} (+${a} -${d})`; });
@@ -86,16 +86,16 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   const env = v.env ?? process.env;
   const settings = loadSettings({ projectRoot: o.project.projectDir, userFile: v.userFile, env: v.env, flags: v.runner ? { pr: { steps: { validate: { runner: v.runner } } } } : undefined });
   if (!v.printPrompt) {
-    try { checkStep('validate', { settings, workdir: o.project.projectDir, env }); }
+    try { checkStep('validate', { settings, workdir: o.project.workDir, env }); }
     catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
   }
   const remote = String(getSetting(o.settings, 'pr.remote'));
   let diff: DiffHash;
-  try { diff = diffHash(o.project.projectDir, remote, o.packet.target, { base: v.base }); }
+  try { diff = diffHash(o.project.workDir, remote, o.packet.target, { base: v.base }); }
   catch (e) { return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info }; }
-  const lint = await runLint({ root: o.project.projectDir, packetId: o.packet.id, complete: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
-  const url = git(o.project.projectDir, ['remote', 'get-url', remote]);
-  const prompt = buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.projectDir) });
+  const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
+  const url = git(o.project.workDir, ['remote', 'get-url', remote]);
+  const prompt = buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir) });
   if (v.printPrompt) { writeFileSync(v.printPrompt, prompt); return { exitCode: 0, lines: [`wrote the prompt to ${v.printPrompt}`], info }; }
   const timeoutMs = Number(getSetting(settings, 'pr.validator.timeout_seconds') ?? 1500) * 1000;
   const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
@@ -105,7 +105,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   let error: { code: string; message: string } | null = null;
   let ask = prompt;
   for (let attempt = 1; attempt <= 2; attempt++) {
-    try { run = await runStep('validate', { settings, prompt: ask, workdir: o.project.projectDir, timeoutMs, env }); }
+    try { run = await runStep('validate', { settings, prompt: ask, workdir: o.project.workDir, timeoutMs, env }); }
     catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
     if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
     if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${run.stderrTail.trim().split('\n').pop() ?? ''}` }; break; }

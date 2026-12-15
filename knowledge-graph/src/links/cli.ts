@@ -77,11 +77,11 @@ export async function runLinks(a: LinksArgs, o: { root: string; cwd?: string; se
   const project = discoverProject(o.root);
   if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init');
   const base = await relatedBase(project, a.ref, o.sessionId);
-  const paths = a.paths.map(p => relative(project.projectDir, resolve(o.cwd ?? o.root, p)) || '.');
+  const paths = a.paths.map(p => relative(project.workDir, resolve(o.cwd ?? o.root, p)) || '.');
   try {
     return computeRelated({
       subject: a.ref ? { issue_ref: a.ref } : a.commit ? { commit: a.commit } : { paths },
-      base, root: project.projectDir, kgDir: project.kgDir,
+      base, root: project.workDir, kgDir: project.kgDir,
       settings: linksSettings(project.projectDir, { userFile: o.userFile, env: o.env }),
       all: a.all, userFile: o.userFile, env: o.env,
     });
@@ -100,7 +100,7 @@ export async function runPathLinks(a: LinksArgs, o: { root: string; cwd?: string
   const byRef = new Map(base.beads.map(b => [b.ref, b]));
   const missing = new Set<string>();
   const files = a.paths.map(p => {
-    const rank = rankBeadsForFile({ root: project.projectDir, file: relToRoot(project.projectDir, o.cwd ?? o.root, p), beads: base.beads, settings });
+    const rank = rankBeadsForFile({ root: project.workDir, file: relToRoot(project.workDir, o.cwd ?? o.root, p), beads: base.beads, settings });
     rank.missing.forEach(m => missing.add(m));
     return {
       file: p,

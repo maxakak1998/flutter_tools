@@ -454,7 +454,7 @@ export async function syncEvidence(o: Opened, sessionId?: string): Promise<{ pat
   const before = readFileSync(path, 'utf-8');
   const pf = parseFile(name, before, roles);
   const lines = before.replace(/\r\n/g, '\n').split('\n');
-  const d = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target);
+  const d = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target);
   const ledger = loadLedger(o.dir);
   const records = ledger.records;
   const rows = computeRows(o, model, records, d.hash);

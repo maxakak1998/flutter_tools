@@ -128,7 +128,7 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     const task = (o.model?.byRole.tasks ?? []).find(t => t.id === a.tid);
     if (!task) return { exitCode: 1, info, lines: [`tick: no task ${a.tid} in the packet's task file`] };
     let diff: DiffHash | null = null;
-    try { diff = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* W4 staleness is then skipped, with an info line */ }
+    try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* W4 staleness is then skipped, with an info line */ }
     if (!a.undo) {
       const r = checkTick(o, task, diff);
       info.push(...r.info);
