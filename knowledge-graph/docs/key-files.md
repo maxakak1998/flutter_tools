@@ -75,7 +75,8 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/pr-feedback-test.ts` | kg pr feedback: findings, copy, marks, JSON, CLI, the learning loop through a temp daemon |
 | `scripts/pr-skill-test.ts` | --grounding, the kg-work skill's shape, line budget and the names it uses |
 | `assets/pr/templates/` | The shipped template set (data, copied into `dist/` by the build) |
-| `scripts/fixtures/pr-git.ts`, `scripts/fixtures/pr-fixture.ts`, `scripts/fixtures/pr-daemon.ts` | Scratch git repos; a project that adopted the PR flow and a lint-clean packet (`makeGoodPacket`); a temp daemon |
+| `scripts/fixtures/pr-git.ts`, `scripts/fixtures/pr-fixture.ts`, `scripts/fixtures/pr-daemon.ts` | Scratch git repos; a project that adopted the PR flow and a lint-clean packet (`makeGoodPacket`, a fresh build; `makeGoodPacketCopy`, a copy of a golden build made once per test file and options key, which the pr-* tests use); a temp daemon |
+| `scripts/pr-fixture-copy-test.ts`, `scripts/fixtures/pr-fixture-copy-child.ts` | The built-once sample packet: a copy shares no file, git history, remote or KG folder with the golden copy or another copy; options keys; golden copies removed after a throw or `process.exit` (the child file is the process it spawns) |
 | `scripts/issue-approval-test.ts` | Legacy approval column, sync file, `issue_create` source, the 20,000 cap, `MAX_EMBED_CHARS`, no `issue_approve` (temp KuzuDB, fake embedder) |
 | `scripts/pr-*-test.ts` | One test per PR-flow area: cli, diff-hash, settings, bead, modules, templates, parse, no-literal (principle PR5), packet, evidence, lint (one mutation per rule), change-table (spec 6.8), gate, hook, stamp, export, setup, prime |
 | `src/tools/chunk-id.ts` | Chunk-id prefix resolution (unique ≥8-hex-char prefix → full id) applied to every chunk-id RPC param |
