@@ -99,7 +99,7 @@ export async function runGate(go: GateOptions): Promise<GateRun> {
   const lint = await runLint({ root: go.root, packetId: o.packet.id, complete: true, sessionId: go.sessionId, userFile: go.userFile, env: go.env });
   if (lint.exitCode === 2 || lint.exitCode === 4) return { exitCode: lint.exitCode, violations: lint.violations, lines: lint.lines, info: lint.info, opened: o, diff: null };
   let diff: DiffHash | null = null;
-  try { diff = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
+  try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
   const v: Violation[] = [...lint.violations];
   const beadSha = (await readBead(o.project, o.packet.bead.ref, go.sessionId)).bead?.contentSha256 ?? null;
   v.push(...rulesV(o, diff, beadSha));
@@ -307,11 +307,11 @@ const NUDGE_GIT_MS = 500;
 export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): string | null {
   try {
     if (!flowRequired(project.projectDir)) return null;
-    const abs = filePath ? resolve(project.projectDir, filePath) : '';
-    const rel = abs ? relative(project.projectDir, abs) : null;
+    const abs = filePath ? resolve(project.workDir, filePath) : '';
+    const rel = abs ? relative(project.workDir, abs) : null;
     if (rel !== null && (rel.startsWith('..') || isAbsolute(rel))) return null; // outside the project
     if (kgOwnedPath(rel)) return null;
-    const branch = currentBranch(project.projectDir, NUDGE_GIT_MS);
+    const branch = currentBranch(project.workDir, NUDGE_GIT_MS);
     if (!branch) return null;
     const settings = loadSettings({ projectRoot: project.projectDir, userFile: deps.userFile, env: deps.env });
     const find = (kgDir: string, root: string): PacketJson | null => {
@@ -319,9 +319,9 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
       catch (e) { if (!(e instanceof PacketLookupError && e.kind === 'none')) throw e; }
       return null;
     };
-    let packet = find(project.kgDir, project.projectDir);
+    let packet = find(project.kgDir, project.workDir);
     if (!packet) { // a linked worktree: the gate also looks in the main worktree (state/pr is gitignored)
-      const main = mainWorktreeRoot(project.projectDir, NUDGE_GIT_MS);
+      const main = mainWorktreeRoot(project.workDir, NUDGE_GIT_MS);
       if (main) packet = find(join(main, '.knowledge-graph'), main);
     }
     const onTarget = isTargetBranch(branch, String(getSetting(settings, 'pr.target_branch')), packet?.target);
@@ -339,13 +339,13 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
   if (a.actions.length === 0) return { code: 0, lines: [] };
   const project = discoverProject(input.cwd);
   if (!project) return { code: 0, lines: [] };
-  const root = project.projectDir;
+  const root = project.workDir; // git questions; the project files (settings, installed.json) are read from projectDir
   let settings;
-  try { settings = loadSettings({ projectRoot: root, userFile: deps.userFile, env: deps.env }); }
+  try { settings = loadSettings({ projectRoot: project.projectDir, userFile: deps.userFile, env: deps.env }); }
   catch (e) { if (e instanceof SettingsError) return { code: 0, lines: [`${NOT_GATED}${e.message}`] }; throw e; }
   // U5a [H1]: without a pr section the block applies only where the work-loop kg init ran (kg-work recorded); else silent as before.
   let required = false;
-  try { required = flowRequired(root); } catch { /* fail open */ }
+  try { required = flowRequired(project.projectDir); } catch { /* fail open */ }
   const missing = !settings.adopted;
   if (missing && !required) return { code: 0, lines: [] };
   const fatal = settings.findings.filter(f => f.fatal);

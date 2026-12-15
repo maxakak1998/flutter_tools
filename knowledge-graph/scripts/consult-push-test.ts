@@ -669,10 +669,28 @@ function partRetireForms(): void {
     'L6: --local on a newer kg_format exits 1 and writes nothing (no hook scripts, settings untouched)', `${newer.status} ${readdirSync(e.hooksDir)}`);
 }
 
+// ---------------------------------------------------------------- Part F: a linked worktree (worktree-shared KG)
+async function partWorktree(): Promise<void> {
+  console.error('\n📋 Part F: a linked worktree: the push uses the worktree branch\'s commits and the main checkout\'s beads (R-3, E-4)');
+  const p = makeProject('wt');
+  commitAt(p.root, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
+  const wt = join(TMP, 'wt-tree');
+  gitc(p.root, 'worktree', 'add', '-q', '-b', 'feat/wt-push', wt);
+  put(p.kgDir, 'sync/chunks/kg-wt.json', JSON.stringify({ issue_ref: 'kg-wt', summary: 'Bead known only to the main checkout KG', issue_status: 'open' })); // not committed
+  put(wt, 'lib/w.dart', 'w0\n');
+  commitAt(wt, '2026-12-11T09:00:00+00:00', 'feat: wt\n\nRefs: kg-wt');
+  const r = await hook(wt, 'WT1', join(wt, 'lib', 'w.dart'));
+  assert(r.code === 0 && r.text.includes('kg-wt Bead known only to the main checkout KG'), 'F: the push ranks a file by the worktree branch commit and shows the main checkout bead', r.text);
+  const outside = await hook(wt, 'WT2', join(p.root, 'lib', 'a.dart'));
+  assert(outside.code === 0 && !outside.text.includes('KG for') && !outside.text.includes('kg-wt'), 'F: a file in the main checkout is outside the work folder and gets no block (E-4)', outside.text);
+  p.cleanup();
+}
+
 if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build'); process.exit(1); }
 try {
   await partDaemon();
   await partFailures();
+  await partWorktree();
   partRetire();
   partRetireForms();
 } finally {

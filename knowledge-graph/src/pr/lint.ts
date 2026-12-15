@@ -346,7 +346,7 @@ function headFile(root: string, path: string, rev: string): string | null {
 
 function rulesX(ctx: Ctx): void {
   const { o, model } = ctx;
-  const root = o.project.projectDir;
+  const root = o.project.workDir;
   if (ctx.diff?.empty) ctx.v.push({ rule: 'X0', file: 'change', reason: 'no difference between the merge base and the head' });
   for (const name of o.modeFiles) {
     const pf = model.files[name];
@@ -581,7 +581,7 @@ function ruleB5(ctx: Ctx): void {
   if (getSetting(o.settings, 'pr.gate.require_bead_ref') === false) return;
   const ref = o.packet.bead.ref;
   if (!ref || !ctx.model.bead || !ctx.diff) return; // B1 and X0 report those
-  const r = git(o.project.projectDir, ['log', '--no-merges', '--format=%h%x1f%(trailers:key=Refs,valueonly,separator=%x20)%x1e', `${ctx.diff.range.base}..${ctx.diff.range.head}`]);
+  const r = git(o.project.workDir, ['log', '--no-merges', '--format=%h%x1f%(trailers:key=Refs,valueonly,separator=%x20)%x1e', `${ctx.diff.range.base}..${ctx.diff.range.head}`]);
   if (r.status !== 0) { ctx.info.push(`info: B5 skipped: git log failed (${r.stderr.trim()})`); return; }
   const fix = `git rebase ${ctx.diff.range.base} --exec 'git log -1 --format="%(trailers:key=Refs,valueonly)" | grep -qw ${ref} || git commit --amend --no-edit --trailer "Refs: ${ref}"', then a force push`;
   for (const rec of r.stdout.split('\x1e')) {
@@ -589,7 +589,7 @@ function ruleB5(ctx: Ctx): void {
     if (!sha) continue;
     if (refs.split(/[\s,]+/).map(w => w.replace(/[.,;:!?]+$/, '')).some(w => w === ref || w.startsWith(`${ref}/`))) continue;
     // outside the diff hash: KG data such as sync files
-    if (commitIsKgDataOnly(o.project.projectDir, sha)) { ctx.info.push(`info: B5 commit ${sha} changes only KG data paths of this project (under .knowledge-graph/); not judged`); continue; }
+    if (commitIsKgDataOnly(o.project.workDir, sha)) { ctx.info.push(`info: B5 commit ${sha} changes only KG data paths of this project (under .knowledge-graph/); not judged`); continue; }
     ctx.v.push({ rule: 'B5', file: `commit ${sha}`, reason: `no Refs: trailer names ${ref}`, fix });
   }
 }
@@ -670,7 +670,7 @@ export async function runLint(lo: LintOptions): Promise<LintRun> {
   let diff: DiffHash | null = null;
   const info: string[] = [...o.notes];
   let hashError = '';
-  try { diff = diffHash(o.project.projectDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
+  try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); }
   catch (e) { hashError = (e as Error).message.split('\n')[0]; }
   if (hashError && !lo.complete) info.push(`info: no diff hash (${hashError}); X0 and E2 skipped`);
   const r = lintOpened(o, lo.complete, diff);

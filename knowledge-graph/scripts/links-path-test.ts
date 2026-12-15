@@ -171,8 +171,34 @@ async function scenario(sub: string): Promise<void> {
   }
 }
 
+/** R-3 / E-4: in a linked worktree the commits and files are the worktree's; the beads come from the main checkout's KG. */
+async function worktreeScenario(): Promise<void> {
+  console.error('\n📋 linked worktree (project mapped to the main checkout)');
+  const repo = makeRepo('kg-links-path-wt-');
+  try {
+    put(repo.root, '.knowledge-graph/config.json', JSON.stringify({ project_id: 'p', project_name: 'p' }));
+    put(repo.root, 'lib/a.dart', 'a0\n');
+    commitAt(repo.root, '2026-12-11T09:00:00+00:00', 'chore: scaffold');
+    const wt = join(repo.tmp, 'wt');
+    gitc(repo.root, 'worktree', 'add', '-q', '-b', 'feat/wt', wt);
+    // A bead only the main checkout's KG holds (not committed), and a commit only the worktree's branch holds.
+    bead(join(repo.root, '.knowledge-graph'), 'kg-wt', 'Worktree bead');
+    put(wt, 'lib/w.dart', 'w0\n');
+    commitAt(wt, '2026-12-11T10:00:00+00:00', 'feat: worktree change\n\nRefs: kg-wt');
+    const userFile = join(repo.tmp, 'user.json');
+    const run = (paths: string[], cwd: string) => runPathLinks({ ...parseLinksArgs(paths.flatMap(p => ['--path', p])) }, { root: wt, cwd, sessionId: '', userFile, env: {} });
+    const r = await run(['lib/w.dart'], wt);
+    assert(r.files[0].beads.map(b => b.ref).join(',') === 'kg-wt', 'worktree: the file ranks by the worktree branch commit and the main checkout bead', JSON.stringify(r.files[0]));
+    const outside = await run([join(repo.root, 'lib', 'a.dart')], wt);
+    assert(outside.files[0].beads.length === 0, 'worktree: a file in the main checkout is outside the work folder and gets nothing (E-4)', JSON.stringify(outside.files[0]));
+  } finally {
+    repo.cleanup();
+  }
+}
+
 await scenario('');
 await scenario('app/mobile');
+await worktreeScenario();
 assert(relToRoot('/p', '/p/lib', 'a.dart') === 'lib/a.dart' && relToRoot('/p', '/', '/p/lib/a.dart') === 'lib/a.dart', 'relToRoot: relative and absolute');
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

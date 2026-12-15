@@ -114,6 +114,7 @@ await runCases(CASES);
   try {
     writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef));
     gitc(g.root, 'update-ref', '-d', 'refs/remotes/origin/main');
+    gitc(g.root, 'branch', '-D', 'main'); // BR-7: a local target would now stand in for the missing remote ref
     const r = await lint(g, true);
     assert(r.exitCode !== 0 && r.violations.some(v => v.rule === 'X0' && v.reason.startsWith('cannot compute the diff hash:')), 'HIGH-1: --complete without a diff hash is X0', r.lines.join('; '));
     const r2 = await lint(g, false);

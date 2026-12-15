@@ -9,11 +9,11 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { decideEpicGoal, epicGoalKeptLine, writeGoal, readGoal, takeLastEnding, EPIC_REPLACED_REASON, goalArchiveDir, archiveGoal } from '../src/goal-store.js';
+import { decideEpicGoal, epicGoalKeptLine, writeGoal, readGoal, takeLastEnding, EPIC_REPLACED_REASON, goalArchiveDir, archiveGoal, goalKeyFor } from '../src/goal-store.js';
 import { spawnSync } from 'child_process';
 import { makePrProject, writeBead, epicDescription, FIX_TITLE, BEAD_REF, TSX, CLI, type PrProjectFixture } from './fixtures/pr-fixture.js';
 import { readBeadFromSync } from '../src/pr/bead.js';
-import { epicGoalInput, applyEpicGoal, NON_GOALS_MAX } from '../src/pr/epic-goal.js';
+import { epicGoalInput, applyEpicGoal, endPacketGoals, NON_GOALS_MAX } from '../src/pr/epic-goal.js';
 import { writeSession } from '../src/session-store.js';
 import type { TemplateSet } from '../src/pr/templates.js';
 
@@ -29,7 +29,7 @@ const TMP = realpathSync(mkdtempSync(join(tmpdir(), 'kg-goal-epic-')));
 // Read at call time by sessionsDir(); set before any root is resolved (and before a temp daemon forks).
 process.env.KG_SESSIONS_DIR = join(TMP, 'sessions');
 const archived = (kgDir: string) => (existsSync(goalArchiveDir(kgDir)) ? readdirSync(goalArchiveDir(kgDir)) : [])
-  .map(f => JSON.parse(readFileSync(join(goalArchiveDir(kgDir), f), 'utf-8')) as { goal: string; end_reason: string });
+  .map(f => JSON.parse(readFileSync(join(goalArchiveDir(kgDir), f), 'utf-8')) as { goal: string; end_reason: string; session_id: string });
 
 console.error('\n📋 Part A: decideEpicGoal and the replaced reason (task T1)');
 {
@@ -114,8 +114,24 @@ console.error('\n📋 Part B: the Epic goal text and applyEpicGoal (task T2)');
 
     writeSession({ id: 'W3-LEAD' });
     writeSession({ id: 'W3-TM', parent_id: 'W3-LEAD' });
-    lines = applyEpicGoal({ ...base, sessionId: 'W3-TM' });
-    assert(readGoal(fx.kgDir, 'W3-LEAD') === null && readGoal(fx.kgDir, 'W3-TM') === null && (lines[0] ?? '').startsWith('info: goal not written: the session goal belongs to the lead session'), 'kg pr new from a teammate session: no goal written (WT-1)', lines.join('\n'));
+    writeGoal(fx.kgDir, 'W3-LEAD', { goal: 'lead goal', issue_ref: 'upcozm-lead01' });
+    const leadFile = readFileSync(join(fx.kgDir, 'state', 'goals', 'W3-LEAD.json'), 'utf-8');
+    lines = applyEpicGoal({ ...base, sessionId: 'W3-TM', packet: 'tm-pkt' });
+    g = readGoal(fx.kgDir, 'W3-TM');
+    assert(g?.origin?.kind === 'epic' && g.origin.packet === 'tm-pkt' && g.issue_ref === BEAD_REF && lines.includes(`goal: the session goal is now the Epic ${BEAD_REF} v3`), 'BR-4: kg pr new from a teammate session writes the Epic goal under the teammate\'s own id', lines.join('\n'));
+    assert(readFileSync(join(fx.kgDir, 'state', 'goals', 'W3-LEAD.json'), 'utf-8') === leadFile, 'BR-4: the lead\'s goal file is byte for byte unchanged');
+    assert(goalKeyFor(fx.kgDir, 'W3-TM', 'W3-LEAD') === 'W3-TM' && goalKeyFor(fx.kgDir, 'W3-LEAD', 'W3-LEAD') === 'W3-LEAD' && goalKeyFor(fx.kgDir, 'W3-NOGOAL', 'W3-LEAD') === 'W3-LEAD', 'goalKeyFor: own goal first, else the root\'s');
+
+    // abandon: a teammate ends only its own goal; the lead ends every goal made for the packet (E-5)
+    writeSession({ id: 'W3-LEAD2' });
+    writeSession({ id: 'W3-TM2', parent_id: 'W3-LEAD2' });
+    applyEpicGoal({ ...base, sessionId: 'W3-LEAD2', packet: 'p2' });
+    applyEpicGoal({ ...base, sessionId: 'W3-TM2', packet: 'p2' });
+    assert(endPacketGoals(fx.kgDir, 'p2', 'W3-TM2').join() === 'W3-TM2' && readGoal(fx.kgDir, 'W3-LEAD2') !== null && readGoal(fx.kgDir, 'W3-TM2') === null, 'abandon from a teammate ends its own goal only');
+    assert(archived(fx.kgDir).some(a => a.session_id === 'W3-TM2' && a.end_reason === 'packet p2 abandoned'), 'the ending is archived with the packet reason');
+    applyEpicGoal({ ...base, sessionId: 'W3-TM2', packet: 'p2' });
+    assert(endPacketGoals(fx.kgDir, 'p2', 'W3-LEAD2').sort().join() === 'W3-LEAD2,W3-TM2' && readGoal(fx.kgDir, 'W3-TM2') === null, 'abandon from the lead ends the lead\'s goal and the teammate\'s for that packet (E-5)');
+    assert(endPacketGoals(fx.kgDir, 'p2', 'W3-LEAD2').length === 0 && readGoal(fx.kgDir, 'W3-LEAD')?.goal === 'lead goal', 'a goal of another packet or origin is left alone');
 
     let thrown = '';
     try { lines = applyEpicGoal({ ...base, sessionId: '///' }); } catch (e) { thrown = String(e); }

@@ -65,12 +65,12 @@ export async function buildPush(i: {
   const fail = (r: string): void => { if (!reasons.includes(r)) reasons.push(r); };
 
   const abs = resolve(i.filePath);
-  const rel = relative(project.projectDir, abs).split('\\').join('/');
+  const rel = relative(project.workDir, abs).split('\\').join('/');
   if (!rel || rel.startsWith('..')) return none; // outside the project
-  const file = relToRoot(project.projectDir, project.projectDir, abs);
+  const file = relToRoot(project.workDir, project.workDir, abs);
 
   // Git: the repository prefix of the project folder (also tells "not a repository" from "git broke").
-  const pre = runGit(project.projectDir, ['rev-parse', '--show-prefix'], timeLeft(deadline));
+  const pre = runGit(project.workDir, ['rev-parse', '--show-prefix'], timeLeft(deadline));
   if (pre.timedOut) return { ...none, reason: 'git timed out' };
   if (!pre.ok) return /not a git repository/i.test(pre.stderr) ? none : { ...none, reason: 'git failed' };
   const heading = `${pre.stdout.trim()}${file}`;
@@ -78,11 +78,11 @@ export async function buildPush(i: {
   const settings: LinksSettings = linksSettings(project.projectDir, { userFile: i.userFile, env: i.env });
   const beads = briefsFromSync(project.kgDir);
   // The ranking is cached per file under (ref tips, ranking settings, bead refs): it only changes when a ref moves.
-  const tips = runGit(project.projectDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], timeLeft(deadline));
+  const tips = runGit(project.workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], timeLeft(deadline));
   const cacheKey = tips.ok ? createHash('sha256').update(JSON.stringify([tips.stdout, settings.refs_only_since, settings.sweep_files, settings.ignore_paths, beads.map(b => b.ref).sort()])).digest('hex') : '';
-  const cachePath = rankCachePath(project.projectDir);
+  const cachePath = rankCachePath(project.workDir);
   const cache = cacheKey ? readRankCache(cachePath, cacheKey) : null;
-  const rank: FileRank = cache?.files[file] ?? rankBeadsForFile({ root: project.projectDir, file, beads, settings, deadline });
+  const rank: FileRank = cache?.files[file] ?? rankBeadsForFile({ root: project.workDir, file, beads, settings, deadline });
   // Never cache a cut-short ranking, nor one made on a shallow clone (`git fetch --unshallow` would not change the ref tips).
   if (cache && !cache.files[file] && !rank.missing.some(m => /timed out|not a git repository|\(shallow\)/.test(m))) {
     cache.files[file] = rank;

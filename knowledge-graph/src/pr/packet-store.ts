@@ -214,7 +214,7 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   if (!active.set) throw new OpenError('template set unusable', 4, active.k1);
   const notes = settings.findings.map(f => f.message);
   let found: { dir: string; packet: PacketJson };
-  try { found = findPacket(project.kgDir, project.projectDir, { id: o.packetId, branch: o.branch }); }
+  try { found = findPacket(project.kgDir, project.workDir, { id: o.packetId, branch: o.branch }); }
   catch (e) { if (e instanceof PacketLookupError) throw new OpenError(e.message, 2, [`packet: ${e.message}`], e.kind); throw e; }
   const modes = effectiveModes(active.set, modesSetting);
   if ((found.packet.mode as string) !== 'full') {

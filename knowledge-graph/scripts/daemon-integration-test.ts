@@ -323,6 +323,19 @@ async function main() {
     assert(left && hAfterSigint?.status === 'ok', 'Daemon survives the SIGINT with the other 2 clients still registered', JSON.stringify(hAfterSigint));
     rmSync(sessionsDir, { recursive: true, force: true });
 
+    console.error('\n📋 Test 9b: a client that only sends calls is counted after a daemon restart (F6)');
+    const before = (await getHealth(daemonUrl))?.clients ?? -1;
+    const quiet = randomUUID();
+    const first = await rawRpc(daemonUrl, 'state_sessions', { client_session_id: quiet, client_pid: process.pid });
+    assert(!first.error && (await getHealth(daemonUrl))?.clients === before + 1, 'A call with client_session_id and client_pid from an untracked session registers it (clients +1)', JSON.stringify(first).slice(0, 160));
+    await rawRpc(daemonUrl, 'state_sessions', { client_session_id: quiet, client_pid: process.pid });
+    assert((await getHealth(daemonUrl))?.clients === before + 1, 'A second call for a tracked session only updates lastSeen (clients unchanged)');
+    await rawRpc(daemonUrl, 'state_sessions', { client_session_id: randomUUID() });
+    assert((await getHealth(daemonUrl))?.clients === before + 1, 'A call without a pid (CLI, hooks) registers nothing');
+    const dead = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+    await rawRpc(daemonUrl, 'state_sessions', { client_session_id: randomUUID(), client_pid: dead.pid });
+    assert((await getHealth(daemonUrl))?.clients === before + 1, 'A call carrying the pid of a process that is gone registers nothing');
+
     console.error('\n📋 Test 10: force shutdown overrides the refusal (kg stop)');
     const forced = await fetch(`${daemonUrl}/rpc/shutdown`, {
       method: 'POST',

@@ -114,7 +114,7 @@ export async function runFeedback(v: FeedbackOptions): Promise<FeedbackRun> {
   const status = tighten(parsed, out);
   const remote = String(getSetting(o.settings, 'pr.remote'));
   let diff = '';
-  try { diff = diffHash(o.project.projectDir, remote, o.packet.target).hash; }
+  try { diff = diffHash(o.project.workDir, remote, o.packet.target).hash; }
   catch (e) { info.push(`info: the copy records no diff hash: ${(e as Error).message.split('\n')[0]}`); }
   const beadSha = o.model?.bead?.contentSha256 ?? null;
   const copy = keepCopy(o, raw, { from: v.file, diff_hash: diff, packet_hash: packetHash(o, beadSha), status, model_status: parsed.model_status }, v.now?.() ?? new Date());

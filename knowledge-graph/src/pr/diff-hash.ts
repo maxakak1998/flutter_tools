@@ -63,9 +63,25 @@ export function normalizeDiff(raw: string): string {
 
 export interface DiffRange { targetRef: string; base: string; head: string }
 
-/** T = `opts.base` or `<remote>/<target>`; H = `opts.head` or HEAD; B = merge-base(H, T). */
+/**
+ * The ref a change is measured against when `--base` is not given (stacked target, BR-7). The local `<target>` when it
+ * exists and `<remote>/<target>` is its proper ancestor or does not exist (a branch stacked on an unpushed local branch);
+ * otherwise `<remote>/<target>`: no local branch, a stale local branch, or local and remote diverged.
+ */
+function defaultTargetRef(root: string, remote: string, target: string): string {
+  const remoteRef = `${remote}/${target}`;
+  const has = (ref: string): boolean => git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).status === 0;
+  if (!has(`refs/heads/${target}`)) return remoteRef;
+  if (!has(`refs/remotes/${remoteRef}`)) return target;
+  // The same commit: keep the remote ref, as today. Strictly ahead (the remote is a proper ancestor): the local branch.
+  const sha = (ref: string): string => git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).stdout.trim();
+  if (sha(`refs/heads/${target}`) === sha(`refs/remotes/${remoteRef}`)) return remoteRef;
+  return git(root, ['merge-base', '--is-ancestor', `refs/remotes/${remoteRef}`, `refs/heads/${target}`]).status === 0 ? target : remoteRef;
+}
+
+/** T = `opts.base`, else the target ref (see defaultTargetRef); H = `opts.head` or HEAD; B = merge-base(H, T). */
 export function diffRange(root: string, remote: string, target: string, opts: { base?: string; head?: string } = {}): DiffRange {
-  const targetRef = opts.base ?? `${remote}/${target}`;
+  const targetRef = opts.base ?? defaultTargetRef(root, remote, target);
   const head = gitOk(root, ['rev-parse', '--verify', `${opts.head ?? 'HEAD'}^{commit}`]).trim();
   const base = gitOk(root, ['merge-base', head, targetRef]).trim();
   return { targetRef, base, head };

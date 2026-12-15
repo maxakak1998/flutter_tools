@@ -127,6 +127,15 @@ export function readGoal(kgDir: string, sessionId: string): GoalRecord | null {
 }
 
 /**
+ * BR-4: the key a caller's own goal is read under. A pane teammate's `kg pr new` writes its Epic goal under its own session
+ * id; every reader takes the caller's own file first, then its root's. The lead (session == root) and a session with
+ * no goal of its own read the root's, as before.
+ */
+export function goalKeyFor(kgDir: string, sessionId: string, root: string): string {
+  return sessionId && sessionId !== root && readGoal(kgDir, sessionId) ? sessionId : root;
+}
+
+/**
  * Write a session's goal file. Latest wins: an existing goal is archived first as `replacedReason`
  * (default `replaced`, spec 5.3). The input is validated before anything is archived. Returns the stored record.
  */

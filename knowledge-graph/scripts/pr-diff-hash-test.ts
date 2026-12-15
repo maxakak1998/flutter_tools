@@ -160,5 +160,44 @@ assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'norma
   } finally { r.cleanup(); }
 }
 
+// --- 9. stacked target (BR-7, E-8): the local target branch when it holds the remote one or the remote ref is missing
+{
+  const r = makeRepo();
+  try {
+    const range = (target: string, opts: { base?: string } = {}) => diffHash(r.root, 'origin', target, opts);
+    const sha = (ref: string) => gitc(r.root, 'rev-parse', ref);
+    gitc(r.root, 'checkout', '-q', '-b', 'stack-base');
+    writeFileSync(join(r.root, 'base.txt'), 'base\n'); commitAll(r.root, 'base work');
+    gitc(r.root, 'checkout', '-q', '-b', 'stack-top');
+    writeFileSync(join(r.root, 'top.txt'), 'top\n'); commitAll(r.root, 'top work');
+    // R-7: the target is an unpushed local branch (no origin/stack-base): its own commits only
+    const d = range('stack-base');
+    assert(d.range.targetRef === 'stack-base' && d.range.base === sha('stack-base') && !d.empty, '9: an unpushed local target is used (the remote ref is missing)', JSON.stringify(d.range));
+    assert(changedPaths(r.root, d.range.base, d.range.head).join() === 'top.txt', '9: the stacked change lists only the top branch\'s own file');
+    assert(gitc(r.root, 'log', '--format=%s', `${d.range.base}..${d.range.head}`) === 'top work', '9: the commit list (rule B5\'s range) holds only the branch\'s own commits');
+    // E-8: local target missing -> the remote one, as today
+    gitc(r.root, 'checkout', '-q', 'stack-top');
+    gitc(r.root, 'branch', '-q', '-D', 'main');
+    assert(range('main').range.targetRef === 'origin/main', 'E-8: the local target missing: origin/main as today');
+    gitc(r.root, 'branch', '-q', 'main', 'origin/main');
+    assert(range('main').range.targetRef === 'origin/main', 'E-8: local at the same commit as the remote ref: origin/main as today');
+    assert(range('main').hash === range('main', { base: 'origin/main' }).hash, 'E-8: the same commit gives an equal hash either way');
+    // local ahead of the remote: local
+    gitc(r.root, 'checkout', '-q', 'main');
+    writeFileSync(join(r.root, 'ahead.txt'), 'a\n'); commitAll(r.root, 'ahead on local main');
+    gitc(r.root, 'checkout', '-q', '-b', 'on-ahead');
+    writeFileSync(join(r.root, 'own.txt'), 'o\n'); commitAll(r.root, 'own');
+    assert(range('main').range.targetRef === 'main' && changedPaths(r.root, range('main').range.base, 'HEAD').join() === 'own.txt', 'E-8: local ahead of origin/main: the local branch, own commits only');
+    assert(range('main', { base: 'origin/main' }).range.targetRef === 'origin/main', 'E-8: --base still wins');
+    // diverged: remote as today
+    gitc(r.root, 'checkout', '-q', 'main'); gitc(r.root, 'reset', '-q', '--hard', 'origin/main');
+    writeFileSync(join(r.root, 'remote-side.txt'), 'r\n'); commitAll(r.root, 'remote side'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'reset', '-q', '--hard', 'HEAD~1');
+    writeFileSync(join(r.root, 'local-side.txt'), 'l\n'); commitAll(r.root, 'local side');
+    gitc(r.root, 'checkout', '-q', 'stack-top');
+    assert(range('main').range.targetRef === 'origin/main', 'E-8: local and remote diverged: origin/main as today');
+  } finally { r.cleanup(); }
+}
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
