@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-mpwa6d9/agent-review/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-5.1 The `Review: agent` line in src/pr/status.ts and src/pr/export.ts; tests first (Part E).",
+  "content_hash": "sha256:85cf303f9e7ba8091fca4e11db16d8171601c1fcc58b1c81f08378b80f588fb8",
+  "created_at": "2026-12-15T20:05:01.038Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mpwa6d9/agent-review/T-5.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:agent-review",
+  "summary": "T-5.1 The `Review: agent` line in src/pr/status.ts and src/pr/export.ts; tests first (Part E).",
+  "sync_id": "6c97d826-5a1a-4813-b2f1-99ce981fb551",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:05:01.038Z",
+  "version": 1
+}

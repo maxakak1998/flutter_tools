@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-j74is92/dogfood3/T-2.1",
+    "knowle-j74is92/dogfood3/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Add a part to actor-state-test: a pane teammate (dictionary `parent_id`) in a linked worktree of the project calls `state_set_context` through the MCP client against the shared daemon; assert the lead's anchor, a second teammate's anchor and the teammate's own anchor. If it fails, find and fix the cause (file:src/client.ts, file:src/session-store.ts).",
+  "content_hash": "sha256:f32de96bed29c6fb0dd5b27baee6cbb4426318bbe1e9f6a74547becee6cc25d0",
+  "created_at": "2026-12-15T20:04:07.545Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-j74is92/dogfood3/T-3.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood3",
+  "summary": "T-3.1 Add a part to actor-state-test: a pane teammate (dictionary `parent_id`) in a linked worktree of the project calls `state_set_context` through the MCP client against the shared daemon; assert th",
+  "sync_id": "7fa42528-80d4-438d-88c6-8634ac1c1d70",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:04:07.545Z",
+  "version": 1
+}

@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-mpwa6d9/agent-review/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-2.1 `kg pr epic review` and `kg pr output review` in src/pr/cli.ts; tests first (Part B).",
+  "content_hash": "sha256:7a365d6ae9912b0d4358decd6b7f0e21edbc0a74a958020413e7cc73dd2b9e58",
+  "created_at": "2026-12-15T20:05:01.001Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mpwa6d9/agent-review/T-2.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:agent-review",
+  "summary": "T-2.1 `kg pr epic review` and `kg pr output review` in src/pr/cli.ts; tests first (Part B).",
+  "sync_id": "2c9eb81a-8c3a-40d0-8c2a-4bcbf86d3634",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:05:01.001Z",
+  "version": 1
+}

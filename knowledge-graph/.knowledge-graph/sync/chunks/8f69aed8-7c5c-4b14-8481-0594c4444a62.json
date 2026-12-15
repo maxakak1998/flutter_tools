@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Runner `review_args` and the review variant (src/pr/runner.ts), the `review` step and its defaults (src/pr/config.ts), `REVIEW_PROMPT` in assets/pr/templates, `src/pr/agent-review.ts` (hash, record store, prompt, run); tests first in new scripts/pr-agent-review-test.ts Part A.",
+  "content_hash": "sha256:c4bfd524f3743f219d8fb01a382a71e0a9d5278f465e238cc7b0d661713bb2fc",
+  "created_at": "2026-12-15T20:05:00.991Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mpwa6d9/agent-review/T-1.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:agent-review",
+  "summary": "T-1.1 Runner `review_args` and the review variant (src/pr/runner.ts), the `review` step and its defaults (src/pr/config.ts), `REVIEW_PROMPT` in assets/pr/templates, `src/pr/agent-review.ts` (hash, rec",
+  "sync_id": "8f69aed8-7c5c-4b14-8481-0594c4444a62",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:05:00.991Z",
+  "version": 1
+}

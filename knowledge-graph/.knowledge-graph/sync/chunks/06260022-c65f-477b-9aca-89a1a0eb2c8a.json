@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-mpwa6d9/agent-review/T-5.1"
+  ],
+  "category": "issue",
+  "content": "T-6.1 The review step and the autonomy block of skills/kg-work/SKILL.md, `KG_FORMAT` and `ARTIFACTS_HASH`, the `sync-docs` pass, the live capture of the real `claude` start, `npm run build`, the cross-cutting tests.",
+  "content_hash": "sha256:cb5246fca6be3ef095eb7eb71f6625a0305349dc72803fa5f74f38d3dff395a9",
+  "created_at": "2026-12-15T20:05:01.047Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mpwa6d9/agent-review/T-6.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:agent-review",
+  "summary": "T-6.1 The review step and the autonomy block of skills/kg-work/SKILL.md, `KG_FORMAT` and `ARTIFACTS_HASH`, the `sync-docs` pass, the live capture of the real `claude` start, `npm run build`, the cross",
+  "sync_id": "06260022-c65f-477b-9aca-89a1a0eb2c8a",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:05:01.047Z",
+  "version": 1
+}

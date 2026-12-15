@@ -1,0 +1,38 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Drafter draft-v4 rewrote mpwa6d9 (folding vf22pc0), j74is92, nwzd3t9 and 0xlvmyk to Epic template v4; all pass kg pr epic check on the v4 build and are written to the beads. Accepted scope calls: (1) nwzd3t9 adds the module card and scope warning to the existing kg goal pre-edit output instead of a new hook; KG_FORMAT still rises because the per-actor seen marker is cleared at SubagentStop and compact in setup-hooks.sh; readModules must also read purpose and does_not; the feature already works under the KG's own docs/architect and upcoz's architect-gate/architect-gitflow maps and is silent only under upcoz lib/; spec 3.1-3.3 and slice 2 go to a follow-up bead before nwzd3t9 closes (refines 0f454c3f). (2) j74is92 leaves the skill and brief wording of item 34 out of scope, so KG_FORMAT stays. (3) 0xlvmyk gains AC-4 (first start of a big project takes 15-25 minutes, item 43) and BR-4 (tell the owner which sessions to restart); BR-3: the agent prepares the upcoz rollout as an MR and the owner checks and accepts it.",
+  "content_hash": "sha256:076080f97cb4fcd24c33c5032a603823204e7c77da85b576c023a2d1db49c363",
+  "created_at": "2026-12-15T17:49:00.669Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "template v4",
+    "epic rewrite",
+    "nwzd3t9",
+    "j74is92",
+    "0xlvmyk",
+    "mpwa6d9",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "v4 Epic rewrites accepted (agent, automated mode): nwzd3t9 extends kg goal pre-edit, owner parts to a follow-up bead; j74is92 keeps KG_FORMAT; 0xlvmyk adds item 43.",
+  "sync_id": "37e32427-5c25-43ab-a2e7-342a49d9f4c1",
+  "tags": [
+    "work:knowle-nwzd3t9",
+    "work:knowle-j74is92",
+    "work:knowle-0xlvmyk",
+    "work:knowle-mpwa6d9"
+  ],
+  "updated_at": "2026-12-15T17:49:00.669Z",
+  "version": 1
+}

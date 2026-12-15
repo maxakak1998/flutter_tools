@@ -4,7 +4,8 @@
   "blocked_by": [
     "knowle-p4knd8w/dogfood2/T-5.1",
     "knowle-p4knd8w/dogfood2/T-5.2",
-    "knowle-p4knd8w/dogfood2/T-5.3"
+    "knowle-p4knd8w/dogfood2/T-5.3",
+    "knowle-p4knd8w/dogfood2/T-5.4"
   ],
   "category": "issue",
   "content": "T-6.1 Run the `sync-docs` skill in a last commit, then `npm run build` and the whole suite twice.",
@@ -16,7 +17,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-p4knd8w/dogfood2/T-6.1",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
@@ -28,6 +29,6 @@
   "tags": [
     "pr-step"
   ],
-  "updated_at": "2026-12-15T14:45:57.048Z",
-  "version": 1
+  "updated_at": "2026-12-15T22:02:28.776Z",
+  "version": 3
 }

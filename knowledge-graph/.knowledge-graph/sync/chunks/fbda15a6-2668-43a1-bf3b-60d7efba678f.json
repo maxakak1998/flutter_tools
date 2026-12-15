@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.2 Add `modules` to `issue_create` and `issue_update`, `modules_reason` to `issue_update`, `modules` in the issue summary and a `module` filter to `issue_list` (file:src/tools/issue.ts:238, file:src/tools/issue.ts:342, file:src/daemon.ts:827, file:src/client.ts:912); write scripts/issue-modules-test.ts.",
+  "content_hash": "sha256:747d34d84eaeff058161a0065259d4dd6e549083863ab3489dbff8a04ad1227a",
+  "created_at": "2026-12-15T20:03:57.009Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-nwzd3t9/module-awareness/T-1.2",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:module-awareness",
+  "summary": "T-1.2 Add `modules` to `issue_create` and `issue_update`, `modules_reason` to `issue_update`, `modules` in the issue summary and a `module` filter to `issue_list` (file:src/tools/issue.ts:238, file:sr",
+  "sync_id": "fbda15a6-2668-43a1-bf3b-60d7efba678f",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T20:03:57.009Z",
+  "version": 1
+}
