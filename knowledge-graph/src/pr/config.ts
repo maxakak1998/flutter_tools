@@ -7,7 +7,9 @@
 export const PR_DEFAULTS = {
   version: 1,
   target_branch: 'main',
-  steps: { validate: { runner: 'claude' } },
+  steps: { validate: { runner: 'claude' }, review: { runner: 'claude' } },
+  /** The independent Epic and output-contract review (Epic knowle-mpwa6d9). */
+  reviewer: { timeout_seconds: 600 },
   validator: { timeout_seconds: 1500, max_diff_bytes: 400000 },
   gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: true },
   remote: 'origin',
