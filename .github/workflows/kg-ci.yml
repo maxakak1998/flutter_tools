@@ -53,6 +53,42 @@ jobs:
             echo 'No flaky or real failures.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # A FLAKY file passed its re-run, so the job is green and only the first attempt's log shows why it failed.
+      - name: Flaky first attempts
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/suite.out"
+          if [ ! -f "$out" ]; then
+            echo 'The runner did not run (the install or the build failed): see the step above.'
+            exit 0
+          fi
+          logs=$(sed -n 's/^logs: //p' "$out" | head -n 1)
+          grep -E '^FLAKY ' "$out" | while read -r _ name; do
+            echo "=== FLAKY $name: last 80 lines of its FAILED FIRST ATTEMPT ==="
+            tail -n 80 "$logs/$(basename "$name").log"
+          done || true
+
+      - name: Collect suite logs
+        if: always()
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/suite.out"
+          logs=$(sed -n 's/^logs: //p' "$out" 2>/dev/null | head -n 1)
+          mkdir -p "$RUNNER_TEMP/kg-suite-logs"
+          if [ -n "$logs" ] && [ -d "$logs" ]; then cp -R "$logs/." "$RUNNER_TEMP/kg-suite-logs/"; fi
+          [ -f "$out" ] && cp "$out" "$RUNNER_TEMP/kg-suite-logs/suite.out"
+          exit 0
+
+      - name: Upload suite logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kg-suite-logs
+          path: ${{ runner.temp }}/kg-suite-logs
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Failing files
         if: failure()
         shell: bash
