@@ -915,6 +915,17 @@ export class KuzuStorage implements IStorage {
     return rows.map((r) => this.rowToChunk(r));
   }
 
+  async getSupersessionEdges(ids: string[]): Promise<Array<{ newer: string; older: string; older_tags: string[] }>> {
+    if (ids.length === 0) return [];
+    const rows = await this.queryParams(
+      `MATCH (a:Chunk)-[:SUPERSEDES]->(b:Chunk)
+       WHERE a.id IN $ids OR b.id IN $ids
+       RETURN a.id AS newer, b.id AS older, b.tags AS older_tags`,
+      { ids },
+    );
+    return rows.map((r) => ({ newer: r.newer as string, older: r.older as string, older_tags: (r.older_tags as string[] | null) ?? [] }));
+  }
+
   async findChunksByDomain(domain: string): Promise<StoredChunk[]> {
     const rows = await this.queryParams(
       'MATCH (c:Chunk) WHERE c.domain = $domain RETURN c.*',

@@ -119,6 +119,10 @@ export class Retriever {
       }
     }
 
+    // Superseded decisions are dropped (vector hits and graph candidates alike)
+    const { hidden, supersedes } = await this.supersession([...scoredChunks.keys()]);
+    for (const id of hidden) scoredChunks.delete(id);
+
     // Confidence boost (weight from config, default 0.1)
     const confidenceWeight = this.learningConfig?.confidenceSearchWeight ?? 0.1;
     for (const [, entry] of scoredChunks) {
@@ -211,9 +215,30 @@ export class Retriever {
       },
       score: Math.round(score * 1000) / 1000,
       ...(similarity.has(chunk.id) ? { similarity: similarity.get(chunk.id)! } : {}),
+      ...(supersedes.has(chunk.id) ? { supersedes: supersedes.get(chunk.id)! } : {}),
     }));
 
     return { chunks, total: chunks.length, governing_rules: await this.governingRules(chunks.map(c => c.id)) };
+  }
+
+  /**
+   * Chunks that another chunk supersedes (SUPERSEDES edge, newer -> older) are no longer true: `hidden` holds them
+   * and `supersedes` maps a successor to what it replaces (evolve archives left out, they are hidden by tag).
+   */
+  private async supersession(ids: string[]): Promise<{ hidden: Set<string>; supersedes: Map<string, string[]> }> {
+    const hidden = new Set<string>();
+    const supersedes = new Map<string, string[]>();
+    if (ids.length === 0) return { hidden, supersedes };
+    try {
+      for (const e of await this.storage.getSupersessionEdges(ids)) {
+        hidden.add(e.older);
+        if (isArchived({ tags: e.older_tags })) continue;
+        supersedes.set(e.newer, [...(supersedes.get(e.newer) ?? []), e.older]);
+      }
+    } catch (err) {
+      log('supersession lookup failed:', err);
+    }
+    return { hidden, supersedes };
   }
 
   /**
@@ -238,7 +263,9 @@ export class Retriever {
         log('governing rule lookup failed for', id, ':', e);
       }
     }
+    const { hidden } = await this.supersession([...found.keys()]);
     return [...found.values()]
+      .filter(({ chunk }) => !hidden.has(chunk.id))
       .sort((a, b) => b.chunk.confidence - a.chunk.confidence || (a.chunk.updated_at < b.chunk.updated_at ? 1 : a.chunk.updated_at > b.chunk.updated_at ? -1 : 0))
       .slice(0, MAX_GOVERNING_RULES)
       .map(({ chunk, governs }) => ({
@@ -293,7 +320,9 @@ export class Retriever {
       }
     }
 
+    const { hidden, supersedes } = await this.supersession([...seen.keys()]);
     let sorted = [...seen.values()]
+      .filter(s => !hidden.has(s.chunk.id))
       .sort((a, b) => b.score - a.score);
 
     // Filter out refuted chunks unless explicitly requested
@@ -354,6 +383,7 @@ export class Retriever {
         access_count: chunk.access_count,
       },
       score: Math.round(score * 1000) / 1000,
+      ...(supersedes.has(chunk.id) ? { supersedes: supersedes.get(chunk.id)! } : {}),
     }));
 
     return { chunks, total: chunks.length, governing_rules: await this.governingRules(chunks.map(c => c.id)) };

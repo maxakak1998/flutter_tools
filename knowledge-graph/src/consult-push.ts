@@ -31,7 +31,7 @@ export interface PushResult {
   reason: string | null;
 }
 
-interface RpcChunk { id: string; category: string; summary: string; created_at?: string; lifecycle?: string; tags?: string[] }
+interface RpcChunk { id: string; category: string; summary: string; created_at?: string; lifecycle?: string; tags?: string[]; superseded?: boolean }
 interface QueryHit { id: string; metadata: { category: string; summary: string }; similarity?: number }
 
 const clip = (s: string, n = 160): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 3)}...` : t; };
@@ -139,7 +139,7 @@ export async function buildPush(i: {
         const shown = await rpc<{ issue: { title: string }; linked: RpcChunk[] }>('issue_show', { issue_ref: b.ref });
         if (shown.issue?.title) titles.set(b.ref, shown.issue.title);
         chunksOf.set(b.ref, (shown.linked ?? [])
-          .filter(c => (c.category === 'decision' || c.category === 'rule') && c.lifecycle !== 'refuted' && !isArchived(c))
+          .filter(c => (c.category === 'decision' || c.category === 'rule') && c.lifecycle !== 'refuted' && !isArchived(c) && !c.superseded)
           .sort((a, c) => (a.created_at ?? '') < (c.created_at ?? '') ? 1 : (a.created_at ?? '') > (c.created_at ?? '') ? -1 : 0)
           .slice(0, MAX_CHUNKS));
       } catch (e) {

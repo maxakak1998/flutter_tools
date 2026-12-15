@@ -225,6 +225,8 @@ export interface QueryChunk {
   score: number;
   /** Cosine similarity to the query (1 - distance) of a vector hit; absent for a hit added by graph expansion or by the keyword-only fallback. */
   similarity?: number;
+  /** Ids of the decisions this chunk supersedes (SUPERSEDES edges to chunks that are not evolve archives); absent when none. */
+  supersedes?: string[];
 }
 
 export interface StoreResult {

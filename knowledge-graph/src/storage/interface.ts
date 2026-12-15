@@ -25,6 +25,8 @@ export interface IStorage {
   getRelatedChunks(chunkId: string, depth?: number): Promise<StoredChunk[]>;
   // Chunks joined to chunkId by a CONSTRAINS or GOVERNED_BY edge, either direction (governing-rule lookup).
   getGoverningNeighbors(chunkId: string): Promise<StoredChunk[]>;
+  // SUPERSEDES edges (newer -> older) with an endpoint in `ids`; `older_tags` lets a caller skip evolve archives.
+  getSupersessionEdges(ids: string[]): Promise<Array<{ newer: string; older: string; older_tags: string[] }>>;
   findChunksByDomain(domain: string): Promise<StoredChunk[]>;
   findChunksByKeyword(keyword: string): Promise<StoredChunk[]>;
 
