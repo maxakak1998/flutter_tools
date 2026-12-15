@@ -1,0 +1,75 @@
+/**
+ * Open promises (Epic knowle-n53hs7h): the active decisions whose promised work is not done. Reads
+ * `.knowledge-graph/sync/chunks` and `sync/edges` only, so it needs no daemon and no network.
+ *
+ * A decision is active when it is category decision, not refuted, not archived and not the target of a
+ * SUPERSEDES edge. Its work field is the tags `work:<ref>` / `work:none`. It is an open promise when it has no
+ * work tag, or when none of its named beads is done. A done bead is closed, has step beads, at least one step
+ * was not dropped, every step that was not dropped is closed, and it was not closed without a packet.
+ */
+import { existsSync, readdirSync, readFileSync } from 'fs';
+import { join } from 'path';
+
+export interface OpenPromise { id: string; date: string; summary: string; reason: string; work: string[] }
+
+interface Row { sync_id: string; category: string; summary: string; tags: string[]; lifecycle: string; created_at: string; issue_ref: string; issue_status: string; content: string }
+
+function readJsonDir(dir: string): Array<Record<string, unknown>> {
+  if (!existsSync(dir)) return [];
+  const out: Array<Record<string, unknown>> = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue;
+    try { const f = JSON.parse(readFileSync(join(dir, name), 'utf-8')); if (f && typeof f === 'object') out.push(f); } catch { /* unreadable: skipped */ }
+  }
+  return out;
+}
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** The state of one bead as a promise sees it: done, or the words for why not. */
+function beadState(ref: string, beads: Map<string, Row>, all: Row[]): { done: boolean; text: string } {
+  const b = beads.get(ref);
+  if (!b) return { done: false, text: `${ref}: missing (not in the sync folder)` };
+  if (b.issue_status !== 'closed') return { done: false, text: `${ref}: ${b.issue_status || 'open'}` };
+  if (b.tags.includes('closed-no-packet')) {
+    const m = [...b.content.matchAll(/Closed by .+? on \S+ without a packet: (.*)/g)].pop();
+    return { done: false, text: `${ref}: closed without a packet${m ? ` (${m[1].trim()})` : ''}` };
+  }
+  const steps = all.filter(s => s.issue_ref.startsWith(`${ref}/`) && s.tags.includes('pr-step'));
+  if (steps.length === 0) return { done: false, text: `${ref}: closed without steps` };
+  const live = steps.filter(s => !s.tags.includes('pr-step-dropped'));
+  if (live.length === 0) return { done: false, text: `${ref}: closed with only dropped steps` };
+  const open = live.filter(s => s.issue_status !== 'closed');
+  if (open.length) return { done: false, text: `${ref}: closed with ${open.length} open step(s)` };
+  return { done: true, text: `${ref}: done` };
+}
+
+export function openPromises(kgDir: string): OpenPromise[] {
+  const rows: Row[] = readJsonDir(join(kgDir, 'sync', 'chunks')).map(f => ({
+    sync_id: str(f.sync_id), category: str(f.category), summary: str(f.summary), lifecycle: str(f.lifecycle), created_at: str(f.created_at),
+    issue_ref: str(f.issue_ref), issue_status: str(f.issue_status), content: str(f.content),
+    tags: Array.isArray(f.tags) ? f.tags.map(String) : [],
+  }));
+  const beads = new Map(rows.filter(r => r.issue_ref).map(r => [r.issue_ref, r]));
+  const superseded = new Set(readJsonDir(join(kgDir, 'sync', 'edges')).filter(e => str(e.relation).toLowerCase() === 'supersedes').map(e => str(e.to_sync_id)));
+  const out: OpenPromise[] = [];
+  for (const d of rows) {
+    if (d.category !== 'decision' || d.lifecycle === 'refuted' || d.tags.includes('archived') || superseded.has(d.sync_id)) continue;
+    const work = d.tags.filter(t => t.startsWith('work:')).map(t => t.slice(5));
+    let reason: string;
+    if (work.includes('none')) continue;
+    if (work.length === 0) reason = 'no work field';
+    else {
+      const states = work.map(ref => beadState(ref, beads, rows));
+      if (states.some(s => s.done)) continue;
+      reason = `work not done: ${states.map(s => s.text).join('; ')}`;
+    }
+    out.push({ id: d.sync_id, date: d.created_at.slice(0, 10), summary: d.summary, reason, work });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
+}
+
+/** One line per promise: id (8 chars), date, summary, then the reason on an indented line. */
+export function formatPromises(list: OpenPromise[]): string {
+  if (list.length === 0) return 'no open promises\n';
+  return list.map(p => `${p.id.slice(0, 8)}  ${p.date}  ${p.summary}\n    ${p.reason}`).join('\n') + '\n';
+}

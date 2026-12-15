@@ -38,7 +38,8 @@
 
 | # | Tool | Purpose | When to use |
 |---|------|---------|-------------|
-| 15 | `decision_record` | Durable decision | Record a design decision (Chunk, dedup bypassed, supersede lineage) |
+| 15 | `decision_record` | Durable decision | Record a design decision (Chunk, dedup bypassed, supersede lineage); names its `work` bead(s) or `none` |
+| 15b | `decision_promises` | Open promises | List active decisions whose promised work is not done (id, date, summary, reason); reads the sync folder, no daemon |
 | 16 | `state_set_context` | Set working focus | Record what you're doing now + next step (append-only) |
 | 17 | `state_get_context` | Read working focus | "What was I doing?" — latest focus + recent trail |
 | 18 | `state_save_plan` | Snapshot a plan | Clone a `.md` plan into immutable, versioned state |
@@ -314,6 +315,8 @@ Record an architectural/design decision as a durable, queryable chunk. Unlike `k
 | `importance` | enum | no | `critical` `high` `medium` `low` (defaults to `high`) |
 | `supersedes_id` | string | no | Chunk id of the decision this replaces |
 | `rationale` | string | no | Reason for superseding (used on the `SUPERSEDES` edge) |
+| `work` | string[] | yes (unless `open_bead`) | Bead ref(s) that will do the work the decision promises, or `["none"]`. `none` stands alone; an unknown ref or a step ref is refused; refused before anything is written. Stored as tags `work:<ref>` / `work:none` |
+| `open_bead` | `{title, description?, priority?}` | no | Create the bead first; its ref joins `work` and is returned as `opened_bead` |
 
 **Returns**: `StoreResult` — `{ id, auto_links[], warnings[], superseded_id?, ... }` (same shape as `knowledge_store`). Category is forced to `decision`, layer to `core-knowledge`. When `supersedes_id` is given, a `SUPERSEDES` edge is created from the new chunk to the prior decision, forming a queryable lineage.
 
@@ -514,7 +517,7 @@ Propose a link: `{issue_ref, other_ref, relation, note?}`, `relation` one of `fi
 
 `issue_create` returns `related_beads` (earlier beads that read alike, meaning hints only, never linked) and a `next_step` sentence naming `issue_relate` and `kg links confirm`. `issue_show` returns `linked` (each neighbour with `id`, `category`, `summary`, `created_at`) and `files` (W2: the files of the commits whose `Refs:` trailer names the bead, with commit counts; empty outside a git repository, `missing` says why). `attachment_add` refuses a file that is neither an image nor a PDF and names the `Refs:` trailer.
 
-Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are the TODO items of an Epic's packet (no approval needed; `(after T-x)` on a task adds a blocker), written only by `kg pr todo sync` or `kg pr tick` through the daemon method `issue_steps_sync` (`/rpc` only, not an MCP tool: the tool count stays 47). `issue_list` and `issue_ready` take `include_steps` (default false: steps are hidden); `issue_stale` and the meaning hints of `issue_create` / `issue_related` never show them; `issue_show` on the Epic returns `steps` (`issue_ref`, `title`, `status`, `blocked_by`, `dropped`); `issue_close` on the Epic is refused while any step is open (`Cannot close <ref>: N step bead(s) still open (...)`, a `validation` error): tick them (`kg pr tick T-x`) or drop the packet (`kg pr abandon`, dropped steps are closed). It no longer sweeps steps closed and returns no `closed_steps`.
+Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are the TODO items of an Epic's packet (no approval needed; `(after T-x)` on a task adds a blocker), written only by `kg pr todo sync` or `kg pr tick` through the daemon method `issue_steps_sync` (`/rpc` only, not an MCP tool: the tool count stays 48). `issue_list` and `issue_ready` take `include_steps` (default false: steps are hidden); `issue_stale` and the meaning hints of `issue_create` / `issue_related` never show them; `issue_show` on the Epic returns `steps` (`issue_ref`, `title`, `status`, `blocked_by`, `dropped`); `issue_close` on the Epic is refused while any step is open (`Cannot close <ref>: N step bead(s) still open (...)`, a `validation` error): tick them (`kg pr tick T-x`) or drop the packet (`kg pr abandon`, dropped steps are closed). A close of a non-step bead (`issue_close`, `issue_update` to closed) also needs proof its work was done: the client runs the complete lint of the bead's packet when one is on this machine (a failure refuses the close), and with no packet here the close is refused unless `no_packet_reason` is given; the daemon appends a `Closed by <name> on <date>: ...` line to the bead text, and a reason close adds the tag `closed-no-packet` (never counted as done by `kg promises`). It no longer sweeps steps closed and returns no `closed_steps`.
 
 ## Typical Workflows
 

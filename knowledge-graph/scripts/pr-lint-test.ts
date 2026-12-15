@@ -19,14 +19,15 @@ const CASES: Case[] = [
   { rule: 'P3', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n/, '## 5. Notes\nSee <commit SHA>.\n')) },
   { rule: 'I1', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('## Edge Cases / Failure Cases', '- [ ] An extra requirement. (AC-1)\n## Edge Cases / Failure Cases')), also: r => r.violations[0]?.reason === 'item has no id (expected prefix R)' },
   { rule: 'I1', note: 'duplicate', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('## Edge Cases / Failure Cases', '- [ ] [R-2] Twice. (AC-1)\n## Edge Cases / Failure Cases')) },
-  { rule: 'I2', mutate: g => edit(g, 'TODO.md', s => s.replace('Enforce the 500 maximum. (R-1, E-1)', 'Enforce the 500 maximum. (R-1, E-9)')) },
+  { rule: 'I2', mutate: g => edit(g, 'TODO.md', s => s.replace('Enforce the 500 maximum. (R-1, E-1, EV-3)', 'Enforce the 500 maximum. (R-1, E-9, EV-3)')) },
   { rule: 'I2', note: 'role', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('Boundary test `test:test/export_test.dart::rejects 501 invoices` (R-1, E-1)', 'Boundary test `test:test/export_test.dart::rejects 501 invoices` (R-1, E-1, BR-2)')) },
   // C7: coverage and bead rules (fixture graph: see makeGoodPacket in scripts/fixtures/pr-fixture.ts)
   { rule: 'C1', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] A third criterion nobody serves.'; writeFileSync(f, JSON.stringify(b)); } },
   { rule: 'C2', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('A failed job shows its failure. (R-4)', 'A failed job shows its failure.')) },
   { rule: 'C3', mutate: g => { const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`); const b = JSON.parse(readFileSync(f, 'utf-8')); b.content = b.content.replace('- [BR-3] Audit trail must be preserved.', '- [BR-3] Audit trail must be preserved.\n- [BR-4] A rule nothing implements.'); writeFileSync(f, JSON.stringify(b)); } },
   { rule: 'C4', mutate: g => edit(g, 'OUTPUT.md', s => s.replace('Regression test for the single download (R-4, E-3)', 'Regression test for the single download (R-4)')) },
-  { rule: 'C5', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request type. (R-4)')) },
+  { rule: 'C5', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3, EV-1)', 'Define the request type. (R-4, EV-1)')) },
+  { rule: 'C7', mutate: g => edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3, EV-1)', 'Define the request type. (R-3)')) },
   { rule: 'C6', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/(\| \[R-1\][^\n]*\n)/, '$1| [R-7] An extra row. | EV-1 | PASS |\n')) },
   { rule: 'C6', note: 'missing row', mutate: g => edit(g, 'EVIDENCE.md', s => s.replace(/\| \[R-2\][^\n]*\n/, '')) },
   { rule: 'B1', mutate: g => editJson(g, 'packet.json', p => { p.bead.ref = 'upcozm-gone000'; }), also: r => r.info.some(l => l.includes('skipped')) },
@@ -67,7 +68,7 @@ await runCases(CASES);
 {
   const g = await makeGoodPacket();
   try {
-    edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3)', 'Define the request (After T-1.2) type. (R-3)'));
+    edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3, EV-1)', 'Define the request (After T-1.2) type. (R-3, EV-1)'));
     const r = await lint(g);
     assert(r.exitCode === 0 && r.info.some(l => l.includes('T-1.1') && l.includes('"(after" in the task text')), 'a misplaced (after ...) gives an info line', r.info.join('; ') + r.lines.join('; '));
   } finally { g.cleanup(); }

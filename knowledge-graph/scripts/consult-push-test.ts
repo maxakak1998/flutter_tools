@@ -121,7 +121,7 @@ async function partDaemon(): Promise<void> {
   await fetch(`${d.url}/rpc/connect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: d.sessionId, pid: process.pid }) });
   const call = (method: string, params: Record<string, unknown>) => d.rpc(method, params) as Promise<any>;
   const store = (category: string, summary: string, content: string) => call('knowledge_store', { content, metadata: { summary, keywords: ['cp', 'test'], domain: 'cp-test', category, importance: 'medium' } });
-  const decide = (summary: string, content: string) => call('decision_record', { content, summary, domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium' });
+  const decide = (summary: string, content: string) => call('decision_record', { content, summary, domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium', work: ['none'] });
   const anchor = (ref: string) => call('state_set_context', { focus: 'cp test', current_issue: ref });
   const id8 = (r: { id: string }) => r.id.slice(0, 8);
   const file = join(p.root, 'lib', 'a.dart');
@@ -210,7 +210,7 @@ async function partDaemon(): Promise<void> {
 
     // a decision that another decision supersedes is marked by issue_show and left out of the block (R-10)
     const dSup = await decide('A superseded decision', 'superseded decision text'); await sleep(15);
-    const dSucc = await call('decision_record', { content: 'successor decision text', summary: 'A successor decision', domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium', supersedes_id: dSup.id });
+    const dSucc = await call('decision_record', { content: 'successor decision text', summary: 'A successor decision', domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium', work: ['none'], supersedes_id: dSup.id });
     const shownS = (await call('issue_show', { issue_ref: beads.A })).linked as any[];
     assert(shownS.find(c => c.id === dSup.id)?.superseded === true && shownS.find(c => c.id === dSucc.id)?.superseded === undefined, 'EV-10: issue_show marks the superseded decision, not its successor', JSON.stringify(shownS.map(c => [c.id.slice(0, 8), c.superseded])));
     const t2c = (await hook(p.root, 'S2', file)).text;
@@ -549,8 +549,8 @@ function partRetire(): void {
   assert(!!hooks && hooks[1] === hooks[2] && Number(hooks[2]) > 0, 'EV-5: kg doctor reports every hook installed', doctor.split('\n').filter(l => l.includes('Hooks')).join(' | '));
   assert(!/Hooks:.*missing/.test(doctor) && !/Gate hooks:.*missing/.test(doctor), 'EV-5: and none missing');
 
-  assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === 8 && KG_FORMAT === 8, 'EV-5: config.json says kg_format 8');
-  assert(formatRefusal(8, 6)?.includes('needs kg format 8') === true && initFormatRefusal(proj, 6)?.includes('needs kg format 8') === true, 'EV-5: an older kg (format 6) is refused by the format guard');
+  assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === KG_FORMAT, 'EV-5: config.json says the current kg_format');
+  assert(formatRefusal(KG_FORMAT, KG_FORMAT - 1)?.includes(`needs kg format ${KG_FORMAT}`) === true && initFormatRefusal(proj, KG_FORMAT - 1)?.includes(`needs kg format ${KG_FORMAT}`) === true, 'EV-5: an older kg is refused by the format guard');
   assert(artifactsHash(artifactsDir()) === ARTIFACTS_HASH, 'EV-5: the ARTIFACTS_HASH check passes');
 }
 

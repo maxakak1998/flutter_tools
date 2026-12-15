@@ -51,7 +51,7 @@ try {
   assert(acct.startsWith('# Account: Bulk export\n') && (acct.match(/^## /gm) ?? []).length === 7 && (acct.match(/<[^<>\n]+>/g) ?? []).length === 7 && n1.out.includes('ACCOUNT.md'), 'EV-1: kg pr new writes ACCOUNT.md with the title filled, seven sections and their placeholders', acct);
   assert(!('ACCOUNT' in p.provenance) && !p.template.files.includes('ACCOUNT'), 'the account file is not a packet slot');
 
-  // U4b: --short writes the short texts, title substituted; T-1.1 serves the edge case E-1, never EV-1 [M2]
+  // U4b: --short writes the short texts, title substituted; every task serves EV-1 since C7 (a tick needs a proof to rest on)
   const shortEpic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
   writeBead(fx.kgDir, 'upcozm-short01', 'Bulk export', shortEpic.slice(shortEpic.indexOf('\n') + 1), 1);
   const ns = fx.kg(['pr', 'new', 'quick', '--bead', 'upcozm-short01', '--branch', 'fix/quick', '--short']);
@@ -59,7 +59,7 @@ try {
   const sdir = join(packetsDir(fx.kgDir), 'quick');
   const sTodo = readFileSync(join(sdir, 'TODO.md'), 'utf-8');
   assert(sTodo.startsWith('# TODO: Bulk export\n') && !sTodo.includes('{name}'), '--short: the title replaces {name}');
-  assert(/\[T-1\.1\][^\n]*\(E-1\)\s*$/m.test(sTodo) && !/\[T-1\.1\][^\n]*EV-1/.test(sTodo), '--short: T-1.1 serves E-1 and never EV-1');
+  assert(/\[T-1\.1\][^\n]*\(E-1, EV-1\)\s*$/m.test(sTodo) && /\[T-1\.2\][^\n]*EV-1/.test(sTodo), '--short: T-1.1 and T-1.2 serve EV-1 too (C7)');
   assert(/\[T-1\.3\][^\n]*\(EV-1\)/.test(sTodo), '--short: T-1.3 proves EV-1');
   assert(readFileSync(join(sdir, 'OUTPUT.md'), 'utf-8').includes('[EV-1]') && !existsSync(join(sdir, 'EPIC.md')), '--short: OUTPUT is the short text, no EPIC file');
   const shortLint = fx.kg(['pr', 'lint', '--packet', 'quick']);
@@ -67,7 +67,7 @@ try {
   // structure and id rules stay silent; P3 forces the agent to fill the placeholders (C/E/X are the unfinished work)
   assert(shortLint.status === 1 && shortRules.includes('P3') && !shortRules.some(r => /^(K2|P1|P2|I\d)$/.test(r)), 'a short packet: P3 on the placeholders, no structure or id violation', shortRules.join() + '\n' + shortLint.out);
   const tick11 = fx.kg(['pr', 'tick', 'T-1.1', '--packet', 'quick']);
-  assert(tick11.status === 0, 'W4 lets T-1.1 be ticked with no passing proof (it serves E-1, not EV-1)', tick11.out + tick11.errOut);
+  assert(tick11.status !== 0 && /W4/.test(tick11.out + tick11.errOut), 'W4 refuses T-1.1 (serves EV-1) with no passing proof', tick11.out + tick11.errOut);
   const tick13 = fx.kg(['pr', 'tick', 'T-1.3', '--packet', 'quick']);
   assert(tick13.status !== 0 && /W4/.test(tick13.out + tick13.errOut), 'W4 refuses T-1.3 (serves EV-1) with no passing proof', tick13.out + tick13.errOut);
   const shw = fx.kg(['pr', 'templates', 'show', '--short']);

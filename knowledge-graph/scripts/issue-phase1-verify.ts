@@ -78,9 +78,9 @@ async function main() {
     assert(casRejected, 'stale expected_version rejected (CAS)');
 
     console.error('\n📋 Test 4: issue_close (dedicated verb) + hides from list + idempotent');
-    const closeRes = await handleIssueClose(s1, { issue_ref: i2.issue_ref });
+    const closeRes = await handleIssueClose(s1, { issue_ref: i2.issue_ref, no_packet_reason: 'test' });
     assert(closeRes.status === 'closed' && !closeRes.already_closed, 'issue_close closes an open issue');
-    const closeAgain = await handleIssueClose(s1, { issue_ref: i2.issue_ref });
+    const closeAgain = await handleIssueClose(s1, { issue_ref: i2.issue_ref, no_packet_reason: 'test' });
     assert(closeAgain.already_closed === true, 'issue_close is idempotent (already_closed)');
     const openList = await handleIssueList(s1, {});
     assert(!openList.some(i => i.issue_ref === i2.issue_ref), 'closed issue hidden by default');

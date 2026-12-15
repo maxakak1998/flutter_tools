@@ -128,7 +128,7 @@ async function daemonParts(): Promise<void> {
   const d = await startTempDaemon(fx.root);
   const call = (method: string, session: string, actor: string, params: Record<string, unknown> = {}) =>
     d.rpc(method, { session_id: session, root_session_id: session, actor_id: actor, client_session_id: actor, ...params }) as Promise<any>;
-  const dec = (n: number) => ({ content: `Actor state decision number ${n} about odds drift windows.`, summary: `actor decision ${n}`, domain: 'actor-state', keywords: ['odds', `n${n}`] });
+  const dec = (n: number) => ({ content: `Actor state decision number ${n} about odds drift windows.`, summary: `actor decision ${n}`, domain: 'actor-state', keywords: ['odds', `n${n}`], work: ['none'] });
   try {
     console.error('\n📋 Part B: C2 replay on a temp daemon (lead, subagent, teammate)');
     const mk = async (t: string) => (await d.rpc('issue_create', { title: t }) as { issue_ref: string }).issue_ref;
@@ -169,7 +169,7 @@ async function daemonParts(): Promise<void> {
     assert(String(board.markdown).includes(`- subagent A — sub work (anchor: ${b2})`) && String(board.markdown).includes(`- lead — lead work (anchor: ${b1})`), 'markdown lines per actor', String(board.markdown).slice(0, 500));
 
     console.error('\n📋 Part B (cont.): closing');
-    const closed = await call('issue_close', 'L', 'L/A', { issue_ref: b2 });
+    const closed = await call('issue_close', 'L', 'L/A', { issue_ref: b2, no_packet_reason: 'test' });
     assert(closed.anchor_cleared === true, 'subagent closes b2 -> its own anchor cleared', JSON.stringify(closed).slice(0, 200));
     r = await call('decision_record', 'L', 'L/A', dec(7));
     assert(r.anchored_issue === null, 'the cleared subagent does not fall back to the root', String(r.anchored_issue));

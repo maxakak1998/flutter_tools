@@ -191,12 +191,12 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
       writeFileSync(join(dir, f), t);
     }
     writeFileSync(join(dir, 'ACCOUNT.md'), fill(readFileSync(join(dir, 'ACCOUNT.md'), 'utf-8')));
-    assert(fx.kg(['pr', 'tick', 'T-1.1']).status === 0, 'short packet: T-1.1 ticks with no passing proof (it serves E-1)');
-    assert(fx.kg(['pr', 'tick', 'T-1.2']).status === 0, 'short packet: T-1.2 ticks');
+    assert(fx.kg(['pr', 'tick', 'T-1.1']).status !== 0, 'short packet: T-1.1 (E-1, EV-1) is refused before the proof exists');
+    assert(fx.kg(['pr', 'tick', 'T-1.2']).status !== 0, 'short packet: T-1.2 (R-1, EV-1) is refused before the proof exists');
     assert(fx.kg(['pr', 'tick', 'T-1.3']).status !== 0, 'short packet: T-1.3 (EV-1) is refused before the proof exists');
     assert(fx.kg(['pr', 'evidence', 'run', '--row', 'EV-1', '--', 'make', 'gate', 'TEST=test/export_test.dart']).status === 0, 'short packet: the proof run is recorded');
     assert(fx.kg(['pr', 'evidence', 'sync']).status === 0, 'short packet: evidence sync');
-    assert(fx.kg(['pr', 'tick', 'T-1.3']).status === 0, 'short packet: T-1.3 ticks once the proof passes');
+    assert(['T-1.1', 'T-1.2', 'T-1.3'].every(t => fx.kg(['pr', 'tick', t]).status === 0), 'short packet: every task ticks once the proof passes');
     const after = fx.kg(['pr', 'lint', '--complete']);
     assert(after.status === 0 && !/^[A-Z]\d+ /m.test(after.out), 'a filled short packet: lint --complete has no violation (no C, E3, P3, X)', after.out);
     // what remains is info only: P4 (nobody stamped the files), "step beads not synced" (the fixture has no session id),
@@ -249,7 +249,7 @@ import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-hel
   };
   const fileCite = (g: GoodPacket, file: string, from: string, cite: string) => edit(g, file, s => s.replace(from, from.replace(/ \(/, ` \`${cite}\` (`)));
   const inOutput = (g: GoodPacket, cite: string) => fileCite(g, 'OUTPUT.md', 'Audit log test (R-5)', cite);
-  const inTask = (g: GoodPacket, cite: string) => fileCite(g, 'TODO.md', 'Define the request type. (R-3)', cite);
+  const inTask = (g: GoodPacket, cite: string) => fileCite(g, 'TODO.md', 'Define the request type. (R-3, EV-1)', cite);
   const delExport = (g: GoodPacket) => { gitc(g.root, 'rm', '-q', 'lib/export.dart'); };
   const dropFail = (g: GoodPacket) => writeFileSync(join(g.root, 'Makefile'), 'gate:\n\t@echo gate $(TEST)\n');
   const renameTest = (g: GoodPacket) => {

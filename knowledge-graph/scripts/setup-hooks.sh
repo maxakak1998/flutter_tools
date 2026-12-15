@@ -404,7 +404,7 @@ if [ "$STATE_USED" = "false" ]; then
     echo "[Session-State] That was a research-heavy turn (${RESEARCH_ACTIVITY} tool calls, no edits)." >&2
     echo "  If you uncovered findings worth keeping, consider (your call):" >&2
     echo "    state_set_context {focus, next_step} — what you learned + the next step, so it isn't lost" >&2
-    echo "    decision_record — a design decision the investigation settled" >&2
+    echo "    decision_record {..., work} — a design decision the investigation settled (work: ["<bead ref>"] or ["none"])" >&2
     echo "    knowledge_store / life_store — a durable business rule or reusable gotcha you found" >&2
   fi
 fi
@@ -933,7 +933,7 @@ PLAN_PATH=$(echo "$INPUT" | jq -r '(if (.tool_response|type) == "object" then .t
 [ -n "$PLAN_PATH" ] || PLAN_PATH="<path of the plan .md>"
 TEXT="[KG] Plan finalized. Capture it now:
 - state_save_plan {source_path: \"$PLAN_PATH\"}
-- decision_record {content, summary, domain, keywords} for each design decision the plan commits to
+- decision_record {content, summary, domain, keywords, work} for each design decision the plan commits to (work: [\"<bead ref>\"] names the bead that will do its work, [\"none\"] when it promises none)
 - state_task_upsert {title, status: \"pending\"} for each plan step, only outside a PR packet (inside one, its TODO.md is the task ledger)
 - goal_set {goal, done_criteria, issue_ref} if the plan changes this session's goal or its done criteria"
 jq -n -c --arg t "$TEXT" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $t}}'
@@ -957,12 +957,12 @@ case "$EVENT" in
   PostToolUse)
     STATUS=$(echo "$INPUT" | jq -r 'if (.tool_response|type) == "object" then (.tool_response.status // "") else "" end' 2>/dev/null)
     [ "$STATUS" = "completed" ] || exit 0
-    TEXT="[KG] A subagent returned. If its report holds something reusable, record it now: $LIFE for a coding gotcha or workaround; decision_record {content, summary, domain, keywords} for a design decision it settled."
+    TEXT="[KG] A subagent returned. If its report holds something reusable, record it now: $LIFE for a coding gotcha or workaround; decision_record {content, summary, domain, keywords, work} for a design decision it settled (work: [\"<bead ref>\"] or [\"none\"])."
     ;;
   SubagentStop)
     ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)
     [ "$ACTIVE" = "true" ] && exit 0
-    TEXT="[KG] Before you finish: if this task taught you a reusable coding gotcha or settled a design decision, record it now with $LIFE or decision_record {content, summary, domain, keywords}. Then end your turn by repeating your full final report unchanged: your caller sees only your last message."
+    TEXT="[KG] Before you finish: if this task taught you a reusable coding gotcha or settled a design decision, record it now with $LIFE or decision_record {content, summary, domain, keywords, work}. Then end your turn by repeating your full final report unchanged: your caller sees only your last message."
     ;;
   *) exit 0 ;;
 esac

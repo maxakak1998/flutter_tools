@@ -107,12 +107,12 @@ async function partV(): Promise<void> {
   console.error('\n📋 Part V: stepView (U2, pure over the packet folder)');
   const g = await makeGoodPacket({ prefix: 'kg-view-' });
   try {
-    writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [x] [T-1.2]', '- [ ] [T-1.2]').replace('- [x] [T-2.1]', '- [ ] [T-2.1]').replace('Resolve permitted invoices. (R-2)', 'Resolve permitted invoices. (R-2) (after T-1.1)').replace('- [x] [T-3.2]', '- [ ] [T-3.2]'));
+    writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [x] [T-1.2]', '- [ ] [T-1.2]').replace('- [x] [T-2.1]', '- [ ] [T-2.1]').replace('Resolve permitted invoices. (R-2, EV-2)', 'Resolve permitted invoices. (R-2, EV-2) (after T-1.1)').replace('- [x] [T-3.2]', '- [ ] [T-3.2]'));
     const t = readPacketTodo(g.kgDir, g.root, g.id)!;
     const ref = (x: string) => `${g.beadRef}/${g.id}/${x}`;
     const v21 = stepView(t, 'T-2.1')!;
-    assert(v21.blockers.map(b => `${b.id}:${b.open}`).join() === 'T-1.1:false,T-1.2:true' && v21.serves.join() === 'R-1,E-1', 'blockers = the lower phase, each open or ticked', JSON.stringify(v21));
-    assert(stepLine(ref('T-2.1'), v21) === `Step ${ref('T-2.1')}: T-2.1 Enforce the 500 maximum. | serves R-1, E-1 | blocked by T-1.2 (open)`, 'blocked line', stepLine(ref('T-2.1'), v21));
+    assert(v21.blockers.map(b => `${b.id}:${b.open}`).join() === 'T-1.1:false,T-1.2:true' && v21.serves.join() === 'R-1,E-1,EV-3', 'blockers = the lower phase, each open or ticked', JSON.stringify(v21));
+    assert(stepLine(ref('T-2.1'), v21) === `Step ${ref('T-2.1')}: T-2.1 Enforce the 500 maximum. | serves R-1, E-1, EV-3 | blocked by T-1.2 (open)`, 'blocked line', stepLine(ref('T-2.1'), v21));
     assert(blockedWarning(v21) === 'T-2.1 is blocked by T-1.2 (open): finish it or untick it first', 'the warning');
     const v12 = stepView(t, 'T-1.2')!;
     assert(v12.blockers.map(b => b.id).join() === 'T-1.1' && !v12.blockers[0].open && stepLine(ref('T-1.2'), v12).endsWith('| ready') && blockedWarning(v12) === null, '(after T-1.1) is a blocker; ticked blockers leave the step ready');
@@ -147,6 +147,15 @@ async function partC(): Promise<void> {
     c = g.kg(['pr', 'tick', 'T-3.1']);
     assert(c.status === 1 && c.out.includes('W5') && c.out.includes('blocker T-2.1'), 'tick refuses when W5 would fire', c.out);
     g.kg(['pr', 'tick', 'T-2.1']);
+    // C7: a task that serves no evidence item cannot be ticked
+    g.kg(['pr', 'tick', 'T-3.2', '--undo']);
+    const todoPath = join(g.dir, 'TODO.md');
+    const todoText = readFileSync(todoPath, 'utf-8');
+    writeFileSync(todoPath, todoText.replace('Write the audit entry. (R-5, EV-5)', 'Write the audit entry. (R-5)'));
+    c = g.kg(['pr', 'tick', 'T-3.2']);
+    assert(c.status === 1 && c.out.includes('C7') && c.out.includes('serves no evidence item') && lineOf(g, 'T-3.2').startsWith('- [ ]'), 'tick refuses a task that serves no evidence item (C7) and leaves the line alone', c.out);
+    writeFileSync(todoPath, todoText.replace('- [x] [T-3.2]', '- [ ] [T-3.2]'));
+    g.kg(['pr', 'tick', 'T-3.2']);
     // W4: a failing run, then a stale run
     g.kg(['pr', 'tick', 'T-4.1', '--undo']);
     await g.capture(['EV-4'], ['make', 'fail']);

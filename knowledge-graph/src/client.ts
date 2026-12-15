@@ -3,6 +3,8 @@
  * Speaks MCP protocol to Claude Code via stdio, forwards tool calls to daemon via HTTP.
  */
 
+import { openPromises } from './promises.js';
+import { closeParams } from './close-gate.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -247,6 +249,7 @@ const categoryEnum = z.enum(['fact', 'rule', 'insight', 'question', 'workflow', 
 const issueStatusEnum = z.enum(['open', 'in_progress', 'blocked', 'closed']);
 const issuePriorityEnum = z.enum(['p0', 'p1', 'p2', 'p3']);
 const importanceEnum = z.enum(['critical', 'high', 'medium', 'low']);
+const NO_PACKET_REASON = z.string().min(1).describe('Why this bead closes with no packet proof on this machine (the developer left, the machine is lost, no packet was ever needed). Stored in the bead text and tag closed-no-packet; such a bead never counts as done.');
 const lifecycleEnum = z.enum(['hypothesis', 'validated', 'promoted', 'canonical', 'refuted', 'active']);
 const relationEnum = z.enum(['relates_to', 'depends_on', 'contradicts', 'supersedes', 'triggers', 'requires', 'produces', 'is_part_of', 'constrains', 'precedes', 'transitions_to', 'governed_by']);
 const suggestedRelationEnum = z.enum(['relates_to', 'depends_on', 'contradicts', 'triggers', 'requires', 'produces', 'is_part_of', 'constrains', 'precedes', 'transitions_to', 'governed_by']);
@@ -434,13 +437,15 @@ export async function clientMain(
     description: string,
     schema: Record<string, z.ZodTypeAny>,
     methodName: string,
+    prepare?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>,
   ) {
     const actorTool = ACTOR_TOOLS.has(name);
     server.tool(name, description, actorTool ? { ...schema, agent_id: AGENT_ID_SCHEMA } : schema, async (rawParams) => {
       try {
         requireSession(); // strict: no session id => validation error, never a silent fallback
         // F3: agent_id is trusted only on the tools the kg-tag-actor.sh hook tags (it strips a forged one).
-        const { agent_id: agentId, ...params } = rawParams as Record<string, unknown> & { agent_id?: string };
+        const { agent_id: agentId, ...rawRest } = rawParams as Record<string, unknown> & { agent_id?: string };
+        const params = prepare ? await prepare(rawRest) : rawRest;
         const actor = currentActor(actorTool ? agentId : undefined);
         // Thread session identity into every RPC as an extra field the daemon
         // can read. Does not alter the existing tool param shape. A caller-supplied
@@ -687,7 +692,7 @@ export async function clientMain(
 
   proxyTool(
     'decision_record',
-    'Record an architectural/design decision with rationale and what it supersedes. Stored as durable, queryable knowledge (semantic search + supersede lineage), NOT subject to dedup so near-identical iterative decisions each persist.',
+    'Record an architectural/design decision with rationale and what it supersedes. Every decision must say which bead will do the work it promises (work: ["<bead ref>"]) or that it promises none (work: ["none"]); a call without it is refused. Stored as durable, queryable knowledge (semantic search + supersede lineage), NOT subject to dedup so near-identical iterative decisions each persist.',
     {
       content: z.string().min(1).max(5000).describe('Natural-language description of the decision and its rationale'),
       summary: z.string().min(1).max(200).describe('One-sentence description of the decision'),
@@ -696,6 +701,12 @@ export async function clientMain(
       importance: importanceEnum.optional().describe('Priority signal (defaults to high)'),
       supersedes_id: z.string().optional().describe('Chunk id of the decision this one replaces (full UUID or unique >= 8-hex-char prefix)'),
       rationale: z.string().optional().describe('Reason for superseding the prior decision (used on the SUPERSEDES edge)'),
+      work: z.array(z.string()).optional().describe('REQUIRED unless open_bead is given. The bead ref(s) that will do the work this decision promises, e.g. ["upcozm-a3f9k2x"], or ["none"] when it promises no work. "none" stands alone; step refs are refused; the KG lists decisions whose beads are not done (kg promises).'),
+      open_bead: z.object({
+        title: z.string().min(1),
+        description: z.string().optional(),
+        priority: issuePriorityEnum.optional(),
+      }).optional().describe('Create the bead that will do the promised work in the same call; its ref joins work and is returned as opened_bead'),
     },
     'decision_record',
   );
@@ -907,18 +918,22 @@ export async function clientMain(
       title: z.string().min(1).max(200).optional().describe('New title (replaces the old one; the description is kept)'),
       description: issueDescriptionSchema.optional().describe('New description (replaces the old one; empty string clears it; up to 20,000 characters)'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
+      no_packet_reason: NO_PACKET_REASON.optional(),
     },
     'issue_update',
+    (p) => closeParams(project, p, { sessionId }, 'issue_update'),
   );
 
   proxyTool(
     'issue_close',
-    'Close an issue when its work is done. Hides it from default lists but PRESERVES its whole linked knowledge graph (decisions/insights stay queryable). Idempotent — closing an already-closed issue is a no-op. Reach for this to finish work instead of issue_update with status:closed.',
+    'Close an issue when its work is done. Hides it from default lists but PRESERVES its whole linked knowledge graph (decisions/insights stay queryable). Idempotent — closing an already-closed issue is a no-op. Reach for this to finish work instead of issue_update with status:closed. A bead closes only with proof its work was done: when a packet of it is on this machine its complete lint (kg pr lint --complete) must pass; with no packet here the close is refused unless no_packet_reason says why (the developer left, the machine is lost). A bead closed that way is never counted as done by kg promises. Step beads are never closed here: tick the task (kg pr tick).',
     {
       issue_ref: z.string().describe('The short issue ref to close'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
+      no_packet_reason: NO_PACKET_REASON.optional(),
     },
     'issue_close',
+    (p) => closeParams(project, p, { sessionId }, 'issue_close'),
   );
 
   proxyTool(
@@ -959,6 +974,14 @@ export async function clientMain(
 
   // Links L2 (spec 7.3): related beads. The daemon answers the stored and meaning kinds; the code kind
   // (git) is computed here.
+  // Decisions whose promised work is not done (Epic knowle-n53hs7h): read from the sync folder, no daemon call.
+  clientTool(
+    'decision_promises',
+    'List the open promises: active decisions (not superseded, refuted or archived) that carry no work field, or whose named beads are none of them done. Each entry has the decision id, date, summary and the reason it is open. Reads the sync folder only. Fix an entry by giving the decision its work (kg promises set <id> <bead ref>... | none) or by finishing the bead.',
+    {},
+    async () => openPromises(project.kgDir),
+  );
+
   clientTool(
     'issue_related',
     "Which beads relate to a bead, or which beads and commits touched a file or folder before, and why (read only). Kinds: confirmed (a link a person confirmed with kg links confirm, or one an agent proposed with issue_relate, marked proposed), code (local git: blame of the lines the bead's commits changed, then rarity-weighted file history; a bead's commits are found by their Refs: <bead> trailer), meaning (beads whose text reads alike: a hint only). Every kind but a person's confirmed link is a suggestion: show the evidence to the person. A pair a person rejected is hidden and counted. Exactly one subject: issue_ref or paths. 'missing' says what could not be checked.",

@@ -67,7 +67,7 @@ Zod schemas in `client.ts` validate input before forwarding. The daemon dispatch
 | `links confirm <ref> <other> --relation fixes\|fixed_by\|related\|rejected [--by NAME] [--note TEXT] [--session ID]` | A person's link, terminal only (refused without a TTY), sent to a running daemon as `issue_relate` |
 | `goal <sub>` | Per-session goal north star: `set`/`get`/`clear`/`list` (manual) and `bind`/`pre-edit` (hook subcommands, driven by PostToolUse(goal_set) and PreToolUse(Edit/Write)) |
 
-`pr`, `settings`, `goal`, `session` and `links` (`kg links`, `kg links confirm`) are dispatched early in `cli.ts`, before the global argument parser, so their own arguments (for example `kg goal get "fix a:b"`) are never read as global options.
+`pr`, `settings`, `goal`, `session`, `links` (`kg links`, `kg links confirm`) and `promises` (`kg promises`, `kg promises set`) are dispatched early in `cli.ts`, before the global argument parser, so their own arguments (for example `kg goal get "fix a:b"`) are never read as global options.
 
 Note: Running `knowledge-graph` with no command prints help text. `import-memory-bank` accepts either a directory (looks for `decisionLog.md` inside) or a file path directly; it parses `##`-heading decision sections via `parseDecisionLog()` in `src/tools/import-memory-bank.ts`.
 
@@ -117,7 +117,7 @@ Priority: CLI flags > env vars > `knowledge.json` > hard defaults.
    ├─ session_id = CLAUDE_CODE_SESSION_ID (no fallback: missing => every tool call returns a validation error); register in session dictionary (fill-empty-only, teammate parent detection)
    ├─ POST /rpc/connect { session_id, pid } to register with daemon (pid lets the daemon reap it if it dies silently)
    ├─ Create McpServer instance
-   ├─ Register all 47 tools: 43 via proxyTool() + 4 with client-side code (session_list/session_update; issue_related/issue_relate, whose code kind reads local git) (with Zod schemas; each threads session_id)
+   ├─ Register all 48 tools: 43 via proxyTool() + 5 with client-side code (session_list/session_update; decision_promises; issue_related/issue_relate, whose code kind reads local git) (with Zod schemas; each threads session_id)
    ├─ Connect StdioServerTransport
    └─ Register SIGINT + leave handlers (SIGTERM, SIGHUP, stdin end/close → POST /rpc/disconnect { session_id })
 ```

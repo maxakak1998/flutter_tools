@@ -232,7 +232,7 @@ async function partD(): Promise<void> {
     const orphan = (r: any) => (r.warnings ?? []).filter((w: string) => w.startsWith('No current_issue anchor set'));
     const storeP = { content: 'Governing test fact one about bonus payouts.', metadata: { summary: 'gov fact one', keywords: ['bonus'], domain: 'gov-test', category: 'fact', importance: 'medium' } };
     const lifeP = { content: 'Gotcha: governing test learning about cache priming.', metadata: { summary: 'gov life one', keywords: ['gotcha', 'cache'], domain: 'gov-test', category: 'fact', importance: 'medium', tags: ['life:gotcha'] } };
-    const decP = { content: 'Governing test decision about payout rounding.', summary: 'gov decision one', domain: 'gov-test', keywords: ['payout', 'rounding'], importance: 'medium' };
+    const decP = { content: 'Governing test decision about payout rounding.', summary: 'gov decision one', domain: 'gov-test', keywords: ['payout', 'rounding'], importance: 'medium', work: ['none'] };
 
     const s1 = await call('N1', 'knowledge_store', storeP);
     const l1 = await call('N1', 'life_store', lifeP);

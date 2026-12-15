@@ -36,6 +36,8 @@ import { runPrCli } from './pr/cli.js';
 import { loadSettings as loadPrSettings, SettingsError as PrSettingsError } from './pr/settings.js';
 import { launcherReport } from './pr/runner.js';
 import { runLinksCli } from './links/cli.js';
+import { runPromisesCli } from './promises-cli.js';
+import { openPromises } from './promises.js';
 import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
@@ -256,6 +258,7 @@ COMMANDS
   context            Auto-query KG with user prompt (UserPromptSubmit hook)
   goal <subcommand>  Per-session north star: set|get|clear|list (bind/pre-edit/on-close/on-anchor are hooks)
   links <ref>|--path P|--commit SHA  Related beads: code (git), meaning, confirmed links; links confirm (terminal only)
+  promises [--json] | promises set <decision id> <bead ref>...|none  Decisions whose promised work is not done; set gives a decision its work field
   session <subcommand>  Machine-wide session dictionary: list|show|set|repair (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
   logs               View recent daemon logs (last 100 entries)
   reset-db           Delete the database (all chunks, edges, embeddings)
@@ -2048,10 +2051,19 @@ If working on domain tasks:
   const skillContent = full ? buildPrimeContent() : ruleInstalled ? '' : buildPrimeContentShort();
 
   // header -> GOAL (north star) -> resume -> orphans -> briefing -> skill guide -> PR block -> Refs/Files
+  // Epic knowle-n53hs7h: one line when decisions promise work nobody is doing (sync folder only, no daemon).
+  let promisesText = '';
+  if (project && (source === 'startup' || source === 'clear' || source === 'resume')) {
+    try {
+      const n = openPromises(project.kgDir).length;
+      if (n > 0) promisesText = `Open promises: ${n} | list: kg promises`;
+    } catch { /* best effort */ }
+  }
   const parts = [header];
   if (goalText) parts.push(goalText);
   if (resumeText) parts.push(resumeText);
   if (orphanText) parts.push(orphanText);
+  if (promisesText) parts.push(promisesText);
   if (briefingText) parts.push(briefingText);
   if (skillContent) parts.push(skillContent);
   else if (!ruleInstalled) parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
@@ -3286,6 +3298,7 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
             domain: 'imported-decisions',
             keywords: d.keywords,
             importance: 'medium',
+            work: ['none'],
             client_session_id: clientSession,
           },
           id: imported + skipped + 1,
@@ -3322,7 +3335,7 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
 // dispatched before parseArgs, which reads any positional holding ':' as serve:PORT
 // and exits ("kg goal get \"fix a:b\"" used to die with "Invalid port number").
 // `links` too (links spec 7.3: `kg links --text "TypeError: x"`).
-const EARLY_COMMANDS = new Set(['pr', 'settings', 'goal', 'session', 'links']);
+const EARLY_COMMANDS = new Set(['pr', 'settings', 'goal', 'session', 'links', 'promises']);
 const wantsHelp = rawArgs.includes('-h') || rawArgs.includes('--help');
 const parsed: ParsedArgs = EARLY_COMMANDS.has(rawArgs[0] ?? '') && !(wantsHelp && (rawArgs[0] === 'goal' || rawArgs[0] === 'session'))
   ? { command: rawArgs[0], keepData: false, force: false, dryRun: false, help: false, version: false, positionalArgs: rawArgs.slice(1) }
@@ -3473,6 +3486,13 @@ switch (parsed.command) {
   case 'links':
     runLinksCli(rawArgs).then((code) => process.exit(code)).catch((e) => {
       console.error('kg links failed:', e);
+      process.exit(4);
+    });
+    break;
+
+  case 'promises':
+    runPromisesCli(rawArgs).then((code) => process.exit(code)).catch((e) => {
+      console.error('kg promises failed:', e);
       process.exit(4);
     });
     break;

@@ -24,7 +24,7 @@ export interface LintRun { exitCode: number; violations: Violation[]; info: stri
 /** Roles each rule needs; "a|b" = any of. Rules not listed need no role. */
 export const RULE_NEEDS: Record<string, string[]> = {
   C1: ['acceptance_criteria', 'requirements'], C3: ['business_rules', 'requirements'], C4: ['requirements', 'evidence_required'],
-  C5: ['tasks', 'requirements'], C6: ['evidence_table'], G3: ['business_rules|requirements'],
+  C5: ['tasks', 'requirements'], C6: ['evidence_table'], C7: ['tasks', 'evidence_required'], G3: ['business_rules|requirements'],
   X3: ['evidence_table'], X4: ['evidence_table'], X5: ['evidence_table'],
   E1: ['evidence_table'], E2: ['evidence_table'], E3: ['evidence_table', 'reproduce_failure'], E4: ['tasks', 'evidence_table'],
   E5: ['tasks'], E6: ['summary'], E7: ['evidence_table', 'notes'],
@@ -234,6 +234,10 @@ function rulesI(ctx: Ctx): void {
 
 const inScope = (o: Opened, id: string) => o.packet.scope.length === 0 || o.packet.scope.includes(id);
 
+/** C7: a task serves at least one evidence item, else nothing makes its tick prove anything. */
+const servesEvidence = (t: Item, evidence: Item[]): boolean => t.refs.some(r => evidence.some(e => e.id === r));
+const noEvidenceViolation = (t: Item): Violation => ({ rule: 'C7', file: t.file, line: t.line, item: t.id, reason: 'serves no evidence item, so its tick would prove nothing', fix: 'end the task with the (EV-n) it produces, or merge it into a task that does' });
+
 function rulesC(ctx: Ctx): void {
   const { o, model } = ctx;
   const R = model.byRole.requirements ?? [];
@@ -255,6 +259,9 @@ function rulesC(ctx: Ctx): void {
   }
   if (canRun(ctx, 'C5')) for (const x of [...R, ...EV]) {
     if (!T.some(t => t.refs.includes(x.id))) ctx.v.push({ rule: 'C5', file: x.file, item: x.id, reason: 'no task produces it' });
+  }
+  if (canRun(ctx, 'C7')) for (const t of T) {
+    if (!servesEvidence(t, EV)) ctx.v.push(noEvidenceViolation(t));
   }
   if (canRun(ctx, 'C6') && model.evidenceName) {
     const pf = model.files[model.evidenceName];
@@ -635,6 +642,9 @@ function rulesW(ctx: Ctx): void {
 export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { violations: Violation[]; info: string[] } {
   const ctx: Ctx = { o, model: o.model as PacketModel, complete: false, diff, v: [], info: [], ledgerBroken: false, records: loadLedger(o.dir).records };
   checkTasks(ctx, [task], { w4: canRun(ctx, 'W4'), w5: canRun(ctx, 'W5'), stale: true });
+  // a tick needs a proof to rest on: a task that serves no evidence item cannot be ticked (C7, judged here for this task)
+  const evidence = ctx.model.byRole.evidence_required ?? [];
+  if (evidence.length && !servesEvidence(task, evidence)) ctx.v.push(noEvidenceViolation(task));
   return { violations: ctx.v, info: ctx.info };
 }
 
