@@ -5,12 +5,15 @@
  * decision 07a5a90c); written for the ROOT session, or under its own id for a pane teammate (BR-4; never the lead's file).
  * Returns lines; prints nothing.
  */
-import { archiveGoal, decideEpicGoal, EPIC_REPLACED_REASON, listGoalSessions, readGoal, sanitizeSessionId, writeGoal, type GoalInput, type GoalOrigin } from '../goal-store.js';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { archiveGoal, decideEpicGoal, EPIC_REPLACED_REASON, listGoalSessions, readGoal, sanitizeSessionId, writeGoal, type GoalInput, type GoalOrigin, type GoalRecord } from '../goal-store.js';
 import { readSession, resolveRoot } from '../session-store.js';
-import type { BeadRead } from './bead.js';
+import { readBeadFromSync, type BeadRead } from './bead.js';
+import { getSetting, loadSettings } from './settings.js';
 import { parseFile } from './roles-parse.js';
 import { epicText } from './render.js';
-import type { TemplateSet } from './templates.js';
+import { activeTemplateSet, type TemplateSet } from './templates.js';
 
 /** design 5.2: non_goals = the first 300 characters of out_of_scope. */
 export const NON_GOALS_MAX = 300;
@@ -96,4 +99,34 @@ export function endPacketGoals(kgDir: string, packetId: string, callerSessionId:
     if (archiveGoal(kgDir, sid, `packet ${packetId} abandoned`)) ended.push(sid);
   }
   return ended;
+}
+
+/**
+ * `readGoal` for the readers (kg prime, kg goal pre-edit, kg context): a goal whose origin is `epic` is rewritten from the Epic's
+ * CURRENT text when the Epic changed since it was written (dogfood item 25, BR-3); agent and manual goals are never touched.
+ * Local only: the bead comes from the sync folder, the packet's scope from its packet.json. Silent on any error (BR-4): the
+ * goal as stored is returned.
+ */
+export function freshGoal(project: { kgDir: string; projectDir: string }, key: string): GoalRecord | null {
+  const rec = readGoal(project.kgDir, key);
+  const origin = rec?.origin;
+  if (!rec || origin?.kind !== 'epic' || !rec.issue_ref) return rec;
+  try {
+    const bead = readBeadFromSync(project.kgDir, rec.issue_ref);
+    if (!bead || bead.contentSha256 === origin.content_sha256) return rec;
+    const settings = loadSettings({ projectRoot: project.projectDir });
+    const active = activeTemplateSet(project.projectDir, getSetting(settings, 'pr.gate.modes'));
+    if (!active.set) return rec;
+    let scope: string[] = [];
+    if (origin.packet) {
+      try { scope = (JSON.parse(readFileSync(join(project.kgDir, 'state', 'pr', origin.packet, 'packet.json'), 'utf-8')) as { scope?: string[] }).scope ?? []; } catch { /* no packet file: every criterion */ }
+    }
+    const { input } = epicGoalInput(active.set, bead, scope);
+    writeGoal(project.kgDir, key, input, {
+      kind: 'epic', bead_version: bead.version, content_sha256: bead.contentSha256, ...(origin.packet ? { packet: origin.packet } : {}),
+    }, EPIC_REPLACED_REASON);
+    return readGoal(project.kgDir, key) ?? rec;
+  } catch {
+    return rec;
+  }
 }

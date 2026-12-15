@@ -45,6 +45,7 @@ import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
 import { editFolder } from './edit-folder.js';
 import { primeBlock } from './pr/status.js';
+import { freshGoal } from './pr/epic-goal.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
 import { noPacketNudge } from './pr/gate.js';
 import { recordPersonPrompt } from './pr/person-prompt.js';
@@ -2005,7 +2006,7 @@ If working on domain tasks:
   const sessionRoot = sessionId ? rootOf(sessionId) : '';
   // BR-4: a teammate's own Epic goal first, then its root's
   const root = project && sessionId ? goalKeyFor(project.kgDir, sessionId, sessionRoot) : sessionRoot;
-  let goalRecord: GoalRecord | null = project && sessionId ? readGoal(project.kgDir, root) : null;
+  let goalRecord: GoalRecord | null = project && sessionId ? freshGoal(project, root) : null;
   const beadRefs = [goalRecord?.issue_ref, anchorRef, anchorRef ? beadFamily(anchorRef) : ''].filter((r): r is string => !!r);
   const beads = project && beadRefs.length > 0 ? readBeadsFromSync(project.kgDir, beadRefs) : null;
   if (project && goalRecord?.issue_ref) {
@@ -2215,7 +2216,7 @@ async function runContext(): Promise<void> {
   //    only when the injection ledger says so (goal changed, context shrank or grew
   //    by KG_GOAL_REFRESH_TOKENS, or size unknown); KG_GOAL_EVERY_TURN=1 = every prompt.
   //    Local file reads, no daemon.
-  const goalRecord = sessionId ? readGoal(project.kgDir, goalKeyFor(project.kgDir, sessionId, rootOf(sessionId))) : null;
+  const goalRecord = sessionId ? freshGoal(project, goalKeyFor(project.kgDir, sessionId, rootOf(sessionId))) : null;
   let goalBlock = goalRecord ? formatGoalBlock(goalRecord) : '';
   if (goalBlock) {
     const hash = goalHash(goalBlock);
@@ -2425,7 +2426,7 @@ async function runGoal(): Promise<void> {
         const project = discoverProject(cliStartDir());
         const root = rootOf(sessionId);
         const goalKey = project ? goalKeyFor(project.kgDir, sessionId, root) : root; // BR-4
-        let goal = project ? readGoal(project.kgDir, goalKey) : null;
+        let goal = project ? freshGoal(project, goalKey) : null;
         let text = '';
         // WT-6: re-check the goal's bead in the sync folder (local read, no daemon) at most once
         // per KG_GOAL_BEAD_CHECK_MS (10 minutes); a closed or absent bead ends the goal here.
