@@ -4,6 +4,7 @@
  */
 
 import { openPromises } from './promises.js';
+import { closeParams } from './close-gate.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -248,6 +249,7 @@ const categoryEnum = z.enum(['fact', 'rule', 'insight', 'question', 'workflow', 
 const issueStatusEnum = z.enum(['open', 'in_progress', 'blocked', 'closed']);
 const issuePriorityEnum = z.enum(['p0', 'p1', 'p2', 'p3']);
 const importanceEnum = z.enum(['critical', 'high', 'medium', 'low']);
+const NO_PACKET_REASON = z.string().min(1).describe('Why this bead closes with no packet proof on this machine (the developer left, the machine is lost, no packet was ever needed). Stored in the bead text and tag closed-no-packet; such a bead never counts as done.');
 const lifecycleEnum = z.enum(['hypothesis', 'validated', 'promoted', 'canonical', 'refuted', 'active']);
 const relationEnum = z.enum(['relates_to', 'depends_on', 'contradicts', 'supersedes', 'triggers', 'requires', 'produces', 'is_part_of', 'constrains', 'precedes', 'transitions_to', 'governed_by']);
 const suggestedRelationEnum = z.enum(['relates_to', 'depends_on', 'contradicts', 'triggers', 'requires', 'produces', 'is_part_of', 'constrains', 'precedes', 'transitions_to', 'governed_by']);
@@ -435,13 +437,15 @@ export async function clientMain(
     description: string,
     schema: Record<string, z.ZodTypeAny>,
     methodName: string,
+    prepare?: (params: Record<string, unknown>) => Promise<Record<string, unknown>>,
   ) {
     const actorTool = ACTOR_TOOLS.has(name);
     server.tool(name, description, actorTool ? { ...schema, agent_id: AGENT_ID_SCHEMA } : schema, async (rawParams) => {
       try {
         requireSession(); // strict: no session id => validation error, never a silent fallback
         // F3: agent_id is trusted only on the tools the kg-tag-actor.sh hook tags (it strips a forged one).
-        const { agent_id: agentId, ...params } = rawParams as Record<string, unknown> & { agent_id?: string };
+        const { agent_id: agentId, ...rawRest } = rawParams as Record<string, unknown> & { agent_id?: string };
+        const params = prepare ? await prepare(rawRest) : rawRest;
         const actor = currentActor(actorTool ? agentId : undefined);
         // Thread session identity into every RPC as an extra field the daemon
         // can read. Does not alter the existing tool param shape. A caller-supplied
@@ -914,18 +918,22 @@ export async function clientMain(
       title: z.string().min(1).max(200).optional().describe('New title (replaces the old one; the description is kept)'),
       description: issueDescriptionSchema.optional().describe('New description (replaces the old one; empty string clears it; up to 20,000 characters)'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
+      no_packet_reason: NO_PACKET_REASON.optional(),
     },
     'issue_update',
+    (p) => closeParams(project, p, { sessionId }, 'issue_update'),
   );
 
   proxyTool(
     'issue_close',
-    'Close an issue when its work is done. Hides it from default lists but PRESERVES its whole linked knowledge graph (decisions/insights stay queryable). Idempotent — closing an already-closed issue is a no-op. Reach for this to finish work instead of issue_update with status:closed.',
+    'Close an issue when its work is done. Hides it from default lists but PRESERVES its whole linked knowledge graph (decisions/insights stay queryable). Idempotent — closing an already-closed issue is a no-op. Reach for this to finish work instead of issue_update with status:closed. A bead closes only with proof its work was done: when a packet of it is on this machine its complete lint (kg pr lint --complete) must pass; with no packet here the close is refused unless no_packet_reason says why (the developer left, the machine is lost). A bead closed that way is never counted as done by kg promises. Step beads are never closed here: tick the task (kg pr tick).',
     {
       issue_ref: z.string().describe('The short issue ref to close'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
+      no_packet_reason: NO_PACKET_REASON.optional(),
     },
     'issue_close',
+    (p) => closeParams(project, p, { sessionId }, 'issue_close'),
   );
 
   proxyTool(
