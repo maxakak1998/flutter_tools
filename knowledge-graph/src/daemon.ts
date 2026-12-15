@@ -542,6 +542,15 @@ async function daemonMain(): Promise<void> {
     if (liveId) {
       const tracked = sessions.get(liveId);
       if (tracked) tracked.lastSeen = Date.now();
+      else if (params?.client_session_id && typeof params.client_pid === 'number' && params.client_pid > 0 && isPidAlive(params.client_pid)) {
+        // F6: an MCP client whose session this daemon does not track (the daemon restarted) registers from its next
+        // call, as /rpc/connect does, so the idle timer stops; the pid reaper drops it when the process ends. A call
+        // without a pid (CLI, hooks) registers nothing, so a finished command never keeps the daemon up.
+        const now = Date.now();
+        sessions.set(params.client_session_id, { connectedAt: now, lastSeen: now, pid: params.client_pid });
+        resetIdleTimer();
+        log(`Daemon: client registered from a call (total: ${activeClientCount()}, session: ${params.client_session_id})`);
+      }
     }
 
     // Auto-import sync files before knowledge tool calls; a call that WRITES imports with no cooldown (R2)

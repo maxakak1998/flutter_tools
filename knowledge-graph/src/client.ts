@@ -424,8 +424,10 @@ export async function clientMain(
   // RPC wrapper with single self-heal retry (delegates to the pure helper). Note
   // the `daemonUrl` closure is re-read on retry, so the second attempt targets the
   // freshly revived daemon.
+  // F6: every proxied call carries this process's pid, so a daemon that restarted (or never saw /rpc/connect) registers the
+  // session from its next call and does not idle out under a client that only sends calls. The CLI and hooks do not send it.
   const callRpc = (method: string, params: unknown) =>
-    callWithRevive(() => rpcCall(daemonUrl, method, params), reviveDaemon);
+    callWithRevive(() => rpcCall(daemonUrl, method, { ...(params as Record<string, unknown>), client_pid: process.pid }), reviveDaemon);
 
   await connectSession();
 
