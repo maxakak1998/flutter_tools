@@ -1,6 +1,6 @@
 import { join, dirname, basename, resolve, relative, isAbsolute } from 'path';
 import { homedir } from 'os';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync, statSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync, statSync, renameSync, unlinkSync, openSync, closeSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { spawnSync } from 'child_process';
 import { log } from './types.js';
@@ -43,6 +43,8 @@ export interface ProjectInfo {
 }
 
 export interface RegistryEntry {
+  /** The project id; the registry is keyed by the project folder (F7), so the id lives in the entry. */
+  id?: string;
   name: string;
   path: string;
   registered_at: string;
@@ -332,50 +334,94 @@ export function initProject(targetDir: string, name?: string, force?: boolean): 
 // Registry — global list of known projects
 // ============================================================
 
+/** The registry key of a project folder: its resolved (real) path. */
+function folderKey(path: string): string {
+  const abs = resolve(path);
+  try { return realpathSync(abs); } catch { return abs; }
+}
+
+/**
+ * Read the registry. Missing or unparseable = empty (it is rewritten whole by the next write, E-7). An old file keyed by
+ * project id is re-keyed by folder here (F7): the next write saves it that way. Entries for folders that no longer exist stay.
+ */
 function loadRegistry(): Registry {
   if (!existsSync(REGISTRY_PATH)) {
     return { version: 1, projects: {} };
   }
   try {
-    return JSON.parse(readFileSync(REGISTRY_PATH, 'utf-8')) as Registry;
+    const raw = JSON.parse(readFileSync(REGISTRY_PATH, 'utf-8')) as Registry;
+    if (!raw || typeof raw !== 'object' || !raw.projects || typeof raw.projects !== 'object') return { version: 1, projects: {} };
+    const projects: Record<string, RegistryEntry> = {};
+    for (const [key, entry] of Object.entries(raw.projects)) {
+      if (!entry || typeof entry !== 'object' || typeof entry.path !== 'string') continue;
+      const id = entry.id ?? key; // an old entry was keyed by its project id
+      const folder = folderKey(entry.path);
+      const prev = projects[folder];
+      if (!prev || (prev.last_accessed ?? '') <= (entry.last_accessed ?? '')) projects[folder] = { ...entry, id, path: folder };
+    }
+    return { version: 1, projects };
   } catch {
     return { version: 1, projects: {} };
   }
 }
 
+/** Temp file named by pid, then rename: a reader never sees half a file, two writers never share a temp file. */
 function saveRegistry(registry: Registry): void {
-  const dir = dirname(REGISTRY_PATH);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(REGISTRY_PATH, JSON.stringify(registry, null, 2) + '\n');
+  mkdirSync(dirname(REGISTRY_PATH), { recursive: true });
+  const tmp = `${REGISTRY_PATH}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(registry, null, 2) + '\n');
+  renameSync(tmp, REGISTRY_PATH);
+}
+
+const LOCK_STALE_MS = 10_000;
+
+/** One writer at a time (read-modify-write): an exclusive lock file, retried briefly, a stale one (dead writer) taken over. */
+function withRegistryLock<T>(fn: () => T): T {
+  mkdirSync(dirname(REGISTRY_PATH), { recursive: true });
+  const lock = `${REGISTRY_PATH}.lock`;
+  const deadline = Date.now() + 5_000;
+  let held = false;
+  while (!held) {
+    try { closeSync(openSync(lock, 'wx')); held = true; }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') break; // cannot lock (read-only folder): write without it
+      try { if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) unlinkSync(lock); } catch { /* gone */ }
+      if (Date.now() > deadline) break; // never block a command on the registry
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+    }
+  }
+  try { return fn(); }
+  finally { if (held) { try { unlinkSync(lock); } catch { /* already gone */ } } }
 }
 
 export function registerProject(projectId: string, name: string, path: string): void {
-  const registry = loadRegistry();
-  registry.projects[projectId] = {
-    name,
-    path: resolve(path),
-    registered_at: new Date().toISOString(),
-    last_accessed: new Date().toISOString(),
-  };
-  saveRegistry(registry);
+  withRegistryLock(() => {
+    const registry = loadRegistry();
+    const key = folderKey(path);
+    const now = new Date().toISOString();
+    registry.projects[key] = { id: projectId, name, path: key, registered_at: registry.projects[key]?.registered_at ?? now, last_accessed: now };
+    saveRegistry(registry);
+  });
 }
 
 export function updateLastAccessed(projectId: string): void {
-  const registry = loadRegistry();
-  if (registry.projects[projectId]) {
-    registry.projects[projectId].last_accessed = new Date().toISOString();
-    saveRegistry(registry);
-  }
+  withRegistryLock(() => {
+    const registry = loadRegistry();
+    const hit = Object.values(registry.projects).find(e => e.id === projectId);
+    if (hit) {
+      hit.last_accessed = new Date().toISOString();
+      saveRegistry(registry);
+    }
+  });
 }
 
 export function listProjects(): Array<{ id: string } & RegistryEntry> {
   const registry = loadRegistry();
-  return Object.entries(registry.projects).map(([id, entry]) => ({ id, ...entry }));
+  return Object.values(registry.projects).map(entry => ({ ...entry, id: entry.id ?? '' }));
 }
 
 export function resolveProjectById(projectId: string): ProjectInfo | null {
-  const registry = loadRegistry();
-  const entry = registry.projects[projectId];
+  const entry = Object.values(loadRegistry().projects).find(e => e.id === projectId);
   if (!entry) return null;
   return discoverProject(entry.path);
 }
