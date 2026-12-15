@@ -17,7 +17,7 @@
  * Run: npx tsx scripts/install-test.ts [D0|D1|D2|D3|D4|D5]   (no argument = all; D2 and D3 run D1 first)
  */
 import { spawnSync } from 'child_process';
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -63,6 +63,11 @@ function sysBin(without: string[] = []): string {
   return d;
 }
 const SYS_BIN = sysBin();
+// /bin of the hermetic PATH: on macOS a plain folder, on Linux a link to /usr/bin, which holds jq, rsync and more of what these
+// cases take away. So it is a folder of links to every /bin tool except those the cases control.
+const NOT_IN_BIN = new Set(['jq', 'rsync', 'brew', 'kg', 'claude', 'ccs']);
+const PLAIN_BIN = tmp('bin-plain-');
+for (const t of readdirSync('/bin')) if (!NOT_IN_BIN.has(t)) { try { symlinkSync(join('/bin', t), join(PLAIN_BIN, t)); } catch { /* duplicate or unreadable */ } }
 const JQ_ONLY = tmp('bin-jq-'); symlinkSync(REAL_JQ, join(JQ_ONLY, 'jq'));
 
 /**
@@ -76,6 +81,8 @@ function fakeBin(o: { log: string; claude?: boolean; brew?: boolean }): { dir: s
   exe(join(dir, 'npm'), `#!/bin/sh\necho "npm $*" >> "${o.log}"\nif [ "$1" = install ]; then cat >/dev/null; ln -sfn "${ROOT}/node_modules" node_modules; exit 0; fi\nif [ "$1 $2" = "run build" ] && [ -n "$FAKE_NPM_FAIL" ]; then echo "fake tsc failure" >&2; exit 1; fi\nexec "${REAL_NPM}" "$@"\n`);
   if (o.claude) exe(join(dir, 'claude'), `#!/bin/sh\ncat >/dev/null\necho "claude $*" >> "${o.log}"\nif [ "$1 $2" = "mcp get" ]; then [ -f "${STATE}" ] && exit 0; grep -qs knowledge-graph "$PWD/.mcp.json" && exit 0; exit 1; fi\nif [ "$1 $2" = "mcp add" ]; then touch "${STATE}"; fi\nexit 0\n`);
   if (o.brew) exe(join(dir, 'brew'), `#!/bin/sh\ncat >/dev/null\necho "brew $*" >> "${o.log}"\nif [ "$1 $2" = "install jq" ]; then ln -sf "${REAL_JQ}" "${jqDir}/jq"; fi\nexit 0\n`);
+  // The installer reaches for Homebrew only on Darwin; a fake brew comes with a uname that says so, so the "macOS with Homebrew" cases run on Linux too.
+  if (o.brew) exe(join(dir, 'uname'), '#!/bin/sh\nif [ $# -eq 0 ]; then echo Darwin; else exec /usr/bin/uname "$@"; fi\n');
   return { dir, jqDir };
 }
 
@@ -136,7 +143,7 @@ function d0(): void {
   console.error('\n[Part D0] no jq and no Homebrew: the install stops and names the command, before writing anything');
   const log = join(BASE, 'd0.log');
   const f = fakeBin({ log });
-  const path = `${f.dir}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  const path = `${f.dir}:${NODE_BIN}:${SYS_BIN}:${PLAIN_BIN}`;
   preflight(path, 'D0');
   assert(onPath('jq', path) === '' && onPath('brew', path) === '', 'D0: the test PATH has neither jq nor brew');
   const k0 = join(BASE, 'kg-home-0');
@@ -152,7 +159,7 @@ function d1(): void {
   console.error('\n[Part D1] curl -fsSL file://.../install.sh | bash in a KG project: clone, build, link, jq by brew, MCP at user scope, kg doctor');
   const log = join(BASE, 'd1.log');
   const f = fakeBin({ log, claude: true, brew: true });
-  const path = `${f.dir}:${f.jqDir}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  const path = `${f.dir}:${f.jqDir}:${NODE_BIN}:${SYS_BIN}:${PLAIN_BIN}`;
   preflight(path, 'D1');
   const P = tmp('proj-');
   git(P, 'init', '-q');
@@ -190,7 +197,7 @@ function d2(): void {
   console.error('\n[Part D2] bash <source>/install.sh outside a project: copy, build, an existing registration left alone, no doctor');
   const log = join(BASE, 'd2.log');
   const f = fakeBin({ log, claude: true });
-  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:${PLAIN_BIN}`;
   preflight(path, 'D2');
   assert(existsSync(STATE), 'D2: the fake claude already holds a knowledge-graph registration (from D1)');
   const k2 = join(BASE, 'kg-home-2');
@@ -220,7 +227,7 @@ function d3(): void {
   git(FIX, 'push', '-q', REMOTE, 'HEAD:refs/heads/env/live');   // env/live moves: the re-run installs the new commit
   const log = join(BASE, 'd3.log');
   const f = fakeBin({ log });
-  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:${PLAIN_BIN}`;
   preflight(path, 'D3');
   assert(onPath('claude', path) === '', 'D3: no claude on the test PATH');
   const out = tmp('outside-'); git(out, 'init', '-q');
@@ -240,7 +247,7 @@ function d4(): void {
   const log = join(BASE, 'd4.log');
   // a. rsync is a prerequisite: named before anything is written.
   const fa = fakeBin({ log });
-  const noRsync = `${fa.dir}:${JQ_ONLY}:${NODE_BIN}:${sysBin(['rsync'])}:/bin`;
+  const noRsync = `${fa.dir}:${JQ_ONLY}:${NODE_BIN}:${sysBin(['rsync'])}:${PLAIN_BIN}`;
   assert(onPath('rsync', noRsync) === '', 'D4: the test PATH has no rsync');
   const ka = join(BASE, 'kg-home-4a');
   const ra = install('local', tmp('cwd-'), installEnv(ka, noRsync), join(FIX, 'knowledge-graph', 'install.sh'));
@@ -249,7 +256,7 @@ function d4(): void {
 
   // b. KG_HOME = "<base>/kg home 4/" (space, trailing slash), a kg of someone else in KG_BIN_DIR, no claude on PATH.
   const f = fakeBin({ log });
-  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:${PLAIN_BIN}`;
   const K4R = join(BASE, 'kg home 4');
   const other = join(BASE, 'other-install', 'src', 'dist', 'daemon.js');
   const sleepers: number[] = [];
@@ -283,7 +290,7 @@ function d4(): void {
     git(W2, 'add', '-A'); git(W2, 'commit', '-qm', 'new remote'); git(W2, 'push', '-q', 'origin', 'HEAD:main'); git(W2, 'push', '-q', 'origin', 'HEAD:refs/heads/env/live');
     const recBefore = read(join(K4R, 'src', '.install-source.json'));
     const f2 = fakeBin({ log });
-    const path2 = `${f2.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+    const path2 = `${f2.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:${PLAIN_BIN}`;
     const r2 = install('curl', tmp('outside-'), { ...installEnv(`${K4R}/`, path2), KG_BIN_DIR: bin4, KG_REPO_URL: `file://${REMOTE2}`, FAKE_NPM_FAIL: '1' });
     assert(r2.code !== 0, 'D4: a build that fails on upgrade fails the install', tail(r2.all));
     assert(existsSync(join(K4R, 'src', 'dist', 'cli.js')), 'D4: the old KG_HOME/src/dist/cli.js is still there after the failed upgrade', tail(r2.all));
@@ -310,7 +317,7 @@ function d5(): void {
 
   const log = join(BASE, 'd5.log');
   const f = fakeBin({ log });
-  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:/bin`;
+  const path = `${f.dir}:${JQ_ONLY}:${NODE_BIN}:${SYS_BIN}:${PLAIN_BIN}`;
   preflight(path, 'D5');
   const K5 = join(BASE, 'kg-home-5');
   // An old installer's clone: on main, with a local commit of its own.
