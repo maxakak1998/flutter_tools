@@ -92,6 +92,21 @@ await runCases(CASES);
     const r = await lint(dot);
     assert(!r.violations.some(v => v.rule === 'B5'), 'B5: a trailer "Refs: <ref>." (trailing punctuation) passes', r.lines.join('; '));
   } finally { dot.cleanup(); }
+  // knowle-j74is92 R-3: a Refs: line glued to a text paragraph is not a trailer; B5 names that fault, not a missing line
+  const glued = await makeGoodPacketCopy();
+  try {
+    writeFileSync(join(glued.root, 'lib', 'extra.dart'), 'void extra() {}\n');
+    commitAll(glued.root, `glued\n\nWhy: the check was wrong, and this is a long prose line\nthat goes on without any colon at all\nRefs: ${glued.beadRef}`);
+    await reprove(glued);
+    const parsed = spawnSync('git', ['log', '-1', '--format=%(trailers:key=Refs,valueonly)'], { cwd: glued.root, encoding: 'utf-8' }).stdout.trim();
+    const b5 = (await lint(glued)).violations.filter(v => v.rule === 'B5');
+    assert(parsed === '' && b5.length === 1 && b5[0].reason.includes('does not read it as a trailer') && (b5[0].fix ?? '').includes('blank line before the Refs: line') && !(b5[0].fix ?? '').includes('--trailer'), 'B5: a Refs: line glued to a paragraph gets the blank-line fix', JSON.stringify([parsed, b5]));
+    writeFileSync(join(glued.root, 'lib', 'extra.dart'), 'void extra2() {}\n');
+    commitAll(glued.root, 'plain missing');
+    await reprove(glued);
+    const both = (await lint(glued)).violations.filter(v => v.rule === 'B5');
+    assert(both.length === 2 && both.filter(v => v.reason === `no Refs: trailer names ${glued.beadRef}`).length === 1, 'B5: a commit with no Refs: line keeps the missing-trailer message', JSON.stringify(both.map(v => v.reason)));
+  } finally { glued.cleanup(); }
   const off = await makeGoodPacketCopy({ shared: { gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: false } } });
   try {
     writeFileSync(join(off.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(off.root, 'no trailer'); await reprove(off);

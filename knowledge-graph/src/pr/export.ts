@@ -111,7 +111,7 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   const dh = gate.diff?.hash ?? '';
   // step 6: record the hashes; a draft never touches handed_over.ready (S3 compares against it)
   const ready = eo.draft ? o.packet.handed_over.ready : { at, diff_hash: dh, packet_hash: ph };
-  o.packet.handed_over = { at, diff_hash: dh, packet_hash: ph, draft: eo.draft, ready };
+  o.packet.handed_over = { head: gate.diff?.range.head ?? '', at, diff_hash: dh, packet_hash: ph, draft: eo.draft, ready };
   writePacket(o.dir, o.packet);
   const lines = [`${eo.draft ? 'draft hand-over' : 'hand-over'} recorded for ${o.packet.id}`];
   if (gate.exitCode !== 0) lines.push(`draft: the gate is not passed (${gate.lines.length} problems)`, ...gate.lines);

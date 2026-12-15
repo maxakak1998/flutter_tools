@@ -91,6 +91,23 @@ export function diffRange(root: string, remote: string, target: string, opts: { 
   return { targetRef, base, head };
 }
 
+/**
+ * True when `commit` is an ancestor of one of `refs` (the change was merged or fast-forwarded). The commit is the head
+ * recorded at hand-over, else the tip of the local branch; a branch deleted after the merge is judged from the record.
+ */
+export function commitMergedInto(root: string, commit: string, refs: string[]): boolean {
+  if (!commit) return false;
+  const sha = git(root, ['rev-parse', '--verify', '-q', `${commit}^{commit}`]);
+  if (sha.status !== 0) return false;
+  return refs.some(ref => git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).status === 0
+    && git(root, ['merge-base', '--is-ancestor', sha.stdout.trim(), ref]).status === 0);
+}
+
+/** The commit that stands for a packet's change: the head `kg pr export` recorded, else the local branch tip ('' if neither). */
+export function packetHead(root: string, packet: { branch: string; handed_over?: { head?: string } }): string {
+  return packet.handed_over?.head || git(root, ['rev-parse', '--verify', '-q', `refs/heads/${packet.branch}^{commit}`]).stdout.trim();
+}
+
 export function rawDiff(root: string, base: string, head: string): string {
   return gitOk(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
     '--diff-algorithm=myers', '--unified=1', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', '--inter-hunk-context=0', '-O/dev/null', base, head, '--', '.', ...KG_DATA_EXCLUDES]);

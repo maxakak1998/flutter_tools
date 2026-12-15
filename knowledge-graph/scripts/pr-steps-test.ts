@@ -11,7 +11,7 @@
 import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, cpSync, mkdtempSync, realpathSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { spawn, spawnSync } from 'child_process';
+import { spawn } from 'child_process';
 import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
 import { openPacket } from '../src/pr/packet-store.js';
@@ -92,7 +92,7 @@ async function partB(): Promise<void> {
     assert(r.lines.join().includes('1 updated'), 'an untick updates one step', JSON.stringify(r));
     const ready = await d.rpc('issue_ready', { include_steps: true }) as Array<{ issue_ref: string }>;
     assert(ready.some(x => x.issue_ref === `${g.beadRef}/${g.id}/T-4.1`), 'the reopened last step is ready (its phase 3 blockers are closed)');
-    const c = spawnSync(TSX, [CLI, 'pr', 'lint'], { cwd: g.root, env: { ...g.env, CLAUDE_CODE_SESSION_ID: sid }, encoding: 'utf-8' });
+    const c = await runCli(['pr', 'lint'], g.root, { ...g.env, CLAUDE_CODE_SESSION_ID: sid });
     assert(/step beads of \S+: current/.test(c.stderr ?? ''), 'kg pr lint in a session syncs (nothing left to change)', c.stderr);
     const deadline = Date.now() + 10_000;
     const exported = () => readdirSync(join(g.kgDir, 'sync', 'chunks')).some(f => { try { return JSON.parse(readFileSync(join(g.kgDir, 'sync', 'chunks', f), 'utf-8')).issue_ref === `${g.beadRef}/${g.id}/T-4.1`; } catch { return false; } });
@@ -268,11 +268,25 @@ async function partM(): Promise<void> {
     const exported = () => readdirSync(join(k.kgDir, 'sync', 'chunks')).some(f => { try { const j = JSON.parse(readFileSync(join(k.kgDir, 'sync', 'chunks', f), 'utf-8')); return j.issue_ref === ref && j.issue_status !== 'closed'; } catch { return false; } });
     while (!exported() && Date.now() < deadline) await new Promise(res => setTimeout(res, 250));
     rmSync(k.dir, { recursive: true, force: true });
-    const r = spawnSync(TSX, [CLI, 'pr', 'abandon', '--epic', k.beadRef, '--reason', 'lost the folder'], { cwd: k.root, env: { ...k.env, CLAUDE_CODE_SESSION_ID: sid }, encoding: 'utf-8' });
+    const r = await runCli(['pr', 'abandon', '--epic', k.beadRef, '--reason', 'lost the folder'], k.root, { ...k.env, CLAUDE_CODE_SESSION_ID: sid });
     const after = await d.rpc('issue_show', { issue_ref: k.beadRef }) as { steps: Array<{ status: string; dropped: boolean }> };
     assert(r.status === 0 && after.steps.length > 0 && after.steps.every(s => s.status === 'closed' && s.dropped), '--epic drops the open steps of the Epic through the daemon, with no packet folder', (r.stdout ?? '') + (r.stderr ?? ''));
     assert(!!(r.stdout ?? '').includes(`abandoned the steps of ${k.beadRef}`), 'and says so');
   } finally { await d.stop(); k.cleanup(); }
+}
+
+/**
+ * A CLI run that never blocks this process's event loop: while a temp daemon is alive, a spawnSync of several seconds lets the
+ * daemon close the idle keep-alive socket (Node server keepAliveTimeout 5 s) and the next fetch reuses it (ECONNRESET).
+ */
+function runCli(args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise(resolve => {
+    const child = spawn(TSX, [CLI, ...args], { cwd, env });
+    let stdout = ''; let stderr = '';
+    child.stdout.on('data', x => { stdout += x; });
+    child.stderr.on('data', x => { stderr += x; });
+    child.on('close', status => resolve({ status, stdout, stderr }));
+  });
 }
 
 const ticksOf = (g: GoodPacket): Record<string, { steps_open?: boolean }> => JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).ticks ?? {};
@@ -284,7 +298,7 @@ async function partD(): Promise<void> {
   const d = await startTempDaemon(g.root);
   try {
     const sid = d.sessionId;
-    const run = (args: string[], session: string) => spawnSync(TSX, [CLI, ...args], { cwd: g.root, env: { ...g.env, CLAUDE_CODE_SESSION_ID: session }, encoding: 'utf-8' });
+    const run = (args: string[], session: string) => runCli(args, g.root, { ...g.env, CLAUDE_CODE_SESSION_ID: session });
     await syncSteps(await opened(g, sid), sid); // the seven steps exist and are closed (all ticked in the fixture)
     const untick = () => writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
     untick();
@@ -294,19 +308,19 @@ async function partD(): Promise<void> {
     while (!stepOpen() && Date.now() < until) await new Promise(res => setTimeout(res, 250)); // the exporter writes it after its debounce
     assert(stepOpen(), 'setup: the reopened step reaches the sync folder');
     // no session id: nothing can reach the daemon
-    let c = run(['pr', 'tick', 'T-4.1'], '');
+    let c = await run(['pr', 'tick', 'T-4.1'], '');
     assert(c.status === 0 && (c.stdout ?? '').includes('ticked T-4.1'), 'E-5/BR-3: with no session the tick still ticks and exits 0', (c.stdout ?? '') + (c.stderr ?? ''));
     assert((c.stderr ?? '').includes('warning: T-4.1 is ticked and its step bead stays open') && (c.stderr ?? '').includes('kg pr todo sync'), 'R-5: it warns that the step stays open and names kg pr todo sync', c.stderr);
     assert(ticksOf(g)['T-4.1']?.steps_open === true, 'R-5: the tick snapshot records steps_open');
     const lintSteps = await lintComplete(g);
     assert(lintSteps.some(l => l.startsWith('W6') && l.includes('T-4.1') && l.includes('kg pr todo sync')), 'R-5: lint --complete reports the ticked task whose step stays open (W6)', lintSteps.join('; '));
     // a step sync from a session clears it (E-4)
-    c = run(['pr', 'todo', 'sync'], sid);
+    c = await run(['pr', 'todo', 'sync'], sid);
     assert(c.status === 0 && ticksOf(g)['T-4.1']?.steps_open !== true, 'E-4: a later successful step sync clears steps_open', (c.stdout ?? '') + (c.stderr ?? ''));
     assert(!(await lintComplete(g)).some(l => l.startsWith('W6')), 'E-4: and W6 stops reporting it');
     // a tick made with the daemon never flags the step
-    c = run(['pr', 'tick', 'T-4.1', '--undo'], sid);
-    c = run(['pr', 'tick', 'T-4.1'], sid);
+    c = await run(['pr', 'tick', 'T-4.1', '--undo'], sid);
+    c = await run(['pr', 'tick', 'T-4.1'], sid);
     assert(c.status === 0 && !(c.stderr ?? '').includes('warning:') && ticksOf(g)['T-4.1']?.steps_open !== true, 'E-4: a tick with a daemon records no open step and prints no warning', (c.stdout ?? '') + (c.stderr ?? ''));
   } finally { await d.stop(); g.cleanup(); }
 }

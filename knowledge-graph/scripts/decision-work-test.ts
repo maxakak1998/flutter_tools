@@ -14,7 +14,7 @@ import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 import { Linker } from '../src/engine/linker.js';
 import { handleIssueCreate } from '../src/tools/issue.js';
 import { handleDecisionRecord } from '../src/tools/decision.js';
-import { parseSetArgs, expandSyncId } from '../src/promises-cli.js';
+import { parseSetArgs, expandSyncId, setLine } from '../src/promises-cli.js';
 import { recordDecisionWithWork, handleDecisionSetWork, WORK_FORMS_HINT, workOf } from '../src/tools/decision-work.js';
 
 let passed = 0;
@@ -141,6 +141,11 @@ async function partB(): Promise<void> {
     assert(expandSyncId(kgDir, '12345678') === '12345678', 'no sync file: the id is passed on unchanged');
     assert(expandSyncId(kgDir, syncId) === syncId, 'a full sync id is kept');
     assert((await refused(Promise.resolve().then(() => expandSyncId(kgDir, 'f00dfeed')))).includes('ambiguous'), 'an ambiguous prefix is refused');
+    // knowle-j74is92 R-4: the confirmation prints the id the person gave (the sync id), never the daemon's local chunk id
+    assert(d.id.slice(0, 8) !== syncId.slice(0, 8), 'the local chunk id differs from the sync id here (the importing-machine case)');
+    assert(setLine('abcdef12', expandSyncId(kgDir, 'abcdef12'), [b1, b2]) === `abcdef12 work: ${b1}, ${b2} (its sync file is written within seconds)`, 'R-4: a typed sync id prefix is printed back as its 8 characters, not the local chunk id', setLine('abcdef12', expandSyncId(kgDir, 'abcdef12'), [b1, b2]));
+    assert(setLine(syncId, syncId, ['none']).startsWith(`${syncId} work: none`), 'R-4: a full sync id is printed as typed');
+    assert(setLine('12345678-nofile', expandSyncId(kgDir, '12345678-nofile'), ['none']).startsWith('12345678-nofile work: none'), 'E-5: an id that matches no sync file is printed as typed');
     const pa = parseSetArgs(['abcd1234', 'kg-x', 'kg-y', '--session', 's1']);
     assert(pa.id === 'abcd1234' && pa.work.join() === 'kg-x,kg-y' && pa.session === 's1', 'kg promises set parses id, refs and --session');
     assert((await refused(Promise.resolve().then(() => parseSetArgs(['abcd1234'])))).includes('usage'), 'kg promises set without refs is a usage error');

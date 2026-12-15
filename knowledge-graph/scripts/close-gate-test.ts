@@ -14,6 +14,8 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { closeParams } from '../src/close-gate.js';
+import { diffHash } from '../src/pr/diff-hash.js';
+import { readPacket, writePacket } from '../src/pr/packet-store.js';
 
 let passed = 0;
 let failed = 0;
@@ -105,9 +107,89 @@ async function partC(): Promise<void> {
   }
 }
 
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: a bead closes after its merge (R-1, R-2, E-1, E-2, E-3)');
+  const handOver = (g: Awaited<ReturnType<typeof makeGoodPacket>>, hash: string): void => {
+    const p = readPacket(g.dir);
+    p.handed_over = { head: gitc(g.root, 'rev-parse', g.branch).trim(), at: '2026-12-16T00:00:00Z', diff_hash: hash, packet_hash: 'sha256:x', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } };
+    writePacket(g.dir, p);
+  };
+  const mergeIntoMain = (g: Awaited<ReturnType<typeof makeGoodPacket>>): void => {
+    gitc(g.root, 'checkout', '-q', 'main');
+    gitc(g.root, 'merge', '-q', '--no-ff', '-m', 'Merge pull request', g.branch);
+  };
+  // R-1: handed over at H, merged, closed from main (the branch is checked out nowhere)
+  {
+    const g = await makeGoodPacket();
+    try {
+      gitc(g.root, 'config', 'user.name', 'Ann Lee');
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      const handed = diffHash(g.root, 'origin', 'main').hash;
+      handOver(g, handed);
+      mergeIntoMain(g);
+      const p = await closeParams(g.project(), { issue_ref: g.beadRef }, o);
+      assert(p.packet_lint_passed === true && p.packet_id === g.id, 'R-1: a handed-over packet whose branch is merged closes from main', JSON.stringify(p));
+      // E-2: the hand-over records another change than the proofs were captured for
+      handOver(g, 'sha256:' + 'ab'.repeat(32));
+      const m = await refused(closeParams(g.project(), { issue_ref: g.beadRef }, o));
+      assert(m.includes('E2') && !m.includes('X0'), 'E-2: proofs for another change than the handed-over one still fail E2', m);
+    } finally { g.cleanup(); }
+  }
+  // R-1: the branch is deleted after the merge (auto-delete, git branch -d): merged is judged from the handed-over commit
+  {
+    const g = await makeGoodPacket();
+    try {
+      gitc(g.root, 'config', 'user.name', 'Ann Lee');
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      handOver(g, diffHash(g.root, 'origin', 'main').hash);
+      mergeIntoMain(g);
+      gitc(g.root, 'branch', '-d', g.branch);
+      const p = await closeParams(g.project(), { issue_ref: g.beadRef }, o);
+      assert(p.packet_lint_passed === true && p.packet_id === g.id, 'R-1: the branch deleted after the merge still closes (judged from the handed-over commit)', JSON.stringify(p));
+    } finally { g.cleanup(); }
+  }
+  // R-2: never handed over -> X0 and E2 as today
+  {
+    const g = await makeGoodPacket();
+    try {
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      mergeIntoMain(g);
+      const m = await refused(closeParams(g.project(), { issue_ref: g.beadRef }, o));
+      assert(m.includes('X0'), 'R-2: a merged packet never handed over is still refused (X0)', m);
+    } finally { g.cleanup(); }
+  }
+  // E-3: handed over, NOT merged, checked out nowhere -> refused naming the branch
+  {
+    const g = await makeGoodPacket();
+    try {
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      handOver(g, diffHash(g.root, 'origin', 'main').hash);
+      gitc(g.root, 'checkout', '-q', 'main');
+      const m = await refused(closeParams(g.project(), { issue_ref: g.beadRef }, o));
+      assert(m.includes(g.branch) && m.includes('checked out') && !m.includes('X0'), 'E-3: an unmerged branch checked out nowhere is refused naming the branch', m);
+    } finally { g.cleanup(); }
+  }
+  // E-1: a squash-merged branch is not an ancestor of main: judged as before, in the folder that has the branch
+  {
+    const g = await makeGoodPacket();
+    try {
+      gitc(g.root, 'config', 'user.name', 'Ann Lee');
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      handOver(g, diffHash(g.root, 'origin', 'main').hash);
+      gitc(g.root, 'checkout', '-q', 'main');
+      gitc(g.root, 'merge', '-q', '--squash', g.branch);
+      gitc(g.root, 'commit', '-q', '-m', 'squash');
+      gitc(g.root, 'checkout', '-q', g.branch);
+      const p = await closeParams(g.project(), { issue_ref: g.beadRef }, o);
+      assert(p.packet_lint_passed === true, 'E-1: a squash-merged branch still checked out is judged in its folder as before', JSON.stringify(p));
+    } finally { g.cleanup(); }
+  }
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') await partA();
 if (!part || part === 'B') await partB();
 if (!part || part === 'C') await partC();
+if (!part || part === 'D') await partD();
 console.error(`\n${failed ? '❌' : '✅'} close-gate-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
