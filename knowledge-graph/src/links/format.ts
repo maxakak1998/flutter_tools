@@ -16,6 +16,12 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 
 function itemText(l: RelatedLink): string {
   if (l.kind === 'confirmed') return `${col(l.relation ?? '')}${l.proposed ? 'proposed by agent' : `confirmed by ${l.by}`} ${(l.at ?? '').slice(0, 10)}`;
+  if (l.kind === 'knowledge') {
+    const ev = l.evidence as Array<{ chunk?: string; category?: string; summary?: string }>;
+    const first = ev[0] ?? {};
+    const more = ev.length > 1 ? ` + ${ev.length - 1} more` : '';
+    return `${col('knowledge')}${(l.score ?? 0).toFixed(1)}  shares ${first.category ?? 'chunk'} ${first.chunk ?? ''} "${clip(first.summary ?? '', 60)}"${more}`;
+  }
   if (l.kind === 'meaning') return `${col('meaning')}${(l.score ?? 0).toFixed(2)}  similar text (suggestion)`;
   const top = (l.evidence[0] ?? {}) as { commit?: string; date?: string; subject?: string; files?: Array<{ file: string; df: number }> };
   const commit = `${top.commit ?? ''} ${top.date ?? ''} ${clip(top.subject ?? '', 60)}`;

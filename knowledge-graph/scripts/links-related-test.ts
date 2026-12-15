@@ -19,6 +19,7 @@ import { exportAll } from '../src/sync/export.js';
 import { importAll } from '../src/sync/import.js';
 import { handleIssueRelate, handleIssueRelatedBase } from '../src/tools/issue.js';
 import { computeRelated } from '../src/links/related.js';
+import { formatRelatedText } from '../src/links/format.js';
 import { LINKS_DEFAULTS } from '../src/links/config.js';
 
 let passed = 0;
@@ -121,5 +122,66 @@ async function partB(): Promise<void> {
   }
 }
 await partB();
+
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: the knowledge kind (links 4.2)');
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-links-related-c-')));
+  const S = await createStorage('kuzu', join(root, 'db', 'knowledge'));
+  const mk = (id: string, over: Record<string, unknown>) => S.createChunk({
+    id, sync_id: `sync-${id}`, content: `Text ${id}`, summary: `Summary ${id}`, embedding: V, source: '', category: 'decision',
+    domain: 'kg', importance: 'medium', layer: 'core-knowledge', keywords: ['kg'], entities: [], tags: [], version: 1,
+    confidence: 0.5, validation_count: 0, refutation_count: 0, last_validated_at: '', lifecycle: 'active', access_count: 0, ...over,
+  } as any);
+  const ref = (n: number): string => `kg-${String(n).padStart(7, '0')}`;
+  const link = (chunk: string, n: number) => S.createRelation(chunk, `b${n}`, 'RELATES_TO', { auto_created: 'false' });
+  const getBase = () => handleIssueRelatedBase(S, embedder, { issue_ref: ref(1), meaning_floor: 0.55, hub_chunk_beads: 8, knowledge_floor: 2.0 } as any);
+  const run = async (extra: Record<string, unknown> = {}) => computeRelated({
+    subject: { issue_ref: ref(1) }, base: { ...(await getBase()), current_issue: null } as any, root, kgDir: join(root, '.knowledge-graph'),
+    settings: LINKS_DEFAULTS, kinds: ['knowledge'], ...extra,
+  } as any);
+  try {
+    for (let n = 1; n <= 20; n++) await mk(`b${n}`, { category: 'issue', summary: `Bead ${n}`, content: `Bead ${n}`, issue_ref: ref(n), issue_status: n === 2 ? 'closed' : 'open', issue_priority: 'p2', blocked_by: [] });
+    // A step bead of bead 10: its edge counts for the Epic.
+    await mk('s10', { category: 'issue', summary: 'Step of 10', issue_ref: `${ref(10)}/pk/T-1.1`, issue_status: 'open', issue_priority: 'p2', blocked_by: [], tags: ['pr-step'] });
+    await mk('d1', { summary: 'Decision shared by 1 and 2' }); await link('d1', 1); await link('d1', 2);
+    await mk('l1', { category: 'insight', layer: 'operational', summary: 'Learning shared by 1 and 3' }); await link('l1', 1); await link('l1', 3);
+    await mk('hub', { summary: 'Hub chunk' }); for (const n of [1, 5, 12, 13, 14, 15, 16, 17, 18]) await link('hub', n);
+    await mk('arch', { summary: 'Archived', tags: ['archived'] }); await link('arch', 1); await link('arch', 6);
+    await mk('ref', { summary: 'Refuted', lifecycle: 'refuted' }); await link('ref', 1); await link('ref', 7);
+    await mk('cust', { summary: 'Other layer', layer: 'custom' }); await link('cust', 1); await link('cust', 4);
+    await mk('d3', { summary: 'Shared by three' }); await link('d3', 1); await link('d3', 8); await link('d3', 9);
+    await mk('d4', { summary: 'Decision on a step' }); await link('d4', 1); await S.createRelation('d4', 's10', 'RELATES_TO', { auto_created: 'false' });
+    await S.createRelation('b1', 'b11', 'RELATES_TO', { auto_created: 'false' }); // a bead-to-bead edge is not shared knowledge
+    await mk('solo', { summary: 'Only bead 1' }); await link('solo', 1);
+
+    let r = await run();
+    const byRef = new Map(r.links.map(l => [l.ref, l]));
+    const two = byRef.get(ref(2));
+    assert(!!two && two.kind === 'knowledge' && two.score === 2.3, 'a decision shared by two beads of twenty scores ln(20/2) = 2.3', JSON.stringify(two));
+    const ev = two?.evidence[0] as { chunk?: string; category?: string; summary?: string } | undefined;
+    assert(ev?.chunk === 'd1' && ev.category === 'decision' && ev.summary === 'Decision shared by 1 and 2', 'evidence: 8-char id, category, summary', JSON.stringify(two?.evidence));
+    assert(byRef.get(ref(3))?.kind === 'knowledge', 'a learning (operational layer) counts');
+    assert(!byRef.has(ref(5)) && !byRef.has(ref(12)), 'a hub chunk (linked to more than 8 beads) adds nothing');
+    assert(!byRef.has(ref(6)) && !byRef.has(ref(7)), 'an archived or a refuted chunk adds nothing');
+    assert(!byRef.has(ref(4)), 'a chunk of another layer adds nothing');
+    assert(!byRef.has(ref(8)) && !byRef.has(ref(9)), 'a score below the floor (ln(20/3) = 1.9) is not shown');
+    assert(byRef.get(ref(10))?.kind === 'knowledge' && !r.links.some(l => l.ref.includes('/')), 'a chunk linked to a step relates the Epic of the step');
+    assert(!byRef.has(ref(11)) && r.links.every(l => l.kind === 'knowledge'), 'a bead-to-bead edge is not knowledge');
+    const text = formatRelatedText(r);
+    assert(/knowledge +2\.3/.test(text) && text.includes('Decision shared by 1 and 2'), 'the text shape shows score and shared chunk', text);
+
+    await handleIssueRelate(S, { issue_ref: ref(1), other_ref: ref(2), relation: 'rejected', note: 'unrelated', by: 'Kiet' });
+    r = await run();
+    assert(!r.links.some(l => l.ref === ref(2)) && r.hidden_rejected === 1, "a person's rejection hides the knowledge link and is counted");
+    const both = computeRelated({ subject: { issue_ref: ref(1) }, base: { ...(await getBase()), current_issue: null } as any, root, kgDir: join(root, '.knowledge-graph'), settings: LINKS_DEFAULTS, kinds: ['confirmed', 'knowledge'] } as any);
+    assert(both.links.some(l => l.ref === ref(3) && l.kind === 'knowledge'), 'knowledge is part of the default kinds');
+    const noDaemon = computeRelated({ subject: { issue_ref: ref(1) }, base: { beads: (await getBase()).beads, meaning: [], current_issue: null, missing: ['knowledge: daemon not running'] } as any, root, kgDir: join(root, '.knowledge-graph'), settings: LINKS_DEFAULTS, kinds: ['knowledge'] } as any);
+    assert(noDaemon.links.length === 0 && noDaemon.missing.includes('knowledge: daemon not running'), 'without the daemon the gap is listed under missing');
+  } finally {
+    await S.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+await partC();
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

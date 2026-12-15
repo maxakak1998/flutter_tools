@@ -1,8 +1,7 @@
 /**
  * The `links.*` settings of KG links (links spec 10). Read through the layered settings of
  * src/pr/settings.ts (a neutral mechanism: shared `.knowledge-graph/settings.json`, local, user, env);
- * the defaults live here. Keys of later sub-projects (hub_chunk_beads, source_paths, text_paths) are
- * added by them.
+ * the defaults live here.
  */
 import { loadSettings, getSetting } from '../pr/settings.js';
 
@@ -22,6 +21,14 @@ export interface LinksSettings {
   meaning_floor: number;
   /** Budget of the git reads that run at session start (`kg prime` Files line). */
   git_timeout_ms: number;
+  /** A chunk linked to more beads than this is a hub and adds nothing to the knowledge kind (links 4.2). */
+  hub_chunk_beads: number;
+  /** Score at or above which a knowledge-kind bead is shown (links 4.2). */
+  knowledge_floor: number;
+  /** Translation files searched first for a text's key (`kg links --text`, links 7.3); globs of `git ls-files`. */
+  text_paths: string[];
+  /** Pathspecs the `git log -S` of a text lookup is limited to; empty = the whole repository. */
+  source_paths: string[];
 }
 
 export const LINKS_DEFAULTS: LinksSettings = {
@@ -34,6 +41,10 @@ export const LINKS_DEFAULTS: LinksSettings = {
   refs_only_since: '2026-12-10',
   meaning_floor: 0.55,
   git_timeout_ms: 2000,
+  hub_chunk_beads: 8,
+  knowledge_floor: 2.0,
+  text_paths: ['assets/translations/**'],
+  source_paths: [],
 };
 
 /** Effective links settings for a project root (null: user and env layers only). Never throws. */

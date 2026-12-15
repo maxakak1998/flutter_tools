@@ -6,6 +6,7 @@ import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, Ste
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
 import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
+import { loadKnowledgeIndex, knowledgeHits, type KnowledgeHint } from '../links/knowledge.js';
 import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLinks, parseBeadLink, storingRef, type BeadBrief, type BeadRelation } from '../links/bead-links.js';
 
 /**
@@ -694,8 +695,8 @@ export async function handleIssueRelate(
 export async function handleIssueRelatedBase(
   storage: IStorage,
   embedder: Embedder,
-  args: { issue_ref?: string; with_meaning?: boolean; meaning_floor: number },
-): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; missing: string[] }> {
+  args: { issue_ref?: string; with_meaning?: boolean; meaning_floor: number; hub_chunk_beads?: number; knowledge_floor?: number },
+): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; knowledge: KnowledgeHint[]; missing: string[] }> {
   const all = await listAllIssues(storage);
   const missing: string[] = [];
   let meaning: RelatedBeadHint[] = [];
@@ -712,7 +713,14 @@ export async function handleIssueRelatedBase(
       }
     }
   }
-  return { beads: all.map(toBeadBrief), meaning, missing };
+  let knowledge: KnowledgeHint[] = [];
+  if (args.issue_ref) {
+    const ix = await loadKnowledgeIndex(storage, all.filter(c => !isArchived(c)), ISSUE_LIST_CAP * 10);
+    const byRef = new Map(all.map(c => [c.issue_ref, c]));
+    knowledge = knowledgeHits(ix, args.issue_ref, { hub: args.hub_chunk_beads ?? 8, floor: args.knowledge_floor ?? 2 })
+      .map(h => ({ ref: h.ref, title: byRef.get(h.ref)?.summary ?? '', status: byRef.get(h.ref)?.issue_status ?? 'unknown', kind: 'knowledge' as const, score: h.score, evidence: h.evidence }));
+  }
+  return { beads: all.map(toBeadBrief), meaning, knowledge, missing };
 }
 
 // ============================================================

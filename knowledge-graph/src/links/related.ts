@@ -10,6 +10,7 @@ import { findPacket } from '../pr/packet-store.js';
 import { epicOfStep } from '../tools/step-ref.js';
 import { loadSettings, getSetting } from '../pr/settings.js';
 import type { LinksSettings } from './config.js';
+import type { KnowledgeHint } from './knowledge.js';
 import {
   blameLines, branchFiles, runGit, branchHunks, commitHunks, commitNamesRef, commitSizes, commitsNaming, filesOfCommits,
   gitState, ignoreRevsFile, mergeBase, namesToken, pathLog, readCommits, revList, ticketKeys, type CommitInfo, type Hunk,
@@ -223,12 +224,12 @@ export function codeKind(i: CodeInput): CodeResult {
 // The assembled lookup (links 4, 7, 8): stored, code and meaning kinds of one subject
 // ============================================================
 
-export type LinkKind = 'confirmed' | 'code' | 'meaning';
+export type LinkKind = 'confirmed' | 'code' | 'knowledge' | 'meaning';
 
 export interface MeaningHint { ref: string; title: string; status: string; kind: 'meaning'; score: number; evidence: Array<{ summary: string }> }
 
 /** What the daemon method issue_related answers (or the sync folder, without a daemon). */
-export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; current_issue: string | null; missing: string[] }
+export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; knowledge?: KnowledgeHint[]; current_issue: string | null; missing: string[] }
 
 export interface RelatedLink {
   ref: string; title: string; status: string; kind: LinkKind;
@@ -284,7 +285,7 @@ export function branchBaseFor(root: string, kgDir: string, ref: string, currentI
 }
 
 export function computeRelated(i: RelatedInput): RelatedResult {
-  const kinds = new Set<LinkKind>(i.kinds ?? ['confirmed', 'code', 'meaning']);
+  const kinds = new Set<LinkKind>(i.kinds ?? ['confirmed', 'code', 'knowledge', 'meaning']);
   const limit = i.limit ?? 5;
   const beads = i.base.beads;
   const byRef = new Map(beads.map(b => [b.ref, b]));
@@ -319,10 +320,11 @@ export function computeRelated(i: RelatedInput): RelatedResult {
   }
   const codeLinks: RelatedLink[] = code.links.filter(l => keep(l.ref))
     .map(l => ({ ref: l.ref, title: brief(l.ref).title, status: brief(l.ref).status, kind: 'code', score: l.score, basis: l.basis, evidence: l.evidence }));
+  const knowledge: RelatedLink[] = !kinds.has('knowledge') ? [] : (i.base.knowledge ?? []).filter(k => keep(k.ref)).map(k => ({ ...k }));
   const meaning: RelatedLink[] = !kinds.has('meaning') ? [] : i.base.meaning.filter(m => keep(m.ref)).map(m => ({ ...m }));
 
-  // Grouped by bead: a bead's place is its best kind (confirmed, then code, then meaning); at most `limit` beads.
-  const every = [...confirmed, ...codeLinks, ...meaning];
+  // Grouped by bead: a bead's place is its best kind (confirmed, then code, knowledge, meaning); at most `limit` beads.
+  const every = [...confirmed, ...codeLinks, ...knowledge, ...meaning];
   const order: string[] = [];
   for (const l of every) if (!order.includes(l.ref)) order.push(l.ref);
   const links = order.slice(0, limit).flatMap(r => every.filter(l => l.ref === r));

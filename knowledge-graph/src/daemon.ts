@@ -976,6 +976,8 @@ async function daemonMain(): Promise<void> {
             issue_ref: params.issue_ref || undefined,
             with_meaning: params.with_meaning,
             meaning_floor: linksSettings(dirname(kgDir!)).meaning_floor,
+            hub_chunk_beads: linksSettings(dirname(kgDir!)).hub_chunk_beads,
+            knowledge_floor: linksSettings(dirname(kgDir!)).knowledge_floor,
           });
           const current_issue = rootSessionId ? await anchorRef() : null;
           result = { ...base, current_issue };
