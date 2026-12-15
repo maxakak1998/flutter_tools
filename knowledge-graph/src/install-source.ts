@@ -4,6 +4,7 @@
  * asks the repository where that branch points now. Pure helpers plus one git call; nothing here throws.
  */
 import { spawn } from 'child_process';
+import { gitBin } from './git-bin.js';
 import { existsSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -52,7 +53,7 @@ export function remoteBranchCommit(repo: string, ref: string, timeoutMs = 3000):
     const finish = (v: string | null): void => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn('git', ['ls-remote', repo, `refs/heads/${ref}`], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      child = spawn(gitBin(), ['ls-remote', repo, `refs/heads/${ref}`], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
     } catch { resolve(null); return; }
     // Answered at the deadline even when a killed child's grandchild still holds the pipe open.
     const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } child.stdout?.destroy(); finish(null); }, timeoutMs);

@@ -6,6 +6,7 @@
  * itself (D12, D14). Prints nothing.
  */
 import { healthyDaemonUrl, type BeadProject, type BeadRead } from './bead.js';
+import { withGitCache } from '../git-cache.js';
 import { cliSessionId, resolveRoot } from '../session-store.js';
 import { syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
@@ -84,7 +85,11 @@ export async function recordHandOver(project: BeadProject, sessionId: string, ro
   }
 }
 
-export async function runExport(eo: ExportOptions): Promise<ExportRun> {
+export function runExport(eo: ExportOptions): Promise<ExportRun> {
+  return withGitCache(() => runExportRun(eo));
+}
+
+async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   let o: Opened;
   try { o = await openPacket({ root: eo.root, sessionId: eo.sessionId, userFile: eo.userFile, env: eo.env, parse: true, check: fullTemplateCheck }); }
   catch (e) { if (e instanceof OpenError) return { exitCode: e.exitCode, lines: e.lines, info: [] }; throw e; }

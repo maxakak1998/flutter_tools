@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, cpSync, rmSync } from 'fs';
 import { join } from 'path';
 import { gitc, commitAll } from './fixtures/pr-git.js';
-import { makeGoodPacket, withRefs, fixFill, FIX_PHASES, writeBead, FIX_TITLE, epicDescription, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, withRefs, fixFill, FIX_PHASES, writeBead, FIX_TITLE, epicDescription, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runLint } from '../src/pr/lint.js';
 import { runGate } from '../src/pr/gate.js';
 import { renderDocument } from '../src/pr/render.js';
@@ -54,13 +54,13 @@ async function manualFix(g: GoodPacket): Promise<void> {
 
 for (const [name, editSet, changesRoles] of ROWS) {
   // a packet written for the edited set passes with no source change
-  const a = await makeGoodPacket({ editTemplates: editSet });
+  const a = await makeGoodPacketCopy({ editTemplates: editSet });
   try {
     const r = await lint(a);
     assert(r.exitCode === 0, `6.8 "${name}": a packet for the edited set lints clean`, r.lines.join('; ') + r.info.join('; '));
   } finally { a.cleanup(); }
   // a packet written before the edit: K2 when the roles changed, and clean after the manual fix
-  const b = await makeGoodPacket({ editTemplates: () => {} });
+  const b = await makeGoodPacketCopy({ editTemplates: () => {} });
   try {
     const dir = join(b.root, '.knowledge-graph', 'pr-templates');
     editSet(dir); commitAll(b.root, withRefs(`template edit: ${name}`, b.beadRef));
@@ -78,13 +78,13 @@ for (const [name, editSet, changesRoles] of ROWS) {
 
 // 6.8 "Require Validation": a settings edit, no template change; V rules are sub-project 3
 {
-  const g = await makeGoodPacket({ shared: { gate: { require_validation: true, accepted_status: ['pass'] } } });
+  const g = await makeGoodPacketCopy({ shared: { gate: { require_validation: true, accepted_status: ['pass'] } } });
   try { assert((await lint(g)).exitCode === 0, '6.8 "require validation": no template change, packet still clean in sub-project 2'); } finally { g.cleanup(); }
 }
 
 // a committed project set.json at v1 with a hotfix mode and a claim prefix keeps the gate on [M1]
 {
-  const h = await makeGoodPacket({ editTemplates: d => {
+  const h = await makeGoodPacketCopy({ editTemplates: d => {
     const sj = js(d, 'set.json'); sj.version = 1; sj.modes.hotfix = ['EVIDENCE']; wj(d, 'set.json', sj);
     const ev = js(d, 'EVIDENCE.roles.json'); ev.sections[1].table.claim_id_prefix = 'H'; wj(d, 'EVIDENCE.roles.json', ev);
   } });
@@ -98,7 +98,7 @@ for (const [name, editSet, changesRoles] of ROWS) {
 
 // gate.modes naming a hotfix mode: ignored with one info line, the packet is still gated and clean [M1]
 {
-  const h = await makeGoodPacket({ editTemplates: () => {} });
+  const h = await makeGoodPacketCopy({ editTemplates: () => {} });
   try {
     const s = JSON.parse(readFileSync(join(h.kgDir, 'settings.json'), 'utf-8'));
     s.pr.gate = { ...(s.pr.gate ?? {}), modes: { full: ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE'], hotfix: ['TODO', 'EVIDENCE'] } };
@@ -112,7 +112,7 @@ for (const [name, editSet, changesRoles] of ROWS) {
 
 // K1: an untracked or edited project template folder is not used, and is not replaced by the shipped set
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     cpSync(shippedTemplatesDir(), join(g.root, '.knowledge-graph', 'pr-templates'), { recursive: true });
     const r = await lint(g);

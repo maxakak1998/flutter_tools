@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
-import { makeGoodPacket, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
 import { runGate, packetHash } from '../src/pr/gate.js';
@@ -29,7 +29,7 @@ const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledg
 
 console.error('\n📋 the check (task B4)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     let r = gate(g);
     assert(r.status === 0 && r.out.trim() === '', 'a complete packet: exit 0, nothing on stdout', r.out + r.err);
@@ -43,7 +43,7 @@ console.error('\n📋 the check (task B4)');
   } finally { g.cleanup(); }
 }
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     unlinkSync(join(g.dir, 'EVIDENCE.md'));
     const r = gate(g);
@@ -51,7 +51,7 @@ console.error('\n📋 the check (task B4)');
   } finally { g.cleanup(); }
 }
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     gitc(g.root, 'checkout', '-q', '-b', 'feat/no-packet');
     const r = gate(g);
@@ -63,7 +63,7 @@ console.error('\n📋 the check (task B4)');
   } finally { g.cleanup(); }
 }
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'no trailer');
     await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']); await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']); await g.resync();
@@ -74,7 +74,7 @@ console.error('\n📋 the check (task B4)');
 
 console.error('\n📋 V1-V3 (task B5)');
 {
-  const g = await makeGoodPacket({ shared: { gate: { require_validation: true, accepted_status: ['pass'], require_bead_ref: true } } });
+  const g = await makeGoodPacketCopy({ shared: { gate: { require_validation: true, accepted_status: ['pass'], require_bead_ref: true } } });
   try {
     const vName = `${g.set().set.validation_file}.md`;
     const current = async () => {
@@ -109,13 +109,13 @@ console.error('\n📋 V1-V3 (task B5)');
   } finally { g.cleanup(); }
 }
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try { assert(gate(g).status === 0, 'require_validation off (default): no V rule runs without a verdict'); } finally { g.cleanup(); }
 }
 console.error('\n📋 rebind (task B6)');
 {
   // rebind only renames a branch: no mode, no bypass (decision 311b346c)
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     gitc(g.root, 'checkout', '-q', '-b', 'feat/renamed');
     let r = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'feat/renamed']);
@@ -143,7 +143,7 @@ console.error('\n📋 rebind (task B6)');
   } finally { g.cleanup(); }
 }
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const { mkdirSync } = await import('fs');
     const other = { ...readPacket(g.dir), id: 'other', branch: 'feat/other' };
@@ -163,7 +163,7 @@ console.error('\n📋 rebind (task B6)');
 
 console.error('\n📋 a linked worktree (worktree-shared KG: the packet is the main checkout\'s, git questions are the worktree\'s)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const { existsSync } = await import('fs');
     const wt = join(g.home, 'wt-gate');

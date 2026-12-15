@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, w
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
-import { makeGoodPacket, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { sha256Hex } from '../src/pr/diff-hash.js';
@@ -38,7 +38,7 @@ function prime(g: GoodPacket, sessions: string): string {
 
 console.error('\n📋 Part A: primeBlock (task C3)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     let b = await block(g);
     const all = () => b.lines.join('\n');
@@ -63,7 +63,7 @@ console.error('\n📋 Part A: primeBlock (task C3)');
 
 console.error('\n📋 Part A2: the next ready step (U2)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     let b = await block(g);
     assert(!b.lines.some(l => l.startsWith('Next ready step')), 'every task ticked: no next-ready line', b.lines.join('\n'));
@@ -79,7 +79,7 @@ console.error('\n📋 Part A2: the next ready step (U2)');
 
 console.error('\n📋 Part B: kg prime and kg pr status (task C3)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const ctx = prime(g, join(g.repo.tmp, 'sessions'));
     assert(ctx.includes(`${HEADING}\n${RULE}\nBranch ${g.branch} -> packet ${g.id}, bead ${g.beadRef}\n`), 'kg prime holds the rule and the packet line', ctx.slice(-900));
@@ -91,7 +91,7 @@ console.error('\n📋 Part B: kg prime and kg pr status (task C3)');
   } finally { g.cleanup(); }
 }
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     dropPrSection(g);
     const ctx = prime(g, join(g.repo.tmp, 'sessions'));
@@ -101,7 +101,7 @@ console.error('\n📋 Part B: kg prime and kg pr status (task C3)');
 
 console.error('\n📋 Part D: the three prime states with the flow required (U5a)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const WORK = '## Work packet';
     const NOPACKET = 'no packet: open one before writing code (a branch, a bead, kg pr new)';
@@ -135,7 +135,7 @@ console.error('\n📋 Part D: the three prime states with the flow required (U5a
 
 console.error('\n📋 Part C: P4 edited since stamped (task C3)');
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const lint = () => runLint({ root: g.root, complete: true, sessionId: '', userFile: userFileOf(g), env: {} });
     const p = readPacket(g.dir);
@@ -154,7 +154,7 @@ console.error('\n📋 Part C: P4 edited since stamped (task C3)');
 console.error('\n📋 Part E: the local-only warning (knowle-xnzgw4r, R-6, E-2)');
 {
   const WARN = 'packets are local only but .gitignore lacks .knowledge-graph/packets/ | fix: kg init, then commit .gitignore';
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const sessions = join(g.repo.tmp, 'sessions');
     const gi = join(g.root, '.gitignore');

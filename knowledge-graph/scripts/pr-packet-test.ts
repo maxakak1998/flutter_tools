@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, cpSync, rmSync } fr
 import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { gitc } from './fixtures/pr-git.js';
-import { makePrProject, writeBead, makeGoodPacket, TSX, CLI } from './fixtures/pr-fixture.js';
+import { makePrProject, writeBead, makeGoodPacketCopy, TSX, CLI } from './fixtures/pr-fixture.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
 import { findPacket, listPackets, PacketLookupError, packetsDir, openPacket } from '../src/pr/packet-store.js';
 
@@ -136,7 +136,7 @@ try {
 }
 // --- C11: kg pr status
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const s = g.kg(['pr', 'status']);
     assert(s.status === 0 && /1 EPIC\s+ok/.test(s.out) && /4 EVIDENCE\s+ok/.test(s.out), 'status: every slot ok for the good packet', s.out + s.errOut);

@@ -4,6 +4,7 @@
  * Prints nothing: the caller passes `onOutput` to tee a run to the terminal.
  */
 import { spawn } from 'child_process';
+import { dropGitCache, withGitCache } from '../git-cache.js';
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { basename, extname, join } from 'path';
@@ -137,7 +138,11 @@ function noteOriginHash(packetDir: string, packet: PacketJson, hash: string): vo
   }
 }
 
-export async function captureRun(o: CaptureOptions): Promise<{ record: RunRecord; exitCode: number }> {
+export function captureRun(o: CaptureOptions): Promise<{ record: RunRecord; exitCode: number }> {
+  return withGitCache(() => captureRunRun(o));
+}
+
+async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; exitCode: number }> {
   if (o.argv.length === 0) throw new Error('no command after --');
   const refused = checkProofCommand({ mode: 'record', root: o.root, head: 'HEAD', words: o.argv });
   if (refused.length > 0) throw new CommandRefusedError(formatProofProblems(refused));
@@ -153,6 +158,7 @@ export async function captureRun(o: CaptureOptions): Promise<{ record: RunRecord
     child.on('error', (e) => { const b = Buffer.from(`${e.message}\n`); chunks.push(b); o.onOutput?.(b, 'err'); resolveExit(127); });
     child.on('close', (code, signal) => resolveExit(code ?? (signal ? 128 : 1)));
   });
+  dropGitCache(); // the proof command may have committed, checked out or reset: no answer from before it may be reused
   const output = Buffer.concat(chunks);
   const lines = output.toString('utf-8').replace(/\n$/, '').split('\n');
   const tail = o.tailLines > 0 && output.length > 0 ? lines.slice(-o.tailLines).join('\n') : '';
@@ -442,7 +448,11 @@ function trimEndBlank(lines: string[]): string[] {
 }
 
 /** Rewrite the computed parts of the evidence file (spec 9.2) and nothing else. */
-export async function syncEvidence(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean }> {
+export function syncEvidence(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean }> {
+  return withGitCache(() => syncEvidenceRun(o, sessionId));
+}
+
+async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean }> {
   const model = o.model ?? await loadPacketModel(o, sessionId);
   const name = model.evidenceName;
   if (!name) throw new Error('no file of this mode declares evidence_table');

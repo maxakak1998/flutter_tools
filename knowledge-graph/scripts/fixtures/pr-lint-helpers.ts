@@ -4,7 +4,7 @@
  */
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacket, type GoodPacket, type GoodOptions } from './pr-fixture.js';
+import { makeGoodPacketCopy, type GoodPacket, type GoodOptions } from './pr-fixture.js';
 import { runLint, type LintRun } from '../../src/pr/lint.js';
 
 let passed = 0;
@@ -30,7 +30,7 @@ export interface Case { rule: string; complete?: boolean; opts?: GoodOptions; mu
 /** Run one mutation per case on a fresh good packet; each must produce its rule's id and no other. */
 export async function runCases(cases: Case[]): Promise<void> {
   for (const c of cases) {
-    const g = await makeGoodPacket(c.opts);
+    const g = await makeGoodPacketCopy(c.opts);
     try {
       await c.mutate(g);
       const r = await lint(g, c.complete ?? true);

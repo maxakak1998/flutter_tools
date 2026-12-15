@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync, writeFileSync, unlinkSync, readdirSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacket, withRefs } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
 import { assert, ids, lint, edit, editJson, runCases, finish, type Case } from './fixtures/pr-lint-helpers.js';
 
@@ -45,7 +45,7 @@ await runCases(CASES);
 
 // scope: an unscoped criterion without a requirement is not C1; a carried one passes B4
 {
-  const g = await makeGoodPacket({ scope: ['AC-1', 'BR-1', 'BR-2', 'BR-3'], related: [{ ref: 'feat/bulk-later', relation: 'follows', carries: ['AC-2'] }] });
+  const g = await makeGoodPacketCopy({ scope: ['AC-1', 'BR-1', 'BR-2', 'BR-3'], related: [{ ref: 'feat/bulk-later', relation: 'follows', carries: ['AC-2'] }] });
   try {
     const f = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
     const b = JSON.parse(readFileSync(f, 'utf-8')); b.content += '\n- [AC-3] Out of scope here.'; writeFileSync(f, JSON.stringify(b));
@@ -57,7 +57,7 @@ await runCases(CASES);
 }
 
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     editJson(g, 'sources.json', s => { s['BR-1'].unshift({ kind: 'kg', id: 'aa', category: 'rule', lifecycle: 'hypothesis', confidence: 0.3, summary: 'x' }); });
     assert((await lint(g)).exitCode === 0, 'G3: a human source on the same item confirms a hypothesis');
@@ -67,7 +67,7 @@ await runCases(CASES);
 }
 
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     edit(g, 'OUTPUT.md', s => s.replace('Authorization test (R-2, E-2)', 'Authorization test `test:test/export_test.dart::exports selected invoices` (R-2, E-2)'));
     await g.resync();
@@ -78,7 +78,7 @@ await runCases(CASES);
 
 // E7 with a reason passes (EV-4 and R-4 not proven, R-4 still has EV-1)
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     writeFileSync(join(g.root, 'scratch.txt'), 'x'); await g.capture(['EV-4'], ['make', 'gate'], true); unlinkSync(join(g.root, 'scratch.txt')); await g.resync();
     edit(g, 'EVIDENCE.md', s => s.replace(/## 5\. Notes\n[\s\S]*$/, '## 5. Notes\n- [EV-4] not proven: needs a real device\n- [R-4] not proven: EV-4 needs a real device\n'));
@@ -90,7 +90,7 @@ await runCases(CASES);
 
 // EV-1 (R-2, E-2, E-7): ACCOUNT.md is checked by P2 and P3 under --complete only; a missing one is written first
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   const FIX = 'fix: write the account in ACCOUNT.md (the written part of the PR body), then kg pr lint --complete';
   try {
     const accPath = join(g.dir, 'ACCOUNT.md');
@@ -110,7 +110,7 @@ await runCases(CASES);
 
 // HIGH-1: a missing diff hash under --complete is X0; without --complete only an info line
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('after the runs', g.beadRef));
     gitc(g.root, 'update-ref', '-d', 'refs/remotes/origin/main');
@@ -124,7 +124,7 @@ await runCases(CASES);
 
 // MED-2: a Diff hash line that is not the current diff is E1
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     edit(g, 'EVIDENCE.md', s => s.replace(/^Diff hash: sha256:[0-9a-f]{64}/m, 'Diff hash: sha256:' + 'a'.repeat(64)));
     const r = await lint(g);
@@ -134,7 +134,7 @@ await runCases(CASES);
 
 // MED-4: skipped-rule info lines do not print on every lint
 {
-  const h = await makeGoodPacket();
+  const h = await makeGoodPacketCopy();
   try {
     const r = await lint(h);
     assert(!r.info.some(l => l.includes('will not run')), 'MED-4: no "will not run" info in lint output', r.info.join('; '));

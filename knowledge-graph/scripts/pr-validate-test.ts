@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, mkdtempSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
-import { makeGoodPacket, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runValidate } from '../src/pr/validate.js';
 import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
 import { runGate } from '../src/pr/gate.js';
@@ -23,7 +23,7 @@ const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledg
 
 async function partA(): Promise<void> {
   console.error('\n📋 Part A: the prompt (task C2)');
-  const g = await makeGoodPacket({ prefix: 'kg-val-a-' });
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-a-' });
   try {
     const file = join(g.repo.tmp, 'prompt.md');
     const r = await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {} });
@@ -34,7 +34,7 @@ async function partA(): Promise<void> {
     assert(p.includes('on branch feat/bulk-export at repos ') && !p.includes('{{'), 'the slots are filled');
     assert(p.includes('- mode: full') && p.includes('Bead: upcozm-fix0001') && p.includes('- diff hash: sha256:'), 'the facts and the Epic footer');
   } finally { g.cleanup(); }
-  const h = await makeGoodPacket({ prefix: 'kg-val-h-', shared: { validator: { timeout_seconds: 1500, max_diff_bytes: 10 } } });
+  const h = await makeGoodPacketCopy({ prefix: 'kg-val-h-', shared: { validator: { timeout_seconds: 1500, max_diff_bytes: 10 } } });
   try {
     const file = join(h.repo.tmp, 'prompt.md');
     await runValidate({ root: h.root, printPrompt: file, sessionId: '', userFile: userFileOf(h), env: {} });
@@ -52,7 +52,7 @@ const NODE_PATH = `${NODE_BIN}:/usr/bin:/bin`;
 
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: the run (task C3)');
-  const g = await makeGoodPacket({ prefix: 'kg-val-b-', shared: { validator: { timeout_seconds: 2, max_diff_bytes: 400000 } } });
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-b-', shared: { validator: { timeout_seconds: 2, max_diff_bytes: 400000 } } });
   const log = join(g.repo.tmp, 'fake.log');
   const answers = join(g.repo.tmp, 'answers.json');
   const launcher = (argv: string[]) => writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: argv } } }));

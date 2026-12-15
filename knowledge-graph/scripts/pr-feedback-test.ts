@@ -11,7 +11,7 @@ import { createHash } from 'crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { findingKey, findingsOf, lifeStoreCall, runFeedback, type Finding } from '../src/pr/feedback.js';
-import { makeGoodPacket, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
 import { answer } from './fixtures/validation-answer.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { diffHash } from '../src/pr/diff-hash.js';
@@ -84,7 +84,7 @@ const callsOf = (lines: string[]) => lines.filter(l => l.startsWith('life_store 
 
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: runFeedback (task A2)');
-  const g = await makeGoodPacket({ prefix: 'kg-fb-b-' });
+  const g = await makeGoodPacketCopy();
   try {
     const file = join(g.repo.tmp, 'returned.md');
     writeFileSync(file, RETURNED);
@@ -133,7 +133,7 @@ async function partB(): Promise<void> {
 
 async function partC(): Promise<void> {
   console.error('\n📋 Part C: the CLI (task A3)');
-  const g = await makeGoodPacket({ prefix: 'kg-fb-c-' });
+  const g = await makeGoodPacketCopy();
   try {
     const file = join(g.repo.tmp, 'returned.md');
     writeFileSync(file, RETURNED);
@@ -156,7 +156,7 @@ async function partC(): Promise<void> {
 
 async function partD(): Promise<void> {
   console.error('\n📋 Part D: the learning loop through a temp daemon (task A4; needs npm run build)');
-  const g = await makeGoodPacket({ prefix: 'kg-fb-d-' });
+  const g = await makeGoodPacketCopy();
   const d = await startTempDaemon(g.root);
   try {
     const file = join(g.repo.tmp, 'returned.md');

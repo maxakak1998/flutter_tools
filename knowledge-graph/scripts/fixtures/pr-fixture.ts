@@ -4,8 +4,9 @@
  * HOME is a temp folder and CLAUDE_CODE_SESSION_ID is empty, so beads are read from the
  * sync folder and no real settings or daemon are touched.
  */
-import { mkdirSync, writeFileSync, readFileSync, cpSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, writeFileSync, readFileSync, cpSync, readdirSync, rmSync, mkdtempSync, realpathSync } from 'fs';
+import { join, relative } from 'path';
+import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
 import { makeRepo, gitc, commitAll, GIT_ENV, type ScratchRepo } from './pr-git.js';
 import { sha256Hex } from '../../src/pr/diff-hash.js';
@@ -64,6 +65,13 @@ export function makePrProject(opts: ProjectOptions = {}): PrProjectFixture {
   writeFileSync(join(root, 'docs', 'architect', 'M01-export', 'contract.yaml'), 'module: M01\n');
   commitAll(root, 'kg project');
   gitc(root, 'push', '-q', 'origin', 'main');
+  return bindProject(repo);
+}
+
+/** The project fixture object for a scratch repo that already holds the project (a fresh build or a copy of one). */
+function bindProject(repo: ScratchRepo): PrProjectFixture {
+  const root = repo.root;
+  const kgDir = join(root, '.knowledge-graph');
   const home = join(repo.tmp, 'home');
   mkdirSync(join(home, '.knowledge-graph'), { recursive: true });
   const env: NodeJS.ProcessEnv = { ...process.env, ...GIT_ENV, HOME: home, KG_SETTINGS: '', CLAUDE_CODE_SESSION_ID: '', CLAUDE_PROJECT_DIR: '' };
@@ -191,6 +199,15 @@ export async function makeGoodPacket(opts: GoodOptions = {}): Promise<GoodPacket
       'BR-1': [{ kind: 'human', by: 'Kiet', at: '2026-12-09T03:10:00Z' }],
     }, null, 2));
   }
+  const g = bindGood(fx, dir, id, branch, target, beadRef);
+  await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']);
+  await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']);
+  await g.resync();
+  return g;
+}
+
+/** The GoodPacket object for a project fixture that already holds the packet `dir` (a fresh build or a copy of one). */
+function bindGood(fx: PrProjectFixture, dir: string, id: string, branch: string, target: string, beadRef: string): GoodPacket {
   const remote = String(getSetting(fx.settings(), 'pr.remote'));
   const capture = async (rows: string[], argv: string[], allowDirty = false) => {
     await captureRun({ root: fx.root, packetDir: dir, packet: readPacket(dir), remote, rows, argv, allowDirty, tailLines: 2 });
@@ -199,10 +216,60 @@ export async function makeGoodPacket(opts: GoodOptions = {}): Promise<GoodPacket
     const o = await openPacket({ root: fx.root, packetId: id, sessionId: '', userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: {}, parse: true });
     await syncEvidence(o, '');
   };
-  await capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']);
-  await capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']);
-  await resync();
   return { ...fx, dir, id, branch, target, beadRef, resync, capture };
+}
+
+const goldens = new Map<string, Promise<GoodPacket>>();
+const goldenTmps: string[] = [];
+
+/** Key of a build: every option, a function by its source, so options that change the build never share a golden copy. */
+function optionsKey(opts: GoodOptions): string {
+  return JSON.stringify(opts, (_k, v) => typeof v === 'function' ? `fn:${String(v)}` : v);
+}
+
+function rewritePaths(dir: string, from: string, to: string): void {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) { if (e.name !== 'objects') rewritePaths(p, from, to); continue; } // objects are compressed: no path inside
+    if (!e.isFile()) continue;
+    const text = readFileSync(p).toString('latin1');
+    if (text.includes(from)) writeFileSync(p, Buffer.from(text.split(from).join(to), 'latin1'));
+  }
+}
+
+/** The golden copy for `opts`, built on first request (in its own temporary folder, removed when this process exits). */
+function goldenFor(opts: GoodOptions): Promise<GoodPacket> {
+  const key = optionsKey(opts);
+  let p = goldens.get(key);
+  if (!p) {
+    if (goldens.size === 0) process.on('exit', dropGoldenPackets);
+    p = makeGoodPacket(opts).then(g => { goldenTmps.push(g.repo.tmp); return g; });
+    goldens.set(key, p);
+  }
+  return p;
+}
+
+/** Folder of the golden copy built for `opts` (builds it when missing); a test of the fixture reads it. */
+export async function goldenTmpFor(opts: GoodOptions = {}): Promise<string> { return (await goldenFor(opts)).repo.tmp; }
+
+/** Remove every golden copy of this process; runs at exit, also after a failure or `process.exit`. */
+export function dropGoldenPackets(): void {
+  for (const t of goldenTmps.splice(0)) rmSync(t, { recursive: true, force: true });
+  goldens.clear();
+}
+
+/**
+ * Same result as `makeGoodPacket(opts)`, in about 1/200 of the time: the first request for a set of options builds a
+ * golden copy, every request copies it into a fresh temporary folder and points the git remote at the copy. A copy shares
+ * no file, git history, remote or KG folder with the golden copy or another copy; its `cleanup` removes only itself.
+ */
+export async function makeGoodPacketCopy(opts: GoodOptions = {}): Promise<GoodPacket> {
+  const gold = await goldenFor(opts);
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), opts.prefix ?? 'kg-pr-fx-')));
+  cpSync(gold.repo.tmp, tmp, { recursive: true, preserveTimestamps: true });
+  rewritePaths(tmp, gold.repo.tmp, tmp); // the only absolute path the build writes is the git remote URL (.git/config)
+  const repo: ScratchRepo = { tmp, root: join(tmp, 'work'), origin: join(tmp, 'origin.git'), cleanup: () => rmSync(tmp, { recursive: true, force: true }) };
+  return bindGood(bindProject(repo), join(tmp, relative(gold.repo.tmp, gold.dir)), gold.id, gold.branch, gold.target, gold.beadRef);
 }
 
 import { loadLedger, recordId } from '../../src/pr/evidence.js';

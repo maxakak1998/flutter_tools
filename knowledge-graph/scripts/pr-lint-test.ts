@@ -6,7 +6,7 @@
  */
 import { readFileSync, writeFileSync, unlinkSync, readdirSync, mkdirSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacket, injectRun } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, injectRun } from './fixtures/pr-fixture.js';
 import { commitAll, GIT_ENV } from './fixtures/pr-git.js';
 import { spawnSync } from 'child_process';
 import { assert, lint, reprove, edit, editJson, runCases, finish, type Case } from './fixtures/pr-lint-helpers.js';
@@ -54,7 +54,7 @@ const CASES: Case[] = [
   { rule: 'X3', note: 'E rules skipped', mutate: g => { const runs = join(g.dir, 'runs'); const f = readdirSync(runs).find(n => n.endsWith('.json')) as string; const rec = JSON.parse(readFileSync(join(runs, f), 'utf-8')); rec.exit_code = 1; writeFileSync(join(runs, f), JSON.stringify(rec)); }, also: r => r.info.some(l => l.startsWith('info: E rules skipped')) },
 ];
 
-const good = await makeGoodPacket();
+const good = await makeGoodPacketCopy();
 try {
   const r = await lint(good);
   assert(r.exitCode === 0 && r.violations.length === 0, 'the good packet lints clean with --complete', r.violations.map(v => v.rule + ' ' + v.reason).join('; '));
@@ -66,7 +66,7 @@ await runCases(CASES);
 
 // L4: a misplaced "(after ...)" is only text; lint says so
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     edit(g, 'TODO.md', s => s.replace('Define the request type. (R-3, EV-1)', 'Define the request (After T-1.2) type. (R-3, EV-1)'));
     const r = await lint(g);
@@ -76,7 +76,7 @@ await runCases(CASES);
 
 // B5: the fix line of links 6.1 makes it pass; the locked key set to false skips it
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, 'no trailer'); await reprove(g);
     let r = await lint(g);
@@ -86,13 +86,13 @@ await runCases(CASES);
     r = await lint(g);
     assert(r.exitCode === 0, 'after the fix line the packet lints clean (the content, so the diff hash, is unchanged)', r.lines.join('; '));
   } finally { g.cleanup(); }
-  const dot = await makeGoodPacket();
+  const dot = await makeGoodPacketCopy();
   try {
     writeFileSync(join(dot.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(dot.root, `trailing dot\n\nRefs: ${dot.beadRef}.`); await reprove(dot);
     const r = await lint(dot);
     assert(!r.violations.some(v => v.rule === 'B5'), 'B5: a trailer "Refs: <ref>." (trailing punctuation) passes', r.lines.join('; '));
   } finally { dot.cleanup(); }
-  const off = await makeGoodPacket({ shared: { gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: false } } });
+  const off = await makeGoodPacketCopy({ shared: { gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: false } } });
   try {
     writeFileSync(join(off.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(off.root, 'no trailer'); await reprove(off);
     const r = await lint(off);
@@ -102,7 +102,7 @@ await runCases(CASES);
 
 // B5 (sub-project 6, decision 05566306): a commit of KG data paths only (a committed hand-over folder) is not judged
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const ho = join(g.root, '.knowledge-graph', 'reports', 'pr', g.id);
     mkdirSync(ho, { recursive: true });
@@ -120,7 +120,7 @@ await runCases(CASES);
 
 // knowle-jt539zw R-3: a placeholder inside a run's captured output is not P3; the same text elsewhere in the section still is
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     await injectRun(g, 'make gate', { tail: 'pick <commit SHA> from the log\nsecond line\n' });
     const text = readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8');
@@ -135,7 +135,7 @@ await runCases(CASES);
 
 // knowle-jt539zw R-5 / E-6: a row whose only current proofs are runs with no captured output gets an info line, never a violation
 {
-  const g = await makeGoodPacket();
+  const g = await makeGoodPacketCopy();
   try {
     const base = await lint(g);
     assert(base.exitCode === 0 && !base.info.some(l => l.includes('weak proof:')), 'weak proof: the good packet (runs with output) has none', base.info.join('; '));
