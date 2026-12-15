@@ -550,7 +550,7 @@ function partRetire(): void {
   assert(!/Hooks:.*missing/.test(doctor) && !/Gate hooks:.*missing/.test(doctor), 'EV-5: and none missing');
 
   assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === 8 && KG_FORMAT === 8, 'EV-5: config.json says kg_format 8');
-  assert(formatRefusal(7, 6)?.includes('needs kg format 7') === true && initFormatRefusal(proj, 6)?.includes('needs kg format 7') === true, 'EV-5: an older kg (format 6) is refused by the format guard');
+  assert(formatRefusal(8, 6)?.includes('needs kg format 8') === true && initFormatRefusal(proj, 6)?.includes('needs kg format 8') === true, 'EV-5: an older kg (format 6) is refused by the format guard');
   assert(artifactsHash(artifactsDir()) === ARTIFACTS_HASH, 'EV-5: the ARTIFACTS_HASH check passes');
 }
 
