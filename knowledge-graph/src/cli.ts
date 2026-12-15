@@ -46,6 +46,7 @@ import { consultPush } from './consult-push.js';
 import { editFolder } from './edit-folder.js';
 import { primeBlock } from './pr/status.js';
 import { freshGoal } from './pr/epic-goal.js';
+import { shellEditBlocks } from './post-shell.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
 import { noPacketNudge } from './pr/gate.js';
 import { recordPersonPrompt } from './pr/person-prompt.js';
@@ -584,6 +585,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         // Goal (per-session north star) hooks
         { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
         { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
+        { event: 'PostToolUse', matcher: 'Bash', command: 'kg goal post-shell' },
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_set', command: 'kg goal bind' },
         // W1 (workflow-tools spec 4.3): goal lifecycle hooks and the visible nudges
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_clear', command: 'kg goal bind' },
@@ -2463,6 +2465,23 @@ async function runGoal(): Promise<void> {
     return;
   }
 
+  // --- PostToolUse(Bash): the KG block of every tracked file a shell command changed (AC-5, dogfood item 6). Non-blocking, silent on error. ---
+  if (sub === 'post-shell') {
+    try {
+      const hook = await readHookStdin();
+      const sessionId: string = hook.session_id || '';
+      requireHookSession(sessionId, 'goal post-shell');
+      const project = sessionId ? discoverProject(cliStartDir()) : null;
+      if (project) {
+        const agent = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
+        const text = await shellEditBlocks({ project, sessionId, agentId: agent, exempt: isExemptEditPath });
+        if (text) emitHookContext('PostToolUse', text);
+      }
+    } catch { /* never break the command */ }
+    process.exit(0);
+    return;
+  }
+
   // --- W1 goal lifecycle hooks (spec 5.2, 5.3). They act only on an `ok: true` envelope
   //     (WT-5) and always exit 0. on-close: PostToolUse issue_close; on-anchor: PostToolUse
   //     state_set_context. ---
@@ -2569,7 +2588,7 @@ async function runGoal(): Promise<void> {
       break;
     }
     default:
-      console.error('Usage: kg goal <set|get|clear|list|bind|pre-edit|on-close|on-anchor> [options]');
+      console.error('Usage: kg goal <set|get|clear|list|bind|pre-edit|post-shell|on-close|on-anchor> [options]');
       process.exit(1);
   }
 }

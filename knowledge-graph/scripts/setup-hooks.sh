@@ -1255,6 +1255,8 @@ add_hook "PreToolUse" "ExitPlanMode" ".claude/hooks/kg-collect-plan-findings.sh"
 # Non-blocking: the goal block, the step and no-packet lines, then the KG block of the file (consult-push).
 add_hook "PreToolUse" "Edit" "kg goal pre-edit"
 add_hook "PreToolUse" "Write" "kg goal pre-edit"
+# A shell command that rewrites a tracked file (sed -i, a formatter, a generator) gets the same block afterwards (non-blocking).
+add_hook "PostToolUse" "Bash" "kg goal post-shell"
 
 # --- PostToolUse hooks (KG-specific markers) ---
 add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_list" ".claude/hooks/kg-mark-domains-checked.sh"
