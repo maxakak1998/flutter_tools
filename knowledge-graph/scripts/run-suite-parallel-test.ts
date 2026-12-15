@@ -2,9 +2,10 @@
 /**
  * scripts/run-suite-parallel.sh marks failures: three scratch test files (one passes, one fails only on its first
  * run, one always fails) must come out PASS, FLAKY and REAL with exit 1; a second run with only the passing and the
- * flaky file exits 0. It sets KG_SUITE_SKIP_BUILD=1: the runner's build would delete dist/ under other test files of a parallel run.
+ * flaky file exits 0. KG_SUITE_SKIP cases (a listed file is skipped with a SKIP line, bad lines exit 2) run on a scratch copy of the runner.
+ * It sets KG_SUITE_SKIP_BUILD=1: the runner's build would delete dist/ under other test files of a parallel run.
  */
-import { mkdtempSync, writeFileSync, rmSync, existsSync, realpathSync } from 'fs';
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
@@ -50,6 +51,42 @@ try {
   assert(c.status === 1 && /^OVER \d+s >= 0s$/m.test(c.out), 'KG_SUITE_MAX_WALL reached: OVER line and exit 1', `${c.status}\n${c.out}`);
   const d = run([pass], { KG_SUITE_MAX_WALL: '600' });
   assert(d.status === 0 && !/^OVER /m.test(d.out), 'KG_SUITE_MAX_WALL not reached: exit 0', `${d.status}\n${d.out}`);
+
+  // KG_SUITE_SKIP: a committed skip list; the runner reads it only with no file arguments, from scripts/*-test.ts of its own folder,
+  // so these cases copy the runner into a scratch package (scripts/ + its own test files) and run it there.
+  const pkg = join(dir, 'pkg');
+  mkdirSync(join(pkg, 'scripts'), { recursive: true });
+  const pkgRunner = join(pkg, 'scripts', 'run-suite-parallel.sh');
+  copyFileSync(runner, pkgRunner);
+  const mark = (n: string) => join(dir, `ran-${n}`);
+  const pkgTest = (n: string) => writeFileSync(join(pkg, 'scripts', `${n}-test.ts`), `import { writeFileSync } from 'fs';\nwriteFileSync(${JSON.stringify(mark(n))}, 'x');\nconsole.error('📊 Results: 1 passed, 0 failed');\n`);
+  ['alpha', 'beta', 'gamma'].forEach(pkgTest);
+  const reset = () => ['alpha', 'beta', 'gamma'].forEach(n => rmSync(mark(n), { force: true }));
+  const list = (body: string) => { const p = join(dir, 'skip.txt'); writeFileSync(p, body); return p; };
+  const runPkg = (extra: Record<string, string>, args: string[] = []) => { const r = spawnSync('bash', [pkgRunner, ...args], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };
+
+  reset();
+  const e = runPkg({});
+  assert(e.status === 0 && existsSync(mark('alpha')) && existsSync(mark('beta')) && existsSync(mark('gamma')) && !/^SKIP /m.test(e.out), 'without KG_SUITE_SKIP every file runs, no SKIP line', `${e.status}\n${e.out}`);
+
+  reset();
+  const f = runPkg({ KG_SUITE_SKIP: list('# header\n\nscripts/beta-test.ts needs a real Ollama with bge-m3\n') });
+  assert(f.status === 0 && /^SKIP scripts\/beta-test\.ts needs a real Ollama with bge-m3$/m.test(f.out), 'a listed file gets a SKIP line with its reason', `${f.status}\n${f.out}`);
+  assert(!existsSync(mark('beta')) && existsSync(mark('alpha')) && existsSync(mark('gamma')), 'the listed file is not run, the unlisted files are', f.out);
+  assert(f.out.indexOf('SKIP ') < f.out.indexOf('PASS '), 'the SKIP lines come before any test result', f.out);
+  assert(!/^(PASS|FAIL) scripts\/beta-test\.ts/m.test(f.out), 'no PASS or FAIL line for the skipped file', f.out);
+
+  reset();
+  const g = runPkg({ KG_SUITE_SKIP: list('scripts/beta-test.ts\n') });
+  assert(g.status === 2 && /scripts\/beta-test\.ts/.test(g.out) && /reason/i.test(g.out) && !existsSync(mark('alpha')), 'a line without a reason: exit 2 naming it, nothing runs', `${g.status}\n${g.out}`);
+
+  reset();
+  const h = runPkg({ KG_SUITE_SKIP: list('scripts/gone-test.ts was deleted\n') });
+  assert(h.status === 2 && /scripts\/gone-test\.ts/.test(h.out) && /exist|missing|not found/i.test(h.out) && !existsSync(mark('alpha')), 'a line naming a missing file: exit 2 naming it, nothing runs', `${h.status}\n${h.out}`);
+
+  reset();
+  const i = runPkg({ KG_SUITE_SKIP: list('scripts/alpha-test.ts skipped\n') }, [join(pkg, 'scripts', 'beta-test.ts')]);
+  assert(i.status === 0 && existsSync(mark('beta')) && !/^SKIP /m.test(i.out), 'with file arguments the skip list is ignored', `${i.status}\n${i.out}`);
 } finally { rmSync(dir, { recursive: true, force: true }); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
