@@ -356,16 +356,16 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
     return out;
   }
   // Epic knowle-mpwa6d9 BR-4: the Epic and the output contract each need a current agent review before a code commit; urgent never blocks (BR-5)
-  if (!o.packet.urgent) out.push(...await reviewCheck(c, o));
+  if (!o.packet.urgent) out.push(...reviewCheck(o));
   return out;
 }
 
 /** BR-4: block a code commit while the Epic or the output contract has no current review record (missing, or edited since). */
-async function reviewCheck(c: CommitCtx, o: Opened): Promise<Outcome[]> {
+function reviewCheck(o: Opened): Outcome[] {
   const lines: string[] = [];
   const beadName = o.set.set.bead;
   if (o.packet.bead.ref && o.modeFiles.includes(beadName)) {
-    const { bead } = await readBead(o.project, o.packet.bead.ref, c.input.sessionId);
+    const bead = o.model?.bead; // read by openPacket inside the hook's time limit: a second read here could hang on a stuck daemon
     if (bead) {
       const text = epicText(o.set.roles[beadName], bead.title, bead.description);
       if (!currentRecord(o.project.kgDir, 'epic', text)) lines.push(`commit: ${missingRecordLine('epic', text, REVIEW_FIX.epic(o.packet.bead.ref))}`);
