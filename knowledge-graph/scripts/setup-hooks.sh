@@ -1096,6 +1096,15 @@ if ! command -v kg >/dev/null 2>&1; then
   fi
   exit 0
 fi
+# `kg` is a node script (`#!/usr/bin/env node`): a hook PATH that finds kg but not node (a GUI-launched Claude, nvm) would make
+# every hook exit 127 with `env: node: No such file`. Fail open like the no-kg case: exit 0, one line for `prime` only.
+if ! command -v node >/dev/null 2>&1; then
+  [ -t 0 ] || cat >/dev/null 2>&1
+  if [ "${1:-}" = prime ]; then
+    echo "KG needs node on the hook PATH (kg is on PATH, node is not): start Claude Code from a shell where node works, or add node's folder to PATH."
+  fi
+  exit 0
+fi
 LOCAL="$ROOT/.claude/settings.local.json"
 if [ "${1:-}" = prime ] && [ -f "$LOCAL" ] && command -v jq >/dev/null 2>&1 \
   && jq -e '[.hooks // {} | .[]? | .[]? | .hooks[]? | .command // "" | select(test("^kg\\s") or contains(".claude/hooks/kg-"))] | length > 0' "$LOCAL" >/dev/null 2>&1; then
