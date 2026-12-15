@@ -974,6 +974,8 @@ async function daemonMain(): Promise<void> {
         case 'issue_related': {
           const base = await handleIssueRelatedBase(storage, embedder, {
             issue_ref: params.issue_ref || undefined,
+            chunk_id: params.chunk_id || undefined,
+            text: params.text || undefined,
             with_meaning: params.with_meaning,
             meaning_floor: linksSettings(dirname(kgDir!)).meaning_floor,
             hub_chunk_beads: linksSettings(dirname(kgDir!)).hub_chunk_beads,
