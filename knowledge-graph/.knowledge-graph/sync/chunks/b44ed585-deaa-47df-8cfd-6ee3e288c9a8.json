@@ -1,10 +1,14 @@
 {
   "attachment_refs": [],
   "bead_links": [],
-  "blocked_by": [],
+  "blocked_by": [
+    "knowle-ig3nuc4/close-capture/T-1.1",
+    "knowle-ig3nuc4/close-capture/T-2.1",
+    "knowle-ig3nuc4/close-capture/T-3.1"
+  ],
   "category": "issue",
-  "content": "issue_close reports how many decisions, learnings and rules a bead produced, and hands a ready life_store call when there are none\n\n# Problem\nWhen a bead closes, nothing tells the agent whether the work left anything behind in the KG: a bead can close with no decision, learning or rule linked to it, and the lesson of that work is lost (source: bead:knowle-7ztnu3i, decision:8433b98f). The owner chose to check this at the moment work ends, at `issue_close`, instead of a reminder at every turn (source: human:owner 2026-12-15, option 3 of the capture audit, decision:8433b98f).\n# Goal\nEvery successful `issue_close` of an Epic bead reports how many decisions, learnings and rules the bead and its step beads produced, and when that count is zero it hands the agent one ready `life_store` call.\n# Terms\n- Capture: a chunk linked by an edge to the bead or to one of its step beads, of category decision, a learning (a chunk with a `life:` tag) or a rule.\n- Step bead: the hidden bead the KG makes for each task line of the bead's packet.\n# Users\n- The agent closing a bead at the end of kg-work block 10.\n- The owner, who reads the close line in the transcript.\n# User journey\n1. The agent closes a bead with `issue_close`.\n2. The result carries one line: the number of decisions, learnings and rules the bead and its steps produced.\n3. When the number is zero, the line holds a ready `life_store` call for the agent to fill in with what the work taught.\n# Business rules\n- [BR-1] The count never refuses or delays a close; it is information only (source: decision:8433b98f).\n- [BR-2] One line per close, no extra model turn: the line rides on the existing `issue_close` result, and the Stop hook stays silent to the model (source: decision:8433b98f).\n- [BR-3] The count includes the captures of the bead's step beads, not only of the bead itself (source: decision:8433b98f).\n- [BR-4] Closing an already closed bead and closing a step bead print no count.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- Captures reach a bead through the edges the anchor writes (`autoLinkToIssue`) and through `issue_link`.\nConstraints:\n- No new MCP tool and no change to what `issue_close` refuses; the existing `next_step` with confirm calls for linked rules stays.\n# Out of scope\n- A Stop-hook reminder, counting captures of other beads, and changing how captures are linked.\n# Acceptance criteria\n- [AC-1] Closing a bead with linked captures returns a line naming the counts of decisions, learnings and rules, its step beads' captures included.\n- [AC-2] Closing a bead with no capture returns the zero line with one ready `life_store` call naming the bead.\n- [AC-3] An already closed bead and a step bead's close return no count line; no close is ever refused for a count.\n- [AC-4] Tests cover AC-1 to AC-3 and the whole suite passes.",
-  "content_hash": "sha256:a403ac3bb08ed63b7c9a4dc45eab92001c8d919a8e0b1f4d322f8a4e782a7752",
+  "content": "issue_close reports how many decisions, learnings and rules a bead produced, and hands a ready life_store call when there are none\n\n# Problem\nWhen a bead closes, nothing tells the agent whether the work left anything behind in the KG: a bead can close with no decision, learning or rule linked to it, and the lesson of that work is lost (source: bead:knowle-7ztnu3i, decision:8433b98f). The owner chose to check this at the moment work ends, at `issue_close`, instead of a reminder at every turn (source: human:owner 2026-12-15, option 3 of the capture audit, decision:8433b98f).\n# Goal\nEvery successful `issue_close` of an Epic bead reports how many decisions, learnings and rules the bead and its step beads produced, and when that count is zero it hands the agent one ready `life_store` call.\n# Terms\n- Capture: a chunk linked by an edge to the bead or to one of its step beads, of category decision, a learning (a chunk with a `life:` tag) or a rule.\n- Step bead: the hidden bead the KG makes for each task line of the bead's packet.\n# Users\n- The agent closing a bead at the end of kg-work block 10.\n- The owner, who reads the close line in the transcript.\n# User journey\n1. The agent closes a bead with `issue_close`.\n2. The result carries one line: the number of decisions, learnings and rules the bead and its steps produced.\n3. When the number is zero, the line holds a ready `life_store` call for the agent to fill in with what the work taught.\n# Business rules\n- [BR-1] The count never refuses or delays a close; it is information only (source: decision:8433b98f).\n- [BR-2] One line per close, no extra model turn: the line rides on the existing `issue_close` result, and the Stop hook stays silent to the model (source: decision:8433b98f).\n- [BR-3] The count includes the captures of the bead's step beads, not only of the bead itself (source: decision:8433b98f).\n- [BR-4] Closing an already closed bead and closing a step bead print no count.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- Captures reach a bead through the edges the anchor writes (`autoLinkToIssue`) and through `issue_link`.\nConstraints:\n- No new MCP tool and no change to what `issue_close` refuses; the existing `next_step` with confirm calls for linked rules stays.\n# Out of scope\n- A Stop-hook reminder, counting captures of other beads, and changing how captures are linked.\n# Acceptance criteria\n- [AC-1] Closing a bead with linked captures returns a line naming the counts of decisions, learnings and rules, its step beads' captures included.\n- [AC-2] Closing a bead with no capture returns the zero line with one ready `life_store` call naming the bead.\n- [AC-3] An already closed bead and a step bead's close return no count line; no close is ever refused for a count.\n- [AC-4] Tests cover AC-1 to AC-3 and the whole suite passes.\n\nClosed by Kiet on 2026-12-15: packet close-capture passed the complete lint",
+  "content_hash": "sha256:56b092596b17d41bc62951dd0a5c1f55ae7b3d3b10a0e9d733917cb7ede3573f",
   "created_at": "2026-12-15T06:19:03.756Z",
   "domain": "kg-roadmap",
   "entities": [],
@@ -12,7 +16,7 @@
   "issue_approval": "",
   "issue_priority": "p3",
   "issue_ref": "knowle-ig3nuc4",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "capture",
     "issue_close",
@@ -25,6 +29,6 @@
   "summary": "issue_close reports how many decisions, learnings and rules a bead produced, and hands a ready life_store call when there are none",
   "sync_id": "b44ed585-deaa-47df-8cfd-6ee3e288c9a8",
   "tags": [],
-  "updated_at": "2026-12-15T12:23:51.971Z",
-  "version": 3
+  "updated_at": "2026-12-15T13:35:52.770Z",
+  "version": 4
 }

@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zs1ifqo/packet-honest/T-5.1"
+  ],
+  "category": "issue",
+  "content": "T-6.1 The hook passes `gh pr create` and `glab mr create` for a KG-data-only change (file:src/pr/gate.ts:386); tests first in pr-hook-test.",
+  "content_hash": "sha256:bc236ffe6c8145f34e66c6d971ae86605b34d238968db5860be6089dac24c8f9",
+  "created_at": "2026-12-15T13:17:45.571Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo/packet-honest/T-6.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:packet-honest",
+  "summary": "T-6.1 The hook passes `gh pr create` and `glab mr create` for a KG-data-only change (file:src/pr/gate.ts:386); tests first in pr-hook-test.",
+  "sync_id": "cc0d1734-e053-4714-a6b5-9c79dacd6e64",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:23:58.284Z",
+  "version": 2
+}

@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Dogfood item 37 (knowle-zi4muuv) goes into Epic knowle-zs1ifqo (\"no false blocks\") as BR-6 and AC-10 rather than a separate Epic: src/close-gate.ts runs runLint with root = project.projectDir, the MCP client's own checkout, so with the worktree-shared KG a packet made in a linked worktree is judged against main's empty diff (X0/E2) and a passing packet is refused. Fix: resolve the folder whose checked-out branch is packet.branch via `git worktree list --porcelain` (or the current checkout if on that branch) and lint there; when no folder has it, refuse naming the branch. Never fall back to judging another branch. Recorded in automated mode, no owner question.",
+  "content_hash": "sha256:58cc207903647e0c4f265d87ff5d962c625b16b2f38aaa2a67b474a2459e59a5",
+  "created_at": "2026-12-15T13:14:46.264Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "close gate",
+    "worktree",
+    "zs1ifqo",
+    "dogfood 37",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "zs1ifqo gains BR-6/AC-10 (agent, automated mode): the close gate lints a packet in the worktree where its branch is checked out, refusing with the branch named when none is.",
+  "sync_id": "4eac13f6-68e0-4480-9909-74f6c8beb80f",
+  "tags": [
+    "work:knowle-zs1ifqo"
+  ],
+  "updated_at": "2026-12-15T13:14:46.264Z",
+  "version": 1
+}

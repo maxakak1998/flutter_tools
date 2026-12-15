@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zs1ifqo/packet-honest/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-4.1 The tick warning, `steps_open` in the tick snapshot, its clearing by a step sync (file:src/pr/steps.ts:128) and rule W6; tests first in pr-steps-test and pr-honest-test.",
+  "content_hash": "sha256:b55c4e2fb33548ff28262cbe0fd73878e6cbf54d634c58e892843f5f2fb9bf0d",
+  "created_at": "2026-12-15T13:17:45.554Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo/packet-honest/T-4.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:packet-honest",
+  "summary": "T-4.1 The tick warning, `steps_open` in the tick snapshot, its clearing by a step sync (file:src/pr/steps.ts:128) and rule W6; tests first in pr-steps-test and pr-honest-test.",
+  "sync_id": "efe046ae-b449-47fe-a7af-a8c339538152",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:23:56.563Z",
+  "version": 2
+}

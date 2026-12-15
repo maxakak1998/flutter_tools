@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-ig3nuc4/close-capture/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Run the `sync-docs` skill in a last commit (CLAUDE.md untouched), then `npm run build` and the whole suite once.",
+  "content_hash": "sha256:3df22bf18faf1b65dd3cea1cdacd5d068b799684bf7d6c0e019d82b84ab9f992",
+  "created_at": "2026-12-15T13:16:09.741Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-ig3nuc4/close-capture/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:close-capture",
+  "summary": "T-3.1 Run the `sync-docs` skill in a last commit (CLAUDE.md untouched), then `npm run build` and the whole suite once.",
+  "sync_id": "d6adcad2-f33b-403e-a70a-a03dada06969",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:35:05.592Z",
+  "version": 2
+}

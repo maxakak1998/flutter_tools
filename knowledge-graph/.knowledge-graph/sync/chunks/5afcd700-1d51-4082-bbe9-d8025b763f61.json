@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-15 evening, asked why three open beads were left to them (\"À 2 cái cuối thì đợi tôi, còn cái 1 thì bạn tự làm đi\"): knowle-8qa14at (roll the work-loop KG out to upcoz-mobile: catch-up kg init, commit KG files, step-bead exemption line in its CLAUDE.md) is now the agent's to do without asking, under Gate D (decision 4c6617c7: prove on a copy that the new kg init leaves the existing hooks and KG files working, then run it in the real project) and the upcoz-mobile MR rules (one MR one commit, branch claude/<slug>, Why/What changed/How verified body, make gate, auto-merge bot). This replaces \"any write to upcoz-mobile stays the owner's\" of decisions d691a850, cdadebf1 and 10cb5972 for this rollout only. knowle-79m9b55 (kg board) and knowle-nwzd3t9 (module awareness) still wait for the owner.",
+  "content_hash": "sha256:983de864e3f4869cceae1f51a0210a341a00afe8f9e0932071ab2fedc4f061a6",
+  "created_at": "2026-12-15T14:01:11.971Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "upcoz-mobile rollout",
+    "8qa14at",
+    "owner decision",
+    "automated mode",
+    "kg board",
+    "module awareness"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-15: the agent does the upcoz-mobile KG rollout (knowle-8qa14at) itself; kg board (79m9b55) and module awareness (nwzd3t9) wait for the owner.",
+  "sync_id": "5afcd700-1d51-4082-bbe9-d8025b763f61",
+  "tags": [
+    "work:knowle-8qa14at"
+  ],
+  "updated_at": "2026-12-15T14:01:11.971Z",
+  "version": 1
+}

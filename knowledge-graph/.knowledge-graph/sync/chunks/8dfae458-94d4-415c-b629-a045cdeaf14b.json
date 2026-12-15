@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zs1ifqo/packet-honest/T-7.1"
+  ],
+  "category": "issue",
+  "content": "T-8.1 kg-work block 4 and its rows (file:.claude/skills/kg-work/SKILL.md:1), raise KG_FORMAT and ARTIFACTS_HASH (file:src/version.ts:29), extend pr-skill-test and team-onboarding-test.",
+  "content_hash": "sha256:36baa3db3e61f7a4726398be6a5f6e73325bbf2d7b6ec5c84c02a30e779386cf",
+  "created_at": "2026-12-15T13:17:45.583Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo/packet-honest/T-8.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:packet-honest",
+  "summary": "T-8.1 kg-work block 4 and its rows (file:.claude/skills/kg-work/SKILL.md:1), raise KG_FORMAT and ARTIFACTS_HASH (file:src/version.ts:29), extend pr-skill-test and team-onboarding-test.",
+  "sync_id": "8dfae458-94d4-415c-b629-a045cdeaf14b",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:23:59.947Z",
+  "version": 2
+}

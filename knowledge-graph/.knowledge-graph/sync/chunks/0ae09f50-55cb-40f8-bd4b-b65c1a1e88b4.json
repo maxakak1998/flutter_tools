@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zs1ifqo/packet-honest/T-7.1",
+    "knowle-zs1ifqo/packet-honest/T-8.1"
+  ],
+  "category": "issue",
+  "content": "T-8.2 Run the `sync-docs` skill in a last commit, then `npm run build` and the whole suite once.",
+  "content_hash": "sha256:7b2a6a4538d37d8c2834ad860297826be0d1878f6513ab03e7f6ca671a0a92ee",
+  "created_at": "2026-12-15T13:17:45.593Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo/packet-honest/T-8.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:packet-honest",
+  "summary": "T-8.2 Run the `sync-docs` skill in a last commit, then `npm run build` and the whole suite once.",
+  "sync_id": "0ae09f50-55cb-40f8-bd4b-b65c1a1e88b4",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:27:31.434Z",
+  "version": 2
+}

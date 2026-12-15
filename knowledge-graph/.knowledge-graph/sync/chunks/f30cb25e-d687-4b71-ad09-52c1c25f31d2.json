@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zs1ifqo/packet-honest/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-2.1 Rules E8 and E9 in lint (file:src/pr/lint.ts:453); tests first in pr-honest-test.",
+  "content_hash": "sha256:8d24f4f7d5391750ddfd3d703e80ad5ff8f6a2d36b0695b4d9c8896d48a64381",
+  "created_at": "2026-12-15T13:17:45.540Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo/packet-honest/T-2.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:packet-honest",
+  "summary": "T-2.1 Rules E8 and E9 in lint (file:src/pr/lint.ts:453); tests first in pr-honest-test.",
+  "sync_id": "f30cb25e-d687-4b71-ad09-52c1c25f31d2",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:23:54.502Z",
+  "version": 2
+}

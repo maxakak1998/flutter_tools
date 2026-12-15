@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-zs1ifqo/packet-honest/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-5.1 `kg pr status --resume` in new src/pr/resume.ts and the CLI (file:src/pr/cli.ts:462); test first in new scripts/pr-resume-test.ts.",
+  "content_hash": "sha256:308bc670a0e4f31939ebbdb927f6a906f22788f47adba089506566aba9905a83",
+  "created_at": "2026-12-15T13:17:45.565Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-zs1ifqo/packet-honest/T-5.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:packet-honest",
+  "summary": "T-5.1 `kg pr status --resume` in new src/pr/resume.ts and the CLI (file:src/pr/cli.ts:462); test first in new scripts/pr-resume-test.ts.",
+  "sync_id": "5ef88784-2e42-47e2-97d1-6a8767b28527",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:23:57.393Z",
+  "version": 2
+}
