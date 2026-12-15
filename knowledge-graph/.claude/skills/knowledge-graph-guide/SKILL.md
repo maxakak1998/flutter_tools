@@ -26,7 +26,7 @@ description: "Use when a KG situation is not in the protocol rule's table, or wh
 
 ## Tool Quick Reference
 
-The server exposes 47 MCP tools; the tables below list the ones a session uses. The protocol rule `.claude/rules/knowledge-graph.md` says when to use each.
+The server exposes 48 MCP tools; the tables below list the ones a session uses. The protocol rule `.claude/rules/knowledge-graph.md` says when to use each.
 
 ### Domain Knowledge Tools
 | Tool | Purpose |
@@ -61,7 +61,7 @@ The server exposes 47 MCP tools; the tables below list the ones a session uses. 
 | `state_evict_orphans` | DESTRUCTIVE: soft-evict the orphans state_prune surfaces |
 | `state_compact` | Fold old context events to bound the stream |
 | `state_sessions` | List currently-connected sessions |
-| `decision_record` | Durable design decision → Chunk (queryable, SUPERSEDES lineage, bypasses dedup) |
+| `decision_record` | Durable design decision → Chunk (queryable, SUPERSEDES lineage, bypasses dedup); needs `work: ["<bead ref>"]` or `work: ["none"]` (or `open_bead`); `kg promises` lists decisions whose beads are not done |
 
 ### Issue Tools (kg beads — bug/ticket tracker as first-class graph nodes)
 | Tool | Purpose |

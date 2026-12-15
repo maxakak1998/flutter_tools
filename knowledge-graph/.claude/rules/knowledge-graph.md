@@ -12,7 +12,7 @@ This project has a knowledge graph (MCP server `knowledge-graph`, CLI `kg`). Use
 | | no goal yet: make the `goal_set` call the anchor prints (hook); a subagent never sets the goal | `goal_set {goal, done_criteria, issue_ref}` |
 | | after a break, catch up | `state_resume` |
 | Before an edit (hook) | read the KG block the hook shows for the file; query when it is not enough | `knowledge_query` or `kg query '<topic>'` |
-| While working | a design decision you committed to | `decision_record` |
+| While working | a design decision you committed to (`work: ["<bead ref>"]` names the bead that will do its work, `["none"]` if none; `kg promises` lists the unkept ones) | `decision_record` |
 | | a coding gotcha you hit and solved | `life_store` (tag `life:*`) |
 | | a business rule the user confirmed (ask before storing an inference) | `knowledge_store` |
 | | a plan finalized | `state_save_plan {source_path}` |

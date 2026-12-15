@@ -34,7 +34,7 @@ fi
 # findings deserve capture — the previous edit-only gate silently missed these.
 RESEARCH_ACTIVITY=0
 if [ -n "$KG_DIR" ] && [ -f "$KG_DIR/activity.log" ]; then
-  RESEARCH_ACTIVITY=$(tail -c 200000 "$KG_DIR/activity.log" 2>/dev/null | grep -c "\"session\":\"${SESSION_ID}\"" 2>/dev/null || echo 0)
+  RESEARCH_ACTIVITY=$(tail -c 200000 "$KG_DIR/activity.log" 2>/dev/null | grep -c "\"session\":\"${SESSION_ID}\"" 2>/dev/null || true)
 fi
 
 KG_USED="false"
@@ -79,7 +79,7 @@ if [ "$STATE_USED" = "false" ]; then
     echo "[Session-State] That was a research-heavy turn (${RESEARCH_ACTIVITY} tool calls, no edits)." >&2
     echo "  If you uncovered findings worth keeping, consider (your call):" >&2
     echo "    state_set_context {focus, next_step} — what you learned + the next step, so it isn't lost" >&2
-    echo "    decision_record — a design decision the investigation settled" >&2
+    echo "    decision_record {..., work} — a design decision the investigation settled (work: ["<bead ref>"] or ["none"])" >&2
     echo "    knowledge_store / life_store — a durable business rule or reusable gotcha you found" >&2
   fi
 fi
@@ -88,6 +88,9 @@ fi
 if [ "$KG_USED" = "true" ]; then
   exit 0
 fi
+
+# Nothing was edited: the "Edited N file(s)" nudge has nothing to say (the research nudge above covers this case)
+[ "${EDIT_COUNT:-0}" -eq 0 ] && exit 0
 
 # Files edited but KG not consulted — give specific nudge
 echo "" >&2

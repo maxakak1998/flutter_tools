@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "While building the worktree-shared KG Epic (knowle-ftsge71) the builder asked two questions the Epic did not settle. The lead kept today's behaviour for both. First, a pane teammate's /clear successor has no goal file of its own and reads the lead's goal until it opens its own packet; following continues_id to find the teammate's goal was not built and the gap is written in CLAUDE.md as a limit. Second, when a teammate closes the bead that the lead's goal names, the on-close hook still archives the lead's goal, because a closed bead is a fact and the goal it served is over; R-4 only forbids a teammate writing or archiving the lead's goal through the new Epic-goal flow. Either can be revisited if a teammate case shows harm.",
+  "content_hash": "sha256:901bafc56b200111c3b3c24208211de31931b20c8d81a23cd83faa465338d3c1",
+  "created_at": "2026-12-15T09:03:54.857Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "worktree",
+    "teammate goal",
+    "on-close",
+    "clear successor",
+    "goalkeyfor"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Worktree Epic (agent): a teammate's /clear successor reads the lead's goal (documented limit), and a closed bead ends any goal naming it, teammate close included.",
+  "sync_id": "62c8d640-16e1-4a13-8d28-2a70c8519f11",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T09:03:54.857Z",
+  "version": 1
+}

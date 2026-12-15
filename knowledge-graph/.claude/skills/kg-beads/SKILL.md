@@ -26,7 +26,7 @@ Litmus: **issue = "must DO"; memory = "where am I"; chunk = "what I KNOW/DECIDED
 ```
 1. issue_create {title, priority}           → durable issue, ref upcozm-a3f9
 2. state_set_context {current_issue: "upcozm-a3f9"}   → anchor this session to it
-3. work → decision_record / knowledge_store / life_store
+3. work → decision_record (with `work: ["<bead ref>"]` or `work: ["none"]`) / knowledge_store / life_store
         → each chunk AUTO-LINKS back to upcozm-a3f9 (because the session is anchored)
 4. issue_close upcozm-a3f9                  → closed, but the graph is kept
 5. later:  issue_show upcozm-a3f9           → the bug + why we fixed it + what we learned + who
@@ -41,7 +41,7 @@ The anchor (`current_issue`) is the thread stitching memory + chunks back to the
 | A request for work (bug, feature, fix, ticket) | `issue_create` through the `kg-work` skill: every work request gets a bead and a packet |
 | The user asks to track something else | `issue_create` on request/confirmation, never speculative "resolve later" |
 | You start working an issue | `state_set_context {current_issue: <ref>}` — anchor so chunks auto-link |
-| You commit to a fix decision while working | `decision_record` (auto-links to the anchored issue) |
+| You commit to a fix decision while working | `decision_record {..., work: ["<bead ref>"] or ["none"]}` (auto-links to the anchored issue) |
 | You make a git commit while working an issue | End the message with the trailer `Refs: <ref>` (several issues: `Refs: upcozm-a, upcozm-b`). A ref in the body text does not count. `kg prime` reminds you with `Commits on this branch end with: Refs: <ref>` |
 | Status changes (start/block) | `issue_update {status}` — update in place, do NOT create a new issue |
 | Work is done | `issue_close <ref>` — dedicated close verb (not issue_update) |

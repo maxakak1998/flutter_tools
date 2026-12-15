@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Lead ordering for W1 (2026-12-15): the slim CLAUDE.md Epic (knowle-mnfpi7c) runs last in W1, after the worktree Epic and the other W1 packets have merged, because every packet's sync-docs step edits CLAUDE.md and a slimming change in parallel would conflict with each of them.",
+  "content_hash": "sha256:c446435c159c7d164d3f0ddeebd04ed45ec2da8444a699c35a94a14717fac201",
+  "created_at": "2026-12-15T07:51:46.484Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "w1 order",
+    "slim claude.md",
+    "sync-docs",
+    "merge conflicts"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "W1 order: slim CLAUDE.md (knowle-mnfpi7c) runs last, after the other W1 packets merge, since every sync-docs step edits CLAUDE.md.",
+  "sync_id": "fa2aae5b-9ff0-431c-94a4-7e551581cccb",
+  "tags": [
+    "work:knowle-mnfpi7c"
+  ],
+  "updated_at": "2026-12-15T07:51:46.484Z",
+  "version": 1
+}
