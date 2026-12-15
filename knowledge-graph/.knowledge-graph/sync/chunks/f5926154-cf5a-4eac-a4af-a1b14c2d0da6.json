@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-mnfpi7c/slim-claude-md/T-1.1",
+    "knowle-mnfpi7c/slim-claude-md/T-2.1",
+    "knowle-mnfpi7c/slim-claude-md/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-2.3 Rewrite CLAUDE.md to the kept parts plus a \"Where the detail lives\" table; the size test passes.",
+  "content_hash": "sha256:52839eb9d95646ba5dca03c7eb7951eabf3acf72123783bac3348380c7df71f3",
+  "created_at": "2026-12-15T11:06:57.879Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mnfpi7c/slim-claude-md/T-2.3",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:slim-claude-md",
+  "summary": "T-2.3 Rewrite CLAUDE.md to the kept parts plus a \"Where the detail lives\" table; the size test passes.",
+  "sync_id": "f5926154-cf5a-4eac-a4af-a1b14c2d0da6",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T11:49:21.896Z",
+  "version": 2
+}

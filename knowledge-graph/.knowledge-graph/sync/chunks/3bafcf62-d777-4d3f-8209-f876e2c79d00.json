@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p3gx8pn/pr-packet-once/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-2.1 Switch `runCases` (file:scripts/fixtures/pr-lint-helpers.ts:33) and the three pr-lint test files to copies.",
+  "content_hash": "sha256:c9cb119c29970b967073e061b60a33446fd3567c2494edaa1f43b3d96e3a79dd",
+  "created_at": "2026-12-15T09:20:55.929Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p3gx8pn/pr-packet-once/T-2.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-packet-once",
+  "summary": "T-2.1 Switch `runCases` (file:scripts/fixtures/pr-lint-helpers.ts:33) and the three pr-lint test files to copies.",
+  "sync_id": "3bafcf62-d777-4d3f-8209-f876e2c79d00",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:11:16.821Z",
+  "version": 2
+}

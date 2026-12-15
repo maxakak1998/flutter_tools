@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-614t9xv/links-l3/T-4.1",
+    "knowle-614t9xv/links-l3/T-4.2"
+  ],
+  "category": "issue",
+  "content": "T-5.1 Run the `sync-docs` skill in a last commit (CLAUDE.md as it is today; the lead re-homes it), then `npm run build` and the whole suite once.",
+  "content_hash": "sha256:0eaa0783b19a305d28882e0a3dfbbdcee4d48f3bc511f7e3b6d99f556b7055d5",
+  "created_at": "2026-12-15T11:45:01.292Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-614t9xv/links-l3/T-5.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:links-l3",
+  "summary": "T-5.1 Run the `sync-docs` skill in a last commit (CLAUDE.md as it is today; the lead re-homes it), then `npm run build` and the whole suite once.",
+  "sync_id": "dce5cd33-e679-4e59-ab33-67137ed755fb",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:05:16.944Z",
+  "version": 2
+}

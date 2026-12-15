@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Write scripts/claude-md-size-test.ts with the 30,000-character limit as a constant, finding CLAUDE.md from the package root; it fails today.",
+  "content_hash": "sha256:02142b3374734236c11484addb8c747fcd6abf7151c12b3450a9a21c81762a7b",
+  "created_at": "2026-12-15T11:06:57.859Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mnfpi7c/slim-claude-md/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:slim-claude-md",
+  "summary": "T-1.1 Write scripts/claude-md-size-test.ts with the 30,000-character limit as a constant, finding CLAUDE.md from the package root; it fails today.",
+  "sync_id": "f6d8bc3c-8435-4560-b956-4f0812bc9b2d",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T11:49:19.893Z",
+  "version": 2
+}

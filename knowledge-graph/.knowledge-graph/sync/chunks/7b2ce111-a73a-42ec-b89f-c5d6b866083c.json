@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p3gx8pn/pr-packet-once/T-2.1",
+    "knowle-p3gx8pn/pr-packet-once/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Run the `sync-docs` skill (CLAUDE.md testing section: the fixture and the new test), then the whole suite; the lead records the before and after timings and pass counts.",
+  "content_hash": "sha256:9108307261f10ede4743235288c0a8477980c0b602784d1742517e9ef326475f",
+  "created_at": "2026-12-15T09:20:55.943Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p3gx8pn/pr-packet-once/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-packet-once",
+  "summary": "T-3.1 Run the `sync-docs` skill (CLAUDE.md testing section: the fixture and the new test), then the whole suite; the lead records the before and after timings and pass counts.",
+  "sync_id": "7b2ce111-a73a-42ec-b89f-c5d6b866083c",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T13:11:18.020Z",
+  "version": 2
+}

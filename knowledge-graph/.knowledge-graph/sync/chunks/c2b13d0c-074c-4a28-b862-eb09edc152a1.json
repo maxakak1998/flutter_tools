@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-mnfpi7c/slim-claude-md/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-2.1 Create the area rules in .claude/rules/ with `paths:` headers and move each area's detail there (the Architecture section of CLAUDE.md on origin/main).",
+  "content_hash": "sha256:35005af9cc82b80efad8375f4f2a79eb20e5479555a73d147311644c21e97751",
+  "created_at": "2026-12-15T11:06:57.865Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-mnfpi7c/slim-claude-md/T-2.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:slim-claude-md",
+  "summary": "T-2.1 Create the area rules in .claude/rules/ with `paths:` headers and move each area's detail there (the Architecture section of CLAUDE.md on origin/main).",
+  "sync_id": "c2b13d0c-074c-4a28-b862-eb09edc152a1",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T11:49:45.936Z",
+  "version": 3
+}
