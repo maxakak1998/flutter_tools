@@ -38,6 +38,10 @@ gitc(g.root, 'checkout', '-q', 'main');
 const wt = join(g.repo.tmp, 'wt');
 gitc(g.root, 'worktree', 'add', '-q', wt, g.branch);
 const daemon = await startTempDaemon(g.root);
+// Node's HTTP server closes an idle keep-alive socket after 5 s; a call right after a long CLI step can hit that race once (the real client revives and retries).
+const rpc = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
+  try { return await daemon.rpc(method, params); } catch { return await daemon.rpc(method, params); }
+};
 try {
   const mainPort = readFileSync(join(g.kgDir, 'daemon.port'), 'utf-8').trim();
   console.error('\n📋 one project, one daemon');
@@ -45,7 +49,7 @@ try {
 
   const sync = kg(wt, ['pr', 'todo', 'sync', '--packet', g.id]);
   assert(sync.status === 0, 'kg pr todo sync in the worktree reaches the main daemon and the main packet', sync.out + sync.err);
-  const shown = await daemon.rpc('issue_show', { issue_ref: g.beadRef }) as { steps?: unknown[] };
+  const shown = await rpc('issue_show', { issue_ref: g.beadRef }) as { steps?: unknown[] };
   assert(Array.isArray(shown.steps) && shown.steps.length > 0, 'the main daemon holds the step beads made from the worktree', JSON.stringify(shown).slice(0, 200));
 
   const child = spawn(process.execPath, [new URL('../dist/cli.js', import.meta.url).pathname, 'serve'], {
@@ -85,7 +89,7 @@ try {
   // R-2: a bead made through the main daemon and never committed opens as a packet in a worktree.
   const wt2 = join(g.repo.tmp, 'wt2');
   gitc(g.root, 'worktree', 'add', '-q', '-b', 'feat/wt-new', wt2, 'main');
-  const created = await daemon.rpc('issue_create', { title: 'A bead made in the main checkout', description: 'Not committed anywhere.', priority: 'p2' }) as { ref?: string; issue_ref?: string };
+  const created = await rpc('issue_create', { title: 'A bead made in the main checkout', description: 'Not committed anywhere.', priority: 'p2' }) as { ref?: string; issue_ref?: string };
   const newRef = String(created.issue_ref ?? created.ref ?? '');
   const made = kg(wt2, ['pr', 'new', 'wt-new', '--bead', newRef]);
   assert(newRef !== '' && made.status === 0 && existsSync(join(g.kgDir, 'state', 'pr', 'wt-new', 'packet.json')), 'kg pr new in a worktree opens a packet for a bead only the main KG holds, in the main checkout', `${newRef} ${made.out}${made.err}`);
