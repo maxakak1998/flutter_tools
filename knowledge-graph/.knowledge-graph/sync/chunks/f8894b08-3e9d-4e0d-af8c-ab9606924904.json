@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Dogfood item 47: install.sh restarts the daemon but every running `kg serve` MCP client keeps the code it started with until Claude Code restarts, so client-side features (close gate, links code kind, evidence view) silently stay old; seen when MCP issue_close of knowle-uwl16pz still linted the main checkout after #26 was installed. p4knd8w is already 19 items and in flight, so 47 gets its own small Epic, built after p4knd8w: the client learns its own build id at start, compares it with the installed one on each tool call, and when older says so once in the tool result (restart Claude Code); client-side gates prefer the installed code. Until then the lead closes beads with the RPC path only inside a passing `kg pr lint --complete` in the packet's worktree, and the single owner reset after the live release refreshes every client.",
+  "content_hash": "sha256:6593064efc87db7f3b035e5bb4512fed028b14993067b9426a496e7c2f714f2b",
+  "created_at": "2026-12-15T16:35:18.999Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "stale client",
+    "kg serve",
+    "install.sh",
+    "close gate",
+    "dogfood 47",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Stale MCP client (agent, automated mode): dogfood 47 gets its own small Epic after p4knd8w; meanwhile close beads through the lint-gated RPC and count on the owner's reset.",
+  "sync_id": "f8894b08-3e9d-4e0d-af8c-ab9606924904",
+  "tags": [
+    "work:knowle-zi4muuv",
+    "work:knowle-jaeb8hr"
+  ],
+  "updated_at": "2026-12-15T16:35:18.999Z",
+  "version": 1
+}

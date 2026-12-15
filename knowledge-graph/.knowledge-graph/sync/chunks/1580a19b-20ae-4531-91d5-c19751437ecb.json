@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-3.1 `issue_create` caps (file:src/tools/issue.ts:274); test first.",
+  "content_hash": "sha256:5affc0bcbff06da639e99a779fe7a46d224d4f31df1b604d8c094a2de6e68892",
+  "created_at": "2026-12-15T14:45:56.973Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-3.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-3.1 `issue_create` caps (file:src/tools/issue.ts:274); test first.",
+  "sync_id": "1580a19b-20ae-4531-91d5-c19751437ecb",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:45:56.973Z",
+  "version": 1
+}

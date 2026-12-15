@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Declare the summary, the Terms role and the source rule in the Epic roles; add the three sections to the full and the short Epic text; add the R, E and EV lines to the output contract text (full and short); set the set to version 4.",
+  "content_hash": "sha256:aab747023a0e52b19fb8f6c83ad13abb3145b62a61525229efa156559bc9c310",
+  "created_at": "2026-12-15T16:58:22.302Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-5odbtfj/epic-quality/T-1.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:epic-quality",
+  "summary": "T-1.1 Declare the summary, the Terms role and the source rule in the Epic roles; add the three sections to the full and the short Epic text; add the R, E and EV lines to the output contract text (full",
+  "sync_id": "7cf46fcf-0c9c-40e6-8d42-36c16444f7d8",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:58:22.302Z",
+  "version": 1
+}

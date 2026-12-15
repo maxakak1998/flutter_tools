@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rh8cloq/worktree-hooks/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Remove the linked-worktree opening M2 from the commit gate (file:src/pr/gate.ts:278); tests first in pr-hook-test (replace the M2 case).",
+  "content_hash": "sha256:7604625f80eef1be607778c8390d230d7d2bfdadcbbcaa12ec99678e7082a55d",
+  "created_at": "2026-12-15T14:45:49.202Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rh8cloq/worktree-hooks/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:worktree-hooks",
+  "summary": "T-3.1 Remove the linked-worktree opening M2 from the commit gate (file:src/pr/gate.ts:278); tests first in pr-hook-test (replace the M2 case).",
+  "sync_id": "acab1496-d3d2-4784-9572-284b2ddf0ff6",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T15:41:56.695Z",
+  "version": 2
+}

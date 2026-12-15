@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-3.1",
+    "knowle-p4knd8w/dogfood2/T-3.2",
+    "knowle-p4knd8w/dogfood2/T-3.3",
+    "knowle-p4knd8w/dogfood2/T-3.4"
+  ],
+  "category": "issue",
+  "content": "T-4.1 The config loader applies `OLLAMA_URL` (file:src/config.ts:227); test first.",
+  "content_hash": "sha256:8089042e7bff96855cb30cb722f08445ba96217ef640cdd45069fd99a86cd8e3",
+  "created_at": "2026-12-15T14:45:57.001Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-4.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-4.1 The config loader applies `OLLAMA_URL` (file:src/config.ts:227); test first.",
+  "sync_id": "86544ddd-477f-4ce0-883f-b91a9a8786d5",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:46:16.526Z",
+  "version": 2
+}

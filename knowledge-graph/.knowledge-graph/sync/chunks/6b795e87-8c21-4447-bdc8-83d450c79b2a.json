@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-4.1",
+    "knowle-p4knd8w/dogfood2/T-4.2"
+  ],
+  "category": "issue",
+  "content": "T-5.1 kg-work report-file rule; pr-skill-test extended first.",
+  "content_hash": "sha256:8c8eb2298dfb89112890a2e9384c5933cc89fce57e617edca88fe288919a9daf",
+  "created_at": "2026-12-15T14:45:57.025Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-5.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-5.1 kg-work report-file rule; pr-skill-test extended first.",
+  "sync_id": "6b795e87-8c21-4447-bdc8-83d450c79b2a",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:46:16.537Z",
+  "version": 2
+}

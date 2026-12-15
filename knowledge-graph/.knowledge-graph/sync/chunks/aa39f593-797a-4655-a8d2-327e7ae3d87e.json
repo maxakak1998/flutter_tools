@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-uwl16pz/pr-commands/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-4.1 Add `codex` to BUILTIN_RUNNERS and fix the launcher error line (src/pr/runner.ts); tests first in scripts/pr-runner-test.ts.",
+  "content_hash": "sha256:effd3116e834a285c4a3c2253713bb97c760c7b5992f1581d0f8bbdc1ae15bdc",
+  "created_at": "2026-12-15T15:50:38.935Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-uwl16pz/pr-commands/T-4.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-commands",
+  "summary": "T-4.1 Add `codex` to BUILTIN_RUNNERS and fix the launcher error line (src/pr/runner.ts); tests first in scripts/pr-runner-test.ts.",
+  "sync_id": "aa39f593-797a-4655-a8d2-327e7ae3d87e",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:16:22.988Z",
+  "version": 3
+}

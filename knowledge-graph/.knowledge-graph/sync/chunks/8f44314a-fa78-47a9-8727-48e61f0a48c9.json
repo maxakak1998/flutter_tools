@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-3.1",
+    "knowle-p4knd8w/dogfood2/T-3.2",
+    "knowle-p4knd8w/dogfood2/T-3.3",
+    "knowle-p4knd8w/dogfood2/T-3.4",
+    "knowle-p4knd8w/dogfood2/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-4.2 Item 27: a test with identical vectors beside an exact match; if the search can miss it, fix how the KG asks (file:src/storage/kuzu.ts:811); record the outcome as a decision.",
+  "content_hash": "sha256:07cc4eeb424e680dbaf04b4cd45fd4a2c9ba810ae5dae894caf9c919fde38bf9",
+  "created_at": "2026-12-15T14:45:57.011Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-4.2",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-4.2 Item 27: a test with identical vectors beside an exact match; if the search can miss it, fix how the KG asks (file:src/storage/kuzu.ts:811); record the outcome as a decision.",
+  "sync_id": "8f44314a-fa78-47a9-8727-48e61f0a48c9",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:46:16.533Z",
+  "version": 2
+}

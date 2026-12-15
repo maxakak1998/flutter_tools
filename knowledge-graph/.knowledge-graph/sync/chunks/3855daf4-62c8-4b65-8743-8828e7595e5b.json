@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-5odbtfj/epic-quality/T-2.1",
+    "knowle-5odbtfj/epic-quality/T-2.2",
+    "knowle-5odbtfj/epic-quality/T-3.2"
+  ],
+  "category": "issue",
+  "content": "T-3.3 Move this packet to version 4 and run the lint and the listed tests.",
+  "content_hash": "sha256:bb67d313494372accc7d7eb67c92c7a902fe769488c39a73af47d458988a2f28",
+  "created_at": "2026-12-15T16:58:22.356Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-5odbtfj/epic-quality/T-3.3",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:epic-quality",
+  "summary": "T-3.3 Move this packet to version 4 and run the lint and the listed tests.",
+  "sync_id": "3855daf4-62c8-4b65-8743-8828e7595e5b",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:58:22.356Z",
+  "version": 1
+}

@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-rh8cloq/worktree-hooks/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-4.1 Run the `sync-docs` skill (hook list with folders, M2 text) in a last commit, then `npm run build` and the whole suite once.",
+  "content_hash": "sha256:eec8c425d3742b5de6cbd0ca315dc929933f078eb8623883b9529ae6e09f5bb5",
+  "created_at": "2026-12-15T14:45:49.209Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-rh8cloq/worktree-hooks/T-4.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:worktree-hooks",
+  "summary": "T-4.1 Run the `sync-docs` skill (hook list with folders, M2 text) in a last commit, then `npm run build` and the whole suite once.",
+  "sync_id": "f35785d1-78b7-402a-8ca0-d64f0e8ca093",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T15:45:37.205Z",
+  "version": 2
+}

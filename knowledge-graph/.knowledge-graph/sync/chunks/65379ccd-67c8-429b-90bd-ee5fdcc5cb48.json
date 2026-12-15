@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-2.1",
+    "knowle-p4knd8w/dogfood2/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-3.2 The capture warning for a better-matching open bead; test first.",
+  "content_hash": "sha256:157e6a6570811dd81adef424e4815653923036aedb824a0d80a2ca09435d63c0",
+  "created_at": "2026-12-15T14:45:56.980Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-3.2",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-3.2 The capture warning for a better-matching open bead; test first.",
+  "sync_id": "65379ccd-67c8-429b-90bd-ee5fdcc5cb48",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:45:56.980Z",
+  "version": 1
+}

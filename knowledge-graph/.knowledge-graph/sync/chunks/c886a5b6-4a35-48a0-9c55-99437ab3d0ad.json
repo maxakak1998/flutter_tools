@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-0.1"
+  ],
+  "category": "issue",
+  "content": "T-1.1 `writeExe` helper in scripts/fixtures/exe.ts and every test that writes an executable switched to it; check item 8 (links-cli-test, fixed by the async spawn of PR #24) with five 4-wide runs.",
+  "content_hash": "sha256:d3382e02b1b1e071b7753d31ee1adf74a3e7d410df5b9f28a60ec8396b30ae78",
+  "created_at": "2026-12-15T14:45:56.919Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-1.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-1.1 `writeExe` helper in scripts/fixtures/exe.ts and every test that writes an executable switched to it; check item 8 (links-cli-test, fixed by the async spawn of PR #24) with five 4-wide runs.",
+  "sync_id": "c886a5b6-4a35-48a0-9c55-99437ab3d0ad",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:46:16.494Z",
+  "version": 2
+}

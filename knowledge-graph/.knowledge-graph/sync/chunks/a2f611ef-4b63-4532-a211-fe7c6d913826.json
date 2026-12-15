@@ -14,7 +14,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-5odbtfj/epic-quality-gate/T-2.2",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
@@ -24,8 +24,9 @@
   "summary": "T-2.2 Implement the source check for claim sections in both commands, reading sections and forms from the template set.",
   "sync_id": "a2f611ef-4b63-4532-a211-fe7c6d913826",
   "tags": [
-    "pr-step"
+    "pr-step",
+    "pr-step-dropped"
   ],
-  "updated_at": "2026-12-11T10:20:32.509Z",
-  "version": 1
+  "updated_at": "2026-12-15T16:55:06.786Z",
+  "version": 2
 }

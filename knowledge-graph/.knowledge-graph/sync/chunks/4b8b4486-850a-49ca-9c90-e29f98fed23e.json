@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Item 27 (agent, automated mode): the CI failure of governing-rules-test Part B was not a duplicate-vector limit of KuzuDB. Proven 2026-12-15: the kuzu node binding types a JS number list by its first element and reinterprets the bits of later elements, so [0.5,1,0,0] is stored as [0.5,5e-324,0,0] and [1,0.5] as [1,4.6e18]. The test's 90-degree rules were [6e-17,1,0,...] and were stored as garbage, so ties ordered arbitrarily per platform. Fix in how the KG asks: queryParams moves every integral component of a full embedding by one double ulp (asDoubleList in src/storage/kuzu.ts). scripts/vector-duplicates-test.ts pins identical vectors beside an exact match (k 1..50, 8 and 60 duplicates) and the mixed-list round trip; it failed 10 of 10 before the fix on macOS, so the cause reproduces here.",
+  "content_hash": "sha256:dea8dc71a71be390b1858d3cd6d7d292e297efd9352f5561ae8ab08913cab346",
+  "created_at": "2026-12-15T15:42:53.518Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "kuzu",
+    "vector-search",
+    "dogfood",
+    "item-27"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Item 27 cause: kuzu binding corrupts mixed integer/fraction number lists; fixed by asDoubleList in queryParams",
+  "sync_id": "4b8b4486-850a-49ca-9c90-e29f98fed23e",
+  "tags": [
+    "work:knowle-p4knd8w"
+  ],
+  "updated_at": "2026-12-15T15:42:53.518Z",
+  "version": 1
+}

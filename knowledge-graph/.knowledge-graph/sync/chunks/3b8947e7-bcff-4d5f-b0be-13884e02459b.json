@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-0579qjm/urgent/T-5.1"
+  ],
+  "category": "issue",
+  "content": "T-6.1 Run the `sync-docs` skill (cli.md, testing.md, key-files.md, .claude/rules/pr-flow.md, .claude/rules/sessions-goals.md), rebase on origin/main, `npm run build`, the cross-cutting tests.",
+  "content_hash": "sha256:55444eb88e5a3d0c6e44c96f0561f275f37eedcbcd5400571dcfc13eb5f36c7a",
+  "created_at": "2026-12-15T16:46:47.872Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-0579qjm/urgent/T-6.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:urgent",
+  "summary": "T-6.1 Run the `sync-docs` skill (cli.md, testing.md, key-files.md, .claude/rules/pr-flow.md, .claude/rules/sessions-goals.md), rebase on origin/main, `npm run build`, the cross-cutting tests.",
+  "sync_id": "3b8947e7-bcff-4d5f-b0be-13884e02459b",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T17:25:36.870Z",
+  "version": 4
+}

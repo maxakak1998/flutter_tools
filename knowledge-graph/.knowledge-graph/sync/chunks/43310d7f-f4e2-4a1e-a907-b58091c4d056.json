@@ -16,7 +16,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-5odbtfj/epic-quality-gate/T-3.1",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
@@ -26,8 +26,9 @@
   "summary": "T-3.1 Move the split-pr-lint packet to version 3; show its Epic edit (source endings and Terms entries only) to the person before writing it to the bead.",
   "sync_id": "43310d7f-f4e2-4a1e-a907-b58091c4d056",
   "tags": [
-    "pr-step"
+    "pr-step",
+    "pr-step-dropped"
   ],
-  "updated_at": "2026-12-11T10:20:32.525Z",
-  "version": 1
+  "updated_at": "2026-12-15T16:55:06.798Z",
+  "version": 2
 }
