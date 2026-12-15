@@ -220,3 +220,157 @@ Per-category decay rates (configurable via `learning.decayRates`):
 | `validate.ts` | `computeConfirmation`, `computeRefutation` | On confirm/refute action |
 | `retriever.ts` | `computeDecay` | Confidence boost during search scoring |
 | `list.ts` | `computeDecay` | Effective confidence in list results |
+
+
+---
+
+## Reference moved from CLAUDE.md
+
+## Continuous Learning System
+
+### Lifecycle State Machine
+
+```
+  hypothesis ──[confirm x3 + conf≥0.85]──> validated ──[promote]──> promoted ──[conf≥0.9]──> canonical
+       │                                                                │                        │
+       └────[refute + conf<0.2]─────────> refuted <─────────────────────┘────[refute + conf<0.2]─┘
+                                             │
+                                             └──[confirm + conf≥0.2]──> hypothesis
+
+  active ──[promote]──> promoted   (direct path for fact/rule/workflow chunks)
+```
+
+- `active` = default for `fact`, `rule`, `workflow` chunks. Can be promoted directly to `promoted` via `knowledge_promote`.
+- `hypothesis` = auto-set for `insight` and `question` chunks (confidence starts at 0.3)
+- `refuted` = chunks hidden from search by default (unless `lifecycle: 'refuted'` filter is explicit)
+
+### Validation Policy (Golden Evidence)
+
+Promotion from `validated` → `promoted` requires verification against **all 4 golden evidence sources**. This is a behavioral policy — Claude follows these rules when deciding whether to call `knowledge_promote`.
+
+**Evidence Tiers**:
+
+| Tier | Source | What It Proves | Effect |
+|------|--------|---------------|--------|
+| Golden | Documentation (`docs/`, `CLAUDE.md`) | Knowledge is documented | Required for promotion |
+| Golden | Code (`src/`, `lib/`) | Knowledge matches implementation | Required for promotion |
+| Golden | Tests (`test/`, `scripts/`) | Knowledge is verified by tests | Required for promotion |
+| Golden | Task tracking (Jira/beads issue) | Knowledge is tracked and reviewed | Required for promotion |
+| Weak | User prompt/answer | User believes it's true | Confirm/refute only |
+| Weak | LLM inference | Claude believes it's true | Confirm/refute only |
+| Weak | Other sources | Unverified origin | Confirm/refute only |
+
+**When to validate** (`knowledge_validate`):
+- **Confirm** with `evidence` citing the source (e.g., `"Confirmed in src/config.ts:42"`)
+- **Refute** with `evidence` explaining why it's wrong
+- Weak evidence adjusts confidence via confirm/refute but cannot trigger promotion
+
+**When to promote** (`knowledge_promote`):
+- ALL 4 golden sources must be verified before calling `knowledge_promote`
+- If any golden source is missing, ask the user to create it (e.g., "This knowledge has no test coverage — should I write a test?")
+- Use the `reason` field to cite all 4 sources:
+  ```
+  Golden Evidence: [docs:docs/architecture.md] [code:src/engine/retriever.ts:55] [tests:scripts/regression-test.ts] [task:KG-42]
+  ```
+
+**Updated lifecycle with golden evidence gate**:
+
+```
+  hypothesis ──[confirm x3 + conf≥0.85]──> validated ──[golden evidence]──> promoted ──[conf≥0.9]──> canonical
+       │                                                     │                   │                        │
+       │                                        ALL 4 sources verified:          │                        │
+       │                                        docs + code + tests + task       │                        │
+       │                                                                         │                        │
+       └────[refute + conf<0.2]─────────> refuted <──────────────────────────────┘────[refute + conf<0.2]─┘
+
+  active ──[promote]──> promoted   (direct path for fact/rule/workflow chunks)
+```
+
+### Confidence Scoring (`engine/confidence.ts`)
+
+**On confirmation** (diminishing returns):
+```
+decay_factor = 1 / (1 + 0.3 * validation_count)
+new_confidence = min(1.0, old + boost * decay_factor)
+```
+Where `validation_count` is the count **before** the current action. With `boost: 0.25`: 1st confirm +0.25, 5th +0.11, 10th +0.07.
+
+**On refutation** (amplifying impact):
+```
+amplify_factor = 1 + 0.1 * refutation_count
+new_confidence = max(0.0, old - penalty * amplify_factor)
+```
+
+**Temporal decay** (computed at query/list time, NOT stored):
+```
+months_since = (now - last_validated_at) / 30_days
+effective_confidence = confidence * decay_rate^months_since
+```
+Only applied when `last_validated_at` is set. Per-category decay rates:
+- `fact`, `rule`: 1.0 (no decay)
+- `insight`: 0.95/month
+- `question`: 0.90/month
+- `workflow`: 0.98/month
+
+### Proactive Surfacing
+
+When storing a new chunk (after dedup check, before chunk creation), the system searches top 5 candidates (hardcoded) via `vectorSearchUnfiltered(embedding, 5)` for similar validated/canonical/promoted chunks (similarity 0.6 to < dedup threshold, default 0.88) and returns them as `related_knowledge` with a `relation_hint` of `similar` (≥0.75) or `loosely_related` (<0.75).
+
+### Access Tracking
+
+Every query increments `access_count` for all returned chunks. This is tracked but not currently used in scoring — available for future utility-weighted ranking.
+
+## Search Pipeline (Retriever — `engine/retriever.ts`)
+
+1. Embed query → 2. Vector search (HNSW, 50 candidates, applies filters on raw confidence) → 3. Extract terms → 4. Graph expansion (depth 1 from top 3 hits) → 5. Merge & score (vector 0.55 + keyword 0.2 + graph 0.2/0.15 + confidence boost) → 6. Sort, filter refuted + post-filters (min_confidence on effective/decayed confidence) → 7. cap to top-N (`filters.limit`, default 25) → track access. The cap is applied AFTER sort+filter so it always keeps the highest-scoring chunks. Falls back to keyword-only if embedding fails (fallback honors `limit` too).
+
+**Archived versions are hidden** (`isArchived` in `types.ts`: tag `archived`, which `knowledge_evolve` puts on its snapshot; ids are re-minted per machine, so never the `archive-` id prefix): the retriever (vector hits, graph-expansion candidates, keyword fallback), store dedup and proactive surfacing, life_store dedup, the linker (auto-link and suggested-relation match), the issue backward scan and bead meaning hints, and ingest all skip them. `knowledge_list` still lists them.
+
+**Superseded decisions are hidden** (knowle-jt539zw): a chunk named by another chunk's `SUPERSEDES` edge (`decision_record` `supersedes_id`) is left out of `knowledge_query` (so `kg query` and `kg context`): vector hits, graph-expansion candidates, the keyword fallback and `governing_rules`, through `IStorage.getSupersessionEdges(ids)` (both backends; `Retriever.supersession`). A returned successor carries `supersedes: [<id>]` in its hit (evolve archives left out, they are hidden by tag; absent when it supersedes nothing). `knowledge_list` and the edges are unchanged; `issue_show` marks such a linked chunk `superseded: true` and the consult-push block (`src/consult-push.ts`) does not show it. Test: `scripts/governing-rules-test.ts` Part E, `scripts/consult-push-test.ts` EV-10.
+
+**Governing rules**: `knowledge_query` returns `{ chunks, total, governing_rules }`. `governing_rules` are chunks of category `rule` or `decision`, not refuted, not archived, joined by a `CONSTRAINS` or `GOVERNED_BY` edge (either direction, `IStorage.getGoverningNeighbors`) to a chunk in the post-limit result and not already in it; at most 3, by confidence then `updated_at` desc; outside `filters.limit`, always an array. `kg query` prints them in a "Governing rules:" block; `kg context` (a different printer) does not. Test: `scripts/governing-rules-test.ts`.
+
+**Score Weights**: vector 0.55 + keyword 0.2 + graph 0.2 (in vector results) or 0.15 (graph-only) + confidence boost (configurable, default weight 0.1).
+
+**Confidence boost formula**: `(effective_confidence - 0.5) * confidenceSearchWeight`. Range: -0.05 (refuted) to +0.05 (canonical).
+
+**Pipeline Parameters**:
+
+| Parameter | Value | Location |
+|---|---|---|
+| Vector candidate pool (HNSW) | 50 | `retriever.ts` |
+| Graph expansion sources | top 3 vector hits | `retriever.ts` |
+| Graph traversal depth | 1 hop | `retriever.ts` |
+| Score: vector weight | 0.55 | `retriever.ts` |
+| Score: keyword weight | 0.2 | `retriever.ts` |
+| Score: graph weight | 0.2 (in vector results), 0.15 (graph-only) | `retriever.ts` |
+| Score: confidence weight | 0.1 | `config.ts` → `learning.confidenceSearchWeight` |
+
+**Keyword Scoring** (`computeKeywordScore`):
+- Exact match in keywords/entities/tags/domain: +0.3 per term
+- Partial match (substring): +0.1 per term
+- Capped at `Math.min(score, 1.0)`
+
+### Auto-Linking (Linker — `engine/linker.ts`)
+
+On store: creates `RELATES_TO` edges tagged `auto_created: 'true'` for chunks above similarity threshold. A bead never gets an automatic edge to another bead (`autoLink` / `relinkChunk` `excludeBeads`, passed by `handleStore` for a bead and by the import's relink); the backward scan of `issue_create` returns other beads as `related_beads` (>= `links.meaning_floor`, top 5), hints only. On evolve: deletes only auto-created edges, preserves manual links, re-runs auto-linking. An evolve archive (tag `archived`) is never an auto-link source (`autoLink` returns no links for it, so `relinkChunk` and the import's relink leave it with its SUPERSEDES edge only) and never a target.
+
+| Parameter | Value | Location |
+|---|---|---|
+| Auto-link similarity threshold | 0.82 | `config.ts` → `search.similarityThreshold` |
+| Max auto-links per chunk | 5 | `config.ts` → `search.autoLinkTopK` |
+| Suggested relation match threshold | 0.50 | `linker.ts` |
+
+### Deduplication (`tools/store.ts`)
+
+Before storing, the system checks for semantic duplicates:
+
+| Parameter | Value | Location |
+|---|---|---|
+| Dedup similarity threshold | 0.88 | `config.ts` → `dedup.similarityThreshold` |
+
+When a duplicate is detected (similarity >= 0.88), the store returns the existing chunk ID with `duplicate_of`, `similarity`, `existing_content`, `existing_summary`, and `action_hint` fields. No new chunk is created. The hint suggests using `knowledge_evolve` to merge new information into the existing chunk.
+
+## Query Philosophy: Network, Not RAG
+
+This is a knowledge network, not a RAG system. When Claude queries a topic, the goal is to return the neighborhood of related knowledge — not just the single closest match. The graph decides what's related through vector similarity, keyword matching, graph traversal, and confidence scoring. The connected chunks come back sorted by relevance, capped at the top `limit` (default 25, override via `filters.limit`) so the payload stays bounded — the full-neighborhood return previously ran ~40-70 full-content chunks (~80KB) per query, enough to crowd out the caller's own context. Claude gets context, not snippets, but no longer the entire graph in one call.

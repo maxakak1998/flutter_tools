@@ -31,7 +31,7 @@ Each handler lives in `src/tools/` and receives injected dependencies (storage, 
 
 **Parameters**: `query` (string), optional `filters` (QueryFilters)
 
-**Flow**: Passthrough to `retriever.search()`. See [engine.md — Retriever](engine.md#retriever-engineretrieversts) for the full pipeline.
+**Flow**: Passthrough to `retriever.search()`. See [engine.md — Retriever](engine.md#retriever-engineretrieverts) for the full pipeline.
 
 **Result type**: `QueryResult` — `{ chunks: QueryChunk[], total: number }`
 

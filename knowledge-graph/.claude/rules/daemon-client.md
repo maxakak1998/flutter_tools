@@ -1,0 +1,79 @@
+---
+paths:
+  - "src/daemon.ts"
+  - "src/daemon-manager.ts"
+  - "src/client.ts"
+  - "src/rpc.ts"
+  - "src/http-utils.ts"
+  - "src/core.ts"
+  - "scripts/daemon-*"
+  - "scripts/envelope-test.ts"
+---
+Area rule: Daemon and client (kg-rule-marker-daemon-client)
+
+Detail for editing the daemon, its manager, the MCP client proxy and the response envelope. Loaded when a file of the area is read. Moved word for word from the package CLAUDE.md.
+
+### Daemon Architecture (`daemon.ts`)
+
+- Spawned by `daemon-manager.ts` via `child_process.fork()` with `detached: true`
+- Requires 3 env vars: `KG_DAEMON_CONFIG` (JSON config), `KG_PROJECT_DIR` (`.knowledge-graph/` path), `KG_PROJECT_ID` (project identifier). Also reads `KG_IDLE_TIMEOUT_MS` (default 300000) and `KG_PORT_RANGE_START` (default 0 = auto-assign, or overridden by `kg serve:PORT`).
+- Owns the database lock — only one daemon per project
+- Serves JSON-RPC over HTTP on `127.0.0.1` (auto-assigned port)
+- Applies localhost-only browser origin checks (`127.0.0.1`, `localhost`, `::1`) across daemon and dashboard HTTP routes
+- Enforces a shared 1 MB POST body limit via `src/http-utils.ts`
+- Writes port to `.knowledge-graph/daemon.port`, PID to `daemon.pid`
+- **Shutdown drains**: `/health` reports `status: 'shutting_down'`, new/queued RPCs are refused with "Daemon is shutting down" (client revives + retries), and storage closes only after the in-flight RPC finishes (≤10s). The auto-exporter is flushed and destroyed AFTER that drain (`drainAndFlush`), never before: a handler finishing later would queue its export into a destroyed exporter and the next import would delete the chunk; `ensureDaemon()` never adopts a shutting-down daemon — it waits for the pid to exit, then spawns
+- **Chunk-id prefixes**: every RPC param that holds a chunk id (`tools/chunk-id.ts` `CHUNK_ID_PARAMS`) accepts a unique prefix of ≥8 hex chars, resolved to the full id before the handler runs; an ambiguous prefix is a `validation` error listing the candidates
+- Hosts dashboard on same HTTP server (delegates non-RPC routes)
+- Client tracking: `/rpc/connect` (`{session_id, pid}`) registers, `/rpc/disconnect` removes; a reaper (every 60s, `KG_SESSION_REAP_MS`) drops sessions whose pid is gone — clients usually die without a disconnect, which inflated `clients` and blocked idle shutdown. The client also disconnects on SIGHUP and stdin end/close, not only SIGTERM. **F6**: the MCP client sends `client_pid` on every proxied call; a call whose `client_session_id` the daemon does not track (the daemon restarted, so the client never reconnects) and that carries a live pid registers it and stops the idle timer, as `/rpc/connect` does; a call with no pid (CLI, hooks), a dead pid or an already tracked session registers nothing (a tracked one only updates `lastSeen`). Test: `scripts/daemon-integration-test.ts` Test 9b
+- Idle timer starts immediately on startup (before any client connects); reset on `/rpc/connect`, restarted on `/rpc/disconnect` when no clients remain. **A fire is ignored while `startup_import` is not `done`** (a fresh clone's first import takes minutes; it used to shut the daemon down mid-import, "Storage is closing"), and the import's `finally` restarts the timer when no client is connected, so the normal rule applies once the import is done (TR6 P1). Test: `scripts/sync-idle-daemon-test.ts` (needs `npm run build`; stretches the import with `KG_TEST_STARTUP_IMPORT_DELAY_MS`)
+- Auto-shutdown after idle timeout (default 300s, configurable per project via `daemon.idle_timeout_ms`)
+- **Port Management**: When invoked with `kg serve:PORT`, the CLI automatically kills any existing process on that port using `lsof` before starting the daemon. This allows quick port reassignment without manual cleanup.
+- Health endpoint: `GET /health` returns `{ status, project_id, clients, uptime_ms }`
+- Graceful shutdown via `/rpc/shutdown` or SIGTERM/SIGINT. `/rpc/shutdown` takes an optional JSON body: while any client is registered and the body lacks `force: true` it answers HTTP 409 (`{ok:false, error, clients}`) and keeps running; `kg stop` sends `force: true` (F1 of the concurrency design: one session exiting must not kill the daemon the others share)
+
+### Daemon Manager (`daemon-manager.ts`)
+
+`ensureDaemon()` handles daemon lifecycle:
+1. Check `daemon.port` file → health check existing daemon (verifies `status === 'ok'` AND `project_id` matches current project)
+2. Check `daemon.pid` file → detect zombie processes
+3. If no valid daemon → `fork()` new daemon, poll for `daemon.port` file (15s timeout)
+
+### Client Proxy (`client.ts`)
+
+- Speaks MCP protocol (stdio) to Claude Code
+- Forwards all tool calls to daemon via HTTP `POST /rpc`
+- **Self-healing**: `daemonUrl` is mutable. When an RPC's `fetch` fails at the transport layer (daemon dead from idle-timeout / `kg stop` / crash), `rpcCall` throws a `DaemonUnreachableError`; the `callWithRevive` wrapper then runs `ensureDaemon()` (respawn + rediscover), re-registers the session via `/rpc/connect`, and retries the RPC **once**. A well-formed JSON-RPC error (validation, unknown method) is a real caller failure and propagates immediately — it does NOT trigger a revive. This removes the old failure mode where a dead daemon forced a manual MCP reconnect. Re-registering on revive is essential: without it the fresh daemon would count `clients=0` and idle-shut-down again.
+- On `SIGINT`, `SIGTERM`, `SIGHUP` or stdin end (Claude Code exit; it stops stdio MCP servers with SIGINT on every normal exit): disconnects via `/rpc/disconnect`, preserves the daemon for other sessions. The client never calls `/rpc/shutdown`; only `kg stop` does, with `force: true`
+
+### Response Envelope (unified, client-side)
+
+Every tool response is wrapped in a **unified envelope** at a single chokepoint — `proxyTool` in `client.ts` — so the MCP consumer (Claude) reads one shape and can classify failures without string-matching:
+
+```jsonc
+// success — every tool
+{ "ok": true, "data": <tool payload, unchanged; null if the tool returns void> }
+
+// error — every tool
+{ "ok": false, "error": { "code": "not_found", "message": "<original message>", "retryable": false, "hint": "<static, per-code>" } }
+```
+
+The envelope lives **only inside the MCP `text` content**. The daemon `/rpc` contract and all handlers are untouched — this is client-side, at the MCP boundary, and does NOT change the internal JSON-RPC shape (`body.result`) that CLI hooks and tests read. On the error path `isError: true` stays (MCP standard); the `{ok:false}` sits inside the text.
+
+**Error codes** (`classifyError`, ordered — first match wins):
+
+| code | retryable | when |
+|---|---|---|
+| `daemon_unreachable` | true | `DaemonUnreachableError` — transport hop failed, or the daemon answered "Daemon is shutting down" / "Storage is closing", or the revive itself failed ("Daemon startup timed out"); self-heal already retried once |
+| `version_conflict` | true | optimistic-concurrency `expected_version` mismatch — re-read, then retry |
+| `ollama_failed` | true | embedding backend down/5xx (checked **before** `not_found` — embedder throws "Model … not found. Run: ollama pull") |
+| `not_found` | false | target id/ref does not exist |
+| `validation` | false | caller-fixable precondition/arg error (Cannot promote/delete/link, requires …, across layers, ambiguous chunk-id prefix, …) |
+| `internal` | false | anything unrecognized — do not blindly retry |
+
+**Two boundary limits Claude must know** (cannot be fixed in code — they are architectural):
+
+1. **Zod-validation errors bypass the envelope.** The MCP SDK validates tool params *before* the `proxyTool` callback runs, so a wrong-type argument yields an SDK error whose text does NOT parse as `{ok:...}`. Treat any `isError:true` whose text is not a `{ok:false}` envelope as a **validation** failure (fix the params) — do not over-trust a missing `retryable`.
+2. **The envelope unifies only the outer wrapper.** `data` still differs per tool (bare array vs `{results,total}` vs `{latest,trail}`). The big win is on the error path; success shape is not unified. Also `ok:true` does NOT guarantee a mutation — `data.duplicate_of` (store dedup no-op) and `data.warnings` (advisory) still appear on success, so read them.
+
+Do **not** register an `outputSchema` for these tools — it would force `structuredContent` onto every success path and break the text-only envelope. `classifyError`/`wrapSuccess`/`wrapError` are pure exported functions (tested by `scripts/envelope-test.ts` without a daemon).

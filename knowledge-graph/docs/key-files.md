@@ -1,0 +1,152 @@
+# Key files
+
+Moved word for word from the package CLAUDE.md.
+
+## Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/cli.ts` | CLI entry point — command dispatch, config resolution, project detection |
+| `src/core.ts` | Creates and wires all engine components (used by daemon) |
+| `src/daemon.ts` | Daemon process — HTTP server, DB lock owner, dashboard host |
+| `src/daemon-manager.ts` | Ensures daemon is running, spawns new one if needed |
+| `src/client.ts` | MCP stdio-to-HTTP proxy (forwards tool calls to daemon) |
+| `src/http-utils.ts` | Shared localhost CORS/origin checks, request body reader, HTTP request error helpers |
+| `src/version.ts` | Runtime version lookup from `package.json` |
+| `src/project.ts` | Per-project `.knowledge-graph/` management, discovery, registry |
+| `src/rpc.ts` | JSON-RPC 2.0 request/response utilities |
+| `src/types.ts` | All shared types, relation maps, constants |
+| `src/config.ts` | Config loading, defaults, env/CLI override resolution |
+| `src/storage/interface.ts` | IStorage abstraction + `createStorage()` backend factory |
+| `src/storage/kuzu.ts` | KuzuDB storage backend — CRUD, vector search, schema migrations |
+| `src/storage/surreal.ts` | SurrealDB storage backend — embedded mode, SCHEMAFULL tables |
+| `src/engine/embedder.ts` | Ollama embeddings with SHA256-keyed LRU cache |
+| `src/engine/retriever.ts` | Hybrid search pipeline: vector + keyword + graph + confidence |
+| `src/engine/linker.ts` | Auto-linking + suggested relation matching |
+| `src/engine/confidence.ts` | Confidence scoring formulas + temporal decay |
+| `src/engine/projection.ts` | Cross-session focus/task board projection (`state_projection`) |
+| `src/tools/store.ts` | Store handler — dedup, learning defaults, proactive surfacing |
+| `src/tools/query.ts` | Query handler — delegates to retriever |
+| `src/tools/list.ts` | List handler — effective confidence with decay |
+| `src/tools/evolve.ts` | Evolve handler — content update with confidence preservation |
+| `src/tools/validate.ts` | Validate handler — confirm/refute lifecycle state machine |
+| `src/tools/promote.ts` | Promote handler — lifecycle graduation |
+| `src/tools/link.ts` | Link handler — create chunk→chunk edges |
+| `src/tools/delete.ts` | Delete handler — remove chunk + all edges |
+| `src/sync/self-writes.ts` | Self-write ledger (mtimes of sync files this daemon wrote) so the import gate ignores its own exports |
+| `src/sync/sync-base.ts` | Per-database base map `<dbPath>.synced.json` (projection hashes, bead `blocked_by`), `decide`, `diffFields`, `chunkFromSyncFile`, `loadSyncBase` |
+| `src/sync/status.ts` | `sync/.status.json` (`git_conflict`, `export_refused`, `export_failed`, `import_deferred`, `import_failed`; atomic write, deleted when clear), `deferredIds`, `formatStatusLines` (`kg sync status`), doctor's tracked-manifest line |
+| `scripts/sync-visible-test.ts` | Team readiness 3 parts A, B, D: status helpers, exporter failure map + shutdown record + deferred hold, hook "KG sync problem" lines and `kg sync status` (source, temp KuzuDB) |
+| `scripts/sync-defer-test.ts` | Team readiness 3 R8: deferral per chunk, `retryDeferred`, `DeferredRetry` + Ollama probe, `import_failed` (parts A-D, P; source, fake embedders) |
+| `scripts/team-sync-visible-test.ts` | Team readiness 3 two-machine cases T-8 (failed export) and T-9 (no Ollama on B); same fixture as `team-sync-test.ts` |
+| `scripts/sync-visible-daemon-test.ts` | Team readiness 3 daemon end to end: forced export failure shown by hook and CLI, shutdown record, re-queue at start (temp daemon + fake Ollama; needs `npm run build`) |
+| `src/sync/kg-format.ts` | `kg_format` in `config.json` vs `KG_FORMAT`: read, raise, refusal text, write guard, `kg init` refusal |
+| `scripts/issue-ghost-test.ts` | Ghost-issue fix: evolve refuses beads (a no-ref issue-category chunk still evolves), `issue_update` title/description edit in place + sync file, read side ignores empty `issue_ref`, cleanup script dry run/apply (Part B needs `npm run build` + Ollama) |
+| `scripts/cleanup-ghost-issues.ts` | One-off: lists (default / `--dry-run`) or deletes (`--apply`) archive ghosts through the daemon's `knowledge_delete` RPC so their sync files go too |
+| `scripts/sync-dataloss-test.ts` | Sync data-loss regressions: unparseable file never deletes, shutdown ordering, pre-export import, evolve archive export |
+| `scripts/sync-gate-test.ts` | Import gate vs own exports / pulled add-modify-delete; sync file without sync_id imports once |
+| `scripts/sync-rules-test.ts` | Team readiness 2 parts A-D: stable stringify, canonical file, `mergeBlockedBy`, base map and `decide`, write helper (R4/R5/R6/R9), import rules R0-R3, delete conflicts, `resolveConflict` |
+| `scripts/sync-base-test.ts` | Team readiness 2 parts A, B, C, E: `sync_extra` column and `dbPath`, status file and `kg_format`, auto-exporter rules, `kg init` / doctor / `kg sync` output |
+| `scripts/sync-daemon-test.ts` | Team readiness 2 daemon wiring: import before every mutating call, format raise, write guard, `sync_resolve` (temp daemon, needs `npm run build`) |
+| `scripts/team-sync-test.ts` | Team readiness 2 two-machine test T-0..T-7, T-10..T-13 on a bare git remote; fixture `scripts/fixtures/team-sync.ts` |
+| `scripts/init-gitignore-test.ts` | `kg init` .gitignore entries: project at a repo root, in a subfolder of a repo, under a submodule (`.git` file); idempotent. Pure (temp folders + `git`), `npx tsx scripts/init-gitignore-test.ts` |
+| `scripts/worktree-kg-test.ts` | Worktree-shared KG end to end: a temp repo with a real `git worktree add`, a temp daemon in the main checkout and a fake Ollama; commands, `kg serve` and `kg_find_dir` reach the main project with no second daemon; `kg pr new` for a bead only the main KG holds, gate, todo sync, tick and evidence run from the worktree; worktree `git status` clean; `kg init` / `setup-hooks` / `setup-skills` refused; the format refusal (needs `npm run build`) |
+| `scripts/registry-test.ts` | F7: concurrent writer processes, folder keys, the old id-keyed file, an unparseable file, a missing folder, a stale lock (needs `npm run build`) |
+| `scripts/project-root-test.ts` | One project rule: `discoverProject` walk-up and `.git` stop, `kg init` nested check, `kg_find_dir` (kg-lib.sh) parity with the built `discoverProject` (linked-worktree cases: main with and without a project, bare common folder, relative gitdir, no commondir), CLI from a subfolder (Part B/C need `npm run build`) |
+| `src/pr/cli.ts` | `kg pr` / `kg settings` argument parsing and dispatch; the only `src/pr` file that prints |
+| `src/pr/config.ts`, `src/pr/settings.ts`, `src/pr/setup.ts` | Setting defaults and key policies; layered settings with F1-F4 (F4: a `ccs` launcher for the codex or gemini family); `kg pr setup` (settings, ignore line; `kg init` now writes the pr section too, `kg pr setup` stays as repair), `setup --check` (also launchers and runners); `flowRequired(projectDir)` (`.knowledge-graph/installed.json` records `.claude/skills/kg-work/SKILL.md`); `kg pr remove` was cut; a pr section with `enabled: false` counts as missing |
+| `src/pr/diff-hash.ts`, `src/pr/modules.ts`, `src/pr/bead.ts` | Canonical JSON, diff hash and dirty check (ignores the KG data paths and the KG-owned `config.json` / `installed.json`); the target ref is `<remote>/<target>`, or the local `<target>` when it exists and the remote ref is its ancestor or missing (a branch stacked on an unpushed local branch measures only its own commits; `--base` wins; BR-7); architecture-module map and the one glob matcher; bead read (daemon when healthy, else sync folder); it carries no approval |
+| `src/pr/templates.ts`, `src/pr/roles-parse.ts`, `src/pr/render.ts` | Template set loader (short texts from `short_dir`, dropped with a kept T1 when broken; the TODO roles hold an optional `## Problems` section: role `problems`, bullet items `PB-n`, serves nothing, none-text `None.`, no rule uses it until U7), checks T1-T5, T7 (prompt slots used = declared), T8, K1 lookup, roles hash; text-to-items parser; skeleton and row rendering |
+| `src/pr/pr-body.ts`, `src/pr/evidence-view.ts`, `assets/pr/templates/PR_BODY.*` | U6b: `writePrBody` (the PR/MR body from the set's body file into `state/pr/<id>/`), `hostCommand` / `detectHost` (the one `gh` / `glab` line `kg pr export` prints), `beadEvidence` (the `evidence` section of `issue_show`); the body file is declared by `set.json` `pr_body`, is not a packet slot, and T7 checks its slots, embed formats and, when the text uses `packet_files`, the `packet_block`, `packet_line` and a `packet_labels` entry per file of the set; `writeBodyCopies`, `pathCleaner` and `cutRequirement` build the `body/` copies; the account file is declared by `set.json` `account` (set v3, `ACCOUNT.md` + `ACCOUNT.roles.json`, seven required sections), is not a packet slot (outside the roles hash), and `ensureAccountFile` in `src/pr/packet-store.ts` writes it; tests: `pr-export`, `pr-evidence`, `pr-templates`, `pr-lint`, `pr-steps`, `pr-skill` |
+| `src/pr/packet-store.ts`, `src/pr/evidence.ts` | Packet folder under `state/pr/<id>/`, lookup, `openPacket` (K2) and the parsed model; run ledger, manual checks, claims, row statuses, `evidence sync` |
+| `src/pr/lint.ts`, `src/pr/status.ts` | The deterministic linter (K2, P, I, C, B (B5 `Refs:` trailers), G, X, E rules, T6; P3 takes its placeholder tokens from the full and the short text; T10 = `shortCheckProblems`, `templates check` only, never a K1), `kg pr epic check`, `kg pr status` (prime block) |
+| `src/pr/gate.ts` | The local completeness gate `kg pr gate`: S0, V1-V3, the packet hash, the hook decision S2/S3 and the bypass |
+| `src/pr/gate-hook.ts`, `src/pr/hook-commands.ts` | Neutral shell-command splitter (segments, env words, heredocs); the PR trigger words: recognise a change being opened, made ready or pushed |
+| `src/pr/stamp.ts` | `kg pr stamp`: provenance of a slot's file, "edited since stamped" (P4); also the provenance of a validation |
+| `src/tools/step-ref.ts`, `src/tools/issue-steps.ts` | Step beads (decision 6c0e065f): pure ref form `<epic>/<packet>/<T-id>`, tags `pr-step` / `pr-step-dropped`, placeholder embedding (SHA-256 chain, no model call) and sync plan; the daemon method `issue_steps_sync` (daemon `/rpc` only, never an MCP tool, so "MCP tools exposed" stays 48). `issue_list` / `issue_ready` hide steps unless `include_steps`, `issue_show` lists them (`steps`), `issue_close` on an Epic is refused while a step is open, meaning hints skip them, the import gives a step its placeholder vector and never relinks it |
+| `src/pr/steps.ts` | `kg pr todo sync` / `kg pr tick` / `kg pr abandon`: TODO.md to step specs (with `(after T-x)` blockers), `tickTask` (per-packet `.tick.lock`, W4/W5 refusal, the tick snapshot in `packet.json` `ticks`), the call to `issue_steps_sync` (never starts a daemon), packet abandon |
+| `src/pr/runner.ts`, `src/pr/verdict.ts`, `src/pr/validate.ts` | The runner seam (built-in `claude` runner, per-machine launcher, the only place that starts a process from runner settings), the Validation parser and status tightening, `kg pr validate` (prompt assembly, retry, timeout, `VALIDATION.md` + `verdict.json`) |
+| `scripts/fixtures/fake-runner.mjs`, `scripts/fixtures/validation-answer.ts` | A fake runner program (answers from `FAKE_RUNNER_ANSWERS`) and a well-formed Validation answer for the runner / validate tests |
+| `src/pr/export.ts` | `kg pr export`: the hashes in `handed_over`, the PR body in local state, the W4 hand-over row (`state_set_context`); `renderEpicFile` (the Epic text the validation prompt reads) |
+| `src/pr/epic-goal.ts` | W3: the session goal written from the Epic (roles acceptance_criteria and out_of_scope), root only, origin epic |
+| `scripts/goal-epic-test.ts` | W3: decideEpicGoal, epicGoalInput / applyEpicGoal, kg pr new and kg prime |
+| `src/pr/feedback.ts` | `kg pr feedback`: findings keyed by a hash of their text, the copy in validations/, ready life_store calls (W4) |
+| `skills/kg-work/SKILL.md` | The one general work skill (U6, spec W5.4): flow, invariants, ten blocks, if-then and classification tables, three examples, under 150 lines; installed by kg init like the other skills |
+| `scripts/pr-feedback-test.ts` | kg pr feedback: findings, copy, marks, JSON, CLI, the learning loop through a temp daemon |
+| `scripts/pr-skill-test.ts` | --grounding, the kg-work skill's shape, line budget and the names it uses |
+| `assets/pr/templates/` | The shipped template set (data, copied into `dist/` by the build) |
+| `scripts/fixtures/pr-git.ts`, `scripts/fixtures/pr-fixture.ts`, `scripts/fixtures/pr-daemon.ts` | Scratch git repos; a project that adopted the PR flow and a lint-clean packet (`makeGoodPacket`); a temp daemon |
+| `scripts/issue-approval-test.ts` | Legacy approval column, sync file, `issue_create` source, the 20,000 cap, `MAX_EMBED_CHARS`, no `issue_approve` (temp KuzuDB, fake embedder) |
+| `scripts/pr-*-test.ts` | One test per PR-flow area: cli, diff-hash, settings, bead, modules, templates, parse, no-literal (principle PR5), packet, evidence, lint (one mutation per rule), change-table (spec 6.8), gate, hook, stamp, export, setup, prime |
+| `src/tools/chunk-id.ts` | Chunk-id prefix resolution (unique ≥8-hex-char prefix → full id) applied to every chunk-id RPC param |
+| `src/activity-log.ts` | `.knowledge-graph/activity.log` append + size-based rotation (5 MB, `KG_ACTIVITY_LOG_MAX_BYTES`, keeps one `.1`) |
+| `scripts/chunk-id-test.ts` | Prefix-resolution tests: storage + resolver (temp KuzuDB), daemon RPC end-to-end |
+| `scripts/activity-log-test.ts` | activity.log rotation + hook `turn_stop` event tests |
+| `src/session-store.ts` | Machine-wide session dictionary (`~/.knowledge-graph/sessions/<id>.json`): read/write/fill-empty/resolveRoot/audit/teammate+continuation detection — shared by client, CLI, hooks |
+| `scripts/session-test.ts` | Session dictionary tests: Part A pure store, Part B built-CLI (set/list/show, audit hook, prime clear chaining) |
+| `src/goal-store.ts` | Per-session goal file store (read/write/archive/list/format; origin, issue_ref, source/mismatch/goal_set lines, bead status from sync/chunks, re-check throttle, `decideEpicGoal`, the replaced reason) — shared by handler, hooks, injectors |
+| `src/tools/goal.ts` | `goal_set` / `goal_clear` handlers — validate-and-echo (the `kg goal bind` hook writes or archives) |
+| `src/tools/decision.ts` | Decision-record handler — durable `decision` chunk, dedup bypassed |
+| `src/tools/state-context.ts` | `state_set_context` / `state_get_context` handlers |
+| `src/tools/state-plan.ts` | `state_save_plan` / `state_get_plan` handlers (immutable versioned clones) |
+| `src/tools/state-task.ts` | `state_task_upsert` / `state_task_list` handlers |
+| `src/tools/state-checkpoint.ts` | `state_checkpoint` / `state_resume` handlers (fold + resume briefing) |
+| `src/tools/state-prune.ts` | `state_prune` (surface) + `state_evict_orphans` (evict) handlers — anti-orphaning |
+| `src/tools/state-compact.ts` | `state_compact` handler — fold old active-context events |
+| `src/tools/import-memory-bank.ts` | `parseDecisionLog()` — flat-file memory-bank → `decision` chunks (CLI) |
+
+| `src/dashboard/server.ts` | Dashboard HTTP server + SSE event streaming |
+| `src/dashboard/events.ts` | EventBus for pipeline step events |
+| `src/dashboard/api.ts` | Dashboard REST API (stats, chunk-node graph, chunk detail, search) |
+| `src/dashboard/index.html` | Dashboard SPA (graph viz, event timeline, detail panel) |
+| `src/kuzu.d.ts` | Type declarations for the kuzu npm package |
+| `scripts/regression-test.ts` | Regression suite covering all tool features |
+| `scripts/daemon-integration-test.ts` | Verifies daemon startup, health/connect/disconnect/shutdown against built `dist/` |
+| `scripts/build-artifact-test.ts` | Verifies `dist/` contains expected compiled outputs and copied assets |
+| `scripts/envelope-test.ts` | Verifies `classifyError`/`wrapSuccess`/`wrapError` map real handler messages to the right code+retryable (pure, no daemon) |
+| `scripts/goal-test.ts` | Verifies the per-session goal store + CLI goal hooks/injectors (bind, set/clear, on-close, on-anchor, pre-edit, context, prime); Part A pure, Part B/W against dist/ (no daemon), Part S (U2 step lines, markers per actor, epic fold; no daemon, PATH without git), Part C temp daemon + fake Ollama |
+| `scripts/workflow-hooks-test.ts` | W1 hook generator test: nudges reach the model, subagent nudge, Stop guard, no consult-gate script written and a failed Bash command prints nothing, registrations, removal, doctor (bash + jq, temp project; needs `npm run build`) |
+| `scripts/fake-ollama.ts` | Deterministic fake Ollama (`/api/tags`, `/api/embed`) for tests that start a temp daemon |
+| `src/links/format.ts` | Output shapes of KG links; L1 holds the `kg prime` `Refs:` line (`refsPrimeLine`); L2 adds the text block of `kg links` and the prime `Files of` / `Full list` lines |
+| `src/links/bead-links.ts` | `bead_links` element model: parse/format, latest-wins merge, both-sides view, footer line, sync-folder bead read |
+| `src/links/config.ts` | `links.*` settings and their defaults |
+| `src/links/git-history.ts` | The only git reader of links: `runGit`, commits naming a bead, blame, file history, commit-size cache |
+| `src/links/related.ts` | The code kind, the assembled lookup (`computeRelated`), a bead's files (`beadFiles`, W2) |
+| `src/consult-push.ts` | consult-push R-2..R-4: `buildPush` (beads, chunks, hits under one 2000 ms budget, never throws), `consultPush` (the per-agent record `kg-pushed-<key>` and the `KG push:` reason line), `markerDir` / `pushedFile` |
+| `src/links/path-rank.ts` | consult-push R-1: `rankBeadsForFile` (file, beads, settings, optional `deadline` in epoch ms, turned into the time left before every git call and batch; a timeout keeps the beads found so far, sorted -> ranked `{ref, score, newest, commits, files}`, prints nothing; the pre-edit hook reuses it) and `relToRoot` |
+| `scripts/links-path-test.ts` | consult-push R-1 / EV-1 cases: root and subfolder project, relative and absolute path, empty lines, sweep, tie, 3 decimals, ignore_paths, time budget |
+| `src/tools/decision-work.ts` | The work field of a decision (tags `work:<ref>` / `work:none`): `recordDecisionWithWork` (validate before any write, `open_bead`), `handleDecisionSetWork`, `workOf` |
+| `src/promises.ts`, `src/promises-cli.ts` | `openPromises` (sync folder only, the done-bead rule), `kg promises`, `kg promises set` |
+| `src/close-gate.ts` | `closeParams`: the client's packet lint before a close, sends `packet_lint_passed` / `packet_id` / `closed_by` or refuses |
+| `scripts/decision-work-test.ts`, `scripts/promises-test.ts`, `scripts/close-gate-test.ts` | Decision promises: work field and `decision_set_work` (temp KuzuDB); the reader, `kg promises` and the prime line (fixture sync folders, needs `npm run build`); the client close gate and a raw-RPC refusal (needs `npm run build`) |
+| `src/links/cli.ts` | `kg links` and `kg links confirm` (the only file under `src/links` that prints) |
+| `scripts/links-anchor-test.ts` | Links L1: anchor edge is manual/synced/relink-proof, backfill dry-run selection + guards (source, temp KuzuDB, no Ollama) |
+| `scripts/links-format-test.ts` | Links L1: prime `Refs:` line; Part A pure, Part B temp daemon + `kg prime` (needs `npm run build`); L2: the text block |
+| `scripts/links-git-test.ts` | Links L2: the git reader and the code kind on scratch repositories |
+| `scripts/links-sync-test.ts` | Links L2: `bead_links` column, element model, sync merge and re-export, `issue_relate`, the issue_related base |
+| `scripts/links-related-test.ts` | Links L2: no bead-to-bead auto edge; the assembled lookup |
+| `scripts/links-cli-test.ts` | Links L2: `kg links`, `kg links confirm`, MCP `issue_related` / `issue_relate` (Part B needs `npm run build`) |
+| `scripts/bead-files-test.ts` | W2: `issue_show.files`, prime `Files of`, `attachment_add` refusal (Part B needs `npm run build`) |
+| `scripts/backfill-bead-edges.ts` | One-time backfill of lost anchor edges: dry run on a COPY of a database by default; `--apply` is owner only |
+| `scripts/setup-hooks.sh` | Installs KG enforcement hooks into `.claude/hooks/` (also generates `kg-run.sh`); the TypeScript installer runs it in a temp folder and writes the shared registrations itself, `kg setup-hooks --local` runs it in place |
+| `src/artifacts.ts` | The installer (TR4): artifact list reader, content versions, ok/stale/modified/missing states, hook generation, shared-settings merge, `installed.json`, legacy cleanup, `installArtifacts`, `inspectProject` |
+| `artifacts.json` | The shipped artifact list (rule, 9 skills with their `previous` hashes, hooks), read from the package root of the running build |
+| `rules/knowledge-graph.md` | The protocol rule "kg protocol v1": which KG call at which moment, which skill to load when; installed to `.claude/rules/` |
+| `scripts/artifacts-test.ts` | Installer tests: Part A pure helpers, Part B install, states, legacy cleanup, format refusal (source, temp folders, bash + jq) |
+| `scripts/team-onboarding-test.ts` | TR4 end to end: kg init / setup-hooks / setup-skills / doctor, a clone with no `kg` on PATH, `ARTIFACTS_HASH` (parts H, A, F, C, E1, B, E2; needs `npm run build`) |
+| `scripts/install-test.ts` | TR5 Part D (D5: KG_REF and the install record): `install.sh` end to end (no jq, `curl \| bash` from a `file://` URL in a KG project, the local form, the update path, D4 hardening: rsync, normalised KG_HOME, foreign kg kept, failed-upgrade build, changed KG_REPO_URL); temp HOME/KG_HOME/KG_BIN_DIR, hermetic PATH, fake claude/brew/npm, real builds in temp folders (several minutes) |
+| `scripts/serve-noproject-test.ts` | TR5 Part G: `kg serve` with no project (one instructions line, zero tools, exit 0 on stdin end, `CLAUDE_PROJECT_DIR` start folder) and `kg setup`'s `claude mcp add` line (needs `npm run build`) |
+| `scripts/protocol-test.ts` | W0: the rule and `artifacts.json` (R), the 9 skills (S), the reader and `previous` (L), `kg prime` with and without the rule (P; needs `npm run build`) |
+| `src/install-source.ts` | Release channel: reads `.install-source.json` (written by install.sh in the package folder; `KG_INSTALL_SOURCE_FILE` overrides the path, tests only), formats doctor's `Installed from:` line (ok for a remote install, warn for a local folder or no record), and `checkUpdate`: for a remote install of a branch, `git ls-remote <repo> refs/heads/<ref>` within 3 s; a different commit gives the warning `Update available: <ref> is at <short>, installed <short> | fix: re-run the installer`; a tag, a commit, a local install, a failure or a timeout is silent (warnings never fail `kg doctor`) |
+| `scripts/release.sh` | Release channel: `release.sh dev\|live [<commit>] [--dry-run]` (remote `origin`, `KG_RELEASE_REMOTE` overrides): `dev` moves `env/dev` to `origin/main`, `live` moves `env/live` to `origin/env/dev` and creates the annotated tag `live-<UTC YYYY.MM.DD>-r<N>` (N = 1 + the highest of that date on the remote), one `git push --atomic`, never forced; refuses a target not contained in its source branch or a move that is not a fast-forward, prints `env/<env> already at <short>` and pushes nothing when there already; a live release only on the owner's word |
+| `scripts/install-source-test.ts` | Release channel EV-2: the record reader, every `Installed from:` form, the update check against a temp bare repo (up to date, outdated, tag, unreachable, a hanging fake git answered within 3.5 s) and the built `kg doctor` still ending with `All checks passed!` |
+| `scripts/release-test.ts` | Release channel EV-3: `release.sh` on scratch repos with a bare remote (dev, live, second live, already at, dry run, outside the source, backwards, sideways, a refused tag push leaving the branch in place) |
+| `scripts/remove-hooks.sh` | Removes KG enforcement hooks from `.claude/hooks/` |
+| `docs/architecture.md` | 4-layer architecture overview, data flows, config, limitations |
+| `docs/mcp-server.md` | Layer 1: CLI, transport, startup, shutdown lifecycle |
+| `docs/tool-handlers.md` | Layer 2: Each tool handler's internal flow and parameters |
+| `docs/engine.md` | Layer 3: Embedder, Retriever, Linker pipeline details |
+| `docs/storage.md` | Layer 4: KuzuDB/SurrealDB schema, CRUD, vector index |
+| `docs/tools.md` | MCP tool reference (user-facing parameter tables, return types) |
+| `docs/metadata.md` | Metadata schema reference (field constraints, normalization) |
+| `docs/claude-interaction.md` | ASCII diagrams of all system flows |
