@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 New `src/stale-client.ts` (build id from the install record, the once-per-build notice state) and `src/client.ts` passing the results of its three tool wrappers through it; tests first in new scripts/stale-client-test.ts.",
+  "content_hash": "sha256:bba665b6e4d18d1056e22533968f1e045c3d2e43dbdc5aebfb52aca076f9a579",
+  "created_at": "2026-12-15T16:38:12.868Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-jaeb8hr/stale-client/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:stale-client",
+  "summary": "T-1.1 New `src/stale-client.ts` (build id from the install record, the once-per-build notice state) and `src/client.ts` passing the results of its three tool wrappers through it; tests first in new sc",
+  "sync_id": "7c33cd31-2182-4bf1-8e31-0a9fa9c77bfa",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:43:05.692Z",
+  "version": 2
+}

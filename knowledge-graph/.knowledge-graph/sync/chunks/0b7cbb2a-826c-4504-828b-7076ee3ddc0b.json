@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-5.1",
+    "knowle-p4knd8w/dogfood2/T-5.2",
+    "knowle-p4knd8w/dogfood2/T-5.3"
+  ],
+  "category": "issue",
+  "content": "T-6.1 Run the `sync-docs` skill in a last commit, then `npm run build` and the whole suite twice.",
+  "content_hash": "sha256:b252cc2e0c0d87e631ab0a9182cf4abd17c5ff38d9eb1f54de396d46fbb7e684",
+  "created_at": "2026-12-15T14:45:57.048Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-6.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-6.1 Run the `sync-docs` skill in a last commit, then `npm run build` and the whole suite twice.",
+  "sync_id": "0b7cbb2a-826c-4504-828b-7076ee3ddc0b",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:45:57.048Z",
+  "version": 1
+}

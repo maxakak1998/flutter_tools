@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-5odbtfj/epic-quality/T-2.1",
+    "knowle-5odbtfj/epic-quality/T-2.2"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Write the test script for both checks, the summary and the template text; fix the existing tests the new template text changes.",
+  "content_hash": "sha256:46594add8650a189f9f8f7a2288ab39d70a3d5de107692056bc26c1e81a1de12",
+  "created_at": "2026-12-15T16:58:22.342Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-5odbtfj/epic-quality/T-3.1",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:epic-quality",
+  "summary": "T-3.1 Write the test script for both checks, the summary and the template text; fix the existing tests the new template text changes.",
+  "sync_id": "1520d601-1ebe-416c-8543-3f286a451ccd",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:58:22.342Z",
+  "version": 1
+}

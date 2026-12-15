@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-5odbtfj/epic-quality/T-2.1",
+    "knowle-5odbtfj/epic-quality/T-2.2",
+    "knowle-5odbtfj/epic-quality/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-3.2 Add the plain-wording lines to the kg-work skill (a few lines) and the validation prompt; update the pr-flow rule and docs.",
+  "content_hash": "sha256:6bb4a6353fd586f802c7b8e343586d05cb426488eb7ff54da4d2f3f6a60b8a7d",
+  "created_at": "2026-12-15T16:58:22.350Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-5odbtfj/epic-quality/T-3.2",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:epic-quality",
+  "summary": "T-3.2 Add the plain-wording lines to the kg-work skill (a few lines) and the validation prompt; update the pr-flow rule and docs.",
+  "sync_id": "63b72329-8309-4d4e-ad3b-7afcae993b9d",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:58:22.350Z",
+  "version": 1
+}

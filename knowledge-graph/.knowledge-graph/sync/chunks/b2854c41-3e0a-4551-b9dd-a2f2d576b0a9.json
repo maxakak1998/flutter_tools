@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-uwl16pz/pr-commands/T-5.1"
+  ],
+  "category": "issue",
+  "content": "T-6.1 Run the `sync-docs` skill (cli.md, testing.md, key-files.md, .claude/rules/pr-flow.md), rebase on origin/main, `npm run build`; the whole suite runs in CI.",
+  "content_hash": "sha256:66c7c5de63d8c3ba96101206ae3539e1261537a90ce96f0494acd7518ca01266",
+  "created_at": "2026-12-15T15:50:38.969Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-uwl16pz/pr-commands/T-6.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-commands",
+  "summary": "T-6.1 Run the `sync-docs` skill (cli.md, testing.md, key-files.md, .claude/rules/pr-flow.md), rebase on origin/main, `npm run build`; the whole suite runs in CI.",
+  "sync_id": "b2854c41-3e0a-4551-b9dd-a2f2d576b0a9",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:34:02.832Z",
+  "version": 2
+}

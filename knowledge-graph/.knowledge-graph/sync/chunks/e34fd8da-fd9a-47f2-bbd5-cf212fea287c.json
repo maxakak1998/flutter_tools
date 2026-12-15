@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-2.1",
+    "knowle-p4knd8w/dogfood2/T-3.2"
+  ],
+  "category": "issue",
+  "content": "T-3.3 The one-line PR-flow-off message in `kg doctor` (file:src/cli.ts:640) and `kg prime` (file:src/pr/status.ts:48); tests first.",
+  "content_hash": "sha256:656d4c1dfc09eff1e5f501d2fefec71774af95e4ee9ca44602e29d706ae9f151",
+  "created_at": "2026-12-15T14:45:56.988Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-3.3",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-3.3 The one-line PR-flow-off message in `kg doctor` (file:src/cli.ts:640) and `kg prime` (file:src/pr/status.ts:48); tests first.",
+  "sync_id": "e34fd8da-fd9a-47f2-bbd5-cf212fea287c",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:45:56.988Z",
+  "version": 1
+}

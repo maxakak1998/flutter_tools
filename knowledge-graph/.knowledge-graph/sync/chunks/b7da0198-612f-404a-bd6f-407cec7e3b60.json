@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-0.1",
+    "knowle-p4knd8w/dogfood2/T-1.2"
+  ],
+  "category": "issue",
+  "content": "T-1.3 Item 35: reproduce the `git check-ignore` race of `kg prime` under load, prove the cause, decide without a time race (file:src/project.ts:244); tests first.",
+  "content_hash": "sha256:41ad889a79bf31f8a485b99c5cf1c1b24293ae55dcd16ce183882c02c05b9cc2",
+  "created_at": "2026-12-15T14:45:56.940Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-1.3",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-1.3 Item 35: reproduce the `git check-ignore` race of `kg prime` under load, prove the cause, decide without a time race (file:src/project.ts:244); tests first.",
+  "sync_id": "b7da0198-612f-404a-bd6f-407cec7e3b60",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:46:16.511Z",
+  "version": 2
+}

@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-0579qjm/urgent/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-5.1 The urgent block of skills/kg-work/SKILL.md, KG_FORMAT and ARTIFACTS_HASH raised (src/version.ts); tests first.",
+  "content_hash": "sha256:d3b21c48f689c47140093d0362eedaf85ad04e91cadb58cc3e81eabd0044af7b",
+  "created_at": "2026-12-15T16:46:47.865Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-0579qjm/urgent/T-5.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:urgent",
+  "summary": "T-5.1 The urgent block of skills/kg-work/SKILL.md, KG_FORMAT and ARTIFACTS_HASH raised (src/version.ts); tests first.",
+  "sync_id": "273881de-36b2-4f65-afb0-8558b5daa20c",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T17:25:35.553Z",
+  "version": 4
+}

@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-uwl16pz/pr-commands/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-2.1 New `kg pr list` (src/pr/pr-list.ts and a handler in src/pr/cli.ts); tests first in new scripts/pr-list-test.ts.",
+  "content_hash": "sha256:0e22b5439cda844a0e20078e9ccb9662030a4b112bf73ae7f4e9352ee09e52bd",
+  "created_at": "2026-12-15T15:50:38.914Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-uwl16pz/pr-commands/T-2.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-commands",
+  "summary": "T-2.1 New `kg pr list` (src/pr/pr-list.ts and a handler in src/pr/cli.ts); tests first in new scripts/pr-list-test.ts.",
+  "sync_id": "84a7559d-5628-4906-b6e3-61a1ae23c55c",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:16:20.672Z",
+  "version": 2
+}

@@ -1,0 +1,36 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "AC-4 says each shipped runner ends with one real smoke run. On this machine codex ran for real (exit 0, with a user-layer launcher and model override for the local codex config). gemini 0.36 fails at Google (\"This client is no longer supported for Gemini Code Assist for individuals ... migrate to Antigravity\") and claude-bare needs ANTHROPIC_API_KEY, which this machine does not have (Claude Code runs on a subscription). Lowering AC-4 would ship two runners nobody has seen work, so instead the scope is cut: this Epic ships codex (claude already shipped) and removes the gemini and claude-bare runner entries and their tests from the branch; their code is kept in commit 55429a4 and a new bead carries them, blocked until a gemini client that Google supports and an API key exist. The AGENTS.md/GEMINI.md instruction blocks (AC-5) stay: they are files, not runners. Smoke runs used a throwaway temp repo only (privacy).",
+  "content_hash": "sha256:74cecc765c558eb7d56bda0443c99e0d4aee59cac17d98deec38a9b1352500ac",
+  "created_at": "2026-12-15T16:07:04.645Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "uwl16pz",
+    "runners",
+    "codex",
+    "gemini",
+    "claude-bare",
+    "smoke run",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "uwl16pz AC-4 (agent, automated mode): ship only runners with a real smoke run (codex); gemini and claude-bare move to a new bead blocked on outside access; the bar stays.",
+  "sync_id": "efb0732f-0cf5-4fbd-b241-ca6e45b0f080",
+  "tags": [
+    "work:knowle-uwl16pz",
+    "work:knowle-3iiunv4"
+  ],
+  "updated_at": "2026-12-15T16:07:04.645Z",
+  "version": 1
+}

@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The person-prompt record of knowle-0579qjm matches the whole word \"urgent\", so a prompt saying \"not urgent\" or \"non-urgent\" also counts as a declaration. Decided (agent, automated mode): accept and document it as a known limit, no negation list. A negation word list would be a guess that misses other phrasings and other languages, and a wrong declaration costs little: the packet stores the person's exact words (packet.urgent.words), the status line shows them, and the urgent packet still needs the person's one review before merge (gate U1/U2), so the person sees and stops a mistaken urgent run. Revisit when a real mistaken declaration is seen.",
+  "content_hash": "sha256:da810876a66e53e92130f238fde1ff3150377fe9b3faef3f85563ca6739241e5",
+  "created_at": "2026-12-15T17:21:48.647Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "0579qjm",
+    "urgent",
+    "declaration",
+    "not urgent",
+    "known limit",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Urgent word match (agent, automated mode): \"not urgent\" still counts as a declaration; accepted as a known limit because the one person review before merge catches it, and the words are stored.",
+  "sync_id": "69697b22-3065-4314-b5ce-085a84a7cb61",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T17:21:48.647Z",
+  "version": 1
+}

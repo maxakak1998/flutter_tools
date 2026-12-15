@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-uwl16pz/pr-commands/T-4.1",
+    "knowle-uwl16pz/pr-commands/T-4.2"
+  ],
+  "category": "issue",
+  "content": "T-5.1 `kg pr setup` writes the marked block into AGENTS.md and GEMINI.md, `--check` reports it (src/pr/setup.ts, src/pr/cli.ts); tests first in scripts/pr-setup-test.ts.",
+  "content_hash": "sha256:657e9fcb5de379aa974ba79815232aeb6309f4da1aa51dc9b9e183ef179ee93a",
+  "created_at": "2026-12-15T15:50:38.955Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-uwl16pz/pr-commands/T-5.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-commands",
+  "summary": "T-5.1 `kg pr setup` writes the marked block into AGENTS.md and GEMINI.md, `--check` reports it (src/pr/setup.ts, src/pr/cli.ts); tests first in scripts/pr-setup-test.ts.",
+  "sync_id": "b3a52e93-cb9e-4d73-ae97-abc5d4b9144c",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:16:25.015Z",
+  "version": 2
+}

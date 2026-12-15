@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "AC-6 of knowle-0579qjm asks for one real urgent fix through a teammate worktree. It cannot happen before this bead closes: a bead must close before its PR merges (owner rule, decision ed5aae8f), while a real run needs the urgent code installed (merged and released) and, by BR-1, a real prompt in which the person says urgent; the owner is asleep and no agent may supply those words (replaying decision f6df4ca1 would break BR-1, the very rule the feature enforces). Decided (agent, automated mode): this bead closes on AC-6's test part (pr-urgent-test, the cross-cutting tests, the full CI suite); the real run moves to a follow-up bead opened with this decision, done after the env/dev release when the owner first types an urgent request, and listed on the owner's morning list. The PR account states the split.",
+  "content_hash": "sha256:daa1e4899240a361b9d550450b229c66a34c8dec2744a6f2431236a9fb475c0a",
+  "created_at": "2026-12-15T17:21:25.924Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "0579qjm",
+    "urgent",
+    "ac-6",
+    "end to end",
+    "automated mode",
+    "br-1"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "0579qjm AC-6 (agent, automated mode): the real end-to-end urgent run moves to a follow-up bead run after release with the owner's own prompt; this bead closes on tests plus full CI suite.",
+  "sync_id": "24538323-35f9-4ad1-9d00-de12e2c1a02c",
+  "tags": [
+    "work:knowle-91r8mvv"
+  ],
+  "updated_at": "2026-12-15T17:21:25.924Z",
+  "version": 1
+}

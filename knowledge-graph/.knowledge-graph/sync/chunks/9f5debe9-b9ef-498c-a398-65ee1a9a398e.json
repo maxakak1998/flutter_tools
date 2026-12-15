@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-uwl16pz/pr-commands/T-3.1",
+    "knowle-uwl16pz/pr-commands/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-4.2 One real smoke run of codex on a throwaway temp repository with a few lines of dummy code, as the replayable script /tmp/uwl-smoke.sh; the lead attaches its output.",
+  "content_hash": "sha256:d6681983cb5ca26a5b2f451a5ed0713b5f2ce8ff8acf70207a6fa5efdec69c8c",
+  "created_at": "2026-12-15T15:50:38.943Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-uwl16pz/pr-commands/T-4.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-commands",
+  "summary": "T-4.2 One real smoke run of codex on a throwaway temp repository with a few lines of dummy code, as the replayable script /tmp/uwl-smoke.sh; the lead attaches its output.",
+  "sync_id": "9f5debe9-b9ef-498c-a398-65ee1a9a398e",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:16:24.023Z",
+  "version": 3
+}

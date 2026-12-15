@@ -16,7 +16,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-5odbtfj/epic-quality-gate/T-2.3",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
@@ -26,8 +26,9 @@
   "summary": "T-2.3 Write the test cases for both checks against both commands and the template changes, add the new template words to the forbid list of the src/pr test, keep the CLAUDE.md lines on the checks true",
   "sync_id": "b738d26c-b91c-473f-b70f-965a59fd6b93",
   "tags": [
-    "pr-step"
+    "pr-step",
+    "pr-step-dropped"
   ],
-  "updated_at": "2026-12-11T10:22:02.993Z",
-  "version": 2
+  "updated_at": "2026-12-15T16:55:06.793Z",
+  "version": 3
 }

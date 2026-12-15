@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 New `src/pr/settings-write.ts` (write a key into a layer file, remove one, refuse before writing) and the `set` and `unset` handlers of src/pr/cli.ts replacing the deferred messages; export the layer reader and the fatal check from src/pr/settings.ts; tests first in new scripts/pr-settings-write-test.ts.",
+  "content_hash": "sha256:7289c56b82ed38b34921b5f31af227fee5b56a15d481845608ff497cffadefa6",
+  "created_at": "2026-12-15T15:50:38.896Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "low",
+  "issue_approval": "",
+  "issue_priority": "p3",
+  "issue_ref": "knowle-uwl16pz/pr-commands/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:pr-commands",
+  "summary": "T-1.1 New `src/pr/settings-write.ts` (write a key into a layer file, remove one, refuse before writing) and the `set` and `unset` handlers of src/pr/cli.ts replacing the deferred messages; export the ",
+  "sync_id": "e4cf1435-7408-4659-b11f-af0f7df64b1d",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T16:16:19.560Z",
+  "version": 2
+}

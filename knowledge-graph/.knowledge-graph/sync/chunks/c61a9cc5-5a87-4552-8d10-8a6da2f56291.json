@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-0.1",
+    "knowle-p4knd8w/dogfood2/T-1.4"
+  ],
+  "category": "issue",
+  "content": "T-1.5 Item 40: reproduce daemon-integration-test under load, name the failing assert, fix its cause.",
+  "content_hash": "sha256:fe7b02bccceddcc8c9e2b1a6f5350290974dfa65dd945c1127a5e4509a5c36db",
+  "created_at": "2026-12-15T14:45:56.959Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-1.5",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-1.5 Item 40: reproduce daemon-integration-test under load, name the failing assert, fix its cause.",
+  "sync_id": "c61a9cc5-5a87-4552-8d10-8a6da2f56291",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:46:16.521Z",
+  "version": 2
+}

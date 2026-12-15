@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "The third dogfood list is resolved: a bead closes after its merge, B5 names the real trailer fault, promises set echoes the id given, a teammate's anchor stays its own\n\nThe third dogfood list is resolved: a bead closes after its merge, B5 names the real trailer fault, promises set echoes the id given, a teammate's anchor stays its own\n\n# Problem\nFour faults from the running dogfood list (source: bead:knowle-zi4muuv) have no Epic yet. Closing a bead after its pull request is merged always fails: once the branch is merged, its merge base equals HEAD, so the complete lint sees an empty change (X0) and proofs for another diff (E2); the agent now has to close every bead before merging (item 31). When a commit holds a `Refs:` line inside a text paragraph, git does not read it as a trailer, and lint rule B5 tells the person to add a second Refs line instead of a blank line before the first (item 34, found on PR #21). `kg promises set` confirms with the local chunk id, not the sync id the person typed (item 33). A teammate's `state_set_context {current_issue}` once changed the lead's anchor instead of its own (item 29, seen 2026-12-15 in a linked worktree; it may be fixed since by the worktree work and must be proved first).\n# Goal\nEach of the four faults is either fixed at its cause with a test that failed before the fix, or proved gone with a test that shows the right behaviour today.\n# Users\n- The person or agent who closes a bead after its merge.\n- The person reading a B5 failure.\n- The person running `kg promises set`.\n- A lead with teammates in linked worktrees.\n# User journey\n1. A pull request merges; the agent closes its bead; the close gate judges the change as it was handed over and passes.\n2. A commit has `Refs:` glued to a text paragraph; B5 says to put a blank line before it.\n3. The person runs `kg promises set <id> <bead>` and sees the same id back.\n4. A teammate anchors on its own bead; the lead's anchor does not move.\n# Business rules\n- [BR-1] After a merge, the close gate judges the packet against the diff hash recorded in `handed_over` at hand-over; a packet never handed over is judged as today. Example: packet urgent handed over at hash H, merged, closed later: the gate checks proofs against H.\n- [BR-2] Every fix is at the cause; no retry, sleep, longer timeout, skip or loosened assertion (owner rule 2026-12-15).\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- `kg pr export` records the handed-over diff hash in packet.json today.\nConstraints:\n- No change to `KG_FORMAT` unless a hook or skill text changes.\n# Out of scope\n- Exempting scratch branches from the PR gate (item 30, refused by decision b741269f).\n# Acceptance criteria\n- [AC-1] When a handed-over packet's branch is merged into its target, then `issue_close` with the packet passes when its proofs match the handed-over hash, and a test shows the before (refused with X0/E2) and after.\n- [AC-2] When a commit's `Refs:` line sits in a paragraph with other text, then B5 names that fault and its fix is a blank line before `Refs:`; a test covers it and the plain missing-trailer case.\n- [AC-3] When `kg promises set` is given a sync id, then its confirmation line prints that id; a test covers it.\n- [AC-4] When a teammate session in a linked worktree calls `state_set_context {current_issue}`, then only that teammate's anchor changes; a test proves it (and if it already holds, the test is the proof and item 29 is marked gone).\n- [AC-5] Items 29, 31, 33 and 34 of knowle-zi4muuv are marked done with this bead's ref.",
+  "content_hash": "sha256:a348eadfd8157b5603e71596a2c6acab2e16c7192885fc8aecf1fed5cf3dee83",
+  "created_at": "2026-12-15T16:57:07.380Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-j74is92",
+  "issue_status": "open",
+  "keywords": [
+    "the",
+    "third",
+    "dogfood",
+    "list",
+    "resolved",
+    "bead"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "bead:knowle-zi4muuv items 29, 31, 33, 34",
+  "summary": "The third dogfood list is resolved: a bead closes after its merge, B5 names the real trailer fault, promises set echoes the id given, a teammate's anchor stays its own",
+  "sync_id": "795a2fd3-7ae8-4abb-8ca6-d6ecb027c1e4",
+  "tags": [],
+  "updated_at": "2026-12-15T16:57:07.380Z",
+  "version": 1
+}

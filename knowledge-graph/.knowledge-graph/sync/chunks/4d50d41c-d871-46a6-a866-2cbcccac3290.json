@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-0.1",
+    "knowle-p4knd8w/dogfood2/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-1.2 worktree-kg-test: asynchronous spawn, the ECONNRESET retry removed (file:scripts/worktree-kg-test.ts:32); proven cause written as a Problems item.",
+  "content_hash": "sha256:f69c170f8e3112fae7be71bf0aad66ed71a0ed31246018ce588d3ec9e3257806",
+  "created_at": "2026-12-15T14:45:56.932Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-1.2",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-1.2 worktree-kg-test: asynchronous spawn, the ECONNRESET retry removed (file:scripts/worktree-kg-test.ts:32); proven cause written as a Problems item.",
+  "sync_id": "4d50d41c-d871-46a6-a866-2cbcccac3290",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:46:16.503Z",
+  "version": 2
+}

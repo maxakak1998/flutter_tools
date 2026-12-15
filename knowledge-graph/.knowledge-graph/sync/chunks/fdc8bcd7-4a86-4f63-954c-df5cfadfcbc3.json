@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 New `src/pr/person-prompt.ts` and the `kg context` hook writing the record; tests first in new scripts/pr-urgent-test.ts.",
+  "content_hash": "sha256:6c800733c7ece7aa2b95867606e854ee7ed03067b562d4357e6f999f6f18e1c7",
+  "created_at": "2026-12-15T16:46:47.817Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-0579qjm/urgent/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:urgent",
+  "summary": "T-1.1 New `src/pr/person-prompt.ts` and the `kg context` hook writing the record; tests first in new scripts/pr-urgent-test.ts.",
+  "sync_id": "fdc8bcd7-4a86-4f63-954c-df5cfadfcbc3",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T17:25:29.420Z",
+  "version": 4
+}

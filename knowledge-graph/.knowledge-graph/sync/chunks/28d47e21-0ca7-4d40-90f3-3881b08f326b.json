@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p4knd8w/dogfood2/T-4.1",
+    "knowle-p4knd8w/dogfood2/T-4.2",
+    "knowle-p4knd8w/dogfood2/T-5.1"
+  ],
+  "category": "issue",
+  "content": "T-5.2 Hooks with `kg` and no `node` exit 0 with one line (file:scripts/setup-hooks.sh:1087); test first.",
+  "content_hash": "sha256:607f323abbdeeaf003dbf9f4a43776f4cfeee31d7fc38fa3ab92c9cccadb3836",
+  "created_at": "2026-12-15T14:45:57.034Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-p4knd8w/dogfood2/T-5.2",
+  "issue_status": "open",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:dogfood2",
+  "summary": "T-5.2 Hooks with `kg` and no `node` exit 0 with one line (file:scripts/setup-hooks.sh:1087); test first.",
+  "sync_id": "28d47e21-0ca7-4d40-90f3-3881b08f326b",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-15T14:46:16.541Z",
+  "version": 2
+}

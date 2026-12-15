@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-jaeb8hr/stale-client/T-1.1",
+    "knowle-jaeb8hr/stale-client/T-2.1"
+  ],
+  "category": "issue",
+  "content": "A running Claude session learns when its KG client is older than the installed KG and is told to restart\n\n# Problem\n`install.sh` installs a new KG and restarts the daemon, but every running Claude Code session keeps its MCP client (`kg serve`, a stdio process started with the session) on the code it started with, until Claude Code restarts (source: bead:knowle-zi4muuv item 47). Client-side features then run old code without saying so: on 2026-12-15 env/dev c3edea0 was installed at 22:46, a session's client from 19:52 still ran the old close gate, linted the main checkout instead of the packet's worktree and refused knowle-uwl16pz with X0 and E2 on an empty change (source: file:src/close-gate.ts:24, decision:5ef3f23f).\n# Goal\nA session whose KG client is older than the installed KG learns it on its next KG tool call, with the restart it needs.\n# Terms\n- Client: the `kg serve` process Claude Code starts per session; it forwards tool calls to the daemon and runs some checks itself (source: file:src/client.ts:1).\n- Build id: a value that changes with every installed build, read from the installed files.\n- Installed KG: the code under the install folder that a fresh `kg` command runs (source: file:install.sh:1).\n# Users\n- Agents and people in sessions that stay open across a KG release.\n- The owner, who releases the KG while sessions run.\n# User journey\n1. The owner releases and reinstalls the KG while sessions are open.\n2. In each old session the next KG tool call returns its normal result plus one line: the client is older than the installed KG, restart Claude Code to use it.\n3. After a restart the line is gone.\n# Business rules\n- [BR-1] The notice never changes or blocks a tool result; it adds one line (source: decision:5ef3f23f).\n- [BR-2] The notice appears at most once per installed build in a session, so it does not repeat on every call.\n- [BR-3] Reading the installed build id costs no daemon call and no network, and a failure to read it says nothing.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- Claude Code cannot be asked to restart an MCP server from inside the session; the person or a reset restarts it.\nConstraints:\n- No new MCP tool.\n# Out of scope\n- Restarting the client by itself, and hot-reloading code.\n# Acceptance criteria\n- [AC-1] A client started on one build, after the installed build id changes, adds one notice line to its next tool result naming both builds and the restart; the result itself is unchanged.\n- [AC-2] The notice is not repeated for the same installed build in that session, and a client on the installed build never shows it.\n- [AC-3] An unreadable installed build id shows nothing and breaks nothing; tests cover AC-1 to AC-3 and the whole suite passes.\n\nClosed by Kiet on 2026-12-15: packet stale-client passed the complete lint",
+  "content_hash": "sha256:06b29d40754033ccfbe4c67afba498879def5e2c228449d53fc7e81cc80d3fac",
+  "created_at": "2026-12-15T16:35:18.731Z",
+  "domain": "issues",
+  "entities": [],
+  "importance": "medium",
+  "issue_approval": "",
+  "issue_priority": "p2",
+  "issue_ref": "knowle-jaeb8hr",
+  "issue_status": "closed",
+  "keywords": [
+    "running",
+    "claude",
+    "session",
+    "learns",
+    "when",
+    "its"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "A running Claude session learns when its KG client is older than the installed KG and is told to restart",
+  "sync_id": "a8c05a59-ba35-4762-93fb-c9a9faa831fc",
+  "tags": [],
+  "updated_at": "2026-12-15T16:48:00.827Z",
+  "version": 3
+}

@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "For knowle-0579qjm AC-1/AC-4: an agent types every kg command, so a flag alone cannot prove the person declared urgent or gave the review. Proof comes from the UserPromptSubmit hook, which sees the person's own prompt text and which the agent cannot call: when a prompt contains the urgent declaration (\"urgent\" as a word, or `/kg-work urgent`), the hook writes a person-prompt record (session id, time, the prompt text cut to 500 chars, sha256) in the hook marks folder. `kg pr new --urgent` refuses without a record from the lead's root session within the last 30 minutes and copies the words and time into packet.json. The single pre-merge review is recorded the same way: `kg pr review --person` needs a person-prompt record made after the hand-over export (its text is stored, e.g. \"ok merge\"), bound to the packet's content and diff hashes; `kg pr gate` on an urgent packet fails without it. AC-2 is mostly already true (the commit gate never asks for a review, decision 07a5a90c); the urgent packet still passes the same lint before hand-over (BR-2). A design choice inside the approved Epic, recorded in automated mode.",
+  "content_hash": "sha256:213a57b92dc0435375835ff018835b94c6fc97c7e4065c585b386d874d784368",
+  "created_at": "2026-12-15T16:44:36.778Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "urgent",
+    "userpromptsubmit",
+    "person declaration",
+    "review record",
+    "0579qjm",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Urgent design (agent, automated mode): person's words captured by the UserPromptSubmit hook; --urgent and the review record need a matching person-prompt record.",
+  "sync_id": "210ea4f9-d31c-46a7-82f3-137816bf4245",
+  "tags": [
+    "work:knowle-0579qjm"
+  ],
+  "updated_at": "2026-12-15T16:44:36.778Z",
+  "version": 1
+}

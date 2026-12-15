@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Dogfood item 30 asked whether throwaway scratch branches (used to prove CI failure cases) should be exempt from the PR gate. Decided (agent, automated mode): no exemption by branch prefix. A prefix rule is a hole any branch can use by naming itself scratch/, and the gate would no longer say why a change skipped its packet. The designed escape, KG_PR_GATE_SKIP=\"<reason>\", already records who skipped and why; scratch PRs are rare (four in one evening of CI work) and that record is what we want for them. Item 30 is closed by this decision with no code change.",
+  "content_hash": "sha256:5209fdeecf4d0ee5737876f90b3037988ac878586351d7fb8e755b18637e8863",
+  "created_at": "2026-12-15T16:56:43.756Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "dogfood",
+    "item 30",
+    "scratch branch",
+    "pr gate",
+    "kg_pr_gate_skip",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Dogfood item 30 (agent, automated mode): no scratch/ branch exemption from the PR gate; KG_PR_GATE_SKIP with its recorded reason stays the only way past it.",
+  "sync_id": "a47efb74-9822-4777-9010-c6f020e21521",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-15T16:56:43.756Z",
+  "version": 1
+}
