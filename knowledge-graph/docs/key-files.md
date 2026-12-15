@@ -118,6 +118,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/links-path-test.ts` | consult-push R-1 / EV-1 cases: root and subfolder project, relative and absolute path, empty lines, sweep, tie, 3 decimals, ignore_paths, time budget |
 | `src/tools/decision-work.ts` | The work field of a decision (tags `work:<ref>` / `work:none`): `recordDecisionWithWork` (validate before any write, `open_bead`), `handleDecisionSetWork`, `workOf` |
 | `src/promises.ts`, `src/promises-cli.ts` | `openPromises` (sync folder only, the done-bead rule), `kg promises`, `kg promises set` |
+| `src/close-capture.ts` | `closeCapture` / `captureLine`: decisions, learnings (`life:` tag) and rules linked to a closed bead or its steps, and the one-line result with a ready `life_store` call when none (information only) |
 | `src/close-gate.ts` | `closeParams`: the client's packet lint before a close, sends `packet_lint_passed` / `packet_id` / `closed_by` or refuses |
 | `scripts/decision-work-test.ts`, `scripts/promises-test.ts`, `scripts/close-gate-test.ts` | Decision promises: work field and `decision_set_work` (temp KuzuDB); the reader, `kg promises` and the prime line (fixture sync folders, needs `npm run build`); the client close gate and a raw-RPC refusal (needs `npm run build`) |
 | `src/links/knowledge.ts` | The knowledge kind (links 4.2): `buildKnowledgeIndex`, `knowledgeHits` (ln(B / k), hub, floor, steps folded), `beadsOfChunk` |
@@ -125,6 +126,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/links/show-related.ts` | `issue_show`'s `related` (`showRelated`) and `mergeCode` |
 | `src/links/cache.ts` | The prime cache `state/links/<ref>.json` and the `## Related beads` block |
 | `src/links/cli.ts` | `kg links` and `kg links confirm` (the only file under `src/links` that prints) |
+| `scripts/close-capture-test.ts` | issue_close capture count over an in-memory storage fake (no daemon, no Ollama) |
 | `scripts/links-anchor-test.ts` | Links L1: anchor edge is manual/synced/relink-proof, backfill dry-run selection + guards (source, temp KuzuDB, no Ollama) |
 | `scripts/links-format-test.ts` | Links L1: prime `Refs:` line; Part A pure, Part B temp daemon + `kg prime` (needs `npm run build`); L2: the text block |
 | `scripts/links-git-test.ts` | Links L2: the git reader and the code kind on scratch repositories |
