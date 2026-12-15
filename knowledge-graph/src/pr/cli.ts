@@ -5,10 +5,11 @@
  * not adopted, 3 needs-review, 4 a template or a tool failed.
  */
 import { discoverProject, type ProjectInfo } from '../project.js';
-import { loadSettings, SettingsError, type LoadedSettings } from './settings.js';
-import { setupSettings, setupCheck, formatCheckLine } from './setup.js';
-import { cpSync, existsSync, readFileSync } from 'fs';
-import { join, resolve, basename } from 'path';
+import { loadSettings, SettingsError, SOURCE_OF, type LoadedSettings } from './settings.js';
+import { setSetting, unsetSetting, SettingsWriteError, WRITE_LAYERS, type WriteLayer } from './settings-write.js';
+import { setupSettings, setupCheck, setupInstructionFiles, formatCheckLine } from './setup.js';
+import { cpSync, existsSync, readFileSync, renameSync } from 'fs';
+import { join, resolve, basename, relative } from 'path';
 import { activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket } from './packet-store.js';
@@ -29,6 +30,7 @@ import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
 import { runFeedback } from './feedback.js';
+import { listRows, formatRow } from './pr-list.js';
 import { runGate, hookDecision } from './gate.js';
 import { homedir } from 'os';
 
@@ -168,6 +170,13 @@ const PR_COMMANDS: Record<string, Handler> = {
     const r = setupSettings(project.projectDir);
     out(r.wroteSection ? `wrote the pr section of ${r.settingsPath}` : r.removedDisabled ? `removed "enabled": false from the pr section of ${r.settingsPath}; the flow is on again` : `${r.settingsPath} already has a pr section; left as it is`);
     out('ignored: .knowledge-graph/settings.local.json');
+    let files: ReturnType<typeof setupInstructionFiles>;
+    try { files = setupInstructionFiles(project.projectDir); } catch (e) { throw new UsageError((e as Error).message); }
+    for (const f of files) {
+      out(f.action === 'unchanged' ? `${f.file} already holds the PR-flow block; left as it is`
+        : f.action === 'created' ? `wrote ${f.file} with the PR-flow block`
+        : f.action === 'appended' ? `appended the PR-flow block to ${f.file}` : `rewrote the PR-flow block in ${f.file}`);
+    }
     out('next: run kg setup-hooks (installs the gate hook; every teammate runs it on their own machine)');
     return EXIT.OK;
   },
@@ -176,9 +185,17 @@ const PR_COMMANDS: Record<string, Handler> = {
     const { project, settings } = requireAdopted();
     const modesSetting = getSetting(settings, 'pr.gate.modes');
     if (sub === 'init') {
-      parseFlags(rest, {});
+      const { flags } = parseFlags(rest, { force: 'bool' });
       const dest = join(project.projectDir, PROJECT_TEMPLATES_REL);
-      if (existsSync(dest)) throw new UsageError(`${PROJECT_TEMPLATES_REL}/ exists (init --force is deferred, spec 16.2) | fix: edit it, or delete it first`);
+      if (existsSync(dest)) {
+        if (!flags.force) throw new UsageError(`${PROJECT_TEMPLATES_REL}/ exists | fix: edit it, or kg pr templates init --force (moves it aside and writes a fresh copy)`);
+        // BR-4: never delete the old copy: move it next to itself under a stamped name, a number added when that name is taken
+        const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+        let aside = `${dest}.old-${stamp}`;
+        for (let n = 2; existsSync(aside); n++) aside = `${dest}.old-${stamp}-${n}`;
+        renameSync(dest, aside);
+        out(`moved the old copy to ${relative(project.projectDir, aside)}/`);
+      }
       cpSync(shippedTemplatesDir(), dest, { recursive: true });
       out(`copied the shipped template set to ${PROJECT_TEMPLATES_REL}/`);
       out(`next: commit it (git add ${PROJECT_TEMPLATES_REL}); until then it is not used (K1)`);
@@ -608,8 +625,26 @@ const PR_COMMANDS: Record<string, Handler> = {
     for (const l of r.info) err(l);
     return r.exitCode;
   },
+  list: async (args) => {
+    const { flags } = parseFlags(args, { bead: 'string', json: 'bool' });
+    const { project, settings } = requireAdopted();
+    const a = activeTemplateSet(project.projectDir, getSetting(settings, 'pr.gate.modes'), fullTemplateCheck);
+    const rows = listRows(project.kgDir, { beadSlot: a.set?.set.bead ?? null, bead: typeof flags.bead === 'string' ? flags.bead : undefined });
+    if (flags.json) { out(JSON.stringify({ packets: rows }, null, 2)); return EXIT.OK; }
+    if (!rows.length) { out('no packets on this machine'); return EXIT.OK; }
+    for (const r of rows) out(formatRow(r));
+    return EXIT.OK;
+  },
   // </pr-commands>
 };
+/** The layer flag (default --local), the project (null outside one) and the positional words of `kg settings set|unset`. */
+function settingsTarget(args: string[]): { layer: WriteLayer; project: ProjectInfo | null; positional: string[] } {
+  const { flags, positional } = parseFlags(args, { local: 'bool', shared: 'bool', user: 'bool' });
+  const named = WRITE_LAYERS.filter(l => flags[l]);
+  if (named.length > 1) throw new UsageError(`pick one layer, not ${named.map(l => `--${l}`).join(' and ')}`);
+  return { layer: named[0] ?? 'local', project: discoverProject(startDir()), positional };
+}
+
 const SETTINGS_COMMANDS: Record<string, Handler> = {
   // <settings-commands>
   show: async (args) => {
@@ -620,8 +655,29 @@ const SETTINGS_COMMANDS: Record<string, Handler> = {
     for (const r of rows) out(`${r.key} = ${JSON.stringify(r.value)}  (${r.layer})`);
     return EXIT.OK;
   },
-  set: async () => { throw new UsageError('kg settings set is deferred in this version (spec 16.2); edit the settings file by hand'); },
-  unset: async () => { throw new UsageError('kg settings unset is deferred in this version (spec 16.2); edit the settings file by hand'); },
+  set: async (args) => {
+    const { layer, project, positional } = settingsTarget(args);
+    const [key, raw] = positional;
+    if (!key || raw === undefined || positional.length > 2) throw new UsageError("usage: kg settings set <key> <JSON value> [--local | --shared | --user]  (strings need quotes: '\"text\"')");
+    let value: unknown;
+    try { value = JSON.parse(raw); } catch { throw new UsageError(`${raw} is not JSON | fix: quote a string, like kg settings set ${key} '"text"'`); }
+    try {
+      const { file } = setSetting({ projectRoot: project?.projectDir ?? null, layer, key }, value);
+      out(`set ${key} = ${JSON.stringify(value)} in ${SOURCE_OF[layer]} (${layer}): ${file}`);
+    } catch (e) { if (e instanceof SettingsWriteError || e instanceof SettingsError) throw new UsageError(e.message); throw e; }
+    return EXIT.OK;
+  },
+  unset: async (args) => {
+    const { layer, project, positional } = settingsTarget(args);
+    const [key] = positional;
+    if (!key || positional.length > 1) throw new UsageError('usage: kg settings unset <key> [--local | --shared | --user]');
+    try {
+      const r = unsetSetting({ projectRoot: project?.projectDir ?? null, layer, key });
+      if (!r.changed) { out(`nothing to change: ${key} is not set in ${SOURCE_OF[layer]} (${layer})`); return EXIT.NEGATIVE; }
+      out(`unset ${key} in ${SOURCE_OF[layer]} (${layer}): ${r.file}`);
+    } catch (e) { if (e instanceof SettingsWriteError || e instanceof SettingsError) throw new UsageError(e.message); throw e; }
+    return EXIT.OK;
+  },
   // </settings-commands>
 };
 

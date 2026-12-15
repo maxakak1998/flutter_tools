@@ -41,6 +41,78 @@ export function setupSettings(projectRoot: string): SetupResult {
   return { settingsPath, wroteSection, removedDisabled };
 }
 
+export const BLOCK_BEGIN = '<!-- kg-pr-flow:begin -->';
+export const BLOCK_END = '<!-- kg-pr-flow:end -->';
+/** The instruction files codex (AGENTS.md) and gemini (GEMINI.md) read from the project root (spec 4.3c). */
+export const INSTRUCTION_FILES = ['AGENTS.md', 'GEMINI.md'];
+
+/** The PR-flow rule for an agent with no kg hook (spec 4.3c). ASCII, no Claude Code skill: those agents have none of ours. */
+export function instructionBlock(): string {
+  return [
+    BLOCK_BEGIN,
+    '## KG PR flow (written by `kg pr setup`; text between the markers is overwritten)',
+    'Every change goes through a work packet: the files of the project template set (`kg pr status` lists them slot by slot), one of them an approved KG bead.',
+    'This agent has no kg hook, so run the checks yourself:',
+    '- Start with `kg pr status`. No packet on your branch: `kg pr new <slug> --bead <ref>`.',
+    '- While you work: `kg pr lint`; prove each task with `kg pr evidence run --row <ids> -- <command>`, then `kg pr tick T-x`.',
+    '- Before you hand over, `kg pr lint --complete` and `kg pr gate` must both exit 0.',
+    '- Every commit for the bead ends with the trailer `Refs: <bead ref>`.',
+    '- Packet files stay on this machine; never commit or push them.',
+    BLOCK_END,
+  ].join('\n');
+}
+
+type BlockState = { kind: 'missing' } | { kind: 'none' } | { kind: 'broken' } | { kind: 'found'; start: number; end: number };
+
+function findBlock(path: string): BlockState & { text?: string } {
+  if (!existsSync(path)) return { kind: 'missing' };
+  const text = readFileSync(path, 'utf-8');
+  const a = text.indexOf(BLOCK_BEGIN);
+  if (a < 0) return { kind: 'none', text };
+  const b = text.indexOf(BLOCK_END, a);
+  if (b < 0) return { kind: 'broken', text };
+  return { kind: 'found', start: a, end: b + BLOCK_END.length, text };
+}
+
+export interface InstructionResult { file: string; action: 'created' | 'replaced' | 'appended' | 'unchanged' }
+
+/**
+ * Write the block into AGENTS.md and GEMINI.md (BR-6): a missing file is created, a file with the markers gets only the
+ * text between them replaced, a file without them gets the block appended after a blank line. Nothing outside the
+ * markers is touched, and a current block writes nothing. A begin marker with no end marker throws before any file is written.
+ */
+export function setupInstructionFiles(projectRoot: string): InstructionResult[] {
+  const block = instructionBlock();
+  const states = INSTRUCTION_FILES.map(f => ({ f, path: join(projectRoot, f), st: findBlock(join(projectRoot, f)) }));
+  for (const x of states) if (x.st.kind === 'broken') throw new Error(`${x.f} has ${BLOCK_BEGIN} but no ${BLOCK_END} | fix: add the end marker, or delete the begin marker line, then run kg pr setup again`);
+  return states.map(({ f, path, st }): InstructionResult => {
+    if (st.kind === 'missing') { writeFileSync(path, `${block}\n`); return { file: f, action: 'created' }; }
+    const text = st.text ?? '';
+    if (st.kind === 'found') {
+      if (text.slice(st.start, st.end) === block) return { file: f, action: 'unchanged' };
+      writeFileSync(path, `${text.slice(0, st.start)}${block}${text.slice(st.end)}`);
+      return { file: f, action: 'replaced' };
+    }
+    const lead = text.length === 0 ? '' : text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
+    writeFileSync(path, `${text}${lead}${block}\n`);
+    return { file: f, action: 'appended' };
+  });
+}
+
+/** `kg pr setup --check`: one line per instruction file. */
+export function instructionCheck(projectRoot: string): CheckLine[] {
+  const block = instructionBlock();
+  return INSTRUCTION_FILES.map((f): CheckLine => {
+    const st = findBlock(join(projectRoot, f));
+    if (st.kind === 'missing') return { status: 'fail', text: `${f} is missing | fix: kg pr setup` };
+    if (st.kind === 'none') return { status: 'fail', text: `${f} has no PR-flow block | fix: kg pr setup` };
+    if (st.kind === 'broken') return { status: 'fail', text: `${f} has the begin marker but no end marker | fix: add ${BLOCK_END}, then kg pr setup` };
+    return (st.text ?? '').slice(st.start, st.end) === block
+      ? { status: 'ok', text: `${f} holds the current PR-flow block` }
+      : { status: 'fail', text: `${f}: the PR-flow block was edited, or is from an older kg | fix: kg pr setup (rewrites the text between the markers)` };
+  });
+}
+
 /** The work skill whose install marks a project as one that runs the new kg init (U5a [H1]). */
 export const WORK_SKILL_TARGET = '.claude/skills/kg-work/SKILL.md';
 
@@ -96,6 +168,7 @@ export function setupCheck(projectRoot: string, o: { userFile?: string; env?: No
     lines.push({ status: l.ok ? 'ok' : 'fail', text: `${l.name}: ${l.detail}` });
   }
   lines.push(hookCheck(projectRoot));
+  lines.push(...instructionCheck(projectRoot));
   lines.push(git(projectRoot, ['check-ignore', '-q', LOCAL_SETTINGS_REL]).status === 0
     ? { status: 'ok', text: `${LOCAL_SETTINGS_REL} is ignored by git` }
     : { status: 'fail', text: `${LOCAL_SETTINGS_REL} is not ignored by git | fix: kg pr setup` });

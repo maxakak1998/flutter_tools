@@ -11,7 +11,7 @@ import { basename, dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
 import { loadSettings } from '../src/pr/settings.js';
-import { resolveRunnerCommand, RunnerError, runStep, launcherReport } from '../src/pr/runner.js';
+import { resolveRunnerCommand, RunnerError, runStep, launcherReport, missingLauncher } from '../src/pr/runner.js';
 
 let passed = 0;
 let failed = 0;
@@ -80,6 +80,25 @@ function partA(): void {
   assert(r.launcher_layer === 'shared' && r.launcher_program === 'review.sh', 'a project command with its credential set');
   files({ shared: { pr: { version: 1, runners: { both: { agent: 'claude', command: ['x'], args: [], prompt: 'stdin', result: 'stdout' } } } } });
   assert(errOf(() => resolveRunnerCommand('both', load(), { env: PATHENV })).includes('exactly one of agent and command'), 'agent and command together');
+
+  // Epic knowle-uwl16pz R-5: the codex runner (spec 5.1)
+  files({});
+  const ph = { workdir: root, prompt_file: '/p', result_file: '/r' };
+  const cx = resolveRunnerCommand('codex', load(), { env: PATHENV, cwd: root, placeholders: ph });
+  assert(JSON.stringify(cx.argv) === JSON.stringify(['codex', 'exec', '--sandbox', 'read-only', '--ephemeral', '--color', 'never', '-C', root, '-o', '/r', '-']) && cx.runner.prompt === 'stdin' && cx.runner.result === 'file' && cx.model === 'unknown', 'codex: exec, read-only sandbox, the result in a file, no -m while no model is set', JSON.stringify(cx.argv));
+  files({ shared: { pr: { version: 1, runners: { codex: { model: 'gpt-x' } } } } });
+  assert(resolveRunnerCommand('codex', load(), { env: PATHENV, cwd: root, placeholders: ph }).argv.join(' ').includes('-m gpt-x'), 'a project model puts -m back for codex');
+  for (const fam of ['codex']) {
+    files({ user: { agents: { launchers: { [fam]: ['npx', fam] } } } });
+    assert(errOf(() => resolveRunnerCommand(fam, load(), { env: { PATH: join(tmp, 'empty') }, cwd: root })).startsWith(`launcher "npx" for ${fam} is not on PATH`), `${fam}: a launcher not on PATH is a setup error`);
+    files({ shared: { pr: { version: 1, runners: { [fam]: { credential_env: 'KG_TEST_CRED' } } } } });
+    const miss = errOf(() => resolveRunnerCommand(fam, load(), { env: PATHENV, cwd: root }));
+    assert(miss.includes('KG_TEST_CRED') && miss.includes('before the command'), `${fam}: a credential_env a project sets is refused before the start when unset`, miss);
+    const okc = resolveRunnerCommand(fam, load(), { env: { ...PATHENV, KG_TEST_CRED: 'secret-value-2' }, cwd: root, placeholders: ph });
+    assert(okc.argv[0] === fam && !okc.argv.join(' ').includes('secret-value-2'), `E-7: ${fam}: with the variable set it resolves and no value is in the argv`);
+  }
+  const ml = missingLauncher('codex', 'codex');
+  assert(ml.includes("kg settings set agents.launchers.codex '[\"<program>\"]' --user") && !ml.includes('deferred'), 'the launcher error names kg settings set, not "deferred"', ml);
 }
 
 const TSX = join(REPO, 'node_modules', '.bin', 'tsx');

@@ -8,7 +8,7 @@ import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makeRepo, commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { TSX, CLI } from './fixtures/pr-fixture.js';
-import { flowRequired } from '../src/pr/setup.js';
+import { flowRequired, instructionBlock, BLOCK_BEGIN, BLOCK_END } from '../src/pr/setup.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 let passed = 0;
@@ -34,7 +34,9 @@ const kg = (args: string[]) => {
 };
 const skillDst = join(root, '.claude', 'skills', 'kg-work', 'SKILL.md');
 const read = (p: string) => (existsSync(p) ? readFileSync(p, 'utf-8') : null);
-const watched = [join(kgDir, 'settings.json'), join(root, '.gitignore')];
+const agentsMd = join(root, 'AGENTS.md');
+const geminiMd = join(root, 'GEMINI.md');
+const watched = [join(kgDir, 'settings.json'), join(root, '.gitignore'), agentsMd, geminiMd];
 const check = () => { const r = kg(['pr', 'setup', '--check']); return { ...r, fails: r.out.split('\n').filter(l => l.startsWith('FAIL: ')) }; };
 
 try {
@@ -67,6 +69,42 @@ try {
   gitc(root, 'commit', '-q', '-m', 'templates');
   c = check();
   assert(c.status === 0, '--check passes once the template folder is committed', c.out);
+
+  console.error('\n📋 the instruction blocks of AGENTS.md and GEMINI.md (Epic knowle-uwl16pz R-7, R-8)');
+  const block = instructionBlock();
+  assert(block.startsWith(BLOCK_BEGIN) && block.trimEnd().endsWith(BLOCK_END) && block.includes('kg pr gate'), 'the block is marked and names the gate');
+  assert(read(agentsMd) === `${block}\n` && read(geminiMd) === `${block}\n`, 'setup created both files holding the block', String(read(agentsMd)));
+  assert(!/skill/i.test(block), 'the block names no Claude Code skill (codex and gemini have none of ours)');
+  // text outside the markers is never touched (BR-6)
+  const head = '# Team rules\nkeep me\n\n';
+  const tail = '\n## Tail\nme too, no trailing newline';
+  writeFileSync(agentsMd, `${head}${block}\n${tail}`);
+  r = kg(['pr', 'setup']);
+  assert(r.status === 0 && read(agentsMd) === `${head}${block}\n${tail}`, 'a file with the current block between team text is left byte for byte', r.out);
+  assert(r.out.includes('AGENTS.md') && r.out.includes('GEMINI.md'), 'setup says what it did to each file', r.out);
+  // an edited block: --check flags it, setup restores it, the team text stays
+  writeFileSync(agentsMd, `${head}${block.replace('kg pr gate', 'kg pr nothing')}\n${tail}`);
+  c = check();
+  assert(c.status === 1 && c.fails.some(l => l.includes('AGENTS.md') && /edited|older/.test(l) && l.includes('fix: kg pr setup')), '--check: an edited block is a FAIL with its fix', c.out);
+  r = kg(['pr', 'setup']);
+  assert(read(agentsMd) === `${head}${block}\n${tail}` && check().status === 0, 'E-8: setup restores the block and keeps the text around it', String(read(agentsMd)));
+  // a missing file and a file without the block
+  rmSync(geminiMd);
+  c = check();
+  assert(c.fails.some(l => l.includes('GEMINI.md') && l.includes('missing') && l.includes('fix: kg pr setup')), '--check: a missing file is a FAIL', c.out);
+  writeFileSync(agentsMd, '# Team rules\nno trailing newline');
+  c = check();
+  assert(c.fails.some(l => l.includes('AGENTS.md') && l.includes('no PR-flow block')), '--check: a file with no block is a FAIL', c.out);
+  r = kg(['pr', 'setup']);
+  assert(read(agentsMd) === `# Team rules\nno trailing newline\n\n${block}\n` && read(geminiMd) === `${block}\n`, 'setup appends after a blank line and recreates the missing file');
+  const snap2 = JSON.stringify(watched.map(read));
+  kg(['pr', 'setup']);
+  assert(JSON.stringify(watched.map(read)) === snap2 && check().status === 0, 'R-7: another run changes nothing and --check passes');
+  // a begin marker with no end: refused, nothing written
+  writeFileSync(agentsMd, `top\n${BLOCK_BEGIN}\nhalf`);
+  r = kg(['pr', 'setup']);
+  assert(r.status === 2 && /end marker/.test(r.err) && read(agentsMd) === `top\n${BLOCK_BEGIN}\nhalf`, 'a begin marker with no end marker: exit 2, the file untouched', r.err);
+  writeFileSync(agentsMd, `${block}\n`);
 
   console.error('\n📋 remove is cut; flowRequired (U5a)');
   r = kg(['pr', 'remove']);
