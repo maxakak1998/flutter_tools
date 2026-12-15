@@ -6,7 +6,7 @@
  *     on the top bead, hits straddling the 0.55 floor, a graph-expansion hit, no chunk twice, no daemon -> sync titles.
  *   Part B (EV-3): silences (nothing relevant, exempt, outside the project), dedupe, a changed block, another agent,
  *     and the cleanup script (SubagentStop, SessionEnd, startup, compact keeps the other marks).
- *   Part D (EV-5): `kg init` on a project set up with the old gate retires it; doctor, kg_format 7, the format guard, ARTIFACTS_HASH.
+ *   Part D (EV-5): `kg init` on a project set up with the old gate retires it; doctor, kg_format 8, the format guard, ARTIFACTS_HASH.
  *   Part C (EV-4): fake git that sleeps, failing git, no daemon, a daemon with a failing search, a daemon that falls back
  *     to keywords or has no similarity field, a daemon slower than 2000 ms: one `KG push:` line, exit 0, fast, not repeated.
  * Marker files go to a temp TMPDIR; settings come from a temp HOME; the real Ollama is never called.
@@ -207,6 +207,14 @@ async function partDaemon(): Promise<void> {
     const t2b = (await hook(p.root, 'S2', file)).text; // the block changed since s2, so it shows again; Part B then repeats this one
     assert(!t2b.includes(id8(dRef)) && !t2b.includes(id8(dArc)), 'EV-2: a refuted and an archived chunk of the top bead are not shown', t2b);
     assert(t2b.includes(id8(dNew)) && t2b.includes(id8(d4)) && t2b.includes(id8(d3)) && !t2b.includes(id8(d2)), 'EV-2: the 3 newest valid ones show (newer valid, D4, D3)', t2b);
+
+    // a decision that another decision supersedes is marked by issue_show and left out of the block (R-10)
+    const dSup = await decide('A superseded decision', 'superseded decision text'); await sleep(15);
+    const dSucc = await call('decision_record', { content: 'successor decision text', summary: 'A successor decision', domain: 'cp-test', keywords: ['cp', 'test'], importance: 'medium', supersedes_id: dSup.id });
+    const shownS = (await call('issue_show', { issue_ref: beads.A })).linked as any[];
+    assert(shownS.find(c => c.id === dSup.id)?.superseded === true && shownS.find(c => c.id === dSucc.id)?.superseded === undefined, 'EV-10: issue_show marks the superseded decision, not its successor', JSON.stringify(shownS.map(c => [c.id.slice(0, 8), c.superseded])));
+    const t2c = (await hook(p.root, 'S2', file)).text;
+    assert(!t2c.includes(id8(dSup)) && t2c.includes(id8(dSucc)), 'EV-10: the pre-edit block leaves out the superseded decision and shows its successor', t2c);
 
     // ---- Part B: silences, dedupe
     console.error('\n📋 Part B: silences, dedupe, a changed block, another agent, the cleanup script');
@@ -541,8 +549,8 @@ function partRetire(): void {
   assert(!!hooks && hooks[1] === hooks[2] && Number(hooks[2]) > 0, 'EV-5: kg doctor reports every hook installed', doctor.split('\n').filter(l => l.includes('Hooks')).join(' | '));
   assert(!/Hooks:.*missing/.test(doctor) && !/Gate hooks:.*missing/.test(doctor), 'EV-5: and none missing');
 
-  assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === 7 && KG_FORMAT === 7, 'EV-5: config.json says kg_format 7');
-  assert(formatRefusal(7, 6)?.includes('needs kg format 7') === true && initFormatRefusal(proj, 6)?.includes('needs kg format 7') === true, 'EV-5: an older kg (format 6) is refused by the format guard');
+  assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === 8 && KG_FORMAT === 8, 'EV-5: config.json says kg_format 8');
+  assert(formatRefusal(8, 6)?.includes('needs kg format 8') === true && initFormatRefusal(proj, 6)?.includes('needs kg format 8') === true, 'EV-5: an older kg (format 6) is refused by the format guard');
   assert(artifactsHash(artifactsDir()) === ARTIFACTS_HASH, 'EV-5: the ARTIFACTS_HASH check passes');
 }
 

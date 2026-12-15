@@ -158,6 +158,56 @@ async function partB(): Promise<void> {
   }
 }
 
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: a superseded decision is hidden from search, kept by list (bead knowle-jt539zw)');
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-governing-e-')));
+  const s = await createStorage('kuzu', join(root, 'knowledge'));
+  try {
+    const A = await mk(s, 'dec-a', { category: 'decision', deg: 0 });
+    const B = await mk(s, 'dec-b', { category: 'decision', deg: 0 });
+    const C = await mk(s, 'dec-c', { category: 'decision', deg: 0 });
+    const lone = await mk(s, 'dec-lone', { category: 'decision', deg: 0 });
+    const gov = await mk(s, 'gov-rule', { category: 'rule', deg: 90, confidence: 0.9 });
+    await s.createRelation(C, B, 'SUPERSEDES', { reason: 'c replaces b' });
+    await s.createRelation(B, A, 'SUPERSEDES', { reason: 'b replaces a' });
+    await handleLink(s, gov, A, 'constrains'); // a superseded decision is not a governing rule either
+    const retriever = new Retriever(s, embedder);
+
+    const res = await handleQuery(retriever, 'query');
+    const ids = res.chunks.map(c => c.id);
+    assert(ids.includes(C) && ids.includes(lone) && !ids.includes(A) && !ids.includes(B), 'chain C>B>A: only the newest decision and the unrelated one come back', ids.join());
+    const hitC = res.chunks.find(c => c.id === C)!;
+    assert(JSON.stringify(hitC.supersedes) === JSON.stringify([B]), 'the successor names what it replaces', JSON.stringify(hitC.supersedes));
+    assert(res.chunks.find(c => c.id === lone)!.supersedes === undefined, 'a decision that supersedes nothing has no supersedes field');
+
+    const narrow = await handleQuery(retriever, 'query', { limit: 1 });
+    const govIds = narrow.governing_rules.map(g => g.id);
+    assert(!govIds.includes(A), 'governing_rules: a superseded decision is left out');
+
+    const list = await handleList(s, {}, 100);
+    assert([A, B, C].every(id => list.chunks.some(c => c.id === id)), 'knowledge_list still lists the superseded decisions');
+    const edges = await s.getAllEdges();
+    assert(edges.filter(e => e.relation === 'supersedes' && (e.from === C || e.from === B)).length === 2, 'the SUPERSEDES edges stay');
+
+    // keyword-only fallback hides them too
+    const noEmbed = new Retriever(s, { embed: async () => { throw new Error('down'); } } as any);
+    const kw = await handleQuery(noEmbed, 'content dec-a dec-b dec-c');
+    const kwIds = kw.chunks.map(c => c.id);
+    assert(kwIds.includes(C) && !kwIds.includes(A) && !kwIds.includes(B), 'keyword fallback: superseded decisions are hidden', kwIds.join());
+
+    // E-2: an evolve archive hides only the archive; the live chunk shows and does not list the archive in supersedes
+    const linker = new Linker(s, embedder);
+    const orig = await handleStore(s, embedder, linker, 'old claim about refunds', { ...META, summary: 'refund claim', category: 'decision' });
+    await handleEvolve(s, embedder, linker, orig.id, 'new claim about refunds', undefined, 'corrected');
+    const after = await handleQuery(retriever, 'query');
+    const live = after.chunks.find(c => c.id === orig.id);
+    assert(!!live && live.supersedes === undefined, 'evolve: the live chunk still shows, with no supersedes field', JSON.stringify(live?.supersedes));
+  } finally {
+    await s.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function partD(): Promise<void> {
   console.error('\n📋 Part D: no-anchor warning on store, life_store and decision_record (temp daemon)');
   if (!existsSync(join(process.cwd(), 'dist', 'daemon.js'))) { assert(false, 'dist/ is built (npm run build)'); return; }
@@ -205,6 +255,7 @@ async function partD(): Promise<void> {
 
 await partA();
 await partB();
+await partE();
 await partD();
 console.error(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

@@ -471,7 +471,7 @@ export async function handleIssueShow(
   args: { issue_ref: string },
 ): Promise<{
   issue: ReturnType<typeof toIssueSummary> & { content: string; source: string };
-  linked: Array<{ id: string; category: string; summary: string; created_at: string; lifecycle: string; tags: string[] }>;
+  linked: Array<{ id: string; category: string; summary: string; created_at: string; lifecycle: string; tags: string[]; superseded?: true }>;
   attachments: Array<{ sha256: string; caption: string; rel_path: string; filename?: string }>;
   steps: Array<{ issue_ref: string; title: string; status: string; blocked_by: string[]; dropped: boolean }>;
 }> {
@@ -479,9 +479,11 @@ export async function handleIssueShow(
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
 
   const neighbors = await storage.getRelatedChunks(issue.id, 1);
+  // A chunk that another chunk supersedes is marked, never dropped: the bead still records it.
+  const superseded = new Set((await storage.getSupersessionEdges(neighbors.map(n => n.id))).map(e => e.older));
   const linked = neighbors
     .filter(n => n.id !== issue.id)
-    .map(n => ({ id: n.id, category: n.category, summary: n.summary, created_at: n.created_at, lifecycle: n.lifecycle, tags: n.tags ?? [] }));
+    .map(n => ({ id: n.id, category: n.category, summary: n.summary, created_at: n.created_at, lifecycle: n.lifecycle, tags: n.tags ?? [], ...(superseded.has(n.id) ? { superseded: true as const } : {}) }));
 
   // Parse evidence-image linkage from the issue chunk's attachment_refs, joining
   // the bytes-index row for the real (ext-bearing) filename + rel_path. Bytes are

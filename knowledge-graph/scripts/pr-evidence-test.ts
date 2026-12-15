@@ -11,6 +11,7 @@ import { packetsDir, readPacket } from '../src/pr/packet-store.js';
 import { canonicalJson } from '../src/pr/diff-hash.js';
 import { withBeadEvidence } from '../src/client.js';
 import { evidenceFilePath } from '../src/pr/evidence.js';
+import { lint } from './fixtures/pr-lint-helpers.js';
 
 let passed = 0;
 let failed = 0;
@@ -264,6 +265,48 @@ try {
     assert(g.kg(['pr', 'evidence', 'detach', runRec?.id ?? 'x']).status === 2 && g.kg(['pr', 'evidence', 'detach', 'r-00000000']).status === 2, 'detach refuses a run record and an unknown id (exit 2)');
     // M2: only evidence/<one segment> is a safe recorded name
     assert(evidenceFilePath('/p', { file_name: 'evidence/a.png' }) === '/p/evidence/a.png' && [undefined, '../../secrets.json', 'evidence/../../s.json', 'evidence/a/b.png', 'evidence/', '/etc/passwd'].every(n => evidenceFilePath('/p', { file_name: n }) === null), 'M2: one shared path check accepts evidence/<name> and nothing else');
+  } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
+}
+
+// --- knowle-jt539zw R-4: kg pr evidence retire
+{
+  const g = await makeGoodPacket();
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-retire-ev-')));
+  try {
+    const ev = () => readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8');
+    const recFile = (id: string) => readFileSync(join(g.dir, 'runs', `${id}.json`), 'utf-8');
+    const shot = join(scratch, 'shot.png'); writeFileSync(shot, 'retire-png');
+    g.kg(['pr', 'evidence', 'attach', '--row', 'EV-1', '--steps', 'look', shot]);
+    const att = loadLedger(g.dir).records.find(r => r.kind === 'file');
+    const run = loadLedger(g.dir).records.find(r => r.kind === 'run' && r.command === 'make gate');
+    const retiredFiles = () => (existsSync(join(g.dir, 'retired')) ? readdirSync(join(g.dir, 'retired')) : []);
+    assert(!!att && !!run, 'retire setup: a run and an attached file are in the ledger');
+
+    // refusals write nothing (E-5)
+    for (const [what, args] of [['no --reason', [run!.id]], ['an empty reason', [run!.id, '--reason', '  ']], ['an unknown id', ['r-00000000', '--reason', 'x']], ['no id', ['--reason', 'x']]] as [string, string[]][]) {
+      assert(g.kg(['pr', 'evidence', 'retire', ...args]).status === 2, `retire refuses ${what} (exit 2)`);
+    }
+    assert(retiredFiles().length === 0, 'a refusal writes nothing');
+
+    // retire an attached file and a run: the record files are byte-identical afterwards
+    const before = { a: recFile(att!.id), r: recFile(run!.id) };
+    const t1 = g.kg(['pr', 'evidence', 'retire', att!.id, '--reason', 'wrong screen']);
+    const t2 = g.kg(['pr', 'evidence', 'retire', run!.id, '--reason', 'ran on the old tree']);
+    assert(t1.status === 0 && t2.status === 0 && /^retired r-[0-9a-f]{8}: wrong screen/m.test(t1.out), 'retire: exit 0 and one line', t1.out + t1.errOut + t2.errOut);
+    assert(recFile(att!.id) === before.a && recFile(run!.id) === before.r, 'the retired record files are byte-identical');
+    const led = loadLedger(g.dir);
+    assert(led.bad.length === 0 && !led.records.some(r => r.id === att!.id || r.id === run!.id) && led.retired.length === 2, 'the ledger no longer counts them and lists the retirements', JSON.stringify(led.retired));
+    const again = g.kg(['pr', 'evidence', 'retire', run!.id, '--reason', 'again']);
+    assert(again.status === 2, 'a second retire of the same record is refused (no undo, no overwrite)');
+
+    // sync: the proof file names them with who, when, why; the file table drops the retired file
+    const sy = g.kg(['pr', 'evidence', 'sync']);
+    assert(sy.status === 0, 'sync after a retire: exit 0', sy.errOut);
+    const text = ev();
+    assert(new RegExp(`^- retired:${att!.id} by \\S+ at \\S+: wrong screen$`, 'm').test(text) && new RegExp(`^- retired:${run!.id} by \\S+ at \\S+: ran on the old tree$`, 'm').test(text), 'the test result names each retirement with who, when and why', text);
+    assert(!text.includes(att!.file_name ?? 'zz') && !text.includes(`run:${run!.id}`), 'the retired file and run are gone from the tables and run lines');
+    const r = await lint(g);
+    assert(!r.violations.some(v => v.rule === 'X3' || v.rule === 'E1'), 'X3 and E1 still pass after a retire', r.violations.map(v => `${v.rule} ${v.reason}`).join('; '));
   } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
 }
 

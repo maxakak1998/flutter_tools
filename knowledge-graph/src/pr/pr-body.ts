@@ -112,8 +112,9 @@ function evidenceCopy(o: Opened, name: string, text: string): string {
   const tr = sectionOf(pf, 'test_result');
   const hash = tr ? DIFF_LINE.exec(tr.body[0]?.text ?? '')?.[1] : undefined;
   if (tr && hash) {
-    const current = loadLedger(o.dir).records.filter(r => r.diff_hash === hash);
-    edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: [tr.body[0].text, ...renderTestResultBody({ hash, targetRef: '', base: '', head: '', records: current }).slice(1)] });
+    const ledger = loadLedger(o.dir);
+    const current = ledger.records.filter(r => r.diff_hash === hash);
+    edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: [tr.body[0].text, ...renderTestResultBody({ hash, targetRef: '', base: '', head: '', records: current, retired: ledger.retired }).slice(1)] });
   }
   const table = (roles.sections ?? []).find(s => s.role === 'evidence_table')?.table;
   const col = table ? table.columns.findIndex(c => c.role === 'requirement') : -1;
@@ -265,12 +266,21 @@ export interface HostCommandInput {
   title: string; draft: boolean; bodyPath: string; files: BodyFile[];
   /** The copies of the packet files (`RenderedBody.copies`): a GitLab command attaches them. */
   copies?: string[];
+  /** The address recorded in packet.json once the change is open: the command then replaces that change's body instead of opening one. */
+  changeUrl?: string;
 }
 
 /** Printed lines (`next: ...`, absolute paths) and the warnings about count, size, secrets-free links and media. */
 export function hostCommand(i: HostCommandInput): { lines: string[]; warnings: string[] } {
   const files = i.files.filter(f => isSafeEvidenceName(f.rec.file_name));
   const kind = detectHost(i.remoteUrl, i.hosts);
+  if (i.changeUrl) {
+    // the change exists: replace its body (GitHub `gh pr edit`, GitLab `glab mr update`); no upload, since --attach would append again on every export
+    const iid = /\/merge_requests\/(\d+)/.exec(i.changeUrl)?.[1] ?? i.changeUrl;
+    const ghEdit = `gh pr edit ${shq(i.changeUrl)} --body-file ${shq(i.bodyPath)}`;
+    const glabUpdate = `glab mr update ${shq(iid)} --description-file ${shq(i.bodyPath)}`;
+    return { lines: kind === 'gh' ? [`next: ${ghEdit}`] : kind === 'glab' ? [`next: ${glabUpdate}`] : [`next (GitHub): ${ghEdit}`, `next (GitLab): ${glabUpdate}`], warnings: [] };
+  }
   const media = files.filter(isMedia);
   const glabFiles = files.filter(f => !isInlined(f)); // an inlined text file is in the body already
   const warnings: string[] = [];

@@ -130,7 +130,16 @@ export const placeholderSource = (set: TemplateSet, name: string): string => `${
 export function checkPlaceholders(pf: ParsedFile, templateText: string): Violation[] {
   const tokens = [...new Set(templateText.match(/<[^<>\n]+>/g) ?? [])];
   const v: Violation[] = [];
-  pf.lines.forEach((l, i) => { for (const t of tokens) if (l.includes(t)) v.push({ rule: 'P3', file: pf.label, line: i + 1, reason: `placeholder ${t} was not replaced` }); });
+  // The indented lines under a `- run:` line of the test result are a run's captured output (kg pr evidence sync writes them): not the author's text
+  const output = new Set<number>();
+  const tr = sectionOf(pf, 'test_result');
+  let inRun = false;
+  for (const b of tr?.body ?? []) {
+    if (b.text.startsWith('- run:')) inRun = true;
+    else if (inRun && b.text.startsWith('    ')) output.add(b.line);
+    else inRun = false;
+  }
+  pf.lines.forEach((l, i) => { if (output.has(i + 1)) return; for (const t of tokens) if (l.includes(t)) v.push({ rule: 'P3', file: pf.label, line: i + 1, reason: `placeholder ${t} was not replaced` }); });
   return v;
 }
 
@@ -444,7 +453,8 @@ function rulesE(ctx: Ctx): void {
   if (!table || !pt) return;
   const wordToKey = new Map(Object.entries(table.status_words ?? {}).map(([k, w]) => [w, k]));
   const fileStatus = new Map(pt.rows.filter(r => r.id).map(r => [r.id as string, wordToKey.get(r.byRole.status ?? '') ?? 'unknown']));
-  const records = loadLedger(o.dir).records;
+  const ledger = loadLedger(o.dir);
+  const records = ledger.records;
   const tr = sectionOf(pf, 'test_result');
   const trBody = (tr?.body ?? []).map(b => b.text);
   while (trBody.length && !trBody[trBody.length - 1].trim()) trBody.pop();
@@ -462,7 +472,7 @@ function rulesE(ctx: Ctx): void {
       const same = table.columns.every((c, i) => c.role === 'text' || (row.byRole[c.role] ?? '') === cells[i]);
       if (!same) ctx.v.push({ rule: 'E1', file: f, line: row.line, item: row.id ?? undefined, reason: 'table differs from the ledger', fix: 'kg pr evidence sync' });
     }
-    const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', records }).slice(1);
+    const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', records, retired: ledger.retired }).slice(1);
     if (JSON.stringify(trBody.slice(1)) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: 'test result section differs from the ledger', fix: 'kg pr evidence sync' });
   }
   // U6b: the evidence-files table is exactly the ledger's attached files
@@ -490,6 +500,18 @@ function rulesE(ctx: Ctx): void {
         if (p.diff_hash !== now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(now)}`, fix });
         else if (p.dirty) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} ran in a dirty tree`, fix });
         else if (p.exit_code !== 0) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} exited ${p.exit_code}`, fix });
+      }
+    }
+  }
+
+  // weak proof (info only): a row whose only proofs for the current diff are runs that captured no output show nothing a reviewer can read
+  if (ctx.diff) {
+    const now = ctx.diff.hash;
+    for (const row of computeRows(o, model, records, now)) {
+      if (row.derived) continue;
+      const current = row.proofs.filter(p => p.diff_hash === now);
+      if (current.length > 0 && current.every(p => p.kind === 'run' && !(p.tail ?? '').trim())) {
+        ctx.info.push(`info: weak proof: ${row.id} is shown only by runs that captured no output (${current.map(p => `run:${p.id}`).join(', ')}) | fix: run a command that prints what it checked, or kg pr evidence attach --row ${row.id} --steps "<replay steps>" <file>`);
       }
     }
   }

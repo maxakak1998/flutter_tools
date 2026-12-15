@@ -141,11 +141,23 @@ function parseCommit(args: string[]): CommitInfo {
 }
 
 const GLAB_VALUE_FLAGS = ['-t', '--title', '-d', '--description', '-l', '--label', '-a', '--assignee', '-R', '--repo', '-b', '--target-branch', '-s', '--source-branch', '-m', '--milestone', '--reviewer', '--unlabel', '--unassign'];
+const GH_CREATE_VALUE_FLAGS = ['-t', '--title', '-b', '--body', '-F', '--body-file', '-B', '--base', '-H', '--head', '-R', '--repo', '-l', '--label', '-a', '--assignee', '-m', '--milestone', '-p', '--project', '-r', '--reviewer', '-T', '--template'];
 const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
+
+/** `--help` / `-h` as a word of its own (not the value of a flag that takes one): the command only prints usage. */
+function helpCall(words: string[], skip: number, valueFlags: string[]): boolean {
+  for (let i = skip; i < words.length; i++) {
+    const w = words[i];
+    if (w === '--help' || w === '-h') return true;
+    if (valueFlags.includes(w)) i++;
+  }
+  return false;
+}
 
 function classify(words: string[], env: Record<string, string>, index: number, dir: string | null): HookAction | null {
   const [w0, w1, w2] = words;
   if (w0 === 'glab' && w1 === 'mr' && w2 === 'create') {
+    if (helpCall(words, 3, GLAB_VALUE_FLAGS)) return null;
     return base({ kind: 'open', tool: 'glab mr create', index, dir,
       draft: draftFlag(words, ['--draft', '--wip']) || isDraftTitle(flagValue(words, ['--title', '-t'])),
       branch: flagValue(words, ['--source-branch', '-s']),
@@ -160,6 +172,7 @@ function classify(words: string[], env: Record<string, string>, index: number, d
       changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
   }
   if (w0 === 'gh' && w1 === 'pr' && (w2 === 'create' || w2 === 'new')) {
+    if (helpCall(words, 3, GH_CREATE_VALUE_FLAGS)) return null;
     return base({ kind: 'open', tool: `gh pr ${w2}`, index, dir,
       draft: draftFlag(words, ['--draft', '-d']) || isDraftTitle(flagValue(words, ['--title', '-t'])),
       branch: flagValue(words, ['--head', '-H']),

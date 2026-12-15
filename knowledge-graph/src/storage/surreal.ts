@@ -610,6 +610,20 @@ export class SurrealStorage implements IStorage {
     return result;
   }
 
+  async getSupersessionEdges(ids: string[]): Promise<Array<{ newer: string; older: string; older_tags: string[] }>> {
+    if (ids.length === 0) return [];
+    const db = this.getDb();
+    const things = ids.map((id) => `chunk:\`${id.replace(/`/g, '')}\``).join(', ');
+    const [rows] = await db.query<[unknown[]]>(
+      `SELECT in, out FROM ${SURREAL_REL_TABLE.SUPERSEDES} WHERE in IN [${things}] OR out IN [${things}] FETCH out`,
+    );
+    return (rows ?? []).map((r) => {
+      const row = r as Record<string, unknown>;
+      const out = row.out as Record<string, unknown>;
+      return { newer: extractId(row.in), older: extractId(out.id), older_tags: (out.tags as string[] | undefined) ?? [] };
+    });
+  }
+
   async findChunksByDomain(domain: string): Promise<StoredChunk[]> {
     const db = this.getDb();
     const [rows] = await db.query<[unknown[]]>(

@@ -91,9 +91,15 @@ KG_HOME="$(cd "$KG_HOME" && pwd -P)"
 
 info "Step 2/8: Getting source..."
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)"
+# Piped (`curl ... | bash`, `bash -s`): the script has no file name, BASH_SOURCE is empty and $0 is "bash", so a folder taken from
+# either would be the current folder, and the package folder of a clone would look like a local install. Only a real script
+# file names a folder; anything else takes the remote form.
+SCRIPT_DIR=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+fi
 
-if [ -f "$SCRIPT_DIR/package.json" ] && grep -q '"knowledge-graph-mcp"' "$SCRIPT_DIR/package.json" 2>/dev/null; then
+if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/package.json" ] && grep -q '"knowledge-graph-mcp"' "$SCRIPT_DIR/package.json" 2>/dev/null; then
   info "Installing from local source: $SCRIPT_DIR"
   SRC_FORM=local; SRC_FOLDER="$SCRIPT_DIR"
   if SRC_COMMIT="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null)"; then
