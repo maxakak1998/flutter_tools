@@ -2474,7 +2474,9 @@ async function runGoal(): Promise<void> {
       const project = sessionId ? discoverProject(cliStartDir()) : null;
       if (project) {
         const agent = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
-        const text = await shellEditBlocks({ project, sessionId, agentId: agent, exempt: isExemptEditPath });
+        // Epic knowle-rh8cloq: the KG is the session's, the changed files are the command folder's (a worktree)
+        const edit = editFolder(project, { cwd: typeof hook.cwd === 'string' ? hook.cwd : undefined });
+        const text = await shellEditBlocks({ project: edit.project, sessionId, agentId: agent, exempt: isExemptEditPath });
         if (text) emitHookContext('PostToolUse', text);
       }
     } catch { /* never break the command */ }

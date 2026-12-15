@@ -49,6 +49,13 @@ try {
   r = post('PS1', root, 'ag1');
   assert(ctx(r).includes('KG for lib/a.dart'), 'another agent of the session is shown the block once', ctx(r));
 
+  console.error('\n📋 R-5: a command run in a linked worktree');
+  const wt = join(tmp, 'wt');
+  spawnSync('git', ['-C', root, 'worktree', 'add', '-q', '-b', 'feat/wt', wt], { encoding: 'utf-8' });
+  appendFileSync(join(wt, 'lib', 'a.dart'), 'worktree edit\n');
+  r = post('PS3', wt);
+  assert(ctx(r).includes('KG for lib/a.dart') && ctx(r).includes('kg-ps1'), 'the block of a file changed in the worktree, with the main KG bead', JSON.stringify({ t: ctx(r), err: r.stderr?.slice(-200) }));
+
   console.error('\n📋 E-5: no error outside a repository');
   const plain = join(tmp, 'plain');
   mkdirSync(plain);
