@@ -344,9 +344,14 @@ const PR_COMMANDS: Record<string, Handler> = {
     throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json | --short]');
   },
   new: async (args) => {
-    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool', urgent: 'bool' });
+    const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool', urgent: 'bool', review: 'string', 'author-model': 'string' });
     const id = positional[0];
-    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent]');
+    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]');
+    // Epic knowle-mpwa6d9 BR-6: autonomy mode; the author's model is needed so rule V4 can compare it with the validator's
+    if (flags.review !== undefined && flags.review !== 'agent') throw new UsageError('--review takes agent (the person\'s review is the default)');
+    if (flags['author-model'] !== undefined && flags.review !== 'agent') throw new UsageError('--author-model needs --review agent');
+    if (flags.review === 'agent' && (typeof flags['author-model'] !== 'string' || !flags['author-model'].trim())) throw new UsageError('--review agent needs --author-model M, the model that writes the code (rule V4 compares it with the validator\'s) | fix: kg pr new <slug> --bead REF --review agent --author-model sonnet');
+    if (flags.review === 'agent' && flags.urgent) throw new UsageError('an urgent packet takes the person\'s one review before merge, not the agent\'s');
     const grounding = typeof flags.grounding === 'string' ? flags.grounding : 'used';
     if (grounding !== 'used' && grounding !== 'empty' && grounding !== 'unavailable') throw new UsageError('--grounding takes used, empty or unavailable (spec 11.1)');
     const { project, settings } = requireAdopted();
@@ -381,6 +386,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       const r = createPacket(project.kgDir, {
         id, mode: 'full', branch, target, bead, set: active.set, modeFiles,
         scope, grounding, short: !!flags.short || !!flags.urgent, urgent,
+        reviewMode: flags.review === 'agent' ? 'agent' : undefined, authorModel: flags.review === 'agent' ? String(flags['author-model']).trim() : undefined,
         architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
       });
       out(`created packet ${id} for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);

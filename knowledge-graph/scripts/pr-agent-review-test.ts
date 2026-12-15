@@ -4,20 +4,21 @@
  *   Part A (T-1.1): the reviewer's start (runner variant, isolation flags, working folder) and the review record.
  *   Part B (T-2.1): `kg pr epic review` and `kg pr output review`: exit codes, records, urgent note.
  *   Part C (T-3.1): `kg pr new` and the commit gate need current records; KG data and urgent packets do not.
+ *   Part D (T-4.1): the autonomy mode: `kg pr new --review agent`, validation required, V4 (another model) and V5 (records pass).
  * Fixture packets and the fake runner (scripts/fixtures/fake-runner.mjs); no model is ever started.
- * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C]
+ * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C|D]
  */
 import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
-import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, fakeReview, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
+import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, writeCurrentVerdict, fakeReview, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
 import { runReview, currentRecord, readRecord, textHash, normalizeText, reviewsDir, listRecords, type ReviewKind } from '../src/pr/agent-review.js';
 import { readBead } from '../src/pr/bead.js';
 import { epicText } from '../src/pr/render.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
-import { hookDecision } from '../src/pr/gate.js';
+import { hookDecision, runGate } from '../src/pr/gate.js';
 import { gitc } from './fixtures/pr-git.js';
 import { loadSettings } from '../src/pr/settings.js';
 import { resolveRunnerCommand } from '../src/pr/runner.js';
@@ -279,11 +280,82 @@ async function partC(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: the autonomy mode (T-4.1)');
+  const fx = makePrProject({ prefix: 'kg-rev-d-' });
+  try {
+    const ref = 'upcozm-aut0001';
+    const cli = (args: string[]) => { const r = spawnSync(TSX, [CLI, ...args], { cwd: fx.root, encoding: 'utf-8', env: fx.env }); return { status: r.status, out: r.stdout ?? '', errOut: r.stderr ?? '' }; };
+    writeBead(fx.kgDir, ref, 'Autonomy', 'The description of the Epic.');
+    gitc(fx.root, 'checkout', '-q', '-b', 'feat/auto');
+    const folder = join(fx.kgDir, 'state', 'pr', 'auto');
+    let r = cli(['pr', 'new', 'auto', '--bead', ref, '--review', 'agent']);
+    assert(r.status === 2 && /--author-model/.test(r.errOut) && !existsSync(folder), '--review agent without --author-model: refused, nothing created (E-5)', r.errOut);
+    r = cli(['pr', 'new', 'auto', '--bead', ref, '--review', 'person', '--author-model', 'sonnet']);
+    assert(r.status === 2 && /--review takes agent/.test(r.errOut), '--review takes agent only');
+    r = cli(['pr', 'new', 'auto', '--bead', ref, '--author-model', 'sonnet']);
+    assert(r.status === 2 && /--author-model needs --review agent/.test(r.errOut), '--author-model alone is refused');
+    r = cli(['pr', 'new', 'auto', '--bead', ref, '--review', 'agent', '--author-model', 'sonnet', '--urgent']);
+    assert(r.status === 2 && /urgent/.test(r.errOut) && !existsSync(folder), 'an urgent packet takes the person\'s review, not the agent\'s: refused');
+    r = cli(['pr', 'new', 'auto', '--bead', ref, '--review', 'agent', '--author-model', 'sonnet']);
+    const p = existsSync(folder) ? readPacket(folder) : null;
+    assert(r.status === 0 && p?.review_mode === 'agent' && p.author_model === 'sonnet', 'new --review agent --author-model M: the packet records the mode and the author model (R-8, AC-6)', r.out + r.errOut);
+    const plain = (() => { gitc(fx.root, 'checkout', '-q', '-b', 'feat/plain'); return cli(['pr', 'new', 'plain', '--bead', ref]); })();
+    assert(plain.status === 0 && readPacket(join(fx.kgDir, 'state', 'pr', 'plain')).review_mode === undefined, 'a packet made without the flag has no review_mode');
+  } finally { fx.cleanup(); }
+
+  const g = await makeGoodPacketCopy({ prefix: 'kg-rev-dg-' });
+  try {
+    const userFile = userFileOf(g);
+    const gate = async () => runGate({ root: g.root, sessionId: '', userFile, env: {} });
+    const rules = (x: { violations: { rule: string }[] }) => x.violations.map(v => v.rule).filter(v => /^V\d$/.test(v)).sort().join(',');
+    const setMode = (author?: string) => { const q = readPacket(g.dir); if (author === undefined) { delete q.review_mode; delete q.author_model; } else { q.review_mode = 'agent'; q.author_model = author; } writePacket(g.dir, q); };
+    assert(rules(await gate()) === '', 'a packet that is not in autonomy mode is judged as before: no V rule (setting off)');
+    setMode('sonnet');
+    assert(rules(await gate()) === 'V1', 'autonomy mode requires validation although pr.gate.require_validation is off: V1 with no local validation (R-8, BR-6)');
+    await writeCurrentVerdict(g, { model: 'opus' });
+    let x = await gate();
+    assert(rules(x) === '' && x.exitCode === 0, 'a current pass validated by opus for a sonnet author: no V rule (R-8)', x.lines.join('; '));
+    await writeCurrentVerdict(g, { model: 'sonnet' });
+    x = await gate();
+    assert(rules(x) === 'V4' && x.lines.join(' ').includes('sonnet'), 'the validator model equals the author\'s: V4 (R-8, AC-6)', x.lines.join('; '));
+    await writeCurrentVerdict(g, { model: 'claude-sonnet-4-5' });
+    assert(rules(await gate()) === 'V4', 'the same model family under another name: V4');
+    await writeCurrentVerdict(g, {});
+    x = await gate();
+    assert(rules(x) === 'V4' && x.lines.join(' ').includes('unknown'), 'a verdict with no model cannot prove a different one: V4');
+    await writeCurrentVerdict(g, { model: 'opus' });
+    setMode('claude-opus-4');
+    assert(rules(await gate()) === 'V4', 'the author on opus, the validator on opus: V4');
+    setMode('sonnet');
+    // V5: the records must be a pass
+    const set = g.set();
+    const bead = (await readBead(g.project(), g.beadRef, '')).bead;
+    if (!bead) throw new Error('fixture bead missing');
+    const epic = epicOf(set, bead.title, bead.description);
+    const output = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8');
+    fakeReview(g.kgDir, 'output', output, 'fail');
+    x = await gate();
+    assert(rules(x) === 'V5' && x.lines.join(' ').includes('output contract') && x.lines.join(' ').includes('fail'), 'an output review that said fail does not stand in for the person: V5 (R-8, E-4)', x.lines.join('; '));
+    fakeReview(g.kgDir, 'output', output);
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    x = await gate();
+    assert(rules(x) === 'V5,V5' && x.lines.join(' ').includes('Epic') && x.lines.join(' ').includes('output contract'), 'no records at all: V5 names both', x.lines.join('; '));
+    fakeReview(g.kgDir, 'epic', epic, 'needs_review');
+    fakeReview(g.kgDir, 'output', output);
+    assert(rules(await gate()) === 'V5', 'needs_review is not a pass either');
+    fakeReview(g.kgDir, 'epic', epic);
+    x = await gate();
+    assert(rules(x) === '' && x.exitCode === 0, 'both records pass, validation current and by another model: the gate passes (AC-6)', x.lines.join('; '));
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') await partC();
+  if (!only || only === 'D') await partD();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   rmSync(NODE_BIN, { recursive: true, force: true });

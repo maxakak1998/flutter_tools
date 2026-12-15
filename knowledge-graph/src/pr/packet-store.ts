@@ -31,6 +31,12 @@ export interface PacketJson {
   rebinds: Rebind[]; feedback_marked: string[]; gate_bypass: Bypass[];
   /** The person's declaration (Epic knowle-0579qjm): set by `kg pr new --urgent` from the hook's record, never by hand. */
   urgent?: PersonWords;
+  /**
+   * Autonomy mode (Epic knowle-mpwa6d9, BR-6): `kg pr new --review agent` records that the agent review stands in for the
+   * person's, with the model that writes the code (`author_model`, a name such as `sonnet`) so V4 can compare it with the validator's.
+   */
+  review_mode?: 'agent';
+  author_model?: string;
   /** The person's single review before merge (`kg pr review --person`), bound to the hashes it covered. */
   review?: PersonWords & { packet_hash: string; diff_hash: string };
   /** `kg pr tick` snapshots by task id; absent in older packets (read as `{}`). */
@@ -141,6 +147,9 @@ export interface NewPacketInput {
   short?: boolean;
   /** The person's urgent declaration to record in packet.json. */
   urgent?: PersonWords;
+  /** Autonomy mode: the agent review stands in for the person's; the author's model for rule V4. */
+  reviewMode?: 'agent';
+  authorModel?: string;
 }
 
 export function createPacket(kgDir: string, input: NewPacketInput): { dir: string; packet: PacketJson; files: string[] } {
@@ -162,6 +171,7 @@ export function createPacket(kgDir: string, input: NewPacketInput): { dir: strin
     rebinds: [], feedback_marked: [], gate_bypass: [], created_at: now, updated_at: now,
   };
   if (input.urgent) packet.urgent = input.urgent;
+  if (input.reviewMode) { packet.review_mode = input.reviewMode; packet.author_model = input.authorModel; }
   mkdirSync(dir, { recursive: true });
   writePacket(dir, packet);
   const files: string[] = [];
