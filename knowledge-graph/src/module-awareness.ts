@@ -140,3 +140,19 @@ export function moduleLines(i: {
     return lines.join('\n');
   } catch { return ''; }
 }
+
+/**
+ * The `kg prime` line: the anchored bead's modules with their names from the module map (ids alone when the project has
+ * no map or the id is not in it). '' when the bead names no modules or `modules.pre_edit` is off. Never throws.
+ */
+export function primeModulesLine(project: ProjectInfo, beadRef: string, tags: readonly string[], o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): string {
+  try {
+    const ids = modulesOfTags(tags);
+    if (ids.length === 0 || preEditMode(project.projectDir, o) === 'off') return '';
+    const env = o.env ?? process.env;
+    const configured = getSetting(loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env }), 'pr.grounding.architect_docs');
+    const folders = architectDocFolders(project.workDir, Array.isArray(configured) ? configured.map(String) : []);
+    const index = folders.length ? moduleIndex(project.workDir, folders, env) : [];
+    return `Modules of ${beadRef}: ${ids.map(id => `${id} ${index.find(m => m.id === id)?.name ?? ''}`.trimEnd()).join(', ')}`;
+  } catch { return ''; }
+}

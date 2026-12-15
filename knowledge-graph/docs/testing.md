@@ -124,6 +124,17 @@ npx tsx scripts/links-path-test.ts
 # files, installed.json, doctor, kg_format 6, the format guard, ARTIFACTS_HASH). Temp daemon + scripts/fake-ollama.ts (its `vectorFor` sets known similarities); run `npm run build` first.
 npx tsx scripts/consult-push-test.ts
 
+# Module awareness EV-1: `issue_create` / `issue_update` `modules` as tags module:<ID>, `issue_show`, the `issue_list` filter, widening
+# refused without `modules_reason` and the dated line with one, bad ids. Temp KuzuDB, fake embedder, no daemon.
+npx tsx scripts/issue-modules-test.ts
+
+# Module awareness EV-2: the module lines of `kg goal pre-edit` on a fixture docs folder (reader, card once per actor, scope line, offer,
+# silences, `modules.pre_edit`, step anchor, unreadable file, the index cache, the seen-record cleanup). No daemon; run `npm run build` first.
+npx tsx scripts/module-awareness-test.ts
+
+# Module awareness EV-3: `kg prime` shows the anchored bead's modules next to the goal. No daemon; run `npm run build` first.
+npx tsx scripts/module-prime-test.ts
+
 # W2 a bead's files (issue_show.files, prime `Files of`, attachment_add refusal). Part B needs `npm run build`.
 npx tsx scripts/bead-files-test.ts
 
