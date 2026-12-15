@@ -4,7 +4,7 @@
  * global parseArgs, which reads any positional holding ':' as serve:PORT and exits.
  * Spawns the CLI from SOURCE through the tsx binary inside a temp project. No daemon.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
@@ -47,7 +47,7 @@ try {
 
   const set = kg(['settings', 'set', 'pr.runners.x', '{"a":1}']);
   assert(!set.all.includes('Invalid port number'), 'kg settings set k {"a":1} is not read as serve:PORT', set.all);
-  assert(set.status === 2, 'kg settings set exits 2 (not built / deferred)', `status ${set.status}`);
+  assert(set.status === 0 && readFileSync(join(proj, '.knowledge-graph', 'settings.local.json'), 'utf-8').includes('"a": 1'), 'kg settings set writes the JSON value to the local layer of the temp project', `status ${set.status}: ${set.all}`);
 
   const bare = kg(['pr']);
   assert(bare.status === 2 && bare.all.includes('kg pr'), 'bare kg pr prints usage and exits 2', bare.all);
