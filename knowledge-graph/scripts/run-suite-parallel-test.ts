@@ -63,7 +63,7 @@ try {
   ['alpha', 'beta', 'gamma'].forEach(pkgTest);
   const reset = () => ['alpha', 'beta', 'gamma'].forEach(n => rmSync(mark(n), { force: true }));
   const list = (body: string) => { const p = join(dir, 'skip.txt'); writeFileSync(p, body); return p; };
-  const runPkg = (extra: Record<string, string>, args: string[] = []) => { const r = spawnSync('bash', [pkgRunner, ...args], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };
+  const runPkg = (extra: Record<string, string>, args: string[] = []) => { const r = spawnSync('bash', [pkgRunner, ...args], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP: '', KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };   // KG_SUITE_SKIP: '' so a list in the caller's env (CI sets one) never leaks in
 
   reset();
   const e = runPkg({});
