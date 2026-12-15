@@ -6,6 +6,7 @@ import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, Ste
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
 import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
+import type { TextChunk } from '../links/related.js';
 import { loadKnowledgeIndex, knowledgeHits, beadsOfChunk, type KnowledgeHint } from '../links/knowledge.js';
 import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLinks, parseBeadLink, storingRef, type BeadBrief, type BeadRelation } from '../links/bead-links.js';
 
@@ -695,8 +696,8 @@ export async function handleIssueRelate(
 export async function handleIssueRelatedBase(
   storage: IStorage,
   embedder: Embedder,
-  args: { issue_ref?: string; chunk_id?: string; with_meaning?: boolean; meaning_floor: number; hub_chunk_beads?: number; knowledge_floor?: number },
-): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; knowledge: KnowledgeHint[]; chunk_subject?: { id: string; category: string; summary: string }; missing: string[] }> {
+  args: { issue_ref?: string; chunk_id?: string; text?: string; with_meaning?: boolean; meaning_floor: number; hub_chunk_beads?: number; knowledge_floor?: number },
+): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; knowledge: KnowledgeHint[]; chunk_subject?: { id: string; category: string; summary: string }; chunks?: TextChunk[]; missing: string[] }> {
   const all = await listAllIssues(storage);
   const missing: string[] = [];
   let meaning: RelatedBeadHint[] = [];
@@ -714,6 +715,21 @@ export async function handleIssueRelatedBase(
     }
   }
   let knowledge: KnowledgeHint[] = [];
+  let chunks: TextChunk[] | undefined;
+  if (args.text) {
+    try {
+      const hits = await storage.vectorSearchUnfiltered(await embedder.embed(args.text), 50);
+      meaning = beadHintsFromHits(hits, '', args.meaning_floor);
+      const ix = await loadKnowledgeIndex(storage, all.filter(c => !isArchived(c)), ISSUE_LIST_CAP * 10);
+      chunks = hits
+        .filter(h => h.chunk.category !== 'issue' && !isArchived(h.chunk) && h.chunk.lifecycle !== 'refuted' && 1 - h.distance >= args.meaning_floor)
+        .sort((a, b) => a.distance - b.distance).slice(0, 5)
+        .map(h => ({ id: h.chunk.id, category: h.chunk.category, summary: h.chunk.summary, similarity: Math.round((1 - h.distance) * 100) / 100, beads: beadsOfChunk(ix, h.chunk.id)?.beads ?? [] }));
+    } catch (e) {
+      log('issue_related: text search failed:', e);
+      missing.push('meaning: Ollama not reachable');
+    }
+  }
   if (args.issue_ref) {
     const ix = await loadKnowledgeIndex(storage, all.filter(c => !isArchived(c)), ISSUE_LIST_CAP * 10);
     const byRef = new Map(all.map(c => [c.issue_ref, c]));
@@ -742,7 +758,7 @@ export async function handleIssueRelatedBase(
       }
     }
   }
-  return { beads: all.map(toBeadBrief), meaning, knowledge, ...(chunk_subject ? { chunk_subject } : {}), missing };
+  return { beads: all.map(toBeadBrief), meaning, knowledge, ...(chunk_subject ? { chunk_subject } : {}), ...(chunks ? { chunks } : {}), missing };
 }
 
 // ============================================================

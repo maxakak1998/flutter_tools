@@ -11,6 +11,7 @@ import { epicOfStep } from '../tools/step-ref.js';
 import { loadSettings, getSetting } from '../pr/settings.js';
 import type { LinksSettings } from './config.js';
 import type { KnowledgeHint } from './knowledge.js';
+import { textCode, type TextLink } from './text-kind.js';
 import {
   blameLines, branchFiles, runGit, branchHunks, commitHunks, commitNamesRef, commitSizes, commitsNaming, filesOfCommits,
   gitState, ignoreRevsFile, mergeBase, namesToken, pathLog, readCommits, revList, ticketKeys, type CommitInfo, type Hunk,
@@ -54,12 +55,14 @@ export interface CommitEvidence {
   /** Blamed lines this commit wrote (blame), or its file-history score (history). */
   lines?: number;
   score?: number;
+  /** A text lookup: the translation key or the text whose change this commit made. */
+  matched?: string;
   /** Footprint files this commit touched, each with the number of commits that touched it. */
   files?: Array<{ file: string; df: number }>;
 }
 
 export interface CodeLink { ref: string; basis: 'blame' | 'history'; score: number; evidence: CommitEvidence[] }
-export interface CommitWithoutBead extends CommitEvidence { basis: 'blame' | 'history'; score: number }
+export interface CommitWithoutBead extends CommitEvidence { basis: 'blame' | 'history' | 'text'; score: number }
 
 export interface CodeResult {
   links: CodeLink[];
@@ -88,7 +91,7 @@ export function isIgnored(path: string, globs: string[]): boolean {
 }
 
 const round1 = (x: number): number => Math.round(x * 10) / 10;
-const rankOf = (basis: 'blame' | 'history', score: number): number => (basis === 'blame' ? 1e9 : 0) + score;
+const rankOf = (basis: 'blame' | 'history' | 'text', score: number): number => (basis === 'blame' ? 1e9 : 0) + score;
 
 /** Links 4.1: blame of removed or changed lines first, then rarity-weighted file history. Stores nothing. */
 export function codeKind(i: CodeInput): CodeResult {
@@ -229,11 +232,13 @@ export type LinkKind = 'confirmed' | 'code' | 'knowledge' | 'meaning';
 export interface MeaningHint { ref: string; title: string; status: string; kind: 'meaning'; score: number; evidence: Array<{ summary: string }> }
 
 /** What the daemon method issue_related answers (or the sync folder, without a daemon). */
-export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; knowledge?: KnowledgeHint[]; chunk_subject?: { id: string; category: string; summary: string }; current_issue: string | null; missing: string[] }
+export interface TextChunk { id: string; category: string; summary: string; similarity: number; beads: string[] }
+
+export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; chunks?: TextChunk[]; knowledge?: KnowledgeHint[]; chunk_subject?: { id: string; category: string; summary: string }; current_issue: string | null; missing: string[] }
 
 export interface RelatedLink {
   ref: string; title: string; status: string; kind: LinkKind;
-  score?: number; basis?: 'blame' | 'history';
+  score?: number; basis?: 'blame' | 'history' | 'text';
   relation?: BeadRelation; by?: string; at?: string; note?: string; proposed?: boolean;
   /** Knowledge kind of a chunk subject: the bead this one came through. */
   via?: string;
@@ -241,7 +246,9 @@ export interface RelatedLink {
 }
 
 export interface RelatedResult {
-  subject: { issue_ref?: string; title?: string; status?: string; paths?: string[]; commit?: string; chunk?: { id: string; category: string; summary: string } };
+  subject: { issue_ref?: string; title?: string; status?: string; paths?: string[]; commit?: string; text?: string; chunk?: { id: string; category: string; summary: string } };
+  /** Text subject: chunks by search with the beads they are linked to. */
+  chunks?: TextChunk[];
   links: RelatedLink[];
   commits_without_bead: CommitWithoutBead[];
   moved_by: Array<{ file: string; commit: string }>;
@@ -253,7 +260,7 @@ export interface RelatedResult {
 
 export interface RelatedInput {
   /** Exactly one subject. */
-  subject: { issue_ref?: string; paths?: string[]; commit?: string; chunk_id?: string };
+  subject: { issue_ref?: string; paths?: string[]; commit?: string; chunk_id?: string; text?: string };
   base: RelatedBase;
   /** The project root and its `.knowledge-graph/`. */
   root: string;
@@ -287,7 +294,7 @@ export function branchBaseFor(root: string, kgDir: string, ref: string, currentI
 }
 
 export function computeRelated(i: RelatedInput): RelatedResult {
-  const kinds = new Set<LinkKind>(i.subject.chunk_id ? ['knowledge'] : i.kinds ?? ['confirmed', 'code', 'knowledge', 'meaning']);
+  const kinds = new Set<LinkKind>(i.subject.chunk_id ? ['knowledge'] : i.kinds ?? (i.subject.text !== undefined ? ['code', 'meaning'] : ['confirmed', 'code', 'knowledge', 'meaning']));
   const limit = i.limit ?? 5;
   const beads = i.base.beads;
   const byRef = new Map(beads.map(b => [b.ref, b]));
@@ -295,6 +302,7 @@ export function computeRelated(i: RelatedInput): RelatedResult {
   const self = ref ? byRef.get(ref) : undefined;
   if (ref && !self) throw new Error(`Issue not found: ${ref}`);
   const missing = [...i.base.missing];
+  if (i.subject.text !== undefined && !i.subject.text.trim()) throw new Error('text is empty');
   if (!beads.length) missing.push('no beads yet');
   const brief = (r: string): BeadBrief => byRef.get(r) ?? { ref: r, title: '', status: 'unknown', source: '', bead_links: [] };
 
@@ -308,8 +316,14 @@ export function computeRelated(i: RelatedInput): RelatedResult {
     .sort((a, b) => Number(a.proposed) - Number(b.proposed))
     .map(v => ({ ref: v.other, title: brief(v.other).title, status: brief(v.other).status, kind: 'confirmed', relation: v.relation, by: v.by, at: v.at, note: v.note, proposed: v.proposed, evidence: [] }));
 
+  let textLinks: TextLink[] = [];
   let code: CodeResult = { links: [], commits_without_bead: [], moved_by: [], missing: [], footprint_commits: 0 };
-  if (kinds.has('code')) {
+  if (kinds.has('code') && i.subject.text !== undefined) {
+    const t = textCode({ root: i.root, cacheFile: join(i.kgDir, 'cache', 'commit-sizes.json'), text: i.subject.text.trim(), settings: i.settings, beads });
+    missing.push(...t.missing);
+    code = { links: [], commits_without_bead: t.commits_without_bead, moved_by: [], missing: [], footprint_commits: 0 };
+    textLinks = t.links;
+  } else if (kinds.has('code')) {
     const branchBase = ref ? branchBaseFor(i.root, i.kgDir, ref, i.base.current_issue, { userFile: i.userFile, env: i.env }) : null;
     code = codeKind({
       root: i.root, cacheFile: join(i.kgDir, 'cache', 'commit-sizes.json'), settings: i.settings, beads,
@@ -320,7 +334,7 @@ export function computeRelated(i: RelatedInput): RelatedResult {
     const noGit = code.missing.some(m => m === 'code: not a git repository' || m === 'code: git timed out');
     if (ref && !noGit && code.footprint_commits === 0 && !branchBase) missing.push(`code: no commit names ${ref} yet; add Refs: ${ref} to its commits`);
   }
-  const codeLinks: RelatedLink[] = code.links.filter(l => keep(l.ref))
+  const codeLinks: RelatedLink[] = [...code.links, ...textLinks].filter(l => keep(l.ref))
     .map(l => ({ ref: l.ref, title: brief(l.ref).title, status: brief(l.ref).status, kind: 'code', score: l.score, basis: l.basis, evidence: l.evidence }));
   const knowledge: RelatedLink[] = !kinds.has('knowledge') ? [] : (i.base.knowledge ?? []).filter(k => keep(k.ref)).map(k => ({ ...k }));
   const meaning: RelatedLink[] = !kinds.has('meaning') ? [] : i.base.meaning.filter(m => keep(m.ref)).map(m => ({ ...m }));
@@ -336,6 +350,7 @@ export function computeRelated(i: RelatedInput): RelatedResult {
     links,
     commits_without_bead: code.commits_without_bead.slice(0, 5),
     moved_by: code.moved_by,
+    ...(i.subject.text !== undefined && i.base.chunks ? { chunks: i.base.chunks } : {}),
     hidden_rejected: personRejected.length,
     ...(i.all ? { rejected: personRejected.map(v => ({ ref: v.other, title: brief(v.other).title, status: brief(v.other).status, kind: 'confirmed' as const, relation: v.relation, by: v.by, at: v.at, note: v.note, proposed: false, evidence: [] })) } : {}),
     missing,

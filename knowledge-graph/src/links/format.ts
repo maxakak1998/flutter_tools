@@ -24,6 +24,10 @@ function itemText(l: RelatedLink): string {
     return `${col('knowledge')}${(l.score ?? 0).toFixed(1)}  shares ${first.category ?? 'chunk'} ${first.chunk ?? ''} "${clip(first.summary ?? '', 60)}"${more}`;
   }
   if (l.kind === 'meaning') return `${col('meaning')}${(l.score ?? 0).toFixed(2)}  similar text (suggestion)`;
+  if (l.basis === 'text') {
+    const t = (l.evidence[0] ?? {}) as { commit?: string; date?: string; subject?: string; matched?: string };
+    return `${col('code')}text  ${plural(l.score ?? 0, 'commit')} changed ${clip(t.matched ?? '', 40)}; ${t.commit ?? ''} ${t.date ?? ''} ${clip(t.subject ?? '', 60)}`;
+  }
   const top = (l.evidence[0] ?? {}) as { commit?: string; date?: string; subject?: string; files?: Array<{ file: string; df: number }> };
   const commit = `${top.commit ?? ''} ${top.date ?? ''} ${clip(top.subject ?? '', 60)}`;
   if (l.basis === 'blame') return `${col('code')}blame ${plural(l.score ?? 0, 'line')}; ${commit}`;
@@ -37,6 +41,7 @@ export function formatRelatedText(r: RelatedResult): string {
   const s = r.subject;
   const lines: string[] = [];
   if (s.issue_ref) lines.push(`Related to ${s.issue_ref}${s.title ? ` "${s.title}"` : ''}${s.status ? ` (${s.status})` : ''}`);
+  else if (s.text !== undefined) lines.push(`Related to text "${clip(s.text, 80)}"`);
   else if (s.chunk) lines.push(`Related to chunk ${s.chunk.id} ${s.chunk.category} "${clip(s.chunk.summary, 60)}"`);
   else if (s.paths?.length) lines.push(`Related to ${s.paths.join(', ')}`);
   else lines.push(`Related to commit ${s.commit ?? ''}`);
@@ -48,8 +53,9 @@ export function formatRelatedText(r: RelatedResult): string {
     for (const l of items) lines.push(`    ${itemText(l)}`);
   }
   if (r.commits_without_bead.length) {
-    lines.push(`  Earlier commits with no bead: ${r.commits_without_bead.map(c => `${c.commit} ${c.date} ${clip(c.subject, 60)} (${c.basis === 'blame' ? `blame ${c.score}` : c.score.toFixed(1)})`).join('; ')}`);
+    lines.push(`  Earlier commits with no bead: ${r.commits_without_bead.map(c => `${c.commit} ${c.date} ${clip(c.subject, 60)} (${c.basis === 'blame' ? `blame ${c.score}` : c.basis === 'text' ? `text ${clip(c.matched ?? '', 30)}` : c.score.toFixed(1)})`).join('; ')}`);
   }
+  if (r.chunks?.length) lines.push(`  Chunks: ${r.chunks.map(c => `${c.id.slice(0, 8)} ${c.category} "${clip(c.summary, 60)}" (${c.similarity.toFixed(2)}${c.beads.length ? `; ${c.beads.join(', ')}` : ''})`).join('; ')}`);
   for (const v of r.rejected ?? []) lines.push(`  Rejected (hidden): ${v.ref} by ${v.by} ${(v.at ?? '').slice(0, 10)}: ${v.note}`);
   const tail: string[] = [];
   if (r.missing.length) tail.push(`Missing: ${r.missing.map(m => m.replace(/^([a-z]+): (.*)$/s, '$1 ($2)')).join('; ')}.`);
