@@ -440,6 +440,34 @@ export async function clientMain(
   const callRpc = (method: string, params: unknown) =>
     callWithRevive(() => rpcCall(daemonUrl, method, { ...(params as Record<string, unknown>), client_pid: process.pid }), reviveDaemon);
 
+  // Installed BEFORE the first /rpc/connect (dogfood item 40, proven: a SIGINT right after the daemon counted this client hit the
+  // default action and killed it with exit null; the daemon registers us at connect, so the handler must already be there).
+  // Claude Code exiting: disconnect, preserve daemon for other sessions. Claude Code
+  // stops stdio MCP servers with SIGINT on every normal exit, so SIGINT must NOT kill
+  // the shared daemon (it used to, taking down every other session); it takes the same
+  // path as SIGTERM. Claude Code can also just close our stdin, so stdin end/close and
+  // SIGHUP take the same path. `kg stop` is the explicit daemon kill. SIGKILL cannot be
+  // caught — the daemon's pid reaper covers that.
+  let leaving = false;
+  async function disconnectAndExit(): Promise<void> {
+    if (leaving) return;
+    leaving = true;
+    try {
+      await fetch(`${daemonUrl}/rpc/disconnect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId }),
+        signal: AbortSignal.timeout(2000),
+      }).catch(() => {});
+      await server.close();
+    } catch { /* ignore */ }
+    process.exit(0);
+  }
+  process.on('SIGINT', disconnectAndExit);
+  process.on('SIGTERM', disconnectAndExit);
+  process.on('SIGHUP', disconnectAndExit);
+  process.stdin.on('end', disconnectAndExit);
+  process.stdin.on('close', disconnectAndExit);
   await connectSession();
 
   const server = new McpServer({ name: 'knowledge-graph', version: getRuntimeVersion() });
@@ -1192,32 +1220,6 @@ export async function clientMain(
   await server.connect(transport);
   log(`MCP client connected (project: ${projectId}, daemon: ${daemonUrl})`);
 
-  // Claude Code exiting: disconnect, preserve daemon for other sessions. Claude Code
-  // stops stdio MCP servers with SIGINT on every normal exit, so SIGINT must NOT kill
-  // the shared daemon (it used to, taking down every other session); it takes the same
-  // path as SIGTERM. Claude Code can also just close our stdin, so stdin end/close and
-  // SIGHUP take the same path. `kg stop` is the explicit daemon kill. SIGKILL cannot be
-  // caught — the daemon's pid reaper covers that.
-  let leaving = false;
-  async function disconnectAndExit(): Promise<void> {
-    if (leaving) return;
-    leaving = true;
-    try {
-      await fetch(`${daemonUrl}/rpc/disconnect`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId }),
-        signal: AbortSignal.timeout(2000),
-      }).catch(() => {});
-      await server.close();
-    } catch { /* ignore */ }
-    process.exit(0);
-  }
-  process.on('SIGINT', disconnectAndExit);
-  process.on('SIGTERM', disconnectAndExit);
-  process.on('SIGHUP', disconnectAndExit);
-  process.stdin.on('end', disconnectAndExit);
-  process.stdin.on('close', disconnectAndExit);
 }
 
 /** The stderr line of `kg serve` when no project is found (spec 7.2 item 3, TR-8): the person's terminal, so it names the fix. */

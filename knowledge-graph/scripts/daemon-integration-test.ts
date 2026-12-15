@@ -148,8 +148,20 @@ async function waitFor(
   return false;
 }
 
-async function shutdownDaemon(baseUrl: string | null): Promise<void> {
+/**
+ * The daemon stops answering /health when it closes its HTTP server, but it removes daemon.port and daemon.pid only after its storage
+ * is closed, just before it exits (dogfood item 40, proven: under load a check right after `health === null` saw the files, and a stale
+ * pid file written next was deleted by the dying daemon). A test that asserts on those files waits for the PROCESS to be gone.
+ */
+async function waitPidGone(pid: number, timeoutMs = 30_000): Promise<boolean> {
+  const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+  return waitFor(() => !alive(), timeoutMs, 50);
+}
+const readPid = (file: string): number => { try { return Number.parseInt(readFileSync(file, 'utf-8').trim(), 10) || 0; } catch { return 0; } };
+
+async function shutdownDaemon(baseUrl: string | null, pidFile?: string): Promise<void> {
   if (!baseUrl) return;
+  const pid = pidFile ? readPid(pidFile) : 0;
 
   try {
     await fetch(`${baseUrl}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1_500) });
@@ -158,6 +170,7 @@ async function shutdownDaemon(baseUrl: string | null): Promise<void> {
   }
 
   await waitFor(async () => (await getHealth(baseUrl)) === null, 10_000);
+  if (pid > 0) await waitPidGone(pid);
 }
 
 async function main() {
@@ -199,12 +212,14 @@ async function main() {
     assert(healthAfterDisconnect?.clients === 0, 'Health reflects zero connected clients', `got: ${healthAfterDisconnect?.clients}`);
 
     console.error('\n📋 Test 3: shutdown');
+    const daemonPid = readPid(project.daemonPidFile);
     const shutdownResult = await postJson(daemonUrl, '/rpc/shutdown');
     assert(shutdownResult.status === 200, 'Shutdown endpoint returns 200', `got: ${shutdownResult.status}`);
     assert(shutdownResult.body?.ok === true, 'Shutdown endpoint returns ok=true');
 
     const stopped = await waitFor(async () => (await getHealth(daemonUrl!)) === null, 10_000);
     assert(stopped, 'Daemon stops after shutdown request');
+    assert(daemonPid > 0 && await waitPidGone(daemonPid), 'the daemon process exits', `pid ${daemonPid}`);
     assert(!existsSync(project.daemonPortFile), 'daemon.port removed after shutdown');
     assert(!existsSync(project.daemonPidFile), 'daemon.pid removed after shutdown');
     daemonUrl = null;
@@ -221,7 +236,7 @@ async function main() {
     const rewrittenPid = readFileSync(project.daemonPidFile, 'utf-8').trim();
     assert(rewrittenPid !== stalePid, 'Stale PID file was replaced', `got: ${rewrittenPid}`);
     assert(Number.parseInt(rewrittenPid, 10) > 0, 'Rewritten PID file contains a valid PID', `got: ${rewrittenPid}`);
-    await shutdownDaemon(daemonUrl);
+    await shutdownDaemon(daemonUrl, project.daemonPidFile);
     daemonUrl = null;
 
     // The forked daemon inherits process.env. The delay stretches the startup-import
@@ -256,7 +271,7 @@ async function main() {
     assert(withDead.clients === 2, 'Session with a dead pid is counted at first', `got: ${withDead.clients}`);
     const reaped = await waitFor(async () => (await getHealth(daemonUrl!))?.clients === 1, 5_000);
     assert(reaped, 'Session whose pid is gone is reaped (clients back to 1)', `clients=${(await getHealth(daemonUrl))?.clients}`);
-    await shutdownDaemon(daemonUrl);
+    await shutdownDaemon(daemonUrl, project.daemonPidFile);
     daemonUrl = null;
 
     console.error('\n📋 Test 7: shutdown with RPCs in flight → fast refusal, no "Storage is closing"');
@@ -353,7 +368,7 @@ async function main() {
   } finally {
     delete process.env.KG_TEST_STARTUP_IMPORT_DELAY_MS;
     delete process.env.KG_SESSION_REAP_MS;
-    await shutdownDaemon(daemonUrl);
+    await shutdownDaemon(daemonUrl, project.daemonPidFile);
     try {
       rmSync(project.projectDir, { recursive: true, force: true });
     } catch {
