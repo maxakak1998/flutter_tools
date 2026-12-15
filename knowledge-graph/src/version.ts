@@ -27,7 +27,7 @@ export function getRuntimeVersion(): string {
  * `kg_format` (the daemon raises it to this value at start); a kg whose KG_FORMAT is lower still imports
  * but never exports into that project, and its `kg init` refuses.
  */
-export const KG_FORMAT = 14;
+export const KG_FORMAT = 15;
 
 /**
  * Team readiness R9 + sub-project 4: the hash of the shipped artifact set (artifacts.json and every source it names:
