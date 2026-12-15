@@ -153,6 +153,7 @@ console.error('\n📋 W4: the hand-over row (workflow-tools design 7; task T4)')
     assert(JSON.stringify(handOverRow('p', 'r', '').refs) === '[]', 'no address recorded yet: refs is empty');
     const secret = 'https://oauth2:TOKEN@host.example/x/-/merge_requests/1';
     r = await runExport({ root: g.root, draft: false, url: secret, sessionId: '', userFile: userFileOf(g), env: {} });
+    assert(r.lines.some(l => l.includes('glab mr update') || l.includes('gh pr edit')) && !r.lines.join('\n').includes('oauth2'), 'R-7: the update command never holds the credentials of the address', r.lines.join('\n'));
     assert(!r.lines.join('\n').includes('TOKEN') && handOverRow('p', 'r', secret).refs[0] === 'https://host.example/x/-/merge_requests/1', 'a change address with userinfo: the printed call and the row never hold the credentials', r.lines.join('\n'));
     assert(handOverRow('p', 'r', 'not a url').refs[0] === 'not a url', 'a non-URL address is left unchanged');
   } finally { g.cleanup(); }
@@ -212,7 +213,7 @@ console.error('\n📋 the PR/MR body and the one host command (U6b)');
     await g.resync();
     const draft = await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
     assert(draft.exitCode === 0 && draft.lines.some(l => l.startsWith('next (GitHub): gh pr create --draft ')) && draft.lines.some(l => l.startsWith('next (GitLab): glab mr create --draft ')), 'a local remote is unknown: both host forms, --draft passed on', draft.lines.join('\n'));
-    const r = await runExport({ root: g.root, draft: false, url: URL, sessionId: '', userFile: userFileOf(g), env: {} });
+    const r = await runExport({ root: g.root, draft: false, sessionId: '', userFile: userFileOf(g), env: {} });
     assert(r.exitCode === 0, 'a ready export with attached files succeeds', r.lines.join('\n'));
     const body = readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8');
     assert(existsSync(join(g.dir, 'PR_BODY.md')) && !existsSync(hoDir(g)), 'the body is written to the working folder; no other folder exists');
@@ -252,6 +253,20 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
   const copyOf = (g: GoodPacket, name: string) => readFileSync(join(g.dir, 'body', `${name}.md`), 'utf-8');
   const NAMES = ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE'];
   assert(cutRequirement('[R-1] short text') === '[R-1] short text', 'a requirement cell of 60 characters or less is not cut');
+  // knowle-jt539zw R-7: with a change address the command replaces the body; unknown host gives both
+  {
+    const none = { github: [] as string[], gitlab: [] as string[] };
+    const fake = (name: string, kind: string, bytes: number) => ({ rows: ['EV-1'], abs: `/nowhere/${name}`, rel: `evidence/${name}`, rec: { schema: 'kg-pr-run/1', id: 'r-00000000', kind: 'file', rows: ['EV-1'], exit_code: 0, started_at: '', duration_ms: 0, diff_hash: '', head_sha: '', dirty: false, kg_version: '', file_name: `evidence/${name}`, file_kind: kind, file_bytes: bytes } as any }) as BodyFile;
+    const gh = hostCommand({ remoteUrl: 'git@github.com:o/r.git', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [fake('a.png', 'image', 1)], changeUrl: 'https://github.com/o/r/pull/7' });
+    assert(gh.lines.length === 1 && gh.lines[0] === "next: gh pr edit 'https://github.com/o/r/pull/7' --body-file '/b.md'", 'R-7: GitHub with an address: gh pr edit <url> --body-file, no open command', gh.lines.join('\n'));
+    const gl = hostCommand({ remoteUrl: 'https://gitlab.com/o/r', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [], changeUrl: 'https://gitlab.com/o/r/-/merge_requests/42' });
+    assert(gl.lines.length === 1 && gl.lines[0] === "next: glab mr update '42' --description-file '/b.md'", 'R-7: GitLab with an address: glab mr update <iid> --description-file', gl.lines.join('\n'));
+    const both = hostCommand({ remoteUrl: 'https://git.corp.example/o/r', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [], changeUrl: 'https://git.corp.example/o/r/-/merge_requests/9' });
+    assert(both.lines.length === 2 && both.lines[0].startsWith('next (GitHub): gh pr edit ') && both.lines[1].startsWith('next (GitLab): glab mr update \'9\' --description-file'), 'R-7/E-8: an unknown host prints both update commands', both.lines.join('\n'));
+    const none2 = hostCommand({ remoteUrl: 'git@github.com:o/r.git', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [], changeUrl: '' });
+    assert(none2.lines[0].startsWith('next: gh pr create'), 'E-8: an empty address still prints the open command');
+  }
+
   assert(cutRequirement(`[R-1] ${'word '.repeat(20)}`) === `[R-1] ${'word '.repeat(12).trim()} …` && cutRequirement(`[R-2] ${'x'.repeat(100)}`) === `[R-2] ${'x'.repeat(60)} …`, 'a long requirement cell is cut at a word (else at 60) and ends with a space and an ellipsis');
 
   // GitHub: the account, then four collapsed blocks, one gh command; the unknown host gives the same blocks and both commands
@@ -265,6 +280,8 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
       assert(body.indexOf('## Packet files') > body.indexOf('Text for summary.') && NAMES.every(n => existsSync(join(g.dir, 'body', `${n}.md`))), 'GitHub: a Packet files section follows the account and the four copies are in body/');
       assert((body.match(/<details>\n<summary>(EPIC|OUTPUT|TODO|EVIDENCE)\.md: /g) ?? []).length === 4 && body.includes(`<summary>EPIC.md: the Epic of ${g.beadRef}</summary>`) && body.includes(`${copyOf(g, 'OUTPUT').trimEnd()}\n`), 'GitHub: each copy is one collapsed block holding the copy as it is');
       assert(r.lines.filter(l => l.startsWith('next: gh pr create')).length === 1 && !r.lines.some(l => l.includes('glab')) && !r.lines.some(l => l.includes('body/')), 'GitHub: one gh command, unchanged (no copy attached)', r.lines.join('\n'));
+      const withUrl = exportCli(g, ['--url', 'https://github.com/o/r/pull/7']);
+      assert(withUrl.status === 0 && withUrl.out.includes("next: gh pr edit 'https://github.com/o/r/pull/7' --body-file ") && !withUrl.out.includes('gh pr create'), 'R-7: kg pr export after --url prints gh pr edit and no gh pr create', withUrl.out + withUrl.err);
       remote(g, '/nowhere/bare.git');
       const u = await draft(g);
       assert(u.lines.filter(l => l.startsWith('next (')).length === 2 && (bodyOf(g).match(/<summary>(EPIC|OUTPUT|TODO|EVIDENCE)\.md: /g) ?? []).length === 4, 'unknown host: the four blocks and both commands', u.lines.join('\n'));

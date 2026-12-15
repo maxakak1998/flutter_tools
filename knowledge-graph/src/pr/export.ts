@@ -41,12 +41,17 @@ export function renderEpicFile(roles: RolesFile, bead: BeadRead, packet: Pick<Pa
 /** Workflow-tools W4 (design 7): the session-state row a ready export leaves. */
 export interface HandOverRow { focus: string; next_step: string; refs: string[] }
 
-export function handOverRow(packetId: string, beadRef: string, changeUrl: string): HandOverRow {
-  let ref = changeUrl;
+/** A change address without the userinfo of a URL (credentials never leave in a printed command or a row); a non-URL is left as it is. */
+export function stripCredentials(changeUrl: string): string {
   try {
     const u = new URL(changeUrl);
-    if (u.username || u.password) { u.username = ''; u.password = ''; ref = u.toString(); }
+    if (u.username || u.password) { u.username = ''; u.password = ''; return u.toString(); }
   } catch { /* not a URL: left as it is */ }
+  return changeUrl;
+}
+
+export function handOverRow(packetId: string, beadRef: string, changeUrl: string): HandOverRow {
+  const ref = stripCredentials(changeUrl);
   return { focus: `Handed over ${packetId} for ${beadRef}`, next_step: 'wait for review; then kg pr feedback <file>', refs: ref ? [ref] : [] };
 }
 
@@ -120,7 +125,7 @@ export async function runExport(eo: ExportOptions): Promise<ExportRun> {
           `fix: shorten the largest part (the Epic, the account or the run output), then kg pr export; ${o.packet.id} stays handed over`);
         return { exitCode: 1, lines, info };
       }
-      const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files, copies: body.copies });
+      const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files, copies: body.copies, changeUrl: stripCredentials(o.packet.change.url) || undefined });
       lines.push(`  body: ${body.path}`, ...secretWarnings(body.files), ...cmd.warnings, ...cmd.lines);
     } else info.push('info: no body file in the template set; no PR/MR body or host command');
   } catch (e) { info.push(`info: PR/MR body not written: ${(e as Error).message.split('\n')[0]}`); }
