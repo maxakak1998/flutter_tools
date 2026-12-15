@@ -1,17 +1,7 @@
-## Summary
+{{account}}
 
-{{bead}}
+## Packet files
 
-## Output validation
-
-{{table}}
-
-## Evidence files
-
-{{files_table}}
+{{packet_files}}
 
 {{files}}
-
-## Test result
-
-{{test_result}}

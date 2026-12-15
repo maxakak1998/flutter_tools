@@ -7,12 +7,14 @@
  * the limit, the sha256 of the full file shown). No template text lives here: every word comes from the set.
  * The KG never calls the host (D12): it only prints the command, and it only warns about secrets, it never edits a file.
  */
-import { existsSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'fs';
+import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import { git } from './diff-hash.js';
 import { fileDeclaring } from './templates.js';
-import { parseFile, type ParsedFile } from './roles-parse.js';
-import { EVIDENCE_SECRET_LIKE, fileLabel, fileProofs, isSafeEvidenceName, isTextFile, loadLedger, sectionOf, type RunRecord } from './evidence.js';
+import { parseFile, splitRow, type ParsedFile } from './roles-parse.js';
+import { tableRow } from './render.js';
+import { DIFF_LINE, EVIDENCE_SECRET_LIKE, fileLabel, renderTestResultBody, fileProofs, isSafeEvidenceName, isTextFile, loadLedger, sectionOf, type RunRecord } from './evidence.js';
 import type { Opened } from './packet-store.js';
 import type { EmbedsDecl } from './templates.js';
 
@@ -64,14 +66,114 @@ function embedOf(f: BodyFile, embeds: EmbedsDecl, limit: number, host: HostKind,
   return fill(embeds.link, vars);
 }
 
-export interface RenderedBody { path: string; files: BodyFile[]; info: string[] }
+// ---------- machine paths ----------
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * A cleaner for text that leaves the developer's machine: the repository's top folder becomes `<repo>`, then the home folder `~`, then the
+ * temporary folder (as given and as resolved) `$TMPDIR`, in that order, each only where a whole path starts: not inside a longer path, and not
+ * when a name only begins like the folder (`<home>2/x` stays).
+ */
+export function pathCleaner(root: string): (text: string) => string {
+  const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+  const top = git(root, ['rev-parse', '--show-toplevel']);
+  const steps: [string[], string][] = [
+    [top.status === 0 ? [top.stdout.trim(), real(top.stdout.trim())] : [], '<repo>'],
+    [[homedir()], '~'],
+    [[tmpdir(), real(tmpdir())], '$TMPDIR'],
+  ];
+  const compiled = steps.map(([folders, word]) => {
+    const list = [...new Set(folders.map(f => f.replace(/\/+$/, '')).filter(f => f.length > 1))].sort((a, b) => b.length - a.length);
+    return { word, re: list.length ? new RegExp(`(?<![\\w./~$-])(?:${list.map(escapeRe).join('|')})(?![\\w-]|\\.\\w)`, 'g') : null };
+  });
+  return text => compiled.reduce((t, c) => (c.re ? t.replace(c.re, () => c.word) : t), text);
+}
+
+// ---------- the copies of the packet files ----------
+
+export interface BodyCopy { name: string; label: string; path: string; text: string }
+
+/** `[ID] ` plus the first `max` characters of the text, cut at a word and ended by ` …` when cut. */
+export function cutRequirement(cell: string, max = 60): string {
+  const m = /^(\[[^\]]+\]\s*)([\s\S]*)$/.exec(cell);
+  if (!m || m[2].length <= max) return cell;
+  const head = m[2].slice(0, max);
+  const at = head.lastIndexOf(' ');
+  return `${m[1]}${(at > 0 ? head.slice(0, at) : head).trimEnd()} …`;
+}
+
+/** The evidence file as the body shows it: only the records made at the current diff hash in the test result, requirement cells cut. */
+function evidenceCopy(o: Opened, name: string, text: string): string {
+  const roles = o.set.roles[name];
+  const pf = parseFile(name, text, roles);
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const edits: { start: number; end: number; lines: string[] }[] = [];
+  const tr = sectionOf(pf, 'test_result');
+  const hash = tr ? DIFF_LINE.exec(tr.body[0]?.text ?? '')?.[1] : undefined;
+  if (tr && hash) {
+    const current = loadLedger(o.dir).records.filter(r => r.diff_hash === hash);
+    edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: [tr.body[0].text, ...renderTestResultBody({ hash, targetRef: '', base: '', head: '', records: current }).slice(1)] });
+  }
+  const table = (roles.sections ?? []).find(s => s.role === 'evidence_table')?.table;
+  const col = table ? table.columns.findIndex(c => c.role === 'requirement') : -1;
+  const pt = pf.tables.find(t => t.role === 'evidence_table');
+  if (pt && col >= 0) for (const r of pt.rows) edits.push({ start: r.line, end: r.line, lines: [tableRow(r.cells.map((c, i) => (i === col ? cutRequirement(c) : c)))] });
+  for (const e of edits.sort((a, b) => b.start - a.start)) lines.splice(e.start - 1, e.end - e.start + 1, ...e.lines);
+  return lines.join('\n');
+}
+
+/**
+ * Write the copies of the packet files the body carries into `body/` of the packet's working folder, every one cleaned of machine paths:
+ * the bead's file from `epic` (as the validation prompt reads it), the evidence file cut (evidenceCopy), the others as they are on disk.
+ * A file that is not there is left out.
+ */
+export function writeBodyCopies(o: Opened, epic: string | null, clean: (t: string) => string): BodyCopy[] {
+  const dir = join(o.dir, 'body');
+  const labels = (o.set.roles[o.set.set.pr_body ?? '']?.packet_labels ?? {}) as Record<string, string>;
+  const evName = fileDeclaring(o.set, 'evidence_table');
+  const copies: BodyCopy[] = [];
+  for (const name of o.set.set.files) {
+    const disk = join(o.dir, `${name}.md`);
+    let text: string | null = null;
+    if (name === o.set.set.bead) text = epic;
+    else if (existsSync(disk)) { const raw = readFileSync(disk, 'utf-8'); text = name === evName ? evidenceCopy(o, name, raw) : raw; }
+    if (text === null) continue;
+    mkdirSync(dir, { recursive: true });
+    const cleaned = clean(text);
+    const path = join(dir, `${name}.md`);
+    writeFileSync(path, cleaned);
+    copies.push({ name, label: (labels[name] ?? name).replace('{ref}', () => o.packet.bead.ref), path, text: cleaned });
+  }
+  return copies;
+}
+
+/** The account file's text without its title line, or ''. */
+function accountBody(o: Opened): string {
+  const name = o.set.set.account;
+  const path = name ? join(o.dir, `${name}.md`) : '';
+  if (!name || !existsSync(path)) return '';
+  const lines = readFileSync(path, 'utf-8').replace(/\r\n/g, '\n').split('\n');
+  if (o.set.roles[name]?.title) lines.shift();
+  return lines.join('\n').trim();
+}
+
+const fenceFor = (content: string): string => '`'.repeat(Math.max(2, ...(content.match(/`+/g) ?? []).map(x => x.length)) + 1);
+
+export interface RenderedBody {
+  path: string; files: BodyFile[]; info: string[];
+  /** The paths of the copies a host attaches (GitLab) or shows in blocks (GitHub). */
+  copies: string[];
+  /** The body's length, the host limit that applies to it (GitHub or unknown host only; undefined = none) and its largest part. */
+  chars: number; limit?: number; largest: { label: string; chars: number };
+}
 
 /**
  * Write the body into the working folder as `<pr_body>.md`. null when the set has no body file (an older project
  * template set): `kg pr export` then skips the body and the host command. Reads the evidence file from disk, so
  * call it after `syncEvidence`. `host` picks the media format (GitLab does not rewrite relative references).
  */
-export function writePrBody(o: Opened, host: HostKind = 'both'): RenderedBody | null {
+export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | null = null): RenderedBody | null {
   const name = o.set.set.pr_body;
   if (!name || !o.set.roles[name] || o.set.texts[name] === undefined) return null;
   const roles = o.set.roles[name];
@@ -84,19 +186,36 @@ export function writePrBody(o: Opened, host: HostKind = 'both'): RenderedBody | 
   while (testResult.length && !testResult[testResult.length - 1].trim()) testResult.pop();
   const files = bodyFiles(o, loadLedger(o.dir).records);
   const limit = typeof roles.text_limit === 'number' && roles.text_limit > 0 ? roles.text_limit : 4000;
+  const clean = pathCleaner(o.project.projectDir);
+  const parts: { label: string; chars: number }[] = [];
+  const copies = writeBodyCopies(o, epic, clean);
+  const packetFiles = (): string => {
+    const fmt = host === 'glab' ? roles.packet_line : roles.packet_block;
+    return fmt ? copies.map(c => {
+      const text = host === 'glab' ? fill(fmt, { label: c.label, file: `${c.name}.md` }) : fill(fmt, { label: c.label, fence: fenceFor(c.text), content: c.text.replace(/\n$/, '') });
+      parts.push({ label: c.label, chars: text.length });
+      return text;
+    }).join('\n\n') : '';
+  };
   const values: Record<string, string> = {
+    account: accountBody(o),
+    packet_files: packetFiles(),
     bead: `${o.model?.bead?.title ?? o.packet.title} (${o.packet.bead.ref})`,
     table: pf ? tableText(pf, 'evidence_table') : '',
     files_table: pf ? tableText(pf, 'evidence_files') : '',
-    files: roles.embeds ? files.map(f => embedOf(f, roles.embeds as EmbedsDecl, limit, host, info)).join('\n\n') : '',
+    files: roles.embeds ? files.map(f => { const t = embedOf(f, roles.embeds as EmbedsDecl, limit, host, info); parts.push({ label: fileLabel(f.rec.file_name ?? ''), chars: t.length }); return t; }).join('\n\n') : '',
     test_result: testResult.join('\n'),
   };
   // one pass over the template text: a value that holds a slot token (a log naming one) is never substituted again
   const byToken = new Map(Object.entries(roles.slots ?? {}).map(([slot, token]) => [token, values[slot] ?? '']));
   const text = o.set.texts[name].replace(/\{\{[^{}]*\}\}/g, m => (byToken.has(m) ? byToken.get(m) as string : m));
   const path = join(o.dir, `${name}.md`);
-  writeFileSync(path, `${text.trimEnd()}\n`); // the embedded text is never touched: a collapse of blank lines would change a log
-  return { path, files, info };
+  const body = `${clean(text).trimEnd()}\n`; // the embedded text keeps its blank lines (a collapse would change a log); only machine paths are cleaned
+  writeFileSync(path, body);
+  parts.push({ label: 'account', chars: values.account.length });
+  const largest = parts.reduce((a, b) => (b.chars > a.chars ? b : a), { label: '', chars: 0 });
+  const hostLimit = host !== 'glab' && typeof roles.github_limit === 'number' ? roles.github_limit : undefined;
+  return { path, files, info, copies: copies.map(c => c.path), chars: body.length, limit: hostLimit, largest };
 }
 
 /** One warning per file whose text (or replay steps) looks like it holds a secret. Nothing is changed (H2). */
@@ -144,6 +263,8 @@ export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 export interface HostCommandInput {
   remoteUrl: string; hosts: { github: string[]; gitlab: string[] };
   title: string; draft: boolean; bodyPath: string; files: BodyFile[];
+  /** The copies of the packet files (`RenderedBody.copies`): a GitLab command attaches them. */
+  copies?: string[];
 }
 
 /** Printed lines (`next: ...`, absolute paths) and the warnings about count, size, secrets-free links and media. */
@@ -168,9 +289,10 @@ export function hostCommand(i: HostCommandInput): { lines: string[]; warnings: s
   }
   if (kind === 'both' && media.length) warnings.push('warning: the body embeds media the GitHub way; on GitLab they stay broken until pr.hosts.gitlab names the host and export is run again (media are then linked)');
   const attach = (list: typeof files): string => list.map(f => ` --attach ${shq(f.abs)}`).join('');
+  const attachCopies = (i.copies ?? []).map(c => ` --attach ${shq(c)}`).join('');
   const draft = i.draft ? ' --draft' : '';
   const gh = `gh pr create${draft} --title ${shq(i.title)} --body-file ${shq(i.bodyPath)}${attach(media)}`;
-  const glab = `glab mr create${draft} --title ${shq(i.title)} --description-file ${shq(i.bodyPath)}${attach(glabFiles)}`;
+  const glab = `glab mr create${draft} --title ${shq(i.title)} --description-file ${shq(i.bodyPath)}${attachCopies}${attach(glabFiles)}`;
   const lines = kind === 'gh' ? [`next: ${gh}`] : kind === 'glab' ? [`next: ${glab}`] : [`next (GitHub): ${gh}`, `next (GitLab): ${glab}`];
   return { lines, warnings };
 }

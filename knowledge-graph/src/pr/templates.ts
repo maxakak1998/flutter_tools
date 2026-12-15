@@ -30,6 +30,12 @@ export interface RolesFile {
   sections?: RoleSection[]; slots?: Record<string, string>; output?: OutputDecl;
   /** PR_BODY only: how each evidence file is written into the body, and the most text characters inlined per file. */
   embeds?: EmbedsDecl; text_limit?: number;
+  /**
+   * PR_BODY only, the `packet_files` slot: `packet_block` (a collapsed block per packet file: {label} {fence} {content}), `packet_line` (one list
+   * line per file for a host that gets them attached: {label} {file}), `packet_labels` (a label per file of the set; the bead's may hold {ref}),
+   * and `github_limit` (the most characters a GitHub body may hold).
+   */
+  packet_block?: string; packet_line?: string; packet_labels?: Record<string, string>; github_limit?: number;
 }
 export interface SetJson {
   name: string; version: number; files: string[]; step_prompts: Record<string, string>;
@@ -127,7 +133,7 @@ export const NAMED_ROLES = [
 ];
 export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text', 'proof_row', 'file', 'kind', 'sha256', 'steps'];
 /** The slots `kg pr export` fills in the PR/MR body text; a declared slot outside this list would reach the host as raw {{text}} (T7). */
-export const BODY_SLOTS: readonly string[] = ['bead', 'table', 'files_table', 'files', 'test_result'];
+export const BODY_SLOTS: readonly string[] = ['bead', 'table', 'files_table', 'files', 'test_result', 'account', 'packet_files'];
 /** The embed formats a PR_BODY roles file must give (one per kind of evidence file). */
 export const EMBED_KEYS: readonly string[] = ['image', 'video', 'text', 'link'];
 export const FIELD_ROLES = ['evidence', 'expected', 'actual'];
