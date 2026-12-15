@@ -6,8 +6,9 @@
  *   Part C (T-3.1): `kg pr new` and the commit gate need current records; KG data and urgent packets do not.
  *   Part D (T-4.1): the autonomy mode: `kg pr new --review agent`, validation required, V4 (another model) and V5 (records pass).
  *   Part E (T-5.1): `Review: agent` in `kg pr status`, `kg prime` and `kg pr export`.
+ *   Part F (AC-6): `kg pr lint --complete` reports the same V1 to V5 for an autonomy packet, once, and the validator's prompt does not.
  * Fixture packets and the fake runner (scripts/fixtures/fake-runner.mjs); no model is ever started.
- * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]
+ * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E|F]
  */
 import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
@@ -19,6 +20,8 @@ import { runReview, currentRecord, readRecord, textHash, normalizeText, reviewsD
 import { readBead } from '../src/pr/bead.js';
 import { epicText } from '../src/pr/render.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
+import { runLint } from '../src/pr/lint.js';
+import { runValidate } from '../src/pr/validate.js';
 import { runExport } from '../src/pr/export.js';
 import { primeBlock } from '../src/pr/status.js';
 import { hookDecision, runGate } from '../src/pr/gate.js';
@@ -374,6 +377,39 @@ async function partE(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+async function partF(): Promise<void> {
+  console.error('\n📋 Part F: lint --complete carries V1 to V5 for an autonomy packet (AC-6)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-rev-f-' });
+  try {
+    const userFile = userFileOf(g);
+    const lint = () => runLint({ root: g.root, complete: true, sessionId: '', userFile, env: {} });
+    const gate = () => runGate({ root: g.root, sessionId: '', userFile, env: {} });
+    const vs = (x: { violations: { rule: string }[] }) => x.violations.map(v => v.rule).filter(r => /^V\d$/.test(r)).sort().join(',');
+    const setMode = (author?: string) => { const q = readPacket(g.dir); if (author === undefined) { delete q.review_mode; delete q.author_model; } else { q.review_mode = 'agent'; q.author_model = author; } writePacket(g.dir, q); };
+    let l = await lint();
+    assert(vs(l) === '' && l.exitCode === 0, 'a packet that is not in autonomy mode: lint has no V rule, as before', l.lines.join('; '));
+    setMode('sonnet');
+    l = await lint();
+    assert(l.exitCode === 1 && vs(l) === 'V1', 'autonomy packet with no validation: lint --complete fails naming V1', l.lines.join('; '));
+    let gt = await gate();
+    assert(vs(gt) === 'V1', 'the gate reports V1 once, not twice (one implementation)', gt.lines.join('; '));
+    await writeCurrentVerdict(g, { model: 'sonnet' });
+    l = await lint();
+    assert(vs(l) === 'V4' && vs(await gate()) === 'V4', 'a validator of the author\'s model family: V4 in lint and in the gate');
+    await writeCurrentVerdict(g, { model: 'opus' });
+    l = await lint(); gt = await gate();
+    assert(l.exitCode === 0 && gt.exitCode === 0, 'another family and passing records: lint passes and so does the gate', `${l.lines.join('; ')} | ${gt.lines.join('; ')}`);
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    l = await lint();
+    assert(vs(l) === 'V5,V5' && vs(await gate()) === 'V5,V5', 'no review records: V5 for both texts in lint and in the gate');
+    // the validator's own prompt must not show the validation rules it is about to satisfy
+    rmSync(join(g.dir, 'verdict.json'), { force: true });
+    const file = join(g.repo.tmp, 'prompt.md');
+    await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile, env: {} });
+    assert(readFileSync(file, 'utf-8').includes('lint (kg pr lint --complete): clean'), 'kg pr validate leaves the V rules out of the lint it shows the validator');
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
@@ -381,6 +417,7 @@ const only = process.argv[2];
   if (!only || only === 'C') await partC();
   if (!only || only === 'D') await partD();
   if (!only || only === 'E') await partE();
+  if (!only || only === 'F') await partF();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   rmSync(NODE_BIN, { recursive: true, force: true });

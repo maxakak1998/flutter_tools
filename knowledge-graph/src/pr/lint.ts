@@ -14,6 +14,7 @@ import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type
 import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
 import { checkEpicQuality } from './epic-quality.js';
 import { openStepsInSync } from './steps.js';
+import { rulesV, rulesAgentReview } from './validation-rules.js';
 import { openPacket, OpenError, listDeclOf, ensureAccountFile, type Opened, type PacketModel } from './packet-store.js';
 
 export interface Violation { rule: string; file: string; line?: number; item?: string; reason: string; fix?: string }
@@ -719,7 +720,7 @@ export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null, 
   return { violations: ctx.v, info: ctx.info };
 }
 
-export interface LintOptions { root: string; packetId?: string; branch?: string; complete: boolean; planning?: boolean; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv }
+export interface LintOptions { root: string; packetId?: string; branch?: string; complete: boolean; planning?: boolean; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; /** `kg pr validate` judges the code, so it leaves the validation rules out of the lint it shows the validator. */ skipValidationRules?: boolean }
 
 export function runLint(lo: LintOptions): Promise<LintRun> {
   return withGitCache(() => runLintRun(lo));
@@ -753,6 +754,10 @@ async function runLintRun(lo: LintOptions): Promise<LintRun> {
   if (hashError && !lo.complete) info.push(`info: no diff hash (${hashError}); X0 and E2 skipped`);
   const r = lintOpened(o, lo.complete, diff, !!lo.planning);
   if (hashError && lo.complete) r.violations.unshift({ rule: 'X0', file: 'change', reason: `cannot compute the diff hash: ${hashError}` });
+  // Epic knowle-mpwa6d9 AC-6: an autonomy packet's complete lint reports V1 to V5, so a lint that passes is never followed by a gate that fails on them
+  if (lo.complete && !lo.skipValidationRules && o.packet.review_mode === 'agent') {
+    r.violations.push(...rulesV(o, diff, o.model?.bead?.contentSha256 ?? null), ...await rulesAgentReview(o, lo.sessionId));
+  }
   return { exitCode: r.violations.length ? 1 : 0, violations: r.violations, info: [...info, ...r.info], lines: r.violations.map(formatViolation) };
 }
 

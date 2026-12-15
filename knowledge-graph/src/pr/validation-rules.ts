@@ -1,0 +1,92 @@
+/**
+ * Packet hash and the validation rules V1 to V5 (spec 9.4; Epic knowle-mpwa6d9 BR-6): one implementation, run by `kg pr gate`
+ * (V1 to V3 when `pr.gate.require_validation` is on) and by `kg pr lint --complete` for an autonomy packet (V1 to V5).
+ * No process, no host. Prints nothing.
+ */
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
+import { sha256Hex, type DiffHash } from './diff-hash.js';
+import type { Violation } from './lint.js';
+import type { Opened } from './packet-store.js';
+import { getSetting } from './settings.js';
+import { BYPASS_PREFIX } from './evidence.js';
+import { readBead } from './bead.js';
+import { fileDeclaring } from './templates.js';
+import { currentRecord, REVIEW_FIX } from './agent-review.js';
+import { epicText } from './render.js';
+
+/** Spec 7.6: one line per name of the mode; the change and commit lines and the bypass lines are left out. */
+export function packetHash(o: Pick<Opened, 'set' | 'modeFiles' | 'dir' | 'packet'>, beadSha: string | null): string {
+  const drop: string[] = [];
+  for (const r of Object.values(o.set.roles)) for (const s of r.sections ?? []) for (const p of s.parts ?? []) {
+    if ((p.role === 'change_ref' || p.role === 'commit_ref') && p.line_prefix) drop.push(p.line_prefix);
+  }
+  const lines: string[] = [];
+  for (const name of o.modeFiles) {
+    if (name === o.set.set.bead) { lines.push(`${name} ${beadSha ?? 'missing'}`); continue; }
+    const path = join(o.dir, `${name}.md`);
+    if (!existsSync(path)) { lines.push(`${name} missing`); continue; }
+    const kept = readFileSync(path, 'utf-8').replace(/\r\n/g, '\n').split('\n')
+      .filter(l => !drop.some(d => l.startsWith(d)) && !l.startsWith(BYPASS_PREFIX));
+    while (kept.length && !kept[kept.length - 1].trim()) kept.pop();
+    lines.push(`${name} ${sha256Hex(kept.join('\n'))}`);
+  }
+  return `sha256:${sha256Hex(lines.join('\n'))}`;
+}
+
+export const short = (h: string | undefined): string => (h ?? '').replace(/^sha256:/, '').slice(0, 12) || 'none';
+
+/** The model family of a model name: `claude-sonnet-4-5` and `sonnet` are both `sonnet`; any other name is its own family. */
+export function modelFamily(name: string | undefined): string {
+  const n = (name ?? '').trim().toLowerCase();
+  return /(opus|sonnet|haiku|fable)/.exec(n)?.[1] ?? n;
+}
+
+/** V1-V3 (spec 9.4), when gate.require_validation is on (a local file may turn it on, never off) or the packet is in autonomy mode, which adds V4. */
+export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
+  const agent = o.packet.review_mode === 'agent';
+  if (getSetting(o.settings, 'pr.gate.require_validation') !== true && !agent) return [];
+  const vName = `${o.set.set.validation_file}.md`;
+  const verdictPath = join(o.dir, 'verdict.json');
+  if (!existsSync(join(o.dir, vName)) || !existsSync(verdictPath)) return [{ rule: 'V1', file: 'packet', reason: 'no local validation', fix: 'kg pr validate' }];
+  let verdict: { diff_hash?: string; packet_hash?: string; mode?: string; status?: string; model?: string };
+  try { verdict = JSON.parse(readFileSync(verdictPath, 'utf-8')); }
+  catch (e) { return [{ rule: 'V1', file: 'verdict.json', reason: `does not parse: ${(e as Error).message}`, fix: 'kg pr validate' }]; }
+  const ph = packetHash(o, beadSha);
+  const dh = diff?.hash ?? '';
+  if (verdict.diff_hash !== dh || verdict.packet_hash !== ph || verdict.mode !== o.packet.mode) {
+    const mode = verdict.mode !== o.packet.mode ? ` in mode ${verdict.mode}` : '';
+    return [{ rule: 'V2', file: 'verdict.json', reason: `made for diff ${short(verdict.diff_hash)} / packet ${short(verdict.packet_hash)}${mode}, the change is now ${short(dh)} / ${short(ph)}`, fix: 'kg pr validate' }];
+  }
+  const out: Violation[] = [];
+  const accepted = (getSetting(o.settings, 'pr.gate.accepted_status') as string[] | undefined) ?? ['pass'];
+  if (!accepted.includes(String(verdict.status))) out.push({ rule: 'V3', file: 'verdict.json', reason: `status is ${verdict.status}, accepted: ${accepted.join(', ')}`, fix: `answer the findings in ${vName}, then kg pr validate` });
+  // V4 (Epic knowle-mpwa6d9, BR-6): in autonomy mode the validator runs on another model family than the author
+  if (agent) {
+    const vm = modelFamily(verdict.model);
+    const am = modelFamily(o.packet.author_model);
+    if (!verdict.model || verdict.model === 'unknown') out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator's model is unknown, so it cannot be shown to differ from the author's (${am || 'unknown'})`, fix: 'kg settings set pr.runners.claude.model <model> (a runner that names its model), then kg pr validate' });
+    else if (!am || vm === am) out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator ran on ${verdict.model}, the same model family as the author (${o.packet.author_model ?? 'unknown'})`, fix: 'kg pr validate --runner <a runner on another model family>' });
+  }
+  return out;
+}
+
+/** V5 (Epic knowle-mpwa6d9, BR-6): in autonomy mode the agent review stands in for the person's, so the Epic and the output contract each need a current record that says pass. */
+export async function rulesAgentReview(o: Opened, sessionId: string | undefined): Promise<Violation[]> {
+  if (o.packet.review_mode !== 'agent') return [];
+  const out: Violation[] = [];
+  const judge = (label: string, kind: 'epic' | 'output', text: string | null, fix: string): void => {
+    if (text === null) return;
+    const rec = currentRecord(o.project.kgDir, kind, text);
+    if (!rec) out.push({ rule: 'V5', file: 'packet', reason: `no current agent review of the ${label}: never reviewed, or edited since`, fix });
+    else if (rec.status !== 'pass') out.push({ rule: 'V5', file: 'packet', reason: `the agent review of the ${label} says ${rec.status}, not pass`, fix: `answer its findings in the text, then ${fix}` });
+  };
+  const beadName = o.set.set.bead;
+  const { bead } = await readBead(o.project, o.packet.bead.ref, sessionId);
+  judge('Epic', 'epic', bead ? epicText(o.set.roles[beadName], bead.title, bead.description) : null, REVIEW_FIX.epic(o.packet.bead.ref));
+  const outName = fileDeclaring(o.set, 'requirements');
+  const outPath = outName ? join(o.dir, `${outName}.md`) : '';
+  judge('output contract', 'output', outPath && existsSync(outPath) ? readFileSync(outPath, 'utf-8') : null, REVIEW_FIX.output);
+  return out;
+}
+
