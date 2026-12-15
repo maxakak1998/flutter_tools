@@ -6,6 +6,7 @@ import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, Ste
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
 import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
+import { modulesOfTags, parseModuleIds, widenLine, withModuleTags } from '../bead-modules.js';
 import type { TextChunk } from '../links/related.js';
 import { loadKnowledgeIndex, knowledgeHits, beadsOfChunk, type KnowledgeHint } from '../links/knowledge.js';
 import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLinks, parseBeadLink, storingRef, type BeadBrief, type BeadRelation } from '../links/bead-links.js';
@@ -313,6 +314,7 @@ export async function handleIssueCreate(
     domain?: string;
     keywords?: string[];
     source?: string;
+    modules?: string[];
   },
   projectName: string | undefined,
   onStep?: StepEmitter,
@@ -321,6 +323,7 @@ export async function handleIssueCreate(
   meaningFloor = 0.55,
 ): Promise<StoreResult & { issue_ref: string; next_step: string; auto_linked_chunks: Array<{ id: string; similarity: number }>; auto_linked_total: number; candidate_orphans: BriefChunk[]; candidate_total: number; related_beads: BriefBead[]; related_total: number }> {
   const priority = args.priority && VALID_PRIORITY.includes(args.priority) ? args.priority : 'p2';
+  const modules = parseModuleIds(args.modules ?? []); // refused before anything is written
 
   // Mint a collision-free ref (checked against existing issues under the daemon mutex).
   const existing = await listAllIssues(storage);
@@ -360,6 +363,8 @@ export async function handleIssueCreate(
   );
 
   result.warnings.push(...warnings);
+  // The store kebab-cases tags (module:m03); a module tag is kept as module:M03, as issue_update writes it.
+  if (modules.length) await storage.updateChunk(result.id, { tags: withModuleTags([], modules) });
   log('Created issue:', ref, `(chunk ${result.id})`);
 
   // Backward orphan-gathering: close the REVERSE direction of the loop. The
@@ -410,9 +415,11 @@ export async function handleIssueUpdate(
     title?: string;
     description?: string;
     expected_version?: number;
+    modules?: string[];
+    modules_reason?: string;
   } & CloseProof,
   embedder?: Embedder,
-): Promise<{ issue_ref: string; status: string; priority: string; blocked_by: string[]; version: number }> {
+): Promise<{ issue_ref: string; status: string; priority: string; blocked_by: string[]; version: number; modules: string[] }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
   assertStepWritable(issue);
@@ -457,16 +464,32 @@ export async function handleIssueUpdate(
     closeTags = (issue.tags ?? []).filter(t => t !== CLOSED_NO_PACKET_TAG); // reopened: the next close judges itself
   }
 
+  // Modules (Epic knowle-nwzd3t9): `modules` replaces the bead's module set. Adding a module to a bead that already names
+  // some is a widening: it needs a reason, which joins the description with the date. Naming the first modules and narrowing need none.
+  let moduleSet: string[] | undefined;
+  let widened = '';
+  if (args.modules !== undefined) {
+    moduleSet = parseModuleIds(args.modules);
+    const current = modulesOfTags(issue.tags);
+    const added = moduleSet.filter(m => !current.includes(m));
+    if (current.length > 0 && added.length > 0) {
+      const why = (args.modules_reason ?? '').replace(/\s+/g, ' ').trim();
+      if (!why) throw new Error(`Cannot widen ${args.issue_ref} from ${current.join(', ')} to ${moduleSet.join(', ')}: modules_reason is missing | fix: pass modules_reason, why the work spans ${added.join(', ')}`);
+      widened = widenLine(new Date().toISOString().slice(0, 10), moduleSet, why);
+    }
+  }
+
   // Text edit: content is `title` + blank line + `description` (same shape as issue_create).
   // Replaced in place, never archived: the sync file's git history is the history.
   const textUpdates: Partial<StoredChunk> = {};
-  if (args.title !== undefined || args.description !== undefined) {
+  if (args.title !== undefined || args.description !== undefined || widened) {
     const sep = issue.content.indexOf('\n\n');
     const oldTitle = sep === -1 ? issue.content : issue.content.slice(0, sep);
     const oldDescription = sep === -1 ? '' : issue.content.slice(sep + 2);
     const title = args.title !== undefined ? args.title.trim() : oldTitle;
     if (!title) throw new Error('title must not be empty');
-    const description = args.description !== undefined ? args.description.trim() : oldDescription;
+    const base = args.description !== undefined ? args.description.trim() : oldDescription;
+    const description = widened ? (base ? `${base}\n\n${widened}` : widened) : base;
     const content = description ? `${title}\n\n${description}` : title;
     if (content !== issue.content) {
       if (!embedder) throw new Error('issue_update with title/description requires an embedder');
@@ -476,6 +499,7 @@ export async function handleIssueUpdate(
     }
   }
 
+  const tagsOut = moduleSet ? withModuleTags(closeTags ?? issue.tags, moduleSet) : closeTags;
   await storage.updateChunk(issue.id, {
     ...textUpdates,
     issue_status: nextStatus,
@@ -484,11 +508,11 @@ export async function handleIssueUpdate(
     importance: priorityToImportance(nextPriority),
     version: issue.version + 1,
     ...(closeLine ? { content: `${textUpdates.content ?? issue.content}\n\n${closeLine}` } : {}),
-    ...(closeTags ? { tags: closeTags } : {}),
+    ...(tagsOut ? { tags: tagsOut } : {}),
   });
 
   log('Updated issue:', args.issue_ref, `status=${nextStatus} priority=${nextPriority}`);
-  return { issue_ref: args.issue_ref, status: nextStatus, priority: nextPriority, blocked_by: nextBlockedBy, version: issue.version + 1 };
+  return { issue_ref: args.issue_ref, status: nextStatus, priority: nextPriority, blocked_by: nextBlockedBy, version: issue.version + 1, modules: modulesOfTags(tagsOut ?? issue.tags) };
 }
 
 // ============================================================
@@ -530,7 +554,7 @@ export async function handleIssueClose(
 
 export async function handleIssueList(
   storage: IStorage,
-  args: { status?: IssueStatus; priority?: IssuePriority; include_closed?: boolean; include_steps?: boolean } = {},
+  args: { status?: IssueStatus; priority?: IssuePriority; include_closed?: boolean; include_steps?: boolean; module?: string } = {},
 ): Promise<Array<ReturnType<typeof toIssueSummary>>> {
   let issues = await listAllIssues(storage);
   if (!args.include_steps) issues = issues.filter(i => !isStepBead(i));
@@ -539,6 +563,7 @@ export async function handleIssueList(
   else if (!args.include_closed) issues = issues.filter(i => i.issue_status !== 'closed');
 
   if (args.priority) issues = issues.filter(i => i.issue_priority === args.priority);
+  if (args.module !== undefined) { const [m] = parseModuleIds([args.module]); issues = issues.filter(i => modulesOfTags(i.tags).includes(m)); }
 
   issues.sort((a, b) => (PRIORITY_ORDER[a.issue_priority] ?? 4) - (PRIORITY_ORDER[b.issue_priority] ?? 4));
 
@@ -868,6 +893,7 @@ function toIssueSummary(c: StoredChunk) {
     blocked_by: c.blocked_by,
     version: c.version,
     updated_at: c.updated_at,
+    modules: modulesOfTags(c.tags),
   };
 }
 
