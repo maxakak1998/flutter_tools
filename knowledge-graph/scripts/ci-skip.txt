@@ -1,0 +1,4 @@
+# Test files the CI runner (.github/workflows/kg-ci.yml) leaves out: `scripts/<name>-test.ts <reason>`, one per line.
+# Read by scripts/run-suite-parallel.sh when KG_SUITE_SKIP names this file; every other scripts/*-test.ts runs.
+# A file is added only with the reason it cannot run on a runner; a line without a reason or naming a missing file stops the runner.
+scripts/regression-test.ts needs a real Ollama with bge-m3: it checks semantic dedup and similarity, which the fake embedder's near-orthogonal vectors cannot give
