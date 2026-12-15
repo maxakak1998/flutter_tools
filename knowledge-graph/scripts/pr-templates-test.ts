@@ -46,7 +46,7 @@ try {
   assert(shipped.problems.length === 0 && shipped.set !== null, 'the shipped set loads with no T1 problem', shipped.problems.map(formatProblem).join('; '));
   const set = shipped.set as TemplateSet;
   assert(set.set.name === 'company-2026-12' && set.set.files.join() === 'EPIC,OUTPUT,TODO,EVIDENCE', 'set.json read');
-  assert(Object.keys(set.roles).sort().join() === 'ACCOUNT,EPIC,EVIDENCE,OUTPUT,PR_BODY,TODO,VALIDATION_PROMPT', 'roles of every file, step prompt, the body file and the account file');
+  assert(Object.keys(set.roles).sort().join() === 'ACCOUNT,EPIC,EVIDENCE,OUTPUT,PR_BODY,REVIEW_PROMPT,TODO,VALIDATION_PROMPT', 'roles of every file, step prompt, the body file and the account file');
   // EV-1: the shipped set v3 declares and loads the account file; a set without the key loads and checks as before (E-1)
   assert(set.set.version === 4 && set.set.account === 'ACCOUNT' && !set.set.files.includes('ACCOUNT'), 'v4: set.json declares the account file, which is not a packet slot');
   assert((set.roles.ACCOUNT.sections ?? []).map(x => x.key).join() === 'summary,what_was_built,user_changes,choices,checks_reviews,tests,pending' && set.roles.ACCOUNT.sections?.every(x => x.required) === true && set.roles.ACCOUNT.sections?.[6].none_text === 'None.', 'the account roles declare seven required sections, Pending with its none-text');
@@ -249,7 +249,7 @@ try {
     assert(/^sha256:[0-9a-f]{64}$/.test(sj.packet_template.full.roles_hash) && Object.keys(sj.packet_template).join() === 'full', 'show --json prints the template value of the one mode');
     assert(kgc(['pr', 'templates', 'check']).status === 0, 'check: the shipped set passes');
     const init = kgc(['pr', 'templates', 'init']);
-    assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 16, 'init copies the 15 files and the short folder');
+    assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 18, 'init copies the 17 files and the short folder');
     assert(kgc(['pr', 'templates', 'init']).status === 2, 'init refuses when the folder exists');
     const noForce = kgc(['pr', 'templates', 'init']);
     assert(noForce.errOut.includes('--force') && !noForce.errOut.includes('deferred'), 'init without --force names --force in its refusal', noForce.errOut);
@@ -261,12 +261,12 @@ try {
     assert(f1.status === 0 && asides().length === 1, 'init --force: exit 0 and one aside folder', f1.out + f1.errOut);
     assert(f1.out.includes(join('.knowledge-graph', asides()[0] ?? '?')), 'init --force prints the path of the old copy', f1.out);
     assert(existsSync(join(r.root, '.knowledge-graph', asides()[0] ?? '?', 'MY-NOTE.md')) && !existsSync(join(tdir, 'MY-NOTE.md')), 'the old copy (with the person\'s file) is kept aside, the new copy is fresh');
-    assert(readdirSync(tdir).length === 16 && kgc(['pr', 'templates', 'check', '--dir', '.knowledge-graph/pr-templates']).status === 0, 'the fresh copy passes check --dir');
+    assert(readdirSync(tdir).length === 18 && kgc(['pr', 'templates', 'check', '--dir', '.knowledge-graph/pr-templates']).status === 0, 'the fresh copy passes check --dir');
     const f2 = kgc(['pr', 'templates', 'init', '--force']);
     assert(f2.status === 0 && asides().length === 2, 'E-6: a second --force keeps both old copies (no name collision)', f2.out + f2.errOut);
     rmSync(tdir, { recursive: true, force: true });
     const f3 = kgc(['pr', 'templates', 'init', '--force']);
-    assert(f3.status === 0 && asides().length === 2 && readdirSync(tdir).length === 16, 'E-6: --force with no copy behaves as init', f3.out + f3.errOut);
+    assert(f3.status === 0 && asides().length === 2 && readdirSync(tdir).length === 18, 'E-6: --force with no copy behaves as init', f3.out + f3.errOut);
     assert(kgc(['pr', 'templates', 'init', '--nope']).status === 2, 'init: an unknown flag is a usage error');
     const k1 = kgc(['pr', 'templates', 'check']);
     assert(k1.status === 4 && k1.out.includes('K1 template: .knowledge-graph/pr-templates/'), 'check on the uncommitted folder: K1, exit 4', k1.out + k1.errOut);

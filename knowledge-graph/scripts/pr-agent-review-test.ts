@@ -3,19 +3,22 @@
  * The independent agent review of Epics and output contracts (Epic knowle-mpwa6d9; folds in knowle-vf22pc0).
  *   Part A (T-1.1): the reviewer's start (runner variant, isolation flags, working folder) and the review record.
  *   Part B (T-2.1): `kg pr epic review` and `kg pr output review`: exit codes, records, urgent note.
+ *   Part C (T-3.1): `kg pr new` and the commit gate need current records; KG data and urgent packets do not.
  * Fixture packets and the fake runner (scripts/fixtures/fake-runner.mjs); no model is ever started.
- * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B]
+ * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C]
  */
 import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
-import { TSX, CLI, makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
+import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, fakeReview, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
 import { runReview, currentRecord, readRecord, textHash, normalizeText, reviewsDir, listRecords, type ReviewKind } from '../src/pr/agent-review.js';
 import { readBead } from '../src/pr/bead.js';
 import { epicText } from '../src/pr/render.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
+import { hookDecision } from '../src/pr/gate.js';
+import { gitc } from './fixtures/pr-git.js';
 import { loadSettings } from '../src/pr/settings.js';
 import { resolveRunnerCommand } from '../src/pr/runner.js';
 
@@ -198,10 +201,89 @@ async function partB(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: review before code (T-3.1)');
+  // kg pr new
+  const fx = makePrProject({ prefix: 'kg-rev-c-' });
+  try {
+    gitc(fx.root, 'checkout', '-q', '-b', 'feat/review-me');
+    const set = fx.set();
+    const ref = 'upcozm-rev0001';
+    const cli = (args: string[]) => { const r = spawnSync(TSX, [CLI, ...args], { cwd: fx.root, encoding: 'utf-8', env: fx.env }); return { status: r.status, out: r.stdout ?? '', errOut: r.stderr ?? '' }; };
+    writeBead(fx.kgDir, ref, 'Review me', 'The description of the Epic.', 1, undefined, false);
+    const text = epicOf(set, 'Review me', 'The description of the Epic.');
+    const packets = join(fx.kgDir, 'state', 'pr', 'rev');
+    let r = cli(['pr', 'new', 'rev', '--bead', ref]);
+    assert(r.status === 2 && r.errOut.includes('no current agent review of the Epic') && r.errOut.includes(`kg pr epic review ${ref}`) && !existsSync(packets), 'kg pr new without a record: exit 2, names the command, creates nothing (R-5, AC-3)', r.errOut);
+    fakeReview(fx.kgDir, 'epic', text, 'error');
+    r = cli(['pr', 'new', 'rev', '--bead', ref]);
+    assert(r.status === 2 && !existsSync(packets), 'an error record is not a review (E-2)', r.errOut);
+    fakeReview(fx.kgDir, 'epic', `${text}\nAnother paragraph.`);
+    r = cli(['pr', 'new', 'rev', '--bead', ref]);
+    assert(r.status === 2, 'a record for another text does not count: stale (R-4, E-3)');
+    fakeReview(fx.kgDir, 'epic', text, 'fail');
+    r = cli(['pr', 'new', 'rev', '--bead', ref]);
+    assert(r.status === 0 && existsSync(packets), 'a record whose verdict is fail still lets the packet open: the person reads the findings (E-4)', r.out + r.errOut);
+  } finally { fx.cleanup(); }
+
+  // the commit gate
+  const g = await makeGoodPacketCopy({ prefix: 'kg-rev-cg-' });
+  try {
+    const userFile = userFileOf(g);
+    const decide = (command: string) => hookDecision({ command, cwd: g.root, sessionId: '' }, { userFile, env: {} });
+    writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    const set = g.set();
+    const bead = (await readBead(g.project(), g.beadRef, '')).bead;
+    if (!bead) throw new Error('fixture bead missing');
+    const epic = epicOf(set, bead.title, bead.description);
+    const outPath = join(g.dir, 'OUTPUT.md');
+    const output = readFileSync(outPath, 'utf-8');
+    mkdirSync(join(g.root, 'lib'), { recursive: true });
+    writeFileSync(join(g.root, 'lib', 'reviewed.dart'), 'void reviewed() {}\n');
+    gitc(g.root, 'add', 'lib/reviewed.dart');
+    let d = await decide('git commit -m fix');
+    assert(d.code === 0 && d.lines.length === 0, 'a code commit with both records current passes (R-6)', d.lines.join('\n'));
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    d = await decide('git commit -m fix');
+    const lines = d.lines.join('\n');
+    assert(d.code === 2 && lines.includes('no current agent review of the Epic') && lines.includes(`kg pr epic review ${g.beadRef}`) && lines.includes('no current agent review of the output contract') && lines.includes('kg pr output review'), 'without records: blocked, both fixes named (R-6, AC-4)', lines);
+    fakeReview(g.kgDir, 'epic', epic);
+    d = await decide('git commit -m fix');
+    assert(d.code === 2 && !d.lines.join('\n').includes('of the Epic') && d.lines.join('\n').includes('output contract'), 'only the output contract is missing: only it is named', d.lines.join('\n'));
+    fakeReview(g.kgDir, 'output', output, 'error');
+    assert((await decide('git commit -m fix')).code === 2, 'an error record of the output contract does not count (E-2)');
+    fakeReview(g.kgDir, 'output', output, 'fail');
+    assert((await decide('git commit -m fix')).code === 0, 'a record whose verdict is fail lets the commit through (E-4)');
+    // an edit after the review (E-3)
+    writeFileSync(outPath, output.replace('## Evidence Required', '- [E-9] A late edge case. (R-1)\n## Evidence Required'));
+    d = await decide('git commit -m fix');
+    assert(d.code === 2 && d.lines.join('\n').includes('no current agent review of the output contract'), 'the output contract edited after its review: blocked again (R-4, E-3)', d.lines.join('\n'));
+    writeFileSync(outPath, output);
+    writeBead(g.kgDir, g.beadRef, bead.title, `${bead.description}\nA late rule.`, 2, 'Kiet', false);
+    d = await decide('git commit -m fix');
+    assert(d.code === 2 && d.lines.join('\n').includes('no current agent review of the Epic'), 'the Epic edited after its review: blocked again (R-4, E-3)', d.lines.join('\n'));
+    // an urgent packet is never refused for a missing record (R-7, E-7)
+    const p = readPacket(g.dir);
+    p.urgent = { words: 'urgent: bulk export is broken', at: new Date().toISOString(), sha256: 'a'.repeat(64) };
+    writePacket(g.dir, p);
+    d = await decide('git commit -m fix');
+    assert(d.code === 0 && d.lines.length === 0, 'an urgent packet commits with no record at all (R-7, AC-5)', d.lines.join('\n'));
+    const q = readPacket(g.dir); delete q.urgent; writePacket(g.dir, q);
+    // a commit of KG data only needs no review (R-6, AC-4)
+    gitc(g.root, 'reset', '-q');
+    mkdirSync(join(g.kgDir, 'sync', 'chunks'), { recursive: true });
+    writeFileSync(join(g.kgDir, 'sync', 'chunks', 'kg-data-only.json'), '{}\n');
+    gitc(g.root, 'add', '.knowledge-graph/sync/chunks/kg-data-only.json');
+    d = await decide('git commit -m data');
+    assert(d.code === 0 && d.lines.length === 0, 'a KG-data-only commit passes with no record (R-6, AC-4)', d.lines.join('\n'));
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
+  if (!only || only === 'C') await partC();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   rmSync(NODE_BIN, { recursive: true, force: true });

@@ -10,7 +10,7 @@ import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
 import { checkStep, runStep, RunnerError, type StepRun } from './runner.js';
 import { getSetting, type LoadedSettings } from './settings.js';
-import type { TemplateSet } from './templates.js';
+import { fileDeclaring, type TemplateSet } from './templates.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
 import { getRuntimeVersion } from '../version.js';
 
@@ -129,15 +129,18 @@ export function buildReviewPrompt(set: TemplateSet, kind: ReviewKind, files: str
 export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
   const name = o.set.set.step_prompts.review;
   const out = name ? o.set.roles[name]?.output : undefined;
-  if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no review step prompt with an output block | fix: kg pr templates init, or add REVIEW_PROMPT to the project templates'], record: null };
+  if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no review step prompt with an output block | fix: kg pr templates init --force (the shipped set has one), or add it to the project templates'], record: null };
   const env = o.env ?? process.env;
   const settings = o.settings;
   const timeoutMs = Number(getSetting(settings, 'pr.reviewer.timeout_seconds') ?? 600) * 1000;
   const tmp = mkdtempSync(join(tmpdir(), 'kg-review-'));
   try {
-    const files = ['EPIC.md', ...(o.kind === 'output' ? ['OUTPUT.md'] : [])];
-    writeFileSync(join(tmp, 'EPIC.md'), `${normalizeText(o.kind === 'epic' ? o.text : o.epic ?? '')}\n`);
-    if (o.kind === 'output') writeFileSync(join(tmp, 'OUTPUT.md'), `${normalizeText(o.text)}\n`);
+    // the names come from the set (the shipped prompt calls the two files by them)
+    const epicFile = `${o.set.set.bead}.md`;
+    const outFile = `${fileDeclaring(o.set, 'requirements') ?? ''}.md`;
+    const files = [epicFile, ...(o.kind === 'output' ? [outFile] : [])];
+    writeFileSync(join(tmp, epicFile), `${normalizeText(o.kind === 'epic' ? o.text : o.epic ?? '')}\n`);
+    if (o.kind === 'output') writeFileSync(join(tmp, outFile), `${normalizeText(o.text)}\n`);
     try { checkStep('review', { settings, runner: o.runner, workdir: tmp, env, variant: 'review' }); }
     catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], record: null }; throw e; }
     const prompt = buildReviewPrompt(o.set, o.kind, files);

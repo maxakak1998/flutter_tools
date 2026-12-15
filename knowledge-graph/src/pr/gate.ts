@@ -18,6 +18,8 @@ import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
 import { readBead } from './bead.js';
 import { flowRequired } from './setup.js';
+import { currentRecord, missingRecordLine, REVIEW_FIX } from './agent-review.js';
+import { epicText } from './render.js';
 
 export interface GateOptions { root: string; packetId?: string; branch?: string; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; /** `kg pr export` asks for the review only after it (Epic knowle-0579qjm): leave U1 and U2 out. */ skipReview?: boolean }
 
@@ -316,8 +318,31 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   if (v.length) {
     const ids = [...new Set(v.map(x => x.rule))].sort().join(', ');
     out.push({ kind: 'block', lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg pr lint`, ...v.slice(0, 5).map(formatViolation)] });
+    return out;
   }
+  // Epic knowle-mpwa6d9 BR-4: the Epic and the output contract each need a current agent review before a code commit; urgent never blocks (BR-5)
+  if (!o.packet.urgent) out.push(...await reviewCheck(c, o));
   return out;
+}
+
+/** BR-4: block a code commit while the Epic or the output contract has no current review record (missing, or edited since). */
+async function reviewCheck(c: CommitCtx, o: Opened): Promise<Outcome[]> {
+  const lines: string[] = [];
+  const beadName = o.set.set.bead;
+  if (o.packet.bead.ref && o.modeFiles.includes(beadName)) {
+    const { bead } = await readBead(o.project, o.packet.bead.ref, c.input.sessionId);
+    if (bead) {
+      const text = epicText(o.set.roles[beadName], bead.title, bead.description);
+      if (!currentRecord(o.project.kgDir, 'epic', text)) lines.push(`commit: ${missingRecordLine('epic', text, REVIEW_FIX.epic(o.packet.bead.ref))}`);
+    }
+  }
+  const outName = fileDeclaring(o.set, 'requirements');
+  const outPath = outName ? join(o.dir, `${outName}.md`) : '';
+  if (outPath && existsSync(outPath)) {
+    const text = readFileSync(outPath, 'utf-8');
+    if (!currentRecord(o.project.kgDir, 'output', text)) lines.push(`commit: ${missingRecordLine('output', text, REVIEW_FIX.output)}`);
+  }
+  return lines.length ? [{ kind: 'block', lines }] : [];
 }
 
 /**
