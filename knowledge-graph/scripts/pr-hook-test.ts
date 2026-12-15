@@ -65,6 +65,10 @@ function partA(): void {
   assert(one('glab mr create -s feat/y --fill')?.branch === 'feat/y' && one('glab mr create --source-branch=feat/z')?.branch === 'feat/z', '-s / --source-branch name the branch');
   assert(one('glab mr create -R acme/other')?.repo === 'acme/other', '-R names the repository');
 
+  // knowle-jt539zw R-6: a help call is not an open; the same commands without the flag still are; a flag value is not a help call
+  assert(one('gh pr create --help') === undefined && one('gh pr create -h') === undefined && one('glab mr create --help') === undefined && one('gh pr new --help') === undefined, 'R-6: --help and -h on gh pr create / new and glab mr create are not an open');
+  assert(one('gh pr create')?.kind === 'open' && one('glab mr create')?.kind === 'open' && one('gh pr create --title x --help') === undefined, 'R-6: without the flag they still open; a real --help after other flags is still help');
+  assert(one('gh pr create --title --help')?.kind === 'open' && one('glab mr create -t --help')?.kind === 'open' && one('gh pr create --title=--help')?.kind === 'open', 'R-6/E-7: --help as the value of another flag is still judged');
   a = one('gh pr create --title t --body b');
   assert(a?.kind === 'open' && !a.draft && !a.pushes && a.branch === null, 'gh pr create opens');
   assert(one('gh pr new')?.kind === 'open', 'gh pr new opens');
