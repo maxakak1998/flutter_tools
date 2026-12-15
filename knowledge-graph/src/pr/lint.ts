@@ -12,6 +12,7 @@ import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTes
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
+import { openStepsInSync } from './steps.js';
 import { openPacket, OpenError, listDeclOf, ensureAccountFile, type Opened, type PacketModel } from './packet-store.js';
 
 export interface Violation { rule: string; file: string; line?: number; item?: string; reason: string; fix?: string }
@@ -570,6 +571,9 @@ function rulesE(ctx: Ctx): void {
 /** The raw text of an item's line (an item's text does not keep a trailing `(...)` group such as `(r-xxxxxxxx)`). */
 const itemLine = (ctx: Ctx, it: Item): string => ctx.model.files[it.file.replace(/\.md$/, '')]?.lines[it.line - 1] ?? it.text;
 
+/** The heading of the section that holds the `problems` list, read from the roles (never written here, PR5). */
+const problemsHeading = (o: Opened): string => (o.set.roles[fileOfRole(o, 'problems') as string]?.sections ?? []).find(x => x.role === 'problems')?.heading ?? 'the problems section';
+
 /**
  * E8 and E9 (BR-1: `--complete` only): the task file must tell what went wrong. E8: every failed run of the ledger (a
  * retired one is not in it) is named, by its id, by a Problems item. E9: every feedback key marked as acted on is named
@@ -582,17 +586,18 @@ function rulesH(ctx: Ctx): void {
   const problems = model.byRole.problems ?? [];
   if (canRun(ctx, 'E8')) {
     const file = label(fileOfRole(o, 'problems') as string);
+    const where = problemsHeading(o);
     const named = problems.map(p => itemLine(ctx, p)).join('\n');
     for (const r of ctx.records.filter(x => x.kind === 'run' && x.exit_code !== 0)) {
       if (named.includes(r.id)) continue;
-      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no Problems item names it`, fix: `add "- [PB-n] <what failed and why> (${r.id})" under ## Problems in ${file}, or kg pr evidence retire ${r.id} --reason TEXT when the run itself was wrong` });
+      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no problem item names it`, fix: `add "- [PB-n] <what failed and why> (${r.id})" under ${where} in ${file}, or kg pr evidence retire ${r.id} --reason TEXT when the run itself was wrong` });
     }
   }
   if (canRun(ctx, 'E9')) {
     const file = label(fileOfRole(o, 'problems') as string);
     const texts = ['tasks', 'edge_cases', 'evidence_required', 'problems'].flatMap(role => (model.byRole[role] ?? []).map(it => itemLine(ctx, it))).join('\n');
     for (const key of o.packet.feedback_marked ?? []) {
-      if (!texts.includes(key)) ctx.v.push({ rule: 'E9', file, reason: `review finding ${key} was marked as handled and no task, edge case, evidence item or Problems item mentions it`, fix: `say what was done about ${key} in a task, an edge case, an evidence item or a "- [PB-n] ..." line of ${file}` });
+      if (!texts.includes(key)) ctx.v.push({ rule: 'E9', file, reason: `review finding ${key} was marked as handled and no task, edge case, evidence item or problem item mentions it`, fix: `say what was done about ${key} in a task, an edge case, an evidence item or a "- [PB-n] ..." line of ${file}` });
     }
   }
 }
@@ -671,8 +676,10 @@ function rulesW(ctx: Ctx): void {
   const w5 = canRun(ctx, 'W5');
   checkTasks(ctx, ticked, { w4, w5, stale: ctx.complete });
   // W6 (AC-5, `--complete` only): a tick made with no daemon left the task's step bead open; the Epic cannot close until it is closed
-  if (ctx.complete) for (const t of ticked) {
-    if (ctx.o.packet.ticks?.[t.id]?.steps_open) ctx.v.push({ rule: 'W6', file: t.file, line: t.line, item: t.id, reason: 'ticked while no daemon closed its step bead, which is still open', fix: 'kg pr todo sync inside a Claude Code session of this project' });
+  const flagged = ticked.filter(t => ctx.o.packet.ticks?.[t.id]?.steps_open);
+  if (ctx.complete && flagged.length) {
+    const open = new Set(openStepsInSync(ctx.o.project.kgDir, ctx.o.packet.bead.ref, ctx.o.packet.id));
+    for (const t of flagged) if (open.has(`${ctx.o.packet.bead.ref}/${ctx.o.packet.id}/${t.id}`)) ctx.v.push({ rule: 'W6', file: t.file, line: t.line, item: t.id, reason: 'ticked while no daemon closed its step bead, which is still open', fix: 'kg pr todo sync inside a Claude Code session of this project' });
   }
 }
 

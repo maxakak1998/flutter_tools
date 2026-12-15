@@ -288,6 +288,11 @@ async function partD(): Promise<void> {
     await syncSteps(await opened(g, sid), sid); // the seven steps exist and are closed (all ticked in the fixture)
     const untick = () => writeFileSync(todo(g), readFileSync(todo(g), 'utf-8').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
     untick();
+    await syncSteps(await opened(g, sid), sid); // the daemon reopens the step of T-4.1
+    const stepOpen = () => readdirSync(join(g.kgDir, 'sync', 'chunks')).some(f => { try { const j = JSON.parse(readFileSync(join(g.kgDir, 'sync', 'chunks', f), 'utf-8')); return j.issue_ref === `${g.beadRef}/${g.id}/T-4.1` && j.issue_status !== 'closed'; } catch { return false; } });
+    const until = Date.now() + 10_000;
+    while (!stepOpen() && Date.now() < until) await new Promise(res => setTimeout(res, 250)); // the exporter writes it after its debounce
+    assert(stepOpen(), 'setup: the reopened step reaches the sync folder');
     // no session id: nothing can reach the daemon
     let c = run(['pr', 'tick', 'T-4.1'], '');
     assert(c.status === 0 && (c.stdout ?? '').includes('ticked T-4.1'), 'E-5/BR-3: with no session the tick still ticks and exits 0', (c.stdout ?? '') + (c.stderr ?? ''));

@@ -7,7 +7,7 @@
  *   Part B: failed runs and marked findings explained in the task file (R-1, R-2, E-1, E-2).
  * Usage: npx tsx scripts/pr-honest-test.ts [A]
  */
-import { existsSync, readFileSync, writeFileSync, rmSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs';
 import { join } from 'path';
 import { makeGoodPacketCopy, injectRun, withRefs } from './fixtures/pr-fixture.js';
 import { commitAll } from './fixtures/pr-git.js';
@@ -92,7 +92,7 @@ async function partB(): Promise<void> {
     const id = bad?.id ?? '';
     assert(e8(await lint(g, false)).length === 0 && e8(await planning(g)).length === 0, 'R-1/BR-1: plain and planning lint never report a failed run');
     const full = await lint(g, true);
-    assert(e8(full).length === 1 && e8(full)[0].reason.includes(id) && (e8(full) as { fix?: string }[])[0].fix?.includes('## Problems') === true, 'R-1: --complete reports the failed run no Problems item names, with its fix', full.lines.filter(l => l.startsWith('E8')).join('; '));
+    assert(e8(full).length === 1 && e8(full)[0].reason.includes(id) && (e8(full) as { fix?: string }[])[0].fix?.includes('under ## Problems in TODO.md') === true, 'R-1: --complete reports the failed run no Problems item names, with its fix', full.lines.filter(l => l.startsWith('E8')).join('; '));
     problems(g, `- [PB-1] make fail exited 1 because the target is a probe (${id}); fixed by running make gate`);
     { const ok = await lint(g, true); assert(e8(ok).length === 0, 'R-1: a PB-n item naming the run id passes', ok.lines.filter(l => /^(E8|I1)/.test(l)).join('; ')); }
     problems(g, '- [PB-1] something failed once');
@@ -152,8 +152,12 @@ async function partD(): Promise<void> {
   console.error('\n📋 Part D: W6 (R-5)');
   const g = await makeGoodPacketCopy();
   try {
-    editJson(g, 'packet.json', p => { p.ticks = { 'T-1.1': { at: new Date().toISOString(), diff_hash: '', served: {}, steps_open: true } }; });
     const w6 = (r: { violations: { rule: string; item?: string }[] }) => r.violations.filter(v => v.rule === 'W6');
+    editJson(g, 'packet.json', p => { p.ticks = { 'T-1.1': { at: new Date().toISOString(), diff_hash: '', served: {}, steps_open: true } }; });
+    const chunks = join(g.kgDir, 'sync', 'chunks');
+    mkdirSync(chunks, { recursive: true });
+    assert(w6(await lint(g, true)).length === 0, 'W6: a flagged tick whose step bead does not exist (no daemon ever made it) blocks nothing');
+    writeFileSync(join(chunks, 'step-t11.json'), JSON.stringify({ sync_id: 'step-t11', issue_ref: `${g.beadRef}/${g.id}/T-1.1`, issue_status: 'open', content: 'T-1.1 x', tags: ['pr-step'] }));
     assert(w6(await lint(g, false)).length === 0 && w6(await planning(g)).length === 0, 'W6 is a --complete rule: plain and planning lint do not report it');
     const full = await lint(g, true);
     assert(w6(full).length === 1 && w6(full)[0].item === 'T-1.1', 'W6: --complete reports the ticked task whose step bead is still open', ids(full));

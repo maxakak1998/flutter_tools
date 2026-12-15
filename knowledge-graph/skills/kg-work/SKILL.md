@@ -57,7 +57,7 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 | a tool or hook blocks | load `kg-troubleshooting`, never bypass |
 | the hook blocks a code commit | no packet: open it (`kg pr new`); packet unfilled: fill it, `kg pr lint` |
 | `kg pr tick` refuses (no proof, or an earlier task is open) | prove or finish the earlier task, tick again |
-| a proof run fails | write a `- [PB-n]` item under `## Problems` in the task file that names the run id (`r-xxxxxxxx`), fix the code, prove again; `kg pr lint --complete` fails (E8) until it does |
+| a proof run fails | write a `- [PB-n]` item in the task file's problem list that names the run id (`r-xxxxxxxx`), fix the code, prove again; `kg pr lint --complete` fails (E8) until it does |
 | a restart (new session, `/clear`, a rebase) | `kg pr status --resume`, then redo each task it lists: untick, prove, tick |
 | a step bead looks wrong | edit the task file, `kg pr todo sync`; `kg pr abandon --reason TEXT` drops the packet; never `issue_*` on a step |
 | a check that needs eyes or an outside system | capture what fits the team with the project's own skills: a recording or screenshots for a UI, a request/response transcript or logs for an API, a test report for QC, a query result for data; attach it (block 6) |

@@ -129,7 +129,7 @@ async function partB(): Promise<void> {
     ['read the report (a ticket, screenshot, log or message)', 'U6b: a report is not only a screenshot'],
     ['`kg pr lint --planning` (it judges the plan only', 'R-7: block 4 uses the planning scope'],
     ['done when `--planning` exits 0 and the person said yes', 'R-7: block 4 is done at a clean planning lint'],
-    ['a proof run fails | write a `- [PB-n]` item under `## Problems`', 'R-9: a failed run is explained in the Problems section'],
+    ['a proof run fails | write a `- [PB-n]` item in the task file\'s problem list', 'R-9: a failed run is explained in the problem list'],
     ['names the run id (`r-xxxxxxxx`)', 'R-9: the Problems item names the run'],
     ['`kg pr status --resume`, then redo each task it lists', 'R-9: after a restart, resume and redo what is listed'],
   ];
