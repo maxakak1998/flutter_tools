@@ -43,6 +43,8 @@ try {
   writeGoal(fx.kgDir, 'RS3', { goal: 'manual goal', issue_ref: BEAD_REF, done_criteria: 'theirs' }, { kind: 'manual' });
   assert(freshGoal(project, 'RS2')?.done_criteria === 'mine' && freshGoal(project, 'RS3')?.done_criteria === 'theirs', 'BR-3: an agent goal and a manual goal for the same bead stay as written');
   assert(freshGoal(project, 'NOGOAL') === null, 'no goal: null');
+  writeGoal(fx.kgDir, 'RS4', { goal: 'epic goal without a hash', issue_ref: BEAD_REF }, { kind: 'epic' });
+  assert(freshGoal(project, 'RS4')?.goal === 'epic goal without a hash', 'an epic-origin goal with no recorded hash is kept (nothing to compare)');
 } finally { fx.cleanup(); rmSync(TMP, { recursive: true, force: true }); }
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -110,7 +110,7 @@ export function endPacketGoals(kgDir: string, packetId: string, callerSessionId:
 export function freshGoal(project: { kgDir: string; projectDir: string }, key: string): GoalRecord | null {
   const rec = readGoal(project.kgDir, key);
   const origin = rec?.origin;
-  if (!rec || origin?.kind !== 'epic' || !rec.issue_ref) return rec;
+  if (!rec || origin?.kind !== 'epic' || !rec.issue_ref || !origin.content_sha256) return rec; // no recorded hash: nothing to compare
   try {
     const bead = readBeadFromSync(project.kgDir, rec.issue_ref);
     if (!bead || bead.contentSha256 === origin.content_sha256) return rec;

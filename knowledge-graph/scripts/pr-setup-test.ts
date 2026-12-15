@@ -124,7 +124,7 @@ try {
   rmSync(sj, { force: true });
   // U6: kg init itself installs and records kg-work, so "init without a record" no longer exists; the doctor line is still gated on the record.
   r = kg(['doctor']);
-  assert(!/PR flow/.test(r.out), 'doctor: no PR flow line without the kg-work record', r.out);
+  assert(/PR flow\b.*\boff\b.*kg init/.test(r.out) && !/PR flow.*no pr section.*fix/.test(r.out), 'doctor: without the kg-work record and without a pr section: the one `off` line naming kg init, not the failure line (AC-3)', r.out);
   writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
   r = kg(['doctor']);
   assert(/PR flow.*no pr section.*fix: kg init/.test(r.out.replace(/\n\s+/g, ' ')), 'doctor: PR flow fails once required and the section is missing', r.out);
