@@ -8,7 +8,7 @@
  *   - issue_update title / description edits in place: no new chunk, content + summary + version change,
  *     re-embedded only when the text changed
  *   - issue_list / issue_ready / issue_stale ignore issue-category chunks with an empty issue_ref
- * Part B (built dist/ daemon, temp project, real Ollama): run `npm run build` first.
+ * Part B (built dist/ daemon, temp project, the fake Ollama of scripts/fake-ollama.ts, no real Ollama): run `npm run build` first.
  *   - issue_update reaches the sync file
  *   - scripts/cleanup-ghost-issues.ts: dry run lists archive ghosts and changes nothing;
  *     --apply deletes them AND their sync files; real issues and non-archive chunks survive.
@@ -24,6 +24,7 @@ import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 import { handleEvolve } from '../src/tools/evolve.js';
 import { handleIssueUpdate, handleIssueList, handleIssueReady, handleIssueStale } from '../src/tools/issue.js';
 import { classifyError } from '../src/client.js';
+import { startFakeOllama } from './fake-ollama.js';
 
 let passed = 0;
 let failed = 0;
@@ -133,7 +134,10 @@ async function partB(): Promise<void> {
     projectId, projectName: 'ghosttest', projectDir, kgDir, dbPath: join(kgDir, 'data', 'knowledge'),
     configPath: join(kgDir, 'config.json'), daemonPortFile: join(kgDir, 'daemon.port'), daemonPidFile: join(kgDir, 'daemon.pid'), config: projectConfig,
   };
-  const url: string = await ensureDaemon(project as any, loadConfig());
+  const fake = await startFakeOllama();
+  const config = loadConfig();
+  config.ollama.url = fake.url;
+  const url: string = await ensureDaemon(project as any, config);
   const rpc = (m: string, p: Record<string, unknown> = {}) => rpcCall(url, m, { client_session_id: 'ghost-test', ...p }) as Promise<any>;
   const syncFile = (syncId: string) => join(kgDir, 'sync', 'chunks', `${syncId}.json`);
   const meta = (summary: string, extra: Record<string, unknown> = {}) => ({
@@ -184,6 +188,7 @@ async function partB(): Promise<void> {
   } finally {
     try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }); } catch { /* ignore */ }
     await new Promise(r => setTimeout(r, 1500));
+    await fake.close();
     rmSync(projectDir, { recursive: true, force: true });
   }
 }
