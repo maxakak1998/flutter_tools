@@ -628,15 +628,21 @@ function ruleB5(ctx: Ctx): void {
   if (getSetting(o.settings, 'pr.gate.require_bead_ref') === false) return;
   const ref = o.packet.bead.ref;
   if (!ref || !ctx.model.bead || !ctx.diff) return; // B1 and X0 report those
-  const r = git(o.project.workDir, ['log', '--no-merges', '--format=%h%x1f%(trailers:key=Refs,valueonly,separator=%x20)%x1e', `${ctx.diff.range.base}..${ctx.diff.range.head}`]);
+  const r = git(o.project.workDir, ['log', '--no-merges', '--format=%h%x1f%(trailers:key=Refs,valueonly,separator=%x20)%x1f%B%x1e', `${ctx.diff.range.base}..${ctx.diff.range.head}`]);
   if (r.status !== 0) { ctx.info.push(`info: B5 skipped: git log failed (${r.stderr.trim()})`); return; }
   const fix = `git rebase ${ctx.diff.range.base} --exec 'git log -1 --format="%(trailers:key=Refs,valueonly)" | grep -qw ${ref} || git commit --amend --no-edit --trailer "Refs: ${ref}"', then a force push`;
   for (const rec of r.stdout.split('\x1e')) {
-    const [sha, refs = ''] = rec.trim().split('\x1f');
+    const [sha, refs = '', body = ''] = rec.trim().split('\x1f');
     if (!sha) continue;
     if (refs.split(/[\s,]+/).map(w => w.replace(/[.,;:!?]+$/, '')).some(w => w === ref || w.startsWith(`${ref}/`))) continue;
     // outside the diff hash: KG data such as sync files
     if (commitIsKgDataOnly(o.project.workDir, sha)) { ctx.info.push(`info: B5 commit ${sha} changes only KG data paths of this project (under .knowledge-graph/); not judged`); continue; }
+    // knowle-j74is92: the message holds a Refs: line naming the bead but git reads no trailer (the line shares a paragraph with text)
+    const escaped = ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`^[ \\t]*Refs:.*\\b${escaped}(?![\\w-])`, 'mi').test(body)) {
+      ctx.v.push({ rule: 'B5', file: `commit ${sha}`, reason: `a Refs: line names ${ref} but git does not read it as a trailer`, fix: `put a blank line before the Refs: line of the commit message (git commit --amend for the last commit, git rebase -i ${ctx.diff.range.base} with reword for older ones), then a force push` });
+      continue;
+    }
     ctx.v.push({ rule: 'B5', file: `commit ${sha}`, reason: `no Refs: trailer names ${ref}`, fix });
   }
 }
