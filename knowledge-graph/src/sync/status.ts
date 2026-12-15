@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
+import { gitBin } from '../git-bin.js';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { log } from '../types.js';
@@ -144,7 +145,7 @@ export function formatConflictLines(syncDir: string): string[] {
  */
 export function manifestTrackedLine(projectDir: string): string | null {
   const rel = '.knowledge-graph/sync/manifest.json';
-  const r = spawnSync('git', ['ls-files', '--error-unmatch', rel], { cwd: projectDir, encoding: 'utf-8' });
+  const r = spawnSync(gitBin(), ['ls-files', '--error-unmatch', rel], { cwd: projectDir, encoding: 'utf-8' });
   if (r.status !== 0) return null;
   return `${rel} is tracked by git, but it is per machine. Project owner, once: git rm --cached ${rel}, keep the line ${rel} in .gitignore, commit. A teammate whose next pull is refused: git checkout -- ${rel}, then pull again.`;
 }

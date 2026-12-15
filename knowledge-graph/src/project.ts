@@ -1,4 +1,5 @@
 import { join, dirname, basename, resolve, relative, isAbsolute } from 'path';
+import { gitBin } from './git-bin.js';
 import { homedir } from 'os';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync, statSync, renameSync, unlinkSync, openSync, closeSync } from 'fs';
 import { randomUUID } from 'crypto';
@@ -241,7 +242,7 @@ export const PACKETS_NOT_IGNORED_LINE = 'packets are local only but .gitignore l
  * says "not ignored" (exit 1); silent outside a git repository, on a timeout (500 ms) or on any other git error. Never edits .gitignore.
  */
 export function packetsIgnoreWarning(projectDir: string): string | null {
-  const r = spawnSync('git', ['check-ignore', '-q', '.knowledge-graph/packets/x'], { cwd: projectDir, timeout: 500, stdio: 'ignore' });
+  const r = spawnSync(gitBin(), ['check-ignore', '-q', '.knowledge-graph/packets/x'], { cwd: projectDir, timeout: 500, stdio: 'ignore' });
   return r.error || r.status !== 1 ? null : PACKETS_NOT_IGNORED_LINE;
 }
 

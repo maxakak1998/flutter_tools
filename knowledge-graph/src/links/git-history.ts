@@ -4,6 +4,7 @@
  * Prints nothing.
  */
 import { spawnSync } from 'child_process';
+import { gitBin } from '../git-bin.js';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 
@@ -13,7 +14,7 @@ export interface GitRun { ok: boolean; stdout: string; stderr: string; timedOut:
 export const ALL_REFS = ['--branches', '--remotes', '--tags'];
 
 export function runGit(root: string, args: string[], timeoutMs = 30_000): GitRun {
-  const r = spawnSync('git', ['-C', root, '-c', 'core.quotepath=off', ...args], {
+  const r = spawnSync(gitBin(), ['-C', root, '-c', 'core.quotepath=off', ...args], {
     encoding: 'utf-8', timeout: Math.max(1, Math.floor(timeoutMs)), maxBuffer: 512 * 1024 * 1024,
   });
   const timedOut = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
