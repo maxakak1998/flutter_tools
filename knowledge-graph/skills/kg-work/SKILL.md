@@ -73,6 +73,16 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 | 3. independent, not urgent | `issue_create` its own bead; it waits in `issue_ready`; the goal stays |
 | 4. independent, urgent | commit work-in-progress or stash, `goal_clear`, new branch, `kg pr new` on the new bead; the old packet stays as it is |
 
+## Urgent
+
+Only the person declares urgent: they write "urgent" (or `/kg-work urgent`) with the task. Never decide it yourself; the hook records the person's own words and `kg pr new --urgent` refuses without them. Urgent is faster, nothing is dropped: all four files exist and pass the same lint, code starts before any review, and the person reviews once, before merge.
+
+1. Lead: `issue_create` a p0 bead (the Epic is its description). Your own branch, packet and goal stay as they are.
+2. Lead: `git worktree add -b hotfix/<slug> <repo>/.claude/worktrees/<slug> <target>`, then start a teammate in that folder; it shares this project's beads and packets.
+3. Teammate: `kg pr new <slug> --bead <ref> --urgent` (short texts, branch `hotfix/<slug>`), fills the Epic, output contract and task file, and codes without waiting for a review; blocks 5 to 7 as usual.
+4. Teammate: `kg pr lint --complete`, `kg pr export`, then ONE hand-over message to the lead: the four files, the proof list and the change.
+5. Lead: passes it to the person. When they answer, `kg pr review --person` records it (it needs the person's reply after the export, and binds the packet and the diff); `kg pr gate` passes only then, and fails again if either changes. Merge, `issue_close`, remove the worktree.
+
 ## Examples
 
 - **Reported bug** (a ticket, screenshot, log or message): Understand (read the report) -> Locate -> Classify -> Plan -> [Do -> Prove -> Tick] -> Hand over -> Learn.
