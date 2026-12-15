@@ -2,11 +2,12 @@
   "attachment_refs": [],
   "bead_links": [],
   "blocked_by": [
-    "knowle-j74is92/dogfood3/T-1.1"
+    "knowle-j74is92/dogfood3/T-1.1",
+    "knowle-j74is92/dogfood3/T-1.2"
   ],
   "category": "issue",
-  "content": "T-2.2 Add the case to promises-test (a shared id prefix typed, the same id printed), then print the expanded sync id in `runSet` (file:src/promises-cli.ts).",
-  "content_hash": "sha256:3892f60d7950dd7cca8a5769b6a99943206c8033a21a78b3dd9ce79d87962d0b",
+  "content": "T-2.2 Add the case to decision-work-test (a shared id prefix typed, the same id printed), then print the expanded sync id in `runSet` (file:src/promises-cli.ts).",
+  "content_hash": "sha256:7c3f773d96d504c21a57f6f343ae700ccea10691252dd3921efe3a8814143bc9",
   "created_at": "2026-12-15T20:04:07.538Z",
   "domain": "pr-step",
   "entities": [],
@@ -14,18 +15,18 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-j74is92/dogfood3/T-2.2",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
   "layer": "core-knowledge",
   "lifecycle": "active",
   "source": "todo:dogfood3",
-  "summary": "T-2.2 Add the case to promises-test (a shared id prefix typed, the same id printed), then print the expanded sync id in `runSet` (file:src/promises-cli.ts).",
+  "summary": "T-2.2 Add the case to decision-work-test (a shared id prefix typed, the same id printed), then print the expanded sync id in `runSet` (file:src/promises-cli.ts).",
   "sync_id": "32fd66f7-1994-47e9-af58-2a821dd91890",
   "tags": [
     "pr-step"
   ],
-  "updated_at": "2026-12-15T20:04:07.538Z",
-  "version": 1
+  "updated_at": "2026-12-15T23:09:41.931Z",
+  "version": 3
 }

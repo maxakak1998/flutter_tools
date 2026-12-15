@@ -15,7 +15,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-j74is92/dogfood3/T-4.2",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "pr-step"
   ],
@@ -27,6 +27,6 @@
   "tags": [
     "pr-step"
   ],
-  "updated_at": "2026-12-15T20:04:32.187Z",
-  "version": 1
+  "updated_at": "2026-12-15T23:09:43.891Z",
+  "version": 2
 }
