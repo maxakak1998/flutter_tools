@@ -9,7 +9,7 @@
     { "kind": "skill", "source": "skills/kg-session-state/SKILL.md", "target": ".claude/skills/kg-session-state/SKILL.md", "previous": ["cd1f547b1ce7", "2b5f294bd630", "9362df39f20d", "b05e06dfdbb0"] },
     { "kind": "skill", "source": "skills/kg-beads/SKILL.md", "target": ".claude/skills/kg-beads/SKILL.md", "previous": ["f951cfe0cab1", "14cc3a3794e3", "7e16082a55be", "80e4882facd3", "e3920954942e"] },
     { "kind": "skill", "source": "skills/kg-troubleshooting/SKILL.md", "target": ".claude/skills/kg-troubleshooting/SKILL.md", "previous": ["1fb0c6b26966", "17241bcbcfa7"] },
-    { "kind": "skill", "source": "skills/kg-work/SKILL.md", "target": ".claude/skills/kg-work/SKILL.md", "previous": ["d79aa3983c12", "11d7ffcc43e3", "e1c05546efbd", "004a8aae69a6", "2496bf0f850c", "8e70b09199a5"] },
+    { "kind": "skill", "source": "skills/kg-work/SKILL.md", "target": ".claude/skills/kg-work/SKILL.md", "previous": ["d79aa3983c12", "11d7ffcc43e3", "e1c05546efbd", "004a8aae69a6", "2496bf0f850c", "8e70b09199a5", "a5c88a9117ce"] },
     { "kind": "hooks", "source": "scripts/setup-hooks.sh", "target": ".claude/hooks/" }
   ]
 }
