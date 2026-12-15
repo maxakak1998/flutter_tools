@@ -105,7 +105,8 @@ export async function handleDecisionSetWork(
   storage: IStorage,
   args: { id: string; work: string[] },
 ): Promise<{ id: string; work: string[]; version: number }> {
-  const chunk = await storage.getChunk(args.id);
+  // `kg promises` lists sync ids (stable across machines); chunk ids are re-minted per machine on import.
+  const chunk = (await storage.getChunk(args.id)) ?? (await storage.findChunkBySyncId(args.id));
   if (!chunk) throw new Error(`Chunk not found: ${args.id}`);
   if (chunk.category !== 'decision') throw new Error(`Chunk ${args.id} is not a decision (category ${chunk.category})`);
   const refs = await validateWork(storage, args.work);

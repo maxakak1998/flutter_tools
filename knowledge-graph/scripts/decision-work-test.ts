@@ -6,7 +6,7 @@
  *   Part B (T-1.2): decision_set_work sets the field in place.
  * Usage: npx tsx scripts/decision-work-test.ts [A|B]   (no argument: every part)
  */
-import { mkdtempSync, rmSync, realpathSync } from 'fs';
+import { mkdtempSync, rmSync, realpathSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { createStorage, type IStorage } from '../src/storage/interface.js';
@@ -14,7 +14,7 @@ import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 import { Linker } from '../src/engine/linker.js';
 import { handleIssueCreate } from '../src/tools/issue.js';
 import { handleDecisionRecord } from '../src/tools/decision.js';
-import { parseSetArgs } from '../src/promises-cli.js';
+import { parseSetArgs, expandSyncId } from '../src/promises-cli.js';
 import { recordDecisionWithWork, handleDecisionSetWork, WORK_FORMS_HINT, workOf } from '../src/tools/decision-work.js';
 
 let passed = 0;
@@ -30,9 +30,9 @@ async function fixture(prefix: string, fn: (f: Fx) => Promise<void>): Promise<vo
   const storage = await createStorage('kuzu', join(root, 'data', 'knowledge'));
   const embedder = { embed: async () => V } as any;
   const linker = new Linker(storage, embedder);
-  try { await fn({ storage, embedder, linker }); } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
+  try { await fn({ storage, embedder, linker, dir: root }); } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
 }
-interface Fx { storage: IStorage; embedder: any; linker: Linker }
+interface Fx { storage: IStorage; embedder: any; linker: Linker; dir: string }
 
 async function bead(f: Fx, title: string): Promise<string> {
   return (await handleIssueCreate(f.storage, f.embedder, f.linker, { title, description: 'text' }, 'kgtest', undefined, 0.88, 0.82, 0.55)).issue_ref;
@@ -129,6 +129,18 @@ async function partB(): Promise<void> {
     assert(m.toLowerCase().includes('not a decision'), 'E-5: a chunk that is not a decision is refused', m);
     m = await refused(handleDecisionSetWork(f.storage, { id: 'no-such-id', work: ['none'] }));
     assert(m.toLowerCase().includes('not found'), 'E-5: an unknown id is refused', m);
+    // kg promises lists sync ids; on an importing machine the chunk id differs from the sync id.
+    const syncId = 'f00dfeed-0000-4000-8000-000000000001';
+    await f.storage.updateChunk(d.id, { sync_id: syncId });
+    await handleDecisionSetWork(f.storage, { id: syncId, work: [b1] });
+    assert(JSON.stringify(workOf((await f.storage.getChunk(d.id))!.tags)) === JSON.stringify([b1]), 'the sync id kg promises prints finds the decision');
+    const kgDir = join(f.dir, 'kgdir');
+    mkdirSync(join(kgDir, 'sync', 'chunks'), { recursive: true });
+    for (const n of [syncId, 'f00dfeed-0000-4000-8000-000000000002', 'abcdef12-0000-4000-8000-000000000003']) writeFileSync(join(kgDir, 'sync', 'chunks', `${n}.json`), '{}');
+    assert(expandSyncId(kgDir, 'abcdef12') === 'abcdef12-0000-4000-8000-000000000003', 'kg promises set expands a unique sync id prefix');
+    assert(expandSyncId(kgDir, '12345678') === '12345678', 'no sync file: the id is passed on unchanged');
+    assert(expandSyncId(kgDir, syncId) === syncId, 'a full sync id is kept');
+    assert((await refused(Promise.resolve().then(() => expandSyncId(kgDir, 'f00dfeed')))).includes('ambiguous'), 'an ambiguous prefix is refused');
     const pa = parseSetArgs(['abcd1234', 'kg-x', 'kg-y', '--session', 's1']);
     assert(pa.id === 'abcd1234' && pa.work.join() === 'kg-x,kg-y' && pa.session === 's1', 'kg promises set parses id, refs and --session');
     assert((await refused(Promise.resolve().then(() => parseSetArgs(['abcd1234'])))).includes('usage'), 'kg promises set without refs is a usage error');

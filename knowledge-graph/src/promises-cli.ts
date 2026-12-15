@@ -3,6 +3,8 @@
  * `kg promises set <decision id> <bead ref>... | none`, which gives an existing decision its work field
  * through the daemon (`decision_set_work`). Dispatched before the global parser, like `kg links`.
  */
+import { readdirSync } from 'fs';
+import { join } from 'path';
 import { discoverProject } from './project.js';
 import { cliSessionId } from './session-store.js';
 import { EXIT, UsageError, err, startDir } from './pr/cli.js';
@@ -29,6 +31,19 @@ export function parseSetArgs(args: string[]): SetArgs {
   return { id, work, session };
 }
 
+/**
+ * The short id `kg promises` prints is a sync id prefix: expand it to the one sync file it names.
+ * No match: returned unchanged (a chunk id or chunk-id prefix, resolved by the daemon).
+ */
+export function expandSyncId(kgDir: string, id: string): string {
+  let names: string[];
+  try { names = readdirSync(join(kgDir, 'sync', 'chunks')); } catch { return id; }
+  const hits = names.filter(n => n.endsWith('.json') && n.startsWith(id)).map(n => n.slice(0, -'.json'.length));
+  if (hits.includes(id) || hits.length === 0) return id;
+  if (hits.length > 1) throw new UsageError(`ambiguous id ${id}: ${hits.slice(0, 5).join(', ')} | fix: pass more characters`);
+  return hits[0];
+}
+
 /** `kg promises set`: one daemon call, never starts a daemon. */
 export async function runSet(a: SetArgs, root: string): Promise<string> {
   const project = discoverProject(root);
@@ -37,7 +52,8 @@ export async function runSet(a: SetArgs, root: string): Promise<string> {
   if (!sessionId) throw new UsageError('no session id | fix: pass --session <id> (kg prime prints it as "Session: <id>")');
   const url = await healthyDaemonUrl(project);
   if (!url) throw new UsageError('no running daemon for this project (kg promises set never starts one) | fix: open a Claude Code session in this project, then run the command again');
-  const r = await daemonRpc(url, 'decision_set_work', { id: a.id, work: a.work }, sessionId) as { id: string; work: string[] };
+  const id = expandSyncId(project.kgDir, a.id);
+  const r = await daemonRpc(url, 'decision_set_work', { id, work: a.work }, sessionId) as { id: string; work: string[] };
   return `${r.id.slice(0, 8)} work: ${r.work.join(', ')} (its sync file is written within seconds)`;
 }
 
