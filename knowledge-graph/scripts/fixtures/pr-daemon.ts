@@ -29,18 +29,28 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
     stop: async () => {
       let pid = 0;
       try { pid = Number(readFileSync(project.daemonPidFile, 'utf-8').trim()); } catch { /* no pid file: nothing to wait for */ }
-      try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* gone */ }
+      let post = 'no answer';
+      const t0 = Date.now();
+      try {
+        const res = await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) });
+        post = `HTTP ${res.status} after ${Date.now() - t0} ms`;
+      } catch (e) {
+        const err = e as Error & { cause?: { code?: string; message?: string } };
+        post = `failed after ${Date.now() - t0} ms: ${err.name} ${err.message} (${err.cause?.code ?? err.cause?.message ?? 'no cause'})`; // gone, or the evidence below
+      }
       // The shutdown RPC only starts the daemon's drain: it still flushes its exporter into the project folder. Return once the
       // process is gone, or a test that removes the folder next races the flush (ENOTEMPTY from rmSync).
       const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
       const deadline = Date.now() + 30_000;
       while (pid > 0 && alive() && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
       if (pid > 0 && alive()) {
-        // Keep the evidence: seen once in a loaded suite run (pr-steps-test, 2026-12-15) with no log left to say whether the daemon
-        // never got the shutdown (the 1.5 s POST timeout above) or got it and stayed in its drain or storage close.
+        // Keep the evidence. pr-steps-test Part D failed here in four loaded suite runs on 2026-12-15 (once, then 3 of 3 between
+        // 01:20 and 01:59 while other builders ran) and in none of three later suite runs (two under 6 CPU burners); each time the
+        // daemon.log had no "shutdown requested" or "shutdown refused" line, so the POST never reached the handler, and the error
+        // it got was lost. The POST outcome below is what a next failure needs to name the cause (dogfood item 49).
         let tail = '';
         try { tail = readFileSync(join(kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-12).join('\n'); } catch { /* no log */ }
-        throw new Error(`the temp daemon (pid ${pid}) did not exit within 30 s of its shutdown RPC\n--- daemon.log (tail) ---\n${tail}`);
+        throw new Error(`the temp daemon (pid ${pid}) did not exit within 30 s of its shutdown RPC (POST: ${post})\n--- daemon.log (tail) ---\n${tail}`);
       }
       await fake.close();
     },
