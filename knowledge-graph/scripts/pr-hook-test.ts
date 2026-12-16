@@ -17,7 +17,9 @@ import { cpSync } from 'fs';
 import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
-import { hookDecision, packetHash } from '../src/pr/gate.js';
+import { hookDecision, packetHash, runGate } from '../src/pr/gate.js';
+import { readBead } from '../src/pr/bead.js';
+import { syncEvidence } from '../src/pr/evidence.js';
 import { openPacket } from '../src/pr/packet-store.js';
 import { runLint } from '../src/pr/lint.js';
 import { diffHash } from '../src/pr/diff-hash.js';
@@ -57,6 +59,21 @@ function partA(): void {
   const red = one('git push origin feat/x 2>&1 | tail -1');
   assert(red?.kind === 'push' && red.refspecs.length === 1 && red.refspecs[0].src === 'feat/x' && red.refspecs[0].dst === 'feat/x', 'a redirection is not a refspec', show('git push origin feat/x 2>&1 | tail -1'));
 
+  // Epic knowle-18kyfji R-4, R-14: merges and title edits are judged; cancelling auto-merge and a draft title are not
+  const mg = (c: string) => analyzeCommand(c).actions[0];
+  assert(mg('gh pr merge 36')?.kind === 'merge' && mg('gh pr merge 36')?.changeRef === '36' && mg('gh pr merge 36 --auto --squash')?.changeRef === '36', 'R-4: gh pr merge N (with or without --auto) is a merge of change N', show('gh pr merge 36 --auto'));
+  assert(mg('gh pr merge https://github.com/o/r/pull/36/files')?.changeRef === 'https://github.com/o/r/pull/36/files' && mg('gh pr merge fix/x')?.branch === 'fix/x' && mg('gh pr merge')?.branch === null && mg('gh pr merge')?.changeRef === null, 'R-4: gh pr merge takes an address, a branch or nothing');
+  assert(mg('gh pr merge 36 --disable-auto') === undefined && mg('gh pr merge --disable-auto') === undefined, 'R-4: gh pr merge --disable-auto only cancels a merge: not judged');
+  assert(mg('gh pr merge 36 -R o/r')?.repo === 'o/r' && mg('gh pr merge 36 --body "x y"')?.changeRef === '36', 'R-4: --repo is read and a flag value is not a number');
+  assert(mg('glab mr merge 36')?.kind === 'merge' && mg('glab mr merge 36')?.changeRef === '36' && mg('glab mr merge !36 -m "msg"')?.changeRef === '36' && mg('glab mr merge fix/x')?.branch === 'fix/x', 'R-4: glab mr merge N, !N and a branch');
+  for (const t of ['Fix x', 'Drafty', 'x Draft: y']) assert(mg(`glab mr update 36 --title "${t}"`)?.kind === 'ready' && mg(`glab mr update 36 --title "${t}"`)?.changeRef === '36', `R-14: a new title "${t}" without a draft prefix marks ready`);
+  for (const t of ['Draft: x', '[Draft] x', '(Draft) x', 'WIP: x', 'wip: x', 'DRAFT: x', '[draft] x']) assert(mg(`glab mr update 36 --title "${t}"`) === undefined, `R-14: a title starting "${t.slice(0, 8)}" is a draft: not judged`);
+  assert(mg('glab mr update 36 --draft') === undefined && mg('glab mr update 36 --description-file f') === undefined && mg('glab mr update 36 --title x --draft') === undefined, 'R-14: --draft and a description edit are not judged');
+  assert(mg('glab mr update 36 --ready')?.kind === 'ready' && mg('glab mr update 36 --ready --title "Draft: x"')?.kind === 'ready', 'R-14: --ready wins over a draft title in the same command');
+  const chain = analyzeCommand('git -C w commit -am x && gh pr ready 36 && gh pr merge 36');
+  assert(chain.actions.map(x => x.kind).join() === 'commit,ready,merge', 'E-12: every judged command of a chained line is an action', show('chain'));
+  assert(mg("gh api repos/o/r/pulls/36 -X PATCH -f draft=false") === undefined || mg("gh api repos/o/r/pulls/36 -X PATCH -f draft=false")?.kind !== 'ready', 'E-14: raw gh api ready calls stay a known limit (not classified as ready)');
+
   let a = one('glab mr create --fill');
   assert(a?.kind === 'open' && a.tool === 'glab mr create' && !a.draft && a.pushes, 'glab mr create --fill opens and pushes');
   assert(one('glab mr create -f')?.pushes === true && one('glab mr create --push --title x')?.pushes === true, '-f and --push push too');
@@ -95,7 +112,7 @@ function partA(): void {
   a = one('glab mr update --ready');
   assert(a?.kind === 'ready' && a.changeRef === null && !a.draft, 'glab mr update --ready marks ready');
   assert(one('glab mr update 23 -r')?.changeRef === '23', 'glab mr update <id> -r names the change');
-  assert(analyzeCommand('glab mr update 23 --title x').actions.length === 0, 'an update without --ready is not gated');
+  assert(analyzeCommand('glab mr update 23 --description x').actions.length === 0, 'an update that neither says --ready nor drops a draft title is not gated');
   assert(one('gh pr ready')?.kind === 'ready' && one('gh pr ready 12')?.changeRef === '12', 'gh pr ready [number]');
   assert(one('gh pr ready https://github.com/acme/app/pull/12')?.changeRef === 'https://github.com/acme/app/pull/12', 'gh pr ready <url>');
   assert(one('gh pr ready feat/b')?.branch === 'feat/b' && one('gh pr ready feat/b')?.changeRef === null, 'gh pr ready <branch>');
@@ -269,16 +286,17 @@ async function partC(): Promise<void> {
       assert((await decide(i, c)).code === 2, `${c}: gated (incomplete -> block)`);
     assert((await decide(i, 'gh pr ready --undo')).code === 0, 'gh pr ready --undo: not gated');
     r = await decide(i, 'glab mr update 23 --ready');
-    assert(r.code === 0 && r.lines[0] === 'kg-pr-gate: not gated: !23 is not recorded for feat/bulk-export; record it with kg pr export --draft --url <address>', 'a number while none is recorded: open with the note', r.lines.join('\n'));
-    const p = readPacket(i.dir); p.change.url = 'https://gitlab.example/g/p/-/merge_requests/23'; writePacket(i.dir, p);
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes('kg pr export --draft --url <address>') && r.lines[0].startsWith('change !23'), 'a number no packet recorded: blocked with the export line (BR-3)', r.lines.join('\n'));
+    const p = readPacket(i.dir); p.change.url = 'https://gitlab.example/acme/app/-/merge_requests/23'; writePacket(i.dir, p);
     assert((await decide(i, 'glab mr update 23 --ready')).code === 2, 'the number recorded for this branch: gated');
-    assert((await decide(i, 'glab mr update 24 --ready')).code === 0, 'another number: open');
+    r = await decide(i, 'glab mr update 24 --ready');
+    assert(r.code === 2 && r.lines[0].includes('kg pr export --draft --url <address>'), 'another number: no packet recorded it, blocked (BR-3)', r.lines.join('\n'));
     r = await decide(i, 'gh pr create -H feat/none');
     assert(r.code === 2 && r.lines.some(l => l.startsWith('S0 packet: branch feat/none has no packet')), 'a named branch without a packet: S0 blocks');
 
     const other = readPacket(i.dir); const own = other.branch; other.branch = 'feat/elsewhere'; writePacket(i.dir, other);
     r = await decide(i, 'gh pr create -H feat/elsewhere');
-    assert(r.code === 0 && r.lines.length === 1 && r.lines[0] === 'info: feat/elsewhere is not checked out here; the gate judges only the current branch', 'MED-2: a named branch with a packet that is not the checked-out one: open with one info line', `${r.code} ${r.lines.join('\n')}`);
+    assert(r.code === 2 && !r.lines.some(l => l.includes('is not checked out here')), 'a named branch with a packet that is not the checked-out one is judged, not passed with an info line (decision 90fa6f99 superseded)', r.lines.join('\n'));
     other.branch = own; writePacket(i.dir, other);
 
     r = await decide(i, 'KG_PR_GATE_SKIP="hook misread" glab mr create --fill');
@@ -687,8 +705,232 @@ async function partE(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+
+/** The evidence file of a packet, synced from the checkout that holds its branch (the fixture's resync reads the main checkout's HEAD). */
+async function resyncAt(g: GoodPacket, checkout: string): Promise<void> {
+  const o = await openPacket({ root: checkout, packetId: g.id, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {}, parse: true });
+  await syncEvidence(o, '');
+}
+
+/** Epic knowle-18kyfji: the gate judges what a command ACTS ON (its folder, its change), wherever the hook runs. Real repos, real linked worktrees. */
+async function partF(): Promise<void> {
+  console.error('\n📋 Part F: the gate judges the target of a command (knowle-18kyfji)');
+  const NOPKT_LINE = (b: string) => `commit: ${b} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg pr new <slug> --bead <ref>) before committing code`;
+  const EXPORT_LINE = 'kg pr export --draft --url <address>';
+  const g = await makeGoodPacketCopy();
+  const dirs: string[] = [];
+  try {
+    const opts = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const at = (cwd: string, command: string) => hookDecision({ command, cwd, sessionId: '' }, opts);
+    const main = g.root;
+    gitc(main, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(main, 'config', 'remote.origin.url', 'https://github.com/o/r.git');
+    gitc(main, 'config', 'remote.origin.pushurl', g.repo.origin);
+    writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    gitc(main, 'checkout', '-q', 'main');
+    if (!existsSync(join(main, '.knowledge-graph', 'config.json'))) { assert(false, 'the fixture tracks .knowledge-graph/config.json (needed for a worktree test)'); return; }
+    const wtIn = join(main, '.claude', 'worktrees', 'wb'); // a linked worktree inside the main checkout, branch with no packet
+    const wtOut = join(g.home, 'wt-out');                    // and one outside it
+    const wtGood = join(g.home, 'wt-good');                  // the worktree of the packet's own branch
+    const wtDet = join(g.home, 'wt-det');                    // detached HEAD
+    gitc(main, 'worktree', 'add', '-q', '-b', 'fix/wb', wtIn, 'main');
+    gitc(main, 'worktree', 'add', '-q', '-b', 'fix/wo', wtOut, 'main');
+    gitc(main, 'worktree', 'add', '-q', wtGood, g.branch);
+    gitc(main, 'worktree', 'add', '-q', '--detach', wtDet, 'main');
+    dirs.push(wtIn, wtOut, wtGood, wtDet);
+    for (const w of [wtIn, wtOut, wtDet]) { writeFileSync(join(w, 'lib', 'w.dart'), 'void w() {}\n'); gitc(w, 'add', 'lib/w.dart'); }
+
+    // ---- E-1, E-2, E-3, E-16: commits
+    for (const [w, b] of [[wtIn, 'fix/wb'], [wtOut, 'fix/wo']] as const) {
+      const inside = await at(w, 'git commit -m x');
+      assert(inside.code === 2 && inside.lines[0] === NOPKT_LINE(b), `E-1: a commit inside ${b}'s worktree is blocked (baseline)`, inside.lines.join('\n'));
+      const cd = await at(main, `cd ${w} && git commit -m x`);
+      const dash = await at(main, `git -C ${w} commit -m x`);
+      assert(cd.code === 2 && cd.lines.join('\n') === inside.lines.join('\n'), `E-1: cd ${b}'s worktree && git commit, from the main checkout, gives the same block`, cd.code + '|' + cd.lines.join('\n'));
+      assert(dash.code === 2 && dash.lines.join('\n') === inside.lines.join('\n'), `E-1: git -C ${b}'s worktree commit gives the same block`, dash.code + '|' + dash.lines.join('\n'));
+    }
+    const rel = await at(wtIn, 'cd ../../.. && git commit -m x');
+    assert(rel.code === 0 || rel.code === 2, 'a cd to a folder of the same repository is resolved (no crash)');
+    let r = await at(main, `git -C ${wtDet} commit -m x`);
+    assert(r.code === 0 && !r.lines.some(l => l.startsWith('commit:')), 'E-3: a commit into a worktree with no branch checked out passes as today', r.code + '|' + r.lines.join('\n'));
+    const other = join(g.home, 'other-repo'); mkdirSync(other); dirs.push(other);
+    spawnSync('git', ['init', '-q', other]); writeFileSync(join(other, 'c.dart'), 'x'); spawnSync('git', ['-C', other, 'add', 'c.dart']);
+    r = await at(main, `git -C ${other} commit -m x`);
+    assert(r.code === 0 && r.lines.some(l => l.includes('different repository')), 'E-3: a commit into another repository passes with a note', r.lines.join('\n'));
+    gitc(main, 'reset', '-q');
+    mkdirSync(join(wtIn, '.knowledge-graph', 'sync', 'chunks'), { recursive: true });
+    gitc(wtIn, 'reset', '-q'); writeFileSync(join(wtIn, '.knowledge-graph', 'sync', 'chunks', 'z.json'), '{}\n'); gitc(wtIn, 'add', '-f', '.knowledge-graph/sync/chunks/z.json');
+    r = await at(main, `git -C ${wtIn} commit -m sync`);
+    assert(r.code === 0 && r.lines.length === 0, 'E-16: a commit of KG data only into a worktree with no packet still passes', r.lines.join('\n'));
+    gitc(wtIn, 'reset', '-q'); gitc(wtIn, 'add', 'lib/w.dart');
+    const mp = readPacket(g.dir);
+    mp.branch = 'fix/wb'; writePacket(g.dir, mp); // AC-2: the worktree's branch gets a filled packet
+    r = await at(main, `cd ${wtIn} && git commit -m x`);
+    assert(r.code === 0 && !r.lines.some(l => l.startsWith('commit:')), "AC-2: with a filled packet for the worktree's branch a commit run from the main checkout passes", r.code + '|' + r.lines.join('\n'));
+    mp.branch = g.branch; writePacket(g.dir, mp);
+
+    // ---- the change commands
+    const setChange = async (url: string, opened_at = '2026-12-16T10:00:00.000Z') => { const p = readPacket(g.dir); p.change = { url, opened_at }; writePacket(g.dir, p); await resyncAt(g, wtGood); };
+    const setUrgent = (on: boolean) => { const p = readPacket(g.dir); if (on) p.urgent = { words: 'urgent: bulk export is broken', at: new Date().toISOString(), sha256: 'a'.repeat(64) }; else delete p.urgent; delete p.review; writePacket(g.dir, p); };
+    const U1 = (ls: string[]) => ls.some(l => l.startsWith('U1 ') && l.includes('one review before merge'));
+    const URL36 = 'https://github.com/o/r/pull/36';
+    await setChange(URL36); setUrgent(true);
+    // E-4, E-5-ish: an urgent change with no review, by number, address, merge, auto-merge, glab, title edit
+    for (const c of ['gh pr ready 36', 'gh pr ready https://github.com/o/r/pull/36/files', 'gh pr merge 36', 'gh pr merge 36 --auto', 'glab mr update 36 --ready', 'glab mr merge 36', 'glab mr update 36 --title "Fix x"', 'gh pr ready #36']) {
+      r = await at(main, c);
+      assert(r.code === 2 && U1(r.lines), `E-4: ${c} from the main checkout is blocked naming the missing review`, r.code + '|' + r.lines.join('\n'));
+    }
+    r = await at(wtIn, 'gh pr ready 36'); // E-23: from a different linked worktree
+    assert(r.code === 2 && U1(r.lines), 'E-23: from inside another linked worktree the packet is still found (main checkout KG folder)', r.code + '|' + r.lines.join('\n'));
+    for (const c of ['gh pr ready --undo', 'glab mr update 36 --draft', 'gh pr merge 36 --disable-auto', 'gh pr create --draft', 'gh pr create -d', 'glab mr create --draft', 'glab mr update 36 --title "Draft: x"', 'glab mr update 36 --title "(Draft) x"', 'glab mr update 36 --title "wip: x"', 'glab mr update 36 --title "[draft] x"']) {
+      r = await at(main, c);
+      assert(r.code === 0, `E-11/E-19: ${c} passes against an unreviewed urgent packet`, r.code + '|' + r.lines.join('\n'));
+    }
+    // E-8, E-23: no number named: the branch the command names, or the branch checked out where it runs
+    for (const c of [`cd ${wtGood} && gh pr ready`, `cd ${wtGood} && gh pr merge`, `cd ${wtGood} && gh pr create`, `gh pr create --head ${g.branch}`, `glab mr create --source-branch ${g.branch}`, `gh pr ready ${g.branch}`, `gh pr merge ${g.branch}`]) {
+      r = await at(main, c);
+      assert(r.code === 2 && U1(r.lines), `E-8: ${c} is judged for ${g.branch}'s packet`, r.code + '|' + r.lines.join('\n'));
+    }
+    r = await at(wtIn, `cd ${wtGood} && gh pr ready`);
+    assert(r.code === 2 && U1(r.lines), 'E-23: cd into the packet worktree from another worktree is judged for the packet', r.code + '|' + r.lines.join('\n'));
+    // E-12: chained
+    r = await at(main, `git -C ${wtOut} commit -m x && gh pr ready 36`);
+    assert(r.code === 2 && r.lines.some(l => l.includes('fix/wo has no packet')) && U1(r.lines), 'E-12: both commands of a chained line are judged', r.lines.join('\n'));
+    // E-5, BR-3: a number nobody recorded
+    for (const c of ['gh pr ready 37', 'gh pr merge 37', 'glab mr update 37 --ready', 'glab mr merge 37', 'gh pr ready https://github.com/o/r/pull/37']) {
+      r = await at(main, c);
+      assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes(EXPORT_LINE), `E-5: ${c}: no packet recorded it, blocked with the export line`, r.code + '|' + r.lines.join('\n'));
+    }
+    // E-5, E-15, E-21: another repository
+    const tmpOther = other;
+    for (const c of ['gh pr ready 36 -R other/repo', 'gh pr ready https://github.com/other/repo/pull/36', 'gh pr merge 36 --repo other/repo', `cd ${tmpOther} && gh pr ready 36`, 'GH_REPO=other/repo gh pr ready 36', 'glab mr merge 36 -R other/repo']) {
+      r = await at(main, c);
+      assert(r.code === 0 && !r.lines.some(l => l.startsWith('U1')), `E-5/E-15: ${c} belongs to another repository and passes`, r.code + '|' + r.lines.join('\n'));
+    }
+    r = await at(main, 'gh pr ready 36 -R O/R');
+    assert(r.code === 2 && U1(r.lines), 'E-5: owner and name are compared without letter case', r.code + '|' + r.lines.join('\n'));
+    await setChange('https://github.com/other/repo/pull/36');
+    r = await at(main, 'gh pr ready 36');
+    assert(r.code === 2 && r.lines[0].includes(EXPORT_LINE) && !U1(r.lines), "E-21: another repository's recorded pull/36 is not this repository's change 36", r.code + '|' + r.lines.join('\n'));
+    await setChange(URL36);
+
+    // E-17, E-18: a non-urgent packet that fails, and S2 for the judged branch
+    setUrgent(false);
+    const gateNow = await runGate({ root: wtGood, branch: g.branch, sessionId: '', userFile: opts.userFile, env: {} });
+    assert(gateNow.exitCode === 0, 'baseline: the fixture packet passes the gate', gateNow.lines.join('\n'));
+    r = await at(main, 'gh pr ready 36');
+    assert(r.code === 0, 'AC-9: a passing non-urgent packet is marked ready by number from the main checkout', r.code + '|' + r.lines.join('\n'));
+    r = await at(wtIn, `cd ${wtGood} && gh pr create`);
+    assert(r.code === 0, 'AC-9: non-draft gh pr create from the branch of a passing packet passes', r.code + '|' + r.lines.join('\n'));
+    r = await at(main, 'gh pr merge 36');
+    assert(r.code === 0, 'AC-9: a passing recorded change merges by number', r.code + '|' + r.lines.join('\n'));
+    writeFileSync(join(wtGood, 'lib', 'unpushed.dart'), 'void u() {}\n'); gitc(wtGood, 'add', '-A'); gitc(wtGood, 'commit', '-q', '-m', 'unpushed');
+    r = await at(main, 'gh pr ready 36');
+    assert(r.code === 2 && r.lines.some(l => l.startsWith(`S2 branch ${g.branch}`)), "E-18: S2 judges the packet's branch (not the main checkout's pushed one)", r.code + '|' + r.lines.join('\n'));
+    gitc(wtGood, 'reset', '-q', '--hard', 'HEAD~1');
+    unlinkSync(join(g.dir, 'TODO.md'));
+    const failing = await runGate({ root: wtGood, branch: g.branch, sessionId: '', userFile: opts.userFile, env: {} });
+    r = await at(main, 'gh pr ready 36');
+    assert(r.code === 2 && failing.lines.length > 0 && failing.lines.every(l => r.lines.includes(l)), "E-17: a failing non-urgent packet is blocked from the main checkout with the lines kg pr gate prints on its branch", r.code + '|' + r.lines.join('\n'));
+    r = await at(main, 'gh pr merge 36');
+    assert(r.code === 2 && failing.lines.every(l => r.lines.includes(l)), 'E-24: the merge form of the same failure', r.lines.join('\n'));
+  } finally { for (const d of dirs) { try { gitc(g.root, 'worktree', 'remove', '--force', d); } catch { /* not a worktree */ } } g.cleanup(); }
+}
+
+/** Epic knowle-18kyfji: merge needs a recorded number, no packet, duplicates, an urgent change with its review, no pull-request remote. */
+async function partG(): Promise<void> {
+  console.error('\n📋 Part G: merge without a number, no packet, duplicate records, a reviewed urgent change (knowle-18kyfji)');
+  const EXPORT_LINE = 'kg pr export --draft --url <address>';
+  const g = await makeGoodPacketCopy();
+  const dirs: string[] = [];
+  try {
+    const opts = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const at = (cwd: string, command: string) => hookDecision({ command, cwd, sessionId: '' }, opts);
+    const main = g.root;
+    gitc(main, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(main, 'config', 'remote.origin.url', 'https://github.com/o/r.git');
+    gitc(main, 'config', 'remote.origin.pushurl', g.repo.origin);
+    gitc(main, 'checkout', '-q', 'main');
+    const wtGood = join(g.home, 'wt-good'); const wtNone = join(g.home, 'wt-none'); const wtDet = join(g.home, 'wt-det');
+    gitc(main, 'worktree', 'add', '-q', wtGood, g.branch);
+    gitc(main, 'worktree', 'add', '-q', '-b', 'fix/none', wtNone, 'main');
+    gitc(main, 'worktree', 'add', '-q', '--detach', wtDet, 'main');
+    dirs.push(wtGood, wtNone, wtDet);
+    const setChange = async (url: string, opened_at = '') => { const p = readPacket(g.dir); p.change = { url, opened_at }; writePacket(g.dir, p); await resyncAt(g, wtGood); };
+    const URL36 = 'https://github.com/o/r/pull/36';
+    // E-10, E-20: a merge through a branch needs the change number its packet recorded
+    let r = await at(main, `cd ${wtGood} && gh pr merge`);
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes(EXPORT_LINE), 'E-10: gh pr merge with no argument, packet passes, no number recorded: blocked with the export line', r.code + '|' + r.lines.join('\n'));
+    for (const c of [`gh pr merge ${g.branch}`, `glab mr merge ${g.branch}`]) {
+      r = await at(main, c);
+      assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes(EXPORT_LINE), `E-20: ${c}: same`, r.code + '|' + r.lines.join('\n'));
+    }
+    for (const c of [`cd ${wtGood} && gh pr ready`, `gh pr create --head ${g.branch}`]) {
+      r = await at(main, c);
+      assert(r.code === 0, `${c}: marking ready or opening needs no recorded number`, r.code + '|' + r.lines.join('\n'));
+    }
+    await setChange(URL36, '2026-12-16T10:00:00.000Z');
+    r = await at(main, `cd ${wtGood} && gh pr merge`);
+    assert(r.code === 0, 'E-10: after the number is recorded the same merge passes', r.code + '|' + r.lines.join('\n'));
+    // E-9, E-20: a branch with no packet, and a detached HEAD
+    for (const c of [`cd ${wtNone} && gh pr ready`, `cd ${wtNone} && gh pr merge`, 'gh pr merge fix/none', 'gh pr create --head fix/none', 'glab mr create --source-branch fix/none']) {
+      r = await at(main, c);
+      assert(r.code === 2 && r.lines.some(l => l.startsWith('S0 packet: branch fix/none has no packet | fix: kg pr new <slug> --bead <ref>')) && !r.lines.some(l => l.includes(EXPORT_LINE)), `E-9/E-24: ${c}: the no-packet line, not the export line`, r.code + '|' + r.lines.join('\n'));
+    }
+    for (const c of [`cd ${wtDet} && gh pr ready`, `cd ${wtDet} && gh pr merge`]) {
+      r = await at(main, c);
+      assert(r.code === 0, `E-9/E-20: ${c}: no branch and no change named passes as today`, r.code + '|' + r.lines.join('\n'));
+    }
+    // E-7: two packets recorded change 36
+    const dup = join(g.kgDir, 'state', 'pr', 'zz-dup'); cpSync(g.dir, dup, { recursive: true });
+    const setDup = (opened_at: string) => { const d = readPacket(dup); d.id = 'zz-dup'; d.branch = 'feat/dup'; d.change = { url: URL36, opened_at }; writePacket(dup, d); };
+    setDup('2026-12-16T11:00:00.000Z'); // newer, and its branch does not exist: it fails
+    r = await at(main, 'gh pr ready 36');
+    assert(r.code === 2 && !r.lines.some(l => l.includes('with the same record time')), 'E-7: of two packets the newer record counts (the newer one fails)', r.code + '|' + r.lines.join('\n'));
+    setDup('2026-12-16T09:00:00.000Z'); // older: the good packet (10:00) now counts and passes
+    r = await at(main, 'gh pr ready 36');
+    assert(r.code === 0, 'E-7: the newer record is the good packet: it passes although the older one would fail', r.code + '|' + r.lines.join('\n'));
+    setDup('');
+    r = await at(main, 'gh pr ready 36');
+    assert(r.code === 0, 'E-7: a packet recorded before record times existed (no time) counts as oldest', r.code + '|' + r.lines.join('\n'));
+    setDup('2026-12-16T10:00:00.000Z');
+    r = await at(main, 'gh pr ready 36');
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes(g.id) && r.lines[0].includes('zz-dup'), 'E-7: equal record times block, naming both packets', r.code + '|' + r.lines.join('\n'));
+    setDup(''); await setChange(URL36, '');
+    r = await at(main, 'gh pr merge 36');
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes(g.id) && r.lines[0].includes('zz-dup'), 'E-7: no record time on both blocks, naming both packets', r.code + '|' + r.lines.join('\n'));
+    rmSync(dup, { recursive: true, force: true });
+    await setChange(URL36, '2026-12-16T10:00:00.000Z');
+    // E-22: an urgent packet WITH the person's review passes from anywhere
+    const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: opts.userFile, env: {} });
+    const bead = (await readBead(o.project, g.beadRef, '')).bead;
+    const up = readPacket(g.dir);
+    up.urgent = { words: 'urgent: bulk export is broken', at: new Date().toISOString(), sha256: 'a'.repeat(64) };
+    delete up.review; writePacket(g.dir, up);
+    r = await at(main, 'gh pr ready 36');
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('U1')), 'E-22: baseline: the urgent packet without review is blocked', r.lines.join('\n'));
+    const o2 = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: opts.userFile, env: {} });
+    const diff = diffHash(g.root, 'origin', g.target, { head: g.branch });
+    up.review = { words: 'ok, merge it', at: new Date().toISOString(), session: 'lead', sha256: 'b'.repeat(64), packet_hash: packetHash(o2, bead?.contentSha256 ?? null), diff_hash: diff.hash } as never;
+    writePacket(g.dir, up);
+    for (const c of ['gh pr ready 36', 'gh pr merge 36', `cd ${wtGood} && gh pr ready`, `cd ${wtGood} && gh pr merge`]) {
+      r = await at(main, c);
+      assert(r.code === 0, `E-22: ${c} passes for an urgent packet with the person's review`, r.code + '|' + r.lines.join('\n'));
+    }
+    // E-6: no pull-request remote
+    gitc(main, 'remote', 'remove', 'origin');
+    delete up.review; writePacket(g.dir, up);
+    for (const c of ['gh pr ready 36', 'gh pr ready 36 -R other/repo', `cd ${wtGood} && gh pr merge`]) {
+      r = await at(main, c);
+      assert(r.code === 2 && r.lines.some(l => l.startsWith('U1')), `E-6: with no pull-request remote, ${c} is still judged`, r.code + '|' + r.lines.join('\n'));
+    }
+  } finally { for (const d of dirs) { try { gitc(g.root, 'worktree', 'remove', '--force', d); } catch { /* gone */ } } g.cleanup(); }
+}
+
 await partC();
 await partD();
 await partE();
+await partF();
+await partG();
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

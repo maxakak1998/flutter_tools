@@ -13,13 +13,14 @@ import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, write
 import { getSetting, loadSettings, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { analyzeCommand, type CommitInfo, type HookAction } from './hook-commands.js';
+import { gitPath, repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
 import { readBead } from './bead.js';
 import { flowRequired } from './setup.js';
 import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './validation-rules.js';
-export { packetHash, rulesV, rulesAgentReview, modelFamily };
+export { packetHash, rulesV, rulesAgentReview, modelFamily, repoPath };
 import { currentRecord, missingRecordLine, REVIEW_FIX } from './agent-review.js';
 import { epicText } from './render.js';
 
@@ -94,23 +95,6 @@ type Outcome = { kind: 'open'; line: string } | { kind: 'block'; lines: string[]
 
 const NOT_GATED = 'kg-pr-gate: not gated: ';
 
-/** `owner/name` (or a GitLab group path) of a remote URL or a --repo value, lower-cased. */
-export function repoPath(s: string): string {
-  let t = s.trim().replace(/\.git$/, '').replace(/\/+$/, '');
-  t = t.replace(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?[^/]+\//i, '');
-  t = t.replace(/^[^@\s/]+@[^:]+:/, '');
-  const parts = t.split('/');
-  if (parts.length > 2 && parts[0].includes('.')) parts.shift();
-  return parts.join('/').toLowerCase();
-}
-
-/** True when `ref` (a number or an address) is the change recorded in `url`. */
-function recorded(ref: string, url: string): boolean {
-  if (!url) return false;
-  if (/^\d+$/.test(ref)) return new RegExp(`/(merge_requests|pull|pulls)/${ref}/?$`).test(url);
-  return ref.replace(/\/+$/, '') === url.replace(/\/+$/, '');
-}
-
 /** The branches an action is about, with the commit each push sends. */
 function targetsOf(a: HookAction, current: string | null): { branch: string; src: string }[] {
   if (a.kind !== 'push') return [{ branch: a.branch ?? current ?? '', src: 'HEAD' }];
@@ -151,18 +135,11 @@ function commitPaths(cwd: string, c: CommitInfo): string[] | null {
 }
 
 interface CommitCtx {
-  project: ProjectInfo; root: string; where: string; settings: LoadedSettings; act: HookAction; current: string | null;
+  project: ProjectInfo; root: string; folder: Extract<FolderTarget, { kind: 'ok' }>; settings: LoadedSettings; act: HookAction;
   input: HookInput; deps: { userFile?: string; env?: NodeJS.ProcessEnv }; missing: boolean;
 }
 
 const COMMIT_READ_MS = 2000;
-
-/** Absolute path of `git rev-parse <arg>` run in `cwd`, or null. */
-function gitPath(cwd: string, arg: string, timeoutMs?: number): string | null {
-  const r = git(cwd, ['rev-parse', arg], timeoutMs);
-  if (r.status !== 0 || !r.stdout.trim()) return null;
-  try { return realpathSync(resolve(cwd, r.stdout.trim())); } catch { return null; }
-}
 
 /** For a linked worktree: the matching project folder inside the main worktree, else null. */
 function mainWorktreeRoot(root: string, timeoutMs?: number): string | null {
@@ -224,12 +201,10 @@ function changeIsKgDataOnly(root: string, remote: string, target: string, branch
 async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   const info = c.act.commit as CommitInfo;
   const open = (why: string): Outcome[] => [{ kind: 'open', line: `${NOT_GATED}commit: ${why}` }];
-  // M1: a nested repository (submodule, worktree, a clone inside the project) is not this project's
-  const here = gitPath(c.where, '--show-toplevel');
-  const mine = gitPath(c.root, '--show-toplevel');
-  if (!here || !mine) return open('git could not find the repository');
-  if (here !== mine) return open(`${c.where} is a different repository`);
-  const paths = commitPaths(c.where, info);
+  const where = c.folder.dir; // the folder the commit writes to (resolveFolder): a linked worktree of this repository counts, a nested clone does not
+  const current = c.folder.branch;
+  if (!current && !c.folder.sameCheckout) return open(`no branch is checked out in ${where}`);
+  const paths = commitPaths(where, info);
   if (paths === null) return open('git could not list the paths of this commit');
   const prefix = git(c.root, ['rev-parse', '--show-prefix']);
   if (prefix.status !== 0) return open('git could not read the project folder');
@@ -237,17 +212,17 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   if (paths.every(p => kgOwnedPath(p.startsWith(pre) ? p.slice(pre.length) : null))) return []; // nothing, or KG data only
   if (c.missing) return [{ kind: 'block', lines: ['PR flow missing: run kg init'] }];
   const block = (...lines: string[]): Outcome[] => [{ kind: 'block', lines }];
-  if (!c.current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');
+  if (!current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');
   // D2 (review MED 1): the target branch itself takes no code commit, whatever the packet lookup would say below
   const settingsTarget = String(getSetting(c.settings, 'pr.target_branch'));
-  const onTargetLine = `commit: ${c.current} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>`;
-  if (isTargetBranch(c.current, settingsTarget)) return block(onTargetLine);
-  const noPacket = `commit: ${c.current} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg pr new <slug> --bead <ref>) before committing code`;
+  const onTargetLine = `commit: ${current} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>`;
+  if (isTargetBranch(current, settingsTarget)) return block(onTargetLine);
+  const noPacket = `commit: ${current} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg pr new <slug> --bead <ref>) before committing code`;
   const tryOpen = async (root: string): Promise<Opened> => {
     let timer: NodeJS.Timeout | undefined;
     const slow = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('reading the packet took too long')), COMMIT_READ_MS); });
     try {
-      return await Promise.race([openPacket({ root, branch: c.current as string, sessionId: c.input.sessionId, userFile: c.deps.userFile, env: c.deps.env, parse: true, check: fullTemplateCheck }), slow]);
+      return await Promise.race([openPacket({ root, branch: current as string, sessionId: c.input.sessionId, userFile: c.deps.userFile, env: c.deps.env, parse: true, check: fullTemplateCheck }), slow]);
     } finally { if (timer) clearTimeout(timer); }
   };
   let o: Opened;
@@ -261,7 +236,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
     return open(e.lines[0] ?? e.message);
   }
   // D2: a packet never lives on its own target branch (an old packet made before that rule is still refused code commits)
-  if (isTargetBranch(c.current, settingsTarget, o.packet.target)) return block(onTargetLine);
+  if (isTargetBranch(current, settingsTarget, o.packet.target)) return block(onTargetLine);
   const model = o.model;
   if (!model) return open('the packet could not be read');
   const slots = [o.set.set.bead, fileDeclaring(o.set, 'requirements'), fileDeclaring(o.set, 'tasks')]
@@ -362,11 +337,14 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
   if (fatal.length) return { code: 0, lines: [`${NOT_GATED}settings refused (${fatal.map(f => f.rule).join(', ')})`] };
   if (git(root, ['rev-parse', '--show-toplevel']).status !== 0) return { code: 0, lines: [`${NOT_GATED}not a git repository`] };
   const remote = String(getSetting(settings, 'pr.remote'));
-  const current = currentBranch(root);
+  // every action is judged for the folder it acts on (gate-target.ts), never for the folder the hook runs in
+  const folders = new Map<HookAction, FolderTarget>();
+  const folderOf = (x: HookAction): FolderTarget => { let f = folders.get(x); if (!f) { f = resolveFolder(root, input.cwd, x.dir); folders.set(x, f); } return f; };
+  const branchOf = (x: HookAction): string | null => { const f = folderOf(x); return f.kind === 'ok' ? f.branch : null; };
 
   if (a.skipReason && !missing) {
     const at = new Date().toISOString();
-    for (const act of a.actions) for (const t of targetsOf(act, current)) {
+    for (const act of a.actions) for (const t of targetsOf(act, branchOf(act))) {
       try {
         const { dir, packet } = findPacket(project.kgDir, root, { branch: t.branch });
         let hash = '';
@@ -380,15 +358,16 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
   }
 
   const remoteUrl = git(root, ['remote', 'get-url', remote]).stdout.trim();
+  const thisRepo = remoteUrl ? repoPath(remoteUrl) : ''; // '' = no pull-request remote: only the other-repository checks are skipped
   const outcomes: Outcome[] = [];
   for (const act of a.actions) {
-    const where = act.dir ? resolve(input.cwd, act.dir) : input.cwd;
-    const rel = relative(root, where);
-    if (rel.startsWith('..') || isAbsolute(rel)) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository` }); continue; }
-    if (act.repo && repoPath(act.repo) !== repoPath(remoteUrl)) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.repo} is not this repository's ${remote}` }); continue; }
+    const folder = folderOf(act);
+    if (folder.kind === 'other-repo') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: ${folder.dir} is a different repository` }); continue; }
+    if (folder.kind === 'unknown') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}` }); continue; }
+    if (act.repo && thisRepo && repoPath(act.repo) !== thisRepo) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.repo} is not this repository's ${remote}` }); continue; }
 
     if (act.kind === 'commit') { // before the missing block: KG-data-only commits pass there too (M4)
-      if (required) outcomes.push(...await commitCheck({ project, root, where, settings, act, current, input, deps, missing }));
+      if (required) outcomes.push(...await commitCheck({ project, root, folder, settings, act, input, deps, missing }));
       continue;
     }
     if (missing) {
@@ -398,7 +377,7 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     }
     if (act.kind === 'push') {
       if (act.unjudged) { outcomes.push({ kind: 'open', line: `kg-pr-gate: ${act.unjudged}` }); continue; }
-      for (const t of targetsOf(act, current)) {
+      for (const t of targetsOf(act, folder.branch)) {
         let found;
         try { found = findPacket(project.kgDir, root, { branch: t.branch }); }
         catch (e) { if (e instanceof PacketLookupError && e.kind === 'none') continue; outcomes.push({ kind: 'block', lines: [`packet: ${(e as Error).message}`] }); continue; }
@@ -412,30 +391,32 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
       continue;
     }
     if (act.draft) continue; // a draft opens ungated
-    const branch = act.branch ?? current;
-    if (!branch) { outcomes.push({ kind: 'open', line: `${NOT_GATED}HEAD is detached` }); continue; }
-    if (act.changeRef) {
-      let url = '';
-      try { url = findPacket(project.kgDir, root, { branch }).packet.change.url; } catch { /* no packet: nothing recorded */ }
-      if (!recorded(act.changeRef, url)) {
-        const shown = /^\d+$/.test(act.changeRef) ? `${act.tool.startsWith('glab') ? '!' : '#'}${act.changeRef}` : act.changeRef;
-        outcomes.push({ kind: 'open', line: `${NOT_GATED}${shown} is not recorded for ${branch}; record it with kg pr export --draft --url <address>` });
-        continue;
-      }
+    let branch: string;
+    if (act.changeRef) { // BR-2, BR-3: the change a number or an address names, found among the packets of THIS repository
+      const ref = parseChangeRef(act.changeRef);
+      if (!ref) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.changeRef} names no pull or merge request` }); continue; }
+      if (ref.repo && thisRepo && ref.repo !== thisRepo) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.changeRef} is not this repository's ${remote}` }); continue; }
+      const found = lookupChange(project.kgDir, ref, thisRepo);
+      const shown = `${act.tool.startsWith('glab') ? '!' : '#'}${ref.number}`;
+      if (found.kind === 'none') { outcomes.push({ kind: 'block', lines: [`change ${shown}: no work packet recorded it | fix: kg pr export --draft --url <address> records the number of a draft change; a change outside the work loop is marked ready or merged by the person outside Claude Code`] }); continue; }
+      if (found.kind === 'tie') { outcomes.push({ kind: 'block', lines: [`change ${shown}: packets ${found.ids.join(' and ')} recorded it with the same record time (or none) | fix: kg pr export --draft --url <address> on the packet that owns it, or delete the other packet folder`] }); continue; }
+      branch = (found.entry.packet as PacketJson).branch;
+    } else {
+      const named = act.branch ?? folder.branch;
+      if (!named) { outcomes.push({ kind: 'open', line: `${NOT_GATED}HEAD is detached and the command names no change` }); continue; }
+      branch = named;
     }
-    if (act.branch && act.branch !== current) {
-      let hasPacket = true;
-      try { findPacket(project.kgDir, root, { branch }); } catch { hasPacket = false; }
-      if (hasPacket) { outcomes.push({ kind: 'open', line: `info: ${branch} is not checked out here; the gate judges only the current branch` }); continue; }
-    }
-    let targetBranch = String(getSetting(settings, 'pr.target_branch'));
-    try { targetBranch = findPacket(project.kgDir, root, { branch }).packet.target; } catch { /* no packet: the setting names the target */ }
+    let packetOfBranch: PacketJson | null = null;
+    try { packetOfBranch = findPacket(project.kgDir, root, { branch }).packet; } catch { /* no packet: runGate below says so */ }
+    const targetBranch = packetOfBranch?.target ?? String(getSetting(settings, 'pr.target_branch'));
     if (changeIsKgDataOnly(root, remote, targetBranch, branch)) continue; // BR-4: the commit gate lets this change land anywhere; so does the PR gate
-    const g = await runGate({ root, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env });
+    // the gate reads the change from the checkout that holds the branch it judges (gate-target.ts), not from the folder the hook runs in
+    const g = await withBranchCheckout(root, branch, dir => runGate({ root: dir, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env }))
+      ?? await runGate({ root, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env }); // no such branch: the lookup says so
     if (g.exitCode === 4 && !g.lines.some(l => l.startsWith('K2'))) { outcomes.push({ kind: 'open', line: `${NOT_GATED}the team's template set is unusable (K1); run kg pr templates check` }); continue; }
     const lines = g.exitCode === 0 ? [] : [...g.lines];
     // S2: the change must show the content the evidence describes
-    const pushedEarlier = act.pushes || a.actions.some(x => x.index < act.index && x.kind !== 'ready' && x.pushes && targetsOf(x, current).some(t => t.branch === branch));
+    const pushedEarlier = act.pushes || a.actions.some(x => x.index < act.index && x.pushes && targetsOf(x, branchOf(x)).some(t => t.branch === branch));
     if (!pushedEarlier) {
       const pushed = git(root, ['rev-parse', '--verify', '-q', `${branch}@{push}`]);
       if (pushed.status !== 0) lines.push(`S2 branch ${branch}: never pushed | fix: push first (git push -u ${remote} ${branch}), then run the command again`);
@@ -444,6 +425,10 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
         const shown = pushed.stdout.trim();
         if (head && head !== shown) lines.push(`S2 branch ${branch}: HEAD ${head.slice(0, 7)} is not pushed; the change would show ${shown.slice(0, 7)} | fix: git push, then run the command again`);
       }
+    }
+    // BR-2, BR-4: a merge judged through a branch (no number named) needs the change that branch's packet recorded
+    if (!lines.length && act.kind === 'merge' && !act.changeRef && packetOfBranch && !packetOfBranch.change.url) {
+      lines.push(`merge: packet ${packetOfBranch.id} never recorded its change number | fix: kg pr export --draft --url <address> records it, then run the merge again`);
     }
     if (lines.length) outcomes.push({ kind: 'block', lines });
   }
