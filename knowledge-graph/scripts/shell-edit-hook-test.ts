@@ -5,11 +5,12 @@
  * error for a folder that is not a repository. Built CLI, a scratch repository with one bead that has a commit on lib/a.dart.
  * Usage: npx tsx scripts/shell-edit-hook-test.ts  (needs npm run build)
  */
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makeRepo, commitAll } from './fixtures/pr-git.js';
+import { writeExe } from './fixtures/exe.js';
 
 let passed = 0, failed = 0;
 const assert = (ok: boolean, name: string, d?: string) => { if (ok) { console.error(`  ✅ ${name}`); passed++; } else { console.error(`  ❌ ${name}${d ? ` — ${d}` : ''}`); failed++; } };
@@ -28,7 +29,7 @@ try {
   commitAll(root, 'feat: a and b\n\nRefs: kg-ps1');
   const env = { ...process.env, HOME: tmp, KG_SESSIONS_DIR: join(tmp, 'sessions'), TMPDIR: tmp, CLAUDE_PROJECT_DIR: root, OLLAMA_URL: 'http://127.0.0.1:9', KG_PUSH_NO_DEADLINE: '1' }; // the cases judge content, not the 2000 ms promise: no deadline, so speed cannot fail them
   const post = (session: string, cwd = root, agent?: string) => spawnSync(process.execPath, [CLI, 'goal', 'post-shell'], {
-    cwd, env, encoding: 'utf-8', timeout: 60_000,
+    cwd, env, encoding: 'utf-8',
     input: JSON.stringify({ session_id: session, cwd, ...(agent ? { agent_id: agent } : {}), tool_name: 'Bash', tool_input: { command: "sed -i '' s/a0/a1/ lib/a.dart" } }),
   });
   const ctx = (r: { stdout: string | null }): string => { try { return JSON.parse((r.stdout ?? '').trim().split('\n').pop() ?? '').hookSpecificOutput.additionalContext; } catch { return ''; } };
@@ -55,6 +56,22 @@ try {
   appendFileSync(join(wt, 'lib', 'a.dart'), 'worktree edit\n');
   r = post('PS3', wt);
   assert(ctx(r).includes('lib/a.dart') && ctx(r).includes('kg-ps1'), 'the block of a file changed in the worktree, with the main KG bead', JSON.stringify({ t: ctx(r), err: r.stderr?.slice(-200) }));
+
+  console.error('\n📋 R-8: without the no-deadline switch the file list is still cut after 5 s (E-13)');
+  {
+    // A git whose `status` call hangs 20 s, far past the 5 s cut and under runGit's own 30 s limit: only the cut ends it, and
+    // the cut kills the wrapper's shell before it can log its end. Every other git call runs the real git at once.
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+    const bin = join(tmp, 'slowgit');
+    const log = join(tmp, 'slowgit.log');
+    writeExe(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"status --porcelain"*) echo start >> ${log}; sleep 20; echo end >> ${log};; esac\nexec "${realGit}" "$@"\n`);
+    const { KG_PUSH_NO_DEADLINE: _off, ...cutEnv } = env;
+    const input = JSON.stringify({ session_id: 'PS4', cwd: root, tool_name: 'Bash', tool_input: { command: "sed -i '' s/a0/a1/ lib/a.dart" } });
+    const cut = spawnSync(process.execPath, [CLI, 'goal', 'post-shell'], { cwd: root, env: { ...cutEnv, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf-8', input });
+    const logged = existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];
+    assert(cut.status === 0 && ctx(cut) === '' && (cut.stdout ?? '').trim() === '', 'the default cut is kept: exit 0 and an empty block', JSON.stringify({ status: cut.status, out: cut.stdout, err: cut.stderr?.slice(-200) }));
+    assert(logged.join(',') === 'start', 'the slow git was started and cut before it ended (only a cut gives start without end)', logged.join(','));
+  }
 
   console.error('\n📋 E-5: no error outside a repository');
   const plain = join(tmp, 'plain');
