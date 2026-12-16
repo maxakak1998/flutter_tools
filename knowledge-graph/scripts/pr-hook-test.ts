@@ -8,7 +8,7 @@
  */
 import { analyzeCommand, isDraftTitle, type HookAction } from '../src/pr/hook-commands.js';
 import { splitSegments } from '../src/pr/gate-hook.js';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, realpathSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, realpathSync, unlinkSync, readdirSync } from 'fs';
 import { spawnSync, spawn } from 'child_process';
 import { createServer } from 'http';
 import { join } from 'path';
@@ -77,6 +77,18 @@ function partA(): void {
   assert(splitSegments('echo a#b').flatMap(s => s.words).join() === 'echo,a#b' && splitSegments('git commit -m x # why').flatMap(s => s.words).join() === 'git,commit,-m,x', 'PB-1: # inside a word stays, a # word ends the line');
   assert(analyzeCommand('git commit -m x # gh pr ready 36').actions.every(x => x.kind === 'commit') && analyzeCommand('git commit -m x # gh pr ready 36').actions.length === 1, 'PB-1: a comment never holds a command');
   assert(analyzeCommand('gh pr ready 36 # now\ngh pr merge 36').actions.map(x => x.kind).join() === 'ready,merge' && analyzeCommand('git push # c\ngit commit -m x').actions.map(x => x.kind).join() === 'push,commit', 'PB-1: the next line after a comment still counts');
+  // [PB-3] flags before the subcommand, aliases, bool flags with a value, flag tables checked against the real --help
+  const g2 = (c: string) => analyzeCommand(c).actions[0];
+  assert(g2('gh pr -R o/r merge 36')?.kind === 'merge' && g2('gh pr -R o/r merge 36')?.repo === 'o/r' && g2('gh pr -R o/r merge 36')?.changeRef === '36', 'PB-3: gh pr -R o/r merge 36 is a merge of 36 in o/r');
+  assert(g2('gh -R o/r pr ready 36')?.kind === 'ready' && g2('gh -R o/r pr ready 36')?.repo === 'o/r' && g2('glab -R o/r mr merge 36')?.repo === 'o/r', 'PB-3: a flag before the group word is read too');
+  assert(g2('gh -R o/r pr create')?.kind === 'open' && g2('gh --hostname h pr ready 5')?.changeRef === '5', 'PB-3: also for create and --hostname');
+  assert(g2('glab mr accept 36')?.kind === 'merge' && g2('glab mr accept 36')?.changeRef === '36' && g2('glab mr accept')?.changeRef === null, 'PB-3: glab mr accept is merge');
+  assert(g2('glab mr merge -s 36')?.changeRef === '36' && g2('glab mr merge 36 --squash')?.changeRef === '36' && g2('glab mr merge fix/x --sha abc -m "a b"')?.branch === 'fix/x' && g2('glab mr merge --squash-message "x y" 36')?.changeRef === '36', 'PB-3: glab -s is --squash (no value); --sha, -m and --squash-message take one');
+  assert(g2('gh pr merge 36 --disable-auto=false')?.kind === 'merge' && g2('gh pr merge 36 --disable-auto=true') === undefined && g2('gh pr ready 36 --undo=false')?.kind === 'ready' && g2('gh pr ready 36 --undo=true') === undefined, 'PB-3: --disable-auto=false and --undo=false cancel nothing');
+  assert(g2('glab mr update 36 --wip --title x') === undefined && g2('glab mr update 36 --title x --description-file d')?.kind === 'ready', 'PB-3: glab mr update --wip is a draft; a value flag is not a number');
+  for (const c of ['gh pr ready --help', 'gh pr merge -h', 'glab mr merge --help', 'glab mr accept -h', 'glab mr update --help --ready']) assert(g2(c) === undefined, `PB-3: ${c} only prints usage: not judged`);
+  assert(g2('gh pr ready -R=o/r 36')?.repo === 'o/r' && g2('gh pr ready -Ro/r 36')?.repo === 'o/r' && g2('gh pr ready --repo=o/r 36')?.repo === 'o/r' && g2('glab mr merge 36 -R=g/s/p')?.repo === 'g/s/p', 'PB-4: -R=o/r, -Ro/r and --repo=o/r all give o/r');
+  assert(g2('gh pr ready 36 -d') !== undefined && g2('gh api repos/o/r/pulls/36 -X PATCH')?.kind !== 'ready', 'PB-3: the gh api path still reads after the words move');
   const chain = analyzeCommand('git -C w commit -am x && gh pr ready 36 && gh pr merge 36');
   assert(chain.actions.map(x => x.kind).join() === 'commit,ready,merge', 'E-12: every judged command of a chained line is an action', show('chain'));
   assert(mg("gh api repos/o/r/pulls/36 -X PATCH -f draft=false") === undefined || mg("gh api repos/o/r/pulls/36 -X PATCH -f draft=false")?.kind !== 'ready', 'E-14: raw gh api ready calls stay a known limit (not classified as ready)');
@@ -196,6 +208,31 @@ function partB(): void {
     assert(run('git add -A && git commit -m x', 0).status === 0, 'U5c H1: kg says pass for a commit: exit 0');
     unlinkSync(log);
     assert(run('git log --oneline', 2).status === 0 && !existsSync(log), 'U5c H1: git log does not start kg');
+    // [PB-2] one list of commands: every form the parser classifies reaches kg through the generated prefilter
+    const FORMS = [
+      'gh pr create', 'gh pr new', 'gh pr create --draft', 'gh pr -R o/r create', 'gh -R o/r pr create', 'glab mr create --fill', 'glab -R o/r mr create',
+      'gh pr ready', 'gh pr ready 36', 'gh pr ready #36', "gh pr ready '#36'", 'gh pr ready https://github.com/o/r/pull/36', 'gh pr -R o/r ready 36', 'gh -R o/r pr ready 36', 'gh pr ready 36 -R=o/r', 'gh pr ready --undo=false',
+      'glab mr update 36 --ready', 'glab mr update 36 -r', 'glab mr update 36 --title "Fix x"', 'glab -R o/r mr update 36 --ready',
+      'gh pr merge', 'gh pr merge 36', 'gh pr merge 36 --auto', 'gh pr merge 36 --squash --delete-branch', 'gh pr merge fix/x', 'gh pr -R o/r merge 36', 'gh -R o/r pr merge 36', 'gh pr merge https://github.com/o/r/pull/36', 'gh pr merge 36 --disable-auto=false',
+      'glab mr merge', 'glab mr merge 36', 'glab mr merge 36 -s', 'glab mr accept 36', 'glab mr accept', 'glab -R o/r mr merge 36', 'glab mr merge fix/x --sha abc123',
+      'glab api projects/1/merge_requests -X POST -f source_branch=x', 'gh api repos/o/r/pulls -f head=x', 'git push', 'git push origin feat/x', 'git -C sub push', 'git -c k=v push',
+      'git commit -m x', 'git add -A && git commit -m x', 'git -C sub commit -m x', 'cd sub && git commit -am x', 'git push -o merge_request.create',
+    ];
+    const missed = FORMS.filter(c => analyzeCommand(c).actions.length === 0 && !/#36|--undo=false|--disable-auto=false/.test(c));
+    assert(missed.length === 0, 'PB-2: the corpus holds only forms the parser classifies', missed.join(' | '));
+    const kinds = new Set(FORMS.flatMap(c => analyzeCommand(c).actions.map(x => x.kind)));
+    assert(['open', 'ready', 'merge', 'push', 'commit'].every(k => kinds.has(k as never)), 'PB-2: the corpus covers every action kind', [...kinds].join());
+    const notStarted: string[] = [];
+    for (const c of FORMS) {
+      if (existsSync(log)) unlinkSync(log);
+      run(c, 0);
+      if (!existsSync(log)) notStarted.push(c);
+    }
+    assert(notStarted.length === 0, 'PB-2: every form the parser classifies starts kg through the generated prefilter (one list of commands)', notStarted.join(' | '));
+    for (const c of ['gh pr view 36', 'git status', 'ls -la']) { if (existsSync(log)) unlinkSync(log); run(c, 0); }
+    if (existsSync(log)) unlinkSync(log);
+    for (const c of ['git status', 'git diff', 'ls -la', 'npm test']) run(c, 0);
+    assert(!existsSync(log), 'PB-2: commands outside the families still never start kg', existsSync(log) ? readFileSync(log, 'utf-8') : '');
     r = run('gh pr ready', 2, '/usr/bin:/bin');
     assert(r.status === 0 && r.stderr.includes('kg-pr-gate: not gated: kg is not on PATH'), 'no kg on PATH: exit 0 with one line');
 
@@ -868,6 +905,7 @@ async function partG(): Promise<void> {
     gitc(main, 'worktree', 'add', '-q', '-b', 'fix/none', wtNone, 'main');
     gitc(main, 'worktree', 'add', '-q', '--detach', wtDet, 'main');
     dirs.push(wtGood, wtNone, wtDet);
+    const U1 = (ls: string[]) => ls.some(l => l.startsWith('U1 ') && l.includes('one review before merge'));
     const setChange = async (url: string, opened_at = '') => { const p = readPacket(g.dir); p.change = { url, opened_at }; writePacket(g.dir, p); await resyncAt(g, wtGood); };
     const URL36 = 'https://github.com/o/r/pull/36';
     // E-10, E-20: a merge through a branch needs the change number its packet recorded
@@ -929,9 +967,24 @@ async function partG(): Promise<void> {
       r = await at(main, c);
       assert(r.code === 0, `E-22: ${c} passes for an urgent packet with the person's review`, r.code + '|' + r.lines.join('\n'));
     }
+    // PB-4: an equals sign after a short flag still names the repository
+    delete up.review; writePacket(g.dir, up);
+    for (const c of ['gh pr ready 36 -R=other/repo', 'gh pr ready 36 --repo=other/repo', 'gh pr -R other/repo ready 36', 'gh -R other/repo pr merge 36']) {
+      r = await at(main, c);
+      assert(r.code === 0 && !r.lines.some(l => l.startsWith('U1')), `PB-4: ${c} names another repository and passes`, r.code + '|' + r.lines.join('\n'));
+    }
+    for (const c of ['gh pr ready 36 -R=o/r', 'gh pr -R o/r merge 36', 'glab mr accept 36', 'glab mr merge 36 -s']) {
+      r = await at(main, c);
+      assert(r.code === 2 && U1(r.lines), `PB-3/PB-4: ${c} is judged for this repository's packet`, r.code + '|' + r.lines.join('\n'));
+    }
     // E-6: no pull-request remote
     gitc(main, 'remote', 'remove', 'origin');
-    delete up.review; writePacket(g.dir, up);
+    for (const c of ['gh pr ready https://github.com/o/r/pull/36', 'gh pr ready 36 -R=other/repo']) {
+      r = await at(main, c);
+      assert(r.code === 2 && U1(r.lines), `PB-4: with no pull-request remote ${c} is judged (the address names the repository of the packet)`, r.code + '|' + r.lines.join('\n'));
+    }
+    r = await at(main, 'gh pr ready https://github.com/x/y/pull/36');
+    assert(r.code === 2 && r.lines[0].includes(EXPORT_LINE) && !U1(r.lines), "PB-4: with no remote another repository's address is not the packet's change", r.code + '|' + r.lines.join('\n'));
     for (const c of ['gh pr ready 36', 'gh pr ready 36 -R other/repo', `cd ${wtGood} && gh pr merge`]) {
       r = await at(main, c);
       assert(r.code === 2 && r.lines.some(l => l.startsWith('U1')), `E-6: with no pull-request remote, ${c} is still judged`, r.code + '|' + r.lines.join('\n'));
@@ -939,10 +992,41 @@ async function partG(): Promise<void> {
   } finally { for (const d of dirs) { try { gitc(g.root, 'worktree', 'remove', '--force', d); } catch { /* gone */ } } g.cleanup(); }
 }
 
+/** [PB-5] withBranchCheckout's throwaway path: a real branch that is checked out nowhere, judged from the main checkout. */
+async function partH(): Promise<void> {
+  console.error('\n📋 Part H: a branch checked out nowhere is judged in a throwaway worktree (PB-5)');
+  const g = await makeGoodPacketCopy();
+  try {
+    const opts = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const at = (command: string) => hookDecision({ command, cwd: g.root, sessionId: '' }, opts);
+    const main = g.root;
+    gitc(main, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(main, 'config', 'remote.origin.url', 'https://github.com/o/r.git');
+    gitc(main, 'config', 'remote.origin.pushurl', g.repo.origin);
+    gitc(main, 'checkout', '-q', 'main'); // the packet's branch is now checked out nowhere
+    assert(gitc(main, 'worktree', 'list', '--porcelain').split('\n').filter(l => l.startsWith('worktree ')).length === 1 && !gitc(main, 'worktree', 'list', '--porcelain').includes(g.branch), 'the packet branch exists and is checked out in no folder');
+    const stale = () => readdirSync(tmpdir()).filter(n => n.startsWith('kg-gate-')).sort();
+    const before = stale();
+    const wts = () => gitc(main, 'worktree', 'list', '--porcelain').split('\n').filter(l => l.startsWith('worktree ')).length;
+    let r = await at(`gh pr create --head ${g.branch}`);
+    assert(r.code === 0, 'PB-5: a passing packet on a branch checked out nowhere passes (judged in a throwaway worktree)', r.code + '|' + r.lines.join('\n'));
+    assert(wts() === 1 && stale().join() === before.join(), 'PB-5: the throwaway worktree and its folder are gone after a pass', `${wts()} worktrees; new folders: ${stale().filter(n => !before.includes(n)).join()}`);
+    const p = readPacket(g.dir); p.urgent = { words: 'urgent: bulk export is broken', at: new Date().toISOString(), sha256: 'a'.repeat(64) }; writePacket(g.dir, p);
+    r = await at(`gh pr create --head ${g.branch}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('U1')), 'PB-5: the same branch with an urgent packet without review is blocked', r.code + '|' + r.lines.join('\n'));
+    assert(wts() === 1 && stale().join() === before.join(), 'PB-5: the throwaway worktree and its folder are gone after a block', `${wts()} worktrees; new folders: ${stale().filter(n => !before.includes(n)).join()}`);
+    unlinkSync(join(g.dir, 'TODO.md'));
+    r = await at(`gh pr ready ${g.branch}`);
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('P1 slot 3 TODO.md')), "PB-5: a packet that fails kg pr gate is blocked with the gate's own lines", r.code + '|' + r.lines.join('\n'));
+    assert(wts() === 1 && stale().join() === before.join(), 'PB-5: and the worktree is gone again', `${wts()} worktrees`);
+  } finally { g.cleanup(); }
+}
+
 await partC();
 await partD();
 await partE();
 await partF();
 await partG();
+await partH();
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

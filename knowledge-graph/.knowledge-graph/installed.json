@@ -11,7 +11,7 @@
     ".claude/hooks/kg-mark-tool-used.sh": "6255a98a879e",
     ".claude/hooks/kg-nudge-plan-capture.sh": "8829cb1621a5",
     ".claude/hooks/kg-nudge-subagent-learning.sh": "7c6d3532dd89",
-    ".claude/hooks/kg-pr-gate.sh": "ee11d80481c4",
+    ".claude/hooks/kg-pr-gate.sh": "5a4f3fc597c2",
     ".claude/hooks/kg-require-domain-check.sh": "238ab924d745",
     ".claude/hooks/kg-require-golden-evidence.sh": "935cd848ebe9",
     ".claude/hooks/kg-require-validate-evidence.sh": "1367f6dc64bc",
