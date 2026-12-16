@@ -153,7 +153,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
       try { run = await runStep('review', { settings, runner: o.runner, prompt: ask, workdir: tmp, timeoutMs, env, variant: 'review' }); }
       catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], record: null }; throw e; }
       if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
-      if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run.stderrTail)}` }; break; }
+      if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }
       const p = parseValidation(run.output, out);
       if (p.ok) { parsed = p; error = null; break; }
       error = { code: 'malformed_output', message: p.problems.join('; ') };

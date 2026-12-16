@@ -176,9 +176,10 @@ export interface StepRun {
   resolved: Resolved;
 }
 
-/** The last non-blank lines of a failed runner's error output, at most five, in printed order: the cause comes before the closing line. */
-export function failureLines(stderrTail: string): string {
-  return stderrTail.split('\n').map(l => l.trimEnd()).filter(l => l.trim() !== '').slice(-5).join('\n');
+/** What explains a failed runner: the last non-blank lines of its answer channel (Claude prints an API error there), at most five, then those of its error channel, at most five, each in printed order. */
+export function failureLines(run: Pick<StepRun, 'output' | 'stderrTail'>): string {
+  const last = (t: string): string[] => t.split('\n').map(l => l.trimEnd()).filter(l => l.trim() !== '').slice(-5);
+  return [...last(run.output), ...last(run.stderrTail)].join('\n');
 }
 
 /** The runner of a step: --runner, else pr.steps.<step>.runner (spec 5.1). */
