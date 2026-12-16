@@ -91,6 +91,10 @@ async function partB(): Promise<void> {
     assert(r.exitCode === 4 && starts() === 2 && verdict().status === 'error' && verdict().error.code === 'malformed_output' && !existsSync(vmd), 'malformed twice: exit 4, the runner started exactly twice, no VALIDATION.md');
     r = await run(['garbage', answer()]);
     assert(r.exitCode === 0 && starts() === 2, 'malformed once, then good: pass on the second start');
+    r = await run(['API Error: 429 usage limit reached\n'], { FAKE_RUNNER_EXIT: '3', FAKE_RUNNER_STDERR: '[claude-code:unrecognized_model] {"model":"claude-nonexistent-model-x"}' });
+    assert(r.exitCode === 4 && verdict().error.code === 'runner_failed' && verdict().error.message === 'exit 3: API Error: 429 usage limit reached\n[claude-code:unrecognized_model] {"model":"claude-nonexistent-model-x"}', 'runner_failed shows the answer-channel API error first, then the error-channel warning (AC-1)', verdict().error.message);
+    r = await run([''], { FAKE_RUNNER_EXIT: '3', FAKE_RUNNER_STDERR: Array.from({ length: 12 }, (_, i) => `trace ${i + 1}`).join('\n') });
+    assert(verdict().error.message === 'exit 3: trace 8\ntrace 9\ntrace 10\ntrace 11\ntrace 12', 'a long error output keeps only its last five lines (AC-2)', verdict().error.message);
     // Only this case has a short budget (its fake runner sleeps 30 s, so it times out whatever the load); every other case runs with a
     // 120 s budget it never approaches (dogfood item 45: a 2 s budget for all of them turned a slow first exec into runner_timeout).
     writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { validator: { timeout_seconds: 2 } } }));

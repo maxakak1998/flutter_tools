@@ -6,6 +6,7 @@
 //   FAKE_RUNNER_PROMPT_OUT  writes the prompt it received
 //   FAKE_RUNNER_ENV_OUT  writes its environment as JSON
 //   FAKE_RUNNER_NOISE    a line printed before the answer (a launcher's notice, spec 14.8)
+//   FAKE_RUNNER_STDERR   text written to the error channel before the answer
 //   FAKE_RUNNER_SLEEP_MS wait before answering; FAKE_RUNNER_EXIT the exit code
 import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 
@@ -21,6 +22,7 @@ const sleep = Number(process.env.FAKE_RUNNER_SLEEP_MS ?? 0);
 if (sleep) await new Promise(r => setTimeout(r, sleep));
 const answers = process.env.FAKE_RUNNER_ANSWERS ? JSON.parse(readFileSync(process.env.FAKE_RUNNER_ANSWERS, 'utf-8')) : ['ok'];
 if (process.env.FAKE_RUNNER_NOISE) process.stdout.write(`${process.env.FAKE_RUNNER_NOISE}\n`);
+if (process.env.FAKE_RUNNER_STDERR) process.stderr.write(`${process.env.FAKE_RUNNER_STDERR}\n`);
 process.stdout.write(answers[Math.min(starts, answers.length - 1)]);
 if (log) appendFileSync(log, `${JSON.stringify({ done: starts })}\n`);
 process.exitCode = Number(process.env.FAKE_RUNNER_EXIT ?? 0);

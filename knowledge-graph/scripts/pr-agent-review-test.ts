@@ -112,6 +112,10 @@ async function partA(): Promise<void> {
     assert(readRecord(g.kgDir, 'epic', epic)?.status === 'error' && currentRecord(g.kgDir, 'epic', epic) === null, 'an error record is not a current review (E-2)');
     r = await review('epic', [reviewAnswer()], { FAKE_RUNNER_EXIT: '3' });
     assert(r.exitCode === 4 && r.record?.error?.code === 'runner_failed', 'a reviewer that exits non-zero: exit 4, runner_failed (E-2)', r.lines.join('; '));
+    r = await review('epic', ['API Error: 429 usage limit reached\n'], { FAKE_RUNNER_EXIT: '3', FAKE_RUNNER_STDERR: '[claude-code:unrecognized_model] {"model":"claude-nonexistent-model-x"}' });
+    assert(r.record?.error?.message === 'exit 3: API Error: 429 usage limit reached\n[claude-code:unrecognized_model] {"model":"claude-nonexistent-model-x"}', 'runner_failed shows the answer-channel API error first, then the error-channel warning (AC-1)', r.record?.error?.message);
+    r = await review('epic', [''], { FAKE_RUNNER_EXIT: '3', FAKE_RUNNER_STDERR: Array.from({ length: 12 }, (_, i) => `trace ${i + 1}`).join('\n') });
+    assert(r.record?.error?.message === 'exit 3: trace 8\ntrace 9\ntrace 10\ntrace 11\ntrace 12', 'a long error output keeps only its last five lines (AC-2)', r.record?.error?.message);
     const slow = loadSettings({ projectRoot: g.root, userFile: userFileOf(g), env: {}, flags: { pr: { reviewer: { timeout_seconds: 2 } } } });
     writeFileSync(answers, JSON.stringify([reviewAnswer()]));
     const t0 = Date.now();
