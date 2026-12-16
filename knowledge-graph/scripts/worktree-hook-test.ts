@@ -37,7 +37,8 @@ function put(dir: string, rel: string, text: string): void { mkdirSync(dirname(j
 function run(args: string[], input: Record<string, unknown>, o: { projectDir?: string; cwd?: string } = {}): { code: number; out: string; err: string } {
   const r = spawnSync(process.execPath, [CLI, ...args], {
     input: JSON.stringify(input), cwd: o.cwd ?? root, encoding: 'utf-8',
-    env: { ...fx.env, CLAUDE_PROJECT_DIR: o.projectDir ?? root, KG_SESSIONS_DIR: SESSIONS, TMPDIR: TMPDIR_ },
+    // KG_PUSH_BUDGET_MS: these cases judge the block's content, not the 2000 ms promise (a busy machine would turn them into timeouts)
+    env: { ...fx.env, CLAUDE_PROJECT_DIR: o.projectDir ?? root, KG_SESSIONS_DIR: SESSIONS, TMPDIR: TMPDIR_, KG_PUSH_BUDGET_MS: '15000' },
   });
   return { code: r.status ?? -1, out: r.stdout ?? '', err: r.stderr ?? '' };
 }

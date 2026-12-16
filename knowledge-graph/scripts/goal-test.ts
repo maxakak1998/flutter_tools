@@ -61,6 +61,7 @@ import {
 } from '../src/goal-store.js';
 import { handleGoalSet, handleGoalClear } from '../src/tools/goal.js';
 import { PUSH_BUDGET_MS } from '../src/consult-push.js';
+import { gitBin } from '../src/git-bin.js';
 import { writeExe } from './fixtures/exe.js';
 import { HOOK_KILL_MS, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
 
@@ -134,7 +135,8 @@ function runCli(args: string[], stdin: string, cwd: string, env: Record<string, 
 function runCliRaw(args: string[], stdin: string, cwd: string, env: Record<string, string> = {}): { code: number; out: string; err: string } {
   const r = spawnSync(process.execPath, [cliJs, ...args], {
     input: stdin, cwd, encoding: 'utf-8',
-    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), CLAUDE_PROJECT_DIR: cwd, TMPDIR: join(cwd, '.tmp'), ...env },
+    // KG_PUSH_BUDGET_MS: the cases through runCliRaw judge content, not the 2000 ms promise (Part N2's noteRun keeps the real budget)
+    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), CLAUDE_PROJECT_DIR: cwd, TMPDIR: join(cwd, '.tmp'), KG_PUSH_BUDGET_MS: '15000', ...env },
   });
   return { code: r.status ?? -1, out: r.stdout ?? '', err: r.stderr ?? '' };
 }
@@ -780,7 +782,8 @@ function partN(): void {
 // run the real git (the slow one after a 700 ms sleep, which is more than the note's 500 ms git limit): a note that asked git
 // would time out and say nothing, so a note that appears (or stays silent for a packet) was read from the files.
 
-const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+// the real binary, not the /usr/bin/git Xcode shim: the shim adds start-up time that a loaded machine stretches past the note's 500 ms limit
+const REAL_GIT = gitBin();
 const NOTE = (b: string): string => `No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`;
 
 function gitIn(cwd: string, ...a: string[]): string {
@@ -987,15 +990,16 @@ function partNLayouts(): void {
     assert(r.code === 0 && r.text === '', 'E-12: a HEAD with no read permission: silent, exit 0', `${r.code} ${r.text}`);
 
     // E-21 (R-3): the note's calls are not cut by the budget that is nearly gone, and are limited to two
-    // The sleep is 150 ms, not 300 ms: a `sleep 0.3` wrapper measured 580 to 730 ms wall (git shim and load add ~280 ms), more than the
-    // note's 500 ms limit. 150 ms is still longer than the budget left at the note (200 ms minus the hook's start-up), so a call cut by the budget would fail.
-    const ask300 = wrapper(root, 'ask150', '0.15');
+    // The budget is gone before the note (2100 ms start delay > 2000 ms): a note call cut by the budget would get timeLeft = 1 ms and be killed,
+    // so a note that still names the branch proves its calls keep NUDGE_GIT_MS. No sleep in the wrapper: a slow git here would measure the machine
+    // (a `sleep 0.3` wrapper measured 580 to 730 ms wall, a cold first exec 610 ms, against the note's 500 ms limit), not the KG.
+    const ask0 = wrapper(root, 'ask0', null);
     const gl = newRepo(root, 'limits');
     adopt(gl);
     const askEnv = { GIT_DIR: join(gl, '.git'), GIT_WORK_TREE: gl };
-    r = noteRun(gl, { wrap: ask300, root, env: askEnv, delayMs: 1800 });
-    assert(r.verdict === null && r.text === NOTE('feat/x'), 'E-21: with 200 ms of the budget left the note still appears (its calls were not cut)', `${r.verdict}: ${r.text}`);
-    assert(count(ask300, 'symbolic-ref') === 1 && count(ask300, '--git-common-dir') <= 1, 'E-21: one `symbolic-ref` and at most one `--git-common-dir` line', logLines(ask300).join(' | '));
+    r = noteRun(gl, { wrap: ask0, root, env: askEnv, delayMs: 2100 });
+    assert(r.verdict === null && r.text === NOTE('feat/x'), 'E-21: with the budget gone the note still appears (its calls were not cut)', `${r.verdict}: ${r.text}`);
+    assert(count(ask0, 'symbolic-ref') === 1 && count(ask0, '--git-common-dir') <= 1, 'E-21: one `symbolic-ref` and at most one `--git-common-dir` line', logLines(ask0).join(' | '));
     assert(r.clockMs < PUSH_BUDGET_MS + 1500, 'E-21: the hook clock stays under the budget plus 1500 ms', `${r.clockMs} ms`);
     const ask5 = wrapper(root, 'ask5', '5');
     r = noteRun(gl, { wrap: ask5, root, env: askEnv, delayMs: 600 });

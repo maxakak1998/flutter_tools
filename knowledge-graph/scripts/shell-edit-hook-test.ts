@@ -26,7 +26,7 @@ try {
   writeFileSync(join(root, 'lib', 'a.dart'), 'a0\n');
   writeFileSync(join(root, 'lib', 'b.dart'), 'b0\n');
   commitAll(root, 'feat: a and b\n\nRefs: kg-ps1');
-  const env = { ...process.env, HOME: tmp, KG_SESSIONS_DIR: join(tmp, 'sessions'), TMPDIR: tmp, CLAUDE_PROJECT_DIR: root, OLLAMA_URL: 'http://127.0.0.1:9' };
+  const env = { ...process.env, HOME: tmp, KG_SESSIONS_DIR: join(tmp, 'sessions'), TMPDIR: tmp, CLAUDE_PROJECT_DIR: root, OLLAMA_URL: 'http://127.0.0.1:9', KG_PUSH_BUDGET_MS: '15000' }; // the cases judge content, not the 2000 ms promise: a busy machine must not turn them into timeouts
   const post = (session: string, cwd = root, agent?: string) => spawnSync(process.execPath, [CLI, 'goal', 'post-shell'], {
     cwd, env, encoding: 'utf-8', timeout: 60_000,
     input: JSON.stringify({ session_id: session, cwd, ...(agent ? { agent_id: agent } : {}), tool_name: 'Bash', tool_input: { command: "sed -i '' s/a0/a1/ lib/a.dart" } }),
