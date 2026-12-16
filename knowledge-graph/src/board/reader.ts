@@ -16,7 +16,7 @@ import { readJsonDir, isLiveItem, supersededIds } from '../promises.js';
 import { splitBeadContent } from '../pr/bead.js';
 import { epicText } from '../pr/render.js';
 import { loadTemplateSet, checkTemplateSet, effectiveModes, fileDeclaring, shippedTemplatesDir, PROJECT_TEMPLATES_REL, type TemplateSet } from '../pr/templates.js';
-import { currentRecord } from '../pr/agent-review.js';
+import { currentEpicRecord, currentRecord } from '../pr/agent-review.js';
 import { listPackets } from '../pr/packet-store.js';
 import { repoPath, parseChangeRef } from '../pr/gate-target.js';
 import { gitBin } from '../git-bin.js';
@@ -265,9 +265,10 @@ function questionLabel(q: Item): string {
 
 const refOrder = (a: { ref: string }, b: { ref: string }): number => a.ref.localeCompare(b.ref, 'en', { numeric: true });
 
-function verdictOf(s: ProjectState, kind: 'epic' | 'output', text: string | null): Verdict {
+function verdictOf(s: ProjectState, kind: 'epic' | 'output', text: string | null, epic?: { title: string; description: string } | null): Verdict {
   if (!s.set || text === null) return 'none';
-  const status = currentRecord(s.kgDir, kind, text)?.status;
+  const roles = s.set.roles[s.set.set.bead];
+  const status = (kind === 'epic' && epic ? currentEpicRecord(s.kgDir, roles, epic.title, epic.description) : currentRecord(s.kgDir, kind, text))?.status;
   return status === 'pass' || status === 'needs_review' || status === 'fail' ? status : 'none';
 }
 
@@ -322,7 +323,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
       k: stage === 'in_progress' ? kClosed : null, n: stage === 'in_progress' ? live.length : null, blocked, blocked_by: blockedBy,
       packet: pkt ? { id: pkt.id, branch: pkt.branch, target: pkt.target } : null,
       steps: live.map(x => ({ ref: x.ref, summary: x.summary, closed: x.status === 'closed' })).sort(refOrder),
-      verdicts: { epic: verdictOf(s, 'epic', epic), output: verdictOf(s, 'output', outText) },
+      verdicts: { epic: verdictOf(s, 'epic', epic, split), output: verdictOf(s, 'output', outText) },
       change: pkt && pkt.change_url ? { url: pkt.change_url, href: /^https?:\/\//.test(pkt.change_url) ? pkt.change_url : null } : null,
       urgent: !!pkt?.urgent, review_state: reviewState, merge_unknown: p.git_timed_out && !!pkt?.change_url, not_in_sync: !item,
       closed_by: closed && item ? closedByLine(item.content) : null,

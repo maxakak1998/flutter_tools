@@ -8,9 +8,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
+import { epicText } from './render.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { getSetting, type LoadedSettings } from './settings.js';
-import { fileDeclaring, type TemplateSet } from './templates.js';
+import { fileDeclaring, type RolesFile, type TemplateSet } from './templates.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
 import { getRuntimeVersion } from '../version.js';
 
@@ -23,6 +24,8 @@ export interface ReviewRecord {
   kind: ReviewKind;
   /** `sha256:` + the hash of the normalized text the reviewer read (BR-3). */
   sha256: string;
+  /** Epic records only: the key of the Epic's title and body (`epicKey`), so a bead that stores the same text as title plus description matches. */
+  epic_key?: string;
   status: ReviewStatus;
   model_status: string;
   findings: ReviewFinding[];
@@ -77,14 +80,76 @@ export function currentRecord(kgDir: string, kind: ReviewKind, text: string): Re
   return r && r.status !== 'error' ? r : null;
 }
 
+/** Title-line prefixes: the Epic file's own style (`# `) and the roles file's (`EPIC: `). */
+function titlePrefixes(roles: RolesFile | undefined): string[] {
+  const head = (roles?.title?.line ?? '').split('{name}')[0];
+  return ['# ', ...(head.trim() ? [head] : [])];
+}
+
+/** The words of a title line, or null when the line is not one: a section heading (`# In short`), a deeper heading, or a prefix with nothing after it. */
+function titleWords(line: string, roles: RolesFile | undefined): string | null {
+  const l = line.trimEnd();
+  if ((roles?.sections ?? []).some(s => s.heading.trim() === l.trim())) return null;
+  const p = titlePrefixes(roles).find(x => l.startsWith(x));
+  const words = p ? l.slice(p.length).trim() : '';
+  return words || null;
+}
+
+/** A body without leading blank lines, CRLF and trailing blank space. */
+const bodyOf = (t: string): string => normalizeText(t).replace(/^(\s*\n)+/, '');
+
+/** An Epic text split into its title line's words (empty when the first line is not a title line) and the body without leading blank lines. */
+export function splitEpicTitle(text: string, roles: RolesFile | undefined): { title: string; body: string } {
+  const lines = normalizeText(text).split('\n');
+  const first = lines.findIndex(l => l.trim() !== '');
+  if (first === -1) return { title: '', body: '' };
+  const title = titleWords(lines[first], roles);
+  const rest = lines.slice(title === null ? first : first + 1).join('\n');
+  return { title: title ?? '', body: bodyOf(rest) };
+}
+
+/** The Epic key: SHA-256 of the title words, a blank line and the body. `# T` and `EPIC: T` files give the same key; an empty text has none. */
+export function epicKey(title: string, body: string): string | undefined {
+  const t = title.trim();
+  const b = normalizeText(body);
+  return t || b ? sha256Hex(`${t}\n\n${b}`) : undefined;
+}
+
+/** The key of a whole Epic text (a file as it is reviewed). */
+export function epicKeyOfText(text: string, roles: RolesFile | undefined): string | undefined {
+  const s = splitEpicTitle(text, roles);
+  return epicKey(s.title, s.body);
+}
+
+const STATUS_RANK: Record<ReviewStatus, number> = { fail: 0, needs_review: 1, pass: 2, error: 3 };
+
 /**
- * The current review record of a bead's Epic: of the whole Epic text (`epicText`: the title line and the description, what
- * `kg pr epic review <ref>` reviews), else of the description alone. The kg-work flow reviews the Epic as a file and then
- * stores that file's text as the bead description, so its record is of the description (dogfood item 56). Records are
- * stored as before; only the lookup tries the second text.
+ * The current review record of a bead's Epic (Epic knowle-n1z37og). The Epic is reviewed as a file ("# T" first line) or as
+ * `EPIC: T` plus the description, and is stored as bead title T plus the rest, so one Epic has several texts. A record counts
+ * when it matches by text hash (the whole Epic text, or the description alone, dogfood item 56) or by Epic key (the bead's title
+ * and description, or the title line and the rest of a description that starts with one). Of the matching records the newest
+ * `finished_at` counts (none = oldest; equal time: fail, then needs_review, then pass); an error run never matches.
  */
-export function currentEpicRecord(kgDir: string, epicTextOfBead: string, description: string): ReviewRecord | null {
-  return currentRecord(kgDir, 'epic', epicTextOfBead) ?? (description.trim() ? currentRecord(kgDir, 'epic', description) : null);
+export function currentEpicRecord(kgDir: string, roles: RolesFile, title: string, description: string): ReviewRecord | null {
+  const hashes = new Set([textHash(epicText(roles, title, description))]);
+  if (description.trim()) hashes.add(textHash(description));
+  const keys = new Set<string>();
+  // a title that reads as a section heading under today's roles file would not be a title line in a file: no key match (E-12)
+  const own = titleWords(`# ${title}`, roles) === null ? undefined : epicKey(titleWords(title, roles) ?? title, bodyOf(description));
+  if (own) keys.add(own);
+  const inner = splitEpicTitle(description, roles);
+  const innerKey = inner.title ? epicKey(inner.title, inner.body) : undefined;
+  if (innerKey) keys.add(innerKey);
+  let best: ReviewRecord | null = null;
+  for (const r of listRecords(kgDir)) {
+    if (r.schema !== 'kg-review/1' || r.kind !== 'epic' || r.status === 'error') continue;
+    if (!hashes.has(r.sha256) && !(r.epic_key && keys.has(r.epic_key))) continue;
+    if (!best) { best = r; continue; }
+    const a = r.finished_at ?? '';
+    const b = best.finished_at ?? '';
+    if (a > b || (a === b && STATUS_RANK[r.status] < STATUS_RANK[best.status])) best = r;
+  }
+  return best;
 }
 
 /** Every record on this machine, for the doctor-like listings and the tests. */
@@ -174,8 +239,10 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
       ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
     }
     const status: ReviewStatus = parsed ? tighten(parsed, out) : 'error';
+    const key = o.kind === 'epic' ? epicKeyOfText(o.text, o.set.roles[o.set.set.bead]) : undefined;
     const record: ReviewRecord = {
-      schema: 'kg-review/1', kind: o.kind, sha256: textHash(o.text), status, model_status: parsed?.model_status ?? '',
+      schema: 'kg-review/1', kind: o.kind, sha256: textHash(o.text),
+      ...(key ? { epic_key: key } : {}), status, model_status: parsed?.model_status ?? '',
       findings: parsed?.issues ?? [], text: parsed ? `${parsed.text.trimEnd()}\n` : '', error, source: o.source,
       runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model,
       prompt_sha256: sha256Hex(prompt), kg_version: getRuntimeVersion(), started_at: startedAt, finished_at: (o.now?.() ?? new Date()).toISOString(),

@@ -15,7 +15,7 @@ import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
-import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, writeCurrentVerdict, fakeReview, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
+import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, writeCurrentVerdict, fakeReview, fakeFileReview, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
 import { runReview, currentRecord, readRecord, textHash, normalizeText, reviewsDir, listRecords, type ReviewKind } from '../src/pr/agent-review.js';
 import { readBead } from '../src/pr/bead.js';
@@ -497,6 +497,17 @@ async function partF(): Promise<void> {
       fakeReview(g.kgDir, 'epic', bead.description, 'fail');
       l = await lint();
       assert(vs(l) === 'V5' && l.lines.join('\n').includes('says fail'), 'a failing record of the description is judged by V5 as a failing review', l.lines.join('; '));
+      // Epic knowle-n1z37og: the file "# T" the agent reviewed, stored as title T plus the rest, is found by its Epic key (no text hash matches)
+      rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+      fakeReview(g.kgDir, 'output', output);
+      fakeFileReview(g.kgDir, `# ${bead.title}\n\n${bead.description}`, 'pass', '2026-12-17T00:00:00.000Z');
+      l = await lint();
+      assert(vs(l) === '' && vs(await gate()) === '', 'a pass record of the "# T" file counts by its Epic key, in lint (V5) and in the gate', l.lines.join('; '));
+      fakeFileReview(g.kgDir, `EPIC: ${bead.title}\n\n${bead.description}\n\nA later line.`, 'fail', '2026-12-18T00:00:00.000Z');
+      assert(vs(await lint()) === '', 'a newer fail of another text does not count');
+      fakeFileReview(g.kgDir, `EPIC: ${bead.title}\n\n${bead.description}`, 'fail', '2026-12-18T00:00:00.000Z');
+      l = await lint();
+      assert(vs(l) === 'V5' && l.lines.join('\n').includes('says fail'), 'E-5: an older pass and a newer fail with the same key: V5 refuses', l.lines.join('; '));
     }
     // the validator's own prompt must not show the validation rules it is about to satisfy
     rmSync(join(g.dir, 'verdict.json'), { force: true });

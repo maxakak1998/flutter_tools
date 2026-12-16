@@ -115,7 +115,7 @@ import { readBead } from '../../src/pr/bead.js';
 import { effectiveModes, type RoleSection } from '../../src/pr/templates.js';
 import { renderDocument, type FillValue, type ItemSpec } from '../../src/pr/render.js';
 import { captureRun, syncEvidence } from '../../src/pr/evidence.js';
-import { writeRecord, textHash, type ReviewKind } from '../../src/pr/agent-review.js';
+import { writeRecord, textHash, epicKeyOfText, type ReviewKind } from '../../src/pr/agent-review.js';
 import { epicText } from '../../src/pr/render.js';
 import { fileDeclaring } from '../../src/pr/templates.js';
 
@@ -124,6 +124,12 @@ export function fakeReview(kgDir: string, kind: ReviewKind, text: string, status
   const now = new Date().toISOString();
   writeRecord(kgDir, { schema: 'kg-review/1', kind, sha256: textHash(text), status, model_status: status, findings: [], text: '', error: null, source: 'fixture',
     runner: 'claude', launcher: 'claude', model: 'opus', prompt_sha256: '0'.repeat(64), kg_version: 'test', started_at: now, finished_at: now });
+}
+/** A review record of an Epic FILE (first line "# T"), with its Epic key, as `kg change epic review --file` writes it. */
+export function fakeFileReview(kgDir: string, text: string, status: 'pass' | 'fail' | 'needs_review' = 'pass', finishedAt = new Date().toISOString()): void {
+  const roles = (loadTemplateSet(shippedTemplatesDir(), 'shipped').set as TemplateSet).roles.EPIC;
+  writeRecord(kgDir, { schema: 'kg-review/1', kind: 'epic', sha256: textHash(text), epic_key: epicKeyOfText(text, roles), status, model_status: status, findings: [], text: '', error: null, source: 'fixture file',
+    runner: 'claude', launcher: 'claude', model: 'opus', prompt_sha256: '0'.repeat(64), kg_version: 'test', started_at: finishedAt, finished_at: finishedAt });
 }
 /** The Epic text of a bead, as the reviewer and the record read it. */
 export function epicOf(set: TemplateSet, title: string, description: string): string { return epicText(set.roles[set.set.bead], title, description); }

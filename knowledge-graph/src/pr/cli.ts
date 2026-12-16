@@ -394,7 +394,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg change new --bead <ref>`); return EXIT.NEGATIVE; }
     // Epic knowle-mpwa6d9 BR-4, BR-5: no packet without a current agent review of the Epic; an urgent packet is never refused for it
     const epicNow = epicText(active.set.roles[active.set.set.bead], bead.title, bead.description);
-    if (!urgent && !currentEpicRecord(project.kgDir, epicNow, bead.description)) throw new UsageError(missingRecordLine('epic', epicNow, REVIEW_FIX.epic(bead.ref)));
+    if (!urgent && !currentEpicRecord(project.kgDir, active.set.roles[active.set.set.bead], bead.title, bead.description)) throw new UsageError(missingRecordLine('epic', epicNow, REVIEW_FIX.epic(bead.ref)));
     const modeFiles = effectiveModes(active.set, modesSetting).full;
     const scope = typeof flags.scope === 'string' ? flags.scope.split(',').map(s => s.trim()).filter(Boolean) : [];
     try {

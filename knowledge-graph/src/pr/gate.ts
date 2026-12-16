@@ -280,7 +280,7 @@ function reviewCheck(o: Opened): Outcome[] {
     const bead = o.model?.bead; // read by openPacket inside the hook's time limit: a second read here could hang on a stuck daemon
     if (bead) {
       const text = epicText(o.set.roles[beadName], bead.title, bead.description);
-      if (!currentEpicRecord(o.project.kgDir, text, bead.description)) lines.push(`commit: ${missingRecordLine('epic', text, REVIEW_FIX.epic(o.packet.bead.ref))}`);
+      if (!currentEpicRecord(o.project.kgDir, o.set.roles[beadName], bead.title, bead.description)) lines.push(`commit: ${missingRecordLine('epic', text, REVIEW_FIX.epic(o.packet.bead.ref))}`);
     }
   }
   const outName = fileDeclaring(o.set, 'requirements');
