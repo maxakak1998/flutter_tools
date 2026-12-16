@@ -2,6 +2,7 @@
 
 import { join, dirname, resolve, basename, relative } from 'path';
 import { hookBlock, cutChars, oneLine, type HookItem } from './hook-block.js';
+import { isImportingMessage } from './import-progress.js';
 import { homedir } from 'os';
 import {
   readFileSync,
@@ -1599,6 +1600,13 @@ function requireCliSession(explicit?: string): string {
   return id;
 }
 
+/** The line a daemon answered with while its long startup import runs (src/import-progress.ts); `kg prime` shows it as its Knowledge item. */
+let primeImporting: string | null = null;
+function noteImporting(body: { error?: unknown }): void {
+  const m = (body.error as { message?: unknown } | undefined)?.message;
+  if (typeof m === 'string' && isImportingMessage(m)) primeImporting = m;
+}
+
 async function fetchDaemonBriefing(project: ProjectInfo, sessionId: string): Promise<BriefingData | null> {
   try {
     if (!existsSync(project.daemonPortFile)) return null;
@@ -1626,6 +1634,7 @@ async function fetchDaemonBriefing(project: ProjectInfo, sessionId: string): Pro
       signal: AbortSignal.timeout(3000),
     });
     const rpcBody = await rpcRes.json() as { result?: BriefingData; error?: unknown };
+    noteImporting(rpcBody);
     if (!rpcBody.result) return null;
 
     return rpcBody.result;
@@ -1668,6 +1677,7 @@ async function fetchDaemonResume(project: ProjectInfo, sessionId: string): Promi
       signal: AbortSignal.timeout(3000),
     });
     const rpcBody = await rpcRes.json() as { result?: ResumeData; error?: unknown };
+    noteImporting(rpcBody);
     if (!rpcBody.result) return null;
 
     return rpcBody.result;
@@ -1699,7 +1709,8 @@ async function fetchDaemonOrphanCount(project: ProjectInfo, sessionId: string): 
       }),
       signal: AbortSignal.timeout(3000),
     });
-    const body = await rpcRes.json() as { result?: Array<{ id: string }> };
+    const body = await rpcRes.json() as { result?: Array<{ id: string }>; error?: unknown };
+    noteImporting(body);
     const n = body.result?.length ?? 0;
     return n;
   } catch {
@@ -1953,7 +1964,9 @@ async function runPrime(): Promise<void> {
   if (lastEnded) checks.push(endedText(lastEnded));
   for (const c of checks) items.push(['Check', c]);
   if (source !== 'clear') {
-    items.push(...resumeItems(resumeData), ...knowledgeItem(briefingData, orphanCount));
+    // A long startup import: the daemon answered with its line, which is the whole KG item (no daemon-fed items).
+    if (primeImporting) items.push(['Knowledge', primeImporting]);
+    else items.push(...resumeItems(resumeData), ...knowledgeItem(briefingData, orphanCount));
   }
   // module awareness: the modules of the bead the session works on (the anchor, else the goal's bead)
   const moduleRef = anchorOpen ? beadFamily(anchorRef!) : (goalRecord?.issue_ref ?? '');

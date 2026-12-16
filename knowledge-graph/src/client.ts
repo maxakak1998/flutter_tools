@@ -35,6 +35,7 @@ import { mergeCode } from './links/show-related.js';
 import { cacheable, writeLinksCache } from './links/cache.js';
 import { beadEvidence } from './pr/evidence-view.js';
 import { linksSettings } from './links/config.js';
+import { isImportingMessage } from './import-progress.js';
 
 /** A bead's description cap (PR spec 8.3): an Epic of any realistic length; a guard against a pasted document. */
 export const ISSUE_DESCRIPTION_MAX = 20000;
@@ -138,6 +139,7 @@ export async function callWithRevive(
 
 export type ErrorCode =
   | 'daemon_unreachable'
+  | 'importing'
   | 'version_conflict'
   | 'ollama_failed'
   | 'not_found'
@@ -154,6 +156,7 @@ export interface EnvelopeError {
 const HINTS: Record<ErrorCode, string> = {
   daemon_unreachable:
     'Daemon was unreachable; auto-restart already retried once. Try the call again.',
+  importing: 'The KG is importing; call again after the time the message names, or in a minute when it names none.',
   version_conflict:
     'Re-read (issue_show/issue_list) for the current version, then retry.',
   ollama_failed: 'Embedding backend (Ollama) failed; retry shortly.',
@@ -166,6 +169,7 @@ const HINTS: Record<ErrorCode, string> = {
 
 const RETRYABLE: Record<ErrorCode, boolean> = {
   daemon_unreachable: true,
+  importing: true,
   version_conflict: true,
   ollama_failed: true,
   not_found: false,
@@ -197,6 +201,8 @@ function classifyCode(e: unknown, message: string): ErrorCode {
   // Backstop for the same failures arriving as plain errors (startup timeout thrown
   // by ensureDaemon, a shutting-down daemon's JSON-RPC error).
   if (isDaemonGoneMessage(message)) return 'daemon_unreachable';
+  // A long startup import answers every call with its line (src/import-progress.ts); the call is never retried here.
+  if (isImportingMessage(message)) return 'importing';
   if (/version conflict/i.test(message)) return 'version_conflict';
   // Strict session identity (client: env missing; daemon: RPC without client_session_id).
   if (/no claude code session id|client_session_id is required/i.test(message)) return 'validation';

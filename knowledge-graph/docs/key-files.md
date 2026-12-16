@@ -15,6 +15,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/version.ts` | Runtime version lookup from `package.json` |
 | `src/project.ts` | Per-project `.knowledge-graph/` management, discovery, registry |
 | `src/rpc.ts` | JSON-RPC 2.0 request/response utilities |
+| `src/import-progress.ts` | Pure helpers of "importing N of M": `LONG_IMPORT_MIN_CHUNKS`, `importingLine`, `startupAnswer`, `isImportingMessage` (daemon, client and `kg prime` share the wording) |
 | `src/types.ts` | All shared types, relation maps, constants |
 | `src/config.ts` | Config loading, defaults, env/CLI override resolution |
 | `src/storage/interface.ts` | IStorage abstraction + `createStorage()` backend factory |
@@ -38,6 +39,8 @@ Moved word for word from the package CLAUDE.md.
 | `src/sync/status.ts` | `sync/.status.json` (`git_conflict`, `export_refused`, `export_failed`, `import_deferred`, `import_failed`; atomic write, deleted when clear), `deferredIds`, `formatStatusLines` (`kg sync status`), doctor's tracked-manifest line |
 | `scripts/sync-visible-test.ts` | Team readiness 3 parts A, B, D: status helpers, exporter failure map + shutdown record + deferred hold, hook "KG sync problem" lines and `kg sync status` (source, temp KuzuDB) |
 | `scripts/sync-defer-test.ts` | Team readiness 3 R8: deferral per chunk, `retryDeferred`, `DeferredRetry` + Ollama probe, `import_failed` (parts A-D, P; source, fake embedders) |
+| `scripts/import-progress-test.ts` | "importing N of M", in-process: the line, `importAll` count and `onProgress`, the `importing` envelope |
+| `scripts/import-progress-daemon-test.ts` | Same bead on temp daemons: calls answered during a long import, queued call, short import, `kg prime`, stop and restart, Ollama failing |
 | `scripts/team-sync-visible-test.ts` | Team readiness 3 two-machine cases T-8 (failed export) and T-9 (no Ollama on B); same fixture as `team-sync-test.ts` |
 | `scripts/sync-visible-daemon-test.ts` | Team readiness 3 daemon end to end: forced export failure shown by hook and CLI, shutdown record, re-queue at start (temp daemon + fake Ollama; needs `npm run build`) |
 | `src/sync/kg-format.ts` | `kg_format` in `config.json` vs `KG_FORMAT`: read, raise, refusal text, write guard, `kg init` refusal |
