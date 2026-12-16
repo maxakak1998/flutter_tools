@@ -815,18 +815,19 @@ const SETTINGS_COMMANDS: Record<string, Handler> = {
 };
 
 function usage(family: string): void {
-  const table = family === 'pr' ? PR_COMMANDS : SETTINGS_COMMANDS;
+  const table = family === 'settings' ? SETTINGS_COMMANDS : PR_COMMANDS;
   const names = Object.keys(table).sort();
   err(`usage: kg ${family} <subcommand> [flags]`);
   err(`subcommands: ${names.length ? names.join(', ') : '(none built yet)'}`);
 }
 
-/** argv = process.argv.slice(2), so argv[0] is 'pr' or 'settings'. Returns the exit code. */
+/** argv = process.argv.slice(2), so argv[0] is 'change', 'pr' (the old name of `change`) or 'settings'. Returns the exit code. */
 export async function runPrCli(argv: string[]): Promise<number> {
-  const [family, sub, ...rest] = argv;
+  const [name, sub, ...rest] = argv;
+  const family = name === 'settings' ? 'settings' : 'change'; // both names print `kg change` (R-3)
   if (!sub) { usage(family); return EXIT.USAGE; }
   if (sub === '--help' || sub === '-h') { usage(family); return EXIT.OK; }
-  const table = family === 'pr' ? PR_COMMANDS : SETTINGS_COMMANDS;
+  const table = family === 'settings' ? SETTINGS_COMMANDS : PR_COMMANDS;
   const handler = table[sub];
   if (!handler) {
     err(`kg ${family}: unknown or not yet available subcommand "${sub}"`);

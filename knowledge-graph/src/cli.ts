@@ -263,6 +263,7 @@ COMMANDS
   import-memory-bank <path>   Import a flat-file memory-bank (decisionLog.md) into KG decisions
   prime [--full]     Output skill context for hook injection (SessionStart); --full or KG_PRIME_FULL=1 = full guide
   context            Auto-query KG with user prompt (UserPromptSubmit hook)
+  change <sub>       The change flow: work packet, lint, gate, proof (setup|list|new|status|lint|gate|...); kg pr is the old name of kg change
   goal <subcommand>  Per-session north star: set|get|clear|list (bind/pre-edit/on-close/on-anchor are hooks)
   links <ref>|--path P|--commit SHA  Related beads: code (git), meaning, confirmed links; links confirm (terminal only)
   promises [--json] | promises set <decision id> <bead ref>...|none  Decisions whose promised work is not done; set gives a decision its work field
@@ -3389,7 +3390,7 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
 // dispatched before parseArgs, which reads any positional holding ':' as serve:PORT
 // and exits ("kg goal get \"fix a:b\"" used to die with "Invalid port number").
 // `links` too (links spec 7.3: `kg links --text "TypeError: x"`).
-const EARLY_COMMANDS = new Set(['pr', 'settings', 'goal', 'session', 'links', 'promises']);
+const EARLY_COMMANDS = new Set(['pr', 'change', 'settings', 'goal', 'session', 'links', 'promises']);
 const wantsHelp = rawArgs.includes('-h') || rawArgs.includes('--help');
 const parsed: ParsedArgs = EARLY_COMMANDS.has(rawArgs[0] ?? '') && !(wantsHelp && (rawArgs[0] === 'goal' || rawArgs[0] === 'session'))
   ? { command: rawArgs[0], keepData: false, force: false, dryRun: false, help: false, version: false, positionalArgs: rawArgs.slice(1) }
@@ -3542,9 +3543,10 @@ switch (parsed.command) {
     break;
 
   case 'pr':
+  case 'change':
   case 'settings':
     runPrCli(rawArgs).then((code) => process.exit(code)).catch((e) => {
-      console.error(`kg ${parsed.command} failed:`, e);
+      console.error(`kg ${parsed.command === 'settings' ? 'settings' : 'change'} failed:`, e);
       process.exit(4);
     });
     break;
