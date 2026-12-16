@@ -11,6 +11,9 @@
  */
 export const LONG_IMPORT_MIN_CHUNKS = 20;
 
+/** JSON-RPC error code of the answer a call gets while a long startup import runs. */
+export const IMPORTING_ERROR_CODE = -32002;
+
 /** One progress report of the importer. `firstVectorAt` is ms since epoch when the first counted file started. */
 export interface ImportProgress {
   phase: 'importing' | 'linking';

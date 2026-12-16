@@ -116,7 +116,7 @@ async function partA(): Promise<void> {
     assert(h?.startup_import === 'running', '/health still says startup_import: running (the import went on)', JSON.stringify(h));
     assert(await importDone(d.url), 'the import ends');
     assert(!(await listText(d)).includes('progress decision a'), 'nothing was stored by the call that was answered with the line');
-    assert((await listText(d)).includes('progress file a number 1'), 'the files were imported');
+    assert((await listText(d)).includes('summary a 1'), 'the files were imported');
   });
 }
 

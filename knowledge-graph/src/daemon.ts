@@ -12,6 +12,7 @@ import { writeFileSync, unlinkSync, existsSync, readFileSync, readdirSync, statS
 import { join, basename, dirname } from 'path';
 import { createCore, CoreComponents } from './core.js';
 import { parseRpcRequest, formatResult, formatError } from './rpc.js';
+import { startupAnswer, IMPORTING_ERROR_CODE, type ImportProgress } from './import-progress.js';
 import { KnowledgeConfig } from './config.js';
 import { log, setFileLogger, DAEMON_SHUTTING_DOWN_MESSAGE, type DomainStatsCache } from './types.js';
 import { FileLogger, parseLogLevel } from './logger.js';
@@ -179,7 +180,11 @@ async function daemonMain(): Promise<void> {
     try {
       const t0 = Date.now();
       // R7: a missing manifest means "never imported" (a fresh clone imports everything).
-      const importResult = await importPulled(autoExporter, syncDir, storage, embedder, linker, config, { writeGuard });
+      const importResult = await importPulled(autoExporter, syncDir, storage, embedder, linker, config, {
+        writeGuard,
+        // "importing N of M": stored as given; startupAnswer decides whether it is long. The first report (done 0) means the count is known.
+        onProgress: (p) => { startupProgress = p; settleImportKnown(); },
+      });
       deferredRetry.noteImport(importResult);
       if (!importResult) {
         log('Sync: no newer sync files detected, skipping import');
@@ -407,6 +412,11 @@ async function daemonMain(): Promise<void> {
   let shuttingDown = false;
   // Startup delta import state, reported on /health (see runStartupDeltaImport).
   let startupImportState: 'pending' | 'running' | 'done' = 'pending';
+  // Progress of the startup import's chunks to compute (src/import-progress.ts); null before the count and after the import.
+  let startupProgress: ImportProgress | null = null;
+  // Settles once it is known whether the import is long (the count is in) or that it is over: a call queued before that races it.
+  let settleImportKnown!: () => void;
+  const importKnown = new Promise<void>((resolve) => { settleImportKnown = resolve; });
 
   // Total active clients = tracked sessions + anonymous (session-less) clients.
   function activeClientCount(): number {
@@ -1358,11 +1368,26 @@ async function daemonMain(): Promise<void> {
           // fast (the client treats this message as transport-level and revives)
           // instead of reaching storage after close() and failing "Storage is closing".
           if (shuttingDown) throw new Error(DAEMON_SHUTTING_DOWN_MESSAGE);
-          const result = await rpcMutex.runExclusive(() => {
+          // A long startup import ("importing N of M"): answer at once, never run the call (it would wait minutes in the queue).
+          const early = startupAnswer(startupProgress, Date.now());
+          if (early !== null) { sendJson(res, formatError(rpcReq.id, IMPORTING_ERROR_CODE, early)); return; }
+          let skipped = false;
+          let started = false;
+          const job = rpcMutex.runExclusive(() => {
+            if (skipped) return Promise.resolve(undefined);   // answered with the line while it waited: never run
+            started = true;
             if (shuttingDown) throw new Error(DAEMON_SHUTTING_DOWN_MESSAGE);
             return dispatchRpc(rpcReq.method, rpcReq.params);
           });
-          sendJson(res, formatResult(rpcReq.id, result));
+          job.catch(() => undefined);   // a rejection after the line won the race below is the call that never ran
+          // A call that arrived before the count was known queues, and answers with the line when the count says "long".
+          const lateAnswer = await Promise.race([job.then(() => null), importKnown.then(() => startupAnswer(startupProgress, Date.now()))]);
+          if (lateAnswer !== null && !started) {
+            skipped = true;
+            sendJson(res, formatError(rpcReq.id, IMPORTING_ERROR_CODE, lateAnswer));
+            return;
+          }
+          sendJson(res, formatResult(rpcReq.id, await job));
         } catch (e) {
           sendJson(res, formatError(rpcReq.id, -32603, e instanceof Error ? e.message : String(e)));
         }
@@ -1470,6 +1495,8 @@ async function daemonMain(): Promise<void> {
       await runStartupDeltaImport();
       await retryDeferredIfDue('startup');
     } finally {
+      startupProgress = null;
+      settleImportKnown();
       startupImportState = 'done';
       if (activeClientCount() <= 0) startIdleTimer();
       // The first knowledge_* RPC would otherwise re-scan ~3000 files right away.
