@@ -67,6 +67,7 @@ The envelope lives **only inside the MCP `text` content**. The daemon `/rpc` con
 | code | retryable | when |
 |---|---|---|
 | `daemon_unreachable` | true | `DaemonUnreachableError` — transport hop failed, or the daemon answered "Daemon is shutting down" / "Storage is closing", or the revive itself failed ("Daemon startup timed out"); self-heal already retried once |
+| `importing` | true | the message is the importing line of a long startup import (`isImportingMessage`, src/import-progress.ts); checked right after `daemon_unreachable`; never auto-retried (`callWithRevive` revives only on `DaemonUnreachableError`); `kg prime` shows the line as its `Knowledge:` item |
 | `version_conflict` | true | optimistic-concurrency `expected_version` mismatch — re-read, then retry |
 | `ollama_failed` | true | embedding backend down/5xx (checked **before** `not_found` — embedder throws "Model … not found. Run: ollama pull") |
 | `not_found` | false | target id/ref does not exist |

@@ -54,6 +54,10 @@ npx tsx scripts/team-sync-visible-test.ts
 npx tsx scripts/sync-visible-daemon-test.ts
 # TR6 P1: no idle shutdown during the startup import (temp daemon, import stretched by KG_TEST_STARTUP_IMPORT_DELAY_MS; run `npm run build` first).
 npx tsx scripts/sync-idle-daemon-test.ts
+# "importing N of M" (knowle-jbmt52z): the line, the importer's count and progress, the client envelope (in-process, no daemon).
+npx tsx scripts/import-progress-test.ts
+# Same bead, daemon side: temp HOME, temp daemons with a fake Ollama that counts its answered embeds (order, not clocks); kg query and kg prime against them (run `npm run build` first; about 2 min).
+npx tsx scripts/import-progress-daemon-test.ts
 # TR6 P4: `kg list --limit N` prints "showing N of TOTAL" when it cuts the list (temp daemon, CLI from source; run `npm run build` first).
 npx tsx scripts/list-total-test.ts
 
