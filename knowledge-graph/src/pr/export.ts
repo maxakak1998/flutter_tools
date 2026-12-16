@@ -127,13 +127,8 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
     const body = writePrBody(o, detectHost(remoteUrl, hosts), epic);
     if (body) {
       info.push(...body.info);
-      if (body.limit !== undefined && body.chars > body.limit) {
-        // a host would refuse this body: the file is written so the person can read it, but no command is printed
-        lines.push(`  body: ${body.path}`, ...secretWarnings(body.files),
-          `body: ${body.chars} characters, over the GitHub limit of ${body.limit}; largest part: ${body.largest.label} (${body.largest.chars} characters)`,
-          `fix: shorten the largest part (the Epic, the account or the run output), then kg pr export; ${o.packet.id} stays handed over`);
-        return { exitCode: 1, lines, info };
-      }
+      // item 58: the size is information, never a refusal (GitHub's real limit is not 65536 for every path); the command is always printed
+      if (body.limit !== undefined && body.chars > body.limit) info.push(`info: body: ${body.chars} characters, over ${body.limit}; largest part: ${body.largest.label} (${body.largest.chars} characters)`);
       const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files, copies: body.copies, changeUrl: stripCredentials(o.packet.change.url) || undefined });
       lines.push(`  body: ${body.path}`, ...secretWarnings(body.files), ...cmd.warnings, ...cmd.lines);
       // Epic knowle-18kyfji BR-4: an urgent change is marked ready only after the person's review, which the gate then checks

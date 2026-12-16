@@ -226,11 +226,45 @@ export function hashFile(path: string): string {
   return h.digest('hex');
 }
 
-/** What an evidence text file or a replay step may hold that must not leave the machine (H2): the run-record patterns plus credentials headers. */
-export const EVIDENCE_SECRET_LIKE: RegExp[] = [
-  /(api[_-]?key|token|secret|password|passwd|bearer)\s*[=:]/i, /-----BEGIN/, /=\s*["']?[A-Za-z0-9+/_-]{32,}/,
-  /["']?authorization["']?\s*[=:]/i, /["']?(set-)?cookie["']?\s*[=:]/i,
+/**
+ * What an evidence text file or a replay step may hold that must not leave the machine (H2): the run-record patterns plus
+ * credentials headers. Three kinds of match, judged differently (dogfood item 59):
+ *  - a key match (token, password, secret, api key, bearer; authorization; cookie) is judged per line, and does not count
+ *    when the rest of the line after its colon or equals sign is only a mask: blank space, at most one word of letters, `***`
+ *    (what GitHub prints for a secret it masks, e.g. `token: ***`, `AUTHORIZATION: basic ***`);
+ *  - a long value (`=` then 32 or more of letters, digits, `+/_-`) is judged per match, and does not count when it sits
+ *    inside a pair of the same quotes on one line and starts with `/` right after the opening quote (a quoted folder path);
+ *  - `-----BEGIN` judges the whole text.
+ * Any other match counts, so a real secret still warns.
+ */
+const KEY_MATCHES = [
+  /(api[_-]?key|token|secret|password|passwd|bearer)\s*[=:]/gi,
+  /["']?authorization["']?\s*[=:]/gi,
+  /["']?(set-)?cookie["']?\s*[=:]/gi,
 ];
+const MASKED_REST = /^\s*(?:[A-Za-z]+\s+)?\*\*\*\s*$/;
+const LONG_VALUE = /=(\s*)(["']?)([A-Za-z0-9+/_-]{32,})/g;
+
+export function looksLikeSecret(text: string): boolean {
+  if (/-----BEGIN/.test(text)) return true;
+  for (const line of text.split(/\r?\n/)) {
+    for (const re of KEY_MATCHES) {
+      for (const m of line.matchAll(re)) if (!MASKED_REST.test(line.slice((m.index ?? 0) + m[0].length))) return true;
+    }
+  }
+  for (const m of text.matchAll(LONG_VALUE)) {
+    const [, blank, quote, value] = m;
+    if (quote && value.startsWith('/') && closedOnLine(text, (m.index ?? 0) + 1 + blank.length, quote)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** The quote opened at `at` is closed again before the line ends. */
+function closedOnLine(text: string, at: number, quote: string): boolean {
+  const end = text.indexOf('\n', at);
+  return text.slice(at + 1, end === -1 ? undefined : end).includes(quote);
+}
 
 /** Untracked or changed paths outside the KG data folders: why a tree is dirty (M4). */
 export function dirtyPaths(root: string): string[] {
