@@ -63,7 +63,10 @@ interface Setup {
 async function setup(prefix: string, shared: Record<string, unknown> = { validator: { timeout_seconds: 120, max_diff_bytes: 400000 } }): Promise<Setup> {
   const g = await makeGoodPacketCopy({ prefix, shared });
   const bin = join(g.repo.tmp, 'bin');
-  writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  // Test-only runner delay (timed-tests-2 R-5): the KG starts the runner with a sealed set of settings, so the delay can only
+  // live in the fake itself. scripts/fixtures/slow-machine.sh --runner-delay sets it.
+  const delayMs = Number(process.env.KG_TEST_RUNNER_DELAY_MS) || 0;
+  writeExe(join(bin, 'claude'), `#!/bin/sh\n${delayMs > 0 ? `sleep ${delayMs / 1000}\n` : ''}exec "${process.execPath}" "${FAKE}" "$@"\n`);
   const log = join(g.repo.tmp, 'fake.log');
   const answers = join(g.repo.tmp, 'answers.json');
   const userFile = join(g.home, '.knowledge-graph', 'knowledge.json');
@@ -508,14 +511,23 @@ async function partC(): Promise<void> {
     const st = x.starts();
     assert(r.exitCode === 4 && x.verdict().error.code === 'malformed_output' && st.length === 2 && st[0].cwd === st[1].cwd && x.folders().length === 0, 'a malformed answer twice: both starts use the same one copy, removed once at the end, an error verdict as today (E-12)', st.map(s2 => s2.cwd).join(' | '));
     // timeout: the group is stopped and has exited before the folder is removed (the fake runner ignores SIGTERM and logs the folder every tick)
-    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { validator: { timeout_seconds: 2 } } }));
+    // The limit is 2 s plus a baseline measured here, not a number of seconds: one ordinary run (the same settings, the runner delay
+    // included, an answer at once) holds the copy and check work and the runner's start, so a slow machine only makes the limit longer.
+    const b0 = Date.now();
+    await x.run();
+    const baselineMs = Date.now() - b0;
+    const limitMs = 2000 + baselineMs;
+    const runnerDelayMs = Number(process.env.KG_TEST_RUNNER_DELAY_MS) || 0;
+    assert(baselineMs >= runnerDelayMs, 'the fake runner waited its runner delay before it answered (a lower bound: the delay was really applied)', `${baselineMs} ms for a delay of ${runnerDelayMs} ms`);
+    console.error(`  timeout case: runner delay ${runnerDelayMs} ms, baseline ${baselineMs} ms, limit ${limitMs} ms`);
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { validator: { timeout_seconds: limitMs / 1000 } } }));
     const t0 = Date.now();
     r = await x.run([answer()], { FAKE_RUNNER_IGNORE_TERM: '1' });
     rmSync(join(g.kgDir, 'settings.local.json'));
     const ticks = readFileSync(x.log, 'utf-8').split('\n').filter(l => l.includes('"tick"')).map(l => JSON.parse(l));
     const pid = x.starts()[0]?.pid;
     let alive = true; try { process.kill(pid, 0); } catch { alive = false; }
-    assert(r.exitCode === 4 && x.verdict().error.code === 'runner_timeout' && ticks.length > 0 && ticks.every(t => t.folder_exists === true) && !alive && x.folders().length === 0 && Date.now() - t0 >= 6500, 'timeout: runner_timeout as before; the folder existed at every tick of a runner that ignored SIGTERM; its pid is gone before the folder is removed (E-11)', `${r.exitCode} ticks=${ticks.length} alive=${alive} ${Date.now() - t0}ms`);
+    assert(r.exitCode === 4 && x.verdict().error.code === 'runner_timeout' && ticks.length > 0 && ticks.every(t => t.folder_exists === true) && !alive && x.folders().length === 0 && Date.now() - t0 >= limitMs + 4500, 'timeout: runner_timeout as before; the folder existed at every tick of a runner that ignored SIGTERM; its pid is gone before the folder is removed (E-11)', `${r.exitCode} ticks=${ticks.length} alive=${alive} ${Date.now() - t0}ms`);
 
     // a copy that cannot be written: exit 2, the system's reason, Claude not started, no verdict, no folder
     const vBefore = readFileSync(x.vpath, 'utf-8');
@@ -540,7 +552,8 @@ async function partC(): Promise<void> {
     assert(r.exitCode === 2 && readFileSync(x.vpath, 'utf-8') === vPass, 'a setup stop leaves the old verdict.json as it was (E-14)');
     assert((await gateIssues()).includes('V2'), 'the gate fails that old verdict as not current (V2) (E-14)');
   } finally {
-    chmodSync(join(priv, 'ro'), 0o755);
+    // the read-only folder exists only when the part got that far: a missing one must not replace the error that stopped it
+    if (existsSync(join(priv, 'ro'))) chmodSync(join(priv, 'ro'), 0o755);
     g.cleanup();
     if (prevTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = prevTmp;
     rmSync(priv, { recursive: true, force: true });
@@ -557,20 +570,54 @@ async function partD(): Promise<void> {
   const x = await setup('kg-sealed-d-');
   const { g } = x;
   const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
-  const until = async (f: () => boolean, what: string): Promise<void> => { const t = Date.now(); while (!f()) { if (Date.now() - t > 40000) throw new Error(`timed out waiting for ${what}`); await sleep(20); } };
-  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  const start = (extra: Record<string, string>, o: { harness?: boolean } = {}): Child => {
-    const env = { ...g.env, PATH: `${x.bin}:${NODE_PATH}`, TMPDIR: priv, FAKE_RUNNER_ANSWERS: join(g.repo.tmp, 'answers.json'), ...(o.harness ? { HARNESS_ROOT: g.root, HARNESS_USER_FILE: x.userFile } : {}), ...extra };
-    // node itself, not the tsx wrapper: a signal must reach kg directly, and the exit code seen is kg's own
-    const proc = spawn(process.execPath, ['--import', pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs')).href, ...(o.harness ? [join(REPO, 'scripts', 'fixtures', 'validate-harness.ts')] : [CLI, 'pr', 'validate'])], { cwd: g.root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  // A wait ends on its condition or on the end of a process that should cause it, never on a fixed time (timed-tests-2 R-4):
+  // it prints what it waits for first, so a run stopped here ends with that line; once a child has exited it checks the
+  // condition one more time (the awaited line may have been written just before the exit) and then fails with the child's output.
+  const until = async (f: () => boolean, what: string, ...kids: Child[]): Promise<void> => {
+    console.error(`    waiting for ${what}`);
+    const ended: Array<{ code: number | null; signal: string | null; out: string }> = [];
+    for (const k of kids) void k.exit.then(e => { ended.push(e); });
+    while (!f()) {
+      if (ended.length > 0) {
+        if (f()) return;
+        const e = ended[0];
+        throw new Error(`kg exited before ${what}: exit ${e.code}${e.signal ? ` (${e.signal})` : ''}\n${e.out.split('\n').slice(-20).join('\n')}`);
+      }
+      await sleep(20);
+    }
+  };
+  const watch = (proc: ReturnType<typeof spawn>): Child => {
     let out = '';
     proc.stdout?.on('data', (c: Buffer) => { out += c.toString(); });
     proc.stderr?.on('data', (c: Buffer) => { out += c.toString(); });
     return { proc, exit: new Promise(res => proc.on('close', (code, signal) => res({ code, signal, out }))) };
   };
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const start = (extra: Record<string, string>, o: { harness?: boolean } = {}): Child => {
+    const env = { ...g.env, PATH: `${x.bin}:${NODE_PATH}`, TMPDIR: priv, FAKE_RUNNER_ANSWERS: join(g.repo.tmp, 'answers.json'), ...(o.harness ? { HARNESS_ROOT: g.root, HARNESS_USER_FILE: x.userFile } : {}), ...extra };
+    // node itself, not the tsx wrapper: a signal must reach kg directly, and the exit code seen is kg's own
+    const proc = spawn(process.execPath, ['--import', pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs')).href, ...(o.harness ? [join(REPO, 'scripts', 'fixtures', 'validate-harness.ts')] : [CLI, 'pr', 'validate'])], { cwd: g.root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    return watch(proc);
+  };
   const logLines = (log: string): Array<Record<string, any>> => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
   const folders = (): string[] => readdirSync(priv).filter(n => n.startsWith('kg-validate-'));
   try {
+    // E-6: the process exits before the awaited line: one more check, then a failure at once that names the exit and carries its output
+    {
+      const c = watch(spawn(process.execPath, ['-e', 'console.log("last words"); process.exit(3)'], { stdio: ['ignore', 'pipe', 'pipe'] }));
+      let msg = '';
+      try { await until(() => false, 'a line that never comes', c); } catch (e) { msg = (e as Error).message; }
+      assert(msg.startsWith('kg exited before a line that never comes: exit 3') && msg.includes('last words'), 'a wait whose process exits first fails at once with its exit code and output (E-6)', msg);
+    }
+    // E-7: the awaited line and the exit both come before a poll: the wait succeeds
+    {
+      const mark = join(g.repo.tmp, 'e7.log');
+      const c = watch(spawn(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(mark)}, 'x')`], { stdio: ['ignore', 'pipe', 'pipe'] }));
+      await c.exit;
+      let ok = true;
+      try { await until(() => existsSync(mark), 'a line written just before the exit', c); } catch { ok = false; }
+      assert(ok, 'a wait whose line and exit both came before the poll succeeds (E-7)');
+    }
     writeFileSync(join(g.repo.tmp, 'answers.json'), JSON.stringify([answer()]));
     let r = await x.run();
     assert(r.exitCode === 0, 'setup: a first validation wrote a verdict');
@@ -584,7 +631,7 @@ async function partD(): Promise<void> {
       const gate = join(g.repo.tmp, `gate-${sig}`);
       rmSync(log, { force: true });
       const c = start({ FAKE_RUNNER_LOG: log, FAKE_RUNNER_GATE: gate });
-      await until(() => logLines(log).some(l => 'pid' in l), 'the runner to start');
+      await until(() => logLines(log).some(l => 'pid' in l), 'the runner to start', c);
       const pid = logLines(log)[0].pid as number;
       const folder = logLines(log)[0].cwd as string;
       assert(existsSync(folder) && folders().length === 1, `${sig}: the copy exists while the runner is held`);
@@ -604,7 +651,7 @@ async function partD(): Promise<void> {
       const log = join(g.repo.tmp, 'd-term.log');
       rmSync(log, { force: true });
       const c = start({ FAKE_RUNNER_LOG: log, FAKE_RUNNER_IGNORE_TERM: '1' });
-      await until(() => logLines(log).filter(l => 'tick' in l).length >= 2, 'two ticks');
+      await until(() => logLines(log).filter(l => 'tick' in l).length >= 2, 'two ticks', c);
       const pid = logLines(log)[0].pid as number;
       const pgidOf = (p: number): number => Number(spawnSync('ps', ['-o', 'pgid=', '-p', String(p)], { encoding: 'utf-8' }).stdout.trim());
       assert(pgidOf(pid) === pid && pgidOf(pid) !== (c.proc.pid as number), "the runner leads its own process group, different from kg's (E-28)", `${pgidOf(pid)} ${pid} ${c.proc.pid}`);
@@ -622,7 +669,7 @@ async function partD(): Promise<void> {
       const log = join(g.repo.tmp, 'd-copy.log');
       rmSync(log, { force: true });
       const c = start({ FAKE_RUNNER_LOG: log, HARNESS_COPY_DELAY_MS: '150' }, { harness: true });
-      await until(() => folders().length === 1 && readdirSync(join(priv, folders()[0])).length > 0, 'the copy to begin');
+      await until(() => folders().length === 1 && readdirSync(join(priv, folders()[0])).length > 0, 'the copy to begin', c);
       process.kill(c.proc.pid as number, 'SIGTERM');
       const e = await c.exit;
       assert(e.code === 130 && /interrupted/.test(e.out) && folders().length === 0 && logLines(log).length === 0 && unchanged(), 'SIGTERM during the copy: the partial folder is removed, the runner never starts, exit 130 (E-10)', `${e.code} ${e.out.slice(-300)}`);
@@ -645,7 +692,7 @@ async function partD(): Promise<void> {
       const gates = [join(g.repo.tmp, 'gate-p1'), join(g.repo.tmp, 'gate-p2')];
       for (const f of [...logs, ...gates]) rmSync(f, { force: true });
       const cs = [0, 1].map(i => start({ FAKE_RUNNER_LOG: logs[i], FAKE_RUNNER_GATE: gates[i] }));
-      await until(() => logLines(logs[0]).some(l => 'pid' in l) && logLines(logs[1]).some(l => 'pid' in l), 'both runners to start');
+      await until(() => logLines(logs[0]).some(l => 'pid' in l) && logLines(logs[1]).some(l => 'pid' in l), 'both runners to start', ...cs);
       const [f1, f2] = [logLines(logs[0])[0].cwd as string, logLines(logs[1])[0].cwd as string];
       assert(f1 !== f2 && existsSync(f1) && existsSync(f2) && folders().length === 3, 'two validations at once hold two different folders (R-13)', `${f1} ${f2}`);
       writeFileSync(gates[0], '');
@@ -682,6 +729,7 @@ function partE(): void {
   assert(!/copyHooks|beforeFile/.test(cli), 'the command-line parser does not mention a seam (R-25)');
 }
 
+console.error(`test pid ${process.pid}`); // the process a run stopped during a wait is killed by (timed-tests-2 EV-16)
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();

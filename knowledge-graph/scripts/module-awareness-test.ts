@@ -72,15 +72,13 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
     const child = spawn(process.execPath, [CLI, 'goal', 'pre-edit'], {
       cwd: root,
       env: {
-        ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, KG_PUSH_BUDGET_MS: '15000',
+        ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, KG_PUSH_NO_DEADLINE: '1',
         ...(o.settings ? { KG_SETTINGS: JSON.stringify(o.settings) } : {}),
       },
     });
     let out = '';
     child.stdout.on('data', c => { out += c; });
-    const killer = setTimeout(() => child.kill('SIGKILL'), 20_000);
     child.on('close', code => {
-      clearTimeout(killer);
       const line = out.trim().split('\n').filter(l => l.startsWith('{')).pop();
       let text = '';
       try { text = line ? JSON.parse(line).hookSpecificOutput?.additionalContext ?? '' : ''; } catch { /* no hook JSON */ }

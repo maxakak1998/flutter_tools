@@ -23,6 +23,32 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
+interface Watched { exit: Promise<{ code: number | null; signal: string | null; out: string }> }
+const watch = (proc: ReturnType<typeof spawn>): Watched => {
+  let out = '';
+  proc.stdout?.on('data', (c: Buffer) => { out += c.toString(); });
+  proc.stderr?.on('data', (c: Buffer) => { out += c.toString(); });
+  return { exit: new Promise(res => proc.on('close', (code, signal) => res({ code, signal, out }))) };
+};
+/**
+ * A wait for an event (timed-tests-2 R-7): it ends on the condition or on the end of the process that should cause it, never on a
+ * fixed time. It prints what it waits for first, so a run stopped here ends with that line; once the process has exited it checks
+ * the condition one more time and then fails with the exit code and the last 20 lines of the process's output.
+ */
+const waitFor = async (cond: () => boolean, what: string, child: Watched): Promise<void> => {
+  console.error(`    waiting for ${what}`);
+  const state: { ended: { code: number | null; signal: string | null; out: string } | null } = { ended: null };
+  void child.exit.then(e => { state.ended = e; });
+  while (!cond()) {
+    if (state.ended) {
+      if (cond()) return;
+      const e = state.ended;
+      throw new Error(`the process exited before ${what}: exit ${e.code}${e.signal ? ` (${e.signal})` : ''}\n${e.out.split('\n').slice(-20).join('\n')}`);
+    }
+    await sleep(20);
+  }
+};
+
 const g: GoodPacket = await makeGoodPacket();
 const sessions = join(g.repo.tmp, 'sessions');
 mkdirSync(sessions, { recursive: true });
@@ -43,6 +69,13 @@ gitc(g.root, 'checkout', '-q', 'main');
 const wt = join(g.repo.tmp, 'wt');
 gitc(g.root, 'worktree', 'add', '-q', wt, g.branch);
 const daemon = await startTempDaemon(g.root);
+// A registered client keeps the temporary daemon from its 60 s idle shutdown for as long as this process lives (the same call as
+// consult-push-test); if this process dies the daemon drops the client at its next check and the idle rule applies again.
+// Without it any step that takes over 60 s (a slow machine) ends with "connection refused" from the daemon.
+await fetch(`${daemon.url}/rpc/connect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: daemon.sessionId, pid: process.pid }) });
+console.error(`client pid ${process.pid}`);
+const daemonPid = Number(readFileSync(join(g.kgDir, 'daemon.pid'), 'utf-8').trim());
+console.error(`daemon pid ${daemonPid}, log ${join(g.kgDir, 'logs', 'daemon.log')}`); // what a run killed from outside needs to find the daemon's reaper and idle lines
 const rpc = (method: string, params: Record<string, unknown>): Promise<unknown> => daemon.rpc(method, params);
 try {
   const mainPort = readFileSync(join(g.kgDir, 'daemon.port'), 'utf-8').trim();
@@ -54,15 +87,22 @@ try {
   const shown = await rpc('issue_show', { issue_ref: g.beadRef }) as { steps?: unknown[] };
   assert(Array.isArray(shown.steps) && shown.steps.length > 0, 'the main daemon holds the step beads made from the worktree', JSON.stringify(shown).slice(0, 200));
 
+  // E-12: a serve process that exits without writing its record ends the wait at once and the failure carries its output
+  {
+    const gone = watch(spawn(process.execPath, ['-e', 'console.error("serve gone"); process.exit(4)'], { stdio: ['ignore', 'pipe', 'pipe'] }));
+    let msg = '';
+    try { await waitFor(() => existsSync(join(sessions, 'never-written.json')), 'the serve record', gone); } catch (e) { msg = (e as Error).message; }
+    assert(msg.includes('exited before the serve record: exit 4') && msg.includes('serve gone'), 'a wait whose process exits without the record fails at once with its exit code and output (E-12)', msg);
+  }
   const child = spawn(process.execPath, [new URL('../dist/cli.js', import.meta.url).pathname, 'serve'], {
     cwd: wt, env: { ...env, PWD: wt, CLAUDE_CODE_SESSION_ID: 'wt-serve-session' }, stdio: ['pipe', 'pipe', 'pipe'],
   });
   try {
     const rec = join(sessions, 'wt-serve-session.json');
-    const end = Date.now() + 20_000;
-    while (Date.now() < end && !existsSync(rec)) await sleep(200);
+    let waitError = '';
+    try { await waitFor(() => existsSync(rec), 'the serve record', watch(child)); } catch (e) { waitError = (e as Error).message; }
     const pd = existsSync(rec) ? JSON.parse(readFileSync(rec, 'utf-8')).project_dir : '';
-    assert(pd === g.root, 'kg serve started in the worktree runs on the main checkout project', `project_dir ${pd}`);
+    assert(pd === g.root, 'kg serve started in the worktree runs on the main checkout project', waitError || `project_dir ${pd}`);
   } finally { child.kill('SIGTERM'); }
   assert(readFileSync(join(g.kgDir, 'daemon.port'), 'utf-8').trim() === mainPort, 'still one daemon: the main daemon.port is unchanged');
 
@@ -123,6 +163,10 @@ try {
   writeFileSync(cfgPath, JSON.stringify(cfg));
 } finally {
   await daemon.stop();
+  // stop() returns once the daemon process is gone: a lookup right after it finds nothing, on a pass, a failed check and a thrown error alike
+  let daemonAlive = true;
+  try { process.kill(daemonPid, 0); } catch (e) { daemonAlive = (e as NodeJS.ErrnoException).code === 'EPERM'; }
+  assert(!daemonAlive, `the temporary daemon (pid ${daemonPid}) is gone after stop()`);
   g.cleanup();
 }
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

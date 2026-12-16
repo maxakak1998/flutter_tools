@@ -12,11 +12,16 @@ import type { ProjectInfo } from './project.js';
 
 const MAX_FILES = 5;
 
-/** Tracked files with a change against HEAD (modified, added, renamed, copied), newest first, as absolute paths inside `workDir`. */
+/**
+ * Tracked files with a change against HEAD (modified, added, renamed, copied), newest first, as absolute paths inside `workDir`.
+ * Each git call is cut after 5 s, except under the test-only `KG_PUSH_NO_DEADLINE=1` (the same switch as the KG push, consult-push.ts):
+ * there it keeps only runGit's own 30 s safety limit, as the push's git calls do, so a test of what the block says cannot fail on speed.
+ */
 export function changedTrackedFiles(workDir: string): string[] {
-  const r = runGit(workDir, ['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames'], 5000);
+  const limit = process.env.KG_PUSH_NO_DEADLINE === '1' ? undefined : 5000;
+  const r = runGit(workDir, ['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames'], limit);
   if (!r.ok) return [];
-  const top = runGit(workDir, ['rev-parse', '--show-toplevel'], 5000);
+  const top = runGit(workDir, ['rev-parse', '--show-toplevel'], limit);
   if (!top.ok) return [];
   const files: Array<{ path: string; mtime: number }> = [];
   for (const entry of r.stdout.split('\0')) {
