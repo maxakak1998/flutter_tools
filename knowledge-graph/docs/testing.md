@@ -66,6 +66,15 @@ npx tsx scripts/activity-log-test.ts
 # (prime with an anchor). Run `npm run build` first.
 npx tsx scripts/goal-test.ts
 
+# Hook injections (knowle-qkylt3j): the pointer guard (a hand-run kg prime keeps the lead's /clear chain), the pure pieces (hookBlock,
+# namedBeads, staleLine, readsAsStandingRule), every hook with broken input / no daemon / unreadable sync folder, and the byte budget
+# of every hook on recorded fixtures with a fake daemon (hook-size-test; KG_SIZE_REPORT=1 prints the old figures, KG_SIZE_SHAPE=0 and
+# KG_SIZE_CONTENT=0 judge bytes alone, which is how the run on the old code is made). Needs npm run build.
+npx tsx scripts/session-pointer-test.ts
+npx tsx scripts/hook-block-test.ts
+npx tsx scripts/hook-robust-test.ts
+npx tsx scripts/hook-size-test.ts
+
 # W1 hooks: nudges reach the model (additionalContext), subagent nudge completed vs async_launched,
 # SubagentStop once, Stop guard, the retired consult scripts and a silent tool-failure hook, actor-keyed markers (partActor), registrations once, removal, doctor
 # (needs npm run build). bash + jq, temp project.

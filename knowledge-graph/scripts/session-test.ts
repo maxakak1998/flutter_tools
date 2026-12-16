@@ -61,6 +61,12 @@ const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
 const cliJs = join(repoRoot, 'dist', 'cli.js');
 const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
 
+// R-1: only a real session start (transcript_path = <session_id>.jsonl) moves the per-process pointer
+function realStart(source: string, id: string): string {
+  return JSON.stringify({ source, session_id: id, transcript_path: `/tmp/projects/${id}.jsonl` });
+}
+
+
 // ============================================================
 // Part A — pure session-store
 // ============================================================
@@ -308,41 +314,41 @@ function partB(): void {
   const kgDir = join(proj, '.knowledge-graph');
   const refused = run(['goal', 'bind'], JSON.stringify({ session_id: 'child1', tool_input: { goal: 'teammate goal' } }));
   assert(readGoal(kgDir, 'root1')?.goal === 'shared goal' && readGoal(kgDir, 'child1') === null, 'goal bind from a teammate is refused; the root keeps its goal');
-  assert(refused.out.includes('Goal not changed: the session goal belongs to the lead session'), 'the refusal reaches the model as additionalContext');
+  assert(refused.out.includes('Check: goal not changed: the goal belongs to the lead session; ask the lead'), 'the refusal reaches the model as additionalContext');
   const pre = run(['goal', 'pre-edit'], JSON.stringify({ session_id: 'child1', tool_input: { file_path: 'lib/x.dart' } }));
   assert(pre.out.includes('shared goal'), 'a teammate sees the root goal before its edits');
 
   // prime: startup then clear chains continues_id via the per-process pointer
-  run(['prime'], JSON.stringify({ source: 'startup', session_id: 'OLD-S' }));
+  run(['prime'], realStart('startup', 'OLD-S'));
   assert(readSession('OLD-S', sdir)?.status === 'active', 'prime startup registers the session');
   assert(readSession('OLD-S', sdir)?.continues_id === undefined, 'startup does not chain');
-  run(['prime'], JSON.stringify({ source: 'clear', session_id: 'NEW-S' }));
+  run(['prime'], realStart('clear', 'NEW-S'));
   assert(readSession('NEW-S', sdir)?.continues_id === 'OLD-S', 'prime source=clear sets continues_id to the previous session');
   assert(resolveRoot('NEW-S', sdir) === 'OLD-S', 'cleared session rolls up to the previous session as root');
-  run(['prime'], JSON.stringify({ source: 'resume', session_id: 'RES-S' }));
+  run(['prime'], realStart('resume', 'RES-S'));
   assert(readSession('RES-S', sdir)?.continues_id === undefined, 'prime source=resume does NOT chain (resume reuses the original id)');
   assert(resolveRoot('RES-S', sdir) === 'RES-S', 'a resumed session stays its own root');
-  run(['prime'], JSON.stringify({ source: 'clear', session_id: 'NEW-S2' }));
+  run(['prime'], realStart('clear', 'NEW-S2'));
   assert(readSession('NEW-S2', sdir)?.continues_id === 'RES-S', 'the pointer advanced on resume, so the next /clear chains to the resumed id');
   run(['session', 'set', 'MAN-S', 'continues_id=manual-target']);
-  run(['prime'], JSON.stringify({ source: 'clear', session_id: 'MAN-S' }));
+  run(['prime'], realStart('clear', 'MAN-S'));
   assert(readSession('MAN-S', sdir)?.continues_id === 'manual-target', 'prime never overwrites a manually set continues_id');
-  run(['prime'], JSON.stringify({ source: 'compact', session_id: 'MAN-S' }));
+  run(['prime'], realStart('compact', 'MAN-S'));
   assert(readSession('MAN-S', sdir)?.continues_id === 'manual-target', 'prime compact (same id) changes nothing');
 
   // 20 consecutive /clear in one process: chains stay one hop deep, all pointing at the root
-  run(['prime'], JSON.stringify({ source: 'startup', session_id: 'CH-0' }));
-  for (let i = 1; i <= 20; i++) run(['prime'], JSON.stringify({ source: 'clear', session_id: `CH-${i}` }));
+  run(['prime'], realStart('startup', 'CH-0'));
+  for (let i = 1; i <= 20; i++) run(['prime'], realStart('clear', `CH-${i}`));
   assert(readSession('CH-20', sdir)?.continues_id === 'CH-0' && readSession('CH-7', sdir)?.continues_id === 'CH-0', 'every /clear stores the ROOT as continues_id, not the previous id');
   assert(resolveRootDetailed('CH-20', sdir).chain.length === 2, '/clear chains stay one hop deep');
 
   // WT-1 review HIGH-1: a teammate's /clear successor stays a teammate (parent_id), never a root
   run(['session', 'set', 'LEAD-1', 'name=lead']);
-  run(['prime'], JSON.stringify({ source: 'startup', session_id: 'TM-0' }));
+  run(['prime'], realStart('startup', 'TM-0'));
   run(['session', 'set', 'TM-0', 'parent_id=LEAD-1']);
-  run(['prime'], JSON.stringify({ source: 'clear', session_id: 'TM-1' }));
+  run(['prime'], realStart('clear', 'TM-1'));
   assert(readSession('TM-1', sdir)?.parent_id === 'LEAD-1' && readSession('TM-1', sdir)?.continues_id === undefined, "a teammate's /clear successor gets parent_id=<lead root>, no continues_id");
-  run(['prime'], JSON.stringify({ source: 'clear', session_id: 'TM-2' }));
+  run(['prime'], realStart('clear', 'TM-2'));
   assert(readSession('TM-2', sdir)?.parent_id === 'LEAD-1' && resolveRoot('TM-2', sdir) === 'LEAD-1', 'a second teammate /clear stays under the lead');
 
   // kg session repair: dry-run changes nothing, real run flattens

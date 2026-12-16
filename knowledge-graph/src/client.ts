@@ -767,6 +767,7 @@ export async function clientMain(
       goal: z.string().min(1).describe('The session objective — one short, outcome-focused sentence (the north star). No hard length cap, but keep it short — it is re-injected periodically.'),
       done_criteria: z.string().optional().describe('How you will know the goal is achieved (optional)'),
       non_goals: z.string().optional().describe('Explicitly out-of-scope, to fight scope drift (optional)'),
+      rules: z.string().optional().describe("The person's standing rules, one text shown on the Rules line of every full goal copy. Omit it to keep the rules of the goal you replace; an empty text clears them."),
       issue_ref: z.string().optional().describe('The bead this goal serves (e.g. upcozm-a3f9k2x); closing that bead ends the goal'),
     },
     'goal_set',

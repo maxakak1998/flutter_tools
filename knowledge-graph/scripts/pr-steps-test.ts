@@ -114,12 +114,12 @@ async function partV(): Promise<void> {
     const ref = (x: string) => `${g.beadRef}/${g.id}/${x}`;
     const v21 = stepView(t, 'T-2.1')!;
     assert(v21.blockers.map(b => `${b.id}:${b.open}`).join() === 'T-1.1:false,T-1.2:true' && v21.serves.join() === 'R-1,E-1,EV-3', 'blockers = the lower phase, each open or ticked', JSON.stringify(v21));
-    assert(stepLine(ref('T-2.1'), v21) === `Step ${ref('T-2.1')}: T-2.1 Enforce the 500 maximum. | serves R-1, E-1, EV-3 | blocked by T-1.2 (open)`, 'blocked line', stepLine(ref('T-2.1'), v21));
+    assert(stepLine(ref('T-2.1'), v21) === `${ref('T-2.1')}: T-2.1 Enforce the 500 maximum. | serves R-1, E-1, EV-3 | blocked by T-1.2 (open)`, 'blocked line', stepLine(ref('T-2.1'), v21));
     assert(blockedWarning(v21) === 'T-2.1 is blocked by T-1.2 (open): finish it or untick it first', 'the warning');
     const v12 = stepView(t, 'T-1.2')!;
     assert(v12.blockers.map(b => b.id).join() === 'T-1.1' && !v12.blockers[0].open && stepLine(ref('T-1.2'), v12).endsWith('| ready') && blockedWarning(v12) === null, '(after T-1.1) is a blocker; ticked blockers leave the step ready');
     const v11 = stepView(t, 'T-1.1')!;
-    assert(v11.done && stepLine(ref('T-1.1'), v11) === `Step ${ref('T-1.1')}: T-1.1 Define the request type. | done: anchor the next ready step`, 'a ticked step is done, not ready', stepLine(ref('T-1.1'), v11));
+    assert(v11.done && stepLine(ref('T-1.1'), v11) === `${ref('T-1.1')}: T-1.1 Define the request type. | done: anchor the next ready step`, 'a ticked step is done, not ready', stepLine(ref('T-1.1'), v11));
     assert(stepView(t, 'T-9.9') === null, 'an unknown task has no view');
     assert(nextReadyStep(t)?.tid === 'T-1.2', 'the next ready step is the first unticked one whose blockers are ticked');
   } finally { g.cleanup(); }

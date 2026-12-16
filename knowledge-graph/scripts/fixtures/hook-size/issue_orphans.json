@@ -1,0 +1,276 @@
+{
+ "method": "issue_orphans",
+ "params": {
+  "limit": 50
+ },
+ "response": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": [
+   {
+    "id": "f2f90381-33e4-456c-87be-09f3b72b5d15",
+    "category": "decision",
+    "summary": "Timed tests (agent, automated mode): a test that checks content runs with no deadline at all; a raised test budget is a longer timeout and is refused, in #39 and #40 alike.",
+    "created_at": "2026-12-16T12:51:32.436Z"
+   },
+   {
+    "id": "cc943f84-35ab-4267-b1a6-55ab1e928c92",
+    "category": "decision",
+    "summary": "Release env/live at 1d42b1e (agent, automated mode): the gate-target fix (#37) closes a review bypass that upcoz's merge-when-green bot makes real.",
+    "created_at": "2026-12-16T06:06:47.656Z"
+   },
+   {
+    "id": "d71b66c7-0cc2-4238-9c86-c5b92bdad151",
+    "category": "decision",
+    "summary": "Owner 2026-12-16: no outside models for review or validation; Claude itself (a separate run, another view) is enough. gemini/claude-bare runners dropped, ccs codex stays off.",
+    "created_at": "2026-12-16T00:36:08.864Z"
+   },
+   {
+    "id": "631c80ce-cace-4b27-bf50-a29fae2a0b09",
+    "category": "decision",
+    "summary": "One reset deferred to the owner (agent, automated mode): upcoz rollout reaches sessions only after the owner pulls their checkout, and two peer sessions are busy.",
+    "created_at": "2026-12-16T00:12:12.852Z"
+   },
+   {
+    "id": "38f8a77e-e503-435d-8e12-c108644b52cd",
+    "category": "decision",
+    "summary": "Item 54 (agent, automated mode): commit gate ignores `cd <dir> &&` in the command; fix first in a new dogfood-4 Epic with items 50, 51, 53; rollout not held back, owner told.",
+    "created_at": "2026-12-15T23:30:18.124Z"
+   },
+   {
+    "id": "72abb2ca-bd99-44da-9e4c-e331771a23c5",
+    "category": "decision",
+    "summary": "Runner back to claude opus (agent, automated mode): ccs codex hit its usage limit (429); the ccs config is kept at /tmp/knowledge.json.ccs-codex for the owner.",
+    "created_at": "2026-12-15T23:24:49.411Z"
+   },
+   {
+    "id": "c5a3ea3d-5b7d-4223-803d-e7babe6d7252",
+    "category": "decision",
+    "summary": "Item 49 closed (agent, automated mode): cause proven by the shipped diagnostic (ECONNRESET on a dead keep-alive socket after spawnSync), fixed in j74is92 ce0d5d9, merged #34.",
+    "created_at": "2026-12-15T23:10:42.800Z"
+   },
+   {
+    "id": "abbf01db-9f70-4bb6-b895-4ef5b3a4818e",
+    "category": "decision",
+    "summary": "P5 (agent, automated mode): X1/X2 citations (`file:...`, `test:...::...`) are sources, never terms; bare backticked paths or names still need a Terms entry.",
+    "created_at": "2026-12-15T22:15:52.877Z"
+   },
+   {
+    "id": "ef1e22c5-6d30-47ae-9b3a-0b5c11d2a6f1",
+    "category": "decision",
+    "summary": "zs1ifqo gains BR-6/AC-10 (agent, automated mode): the close gate lints a packet in the worktree where its branch is checked out, refusing with the branch named when none is.",
+    "created_at": "2026-12-15T13:14:46.264Z"
+   },
+   {
+    "id": "archive-817acb8b",
+    "category": "insight",
+    "summary": "[ARCHIVED v1] kg tests are slow on macOS because every git call is a process spawn (20-65 ms, Xcode git shim) and lint/reprove repeat calls; CI Linux spawns cost ~1 ms.",
+    "created_at": "2026-12-15T12:22:50.925Z"
+   },
+   {
+    "id": "d8ec48ff-6f4e-4cd1-983d-83b7f1b9db45",
+    "category": "decision",
+    "summary": "Owner 2026-12-15 capture audit: no visible Stop reminder (row 11.4 stays); issue_close prints the bead's capture count instead (option 3), built by knowle-ig3nuc4.",
+    "created_at": "2026-12-15T07:49:39.754Z"
+   },
+   {
+    "id": "233e0509-21e4-4213-9d54-cdc90f23606f",
+    "category": "decision",
+    "summary": "Owner 2026-12-15 accepted the decision backfill as proposed: 55 none, 31 tied to open beads (kept open on purpose), 0 unowned; sync-id bug fixed first.",
+    "created_at": "2026-12-15T07:23:15.675Z"
+   },
+   {
+    "id": "12e9ee5f-1425-49e4-bff0-02a85fd2b6a5",
+    "category": "insight",
+    "summary": "kg init edits .claude/, which is in the diff hash: run install.sh + kg init and commit before recording evidence, or every proof goes stale.",
+    "created_at": "2026-12-13T16:49:27.115Z"
+   },
+   {
+    "id": "4ff496b9-0cd2-449b-bf70-6ad3d847d429",
+    "category": "insight",
+    "summary": "A clean stash-pop auto-merge can duplicate a line both sides added; verify each stash file (reverse-apply + diff HEAD) before dropping the stash.",
+    "created_at": "2026-12-10T08:34:52.377Z"
+   },
+   {
+    "id": "c7efc3e4-ef44-40f4-9325-c660642a2ec0",
+    "category": "decision",
+    "summary": "TR6 rulings (agent): fix P1 idle shutdown during startup import, P5 stale git_conflict after markers are resolved, P4 kg list total; P6 test-only, P3 and the 2040 untracked chunks go to the owner.",
+    "created_at": "2026-12-10T04:18:18.214Z"
+   },
+   {
+    "id": "7e8fd3d0-8b6e-475e-aa60-d7521d0d3ba0",
+    "category": "decision",
+    "summary": "TR6 split (agent): scripted two-clone acceptance on /tmp by an agent; live claude steps and the person-resolved conflict go on the owner checklist.",
+    "created_at": "2026-12-10T03:31:47.293Z"
+   },
+   {
+    "id": "728ce0a9-d97d-45b6-8f11-14bac8115d3d",
+    "category": "decision",
+    "summary": "TR5 review rulings (agent): fix all 7; claude mcp calls run from a neutral folder, the no-project MCP line never tells an agent to kg init, KG_HOME normalised, upgrade builds before swapping.",
+    "created_at": "2026-12-10T03:07:26.845Z"
+   },
+   {
+    "id": "b3e453ad-3aeb-4175-9bca-332752078905",
+    "category": "decision",
+    "summary": "TR4 fix rulings (agent): merge removes only installer-owned KG registrations; a once-shipped hook dropped later must be removed by that future change (list it when raising KG_FORMAT).",
+    "created_at": "2026-12-10T02:19:09.363Z"
+   },
+   {
+    "id": "22606b01-fed5-46fb-af8e-7310c62ceb5e",
+    "category": "decision",
+    "summary": "TR4 review rulings (agent): fix all 7; installs refused in $HOME and outside a project; KG hook extras kept; a teammate without kg is never blocked by the gates.",
+    "created_at": "2026-12-10T01:58:06.094Z"
+   },
+   {
+    "id": "ef269ed8-b27e-4f85-a963-500701743190",
+    "category": "decision",
+    "summary": "TR4 ruling (agent): upcoz's hand-edited nested knowledge-graph-guide copy is kept as a person's edit (not added to previous); the owner deletes it by hand (checklist item 3).",
+    "created_at": "2026-12-10T01:50:43.973Z"
+   },
+   {
+    "id": "ffe8a944-371f-4233-9a20-8c9acd8c8bcd",
+    "category": "decision",
+    "summary": "TR4+W0 plan (agent): src/artifacts.ts installer, kg init installs rule + 8 flat skills + shared hooks via kg-run.sh into .claude/settings.json, installed.json, doctor 4 states, $HOME refusal.",
+    "created_at": "2026-12-10T01:33:31.428Z"
+   },
+   {
+    "id": "24b3814a-08dd-437e-bcb8-4758ba8bade0",
+    "category": "insight",
+    "summary": "Consult gate nudges builders to whole-file Writes; brief reviewers to diff those files line by line and tell builders to prefer Edit.",
+    "created_at": "2026-12-10T01:01:09.210Z"
+   },
+   {
+    "id": "afd452d8-bc28-4e52-993e-8c082b768da0",
+    "category": "decision",
+    "summary": "TR3 review rulings (agent): fix all 6; probe embeds a tiny text with a 5 s timeout and the retry embeds with 1 attempt, so a hung /api/embed costs at most ~5 s per 30 s.",
+    "created_at": "2026-12-10T00:28:48.721Z"
+   },
+   {
+    "id": "9adaf2e0-682b-4fe5-a214-7ad7aa543710",
+    "category": "decision",
+    "summary": "TR3 plan (agent): sync problems persisted in sync/.status.json and shown by hook + kg sync status; failed exports re-queued; R8 deferred embeds retried every 30 s behind a short Ollama probe.",
+    "created_at": "2026-12-10T00:13:27.845Z"
+   },
+   {
+    "id": "8848d4cf-268b-4e4f-ba6d-6d1e9113ac7b",
+    "category": "decision",
+    "summary": "TR2 review rulings (agent): fix all 5 findings; merge-field re-export judged on sets, 'local' re-exports, sync_export imports first, base set only after a write.",
+    "created_at": "2026-12-09T23:21:46.190Z"
+   },
+   {
+    "id": "0eef0a2b-03ce-4f6b-91f8-6c9a690b343d",
+    "category": "decision",
+    "summary": "TR2 plan (agent, automated mode): per-database base map <dbPath>.synced.json, three-way import decide(db,file,base), projection without version/updated_at/merge fields, KG_FORMAT=1.",
+    "created_at": "2026-12-09T22:58:40.369Z"
+   },
+   {
+    "id": "87725b16-e608-429f-9720-d7315d07785a",
+    "category": "decision",
+    "summary": "Sub6 review rulings: CI checks handed_over (no draft, same diff and packet hash); secret-like run output warned not stripped; KG checkout pinned; B5 skip only for KG-data-only commits from top level.",
+    "created_at": "2026-12-09T21:46:33.319Z"
+   },
+   {
+    "id": "198a1915-3a98-4e60-a228-eba9e8a26b22",
+    "category": "decision",
+    "summary": "Sub5 review rulings: feedback keys include evidence, control chars stripped, path quoted, none-text tolerant, source = code-review:<address>, setup keeps a .bak of an edited skill.",
+    "created_at": "2026-12-09T20:42:17.115Z"
+   },
+   {
+    "id": "4bc9a304-615e-4a2e-bd08-132f342c78e2",
+    "category": "decision",
+    "summary": "PR-flow sub6 plan (agent): pr.handover.dir locked key under .knowledge-graph/reports; handover.ts builds an Opened from the folder; B5 skips KG-data-only commits; CI job script is docs only.",
+    "created_at": "2026-12-09T20:23:58.587Z"
+   },
+   {
+    "id": "ac71869a-3ef3-4e89-9082-e0b46e4c05b3",
+    "category": "decision",
+    "summary": "PR-flow sub5 plan (agent): kg pr feedback in new src/pr/feedback.ts prints ready life_store calls; --grounding flag on kg pr new; setup --check fails without the shipped skill.",
+    "created_at": "2026-12-09T20:18:47.931Z"
+   },
+   {
+    "id": "3c9c977a-19ec-404f-a6f6-c8eb6b204e15",
+    "category": "decision",
+    "summary": "Sub4 review rulings: runner kills the launcher process group; step beads write-protected and hidden from briefing/list/query; validator tools narrowed, child env stripped.",
+    "created_at": "2026-12-09T19:44:21.119Z"
+   },
+   {
+    "id": "701f604d-6d39-438e-ace5-78a3f20710fb",
+    "category": "decision",
+    "summary": "Sub-project 4 acceptance never calls the real claude/ccs automatically: the paid real-runner check (C6 step 4) goes to the owner checklist; builders use the fake runner.",
+    "created_at": "2026-12-09T19:08:28.295Z"
+   },
+   {
+    "id": "662f3250-6a57-4322-80a5-40217891f889",
+    "category": "decision",
+    "summary": "PR-flow sub4 plan (agent): step ref <epic>/<packet>/<T-id> with a placeholder embedding via a daemon-only method; a step names its Epic; runner.ts is the only process starter.",
+    "created_at": "2026-12-09T19:07:53.283Z"
+   },
+   {
+    "id": "65f02265-2ead-4409-9c1f-3677086fac5f",
+    "category": "decision",
+    "summary": "Links L2 review rulings (agent): moved_by = rename/copy records, never the creator; a person's link outranks agent proposals in merge; code kind gets a time budget; two limits accepted.",
+    "created_at": "2026-12-09T18:22:50.064Z"
+   },
+   {
+    "id": "36a95c5d-e161-4649-adef-74b8c2fe083c",
+    "category": "decision",
+    "summary": "L2 acceptance C7 step 4 runs without asking the owner, only on a /tmp clone; the person-only `kg links confirm` step becomes an owner checklist item.",
+    "created_at": "2026-12-09T17:39:24.892Z"
+   },
+   {
+    "id": "3478f174-5fb6-4f90-850a-0bd2bb85a0f3",
+    "category": "decision",
+    "summary": "W3/W4 plan (agent, automated mode): approve and new write the root's Epic goal via src/pr/epic-goal.ts; a kept goal prints a Goal kept line; the W4 row is tested in pr-export-test.",
+    "created_at": "2026-12-09T17:12:52.051Z"
+   },
+   {
+    "id": "90fa6f99-a295-4e34-a46d-73e8e27661d3",
+    "category": "decision",
+    "summary": "PR-flow sub3 review rulings (agent): bypass records sanitized words only; hook opens with info for a branch not checked out; approve carries the confirmed content hash; old kg never blocks.",
+    "created_at": "2026-12-09T16:25:47.346Z"
+   },
+   {
+    "id": "28d4e8a8-2f3d-4926-9e3a-c23ed594632c",
+    "category": "decision",
+    "summary": "PR-flow sub3 plan (agent, automated mode): W3/W4 get a separate plan after sub3 is built; the export empties only folders it wrote.",
+    "created_at": "2026-12-09T15:31:25.871Z"
+   },
+   {
+    "id": "a38d1590-3bca-4e05-b7dd-647387bd9b4f",
+    "category": "decision",
+    "summary": "PR-flow sub2 review rulings (agent, automated mode): under --complete a missing diff hash is an X0 violation; E1 compares the file's diff hash to the current one; the diff hash pins git diff options.",
+    "created_at": "2026-12-09T14:02:43.174Z"
+   },
+   {
+    "id": "6a2a3e84-c362-47ba-9741-6aa00ee40cc6",
+    "category": "insight",
+    "summary": "Shell dirname walk-up loops forever on a relative start; jq empty accepts inputs JSON.parse rejects",
+    "created_at": "2026-12-09T09:37:06.677Z"
+   },
+   {
+    "id": "05566306-c863-4dc9-b135-4a7c915548c5",
+    "category": "decision",
+    "summary": "PR-flow 16.1 decided (agent, automated mode): the default transport of the hand-over ci/ files to a CI job is the repository itself, a tracked folder outside the diff hash.",
+    "created_at": "2026-12-09T08:40:08.143Z"
+   },
+   {
+    "id": "226fa939-361e-46b4-b1f1-22abd4d0a8fd",
+    "category": "insight",
+    "summary": "A 'read-only' open of a KuzuDB via createStorage still writes (migrations, checkpoint); dry-run tools must copy the db + .wal to a temp dir and open only the copy.",
+    "created_at": "2026-12-09T08:34:09.592Z"
+   },
+   {
+    "id": "2ea26719-42b4-47a8-a345-91104ef8bd42",
+    "category": "insight",
+    "summary": "KG consult gate: the mark is cleared after each edit, and a failed 'kg query' (daemon down) still sets it, so start the daemon and re-query per edit.",
+    "created_at": "2026-12-09T08:11:38.138Z"
+   },
+   {
+    "id": "c5407c75-f80e-4795-a68f-4807be9c617a",
+    "category": "decision",
+    "summary": "Owner decision D21 (2026-12-09): the workflow must use the whole KG ecosystem proactively; the roadmap runs in automated mode without further approvals.",
+    "created_at": "2026-12-09T08:11:22.017Z"
+   }
+  ]
+ }
+}

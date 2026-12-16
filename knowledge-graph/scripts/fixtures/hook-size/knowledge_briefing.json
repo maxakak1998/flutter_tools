@@ -1,0 +1,194 @@
+{
+ "method": "knowledge_briefing",
+ "params": {},
+ "response": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+   "domains": [
+    {
+     "name": "kg-roadmap",
+     "chunk_count": 188,
+     "top_lifecycle": "active",
+     "avg_confidence": 0.5,
+     "open_questions": 0,
+     "categories": {
+      "decision": 144,
+      "issue": 43,
+      "rule": 1
+     }
+    },
+    {
+     "name": "issues",
+     "chunk_count": 5,
+     "top_lifecycle": "active",
+     "avg_confidence": 0.5,
+     "open_questions": 0,
+     "categories": {
+      "issue": 5
+     }
+    }
+   ],
+   "stats": {
+    "total_chunks": 246,
+    "total_edges": 193,
+    "by_category": {
+     "fact": 12,
+     "workflow": 2,
+     "decision": 144,
+     "rule": 14,
+     "issue": 48,
+     "insight": 26
+    },
+    "by_lifecycle": {
+     "active": 193
+    }
+   },
+   "recent_changes": [
+    {
+     "id": "f637d565-9b68-4f2c-8859-d22280b33dfc",
+     "summary": "KG hook injections stay current, clean and lean: stale or drifted goals and person rules are caught by hooks, and every injection has one explicit structure and a byte budget",
+     "domain": "kg-roadmap",
+     "category": "issue",
+     "updated_at": "2026-12-16T13:07:34.311Z"
+    },
+    {
+     "id": "3ff65b2b-350e-4fa2-af06-25347fe9f489",
+     "summary": "A teammate has one page that takes them from nothing to their first change through the KG, and the owner has one list that rolls the KG out to upcoz-mobile",
+     "domain": "kg-roadmap",
+     "category": "issue",
+     "updated_at": "2026-12-16T13:05:32.936Z"
+    },
+    {
+     "id": "4e1a7574-6b56-4be8-a6e6-869daa2b7326",
+     "summary": "Hook budgets part 3 (agent, automated mode): person-rule prompt measured 594 bytes on 5575c03 (goal not due); budget 600 stays",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T13:00:45.163Z"
+    },
+    {
+     "id": "fbd6b334-b1d6-4926-a206-874d6a9f6335",
+     "summary": "Epic knowle-qkylt3j v3 self-approved (agent, automated mode) after opus review pass; remaining review mediums settled in OUTPUT.md",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T12:51:46.990Z"
+    },
+    {
+     "id": "f2f90381-33e4-456c-87be-09f3b72b5d15",
+     "summary": "Timed tests (agent, automated mode): a test that checks content runs with no deadline at all; a raised test budget is a longer timeout and is refused, in #39 and #40 alike.",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T12:51:32.436Z"
+    },
+    {
+     "id": "a3d95981-a4ea-4daa-b7c0-f58e17de54ee",
+     "summary": "Hook injection limits (agent, automated mode): stale after 24 h or over half of named beads closed; start text 3 plans as titles, 3 decisions cut to 120 chars; 2 hits",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T12:35:10.873Z"
+    },
+    {
+     "id": "b8c05176-d32a-44a3-adaa-6feee069b783",
+     "summary": "Hook budgets part 2 (agent, automated mode): anchor, bind and shell hooks measured on 5575c03 and their byte budgets for knowle-qkylt3j",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T12:32:25.806Z"
+    },
+    {
+     "id": "3df11281-1d23-4d6d-9dbe-81b7561b289b",
+     "summary": "Hook injection byte budgets (agent, automated mode): set from the 5575c03 baseline measured 2026-12-16; numbers and floors for knowle-qkylt3j",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T12:29:18.868Z"
+    },
+    {
+     "id": "0c830630-ab81-46cc-b658-6a1d861879ab",
+     "summary": "Dogfooding fixes: KG bugs and friction found while building with the KG",
+     "domain": "kg-roadmap",
+     "category": "issue",
+     "updated_at": "2026-12-16T12:12:54.647Z"
+    },
+    {
+     "id": "e745bc4e-ae83-4181-8032-ab0a9f0d558c",
+     "summary": "The KG names its work loop the change flow, so nobody reads it as tied to GitHub or GitLab",
+     "domain": "kg-roadmap",
+     "category": "issue",
+     "updated_at": "2026-12-16T12:10:45.905Z"
+    },
+    {
+     "id": "97c8c2d3-35da-49de-b2ed-6464247a549b",
+     "summary": "Work merged in another repository counts as done, a reviewed Epic file counts for its bead, and the hand-over stops false alarms on body size and secrets",
+     "domain": "kg-roadmap",
+     "category": "issue",
+     "updated_at": "2026-12-16T11:19:41.982Z"
+    },
+    {
+     "id": "9e425484-97fa-40f0-acb4-ea1dac3ce191",
+     "summary": "A bead closes without proof only with the owner's own words: no_packet_reason and kg pr abandon need a matching person-prompt record",
+     "domain": "kg-roadmap",
+     "category": "issue",
+     "updated_at": "2026-12-16T09:35:33.875Z"
+    },
+    {
+     "id": "5a95687f-171c-4bff-a41b-651fddad664f",
+     "summary": "kg board plan choices (agent, automated mode): no approval command; owner decisions = open question items; read-only, never runs git status; pure page logic tested in vm plus a headless probe.",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T08:39:33.482Z"
+    },
+    {
+     "id": "5ee057a9-0d6b-47ec-8476-b65f2d1f5fbe",
+     "summary": "kg board: one local web page shows every bead of every KG project on this machine and what waits for the owner",
+     "domain": "kg-roadmap",
+     "category": "issue",
+     "updated_at": "2026-12-16T08:33:35.797Z"
+    },
+    {
+     "id": "a5ae94ba-337f-4bd2-b509-31befa114d4c",
+     "summary": "kg board starts now in parallel (agent, automated mode); its \"waiting for you\" list drops Epic/output review stages, since those are self-approved now.",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T08:11:26.324Z"
+    },
+    {
+     "id": "88d3b318-d6e1-431b-84cf-b04d7ddb7b83",
+     "summary": "The edit hook keeps its time promise on a busy machine, and its timed tests check that promise instead of the machine's speed",
+     "domain": "kg-roadmap",
+     "category": "issue",
+     "updated_at": "2026-12-16T06:44:56.271Z"
+    },
+    {
+     "id": "2a117b9d-10dd-4c32-a644-6eb3c5086663",
+     "summary": "Change-flow plan rulings (agent, automated mode): hook keeps `kg pr gate --hook`; docs/architect and docs/superpowers out of scope; Epic Terms fix; allow-list K2 for program-read names.",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T06:25:16.003Z"
+    },
+    {
+     "id": "e6d8f1c1-0a5e-4f79-9b33-67d2d9ad4d5d",
+     "summary": "Owner 2026-12-16: the agent approves Epics and output contracts itself once the independent opus review passes; the owner no longer reviews them.",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T06:23:13.265Z"
+    },
+    {
+     "id": "cc943f84-35ab-4267-b1a6-55ab1e928c92",
+     "summary": "Release env/live at 1d42b1e (agent, automated mode): the gate-target fix (#37) closes a review bypass that upcoz's merge-when-green bot makes real.",
+     "domain": "kg-roadmap",
+     "category": "decision",
+     "updated_at": "2026-12-16T06:06:47.656Z"
+    },
+    {
+     "id": "874c89a9-d4f0-4b36-a410-31199642f18d",
+     "summary": "The gate judges the branch a command acts on, wherever the command runs, so no code commit and no ready change slips past it",
+     "domain": "kg-roadmap",
+     "category": "issue",
+     "updated_at": "2026-12-16T06:05:43.454Z"
+    }
+   ],
+   "open_questions": [],
+   "stale_knowledge": [],
+   "generated_at": "2026-12-16T13:10:13.826Z"
+  }
+ }
+}

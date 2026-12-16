@@ -31,13 +31,13 @@ export function changedTrackedFiles(workDir: string): string[] {
 
 export async function shellEditBlocks(o: {
   project: ProjectInfo; sessionId: string; agentId?: string; exempt: (path: string) => boolean;
-}): Promise<string> {
+}): Promise<string[]> {
   try {
     const blocks: string[] = [];
     for (const file of changedTrackedFiles(o.project.workDir).filter(f => !o.exempt(f)).slice(0, MAX_FILES)) {
       const text = await consultPush({ project: o.project, filePath: file, sessionId: o.sessionId, agentId: o.agentId });
       if (text) blocks.push(text);
     }
-    return blocks.join('\n\n');
-  } catch { return ''; }
+    return blocks;
+  } catch { return []; }
 }

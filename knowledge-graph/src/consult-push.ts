@@ -181,19 +181,15 @@ export async function buildPush(i: {
     }
   }
 
+  // The block text: the path, then (one level deeper, under the hook's label) one line per bead, its decisions and
+  // rules two spaces under it, then the hit lines. The layout of the whole block is `hook-block.ts`'s.
   const lines: string[] = [];
-  if (top.length) {
-    lines.push('Beads of this file (best first):');
-    for (const b of top) {
-      lines.push(`  ${b.ref} ${clip(titles.get(b.ref) ?? '', 100)}`.trimEnd());
-      for (const c of chunksOf.get(b.ref) ?? []) lines.push(`    ${c.category} ${c.id.slice(0, 8)}: ${clip(c.summary)}`);
-    }
+  for (const b of top) {
+    lines.push(`${b.ref} ${clip(titles.get(b.ref) ?? '', 100)}`.trimEnd());
+    for (const c of chunksOf.get(b.ref) ?? []) lines.push(`  ${c.category} ${c.id.slice(0, 8)}: ${clip(c.summary)}`);
   }
-  if (hits.length) {
-    lines.push(`Search hits (similarity >= ${settings.meaning_floor}):`);
-    for (const h of hits) lines.push(`  ${h.id.slice(0, 8)} ${h.category}: ${clip(h.summary)} (${h.similarity.toFixed(2)})`);
-  }
-  return { block: lines.length ? `KG for ${heading}:\n${lines.join('\n')}` : '', heading: lines.length ? heading : '', reason: reasons[0] ?? null };
+  for (const h of hits) lines.push(`${h.id.slice(0, 8)} ${h.category}: ${clip(h.summary)} (${h.similarity.toFixed(2)})`);
+  return { block: lines.length ? `${heading}\n${lines.join('\n')}` : '', heading: lines.length ? heading : '', reason: reasons[0] ?? null };
 }
 
 // ---- the record of what one agent was shown (R-3) ----
@@ -218,8 +214,9 @@ function readPushed(path: string): PushedRecord {
 }
 
 /**
- * The text the hook adds for one edit: the block unless this agent already got the identical one for the file,
- * plus one `KG push: <reason>` line unless it is the reason it got last. Never throws.
+ * The `Push:` item the hook adds for one edit: the block (path, beads, decisions, hits) unless this agent already got
+ * the identical one for the file, plus one `<reason>` line unless it is the reason it got last. '' when there is
+ * nothing to say. Never throws.
  */
 export async function consultPush(i: {
   project: ProjectInfo; filePath: string; sessionId: string; agentId?: string; budgetMs?: number; spentMs?: number; userFile?: string; env?: NodeJS.ProcessEnv;
@@ -228,18 +225,22 @@ export async function consultPush(i: {
     const push = await buildPush(i);
     const path = pushedFile(i.sessionId, i.agentId);
     const rec = readPushed(path);
-    const lines: string[] = [];
+    let text = '';
     let changed = false;
     if (push.block) {
       const hash = createHash('sha256').update(push.block).digest('hex').slice(0, 16);
-      if (rec.blocks[push.heading] !== hash) { lines.push(push.block); rec.blocks[push.heading] = hash; changed = true; }
+      if (rec.blocks[push.heading] !== hash) { text = push.block; rec.blocks[push.heading] = hash; changed = true; }
     }
     if (push.reason) {
-      if (rec.reason !== push.reason) { lines.push(`KG push: ${push.reason}`); rec.reason = push.reason; changed = true; }
+      if (rec.reason !== push.reason) {
+        const path = push.heading || relative(i.project.workDir, resolve(i.filePath)).split('\\').join('/');
+        text = `${text || path}\n${push.reason}`;
+        rec.reason = push.reason; changed = true;
+      }
     } else if (rec.reason !== null) { rec.reason = null; changed = true; } // a lookup succeeded: the reason may show again
     if (changed) {
       try { ensureMarkerDir(); writeFileSync(path, JSON.stringify(rec)); } catch { /* a read-only folder only costs the dedupe */ }
     }
-    return lines.join('\n');
+    return text;
   } catch { return ''; }
 }

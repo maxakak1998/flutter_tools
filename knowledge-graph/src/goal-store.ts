@@ -29,6 +29,7 @@ import {
   fstatSync,
 } from 'fs';
 import { epicOfStep } from './tools/step-ref.js';
+import { cutBytes, oneLine, type HookItem } from './hook-block.js';
 
 // No hard length cap on goal fields (by user decision). The block is injected
 // at session start, before edits and periodically by `kg context` (see the
@@ -50,6 +51,8 @@ export interface GoalRecord {
   goal: string;
   done_criteria?: string;
   non_goals?: string;
+  /** The person's standing rules: one text, printed on the `Rules:` line (knowle-qkylt3j). */
+  rules?: string;
   /** The bead this goal serves; its close ends the goal (spec 5.3). */
   issue_ref?: string;
   origin?: GoalOrigin;
@@ -61,6 +64,8 @@ export interface GoalInput {
   goal: string;
   done_criteria?: string;
   non_goals?: string;
+  /** Absent: keep the replaced goal's rules. Empty: clear them. */
+  rules?: string;
   issue_ref?: string;
 }
 
@@ -74,6 +79,8 @@ export interface ArchivedGoal extends GoalRecord {
 /** WT-1: the line a subagent or teammate gets when it tries to change the root's goal. */
 export const GOAL_NOT_CHANGED_LINE =
   'Goal not changed: the session goal belongs to the lead session; ask the lead to call goal_set or goal_clear.';
+/** The hook's `Check:` item for a subagent's or teammate's goal_set or goal_clear. */
+export const GOAL_NOT_CHANGED_CHECK = 'goal not changed: the goal belongs to the lead session; ask the lead';
 
 /**
  * Validate + normalize raw goal input (trim, enforce non-empty goal). No length
@@ -90,6 +97,7 @@ export function normalizeGoalInput(input: GoalInput): GoalInput {
     goal,
     ...(done ? { done_criteria: done } : {}),
     ...(non ? { non_goals: non } : {}),
+    ...(typeof input.rules === 'string' ? { rules: input.rules.trim() } : {}),
     ...(ref ? { issue_ref: ref } : {}),
   };
 }
@@ -149,9 +157,14 @@ export function writeGoal(
   const s = sanitizeSessionId(sessionId);
   if (!s) throw new Error('writeGoal: empty/invalid session_id');
   const normalized = normalizeGoalInput(input);
-  if (readGoal(kgDir, s)) archiveGoal(kgDir, s, replacedReason);
+  const prior = readGoal(kgDir, s);
+  if (prior) archiveGoal(kgDir, s, replacedReason);
+  // Rules: absent in the input keeps the replaced goal's rules, empty clears them, else the input's.
+  const { rules: inRules, ...rest } = normalized;
+  const rules = inRules === undefined ? prior?.rules : inRules;
   const record: GoalRecord = {
-    ...normalized,
+    ...rest,
+    ...(rules ? { rules } : {}),
     origin,
     session_id: s,
     set_at: new Date().toISOString(),
@@ -235,27 +248,29 @@ export function listGoalSessions(kgDir: string): string[] {
   }
 }
 
+/** What the goal ledger hashes: the goal's own text, rules included, never its age. */
+export function goalPlain(rec: GoalRecord): string {
+  return [rec.goal, rec.done_criteria, rec.non_goals, rec.rules, goalSourceLine(rec)].filter(Boolean).join('\n');
+}
+
 /**
- * Render the goal as the markdown block that gets injected into context.
- * `antiDrift` appends the strongest reminder (pre-edit path). `now` adds the age after the
- * source line; leave it out where the block is hashed (`kg context`'s injection ledger), so
- * the hash does not change as the goal ages.
+ * The goal as `hookBlock` items: `Goal:` (goal text, then `Done when:`, `Not in scope:` and `Source:` as list lines)
+ * and `Rules:`. `now` adds the age after the source line; leave it out where the text is hashed.
  */
-export function formatGoalBlock(rec: GoalRecord, opts?: { antiDrift?: boolean; now?: number }): string {
-  const lines: string[] = [];
-  lines.push('## 🎯 SESSION GOAL — stay on target');
-  lines.push(rec.goal);
+export function goalItems(rec: GoalRecord, now?: number): HookItem[] {
+  const lines = [rec.goal];
   if (rec.done_criteria) lines.push(`Done when: ${rec.done_criteria}`);
   if (rec.non_goals) lines.push(`Not in scope: ${rec.non_goals}`);
-  lines.push(goalSourceLine(rec, opts?.now));
-  if (opts?.antiDrift) {
-    lines.push('');
-    lines.push(
-      'CHECK BEFORE PROCEEDING: if the change you are about to make drifts from this goal, ' +
-        'stop and reconsider — or reconfirm with the user before continuing.',
-    );
-  }
-  return lines.join('\n');
+  lines.push(goalSourceLine(rec, now));
+  const items: HookItem[] = [['Goal', lines.join('\n')]];
+  if (rec.rules) items.push(['Rules', rec.rules]);
+  return items;
+}
+
+/** The edit hook's one goal line: `Goal: ` plus the goal text, at most 160 bytes with the label. */
+export const GOAL_LINE_MAX_BYTES = 160;
+export function goalLineItem(rec: GoalRecord): HookItem {
+  return ['Goal', cutBytes(oneLine(rec.goal), GOAL_LINE_MAX_BYTES - Buffer.byteLength('Goal: ', 'utf-8'))];
 }
 
 /** spec 5.1: one source line rendered from `origin`, never from the goal text. */
@@ -284,23 +299,33 @@ export function goalAgeText(setAt: string, now: number): string {
   return `set ${d} day${d === 1 ? '' : 's'} ago`;
 }
 
-/** spec 5.2 (WT-11, title only in W1): the ready call printed when a root anchors a bead without a goal. */
-export function goalSetCallLine(ref: string, title?: string): string {
+/** The no-goal offer under `Check:`: both kinds of goal when a bead is anchored, else the bare call. */
+export function noGoalOffer(ref?: string, title?: string): string {
+  if (!ref) return 'no session goal: goal_set {goal, rules}';
   const goal = `${title?.trim() || `<title of ${ref}>`} (${ref})`;
-  return `No session goal. Set it from bead ${ref} now: goal_set {goal: ${JSON.stringify(goal)}, issue_ref: "${ref}"}`;
+  return `no session goal\nOne bead: goal_set {goal: ${JSON.stringify(goal)}, issue_ref: "${ref}"}\nSeveral beads: goal_set {goal, rules} without issue_ref`;
 }
 
 /**
- * spec 5.3: the goal's bead differs from the anchor. The anchor hook runs only for the root
- * itself ("you anchored"); prime cannot know who moved the shared, root-keyed anchor, so its
- * text says so and names the call that restores it (plan decision D2).
+ * The goal's bead differs from the anchor. The anchor hook runs only for the root itself ("you anchored");
+ * prime cannot know who moved the shared, root-keyed anchor, so its text names the call that restores it.
  */
 export function goalMismatchLine(goalRef: string, anchorRef: string, where: 'anchor' | 'prime' = 'anchor'): string {
   if (where === 'prime') {
-    return `The goal belongs to bead ${goalRef}, but this session is anchored on ${anchorRef}: ` +
-      `state_set_context {current_issue: "${goalRef}"} to restore it, goal_clear, or goal_set for ${anchorRef}.`;
+    return `the goal belongs to bead ${goalRef}, this session is anchored on ${anchorRef}: ` +
+      `state_set_context {current_issue: "${goalRef}"}, goal_clear, or goal_set for ${anchorRef}`;
   }
-  return `The goal belongs to bead ${goalRef}, you anchored ${anchorRef}: goal_clear, or goal_set for ${anchorRef}.`;
+  return `the goal belongs to bead ${goalRef}, you anchored ${anchorRef}: goal_clear, or goal_set for ${anchorRef}`;
+}
+
+/** An umbrella goal that names beads but not the anchored one. */
+export function goalDriftLine(ref: string): string {
+  return `the goal does not name ${ref}: goal_set to add it, or go on`;
+}
+
+/** `goal ended: <ref> closed` or `goal ended: <reason>`, plus the rules the goal had. */
+export function goalEndedLine(what: string, rules?: string): string {
+  return `goal ended: ${what}${rules ? `. Its rules: ${rules}` : ''}`;
 }
 
 /** WT-2: `kg goal set` writes `manual` only when a person typed it (stdin is a terminal). */
@@ -388,6 +413,86 @@ export function readBeadsFromSync(kgDir: string, refs: string[]): Map<string, Sy
     }
   }
   return found;
+}
+
+// ============================================================
+// Named beads and the stale goal (knowle-qkylt3j BR-3, BR-4)
+// ============================================================
+
+export interface NamedBead { ref: string; closed: boolean }
+
+/**
+ * The beads a goal names: its `issue_ref`, and every full ref or 7-character id in the goal, done-when and rules
+ * texts that is the ref, or the part after its last `-`, of a bead of this project's sync folder (one scan).
+ * null = the sync folder is unreadable or empty: status unknown. A bead several files describe is closed only
+ * when every copy is closed.
+ */
+export function namedBeads(goal: GoalRecord, kgDir: string): NamedBead[] | null {
+  const text = [goal.goal, goal.done_criteria, goal.rules].filter(Boolean).join('\n').toLowerCase();
+  const words = new Set((text.match(/[a-z0-9]+/g) ?? []).filter((w) => w.length === 7));
+  const fulls = new Set(text.match(/(?<![a-z0-9])[a-z]+-[a-z0-9]{7}(?![a-z0-9])/g) ?? []);
+  const issueRef = goal.issue_ref?.trim() ?? '';
+  const dir = join(kgDir, 'sync', 'chunks');
+  let files: string[];
+  try { files = readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return null; }
+  if (files.length === 0) return null;
+  const needles = [...words, ...fulls];
+  if (issueRef) needles.push(issueRef.toLowerCase());
+  const found = new Map<string, boolean>();
+  for (const f of files) {
+    let body: string;
+    try { body = readFileSync(join(dir, f), 'utf-8'); } catch { return null; }
+    const lower = body.toLowerCase();
+    if (!lower.includes('"issue_ref"') || !needles.some((n) => lower.includes(n))) continue;
+    let o: { issue_ref?: string; issue_status?: string };
+    try { o = JSON.parse(body); } catch { return null; }
+    const ref = o.issue_ref;
+    if (!ref || ref.includes('/')) continue;
+    const low = ref.toLowerCase();
+    const suffix = low.slice(low.lastIndexOf('-') + 1);
+    if (!(low === issueRef.toLowerCase() || fulls.has(low) || words.has(suffix))) continue;
+    const closed = o.issue_status === 'closed';
+    found.set(ref, found.has(ref) ? found.get(ref)! && closed : closed);
+  }
+  if (issueRef && !found.has(issueRef)) found.set(issueRef, false);
+  return [...found].map(([ref, closed]) => ({ ref, closed }));
+}
+
+/** The age text of the stale line: whole hours rounded down below 48 hours, whole days from there. */
+export function staleAgeText(ms: number): string {
+  const h = Math.floor(ms / 3_600_000);
+  return h < 48 ? `goal set ${h} hours ago` : `goal set ${Math.floor(h / 24)} days ago`;
+}
+
+export const STALE_AGE_MS = 24 * 3_600_000;
+const REFRESH = 'goal_set to refresh, or goal_clear';
+
+function staleParts(rec: GoalRecord, named: NamedBead[] | null, now: number): { count: string; age: string; c: number; n: number } {
+  const n = named?.length ?? 0;
+  const c = named?.filter((b) => b.closed).length ?? 0;
+  const count = n > 0 && c * 2 > n ? `${c} of ${n} named beads closed` : '';
+  const ms = now - Date.parse(rec.set_at);
+  const age = Number.isFinite(ms) && ms >= STALE_AGE_MS ? staleAgeText(ms) : '';
+  return { count, age, c, n };
+}
+
+/**
+ * The stale line of a full goal copy (no `Check:` label), or null: more than half of the named beads closed,
+ * or the goal set 24 hours ago or more. An unparsable `set_at` skips the time test; a goal that names no bead
+ * uses the time test only.
+ */
+export function staleLine(rec: GoalRecord, named: NamedBead[] | null, now: number): string | null {
+  const { count, age } = staleParts(rec, named, now);
+  if (!count && !age) return null;
+  return `${[count, age].filter(Boolean).join(', ')}: ${REFRESH}`;
+}
+
+/** The close hook's count line for the lead's close of a named bead: bare when not stale, with the request when stale. */
+export function closeCountLine(rec: GoalRecord, named: NamedBead[], now: number): string {
+  const { count, age, c, n } = staleParts(rec, named, now);
+  const base = `${c} of ${n} named beads closed`;
+  if (!count && !age) return base;
+  return `${[base, age].filter(Boolean).join(', ')}: ${REFRESH}`;
 }
 
 /**

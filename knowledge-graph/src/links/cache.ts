@@ -51,9 +51,9 @@ export function primeRelatedBlock(kgDir: string, ref: string): string {
   const c = readLinksCache(kgDir, ref);
   if (!c) return '';
   const seen = new Set<string>();
-  const lines = c.links.filter(l => (seen.has(l.ref) ? false : (seen.add(l.ref), true))).slice(0, MAX_LINES).map(lineOf);
+  const lines = c.links.filter(l => (seen.has(l.ref) ? false : (seen.add(l.ref), true))).slice(0, MAX_LINES).map((l) => lineOf(l).trimStart()); // the block adds the indent under `Files:`
   if (!lines.length) return '';
   const when = new Date(c.computed_at);
   const stamp = Number.isNaN(when.getTime()) ? c.computed_at : `${when.toISOString().slice(0, 10)} ${when.toISOString().slice(11, 16)}`;
-  return [`## Related beads (${ref}, computed ${stamp})`, ...lines].join('\n');
+  return [`Related beads (${ref}, computed ${stamp})`, ...lines].join('\n');
 }

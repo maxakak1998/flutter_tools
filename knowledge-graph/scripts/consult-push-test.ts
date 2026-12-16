@@ -8,7 +8,7 @@
  *     and the cleanup script (SubagentStop, SessionEnd, startup, compact keeps the other marks).
  *   Part D (EV-5): `kg init` on a project set up with the old gate retires it; doctor, kg_format 8, the format guard, ARTIFACTS_HASH.
  *   Part C (EV-4): fake git that sleeps, failing git, no daemon, a daemon with a failing search, a daemon that falls back
- *     to keywords or has no similarity field, a daemon slower than 2000 ms: one `KG push:` line, exit 0, fast, not repeated.
+ *     to keywords or has no similarity field, a daemon slower than 2000 ms: one reason line, exit 0, fast, not repeated.
  * Marker files go to a temp TMPDIR; settings come from a temp HOME; the real Ollama is never called.
  */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
@@ -138,7 +138,8 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
 const START_DELAY_MS = 600;
 const withinBudget = (r: HookRun): boolean => r.verdict === null && r.clockMs < PUSH_BUDGET_MS + 500;
 const clockDetail = (r: HookRun): string => `${r.verdict ?? `hook clock ${Math.round(r.clockMs)} ms`}: ${r.text}`;
-const pushLines = (t: string): string[] => t.split('\n').filter(l => l.startsWith('KG push:'));
+// the reason lines of the Push item: plain lines two spaces in, naming a failed part of the lookup
+const pushLines = (t: string): string[] => t.split('\n').filter(l => /^ {2}(no KG daemon running|lookup timed out|git timed out|git failed|KG daemon failed|KG search )/.test(l)).map(l => l.trim());
 const waitFor = async (cond: () => boolean, ms = 20_000): Promise<boolean> => {
   const end = Date.now() + ms;
   while (Date.now() < end) { if (cond()) return true; await sleep(200); }
@@ -176,7 +177,7 @@ async function partDaemon(): Promise<void> {
 
     // S1: a file with no history; only hits, at or above the floor
     const s1 = (await hook(p.root, 'S1', join(p.root, 'lib', 'new.dart')));
-    assert(s1.code === 0 && s1.text.startsWith('KG for lib/new.dart:\nSearch hits (similarity >= 0.55):'), 'EV-2: no bead, hits only', s1.text);
+    assert(s1.code === 0 && s1.text.startsWith('<kg hook="edit">\nPush: lib/new.dart\n  '), 'EV-2: no bead, hits only', s1.text);
     assert(s1.text.includes(id8(h1)) && s1.text.includes('(0.80)'), 'EV-2: the 0.80 hit shows with 2 decimals');
     assert(s1.text.includes(id8(h2)) && s1.text.includes('(0.55)'), 'EV-2: similarity 0.5501 (just above the floor) shows');
     assert(!s1.text.includes(id8(h3)), 'EV-2: similarity 0.549 (just below the floor) does not show');
@@ -215,7 +216,7 @@ async function partDaemon(): Promise<void> {
 
     const s2 = (await hook(p.root, 'S2', file));
     const t2 = s2.text;
-    assert(s2.code === 0 && t2.startsWith('KG for lib/a.dart:\nBeads of this file (best first):'), 'EV-2: the block heading and the beads section', t2);
+    assert(s2.code === 0 && t2.startsWith('<kg hook="edit">\nPush: lib/a.dart\n  '), 'EV-2: the block heading and the beads section', t2);
     const pos = (s: string) => t2.indexOf(s);
     assert(pos(beads.A) >= 0 && pos(beads.A) < pos(beads.B) && pos(beads.B) < pos(beads.C), 'EV-2: beads A, B, C in ranking order');
     assert(!t2.includes(beads.D), 'EV-2: the 4th bead is cut (3 beads at most)');
@@ -254,11 +255,11 @@ async function partDaemon(): Promise<void> {
     console.error('\n📋 Part B: silences, dedupe, a changed block, another agent, the cleanup script');
     assert((await hook(p.root, 'S2', file)).text === '', 'EV-3: the identical block for the same agent and file is not shown twice');
     const other = (await hook(p.root, 'S2', file, { agent: 'ag1' }));
-    assert(other.text.startsWith('KG for lib/a.dart:'), 'EV-3: the same file from another agent_id is shown', other.text);
+    assert(other.text.includes('Push: lib/a.dart'), 'EV-3: the same file from another agent_id is shown', other.text);
     assert((await hook(p.root, 'S2', file, { agent: 'ag1' })).text === '', 'EV-3: and not again to that agent');
     await store('rule', 'A rule five', 'rule five text');
     const changed = (await hook(p.root, 'S2', file));
-    assert(changed.text.startsWith('KG for lib/a.dart:') && changed.text.includes('A rule five'), 'EV-3: a changed block is shown again', changed.text);
+    assert(changed.text.includes('Push: lib/a.dart') && changed.text.includes('A rule five'), 'EV-3: a changed block is shown again', changed.text);
     assert((await hook(p.root, 'S3', join(p.root, 'zz', 'none.txt'))).text === '', 'EV-3: a file with nothing relevant adds no text');
     assert((await hook(p.root, 'S3', join(p.root, 'node_modules', 'x', 'y.js'))).text === '', 'EV-3: an exempt path adds no text');
     const outside = join(TMP, 'outside', 'o.ts');
@@ -312,11 +313,11 @@ async function partDaemon(): Promise<void> {
     control.failEmbed = true;
     // A failed search, not a slow one: it runs with the long test budget (the 2500 ms bound is checked by the slow cases).
     const kw = (await hook(p.root, 'K1', fileB));
-    assert(kw.code === 0 && pushLines(kw.text).length === 1 && pushLines(kw.text)[0].includes('fell back to keywords'), 'EV-4: a keyword-only fallback gives one `KG push:` line', kw.text);
+    assert(kw.code === 0 && pushLines(kw.text).length === 1 && pushLines(kw.text)[0].includes('fell back to keywords'), 'EV-4: a keyword-only fallback gives one reason line', kw.text);
     assert(kw.text.includes(beads.A), 'EV-4: the beads found before the failure are still shown', kw.text);
     control.failEmbed = false;
     const ok = (await hook(p.root, 'K1', fileB));
-    assert(pushLines(ok.text).length === 0 && ok.text.startsWith('KG for lib/b.dart:'), 'EV-4: a lookup that succeeds again shows its block and no reason', ok.text);
+    assert(pushLines(ok.text).length === 0 && ok.text.includes('Push: lib/b.dart'), 'EV-4: a lookup that succeeds again shows its block and no reason', ok.text);
     // Rank c.dart once (another session, embedding failing so the daemon caches no vector for its search text): the
     // timed call then spends its budget on the hung embedding, not on a cold git walk of a loaded machine.
     control.failEmbed = true;
@@ -324,7 +325,7 @@ async function partDaemon(): Promise<void> {
     control.failEmbed = false;
     control.hangEmbed = true;
     const hang = (await hook(p.root, 'K2', fileC, { realBudget: true, delayMs: START_DELAY_MS }));
-    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'KG push: lookup timed out' && withinBudget(hang), 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms of the hook start', clockDetail(hang));
+    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'lookup timed out' && withinBudget(hang), 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms of the hook start', clockDetail(hang));
     control.hangEmbed = false;
   } finally {
     if (failed > 0) { try { console.error(`--- daemon.log (tail) ---\n${readFileSync(join(p.kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-25).join('\n')}`); } catch { /* no log */ } }
@@ -353,7 +354,7 @@ async function partFailures(): Promise<void> {
   // no daemon: the title comes from the sync folder, one reason line, not repeated
   const nd = (await hook(p.root, 'F1', file));
   assert(nd.code === 0 && nd.text.includes('kg-x1 Stub bead from the sync folder'), 'EV-2: with no daemon the bead titles come from the sync folder', nd.text);
-  assert(pushLines(nd.text).join('|') === 'KG push: no KG daemon running', 'EV-4: no daemon gives exactly one `KG push:` line', nd.text);
+  assert(pushLines(nd.text).join('|') === 'no KG daemon running', 'EV-4: no daemon gives exactly one reason line', nd.text);
   assert((await hook(p.root, 'F1', file)).text === '', 'EV-4: the same reason (and the same block) is not repeated to the same agent');
 
   // a stub daemon
@@ -390,13 +391,13 @@ async function partFailures(): Promise<void> {
     assert(okRun.text.includes('kg-x1 Title from the daemon') && okRun.text.includes('bbbbbbbb') && pushLines(okRun.text).length === 0, 'EV-2: a stub daemon: the daemon title and a hit, no reason line', okRun.text);
     mode = 'nosim';
     const ns = (await hook(p.root, 'F3', file));
-    assert(pushLines(ns.text).join('|') === 'KG push: KG search fell back to keywords (Ollama down?)' && !ns.text.includes('aaaaaaaa'), 'EV-2/EV-4: a reply without the similarity field is a failed search and shows no hit', ns.text);
+    assert(pushLines(ns.text).join('|') === 'KG search fell back to keywords (Ollama down?)' && !ns.text.includes('aaaaaaaa'), 'EV-2/EV-4: a reply without the similarity field is a failed search and shows no hit', ns.text);
     mode = 'searcherr';
     const se = (await hook(p.root, 'F4', file));
-    assert(se.code === 0 && pushLines(se.text).join('|') === 'KG push: KG search failed' && se.text.includes('kg-x1'), 'EV-4: a failing search gives one line and keeps the beads', se.text);
+    assert(se.code === 0 && pushLines(se.text).join('|') === 'KG search failed' && se.text.includes('kg-x1'), 'EV-4: a failing search gives one line and keeps the beads', se.text);
     mode = 'slow';
     const sl = (await hook(p.root, 'F5', file, { realBudget: true, delayMs: START_DELAY_MS }));
-    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && withinBudget(sl), 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms of the hook start', clockDetail(sl));
+    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'lookup timed out' && withinBudget(sl), 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms of the hook start', clockDetail(sl));
 
     mode = 'ok';
     await hook(p.root, 'F6', file);
@@ -411,7 +412,7 @@ async function partFailures(): Promise<void> {
 
     mode = 'foreign';
     const fo = (await hook(p.root, 'F8', file));
-    assert(pushLines(fo.text).join('|') === 'KG push: no KG daemon running' && !fo.text.includes('bbbbbbbb') && !fo.text.includes('Title from the daemon'), "M3: a daemon of another project (project_id differs) is 'no KG daemon running' and its hits never show", fo.text);
+    assert(pushLines(fo.text).join('|') === 'no KG daemon running' && !fo.text.includes('bbbbbbbb') && !fo.text.includes('Title from the daemon'), "M3: a daemon of another project (project_id differs) is 'no KG daemon running' and its hits never show", fo.text);
   } finally {
     server.closeAllConnections?.();
     await new Promise<void>(r => server.close(() => r()));
@@ -421,7 +422,7 @@ async function partFailures(): Promise<void> {
   // M3: a port file left behind by a dead daemon (nothing listens there)
   writeFileSync(portFile, '1');
   const stale = (await hook(p.root, 'F9', file));
-  assert(pushLines(stale.text).join('|') === 'KG push: no KG daemon running', "M3: a stale port file is 'no KG daemon running'", stale.text);
+  assert(pushLines(stale.text).join('|') === 'no KG daemon running', "M3: a stale port file is 'no KG daemon running'", stale.text);
   rmSync(portFile, { force: true });
 
   // M6: the per-file ranking is cached under the ref tips; a git that logs its calls shows when the history is walked
@@ -511,7 +512,7 @@ async function partFailures(): Promise<void> {
       const ac2 = logOf('ac2');
       requests = 0;
       const late = await hook(p.root, 'AC2', file2, { path: ac2.path, realBudget: true, delayMs: 2500 });
-      assert(late.verdict === null && pushLines(late.text).join('|') === 'KG push: lookup timed out', 'AC-2: a budget gone before the push says `lookup timed out`', clockDetail(late));
+      assert(late.verdict === null && pushLines(late.text).join('|') === 'lookup timed out', 'AC-2: a budget gone before the push says `lookup timed out`', clockDetail(late));
       assert(late.text.includes('No packet on main'), 'AC-2: the no-packet note still appears (it read files)', clockDetail(late));
       assert(calls(ac2.log).length === 0 && requests === 0, 'AC-2: no git call and no daemon request were made', `${calls(ac2.log).join(' | ')} / ${requests} requests`);
       rmSync(join(p.root, '.knowledge-graph', 'installed.json'), { force: true });
@@ -568,11 +569,11 @@ async function partFailures(): Promise<void> {
   const path = `${bin}:${process.env.PATH}`;
   fake('exec sleep 5');
   const slowGit = (await hook(p.root, 'G1', file, { path, realBudget: true, delayMs: START_DELAY_MS }));
-  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'KG push: git timed out' && withinBudget(slowGit), 'EV-4: a git that sleeps 5 s gives one line within 2500 ms of the hook start', clockDetail(slowGit));
+  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'git timed out' && withinBudget(slowGit), 'EV-4: a git that sleeps 5 s gives one line within 2500 ms of the hook start', clockDetail(slowGit));
   assert(pushLines((await hook(p.root, 'G1', file, { path, realBudget: true })).text).length === 0, 'EV-4: a second call with the same reason adds no line');
   fake('echo boom >&2; exit 3');
   const badGit = (await hook(p.root, 'G2', file, { path, realBudget: true }));
-  assert(badGit.code === 0 && pushLines(badGit.text).join('|') === 'KG push: git failed', 'EV-4: a failing git gives one line', badGit.text);
+  assert(badGit.code === 0 && pushLines(badGit.text).join('|') === 'git failed', 'EV-4: a failing git gives one line', badGit.text);
   assert((await hook(p.root, 'G2', file, { path, realBudget: true })).text === '', 'EV-4: and is not repeated');
   p.cleanup();
 }
@@ -787,7 +788,7 @@ async function partWorktree(): Promise<void> {
   const r = await hook(wt, 'WT1', join(wt, 'lib', 'w.dart'));
   assert(r.code === 0 && r.text.includes('kg-wt Bead known only to the main checkout KG'), 'F: the push ranks a file by the worktree branch commit and shows the main checkout bead', r.text);
   const outside = await hook(wt, 'WT2', join(p.root, 'lib', 'a.dart'));
-  assert(outside.code === 0 && !outside.text.includes('KG for') && !outside.text.includes('kg-wt'), 'F: a file in the main checkout is outside the work folder and gets no block (E-4)', outside.text);
+  assert(outside.code === 0 && !/^ {2}kg-\S+ /m.test(outside.text) && !outside.text.includes('kg-wt'), 'F: a file in the main checkout is outside the work folder and gets no block (E-4)', outside.text);
   p.cleanup();
 }
 

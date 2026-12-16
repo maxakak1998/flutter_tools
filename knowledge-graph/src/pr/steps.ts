@@ -184,11 +184,11 @@ export function stepView(todo: ParsedFile, tid: string): StepView | null {
 
 const openBlockers = (v: StepView): string[] => v.blockers.filter(b => b.open).map(b => `${b.id} (open)`);
 
-/** `Step <ref>: <T-id> <text> | serves R-1, EV-2 | ready` or `| blocked by T-1.3 (open)`. */
+/** The text under `Step:`: `<ref>: <T-id> <text> | serves R-1, EV-2 | ready` or `| blocked by T-1.3 (open)`. */
 export function stepLine(ref: string, v: StepView): string {
   const open = openBlockers(v);
-  if (v.done) return `Step ${ref}: ${v.tid} ${v.text} | done: anchor the next ready step`;
-  return `Step ${ref}: ${v.tid} ${v.text}${v.serves.length ? ` | serves ${v.serves.join(', ')}` : ''} | ${open.length ? `blocked by ${open.join(', ')}` : 'ready'}`;
+  if (v.done) return `${ref}: ${v.tid} ${v.text} | done: anchor the next ready step`;
+  return `${ref}: ${v.tid} ${v.text}${v.serves.length ? ` | serves ${v.serves.join(', ')}` : ''} | ${open.length ? `blocked by ${open.join(', ')}` : 'ready'}`;
 }
 
 /** The warning for anchoring a blocked step (never a refusal), or null when it is ready. */

@@ -1,0 +1,299 @@
+{
+ "method": "knowledge_query",
+ "params": {
+  "query": "why does the session goal disappear after clear when I anchor a bead?",
+  "filters": {
+   "min_confidence": 0.3,
+   "limit": 8
+  }
+ },
+ "response": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+   "chunks": [
+    {
+     "id": "f637d565-9b68-4f2c-8859-d22280b33dfc",
+     "content": "KG hook injections stay current, clean and lean: stale or drifted goals and person rules are caught by hooks, and every injection has one explicit structure and a byte budget\n\n# In short\nThe knowledge graph (KG) adds text to the agent's conversation at session start, on every message and before every edit; today it goes stale, repeats itself and wastes tokens. After this work the goal survives a /clear, hooks ask to update an old or drifting goal and to record a rule the person states, and every injected text has one shape and a tested size limit. Hooks only remind.\n# Problem\nThe owner wants the agent to keep its KG goal current without reminders, and the injected text clean, explicitly structured and token-lean (source: bead:knowle-qkylt3j).\n\nWhat was seen on 2026-12-16:\n1. The lead lost its goal after a /clear. A /clear starts a new session id, linked to the old one through a pointer file per Claude Code process (source: file:src/cli.ts:1935). A helper agent had run the session start command by hand inside the lead's process with a made-up id \"gate-d-t2f17\", overwriting the lead's pointer, so the next /clear linked there and found no goal (source: decision:fbd6b334). Anchoring a bead then offered a goal for that bead only, which ends when it closes, though the lead works through eight beads (source: file:src/cli.ts:2543).\n2. A goal set the day before stayed in place with half of its bead list closed, and the owner changed direction three times without any hook asking to update the goal; the anchor hook offers a goal only when there is none (source: bead:knowle-qkylt3j).\n3. The owner read the root-cause rule as out of scope, because the only place for a rule is the out-of-scope field, printed as \"Not in scope\" (source: file:src/goal-store.ts:249).\n4. Measured on main 5575c03, in bytes: session start 4671 (863 of them three old plans with full paths, 990 five decisions); every edit repeats the full goal and a fixed warning, 1994 for a file's first edit, 1755 for the next; a task notification, not the person's words, gets 1506 of loosely related hits, a real question 1498 (source: decision:3df11281; file:src/cli.ts:2164). Each hook has its own layout, with markdown, bold and an emoji (source: file:src/goal-store.ts:246).\n# Goal\nThe goal survives a /clear, hooks ask for goal updates at the right moments, and every KG injection is short, fixed in shape and within a tested budget.\n# Terms\n- Hook: a command Claude Code runs at a fixed moment; what it prints is injected into the conversation.\n- Bead: a tracked work item in the KG, with a ref such as knowle-x8jj4wv.\n- Hooks in scope and the NAME each prints: session start (\"start\"), every message (\"prompt\"), before a file edit (\"edit\"), after a shell command changed files (\"shell\"), after an anchor (\"anchor\"), a bead close (\"close\"), goal_set or goal_clear (\"goal\").\n- Anchor: the call that tells the KG which bead the session works on.\n- `goal_set`: the KG call that sets the lead session's goal.\n- `issue_ref`: the field of goal_set that ties a goal to one bead.\n- `rules`: the new field of goal_set for the person's standing rules: one text, printed on the \"Rules:\" line; an empty text clears it.\n- Lead: the root session (the first session) or its /clear successor. Teammate: a session whose record names a parent session. Subagent: a hook call that carries an agent id. Both read the lead's goal.\n- Pointer file: a file per Claude Code process holding its last session id, so a /clear can link new to old.\n- Bead goal: a goal with issue_ref; it ends when that bead closes.\n- Umbrella goal: a goal without issue_ref covering several beads; it ends only when cleared or replaced.\n- Named beads: the beads a goal names: its issue_ref, and each full ref (knowle-x8jj4wv) or 7-character part (x8jj4wv) in the goal, done-when or rules text that is the id of an existing bead of this project.\n- Goal ledger: the existing record by which the prompt hook repeats the goal only when it changed or the conversation shrank or grew a set amount; \"due\" means it says to repeat it.\n- Person prompt record: the person's own words, which the prompt hook records first on every message.\n- System message: a message that is not the person's words, recognised by its first text (after spaces): the tag task-notification, teammate-message, cross-session-message or system-reminder in angle brackets.\n- Short reply: as today, under 15 characters, a slash command, or a fixed everyday word such as ok, yes, thanks (source: file:src/cli.ts:2134).\n- Characters: Unicode code points after NFC and trimming; a cut never splits one and ends with \"…\".\n- Byte budget: the most bytes a hook may print for a fixed test input.\n- Search score and meaning similarity: the KG search's overall relevance of a hit and how close its meaning is to the message, each 0 to 1.\n- Hand-over note: the focus and next step a session last wrote for the next one.\n- `<kg hook=\"NAME\">`: the opening line of every KG block. `</kg>`: its closing line.\n- Epic goal: the goal the KG writes for the lead when a work packet opens for an approved Epic.\n- `kg goal set`: the terminal command that sets a goal.\n- Session-state skill: the KG's installed instructions on goals and anchors.\n- KG format number and artifacts hash: the version and checksum of the files the KG installs; both change with them.\n# Users\n- The lead agent and its teammates, who read it.\n- The owner, who pays for every injected token.\n# User journey\n1. The lead sets an umbrella goal with the owner's rules; after /clear it still shows both.\n2. Anchoring an unnamed bead, or a new owner rule, adds one line asking to update the goal.\n3. Each edit shows one goal line; when most named beads are closed, the next full copy asks for an update.\n# Business rules\nGive each rule one concrete example.\n- [BR-1] A /clear keeps the lead's goal: only a real session start of a lead moves the pointer file. A real start gives a transcript path whose file name is its own session id plus \".jsonl\" (the file need not exist yet); a forged path is an accepted limit. A session known as a teammate never moves it; a pane teammate has its own pointer. Example: an agent pipes {\"session_id\": \"gate-d-t2f17\", \"source\": \"startup\"}, with no transcript path, into the session start command in the lead's terminal; the lead's next /clear still links to the lead's chain and shows its goal.\n- [BR-2] With no goal, the lead's anchor of a bead offers both kinds of goal on two lines; as today, BR-2 to BR-4 lines go to the lead only, never to a teammate or subagent. Example: anchoring knowle-x8jj4wv prints \"Check: no session goal\" with the list lines \"One bead: goal_set {goal: \"<title> (knowle-x8jj4wv)\", issue_ref: \"knowle-x8jj4wv\"}\" and \"Several beads: goal_set {goal, rules} without issue_ref\".\n- [BR-3] Drift: anchoring a bead an umbrella goal does not name prints one line; a named bead, or an umbrella goal that names no bead, prints nothing. A bead goal keeps today's mismatch line: \"Check: the goal belongs to bead <goal ref>, you anchored <ref>: goal_clear, or goal_set for <ref>\". Example: the goal names x8jj4wv and qkylt3j; anchoring knowle-z2lrhvq prints \"Check: the goal does not name knowle-z2lrhvq: goal_set to add it, or go on\".\n- [BR-4] Stale goal: when more than half of the named beads are closed, or 24 hours or more have passed since the goal was set, every full copy of the goal carries one line asking for an update (source: decision:a3d95981). When both hold, one line names both; a goal naming no bead uses the time test only and gets no count line. When a named bead of an umbrella goal closes, the close hook prints the count, with the update request only when stale. Examples: \"Check: 5 of 8 named beads closed: goal_set to refresh, or goal_clear\"; \"Check: goal set 26 hours ago: goal_set to refresh, or goal_clear\"; both: \"Check: 5 of 8 named beads closed, goal set 26 hours ago: goal_set to refresh, or goal_clear\"; after the first close \"Check: 1 of 8 named beads closed\", or a day after the goal was set \"Check: 1 of 8 named beads closed, goal set 26 hours ago: goal_set to refresh, or goal_clear\". Hours are whole and rounded down, and from two days on it says days, as in \"goal set 2 days ago\" (source: decision:4e1a7574); every goal the lead writes (goal_set, kg goal set, an Epic goal) restarts the clock, a teammate's call does not.\n- [BR-5] A goal has a rules field. A goal_set with rules replaces them, one without rules keeps those of the goal it replaces, empty rules clear them; an Epic goal that replaces the goal for the same bead keeps them (as today it never replaces an umbrella goal or another bead's goal); kg goal set takes them as --rules \"<text>\". When a goal with rules ends (bead closed or goal_clear), the line that reports it repeats the rules; without rules the close line is \"Check: goal ended: knowle-x8jj4wv closed\". Examples: rules \"Root cause only\" show as \"Rules: Root cause only\"; a later goal_set without rules still shows them; a close prints \"Check: goal ended: knowle-x8jj4wv closed. Its rules: Root cause only\".\n- [BR-6] Person rules: when the person's own message to the lead holds one of these phrases as whole words (letters and digits form words, anything else separates them, so \"must-have\" holds \"must\"), any case, after NFC, the prompt hook adds one line asking to add it to the goal's rules and memory now: \"từ giờ\", \"từ nay\", \"từ bây giờ\", \"không được\", \"luôn luôn\", \"bắt buộc\", \"quy tắc\", \"phải\" (an occurrence inside \"phải không\", \"có phải\" or \"phải ko\" does not count; others in the same message do), \"from now on\", \"always\", \"never\", \"must\", \"do not ever\", \"rule\", \"rules\". A message ending with \"?\" and a system message never trigger it; short messages do. Examples: \"từ giờ không được retry test\" gives \"Check: the person may have set a standing rule: add it to goal_set rules (keep the others) and to memory now\"; with no goal \"Check: the person may have set a standing rule: goal_set {goal, rules} with it, and add it to memory now\"; \"phải không?\", \"đúng phải không\", \"Should we always retry?\" and \"the rulers moved\" give nothing.\n- [BR-7] One shape: every hook in scope prints at most one block, opening line, labelled lines, closing line; with nothing to say it prints nothing. The labels, written exactly so and in this order, with what they hold and which hooks print them: \"Goal:\" (the goal, then done-when, not-in-scope and source as list lines; start, prompt; edit prints one line, shell none), \"Rules:\" (start, prompt), \"Check:\" (each reminder of BR-2 to BR-6 and the goal hook's not-changed line; start, prompt, anchor, close, goal), \"Focus:\", \"Next:\", \"Tasks:\", \"Plans:\", \"Decisions:\", \"Knowledge:\", \"Promises:\" (start), \"Packet:\" (packet lines: start; no-packet note: start, edit), \"Step:\" (start, edit), \"Files:\" (start), \"Module:\" (start, edit), \"Push:\" (edit, shell), \"Hits:\" (prompt), \"Session:\" (start). A label stands once; its first item shares its line, further items are list lines starting with two spaces; an empty label is left out; no markdown headings, bold, emoji or advice prose. Example: a first edit with no packet prints the opening line with \"edit\", \"Goal: Finish every open KG bead ...\", \"Packet: No packet on <branch> ...\", \"Module: M09 ...\" with its card lines, \"Push: <file>\" with three bead lines, and the closing line.\n- [BR-8] The session start text holds, in BR-7 order: the full goal and rules, the Check lines that apply, focus and next step as written, at most 5 open tasks (source: file:src/cli.ts:1768), at most 3 plans as titles only and 3 decisions cut to 120 characters (source: decision:a3d95981), one Knowledge line (chunk count, each domain's count, unlinked captures with the call that lists them), the promises count, packet lines, step, files, module and session id. After compaction it holds the same; after /clear only Goal, Rules, Check, Promises, Packet, Step, Files, Module and Session. Capped lists keep today's order. Example: three plans with paths (863 bytes) shrink to their titles (source: decision:3df11281).\n- [BR-9] The full goal shows at session start, after compaction, when it changes and when due; the edit hook prints one goal line of at most 160 bytes, label included, and the shell hook none, as today (source: decision:3df11281). Example: ten edits show the one-line goal ten times and the full goal never.\n- [BR-10] The edit hook prints, on a file's first edit: the one goal line, the no-packet note when there is no packet, the anchored step, the module card the first time a module is met in the session, and the file's push the first time it is shown to this agent (both as today). On later edits of the same file only the goal line, the note and the step remain; a push that failed or was cut short is tried again, as today. The fixed warning \"CHECK BEFORE PROCEEDING ...\" goes from every hook. Example: a second edit of the same file with a packet prints the opening line, one \"Goal:\" line, a \"Step:\" line and the closing line.\n- [BR-11] Search hits are skipped for system messages and short replies; a hit needs a search score of at least 0.5 and a meaning similarity of at least 0.55, the floor the edit hook uses; at most 2 hits, the first on the \"Hits:\" line and the second as a list line, each the 8-character id and the summary cut to 100 characters like the push's bead titles (source: decision:3df11281; file:src/links/config.ts:42; file:src/consult-push.ts:175). Example: a task notification and \"ok\" get none; \"chạy test tiếp đi\" is searched; a question gets lines like \"Hits: 6ffb4a1f Owner 2026-12-15 approved Epic D output ...\".\n- [BR-12] A size test pins a byte budget per hook (the table below), so no injection can exceed its budget unnoticed. Fixtures copy the inputs of the 2026-12-16 measure, so the old code prints the table's bytes give or take the session id and age text: the lead's goal of that day exactly as written, an umbrella goal (no issue_ref, rules still inside done-when, no rules field), eight named beads none closed, set two hours before the run; \"goal not due\" means the ledger holds that goal and the same context size, \"due\" means no ledger entry; the close row starts with four of the eight named beads closed and closes a fifth, printing \"Check: 5 of 8 named beads closed: goal_set to refresh, or goal_clear\"; the start rows (start and after compaction alike) use the KG answers recorded that day, the /clear row the same goal reached through a pointer naming the lead's earlier session, plus the promises count (hand-over note, 3 tasks, 3 plans, 5 decisions, 240 chunks in 2 domains, 43 unlinked captures, 19 promises); the prompt texts \"ok\", a task notification of a finished agent, \"why does the session goal disappear after clear when I anchor a bead?\" and \"từ giờ không được retry test khi nó fail\", with the search answers recorded that day; the edit rows a file with one module card and three beads, no packet and no anchored step; the shell row one changed file with one bead; the anchor rows anchor knowle-x8jj4wv (no goal) and knowle-uykhm7y (drift; not among the eight); the subagent row sends goal_set {goal: \"x\"} (source: decision:3df11281; decision:b8c05176). Example: a change that takes the first-edit text past 1100 bytes fails the test.\n- [BR-13] Every hook only reminds: it exits 0 and never refuses a tool call. The goal_set and goal_clear calls always complete; the goal hook, which runs after them, writes or ends the lead's goal file, and for a subagent or teammate writes nothing and says so (\"Check: goal not changed: the goal belongs to the lead session; ask the lead\"); after the lead's call it prints nothing, except the rules of a cleared goal (\"Check: goal cleared. Its rules: ...\"). The prompt hook writes the person prompt record first, for every message. Example: a message with a rule line is still recorded word for word.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- Claude Code gives every session start hook its transcript path, named after the session id, as every transcript file here is.\n- Pull request 40 (knowle-x8jj4wv, the push time budget) merges first. Both touch the main command file (PR 40 only the push call), the push file (PR 40 the budget, this work only the labels), the goal and push tests and two rule documents; this work keeps PR 40's budget lines and leaves the no-packet note's code alone (its words move under \"Packet:\").\n- Bead knowle-z2lrhvq comes after this one on the same prompt hook; nothing here skips or changes the person prompt record.\nConstraints:\n- A fix is proven by a test that fails on the old code and passes on the new (owner rule: root cause only).\n- The changed session-state skill raises the KG format number with the artifacts hash. Older KG versions still read a goal file with rules.\n# Out of scope\n- The five shell nudge hooks (rare, short, never repeated); listed on the dogfood bead knowle-zi4muuv.\n- Consent to close without proof (knowle-z2lrhvq); the push time budget (pull request 40).\n# Acceptance criteria\nBusiness-level criteria, each written as \"When X, then Y\".\n- [AC-1] When the lead runs /clear after a hand-run session start without a transcript path in its terminal, then the new session shows the same goal and rules.\n- [AC-2] When the lead with no goal anchors a bead, then it is offered a bead goal and an umbrella goal, and the umbrella goal does not end when one bead closes.\n- [AC-3] When the lead anchors a bead its umbrella goal does not name, then the anchor hook prints one drift line; a named bead gets none.\n- [AC-4] When most named beads are closed or the goal is a day old, then each full goal copy carries one Check line naming whichever holds (both on one line), and each close of a named bead prints the count.\n- [AC-5] When a goal is set with rules, then every full goal copy shows them and a replacing Epic or rules-less goal_set keeps them.\n- [AC-6] When the person writes a standing rule, then the agent is asked that turn to add it to the rules and memory; a system message or a question never asks, and the words are still recorded first.\n- [AC-7] When any hook in scope prints, then its text is one kg block of labelled lines in the fixed order, and the start text holds only the BR-8 parts.\n- [AC-8] When the agent edits files, then it sees a one-line goal reminder, and the full goal only at start, after compaction, on change and when due.\n- [AC-9] When a file is edited a second time, then only the Goal line, the no-packet note, the Step line and a retried push appear, and no hook prints \"CHECK BEFORE PROCEEDING\".\n- [AC-10] When a system message or a short reply arrives, then no search hits are added, and a real question gets at most two one-line hits above the floor.\n- [AC-11] When the size test runs on its fixtures, then each hook stays within its budget below, and the old code run on the same fixtures fails every budget marked \"cut\" (old bytes measured live: source: decision:3df11281; decision:b8c05176; decision:4e1a7574).\n- [AC-12] When any hook in scope finds nothing or fails, then it exits 0 and the tool call or message goes on.\n- [AC-13] When the build changes the session-state skill, then the KG format number and artifacts hash rise together, and the KG of 1d42b1e and 5575c03 still shows a goal whose file has rules.\n\n| Hook and fixed input | main 5575c03, bytes | Budget, bytes |\n| --- | --- | --- |\n| Start | 4671 | 3200 (cut) |\n| Start after compaction | 4665 | 3200 (cut) |\n| Start after /clear | 1250 | 1200 (cut) |\n| Prompt \"ok\", goal not due | 0 | 0 |\n| Prompt \"ok\", goal due | 983 | 1000 |\n| Prompt task notification, goal not due | 1506 | 0 (cut) |\n| Prompt real question, goal not due | 1498 | 400 (cut) |\n| Prompt with a person rule, goal not due | 594 | 600 |\n| Edit, first edit of a file | 1994 | 1100 (cut) |\n| Edit, same file again | 1755 | 400 (cut) |\n| Shell, one changed file with one bead | 210 | 250 |\n| Anchor with no goal | 244 | 400 |\n| Anchor drift, umbrella goal | new | 250 |\n| Close of a named bead | new | 250 |\n| Goal set by a subagent (not changed) | 108 | 150 |",
+     "metadata": {
+      "summary": "KG hook injections stay current, clean and lean: stale or drifted goals and person rules are caught by hooks, and every injection has one explicit structure and a byte budget",
+      "keywords": [
+       "the",
+       "session",
+       "goal",
+       "stays",
+       "current",
+       "itself"
+      ],
+      "domain": "kg-roadmap",
+      "category": "issue",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [],
+      "source": "prompt",
+      "version": 6,
+      "created_at": "2026-12-16T08:15:39.690Z",
+      "updated_at": "2026-12-16T13:07:34.311Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 6
+     },
+     "score": 0.702,
+     "similarity": 0.5848279814422951
+    },
+    {
+     "id": "b8c05176-d32a-44a3-adaa-6feee069b783",
+     "content": "Measured 2026-12-16 on main 5575c03 (worktree build, python3 -I measure2.py, sandboxed session dictionary): anchor with no goal 244 bytes (one bead-goal offer); anchor of another bead under a bead goal 113 (mismatch line); goal bind refused for a subagent 108; shell command that changed one file with one bead 210. Budgets: anchor with no goal 400 (now two offers), anchor drift or mismatch 250, close of a named bead 250, goal bind 150, shell one file one bead 250. Supplements decision 3df11281.",
+     "metadata": {
+      "summary": "Hook budgets part 2 (agent, automated mode): anchor, bind and shell hooks measured on 5575c03 and their byte budgets for knowle-qkylt3j",
+      "keywords": [
+       "hook injection",
+       "byte budget",
+       "on-anchor",
+       "post-shell",
+       "goal bind"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-qkylt3j"
+      ],
+      "source": "",
+      "version": 1,
+      "created_at": "2026-12-16T12:32:25.806Z",
+      "updated_at": "2026-12-16T12:32:25.806Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 0
+     },
+     "score": 0.561,
+     "similarity": 0.5841238097052713
+    },
+    {
+     "id": "fbd6b334-b1d6-4926-a206-874d6a9f6335",
+     "content": "Epic knowle-qkylt3j v3 (hook injections: /clear keeps the goal, stale/drift/person-rule reminders, rules field, one kg block shape, byte budgets) approved by the agent under owner rule e6d8f1c1 after the sealed opus review passed on the bead text (round 9; rounds 1-5 failed on HIGH findings, all fixed; rounds 6-8 needs_review/pass with mediums). The last pass listed 5 mediums (hit layout, several Check lines, /clear fixture, unexplained names, a teammate inside the lead's process) and 3 lows; the Epic sits at the 20,000-character bead limit, so they are settled as explicit choices in OUTPUT.md of packet hook-injections instead of a v4. Root cause of the observed /clear goal loss: a hand-run kg prime with session id gate-d-t2f17 inside the lead's Claude process overwrote the per-process pointer (~/.knowledge-graph/sessions/.proc/pid-N), so /clear chained session f50897b2 to gate-d-t2f17.",
+     "metadata": {
+      "summary": "Epic knowle-qkylt3j v3 self-approved (agent, automated mode) after opus review pass; remaining review mediums settled in OUTPUT.md",
+      "keywords": [
+       "epic approval",
+       "hook injections",
+       "qkylt3j",
+       "self-approve",
+       "automated mode"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-qkylt3j"
+      ],
+      "source": "",
+      "version": 1,
+      "created_at": "2026-12-16T12:51:46.990Z",
+      "updated_at": "2026-12-16T12:51:46.990Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 0
+     },
+     "score": 0.511,
+     "similarity": 0.5652832565329828
+    },
+    {
+     "id": "a3d95981-a4ea-4daa-b7c0-f58e17de54ee",
+     "content": "Choices for knowle-qkylt3j: a goal is stale after 24 hours (the observed stale goal was a day old; the lead re-sets goals several times a day, so a day catches neglect without nagging) or when more than half of its named beads are closed. The session start text keeps at most 3 plans as titles (path through state_get_plan) and at most 3 recent decisions cut to 120 characters (the 2026-12-16 measure: 3 plans with paths 863 bytes, 5 decisions 990 bytes); open tasks stay at 5 as today (src/cli.ts:1765), the short-reply rule stays as today (under 15 characters, slash command or a fixed word list, src/cli.ts:2133). The prompt hook shows at most 2 hits (of the 3 shown today, 1 or 2 were related in the measure). Cuts never split a character (code points after NFC).",
+     "metadata": {
+      "summary": "Hook injection limits (agent, automated mode): stale after 24 h or over half of named beads closed; start text 3 plans as titles, 3 decisions cut to 120 chars; 2 hits",
+      "keywords": [
+       "stale goal",
+       "hook injection",
+       "session start",
+       "kg prime",
+       "limits"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-qkylt3j"
+      ],
+      "source": "",
+      "version": 1,
+      "created_at": "2026-12-16T12:35:10.873Z",
+      "updated_at": "2026-12-16T12:35:10.873Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 0
+     },
+     "score": 0.506,
+     "similarity": 0.48433247878722496
+    },
+    {
+     "id": "3df11281-1d23-4d6d-9dbe-81b7561b289b",
+     "content": "Baseline measured 2026-12-16 19:20 +07 on main 5575c03 (worktree build), this project's data, the lead's real goal (goal 128 chars, done-when 668, not-in-scope 76), bytes of additionalContext: session start (startup) 4671, compaction 4665, resume 4637, /clear 1250; prompt \"ok\" with no ledger 983, \"ok\" with the ledger set 0, a task notification 1506, a real question 1498; edit hook first edit of a file 1994, same file again 1755, another file 1765. In the startup text: goal block 1000, focus/next 739, three plans with full paths 863 (plans of 2026-12-09/10), tasks 284, five decisions 990, orphans 209, briefing 242, packet 144. Command: python3 -I measure.py (spawns node dist/cli.js prime|context|goal pre-edit from the main checkout with KG_SESSIONS_DIR in /tmp and without CLAUDE_CODE_MESSAGING_SOCKET/TMUX_PANE, a copy of the lead goal file, a real transcript, the running daemon). Budgets chosen: start 3200, compaction 3200, /clear 1200, \"ok\" not due 0, \"ok\" due 1000, task notification 0, real question 400, person-rule prompt 600, first edit 1100, same file 400, anchor with no goal 400. Floors: hit score >= 0.5 and similarity >= 0.55 (links.meaning_floor, already used by the edit push). Measured: the task-notification hits scored 0.31-0.35, the real question's related hits 0.53-0.59 (sim 0.53-0.56); so 0.5 separates them and at most 2 hits are kept. One-line goal reminder at most 160 bytes: the label plus the lead goal's first sentence (128 chars).",
+     "metadata": {
+      "summary": "Hook injection byte budgets (agent, automated mode): set from the 5575c03 baseline measured 2026-12-16; numbers and floors for knowle-qkylt3j",
+      "keywords": [
+       "hook injection",
+       "byte budget",
+       "kg prime",
+       "kg context",
+       "pre-edit",
+       "baseline",
+       "relevance floor"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-qkylt3j"
+      ],
+      "source": "",
+      "version": 1,
+      "created_at": "2026-12-16T12:29:18.868Z",
+      "updated_at": "2026-12-16T12:29:18.868Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 0
+     },
+     "score": 0.466,
+     "similarity": 0.4831199286761867
+    },
+    {
+     "id": "e2c2b7d6-6cc4-4f7b-996c-f9c8e2c75f62",
+     "content": "The third dogfood list is resolved: a bead closes after its merge, B5 names the real trailer fault, promises set echoes the id given, a teammate's anchor stays its own\n\nThe third dogfood list is resolved: a bead closes after its merge, B5 names the real trailer fault, promises set echoes the id given, a teammate's anchor stays its own\n# In short\nFive small KG faults trip the people and agents who use it every day: a bead cannot close after its merge, a commit check gives the wrong fix, a confirmation shows the wrong id, a teammate once moved the lead's anchor, and one test sometimes fails to stop its daemon. Each is fixed at its cause or proved gone, so the agent stops working around them.\n# Problem\nFive faults from the running dogfood list have no Epic yet (source: bead:knowle-zi4muuv). Closing a bead after its pull request is merged always fails: once the branch is merged, the lint finds no change left on it (rule X0) and calls every proof stale (rule E2), so the agent now has to close every bead before merging (source: bead:knowle-zi4muuv item 31). When a commit's `Refs:` line sits in the same paragraph as other text, git does not read it as a trailer, and lint rule B5 tells the person to add a second Refs line instead of a blank line before the first; this was found on PR #21 (source: bead:knowle-zi4muuv item 34). `kg promises set` confirms with the local id, not the shared id the person typed (source: bead:knowle-zi4muuv item 33). A teammate's anchor call once moved the lead's anchor instead of its own; it was seen on 2026-12-15 in a linked worktree and may since be fixed by the worktree work, so it must be proved first (source: bead:knowle-zi4muuv item 29). The test pr-steps-test sometimes fails because its shutdown request never reaches the temp daemon: a synchronous CLI run blocks the test's event loop for several seconds, the daemon closes the idle keep-alive socket, and the shutdown request reuses it and fails with ECONNRESET (source: bead:knowle-zi4muuv item 49).\n# Goal\nEach of the five faults is either fixed at its cause with a test that failed before the fix, or proved gone with a test that shows the right behaviour today.\n# Terms\n- Bead: an issue in the project's knowledge graph (KG), with a short ref such as knowle-j74is92.\n- Packet: the four files of one piece of work (Epic, output contract, task file, proof file), kept on the developer's machine.\n- Close gate: the check that runs when a bead with a packet is closed; it refuses the close while the packet's proofs do not hold.\n- `issue_close`: the KG call that closes a bead.\n- `kg pr export`: the command that hands a packet over; it records a fingerprint (hash) of the change at that moment.\n- Trailer: a closing line of a commit message, such as \"Refs: knowle-j74is92\", that git reads as a key and a value only when a blank line separates it from the text above.\n- `Refs:`: the trailer that names the bead a commit belongs to.\n- B5: the lint rule that every commit of a packet names its bead in a `Refs:` trailer.\n- `kg promises set`: the command that names the bead that will keep a decision's promise.\n- Local id and shared id: a KG record has a local id on each machine and one shared id in the sync folder that is the same everywhere; people see and type the shared id.\n- Anchor: the bead a session says it works on; hooks and checks read it.\n- `state_set_context`: the KG call that sets a session's anchor.\n- Linked worktree: a second working folder of the same repository, on its own branch.\n- `KG_FORMAT`: the number that makes an older kg refuse a project written by a newer one.\n- Temp daemon: a short-lived KG daemon that a test starts and stops.\n- Keep-alive socket: a network connection that the client keeps open for the next request and the server closes after it has been idle for a few seconds.\n- `pr-steps-test`: the test file `scripts/pr-steps-test.ts` for the step beads of a packet.\n# Users\n- The person or agent who closes a bead after its merge.\n- The person who reads a B5 failure.\n- The person who runs `kg promises set`.\n- A lead with teammates in linked worktrees.\n- The person who runs the test suite.\n# User journey\n1. A pull request merges; the agent closes its bead; the close gate judges the change as it was handed over and passes.\n2. A commit has its `Refs:` line glued to a text paragraph; B5 says to put a blank line before it.\n3. The person runs `kg promises set` with a shared id and a bead, and sees the same id back.\n4. A teammate anchors on its own bead; the lead's anchor does not move.\n5. The person runs pr-steps-test; it stops its temp daemon every time.\n# Business rules\n- [BR-1] After a merge, the close gate judges the packet against the change fingerprint that `kg pr export` recorded at hand-over; a packet never handed over is judged as today. Example: a packet handed over at fingerprint H, merged, and closed the next day has its proofs checked against H.\n- [BR-2] Every fix is at the cause; no retry, sleep, longer timeout, skip or loosened assertion (source: human:owner 2026-12-15). Example: when the anchor test fails only now and then, the cause of the flake is found and fixed; the test is never just retried.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- `kg pr export` records the handed-over change fingerprint in the packet today.\nConstraints:\n- `KG_FORMAT` stays as it is unless a shipped hook, skill or rule text changes.\n# Out of scope\n- Exempting scratch branches from the pull request gate (item 30, refused by decision b741269f).\n- Telling the kg-work skill and builder briefs that the trailer paragraph holds only trailers (the rest of item 34).\n# Acceptance criteria\n- [AC-1] When a handed-over packet's branch is merged into its target, then `issue_close` with the packet passes when its proofs match the handed-over fingerprint, and a test shows the refusal before the fix (X0 and E2) and the pass after it.\n- [AC-2] When a commit's `Refs:` line sits in a paragraph with other text, then B5 names that fault and gives a blank line before `Refs:` as the fix; a test covers it and the plain missing-trailer case.\n- [AC-3] When `kg promises set` is given a shared id, then its confirmation line prints that id; a test covers it.\n- [AC-4] When a teammate session in a linked worktree calls `state_set_context` to anchor on its own bead, then only that teammate's anchor changes; a test proves it, and if it already holds, the test is the proof and item 29 is marked gone.\n- [AC-5] When this bead closes, then items 29, 31, 33 and 49 of knowle-zi4muuv are marked done with this bead's ref, and item 34 is marked done for its B5 part, its skill-text part left open on the list.\n- [AC-6] When pr-steps-test stops a temp daemon after CLI runs, then the shutdown request reaches the daemon: no synchronous spawn blocks the event loop while a temp daemon is alive.\n\nClosed by Kiet on 2026-12-15: packet dogfood3 passed the complete lint",
+     "metadata": {
+      "summary": "The third dogfood list is resolved: a bead closes after its merge, B5 names the real trailer fault, promises set echoes the id given, a teammate's anchor stays its own",
+      "keywords": [
+       "the",
+       "third",
+       "dogfood",
+       "list",
+       "resolved",
+       "bead"
+      ],
+      "domain": "kg-roadmap",
+      "category": "issue",
+      "importance": "medium",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [],
+      "source": "bead:knowle-zi4muuv items 29, 31, 33, 34",
+      "version": 4,
+      "created_at": "2026-12-15T16:57:07.380Z",
+      "updated_at": "2026-12-15T23:10:01.513Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 23
+     },
+     "score": 0.415,
+     "similarity": 0.5355875224403202
+    },
+    {
+     "id": "024d5d3c-eede-4398-a332-290e39a334e6",
+     "content": "The owner sees how many learnings and decisions were captured per finished bead since W1, and decides from those numbers whether the Stop hook should remind the agent visibly\n\n# Problem\nThe workflow-tools spec kept the Stop hook silent to the model (row 11.4) and deferred a visible reminder \"until W1's audit shows captures still missing\" (source: file:docs/superpowers/specs/2026-12-09-kg-workflow-tools-design.md:563); W1 shipped on 2026-12-09 (source: cmd:git log 1651f43), but the audit was never scheduled, so the decision never came back (source: bead:knowle-7ztnu3i). Today the hook only writes to stderr, which the model does not see, and logs a turn_stop line (source: file:.claude/hooks/kg-learning-capture-check.sh:48); 473 turns with edits ended that way since W1 (source: cmd:turn_stop lines with edits > 0 in .knowledge-graph/activity.log, 2026-12-15). Raw counts exist but are not per bead: since W1 this project's sessions made 80 decision_record, 29 life_store and 1 knowledge_store successful calls and 10 issue_close calls (source: cmd:~/.knowledge-graph/sessions/*.audit.jsonl joined to each session's project_dir, 2026-12-15), and the audit lines name chunk ids, not beads. Of the 11 beads closed since W1, 2 have no synced decision linked and one has 22 (source: cmd:sync/edges joined to sync/chunks, 2026-12-15); 32 decisions and insights are linked to no bead at all (source: cmd:kg prime \"Orphan captures: 32\", 2026-12-15). Learnings (life_store) never sync, so only this machine's database holds them (source: file:CLAUDE.md:676).\n# Goal\nThe owner reads one report that gives, for every bead finished since W1, the captures it produced and the gaps, and records a decision on the visible Stop reminder based on it.\n# Terms\n- Capture: a stored learning (life_store), decision (decision_record) or business rule (knowledge_store).\n- W1: wave 1 of the workflow tools, which made the plan, subagent and bead-close reminders visible to the model (source: file:docs/superpowers/specs/2026-12-09-kg-workflow-tools-design.md:543).\n- Stop reminder: text the Stop hook would show the model at the end of a turn; a visible one makes the agent take one more turn (source: file:docs/superpowers/specs/2026-12-09-kg-workflow-tools-design.md:563).\n- Audit log: the per-session file `~/.knowledge-graph/sessions/<root>.audit.jsonl`, one line per KG tool call.\n# Users\n- The owner, who decides whether the reminder is worth its cost.\n- Agents in later sessions, whose end-of-turn behaviour the decision changes.\n# User journey\n1. The agent counts the captures per bead finished since W1 from the audit logs, the sync folder and this machine's database.\n2. The owner reads the report: per bead the captures, the beads with none, and the captures linked to no bead.\n3. The owner chooses: no visible reminder, or one, and the choice is recorded with the report's numbers.\n# Business rules\n- [BR-1] The audit only reads: no capture is written, linked or deleted to change the numbers.\n- [BR-2] Each number names its source and how it was counted; a bead whose captures cannot be attributed is shown as unknown, not as zero.\n- [BR-3] The decision is the owner's; the agent gives a recommendation with the numbers.\n- [BR-4] A visible reminder, if chosen, shows at most once per session (source: file:docs/superpowers/specs/2026-12-09-kg-workflow-tools-design.md:563).\n- [BR-5] The audit covers this KG project only (upcoz-mobile is not rolled out yet); a bead counts as finished when its status is closed; building a reminder, if chosen, is a separate bead (source: human:owner 2026-12-15 \"ok duyệt hết\", lead recommendation).\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- The audit logs since 2026-12-09 are complete on this machine.\nConstraints:\n- Learnings exist only in this machine's database, so the report covers this machine only.\n# Out of scope\n- Building the reminder (a new bead if the owner chooses it), changing the other reminders, other projects' captures, and judging the quality of what was captured.\n# Acceptance criteria\n- [AC-1] A report lists every bead of this project closed since W1 with its count of decisions, learnings and rules, and how each count was made.\n- [AC-2] The report lists the captures made since W1 that are linked to no bead, and the beads with no capture.\n- [AC-3] The owner's choice on the visible Stop reminder is recorded as a decision citing the report, and spec row 11.4 states the outcome.\n- [AC-4] If the owner chooses a reminder, a bead for building it exists and names this decision.\n\nClosed by Kiet on 2026-12-15: packet capture-audit passed the complete lint",
+     "metadata": {
+      "summary": "The owner sees how many learnings and decisions were captured per finished bead since W1, and decides from those numbers whether the Stop hook should remind the agent visibly",
+      "keywords": [
+       "audit",
+       "learning",
+       "captures",
+       "after",
+       "then",
+       "decide"
+      ],
+      "domain": "kg-roadmap",
+      "category": "issue",
+      "importance": "low",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [],
+      "source": "prompt",
+      "version": 3,
+      "created_at": "2026-12-15T02:40:08.956Z",
+      "updated_at": "2026-12-15T07:56:04.056Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 24
+     },
+     "score": 0.387,
+     "similarity": 0.5581215141419638
+    },
+    {
+     "id": "9f2bb3e2-ed38-4a7b-8ef3-a1bc92387438",
+     "content": "A git worktree uses the main checkout's knowledge graph, so a teammate working there and its lead see the same beads, packets and goals\n\n# Problem\nA KG project is the folder that holds `.knowledge-graph/` (the KG folder: settings, database, sync folder, local state). The KG finds it by walking up from the current folder and stops at the first `.git` (source: file:src/project.ts:98). A linked git worktree (a second working folder of the same repository, made by `git worktree add`) has its own `.git` file and its own checked-out copy of the KG folder, so a session there starts a second daemon and database and imports every synced chunk again, minutes with Ollama (source: human:lead brief 2026-12-15). The hooks find their project by the same rule (source: file:scripts/setup-hooks.sh:23). A bead the lead creates is invisible in the worktree, and beads, step beads and packets made there reach the lead only after a git merge (source: decision:bb5eefd4; source: bead:knowle-0579qjm). The owner wants the lead to hand urgent work to a teammate in its own worktree, and chose to fix this first (source: decision:bb5eefd4). Two loose ends block the same work: a daemon restarted under a quiet client can shut down under it, and two worktrees overwrite each other's line in the machine-wide project list (source: file:docs/superpowers/specs/2026-12-10-kg-concurrency-design.md:131; source: file:docs/superpowers/specs/2026-12-10-kg-concurrency-design.md:132). A branch stacked on an unpushed local branch has its packet diff measured against the stale remote copy of that branch (source: bead:knowle-x7c6f15; source: file:src/pr/diff-hash.ts:68).\n# Goal\nEvery session, hook and command started inside a linked worktree uses the main checkout's KG (one daemon, one database, one sync folder, one set of packets), while every git question is still asked of the worktree, so the lead and a teammate in a worktree work on the same beads at the same time.\n# Terms\n- Main checkout: the repository's first working folder; linked worktree: any other working folder of the same repository (source: human:git worktree documentation).\n- Daemon: the one background process per KG project that owns the database; sessions talk to it (source: file:CLAUDE.md).\n- Sync folder: `.knowledge-graph/sync/`, the committed JSON copy of beads and knowledge that git carries between machines (source: file:CLAUDE.md).\n- Packet: the four files of one piece of work (Epic, output contract, task file, proof file), kept only in local state under `.knowledge-graph/state/pr/` (source: file:CLAUDE.md).\n- Step bead: a hidden bead made from one line of a packet's task file (source: decision:6c0e065f).\n- Goal: the short north star the KG shows a session before each edit; today only the lead (root) session may have one (source: file:src/pr/epic-goal.ts:61).\n- Teammate: an agent session the lead started in its own terminal pane, recorded with the lead as its parent (source: file:CLAUDE.md).\n- Target branch: the branch a packet's change will merge into; its diff is measured from there (source: file:src/pr/diff-hash.ts:67).\n# Users\n- The lead session and the person behind it, who create beads and hand work to teammates.\n- A teammate agent that works one packet in its own linked worktree.\n# User journey\n1. The lead creates a bead and a linked worktree on a new branch, and starts a teammate there.\n2. The teammate's KG commands, tools and hooks reach the lead's daemon; it opens a packet on the lead's bead at once.\n3. The teammate edits, commits, proves and ticks in the worktree; the lead sees the step beads and proofs as they change.\n4. The lead merges the branch; no KG data travels with it.\n# Business rules\n- [BR-1] A folder inside a linked worktree uses the KG of the same project folder in the main checkout: one daemon, database, sync folder and set of packets, replacing the read-only sibling view (source: decision:0d59f2e2).\n- [BR-2] Git questions are asked of the worktree: the diff and its hash, lint, bead links, proof runs and the commit gate read the worktree's branch and files (source: human:lead brief 2026-12-15 relaying the owner rulings).\n- [BR-3] Nothing writes into the worktree's own copy of the KG folder, so a worktree branch carries no KG data; KG data is committed from the main checkout (source: human:owner 2026-12-15, \"ok chốt epic\").\n- [BR-4] A teammate that opens its own packet gets its own goal for that packet; the goal is keyed by the teammate's own session, ends like any goal when that bead closes or the packet is abandoned, and the lead's goal never changes because of it (source: decision:0d59f2e2; human:owner 2026-12-15).\n- [BR-5] A call from a session the daemon does not know registers that session, so the shared daemon never idles out under a quiet client (source: file:docs/superpowers/specs/2026-12-10-kg-concurrency-design.md:131).\n- [BR-6] The machine-wide project list keeps one entry per project folder and is never left half written (source: file:docs/superpowers/specs/2026-12-10-kg-concurrency-design.md:132).\n- [BR-7] When the local target branch contains the remote one, the diff is measured from the local branch (source: bead:knowle-x7c6f15).\n- [BR-8] A worktree whose main checkout holds a KG of another format is refused with one line naming the fix; a worktree whose main checkout holds no KG project keeps today's behaviour, since a silent fallback would bring the split back (source: human:owner 2026-12-15).\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- The main checkout and its worktrees are on one machine and the main checkout holds the KG project (source: decision:0d59f2e2).\nConstraints:\n- The shell hooks and the CLI keep one discovery rule, checked by the existing parity test (source: file:CLAUDE.md).\n- Concurrency fixes F1-F4 stay as shipped; F5, the sibling view, is dropped (source: decision:0d59f2e2).\n# Out of scope\n- The urgent workflow itself (bead knowle-0579qjm), separate clones of the repository, other machines, and moving KG data that old worktrees already wrote into their own copy.\n# Acceptance criteria\n- [AC-1] With the lead's daemon running, every KG command, the MCP server and every hook started in a linked worktree report the main checkout's project and start no second daemon and no import.\n- [AC-2] A bead the lead created a moment ago (not committed) opens as a packet in the worktree; its packet, step beads, ticks and close are visible to the lead at once, and `git status` in the worktree shows no KG data change.\n- [AC-3] In the worktree, the diff hash, lint, `kg links --path`, proof runs and the commit gate use the worktree's branch, files and commits.\n- [AC-4] `kg pr new` in a teammate's worktree session gives that teammate a goal for its packet and leaves the lead's goal unchanged.\n- [AC-5] After a daemon restart, a client that only sends calls is counted as connected, and the daemon does not idle out while it is.\n- [AC-6] Two worktrees of one project write the project list at the same time and it stays readable with one entry per folder.\n- [AC-7] On a branch stacked on an unpushed local branch, the packet diff holds only the branch's own commits.\n- [AC-9] A worktree whose main checkout's KG has another `kg_format` is refused with the fix line; one whose main checkout has no KG project behaves as today.\n- [AC-8] Tests cover AC-1 to AC-7 and AC-9, the full suite passes, and beads knowle-d90xs2t and knowle-x7c6f15 close with this Epic.\n\nClosed by Kiet on 2026-12-15: packet worktree-shared-kg passed the complete lint",
+     "metadata": {
+      "summary": "A git worktree uses the main checkout's knowledge graph, so a teammate working there and its lead see the same beads, packets and goals",
+      "keywords": [
+       "multi",
+       "worktree",
+       "coordinator",
+       "deferred",
+       "the",
+       "owner"
+      ],
+      "domain": "kg-roadmap",
+      "category": "issue",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [],
+      "source": "prompt",
+      "version": 4,
+      "created_at": "2026-12-15T02:40:11.078Z",
+      "updated_at": "2026-12-15T09:16:59.920Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 43
+     },
+     "score": 0.36,
+     "similarity": 0.5454359854802664
+    }
+   ],
+   "total": 8,
+   "governing_rules": [
+    {
+     "id": "0adbd1d1-02cd-4ead-aba8-00dfddf21ebe",
+     "summary": "Owner 2026-12-11: no multi-worktree coordinator for now; work stays one session, one Epic at a time, sequential, until that flow is clean.",
+     "category": "decision",
+     "confidence": 0.5,
+     "lifecycle": "active",
+     "updated_at": "2026-12-15T07:13:15.292Z",
+     "content": "The owner deferred a coordinator that spawns worktrees and leads parallel Epics. Work stays one session, one Epic at a time, sequentially. Prerequisites noted for when it comes back: goal and kg pr new are root-only and refuse teammate sessions, so each worktree would need its own independent root session; worktrees do not see each other's beads or board until F5 (concurrency spec C4); review requests would have to be queued one at a time, each naming its file.",
+     "governs": [
+      "9f2bb3e2-ed38-4a7b-8ef3-a1bc92387438"
+     ]
+    },
+    {
+     "id": "b5588b45-4712-4337-a848-1e13e5ba9771",
+     "summary": "Workflow-tools spec review round 1 ruled (WT-1..WT-14): agents set the bead goal themselves, labelled unverified; doc_refs cut in favour of files derived from Refs trailers; W1 built before W0.",
+     "category": "decision",
+     "confidence": 0.5,
+     "lifecycle": "active",
+     "updated_at": "2026-12-15T07:13:05.631Z",
+     "content": "On 2026-12-09 the adversarial review of the workflow-tools design (owner decisions D21 and D22) returned no blocker and four high findings, all accepted by the coordinator in automated mode. Three rulings change the design's direction and were taken on the owner's behalf; he can reverse them. First, who sets a goal: when an agent anchors a bead that has no approved Epic, the harness shows the exact goal call built from the bead and the agent makes it without asking a person. The earlier design only proposed and waited for a yes, which kept alive the owner's complaint that agents do not set goals on their own. To keep the rule that nothing an agent writes may read as a person's word, a goal now records one of three origins: set by an agent (always shown as unverified), typed by a person in a terminal, or built by the harness from an approved Epic; the label \"confirmed by the user\" is removed because nothing can prove it. Second, the goal belongs to the lead session: a subagent or teammate can never replace, archive or clear it, because a hook inside a subagent sees the lead's session identity; and anchoring another bead never ends a goal, it only prints a mismatch line. Third, the stored list of a bead's documents is cut from the first version: a bead's files are derived from the commits whose Refs trailer names the bead, which needs no new field, no new tool and no sync rule, and reuses the git reading of links step L2; the gate rule that checked stored document paths goes with it. Build order consequence: the visible nudges and goal lifecycle (W1) depend on nothing unbuilt and go first; the protocol rule file (W0) ships with the team-readiness installer and may only name tools that are registered when it ships; the bead files line (W2) follows links L2. The rulings are in the review file beside the spec.",
+     "governs": [
+      "024d5d3c-eede-4398-a332-290e39a334e6"
+     ]
+    }
+   ]
+  }
+ }
+}

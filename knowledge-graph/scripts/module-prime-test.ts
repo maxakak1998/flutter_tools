@@ -66,21 +66,21 @@ try {
     syncBead(p.kgDir, 'knowle-p1', 'open', ['module:M03', 'module:m01', 'pr-step-not']);
     writeGoal(p.kgDir, 'P1', { goal: 'work on p1', issue_ref: 'knowle-p1' });
     const t = prime(p.root, 'P1');
-    assert(t.includes('Modules of knowle-p1: M01 Alpha, M03 Shared'), 'AC-6: prime shows the bead\'s modules with their names', t);
-    assert(t.indexOf('work on p1') >= 0 && t.indexOf('Modules of knowle-p1') > t.indexOf('work on p1') && t.indexOf('Modules of knowle-p1') - t.indexOf('(Session: P1)') < 40, 'next to the goal block', t);
+    assert(t.includes('Module: knowle-p1: M01 Alpha, M03 Shared'), 'AC-6: prime shows the bead\'s modules with their names', t);
+    assert(t.indexOf('work on p1') >= 0 && t.indexOf('Module: knowle-p1') > t.indexOf('Goal: work on p1'), 'next to the goal block', t);
 
     syncBead(p.kgDir, 'knowle-p0', 'open', []);
     writeGoal(p.kgDir, 'P0', { goal: 'work on p0', issue_ref: 'knowle-p0' });
-    assert(!prime(p.root, 'P0').includes('Modules of'), 'a bead that names no modules adds no line');
+    assert(!prime(p.root, 'P0').includes('Module:'), 'a bead that names no modules adds no line');
 
-    assert(!prime(p.root, 'P1', { modules: { pre_edit: 'off' } }).includes('Modules of'), 'modules.pre_edit off adds no line');
-    assert(prime(p.root, 'P1', { modules: { pre_edit: 'card' } }).includes('Modules of knowle-p1: M01 Alpha, M03 Shared'), 'card still shows the modules');
+    assert(!prime(p.root, 'P1', { modules: { pre_edit: 'off' } }).includes('Module:'), 'modules.pre_edit off adds no line');
+    assert(prime(p.root, 'P1', { modules: { pre_edit: 'card' } }).includes('Module: knowle-p1: M01 Alpha, M03 Shared'), 'card still shows the modules');
 
     syncBead(p.kgDir, 'knowle-p2', 'open', ['module:M07']);
     writeGoal(p.kgDir, 'P2', { goal: 'work on p2', issue_ref: 'knowle-p2' });
-    assert(/Modules of knowle-p2: M07(\n|$)/.test(prime(p.root, 'P2')), 'an id the map does not hold shows alone');
+    assert(/Module: knowle-p2: M07(\n|$)/.test(prime(p.root, 'P2')), 'an id the map does not hold shows alone');
 
-    assert(!prime(p.root, 'NOGOAL').includes('Modules of'), 'no goal and no anchor: no line');
+    assert(!prime(p.root, 'NOGOAL').includes('Module:'), 'no goal and no anchor: no line');
   } finally { p.cleanup(); }
 
   const bare = project('b', false);
@@ -88,7 +88,7 @@ try {
     syncBead(bare.kgDir, 'knowle-b1', 'open', ['module:M01']);
     writeGoal(bare.kgDir, 'B1', { goal: 'work on b1', issue_ref: 'knowle-b1' });
     const t = prime(bare.root, 'B1');
-    assert(/Modules of knowle-b1: M01(\n|$)/.test(t), 'a project with no module map shows the ids alone', t);
+    assert(/Module: knowle-b1: M01(\n|$)/.test(t), 'a project with no module map shows the ids alone', t);
   } finally { bare.cleanup(); }
 } finally { rmSync(TMP, { recursive: true, force: true }); }
 console.error(`\n${passed} passed, ${failed} failed`);
