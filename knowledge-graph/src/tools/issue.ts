@@ -8,6 +8,7 @@ import { handleStore } from './store.js';
 import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
 import { modulesOfTags, parseModuleIds, widenLine, withModuleTags } from '../bead-modules.js';
 import type { TextChunk } from '../links/related.js';
+import { badMergedChange, parseMergedChange } from '../merged-change.js';
 import { loadKnowledgeIndex, knowledgeHits, beadsOfChunk, type KnowledgeHint } from '../links/knowledge.js';
 import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLinks, parseBeadLink, storingRef, type BeadBrief, type BeadRelation } from '../links/bead-links.js';
 
@@ -401,9 +402,10 @@ export async function handleIssueCreate(
  * name it in the close line), or a `no_packet_reason` (the packet is gone or lives on a machine that cannot be
  * reached). The daemon refuses a close that carries neither.
  */
-export interface CloseProof { packet_lint_passed?: boolean; packet_id?: string; closed_by?: string; no_packet_reason?: string }
+export interface CloseProof { packet_lint_passed?: boolean; packet_id?: string; closed_by?: string; no_packet_reason?: string; merged_change?: string }
 
 export const CLOSED_NO_PACKET_TAG = 'closed-no-packet';
+export const CLOSED_ELSEWHERE_TAG = 'closed-elsewhere';
 
 export async function handleIssueUpdate(
   storage: IStorage,
@@ -447,21 +449,31 @@ export async function handleIssueUpdate(
   // Closing a non-step bead needs proof its work was done (a passing packet) or a stated reason why there is none.
   const closing = nextStatus === 'closed' && issue.issue_status !== 'closed' && !isStepBead(issue);
   const reason = (args.no_packet_reason ?? '').trim();
+  const mergedRaw = typeof args.merged_change === 'string' ? args.merged_change.trim() : '';
   let closeLine = '';
   let closeTags: string[] | undefined;
+  const CLOSE_TAGS = [CLOSED_NO_PACKET_TAG, CLOSED_ELSEWHERE_TAG];
   if (closing) {
-    if (!args.packet_lint_passed && !reason) {
-      throw new Error(`Cannot close ${args.issue_ref}: no proof its work was done | fix: close it on the machine that holds its packet (kg pr lint --complete must pass there), or give no_packet_reason (the packet is gone or its machine is out of reach); a bead closed that way never counts as done for kg promises`);
+    // The packet proof decides: an address given next to the flag is ignored (the client drops it on the packet path).
+    const merged = !args.packet_lint_passed && mergedRaw ? parseMergedChange(mergedRaw) : null;
+    if (!args.packet_lint_passed && mergedRaw && reason) {
+      throw new Error(`Cannot close ${args.issue_ref}: both merged_change and no_packet_reason are given | fix: give one: merged_change (the address of the merged change in another repository) or no_packet_reason`);
+    }
+    if (!args.packet_lint_passed && mergedRaw && !merged) throw new Error(`Cannot close ${args.issue_ref}: ${badMergedChange(mergedRaw)}`);
+    if (!args.packet_lint_passed && !reason && !merged) {
+      throw new Error(`Cannot close ${args.issue_ref}: no proof its work was done | fix: close it on the machine that holds its packet (kg pr lint --complete must pass there), or give merged_change (the address of the change merged in another repository), or no_packet_reason (the packet is gone or its machine is out of reach); a bead closed with a reason never counts as done for kg promises`);
     }
     const who = (args.closed_by ?? '').replace(/\s+/g, ' ').trim() || 'unknown';
     const on = new Date().toISOString().slice(0, 10);
     closeLine = args.packet_lint_passed
       ? `Closed by ${who} on ${on}: packet ${(args.packet_id ?? '').trim() || 'unknown'} passed the complete lint`
-      : `Closed by ${who} on ${on} without a packet: ${reason.replace(/\s+/g, ' ')}`;
-    closeTags = (issue.tags ?? []).filter(t => t !== CLOSED_NO_PACKET_TAG);
-    if (!args.packet_lint_passed) closeTags.push(CLOSED_NO_PACKET_TAG);
-  } else if (nextStatus !== 'closed' && (issue.tags ?? []).includes(CLOSED_NO_PACKET_TAG)) {
-    closeTags = (issue.tags ?? []).filter(t => t !== CLOSED_NO_PACKET_TAG); // reopened: the next close judges itself
+      : merged
+        ? `Closed by ${who} on ${on}: work merged in another repository: ${merged.address}`
+        : `Closed by ${who} on ${on} without a packet: ${reason.replace(/\s+/g, ' ')}`;
+    closeTags = (issue.tags ?? []).filter(t => !CLOSE_TAGS.includes(t));
+    if (!args.packet_lint_passed) closeTags.push(merged ? CLOSED_ELSEWHERE_TAG : CLOSED_NO_PACKET_TAG);
+  } else if (nextStatus !== 'closed' && (issue.tags ?? []).some(t => CLOSE_TAGS.includes(t))) {
+    closeTags = (issue.tags ?? []).filter(t => !CLOSE_TAGS.includes(t)); // reopened: the next close judges itself
   }
 
   // Modules (Epic knowle-nwzd3t9): `modules` replaces the bead's module set. Adding a module to a bead that already names
@@ -542,7 +554,7 @@ export async function handleIssueClose(
     issue_ref: args.issue_ref,
     status: 'closed',
     expected_version: args.expected_version,
-    packet_lint_passed: args.packet_lint_passed, packet_id: args.packet_id, closed_by: args.closed_by, no_packet_reason: args.no_packet_reason,
+    packet_lint_passed: args.packet_lint_passed, packet_id: args.packet_id, closed_by: args.closed_by, no_packet_reason: args.no_packet_reason, merged_change: args.merged_change,
   });
   log('Closed issue:', args.issue_ref);
   return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false };

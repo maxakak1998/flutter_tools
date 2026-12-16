@@ -12,7 +12,7 @@ import { getSetting } from './settings.js';
 import { BYPASS_PREFIX } from './evidence.js';
 import { readBead } from './bead.js';
 import { fileDeclaring } from './templates.js';
-import { currentRecord, REVIEW_FIX } from './agent-review.js';
+import { currentRecord, currentEpicRecord, REVIEW_FIX } from './agent-review.js';
 import { epicText } from './render.js';
 
 /** Spec 7.6: one line per name of the mode; the change and commit lines and the bypass lines are left out. */
@@ -75,15 +75,15 @@ export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null)
 export async function rulesAgentReview(o: Opened, sessionId: string | undefined): Promise<Violation[]> {
   if (o.packet.review_mode !== 'agent') return [];
   const out: Violation[] = [];
-  const judge = (label: string, kind: 'epic' | 'output', text: string | null, fix: string): void => {
+  const judge = (label: string, kind: 'epic' | 'output', text: string | null, fix: string, description?: string): void => {
     if (text === null) return;
-    const rec = currentRecord(o.project.kgDir, kind, text);
+    const rec = kind === 'epic' ? currentEpicRecord(o.project.kgDir, text, description ?? '') : currentRecord(o.project.kgDir, kind, text);
     if (!rec) out.push({ rule: 'V5', file: 'packet', reason: `no current agent review of the ${label}: never reviewed, or edited since`, fix });
     else if (rec.status !== 'pass') out.push({ rule: 'V5', file: 'packet', reason: `the agent review of the ${label} says ${rec.status}, not pass`, fix: `answer its findings in the text, then ${fix}` });
   };
   const beadName = o.set.set.bead;
   const { bead } = await readBead(o.project, o.packet.bead.ref, sessionId);
-  judge('Epic', 'epic', bead ? epicText(o.set.roles[beadName], bead.title, bead.description) : null, REVIEW_FIX.epic(o.packet.bead.ref));
+  judge('Epic', 'epic', bead ? epicText(o.set.roles[beadName], bead.title, bead.description) : null, REVIEW_FIX.epic(o.packet.bead.ref), bead?.description);
   const outName = fileDeclaring(o.set, 'requirements');
   const outPath = outName ? join(o.dir, `${outName}.md`) : '';
   judge('output contract', 'output', outPath && existsSync(outPath) ? readFileSync(outPath, 'utf-8') : null, REVIEW_FIX.output);

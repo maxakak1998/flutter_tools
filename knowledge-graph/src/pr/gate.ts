@@ -21,7 +21,7 @@ import { readBead } from './bead.js';
 import { flowRequired } from './setup.js';
 import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './validation-rules.js';
 export { packetHash, rulesV, rulesAgentReview, modelFamily, repoPath };
-import { currentRecord, missingRecordLine, REVIEW_FIX } from './agent-review.js';
+import { currentRecord, currentEpicRecord, missingRecordLine, REVIEW_FIX } from './agent-review.js';
 import { epicText } from './render.js';
 
 export interface GateOptions { root: string; packetId?: string; branch?: string; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; /** `kg pr export` asks for the review only after it (Epic knowle-0579qjm): leave U1 and U2 out. */ skipReview?: boolean }
@@ -270,7 +270,7 @@ function reviewCheck(o: Opened): Outcome[] {
     const bead = o.model?.bead; // read by openPacket inside the hook's time limit: a second read here could hang on a stuck daemon
     if (bead) {
       const text = epicText(o.set.roles[beadName], bead.title, bead.description);
-      if (!currentRecord(o.project.kgDir, 'epic', text)) lines.push(`commit: ${missingRecordLine('epic', text, REVIEW_FIX.epic(o.packet.bead.ref))}`);
+      if (!currentEpicRecord(o.project.kgDir, text, bead.description)) lines.push(`commit: ${missingRecordLine('epic', text, REVIEW_FIX.epic(o.packet.bead.ref))}`);
     }
   }
   const outName = fileDeclaring(o.set, 'requirements');

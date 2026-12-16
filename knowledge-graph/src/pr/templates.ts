@@ -39,7 +39,7 @@ export interface RolesFile {
   /**
    * PR_BODY only, the `packet_files` slot: `packet_block` (a collapsed block per packet file: {label} {fence} {content}), `packet_line` (one list
    * line per file for a host that gets them attached: {label} {file}), `packet_labels` (a label per file of the set; the bead's may hold {ref}),
-   * and `github_limit` (the most characters a GitHub body may hold).
+   * and `github_limit` (the size above which `kg pr export` prints an info line; it never refuses for size).
    */
   packet_block?: string; packet_line?: string; packet_labels?: Record<string, string>; github_limit?: number;
 }

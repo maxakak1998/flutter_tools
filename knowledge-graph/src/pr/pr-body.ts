@@ -14,7 +14,7 @@ import { git } from './diff-hash.js';
 import { fileDeclaring } from './templates.js';
 import { parseFile, splitRow, type ParsedFile } from './roles-parse.js';
 import { tableRow } from './render.js';
-import { DIFF_LINE, EVIDENCE_SECRET_LIKE, fileLabel, renderTestResultBody, fileProofs, isSafeEvidenceName, isTextFile, loadLedger, sectionOf, type RunRecord } from './evidence.js';
+import { DIFF_LINE, looksLikeSecret, fileLabel, renderTestResultBody, fileProofs, isSafeEvidenceName, isTextFile, loadLedger, sectionOf, type RunRecord } from './evidence.js';
 import type { Opened } from './packet-store.js';
 import type { EmbedsDecl } from './templates.js';
 
@@ -223,11 +223,11 @@ export function secretWarnings(files: BodyFile[], maxBytes = 20 * 1048576): stri
   const out: string[] = [];
   for (const f of files) {
     const where: string[] = [];
-    if (EVIDENCE_SECRET_LIKE.some(re => re.test(f.rec.steps ?? ''))) where.push('its replay steps');
+    if (looksLikeSecret(f.rec.steps ?? '')) where.push('its replay steps');
     if (isTextFile(f.rec.file_name ?? '') && existsSync(f.abs)) {
       let text = '';
       try { text = readFileSync(f.abs, 'utf-8').slice(0, maxBytes); } catch { /* unreadable: not scanned */ }
-      if (EVIDENCE_SECRET_LIKE.some(re => re.test(text))) where.push('its content');
+      if (looksLikeSecret(text)) where.push('its content');
     }
     if (where.length) out.push(`warning: ${f.rel} looks like it holds a secret in ${where.join(' and ')}; it is ${isInlined(f) ? 'shown in the body' : 'uploaded'} as it is: remove the secret, capture again, attach again`);
   }

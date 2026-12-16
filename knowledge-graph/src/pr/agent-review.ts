@@ -77,6 +77,16 @@ export function currentRecord(kgDir: string, kind: ReviewKind, text: string): Re
   return r && r.status !== 'error' ? r : null;
 }
 
+/**
+ * The current review record of a bead's Epic: of the whole Epic text (`epicText`: the title line and the description, what
+ * `kg pr epic review <ref>` reviews), else of the description alone. The kg-work flow reviews the Epic as a file and then
+ * stores that file's text as the bead description, so its record is of the description (dogfood item 56). Records are
+ * stored as before; only the lookup tries the second text.
+ */
+export function currentEpicRecord(kgDir: string, epicTextOfBead: string, description: string): ReviewRecord | null {
+  return currentRecord(kgDir, 'epic', epicTextOfBead) ?? (description.trim() ? currentRecord(kgDir, 'epic', description) : null);
+}
+
 /** Every record on this machine, for the doctor-like listings and the tests. */
 export function listRecords(kgDir: string): ReviewRecord[] {
   const dir = reviewsDir(kgDir);

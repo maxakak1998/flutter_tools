@@ -265,6 +265,52 @@ async function partG(): Promise<void> {
     // a plain bead with no steps closes with the flag too (the client decides whether a packet exists)
     const e3 = (await handleIssueCreate(storage, embedder, new Linker(storage, embedder), { title: 'Plain' }, 'kgtest', undefined, 0.88, 0.82, 0.55)).issue_ref;
     assert((await handleIssueClose(storage, { issue_ref: e3, no_packet_reason: 'no packet needed for a typo' })).status === 'closed', 'a bead without steps closes with a reason');
+
+    // merged_change (dogfood item 55, T-1.1): work merged in another repository closes with its address
+    const mk = async (title: string): Promise<string> => (await handleIssueCreate(storage, embedder, new Linker(storage, embedder), { title }, 'kgtest', undefined, 0.88, 0.82, 0.55)).issue_ref;
+    const MR = 'https://gitlab.com/acme/apps/upcoz/-/merge_requests/166';
+    const m1 = await mk('Elsewhere');
+    const r1 = await errOf(() => handleIssueClose(storage, { issue_ref: m1, closed_by: 'Ann Lee', merged_change: MR } as any));
+    const x1 = (await findByRef(storage, m1))!;
+    assert(r1 === '' && x1.issue_status === 'closed' && x1.content.endsWith(`\n\nClosed by Ann Lee on ${today}: work merged in another repository: ${MR}`) && x1.tags.includes('closed-elsewhere') && !x1.tags.includes('closed-no-packet'), 'an address close: the line names the address, tag closed-elsewhere, no closed-no-packet', r1 || x1.content);
+    await handleIssueUpdate(storage, { issue_ref: m1, status: 'open' });
+    assert(!(await findByRef(storage, m1))!.tags.includes('closed-elsewhere'), 'reopening drops closed-elsewhere');
+    await handleIssueClose(storage, { issue_ref: m1, closed_by: 'Ann Lee', merged_change: MR } as any);
+    await handleIssueUpdate(storage, { issue_ref: m1, status: 'open' });
+    await handleIssueClose(storage, { issue_ref: m1, no_packet_reason: 'gone' });
+    let t1 = (await findByRef(storage, m1))!.tags;
+    assert(t1.includes('closed-no-packet') && !t1.includes('closed-elsewhere'), 'a reason close after an address close: only closed-no-packet');
+    await handleIssueUpdate(storage, { issue_ref: m1, status: 'open' });
+    await handleIssueClose(storage, { issue_ref: m1, closed_by: 'Ann Lee', merged_change: MR } as any);
+    await handleIssueUpdate(storage, { issue_ref: m1, status: 'open' });
+    await handleIssueClose(storage, { issue_ref: m1, packet_lint_passed: true, packet_id: 'p9', closed_by: 'Bo' });
+    t1 = (await findByRef(storage, m1))!.tags;
+    assert(!t1.includes('closed-elsewhere') && !t1.includes('closed-no-packet'), 'a proven close drops both close tags');
+
+    const m2b = await mk('Elsewhere two');
+    const f = await errOf(() => handleIssueClose(storage, { issue_ref: m2b, merged_change: 'https://github.com/o/app/issues/3' } as any));
+    assert(f.includes('/pull/<n>') && f.includes('/-/merge_requests/<n>') && (await findByRef(storage, m2b))!.issue_status === 'open', 'E-11: a malformed address is refused by the daemon with the two forms, nothing written', f);
+    const both = await errOf(() => handleIssueClose(storage, { issue_ref: m2b, merged_change: MR, no_packet_reason: 'x' } as any));
+    assert(both.includes('merged_change') && both.includes('no_packet_reason') && (await findByRef(storage, m2b))!.issue_status === 'open', 'both fields: refused naming both, nothing written', both);
+    await handleIssueClose(storage, { issue_ref: m2b, closed_by: 'Ann', merged_change: 'https://u:p@github.com/other/app/pull/12/files' } as any);
+    assert((await findByRef(storage, m2b))!.content.endsWith('work merged in another repository: https://github.com/other/app/pull/12'), 'the daemon strips the user name, the password and the tail itself');
+    const m2c = await mk('Elsewhere three');
+    await handleIssueClose(storage, { issue_ref: m2c, packet_lint_passed: true, packet_id: 'p1', closed_by: 'Ann', merged_change: MR } as any);
+    const x2c = (await findByRef(storage, m2c))!;
+    assert(x2c.content.endsWith('packet p1 passed the complete lint') && !x2c.tags.includes('closed-elsewhere'), 'a direct call with the flag and an address is a packet close: the address is ignored');
+    const m2d = await mk('Elsewhere four');
+    await handleIssueUpdate(storage, { issue_ref: m2d, status: 'in_progress', merged_change: MR } as any);
+    const x2d = (await findByRef(storage, m2d))!;
+    assert(x2d.issue_status === 'in_progress' && !x2d.content.includes('merged in another') && !x2d.tags.includes('closed-elsewhere'), 'issue_update that does not close ignores merged_change (E-9)');
+    await handleIssueUpdate(storage, { issue_ref: m2d, status: 'closed', closed_by: 'Ann', merged_change: MR } as any);
+    assert((await findByRef(storage, m2d))!.content.endsWith(`Closed by Ann on ${today}: work merged in another repository: ${MR}`), 'issue_update to closed gives the same line as issue_close (E-9)');
+    const m2e = await mk('Elsewhere five');
+    await handleIssueClose(storage, { issue_ref: m2e, closed_by: 'Ann', merged_change: '', no_packet_reason: 'gone' } as any);
+    assert((await findByRef(storage, m2e))!.tags.includes('closed-no-packet'), 'an empty merged_change counts as absent: a reason close');
+    const m2f = await mk('Elsewhere six');
+    await handleIssueStepsSync(storage, { epic_ref: m2f, packet_id: 'p', steps: [S('T-1', 1)] });
+    const os = await errOf(() => handleIssueClose(storage, { issue_ref: m2f, closed_by: 'Ann', merged_change: MR } as any));
+    assert(os.includes('step bead(s) still open') && (await findByRef(storage, m2f))!.issue_status === 'open', 'an address close still waits for an open step bead', os);
   } finally { await storage.close(); rmSync(root, { recursive: true, force: true }); }
 }
 

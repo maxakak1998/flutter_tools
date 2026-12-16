@@ -4,7 +4,7 @@
  * non-step bead, the client looks for a packet of the bead on this machine and runs the complete lint.
  *   Part A: closeParams on a lint-clean packet, a broken one, no packet, a step ref.
  *   Part B: a raw daemon RPC with neither the flag nor a reason is refused (needs `npm run build`).
- * Usage: npx tsx scripts/close-gate-test.ts [A|B]
+ * Usage: npx tsx scripts/close-gate-test.ts [A|B|C|D|E]
  */
 import { join } from 'path';
 import { readFileSync, writeFileSync } from 'fs';
@@ -187,10 +187,106 @@ async function partD(): Promise<void> {
   }
 }
 
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: merged_change, the address of work merged in another repository (T-1.1, E-1..E-9)');
+  const fx = makePrProject({ prefix: 'kg-close-mc-' });
+  try {
+    gitc(fx.root, 'config', 'user.name', 'Ann Lee');
+    const o = { userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+    const project = fx.project();
+    const setRemote = (url: string): void => { gitc(fx.root, 'remote', 'set-url', 'origin', url); };
+    const GL = 'https://gitlab.com/acme/apps/upcoz/-/merge_requests/166';
+    const close = (mc: unknown, extra: Record<string, unknown> = {}, tool: 'issue_close' | 'issue_update' = 'issue_close') =>
+      closeParams(project, { issue_ref: 'upcozm-elsewhere', ...(tool === 'issue_update' ? { status: 'closed' } : {}), merged_change: mc, ...extra }, o, tool);
+
+    const okc = async (...a: Parameters<typeof close>): Promise<Record<string, unknown>> => { try { return await close(...a); } catch (e) { return { refused: (e as Error).message }; } };
+    setRemote('git@github.com:o/kg.git');
+    let p = await okc(GL);
+    assert(p.merged_change === GL && p.closed_by === 'Ann Lee' && !p.packet_lint_passed && !p.no_packet_reason, 'E-1: a GitLab address, no packet here: sent with the name', JSON.stringify(p));
+    p = await okc('https://github.com/other/app/pull/7');
+    assert(p.merged_change === 'https://github.com/other/app/pull/7', 'E-2: a GitHub address of another repository is sent', JSON.stringify(p));
+
+    for (const [raw, want] of [
+      ['https://github.com/other/app/pull/12/files', 'https://github.com/other/app/pull/12'],
+      ['https://github.com/other/app/pull/12/', 'https://github.com/other/app/pull/12'],
+      ['https://github.com/other/app/pull/12?x=1', 'https://github.com/other/app/pull/12'],
+      ['https://github.com/other/app/pull/12#c', 'https://github.com/other/app/pull/12'],
+      ['https://u:p@github.com/other/app/pull/12', 'https://github.com/other/app/pull/12'],
+      ['http://github.com/other/app/pull/12', 'http://github.com/other/app/pull/12'],
+      [`${GL}/diffs`, GL],
+    ] as const) {
+      p = await okc(raw);
+      assert(p.merged_change === want, `E-3: ${raw} is stored as ${want}`, JSON.stringify(p));
+    }
+    for (const bad of ['https://github.com/other/app/issues/12', 'https://github.com/other/app/commit/abc', 'https://github.com/other/pull/12', 'https://github.com/other/app/pull/abc', '12', 'not a url', 'https://github.com/a/b/c/pull/12']) {
+      const m = await refused(close(bad));
+      assert(m.includes('/pull/<n>') && m.includes('/-/merge_requests/<n>') , `E-4: ${bad} is refused with the two forms`, m);
+    }
+
+    setRemote('git@github.com:Acme/KG.git');
+    let m = await refused(close('https://github.com/acme/kg/pull/12'));
+    assert(m.includes("this repository's") && m.includes('kg pr new') && m.includes('complete'), "E-5: an address of this repository (SSH remote, other case) is refused naming kg pr new and the complete check", m);
+    setRemote('https://github.com/Acme/KG.git/');
+    m = await refused(close('https://github.com/acme/kg/pull/12'));
+    assert(m.includes("this repository's"), 'E-5: the same with an HTTPS remote ending in .git and a slash', m);
+    setRemote('git@gitlab.com:Acme/Apps/Upcoz.git');
+    m = await refused(close(GL));
+    assert(m.includes("this repository's"), 'E-5: a GitLab remote refuses the address of its own merge request (group path)', m);
+
+    gitc(fx.root, 'remote', 'remove', 'origin');
+    p = await okc('https://github.com/acme/kg/pull/12');
+    assert(p.merged_change === 'https://github.com/acme/kg/pull/12', 'E-6: no remote at all: the check is skipped', JSON.stringify(p));
+    gitc(fx.root, 'remote', 'add', 'origin', 'git@github.com:Acme/KG.git');
+    const sharedPath = join(fx.kgDir, 'settings.json');
+    const sharedText = readFileSync(sharedPath, 'utf-8');
+    const sharedObj = JSON.parse(sharedText);
+    sharedObj.pr.remote = 'upstream';
+    writeFileSync(sharedPath, JSON.stringify(sharedObj));
+    p = await okc('https://github.com/acme/kg/pull/12');
+    assert(p.merged_change === 'https://github.com/acme/kg/pull/12', 'E-6: pr.remote names a remote that does not exist: the check is skipped', JSON.stringify(p));
+    writeFileSync(sharedPath, sharedText);
+
+    setRemote('git@github.com:o/kg.git');
+    m = await refused(close(GL, { no_packet_reason: 'the developer left' }));
+    assert(m.includes('merged_change') && m.includes('no_packet_reason'), 'E-7: both fields: refused naming both', m);
+    p = await okc(GL, { no_packet_reason: '   ' });
+    assert(p.merged_change === GL, 'an empty reason counts as absent: the address close goes on', JSON.stringify(p));
+    p = await okc('  ', { no_packet_reason: 'the developer left' });
+    assert(p.no_packet_reason === 'the developer left' && !p.merged_change, 'a blank merged_change counts as absent: a reason close', JSON.stringify(p));
+
+    p = await okc(GL, {}, 'issue_update');
+    assert(p.merged_change === GL && p.closed_by === 'Ann Lee', 'E-9: issue_update to closed carries the address like issue_close', JSON.stringify(p));
+    p = await closeParams(project, { issue_ref: 'upcozm-elsewhere', status: 'in_progress', merged_change: GL }, o, 'issue_update');
+    assert(!('closed_by' in p) && !('packet_lint_passed' in p), 'E-9: issue_update that does not close is not gated');
+  } finally { fx.cleanup(); }
+
+  // E-8: a packet of the bead here decides, the address is dropped
+  const g = await makeGoodPacket();
+  try {
+    gitc(g.root, 'config', 'user.name', 'Ann Lee');
+    const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+    const project = g.project();
+    const GH = 'https://github.com/other/app/pull/7';
+    for (const mc of [GH, 'https://github.com/other/app/issues/12', 'https://github.com/acme/own/pull/1']) {
+      const p = await closeParams(project, { issue_ref: g.beadRef, merged_change: mc }, o);
+      assert(p.packet_lint_passed === true && p.packet_id === g.id && !('merged_change' in p), `E-8: a passing packet here and ${mc}: a packet close, the address dropped`, JSON.stringify(p));
+    }
+    let m = await refused(closeParams(project, { issue_ref: g.beadRef, merged_change: GH, no_packet_reason: 'x' }, o));
+    assert(m.includes('merged_change') && m.includes('no_packet_reason'), 'both fields, packet here passing: refused first (BR-4 narrowing)', m);
+    const todo = join(g.dir, 'TODO.md');
+    const text = readFileSync(todo, 'utf-8');
+    writeFileSync(todo, text.replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
+    m = await refused(closeParams(project, { issue_ref: g.beadRef, merged_change: GH }, o));
+    assert(m.startsWith(`Cannot close ${g.beadRef}: packet ${g.id} fails the complete lint`), 'E-8: a failing packet plus a valid address: refused with the lint line', m);
+    writeFileSync(todo, text);
+  } finally { g.cleanup(); }
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') await partA();
 if (!part || part === 'B') await partB();
 if (!part || part === 'C') await partC();
 if (!part || part === 'D') await partD();
+if (!part || part === 'E') await partE();
 console.error(`\n${failed ? '❌' : '✅'} close-gate-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

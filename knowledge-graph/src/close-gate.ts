@@ -5,7 +5,9 @@
  *  - a packet here: the complete lint must pass, in the folder where the packet's branch is checked out (BR-6), else the close is refused with its first violations (a
  *    `no_packet_reason` does not bypass a failing packet); on a pass the internal flag `packet_lint_passed`,
  *    the packet id and the git user.name go to the daemon;
- *  - no packet here: refused unless `no_packet_reason` is given (its packet may live on another machine).
+ *  - no packet here: refused unless `no_packet_reason` is given (its packet may live on another machine) or `merged_change`
+ *    is the address of a change merged in ANOTHER repository (an address of this repository's own remote is refused: that work needs a packet);
+ *  - both fields together are refused first, whatever else holds.
  * The daemon enforces the same rule for a caller that skips the client.
  */
 import type { ProjectInfo } from './project.js';
@@ -13,6 +15,10 @@ import { listPackets } from './pr/packet-store.js';
 import { runLint } from './pr/lint.js';
 import { git, commitMergedInto, packetHead } from './pr/diff-hash.js';
 import { briefsFromSync } from './links/bead-links.js';
+import { badMergedChange, parseMergedChange } from './merged-change.js';
+import { loadSettings, getSetting } from './pr/settings.js';
+import { remoteUrlOf } from './pr/pr-body.js';
+import { repoPath } from './pr/gate-target.js';
 import { realpathSync } from 'fs';
 import { join, relative } from 'path';
 
@@ -65,10 +71,30 @@ export async function closeParams(
 
   const who = git(project.projectDir, ['config', 'user.name']).stdout.trim() || 'unknown';
   const reason = typeof params.no_packet_reason === 'string' ? params.no_packet_reason.trim() : '';
+  const mergedRaw = typeof params.merged_change === 'string' ? params.merged_change.trim() : '';
+  delete out.merged_change; // re-added below, parsed, only where it decides
+  if (mergedRaw && reason) {
+    throw new Error(`Cannot close ${ref}: both merged_change and no_packet_reason are given | fix: give one: merged_change (the address of the merged change in another repository) or no_packet_reason`);
+  }
   const packets = listPackets(project.kgDir).filter(e => e.packet?.bead?.ref === ref);
   if (packets.length === 0) {
+    if (mergedRaw) {
+      const merged = parseMergedChange(mergedRaw);
+      if (!merged) throw new Error(`Cannot close ${ref}: ${badMergedChange(mergedRaw)}`);
+      let remote = '';
+      try {
+        const settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env });
+        remote = remoteUrlOf(project.projectDir, String(getSetting(settings, 'pr.remote') ?? 'origin'));
+      } catch { /* settings that do not load: no remote to compare with */ }
+      if (remote && repoPath(merged.repoUrl) === repoPath(remote.replace(/\/+$/, ''))) {
+        throw new Error(`Cannot close ${ref}: ${merged.address} is a change of this repository's own remote, and work done here needs a packet | fix: kg pr new, then close it once its complete check (kg pr lint --complete) passes; merged_change is for work merged in another repository`);
+      }
+      out.merged_change = merged.address;
+      out.closed_by = who;
+      return out;
+    }
     if (!reason) {
-      throw new Error(`Cannot close ${ref}: no packet of it on this machine, so nothing here proves its work was done | fix: close it on the machine that holds its packet, or give no_packet_reason (the developer left, the machine is lost); a bead closed that way never counts as done for kg promises`);
+      throw new Error(`Cannot close ${ref}: no packet of it on this machine, so nothing here proves its work was done | fix: close it on the machine that holds its packet, or give merged_change (the address of the change merged in another repository), or no_packet_reason (the developer left, the machine is lost); a bead closed with a reason never counts as done for kg promises`);
     }
     out.closed_by = who;
     return out;

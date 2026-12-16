@@ -361,23 +361,86 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
     } finally { g.cleanup(); }
   }
 
-  // the GitHub limit: exit 1, the largest part named, no command, the body still written; GitLab is not stopped
+  // the body size is an info line, never a refusal (item 58): the host command is always printed
   {
     const g = await makeGoodPacketCopy();
     try {
-      writeFileSync(join(g.dir, 'OUTPUT.md'), `${readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8')}\n${'padding line of the output contract\n'.repeat(2000)}`);
+      const out = join(g.dir, 'OUTPUT.md');
+      const original = readFileSync(out, 'utf-8');
       remote(g, 'git@github.com:o/r.git');
+      const sizeOf = () => readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8').length;
+      const INFO = /^info: body: (\d+) characters, over 65536; largest part: OUTPUT\.md: the output contract \((\d+) characters\)$/m;
+      writeFileSync(out, `${original}\n${'padding line of the output contract\n'.repeat(2000)}`);
       const r = await draft(g);
-      const size = readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8').length;
-      const m = /^body: (\d+) characters, over the GitHub limit of 65536; largest part: OUTPUT\.md: the output contract \((\d+) characters\)$/m.exec(r.lines.join('\n'));
-      assert(r.exitCode === 1 && m !== null && Number(m[1]) === size && Number(m[2]) > 65000 && r.lines.some(l => l.startsWith('fix: ')) && !r.lines.some(l => l.startsWith('next')), 'GitHub: a body over the limit exits 1, names the largest part and prints no command', r.lines.join('\n'));
-      assert(existsSync(join(g.dir, 'PR_BODY.md')) && copyOf(g, 'OUTPUT').includes('padding line'), 'the body file and the unshortened copies are still written');
+      const size = sizeOf();
+      const m = INFO.exec(r.info.join('\n'));
+      assert(r.exitCode === 0 && m !== null && Number(m[1]) === size && Number(m[2]) > 65000 && r.info.filter(l => l.startsWith('info: body:')).length === 1, 'GitHub: a body over the limit exits 0 and gives one info line with the size and the largest part', r.info.join('\n') + r.lines.join('\n'));
+      assert(r.lines.some(l => l.startsWith('next: gh pr create')) && !r.lines.some(l => l.startsWith('fix: ') || l.startsWith('body: ')), 'GitHub: the gh command is printed, no refusal lines', r.lines.join('\n'));
+      assert(existsSync(join(g.dir, 'PR_BODY.md')) && copyOf(g, 'OUTPUT').includes('padding line'), 'the body file and the unshortened copies are written');
       remote(g, '/nowhere/bare.git');
-      assert((await draft(g)).exitCode === 1, 'an unknown host is stopped by the GitHub limit too');
+      const un = await draft(g);
+      assert(un.exitCode === 0 && un.lines.some(l => l.startsWith('next (GitHub): gh pr create')) && un.info.some(l => l.startsWith('info: body:')), 'an unknown host: both commands, the info line, exit 0', un.lines.join('\n'));
       remote(g, 'git@gitlab.com:o/r.git');
       const gl = await draft(g);
-      assert(gl.exitCode === 0 && gl.lines.some(l => l.startsWith('next: glab mr create')), 'GitLab: the limit is not applied', gl.lines.join('\n'));
+      assert(gl.exitCode === 0 && gl.lines.some(l => l.startsWith('next: glab mr create')) && !gl.info.some(l => l.startsWith('info: body:')), 'GitLab: the glab command, no size line (no threshold there)', gl.lines.join('\n') + gl.info.join('\n'));
+      // the threshold: 65536 gives no line, 65537 gives one
+      remote(g, 'git@github.com:o/r.git');
+      let k = 40000;
+      for (let i = 0; i < 6; i++) {
+        writeFileSync(out, `${original}\n${'a'.repeat(k)}\n`);
+        await draft(g);
+        const d = 65536 - sizeOf();
+        if (d === 0) break;
+        k += d;
+      }
+      let t = await draft(g);
+      assert(sizeOf() === 65536 && !t.info.some(l => l.startsWith('info: body:')) && t.exitCode === 0, 'a body of exactly 65536 characters gets no info line', `size ${sizeOf()}`);
+      writeFileSync(out, `${original}\n${'a'.repeat(k + 1)}\n`);
+      t = await draft(g);
+      assert(sizeOf() === 65537 && t.info.some(l => l.startsWith('info: body: 65537 characters, over 65536; largest part: ')) && t.exitCode === 0, 'a body of 65537 characters gets the info line', `size ${sizeOf()} ${t.info.join('|')}`);
     } finally { g.cleanup(); }
+  }
+
+  // the secret check (item 59): GitHub's masked values and a quoted path do not warn; every real match still does
+  {
+    const g = await makeGoodPacketCopy();
+    const scratch2 = realpathSync(mkdtempSync(join(tmpdir(), 'kg-secret-exp-')));
+    try {
+      remote(g, 'git@github.com:o/r.git');
+      const HOME = '/home/runner/work/_temp/a53dc2db-a45a-43c5-ab67-807da39854e8';
+      const attachText = (name: string, content: string) => {
+        const p = join(scratch2, name); writeFileSync(p, content);
+        return attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-1'], source: p, steps: 'Read the log', by: 'test' }).file_name ?? '';
+      };
+      const quiet: Record<string, string> = {
+        'q1.log': '  token: ***\n', 'q2.log': 'token=***\n', 'q3.log': 'token = basic ***\n',
+        'q4.log': '[command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***\n',
+        'q5.log': `Temporarily overriding HOME='${HOME}' before making global git config changes\n`,
+        'q6.log': `Temporarily overriding HOME="${HOME}" before making global git config changes\n`,
+        'q7.log': 'Authorization: Bearer ***\n',
+        // E-17: five lines of CI run 49478723202 (gh run view --log): job TAB step TAB timestamp text
+        'q8.log': [
+          'suite\tRun actions/checkout@v4\t2026-12-15T06:22:45.5406138Z   token: ***',
+          `suite\tRun actions/checkout@v4\t2026-12-15T06:22:45.7763165Z Temporarily overriding HOME='${HOME}' before making global git config changes`,
+          'suite\tRun actions/checkout@v4\t2026-12-15T06:22:45.9206589Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***',
+          'suite\tRun actions/setup-node@v4\t2026-12-15T06:22:46.7954501Z   token: ***',
+          "suite\tPost Run actions/checkout@v4\t2026-12-15T06:26:29.9983149Z Temporarily overriding HOME='/home/runner/work/_temp/bf844aa0-7d48-43ea-8df8-22b770b394ac' before making global git config changes",
+        ].join('\n') + '\n',
+      };
+      const loud: Record<string, string> = {
+        'w1.log': 'password: hunter2 ***\n', 'w2.log': 'token: *** abc123\n', 'w3.log': 'token=*** abc123\n', 'w4.log': 'token: two words ***\n',
+        'w5.log': 'token: ghp_0123456789abcdefghij\n', 'w6.log': `HOME=${HOME}\n`, 'w7.log': 'KEY="AbCdEfGhIjKlMnOpQrStUvWxYz012345"\n',
+        'w8.log': 'token: *** password: x\n', 'w9.log': '-----BEGIN PRIVATE KEY-----\n',
+        'w10.log': `  token: ***\nrequest header: Authorization: Bearer abc.def\n`,
+        'w11.log': `HOME='${HOME}\n`, 'w12.log': `HOME='${HOME}"\n`,
+      };
+      const names: Record<string, string> = {};
+      for (const [n, c] of [...Object.entries(quiet), ...Object.entries(loud)]) names[n] = attachText(n, c);
+      const r = await draft(g);
+      const warned = (n: string) => r.lines.some(l => l.startsWith('warning:') && l.includes('looks like it holds a secret') && l.includes(names[n]));
+      for (const n of Object.keys(quiet)) assert(!warned(n), `no warning: ${n} (${JSON.stringify(quiet[n].slice(0, 60))})`, r.lines.filter(l => l.includes(names[n])).join('\n'));
+      for (const n of Object.keys(loud)) assert(warned(n), `still warns: ${n} (${JSON.stringify(loud[n].slice(0, 60))})`);
+    } finally { g.cleanup(); rmSync(scratch2, { recursive: true, force: true }); }
   }
 }
 

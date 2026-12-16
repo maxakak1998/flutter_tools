@@ -303,6 +303,66 @@ async function partC(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+/** Dogfood item 56 (T-2.1): an Epic reviewed as a file counts for the bead whose description is that file's text. */
+async function partC56(): Promise<void> {
+  console.error('\n📋 Part C (item 56): a reviewed Epic file counts for its bead (E-12, E-13)');
+  // kg pr new, through the real `kg pr epic review --file` and the fake runner
+  const fx = makePrProject({ prefix: 'kg-rev-c56-' });
+  try {
+    gitc(fx.root, 'checkout', '-q', '-b', 'feat/f56-a');
+    const bin = join(fx.repo.tmp, 'bin');
+    writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+    const answers = join(fx.repo.tmp, 'answers.json');
+    const env = { ...fx.env, PATH: `${bin}:${NODE_PATH}`, FAKE_RUNNER_LOG: join(fx.repo.tmp, 'fake.log'), FAKE_RUNNER_ANSWERS: answers };
+    const cli = (args: string[]) => { writeFileSync(answers, JSON.stringify([reviewAnswer()])); const r = spawnSync(TSX, [CLI, ...args], { cwd: fx.root, encoding: 'utf-8', env }); return { status: r.status, out: r.stdout ?? '', errOut: r.stderr ?? '' }; };
+    const F = '# Review me\n\nPlain text of the Epic.\n\n## Rules\n- one rule\n- another rule\n';
+    const file = join(fx.repo.tmp, 'review-me-epic.md');
+    writeFileSync(file, F.replace(/\n/g, '\r\n')); // CRLF endings and a final newline
+    let r = cli(['pr', 'epic', 'review', '--file', file]);
+    assert(r.status === 0 && r.out.includes('Epic review pass'), 'the Epic file is reviewed with pass', r.out + r.errOut);
+    const packets = join(fx.kgDir, 'state', 'pr');
+    // E-13: one word different, and blank space at the end of an inner line: refused with today's line
+    for (const [name, d] of [['one word changed', F.replace('another', 'a different')], ['inner trailing blank space', F.replace('Plain text of the Epic.', 'Plain text of the Epic. ')]] as const) {
+      writeBead(fx.kgDir, 'upcozm-f560001', 'Review me', d, 1, undefined, false);
+      r = cli(['pr', 'new', 'rev-a', '--bead', 'upcozm-f560001']);
+      assert(r.status === 2 && r.errOut.includes('no current agent review of the Epic') && r.errOut.includes('kg pr epic review upcozm-f560001') && !existsSync(join(packets, 'rev-a')), `E-13: a description with ${name}: refused with today's line`, r.errOut);
+    }
+    // E-12 / E-13: the description IS the file text (LF, no final newline)
+    writeBead(fx.kgDir, 'upcozm-f560001', 'Review me', F, 1, undefined, false);
+    r = cli(['pr', 'new', 'rev-a', '--bead', 'upcozm-f560001']);
+    assert(r.status === 0 && existsSync(join(packets, 'rev-a')), 'E-12: kg pr new passes when the bead description is the reviewed file (CRLF and final newline in the file only)', r.out + r.errOut);
+    // E-13: a record made through `kg pr epic review <ref>` before this change is still found
+    gitc(fx.root, 'checkout', '-q', 'main');
+    gitc(fx.root, 'checkout', '-q', '-b', 'feat/f56-b');
+    writeBead(fx.kgDir, 'upcozm-f560002', 'Second one', 'Another Epic text.', 1, undefined, false);
+    r = cli(['pr', 'epic', 'review', 'upcozm-f560002']);
+    assert(r.status === 0, 'a review of the bead by its ref', r.out + r.errOut);
+    r = cli(['pr', 'new', 'rev-b', '--bead', 'upcozm-f560002']);
+    assert(r.status === 0 && existsSync(join(packets, 'rev-b')), 'E-13: a record of the whole Epic text (made by ref) is still found', r.out + r.errOut);
+  } finally { fx.cleanup(); }
+
+  // the commit gate and V5 (lint --complete of an autonomy packet) through the same lookup
+  const g = await makeGoodPacketCopy({ prefix: 'kg-rev-c56g-' });
+  try {
+    const userFile = userFileOf(g);
+    const bead = (await readBead(g.project(), g.beadRef, '')).bead;
+    if (!bead) throw new Error('fixture bead missing');
+    const output = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8');
+    writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    mkdirSync(join(g.root, 'lib'), { recursive: true });
+    writeFileSync(join(g.root, 'lib', 'reviewed.dart'), 'void reviewed() {}\n');
+    gitc(g.root, 'add', 'lib/reviewed.dart');
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    fakeReview(g.kgDir, 'output', output);
+    let d = await hookDecision({ command: 'git commit -m fix', cwd: g.root, sessionId: '' }, { userFile, env: {} });
+    assert(d.code === 2 && d.lines.join('\n').includes('no current agent review of the Epic'), 'the commit gate: no record of the Epic at all is refused', d.lines.join('\n'));
+    fakeReview(g.kgDir, 'epic', bead.description);
+    d = await hookDecision({ command: 'git commit -m fix', cwd: g.root, sessionId: '' }, { userFile, env: {} });
+    assert(d.code === 0 && d.lines.length === 0, 'E-12: the commit gate takes a current record of the description alone', d.lines.join('\n'));
+
+  } finally { g.cleanup(); }
+}
+
 async function partD(): Promise<void> {
   console.error('\n📋 Part D: the autonomy mode (T-4.1)');
   const fx = makePrProject({ prefix: 'kg-rev-d-' });
@@ -419,6 +479,23 @@ async function partF(): Promise<void> {
     rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
     l = await lint();
     assert(vs(l) === 'V5,V5' && vs(await gate()) === 'V5,V5', 'no review records: V5 for both texts in lint and in the gate');
+    // item 56 (E-12): V5 takes a record of the bead description alone, the file the agent reviewed
+    {
+      const bead = (await readBead(g.project(), g.beadRef, '')).bead;
+      if (!bead) throw new Error('fixture bead missing');
+      const output = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8');
+      setMode('sonnet');
+      await writeCurrentVerdict(g, { model: 'opus' });
+      rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+      fakeReview(g.kgDir, 'output', output);
+      assert(vs(await lint()) === 'V5', 'item 56: no record of the Epic: V5');
+      fakeReview(g.kgDir, 'epic', bead.description);
+      l = await lint();
+      assert(vs(l) === '' && vs(await gate()) === '', 'E-12: V5 takes a passing record of the description alone, in lint and in the gate', l.lines.join('; '));
+      fakeReview(g.kgDir, 'epic', bead.description, 'fail');
+      l = await lint();
+      assert(vs(l) === 'V5' && l.lines.join('\n').includes('says fail'), 'a failing record of the description is judged by V5 as a failing review', l.lines.join('; '));
+    }
     // the validator's own prompt must not show the validation rules it is about to satisfy
     rmSync(join(g.dir, 'verdict.json'), { force: true });
     const file = join(g.repo.tmp, 'prompt.md');
@@ -432,6 +509,7 @@ const only = process.argv[2];
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') await partC();
+  if (!only || only === 'C') await partC56();
   if (!only || only === 'D') await partD();
   if (!only || only === 'E') await partE();
   if (!only || only === 'F') await partF();
