@@ -70,15 +70,28 @@ export function parseValidation(raw: string, out: OutputDecl, requiredIds: strin
 
   const issues: VerdictIssue[] = [];
   const is = out.issues;
+  // A part (Evidence, Expected, Actual) keeps the lines after it until a blank line, a finding, a part or a heading.
+  let open: { issue: VerdictIssue; role: string } | null = null;
   if (is) for (const line of body(is.heading)) {
-    const l = line.trim().replace(/^-\s+/, '* ');
+    const trimmed = line.trim();
+    const l = trimmed.replace(/^-\s+/, '* ');
     const field = is.fields.find(f => l.startsWith(f.line_prefix));
-    if (field) { const last = issues[issues.length - 1]; if (last) (last as unknown as Record<string, string>)[field.role] = l.slice(field.line_prefix.length).trim(); continue; }
-    const m = /^\*\s+\[([^\]]+)\]\s*(.*)$/.exec(l);
-    if (!m) continue;
-    const sev = is.severities.find(s => s.word === clean(m[1]));
-    if (!sev) { problems.push(`issue severity "${m[1]}" is not one of ${is.severities.map(s => s.word).join(', ')}`); continue; }
-    issues.push({ severity: sev.key, title: m[2].trim(), evidence: '', expected: '', actual: '' });
+    if (field) {
+      const last = issues[issues.length - 1];
+      open = last ? { issue: last, role: field.role } : null;
+      if (open) (last as unknown as Record<string, string>)[field.role] = l.slice(field.line_prefix.length).trim();
+      continue;
+    }
+    const m = /^\*\s+\**\[([^\]]+)\]\**\s*(.*)$/.exec(l);
+    if (m) {
+      open = null;
+      const sev = is.severities.find(s => s.word === clean(m[1]));
+      if (!sev) { problems.push(`issue severity "${m[1]}" is not one of ${is.severities.map(s => s.word).join(', ')}`); continue; }
+      issues.push({ severity: sev.key, title: m[2].replace(/\*/g, '').trim(), evidence: '', expected: '', actual: '' });
+      continue;
+    }
+    if (!trimmed || trimmed.startsWith('#')) { open = null; continue; }
+    if (open) { const rec = open.issue as unknown as Record<string, string>; rec[open.role] = `${rec[open.role]}\n${trimmed}`; }
   }
 
   const me = out.missing_evidence;

@@ -105,6 +105,8 @@ async function partA(): Promise<void> {
     // verdicts and exit codes (R-1)
     r = await review('epic', [reviewAnswer({ status: 'FAIL', issues: ['* [HIGH] The goal cannot be proven', '* Expected: a measurable goal'] })]);
     assert(r.exitCode === 1 && r.record?.status === 'fail' && r.record.findings[0]?.severity === 'high' && r.lines.some(l => l.includes('The goal cannot be proven')), 'a blocking finding: fail, exit 1, the finding is printed', r.lines.join('; '));
+    r = await review('epic', [reviewAnswer({ status: 'FAIL', issues: ['* **[HIGH]** Bold severity finding', '  * Expected: cases for these:', '    - case one', '    - case two', '', '* **[LOW] Whole line bold**'] })]);
+    assert(r.record?.findings.length === 2 && ['  [high] Bold severity finding | expected: cases for these:', '    - case one', '    - case two', '  [low] Whole line bold'].every((x, i) => r.lines[r.lines.length - 4 + i] === x), 'bold findings and a multi-line part: every finding and each line is printed', r.lines.join('; '));
     assert(currentRecord(g.kgDir, 'epic', epic)?.status === 'fail', 'a fail is a current record: the person reads its findings (E-4)');
     r = await review('epic', [reviewAnswer({ status: 'NEEDS_REVIEW' })]);
     assert(r.exitCode === 3 && r.record?.status === 'needs_review', 'needs_review: exit 3');
