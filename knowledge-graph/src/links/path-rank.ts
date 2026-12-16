@@ -8,7 +8,7 @@ import { basename, dirname, join, relative, resolve } from 'path';
 import type { BeadBrief } from './bead-links.js';
 import type { LinksSettings } from './config.js';
 import { epicOfStep } from '../tools/step-ref.js';
-import { commitNamesRef, commitsNaming, filesOfCommits, followLog, gitState, readCommits, runGit, timeLeft } from './git-history.js';
+import { commitNamesRef, commitsNaming, filesOfCommits, followLog, gitState, readCommits, runGitBefore } from './git-history.js';
 import { isIgnored } from './related.js';
 
 export interface RankedBead {
@@ -46,7 +46,7 @@ export function relToRoot(root: string, cwd: string, p: string): string {
  */
 export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBrief[]; settings: LinksSettings; deadline?: number }): FileRank {
   const { root, file, settings: s } = i;
-  const { deadline } = i; // epoch ms; every git call below gets the time left (timeLeft), not a fresh duration
+  const { deadline } = i; // epoch ms; every git call below gets the time left, and none is started once it has passed (runGitBefore)
   const timedOut = (): boolean => !!deadline && Date.now() >= deadline;
   const res: FileRank = { beads: [], history: false, missing: [] };
   const sortBeads = (): void => { res.beads.sort((a, b) => b.score - a.score || b.newest - a.newest || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)); };
@@ -57,7 +57,7 @@ export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBri
   res.missing.push(...st.missing);
   if (!st.ok) return res;
   // Git lists paths from the repository top; ignore_paths are written from the project folder.
-  const pre = runGit(root, ['rev-parse', '--show-prefix'], timeLeft(deadline));
+  const pre = runGitBefore(root, ['rev-parse', '--show-prefix'], deadline);
   if (pre.timedOut) return fail(); // a timed-out prefix must not silently turn ignore_paths off
   const prefix = pre.stdout.trim();
   const ignored = (f: string): boolean => isIgnored(f.startsWith(prefix) ? f.slice(prefix.length) : f, s.ignore_paths);

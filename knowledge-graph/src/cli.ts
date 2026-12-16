@@ -2470,7 +2470,8 @@ async function runGoal(): Promise<void> {
           if (mods) text = [text, mods].filter(Boolean).join('\n\n');
           // consult-push R-2: the file's beads, their decisions and rules, the strong hits (after the lines above)
           // R-3/R-4: once per agent and file, one `KG push:` reason line when the lookup failed; never blocks
-          const push = await consultPush({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent });
+          // the 2000 ms budget counts from the hook's start: spentMs is the time since it (performance.timeOrigin), read right here
+          const push = await consultPush({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent, spentMs: performance.now() });
           if (push) text = [text, push].filter(Boolean).join('\n\n');
         }
         if (text) emitHookContext('PreToolUse', text);

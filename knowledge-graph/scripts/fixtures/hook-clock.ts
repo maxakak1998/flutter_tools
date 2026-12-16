@@ -1,0 +1,43 @@
+/**
+ * Shared helper of the timed hook checks (hook-time R-15): the kill time, the environment that loads the clock preload,
+ * and `judgeClock`, which turns a run into one failure line (or null). No timed check waits forever: it kills the hook at
+ * HOOK_KILL_MS and then fails with the line below.
+ */
+import { existsSync, readFileSync } from 'fs';
+import { dirname, join, resolve } from 'path';
+import { fileURLToPath } from 'url';
+
+export const HOOK_KILL_MS = 20_000;
+const PRELOAD = resolve(dirname(fileURLToPath(import.meta.url)), 'hook-clock.cjs');
+
+/** `base` plus the variables that make a Node child load the preload, write its clock to `clockFile` and wait `delayMs` first. */
+export function preloadEnv(clockFile: string, delayMs: number, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const opts = [base.NODE_OPTIONS, `--require "${PRELOAD}"`].filter(Boolean).join(' ');
+  return { ...base, NODE_OPTIONS: opts, KG_TEST_HOOK_CLOCK: clockFile, KG_TEST_HOOK_DELAY_MS: String(delayMs) };
+}
+
+export interface HookClock { pid: number; clockMs: number; exitAt: number }
+
+export function readClock(clockFile: string): HookClock | null {
+  try {
+    const c = JSON.parse(readFileSync(clockFile, 'utf-8')) as Partial<HookClock>;
+    return typeof c.clockMs === 'number' && typeof c.exitAt === 'number' && typeof c.pid === 'number' ? c as HookClock : null;
+  } catch { return null; }
+}
+
+/**
+ * A failure line for a bad run, null for a good one. `killed`: the kill timer fired. `receivedAt` is passed (as a key) by
+ * the U5c check only: undefined there means the stub daemon never got the call.
+ */
+export function judgeClock(o: { killed: boolean; clockFile: string; pid: number; receivedAt?: number; killMs?: number }): string | null {
+  if (o.killed) return `killed after ${o.killMs ?? HOOK_KILL_MS} ms`;
+  if (!existsSync(o.clockFile)) return 'no clock file';
+  let c: Partial<HookClock> = {};
+  try { c = JSON.parse(readFileSync(o.clockFile, 'utf-8')); } catch { /* handled below */ }
+  if (typeof c.clockMs !== 'number' || typeof c.exitAt !== 'number') return 'clock file without a numeric clockMs or exitAt';
+  if (c.pid !== o.pid) return `clock written by pid ${c.pid}, not the hook's ${o.pid}`;
+  if ('receivedAt' in o && typeof o.receivedAt !== 'number') return 'the daemon never received the call';
+  return null;
+}
+
+export const clockPath = (dir: string, name: string): string => join(dir, `${name}.clock.json`);

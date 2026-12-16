@@ -6,7 +6,7 @@
  * project folder inside the git checkout that holds the edited file, else the input `cwd`.
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import type { ProjectInfo } from './project.js';
 
 /** The nearest folder of `p` that exists (a Write may create the file and its folders). */
@@ -44,6 +44,66 @@ function commonDirOf(top: string): string | null {
     const common = readFileSync(join(gitDir, 'commondir'), 'utf-8').split('\n')[0].trim();
     return common ? real(resolve(gitDir, common)) : real(gitDir);
   } catch { return null; }
+}
+
+/** `[core]` of a git `config` text holds `bare = true` (any letter case). */
+function configIsBare(config: string): boolean {
+  let inCore = false;
+  for (const raw of config.split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('[')) { inCore = /^\[\s*core\s*\]/i.test(line); continue; }
+    if (inCore && /^bare\s*=\s*true\s*([#;].*)?$/i.test(line)) return true;
+  }
+  return false;
+}
+
+/**
+ * What git's own files say about the checkout that holds `dir` (hook-time R-4 to R-6), with no git process and no time limit:
+ *  - `ask`: a layout the files cannot answer (`GIT_DIR` or `GIT_WORK_TREE` in `env`, no `.git` up to the filesystem root, a
+ *    `.git` folder whose `config` has `bare = true`, the reftable placeholder `refs/heads/.invalid` in `HEAD`, a `HEAD`
+ *    symref outside `refs/heads/`): the caller asks git.
+ *  - `files`: `top` is the checkout top; `branch` is the checked-out branch, null for a detached HEAD or anything unreadable
+ *    (a missing `.git` file target or `HEAD`, an empty or corrupt `HEAD`): the caller says nothing; `mainTop` is the main
+ *    checkout of a linked worktree (the parent of a common git folder named `.git`), null for a checkout that is not a
+ *    linked worktree, and 'ask' for a linked worktree whose common git folder has another name (a submodule's, a
+ *    separate-git-folder repository's): only then the caller asks git for the main checkout.
+ */
+export type CheckoutFiles =
+  | { kind: 'ask' }
+  | { kind: 'files'; top: string; branch: string | null; mainTop: string | null | 'ask' };
+
+export function readCheckoutFiles(dir: string, env: NodeJS.ProcessEnv = process.env): CheckoutFiles {
+  if (env.GIT_DIR || env.GIT_WORK_TREE) return { kind: 'ask' };
+  const top = checkoutTop(dir);
+  if (!top) return { kind: 'ask' };
+  const silent: CheckoutFiles = { kind: 'files', top, branch: null, mainTop: null };
+  try {
+    const dotGit = join(top, '.git');
+    let gitDir: string;
+    if (statSync(dotGit).isDirectory()) {
+      try { if (configIsBare(readFileSync(join(dotGit, 'config'), 'utf-8'))) return { kind: 'ask' }; } catch { /* no config: not bare */ }
+      gitDir = dotGit;
+    } else {
+      const line = readFileSync(dotGit, 'utf-8').split('\n')[0].trim();
+      if (!line.startsWith('gitdir:')) return silent;
+      gitDir = resolve(top, line.slice('gitdir:'.length).trim());
+    }
+    const head = readFileSync(join(gitDir, 'HEAD'), 'utf-8').trim();
+    let branch: string | null = null;
+    if (head.startsWith('ref:')) {
+      const ref = head.slice('ref:'.length).trim();
+      if (ref === 'refs/heads/.invalid' || !ref.startsWith('refs/heads/')) return { kind: 'ask' };
+      branch = ref.slice('refs/heads/'.length) || null;
+    } // a commit id (detached HEAD) or any other content: no branch
+    let mainTop: string | null | 'ask' = null;
+    let commonLine = '';
+    try { commonLine = readFileSync(join(gitDir, 'commondir'), 'utf-8').split('\n')[0].trim(); } catch { /* not a linked worktree */ }
+    if (commonLine) {
+      const common = resolve(gitDir, commonLine);
+      mainTop = basename(common) === '.git' ? real(dirname(common)) : 'ask';
+    }
+    return { kind: 'files', top, branch, mainTop };
+  } catch { return silent; }
 }
 
 /**

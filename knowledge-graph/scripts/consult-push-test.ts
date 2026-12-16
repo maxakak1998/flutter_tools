@@ -22,7 +22,8 @@ import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
 import { artifactsDir, artifactsHash, contentVersion, RETIRED_GATE_SCRIPTS } from '../src/artifacts.js';
-import { buildPush } from '../src/consult-push.js';
+import { buildPush, PUSH_BUDGET_MS } from '../src/consult-push.js';
+import { HOOK_KILL_MS, clockPath, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
 import { discoverProject } from '../src/project.js';
 import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
 import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
@@ -91,7 +92,9 @@ function makeProject(label: string): { root: string; kgDir: string; cleanup: () 
   return { root: repo.root, kgDir, cleanup: repo.cleanup };
 }
 
-interface HookRun { code: number; text: string; ms: number; out: string }
+/** `verdict`/`clockMs`: the hook's own clock (scripts/fixtures/hook-clock.cjs), only for a run started with `delayMs`; verdict null = a good clock. */
+interface HookRun { code: number; text: string; ms: number; out: string; verdict: string | null; clockMs: number }
+let clockSeq = 0;
 /** Every hook run (session, file, exit code, time, stdout, stderr): printed when a check fails, so a failure by chance keeps its evidence (dogfood item 38). */
 const hookTrace: string[] = [];
 /**
@@ -99,35 +102,42 @@ const hookTrace: string[] = [];
  * Only the cases about the time limit run with the real 2000 ms budget (`realBudget`); the others get 15 s through
  * KG_PUSH_BUDGET_MS, so a loaded machine (a parallel suite, a CI runner) cannot turn a content check into a timeout.
  */
-function hook(root: string, sessionId: string, file: string, o: { agent?: string; path?: string; realBudget?: boolean } = {}): Promise<HookRun> {
+function hook(root: string, sessionId: string, file: string, o: { agent?: string; path?: string; realBudget?: boolean; delayMs?: number } = {}): Promise<HookRun> {
   const t0 = Date.now();
   return new Promise(done => {
+    const clockFile = clockPath(TMP, `clock-${clockSeq++}`);
+    const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, ...(o.realBudget ? { KG_PUSH_BUDGET_MS: '' } : { KG_PUSH_NO_DEADLINE: '1' }), ...(o.path ? { PATH: o.path } : {}) };
     const child = spawn(process.execPath, [CLI, 'goal', 'pre-edit'], {
       cwd: root,
-      env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, KG_PUSH_BUDGET_MS: o.realBudget ? '' : '15000', ...(o.path ? { PATH: o.path } : {}) },
+      env: o.delayMs === undefined ? env : preloadEnv(clockFile, o.delayMs, env),
     });
     let out = '';
     let err = '';
+    let killed = false;
     child.stdout.on('data', c => { out += c; });
     child.stderr.on('data', c => { err += c; });
-    const killer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+    const killer = setTimeout(() => { killed = true; child.kill('SIGKILL'); }, HOOK_KILL_MS);
     child.on('close', code => {
       clearTimeout(killer);
+      const verdict = o.delayMs === undefined ? null : judgeClock({ killed, clockFile, pid: child.pid! });
+      const clockMs = readClock(clockFile)?.clockMs ?? Infinity;
       hookTrace.push(`${new Date().toISOString()} ${sessionId} ${file.replace(root, '')} exit=${code} ${Date.now() - t0}ms stdout=${JSON.stringify(out.slice(0, 400))} stderr=${JSON.stringify(err.slice(0, 600))}`);
       const line = out.trim().split('\n').filter(l => l.startsWith('{')).pop();
       let text = '';
       try { text = line ? JSON.parse(line).hookSpecificOutput?.additionalContext ?? '' : ''; } catch { /* no hook JSON */ }
-      done({ code: code ?? -1, text, ms: Date.now() - t0, out });
+      done({ code: code ?? -1, text, ms: Date.now() - t0, out, verdict, clockMs });
     });
     child.stdin.end(JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: file } }));
   });
 }
 /**
- * What a hook run costs with nothing to look up (an exempt path): node start and exit under the load of this moment. The time bounds
- * of the real-budget cases are the 2000 ms budget plus 500 ms PLUS this cost: a bound of 2500 ms flat failed on a loaded runner
- * (2581 ms, the hook had answered `lookup timed out` correctly; node start alone took ~600 ms), dogfood item 38.
+ * The time promise of the push is counted from the hook's own start (hook-time R-1): a run with `delayMs` loads the clock
+ * preload, which holds the start back by 600 ms (node start-up and load fall inside it) and writes the hook's clock at exit.
+ * The check is that clock against the budget plus 500 ms, never this process's wall clock (dogfood items 38, 50, 51).
  */
-const startupMs = async (root: string): Promise<number> => (await hook(root, 'BASE', join(root, 'node_modules', 'x', 'y.js'))).ms;
+const START_DELAY_MS = 600;
+const withinBudget = (r: HookRun): boolean => r.verdict === null && r.clockMs < PUSH_BUDGET_MS + 500;
+const clockDetail = (r: HookRun): string => `${r.verdict ?? `hook clock ${Math.round(r.clockMs)} ms`}: ${r.text}`;
 const pushLines = (t: string): string[] => t.split('\n').filter(l => l.startsWith('KG push:'));
 const waitFor = async (cond: () => boolean, ms = 20_000): Promise<boolean> => {
   const end = Date.now() + ms;
@@ -313,8 +323,8 @@ async function partDaemon(): Promise<void> {
     await hook(p.root, 'K2warm', fileC);
     control.failEmbed = false;
     control.hangEmbed = true;
-    const hang = (await hook(p.root, 'K2', fileC, { realBudget: true }));
-    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'KG push: lookup timed out' && hang.ms < (await startupMs(p.root)) + 2500, 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms of its start', `${hang.ms} ms: ${hang.text}`);
+    const hang = (await hook(p.root, 'K2', fileC, { realBudget: true, delayMs: START_DELAY_MS }));
+    assert(hang.code === 0 && pushLines(hang.text).join('|') === 'KG push: lookup timed out' && withinBudget(hang), 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms of the hook start', clockDetail(hang));
     control.hangEmbed = false;
   } finally {
     if (failed > 0) { try { console.error(`--- daemon.log (tail) ---\n${readFileSync(join(p.kgDir, 'logs', 'daemon.log'), 'utf-8').split('\n').slice(-25).join('\n')}`); } catch { /* no log */ } }
@@ -385,8 +395,8 @@ async function partFailures(): Promise<void> {
     const se = (await hook(p.root, 'F4', file));
     assert(se.code === 0 && pushLines(se.text).join('|') === 'KG push: KG search failed' && se.text.includes('kg-x1'), 'EV-4: a failing search gives one line and keeps the beads', se.text);
     mode = 'slow';
-    const sl = (await hook(p.root, 'F5', file, { realBudget: true }));
-    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && sl.ms < (await startupMs(p.root)) + 2500, 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms of its start', `${sl.ms} ms: ${sl.text}`);
+    const sl = (await hook(p.root, 'F5', file, { realBudget: true, delayMs: START_DELAY_MS }));
+    assert(sl.code === 0 && pushLines(sl.text).join('|') === 'KG push: lookup timed out' && withinBudget(sl), 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms of the hook start', clockDetail(sl));
 
     mode = 'ok';
     await hook(p.root, 'F6', file);
@@ -463,11 +473,12 @@ async function partFailures(): Promise<void> {
     writeExe(join(flagBin, 'git'), `#!/bin/sh\ncase "$*" in *for-each-ref*) ${realGit} "$@"; r=$?; touch "${flag}"; exit $r;; esac\nexec ${realGit} "$@"\n`);
     process.env.TMPDIR = HOOK_TMP;
     try {
-      await buildPush({ project: proj, filePath: file2, sessionId: 'L3warm', env: { ...process.env } }); // warms the ranking cache for this file and these tips
+      await buildPush({ project: proj, filePath: file2, sessionId: 'L3warm', noDeadline: true, env: { ...process.env } }); // warms the ranking cache for this file and these tips (no deadline: a warm-up cut short is never cached)
       rmSync(flag, { force: true });
       writeFileSync(portFile, '12345');
       process.env.PATH = `${flagBin}:${oldPath}`;
-      Date.now = () => realNow() + (existsSync(flag) ? 60_000 : 0);
+      const frozen = realNow(); // frozen until the flag: the budget cannot end by speed, only by the jump
+      Date.now = () => frozen + (existsSync(flag) ? 60_000 : 0);
       const r = await buildPush({ project: proj, filePath: file2, sessionId: 'L3', env: { ...process.env } });
       assert(existsSync(flag) && r.reason === 'lookup timed out', 'L3: the budget gone before /health reports `lookup timed out`, not `no KG daemon running`', `${r.reason}`);
     } finally {
@@ -478,14 +489,86 @@ async function partFailures(): Promise<void> {
     }
   }
 
+  // hook-time: the budget counts from the hook's start; a call is never started with no time left. A stub daemon counts requests.
+  {
+    let requests = 0;
+    const stub = createServer((_req, res) => { requests++; res.end('{}'); });
+    await new Promise<void>(r => stub.listen(0, '127.0.0.1', () => r()));
+    const port = (stub.address() as { port: number }).port;
+    const logOf = (name: string): { path: string; log: string } => {
+      const dir = join(TMP, `${name}-bin`);
+      const log = join(TMP, `${name}.log`);
+      mkdirSync(dir, { recursive: true });
+      writeExe(join(dir, 'git'), `#!/bin/sh\necho "$*" >> "${log}"\nexec ${realGit} "$@"\n`);
+      writeFileSync(log, '');
+      return { path: `${dir}:${process.env.PATH}`, log };
+    };
+    const calls = (log: string): string[] => readFileSync(log, 'utf-8').split('\n').filter(Boolean);
+    try {
+      // AC-2 (R-2, R-9, E-4): 2500 ms of the 2000 ms budget are gone before the push: no git call, no request; the note ran and read files.
+      put(p.root, '.knowledge-graph/installed.json', JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+      writeFileSync(portFile, String(port));
+      const ac2 = logOf('ac2');
+      requests = 0;
+      const late = await hook(p.root, 'AC2', file2, { path: ac2.path, realBudget: true, delayMs: 2500 });
+      assert(late.verdict === null && pushLines(late.text).join('|') === 'KG push: lookup timed out', 'AC-2: a budget gone before the push says `lookup timed out`', clockDetail(late));
+      assert(late.text.includes('No packet on main'), 'AC-2: the no-packet note still appears (it read files)', clockDetail(late));
+      assert(calls(ac2.log).length === 0 && requests === 0, 'AC-2: no git call and no daemon request were made', `${calls(ac2.log).join(' | ')} / ${requests} requests`);
+      rmSync(join(p.root, '.knowledge-graph', 'installed.json'), { force: true });
+
+      // E-5 (R-1, R-2): in-process, spentMs equal to the budget, a logging git on PATH
+      const proj2 = discoverProject(p.root)!;
+      const oldPath = process.env.PATH;
+      const oldTmp = process.env.TMPDIR;
+      process.env.TMPDIR = HOOK_TMP;
+      const e5 = logOf('e5');
+      process.env.PATH = e5.path;
+      try {
+        const r5 = await buildPush({ project: proj2, filePath: file2, sessionId: 'E5', budgetMs: 2000, spentMs: 2000, env: { ...process.env } } as Parameters<typeof buildPush>[0]);
+        assert(r5.reason === 'lookup timed out' && calls(e5.log).length === 0, 'E-5: spentMs equal to the budget gives `lookup timed out` and no git call', `${r5.reason}: ${calls(e5.log).join(' | ')}`);
+      } finally { process.env.PATH = oldPath; if (oldTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = oldTmp; }
+
+      // E-23 (R-16): the clock jumps past the deadline right after a given git call; the next call is not started.
+      const realNow = Date.now;
+      const jump = async (after: string, name: string): Promise<{ reason: string | null; log: string[] }> => {
+        const flag = join(TMP, `${name}.flag`);
+        const dir = join(TMP, `${name}-bin`);
+        const log = join(TMP, `${name}.log`);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(log, '');
+        rmSync(flag, { force: true });
+        writeExe(join(dir, 'git'), `#!/bin/sh\necho "$*" >> "${log}"\ncase "$*" in *${after}*) ${realGit} "$@"; r=$?; touch "${flag}"; exit $r;; esac\nexec ${realGit} "$@"\n`);
+        writeFileSync(log, '');
+        process.env.PATH = `${dir}:${oldPath}`;
+        process.env.TMPDIR = HOOK_TMP;
+        const frozen = realNow(); // frozen until the flag: the budget cannot end by speed, only by the jump
+        Date.now = () => frozen + (existsSync(flag) ? 60_000 : 0);
+        requests = 0;
+        try { const r = await buildPush({ project: proj2, filePath: file2, sessionId: name, env: { ...process.env } }); return { reason: r.reason, log: calls(log) }; }
+        finally { Date.now = realNow; process.env.PATH = oldPath; if (oldTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = oldTmp; }
+      };
+      writeFileSync(portFile, String(port));
+      const afterPrefix = await jump('show-prefix', 'e23a');
+      assert(afterPrefix.reason === 'git timed out' && !afterPrefix.log.some(l => l.includes('for-each-ref')) && requests === 0, 'E-23: no time left after `rev-parse --show-prefix`: `git timed out`, no `for-each-ref`, no daemon request', `${afterPrefix.reason}: ${afterPrefix.log.join(' | ')} / ${requests} requests`);
+      await buildPush({ project: proj2, filePath: file2, sessionId: 'e23warm', noDeadline: true, env: { ...process.env } }); // warm the ranking cache for the next case
+      const afterTips = await jump('for-each-ref', 'e23b');
+      assert(afterTips.reason === 'lookup timed out' && requests === 0, 'E-23: no time left after `for-each-ref`: `lookup timed out`, no /health request', `${afterTips.reason} / ${requests} requests`);
+    } finally {
+      rmSync(portFile, { force: true });
+      rmSync(join(p.root, '.knowledge-graph', 'installed.json'), { force: true });
+      stub.closeAllConnections?.();
+      await new Promise<void>(r => stub.close(() => r()));
+    }
+  }
+
   // fake git on PATH
   const bin = join(TMP, 'fakegit');
   mkdirSync(bin, { recursive: true });
   const fake = (body: string) => { writeExe(join(bin, 'git'), `#!/bin/sh\n[ "$1" = --version ] && exit 0\n${body}\n`); }; // --version is the warm-up run of writeExe: it never reaches the body
   const path = `${bin}:${process.env.PATH}`;
   fake('exec sleep 5');
-  const slowGit = (await hook(p.root, 'G1', file, { path, realBudget: true }));
-  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'KG push: git timed out' && slowGit.ms < (await startupMs(p.root)) + 2500, 'EV-4: a git that sleeps 5 s gives one line within 2500 ms of its start', `${slowGit.ms} ms: ${slowGit.text}`);
+  const slowGit = (await hook(p.root, 'G1', file, { path, realBudget: true, delayMs: START_DELAY_MS }));
+  assert(slowGit.code === 0 && pushLines(slowGit.text).join('|') === 'KG push: git timed out' && withinBudget(slowGit), 'EV-4: a git that sleeps 5 s gives one line within 2500 ms of the hook start', clockDetail(slowGit));
   assert(pushLines((await hook(p.root, 'G1', file, { path, realBudget: true })).text).length === 0, 'EV-4: a second call with the same reason adds no line');
   fake('echo boom >&2; exit 3');
   const badGit = (await hook(p.root, 'G2', file, { path, realBudget: true }));

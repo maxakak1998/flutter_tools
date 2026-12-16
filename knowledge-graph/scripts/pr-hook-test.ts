@@ -28,6 +28,7 @@ import { renderSkeleton } from '../src/pr/render.js';
 import { writeExe } from './fixtures/exe.js';
 import { hasRule } from './fixtures/rule-id.js';
 import { contentVersion } from '../src/artifacts.js';
+import { HOOK_KILL_MS, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 
 let passed = 0;
@@ -583,21 +584,34 @@ async function partD(): Promise<void> {
     cpSync(moved, n.dir, { recursive: true }); // the later parts need the packet back
     rmSync(moved, { recursive: true, force: true });
 
-    // a daemon that answers /health and hangs on /rpc: the hook returns by itself within ~3 s (2 s read timeout, no lingering fetch timer)
+    // a daemon that answers /health and hangs on /rpc: the hook returns by itself within ~3 s (2 s read timeout, no lingering fetch timer).
+    // hook-time: measured on the hook's own clock, not this process's: the hook starts 3000 ms late (clock preload), the stub daemon
+    // records when the call reaches it (the same clock call as the preload, performance.timeOrigin + performance.now()), and the check
+    // is the time from that call to the hook's exit against the 2000 ms read timeout plus 1000 ms. Runs the built dist/cli.js (no TypeScript runner).
     {
       gitc(n.root, 'checkout', '-q', '-f', n.branch);
       stage(n, 'lib/slow.dart');
-      const srv = createServer((req, res) => { if (req.url === '/health') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ status: 'ok', project_id: 'fixture' })); } /* /rpc never answers */ });
+      let receivedAt: number | undefined;
+      const srv = createServer((req, res) => {
+        if (req.url === '/health') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ status: 'ok', project_id: 'fixture' })); }
+        else receivedAt = performance.timeOrigin + performance.now(); /* /rpc never answers */
+      });
       await new Promise<void>(ok => srv.listen(0, '127.0.0.1', ok));
       const port = (srv.address() as { port: number }).port;
       writeFileSync(join(n.kgDir, 'daemon.port'), String(port));
-      const t0 = Date.now();
-      const child = spawn(TSX, [CLI, 'pr', 'gate', '--hook'], { cwd: n.root, env: { ...process.env, HOME: n.home, CLAUDE_PROJECT_DIR: n.root, CLAUDE_CODE_SESSION_ID: '' }, stdio: ['pipe', 'ignore', 'ignore'] });
+      const clockFile = join(n.home, 'u5c-hang-clock.json');
+      const env = preloadEnv(clockFile, 3000, { ...process.env, HOME: n.home, CLAUDE_PROJECT_DIR: n.root, CLAUDE_CODE_SESSION_ID: '' });
+      const child = spawn(process.execPath, [join(ROOT, 'dist', 'cli.js'), 'pr', 'gate', '--hook'], { cwd: n.root, env, stdio: ['pipe', 'ignore', 'ignore'] });
+      let killed = false;
+      const killer = setTimeout(() => { killed = true; child.kill('SIGKILL'); }, HOOK_KILL_MS);
       child.stdin.end(JSON.stringify({ tool_name: 'Bash', cwd: n.root, session_id: 'sess-slow', tool_input: { command: 'git commit -m x' } }));
       const code = await new Promise<number | null>(ok => child.on('close', ok));
-      const took = Date.now() - t0;
+      clearTimeout(killer);
       srv.closeAllConnections(); srv.close(); unlinkSync(join(n.kgDir, 'daemon.port'));
-      assert(took < 4500, `U5c: the hook exits within the read timeout when the daemon hangs (${took} ms, exit ${code})`, String(took));
+      const verdict = judgeClock({ killed, clockFile, pid: child.pid!, receivedAt });
+      const clock = readClock(clockFile);
+      const waited = clock && receivedAt !== undefined ? clock.exitAt - receivedAt : Infinity;
+      assert(verdict === null && waited < 3000, `U5c: the hook exits within the read timeout when the daemon hangs (${Math.round(waited)} ms from the call, exit ${code})`, `${verdict ?? 'clock ok'}, waited ${waited} ms`);
       gitc(n.root, 'reset', '-q', '--hard');
     }
 
