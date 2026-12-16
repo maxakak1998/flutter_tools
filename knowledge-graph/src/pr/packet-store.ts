@@ -107,7 +107,7 @@ export function findPacket(kgDir: string, root: string, o: { id?: string; branch
   const broken = entries.filter(e => e.error);
   if (broken.length) throw new PacketLookupError(broken.map(e => e.error).join('; '), 'unreadable');
   const hits = entries.filter(e => e.packet?.branch === branch);
-  if (hits.length === 0) throw new PacketLookupError(`branch ${branch} has no packet | fix: kg pr new <slug> --bead <ref>`, 'none');
+  if (hits.length === 0) throw new PacketLookupError(`branch ${branch} has no packet | fix: kg change new <slug> --bead <ref>`, 'none');
   if (hits.length > 1) throw new PacketLookupError(`branch ${branch} is claimed by packets ${hits.map(h => h.id).join(', ')} | fix: pass --packet ID, or delete one folder`, 'ambiguous');
   return { dir: hits[0].dir, packet: hits[0].packet as PacketJson };
 }
@@ -230,7 +230,7 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   catch (e) { if (e instanceof SettingsError) throw new OpenError(e.message, 2, [e.message]); throw e; }
   const fatal = settings.findings.filter(f => f.fatal);
   if (fatal.length) throw new OpenError('settings refused', 2, fatal.map(f => f.message));
-  if (!settings.adopted) throw new OpenError('not adopted', 2, ['this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg init']);
+  if (!settings.adopted) throw new OpenError('not adopted', 2, ['this project has not adopted the change flow (no pr section in .knowledge-graph/settings.json) | fix: kg init']);
   const modesSetting = getSetting(settings, 'pr.gate.modes');
   const active = activeTemplateSet(project.projectDir, modesSetting, o.check);
   if (!active.set) throw new OpenError('template set unusable', 4, active.k1);
@@ -250,7 +250,7 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   if (o.parse) {
     const now = rolesHash(active.set, found.packet.template.files);
     if (now !== found.packet.template.roles_hash) {
-      throw new OpenError('K2', 4, [`K2 packet.json: written with roles ${found.packet.template.roles_hash.replace(/^sha256:/, '').slice(0, 12)}, the active set is ${now.replace(/^sha256:/, '').slice(0, 12)} | fix: edit the files to the active templates, then set template to the output of kg pr templates show --json`]);
+      throw new OpenError('K2', 4, [`K2 packet.json: written with roles ${found.packet.template.roles_hash.replace(/^sha256:/, '').slice(0, 12)}, the active set is ${now.replace(/^sha256:/, '').slice(0, 12)} | fix: edit the files to the active templates, then set template to the output of kg change templates show --json`]);
     }
     opened.model = await loadPacketModel(opened, o.sessionId);
   }

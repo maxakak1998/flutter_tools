@@ -240,7 +240,7 @@ async function partM(): Promise<void> {
   const x = await makeGoodPacketCopy();
   try {
     const c = x.kg(['pr', 'abandon', '--epic', x.beadRef, '--reason', 'gone']);
-    assert(c.status === 2 && c.out.includes(`kg pr abandon --packet ${x.id}`), 'L1: --epic refuses while a working folder exists, and names --packet', c.out + c.errOut);
+    assert(c.status === 2 && c.out.includes(`kg change abandon --packet ${x.id}`), 'L1: --epic refuses while a working folder exists, and names --packet', c.out + c.errOut);
   } finally { x.cleanup(); }
 
   // 2. kg pr abandon --epic: neither folder, no daemon
@@ -251,7 +251,7 @@ async function partM(): Promise<void> {
     assert(c.status === 1 && c.out.includes('nothing was dropped'), '--epic with no open step: says nothing was dropped, exit 1', c.out + c.errOut);
     writeFileSync(join(h.kgDir, 'sync', 'chunks', 'step-m11.json'), JSON.stringify({ sync_id: 'step-m11', issue_ref: `${h.beadRef}/${h.id}/T-1.1`, issue_status: 'open', content: 'T-1.1 x', tags: ['pr-step'] }));
     c = h.kg(['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone']);
-    assert(c.status === 4 && c.out.includes('still open') && c.out.includes(`kg pr abandon --epic ${h.beadRef}`), '--epic with open steps and no daemon: exit 4 and names the fix', c.out + c.errOut);
+    assert(c.status === 4 && c.out.includes('still open') && c.out.includes(`kg change abandon --epic ${h.beadRef}`), '--epic with open steps and no daemon: exit 4 and names the fix', c.out + c.errOut);
     c = h.kg(['pr', 'abandon', '--epic', h.beadRef, '--packet', h.id, '--reason', 'gone']);
     assert(c.status === 2 && c.errOut.includes('exclude each other'), '--epic and --packet exclude each other', c.errOut);
   } finally { h.cleanup(); }
@@ -311,10 +311,10 @@ async function partD(): Promise<void> {
     // no session id: nothing can reach the daemon
     let c = await run(['pr', 'tick', 'T-4.1'], '');
     assert(c.status === 0 && (c.stdout ?? '').includes('ticked T-4.1'), 'E-5/BR-3: with no session the tick still ticks and exits 0', (c.stdout ?? '') + (c.stderr ?? ''));
-    assert((c.stderr ?? '').includes('warning: T-4.1 is ticked and its step bead stays open') && (c.stderr ?? '').includes('kg pr todo sync'), 'R-5: it warns that the step stays open and names kg pr todo sync', c.stderr);
+    assert((c.stderr ?? '').includes('warning: T-4.1 is ticked and its step bead stays open') && (c.stderr ?? '').includes('kg change todo sync'), 'R-5: it warns that the step stays open and names kg change todo sync', c.stderr);
     assert(ticksOf(g)['T-4.1']?.steps_open === true, 'R-5: the tick snapshot records steps_open');
     const lintSteps = await lintComplete(g);
-    assert(lintSteps.some(l => l.startsWith('W6') && l.includes('T-4.1') && l.includes('kg pr todo sync')), 'R-5: lint --complete reports the ticked task whose step stays open (W6)', lintSteps.join('; '));
+    assert(lintSteps.some(l => l.startsWith('W6') && l.includes('T-4.1') && l.includes('kg change todo sync')), 'R-5: lint --complete reports the ticked task whose step stays open (W6)', lintSteps.join('; '));
     // a step sync from a session clears it (E-4)
     c = await run(['pr', 'todo', 'sync'], sid);
     assert(c.status === 0 && ticksOf(g)['T-4.1']?.steps_open !== true, 'E-4: a later successful step sync clears steps_open', (c.stdout ?? '') + (c.stderr ?? ''));

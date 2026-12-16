@@ -87,7 +87,7 @@ export async function closeParams(
         remote = remoteUrlOf(project.projectDir, String(getSetting(settings, 'pr.remote') ?? 'origin'));
       } catch { /* settings that do not load: no remote to compare with */ }
       if (remote && repoPath(merged.repoUrl) === repoPath(remote.replace(/\/+$/, ''))) {
-        throw new Error(`Cannot close ${ref}: ${merged.address} is a change of this repository's own remote, and work done here needs a packet | fix: kg pr new, then close it once its complete check (kg pr lint --complete) passes; merged_change is for work merged in another repository`);
+        throw new Error(`Cannot close ${ref}: ${merged.address} is a change of this repository's own remote, and work done here needs a packet | fix: kg change new, then close it once its complete check (kg change lint --complete) passes; merged_change is for work merged in another repository`);
       }
       out.merged_change = merged.address;
       out.closed_by = who;
@@ -110,7 +110,7 @@ export async function closeParams(
     const run = await runLint({ root: folder, packetId: e.id, complete: true, sessionId: o.sessionId ?? '', userFile: o.userFile, env: o.env });
     if (run.exitCode !== 0) {
       const lines = (run.lines.length ? run.lines : run.violations.map(v => `${v.rule} ${v.file}: ${v.reason}`)).slice(0, 5);
-      throw new Error(`Cannot close ${ref}: packet ${e.id} fails the complete lint (${run.violations.length} violation(s)); first: ${lines.join(' / ')} | fix: kg pr lint --complete, then close again`);
+      throw new Error(`Cannot close ${ref}: packet ${e.id} fails the complete lint (${run.violations.length} violation(s)); first: ${lines.join(' / ')} | fix: kg change lint --complete, then close again`);
     }
   }
   out.packet_lint_passed = true;

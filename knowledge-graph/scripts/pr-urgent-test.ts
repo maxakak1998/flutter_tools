@@ -158,7 +158,7 @@ console.error('\n📋 Part C: kg pr review --person and the gate (T-3.1)');
     p0.urgent = { words: 'urgent: bulk export is broken', at: new Date().toISOString(), sha256: 'a'.repeat(64) };
     writePacket(g.dir, p0);
     r = kg(['pr', 'gate']);
-    assert(r.status === 1 && /^U1 packet: .*one review before merge.*\| fix: .*kg pr review --person/m.test(r.out) && r.out.trim().split('\n').length === 1, 'an urgent packet without a review: only U1 (R-4)', r.out + r.err);
+    assert(r.status === 1 && /^U1 packet: .*one review before merge.*\| fix: .*kg change review --person/m.test(r.out) && r.out.trim().split('\n').length === 1, 'an urgent packet without a review: only U1 (R-4)', r.out + r.err);
     r = kg(['pr', 'review', '--person']);
     assert(r.status === 2 && /hand-over/.test(r.out + r.err) && !readPacket(g.dir).review, 'review before any hand-over export is refused (R-3)', r.out + r.err);
     r = kg(['pr', 'export', '--url', 'https://gitlab.example/g/p/-/merge_requests/9']);

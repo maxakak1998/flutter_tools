@@ -25,8 +25,8 @@ export function slotStates(o: Pick<Opened, 'set' | 'modeFiles'>, violations: Vio
 
 export const WORK_HEADING = '## Work packet';
 /** `kg prime` and `kg doctor` say so when the project has not adopted the PR flow (dogfood item 7): one line, the command that turns it on. */
-export const PR_FLOW_OFF_LINE = 'PR flow is off here (no pr section in .knowledge-graph/settings.json) | to turn it on: kg init';
-export const PRIME_HEADING = '## PR packet (needed before a ready MR/PR)';
+export const PR_FLOW_OFF_LINE = 'change flow is off here (no pr section in .knowledge-graph/settings.json) | to turn it on: kg init';
+export const PRIME_HEADING = '## Work packet (needed before a ready MR/PR)';
 
 /** Spec 4.3a: the rule, from the modes and the set's bead name (no slot name in code, PR5). */
 export function ruleLine(set: TemplateSet, modes: Record<string, string[]>): string {
@@ -40,7 +40,7 @@ export function ruleLine(set: TemplateSet, modes: Record<string, string[]>): str
 /** AC-5 (Epic knowle-0579qjm): the one line an urgent packet adds to `kg pr status` and `kg prime`; null for any other packet. */
 export function urgentLine(packet: Pick<PacketJson, 'urgent' | 'review'>): string | null {
   if (!packet.urgent) return null;
-  return packet.review ? `urgent: one review before merge, recorded ${packet.review.at} (kg pr gate checks it still covers the change)` : 'urgent: one review before merge, not yet recorded';
+  return packet.review ? `urgent: one review before merge, recorded ${packet.review.at} (kg change gate checks it still covers the change)` : 'urgent: one review before merge, not yet recorded';
 }
 
 /** AC-6 (Epic knowle-mpwa6d9): the one line of an autonomy packet in `kg pr status`, `kg prime` and `kg pr export`; null for any other packet. */
@@ -58,9 +58,9 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   try { settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env }); }
   catch { return { lines: [], beadRef: null }; }
   const required = flowRequired(project.projectDir); // U5a [H1]: the new prime lines only where kg-work is recorded
-  if (!settings.adopted) return required ? { lines: [WORK_HEADING, 'PR flow missing: run kg init'], beadRef: null } : { lines: [PR_FLOW_OFF_LINE], beadRef: null };
+  if (!settings.adopted) return required ? { lines: [WORK_HEADING, 'change flow missing: run kg init'], beadRef: null } : { lines: [PR_FLOW_OFF_LINE], beadRef: null };
   const lines = [required ? WORK_HEADING : PRIME_HEADING];
-  if (settings.findings.some(f => f.fatal)) { lines.push('settings refused | fix: kg pr setup --check'); return { lines, beadRef: null }; }
+  if (settings.findings.some(f => f.fatal)) { lines.push('settings refused | fix: kg change setup --check'); return { lines, beadRef: null }; }
   const dir = project.projectDir;
   const modesSetting = getSetting(settings, 'pr.gate.modes');
   const active = activeTemplateSet(dir, modesSetting, fullTemplateCheck);
@@ -68,12 +68,12 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   lines.push(ruleLine(active.set, effectiveModes(active.set, modesSetting)));
   const branch = currentBranch(project.workDir);
   const onTarget = !branch || branch === String(getSetting(settings, 'pr.target_branch'));
-  if (onTarget && required) { lines.push('no packet: open one before writing code (a branch, a bead, kg pr new)'); return { lines, beadRef: null }; }
+  if (onTarget && required) { lines.push('no packet: open one before writing code (a branch, a bead, kg change new)'); return { lines, beadRef: null }; }
   if (onTarget) return { lines, beadRef: null };
   let packet;
   try { packet = findPacket(project.kgDir, project.workDir, { branch }).packet; }
   catch (e) {
-    lines.push(e instanceof PacketLookupError && e.kind === 'none' ? (required ? 'no packet: open one before writing code (a branch, a bead, kg pr new)' : `Branch ${branch} has no packet. Start with the kg-work skill.`) : `packet: ${(e as Error).message}`);
+    lines.push(e instanceof PacketLookupError && e.kind === 'none' ? (required ? 'no packet: open one before writing code (a branch, a bead, kg change new)' : `Branch ${branch} has no packet. Start with the kg-work skill.`) : `packet: ${(e as Error).message}`);
     return { lines, beadRef: null };
   }
   lines.push(`Branch ${branch} -> packet ${packet.id}, bead ${packet.bead.ref}`);
@@ -84,7 +84,7 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   // U2: where to go next (a local read of the packet's TODO.md); the anchored step's own line replaces it.
   const todo = o.skipNextStep ? null : readPacketTodo(project.kgDir, dir, packet.id);
   const next = todo ? nextReadyStep(todo) : null;
-  if (next) { const ref = `${packet.bead.ref}/${packet.id}/${next.tid}`; lines.push(`Next ready step: ${ref} ${next.text} | anchor it: state_set_context {current_issue: "${ref}"} (kg pr todo sync first if the step bead is missing)`); }
+  if (next) { const ref = `${packet.bead.ref}/${packet.id}/${next.tid}`; lines.push(`Next ready step: ${ref} ${next.text} | anchor it: state_set_context {current_issue: "${ref}"} (kg change todo sync first if the step bead is missing)`); }
   // the diff is the edit folder's: lint where the branch is checked out when that folder holds the project (a worktree tracks it)
   const lintRoot = project.workDir !== dir && discoverProject(project.workDir, true) ? project.workDir : dir;
   const lint = await runLint({ root: lintRoot, branch, complete: true, sessionId: '', userFile: o.userFile, env: o.env });
@@ -95,6 +95,6 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
     for (const s of slots) lines.push(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
   }
-  lines.push('Next: kg pr gate (lists each problem with its fix). Skill: kg-work.');
+  lines.push('Next: kg change gate (lists each problem with its fix). Skill: kg-work.');
   return { lines, beadRef: packet.bead.ref };
 }

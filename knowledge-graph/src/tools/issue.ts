@@ -442,7 +442,7 @@ export async function handleIssueUpdate(
   if (nextStatus === 'closed' && issue.issue_status !== 'closed' && !isStepBead(issue)) {
     const open = (await listAllIssues(storage)).filter(s => s.issue_ref.startsWith(`${args.issue_ref}/`) && s.issue_status !== 'closed').map(s => s.issue_ref).sort();
     if (open.length) {
-      throw new Error(`Cannot close ${args.issue_ref}: ${open.length} step bead(s) still open (${open.join(', ')}) | fix: sync them (kg pr todo sync), tick them (kg pr tick T-x) or drop the packet (kg pr abandon); with no packet folder on this machine: kg pr abandon --epic ${args.issue_ref} --reason TEXT`);
+      throw new Error(`Cannot close ${args.issue_ref}: ${open.length} step bead(s) still open (${open.join(', ')}) | fix: sync them (kg change todo sync), tick them (kg change tick T-x) or drop the packet (kg change abandon); with no packet folder on this machine: kg change abandon --epic ${args.issue_ref} --reason TEXT`);
     }
   }
 
@@ -461,7 +461,7 @@ export async function handleIssueUpdate(
     }
     if (!args.packet_lint_passed && mergedRaw && !merged) throw new Error(`Cannot close ${args.issue_ref}: ${badMergedChange(mergedRaw)}`);
     if (!args.packet_lint_passed && !reason && !merged) {
-      throw new Error(`Cannot close ${args.issue_ref}: no proof its work was done | fix: close it on the machine that holds its packet (kg pr lint --complete must pass there), or give merged_change (the address of the change merged in another repository), or no_packet_reason (the packet is gone or its machine is out of reach); a bead closed with a reason never counts as done for kg promises`);
+      throw new Error(`Cannot close ${args.issue_ref}: no proof its work was done | fix: close it on the machine that holds its packet (kg change lint --complete must pass there), or give merged_change (the address of the change merged in another repository), or no_packet_reason (the packet is gone or its machine is out of reach); a bead closed with a reason never counts as done for kg promises`);
     }
     const who = (args.closed_by ?? '').replace(/\s+/g, ' ').trim() || 'unknown';
     const on = new Date().toISOString().slice(0, 10);

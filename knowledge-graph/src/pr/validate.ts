@@ -35,7 +35,7 @@ export function buildPrompt(i: PromptInput): string {
     .map(l => { const [a, d, f] = l.split('\t'); return `  - ${f} (+${a} -${d})`; });
   const runs = loadLedger(o.dir).records.map(r => `  - ${r.id} ${r.kind === 'manual' ? 'manual check' : r.kind === 'file' ? `attached file ${r.file_name} (sha256 ${(r.file_sha256 ?? '').slice(0, 12)}; replay: ${r.steps})` : `\`${r.command}\``}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, for the current diff: ${r.diff_hash === diff.hash ? 'yes' : 'no'}`);
   const facts = [
-    'Facts about this change, from kg pr validate (the knowledge graph tool):',
+    'Facts about this change, from kg change validate (the knowledge graph tool):',
     `- repository: ${i.repo}`,
     `- branch: ${p.branch}, target ${p.target} (diff base ${diff.range.targetRef})`,
     `- base commit: ${diff.range.base}`,
@@ -43,7 +43,7 @@ export function buildPrompt(i: PromptInput): string {
     `- diff hash: ${diff.hash}`,
     '- mode: full',
     '- changed files:', ...(files.length ? files : ['  - none']),
-    `- lint (kg pr lint --complete): ${i.lintLines.length ? `${i.lintLines.length} problem(s)` : 'clean'}`, ...i.lintLines.map(l => `  - ${l}`),
+    `- lint (kg change lint --complete): ${i.lintLines.length ? `${i.lintLines.length} problem(s)` : 'clean'}`, ...i.lintLines.map(l => `  - ${l}`),
     '- captured runs:', ...(runs.length ? runs : ['  - none']),
     `- scope: ${p.scope.length ? p.scope.join(', ') : 'every item of the bead'}`,
     ...p.related.filter(r => r.carries.length).map(r => `- related change ${r.ref} (${r.relation}) carries ${r.carries.join(', ')}`),
@@ -190,7 +190,7 @@ export function verdictLine(o: Opened, diff: DiffHash | null, beadSha: string | 
   const path = join(o.dir, 'verdict.json');
   if (!existsSync(path)) return null;
   let v: { status?: string; model_status?: string; diff_hash?: string; packet_hash?: string; mode?: string };
-  try { v = JSON.parse(readFileSync(path, 'utf-8')); } catch { return 'validation: verdict.json does not parse (kg pr validate)'; }
+  try { v = JSON.parse(readFileSync(path, 'utf-8')); } catch { return 'validation: verdict.json does not parse (kg change validate)'; }
   const stale = v.diff_hash !== (diff?.hash ?? '') || v.packet_hash !== packetHash(o, beadSha) || v.mode !== o.packet.mode;
-  return `validation: ${v.status} (model said ${v.model_status || 'nothing'})${stale ? ', stale (kg pr validate)' : ''}`;
+  return `validation: ${v.status} (model said ${v.model_status || 'nothing'})${stale ? ', stale (kg change validate)' : ''}`;
 }

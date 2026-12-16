@@ -192,7 +192,7 @@ async function partB(): Promise<void> {
     r = cli(['pr', 'epic', 'review', g.beadRef], ['garbage', 'garbage']);
     assert(r.status === 4 && startsN() === 2 && r.out.includes('no verdict'), 'unreadable twice: exit 4', r.out + r.errOut);
     r = cli(['pr', 'epic', 'review']);
-    assert(r.status === 2 && /usage: kg pr epic review/.test(r.errOut) && startsN() === 0, 'no ref and no file: usage, exit 2');
+    assert(r.status === 2 && /usage: kg change epic review/.test(r.errOut) && startsN() === 0, 'no ref and no file: usage, exit 2');
     r = cli(['pr', 'epic', 'review', 'no-such-bead']);
     assert(r.status === 1 && r.out.includes('not found') && startsN() === 0, 'an unknown bead: exit 1 before any start');
     r = cli(['pr', 'epic', 'review', '--file', join(g.repo.tmp, 'nope.md')]);
@@ -211,7 +211,7 @@ async function partB(): Promise<void> {
     r = cli(['pr', 'output', 'review', '--file', od, '--bead', g.beadRef]);
     assert(r.status === 0, 'output review --file F --bead REF');
     r = cli(['pr', 'output', 'bogus']);
-    assert(r.status === 2 && /usage: kg pr output review/.test(r.errOut), 'an unknown subcommand: usage, exit 2');
+    assert(r.status === 2 && /usage: kg change output review/.test(r.errOut), 'an unknown subcommand: usage, exit 2');
 
     // BR-5: an urgent packet's review that cannot start says the hotfix goes on, and nothing refuses
     const p = readPacket(g.dir);
@@ -238,7 +238,7 @@ async function partC(): Promise<void> {
     const text = epicOf(set, 'Review me', 'The description of the Epic.');
     const packets = join(fx.kgDir, 'state', 'pr', 'rev');
     let r = cli(['pr', 'new', 'rev', '--bead', ref]);
-    assert(r.status === 2 && r.errOut.includes('no current agent review of the Epic') && r.errOut.includes(`kg pr epic review ${ref}`) && !existsSync(packets), 'kg pr new without a record: exit 2, names the command, creates nothing (R-5, AC-3)', r.errOut);
+    assert(r.status === 2 && r.errOut.includes('no current agent review of the Epic') && r.errOut.includes(`kg change epic review ${ref}`) && !existsSync(packets), 'kg change new without a record: exit 2, names the command, creates nothing (R-5, AC-3)', r.errOut);
     fakeReview(fx.kgDir, 'epic', text, 'error');
     r = cli(['pr', 'new', 'rev', '--bead', ref]);
     assert(r.status === 2 && !existsSync(packets), 'an error record is not a review (E-2)', r.errOut);
@@ -270,7 +270,7 @@ async function partC(): Promise<void> {
     rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
     d = await decide('git commit -m fix');
     const lines = d.lines.join('\n');
-    assert(d.code === 2 && lines.includes('no current agent review of the Epic') && lines.includes(`kg pr epic review ${g.beadRef}`) && lines.includes('no current agent review of the output contract') && lines.includes('kg pr output review'), 'without records: blocked, both fixes named (R-6, AC-4)', lines);
+    assert(d.code === 2 && lines.includes('no current agent review of the Epic') && lines.includes(`kg change epic review ${g.beadRef}`) && lines.includes('no current agent review of the output contract') && lines.includes('kg change output review'), 'without records: blocked, both fixes named (R-6, AC-4)', lines);
     fakeReview(g.kgDir, 'epic', epic);
     d = await decide('git commit -m fix');
     assert(d.code === 2 && !d.lines.join('\n').includes('of the Epic') && d.lines.join('\n').includes('output contract'), 'only the output contract is missing: only it is named', d.lines.join('\n'));
@@ -325,7 +325,7 @@ async function partC56(): Promise<void> {
     for (const [name, d] of [['one word changed', F.replace('another', 'a different')], ['inner trailing blank space', F.replace('Plain text of the Epic.', 'Plain text of the Epic. ')]] as const) {
       writeBead(fx.kgDir, 'upcozm-f560001', 'Review me', d, 1, undefined, false);
       r = cli(['pr', 'new', 'rev-a', '--bead', 'upcozm-f560001']);
-      assert(r.status === 2 && r.errOut.includes('no current agent review of the Epic') && r.errOut.includes('kg pr epic review upcozm-f560001') && !existsSync(join(packets, 'rev-a')), `E-13: a description with ${name}: refused with today's line`, r.errOut);
+      assert(r.status === 2 && r.errOut.includes('no current agent review of the Epic') && r.errOut.includes('kg change epic review upcozm-f560001') && !existsSync(join(packets, 'rev-a')), `E-13: a description with ${name}: refused with today's line`, r.errOut);
     }
     // E-12 / E-13: the description IS the file text (LF, no final newline)
     writeBead(fx.kgDir, 'upcozm-f560001', 'Review me', F, 1, undefined, false);
@@ -500,7 +500,7 @@ async function partF(): Promise<void> {
     rmSync(join(g.dir, 'verdict.json'), { force: true });
     const file = join(g.repo.tmp, 'prompt.md');
     await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile, env: {} });
-    assert(readFileSync(file, 'utf-8').includes('lint (kg pr lint --complete): clean'), 'kg pr validate leaves the V rules out of the lint it shows the validator');
+    assert(readFileSync(file, 'utf-8').includes('lint (kg change lint --complete): clean'), 'kg change validate leaves the V rules out of the lint it shows the validator');
   } finally { g.cleanup(); }
 }
 

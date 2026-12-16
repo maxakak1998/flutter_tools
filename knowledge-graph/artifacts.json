@@ -1,15 +1,15 @@
 {
   "artifacts": [
-    { "kind": "rule", "source": "rules/knowledge-graph.md", "target": ".claude/rules/knowledge-graph.md" },
+    { "kind": "rule", "source": "rules/knowledge-graph.md", "target": ".claude/rules/knowledge-graph.md", "previous": ["580fa521cbe7"] },
     { "kind": "skill", "source": "skills/knowledge-graph-guide/SKILL.md", "target": ".claude/skills/knowledge-graph-guide/SKILL.md", "previous": ["f657f0eb737e", "223de6c4bcca", "588bcb21bc50", "6bb71c3dd769", "8e7bf9f5d36b", "c99e93d83e5b", "dec023e14ecb", "e569511a1963", "f99c7962f3d6", "fb64b7e7aee7"] },
     { "kind": "skill", "source": "skills/kg-storing/SKILL.md", "target": ".claude/skills/kg-storing/SKILL.md", "previous": ["e9df54421903", "8e4d82d9c0ed", "f7902886e434"] },
     { "kind": "skill", "source": "skills/kg-exploring/SKILL.md", "target": ".claude/skills/kg-exploring/SKILL.md", "previous": ["04650132fd8b"] },
     { "kind": "skill", "source": "skills/kg-lifecycle/SKILL.md", "target": ".claude/skills/kg-lifecycle/SKILL.md", "previous": ["c1201eeb8bef"] },
     { "kind": "skill", "source": "skills/kg-life-knowledge/SKILL.md", "target": ".claude/skills/kg-life-knowledge/SKILL.md", "previous": ["dd65e40a94b4"] },
     { "kind": "skill", "source": "skills/kg-session-state/SKILL.md", "target": ".claude/skills/kg-session-state/SKILL.md", "previous": ["cd1f547b1ce7", "2b5f294bd630", "9362df39f20d", "b05e06dfdbb0"] },
-    { "kind": "skill", "source": "skills/kg-beads/SKILL.md", "target": ".claude/skills/kg-beads/SKILL.md", "previous": ["f951cfe0cab1", "14cc3a3794e3", "7e16082a55be", "80e4882facd3", "e3920954942e"] },
-    { "kind": "skill", "source": "skills/kg-troubleshooting/SKILL.md", "target": ".claude/skills/kg-troubleshooting/SKILL.md", "previous": ["1fb0c6b26966", "17241bcbcfa7"] },
-    { "kind": "skill", "source": "skills/kg-work/SKILL.md", "target": ".claude/skills/kg-work/SKILL.md", "previous": ["d79aa3983c12", "11d7ffcc43e3", "e1c05546efbd", "004a8aae69a6", "2496bf0f850c", "8e70b09199a5", "a5c88a9117ce"] },
+    { "kind": "skill", "source": "skills/kg-beads/SKILL.md", "target": ".claude/skills/kg-beads/SKILL.md", "previous": ["f951cfe0cab1", "14cc3a3794e3", "7e16082a55be", "80e4882facd3", "e3920954942e", "41eb63c6b0d6"] },
+    { "kind": "skill", "source": "skills/kg-troubleshooting/SKILL.md", "target": ".claude/skills/kg-troubleshooting/SKILL.md", "previous": ["1fb0c6b26966", "17241bcbcfa7", "f5eeb0a91797"] },
+    { "kind": "skill", "source": "skills/kg-work/SKILL.md", "target": ".claude/skills/kg-work/SKILL.md", "previous": ["d79aa3983c12", "11d7ffcc43e3", "e1c05546efbd", "004a8aae69a6", "2496bf0f850c", "8e70b09199a5", "a5c88a9117ce", "f03bbe369771"] },
     { "kind": "hooks", "source": "scripts/setup-hooks.sh", "target": ".claude/hooks/" }
   ]
 }

@@ -49,7 +49,7 @@ The anchor (`current_issue`) is the thread stitching memory + chunks back to the
 | "What have we forgotten?" | `issue_stale` (open issues untouched > N days) |
 | A decision/insight wasn't linked to its issue | `issue_orphans` → `issue_link` |
 
-**Anti-graveyard:** the old beads tracker rotted into 200 unresolved issues because AI created them speculatively. Do NOT repeat that: outside a work request (`kg-work`), create issues only when the user wants one tracked. A step bead is never closed or edited by hand: closing an Epic is refused while its steps are open (tick the task, `kg pr todo sync`, or `kg pr abandon`). Use `issue_stale` to catch backlog nobody returned to, and close aggressively.
+**Anti-graveyard:** the old beads tracker rotted into 200 unresolved issues because AI created them speculatively. Do NOT repeat that: outside a work request (`kg-work`), create issues only when the user wants one tracked. A step bead is never closed or edited by hand: closing an Epic is refused while its steps are open (tick the task, `kg change todo sync`, or `kg change abandon`). Use `issue_stale` to catch backlog nobody returned to, and close aggressively.
 
 ## Answering the classic questions
 - "What bugs are open?" → `issue_list`

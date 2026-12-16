@@ -37,7 +37,7 @@ export function isStepBead(c: { tags?: string[] | null }): boolean {
 
 /** A live step bead follows TODO.md; only the sync may write it. A dropped step is free. */
 export function assertStepWritable(c: { tags?: string[] | null }): void {
-  if (isStepBead(c) && !(c.tags ?? []).includes(DROPPED_TAG)) throw new Error('step beads follow TODO.md: edit TODO.md, then kg pr todo sync');
+  if (isStepBead(c) && !(c.tags ?? []).includes(DROPPED_TAG)) throw new Error('step beads follow TODO.md: edit TODO.md, then kg change todo sync');
 }
 
 /** Why a request cannot be acted on, or null. */

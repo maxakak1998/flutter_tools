@@ -27,6 +27,7 @@ import { shippedTemplatesDir, loadTemplateSet } from '../src/pr/templates.js';
 import { renderSkeleton } from '../src/pr/render.js';
 import { writeExe } from './fixtures/exe.js';
 import { hasRule } from './fixtures/rule-id.js';
+import { contentVersion } from '../src/artifacts.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 
 let passed = 0;
@@ -299,7 +300,7 @@ async function partC(): Promise<void> {
     writeFileSync(join(g.root, 'lib', 'more.dart'), 'void more() {}\n'); commitAll(g.root, withRefs('more', g.beadRef));
     r = await decide(g, 'git push');
     const nowHash = diffHash(g.root, 'origin', 'main').hash;
-    assert(r.code === 2 && r.lines.some(l => l.startsWith(`S3 push: feat/bulk-export was handed over for diff ${short(handed)}, this push makes it ${short(nowHash)} | fix: kg pr evidence run`)), 'a push that changes a change handed over as ready: S3', r.lines.join('\n'));
+    assert(r.code === 2 && r.lines.some(l => l.startsWith(`S3 push: feat/bulk-export was handed over for diff ${short(handed)}, this push makes it ${short(nowHash)} | fix: kg change evidence run`)), 'a push that changes a change handed over as ready: S3', r.lines.join('\n'));
     assert((await decide(g, 'git push origin other:feat/bulk-export')).code === 0, 'git push origin other:feat hashes other, not HEAD');
     for (const c of ['git push --all', 'git push origin --tags', 'git push origin :feat/bulk-export']) {
       r = await decide(g, c);
@@ -331,11 +332,11 @@ async function partC(): Promise<void> {
       assert((await decide(i, c)).code === 2, `${c}: gated (incomplete -> block)`);
     assert((await decide(i, 'gh pr ready --undo')).code === 0, 'gh pr ready --undo: not gated');
     r = await decide(i, 'glab mr update 23 --ready');
-    assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes('kg pr export --draft --url <address>') && r.lines[0].startsWith('change !23'), 'a number no packet recorded: blocked with the export line (BR-3)', r.lines.join('\n'));
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes('kg change export --draft --url <address>') && r.lines[0].startsWith('change !23'), 'a number no packet recorded: blocked with the export line (BR-3)', r.lines.join('\n'));
     const p = readPacket(i.dir); p.change.url = 'https://gitlab.example/acme/app/-/merge_requests/23'; writePacket(i.dir, p);
     assert((await decide(i, 'glab mr update 23 --ready')).code === 2, 'the number recorded for this branch: gated');
     r = await decide(i, 'glab mr update 24 --ready');
-    assert(r.code === 2 && r.lines[0].includes('kg pr export --draft --url <address>'), 'another number: no packet recorded it, blocked (BR-3)', r.lines.join('\n'));
+    assert(r.code === 2 && r.lines[0].includes('kg change export --draft --url <address>'), 'another number: no packet recorded it, blocked (BR-3)', r.lines.join('\n'));
     r = await decide(i, 'gh pr create -H feat/none');
     assert(r.code === 2 && r.lines.some(l => l.startsWith('S0 packet: branch feat/none has no packet')), 'a named branch without a packet: S0 blocks');
 
@@ -352,7 +353,7 @@ async function partC(): Promise<void> {
 
     const cli = (cmd: string) => spawnSync(TSX, [CLI, 'pr', 'gate', '--hook'], { cwd: i.root, env: i.env, encoding: 'utf-8', input: JSON.stringify({ session_id: 'H1', hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: i.root, tool_input: { command: cmd } }) });
     const c1 = cli('gh pr create');
-    assert(c1.status === 2 && /P1 slot 3 TODO\.md/.test(c1.stderr) && c1.stderr.includes('kg-pr-gate: blocked'), 'kg pr gate --hook: exit 2, the lines on stderr', c1.stdout + c1.stderr);
+    assert(c1.status === 2 && /P1 slot 3 TODO\.md/.test(c1.stderr) && c1.stderr.includes('kg-pr-gate: blocked'), 'kg pr gate --hook (old name): exit 2, the lines on stderr', c1.stdout + c1.stderr);
     assert(cli('git status').status === 0, 'kg pr gate --hook: no judged command, exit 0');
   } finally { i.cleanup(); }
 
@@ -438,13 +439,13 @@ async function partD(): Promise<void> {
     dropPr(a, 'remove'); 
     require(a);
     r = await decide(a, 'gh pr create');
-    assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'PR flow missing: run kg init', 'no pr section + kg-work recorded: blocks with the one line', r.lines.join('\n'));
+    assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'change flow missing: run kg init', 'no pr section + kg-work recorded: blocks with the one line', r.lines.join('\n'));
     r = await decide(a, 'git push');
-    assert(r.code === 2 && r.lines[0] === 'PR flow missing: run kg init', 'a push is blocked the same way');
+    assert(r.code === 2 && r.lines[0] === 'change flow missing: run kg init', 'a push is blocked the same way');
     assert((await decide(a, 'git status')).code === 0, 'a command that is not an open, ready or push still passes');
     for (const c of ['git -C ../other push', 'cd /tmp && git push', 'gh pr create --repo other/x', 'gh pr create -d', 'git push -o merge_request.create -o merge_request.draft']) {
       r = await decide(a, c);
-      assert(r.code === 0 && !r.lines.includes('PR flow missing: run kg init'), `M2: ${c} stays open when the flow is missing`, r.lines.join('\n'));
+      assert(r.code === 0 && !r.lines.includes('change flow missing: run kg init'), `M2: ${c} stays open when the flow is missing`, r.lines.join('\n'));
     }
   } finally { a.cleanup(); }
 
@@ -457,7 +458,7 @@ async function partD(): Promise<void> {
     assert(r.code === 0 && r.lines.length === 0, 'H1: enabled:false without a kg-work record: silent');
     require(d);
     r = await decide(d, 'gh pr create');
-    assert(r.code === 2 && r.lines[0] === 'PR flow missing: run kg init', 'enabled:false counts as missing: blocks when flow is required', r.lines.join('\n'));
+    assert(r.code === 2 && r.lines[0] === 'change flow missing: run kg init', 'enabled:false counts as missing: blocks when flow is required', r.lines.join('\n'));
   } finally { d.cleanup(); }
 
   const n = await makeGoodPacketCopy();
@@ -465,7 +466,7 @@ async function partD(): Promise<void> {
     gitc(n.root, 'push', '-q', '-u', 'origin', n.branch);
     const stage = (g: GoodPacket, file: string, text = 'void a() {}\n') => { mkdirSync(join(g.root, file, '..'), { recursive: true }); writeFileSync(join(g.root, file), text); gitc(g.root, 'add', file); };
     const activity = (g: GoodPacket) => { try { return readFileSync(join(g.kgDir, 'activity.log'), 'utf-8'); } catch { return ''; } };
-    const NOPKT = 'commit: feat/nopkt has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg pr new <slug> --bead <ref>) before committing code';
+    const NOPKT = 'commit: feat/nopkt has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg change new <slug> --bead <ref>) before committing code';
 
     // U5c: not required -> silent, whatever is committed
     gitc(n.root, 'checkout', '-q', '-b', 'feat/nopkt', 'main');
@@ -554,7 +555,7 @@ async function partD(): Promise<void> {
     const goodOut = readFileSync(outPath, 'utf-8');
     writeFileSync(outPath, renderSkeleton((loadTemplateSet(shippedTemplatesDir(), 'shipped').set as { roles: Record<string, never> }).roles.OUTPUT, 'Bulk invoice export'));
     r = await decide(n, 'git commit -m x');
-    assert(r.code === 2 && /^commit: fill the Epic, output contract and task file first \(([A-Z0-9]+, )*P[23]\b.*\) \| fix: kg pr lint$/.test(r.lines[0]), 'U5c: a skeleton output contract blocks with the rule ids', r.lines.join('\n'));
+    assert(r.code === 2 && /^commit: fill the Epic, output contract and task file first \(([A-Z0-9]+, )*P[23]\b.*\) \| fix: kg change lint$/.test(r.lines[0]), 'U5c: a skeleton output contract blocks with the rule ids', r.lines.join('\n'));
     assert(r.lines.length > 1, 'U5c: the block lists the first problems', r.lines.join('\n'));
     writeFileSync(outPath, goodOut);
     const todoPath = join(n.dir, 'TODO.md');
@@ -650,7 +651,7 @@ async function partD(): Promise<void> {
       const tp = readPacket(n.dir); tp.branch = 'main'; writePacket(n.dir, tp);
       stage(n, 'lib/on-target.dart');
       r = await decide(n, 'git commit -m x');
-      assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'commit: main is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>', 'D2: a packet bound to the target branch still blocks a code commit', r.lines.join('\n'));
+      assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'commit: main is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg change new), or move an existing packet with kg change rebind --branch <that branch>', 'D2: a packet bound to the target branch still blocks a code commit', r.lines.join('\n'));
       gitc(n.root, 'reset', '-q');
       stage(n, '.knowledge-graph/sync/chunks/z.json', '{}\n');
       r = await decide(n, 'git commit -m sync');
@@ -665,7 +666,7 @@ async function partD(): Promise<void> {
     }
     // D2 (review): the target-branch check does not wait for the packet lookup
     {
-      const TL = 'commit: main is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>';
+      const TL = 'commit: main is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg change new), or move an existing packet with kg change rebind --branch <that branch>';
       gitc(n.root, 'checkout', '-q', '-f', 'main'); gitc(n.root, 'reset', '-q', '--hard');
       const bad = join(n.kgDir, 'state', 'pr', 'zz-broken'); mkdirSync(bad, { recursive: true }); writeFileSync(join(bad, 'packet.json'), '{ broken');
       stage(n, 'lib/on-target.dart');
@@ -689,7 +690,7 @@ async function partD(): Promise<void> {
       const tq = readPacket(n.dir); const was = tq.target; tq.target = n.branch; writePacket(n.dir, tq);
       stage(n, 'lib/own-target.dart');
       r = await decide(n, 'git commit -m x');
-      assert(r.code === 2 && r.lines[0] === `commit: ${n.branch} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>`, 'D2: a packet whose target is its own branch (not the setting) blocks', r.lines.join('\n'));
+      assert(r.code === 2 && r.lines[0] === `commit: ${n.branch} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg change new), or move an existing packet with kg change rebind --branch <that branch>`, 'D2: a packet whose target is its own branch (not the setting) blocks', r.lines.join('\n'));
       gitc(n.root, 'reset', '-q', '--hard');
       tq.target = was; writePacket(n.dir, tq);
       gitc(n.root, 'checkout', '-q', '-f', 'feat/nopkt');
@@ -712,7 +713,7 @@ async function partD(): Promise<void> {
       assert(r.code === 0 && r.lines.length === 0, 'U5c M4: a KG-data-only commit passes although the flow is missing', r.lines.join('\n'));
       stage(m, 'lib/m.dart');
       r = await decide(m, 'git commit -m code');
-      assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'PR flow missing: run kg init', 'U5c M4: a code commit is blocked with the missing line', r.lines.join('\n'));
+      assert(r.code === 2 && r.lines.length === 1 && r.lines[0] === 'change flow missing: run kg init', 'U5c M4: a code commit is blocked with the missing line', r.lines.join('\n'));
     } finally { m.cleanup(); }
 
     // pushes are no longer judged by S6
@@ -760,8 +761,8 @@ async function resyncAt(g: GoodPacket, checkout: string): Promise<void> {
 /** Epic knowle-18kyfji: the gate judges what a command ACTS ON (its folder, its change), wherever the hook runs. Real repos, real linked worktrees. */
 async function partF(): Promise<void> {
   console.error('\n📋 Part F: the gate judges the target of a command (knowle-18kyfji)');
-  const NOPKT_LINE = (b: string) => `commit: ${b} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg pr new <slug> --bead <ref>) before committing code`;
-  const EXPORT_LINE = 'kg pr export --draft --url <address>';
+  const NOPKT_LINE = (b: string) => `commit: ${b} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg change new <slug> --bead <ref>) before committing code`;
+  const EXPORT_LINE = 'kg change export --draft --url <address>';
   const g = await makeGoodPacketCopy();
   const dirs: string[] = [];
   try {
@@ -890,7 +891,7 @@ async function partF(): Promise<void> {
 /** Epic knowle-18kyfji: merge needs a recorded number, no packet, duplicates, an urgent change with its review, no pull-request remote. */
 async function partG(): Promise<void> {
   console.error('\n📋 Part G: merge without a number, no packet, duplicate records, a reviewed urgent change (knowle-18kyfji)');
-  const EXPORT_LINE = 'kg pr export --draft --url <address>';
+  const EXPORT_LINE = 'kg change export --draft --url <address>';
   const g = await makeGoodPacketCopy();
   const dirs: string[] = [];
   try {
@@ -926,7 +927,7 @@ async function partG(): Promise<void> {
     // E-9, E-20: a branch with no packet, and a detached HEAD
     for (const c of [`cd ${wtNone} && gh pr ready`, `cd ${wtNone} && gh pr merge`, 'gh pr merge fix/none', 'gh pr create --head fix/none', 'glab mr create --source-branch fix/none']) {
       r = await at(main, c);
-      assert(r.code === 2 && r.lines.some(l => l.startsWith('S0 packet: branch fix/none has no packet | fix: kg pr new <slug> --bead <ref>')) && !r.lines.some(l => l.includes(EXPORT_LINE)), `E-9/E-24: ${c}: the no-packet line, not the export line`, r.code + '|' + r.lines.join('\n'));
+      assert(r.code === 2 && r.lines.some(l => l.startsWith('S0 packet: branch fix/none has no packet | fix: kg change new <slug> --bead <ref>')) && !r.lines.some(l => l.includes(EXPORT_LINE)), `E-9/E-24: ${c}: the no-packet line, not the export line`, r.code + '|' + r.lines.join('\n'));
     }
     for (const c of [`cd ${wtDet} && gh pr ready`, `cd ${wtDet} && gh pr merge`]) {
       r = await at(main, c);
@@ -997,6 +998,12 @@ async function partG(): Promise<void> {
 async function partH(): Promise<void> {
   console.error('\n📋 Part H: a branch checked out nowhere is judged in a throwaway worktree (PB-5)');
   const g = await makeGoodPacketCopy();
+  // The throwaway worktree is made in tmpdir() (gate-target.ts). Counting kg-gate-* folders in the machine's shared temp folder
+  // also counts those of every other process (another session's hook or test run makes and removes its own while this one
+  // looks: dogfood, flaky PB-5 on 2026-12-16). A private TMPDIR is the folder only this test writes to.
+  const sharedTmp = process.env.TMPDIR;
+  const privateTmp = realpathSync(mkdtempSync(join(tmpdir(), 'kg-hook-h-')));
+  process.env.TMPDIR = privateTmp;
   try {
     const opts = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
     const at = (command: string) => hookDecision({ command, cwd: g.root, sessionId: '' }, opts);
@@ -1020,7 +1027,68 @@ async function partH(): Promise<void> {
     r = await at(`gh pr ready ${g.branch}`);
     assert(r.code === 2 && r.lines.some(l => l.startsWith('P1 slot 3 TODO.md')), "PB-5: a packet that fails kg pr gate is blocked with the gate's own lines", r.code + '|' + r.lines.join('\n'));
     assert(wts() === 1 && stale().join() === before.join(), 'PB-5: and the worktree is gone again', `${wts()} worktrees`);
-  } finally { g.cleanup(); }
+  } finally {
+    if (sharedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = sharedTmp;
+    rmSync(privateTmp, { recursive: true, force: true });
+    g.cleanup();
+  }
+}
+
+
+
+/**
+ * [Epic knowle-nxvw46h, R-6, R-7, E-6, E-7, E-11, E-15] The hook of the change flow, old and new, run through the real kg
+ * (dist/cli.js on PATH as `kg`). The old hook is a copy of the one upcoz-mobile has installed (version ee11d80481c4); the new one
+ * is what setup-hooks.sh generates now. Both must block with the marker line and reasons that name `kg change`, both keep
+ * calling `kg pr gate --hook` (so a teammate's older kg still gates), and neither judges `kg change new` / `kg pr new`.
+ */
+async function partI(): Promise<void> {
+  console.error('\n📋 Part I: the old and the new hook through the real kg (R-6, R-7)');
+  if (spawnSync('jq', ['--version']).status !== 0) { assert(false, 'jq is installed (required by setup-hooks.sh)'); return; }
+  const OLD = join(ROOT, 'scripts', 'fixtures', 'kg-pr-gate-ee11d80481c4.sh');
+  assert(contentVersion(readFileSync(OLD, 'utf-8')) === 'ee11d80481c4', 'the fixture is the hook upcoz-mobile has installed (version ee11d80481c4)');
+  const proj = installProject();
+  const NEW = join(proj, '.claude', 'hooks', 'kg-pr-gate.sh');
+  const newText = readFileSync(NEW, 'utf-8');
+  assert(/kg pr gate --hook 2>&1 >\/dev\/null\)/.test(newText) && !/kg change gate/.test(newText), 'R-7: the generated call line is still kg pr gate --hook');
+  assert(newText.includes('case "$ERR" in *"kg-pr-gate: blocked"*) exit 2') && !/PR flow|PR spec|\bPR\b/.test(newText), 'R-7: the marker match is as it was, the comments say change flow');
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), 'kg-hook-i-bin-')));
+  writeExe(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'dist', 'cli.js')}" "$@"\n`);
+  const stubBin = realpathSync(mkdtempSync(join(tmpdir(), 'kg-hook-i-old-')));
+  // a kg from before the change: it has the gate under its old name and no `change`
+  writeExe(join(stubBin, 'kg'), `#!/bin/sh\nif [ "$1 $2 $3" = "pr gate --hook" ]; then cat >/dev/null; echo "kg-pr-gate: blocked" >&2; echo "S0 packet: branch x has no packet | fix: kg pr new <slug> --bead <ref>" >&2; exit 2; fi\necho "Unknown command: $1" >&2\nexit 2\n`);
+  const g = await makeGoodPacketCopy({ prefix: 'kg-hook-i-' });
+  const h = await makeGoodPacketCopy({ prefix: 'kg-hook-i-' });
+  try {
+    const run = (hook: string, g2: GoodPacket, command: string, path: string) => spawnSync('bash', [hook], {
+      cwd: g2.root, input: bashJson(command, g2.root), encoding: 'utf-8',
+      env: { ...g2.env, PATH: `${path}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: g2.root, KG_RUN_EXTRA_PATH: '' },
+    });
+    // g: the flow is required (kg-work recorded), a branch with no packet, a tracked code file changed
+    writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    gitc(g.root, 'checkout', '-q', '-b', 'feat/nopkt', 'main');
+    writeFileSync(join(g.root, 'lib', 'export.dart'), 'void exportInvoices() { /* nopkt */ }\n');
+    // h: a packet that fails the gate (its task file is gone) on its own branch
+    unlinkSync(join(h.dir, 'TODO.md'));
+    const blocked = (r: ReturnType<typeof run>, reason: RegExp, name: string): void => {
+      const lines = r.stderr.split('\n');
+      const at = lines.indexOf('kg-pr-gate: blocked');
+      const first = lines.findIndex(l => reason.test(l));
+      assert(r.status === 2 && at >= 0 && first > at, `${name}: exit 2, the marker on its own line, then the reasons`, `${r.status}\n${r.stderr}`);
+      assert(!/\bkg pr (new|lint|evidence|export|validate|tick)\b/.test(r.stderr.replace('kg-pr-gate', '')), `${name}: the reasons name kg change, never kg pr`, r.stderr);
+    };
+    for (const [label, hook] of [['old hook (ee11d80481c4)', OLD], ['new hook', NEW]] as const) {
+      blocked(run(hook, g, 'git commit -am x', bin), /kg change new <slug> --bead <ref>/, `E-6/E-7 ${label}: a code commit with no packet`);
+      blocked(run(hook, h, 'gh pr create --title x', bin), /^P1 slot 3 TODO\.md.*kg change lint/, `E-6/E-7 ${label}: a non-draft gh pr create on a failing packet`);
+      for (const cmd of ['kg change new x --bead y', 'kg pr new x --bead y']) {
+        const r = run(hook, g, cmd, bin);
+        assert(r.status === 0 && r.stdout === '' && r.stderr === '', `E-15 ${label}: "${cmd}" passes with no line`, `${r.status} ${r.stdout}${r.stderr}`);
+      }
+    }
+    // E-11: a kg from before this change on PATH, with the new hook: the call is the old name, so it still gates
+    const old = run(NEW, g, 'git commit -am x', stubBin);
+    assert(old.status === 2 && old.stderr.includes('kg-pr-gate: blocked') && old.stderr.includes('S0 packet'), 'E-11: an older kg on PATH with the new hook still blocks', `${old.status} ${old.stderr}`);
+  } finally { g.cleanup(); h.cleanup(); rmSync(proj, { recursive: true, force: true }); rmSync(bin, { recursive: true, force: true }); rmSync(stubBin, { recursive: true, force: true }); }
 }
 
 await partC();
@@ -1029,5 +1097,6 @@ await partE();
 await partF();
 await partG();
 await partH();
+await partI();
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

@@ -39,7 +39,7 @@ console.error('\n📋 the check (task B4)');
     assert(j.exit === 0 && Array.isArray(j.lines) && j.lines.length === 0, '--json gives exit and lines');
     unlinkSync(join(g.dir, 'TODO.md'));
     r = gate(g);
-    assert(r.status === 1 && /^P1 slot 3 TODO\.md: missing/m.test(r.out) && r.out.includes('| fix: write it with the kg-work skill, then kg pr lint'), 'one file missing: P1 with the slot number and its fix', r.out);
+    assert(r.status === 1 && /^P1 slot 3 TODO\.md: missing/m.test(r.out) && r.out.includes('| fix: write it with the kg-work skill, then kg change lint'), 'one file missing: P1 with the slot number and its fix', r.out);
   } finally { g.cleanup(); }
 }
 {
@@ -47,7 +47,7 @@ console.error('\n📋 the check (task B4)');
   try {
     unlinkSync(join(g.dir, 'EVIDENCE.md'));
     const r = gate(g);
-    assert(/^P1 slot 4 EVIDENCE\.md: missing.*\| fix: kg pr evidence run --row <EV id> -- <test command>, then kg pr evidence sync$/m.test(r.out), 'the evidence slot: its own fix line', r.out);
+    assert(/^P1 slot 4 EVIDENCE\.md: missing.*\| fix: kg change evidence run --row <EV id> -- <test command>, then kg change evidence sync$/m.test(r.out), 'the evidence slot: its own fix line', r.out);
   } finally { g.cleanup(); }
 }
 {
@@ -55,7 +55,7 @@ console.error('\n📋 the check (task B4)');
   try {
     gitc(g.root, 'checkout', '-q', '-b', 'feat/no-packet');
     const r = gate(g);
-    assert(r.status === 1 && /^S0 packet: branch feat\/no-packet has no packet \| fix: kg pr new <slug> --bead <ref>$/m.test(r.out), 'no packet: exit 1 with S0 and its fix line', r.out + r.err);
+    assert(r.status === 1 && /^S0 packet: branch feat\/no-packet has no packet \| fix: kg change new <slug> --bead <ref>$/m.test(r.out), 'no packet: exit 1 with S0 and its fix line', r.out + r.err);
     const p = readPacket(g.dir); p.template.roles_hash = 'sha256:' + '0'.repeat(64); writePacket(g.dir, p);
     assert(gate(g, ['--packet', g.id]).status === 4, 'K2: exit 4');
     writeFileSync(join(g.dir, 'packet.json'), '{ broken');
@@ -87,7 +87,7 @@ console.error('\n📋 V1-V3 (task B5)');
       writeFileSync(join(g.dir, 'verdict.json'), JSON.stringify({ schema: 'kg-pr-verdict/1', mode: 'full', status: 'pass', model_status: 'pass', ...v }, null, 2));
     };
     let r = gate(g);
-    assert(r.status === 1 && /^V1 packet: no local validation \| fix: kg pr validate$/m.test(r.out), 'no verdict: V1', r.out);
+    assert(r.status === 1 && /^V1 packet: no local validation \| fix: kg change validate$/m.test(r.out), 'no verdict: V1', r.out);
     const now = await current();
     writeVerdict({ diff_hash: now.diff, packet_hash: now.packet });
     r = gate(g);
@@ -102,14 +102,14 @@ console.error('\n📋 V1-V3 (task B5)');
     assert(r.status === 1 && /^V1 verdict\.json: does not parse/m.test(r.out), 'a verdict.json that does not parse is V1, never passed (R-13)', r.out);
     writeVerdict({ diff_hash: now.diff, packet_hash: now.packet, status: 'needs_review' });
     r = gate(g);
-    assert(r.status === 1 && r.out.includes(`V3 verdict.json: status is needs_review, accepted: pass | fix: answer the findings in ${vName}, then kg pr validate`), 'status needs_review: V3', r.out);
+    assert(r.status === 1 && r.out.includes(`V3 verdict.json: status is needs_review, accepted: pass | fix: answer the findings in ${vName}, then kg change validate`), 'status needs_review: V3', r.out);
     writeVerdict({ diff_hash: now.diff, packet_hash: now.packet });
     writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, withRefs('later', g.beadRef));
     await g.capture(['EV-1', 'EV-3'], ['make', 'gate', 'TEST=test/export_test.dart']); await g.capture(['EV-2', 'EV-4', 'EV-5'], ['make', 'gate']); await g.resync();
     const later = await current();
     r = gate(g);
     const short = (h: string) => h.replace(/^sha256:/, '').slice(0, 12);
-    assert(r.status === 1 && r.out.includes(`V2 verdict.json: made for diff ${short(now.diff)} / packet ${short(now.packet)}, the change is now ${short(later.diff)} / ${short(later.packet)} | fix: kg pr validate`), 'a commit after the verdict: V2 with both hash pairs', r.out);
+    assert(r.status === 1 && r.out.includes(`V2 verdict.json: made for diff ${short(now.diff)} / packet ${short(now.packet)}, the change is now ${short(later.diff)} / ${short(later.packet)} | fix: kg change validate`), 'a commit after the verdict: V2 with both hash pairs', r.out);
   } finally { g.cleanup(); }
 }
 {
@@ -126,7 +126,7 @@ console.error('\n📋 rebind (task B6)');
     const p = readPacket(g.dir);
     assert(r.status === 0 && p.mode === 'full' && p.branch === 'feat/renamed' && p.target === 'main' && p.rebinds.length === 1 && p.rebinds[0].from === 'feat/bulk-export' && p.rebinds[0].matched === true, 'rebind moves the branch and records it', r.out + r.err);
     assert(p.gate_bypass.length === 0, 'and records no bypass');
-    assert(r.out.includes('next: kg pr evidence sync'), 'it names the next step');
+    assert(r.out.includes('next: kg change evidence sync'), 'it names the next step');
     for (const flag of [['--full'], ['--bypass', 'why']]) {
       r = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'feat/renamed', ...flag]);
       assert(r.status === 2, `rebind ${flag[0]} is gone: usage error`, r.out + r.err);
@@ -158,7 +158,7 @@ console.error('\n📋 rebind (task B6)');
     assert(r.status === 2 && /already has packet other/.test(r.err + r.out), 'rebind to a branch that has a packet: refused', r.out + r.err);
     // D2: a packet never lives on its own target branch
     const t = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'main', '--packet', g.id]);
-    assert(t.status === 2 && (t.err + t.out).includes('kg pr rebind: main is the target branch | fix: git switch -c <type>/<slug> first, then kg pr rebind --branch <that branch>'), 'D2: rebind --branch <target> is refused', t.out + t.err);
+    assert(t.status === 2 && (t.err + t.out).includes('kg change rebind: main is the target branch | fix: git switch -c <type>/<slug> first, then kg change rebind --branch <that branch>'), 'D2: rebind --branch <target> is refused', t.out + t.err);
     assert(readPacket(g.dir).branch === 'feat/bulk-export', 'D2: the refused rebind leaves the packet alone');
     const t2 = kgIn(g, g.root, ['pr', 'rebind', '--branch', 'release', '--target', 'release', '--packet', g.id]);
     assert(t2.status === 2 && (t2.err + t2.out).includes('release is the target branch'), 'D2: rebind --branch X --target X is refused (the given target)', t2.out + t2.err);

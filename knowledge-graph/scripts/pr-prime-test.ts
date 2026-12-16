@@ -21,9 +21,9 @@ function assert(condition: boolean, name: string, detail?: string): void {
   if (condition) { console.error(`  ✅ ${name}`); passed++; }
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
-const HEADING = '## PR packet (needed before a ready MR/PR)';
+const HEADING = '## Work packet (needed before a ready MR/PR)';
 const RULE = 'Rule: full: EPIC (the KG bead), OUTPUT, TODO, EVIDENCE.';
-const NEXT = 'Next: kg pr gate (lists each problem with its fix). Skill: kg-work.';
+const NEXT = 'Next: kg change gate (lists each problem with its fix). Skill: kg-work.';
 const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledge.json');
 const block = (g: GoodPacket) => primeBlock(g.root, { userFile: userFileOf(g), env: {} });
 const dropPrSection = (g: GoodPacket) => {
@@ -71,7 +71,7 @@ console.error('\n📋 Part A2: the next ready step (U2)');
     writeFileSync(todo, readFileSync(todo, 'utf-8').replace('- [x] [T-3.2]', '- [ ] [T-3.2]').replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
     b = await block(g);
     const ref = `${g.beadRef}/${g.id}/T-3.2`;
-    assert(b.lines.includes(`Next ready step: ${ref} Write the audit entry. | anchor it: state_set_context {current_issue: "${ref}"} (kg pr todo sync first if the step bead is missing)`), 'the first unticked task whose blockers are ticked', b.lines.join('\n'));
+    assert(b.lines.includes(`Next ready step: ${ref} Write the audit entry. | anchor it: state_set_context {current_issue: "${ref}"} (kg change todo sync first if the step bead is missing)`), 'the first unticked task whose blockers are ticked', b.lines.join('\n'));
     b = await primeBlock(g.root, { userFile: userFileOf(g), env: {}, skipNextStep: true });
     assert(!b.lines.some(l => l.startsWith('Next ready step')), 'skipNextStep (an anchored step has its own line): no next-ready line');
   } finally { g.cleanup(); }
@@ -104,7 +104,7 @@ console.error('\n📋 Part D: the three prime states with the flow required (U5a
   const g = await makeGoodPacketCopy();
   try {
     const WORK = '## Work packet';
-    const NOPACKET = 'no packet: open one before writing code (a branch, a bead, kg pr new)';
+    const NOPACKET = 'no packet: open one before writing code (a branch, a bead, kg change new)';
     const require = () => writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
     // flow not required: today's block, heading unchanged (H1)
     let b = await block(g);
@@ -118,7 +118,7 @@ console.error('\n📋 Part D: the three prime states with the flow required (U5a
     // state 1: flow required, not adopted
     require();
     b = await block(g);
-    assert(JSON.stringify(b.lines) === JSON.stringify([WORK, 'PR flow missing: run kg init']), 'required + not adopted: PR flow missing', b.lines.join('\n'));
+    assert(JSON.stringify(b.lines) === JSON.stringify([WORK, 'change flow missing: run kg init']), 'required + not adopted: change flow missing', b.lines.join('\n'));
     // restore the pr section
     const p = join(g.kgDir, 'settings.json'); const sj = JSON.parse(readFileSync(p, 'utf-8')); sj.pr = {}; writeFileSync(p, JSON.stringify(sj));
     // state 2: adopted, branch without a packet; state 3: on the target branch

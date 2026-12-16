@@ -2,7 +2,8 @@
 /**
  * artifacts-test: the shared-artifacts installer (team-readiness spec 7.1, TR4 plan part a).
  * Part A: pure helpers of src/artifacts.ts. Part B: generation, install, states, legacy copies, in temp folders.
- * Run: npx tsx scripts/artifacts-test.ts [A|B]. Source via tsx; Part B needs bash + jq.
+ * Part C: the upgrade from main 1d42b1e to the change-flow wording (Epic knowle-nxvw46h, R-9, E-9), on the real artifact set.
+ * Run: npx tsx scripts/artifacts-test.ts [A|B|C]. Source via tsx; Part B needs bash + jq.
  */
 import { createHash } from 'crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
@@ -10,6 +11,7 @@ import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import * as A from '../src/artifacts.js';
+import * as V from '../src/version.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0; let failed = 0;
@@ -255,12 +257,70 @@ function partB(): void {
   assert(throwsWith(() => A.installArtifacts(newer, { dir: fx }), /needs kg format 99/), 'install refuses a project with a newer kg_format');
 }
 
+/**
+ * Epic knowle-nxvw46h, R-9 / E-9 / EV-5. The artifact texts of main 1d42b1e (scripts/fixtures/change-flow-main) are installed into a
+ * temp project, once with an installed.json that records them and once with no record; `kg init`'s installer replaces each
+ * unedited old copy with the shipped text. Skills and the rule match through `previous`; the hook is `stale` (it needs none).
+ */
+function partC(): void {
+  console.error('\n[Part C] the upgrade from main 1d42b1e (the real artifact set)');
+  const OLD = join(ROOT, 'scripts', 'fixtures', 'change-flow-main');
+  const set = A.readArtifactList(ROOT);
+  const cases: Array<{ target: string; source: string; oldFile: string; viaPrevious: boolean }> = [
+    { target: '.claude/skills/kg-work/SKILL.md', source: 'skills/kg-work/SKILL.md', oldFile: 'kg-work.SKILL.md', viaPrevious: true },
+    { target: '.claude/skills/kg-beads/SKILL.md', source: 'skills/kg-beads/SKILL.md', oldFile: 'kg-beads.SKILL.md', viaPrevious: true },
+    { target: '.claude/skills/kg-troubleshooting/SKILL.md', source: 'skills/kg-troubleshooting/SKILL.md', oldFile: 'kg-troubleshooting.SKILL.md', viaPrevious: true },
+    { target: '.claude/rules/knowledge-graph.md', source: 'rules/knowledge-graph.md', oldFile: 'rule.knowledge-graph.md', viaPrevious: true },
+    { target: '.claude/hooks/kg-pr-gate.sh', source: '', oldFile: 'kg-pr-gate.sh', viaPrevious: false },
+  ];
+  const hookText = A.generateHooks(join(ROOT, 'scripts', 'setup-hooks.sh')).files.get('.claude/hooks/kg-pr-gate.sh') as string;
+  for (const c of cases) {
+    const old = readFileSync(join(OLD, c.oldFile), 'utf-8');
+    const now = c.viaPrevious ? readFileSync(join(ROOT, c.source), 'utf-8') : hookText;
+    assert(A.contentVersion(old) !== A.contentVersion(now), `${c.target}: the shipped text differs from main's`);
+    if (c.viaPrevious) {
+      const entry = set.find((e) => e.target === c.target);
+      assert(!!entry?.previous?.includes(A.contentVersion(old)), `${c.target}: main's version ${A.contentVersion(old)} is in its previous list`, JSON.stringify(entry?.previous));
+    }
+  }
+  const project = (record: boolean, edited?: string): string => {
+    const root = tmp('kg-cf-up-');
+    write(join(root, '.knowledge-graph', 'config.json'), JSON.stringify({ kg_format: 1 }));
+    const rec: Record<string, string> = {};
+    for (const c of cases) {
+      let old = readFileSync(join(OLD, c.oldFile), 'utf-8');
+      if (edited === c.target) old += '\nA person added this line.\n';
+      write(join(root, c.target), old);
+      rec[c.target] = A.contentVersion(readFileSync(join(OLD, c.oldFile), 'utf-8'));
+    }
+    if (record) write(join(root, '.knowledge-graph', 'installed.json'), `${JSON.stringify({ artifacts: rec }, null, 2)}\n`);
+    return root;
+  };
+  for (const record of [true, false]) {
+    const root = project(record);
+    const r = A.installArtifacts(root, { dir: ROOT });
+    const t = texts(r);
+    for (const c of cases) {
+      const now = c.viaPrevious ? readFileSync(join(ROOT, c.source), 'utf-8') : hookText;
+      assert(readFileSync(join(root, c.target), 'utf-8') === now, `E-9 (${record ? 'with' : 'no'} installed.json record): ${c.target} is replaced by the shipped text`, t.filter((l) => l.includes(c.target)).join(' | '));
+    }
+    assert(!t.some((l) => /^kept\b/.test(l) && cases.some((c) => l.includes(c.target))), `E-9 (${record ? 'with' : 'no'} record): none of the five is kept as modified`, t.join(' | '));
+  }
+  // an edited skill is a person's: kept, as today
+  const edRoot = project(true, '.claude/skills/kg-work/SKILL.md');
+  const ed = texts(A.installArtifacts(edRoot, { dir: ROOT }));
+  assert(readFileSync(join(edRoot, '.claude/skills/kg-work/SKILL.md'), 'utf-8').endsWith('A person added this line.\n') && ed.some((l) => /^kept\b/.test(l) && l.includes('kg-work')), 'E-9: an edited skill copy is kept and reported', ed.join(' | '));
+  // the pin
+  assert(A.artifactsHash(ROOT) === V.ARTIFACTS_HASH, 'the ARTIFACTS_HASH pin matches the shipped set', `${A.artifactsHash(ROOT)} vs ${V.ARTIFACTS_HASH}`);
+}
+
 function main(): void {
   const which = process.argv[2];
   console.error('artifacts test');
   try {
     if (!which || which === 'A') partA();
     if (!which || which === 'B') partB();
+    if (!which || which === 'C') partC();
   } catch (e) { console.error(`  CRASH ${e instanceof Error ? e.stack : e}`); failed++; }
   finally { for (const d of tmps) rmSync(d, { recursive: true, force: true }); }
   console.error(`\nResults: ${passed} passed, ${failed} failed\n`);

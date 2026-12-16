@@ -110,7 +110,7 @@ export async function runFeedback(v: FeedbackOptions): Promise<FeedbackRun> {
   const findings = findingsOf(parsed);
   const mark = v.mark ?? [];
   const unknown = mark.filter(k => !findings.some(f => f.key === k));
-  if (unknown.length) return { exitCode: 2, lines: [`feedback: no finding of ${v.file} has the key ${unknown.join(', ')} | fix: use the keys kg pr feedback ${v.file} lists`], info };
+  if (unknown.length) return { exitCode: 2, lines: [`feedback: no finding of ${v.file} has the key ${unknown.join(', ')} | fix: use the keys kg change feedback ${v.file} lists`], info };
   const status = tighten(parsed, out);
   const remote = String(getSetting(o.settings, 'pr.remote'));
   let diff = '';
@@ -135,7 +135,7 @@ export async function runFeedback(v: FeedbackOptions): Promise<FeedbackRun> {
   ];
   if (open.length) {
     lines.push(
-      `after storing them: kg pr feedback '${v.file.replace(/'/g, "'\\''")}' --mark ${open.map(f => f.key).join(',')}`,
+      `after storing them: kg change feedback '${v.file.replace(/'/g, "'\\''")}' --mark ${open.map(f => f.key).join(',')}`,
       'one learning per finding: rewrite content and summary as the class of gap to cover next time, then run:',
       ...calls.map(c => `life_store ${JSON.stringify(c)}`),
     );

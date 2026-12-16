@@ -110,7 +110,7 @@ Nhiều hooks có thể share cùng một matcher — chúng chạy parallel. Nh
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-### Hook PR gate: `kg-pr-gate.sh` (PreToolUse, matcher Bash)
+### Hook change gate: `kg-pr-gate.sh` (PreToolUse, matcher Bash)
 
 Installed by `kg setup-hooks`, removed by `kg remove-hooks`, counted by `kg doctor`. The script first runs a shell `case` on the raw JSON of the call: a command without a trigger word (open / ready a change, push) exits 0 without starting Node. Otherwise it runs `kg pr gate --hook`, whose decision is block (exit 2, with the fix lines on stderr), open (a draft or a change not handed over as ready) or pass. It is silent without a `pr` section. `KG_PR_GATE_SKIP=<reason>` in the command's environment bypasses the gate once and records the reason in the evidence file.
 
@@ -789,7 +789,7 @@ CLI (per project)
 
 Workflow-tools W1 (plan `docs/superpowers/plans/2026-12-09-workflow-tools-w1.md`) changed these hooks. The Vietnamese sections above describe the original design; where they differ, this addendum wins.
 
-- **Nudges reach the model.** stderr of an exit-0 hook is never shown to Claude. The two nudges (`kg-nudge-plan-capture.sh` on `ExitPlanMode`, `kg-nudge-subagent-learning.sh`) now print `hookSpecificOutput.additionalContext` JSON with ready calls (`state_save_plan {source_path}`, `decision_record`, `state_task_upsert` outside a PR packet, `goal_set`, `life_store`). `kg doctor` warns `nudge invisible: <script>` when an installed nudge has no `additionalContext`.
+- **Nudges reach the model.** stderr of an exit-0 hook is never shown to Claude. The two nudges (`kg-nudge-plan-capture.sh` on `ExitPlanMode`, `kg-nudge-subagent-learning.sh`) now print `hookSpecificOutput.additionalContext` JSON with ready calls (`state_save_plan {source_path}`, `decision_record`, `state_task_upsert` outside a work packet, `goal_set`, `life_store`). `kg doctor` warns `nudge invisible: <script>` when an installed nudge has no `additionalContext`.
 - **Subagent nudge, two deliveries.** On PostToolUse `Agent` / `Task` it speaks to the lead only when the launch completed (`async_launched` stays silent); on `SubagentStop` it speaks to the subagent once (`stop_hook_active` stops a second delivery).
 - **Stop guard.** The Stop hook stays on stderr (silent to the model); it honours the hook input `stop_hook_active` and its texts name `state_set_context {focus, next_step}`.
 - **The consult gate is gone (consult-push).** `kg-require-consult-before-edit.sh`, `kg-mark-consulted.sh`, `kg-mark-consulted-bash.sh` and `kg-clear-consulted-after-edit.sh` are no longer written or registered, `kg-tool-failure.sh` prints nothing for a failed Bash command and writes no consult mark, and `kg init` retires them from an existing project (so do `kg setup-hooks --local` and a hand-run `setup-hooks.sh`). No edit is blocked for not having queried the KG: `kg goal pre-edit` shows the KG block of the file instead (its beads, their decisions and rules, strong search hits; refuted and archived chunks are left out; once per agent and file; one `KG push: <reason>` line when a part of the lookup fails; 2000 ms budget; exit 0). The record of what was shown is `kg-pushed-<key>` in the hook marks folder; `kg-session-end-cleanup.sh` removes it at SubagentStop, SessionEnd and SessionStart startup or resume, and at compact removes only it. Details: CLAUDE.md, **KG push**.

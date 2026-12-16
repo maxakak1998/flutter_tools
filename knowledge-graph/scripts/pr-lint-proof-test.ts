@@ -217,7 +217,7 @@ import { hasRule } from './fixtures/rule-id.js';
     const shot = join(scratch, 'shot.png'); writeFileSync(shot, 'png-bytes');
     const rec = attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-1'], source: shot, steps: 'Open the app; tap export', by: 'test' });
     const unsynced = await lint(g, false);
-    assert(unsynced.violations.some(v => v.rule === 'E1' && v.reason === 'evidence files table differs from the ledger' && v.fix === 'kg pr evidence sync'), 'U6b E1: an attached file missing from the evidence-files table', unsynced.lines.join('; '));
+    assert(unsynced.violations.some(v => v.rule === 'E1' && v.reason === 'evidence files table differs from the ledger' && v.fix === 'kg change evidence sync'), 'U6b E1: an attached file missing from the evidence-files table', unsynced.lines.join('; '));
     await g.resync();
     const clean = await lint(g, false);
     assert(clean.violations.length === 0, 'U6b: after evidence sync the packet lints clean', clean.lines.join('; '));
@@ -236,7 +236,7 @@ import { hasRule } from './fixtures/rule-id.js';
     // E2: after a commit the file is stale like a run, and the fix names attach
     writeFileSync(join(g.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('later', g.beadRef));
     const stale = await lint(g);
-    assert(stale.violations.some(v => v.rule === 'E2' && v.reason.startsWith(`file ${rec.id} was captured for diff`) && v.fix?.startsWith('kg pr evidence attach --row EV-1 ')), 'U6b E2: a stale attached file, with an attach fix', stale.lines.join('; '));
+    assert(stale.violations.some(v => v.rule === 'E2' && v.reason.startsWith(`file ${rec.id} was captured for diff`) && v.fix?.startsWith('kg change evidence attach --row EV-1 ')), 'U6b E2: a stale attached file, with an attach fix', stale.lines.join('; '));
   } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
 }
 

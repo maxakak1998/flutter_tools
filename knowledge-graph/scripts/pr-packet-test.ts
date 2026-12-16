@@ -25,7 +25,7 @@ try {
 
   // D2: a packet never lives on its own target branch (explicit --branch, and the checked-out target branch)
   const onT = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001', '--branch', 'main']);
-  assert(onT.status === 2 && (onT.errOut + onT.out).includes('kg pr new: main is the target branch | fix: git switch -c <type>/<slug> first, then kg pr new') && !(onT.errOut + onT.out).includes('kg pr new: kg pr new'), 'D2: kg pr new --branch <target> is refused (exit 2, one fix line)', onT.out + onT.errOut);
+  assert(onT.status === 2 && (onT.errOut + onT.out).includes('kg change new: main is the target branch | fix: git switch -c <type>/<slug> first, then kg change new') && !(onT.errOut + onT.out).includes('kg change new: kg change new'), 'D2: kg change new --branch <target> is refused (exit 2, one fix line)', onT.out + onT.errOut);
   gitc(fx.root, 'checkout', '-q', 'main');
   const onM = fx.kg(['pr', 'new', 'bulk', '--bead', 'upcozm-aaa0001']);
   assert(onM.status === 2 && !existsSync(join(packetsDir(fx.kgDir), 'bulk')), 'D2: kg pr new on the checked-out target branch is refused and writes nothing', onM.out + onM.errOut);

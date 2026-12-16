@@ -50,9 +50,9 @@ try {
   assert(set.status === 0 && readFileSync(join(proj, '.knowledge-graph', 'settings.local.json'), 'utf-8').includes('"a": 1'), 'kg settings set writes the JSON value to the local layer of the temp project', `status ${set.status}: ${set.all}`);
 
   const bare = kg(['pr']);
-  assert(bare.status === 2 && bare.all.includes('kg pr'), 'bare kg pr prints usage and exits 2', bare.all);
+  assert(bare.status === 2 && bare.all.includes('kg change'), 'bare kg change prints usage and exits 2', bare.all);
   const help = kg(['pr', '--help']);
-  assert(help.status === 0 && help.all.includes('kg pr'), 'kg pr --help prints usage and exits 0', help.all);
+  assert(help.status === 0 && help.all.includes('kg change'), 'kg change --help prints usage and exits 0', help.all);
 
   for (const c of ['goal', 'session']) for (const fl of ['-h', '--help']) {
     const hh = kg([c, fl]);

@@ -223,6 +223,16 @@ export function artifactState(o: { kind: TargetKind; file: string | null; record
   return o.file === o.shipped ? 'ok' : 'modified';
 }
 
+/**
+ * The version installed.json records for a target. With no record, a copy equal to an earlier shipped version (the target's
+ * `previous` list) counts as recorded: it is an unedited old copy, so it is `stale` and gets replaced, not `modified` and kept
+ * (Epic knowle-nxvw46h, R-9, E-9: a teammate whose installed.json never recorded the target still gets the new text).
+ */
+function recordedFor(t: ShippedTarget, file: string | null, recorded: Record<string, string>): string | undefined {
+  const r = recorded[t.target];
+  return r === undefined && file !== null && (t.previous ?? []).includes(file) ? file : r;
+}
+
 /** Runs the shipped setup-hooks.sh in a temp folder: the generated scripts, and its registrations in shared form. */
 export function generateHooks(scriptPath: string): { files: Map<string, string>; triples: Triple[] } {
   const tmp = mkdtempSync(join(tmpdir(), 'kg-hooks-gen-'));
@@ -460,7 +470,7 @@ export function installArtifacts(root: string, o: { dir?: string; only?: Artifac
   }
   for (const t of targets) {
     const file = currentVersion(root, t);
-    const state = artifactState({ kind: t.kind, file, recorded: recorded[t.target], shipped: t.version });
+    const state = artifactState({ kind: t.kind, file, recorded: recordedFor(t, file, recorded), shipped: t.version });
     if (state === 'ok') { recorded[t.target] = t.version; lines.push({ action: 'unchanged', target: t.target }); continue; }
     if (state === 'modified' && !o.overwrite) { lines.push({ action: 'kept', target: t.target }); continue; }
     writeTarget(root, t);
@@ -492,7 +502,7 @@ export function installArtifacts(root: string, o: { dir?: string; only?: Artifac
 export function inspectProject(root: string, dir: string = artifactsDir()): ProjectReport {
   const shipped = shippedTargets(dir);
   const recorded = readInstalled(root);
-  const targets = shipped.map((t) => ({ target: t.target, kind: t.kind, state: artifactState({ kind: t.kind, file: currentVersion(root, t), recorded: recorded[t.target], shipped: t.version }) }));
+  const targets = shipped.map((t) => ({ target: t.target, kind: t.kind, state: artifactState({ kind: t.kind, file: currentVersion(root, t), recorded: recordedFor(t, currentVersion(root, t), recorded), shipped: t.version }) }));
   const inShared = kgTriples(readSettings(join(root, SHARED_SETTINGS_REL))).length > 0;
   const inLocal = kgTriples(readSettings(join(root, LOCAL_SETTINGS_REL))).length > 0;
   const where = inShared && inLocal ? 'both' : inShared ? 'shared' : inLocal ? 'local' : 'none';

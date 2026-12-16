@@ -1,4 +1,4 @@
-Facts about this change, from kg pr validate (the knowledge graph tool):
+Facts about this change, from kg change validate (the knowledge graph tool):
 - repository: <tmp>/origin.git
 - branch: feat/bulk-export, target main (diff base origin/main)
 - base commit: <sha>
@@ -11,34 +11,34 @@ Facts about this change, from kg pr validate (the knowledge graph tool):
   - CLAUDE.md (+1 -0)
   - lib/export.dart (+1 -1)
   - test/export_test.dart (+0 -2)
-- lint (kg pr lint --complete): 27 problem(s)
+- lint (kg change lint --complete): 27 problem(s)
   - X2 OUTPUT.md EV-1: no test named "exports selected invoices" in test/export_test.dart at the head <short-sha>
   - X2 OUTPUT.md EV-3: no test named "rejects 501 invoices" in test/export_test.dart at the head <short-sha>
   - X2 EVIDENCE.md: no test named "exports selected invoices" in test/export_test.dart at the head <short-sha>
   - X2 EVIDENCE.md: no test named "rejects 501 invoices" in test/export_test.dart at the head <short-sha>
-  - E1 EVIDENCE.md:22: test result is for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence sync
-  - E2 EVIDENCE.md R-1: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-3 -- make gate TEST=test/export_test.dart
-  - E2 EVIDENCE.md R-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-2 -- make gate
-  - E2 EVIDENCE.md R-3: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-1 -- make gate TEST=test/export_test.dart
-  - E2 EVIDENCE.md R-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-1,EV-4 -- make gate TEST=test/export_test.dart
-  - E2 EVIDENCE.md R-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-1,EV-4 -- make gate
-  - E2 EVIDENCE.md R-5: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-5 -- make gate
-  - E2 EVIDENCE.md EV-1: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-1 -- make gate TEST=test/export_test.dart
-  - E2 EVIDENCE.md EV-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-2 -- make gate
-  - E2 EVIDENCE.md EV-3: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-3 -- make gate TEST=test/export_test.dart
-  - E2 EVIDENCE.md EV-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-4 -- make gate
-  - E2 EVIDENCE.md EV-5: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-5 -- make gate
-  - W4 TODO.md:4 T-1.1: EV-1: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-1 -- <command>
-  - W4 TODO.md:5 T-1.2: EV-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-2 -- <command>
-  - W4 TODO.md:9 T-2.1: EV-3: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-3 -- <command>
-  - W4 TODO.md:10 T-2.2: EV-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-2 -- <command>
-  - W4 TODO.md:14 T-3.1: EV-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-4 -- <command>
-  - W4 TODO.md:15 T-3.2: EV-5: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-5 -- <command>
-  - W4 TODO.md:19 T-4.1: EV-1: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-1 -- <command>
-  - W4 TODO.md:19 T-4.1: EV-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-2 -- <command>
-  - W4 TODO.md:19 T-4.1: EV-3: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-3 -- <command>
-  - W4 TODO.md:19 T-4.1: EV-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-4 -- <command>
-  - W4 TODO.md:19 T-4.1: EV-5: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg pr evidence run --row EV-5 -- <command>
+  - E1 EVIDENCE.md:22: test result is for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence sync
+  - E2 EVIDENCE.md R-1: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-3 -- make gate TEST=test/export_test.dart
+  - E2 EVIDENCE.md R-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-2 -- make gate
+  - E2 EVIDENCE.md R-3: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-1 -- make gate TEST=test/export_test.dart
+  - E2 EVIDENCE.md R-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-1,EV-4 -- make gate TEST=test/export_test.dart
+  - E2 EVIDENCE.md R-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-1,EV-4 -- make gate
+  - E2 EVIDENCE.md R-5: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-5 -- make gate
+  - E2 EVIDENCE.md EV-1: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-1 -- make gate TEST=test/export_test.dart
+  - E2 EVIDENCE.md EV-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-2 -- make gate
+  - E2 EVIDENCE.md EV-3: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-3 -- make gate TEST=test/export_test.dart
+  - E2 EVIDENCE.md EV-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-4 -- make gate
+  - E2 EVIDENCE.md EV-5: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-5 -- make gate
+  - W4 TODO.md:4 T-1.1: EV-1: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-1 -- <command>
+  - W4 TODO.md:5 T-1.2: EV-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-2 -- <command>
+  - W4 TODO.md:9 T-2.1: EV-3: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-3 -- <command>
+  - W4 TODO.md:10 T-2.2: EV-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-2 -- <command>
+  - W4 TODO.md:14 T-3.1: EV-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-4 -- <command>
+  - W4 TODO.md:15 T-3.2: EV-5: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-5 -- <command>
+  - W4 TODO.md:19 T-4.1: EV-1: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-1 -- <command>
+  - W4 TODO.md:19 T-4.1: EV-2: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-2 -- <command>
+  - W4 TODO.md:19 T-4.1: EV-3: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-3 -- <command>
+  - W4 TODO.md:19 T-4.1: EV-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-4 -- <command>
+  - W4 TODO.md:19 T-4.1: EV-5: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-5 -- <command>
 - captured runs:
   - <run> `make gate TEST=test/export_test.dart`, exit 0, rows EV-1, EV-3, for the current diff: no
   - <run> `make gate`, exit 0, rows EV-2, EV-4, EV-5, for the current diff: no
@@ -49,20 +49,20 @@ Answer form:
 3. Answer in the required format below and write nothing after it.
 
 You are an independent Software Validation Agent.
-Your job is to verify whether the implementation in the GitHub PR correctly satisfies the project requirements.
+Your job is to verify whether the implementation in the change correctly satisfies the project requirements.
 You will receive:
 * EPIC.md — business context and overall goal
 * TODO.md — implementation tasks
 * OUTPUT.md — expected final behavior / acceptance criteria
 * EVIDENCE.md — evidence provided by the implementer
-* GitHub PR — actual code changes on branch feat/bulk-export at repos <tmp>/origin.git
+* The change — actual code changes on branch feat/bulk-export at repos <tmp>/origin.git
 ## Validation Rules
 1. Treat OUTPUT.md as the primary validation contract.
 2. Use EPIC.md to understand the original business intent.
 3. Use TODO.md to check whether expected implementation work was completed.
 4. Treat EVIDENCE.md only as claims and references.
 5. DO NOT trust a PASS status in EVIDENCE.md without independently verifying it against:
-   * PR code changes
+   * the code changes
    * tests
    * logs
    * API behavior
@@ -76,7 +76,7 @@ You will receive:
    * mismatch between documentation and implementation
    * plain wording: an EPIC.md or OUTPUT.md that a person deciding on it cannot read easily (a missing short summary, jargon, long sentences, an internal name or an id that is never explained, a number with no source)
    * tests that exist but do not actually prove the requirement
-7. Do not fail the PR because of personal coding-style preferences unless they create a real correctness, security, maintainability, or requirement issue.
+7. Do not fail the change because of personal coding-style preferences unless they create a real correctness, security, maintainability, or requirement issue.
 8. Spawn adversarial subagents to find more bugs and edge cases
 ## Required Output
 ### Validation Result
@@ -98,7 +98,7 @@ List requirements that cannot be verified with the available evidence.
 If none:
 None.
 ### Final Summary
-Briefly explain whether the PR satisfies OUTPUT.md and whether it is ready to proceed to QA.
+Briefly explain whether the change satisfies OUTPUT.md and whether it is ready to proceed to QA.
 Do not approve based only on EVIDENCE.md.
 
 ----- EPIC.md -----

@@ -81,9 +81,9 @@ async function partB(): Promise<void> {
   assert(/^\| If \| Then \|$/m.test(text) && /^\| Class \| Do \|$/m.test(text) && [1, 2, 3, 4].every(n => new RegExp(`^\\| ${n}\\. `, 'm').test(text)), 'the if-then table has two columns; the classification table has classes 1 to 4');
   const help = spawnSync(TSX, [CLI, 'pr', '--help'], { cwd: REPO, encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: '' } });
   const subs = new Set((/subcommands: (.*)/.exec(help.stderr ?? '')?.[1] ?? '').split(', '));
-  const named = [...new Set([...text.matchAll(/kg pr ([a-z-]+)/g)].map(m => m[1]))];
+  const named = [...new Set([...text.matchAll(/kg change ([a-z-]+)/g)].map(m => m[1]))];
   const unknownSubs = named.filter(s => !subs.has(s));
-  assert(named.length >= 8 && unknownSubs.length === 0, 'every kg pr subcommand the skill names exists', `named ${named.join(',')}; unknown ${unknownSubs.join(',')}`);
+  assert(named.length >= 8 && unknownSubs.length === 0, 'every kg change subcommand the skill names exists', `named ${named.join(',')}; unknown ${unknownSubs.join(',')}`);
   const cli = readFileSync(join(REPO, 'src', 'cli.ts'), 'utf-8');
   const others = [...new Set([...text.matchAll(/`kg ([a-z-]+)/g)].map(m => m[1]))].filter(c => c !== 'pr');
   assert(others.every(c => cli.includes(`case '${c}':`)), 'every other kg command the skill names is a CLI command', others.join(','));
@@ -97,8 +97,8 @@ async function partB(): Promise<void> {
   assert(skills.length >= 5 && missing.length === 0, 'every skill the skill names is an artifacts.json entry', `skills ${skills.join(',')}; missing ${missing.join(',')}`);
   const must: Array<[string, string]> = [
     ['reviewed the Epic and the output contract with you in chat', 'no code before the person reviews (no approval command, decision 07a5a90c)'],
-    ['kg pr tick T-x', 'the tick of block 7'],
-    ['kg pr evidence run --row', 'the proof of block 6'],
+    ['kg change tick T-x', 'the tick of block 7'],
+    ['kg change evidence run --row', 'the proof of block 6'],
     ['it prints `ticked T-x`', 'block 7: a tick, no commit line (knowle-xnzgw4r)'],
     ['Work-in-progress commits inside a task are fine', 'owner ruling f647c429'],
     ['--short', 'the hotfix example uses the short set'],
@@ -110,39 +110,39 @@ async function partB(): Promise<void> {
     ['commit the code with `Refs:`', 'review HIGH 1: the code is committed before the proof'],
     ['on a clean tree', 'review HIGH 1: a run on a dirty tree proves nothing'],
     ['<bead>/<packet>/<T-id>', 'review MED 2: the step ref form'],
-    ['`kg pr export --url <address>`', 'review MED 5: the export'],
+    ['`kg change export --url <address>`', 'review MED 5: the export'],
     ['sources.json', 'review MED 6: sources'],
     ['--grounding empty|unavailable', 'review MED 6: grounding'],
-    ['kg pr templates show --short', 'review MED 6: the short set'],
-    ['kg pr feedback <file>', 'review MED 6: a review file comes back'],
+    ['kg change templates show --short', 'review MED 6: the short set'],
+    ['kg change feedback <file>', 'review MED 6: a review file comes back'],
     ['packet unfilled: fill it', 'review MED 3: the hook fix names both cases'],
-    ['`goal_clear`, new branch, `kg pr new`', 'class 4 of the classification (commit or stash first, new branch)'],
+    ['`goal_clear`, new branch, `kg change new`', 'class 4 of the classification (commit or stash first, new branch)'],
     ['never `issue_*` on a step', 'step beads are derived'],
-    ['`kg pr evidence attach --row <ids> --steps "<replay steps>" <file>`', 'U6b: a file is attached as proof, with its replay steps'],
+    ['`kg change evidence attach --row <ids> --steps "<replay steps>" <file>`', 'U6b: a file is attached as proof, with its replay steps'],
     ['the person reviews them on their machine', 'U6b: the person reviews the evidence files locally before the push'],
     ['run the command it prints', 'U6b: export prints the one host command'],
     ['a recording or screenshots for a UI, a request/response transcript or logs for an API, a test report for QC, a query result for data', 'U6b: evidence that fits the team, not only screenshots'],
     ['the person asks whether X is done, or where the evidence is', 'U6b: the if-then row for a status question'],
     ['outside the work tree', 'U6b M4: capture outside the work tree'],
-    ['`kg pr evidence detach <id>` drops one', 'U6b H1: detach'],
+    ['`kg change evidence detach <id>` drops one', 'U6b H1: detach'],
     ['`issue_show` on the bead (its `evidence` section)', 'U6b: issue_show carries the evidence section'],
     ['read the report (a ticket, screenshot, log or message)', 'U6b: a report is not only a screenshot'],
-    ['`kg pr lint --planning` (it judges the plan only', 'R-7: block 4 uses the planning scope'],
+    ['`kg change lint --planning` (it judges the plan only', 'R-7: block 4 uses the planning scope'],
     ['done when `--planning` exits 0 and the person said yes', 'R-7: block 4 is done at a clean planning lint'],
     ['a proof run fails | write a `- [PB-n]` item in the task file\'s problem list', 'R-9: a failed run is explained in the problem list'],
     ['names the run id (`r-xxxxxxxx`)', 'R-9: the Problems item names the run'],
-    ['`kg pr status --resume`, then redo each task it lists', 'R-9: after a restart, resume and redo what is listed'],
+    ['`kg change status --resume`, then redo each task it lists', 'R-9: after a restart, resume and redo what is listed'],
     ['## Urgent', 'knowle-0579qjm: the urgent block'],
     ['Only the person declares urgent', 'knowle-0579qjm BR-1: an agent never marks a task urgent'],
     ['git worktree add -b hotfix/<slug> <repo>/.claude/worktrees/<slug> <target>', 'knowle-0579qjm AC-3: the lead makes the worktree on hotfix/<slug>'],
     ['`issue_create` a p0 bead', 'knowle-0579qjm AC-3: the lead makes a p0 bead'],
-    ['`kg pr new <slug> --bead <ref> --urgent`', 'knowle-0579qjm AC-1: the teammate opens the urgent packet'],
-    ['`kg pr review --person`', 'knowle-0579qjm AC-4: the person\'s one review is recorded before the merge'],
+    ['`kg change new <slug> --bead <ref> --urgent`', 'knowle-0579qjm AC-1: the teammate opens the urgent packet'],
+    ['`kg change review --person`', 'knowle-0579qjm AC-4: the person\'s one review is recorded before the merge'],
     ['a brief to an agent that cannot write files (a plan or read-only agent) | name the file the lead saves its report to', 'R-10: a brief to an agent that cannot write files names the file the lead saves its report to'],
-    ['`kg pr epic review --file /tmp/<slug>-epic.md`', 'knowle-mpwa6d9 AC-1: the Epic is reviewed by an agent in block 4'],
-    ['`kg pr new <slug> --bead <ref>` (it refuses without a current review of the Epic text', 'knowle-mpwa6d9 AC-3: kg pr new needs the Epic review'],
-    ['`kg pr output review` (the same review for the output contract)', 'knowle-mpwa6d9 AC-1: the output contract is reviewed by an agent'],
-    ['no current agent review: `kg pr epic review <ref>` or `kg pr output review`', 'knowle-mpwa6d9 AC-4: the if-then row for the commit gate'],
+    ['`kg change epic review --file /tmp/<slug>-epic.md`', 'knowle-mpwa6d9 AC-1: the Epic is reviewed by an agent in block 4'],
+    ['`kg change new <slug> --bead <ref>` (it refuses without a current review of the Epic text', 'knowle-mpwa6d9 AC-3: kg change new needs the Epic review'],
+    ['`kg change output review` (the same review for the output contract)', 'knowle-mpwa6d9 AC-1: the output contract is reviewed by an agent'],
+    ['no current agent review: `kg change epic review <ref>` or `kg change output review`', 'knowle-mpwa6d9 AC-4: the if-then row for the commit gate'],
     ['## Autonomy', 'knowle-mpwa6d9 AC-6: the autonomy block'],
     ['--review agent --author-model <the model that writes the code>', 'knowle-mpwa6d9 AC-6: the packet is opened in autonomy mode'],
     ['(V4, `--runner` picks another)', 'knowle-mpwa6d9 BR-6: V4, another model validates'],

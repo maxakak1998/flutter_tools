@@ -91,7 +91,7 @@ await runCases(CASES);
 // EV-1 (R-2, E-2, E-7): ACCOUNT.md is checked by P2 and P3 under --complete only; a missing one is written first
 {
   const g = await makeGoodPacketCopy();
-  const FIX = 'fix: write the account in ACCOUNT.md (the written part of the PR body), then kg pr lint --complete';
+  const FIX = 'fix: write the account in ACCOUNT.md (the written part of the PR body), then kg change lint --complete';
   try {
     const accPath = join(g.dir, 'ACCOUNT.md');
     edit(g, 'ACCOUNT.md', s => s.replace('Text for summary.', '<one short paragraph: what this change does and why it was made>'));

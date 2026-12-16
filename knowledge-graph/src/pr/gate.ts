@@ -40,7 +40,7 @@ export interface GateRun {
 export function gateLine(v: Violation, o: Opened): string {
   const ev = fileDeclaring(o.set, 'evidence_table');
   let x = v;
-  if (v.rule === 'P1' && ev && v.file === `${ev}.md`) x = { ...v, fix: 'kg pr evidence run --row <EV id> -- <test command>, then kg pr evidence sync' };
+  if (v.rule === 'P1' && ev && v.file === `${ev}.md`) x = { ...v, fix: 'kg change evidence run --row <EV id> -- <test command>, then kg change evidence sync' };
   let n = 0;
   if (v.rule === 'P1') n = o.modeFiles.findIndex(f => `${f}.md` === v.file) + 1;
   else if (/^B[1-4]$/.test(v.rule)) n = o.modeFiles.indexOf(o.set.set.bead) + 1;
@@ -51,12 +51,12 @@ export function gateLine(v: Violation, o: Opened): string {
 /** U1, U2 (Epic knowle-0579qjm, BR-4): an urgent packet merges only after the person's one review of this packet and this diff. */
 export function rulesU(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
   if (!o.packet.urgent) return [];
-  const fix = 'show the person the hand-over message, then kg pr review --person after their reply';
+  const fix = 'show the person the hand-over message, then kg change review --person after their reply';
   const rv = o.packet.review;
   if (!rv) return [{ rule: 'U1', file: 'packet', reason: 'urgent: the one review before merge by the person is not recorded', fix }];
   const ph = packetHash(o, beadSha);
   const dh = diff?.hash ?? '';
-  if (rv.packet_hash !== ph || rv.diff_hash !== dh) return [{ rule: 'U2', file: 'packet', reason: `the person reviewed diff ${short(rv.diff_hash)} / packet ${short(rv.packet_hash)}, the change is now ${short(dh)} / ${short(ph)}`, fix: `kg pr export again, then ${fix}` }];
+  if (rv.packet_hash !== ph || rv.diff_hash !== dh) return [{ rule: 'U2', file: 'packet', reason: `the person reviewed diff ${short(rv.diff_hash)} / packet ${short(rv.packet_hash)}, the change is now ${short(dh)} / ${short(ph)}`, fix: `kg change export again, then ${fix}` }];
   return [];
 }
 
@@ -71,7 +71,7 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
   } catch (e) {
     if (e instanceof OpenError && e.lookup === 'none') {
       const [reason, fix] = e.message.split(' | fix: ');
-      const v: Violation = { rule: 'S0', file: 'packet', reason, fix: fix ?? 'kg pr new <slug> --bead <ref>' };
+      const v: Violation = { rule: 'S0', file: 'packet', reason, fix: fix ?? 'kg change new <slug> --bead <ref>' };
       return { exitCode: 1, violations: [v], lines: [formatViolation(v)], info: [], opened: null, diff: null };
     }
     if (e instanceof OpenError) return { exitCode: e.exitCode, violations: [], lines: e.lines, info: [], opened: null, diff: null };
@@ -210,14 +210,14 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   if (prefix.status !== 0) return open('git could not read the project folder');
   const pre = prefix.stdout.trim();
   if (paths.every(p => kgOwnedPath(p.startsWith(pre) ? p.slice(pre.length) : null))) return []; // nothing, or KG data only
-  if (c.missing) return [{ kind: 'block', lines: ['PR flow missing: run kg init'] }];
+  if (c.missing) return [{ kind: 'block', lines: ['change flow missing: run kg init'] }];
   const block = (...lines: string[]): Outcome[] => [{ kind: 'block', lines }];
   if (!current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');
   // D2 (review MED 1): the target branch itself takes no code commit, whatever the packet lookup would say below
   const settingsTarget = String(getSetting(c.settings, 'pr.target_branch'));
-  const onTargetLine = `commit: ${current} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg pr new), or move an existing packet with kg pr rebind --branch <that branch>`;
+  const onTargetLine = `commit: ${current} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg change new), or move an existing packet with kg change rebind --branch <that branch>`;
   if (isTargetBranch(current, settingsTarget)) return block(onTargetLine);
-  const noPacket = `commit: ${current} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg pr new <slug> --bead <ref>) before committing code`;
+  const noPacket = `commit: ${current} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg change new <slug> --bead <ref>) before committing code`;
   const tryOpen = async (root: string): Promise<Opened> => {
     let timer: NodeJS.Timeout | undefined;
     const slow = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('reading the packet took too long')), COMMIT_READ_MS); });
@@ -230,7 +230,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   catch (e) {
     if (!(e instanceof OpenError)) return open((e as Error).message.split('\n')[0]);
     if (e.lookup === 'none') return block(noPacket);
-    if (e.message === 'K2') return block(`commit: fill the Epic, output contract and task file first (K2) | fix: kg pr lint`, ...e.lines);
+    if (e.message === 'K2') return block(`commit: fill the Epic, output contract and task file first (K2) | fix: kg change lint`, ...e.lines);
     if (e.lookup === 'unreadable') return open(e.lines[0] ?? e.message); // M3: one broken folder must not stop every commit
     if (e.lookup) return block(...e.lines); // ambiguous
     return open(e.lines[0] ?? e.message);
@@ -254,7 +254,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   }
   if (v.length) {
     const ids = [...new Set(v.map(x => x.rule))].sort().join(', ');
-    out.push({ kind: 'block', lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg pr lint`, ...v.slice(0, 5).map(formatViolation)] });
+    out.push({ kind: 'block', lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg change lint`, ...v.slice(0, 5).map(formatViolation)] });
     return out;
   }
   // Epic knowle-mpwa6d9 BR-4: the Epic and the output contract each need a current agent review before a code commit; urgent never blocks (BR-5)
@@ -372,7 +372,7 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     }
     if (missing) {
       if (act.kind === 'open' && act.draft) continue; // a draft opens ungated, as when adopted
-      if (!outcomes.some(o => o.kind === 'block')) outcomes.push({ kind: 'block', lines: ['PR flow missing: run kg init'] });
+      if (!outcomes.some(o => o.kind === 'block')) outcomes.push({ kind: 'block', lines: ['change flow missing: run kg init'] });
       continue;
     }
     if (act.kind === 'push') {
@@ -386,7 +386,7 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
         let now = '';
         try { now = diffHash(root, remote, found.packet.target, { head: t.src }).hash; }
         catch (e) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${(e as Error).message.split('\n')[0]}` }); continue; }
-        if (now !== ready.diff_hash) outcomes.push({ kind: 'block', lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg pr evidence run ..., kg pr evidence sync, kg pr export --url <address>, then push and replace the attached files`] });
+        if (now !== ready.diff_hash) outcomes.push({ kind: 'block', lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files`] });
       }
       continue;
     }
@@ -398,8 +398,8 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
       if (ref.repo && thisRepo && ref.repo !== thisRepo) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.changeRef} is not this repository's ${remote}` }); continue; }
       const found = lookupChange(project.kgDir, ref, thisRepo);
       const shown = `${act.tool.startsWith('glab') ? '!' : '#'}${ref.number}`;
-      if (found.kind === 'none') { outcomes.push({ kind: 'block', lines: [`change ${shown}: no work packet recorded it | fix: kg pr export --draft --url <address> records the number of a draft change; a change outside the work loop is marked ready or merged by the person outside Claude Code`] }); continue; }
-      if (found.kind === 'tie') { outcomes.push({ kind: 'block', lines: [`change ${shown}: packets ${found.ids.join(' and ')} recorded it with the same record time (or none) | fix: kg pr export --draft --url <address> on the packet that owns it, or delete the other packet folder`] }); continue; }
+      if (found.kind === 'none') { outcomes.push({ kind: 'block', lines: [`change ${shown}: no work packet recorded it | fix: kg change export --draft --url <address> records the number of a draft change; a change outside the work loop is marked ready or merged by the person outside Claude Code`] }); continue; }
+      if (found.kind === 'tie') { outcomes.push({ kind: 'block', lines: [`change ${shown}: packets ${found.ids.join(' and ')} recorded it with the same record time (or none) | fix: kg change export --draft --url <address> on the packet that owns it, or delete the other packet folder`] }); continue; }
       branch = (found.entry.packet as PacketJson).branch;
     } else {
       const named = act.branch ?? folder.branch;
@@ -413,7 +413,7 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     // the gate reads the change from the checkout that holds the branch it judges (gate-target.ts), not from the folder the hook runs in
     const g = await withBranchCheckout(root, branch, dir => runGate({ root: dir, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env }))
       ?? await runGate({ root, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env }); // no such branch: the lookup says so
-    if (g.exitCode === 4 && !g.lines.some(l => l.startsWith('K2'))) { outcomes.push({ kind: 'open', line: `${NOT_GATED}the team's template set is unusable (K1); run kg pr templates check` }); continue; }
+    if (g.exitCode === 4 && !g.lines.some(l => l.startsWith('K2'))) { outcomes.push({ kind: 'open', line: `${NOT_GATED}the team's template set is unusable (K1); run kg change templates check` }); continue; }
     const lines = g.exitCode === 0 ? [] : [...g.lines];
     // S2: the change must show the content the evidence describes
     const pushedEarlier = act.pushes || a.actions.some(x => x.index < act.index && x.pushes && targetsOf(x, branchOf(x)).some(t => t.branch === branch));
@@ -428,7 +428,7 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     }
     // BR-2, BR-4: a merge judged through a branch (no number named) needs the change that branch's packet recorded
     if (!lines.length && act.kind === 'merge' && !act.changeRef && packetOfBranch && !packetOfBranch.change.url) {
-      lines.push(`merge: packet ${packetOfBranch.id} never recorded its change number | fix: kg pr export --draft --url <address> records it, then run the merge again`);
+      lines.push(`merge: packet ${packetOfBranch.id} never recorded its change number | fix: kg change export --draft --url <address> records it, then run the merge again`);
     }
     if (lines.length) outcomes.push({ kind: 'block', lines });
   }

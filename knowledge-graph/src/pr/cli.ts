@@ -123,7 +123,7 @@ export function loadProjectSettings(flags?: Record<string, unknown>): { project:
 export function requireAdopted(flags?: Record<string, unknown>): ProjectContext {
   const { project, settings } = loadProjectSettings(flags);
   if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init');
-  if (!settings.adopted) throw new UsageError('this project has not adopted the PR flow (no pr section in .knowledge-graph/settings.json) | fix: kg init');
+  if (!settings.adopted) throw new UsageError('this project has not adopted the change flow (no pr section in .knowledge-graph/settings.json) | fix: kg init');
   return { project, settings };
 }
 
@@ -205,7 +205,7 @@ async function runReviewCommand(ctx: ProjectContext, kind: ReviewKind, text: str
 
 /** `kg pr epic review <ref> | --file F [--runner NAME]` (Epic knowle-mpwa6d9, AC-1). */
 async function reviewEpic(args: string[]): Promise<number> {
-  const usage = 'usage: kg pr epic review <ref> | --file F [--runner NAME]';
+  const usage = 'usage: kg change epic review <ref> | --file F [--runner NAME]';
   const { flags, positional } = parseFlags(args, { file: 'string', runner: 'string' });
   const ref = positional[0];
   if (!ref && typeof flags.file !== 'string') throw new UsageError(usage);
@@ -267,9 +267,9 @@ const PR_COMMANDS: Record<string, Handler> = {
     let files: ReturnType<typeof setupInstructionFiles>;
     try { files = setupInstructionFiles(project.projectDir); } catch (e) { throw new UsageError((e as Error).message); }
     for (const f of files) {
-      out(f.action === 'unchanged' ? `${f.file} already holds the PR-flow block; left as it is`
-        : f.action === 'created' ? `wrote ${f.file} with the PR-flow block`
-        : f.action === 'appended' ? `appended the PR-flow block to ${f.file}` : `rewrote the PR-flow block in ${f.file}`);
+      out(f.action === 'unchanged' ? `${f.file} already holds the change-flow block; left as it is`
+        : f.action === 'created' ? `wrote ${f.file} with the change-flow block`
+        : f.action === 'appended' ? `appended the change-flow block to ${f.file}` : `rewrote the change-flow block in ${f.file}`);
     }
     out('next: run kg setup-hooks (installs the gate hook; every teammate runs it on their own machine)');
     return EXIT.OK;
@@ -282,7 +282,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       const { flags } = parseFlags(rest, { force: 'bool' });
       const dest = join(project.projectDir, PROJECT_TEMPLATES_REL);
       if (existsSync(dest)) {
-        if (!flags.force) throw new UsageError(`${PROJECT_TEMPLATES_REL}/ exists | fix: edit it, or kg pr templates init --force (moves it aside and writes a fresh copy)`);
+        if (!flags.force) throw new UsageError(`${PROJECT_TEMPLATES_REL}/ exists | fix: edit it, or kg change templates init --force (moves it aside and writes a fresh copy)`);
         // BR-4: never delete the old copy: move it next to itself under a stamped name, a number added when that name is taken
         const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
         let aside = `${dest}.old-${stamp}`;
@@ -341,16 +341,16 @@ const PR_COMMANDS: Record<string, Handler> = {
       for (const [m, files] of Object.entries(modes)) out(`mode ${m}: ${files.join(', ')}`);
       return EXIT.OK;
     }
-    throw new UsageError('usage: kg pr templates init | check [--dir D] | show [--json | --short]');
+    throw new UsageError('usage: kg change templates init | check [--dir D] | show [--json | --short]');
   },
   new: async (args) => {
     const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool', urgent: 'bool', review: 'string', 'author-model': 'string' });
     const id = positional[0];
-    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg pr new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]');
+    if (!id || typeof flags.bead !== 'string') throw new UsageError('usage: kg change new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]');
     // Epic knowle-mpwa6d9 BR-6: autonomy mode; the author's model is needed so rule V4 can compare it with the validator's
     if (flags.review !== undefined && flags.review !== 'agent') throw new UsageError('--review takes agent (the person\'s review is the default)');
     if (flags['author-model'] !== undefined && flags.review !== 'agent') throw new UsageError('--author-model needs --review agent');
-    if (flags.review === 'agent' && (typeof flags['author-model'] !== 'string' || !flags['author-model'].trim())) throw new UsageError('--review agent needs --author-model M, the model that writes the code (rule V4 compares it with the validator\'s) | fix: kg pr new <slug> --bead REF --review agent --author-model sonnet');
+    if (flags.review === 'agent' && (typeof flags['author-model'] !== 'string' || !flags['author-model'].trim())) throw new UsageError('--review agent needs --author-model M, the model that writes the code (rule V4 compares it with the validator\'s) | fix: kg change new <slug> --bead REF --review agent --author-model sonnet');
     if (flags.review === 'agent' && flags.urgent) throw new UsageError('an urgent packet takes the person\'s one review before merge, not the agent\'s');
     const grounding = typeof flags.grounding === 'string' ? flags.grounding : 'used';
     if (grounding !== 'used' && grounding !== 'empty' && grounding !== 'unavailable') throw new UsageError('--grounding takes used, empty or unavailable (spec 11.1)');
@@ -364,7 +364,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     const target = typeof flags.target === 'string' ? flags.target : String(getSetting(settings, 'pr.target_branch'));
     const remote = String(getSetting(settings, 'pr.remote'));
     // D2: a packet never lives on its own target branch
-    if (isTargetBranch(branch, target, String(getSetting(settings, 'pr.target_branch')))) throw new UsageError(branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg pr new');
+    if (isTargetBranch(branch, target, String(getSetting(settings, 'pr.target_branch')))) throw new UsageError(branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg change new');
     // Epic knowle-0579qjm: only the person's own prompt, seen by the hook, makes a packet urgent (BR-1)
     let urgent;
     if (flags.urgent) {
@@ -376,7 +376,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     }
     const { bead, info } = await readBead(project, flags.bead);
     for (const l of info) err(l);
-    if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg pr new --bead <ref>`); return EXIT.NEGATIVE; }
+    if (!bead) { out(`B1 packet.json: bead ${flags.bead} not found | fix: create it with issue_create, or kg change new --bead <ref>`); return EXIT.NEGATIVE; }
     // Epic knowle-mpwa6d9 BR-4, BR-5: no packet without a current agent review of the Epic; an urgent packet is never refused for it
     const epicNow = epicText(active.set.roles[active.set.set.bead], bead.title, bead.description);
     if (!urgent && !currentEpicRecord(project.kgDir, epicNow, bead.description)) throw new UsageError(missingRecordLine('epic', epicNow, REVIEW_FIX.epic(bead.ref)));
@@ -419,7 +419,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       const d = diffHash(ctx.project.workDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx));
       paths = changedPaths(ctx.project.workDir, d.range.base, d.range.head);
     } else if (flags.paths) paths = positional;
-    else throw new UsageError('usage: kg pr modules --diff | --paths P... [--json]');
+    else throw new UsageError('usage: kg change modules --diff | --paths P... [--json]');
     const folders = architectDocFolders(ctx.project.projectDir, (getSetting(ctx.settings, 'pr.grounding.architect_docs') as string[]) ?? []);
     const m = mapPaths(readModules(ctx.project.projectDir, folders), paths);
     if (flags.json) {
@@ -438,7 +438,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     const [sub, ...rest] = args;
     if (sub === 'run') {
       const { flags, rest: argv } = parseFlags(rest, { row: 'string', 'allow-dirty': 'bool', packet: 'string' });
-      if (argv.length === 0) throw new UsageError('usage: kg pr evidence run [--row IDS] [--allow-dirty] -- CMD...');
+      if (argv.length === 0) throw new UsageError('usage: kg change evidence run [--row IDS] [--allow-dirty] -- CMD...');
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
         const r = await captureRun({
@@ -447,14 +447,14 @@ const PR_COMMANDS: Record<string, Handler> = {
           argv, allowDirty: !!flags['allow-dirty'], tailLines: Number(getSetting(o.settings, 'pr.evidence.tail_lines') ?? 20),
           onOutput: (c, s) => (s === 'out' ? process.stdout : process.stderr).write(c),
         });
-        err(`kg pr evidence: recorded ${r.record.id} (exit ${r.exitCode})`);
+        err(`kg change evidence: recorded ${r.record.id} (exit ${r.exitCode})`);
         return r.exitCode;
       } catch (e) { if (e instanceof DirtyTreeError || e instanceof CommandRefusedError) throw new UsageError(e.message); throw e; }
     }
     if (sub === 'manual') {
       const { flags } = parseFlags(rest, { row: 'string', packet: 'string' });
-      if (!process.stdin.isTTY) throw new UsageError('kg pr evidence manual needs a terminal: a person records a manual check');
-      if (typeof flags.row !== 'string') throw new UsageError('usage: kg pr evidence manual --row IDS');
+      if (!process.stdin.isTTY) throw new UsageError('kg change evidence manual needs a terminal: a person records a manual check');
+      if (typeof flags.row !== 'string') throw new UsageError('usage: kg change evidence manual --row IDS');
       const o = await open(flags); if (typeof o === 'number') return o;
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       const steps = (await rl.question('Steps you followed: ')).trim();
@@ -477,7 +477,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     }
     if (sub === 'attach') {
       const { flags, positional } = parseFlags(rest, { row: 'string', steps: 'string', packet: 'string' });
-      const usage = 'usage: kg pr evidence attach --row IDS --steps "<replay steps>" [--packet ID] <file>';
+      const usage = 'usage: kg change evidence attach --row IDS --steps "<replay steps>" [--packet ID] <file>';
       if (positional.length !== 1 || typeof flags.row !== 'string' || typeof flags.steps !== 'string') throw new UsageError(usage);
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
@@ -489,37 +489,37 @@ const PR_COMMANDS: Record<string, Handler> = {
         out(`attached:${rec.id} ${rec.file_name} (${rec.file_kind}, ${(rec.file_sha256 ?? '').slice(0, 12)}, ${rec.file_bytes} bytes) for ${rec.rows.join(', ')}`);
         if (rec.dirty) {
           const paths = dirtyPaths(o.project.workDir);
-          err(`kg pr evidence: the working tree is dirty (${paths.slice(0, 5).join(', ')}${paths.length > 5 ? `, +${paths.length - 5} more` : ''}), so this file proves no row until it is attached again on a clean tree; capture files outside the work tree (/tmp), or commit or remove these paths first`);
+          err(`kg change evidence: the working tree is dirty (${paths.slice(0, 5).join(', ')}${paths.length > 5 ? `, +${paths.length - 5} more` : ''}), so this file proves no row until it is attached again on a clean tree; capture files outside the work tree (/tmp), or commit or remove these paths first`);
         }
         return EXIT.OK;
       } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
     }
     if (sub === 'detach') {
       const { flags, positional } = parseFlags(rest, { packet: 'string' });
-      if (positional.length !== 1) throw new UsageError('usage: kg pr evidence detach <record id> [--packet ID]');
+      if (positional.length !== 1) throw new UsageError('usage: kg change evidence detach <record id> [--packet ID]');
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
         const rec = detachFile(o.dir, positional[0]);
-        out(`detached ${rec.id} ${rec.file_name} (rows ${rec.rows.join(', ')}); run kg pr evidence sync`);
+        out(`detached ${rec.id} ${rec.file_name} (rows ${rec.rows.join(', ')}); run kg change evidence sync`);
         return EXIT.OK;
       } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
     }
     if (sub === 'retire') {
       const { flags, positional } = parseFlags(rest, { reason: 'string', packet: 'string' });
-      if (positional.length !== 1 || typeof flags.reason !== 'string') throw new UsageError('usage: kg pr evidence retire <record id> --reason TEXT [--packet ID]');
+      if (positional.length !== 1 || typeof flags.reason !== 'string') throw new UsageError('usage: kg change evidence retire <record id> --reason TEXT [--packet ID]');
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
         const t = retireRecord(o.dir, positional[0], flags.reason, cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.workDir, ['config', 'user.name']).stdout.trim() || 'unknown');
-        out(`retired ${t.id}: ${t.reason}; run kg pr evidence sync`);
+        out(`retired ${t.id}: ${t.reason}; run kg change evidence sync`);
         return EXIT.OK;
       } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
     }
-    throw new UsageError('usage: kg pr evidence run | manual | attach | detach | retire | sync');
+    throw new UsageError('usage: kg change evidence run | manual | attach | detach | retire | sync');
   },
   stamp: async (args) => {
     const { flags, positional } = parseFlags(args, { producer: 'string', model: 'string', packet: 'string' });
     const slot = positional[0];
-    if (!slot) throw new UsageError('usage: kg pr stamp <SLOT> [--producer person] [--model M]');
+    if (!slot) throw new UsageError('usage: kg change stamp <SLOT> [--producer person] [--model M]');
     if (flags.producer !== undefined && flags.producer !== 'person') throw new UsageError('--producer takes only "person" (a runner records itself)');
     const o = await open(flags); if (typeof o === 'number') return o;
     try {
@@ -530,7 +530,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   review: async (args) => {
     const { flags } = parseFlags(args, { person: 'bool', packet: 'string' });
-    if (!flags.person) throw new UsageError('usage: kg pr review --person [--packet ID]  (records the person\'s one review of an urgent packet)');
+    if (!flags.person) throw new UsageError('usage: kg change review --person [--packet ID]  (records the person\'s one review of an urgent packet)');
     const o = await open(flags); if (typeof o === 'number') return o;
     const sid = cliSessionId();
     try {
@@ -541,7 +541,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   rebind: async (args) => {
     const { flags } = parseFlags(args, { branch: 'string', target: 'string', packet: 'string' });
-    if (typeof flags.branch !== 'string') throw new UsageError('usage: kg pr rebind --branch B [--target T] [--packet ID]');
+    if (typeof flags.branch !== 'string') throw new UsageError('usage: kg change rebind --branch B [--target T] [--packet ID]');
     // The author is usually already on the new branch, which has no packet yet: use the project's only packet then.
     const proj = discoverProject(startDir());
     if (proj && typeof flags.packet !== 'string') {
@@ -555,14 +555,14 @@ const PR_COMMANDS: Record<string, Handler> = {
     }
     const o = await open(flags); if (typeof o === 'number') return o;
     // D2: a packet never lives on its own target branch
-    if (isTargetBranch(flags.branch, typeof flags.target === 'string' ? flags.target : o.packet.target, String(getSetting(o.settings, 'pr.target_branch')))) throw new UsageError(flags.branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg pr rebind --branch <that branch>');
+    if (isTargetBranch(flags.branch, typeof flags.target === 'string' ? flags.target : o.packet.target, String(getSetting(o.settings, 'pr.target_branch')))) throw new UsageError(flags.branch + ' is the target branch | fix: git switch -c <type>/<slug> first, then kg change rebind --branch <that branch>');
     try {
       const r = rebindPacket({
         root: o.project.workDir, kgDir: o.project.kgDir, dir: o.dir, packet: o.packet,
         branch: flags.branch, target: typeof flags.target === 'string' ? flags.target : undefined, remote: String(getSetting(o.settings, 'pr.remote')),
       });
       out(`packet ${r.packet.id} -> ${r.packet.branch} (target ${r.packet.target})${r.matched ? ', diff matches a run captured on the origin branch' : ''}`);
-      out('next: kg pr evidence sync (the change line names the new branch), then kg pr gate');
+      out('next: kg change evidence sync (the change line names the new branch), then kg change gate');
       return EXIT.OK;
     } catch (e) {
       if (e instanceof PacketLookupError) throw new UsageError(e.message);
@@ -636,17 +636,17 @@ const PR_COMMANDS: Record<string, Handler> = {
     try { sd = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
     const vl = verdictLine(o, sd, (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null);
     if (vl) out(vl);
-    out('Next: kg pr lint --complete (lists each problem with its fix).');
+    out('Next: kg change lint --complete (lists each problem with its fix).');
     for (const l of r.info) err(l);
     return r.exitCode;
   },
   epic: async (args) => {
     const [sub, ...rest] = args;
     if (sub === 'review') return reviewEpic(rest);
-    if (sub !== 'check') throw new UsageError('usage: kg pr epic check <ref> | --file F  or  kg pr epic review <ref> | --file F [--runner NAME]');
+    if (sub !== 'check') throw new UsageError('usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME]');
     const { flags, positional } = parseFlags(rest, { file: 'string' });
     const ref = positional[0];
-    if (!ref && typeof flags.file !== 'string') throw new UsageError('usage: kg pr epic check <ref> | --file F');
+    if (!ref && typeof flags.file !== 'string') throw new UsageError('usage: kg change epic check <ref> | --file F');
     const { project, settings } = requireAdopted();
     const active = activeTemplateSet(project.projectDir, getSetting(settings, 'pr.gate.modes'), fullTemplateCheck);
     if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
@@ -673,7 +673,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   output: async (args) => {
     const [sub, ...rest] = args;
-    if (sub !== 'review') throw new UsageError('usage: kg pr output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME]');
+    if (sub !== 'review') throw new UsageError('usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME]');
     return reviewOutput(rest);
   },
   export: async (args) => {
@@ -688,7 +688,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   todo: async (args) => {
     const [sub, ...rest] = args;
-    if (sub !== 'sync') throw new UsageError('usage: kg pr todo sync [--packet ID] [--session ID]');
+    if (sub !== 'sync') throw new UsageError('usage: kg change todo sync [--packet ID] [--session ID]');
     const { flags } = parseFlags(rest, { packet: 'string', session: 'string' });
     const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
     const o = await openParsed(flags, sid); if (typeof o === 'number') return o;
@@ -699,7 +699,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   tick: async (args) => {
     const { flags, positional } = parseFlags(args, { packet: 'string', session: 'string', undo: 'bool' });
-    if (positional.length !== 1) throw new UsageError('usage: kg pr tick <T-id> [--undo] [--packet ID] [--session ID]');
+    if (positional.length !== 1) throw new UsageError('usage: kg change tick <T-id> [--undo] [--packet ID] [--session ID]');
     const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
     try {
       const r = await tickTask(
@@ -716,7 +716,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   abandon: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', reason: 'string', session: 'string', epic: 'string' });
-    if (typeof flags.reason !== 'string' || !flags.reason.trim()) throw new UsageError('usage: kg pr abandon [--packet ID | --epic REF] --reason TEXT [--session ID]');
+    if (typeof flags.reason !== 'string' || !flags.reason.trim()) throw new UsageError('usage: kg change abandon [--packet ID | --epic REF] --reason TEXT [--session ID]');
     const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
     if (typeof flags.epic === 'string') {
       // the way out with no state/pr/<id>/ on this machine: drops the Epic's open steps only
@@ -747,7 +747,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   feedback: async (args) => {
     const { flags, positional } = parseFlags(args, { packet: 'string', mark: 'string', json: 'bool' });
     const file = positional[0];
-    if (!file) throw new UsageError('usage: kg pr feedback <file> [--mark KEYS] [--json] [--packet ID]');
+    if (!file) throw new UsageError('usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]');
     const r = await runFeedback({
       root: startDir(), file: resolve(process.cwd(), file),
       packetId: typeof flags.packet === 'string' ? flags.packet : undefined,
@@ -815,18 +815,19 @@ const SETTINGS_COMMANDS: Record<string, Handler> = {
 };
 
 function usage(family: string): void {
-  const table = family === 'pr' ? PR_COMMANDS : SETTINGS_COMMANDS;
+  const table = family === 'settings' ? SETTINGS_COMMANDS : PR_COMMANDS;
   const names = Object.keys(table).sort();
   err(`usage: kg ${family} <subcommand> [flags]`);
   err(`subcommands: ${names.length ? names.join(', ') : '(none built yet)'}`);
 }
 
-/** argv = process.argv.slice(2), so argv[0] is 'pr' or 'settings'. Returns the exit code. */
+/** argv = process.argv.slice(2), so argv[0] is 'change', 'pr' (the old name of `change`) or 'settings'. Returns the exit code. */
 export async function runPrCli(argv: string[]): Promise<number> {
-  const [family, sub, ...rest] = argv;
+  const [name, sub, ...rest] = argv;
+  const family = name === 'settings' ? 'settings' : 'change'; // both names print `kg change` (R-3)
   if (!sub) { usage(family); return EXIT.USAGE; }
   if (sub === '--help' || sub === '-h') { usage(family); return EXIT.OK; }
-  const table = family === 'pr' ? PR_COMMANDS : SETTINGS_COMMANDS;
+  const table = family === 'settings' ? SETTINGS_COMMANDS : PR_COMMANDS;
   const handler = table[sub];
   if (!handler) {
     err(`kg ${family}: unknown or not yet available subcommand "${sub}"`);
