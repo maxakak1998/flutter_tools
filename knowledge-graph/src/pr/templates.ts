@@ -25,6 +25,8 @@ export interface RoleSection {
 export interface OutputDecl {
   verdict?: { heading: string; line_prefix: string; words: Record<string, string> };
   requirement_table?: { heading: string; columns: ColumnDecl[]; result_words: Record<string, string> };
+  /** The optional section where a re-review answers each earlier finding (P-number) with one of three words. */
+  earlier?: { heading: string; words: Record<string, string>; optional?: boolean };
   issues?: { heading: string; severities: { key: string; word: string; blocking: boolean }[]; fields: { role: string; line_prefix: string }[]; none_text?: string };
   missing_evidence?: { heading: string; none_text?: string };
   summary?: { heading: string };
