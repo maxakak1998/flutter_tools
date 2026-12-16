@@ -425,6 +425,28 @@ async function main(): Promise<void> {
     assert(d.waiting.some(r => r.ref === 'missing-1' && r.label === 'Review hand-over'), 'its hand-over row exists');
   }
 
+  console.error('E-25 a readable label for every row');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    // a real item of the trading project: category question, summary empty, the text is in content
+    const raw = (id: string, o: Record<string, unknown>): void => writeFileSync(join(w.kg(p), 'sync', 'chunks', `${id}.json`), JSON.stringify({ sync_id: id, lifecycle: 'active', tags: [], updated_at: ago(DAY), version: 1, ...o }));
+    raw('q-empty', { category: 'question', summary: '', content: 'Option B collides with the queue.\nSecond line that is not the label.', created_at: ago(2 * DAY), issue_ref: '' });
+    raw('q-none', { category: 'question', summary: '', content: '', created_at: ago(3 * DAY), issue_ref: '' });
+    raw('q-long', { category: 'question', summary: '  ', content: `${'long '.repeat(80)}\nrest`, created_at: ago(4 * DAY), issue_ref: '' });
+    raw('b-bare', { category: 'issue', issue_ref: 'bare-1', issue_status: 'open', issue_priority: 'p2', summary: '', content: '', blocked_by: [], created_at: ago(DAY) });
+    raw('b-sum', { category: 'issue', issue_ref: 'sum-1', issue_status: 'open', issue_priority: 'p2', summary: 'Summary only', content: '', blocked_by: [], created_at: ago(DAY) });
+    const d = await read(w);
+    const titles = new Map(d.waiting.map(r => [r.age, r.title]));
+    eq(titles.get('2d'), 'Option B collides with the queue.', 'an empty summary falls back to the first line of the content');
+    eq(titles.get('3d'), 'Untitled question', 'no summary and no content: "Untitled question"');
+    const long = titles.get('4d') ?? '';
+    assert(long.length <= 200 && long.endsWith('…') && long.startsWith('long long'), 'a long first line is cut at 200 characters with an ellipsis', `${long.length}`);
+    assert(d.waiting.every(r => r.title.trim() !== ''), 'no waiting row has an empty label');
+    eq([bead(d, 'bare-1').title, bead(d, 'sum-1').title], ['bare-1', 'Summary only'], 'a bead with no title uses its summary, else its ref');
+    assert(d.beads.every(b => b.title.trim() !== ''), 'no bead row has an empty label');
+  }
+
   console.error('R-11 source scan');
   {
     const dir = join(REPO, 'src', 'board');

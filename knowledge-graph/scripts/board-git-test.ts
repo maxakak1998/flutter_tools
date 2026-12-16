@@ -11,6 +11,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { execFileSync } from 'child_process';
+import * as reader from '../src/board/reader.js';
 import { readBoard, type BoardData, type BoardBead } from '../src/board/reader.js';
 import { writeExe } from './fixtures/exe.js';
 
@@ -131,6 +132,30 @@ async function main(): Promise<void> {
   }
   eq([find(t, slow1, 's1-plain').stage, find(t, slow1, 's1-merged').stage, find(t, slow1, 's1-merged').merge_unknown], ['open', 'change_open', true], 'other beads of a slow project are complete, the change says merge state unknown');
   eq([find(t, fast, 'f-merged').stage, t.projects.find(p => p.folder === fast)?.git_timed_out], ['merged', false], 'a fast project keeps its merge state');
+
+  // Part 3, the pool: many projects must not start their git all at once (a process start costs more when many start together, and on a
+  // machine whose security agent handles one exec at a time the late projects ran out of budget). The test asserts the state, not a time:
+  // a fake git records when it starts and ends, and the most that ever ran together stays within the cap. The budget is large so no fake is killed.
+  console.error('E-24 parallel git calls');
+  const cap = (reader as { BOARD_GIT_PARALLEL?: number }).BOARD_GIT_PARALLEL;
+  assert(typeof cap === 'number' && cap >= 2, 'the reader exports its cap of parallel git calls (BOARD_GIT_PARALLEL, at least 2)', String(cap));
+  const trace = join(home, 'trace.log');
+  const slowFake = join(home, 'delay-git.sh');
+  writeExe(slowFake, `#!/bin/bash\necho "S $$" >> "${trace}"\nsleep 0.3\necho "E $$" >> "${trace}"\nexec "${REAL_GIT}" "$@"\n`);
+  writeFileSync(trace, '');
+  process.env.KG_GIT = slowFake;
+  process.env.KB_SLOW = '';
+  const many: string[] = [];
+  for (let i = 0; i < 12; i++) many.push(project(`many-${i}`, null));
+  for (const m of many.slice(0, 2)) for (let k = 0; k < 3; k++) bead(m, `x-${k}`, { url: OWN, branch: 'feat/merged' }); // a project with several merge checks
+  useProjects(many);
+  const tp = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000 });
+  let running = 0; let peak = 0; let calls = 0;
+  for (const l of readFileSync(trace, 'utf-8').split('\n').filter(Boolean)) { if (l[0] === 'S') { running++; calls++; peak = Math.max(peak, running); } else running--; }
+  assert(calls >= 12 + 6, 'every project asked git (12 remote lookups and 6 merge checks)', `calls ${calls}`);
+  assert(typeof cap === 'number' && peak <= cap, `at most ${cap} git calls ran at once`, `peak ${peak}`);
+  assert(peak >= 2, 'but the projects still run in parallel', `peak ${peak}`);
+  assert(tp.faults.length === 0 && tp.beads.filter(b => b.stage === 'merged').length === 6, 'every project finished: no fault, the 6 own-repository changes are merged', `${tp.faults.join('|')} merged ${tp.beads.filter(b => b.stage === 'merged').length}`);
 
   console.error('E-11 git calls');
   const lines = existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];
