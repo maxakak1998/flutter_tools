@@ -426,12 +426,16 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
           'suite\tRun actions/setup-node@v4\t2026-12-15T06:22:46.7954501Z   token: ***',
           "suite\tPost Run actions/checkout@v4\t2026-12-15T06:26:29.9983149Z Temporarily overriding HOME='/home/runner/work/_temp/bf844aa0-7d48-43ea-8df8-22b770b394ac' before making global git config changes",
         ].join('\n') + '\n',
+        // E-4: the rule sentence and a certificate are not secrets
+        'q9.log': 'the -----BEGIN rule\n', 'q10.log': '-----BEGIN CERTIFICATE-----\n',
       };
       const loud: Record<string, string> = {
         'w1.log': 'password: hunter2 ***\n', 'w2.log': 'token: *** abc123\n', 'w3.log': 'token=*** abc123\n', 'w4.log': 'token: two words ***\n',
         'w5.log': 'token: ghp_0123456789abcdefghij\n', 'w6.log': `HOME=${HOME}\n`, 'w7.log': 'KEY="AbCdEfGhIjKlMnOpQrStUvWxYz012345"\n',
         'w8.log': 'token: *** password: x\n', 'w9.log': '-----BEGIN PRIVATE KEY-----\n',
         'w10.log': `  token: ***\nrequest header: Authorization: Bearer abc.def\n`,
+        'w13.log': '-----BEGIN RSA PRIVATE KEY-----\n', 'w14.log': '    -----BEGIN OPENSSH PRIVATE KEY-----\n',
+        'w15.log': '-----BEGIN PGP PRIVATE KEY BLOCK-----\n',
         'w11.log': `HOME='${HOME}\n`, 'w12.log': `HOME='${HOME}"\n`,
       };
       const names: Record<string, string> = {};

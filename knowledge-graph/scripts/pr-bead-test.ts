@@ -178,5 +178,39 @@ try {
   } finally { fx.cleanup(); }
 }
 
+// ---------- lint-agree: the Epic check finds what the planning check finds; a citation ends before `;` ----------
+{
+  const { makeGoodPacket } = await import('./fixtures/pr-fixture.js');
+  const { checkEpic, runLint } = await import('../src/pr/lint.js');
+  const g = await makeGoodPacket();
+  try {
+    const set = g.set();
+    const chunk = join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`);
+    const original = JSON.parse(readFileSync(chunk, 'utf-8'));
+    const planning = async (content: string): Promise<string[]> => {
+      writeFileSync(chunk, JSON.stringify({ ...original, content }));
+      const r = await runLint({ root: g.root, packetId: g.id, complete: false, planning: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+      return r.violations.filter(v => ['I2', 'X1', 'X2'].includes(v.rule) && v.file === 'EPIC.md').map(v => `${v.rule} ${v.reason}`).sort();
+    };
+    const epicLines = (content: string): string[] =>
+      checkEpic(set, content, 'bead x', { root: g.root }).filter(v => ['I2', 'X1', 'X2'].includes(v.rule)).map(v => `${v.rule} ${v.reason}`).sort();
+    const good = original.content as string;
+    assert(epicLines(good).length === 0, 'E-5: the good Epic has no I2, X1 or X2');
+    const cases: Array<[string, string, RegExp]> = [
+      ['E-1 I2: a criterion ending with (BR-1)', good.replace('audited.', 'audited. (BR-1)'), /^I2 /],
+      ['E-2 X1: a cited file that does not exist', good.replace('Text for goal.', 'See `file:lib/missing.dart` for it.'), /^X1 lib\/missing\.dart does not exist/],
+      ['E-2 X2: a cited test name the file does not hold', good.replace('Text for goal.', 'See `test:test/export_test.dart::rejects 502 invoices`.'), /^X2 no test named "rejects 502 invoices"/],
+      ['E-3 semicolon: existing file then a missing one', good.replace('Text for goal.', 'See `file:lib/export.dart;` and `file:lib/missing.dart`.'), /^X1 lib\/missing\.dart does not exist/],
+    ];
+    for (const [name, content, re] of cases) {
+      const e = epicLines(content);
+      assert(e.length >= 1 && re.test(e[0]) && e.every(l => !/export\.dart;/.test(l)), `${name}: the Epic check reports it`, e.join(' | '));
+      const pl = await planning(content);
+      assert(JSON.stringify(e) === JSON.stringify(pl), `${name}: the planning check prints the same lines`, `epic ${JSON.stringify(e)} planning ${JSON.stringify(pl)}`);
+    }
+    writeFileSync(chunk, JSON.stringify(original));
+  } finally { g.cleanup(); }
+}
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
