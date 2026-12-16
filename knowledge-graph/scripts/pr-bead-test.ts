@@ -10,6 +10,7 @@ import { tmpdir } from 'os';
 import { createServer, type Server } from 'http';
 import { createHash } from 'crypto';
 import { readBead, splitBeadContent } from '../src/pr/bead.js';
+import { hasRule } from './fixtures/rule-id.js';
 
 let passed = 0;
 let failed = 0;
@@ -151,7 +152,7 @@ try {
     writeBead(fx.kgDir, 'upcozm-epc0001', FIX_TITLE, epicDescription(set));
     let r = fx.kg(['pr', 'epic', 'check', 'upcozm-epc0001']);
     assert(r.status === 0 && r.out.includes('ok: bead upcozm-epc0001'), 'a good bead passes without a daemon (sync folder only)', r.out + r.errOut);
-    assert(r.errOut.includes('info: bead read from the sync folder') && !r.errOut.includes('B2'), 'the sync-folder read is an info line and no approval line is printed', r.errOut);
+    assert(r.errOut.includes('info: bead read from the sync folder') && !hasRule(r.errOut, 'B2'), 'the sync-folder read is an info line and no approval line is printed', r.errOut);
 
     const first = set.roles[set.set.bead].sections![0].heading;
     const desc = epicDescription(set);

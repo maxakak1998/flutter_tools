@@ -14,6 +14,7 @@ import { getSetting } from './settings.js';
 import { ensureAccountFile, openPacket, OpenError, writePacket, type Opened, type PacketJson } from './packet-store.js';
 import { packetHash, runGate } from './gate.js';
 import { reviewLine } from './status.js';
+import { parseChangeRef } from './gate-target.js';
 import { detectHost, hostCommand, remoteUrlOf, secretWarnings, writePrBody } from './pr-body.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import type { RolesFile } from './templates.js';
@@ -135,6 +136,8 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
       }
       const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files, copies: body.copies, changeUrl: stripCredentials(o.packet.change.url) || undefined });
       lines.push(`  body: ${body.path}`, ...secretWarnings(body.files), ...cmd.warnings, ...cmd.lines);
+      // Epic knowle-18kyfji BR-4: an urgent change is marked ready only after the person's review, which the gate then checks
+      if (!eo.draft && o.packet.urgent && !o.packet.review) lines.push(...markReadyLines(detectHost(remoteUrl, hosts), o.packet.change.url));
     } else info.push('info: no body file in the template set; no PR/MR body or host command');
   } catch (e) { info.push(`info: PR/MR body not written: ${(e as Error).message.split('\n')[0]}`); }
   // workflow-tools W4 (design 7): a ready export records the hand-over in the session state, else prints the call
@@ -144,4 +147,12 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
     lines.push(await recordHandOver(o.project, sid, row) ? 'recorded the hand-over in the session state (state_set_context)' : handOverCallLine(row));
   }
   return { exitCode: 0, lines, info };
+}
+
+/** The mark-ready command of an urgent packet, printed with the note that it runs only after the person's review. */
+function markReadyLines(kind: 'gh' | 'glab' | 'both', changeUrl: string): string[] {
+  const n = parseChangeRef(changeUrl)?.number ?? '<number>';
+  const note = "mark ready after the person's review (kg pr review --person), never before";
+  const gh = `gh pr ready ${n}`; const glab = `glab mr update ${n} --ready`;
+  return kind === 'gh' ? [`next: ${note}: ${gh}`] : kind === 'glab' ? [`next: ${note}: ${glab}`] : [`next (GitHub): ${note}: ${gh}`, `next (GitLab): ${note}: ${glab}`];
 }

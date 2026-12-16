@@ -12,7 +12,8 @@ export interface Segment {
 
 /**
  * Split at `&&`, `||`, `;`, `|`, `&` and line ends, outside quotes and outside heredoc bodies;
- * drop redirections (`2>&1`, `> f`, `<f`). A heredoc body is text, never a command.
+ * drop redirections (`2>&1`, `> f`, `<f`), and drop a shell comment (an unquoted `#` that starts a word, to the line end).
+ * A heredoc body is text, never a command.
  */
 export function splitSegments(cmd: string): Segment[] {
   const segs: Segment[] = [];
@@ -68,6 +69,8 @@ export function splitSegments(cmd: string): Segment[] {
       }
       inWord = true; i = j + 1; continue;
     }
+    // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
+    if (c === '#' && !inWord) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
     if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; }
     if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {
       flushWord();

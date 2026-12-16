@@ -17,6 +17,7 @@ import { commitAll, gitc } from './fixtures/pr-git.js';
 import { openPacket } from '../src/pr/packet-store.js';
 import { fullTemplateCheck } from '../src/pr/lint.js';
 import { desiredSteps, syncSteps, abandonPacket, stepView, stepLine, blockedWarning, nextReadyStep, readPacketTodo } from '../src/pr/steps.js';
+import { hasRule } from './fixtures/rule-id.js';
 
 let passed = 0;
 let failed = 0;
@@ -146,7 +147,7 @@ async function partC(): Promise<void> {
     // W5: T-3.1 is ticked while its blocker T-2.1 is not
     g.kg(['pr', 'tick', 'T-2.1', '--undo']);
     c = g.kg(['pr', 'tick', 'T-3.1']);
-    assert(c.status === 1 && c.out.includes('W5') && c.out.includes('blocker T-2.1'), 'tick refuses when W5 would fire', c.out);
+    assert(c.status === 1 && hasRule(c.out, 'W5') && c.out.includes('blocker T-2.1'), 'tick refuses when W5 would fire', c.out);
     g.kg(['pr', 'tick', 'T-2.1']);
     // C7: a task that serves no evidence item cannot be ticked
     g.kg(['pr', 'tick', 'T-3.2', '--undo']);
@@ -154,21 +155,21 @@ async function partC(): Promise<void> {
     const todoText = readFileSync(todoPath, 'utf-8');
     writeFileSync(todoPath, todoText.replace('Write the audit entry. (R-5, EV-5)', 'Write the audit entry. (R-5)'));
     c = g.kg(['pr', 'tick', 'T-3.2']);
-    assert(c.status === 1 && c.out.includes('C7') && c.out.includes('serves no evidence item') && lineOf(g, 'T-3.2').startsWith('- [ ]'), 'tick refuses a task that serves no evidence item (C7) and leaves the line alone', c.out);
+    assert(c.status === 1 && hasRule(c.out, 'C7') && c.out.includes('serves no evidence item') && lineOf(g, 'T-3.2').startsWith('- [ ]'), 'tick refuses a task that serves no evidence item (C7) and leaves the line alone', c.out);
     writeFileSync(todoPath, todoText.replace('- [x] [T-3.2]', '- [ ] [T-3.2]'));
     g.kg(['pr', 'tick', 'T-3.2']);
     // W4: a failing run, then a stale run
     g.kg(['pr', 'tick', 'T-4.1', '--undo']);
     await g.capture(['EV-4'], ['make', 'fail']);
     c = g.kg(['pr', 'tick', 'T-4.1']);
-    assert(c.status === 1 && c.out.includes('W4') && c.out.includes('exited 2') && lineOf(g, 'T-4.1').startsWith('- [ ]'), 'tick refuses when W4 would fire (a failing run) and leaves the line alone', c.out);
+    assert(c.status === 1 && hasRule(c.out, 'W4') && c.out.includes('exited 2') && lineOf(g, 'T-4.1').startsWith('- [ ]'), 'tick refuses when W4 would fire (a failing run) and leaves the line alone', c.out);
   } finally { g.cleanup(); }
   const s = await makeGoodPacketCopy();
   try {
     s.kg(['pr', 'tick', 'T-4.1', '--undo']);
     writeFileSync(join(s.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(s.root, withRefs('after the runs', s.beadRef));
     let c = s.kg(['pr', 'tick', 'T-4.1']);
-    assert(c.status === 1 && c.out.includes('W4') && c.out.includes('was captured for diff'), 'tick refuses on a stale run (W4 staleness is checked at tick time)', c.out);
+    assert(c.status === 1 && hasRule(c.out, 'W4') && c.out.includes('was captured for diff'), 'tick refuses on a stale run (W4 staleness is checked at tick time)', c.out);
     // a 31-second-old lock is broken; a fresh one blocks
     const lock = join(s.dir, '.tick.lock');
     mkdirSync(lock);
@@ -190,7 +191,7 @@ async function partC(): Promise<void> {
       if ((JSON.parse(readFileSync(join(runs, n), 'utf-8')).rows as string[]).includes('EV-4')) { unlinkSync(join(runs, n)); rmSync(join(runs, n.replace('.json', '.log')), { force: true }); }
     }
     let c = f.kg(['pr', 'tick', 'T-4.1']);
-    assert(c.status === 1 && c.out.includes('W4') && c.out.includes('serves EV-4, which has no captured proof'), 'U6b: with no proof for EV-4 the tick is refused', c.out);
+    assert(c.status === 1 && hasRule(c.out, 'W4') && c.out.includes('serves EV-4, which has no captured proof'), 'U6b: with no proof for EV-4 the tick is refused', c.out);
     const shot = join(scratch, 'flow.png'); writeFileSync(shot, 'png');
     assert(f.kg(['pr', 'evidence', 'attach', '--row', 'EV-2,EV-4,EV-5', '--steps', 'Open the viewer page', shot]).status === 0, 'U6b: attach one file for EV-2, EV-4 and EV-5 (the task serves all three)');
     c = f.kg(['pr', 'tick', 'T-4.1']);
@@ -198,7 +199,7 @@ async function partC(): Promise<void> {
     f.kg(['pr', 'tick', 'T-4.1', '--undo']);
     writeFileSync(join(f.root, 'lib', 'export.dart'), 'void later() {}\n'); commitAll(f.root, withRefs('after the file', f.beadRef));
     c = f.kg(['pr', 'tick', 'T-4.1']);
-    assert(c.status === 1 && c.out.includes('W4') && /file r-[0-9a-f]{8} was captured for diff/.test(c.out), 'U6b: a stale attached file refuses the tick like a stale run', c.out);
+    assert(c.status === 1 && hasRule(c.out, 'W4') && /file r-[0-9a-f]{8} was captured for diff/.test(c.out), 'U6b: a stale attached file refuses the tick like a stale run', c.out);
     // H1: a new capture after the commit replaces the old one, so the rows are proven again (a re-capture is never byte-identical)
     const shot2 = join(scratch, 'flow2.png'); writeFileSync(shot2, 'a different capture');
     assert(f.kg(['pr', 'evidence', 'attach', '--row', 'EV-2,EV-4,EV-5', '--steps', 'Open the viewer page again', shot2]).status === 0, 'H1: attach a new capture after the commit');

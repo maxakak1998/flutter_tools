@@ -25,7 +25,7 @@ export interface CommitInfo {
 }
 
 export interface HookAction {
-  kind: 'open' | 'ready' | 'push' | 'commit';
+  kind: 'open' | 'ready' | 'merge' | 'push' | 'commit';
   /** Only for kind 'commit'. */
   commit: CommitInfo | null;
   /** e.g. `glab mr create`, `gh pr ready`, `git push`, `gh api`. */
@@ -60,7 +60,7 @@ function flagValue(words: string[], names: string[]): string | null {
     for (const n of names) {
       if (w === n) return words[i + 1] ?? '';
       if (n.startsWith('--') && w.startsWith(`${n}=`)) return w.slice(n.length + 1);
-      if (!n.startsWith('--') && n.length === 2 && w.startsWith(n) && w.length > 2 && !w.startsWith('--')) return w.slice(2);
+      if (!n.startsWith('--') && n.length === 2 && w.startsWith(n) && w.length > 2 && !w.startsWith('--')) return w.slice(w[2] === '=' ? 3 : 2); // pflag: `-R=o/r` and `-Ro/r` both give o/r
     }
   }
   return null;
@@ -141,7 +141,12 @@ function parseCommit(args: string[]): CommitInfo {
 }
 
 const GLAB_VALUE_FLAGS = ['-t', '--title', '-d', '--description', '-l', '--label', '-a', '--assignee', '-R', '--repo', '-b', '--target-branch', '-s', '--source-branch', '-m', '--milestone', '--reviewer', '--unlabel', '--unassign'];
-const GH_CREATE_VALUE_FLAGS = ['-t', '--title', '-b', '--body', '-F', '--body-file', '-B', '--base', '-H', '--head', '-R', '--repo', '-l', '--label', '-a', '--assignee', '-m', '--milestone', '-p', '--project', '-r', '--reviewer', '-T', '--template'];
+const GH_CREATE_VALUE_FLAGS = ['-t', '--title', '-b', '--body', '-F', '--body-file', '-B', '--base', '-H', '--head', '-R', '--repo', '-l', '--label', '-a', '--assignee', '-m', '--milestone', '-p', '--project', '-r', '--reviewer', '-T', '--template', '--attach', '--recover'];
+/** From `glab mr merge -h`: -s is --squash (no value); --sha, --squash-message and -m take one. */
+const GLAB_MERGE_VALUE_FLAGS = ['-m', '--message', '--sha', '--squash-message', '-R', '--repo'];
+/** From `glab mr update -h`. */
+const GLAB_UPDATE_VALUE_FLAGS = ['-a', '--assignee', '--attach', '-d', '--description', '--description-file', '-l', '--label', '-m', '--milestone', '--reviewer', '-R', '--repo', '--target-branch', '-t', '--title', '-u', '--unlabel'];
+const GH_MERGE_VALUE_FLAGS = ['-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit', '-R', '--repo'];
 const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
 
 /** `--help` / `-h` as a word of its own (not the value of a flag that takes one): the command only prints usage. */
@@ -154,7 +159,30 @@ function helpCall(words: string[], skip: number, valueFlags: string[]): boolean 
   return false;
 }
 
-function classify(words: string[], env: Record<string, string>, index: number, dir: string | null): HookAction | null {
+/** A bool flag that is on: bare, or `=true` (`--undo=false` is off). */
+const boolOn = (words: string[], name: string): boolean => words.includes(name) || words.includes(`${name}=true`);
+
+/** Flags that sit before the subcommand and take a value (`gh -R o/r pr ready`, `gh pr -R o/r merge`). */
+const PRE_VALUE_FLAGS = ['-R', '--repo', '--hostname'];
+
+/**
+ * `gh <group> <verb>` and `glab <group> <verb>` with the group and verb words moved in front of every flag, so a flag
+ * before the subcommand (`gh pr -R o/r merge 36`) reads like `gh pr merge 36 -R o/r`; other words are left alone.
+ */
+function canonicalCommand(words: string[]): string[] {
+  if (words[0] !== 'gh' && words[0] !== 'glab') return words;
+  const at: number[] = [];
+  const host: number[] = []; // `--hostname h` names the host, not the repository: dropped
+  for (let i = 1; i < words.length && at.length < 2; i++) {
+    if (words[i].startsWith('-')) { if (PRE_VALUE_FLAGS.includes(words[i])) { if (words[i] === '--hostname') host.push(i, i + 1); i++; } continue; }
+    at.push(i);
+  }
+  if (at.length < 2) return words;
+  return [words[0], words[at[0]], words[at[1]], ...words.filter((_, i) => i > 0 && !at.includes(i) && !host.includes(i))];
+}
+
+function classify(rawWords: string[], env: Record<string, string>, index: number, dir: string | null): HookAction | null {
+  const words = canonicalCommand(rawWords);
   const [w0, w1, w2] = words;
   if (w0 === 'glab' && w1 === 'mr' && w2 === 'create') {
     if (helpCall(words, 3, GLAB_VALUE_FLAGS)) return null;
@@ -165,8 +193,11 @@ function classify(words: string[], env: Record<string, string>, index: number, d
       pushes: has(words, ['--push', '--fill', '-f']) });
   }
   if (w0 === 'glab' && w1 === 'mr' && w2 === 'update') {
-    if (!has(words, ['--ready', '-r'])) return null;
-    const id = positionals(words, 3, GLAB_VALUE_FLAGS)[0] ?? null;
+    // marks ready: `--ready`, or a new title without a draft prefix (the gate sees only the new title); `--draft` and a draft title put it back
+    const retitled = flagValue(words, ['--title', '-t']);
+    const marksReady = has(words, ['--ready', '-r']) || (retitled !== null && !isDraftTitle(retitled) && !has(words, ['--draft', '--wip']) && !words.includes('--draft=true'));
+    if (!marksReady || helpCall(words, 3, GLAB_UPDATE_VALUE_FLAGS)) return null;
+    const id = positionals(words, 3, GLAB_UPDATE_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^!?\d+$/.test(id) || /^https?:\/\//.test(id));
     return base({ kind: 'ready', tool: 'glab mr update', index, dir, repo: flagValue(words, ['--repo', '-R']),
       changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
@@ -179,11 +210,25 @@ function classify(words: string[], env: Record<string, string>, index: number, d
       repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null });
   }
   if (w0 === 'gh' && w1 === 'pr' && w2 === 'ready') {
-    if (has(words, ['--undo'])) return null;
+    if (boolOn(words, '--undo') || helpCall(words, 3, ['-R', '--repo'])) return null;
     const id = positionals(words, 3, ['-R', '--repo'])[0] ?? null;
     const isRef = id !== null && (/^#?\d+$/.test(id) || /^https?:\/\//.test(id));
     return base({ kind: 'ready', tool: 'gh pr ready', index, dir, repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null,
       changeRef: isRef ? (id as string).replace(/^#/, '') : null, branch: isRef ? null : id });
+  }
+  if (w0 === 'gh' && w1 === 'pr' && w2 === 'merge') {
+    if (boolOn(words, '--disable-auto') || helpCall(words, 3, GH_MERGE_VALUE_FLAGS)) return null; // cancelling a pending auto-merge only reduces merging
+    const id = positionals(words, 3, GH_MERGE_VALUE_FLAGS)[0] ?? null;
+    const isRef = id !== null && (/^#?\d+$/.test(id) || /^https?:\/\//.test(id));
+    return base({ kind: 'merge', tool: 'gh pr merge', index, dir, repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null,
+      changeRef: isRef ? (id as string).replace(/^#/, '') : null, branch: isRef ? null : id });
+  }
+  if (w0 === 'glab' && w1 === 'mr' && (w2 === 'merge' || w2 === 'accept')) { // accept is GitLab's alias of merge
+    if (helpCall(words, 3, GLAB_MERGE_VALUE_FLAGS)) return null;
+    const id = positionals(words, 3, GLAB_MERGE_VALUE_FLAGS)[0] ?? null;
+    const isRef = id !== null && (/^!?\d+$/.test(id) || /^https?:\/\//.test(id));
+    return base({ kind: 'merge', tool: `glab mr ${w2}`, index, dir, repo: flagValue(words, ['--repo', '-R']),
+      changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
   }
   if ((w0 === 'glab' || w0 === 'gh') && w1 === 'api') {
     const path = (positionals(words, 2, ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--hostname'])[0] ?? '').split('?')[0].replace(/\/+$/, '');

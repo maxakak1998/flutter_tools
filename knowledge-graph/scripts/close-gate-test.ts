@@ -16,6 +16,7 @@ import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { closeParams } from '../src/close-gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
+import { hasRule } from './fixtures/rule-id.js';
 
 let passed = 0;
 let failed = 0;
@@ -43,7 +44,7 @@ async function partA(): Promise<void> {
     const text = readFileSync(todo, 'utf-8');
     writeFileSync(todo, text.replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
     const m = await refused(closeParams(project, { issue_ref: g.beadRef, no_packet_reason: 'trying to skip' }, o));
-    assert(m.startsWith(`Cannot close ${g.beadRef}: packet ${g.id} fails the complete lint`) && m.includes('E5'), 'a failing packet refuses the close, a reason does not bypass it', m);
+    assert(m.startsWith(`Cannot close ${g.beadRef}: packet ${g.id} fails the complete lint`) && hasRule(m, 'E5'), 'a failing packet refuses the close, a reason does not bypass it', m);
     writeFileSync(todo, text);
 
     const other = await refused(closeParams(project, { issue_ref: 'upcozm-nopacket' }, o));
@@ -90,12 +91,12 @@ async function partC(): Promise<void> {
     const text = readFileSync(todo, 'utf-8');
     writeFileSync(todo, text.replace('- [x] [T-4.1]', '- [ ] [T-4.1]'));
     const bad = await refused(closeParams(project, { issue_ref: g.beadRef }, o));
-    assert(bad.startsWith(`Cannot close ${g.beadRef}: packet ${g.id} fails the complete lint`) && !bad.includes('X0'), 'R-10: a packet failing in its worktree refuses the close, and not for main\'s empty change', bad);
+    assert(bad.startsWith(`Cannot close ${g.beadRef}: packet ${g.id} fails the complete lint`) && !hasRule(bad, 'X0'), 'R-10: a packet failing in its worktree refuses the close, and not for main\'s empty change', bad);
     writeFileSync(todo, text);
     // the branch is checked out nowhere
     gitc(g.root, 'worktree', 'remove', '--force', wt);
     const none = await refused(closeParams(project, { issue_ref: g.beadRef, no_packet_reason: 'does not bypass' }, o));
-    assert(none.includes(`Cannot close ${g.beadRef}`) && none.includes(g.branch) && none.includes('checked out') && !none.includes('X0'), 'E-8: with the branch checked out nowhere the close is refused naming the branch, never judged on main', none);
+    assert(none.includes(`Cannot close ${g.beadRef}`) && none.includes(g.branch) && none.includes('checked out') && !hasRule(none, 'X0'), 'E-8: with the branch checked out nowhere the close is refused naming the branch, never judged on main', none);
     // the current checkout is on the branch: it is the folder (the older behaviour)
     gitc(g.root, 'checkout', '-q', g.branch);
     const here = await closeParams(project, { issue_ref: g.beadRef }, o);
@@ -132,7 +133,7 @@ async function partD(): Promise<void> {
       // E-2: the hand-over records another change than the proofs were captured for
       handOver(g, 'sha256:' + 'ab'.repeat(32));
       const m = await refused(closeParams(g.project(), { issue_ref: g.beadRef }, o));
-      assert(m.includes('E2') && !m.includes('X0'), 'E-2: proofs for another change than the handed-over one still fail E2', m);
+      assert(hasRule(m, 'E2') && !hasRule(m, 'X0'), 'E-2: proofs for another change than the handed-over one still fail E2', m);
     } finally { g.cleanup(); }
   }
   // R-1: the branch is deleted after the merge (auto-delete, git branch -d): merged is judged from the handed-over commit
@@ -155,7 +156,7 @@ async function partD(): Promise<void> {
       const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
       mergeIntoMain(g);
       const m = await refused(closeParams(g.project(), { issue_ref: g.beadRef }, o));
-      assert(m.includes('X0'), 'R-2: a merged packet never handed over is still refused (X0)', m);
+      assert(hasRule(m, 'X0'), 'R-2: a merged packet never handed over is still refused (X0)', m);
     } finally { g.cleanup(); }
   }
   // E-3: handed over, NOT merged, checked out nowhere -> refused naming the branch
@@ -166,7 +167,7 @@ async function partD(): Promise<void> {
       handOver(g, diffHash(g.root, 'origin', 'main').hash);
       gitc(g.root, 'checkout', '-q', 'main');
       const m = await refused(closeParams(g.project(), { issue_ref: g.beadRef }, o));
-      assert(m.includes(g.branch) && m.includes('checked out') && !m.includes('X0'), 'E-3: an unmerged branch checked out nowhere is refused naming the branch', m);
+      assert(m.includes(g.branch) && m.includes('checked out') && !hasRule(m, 'X0'), 'E-3: an unmerged branch checked out nowhere is refused naming the branch', m);
     } finally { g.cleanup(); }
   }
   // E-1: a squash-merged branch is not an ancestor of main: judged as before, in the folder that has the branch

@@ -15,6 +15,7 @@ import { spawnSync } from 'child_process';
 import { type LintRun } from '../src/pr/lint.js';
 import { assert, lint, reprove, ids, edit, finish } from './fixtures/pr-lint-helpers.js';
 import { writeExe } from './fixtures/exe.js';
+import { hasRule } from './fixtures/rule-id.js';
 
 // LOW-6: X4 cannot decide -> info, not violation
 {
@@ -72,7 +73,7 @@ import { writeExe } from './fixtures/exe.js';
       const r = await lint(g);
       assert(x4(r).length === 1 && x4(r)[0].item === id && x4(r)[0].reason.includes(why) && x4(r)[0].reason.includes(cmd.split(' ').pop() as string) && (x4(r)[0].fix ?? '').includes('commit the script'), `X4: ${name} fails with the piece and the reason`, r.lines.join('; '));
       const gate = g.kg(['pr', 'gate']);
-      assert(gate.status !== 0 && (gate.out + gate.errOut).includes('X4'), `gate: ${name} fails X4`, gate.out + gate.errOut);
+      assert(gate.status !== 0 && hasRule(gate.out + gate.errOut, 'X4'), `gate: ${name} fails X4`, gate.out + gate.errOut);
     } finally { g.cleanup(); }
   }
   {

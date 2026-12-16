@@ -85,6 +85,24 @@ console.error('\n📋 complete, --url, draft after ready (task C1)');
     writeFileSync(evPath, readFileSync(evPath, 'utf-8').replace(`${changePrefix} ${URL}`, `${changePrefix} ${g.branch}`));
     const lint = await runLint({ root: g.root, complete: true, sessionId: '', userFile: userFileOf(g), env: {} });
     assert(lint.violations.some(v => v.rule === 'E6'), 'once an address is recorded, E6 rejects the branch name in the change line', lint.lines.join('; '));
+    // Epic knowle-18kyfji R-12: the record time is stored with the address, kept for the same address, renewed for a new one
+    writeFileSync(evPath, readFileSync(evPath, 'utf-8').replace(`${changePrefix} ${g.branch}`, `${changePrefix} ${URL}`));
+    const old = '2026-01-01T00:00:00.000Z';
+    const pt = readPacket(g.dir); pt.change.opened_at = old; writePacket(g.dir, pt);
+    r = exportCli(g, ['--url', URL]);
+    assert(r.status === 0 && readPacket(g.dir).change.opened_at === old, 'R-12: exporting the same address again keeps its record time', r.out + r.err);
+    r = exportCli(g, ['--draft', '--url', 'https://github.com/acme/app/pull/77']);
+    const p77 = readPacket(g.dir).change;
+    assert(r.status === 0 && p77.url.endsWith('/pull/77') && p77.opened_at !== old && p77.opened_at !== '', 'R-12: kg pr export --draft --url stores the record time with the new address', r.out + r.err);
+    // R-11: an urgent packet's hand-over prints the mark-ready command with the note; others and a reviewed one print none
+    r = exportCli(g, ['--url', 'https://github.com/acme/app/pull/78']);
+    assert(r.status === 0 && !/mark ready after the person/.test(r.out), 'R-11: a packet that is not urgent prints no mark-ready note', r.out);
+    const pu = readPacket(g.dir); pu.urgent = { words: 'urgent: x', at: new Date().toISOString(), sha256: 'a'.repeat(64) }; writePacket(g.dir, pu);
+    r = exportCli(g, ['--url', 'https://github.com/acme/app/pull/78']);
+    assert(r.status === 0 && /next.*: mark ready after the person's review.*gh pr ready 78/.test(r.out) && /glab mr update 78 --ready/.test(r.out), "R-11: an urgent packet without its review prints the mark-ready command with the note to run it only after the person's review", r.out + r.err);
+    const pr2 = readPacket(g.dir); pr2.review = { words: 'ok', at: new Date().toISOString(), session: 's', sha256: 'b'.repeat(64), packet_hash: 'x', diff_hash: 'y' } as never; writePacket(g.dir, pr2);
+    r = exportCli(g, ['--url', 'https://github.com/acme/app/pull/78']);
+    assert(!/mark ready after the person/.test(r.out), 'R-11: after the person\'s review no note is printed', r.out);
   } finally { g.cleanup(); }
 }
 
