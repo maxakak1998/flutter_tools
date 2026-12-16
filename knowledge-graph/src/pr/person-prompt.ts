@@ -27,6 +27,36 @@ export function isAgentEnvelope(prompt: string): boolean {
   return /^\s*<(teammate-message|task-notification|system-reminder)\b/.test(prompt);
 }
 
+/** A system message: an agent's or the harness's text, never the person's words. Decides hits and the rule line only. */
+export function isSystemMessage(prompt: string): boolean {
+  return isAgentEnvelope(prompt) || /^\s*<cross-session-message\b/.test(prompt);
+}
+
+const RULE_PHRASES: string[][] = [
+  'từ giờ', 'từ nay', 'từ bây giờ', 'không được', 'luôn luôn', 'bắt buộc', 'quy tắc', 'phải',
+  'from now on', 'always', 'never', 'must', 'do not ever', 'rule', 'rules',
+].map((p) => p.split(' '));
+
+/**
+ * BR-6: does the person's message state a standing rule? Whole words (letters and digits form words, anything
+ * else separates them), any case, after NFC. An occurrence of `phải` inside `phải không`, `có phải` or `phải ko`
+ * is dropped, other occurrences stay. A message ending in `?` and a system message never match.
+ */
+export function readsAsStandingRule(prompt: string): boolean {
+  if (isSystemMessage(prompt)) return false;
+  const text = prompt.normalize('NFC').trim().toLowerCase();
+  if (!text || text.endsWith('?')) return false;
+  const words = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const kept = words.map((w, i) => (w === 'phải' && (words[i - 1] === 'có' || words[i + 1] === 'không' || words[i + 1] === 'ko') ? '' : w));
+  return RULE_PHRASES.some((ph) => {
+    for (let i = 0; i + ph.length <= kept.length; i++) if (ph.every((w, j) => kept[i + j] === w)) return true;
+    return false;
+  });
+}
+
+export const PERSON_RULE_LINE = 'the person may have set a standing rule: add it to goal_set rules (keep the others) and to memory now';
+export const PERSON_RULE_LINE_NO_GOAL = 'the person may have set a standing rule: goal_set {goal, rules} with it, and add it to memory now';
+
 export function personFile(rootSession: string, env: NodeJS.ProcessEnv = process.env): string {
   return join(markerDir(env), `kg-person-${sanitizeSessionId(rootSession)}`);
 }

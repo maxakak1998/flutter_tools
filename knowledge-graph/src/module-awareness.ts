@@ -78,10 +78,11 @@ const clip = (s: string, n = 200): string => { const t = s.replace(/\s+/g, ' ').
 
 /** The card: at most five lines (the id and name, purpose, what it does not do, its contract, its decisions). */
 export function moduleCard(m: ModuleInfo): string {
-  const lines = [`Module ${m.id} ${m.name}`.trimEnd()];
-  if (m.purpose) lines.push(`  Purpose: ${clip(m.purpose)}`);
-  if (m.doesNot.length) lines.push(`  Does not: ${clip(m.doesNot.join('; '))}`);
-  lines.push(`  Contract: ${m.contractYaml}`, `  Decisions: ${m.decisionsDir}`);
+  // the text under `Module:`: the id and name, then the card lines (the block adds their indent)
+  const lines = [`${m.id} ${m.name}`.trimEnd()];
+  if (m.purpose) lines.push(`Purpose: ${clip(m.purpose)}`);
+  if (m.doesNot.length) lines.push(`Does not: ${clip(m.doesNot.join('; '))}`);
+  lines.push(`Contract: ${m.contractYaml}`, `Decisions: ${m.decisionsDir}`);
   return lines.join('\n');
 }
 
@@ -96,19 +97,27 @@ export function moduleLines(i: {
   project: ProjectInfo; filePath: string; sessionId: string; agentId?: string; beadRef?: string | null;
   userFile?: string; env?: NodeJS.ProcessEnv;
 }): string {
+  return moduleItems(i).join('\n');
+}
+
+/** The same lines as separate items for `Module:` (one per card, one per scope line). */
+export function moduleItems(i: {
+  project: ProjectInfo; filePath: string; sessionId: string; agentId?: string; beadRef?: string | null;
+  userFile?: string; env?: NodeJS.ProcessEnv;
+}): string[] {
   try {
     const env = i.env ?? process.env;
     const mode = preEditMode(i.project.projectDir, { userFile: i.userFile, env });
-    if (mode === 'off') return '';
+    if (mode === 'off') return [];
     const { workDir, kgDir } = i.project;
     const rel = relative(workDir, resolve(i.filePath)).split('\\').join('/');
-    if (!rel || rel.startsWith('..')) return '';
+    if (!rel || rel.startsWith('..')) return [];
     const settings = loadSettings({ projectRoot: i.project.projectDir, userFile: i.userFile, env });
     const configured = getSetting(settings, 'pr.grounding.architect_docs');
     const folders = architectDocFolders(workDir, Array.isArray(configured) ? configured.map(String) : []);
-    if (folders.length === 0) return '';
+    if (folders.length === 0) return [];
     const hits = mapPaths(moduleIndex(workDir, folders, env), [rel]).modules.map(r => r.module);
-    if (hits.length === 0) return '';
+    if (hits.length === 0) return [];
 
     const path = seenFile(i.sessionId, i.agentId, env);
     const seen = readSeen(path);
@@ -138,8 +147,8 @@ export function moduleLines(i: {
       }
     }
     if (changed) writeJson(path, seen);
-    return lines.join('\n');
-  } catch { return ''; }
+    return lines;
+  } catch { return []; }
 }
 
 /**
@@ -154,6 +163,6 @@ export function primeModulesLine(project: ProjectInfo, beadRef: string, tags: re
     const configured = getSetting(loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env }), 'pr.grounding.architect_docs');
     const folders = architectDocFolders(project.workDir, Array.isArray(configured) ? configured.map(String) : []);
     const index = folders.length ? moduleIndex(project.workDir, folders, env) : [];
-    return `Modules of ${beadRef}: ${ids.map(id => `${id} ${index.find(m => m.id === id)?.name ?? ''}`.trimEnd()).join(', ')}`;
+    return `${beadRef}: ${ids.map(id => `${id} ${index.find(m => m.id === id)?.name ?? ''}`.trimEnd()).join(', ')}`;
   } catch { return ''; }
 }

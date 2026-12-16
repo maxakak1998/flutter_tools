@@ -27,7 +27,7 @@ export function handleGoalSet(input: GoalInput): GoalSetResult {
     note:
       'Session goal recorded by the kg goal bind hook as "set by agent, unverified". It is injected at session ' +
       'start, periodically, before file edits and after compaction. With issue_ref it ends by itself when that ' +
-      'bead closes; end a finished goal with goal_clear. A subagent or teammate cannot change it: the goal ' +
+      'bead closes; end a finished goal with goal_clear. `rules` holds the standing rules of the person: omit it to keep the rules of the replaced goal, pass an empty text to clear them. A subagent or teammate cannot change it: the goal ' +
       'belongs to the lead session.',
   };
 }

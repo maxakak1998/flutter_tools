@@ -819,6 +819,7 @@ async function daemonMain(): Promise<void> {
             goal: params.goal,
             done_criteria: params.done_criteria,
             non_goals: params.non_goals,
+            rules: params.rules,
             issue_ref: params.issue_ref,
           });
           break;

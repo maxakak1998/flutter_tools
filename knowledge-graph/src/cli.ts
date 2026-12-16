@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { join, dirname, resolve, basename } from 'path';
+import { hookBlock, cutChars, oneLine, type HookItem } from './hook-block.js';
 import { homedir } from 'os';
 import {
   readFileSync,
@@ -44,14 +45,14 @@ import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
-import { moduleLines, primeModulesLine } from './module-awareness.js';
+import { moduleItems, primeModulesLine } from './module-awareness.js';
 import { editFolder } from './edit-folder.js';
 import { primeBlock } from './pr/status.js';
 import { freshGoal } from './pr/epic-goal.js';
 import { shellEditBlocks } from './post-shell.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
 import { noPacketNudge } from './pr/gate.js';
-import { recordPersonPrompt } from './pr/person-prompt.js';
+import { recordPersonPrompt, readsAsStandingRule, isSystemMessage, PERSON_RULE_LINE, PERSON_RULE_LINE_NO_GOAL } from './pr/person-prompt.js';
 import { stepViewOfRef, stepLine, blockedWarning, readStepMarker, writeStepMarker, clearStepMarker, pruneStepMarkers } from './pr/steps.js';
 import { parseStepRef } from './tools/step-ref.js';
 import { currentIssueMarker, type StateGetContextResult } from './tools/state-context.js';
@@ -60,7 +61,6 @@ import {
   goalKeyFor,
   writeGoal,
   archiveGoal,
-  goalSetCallLine,
   goalMismatchLine,
   beadFamily,
   readBeadsFromSync,
@@ -73,7 +73,16 @@ import {
   originForCliSet,
   GOAL_NOT_CHANGED_LINE,
   listGoalSessions,
-  formatGoalBlock,
+  goalItems,
+  goalLineItem,
+  goalPlain,
+  namedBeads,
+  staleLine,
+  closeCountLine,
+  noGoalOffer,
+  goalDriftLine,
+  goalEndedLine,
+  GOAL_NOT_CHANGED_CHECK,
   goalHash,
   readInjection,
   writeInjection,
@@ -1377,6 +1386,7 @@ function cliStartDir(): string {
   return process.env.CLAUDE_PROJECT_DIR || process.cwd();
 }
 
+
 /** Root for files that live beside .knowledge-graph/ (hooks, settings, skills); without a project, the current folder, said once. */
 function projectRootOrCwd(): string {
   const project = discoverProject(cliStartDir());
@@ -1513,13 +1523,6 @@ For complete workflows, load the skill by name (.claude/skills/<name>/SKILL.md):
 // Default prime injects only this short block instead of the full guide (~12K chars
 // per session start). The guide is installed as a project skill, so Claude opens it
 // on demand. `kg prime --full` / KG_PRIME_FULL=1 restores the full guide.
-function buildPrimeContentShort(): string {
-  if (!buildPrimeContent()) return ''; // no skills dir -> caller keeps its fallback
-  return `## KG rules (short)
-
-- Source rule (hook-enforced): insight/question MUST have a source (observed:*, code-review:*, user-confirmed:*, discussion-with-user:*). fact/rule/workflow CANNOT use observed:* or code-review:*.
-- Full guide: skill knowledge-graph-guide; workflows: .claude/skills/kg-*/SKILL.md`;
-}
 
 /**
  * Fetch a mini-briefing from the running daemon.
@@ -1558,19 +1561,19 @@ function requireCliSession(explicit?: string): string {
   return id;
 }
 
-async function fetchDaemonBriefing(project: ProjectInfo, sessionId: string): Promise<string> {
+async function fetchDaemonBriefing(project: ProjectInfo, sessionId: string): Promise<BriefingData | null> {
   try {
-    if (!existsSync(project.daemonPortFile)) return '';
+    if (!existsSync(project.daemonPortFile)) return null;
 
     const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
-    if (!(port > 0)) return '';
+    if (!(port > 0)) return null;
 
     const url = `http://127.0.0.1:${port}`;
 
     // Health check (2s timeout)
     const healthRes = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) });
     const health = await healthRes.json() as { status: string; project_id: string };
-    if (health.status !== 'ok' || health.project_id !== project.projectId) return '';
+    if (health.status !== 'ok' || health.project_id !== project.projectId) return null;
 
     // Fetch briefing via JSON-RPC (3s timeout)
     const rpcRes = await fetch(`${url}/rpc`, {
@@ -1585,12 +1588,12 @@ async function fetchDaemonBriefing(project: ProjectInfo, sessionId: string): Pro
       signal: AbortSignal.timeout(3000),
     });
     const rpcBody = await rpcRes.json() as { result?: BriefingData; error?: unknown };
-    if (!rpcBody.result) return '';
+    if (!rpcBody.result) return null;
 
-    return formatCondensedBriefing(rpcBody.result);
+    return rpcBody.result;
   } catch {
     // Daemon not running, timeout, or any error — skip silently
-    return '';
+    return null;
   }
 }
 
@@ -1600,19 +1603,19 @@ async function fetchDaemonBriefing(project: ProjectInfo, sessionId: string): Pro
  * Non-blocking: 2s timeout on health, 3s on RPC. Silent on any failure.
  * Project-scoped (no session_id) so it works on a brand-new session.
  */
-async function fetchDaemonResume(project: ProjectInfo, sessionId: string): Promise<string> {
+async function fetchDaemonResume(project: ProjectInfo, sessionId: string): Promise<ResumeData | null> {
   try {
-    if (!existsSync(project.daemonPortFile)) return '';
+    if (!existsSync(project.daemonPortFile)) return null;
 
     const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
-    if (!(port > 0)) return '';
+    if (!(port > 0)) return null;
 
     const url = `http://127.0.0.1:${port}`;
 
     // Health check (2s timeout)
     const healthRes = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) });
     const health = await healthRes.json() as { status: string; project_id: string };
-    if (health.status !== 'ok' || health.project_id !== project.projectId) return '';
+    if (health.status !== 'ok' || health.project_id !== project.projectId) return null;
 
     // Fetch resume via JSON-RPC (3s timeout). Project-scoped — no session_id.
     const rpcRes = await fetch(`${url}/rpc`, {
@@ -1627,12 +1630,12 @@ async function fetchDaemonResume(project: ProjectInfo, sessionId: string): Promi
       signal: AbortSignal.timeout(3000),
     });
     const rpcBody = await rpcRes.json() as { result?: ResumeData; error?: unknown };
-    if (!rpcBody.result) return '';
+    if (!rpcBody.result) return null;
 
-    return formatCondensedResume(rpcBody.result);
+    return rpcBody.result;
   } catch {
     // Daemon not running, timeout, or any error — skip silently
-    return '';
+    return null;
   }
 }
 
@@ -1641,11 +1644,11 @@ async function fetchDaemonResume(project: ProjectInfo, sessionId: string): Promi
  * so the resume/startup briefing can nudge the AI to anchor + re-link them. Reuses
  * the existing issue_orphans handler. Returns '' silently on any error.
  */
-async function fetchDaemonOrphanCount(project: ProjectInfo, sessionId: string): Promise<string> {
+async function fetchDaemonOrphanCount(project: ProjectInfo, sessionId: string): Promise<number> {
   try {
-    if (!existsSync(project.daemonPortFile)) return '';
+    if (!existsSync(project.daemonPortFile)) return 0;
     const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
-    if (!(port > 0)) return '';
+    if (!(port > 0)) return 0;
     const url = `http://127.0.0.1:${port}`;
     const rpcRes = await fetch(`${url}/rpc`, {
       method: 'POST',
@@ -1660,10 +1663,9 @@ async function fetchDaemonOrphanCount(project: ProjectInfo, sessionId: string): 
     });
     const body = await rpcRes.json() as { result?: Array<{ id: string }> };
     const n = body.result?.length ?? 0;
-    if (n === 0) return '';
-    return `## Orphan captures: ${n}\n${n} decision/insight chunk(s) are not linked to any issue. If they belong to a bug/task, anchor with state_set_context{current_issue: <ref>} and re-record, or run issue_orphans to review.`;
+    return n;
   } catch {
-    return '';
+    return 0;
   }
 }
 
@@ -1727,67 +1729,6 @@ interface ResumeData {
   }>;
 }
 
-/** Format the resume packet as a compact, actionable markdown block. */
-function formatCondensedResume(data: ResumeData): string {
-  const { active_context, open_tasks, active_plans, recent_decisions } = data;
-
-  // Nothing to resume — stay silent so the prime output isn't cluttered.
-  if (
-    active_context.length === 0 &&
-    open_tasks.length === 0 &&
-    active_plans.length === 0 &&
-    recent_decisions.length === 0
-  ) {
-    return '';
-  }
-
-  const lines: string[] = [];
-  lines.push('## Session Resume — what you were doing');
-
-  // Active context focus (most actionable).
-  if (active_context.length > 0) {
-    const latest = active_context[0];
-    lines.push('');
-    lines.push(`**Focus:** ${latest.focus}`);
-    if (latest.next_step) lines.push(`**Next step:** ${latest.next_step}`);
-    if (latest.refs.length > 0) lines.push(`**Refs:** ${latest.refs.join(', ')}`);
-  }
-
-  // Active plan title + path.
-  if (active_plans.length > 0) {
-    lines.push('');
-    for (const p of active_plans.slice(0, 3)) {
-      const path = p.clone_path ? ` — ${p.clone_path}` : '';
-      lines.push(`**Plan:** ${p.title} (v${p.version})${path}`);
-    }
-  }
-
-  // Open task count + titles.
-  if (open_tasks.length > 0) {
-    const blockedCount = open_tasks.filter((t) => t.status === 'blocked').length;
-    lines.push('');
-    lines.push(`**${open_tasks.length} open task(s)**${blockedCount > 0 ? ` (${blockedCount} blocked)` : ''}:`);
-    for (const t of open_tasks.slice(0, 5)) {
-      const blocked = t.blocked_by.length > 0 ? ` [blocked_by: ${t.blocked_by.join(', ')}]` : '';
-      lines.push(`- [${t.status}] ${t.title}${blocked}`);
-    }
-    if (open_tasks.length > 5) {
-      lines.push(`- ... and ${open_tasks.length - 5} more (use state_task_list)`);
-    }
-  }
-
-  // Recent decision summaries.
-  if (recent_decisions.length > 0) {
-    lines.push('');
-    lines.push(`**Recent decisions:**`);
-    for (const d of recent_decisions.slice(0, 5)) {
-      lines.push(`- [${d.domain}] ${d.summary}`);
-    }
-  }
-
-  return lines.join('\n');
-}
-
 /** Subset of BriefingResult used for prime output formatting */
 interface BriefingData {
   domains: Array<{
@@ -1814,67 +1755,39 @@ interface BriefingData {
   }>;
 }
 
-function formatCondensedBriefing(data: BriefingData): string {
-  const lines: string[] = [];
-  const { stats, domains, open_questions, stale_knowledge } = data;
-
-  if (stats.total_chunks === 0) return '';
-
-  lines.push('## Live Knowledge Briefing');
-  lines.push('');
-  lines.push(`**${stats.total_chunks} chunks** across **${domains.length} domains**, ${stats.total_edges} edges.`);
-
-  // Lifecycle summary
-  const lcParts: string[] = [];
-  for (const [lc, count] of Object.entries(stats.by_lifecycle)) {
-    if (count > 0) lcParts.push(`${count} ${lc}`);
+/** Resume caps (BR-8): 5 tasks, 3 plan titles, 3 decisions cut to 120 characters. */
+function resumeItems(data: ResumeData | null): HookItem[] {
+  if (!data) return [];
+  const items: HookItem[] = [];
+  const latest = data.active_context[0];
+  if (latest) {
+    items.push(['Focus', latest.focus]);
+    if (latest.next_step) items.push(['Next', latest.next_step]);
   }
-  if (lcParts.length > 0) lines.push(`Lifecycle: ${lcParts.join(', ')}`);
-
-  // Domain table (compact)
-  if (domains.length > 0) {
-    lines.push('');
-    lines.push('| Domain | Chunks | Confidence | Questions |');
-    lines.push('|--------|--------|------------|-----------|');
-    for (const d of domains) {
-      const qMark = d.open_questions > 0 ? ` ${d.open_questions}` : '0';
-      lines.push(`| ${d.name} | ${d.chunk_count} | ${d.avg_confidence.toFixed(2)} | ${qMark} |`);
-    }
+  const tasks = data.open_tasks;
+  if (tasks.length > 0) {
+    const blocked = tasks.filter((t) => t.status === 'blocked').length;
+    const lines = tasks.slice(0, 5).map((t) => `[${t.status}] ${t.title}${t.blocked_by.length > 0 ? ` [blocked_by: ${t.blocked_by.join(', ')}]` : ''}`);
+    if (tasks.length > 5) lines.push(`... and ${tasks.length - 5} more (state_task_list)`);
+    items.push(['Tasks', [`${tasks.length} open${blocked > 0 ? ` (${blocked} blocked)` : ''}`, ...lines].join('\n')]);
   }
-
-  // Open questions — these are the key actionable items
-  if (open_questions.length > 0) {
-    lines.push('');
-    lines.push(`**${open_questions.length} open question(s)** — consider investigating:`);
-    for (const q of open_questions.slice(0, 5)) {
-      lines.push(`- [${q.domain}] ${q.summary}`);
-    }
-    if (open_questions.length > 5) {
-      lines.push(`- ... and ${open_questions.length - 5} more (use knowledge_list with category filter)`);
-    }
-  }
-
-  // Stale knowledge
-  if (stale_knowledge.length > 0) {
-    lines.push('');
-    lines.push(`**${stale_knowledge.length} stale chunk(s)** — confidence decayed below 0.5, may need re-validation.`);
-  }
-
-  return lines.join('\n');
+  for (const p of data.active_plans.slice(0, 3)) items.push(['Plans', p.title]);
+  for (const d of data.recent_decisions.slice(0, 3)) items.push(['Decisions', cutChars(oneLine(`[${d.domain}] ${d.summary}`), 120)]);
+  return items;
 }
 
-/**
- * W0 (workflow-tools 3A.1): with .claude/rules/knowledge-graph.md installed, the rule carries the static rules, so
- * prime keeps one header line per source; for `resume` the anchor is state ("Anchored on <ref>"), not advice.
- */
-function protocolHeader(source: string, anchor: string | null): string {
-  switch (source) {
-    case 'startup': return '# Knowledge Graph active (protocol: .claude/rules/knowledge-graph.md)';
-    case 'compact': return '# Knowledge Graph: context compacted. Earlier KG results are gone: query again before relying on them.';
-    case 'resume': return anchor ? `# Knowledge Graph: session resumed.\nAnchored on ${anchor}` : '# Knowledge Graph: session resumed.';
-    case 'clear': return '[Knowledge Graph] Session cleared.';
-    default: return '[Knowledge Graph] Active.';
-  }
+/** One Knowledge line: chunk count, each domain's count, the unlinked captures with the call that lists them. */
+function knowledgeItem(data: BriefingData | null, orphans: number): HookItem[] {
+  if (!data || data.stats.total_chunks === 0) return [];
+  const doms = data.domains.map((d) => `${d.name} ${d.chunk_count}`).join(', ');
+  const parts = [`${data.stats.total_chunks} chunks`, ...(doms ? [`active by domain: ${doms}`] : []), ...(orphans > 0 ? [`${orphans} not linked to a bead (issue_orphans)`] : [])];
+  return [['Knowledge', parts.join('; ')]];
+}
+
+/** The last ending of a goal, as the text under `Check:`. */
+function endedText(e: { end_reason: string; rules?: string }): string {
+  const m = /^bead (\S+) closed$/.exec(e.end_reason);
+  return goalEndedLine(m ? `${m[1]} closed` : e.end_reason, e.rules);
 }
 
 async function runPrime(): Promise<void> {
@@ -1924,8 +1837,6 @@ async function runPrime(): Promise<void> {
   // Epic knowle-rh8cloq: the packet block and the bead's files come from the folder the session works in (a worktree), not the start folder
   const workProject = project && hookCwd ? editFolder(project, { cwd: hookCwd }).project : project;
   const workDir = workProject?.workDir;
-  // W0: the protocol rule replaces prime's static rules (wt 3A.1); without it prime keeps them (wt 11.13).
-  const ruleInstalled = !!project && existsSync(join(project.projectDir, '.claude', 'rules', 'knowledge-graph.md'));
 
   // Session dictionary: register this session (fill-empty-only) and chain /clear
   // to the previous session of the SAME Claude Code process. The hook only
@@ -1954,66 +1865,22 @@ async function runPrime(): Promise<void> {
     }
   }
 
-  // Session-aware header — prescriptive checklists matching beads style
-  let header: string;
-  switch (source) {
-    case 'startup':
-      header = `# Knowledge Graph Active
-
-READ (before editing): the hook shows a KG block for the file (its beads, decisions, rules, strong hits); query when it is not enough — \`kg query '<topic>'\`. If KG down, \`kg doctor\`.
-
-ANCHOR (when starting a bug/task): \`state_set_context{current_issue: <ref>}\` — every chunk/decision you then write auto-links back to that issue. Skip it and your captures become orphans (unlinked to any issue).
-
-CAPTURE (when you finish / learn something): this is your call, but do it on purpose —
-  life_store — a reusable coding gotcha/pattern (tag life:*)
-  knowledge_store — a business rule/fact the user confirmed
-  decision_record — a design decision + its rationale`;
-      break;
-    case 'compact':
-      header = `# KNOWLEDGE GRAPH — CONTEXT RESTORED
-
-MANDATORY: Context was compacted. Re-query before continuing:
-[ ] 1. knowledge_query('<topic>') — restore domain context for areas you are working on
-[ ] 2. Check open questions from briefing below (if any)
-
-Do NOT rely on memory of previous KG results — they were compacted. Re-query now.`;
-      break;
-    case 'resume':
-      header = `# KNOWLEDGE GRAPH — SESSION RESUMED
-
-If working on domain tasks:
-[ ] 1. knowledge_list — check for new knowledge since last session
-[ ] 2. knowledge_query('<topic>') — for areas you will touch
-[ ] 3. RE-ANCHOR: the current_issue anchor does NOT survive across sessions. If you resume work on an issue, call state_set_context{current_issue: <ref>} again so new captures link to it (see any orphan/anchor note in the resume packet below).`;
-      break;
-    case 'clear':
-      header = '[Knowledge Graph] Session cleared.';
-      break;
-    default:
-      header = '[Knowledge Graph] Active.';
-      break;
-  }
-
-  // Fetch live briefing + resume packet + orphan count from daemon (non-blocking, fast)
-  let briefingText = '';
-  let resumeText = '';
-  let orphanText = '';
-  // Links L1 (spec 7.4): keep the `Refs: <bead>` commit-trailer habit while anchored to a bead.
-  // Fetched in the same Promise.all as the rest, so a hung daemon costs one timeout, not two.
+  // Fetch the live resume packet, briefing and orphan count from the daemon (non-blocking, fast); they are data here,
+  // the items below are built from them. Links L1 (spec 7.4): the anchor bead, for the `Refs: <bead>` habit, comes in the
+  // same Promise.all, so a hung daemon costs one timeout, not two.
   let anchorRef: string | null = null;
   const wantsBriefing = !!project && (source === 'startup' || source === 'compact' || source === 'resume');
-  [resumeText, briefingText, orphanText, anchorRef] = await Promise.all([
-    wantsBriefing ? fetchDaemonResume(project!, sessionId) : Promise.resolve(''),
-    wantsBriefing ? fetchDaemonBriefing(project!, sessionId) : Promise.resolve(''),
-    wantsBriefing ? fetchDaemonOrphanCount(project!, sessionId) : Promise.resolve(''),
+  const [resumeData, briefingData, orphanCount, anchor] = await Promise.all([
+    wantsBriefing ? fetchDaemonResume(project!, sessionId) : Promise.resolve(null),
+    wantsBriefing ? fetchDaemonBriefing(project!, sessionId) : Promise.resolve(null),
+    wantsBriefing ? fetchDaemonOrphanCount(project!, sessionId) : Promise.resolve(0),
     project && sessionId ? fetchDaemonCurrentIssue(project, sessionId) : Promise.resolve(null),
   ]);
-  // Per-session GOAL (anti-drift north star), keyed by the ROOT session. /clear chains the new id
-  // to the old one (continues_id), so the goal survives /clear and is re-injected here; it ends
-  // only by goal_clear / `kg goal clear`, its bead's close, or a new goal_set. W1 (workflow-tools
-  // spec 5.2, 5.5, 7): end a goal whose bead is closed or gone in the sync folder (no daemon),
-  // say the last ending once, print the ready goal_set call when anchored without a goal, the
-  // mismatch line when the anchor names another bead, and the Refs line only for an open bead.
+  anchorRef = anchor;
+  // Per-session GOAL (anti-drift north star), keyed by the ROOT session. /clear chains the new id to the old one
+  // (continues_id), so the goal survives /clear and is re-injected here; it ends only by goal_clear / `kg goal clear`,
+  // its bead's close, or a new goal_set. End a goal whose bead is closed or gone in the sync folder (no daemon), say the
+  // last ending once, offer the goal_set when anchored without a goal, the mismatch line when the anchor names another bead.
   const sessionRoot = sessionId ? rootOf(sessionId) : '';
   // BR-4: a teammate's own Epic goal first, then its root's
   const root = project && sessionId ? goalKeyFor(project.kgDir, sessionId, sessionRoot) : sessionRoot;
@@ -2028,29 +1895,35 @@ If working on domain tasks:
   // beads === null: the sync folder could not be read, status unknown -> keep the old behaviour.
   const anchorBead = anchorRef && beads ? beads.get(anchorRef) : undefined;
   const anchorOpen = !!anchorRef && (beads === null || (!!anchorBead && anchorBead.status !== 'closed'));
-  if (ruleInstalled) header = protocolHeader(source, anchorOpen ? anchorRef : null);
-  let goalText = '';
+  const lead = !isNonRootCaller(sessionId);
+  const items: HookItem[] = [];
+  const checks: string[] = []; // BR-7 order: no-goal offer, mismatch, stale, goal ended
   if (goalRecord) {
-    goalText = `${formatGoalBlock(goalRecord, { now: Date.now() })}\n\n(Session: ${sessionId})`;
-    if (anchorOpen && goalRecord.issue_ref && beadFamily(goalRecord.issue_ref) !== beadFamily(anchorRef!)) {
-      goalText += `\n\n${goalMismatchLine(goalRecord.issue_ref, anchorRef!, 'prime')}`;
+    items.push(...goalItems(goalRecord, Date.now()));
+    if (lead && anchorOpen && goalRecord.issue_ref && beadFamily(goalRecord.issue_ref) !== beadFamily(anchorRef!)) {
+      checks.push(goalMismatchLine(goalRecord.issue_ref, anchorRef!, 'prime'));
     }
-    // Ledger: hash the block WITHOUT the age, exactly what `kg context` hashes, so the first
-    // prompt after prime does not repeat the goal.
-    if (project) writeInjection(project.kgDir, sessionId, goalHash(formatGoalBlock(goalRecord)), lastContextTokens(transcriptPath));
-  } else if (sessionId && source !== 'clear') {
-    goalText = anchorOpen
-      ? `${goalSetCallLine(beadFamily(anchorRef!), beads?.get(beadFamily(anchorRef!))?.title)}\n\n(Session: ${sessionId})`
-      : `(Session: ${sessionId} — no goal set; if this session has a clear objective, set it: goal_set {goal, done_criteria})`;
+    if (lead && project) {
+      const stale = staleLine(goalRecord, namedBeads(goalRecord, project.kgDir), Date.now());
+      if (stale) checks.push(stale);
+    }
+    // Ledger: hash the goal WITHOUT the age, exactly what `kg context` hashes, so the first prompt after prime does not repeat the goal.
+    if (project) writeInjection(project.kgDir, sessionId, goalHash(goalPlain(goalRecord)), lastContextTokens(transcriptPath));
+  } else if (lead && sessionId && source !== 'clear') {
+    checks.unshift(anchorOpen ? noGoalOffer(beadFamily(anchorRef!), beads?.get(beadFamily(anchorRef!))?.title) : noGoalOffer());
   }
-  if (lastEnded) goalText = [`Last goal ended: ${lastEnded.end_reason}`, goalText].filter(Boolean).join('\n\n');
-  // module awareness: the modules of the bead the session works on (the anchor, else the goal's bead), next to the goal
+  if (lastEnded) checks.push(endedText(lastEnded));
+  for (const c of checks) items.push(['Check', c]);
+  if (source !== 'clear') {
+    items.push(...resumeItems(resumeData), ...knowledgeItem(briefingData, orphanCount));
+  }
+  // module awareness: the modules of the bead the session works on (the anchor, else the goal's bead)
   const moduleRef = anchorOpen ? beadFamily(anchorRef!) : (goalRecord?.issue_ref ?? '');
   const moduleBead = moduleRef && beads ? beads.get(moduleRef) : undefined;
-  if (project && moduleBead && moduleBead.status !== 'closed') {
-    const modulesText = primeModulesLine(workProject ?? project, moduleRef, moduleBead.tags);
-    if (modulesText) goalText = [goalText, modulesText].filter(Boolean).join('\n\n');
-  }
+  let moduleText = '';
+  if (project && moduleBead && moduleBead.status !== 'closed') moduleText = primeModulesLine(workProject ?? project, moduleRef, moduleBead.tags);
+  const fileItems: string[] = [];
+  if (source === 'resume' && anchorOpen) fileItems.push(`anchored on ${anchorRef}`);
   let refsText = anchorOpen ? refsPrimeLine(anchorRef!) : '';
   // U2: the step the anchor names (a local read of the packet's TODO.md; no daemon, no git).
   let stepText = '';
@@ -2060,11 +1933,11 @@ If working on domain tasks:
   }
   let primeBeadRef: string | null = anchorOpen ? anchorRef! : null;
   // PR packet block (PR spec 4.3a): no daemon; silent unless the project adopted the flow; never breaks prime.
-  let prText = '';
+  let packetLines: string[] = [];
   if (project) {
     try {
       const pr = await primeBlock(workDir ?? project.workDir, { project: workProject ?? project, skipNextStep: !!stepText });
-      prText = pr.lines.join('\n');
+      packetLines = pr.lines.filter((l) => !l.startsWith('## ')).map((l) => l.trimStart());
       if (!refsText && pr.beadRef) { refsText = refsPrimeLine(pr.beadRef); primeBeadRef = pr.beadRef; }
     } catch { /* best effort */ }
   }
@@ -2076,38 +1949,26 @@ If working on domain tasks:
       const f = beadFiles(workDir ?? project.workDir, primeBeadRef, ls, ls.git_timeout_ms);
       const why = f.files.length ? undefined : f.missing.find(m => !m.includes('(shallow)'));
       // Links L3 (links 7.4): the related beads of the last lookup, read from the cache only (no git, no model).
-      refsText = [filesPrimeLine(primeBeadRef, f.files.map(x => x.path), why), primeRelatedBlock(project.kgDir, primeBeadRef), refsText, fullListPrimeLine(primeBeadRef)].filter(Boolean).join('\n');
+      fileItems.push(...[filesPrimeLine(primeBeadRef, f.files.map(x => x.path), why), primeRelatedBlock(project.kgDir, primeBeadRef), refsText, fullListPrimeLine(primeBeadRef)].filter(Boolean));
     } catch { /* best effort */ }
-  }
-
-  // Build skill content (short by default; --full / KG_PRIME_FULL=1 = full guide)
-  const full = rawArgs.includes('--full') || process.env.KG_PRIME_FULL === '1';
-  const skillContent = full ? buildPrimeContent() : ruleInstalled ? '' : buildPrimeContentShort();
-
-  // header -> GOAL (north star) -> resume -> orphans -> briefing -> skill guide -> PR block -> Refs/Files
+  } else if (refsText) fileItems.push(refsText);
   // Epic knowle-n53hs7h: one line when decisions promise work nobody is doing (sync folder only, no daemon).
-  let promisesText = '';
-  if (project && (source === 'startup' || source === 'clear' || source === 'resume')) {
+  if (project && (source === 'startup' || source === 'clear' || source === 'resume' || source === 'compact')) {
     try {
       const n = openPromises(project.kgDir).length;
-      if (n > 0) promisesText = `Open promises: ${n} | list: kg promises`;
+      if (n > 0) items.push(['Promises', `${n} open (kg promises)`]);
     } catch { /* best effort */ }
   }
-  const parts = [header];
-  if (goalText) parts.push(goalText);
-  if (resumeText) parts.push(resumeText);
-  if (orphanText) parts.push(orphanText);
-  if (promisesText) parts.push(promisesText);
-  if (briefingText) parts.push(briefingText);
-  if (skillContent) parts.push(skillContent);
-  else if (!ruleInstalled) parts.push('Use knowledge_list to check existing domains before storing new knowledge. Domain knowledge (WHY) → knowledge_store. Coding tips (HOW) → life_store.');
-  if (project && !ruleInstalled) parts.push('KG protocol rule missing: run kg init, then commit .claude/');
-  if (prText) parts.push(prText);
+  if (packetLines.length) items.push(['Packet', packetLines.join('\n')]);
   const packetsWarning = project ? packetsIgnoreWarning(project.projectDir) : null; // knowle-xnzgw4r: every prime source
-  if (packetsWarning) parts.push(packetsWarning);
-  if (stepText) parts.push(stepText);
-  if (refsText) parts.push(refsText);
-  const additionalContext = parts.join('\n\n');
+  if (packetsWarning) items.push(['Packet', packetsWarning]);
+  if (stepText) items.push(['Step', stepText]);
+  for (const f of fileItems) items.push(['Files', f]);
+  if (moduleText) items.push(['Module', moduleText]);
+  if (sessionId) items.push(['Session', sessionId]);
+  // `kg prime --full`, typed by a person, still prints the whole guide; the hook never does (an environment value could put it in every session start).
+  const guide = rawArgs.includes('--full') ? buildPrimeContent() : '';
+  const additionalContext = [hookBlock('start', items), guide].filter(Boolean).join('\n\n');
 
   // Log session event to activity.log
   try {
@@ -2117,7 +1978,7 @@ If working on domain tasks:
         session: sessionId || 'unknown',
         event: 'session_start',
         source,
-        briefing_injected: briefingText.length > 0,
+        briefing_injected: briefingData !== null,
       });
     }
   } catch { /* non-fatal */ }
@@ -2152,51 +2013,21 @@ function shouldSkipPrompt(prompt: string): boolean {
 
 interface ContextChunkResult {
   id: string;
-  content: string;
-  metadata: {
-    summary: string;
-    domain: string;
-    category: string;
-    importance: string;
-    confidence: number;
-    lifecycle: string;
-    keywords: string[];
-  };
+  metadata: { summary: string };
   score: number;
+  similarity?: number;
 }
 
-function formatContextResults(chunks: ContextChunkResult[], prompt: string): string {
-  // Tighter relevance gate to cut auto-retrieve noise: only the strongest few hits,
-  // and a soft tone so off-topic chunks don't crowd out the actual question.
-  const top = chunks.slice(0, 3);
-  if (top.length === 0) return '';
+/** Hits floor (BR-11): search score at least 0.5 and meaning similarity at least `meaning_floor` (0.55). */
+const HIT_MIN_SCORE = 0.5;
+const MAX_PROMPT_HITS = 2;
 
-  const relevant = top.filter(c => c.score >= 0.45);
-  if (relevant.length === 0) return '';
-
-  const lines: string[] = [];
-  const promptExcerpt = prompt.slice(0, 60).replace(/\n/g, ' ');
-
-  lines.push(`## Domain Knowledge (auto-retrieved for: "${promptExcerpt}")`);
-  lines.push('');
-  lines.push('_Possibly-relevant prior knowledge — verify against the code before relying on it; ignore if off-topic._');
-  lines.push('');
-
-  for (const c of relevant) {
-    const conf = c.metadata.confidence.toFixed(2);
-    const domain = c.metadata.domain || 'unknown';
-    const category = c.metadata.category;
-    const lifecycle = c.metadata.lifecycle;
-
-    lines.push(`- **[${domain}]** (${category}, conf:${conf}, ${lifecycle}) ${c.metadata.summary}`);
-
-    if (c.metadata.confidence >= 0.5) {
-      const content = c.content.slice(0, 200).replace(/\n/g, ' ');
-      lines.push(`  ${content}`);
-    }
-  }
-
-  return lines.join('\n');
+/** At most two hits, each `<8-char id> <summary cut to 100 characters>` on one line. */
+function promptHits(chunks: ContextChunkResult[], meaningFloor: number): string[] {
+  return chunks
+    .filter((c) => c.score >= HIT_MIN_SCORE && typeof c.similarity === 'number' && c.similarity >= meaningFloor)
+    .slice(0, MAX_PROMPT_HITS)
+    .map((c) => `${c.id.slice(0, 8)} ${cutChars(oneLine(c.metadata?.summary ?? ''), 100)}`);
 }
 
 async function runContext(): Promise<void> {
@@ -2230,50 +2061,41 @@ async function runContext(): Promise<void> {
     return;
   }
 
-  // 3. Per-session GOAL (north star) — the mid-session anti-drift path. Re-injected
-  //    only when the injection ledger says so (goal changed, context shrank or grew
-  //    by KG_GOAL_REFRESH_TOKENS, or size unknown); KG_GOAL_EVERY_TURN=1 = every prompt.
-  //    Local file reads, no daemon.
+  // 3. Per-session GOAL (north star) — the mid-session anti-drift path. The full goal is printed only when the
+  //    injection ledger says so (goal changed, context shrank or grew by KG_GOAL_REFRESH_TOKENS, or size
+  //    unknown); KG_GOAL_EVERY_TURN=1 = every prompt. A due goal carries the stale line (lead only). Local file reads, no daemon.
+  const lead = !isNonRootCaller(sessionId);
   const goalRecord = sessionId ? freshGoal(project, goalKeyFor(project.kgDir, sessionId, rootOf(sessionId))) : null;
-  let goalBlock = goalRecord ? formatGoalBlock(goalRecord) : '';
-  if (goalBlock) {
-    const hash = goalHash(goalBlock);
+  const items: HookItem[] = [];
+  const checks: string[] = [];
+  if (goalRecord) {
+    const hash = goalHash(goalPlain(goalRecord));
     const ctxTokens = lastContextTokens(transcriptPath);
-    const inject = process.env.KG_GOAL_EVERY_TURN === '1'
+    const due = process.env.KG_GOAL_EVERY_TURN === '1'
       || shouldInjectGoal(readInjection(project.kgDir, sessionId), hash, ctxTokens, goalRefreshTokens());
-    if (inject) writeInjection(project.kgDir, sessionId, hash, ctxTokens);
-    else goalBlock = '';
-  }
-
-  // Emit goal + optional KG context together. If both are empty, stay silent.
-  const emit = (ctx: string): void => {
-    const additionalContext = [goalBlock, ctx].filter(Boolean).join('\n\n');
-    if (!additionalContext) {
-      process.exit(0);
-      return;
+    if (due) {
+      writeInjection(project.kgDir, sessionId, hash, ctxTokens);
+      items.push(...goalItems(goalRecord, Date.now()));
+      if (lead) {
+        const stale = staleLine(goalRecord, namedBeads(goalRecord, project.kgDir), Date.now());
+        if (stale) checks.push(stale);
+      }
     }
-    console.log(JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'UserPromptSubmit',
-        additionalContext,
-      },
-    }));
+  }
+  // BR-6: a standing rule of the person, for the lead only (never a system message). Only text, never a refusal.
+  if (lead && readsAsStandingRule(promptText)) checks.push(goalRecord ? PERSON_RULE_LINE : PERSON_RULE_LINE_NO_GOAL);
+  for (const c of checks) items.push(['Check', c]);
+
+  // 4. Hits (BR-11): not for a system message nor a short reply; best-effort daemon search, the goal part above
+  //    does not depend on it.
+  const emit = (): void => {
+    const text = hookBlock('prompt', items);
+    if (!text) { process.exit(0); return; }
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }));
   };
-
-  // 4. On trivial prompts, skip the KG query; the goal follows the same ledger rule
-  //    as any other prompt.
-  if (shouldSkipPrompt(promptText)) {
-    emit('');
-    return;
-  }
-
-  // 5. Query KG via JSON-RPC (best-effort). The goal decision above does not
-  //    depend on daemon availability / query results.
+  if (isSystemMessage(promptText) || shouldSkipPrompt(promptText)) { emit(); return; }
   const daemonUrl = await getDaemonUrl(project);
-  if (!daemonUrl) {
-    emit('');
-    return;
-  }
+  if (!daemonUrl) { emit(); return; }
   try {
     const res = await fetch(`${daemonUrl}/rpc`, {
       method: 'POST',
@@ -2290,20 +2112,13 @@ async function runContext(): Promise<void> {
       }),
       signal: AbortSignal.timeout(2500),
     });
-
-    const body = await res.json() as {
-      result?: { chunks: ContextChunkResult[]; total: number };
-      error?: { message: string };
-    };
-
-    const ctx = (body.result && body.result.total > 0)
-      ? formatContextResults(body.result.chunks, promptText)
-      : '';
-    emit(ctx);
+    const body = await res.json() as { result?: { chunks: ContextChunkResult[]; total: number } };
+    const hits = body.result?.chunks ? promptHits(body.result.chunks, linksSettings(project.projectDir).meaning_floor) : [];
+    for (const h of hits) items.push(['Hits', h]);
   } catch {
-    // Timeout, connection error — still inject the goal, drop the KG context.
-    emit('');
+    // Timeout, connection error: the goal part still goes out, the hits are dropped.
   }
+  emit();
 }
 
 /** Root session of `sessionId` via the dictionary. Fail-open: the id itself on any error. */
@@ -2337,6 +2152,12 @@ function isNonRootCaller(sessionId: string, agentId?: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+/** One block through `hookBlock`; a hook with nothing to say prints nothing. */
+function emitBlock(hookEventName: string, name: string, items: HookItem[]): void {
+  const text = hookBlock(name, items);
+  if (text) emitHookContext(hookEventName, text);
 }
 
 /** A hook answer the model sees (stderr of an exit-0 hook is invisible to it). */
@@ -2378,10 +2199,11 @@ function isExemptEditPath(filePath: string): boolean {
   return false;
 }
 
-function parseGoalFlags(args: string[]): { session?: string; done?: string; nonGoals?: string; reason?: string; rest: string[] } {
+function parseGoalFlags(args: string[]): { session?: string; done?: string; nonGoals?: string; rules?: string; reason?: string; rest: string[] } {
   let session: string | undefined;
   let done: string | undefined;
   let nonGoals: string | undefined;
+  let rules: string | undefined;
   let reason: string | undefined;
   const rest: string[] = [];
   for (let i = 0; i < args.length; i++) {
@@ -2389,11 +2211,12 @@ function parseGoalFlags(args: string[]): { session?: string; done?: string; nonG
       case '--session': session = args[++i]; break;
       case '--done': done = args[++i]; break;
       case '--non-goals': nonGoals = args[++i]; break;
+      case '--rules': rules = args[++i]; break;
       case '--reason': reason = args[++i]; break;
       default: rest.push(args[i]); break;
     }
   }
-  return { session, done, nonGoals, reason, rest };
+  return { session, done, nonGoals, rules, reason, rest };
 }
 
 async function runGoal(): Promise<void> {
@@ -2415,15 +2238,17 @@ async function runGoal(): Promise<void> {
         const project = discoverProject(cliStartDir());
         if (project) {
           if (isNonRootCaller(sessionId, hook.agent_id)) {
-            emitHookContext('PostToolUse', GOAL_NOT_CHANGED_LINE);
+            emitBlock('PostToolUse', 'goal', [['Check', GOAL_NOT_CHANGED_CHECK]]);
           } else if (isClear) {
-            archiveGoal(project.kgDir, rootOf(sessionId), String(ti.reason || '').trim() || 'cleared');
+            const ended = archiveGoal(project.kgDir, rootOf(sessionId), String(ti.reason || '').trim() || 'cleared');
+            if (ended?.rules) emitBlock('PostToolUse', 'goal', [['Check', `goal cleared. Its rules: ${ended.rules}`]]);
           } else {
             // Any origin in tool_input is ignored: the MCP path always writes `agent`.
             writeGoal(project.kgDir, rootOf(sessionId), {
               goal: ti.goal,
               done_criteria: ti.done_criteria,
               non_goals: ti.non_goals,
+              rules: typeof ti.rules === 'string' ? ti.rules : undefined,
               issue_ref: ti.issue_ref,
             }, { kind: 'agent' });
           }
@@ -2445,16 +2270,16 @@ async function runGoal(): Promise<void> {
         const root = rootOf(sessionId);
         const goalKey = project ? goalKeyFor(project.kgDir, sessionId, root) : root; // BR-4
         let goal = project ? freshGoal(project, goalKey) : null;
-        let text = '';
+        const items: HookItem[] = [];
         // WT-6: re-check the goal's bead in the sync folder (local read, no daemon) at most once
-        // per KG_GOAL_BEAD_CHECK_MS (10 minutes); a closed or absent bead ends the goal here.
+        // per KG_GOAL_BEAD_CHECK_MS (10 minutes); a closed or absent bead ends the goal here. It prints nothing:
+        // the next session start reports the ending (the last-ending line).
         const now = Date.now();
         if (project && goal?.issue_ref && beadCheckDue(readBeadCheck(project.kgDir, goalKey), now, beadCheckIntervalMs())) {
           writeBeadCheck(project.kgDir, goalKey, now);
-          const ended = endGoalIfBeadGone(project.kgDir, goalKey, goal);
-          if (ended) { text = ended.line; goal = null; }
+          if (endGoalIfBeadGone(project.kgDir, goalKey, goal)) goal = null;
         }
-        if (goal) text = formatGoalBlock(goal, { antiDrift: true, now });
+        if (goal) items.push(goalLineItem(goal));
         // U2: the anchored step, from the local marker and the packet's TODO.md (no openPacket, no git, no daemon).
         if (project) {
           // the actor's own marker, else (a subagent) the session's, else (a /clear successor) the root's
@@ -2463,23 +2288,22 @@ async function runGoal(): Promise<void> {
             ?? (agent ? readStepMarker(project.kgDir, sessionId) : null)
             ?? (root !== sessionId ? readStepMarker(project.kgDir, root) : null);
           const v = ref ? stepViewOfRef(project.kgDir, project.projectDir, ref) : null;
-          if (ref && v) text = [text, stepLine(ref, v)].filter(Boolean).join('\n\n');
           // D5: no packet on this branch (or on the target branch): point at kg-work before the first code edit
           // Epic knowle-rh8cloq: the KG is the session's, the branch, packet and path are the edit folder's (a worktree)
           const edit = editFolder(project, { filePath, cwd: typeof hook.cwd === 'string' ? hook.cwd : undefined });
           const nudge = noPacketNudge(edit.project, edit.filePath);
-          if (nudge) text = [text, nudge].filter(Boolean).join('\n\n');
+          if (nudge) items.push(['Packet', nudge]);
+          if (ref && v) items.push(['Step', stepLine(ref, v)]);
           // module awareness: the card of the module that owns the file, the scope line of the anchored bead (the step's Epic, else the goal's bead)
           const anchored = ref ? beadFamily(ref) : (goal?.issue_ref ?? null);
-          const mods = moduleLines({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent, beadRef: anchored });
-          if (mods) text = [text, mods].filter(Boolean).join('\n\n');
+          for (const m of moduleItems({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent, beadRef: anchored })) items.push(['Module', m]);
           // consult-push R-2: the file's beads, their decisions and rules, the strong hits (after the lines above)
-          // R-3/R-4: once per agent and file, one `KG push:` reason line when the lookup failed; never blocks
+          // R-3/R-4: once per agent and file, one reason line when the lookup failed; never blocks
           // the 2000 ms budget counts from the hook's start: spentMs is the time since it (performance.timeOrigin), read right here
           const push = await consultPush({ project: edit.project, filePath: edit.filePath, sessionId, agentId: agent, spentMs: performance.now() });
-          if (push) text = [text, push].filter(Boolean).join('\n\n');
+          if (push) items.push(['Push', push]);
         }
-        if (text) emitHookContext('PreToolUse', text);
+        emitBlock('PreToolUse', 'edit', items);
       }
     } catch { /* never break the edit */ }
     process.exit(0);
@@ -2497,8 +2321,8 @@ async function runGoal(): Promise<void> {
         const agent = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
         // Epic knowle-rh8cloq: the KG is the session's, the changed files are the command folder's (a worktree)
         const edit = editFolder(project, { cwd: typeof hook.cwd === 'string' ? hook.cwd : undefined });
-        const text = await shellEditBlocks({ project: edit.project, sessionId, agentId: agent, exempt: isExemptEditPath });
-        if (text) emitHookContext('PostToolUse', text);
+        const pushes = await shellEditBlocks({ project: edit.project, sessionId, agentId: agent, exempt: isExemptEditPath });
+        emitBlock('PostToolUse', 'shell', pushes.map((t): HookItem => ['Push', t]));
       }
     } catch { /* never break the command */ }
     process.exit(0);
@@ -2526,14 +2350,20 @@ async function runGoal(): Promise<void> {
           if (goal && ref && goal.issue_ref === ref) {
             // mech 1: the close of ITS bead ends the goal, whoever closed it (a closed bead is a fact).
             archiveGoal(project.kgDir, root, `bead ${ref} closed`);
-            emitHookContext('PostToolUse', `Goal ended: ${ref} closed. Anchor the next bead to get its goal_set call, or leave none.`);
-          } else if (goal && !goal.issue_ref && env.data?.anchor_cleared === true) {
-            emitHookContext('PostToolUse', `The anchored bead closed. If the goal "${goal.goal}" is done: goal_clear {reason: "done"}`);
+            emitBlock('PostToolUse', 'close', [['Check', goalEndedLine(`${ref} closed`, goal.rules)]]);
+          } else if (goal && !goal.issue_ref && ref && !isNonRootCaller(sessionId, hook.agent_id)) {
+            // BR-4: the lead's close of a named bead of an umbrella goal; the bead being closed counts as closed
+            // whatever the sync folder says yet. Others' status comes from the sync folder. Unknown status: no line.
+            const named = namedBeads(goal, project.kgDir);
+            if (named && named.some((n) => n.ref === ref)) {
+              const counted = named.map((n) => (n.ref === ref ? { ...n, closed: true } : n));
+              emitBlock('PostToolUse', 'close', [['Check', closeCountLine(goal, counted, Date.now())]]);
+            }
           }
         } else {
           const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
           const agentId = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
-          const lines: string[] = [];
+          const items: HookItem[] = [];
           // U2: every caller's step anchor is remembered locally for the pre-edit hook; any other anchor clears it.
           // A call that does not set current_issue leaves the marker alone.
           if (typeof ti.current_issue === 'string') {
@@ -2542,22 +2372,26 @@ async function runGoal(): Promise<void> {
               writeStepMarker(project.kgDir, sessionId, agentId, ref);
               const v = stepViewOfRef(project.kgDir, project.projectDir, ref);
               const warn = v ? blockedWarning(v) : null;
-              if (warn) lines.push(warn);
+              if (warn) items.push(['Step', warn]);
             } else clearStepMarker(project.kgDir, sessionId, agentId);
           }
           // A cleared or absent anchor changes nothing; a subagent's or teammate's anchor never
           // touches the goal and gets no goal line (WT-1).
           if (ref && !isNonRootCaller(sessionId, hook.agent_id)) {
+            const fam = beadFamily(ref);
             if (!goal) {
               // a step anchor proposes the goal for its EPIC (one goal per epic, not per step)
-              const fam = beadFamily(ref);
               const bead = readBeadsFromSync(project.kgDir, [fam])?.get(fam);
-              if (!bead || bead.status !== 'closed') lines.push(goalSetCallLine(fam, bead?.title));
-            } else if (goal.issue_ref && beadFamily(goal.issue_ref) !== beadFamily(ref)) {
-              lines.push(goalMismatchLine(goal.issue_ref, ref));
+              if (!bead || bead.status !== 'closed') items.push(['Check', noGoalOffer(fam, bead?.title)]);
+            } else if (goal.issue_ref) {
+              if (beadFamily(goal.issue_ref) !== fam) items.push(['Check', goalMismatchLine(goal.issue_ref, ref)]);
+            } else {
+              // an umbrella goal that names at least one bead and not this one (BR-3)
+              const named = namedBeads(goal, project.kgDir);
+              if (named && named.length > 0 && !named.some((n) => beadFamily(n.ref) === fam)) items.push(['Check', goalDriftLine(fam)]);
             }
           }
-          if (lines.length) emitHookContext('PostToolUse', lines.join('\n\n'));
+          emitBlock('PostToolUse', 'anchor', items);
         }
       }
     } catch { /* never break the tool */ }
@@ -2572,7 +2406,7 @@ async function runGoal(): Promise<void> {
     process.exit(1);
     return;
   }
-  const { session, done, nonGoals, reason, rest } = parseGoalFlags(after.slice(1));
+  const { session, done, nonGoals, rules, reason, rest } = parseGoalFlags(after.slice(1));
 
   switch (sub) {
     case 'set': {
@@ -2581,10 +2415,10 @@ async function runGoal(): Promise<void> {
       const goalText = rest.join(' ').trim();
       if (!goalText) { console.error('Error: goal text is required'); process.exit(1); return; }
       // WT-2: `manual` only when a person typed this (stdin is a terminal); an agent's Bash call writes `agent`.
-      const record = writeGoal(project.kgDir, rootOf(sid), { goal: goalText, done_criteria: done, non_goals: nonGoals },
+      const record = writeGoal(project.kgDir, rootOf(sid), { goal: goalText, done_criteria: done, non_goals: nonGoals, rules },
         originForCliSet(process.stdin.isTTY));
       console.log(`Goal set for session ${record.session_id}:`);
-      console.log(formatGoalBlock(record));
+      console.log(hookBlock('goal', goalItems(record, Date.now())));
       break;
     }
     case 'get': {
