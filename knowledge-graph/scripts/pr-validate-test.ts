@@ -9,10 +9,11 @@
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, mkdtempSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runValidate } from '../src/pr/validate.js';
 import { resolveRunnerCommand, runStep } from '../src/pr/runner.js';
 import { loadSettings } from '../src/pr/settings.js';
+import { commitAll, gitc } from './fixtures/pr-git.js';
 import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
 import { runGate } from '../src/pr/gate.js';
 import { writeExe } from './fixtures/exe.js';
@@ -43,7 +44,7 @@ async function partA(): Promise<void> {
     const file = join(h.repo.tmp, 'prompt.md');
     await runValidate({ root: h.root, printPrompt: file, sessionId: '', userFile: userFileOf(h), env: {} });
     const p = readFileSync(file, 'utf-8');
-    assert(p.includes('above 10; read each changed file') && !p.includes('diff --git'), 'a diff above max_diff_bytes: the list and the git instruction');
+    assert(p.includes('above 10, so it is left out') && p.includes('in your working folder in full') && !p.includes('diff --git') && !/git (diff|show|log)/.test(p), 'a diff above max_diff_bytes: the list and the hint to read the files in the copy, no git command (R-20)');
   } finally { h.cleanup(); }
 }
 
@@ -77,6 +78,7 @@ async function partB(): Promise<void> {
     assert(r.exitCode === 0 && vd.status === 'pass' && vd.model_status === 'pass' && readFileSync(vmd, 'utf-8') === `${answer().trimEnd()}\n`, 'canned pass: exit 0, VALIDATION.md equals the answer', r.lines.join('; '));
     assert(vd.runner === 'claude' && vd.launcher === 'claude' && vd.producer === 'runner' && vd.model === 'opus' && vd.requirements.length === 5 && /^sha256:/.test(vd.diff_hash), 'verdict fields (7.7)');
     assert(Array.isArray(vd.overrides), 'the verdict lists the settings overrides (14.8)');
+    assert(Object.keys(vd).join(',') === 'schema,status,model_status,mode,diff_hash,packet_hash,producer,runner,launcher,model,overrides,kg_version,prompt_sha256,started_at,finished_at,requirements,issues,missing_evidence,error', 'verdict.json has the same field names in the same order as before (R-14)', Object.keys(vd).join(','));
     const prov = JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).provenance.VALIDATION;
     assert(prov?.producer === 'runner' && prov.launcher === 'claude' && prov.model_source === 'runner', 'the runner-written file has its provenance');
     writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { gate: { require_validation: true } } }));
@@ -156,11 +158,68 @@ async function partC(): Promise<void> {
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// ---- the question (T-3.3, T-3.4): golden compare ------------------------------------------------------------------
+const GOLDEN = join(REPO, 'scripts', 'fixtures', 'golden');
+/** Volatile parts of a question (commit and diff hashes, run ids, the temporary repository path) replaced by fixed words. */
+function normalizeQuestion(text: string, g: GoodPacket): string {
+  return text.split(g.repo.tmp).join('<tmp>')
+    .replace(/\b[0-9a-f]{40}\b/g, '<sha>').replace(/sha256:[0-9a-f]{64}/g, 'sha256:<hash>').replace(/\br-[0-9a-f]{8}\b/g, '<run>')
+    .replace(/\(sha256 [0-9a-f]{12};/g, '(sha256 <short>;').replace(/\b(commit|head|at) [0-9a-f]{7}\b/g, '$1 <short-sha>').replace(/at \d{4}-\d\d-\d\dT[\d:.]+Z/g, 'at <time>').replace(/^index [0-9a-f]+\.\.[0-9a-f]+/gm, 'index <a>..<b>');
+}
+/** The fixed changes of the `all` fixture: a deleted file, a `.claude` hook, a CLAUDE.md, a knowledge graph file (R-23, R-24). */
+function changeEverything(g: GoodPacket): void {
+  rmSync(join(g.root, 'test', 'export_test.dart'));
+  mkdirSync(join(g.root, '.claude'), { recursive: true });
+  writeFileSync(join(g.root, '.claude', 'settings.json'), '{"hooks":{"SessionStart":[]}}\n');
+  writeFileSync(join(g.root, 'CLAUDE.md'), 'Project rules.\n');
+  mkdirSync(join(g.root, '.knowledge-graph', 'notes'), { recursive: true });
+  writeFileSync(join(g.root, '.knowledge-graph', 'notes', 'note.md'), 'A template note.\n');
+  commitAll(g.root, withRefs('change everything', g.beadRef));
+}
+const CASES: Array<{ name: string; max: number; all: boolean }> = [
+  { name: 'short', max: 400000, all: false }, { name: 'cut', max: 10, all: false },
+  { name: 'all-short', max: 400000, all: true }, { name: 'all-cut', max: 10, all: true },
+];
+async function questionOf(c: { max: number; all: boolean }): Promise<{ text: string; g: GoodPacket }> {
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-q-', shared: { validator: { timeout_seconds: 1500, max_diff_bytes: c.max } } });
+  if (c.all) changeEverything(g);
+  const file = join(g.repo.tmp, 'question.md');
+  const r = await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {} });
+  if (r.exitCode !== 0) throw new Error(`--print-prompt failed: ${r.lines.join('; ')}`);
+  return { text: normalizeQuestion(readFileSync(file, 'utf-8'), g), g };
+}
+
+const OLD_HINT = /The diff is (\d+) bytes, above (\d+); read each changed file listed above with: git diff <sha> <sha> -- <file>/;
+const NEW_HINT = 'The diff is $1 bytes, above $2, so it is left out; the changed files listed above are in your working folder in full: read each one there.';
+function firstDifference(a: string, b: string): string {
+  const x = a.split('\n'); const y = b.split('\n');
+  const i = x.findIndex((l, k) => l !== y[k]);
+  return i < 0 ? 'same lines' : `line ${i + 1}: got "${x[i]}" want "${y[i]}"`;
+}
+
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: the question, golden compare (T-3.3, T-3.4)');
+  mkdirSync(GOLDEN, { recursive: true });
+  for (const c of CASES) {
+    const { text, g } = await questionOf(c);
+    try {
+      const path = join(GOLDEN, `question-${c.name}.txt`);
+      if (process.env.KG_WRITE_GOLDEN === '1') writeFileSync(path, text);
+      const golden = readFileSync(path, 'utf-8');
+      // the saved copies are today's question; the new hint of a cut diff (R-20) is the only difference of the plain fixtures
+      const expected = c.max === 10 ? golden.replace(OLD_HINT, NEW_HINT) : golden;
+      assert(text === expected, `${c.name}: the question is the saved copy${c.max === 10 ? ' with only the cut-diff hint changed (R-14, R-20)' : ', byte for byte (R-14)'}`, firstDifference(text, expected));
+      if (c.max === 10) assert(!/git (diff|show|log)/.test(text), `${c.name}: the cut question holds no git diff, git show or git log (E-25)`);
+    } finally { g.cleanup(); }
+  }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') await partC();
+  if (!only || only === 'D') await partD();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

@@ -67,7 +67,7 @@ export function buildPrompt(i: PromptInput): string {
   const d = git(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', ...range]).stdout;
   parts.push('----- diff -----');
   parts.push(Buffer.byteLength(d) <= i.maxDiffBytes ? d.trimEnd()
-    : `The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}; read each changed file listed above with: git diff ${diff.range.base} ${diff.range.head} -- <file>`);
+    : `The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is left out; the changed files listed above are in your working folder in full: read each one there.`);
   return `${parts.join('\n')}\n`;
 }
 
