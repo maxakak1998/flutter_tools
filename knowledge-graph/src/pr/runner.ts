@@ -168,10 +168,12 @@ export interface StepOptions {
   env?: NodeJS.ProcessEnv;
   /** `'review'`: start with the runner's `review_args` (src/pr/agent-review.ts). */
   variant?: 'review';
+  /** On abort: SIGTERM to the child's process group, SIGKILL 5 s later; the promise resolves only after the child has exited (kind `interrupted`). */
+  abort?: AbortSignal;
 }
 
 export interface StepRun {
-  kind: 'ok' | 'timeout' | 'failed';
+  kind: 'ok' | 'timeout' | 'failed' | 'interrupted';
   exitCode: number | null;
   output: string;
   stderrTail: string;
@@ -208,7 +210,10 @@ export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
     const resolved = resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env, cwd: o.workdir, placeholders: ph, variant: o.variant });
     if (resolved.runner.prompt === 'file') writeFileSync(ph.prompt_file, o.prompt);
     const started = Date.now();
-    const r = await new Promise<{ code: number | null; out: string; errTail: string; timedOut: boolean }>((done) => {
+    if (o.abort?.aborted) {
+      return { kind: 'interrupted', exitCode: null, output: '', stderrTail: '', startedAt: new Date(started).toISOString(), finishedAt: new Date(started).toISOString(), durationMs: 0, resolved };
+    }
+    const r = await new Promise<{ code: number | null; out: string; errTail: string; timedOut: boolean; aborted: boolean }>((done) => {
       const childEnv = { ...env };
       for (const k of Object.keys(childEnv)) if (k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k === 'TMUX_PANE') delete childEnv[k];
       // detached: the child leads its own process group, so a timeout can stop a wrapper launcher's grandchild too
@@ -216,25 +221,33 @@ export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
       let out = '';
       let errTail = '';
       let timedOut = false;
+      let aborted = false;
       let killer: NodeJS.Timeout | undefined;
       let settled = false;
       const signal = (sig: NodeJS.Signals): void => {
         try { if (child.pid) process.kill(-child.pid, sig); else child.kill(sig); } catch { /* already gone */ }
       };
-      const timer = setTimeout(() => {
-        timedOut = true;
+      // stop the child's process group: SIGTERM now, SIGKILL after 5 s, and finish only once the child has exited
+      let stopping = false;
+      const stop = (): void => {
+        if (stopping) return;
+        stopping = true;
         signal('SIGTERM');
         killer = setTimeout(() => signal('SIGKILL'), 5000);
         child.on('exit', (code) => setTimeout(() => { signal('SIGKILL'); finish(code); }, 200));
-      }, o.timeoutMs);
+      };
+      const timer = setTimeout(() => { timedOut = true; stop(); }, o.timeoutMs);
+      const onAbort = (): void => { aborted = true; stop(); };
+      o.abort?.addEventListener('abort', onAbort, { once: true });
       const finish = (code: number | null, extra = ''): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         if (killer) clearTimeout(killer);
+        o.abort?.removeEventListener('abort', onAbort);
         child.stdout.destroy();
         child.stderr.destroy();
-        done({ code, out, errTail: `${errTail}${extra}`, timedOut });
+        done({ code, out, errTail: `${errTail}${extra}`, timedOut, aborted });
       };
       child.stdout.on('data', (c: Buffer) => { out += c.toString('utf-8'); });
       child.stderr.on('data', (c: Buffer) => { errTail = `${errTail}${c.toString('utf-8')}`.slice(-4000); });
@@ -246,7 +259,7 @@ export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
     const finished = Date.now();
     const output = resolved.runner.result === 'file' ? (existsSync(ph.result_file) ? readFileSync(ph.result_file, 'utf-8') : '') : r.out;
     return {
-      kind: r.timedOut ? 'timeout' : r.code === 0 ? 'ok' : 'failed', exitCode: r.code, output, stderrTail: r.errTail.slice(-2000),
+      kind: r.aborted ? 'interrupted' : r.timedOut ? 'timeout' : r.code === 0 ? 'ok' : 'failed', exitCode: r.code, output, stderrTail: r.errTail.slice(-2000),
       startedAt: new Date(started).toISOString(), finishedAt: new Date(finished).toISOString(), durationMs: finished - started, resolved,
     };
   } finally {

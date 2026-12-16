@@ -4,9 +4,10 @@
  * scripts/fixtures/fake-runner.mjs; no model is ever called.
  *   Part A (task B3): resolveRunnerCommand.   Part B (task B4): runStep.
  *   Part C (task B4): only runner.ts starts a process from runner settings.   Part D (task B5): the launcher report, kg doctor.
- * Usage: npx tsx scripts/pr-runner-test.ts [A|B|C|D]
+ *   Part E (T-2.2): the abort option of runStep.
+ * Usage: npx tsx scripts/pr-runner-test.ts [A|B|C|D|E]
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, chmodSync, readdirSync, symlinkSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync, chmodSync, readdirSync, symlinkSync, existsSync } from 'fs';
 import { basename, dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
@@ -180,6 +181,74 @@ function partD(): void {
   assert(/Settings: .*agents\.launchers\.claude \(user\)/.test(r.stdout ?? ''), 'kg doctor lists a non-default setting with its layer', r.stdout);
 }
 
+/** T-2.2: the abort option of runStep stops the child's process group and returns only after the child has exited. */
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: abort (T-2.2)');
+  const FAKE = join(REPO, 'scripts', 'fixtures', 'fake-runner.mjs');
+  files({ user: { agents: { launchers: { claude: [process.execPath, FAKE] } } } });
+  const work = join(tmp, 'abort-work');
+  mkdirSync(work, { recursive: true });
+  const log = join(tmp, 'abort.log');
+  const answers = join(tmp, 'abort-answers.json');
+  writeFileSync(answers, JSON.stringify(['ok']));
+  const lines = (): Array<Record<string, unknown>> => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const until = async (f: () => boolean): Promise<void> => { const t = Date.now(); while (!f()) { if (Date.now() - t > 30000) throw new Error('timed out waiting'); await new Promise(r => setTimeout(r, 25)); } };
+  const start = (extra: Record<string, string>, ac: AbortController) => {
+    rmSync(log, { force: true });
+    return runStep('validate', { settings: load(), prompt: 'q', workdir: work, timeoutMs: 120000, abort: ac.signal, env: { PATH: process.env.PATH ?? '', FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, ...extra } });
+  };
+  const pidOf = (): number => Number(lines().find(l => 'pid' in l)?.pid);
+
+  // a sleeping runner: abort stops it, and its pid is gone when runStep returns
+  let ac = new AbortController();
+  let p = start({ FAKE_RUNNER_SLEEP_MS: '60000' }, ac);
+  await until(() => lines().some(l => 'pid' in l));
+  let pid = pidOf();
+  const t0 = Date.now();
+  ac.abort();
+  let r = await p;
+  assert(r.kind === 'interrupted' && !alive(pid) && Date.now() - t0 < 4000, 'an abort stops a sleeping runner: kind interrupted, its pid gone when runStep returns', `${r.kind} alive=${alive(pid)} ${Date.now() - t0}ms`);
+
+  // the gate: held until the file exists, then it answers normally; an abort while held stops it too
+  const gate = join(tmp, 'gate');
+  rmSync(gate, { force: true });
+  ac = new AbortController();
+  p = start({ FAKE_RUNNER_GATE: gate }, ac);
+  await until(() => lines().some(l => 'pid' in l));
+  const listing = lines().find(l => 'pid' in l) as { files?: string[]; cwd?: string };
+  assert(listing.cwd === work && Array.isArray(listing.files), 'the fake runner logs its working folder, its listing and its pid');
+  writeFileSync(gate, '');
+  r = await p;
+  assert(r.kind === 'ok' && r.output === 'ok', 'a held runner answers once the gate file exists');
+  rmSync(gate, { force: true });
+  ac = new AbortController();
+  p = start({ FAKE_RUNNER_GATE: gate }, ac);
+  await until(() => lines().some(l => 'pid' in l));
+  pid = pidOf();
+  ac.abort();
+  r = await p;
+  assert(r.kind === 'interrupted' && !alive(pid), 'an abort while the runner is held stops it');
+
+  // a runner that ignores SIGTERM: alive for about 5 s, then SIGKILL; the folder exists at every tick; gone when runStep returns
+  ac = new AbortController();
+  p = start({ FAKE_RUNNER_IGNORE_TERM: '1' }, ac);
+  await until(() => lines().some(l => 'pid' in l) && lines().filter(l => 'tick' in l).length >= 2);
+  pid = pidOf();
+  const t1 = Date.now();
+  ac.abort();
+  await new Promise(r2 => setTimeout(r2, 1500));
+  assert(alive(pid), 'a runner that ignores SIGTERM is still alive 1.5 s after the abort, and runStep has not returned');
+  r = await p;
+  const ticks = lines().filter(l => 'tick' in l);
+  assert(r.kind === 'interrupted' && !alive(pid) && Date.now() - t1 >= 4500 && ticks.length > 0 && ticks.every(t => t.folder_exists === true), 'then SIGKILL lands about 5 s after the abort; the folder existed at every tick; the pid is gone when runStep returns', `${r.kind} ${Date.now() - t1}ms ticks=${ticks.length}`);
+
+  // already aborted: nothing is started
+  ac = new AbortController();
+  ac.abort();
+  r = await start({}, ac);
+  assert(r.kind === 'interrupted' && lines().length === 0, 'a signal that is already aborted starts nothing');
+}
 
 const only = process.argv[2];
 (async () => {
@@ -187,6 +256,7 @@ const only = process.argv[2];
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') partC();
   if (!only || only === 'D') partD();
+  if (!only || only === 'E') await partE();
   // <parts>
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   rmSync(tmp, { recursive: true, force: true });
