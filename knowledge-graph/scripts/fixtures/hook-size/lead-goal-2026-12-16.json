@@ -1,0 +1,10 @@
+{
+  "goal": "Finish every open KG bead so the KG is production-ready: x8jj4wv, 3gym1f1, nxvw46h, 0xlvmyk, 79m9b55, qkylt3j, z2lrhvq, zi4muuv.",
+  "done_criteria": "RULES: (1) root cause only: a fix lands after a run proves its cause (old fails, new passes); no retry, sleep, longer timeout, skip, loosened assert, lowered limit; a re-run pass is no fix. (2) every KG hook injection is clean, explicitly structured and token-lean. (3) update this goal on each new owner rule or bead. DONE: each bead merged with green CI (FLAKY root-caused), lint --complete and gate 0, bead closed first; cblbeck closed after A+B; zi4muuv items fixed or placed; env/live released last, with decision_record; upcoz KG MR (non-draft) if the format changes; choices recorded \"(agent, automated mode)\"; Epics and outputs self-approved after opus review.",
+  "non_goals": "Patch fixes. Upcoz app code, others' working trees. Killing another session.",
+  "origin": {
+    "kind": "agent"
+  },
+  "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+  "set_at": "2026-12-16T09:35:43.918Z"
+}

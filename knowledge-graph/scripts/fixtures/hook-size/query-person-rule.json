@@ -1,0 +1,293 @@
+{
+ "method": "knowledge_query",
+ "params": {
+  "query": "từ giờ không được retry test khi nó fail",
+  "filters": {
+   "min_confidence": 0.3,
+   "limit": 8
+  }
+ },
+ "response": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+   "chunks": [
+    {
+     "id": "943cb1ab-ec64-4356-a783-68f5644ef7d0",
+     "content": "Owner 2026-12-15 (\"có bug gì thì phải tìm rootcause để fix chứ ko fix chắp vá nhé\"): any bug met while building the KG, including flaky tests, failed acceptance bars and hook or tool friction, is fixed at its proven root cause. Before a fix the cause is shown with evidence (a profile, a trace, a failing test that names it). Not a fix: a retry, a sleep or longer timeout, a skip-list entry, catching and ignoring, loosening an assertion, lowering a bar. Tests labelled known flaky (links-cli-test, pr-hook-test, daemon-integration-test on CI, consult-push L3 timing) are bugs to root-cause. The retry added to worktree-kg-test in PR #21 (a daemon call retried once after ECONNRESET on an idle keep-alive socket) is such a patch: its cause (the client reusing a pooled socket the daemon's HTTP server already closed) goes to the Dogfood-2 Epic knowle-p4knd8w, whose goal includes stable tests. A cause outside the current Epic widens it or gets a bead naming the cause; a temporary workaround only together with that bead.",
+     "metadata": {
+      "summary": "Owner 2026-12-15: every bug gets its root cause found and fixed, no patchwork (retries, sleeps, timeouts, skips, loosened asserts, lowered bars); known-flaky tests are bugs.",
+      "keywords": [
+       "root cause",
+       "no patchwork",
+       "flaky tests",
+       "retry",
+       "keep-alive",
+       "econnreset",
+       "owner rule"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "critical",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-p4knd8w"
+      ],
+      "source": "",
+      "version": 1,
+      "created_at": "2026-12-15T11:19:23.060Z",
+      "updated_at": "2026-12-15T11:19:23.060Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 24
+     },
+     "score": 0.362,
+     "similarity": 0.512537381282363
+    },
+    {
+     "id": "f46f37d6-9eb5-493c-8377-35c8de29d2e9",
+     "content": "Every pull request that changes the KG runs its test suite on GitHub\n\n# Problem\nNothing runs the KG tests automatically: the repository has no workflow and no git hook, and `install.sh` only builds (source: bead:knowle-uykhm7y). The packet gate checks the proofs the author recorded on the author's own machine (source: decision:5fe4ca5d), so a forgotten or skipped run is only caught if a person reads the proof file. Once teammates send changes, the owner needs a check that does not depend on the author's machine (source: human:owner chat 2026-12-14, \"cũng được\").\n# Goal\nA pull request that touches the KG gets a check on GitHub that builds it and runs its test suite on a clean machine, and the check fails when a test fails.\n# Terms\n- Check: the status GitHub shows on a pull request for one workflow job.\n- Suite: every `scripts/*-test.ts` file, run by `scripts/run-suite-parallel.sh` (source: file:scripts/run-suite-parallel.sh:2).\n- Runner: the clean Linux machine GitHub starts for the job.\n- Skip list: the test files that cannot run on a runner, each with the reason, kept in one committed file.\n# Users\n- Teammates who open pull requests on the KG.\n- The owner, who merges them.\n# User journey\n1. A teammate opens a pull request that changes the KG.\n2. GitHub starts the job, which installs the dependencies, builds and runs the suite.\n3. The pull request shows a passing or failing check with the failing file names in the job log.\n# Business rules\n- [BR-1] The job never reads packet files; packets stay on the developer's machine (source: decision:5fe4ca5d).\n- [BR-2] The job uses no secret, because the repository is public (source: bead:knowle-uykhm7y).\n- [BR-3] A test file is skipped on the runner only when it is in the skip list with a reason; every other file runs.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- GitHub-hosted Linux runners are free for a public repository.\nConstraints:\n- Tests that need a real Ollama run against the fake embedder the tests already ship, or go to the skip list with that reason (source: bead:knowle-uykhm7y).\n# Out of scope\n- Making the check required before merge (a branch rule is the owner's setting), running on push to env/dev or env/live, other operating systems, and a speed-up of the suite itself.\n# Acceptance criteria\n- [AC-1] A pull request that changes a file under knowledge-graph/ or the workflow file itself starts the job; a pull request that changes nothing there does not.\n- [AC-2] The job builds the KG and runs the suite except the skip list, and its check fails when any of those files fails.\n- [AC-3] The skip list exists in the repository, names each skipped file with its reason, and the job log prints the files it skipped.\n- [AC-4] The pull request that adds the job shows a passing check, and a scratch pull request with a deliberately failing test shows a failing check naming that file.",
+     "metadata": {
+      "summary": "Every pull request that changes the KG runs its test suite on GitHub",
+      "keywords": [
+       "github",
+       "runs",
+       "the",
+       "test",
+       "suite",
+       "every"
+      ],
+      "domain": "kg-roadmap",
+      "category": "issue",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [],
+      "source": "prompt",
+      "version": 4,
+      "created_at": "2026-12-14T12:12:27.768Z",
+      "updated_at": "2026-12-15T06:19:23.453Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 85
+     },
+     "score": 0.329,
+     "similarity": 0.4887919716040745
+    },
+    {
+     "id": "4e1a7574-6b56-4be8-a6e6-869daa2b7326",
+     "content": "Measured 2026-12-16 on main 5575c03 (python3 -I measure3.py, same setup as decision 3df11281, ledger set by a first \"ok\" prompt): the prompt \"từ giờ không được retry test khi nó fail\" gets 594 bytes (search hits only). Budget for the person-rule row: 600 (the new rule line replaces long hit excerpts). The stale age says whole hours rounded down for the first two days, then whole days (\"goal set 2 days ago\"), so a fresh-stale goal reads in hours.",
+     "metadata": {
+      "summary": "Hook budgets part 3 (agent, automated mode): person-rule prompt measured 594 bytes on 5575c03 (goal not due); budget 600 stays",
+      "keywords": [
+       "hook injection",
+       "byte budget",
+       "kg context",
+       "person rule"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-qkylt3j"
+      ],
+      "source": "",
+      "version": 1,
+      "created_at": "2026-12-16T13:00:45.163Z",
+      "updated_at": "2026-12-16T13:00:45.163Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 0
+     },
+     "score": 0.313,
+     "similarity": 0.5689061319961565
+    },
+    {
+     "id": "9adaf2e0-682b-4fe5-a214-7ad7aa543710",
+     "content": "TR3 plan docs/superpowers/plans/2026-12-09-team-readiness-tr3.md, 13 planner decisions plus one lead ruling. A chunk export that throws is re-queued without a timer (retried by the next flush or at the next start via requeueFailed); at shutdown persistPending records still-queued chunks except held ones. An import whose embedding fails defers the chunk (reason ollama_failed) instead of failing; one DeferredRetry class retries at most every 30 s. import_failed is also filled and shown. The hook shows \"KG sync problem\" lines (not git_conflict, which it already shows); kg sync status lists everything. writeStatus is atomic (temp + rename). Lead ruling over the plan's risk 1: a hung Ollama would let each retry hold the RPC mutex up to 3 x 60 s, blocking reads most of the time (the same deadlock class seen before with hung Ollama), so the retry first probes Ollama with one short-timeout GET /api/tags (about 2 s) and skips the round when the probe fails; built in TR3, not deferred.",
+     "metadata": {
+      "summary": "TR3 plan (agent): sync problems persisted in sync/.status.json and shown by hook + kg sync status; failed exports re-queued; R8 deferred embeds retried every 30 s behind a short Ollama probe.",
+      "keywords": [
+       "team-readiness",
+       "tr3",
+       "sync status",
+       "deferred embedding",
+       "ollama probe",
+       "export failure"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:none"
+      ],
+      "source": "",
+      "version": 2,
+      "created_at": "2026-12-10T00:13:27.845Z",
+      "updated_at": "2026-12-15T07:13:11.197Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 654
+     },
+     "score": 0.298,
+     "similarity": 0.5062122831667533
+    },
+    {
+     "id": "e56d07f0-ca0f-40b3-a2ab-3df3cec2e07c",
+     "content": "A proof run uses only commands anyone can re-run from the change: files committed in the repository and project scripts, never a machine path\n\nA proof run uses only commands anyone can re-run from the change: files committed in the repository and project scripts, never a machine path\n\n# Problem\n`kg pr evidence run` records any command it is given and runs it as is (source: file:src/pr/evidence.ts:106). Rule X4 checks only that a Makefile target or a package script exists, or that a relative first word exists on this machine; for an absolute path it prints `is not checked` and passes (source: file:src/pr/lint.ts:380), and so it does for a bare program name, whose arguments are never looked at (source: file:src/pr/lint.ts:384). So a proof can be a script in /tmp that no reviewer can read and no other machine or CI job can run: packet epic-citations-at-base proved its full-suite row with `/tmp/kg-runner/ev3.sh <absolute folder>` and the gate passed (source: human:agent run 2026-12-14). A relative script that is not committed passes too, because only its presence on this machine is checked (source: file:src/pr/lint.ts:383). The knowledge-graph repository has no committed command for its full suite (source: file:package.json:13), so agents keep writing their own outside the repository.\n# Goal\nEvery run recorded as proof can be read by a reviewer and re-run by a teammate or a CI job from the change alone, because every file it names is committed in the repository; everything else in it is a program found on PATH or an argument.\n# Terms\n- Proof run: a record `kg pr evidence run` writes to the packet's ledger: the command, its exit code, a hash of its output and the diff it ran on; the evidence file cites it as `run:<id>`.\n- Shell code: a word holding `$`, a backquote, `;`, `|`, `&`, `<`, `>` or a newline. No shell runs a proof's command, so such a word is code meant for a shell (as in `sh -c '...'`): an uncommitted script.\n- Path word: a word holding `/` or starting with `~`, `..` alone, each piece of a word holding spaces (split on spaces and quotes), and each piece of the value of an option or assignment (`--opt=v`, `-Cv`, `NAME=v`; the value split on `=`, `:` and `,`, so `NODE_OPTIONS=--import=/tmp/h.mjs` and `PYTHONPATH=src:/tmp/x` are judged piece by piece). A URL (holding `://`) is not a path word unless it is a `file:` URL, whose path is judged.\n- Machine path: a path word that is absolute, starts with `~`, or leads outside the repository's top-level folder from the project folder, or that leads there through a symbolic link committed at the head.\n- File reference: at record time, a word or piece holding `/` that names a file or folder in the working tree or at HEAD, or a word or piece without `/` that names a file there (so `bash ev3.sh` counts, while `make build` with an ignored build folder does not); a git-ignored name that is the value of an option or assignment stays an argument, because it is an output path the run itself writes (`--coverage-path=coverage/lcov.info`). Any other word (a git ref such as origin/main, a pattern such as ./..., a test id such as tests/a.py::name) is an argument.\n- Committed: present in the head commit of the change, not merely on disk.\n- Project command: a Makefile target (`make <target>`) or a package script (`npm run <name>`, `npm test`, and the same for pnpm and yarn), which X4 already checks.\n- Hand-over check: `kg pr lint --packet-dir` and `kg pr gate --packet-dir`, which a project's CI runs on a hand-over folder.\n# Users\n- Reviewers and teammates who read a packet's proofs and want to re-run them.\n- CI jobs that run the hand-over check on another machine.\n- Agents that record proofs and need to be told at once when a command cannot serve as one.\n# User journey\n1. An agent records a proof with `kg pr evidence run -- <command>`.\n2. kg checks every path word of the command before running it; a machine path or an uncommitted file is refused with the reason and the fix (commit the script, run it by its path relative to the project).\n3. Lint, the gate and the hand-over check apply the machine-path check to every cited run at the head, so an older record made with such a command fails until it is re-run with a committed one, and every machine reaches the same verdict.\n4. A reviewer or CI reads the committed script in the change and runs the same command.\n# Business rules\n- [BR-1] Shell code or a machine path in a proof run's command fails rule X4 and is refused at record time; at record time a file reference must also be committed at HEAD and lead nowhere outside the repository; each failure names the piece, the reason and the fix (commit the script and run it by its path relative to the project, or make it a Makefile target or package script). Lint judges only what is the same on every machine: the command's text and the head commit, never the working tree or an older commit; a head that is not available (a shallow clone, an amended commit) is one X4 line, not a pass.\n- [BR-2] A first word that is a bare program name (for example npx, node, bash, flutter) is accepted without a line; its path words are still judged by BR-1. `npm test` counts as the package script `test`. The existing Makefile-target and package-script checks stay, read from the head commit.\n- [BR-3] `kg pr evidence run` refuses, before running anything, a command that BR-1 would fail: exit 2, the same reason and fix, nothing recorded. It judges against the HEAD commit of the working tree.\n- [BR-4] Lint, the gate and both hand-over checks judge every cited run by BR-1 and BR-2 at the head of the change, including runs recorded before this rule; a script deleted after its run changes the diff, so rule E2 already reports that run as stale.\n- [BR-5] The knowledge-graph repository gets a committed full-suite command, `npm test`, that builds the project, then runs every scripts/*-test.ts file one after another, prints one PASS or FAIL line per file and exits 1 when any file fails.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- A project's proofs run from the project folder, the working folder `kg pr evidence run` already uses.\n- A command needs no machine-specific path when its scripts are committed; tools are found on PATH by name.\n- Some commands name build outputs or ignored files (`node dist/cli.js`, `node_modules/.bin/x`); they fail by design and are wrapped in a package script or Makefile target that builds first, so every machine judges a command the same way.\nConstraints:\n- No change to the ledger format, the template set, `kg pr evidence manual` or `kg pr evidence attach`.\n- No KG artifact (skills, rule, hooks) changes, so KG_FORMAT and ARTIFACTS_HASH stay as they are.\n# Out of scope\n- CI re-running the ledger's commands (a project's CI runs its own test jobs; the KG never owns CI); who made an attached file; checking that a proof run tests what its rows claim; trust in the programs themselves: a bare program name found on PATH, a package `npx` fetches, or code given to an interpreter without shell characters (`node -e 'x()'`) is not judged; proofs that need shell code use a committed script.\n# Acceptance criteria\n- [AC-1] `kg pr evidence run` with the commands `/tmp/x.sh`, `bash /abs/path/x.sh`, `bash ../outside/x.sh`, `make gate SCRIPT=/tmp/x.sh`, `sh -c 'bash /tmp/x.sh'`, `sh -c '$HOME/x.sh'`, `sh -c 'x; y'`, `env NODE_OPTIONS=--import=/tmp/h.mjs npm test` and `node --import=file:///tmp/h.mjs x` is refused with exit 2 and nothing recorded; a cited ledger record with such a command fails X4 in `kg pr lint --complete` and `kg pr gate`; tests cover each.\n- [AC-2] A command naming a script that exists on disk but is not committed is refused at record time, with or without a `/` (`bash ev3.sh`) and also when git ignores it (`npx tsx tmp/x.ts`); a command through a committed symbolic link to a file outside the repository is refused and its record fails X4; `git diff origin/main` passes; `bash scripts/x.sh` with x.sh committed and `npx tsx scripts/x-test.ts` with the test committed pass with no X4 line; tests cover each.\n- [AC-3] The hand-over check applies the same X4 rule to the runs shipped in the hand-over folder; a test covers it.\n- [AC-4] `npm test` in the knowledge-graph repository builds, then runs every scripts/*-test.ts file, prints one PASS or FAIL line per file and exits 1 when one fails; a test runs the runner on a passing and a failing fixture test file and checks both lines and the exit code.",
+     "metadata": {
+      "summary": "A proof run uses only commands anyone can re-run from the change: files committed in the repository and project scripts, never a machine path",
+      "keywords": [
+       "proof-run",
+       "evidence-run",
+       "x4",
+       "machine-path",
+       "npm-test",
+       "committed-command"
+      ],
+      "domain": "kg-roadmap",
+      "category": "issue",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [],
+      "source": "prompt",
+      "version": 4,
+      "created_at": "2026-12-13T19:01:00.150Z",
+      "updated_at": "2026-12-14T04:15:49.239Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 207
+     },
+     "score": 0.289,
+     "similarity": 0.48935141617985156
+    },
+    {
+     "id": "e2c2b7d6-6cc4-4f7b-996c-f9c8e2c75f62",
+     "content": "The third dogfood list is resolved: a bead closes after its merge, B5 names the real trailer fault, promises set echoes the id given, a teammate's anchor stays its own\n\nThe third dogfood list is resolved: a bead closes after its merge, B5 names the real trailer fault, promises set echoes the id given, a teammate's anchor stays its own\n# In short\nFive small KG faults trip the people and agents who use it every day: a bead cannot close after its merge, a commit check gives the wrong fix, a confirmation shows the wrong id, a teammate once moved the lead's anchor, and one test sometimes fails to stop its daemon. Each is fixed at its cause or proved gone, so the agent stops working around them.\n# Problem\nFive faults from the running dogfood list have no Epic yet (source: bead:knowle-zi4muuv). Closing a bead after its pull request is merged always fails: once the branch is merged, the lint finds no change left on it (rule X0) and calls every proof stale (rule E2), so the agent now has to close every bead before merging (source: bead:knowle-zi4muuv item 31). When a commit's `Refs:` line sits in the same paragraph as other text, git does not read it as a trailer, and lint rule B5 tells the person to add a second Refs line instead of a blank line before the first; this was found on PR #21 (source: bead:knowle-zi4muuv item 34). `kg promises set` confirms with the local id, not the shared id the person typed (source: bead:knowle-zi4muuv item 33). A teammate's anchor call once moved the lead's anchor instead of its own; it was seen on 2026-12-15 in a linked worktree and may since be fixed by the worktree work, so it must be proved first (source: bead:knowle-zi4muuv item 29). The test pr-steps-test sometimes fails because its shutdown request never reaches the temp daemon: a synchronous CLI run blocks the test's event loop for several seconds, the daemon closes the idle keep-alive socket, and the shutdown request reuses it and fails with ECONNRESET (source: bead:knowle-zi4muuv item 49).\n# Goal\nEach of the five faults is either fixed at its cause with a test that failed before the fix, or proved gone with a test that shows the right behaviour today.\n# Terms\n- Bead: an issue in the project's knowledge graph (KG), with a short ref such as knowle-j74is92.\n- Packet: the four files of one piece of work (Epic, output contract, task file, proof file), kept on the developer's machine.\n- Close gate: the check that runs when a bead with a packet is closed; it refuses the close while the packet's proofs do not hold.\n- `issue_close`: the KG call that closes a bead.\n- `kg pr export`: the command that hands a packet over; it records a fingerprint (hash) of the change at that moment.\n- Trailer: a closing line of a commit message, such as \"Refs: knowle-j74is92\", that git reads as a key and a value only when a blank line separates it from the text above.\n- `Refs:`: the trailer that names the bead a commit belongs to.\n- B5: the lint rule that every commit of a packet names its bead in a `Refs:` trailer.\n- `kg promises set`: the command that names the bead that will keep a decision's promise.\n- Local id and shared id: a KG record has a local id on each machine and one shared id in the sync folder that is the same everywhere; people see and type the shared id.\n- Anchor: the bead a session says it works on; hooks and checks read it.\n- `state_set_context`: the KG call that sets a session's anchor.\n- Linked worktree: a second working folder of the same repository, on its own branch.\n- `KG_FORMAT`: the number that makes an older kg refuse a project written by a newer one.\n- Temp daemon: a short-lived KG daemon that a test starts and stops.\n- Keep-alive socket: a network connection that the client keeps open for the next request and the server closes after it has been idle for a few seconds.\n- `pr-steps-test`: the test file `scripts/pr-steps-test.ts` for the step beads of a packet.\n# Users\n- The person or agent who closes a bead after its merge.\n- The person who reads a B5 failure.\n- The person who runs `kg promises set`.\n- A lead with teammates in linked worktrees.\n- The person who runs the test suite.\n# User journey\n1. A pull request merges; the agent closes its bead; the close gate judges the change as it was handed over and passes.\n2. A commit has its `Refs:` line glued to a text paragraph; B5 says to put a blank line before it.\n3. The person runs `kg promises set` with a shared id and a bead, and sees the same id back.\n4. A teammate anchors on its own bead; the lead's anchor does not move.\n5. The person runs pr-steps-test; it stops its temp daemon every time.\n# Business rules\n- [BR-1] After a merge, the close gate judges the packet against the change fingerprint that `kg pr export` recorded at hand-over; a packet never handed over is judged as today. Example: a packet handed over at fingerprint H, merged, and closed the next day has its proofs checked against H.\n- [BR-2] Every fix is at the cause; no retry, sleep, longer timeout, skip or loosened assertion (source: human:owner 2026-12-15). Example: when the anchor test fails only now and then, the cause of the flake is found and fixed; the test is never just retried.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- `kg pr export` records the handed-over change fingerprint in the packet today.\nConstraints:\n- `KG_FORMAT` stays as it is unless a shipped hook, skill or rule text changes.\n# Out of scope\n- Exempting scratch branches from the pull request gate (item 30, refused by decision b741269f).\n- Telling the kg-work skill and builder briefs that the trailer paragraph holds only trailers (the rest of item 34).\n# Acceptance criteria\n- [AC-1] When a handed-over packet's branch is merged into its target, then `issue_close` with the packet passes when its proofs match the handed-over fingerprint, and a test shows the refusal before the fix (X0 and E2) and the pass after it.\n- [AC-2] When a commit's `Refs:` line sits in a paragraph with other text, then B5 names that fault and gives a blank line before `Refs:` as the fix; a test covers it and the plain missing-trailer case.\n- [AC-3] When `kg promises set` is given a shared id, then its confirmation line prints that id; a test covers it.\n- [AC-4] When a teammate session in a linked worktree calls `state_set_context` to anchor on its own bead, then only that teammate's anchor changes; a test proves it, and if it already holds, the test is the proof and item 29 is marked gone.\n- [AC-5] When this bead closes, then items 29, 31, 33 and 49 of knowle-zi4muuv are marked done with this bead's ref, and item 34 is marked done for its B5 part, its skill-text part left open on the list.\n- [AC-6] When pr-steps-test stops a temp daemon after CLI runs, then the shutdown request reaches the daemon: no synchronous spawn blocks the event loop while a temp daemon is alive.\n\nClosed by Kiet on 2026-12-15: packet dogfood3 passed the complete lint",
+     "metadata": {
+      "summary": "The third dogfood list is resolved: a bead closes after its merge, B5 names the real trailer fault, promises set echoes the id given, a teammate's anchor stays its own",
+      "keywords": [
+       "the",
+       "third",
+       "dogfood",
+       "list",
+       "resolved",
+       "bead"
+      ],
+      "domain": "kg-roadmap",
+      "category": "issue",
+      "importance": "medium",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [],
+      "source": "bead:knowle-zi4muuv items 29, 31, 33, 34",
+      "version": 4,
+      "created_at": "2026-12-15T16:57:07.380Z",
+      "updated_at": "2026-12-15T23:10:01.513Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 24
+     },
+     "score": 0.285,
+     "similarity": 0.5184014783396549
+    },
+    {
+     "id": "c5a3ea3d-5b7d-4223-803d-e7babe6d7252",
+     "content": "Item 49 (pr-steps-test Part D temp daemon not stopping) is no longer open: the diagnostic shipped in 895b5ef named the cause in two builder runs (\"POST: failed after 1 ms: TypeError fetch failed (ECONNRESET)\" = reuse of a keep-alive socket the daemon closed while spawnSync blocked the test). Fixed at the cause in knowle-j74is92 (ce0d5d9, async CLI starts in pr-steps-test Parts B, M and D), merged in PR #34 (d76dec0) with AC-6, R-8, EV-8 and green CI. The diagnostic in scripts/fixtures/pr-daemon.ts stays: it costs nothing and names any future cause.",
+     "metadata": {
+      "summary": "Item 49 closed (agent, automated mode): cause proven by the shipped diagnostic (ECONNRESET on a dead keep-alive socket after spawnSync), fixed in j74is92 ce0d5d9, merged #34.",
+      "keywords": [
+       "dogfood-49",
+       "pr-steps-test",
+       "econnreset",
+       "keep-alive",
+       "spawnsync",
+       "automated mode"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:none"
+      ],
+      "source": "",
+      "version": 1,
+      "created_at": "2026-12-15T23:10:42.800Z",
+      "updated_at": "2026-12-15T23:10:42.800Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 3
+     },
+     "score": 0.282,
+     "similarity": 0.47608991426428426,
+     "supersedes": [
+      "3331fa53-403d-44b3-a906-9fc711319eb3"
+     ]
+    },
+    {
+     "id": "a8a5c522-1fc3-4079-ab7c-2fbe1471b2ee",
+     "content": "After three opus reviews kept finding holes in a syntax deny-list for proof commands (scripts named without a slash, shell code in one word, nested option values, ignored inputs), the agent amended Epic knowle-j6eo0y7 to v2 in the owner's delegated window: a word holding shell characters ($, backquote, ; | & < > or newline) is uncommitted shell code and is refused as a whole, because no shell runs a proof's command and a committed script is the clean alternative; option and assignment values are split on = : , and judged piece by piece, file: URLs included; at record time any word naming a file on disk or at HEAD must be committed, with only ignored option values exempt as output paths; lint stays deterministic (command text plus the head tree read once per lint). Also a file: URL in packet text is no longer a file: citation (X1).",
+     "metadata": {
+      "summary": "committed-proof-commands v2 (agent, owner asleep): shell code in a proof command is refused whole; any word naming a file is a file reference; the path-syntax deny-list leaked.",
+      "keywords": [
+       "proof-command",
+       "shell-code",
+       "x4",
+       "deny-list",
+       "file-reference",
+       "file-url"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:none"
+      ],
+      "source": "",
+      "version": 2,
+      "created_at": "2026-12-14T00:31:24.682Z",
+      "updated_at": "2026-12-15T07:13:17.152Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 83
+     },
+     "score": 0.28,
+     "similarity": 0.5088426624143436
+    }
+   ],
+   "total": 8,
+   "governing_rules": [
+    {
+     "id": "a7b1dac2-80d9-4307-bc75-5af86c34f7d6",
+     "summary": "Owner 2026-12-15 approved Epics D knowle-n53hs7h, A knowle-jt539zw, B knowle-uykhm7y, C knowle-0xlvmyk as written; order D, A, B, C, then live",
+     "category": "decision",
+     "confidence": 0.5,
+     "lifecycle": "active",
+     "updated_at": "2026-12-15T07:13:18.639Z",
+     "content": "On 2026-12-15 the owner accepted four Epics without changes (\"tôi accept 4 epic nhé\"; asked whether AC-5 of A, the weak-proof warning, should be cut, he said no need): D every decision names the bead that does its work and a command lists open promises (knowle-n53hs7h); A eight dogfood fixes, items 1, 2, 9, 10, 11, 12, 14, 17 of knowle-zi4muuv (knowle-jt539zw); B CI on GitHub runs the suite on every pull request touching knowledge-graph (knowle-uykhm7y); C teammate quick start plus the owner's upcoz-mobile rollout list (knowle-0xlvmyk). Order agreed: D, A, B, C, each with its own output-contract review, then a live release, which the owner already asked for (\"làm hết rồi release\"). The mandatory independent Epic review (knowle-mpwa6d9) stays out of D.",
+     "governs": [
+      "f46f37d6-9eb5-493c-8377-35c8de29d2e9"
+     ]
+    }
+   ]
+  }
+ }
+}

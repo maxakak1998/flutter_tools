@@ -1,0 +1,284 @@
+{
+ "method": "state_resume",
+ "params": {
+  "project_id": "28f439f6-3abb-4f65-a2d2-52da2d0df518"
+ },
+ "response": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+   "project_id": "28f439f6-3abb-4f65-a2d2-52da2d0df518",
+   "since_days": null,
+   "active_context": [
+    {
+     "id": "aafa8bfa-7d1e-4096-a3c2-275003c4ad0d",
+     "focus": "Planning knowle-qkylt3j (hook injections): Epic review round 1 findings being fixed",
+     "next_step": "Fix review findings, re-run change epic review, then change new hook-injections",
+     "note": null,
+     "refs": [
+      "current_issue:knowle-qkylt3j"
+     ],
+     "session_id": "a5ad83fd-ab75-4c81-9a65-483ae02f8abe",
+     "created_at": "2026-12-16T12:29:03.785Z"
+    },
+    {
+     "id": "89a243c9-a59a-40c7-92fe-75bf75e259af",
+     "focus": "#39 (6dfccf5) and #41 change flow (5575c03) merged; 3gym1f1 and nxvw46h closed; build-pf/build-cf panes killed, worktrees removed. build-ht (#40) and build-kb (kg board) told to rebase on 5575c03. Planners (opus, background): plan-qs (0xlvmyk, kg-quick-start), plan-hi (qkylt3j, kg-hook-injections). Dogfood a-j appended to zi4muuv (v35).",
+     "next_step": "On planner reports: spawn sonnet builders (medium effort) with /tmp/builder-brief-common.md updated to change-flow names. On build-ht/build-kb reports: finish #40 and kg board PRs (ACCOUNT, stamp, lint, export, body+footer, ready, gate, close, merge); close cblbeck after #40. Then z2lrhvq, release dev+live, kg init (format 18), upcoz KG MR non-draft, reset list for owner.",
+     "note": null,
+     "refs": [],
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-16T12:13:01.683Z"
+    },
+    {
+     "id": "45abab2e-152f-4325-b57a-7f3f78c7fd71",
+     "focus": "Closed knowle-nxvw46h",
+     "next_step": null,
+     "note": "Anchor cleared on issue close.",
+     "refs": [
+      "current_issue:"
+     ],
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-16T12:10:45.935Z"
+    },
+    {
+     "id": "1e468d83-0bf6-40bc-9716-7d980fb586ca",
+     "focus": "Handed over change-flow for knowle-nxvw46h",
+     "next_step": "wait for review; then kg change feedback <file>",
+     "note": null,
+     "refs": [
+      "https://github.com/maxakak1998/flutter_tools/pull/41"
+     ],
+     "session_id": "gate-d-t2f17",
+     "created_at": "2026-12-16T12:10:22.235Z"
+    },
+    {
+     "id": "afe674c0-cc96-4fcd-aa04-fc15179faf7c",
+     "focus": "#39 merged 6dfccf5, knowle-3gym1f1 closed, build-pf pane killed, worktree removed. build-cf rebasing #41 (change-flow, ACCOUNT written, KG_FORMAT 18). build-ht #40 (CI fail, fixing), build-kb kg board running.",
+     "next_step": "On build-cf report: finish #41 (stamp, lint, export, body+footer, ready, gate, close nxvw46h, merge), then tell build-ht/build-kb to rebase. Dogfood items to add to zi4muuv besides a-f: (g) goal lost on /clear and anchor hook suggests the bead goal not the umbrella; (h) secret check's -----BEGIN whole-text match flags docs that only name it; (i) kg pr stamp credits builder-written files to the lead session's model.",
+     "note": null,
+     "refs": [
+      "current_issue:knowle-nxvw46h"
+     ],
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-16T11:21:18.256Z"
+    }
+   ],
+   "open_tasks": [
+    {
+     "id": "f0fffe2c-84be-4ed4-8a7f-203ece2f80b2",
+     "title": "T3 User-facing dogfood fixes from knowle-zi4muuv (items 1, 2, 7, 9, 10, proof exit-only)",
+     "status": "in_progress",
+     "blocked_by": [],
+     "note": "First item done 2026-12-15: PR body narrative + 4 packet files (knowle-zin5tpk, PR #12 merged 4c83767, env/dev=4c83767, owner kg reinstalled from env/dev). Next: the remaining user-facing items of knowle-zi4muuv (1, 2, 7, 9, 10, proof exit-only, 17 curl|bash in package folder) each need an Epic reviewed by the owner.",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "updated_at": "2026-12-15T01:58:54.185Z"
+    },
+    {
+     "id": "32285c91-e9ed-4d45-8ebc-58503471a36d",
+     "title": "T5 CI on pull requests (knowle-uykhm7y), then T6 owner live checklist",
+     "status": "pending",
+     "blocked_by": [],
+     "note": null,
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "updated_at": "2026-12-14T13:09:09.227Z"
+    },
+    {
+     "id": "a44be80f-6bc4-402a-8d0a-ff717a24a950",
+     "title": "T4 One-page teammate quick start (install, kg init, kg-work loop)",
+     "status": "pending",
+     "blocked_by": [],
+     "note": null,
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "updated_at": "2026-12-14T13:09:08.630Z"
+    }
+   ],
+   "active_plans": [
+    {
+     "id": "30323a17-99cb-4f76-8051-cd3a8d066a5a",
+     "title": "KG concurrency plan F2-F7",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-10T15-05-58-274Z-kg-concurrency-plan-f2-f7.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-10T15:05:58.274Z"
+    },
+    {
+     "id": "f1c6733a-447d-4402-ae67-8b05bdc85cac",
+     "title": "R4 links L2 plan (index)",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T17-39-23-831Z-r4-links-l2-plan-index.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T17:39:23.831Z"
+    },
+    {
+     "id": "f2b50bc1-ea7f-45a7-b780-7f92685d1c73",
+     "title": "R3 PR-flow sub-project 3 plan part c",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T15-32-13-642Z-r3-pr-flow-sub-project-3-plan-part-c.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T15:32:13.642Z"
+    },
+    {
+     "id": "7874bcd6-6fdc-4a4f-8dcc-95850dfb7c11",
+     "title": "R3 PR-flow sub-project 3 plan part b",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T15-32-12-742Z-r3-pr-flow-sub-project-3-plan-part-b.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T15:32:12.742Z"
+    },
+    {
+     "id": "78ce9c1c-c7ae-47a3-b883-f63c9945e8fc",
+     "title": "R3 PR-flow sub-project 3 plan part a",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T15-32-11-641Z-r3-pr-flow-sub-project-3-plan-part-a.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T15:32:11.641Z"
+    },
+    {
+     "id": "b98b2263-50d6-479f-a61b-0dbd109d04e2",
+     "title": "R3 PR-flow sub-project 3 plan (index)",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T15-32-10-541Z-r3-pr-flow-sub-project-3-plan-index.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T15:32:10.541Z"
+    },
+    {
+     "id": "5b4a6805-12f8-4d9e-a66b-5b1d3c6b6efd",
+     "title": "W1 workflow-tools plan part b",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-27-17-907Z-w1-workflow-tools-plan-part-b.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T09:27:17.907Z"
+    },
+    {
+     "id": "e2ea9cba-8099-4130-80a7-a0ef094e91ae",
+     "title": "W1 workflow-tools plan part a",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-27-16-802Z-w1-workflow-tools-plan-part-a.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T09:27:16.802Z"
+    },
+    {
+     "id": "f7160d96-0000-4e36-87ea-836faf12a1db",
+     "title": "W1 workflow-tools plan (index)",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-27-15-964Z-w1-workflow-tools-plan-index.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T09:27:15.964Z"
+    },
+    {
+     "id": "bdb2e425-7e09-4eed-95e1-9af1a95451c3",
+     "title": "R2 PR-flow sub-project 2 plan part c",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-16-56-672Z-r2-pr-flow-sub-project-2-plan-part-c.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T09:16:56.672Z"
+    },
+    {
+     "id": "01c038db-9899-4e40-940e-b75b586b803e",
+     "title": "R2 PR-flow sub-project 2 plan part b",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-16-55-673Z-r2-pr-flow-sub-project-2-plan-part-b.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T09:16:55.673Z"
+    },
+    {
+     "id": "badab453-d2ad-460f-8607-0c5af7c16726",
+     "title": "R2 PR-flow sub-project 2 plan part a",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-16-54-571Z-r2-pr-flow-sub-project-2-plan-part-a.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T09:16:54.571Z"
+    },
+    {
+     "id": "023a3cb7-c960-4a66-97a1-148f9ea1ab62",
+     "title": "R2 PR-flow sub-project 2 plan (index)",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-16-53-484Z-r2-pr-flow-sub-project-2-plan-index.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T09:16:53.484Z"
+    },
+    {
+     "id": "c57226ed-5d1f-45c3-8c3f-b040b3a18b06",
+     "title": "TR1 one project rule plan",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-03-47-254Z-tr1-one-project-rule-plan.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T09:03:47.254Z"
+    },
+    {
+     "id": "954b725e-0123-4807-8a97-c66f895d059e",
+     "title": "R1 links L1 plan",
+     "version": 1,
+     "clone_path": "/Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T08-19-24-342Z-r1-links-l1-plan.md",
+     "session_id": "74366c03-bdc0-43c0-9c57-4413f1f23d33",
+     "created_at": "2026-12-09T08:19:24.342Z"
+    }
+   ],
+   "recent_decisions": [
+    {
+     "id": "65f02265-2ead-4409-9c1f-3677086fac5f",
+     "summary": "Links L2 review rulings (agent): moved_by = rename/copy records, never the creator; a person's link outranks agent proposals in merge; code kind gets a time budget; two limits accepted.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T18:22:50.064Z"
+    },
+    {
+     "id": "36a95c5d-e161-4649-adef-74b8c2fe083c",
+     "summary": "L2 acceptance C7 step 4 runs without asking the owner, only on a /tmp clone; the person-only `kg links confirm` step becomes an owner checklist item.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T17:39:24.892Z"
+    },
+    {
+     "id": "3478f174-5fb6-4f90-850a-0bd2bb85a0f3",
+     "summary": "W3/W4 plan (agent, automated mode): approve and new write the root's Epic goal via src/pr/epic-goal.ts; a kept goal prints a Goal kept line; the W4 row is tested in pr-export-test.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T17:12:52.051Z"
+    },
+    {
+     "id": "90fa6f99-a295-4e34-a46d-73e8e27661d3",
+     "summary": "PR-flow sub3 review rulings (agent): bypass records sanitized words only; hook opens with info for a branch not checked out; approve carries the confirmed content hash; old kg never blocks.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T16:25:47.346Z"
+    },
+    {
+     "id": "6c0e065f-4177-4784-92e7-b73fb300616b",
+     "summary": "TODO items become hidden step beads of the Epic: a one-way projection of TODO.md, lightweight (no embed/scan/autolink), created after Epic approval; built first in PR-flow sub-project 4.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T16:18:23.372Z"
+    },
+    {
+     "id": "28d4e8a8-2f3d-4926-9e3a-c23ed594632c",
+     "summary": "PR-flow sub3 plan (agent, automated mode): W3/W4 get a separate plan after sub3 is built; the export empties only folders it wrote.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T15:31:25.871Z"
+    },
+    {
+     "id": "a38d1590-3bca-4e05-b7dd-647387bd9b4f",
+     "summary": "PR-flow sub2 review rulings (agent, automated mode): under --complete a missing diff hash is an X0 violation; E1 compares the file's diff hash to the current one; the diff hash pins git diff options.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T14:02:43.174Z"
+    },
+    {
+     "id": "b5588b45-4712-4337-a848-1e13e5ba9771",
+     "summary": "Workflow-tools spec review round 1 ruled (WT-1..WT-14): agents set the bead goal themselves, labelled unverified; doc_refs cut in favour of files derived from Refs trailers; W1 built before W0.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T08:42:57.663Z"
+    },
+    {
+     "id": "05566306-c863-4dc9-b135-4a7c915548c5",
+     "summary": "PR-flow 16.1 decided (agent, automated mode): the default transport of the hand-over ci/ files to a CI job is the repository itself, a tracked folder outside the diff hash.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T08:40:08.143Z"
+    },
+    {
+     "id": "c5407c75-f80e-4795-a68f-4807be9c617a",
+     "summary": "Owner decision D21 (2026-12-09): the workflow must use the whole KG ecosystem proactively; the roadmap runs in automated mode without further approvals.",
+     "domain": "kg-roadmap",
+     "created_at": "2026-12-09T08:11:22.017Z"
+    }
+   ],
+   "orphaned": [],
+   "markdown": "# Session Resume — what you were doing\n\n## Active context\n**Focus:** Planning knowle-qkylt3j (hook injections): Epic review round 1 findings being fixed\n**Next step:** Fix review findings, re-run change epic review, then change new hook-injections\n**Refs:** current_issue:knowle-qkylt3j\n\nRecent trail:\n- #39 (6dfccf5) and #41 change flow (5575c03) merged; 3gym1f1 and nxvw46h closed; build-pf/build-cf panes killed, worktrees removed. build-ht (#40) and build-kb (kg board) told to rebase on 5575c03. Planners (opus, background): plan-qs (0xlvmyk, kg-quick-start), plan-hi (qkylt3j, kg-hook-injections). Dogfood a-j appended to zi4muuv (v35).\n- Closed knowle-nxvw46h\n- Handed over change-flow for knowle-nxvw46h\n- #39 merged 6dfccf5, knowle-3gym1f1 closed, build-pf pane killed, worktree removed. build-cf rebasing #41 (change-flow, ACCOUNT written, KG_FORMAT 18). build-ht #40 (CI fail, fixing), build-kb kg board running.\n\n## Active plan\n- **KG concurrency plan F2-F7** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-10T15-05-58-274Z-kg-concurrency-plan-f2-f7.md\n- **R4 links L2 plan (index)** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T17-39-23-831Z-r4-links-l2-plan-index.md\n- **R3 PR-flow sub-project 3 plan part c** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T15-32-13-642Z-r3-pr-flow-sub-project-3-plan-part-c.md\n- **R3 PR-flow sub-project 3 plan part b** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T15-32-12-742Z-r3-pr-flow-sub-project-3-plan-part-b.md\n- **R3 PR-flow sub-project 3 plan part a** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T15-32-11-641Z-r3-pr-flow-sub-project-3-plan-part-a.md\n- **R3 PR-flow sub-project 3 plan (index)** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T15-32-10-541Z-r3-pr-flow-sub-project-3-plan-index.md\n- **W1 workflow-tools plan part b** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-27-17-907Z-w1-workflow-tools-plan-part-b.md\n- **W1 workflow-tools plan part a** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-27-16-802Z-w1-workflow-tools-plan-part-a.md\n- **W1 workflow-tools plan (index)** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-27-15-964Z-w1-workflow-tools-plan-index.md\n- **R2 PR-flow sub-project 2 plan part c** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-16-56-672Z-r2-pr-flow-sub-project-2-plan-part-c.md\n- **R2 PR-flow sub-project 2 plan part b** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-16-55-673Z-r2-pr-flow-sub-project-2-plan-part-b.md\n- **R2 PR-flow sub-project 2 plan part a** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-16-54-571Z-r2-pr-flow-sub-project-2-plan-part-a.md\n- **R2 PR-flow sub-project 2 plan (index)** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-16-53-484Z-r2-pr-flow-sub-project-2-plan-index.md\n- **TR1 one project rule plan** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T09-03-47-254Z-tr1-one-project-rule-plan.md\n- **R1 links L1 plan** (v1) — /Users/kiet.phi/Documents/AC_Project/upcoz-mobile/flutter_tools/knowledge-graph/.knowledge-graph/state/plans/28f439f6-3abb-4f65-a2d2-52da2d0df518/74366c03-bdc0-43c0-9c57-4413f1f23d33/2026-12-09T08-19-24-342Z-r1-links-l1-plan.md\n\n## Open tasks (3)\n- [in_progress] T3 User-facing dogfood fixes from knowle-zi4muuv (items 1, 2, 7, 9, 10, proof exit-only)\n- [pending] T5 CI on pull requests (knowle-uykhm7y), then T6 owner live checklist\n- [pending] T4 One-page teammate quick start (install, kg init, kg-work loop)\n\n## Orphaned — you meant to do these but forgot (0)\n_Nothing untouched for more than 7 days._\n\n## Recent decisions (10)\n- [kg-roadmap] Links L2 review rulings (agent): moved_by = rename/copy records, never the creator; a person's link outranks agent proposals in merge; code kind gets a time budget; two limits accepted.\n- [kg-roadmap] L2 acceptance C7 step 4 runs without asking the owner, only on a /tmp clone; the person-only `kg links confirm` step becomes an owner checklist item.\n- [kg-roadmap] W3/W4 plan (agent, automated mode): approve and new write the root's Epic goal via src/pr/epic-goal.ts; a kept goal prints a Goal kept line; the W4 row is tested in pr-export-test.\n- [kg-roadmap] PR-flow sub3 review rulings (agent): bypass records sanitized words only; hook opens with info for a branch not checked out; approve carries the confirmed content hash; old kg never blocks.\n- [kg-roadmap] TODO items become hidden step beads of the Epic: a one-way projection of TODO.md, lightweight (no embed/scan/autolink), created after Epic approval; built first in PR-flow sub-project 4.\n- [kg-roadmap] PR-flow sub3 plan (agent, automated mode): W3/W4 get a separate plan after sub3 is built; the export empties only folders it wrote.\n- [kg-roadmap] PR-flow sub2 review rulings (agent, automated mode): under --complete a missing diff hash is an X0 violation; E1 compares the file's diff hash to the current one; the diff hash pins git diff options.\n- [kg-roadmap] Workflow-tools spec review round 1 ruled (WT-1..WT-14): agents set the bead goal themselves, labelled unverified; doc_refs cut in favour of files derived from Refs trailers; W1 built before W0.\n- [kg-roadmap] PR-flow 16.1 decided (agent, automated mode): the default transport of the hand-over ci/ files to a CI job is the repository itself, a tracked folder outside the diff hash.\n- [kg-roadmap] Owner decision D21 (2026-12-09): the workflow must use the whole KG ecosystem proactively; the roadmap runs in automated mode without further approvals."
+  }
+ }
+}

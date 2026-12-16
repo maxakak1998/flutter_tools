@@ -1,0 +1,302 @@
+{
+ "method": "knowledge_query",
+ "params": {
+  "query": "<task-notification>\n<task-id>abc123</task-id>\n<status>completed</status>\n<summary>Agent \"plan hook injections\" completed</summary>\n<result>The planner finished the Epic for the hook injections bead and the review passed with no findings.</result>\n</task-notification>",
+  "filters": {
+   "min_confidence": 0.3,
+   "limit": 8
+  }
+ },
+ "response": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+   "chunks": [
+    {
+     "id": "f637d565-9b68-4f2c-8859-d22280b33dfc",
+     "content": "KG hook injections stay current, clean and lean: stale or drifted goals and person rules are caught by hooks, and every injection has one explicit structure and a byte budget\n\n# In short\nThe knowledge graph (KG) adds text to the agent's conversation at session start, on every message and before every edit; today it goes stale, repeats itself and wastes tokens. After this work the goal survives a /clear, hooks ask to update an old or drifting goal and to record a rule the person states, and every injected text has one shape and a tested size limit. Hooks only remind.\n# Problem\nThe owner wants the agent to keep its KG goal current without reminders, and the injected text clean, explicitly structured and token-lean (source: bead:knowle-qkylt3j).\n\nWhat was seen on 2026-12-16:\n1. The lead lost its goal after a /clear. A /clear starts a new session id, linked to the old one through a pointer file per Claude Code process (source: file:src/cli.ts:1935). A helper agent had run the session start command by hand inside the lead's process with a made-up id \"gate-d-t2f17\", overwriting the lead's pointer, so the next /clear linked there and found no goal (source: decision:fbd6b334). Anchoring a bead then offered a goal for that bead only, which ends when it closes, though the lead works through eight beads (source: file:src/cli.ts:2543).\n2. A goal set the day before stayed in place with half of its bead list closed, and the owner changed direction three times without any hook asking to update the goal; the anchor hook offers a goal only when there is none (source: bead:knowle-qkylt3j).\n3. The owner read the root-cause rule as out of scope, because the only place for a rule is the out-of-scope field, printed as \"Not in scope\" (source: file:src/goal-store.ts:249).\n4. Measured on main 5575c03, in bytes: session start 4671 (863 of them three old plans with full paths, 990 five decisions); every edit repeats the full goal and a fixed warning, 1994 for a file's first edit, 1755 for the next; a task notification, not the person's words, gets 1506 of loosely related hits, a real question 1498 (source: decision:3df11281; file:src/cli.ts:2164). Each hook has its own layout, with markdown, bold and an emoji (source: file:src/goal-store.ts:246).\n# Goal\nThe goal survives a /clear, hooks ask for goal updates at the right moments, and every KG injection is short, fixed in shape and within a tested budget.\n# Terms\n- Hook: a command Claude Code runs at a fixed moment; what it prints is injected into the conversation.\n- Bead: a tracked work item in the KG, with a ref such as knowle-x8jj4wv.\n- Hooks in scope and the NAME each prints: session start (\"start\"), every message (\"prompt\"), before a file edit (\"edit\"), after a shell command changed files (\"shell\"), after an anchor (\"anchor\"), a bead close (\"close\"), goal_set or goal_clear (\"goal\").\n- Anchor: the call that tells the KG which bead the session works on.\n- `goal_set`: the KG call that sets the lead session's goal.\n- `issue_ref`: the field of goal_set that ties a goal to one bead.\n- `rules`: the new field of goal_set for the person's standing rules: one text, printed on the \"Rules:\" line; an empty text clears it.\n- Lead: the root session (the first session) or its /clear successor. Teammate: a session whose record names a parent session. Subagent: a hook call that carries an agent id. Both read the lead's goal.\n- Pointer file: a file per Claude Code process holding its last session id, so a /clear can link new to old.\n- Bead goal: a goal with issue_ref; it ends when that bead closes.\n- Umbrella goal: a goal without issue_ref covering several beads; it ends only when cleared or replaced.\n- Named beads: the beads a goal names: its issue_ref, and each full ref (knowle-x8jj4wv) or 7-character part (x8jj4wv) in the goal, done-when or rules text that is the id of an existing bead of this project.\n- Goal ledger: the existing record by which the prompt hook repeats the goal only when it changed or the conversation shrank or grew a set amount; \"due\" means it says to repeat it.\n- Person prompt record: the person's own words, which the prompt hook records first on every message.\n- System message: a message that is not the person's words, recognised by its first text (after spaces): the tag task-notification, teammate-message, cross-session-message or system-reminder in angle brackets.\n- Short reply: as today, under 15 characters, a slash command, or a fixed everyday word such as ok, yes, thanks (source: file:src/cli.ts:2134).\n- Characters: Unicode code points after NFC and trimming; a cut never splits one and ends with \"…\".\n- Byte budget: the most bytes a hook may print for a fixed test input.\n- Search score and meaning similarity: the KG search's overall relevance of a hit and how close its meaning is to the message, each 0 to 1.\n- Hand-over note: the focus and next step a session last wrote for the next one.\n- `<kg hook=\"NAME\">`: the opening line of every KG block. `</kg>`: its closing line.\n- Epic goal: the goal the KG writes for the lead when a work packet opens for an approved Epic.\n- `kg goal set`: the terminal command that sets a goal.\n- Session-state skill: the KG's installed instructions on goals and anchors.\n- KG format number and artifacts hash: the version and checksum of the files the KG installs; both change with them.\n# Users\n- The lead agent and its teammates, who read it.\n- The owner, who pays for every injected token.\n# User journey\n1. The lead sets an umbrella goal with the owner's rules; after /clear it still shows both.\n2. Anchoring an unnamed bead, or a new owner rule, adds one line asking to update the goal.\n3. Each edit shows one goal line; when most named beads are closed, the next full copy asks for an update.\n# Business rules\nGive each rule one concrete example.\n- [BR-1] A /clear keeps the lead's goal: only a real session start of a lead moves the pointer file. A real start gives a transcript path whose file name is its own session id plus \".jsonl\" (the file need not exist yet); a forged path is an accepted limit. A session known as a teammate never moves it; a pane teammate has its own pointer. Example: an agent pipes {\"session_id\": \"gate-d-t2f17\", \"source\": \"startup\"}, with no transcript path, into the session start command in the lead's terminal; the lead's next /clear still links to the lead's chain and shows its goal.\n- [BR-2] With no goal, the lead's anchor of a bead offers both kinds of goal on two lines; as today, BR-2 to BR-4 lines go to the lead only, never to a teammate or subagent. Example: anchoring knowle-x8jj4wv prints \"Check: no session goal\" with the list lines \"One bead: goal_set {goal: \"<title> (knowle-x8jj4wv)\", issue_ref: \"knowle-x8jj4wv\"}\" and \"Several beads: goal_set {goal, rules} without issue_ref\".\n- [BR-3] Drift: anchoring a bead an umbrella goal does not name prints one line; a named bead, or an umbrella goal that names no bead, prints nothing. A bead goal keeps today's mismatch line: \"Check: the goal belongs to bead <goal ref>, you anchored <ref>: goal_clear, or goal_set for <ref>\". Example: the goal names x8jj4wv and qkylt3j; anchoring knowle-z2lrhvq prints \"Check: the goal does not name knowle-z2lrhvq: goal_set to add it, or go on\".\n- [BR-4] Stale goal: when more than half of the named beads are closed, or 24 hours or more have passed since the goal was set, every full copy of the goal carries one line asking for an update (source: decision:a3d95981). When both hold, one line names both; a goal naming no bead uses the time test only and gets no count line. When a named bead of an umbrella goal closes, the close hook prints the count, with the update request only when stale. Examples: \"Check: 5 of 8 named beads closed: goal_set to refresh, or goal_clear\"; \"Check: goal set 26 hours ago: goal_set to refresh, or goal_clear\"; both: \"Check: 5 of 8 named beads closed, goal set 26 hours ago: goal_set to refresh, or goal_clear\"; after the first close \"Check: 1 of 8 named beads closed\", or a day after the goal was set \"Check: 1 of 8 named beads closed, goal set 26 hours ago: goal_set to refresh, or goal_clear\". Hours are whole and rounded down, and from two days on it says days, as in \"goal set 2 days ago\" (source: decision:4e1a7574); every goal the lead writes (goal_set, kg goal set, an Epic goal) restarts the clock, a teammate's call does not.\n- [BR-5] A goal has a rules field. A goal_set with rules replaces them, one without rules keeps those of the goal it replaces, empty rules clear them; an Epic goal that replaces the goal for the same bead keeps them (as today it never replaces an umbrella goal or another bead's goal); kg goal set takes them as --rules \"<text>\". When a goal with rules ends (bead closed or goal_clear), the line that reports it repeats the rules; without rules the close line is \"Check: goal ended: knowle-x8jj4wv closed\". Examples: rules \"Root cause only\" show as \"Rules: Root cause only\"; a later goal_set without rules still shows them; a close prints \"Check: goal ended: knowle-x8jj4wv closed. Its rules: Root cause only\".\n- [BR-6] Person rules: when the person's own message to the lead holds one of these phrases as whole words (letters and digits form words, anything else separates them, so \"must-have\" holds \"must\"), any case, after NFC, the prompt hook adds one line asking to add it to the goal's rules and memory now: \"từ giờ\", \"từ nay\", \"từ bây giờ\", \"không được\", \"luôn luôn\", \"bắt buộc\", \"quy tắc\", \"phải\" (an occurrence inside \"phải không\", \"có phải\" or \"phải ko\" does not count; others in the same message do), \"from now on\", \"always\", \"never\", \"must\", \"do not ever\", \"rule\", \"rules\". A message ending with \"?\" and a system message never trigger it; short messages do. Examples: \"từ giờ không được retry test\" gives \"Check: the person may have set a standing rule: add it to goal_set rules (keep the others) and to memory now\"; with no goal \"Check: the person may have set a standing rule: goal_set {goal, rules} with it, and add it to memory now\"; \"phải không?\", \"đúng phải không\", \"Should we always retry?\" and \"the rulers moved\" give nothing.\n- [BR-7] One shape: every hook in scope prints at most one block, opening line, labelled lines, closing line; with nothing to say it prints nothing. The labels, written exactly so and in this order, with what they hold and which hooks print them: \"Goal:\" (the goal, then done-when, not-in-scope and source as list lines; start, prompt; edit prints one line, shell none), \"Rules:\" (start, prompt), \"Check:\" (each reminder of BR-2 to BR-6 and the goal hook's not-changed line; start, prompt, anchor, close, goal), \"Focus:\", \"Next:\", \"Tasks:\", \"Plans:\", \"Decisions:\", \"Knowledge:\", \"Promises:\" (start), \"Packet:\" (packet lines: start; no-packet note: start, edit), \"Step:\" (start, edit), \"Files:\" (start), \"Module:\" (start, edit), \"Push:\" (edit, shell), \"Hits:\" (prompt), \"Session:\" (start). A label stands once; its first item shares its line, further items are list lines starting with two spaces; an empty label is left out; no markdown headings, bold, emoji or advice prose. Example: a first edit with no packet prints the opening line with \"edit\", \"Goal: Finish every open KG bead ...\", \"Packet: No packet on <branch> ...\", \"Module: M09 ...\" with its card lines, \"Push: <file>\" with three bead lines, and the closing line.\n- [BR-8] The session start text holds, in BR-7 order: the full goal and rules, the Check lines that apply, focus and next step as written, at most 5 open tasks (source: file:src/cli.ts:1768), at most 3 plans as titles only and 3 decisions cut to 120 characters (source: decision:a3d95981), one Knowledge line (chunk count, each domain's count, unlinked captures with the call that lists them), the promises count, packet lines, step, files, module and session id. After compaction it holds the same; after /clear only Goal, Rules, Check, Promises, Packet, Step, Files, Module and Session. Capped lists keep today's order. Example: three plans with paths (863 bytes) shrink to their titles (source: decision:3df11281).\n- [BR-9] The full goal shows at session start, after compaction, when it changes and when due; the edit hook prints one goal line of at most 160 bytes, label included, and the shell hook none, as today (source: decision:3df11281). Example: ten edits show the one-line goal ten times and the full goal never.\n- [BR-10] The edit hook prints, on a file's first edit: the one goal line, the no-packet note when there is no packet, the anchored step, the module card the first time a module is met in the session, and the file's push the first time it is shown to this agent (both as today). On later edits of the same file only the goal line, the note and the step remain; a push that failed or was cut short is tried again, as today. The fixed warning \"CHECK BEFORE PROCEEDING ...\" goes from every hook. Example: a second edit of the same file with a packet prints the opening line, one \"Goal:\" line, a \"Step:\" line and the closing line.\n- [BR-11] Search hits are skipped for system messages and short replies; a hit needs a search score of at least 0.5 and a meaning similarity of at least 0.55, the floor the edit hook uses; at most 2 hits, the first on the \"Hits:\" line and the second as a list line, each the 8-character id and the summary cut to 100 characters like the push's bead titles (source: decision:3df11281; file:src/links/config.ts:42; file:src/consult-push.ts:175). Example: a task notification and \"ok\" get none; \"chạy test tiếp đi\" is searched; a question gets lines like \"Hits: 6ffb4a1f Owner 2026-12-15 approved Epic D output ...\".\n- [BR-12] A size test pins a byte budget per hook (the table below), so no injection can exceed its budget unnoticed. Fixtures copy the inputs of the 2026-12-16 measure, so the old code prints the table's bytes give or take the session id and age text: the lead's goal of that day exactly as written, an umbrella goal (no issue_ref, rules still inside done-when, no rules field), eight named beads none closed, set two hours before the run; \"goal not due\" means the ledger holds that goal and the same context size, \"due\" means no ledger entry; the close row starts with four of the eight named beads closed and closes a fifth, printing \"Check: 5 of 8 named beads closed: goal_set to refresh, or goal_clear\"; the start rows (start and after compaction alike) use the KG answers recorded that day, the /clear row the same goal reached through a pointer naming the lead's earlier session, plus the promises count (hand-over note, 3 tasks, 3 plans, 5 decisions, 240 chunks in 2 domains, 43 unlinked captures, 19 promises); the prompt texts \"ok\", a task notification of a finished agent, \"why does the session goal disappear after clear when I anchor a bead?\" and \"từ giờ không được retry test khi nó fail\", with the search answers recorded that day; the edit rows a file with one module card and three beads, no packet and no anchored step; the shell row one changed file with one bead; the anchor rows anchor knowle-x8jj4wv (no goal) and knowle-uykhm7y (drift; not among the eight); the subagent row sends goal_set {goal: \"x\"} (source: decision:3df11281; decision:b8c05176). Example: a change that takes the first-edit text past 1100 bytes fails the test.\n- [BR-13] Every hook only reminds: it exits 0 and never refuses a tool call. The goal_set and goal_clear calls always complete; the goal hook, which runs after them, writes or ends the lead's goal file, and for a subagent or teammate writes nothing and says so (\"Check: goal not changed: the goal belongs to the lead session; ask the lead\"); after the lead's call it prints nothing, except the rules of a cleared goal (\"Check: goal cleared. Its rules: ...\"). The prompt hook writes the person prompt record first, for every message. Example: a message with a rule line is still recorded word for word.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- Claude Code gives every session start hook its transcript path, named after the session id, as every transcript file here is.\n- Pull request 40 (knowle-x8jj4wv, the push time budget) merges first. Both touch the main command file (PR 40 only the push call), the push file (PR 40 the budget, this work only the labels), the goal and push tests and two rule documents; this work keeps PR 40's budget lines and leaves the no-packet note's code alone (its words move under \"Packet:\").\n- Bead knowle-z2lrhvq comes after this one on the same prompt hook; nothing here skips or changes the person prompt record.\nConstraints:\n- A fix is proven by a test that fails on the old code and passes on the new (owner rule: root cause only).\n- The changed session-state skill raises the KG format number with the artifacts hash. Older KG versions still read a goal file with rules.\n# Out of scope\n- The five shell nudge hooks (rare, short, never repeated); listed on the dogfood bead knowle-zi4muuv.\n- Consent to close without proof (knowle-z2lrhvq); the push time budget (pull request 40).\n# Acceptance criteria\nBusiness-level criteria, each written as \"When X, then Y\".\n- [AC-1] When the lead runs /clear after a hand-run session start without a transcript path in its terminal, then the new session shows the same goal and rules.\n- [AC-2] When the lead with no goal anchors a bead, then it is offered a bead goal and an umbrella goal, and the umbrella goal does not end when one bead closes.\n- [AC-3] When the lead anchors a bead its umbrella goal does not name, then the anchor hook prints one drift line; a named bead gets none.\n- [AC-4] When most named beads are closed or the goal is a day old, then each full goal copy carries one Check line naming whichever holds (both on one line), and each close of a named bead prints the count.\n- [AC-5] When a goal is set with rules, then every full goal copy shows them and a replacing Epic or rules-less goal_set keeps them.\n- [AC-6] When the person writes a standing rule, then the agent is asked that turn to add it to the rules and memory; a system message or a question never asks, and the words are still recorded first.\n- [AC-7] When any hook in scope prints, then its text is one kg block of labelled lines in the fixed order, and the start text holds only the BR-8 parts.\n- [AC-8] When the agent edits files, then it sees a one-line goal reminder, and the full goal only at start, after compaction, on change and when due.\n- [AC-9] When a file is edited a second time, then only the Goal line, the no-packet note, the Step line and a retried push appear, and no hook prints \"CHECK BEFORE PROCEEDING\".\n- [AC-10] When a system message or a short reply arrives, then no search hits are added, and a real question gets at most two one-line hits above the floor.\n- [AC-11] When the size test runs on its fixtures, then each hook stays within its budget below, and the old code run on the same fixtures fails every budget marked \"cut\" (old bytes measured live: source: decision:3df11281; decision:b8c05176; decision:4e1a7574).\n- [AC-12] When any hook in scope finds nothing or fails, then it exits 0 and the tool call or message goes on.\n- [AC-13] When the build changes the session-state skill, then the KG format number and artifacts hash rise together, and the KG of 1d42b1e and 5575c03 still shows a goal whose file has rules.\n\n| Hook and fixed input | main 5575c03, bytes | Budget, bytes |\n| --- | --- | --- |\n| Start | 4671 | 3200 (cut) |\n| Start after compaction | 4665 | 3200 (cut) |\n| Start after /clear | 1250 | 1200 (cut) |\n| Prompt \"ok\", goal not due | 0 | 0 |\n| Prompt \"ok\", goal due | 983 | 1000 |\n| Prompt task notification, goal not due | 1506 | 0 (cut) |\n| Prompt real question, goal not due | 1498 | 400 (cut) |\n| Prompt with a person rule, goal not due | 594 | 600 |\n| Edit, first edit of a file | 1994 | 1100 (cut) |\n| Edit, same file again | 1755 | 400 (cut) |\n| Shell, one changed file with one bead | 210 | 250 |\n| Anchor with no goal | 244 | 400 |\n| Anchor drift, umbrella goal | new | 250 |\n| Close of a named bead | new | 250 |\n| Goal set by a subagent (not changed) | 108 | 150 |",
+     "metadata": {
+      "summary": "KG hook injections stay current, clean and lean: stale or drifted goals and person rules are caught by hooks, and every injection has one explicit structure and a byte budget",
+      "keywords": [
+       "the",
+       "session",
+       "goal",
+       "stays",
+       "current",
+       "itself"
+      ],
+      "domain": "kg-roadmap",
+      "category": "issue",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [],
+      "source": "prompt",
+      "version": 6,
+      "created_at": "2026-12-16T08:15:39.690Z",
+      "updated_at": "2026-12-16T13:07:34.311Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 5
+     },
+     "score": 0.568,
+     "similarity": 0.5604797625972396
+    },
+    {
+     "id": "6ffb4a1f-afe3-483b-96e0-f01ab3949062",
+     "content": "Owner 2026-12-15 approved the output contract of Epic D (packet decision-tracking, knowle-n53hs7h v2) with two rulings made in review. First: a bead cannot be closed on a machine that does not hold its packet, even when every step bead is closed (\"sao ko đủ packet mà cho đóng đc?\"); the only escape is no_packet_reason, which leaves the bead not done and its promises open. Second: every close appends a synced line to the bead text, \"Closed by <git user.name> on <date>: packet <id> passed the complete lint\" or \"Closed by <name> on <date> without a packet: <reason>\", so every machine sees who closed it and how; a machine that sees a closed bead needs no packet because everything it reads is synced.",
+     "metadata": {
+      "summary": "Owner 2026-12-15 approved Epic D output: no close without the packet on this machine (escape: no_packet_reason, bead not done); every close appends a synced 'Closed by <name> on <date>' line.",
+      "keywords": [
+       "epic d",
+       "close rules",
+       "closed by",
+       "no packet reason",
+       "output contract"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-n53hs7h"
+      ],
+      "source": "",
+      "version": 2,
+      "created_at": "2026-12-15T04:08:02.612Z",
+      "updated_at": "2026-12-15T07:13:21.032Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 20
+     },
+     "score": 0.535,
+     "similarity": 0.5730867550334315
+    },
+    {
+     "id": "f102c151-7c55-4b08-b9d5-ebe7a42306b3",
+     "content": "Owner 2026-12-15: approved Epic B's output contract with AC-1 widened (a pull request that changes only the workflow file also runs the job; bead knowle-uykhm7y v3). Beads uwl16pz (PR-flow deferred set: kg settings set/unset, kg pr list, templates init --force, more runners, AGENTS.md/GEMINI.md) and 614t9xv (links L3: knowledge kind, kg links --text, related block in prime and issue_show) are to be BUILT, not closed. Workflow-skills bead 2zko3cv closed; its two early upcoz drafts deleted with their worktree. Instead, the owner requires that an agent understands how the KG works and how to use it; this is checked in the team-docs Epic (knowle-0xlvmyk).",
+     "metadata": {
+      "summary": "Owner 2026-12-15: Epic B output ok (AC-1 incl. workflow file); build uwl16pz and 614t9xv; 2zko3cv closed, drafts deleted; agent must understand KG usage (checked in Epic C)",
+      "keywords": [
+       "epic b",
+       "ci",
+       "uwl16pz",
+       "614t9xv",
+       "workflow skills",
+       "agent onboarding"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-uwl16pz",
+       "work:knowle-614t9xv",
+       "work:knowle-0xlvmyk"
+      ],
+      "source": "",
+      "version": 2,
+      "created_at": "2026-12-15T04:51:58.525Z",
+      "updated_at": "2026-12-15T07:13:20.852Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 20
+     },
+     "score": 0.535,
+     "similarity": 0.5362921821064004
+    },
+    {
+     "id": "0c6779dd-b257-488d-b827-6834a5609876",
+     "content": "Owner 2026-12-15 brainstorm approved a bead dashboard, kg board (bead knowle-79m9b55, blocked by the last roadmap beads 5odbtfj, 0xlvmyk, 8qa14at): this machine only, every KG project in the registry, read-only local web page served by kg board on 127.0.0.1 with no daemon needed, polling every 5 s. It shows each bead's stage from synced beads and steps, local packets and git, and a \"waiting for you\" list fed by a new display-only approval record (kg pr approved epic|output|handover) that the agent writes when the person says ok; the record holds a content hash so a later edit shows as changed after review. It is never a gate, so it does not bring back the approval command dropped by decision 07a5a90c. UI minimal with little text, inspiration researched on the web.",
+     "metadata": {
+      "summary": "Owner 2026-12-15: kg board dashboard (knowle-79m9b55): local web, all projects on this machine, stages + 'waiting for you' via display-only approval records; after roadmap",
+      "keywords": [
+       "dashboard",
+       "kg board",
+       "approval record",
+       "bead stages",
+       "visualize"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-79m9b55"
+      ],
+      "source": "",
+      "version": 2,
+      "created_at": "2026-12-15T05:43:52.572Z",
+      "updated_at": "2026-12-15T07:13:18.802Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 27
+     },
+     "score": 0.527,
+     "similarity": 0.5582845488386468
+    },
+    {
+     "id": "a7b1dac2-80d9-4307-bc75-5af86c34f7d6",
+     "content": "On 2026-12-15 the owner accepted four Epics without changes (\"tôi accept 4 epic nhé\"; asked whether AC-5 of A, the weak-proof warning, should be cut, he said no need): D every decision names the bead that does its work and a command lists open promises (knowle-n53hs7h); A eight dogfood fixes, items 1, 2, 9, 10, 11, 12, 14, 17 of knowle-zi4muuv (knowle-jt539zw); B CI on GitHub runs the suite on every pull request touching knowledge-graph (knowle-uykhm7y); C teammate quick start plus the owner's upcoz-mobile rollout list (knowle-0xlvmyk). Order agreed: D, A, B, C, each with its own output-contract review, then a live release, which the owner already asked for (\"làm hết rồi release\"). The mandatory independent Epic review (knowle-mpwa6d9) stays out of D.",
+     "metadata": {
+      "summary": "Owner 2026-12-15 approved Epics D knowle-n53hs7h, A knowle-jt539zw, B knowle-uykhm7y, C knowle-0xlvmyk as written; order D, A, B, C, then live",
+      "keywords": [
+       "epic approval",
+       "team readiness",
+       "decision tracking",
+       "dogfood",
+       "ci",
+       "quick start",
+       "release"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-n53hs7h",
+       "work:knowle-0xlvmyk"
+      ],
+      "source": "",
+      "version": 2,
+      "created_at": "2026-12-15T03:22:03.254Z",
+      "updated_at": "2026-12-15T07:13:18.639Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 24
+     },
+     "score": 0.524,
+     "similarity": 0.5528164319711077
+    },
+    {
+     "id": "818b8739-4ae6-42b5-a3f4-77665ff14240",
+     "content": "Owner 2026-12-15: merged Epic B (PR 13, CI on every KG pull request, main 3e65adc); approved the seven remaining Epics with every lead recommendation (PR-flow loose ends zs1ifqo with kg pr lint --plan; Dogfood-2 new bead knowle-p4knd8w with a non-blocking Bash KG block and repo-root file: citations; Links L3 614t9xv via issue_related text and chunk_id, no new tool; Review mpwa6d9 + vf22pc0 where a fail verdict blocks kg pr new unless the person records an override; Urgent 0579qjm where the lead merges after the person's yes; PR-flow deferred uwl16pz shipping only runners with a real smoke run; Quality gate 5odbtfj abandoning old unhanded packets before set v4). Capture audit choice: option 3, issue_close prints the bead's capture count and a ready life_store call at zero (bead knowle-ig3nuc4), no visible Stop reminder.",
+     "metadata": {
+      "summary": "Owner 2026-12-15: B merged (3e65adc); 7 Epics approved with lead recommendations; Dogfood-2 = p4knd8w; capture reminder option 3 at issue_close (ig3nuc4)",
+      "keywords": [
+       "epic b merged",
+       "epics approved",
+       "dogfood-2",
+       "capture reminder",
+       "roadmap"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-zs1ifqo",
+       "work:knowle-p4knd8w",
+       "work:knowle-614t9xv",
+       "work:knowle-mpwa6d9",
+       "work:knowle-vf22pc0",
+       "work:knowle-0579qjm",
+       "work:knowle-uwl16pz",
+       "work:knowle-5odbtfj",
+       "work:knowle-ig3nuc4"
+      ],
+      "source": "",
+      "version": 2,
+      "created_at": "2026-12-15T06:19:10.828Z",
+      "updated_at": "2026-12-15T07:13:19.320Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 14
+     },
+     "score": 0.513,
+     "similarity": 0.5321040717399365
+    },
+    {
+     "id": "14b1e62c-64e6-4c87-b96c-e7bcdac2574e",
+     "content": "Owner 2026-12-15 approved Epic D v2 (knowle-n53hs7h, bead version 2) and the output contract of Epic A (knowle-jt539zw, packet dogfood-fixes). Epic D v2 adds the owner's close rules: a step bead is ticked only with at least one passing, clean, current proof on an evidence item it serves, and an Epic bead closes only when its packet passes the complete lint and every step is closed; a bead with no packet closes only with a stated reason. A kept promise is a decision naming at least one done bead (closed, with step beads, every non-dropped step closed). The owner also approved running D, A and B in parallel in separate worktrees, with C last.",
+     "metadata": {
+      "summary": "Owner 2026-12-15 approved Epic D v2 (step closes only with proof, Epic only with complete packet; kept promise = done bead) and Epic A's output contract; D, A, B run in parallel.",
+      "keywords": [
+       "epic d",
+       "decision tracking",
+       "close rules",
+       "promises",
+       "parallel epics",
+       "dogfood fixes"
+      ],
+      "domain": "kg-roadmap",
+      "category": "decision",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [
+       "work:knowle-n53hs7h"
+      ],
+      "source": "",
+      "version": 2,
+      "created_at": "2026-12-15T03:48:21.332Z",
+      "updated_at": "2026-12-15T07:13:18.220Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 19
+     },
+     "score": 0.512,
+     "similarity": 0.5308035332150851
+    },
+    {
+     "id": "e0352c77-6db8-4ca7-a7bf-65cd3683b668",
+     "content": "Every Epic and output contract gets an independent agent review, recorded before code, and an autonomy mode where that review stands in for the person\n\nEvery Epic and output contract gets an independent agent review, recorded before code, and an autonomy mode where that review stands in for the person\n# In short\nBefore any code, an agent that sees only the Epic and the output contract reviews them, and its verdict is saved against the exact text. The owner asked for this review on every piece of work; in autonomy mode the same review stands in for the person, so work can go on while the owner is away.\n# Problem\nThe owner decided that every Epic and output contract gets an independent opus review, recorded before code (source: decision:a0d986a8). Nothing of it is built (source: bead:knowle-mpwa6d9). Today the only review is the person's, in chat, and nothing records it (source: file:skills/kg-work/SKILL.md:17). The one agent check that exists, validation, runs later, on the code, inside the project folder with read and git tools, and stays off unless a person turns it on (source: file:src/pr/runner.ts:27; file:src/pr/validate.ts:108; file:src/pr/config.ts:12). The full autonomy mode, where an agent review replaces the person's and validation becomes required, exists only as plan text (source: bead:knowle-vf22pc0; decision:e2b4cf39; decision:645b391f).\n# Goal\nBefore any code, an opus agent that sees nothing but the Epic and the output contract reviews each of them; the verdict is saved against the exact text; opening a packet and committing code are refused without a current verdict; and an autonomy mode lets that verdict count as the review when validation then proves the code. This Epic also covers bead knowle-vf22pc0 (the full autonomy mode); both are built in one packet.\n# Terms\n- Epic: the first packet file, stored as a bead's description; says what the work is and why.\n- Output contract: the second packet file; lists the requirements, the edge cases and the evidence to collect.\n- Packet: the four files of one piece of work (Epic, output contract, task file, proof file), kept on the developer's machine.\n- Bead: an issue in the project's knowledge graph (KG), with a short ref such as knowle-mpwa6d9.\n- Review record: a local file that holds the verdict, the findings, the reviewer's model and a fingerprint (hash) of the text it read.\n- Validation: an agent check of the finished code against the packet, run by `kg pr validate`; it writes a verdict.\n- `kg pr validate`: the existing command that runs validation.\n- `kg pr epic review`: the new command that runs the reviewer on an Epic or an output contract and writes the review record.\n- `kg pr new`: the command that opens a packet for a bead.\n- `kg pr new --review agent`: opens a packet in autonomy mode.\n- Autonomy mode: the agent review stands in for the person's review of the Epic and the output contract, and validation becomes required.\n- Runner: the existing code that starts an agent program (Claude Code by default) from the project settings.\n- Commit gate: the hook that checks every git commit on a branch that has a packet.\n- V4: a new rule of the checks; the agent that validates the code must run on a different model from the agent that wrote it.\n- Urgent packet: a packet the person declared urgent; it gets one person review before merge.\n- `kg prime`: the text the KG shows an agent at the start of a session.\n- `kg pr export`: the command that hands a packet over and writes the pull request text.\n- `KG_FORMAT`: the number that makes an older kg refuse a project written by a newer one.\n- `--bare`: a Claude Code start option that loads nothing from the user's setup; it needs an API key.\n- `~/.claude/CLAUDE.md`: the user's own instruction file, which Claude Code loads in every session.\n# Users\n- The person, who reads the review findings next to the Epic and the output contract before agreeing in chat.\n- The agent that writes the packet and must pass the review before code.\n# User journey\n1. The agent writes the Epic and runs `kg pr epic review`; the reviewer answers and the review record is written.\n2. The agent fixes the findings it agrees with, runs the review again, and shows the person the findings with the Epic.\n3. The same happens for the output contract; then `kg pr new` opens the packet and code may start.\n4. In autonomy mode nobody asks the person; validation must pass before hand-over, and `kg prime` shows \"Review: agent\".\n# Business rules\n- [BR-1] The reviewer is an opus agent started through the same runner as `kg pr validate`, never through a new way of starting an agent (source: human:owner 2026-12-15). Example: a project that points its runner at another program gets that program for both validation and review.\n- [BR-2] The reviewer sees only copies of the Epic and the output contract in an empty temporary folder: no hooks, no user settings, no MCP tool servers and so no KG access, no slash commands, no auto memory, the Read tool only, plan permission mode, no saved session, a cap on turns and spend, and a fixed answer form (source: human:owner 2026-12-15). Example: a reviewer that tries to open the project's source code finds no such file.\n- [BR-3] A review record holds the fingerprint of the text it reviewed; any edit of that text makes the record stale. Example: changing one word of the Epic after its review means the review runs again.\n- [BR-4] `kg pr new` refuses an Epic without a current review record, and the commit gate refuses a code commit without current records for both the Epic and the output contract; a commit that changes only KG data still passes (source: decision:a0d986a8). Example: a commit that only updates the KG sync files goes through with no review.\n- [BR-5] An urgent packet also gets the records; the review runs before the person's single review and never blocks (source: human:owner 2026-12-15). Example: when the reviewer fails to start on an urgent hotfix, the hotfix goes on and the failure is noted.\n- [BR-6] In autonomy mode the packet records \"reviewed by agent\", validation is required, and V4 applies (source: bead:knowle-vf22pc0). Example: code written by a sonnet agent cannot be validated by a sonnet agent.\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- The installed Claude Code program accepts every start option BR-2 needs; whether `~/.claude/CLAUDE.md` still loads under them is unknown and is tested (source: human:owner 2026-12-15).\nConstraints:\n- `--bare` needs an API key and is left for later (source: human:owner 2026-12-15).\n- The kg-work skill changes, so `KG_FORMAT` is raised by one.\n# Out of scope\n- Reviews of the task and proof files, codex or gemini reviewers, a hosted reviewer, and `--bare`.\n# Acceptance criteria\n- [AC-1] When the agent runs `kg pr epic review` on a bead or a draft file, or the same review on an output contract, then the reviewer runs and a review record is written; a pass, a fail and a setup error end with different exit codes.\n- [AC-2] When the reviewer runs, then a test shows it sees no hook output, no MCP tool and no file other than its copies, and the proof file states whether `~/.claude/CLAUDE.md` loaded.\n- [AC-3] When a bead has no current Epic review record, then `kg pr new` refuses it and names the command to run; when the Epic is edited after its review, then the record counts as stale.\n- [AC-4] When a code commit is made while either record is missing or stale, then the commit gate blocks it and names the fix; a commit of KG data only goes through.\n- [AC-5] When the packet is urgent, then the records are written and no command refuses because of them.\n- [AC-6] When a packet is opened with `kg pr new --review agent`, then the packet records the agent review, lint and the gate require validation, V4 fails when the validator's model equals the author's, and `kg prime` and `kg pr export` show \"Review: agent\".\n- [AC-7] When this change is merged, then tests cover AC-1 to AC-6, the full suite passes, and beads knowle-mpwa6d9 and knowle-vf22pc0 close with this Epic.\n\nClosed by Kiet on 2026-12-15: packet agent-review passed the complete lint",
+     "metadata": {
+      "summary": "Every Epic and output contract gets an independent agent review, recorded before code, and an autonomy mode where that review stands in for the person",
+      "keywords": [
+       "mandatory",
+       "independent",
+       "review",
+       "every",
+       "epic",
+       "and"
+      ],
+      "domain": "kg-roadmap",
+      "category": "issue",
+      "importance": "high",
+      "layer": "core-knowledge",
+      "entities": [],
+      "tags": [],
+      "source": "prompt",
+      "version": 4,
+      "created_at": "2026-12-15T02:39:53.299Z",
+      "updated_at": "2026-12-15T23:22:04.374Z",
+      "confidence": 0.5,
+      "lifecycle": "active",
+      "validation_count": 0,
+      "access_count": 48
+     },
+     "score": 0.491,
+     "similarity": 0.5647618768199312
+    }
+   ],
+   "total": 8,
+   "governing_rules": [
+    {
+     "id": "a0d986a8-b142-4e55-a3ee-8af30282fafd",
+     "summary": "Owner 2026-12-11: an independent opus review of every Epic and output contract becomes mandatory, enforced by review records hashed to the reviewed text (gate packet 3).",
+     "category": "decision",
+     "confidence": 0.5,
+     "lifecycle": "active",
+     "updated_at": "2026-12-15T07:13:13.778Z",
+     "content": "The owner agreed to make the independent reviewer mandatory by machine, not by agent promise. Design (gate packet 3, after the consult push): kg pr epic review --file F and the same for the output contract run the reviewer prompt through the existing runner seam (claude -p, opus) and store a review record with the findings and the sha256 of the exact text reviewed. kg pr new refuses an Epic bead without a record matching its content; the commit gate blocks code commits while the output contract has no record matching its current hash (a rule in the same group as K2, P1, P2, P3). An edit after the review needs a new review, so the person always reads the reviewed text. kg-work makes the agent list the remaining findings or say the review was clean. A runner failure has a recorded, visible escape (review unavailable), never a silent skip. The machine guarantees the review ran on the final text, not that it found every problem. Until packet 3 is built the agent runs the review by hand (done four times on 2026-12-11, each caught real errors).",
+     "governs": [
+      "e0352c77-6db8-4ca7-a7bf-65cd3683b668"
+     ]
+    }
+   ]
+  }
+ }
+}
