@@ -66,6 +66,10 @@ function partA(): void {
     fx.bead('kg-nopacket', 'closed', ['closed-no-packet'], 'Title\n\nbody\n\nClosed by Ann on 2026-12-15 without a packet: the developer left');
     fx.step('kg-nopacket', 'T-1', 'closed');
     fx.decision('d-nopacket', 'Closed without a packet', ['work:kg-nopacket']);
+    fx.bead('kg-elsewhere', 'closed', ['closed-elsewhere'], 'Title\n\nbody\n\nClosed by Ann on 2026-12-16: work merged in another repository: https://gitlab.com/a/b/-/merge_requests/1');
+    fx.decision('d-elsewhere', 'Done in another repository', ['work:kg-elsewhere']);
+    fx.bead('kg-elsewhere-open', 'open', ['closed-elsewhere']);
+    fx.decision('d-elsewhere-open', 'Reopened, a stale tag', ['work:kg-elsewhere-open']);
     fx.decision('d-missing', 'Bead not synced', ['work:kg-ghost']);
     fx.decision('d-oneof', 'One done one open', ['work:kg-done', 'work:kg-open']);
     fx.decision('d-superseded', 'Old and replaced', []); fx.decision('d-newer', 'Newer decision', ['work:none']); fx.supersedes('d-newer', 'd-superseded');
@@ -73,7 +77,7 @@ function partA(): void {
     fx.decision('d-archived', 'Archived version', ['archived']);
     fx.bead('kg-reopened', 'open'); fx.step('kg-reopened', 'T-1', 'closed'); fx.decision('d-reopened', 'Reopened bead', ['work:kg-reopened']);
     const got = ids(fx);
-    const expected = ['d-nowork', 'd-open', 'd-nosteps', 'd-openstep', 'd-dropped', 'd-nopacket', 'd-missing', 'd-reopened'];
+    const expected = ['d-nowork', 'd-open', 'd-nosteps', 'd-openstep', 'd-dropped', 'd-nopacket', 'd-missing', 'd-reopened', 'd-elsewhere-open'];
     assert(JSON.stringify([...got].sort()) === JSON.stringify([...expected].sort()), 'exactly the open promises, E-2, E-3, E-6', got.join(','));
     const by = (id: string) => openPromises(fx.kgDir).find(p => p.id === id)!;
     assert(by('d-nowork').reason.includes('no work field'), 'reason: no work field');
@@ -84,6 +88,8 @@ function partA(): void {
     assert(by('d-nopacket').reason.includes('without a packet') && by('d-nopacket').reason.includes('the developer left'), 'reason: closed without a packet, with its reason', by('d-nopacket').reason);
     assert(by('d-missing').reason.includes('kg-ghost') && by('d-missing').reason.includes('missing'), 'reason: bead missing');
     assert(!ids(fx).includes('d-done') && !ids(fx).includes('d-none'), 'a done bead and work:none are never open');
+    assert(!ids(fx).includes('d-elsewhere'), 'a closed bead tagged closed-elsewhere is done without step beads (E-10)');
+    assert(by('d-elsewhere-open').reason.includes('open'), 'an open bead is not done whatever its tags hold');
   } finally { fx.cleanup(); }
 
   const fx2 = new Fx();
@@ -122,6 +128,12 @@ function partB(): void {
     const j = JSON.parse(r.stdout) as Array<{ id: string; date: string; summary: string; reason: string }>;
     assert(r.status === 0 && j.length === 2 && j.every(p => p.id && p.date && p.summary && p.reason), 'json: the same list with id, date, summary, reason', r.stdout);
     assert(cli(fx, ['--bogus']).status === 2, 'unknown flag is a usage error');
+    fx.bead('kg-else', 'closed', ['closed-elsewhere'], 'T\n\nb\n\nClosed by Ann on 2026-12-16: work merged in another repository: https://github.com/o/a/pull/3');
+    fx.decision('else0000-3333', 'Merged elsewhere', ['work:kg-else']);
+    r = cli(fx, []);
+    assert(r.status === 0 && !r.stdout.includes('else0000') && !r.stdout.includes('Merged elsewhere'), 'E-10: through the built CLI, a decision whose bead closed elsewhere is gone from the list', r.stdout);
+    r = cli(fx, ['--json']);
+    assert(!r.stdout.includes('else0000'), 'E-10: and from the json list');
   } finally { fx.cleanup(); }
 }
 
