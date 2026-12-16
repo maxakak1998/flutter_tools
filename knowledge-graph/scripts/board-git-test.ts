@@ -6,12 +6,13 @@
  * then runs the real git by its absolute path.
  * Usage: npx tsx scripts/board-git-test.ts
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, chmodSync, readFileSync, existsSync } from 'fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, readFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { execFileSync } from 'child_process';
 import { readBoard, type BoardData, type BoardBead } from '../src/board/reader.js';
+import { writeExe } from './fixtures/exe.js';
 
 let passed = 0;
 let failed = 0;
@@ -77,8 +78,9 @@ const OTHER = 'https://github.com/other/app/pull/3';
 async function main(): Promise<void> {
   const log = join(home, 'git-calls.log');
   const wrapper = join(home, 'slow-git.sh');
-  writeFileSync(wrapper, `#!/bin/bash\necho "$GIT_OPTIONAL_LOCKS|$PWD|$*" >> "${log}"\ncase ":$KB_SLOW:" in *":$PWD:"*) sleep 5;; esac\nexec "${REAL_GIT}" "$@"\n`);
-  chmodSync(wrapper, 0o755);
+  // writeExe runs the new file once before anything is timed: macOS scans each new executable on its first exec (seconds), which would eat the 2 s budget
+  writeExe(wrapper, `#!/bin/bash\necho "$GIT_OPTIONAL_LOCKS|$PWD|$*" >> "${log}"\ncase ":$KB_SLOW:" in *":$PWD:"*) sleep 5;; esac\nexec "${REAL_GIT}" "$@"\n`);
+  writeFileSync(log, ''); // drop the warm-up call
 
   const main1 = project('main-proj', 'git@github.com:Acme/KG.git');
   bead(main1, 'm-merged', { url: OWN, branch: 'feat/merged' });
@@ -97,28 +99,38 @@ async function main(): Promise<void> {
   bead(slow2, 's2-merged', { url: OWN, branch: 'feat/merged' }); bead(slow2, 's2-other', { url: OTHER, branch: 'feat/merged' });
 
   process.env.KG_GIT = wrapper;
-  process.env.KB_SLOW = `${slow1}:${slow2}`;
-  const t0 = Date.now();
-  const d = await readBoard({ home, now: NOW });
-  const took = Date.now() - t0;
+  const useProjects = (paths: string[]): void => {
+    writeFileSync(join(home, '.knowledge-graph', 'registry.json'), JSON.stringify({ version: 1, projects: Object.fromEntries(paths.map(p => [p, projects[p]])) }));
+  };
 
+  // Part 1, correctness: what merged, not merged and unknown mean. The answer must not depend on how fast this machine starts a process
+  // (a process start can take seconds when an endpoint-security agent scans it), so the budget is large and no project is slow.
   console.error('E-9 merged state');
+  process.env.KB_SLOW = '';
+  useProjects([main1, norem]);
+  const d = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000 });
   eq(['m-merged', 'm-unmerged', 'm-unknown-branch', 'm-other-repo', 'm-closed', 'm-plain'].map(r => find(d, main1, r).stage),
     ['merged', 'change_open', 'change_open', 'change_open', 'closed', 'open'], 'merged, not merged, unknown branch, other repository never merged, closed, plain');
   eq(find(d, norem, 'n-merged').stage, 'merged', 'no remote: the address counts as own, merge checked');
-  assert(!d.faults.some(f => f.startsWith('main-proj') || f.startsWith('no-remote') || f.startsWith('fast-proj')), 'an unknown branch is not a fault', d.faults.join('|'));
+  assert(d.faults.length === 0, 'an unknown branch is not a fault', d.faults.join('|'));
   eq(d.waiting.filter(r => r.folder === main1 && r.kind === 'merge').map(r => r.label), ['Merge in other/app'], 'Merge-in row for the other repository only');
 
+  // Part 2, the budget: two projects whose git sleeps 5 s run at once under the real 2000 ms budget, next to one fast project.
   console.error('E-10 slow git');
+  process.env.KB_SLOW = `${slow1}:${slow2}`;
+  useProjects([fast, slow1, slow2]);
+  const t0 = Date.now();
+  const t = await readBoard({ home, now: NOW });
+  const took = Date.now() - t0;
   assert(took < 4000, 'two slow projects: the answer comes in under 4000 ms (they run in parallel)', `took ${took} ms`);
   for (const [folder, name] of [[slow1, 'slow-one'], [slow2, 'slow-two']] as const) {
-    assert(d.projects.find(p => p.folder === folder)?.git_timed_out === true, `${name} has git_timed_out`);
-    assert(d.faults.includes(`${name}: git timed out after 2 s; merge state and "Merge in" rows unknown`), `${name} has its fault line`, d.faults.join('|'));
-    assert(!d.beads.some(b => b.folder === folder && b.stage === 'merged'), `${name}: no Merged`);
-    assert(!d.waiting.some(r => r.folder === folder && r.kind === 'merge'), `${name}: no Merge-in rows`);
+    assert(t.projects.find(p => p.folder === folder)?.git_timed_out === true, `${name} has git_timed_out`);
+    assert(t.faults.includes(`${name}: git timed out after 2 s; merge state and "Merge in" rows unknown`), `${name} has its fault line`, t.faults.join('|'));
+    assert(!t.beads.some(b => b.folder === folder && b.stage === 'merged'), `${name}: no Merged`);
+    assert(!t.waiting.some(r => r.folder === folder && r.kind === 'merge'), `${name}: no Merge-in rows`);
   }
-  eq([find(d, slow1, 's1-plain').stage, find(d, slow1, 's1-merged').stage, find(d, slow1, 's1-merged').merge_unknown], ['open', 'change_open', true], 'other beads of a slow project are complete, the change says merge state unknown');
-  eq([find(d, fast, 'f-merged').stage, d.projects.find(p => p.folder === fast)?.git_timed_out], ['merged', false], 'a fast project keeps its merge state');
+  eq([find(t, slow1, 's1-plain').stage, find(t, slow1, 's1-merged').stage, find(t, slow1, 's1-merged').merge_unknown], ['open', 'change_open', true], 'other beads of a slow project are complete, the change says merge state unknown');
+  eq([find(t, fast, 'f-merged').stage, t.projects.find(p => p.folder === fast)?.git_timed_out], ['merged', false], 'a fast project keeps its merge state');
 
   console.error('E-11 git calls');
   const lines = existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];

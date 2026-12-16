@@ -6,7 +6,7 @@
  * repositories where a case needs a remote or committed templates. The merge state itself is tested in board-git-test.ts.
  * Usage: npx tsx scripts/board-reader-test.ts
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, chmodSync, readFileSync, readdirSync, cpSync } from 'fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, readFileSync, readdirSync, cpSync, symlinkSync } from 'fs';
 import { join, dirname } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
@@ -115,7 +115,7 @@ class World {
     writeFileSync(join(dir, 'OUTPUT.md'), o.output ?? `# Output\nbody of ${id}\n`);
     return dir;
   }
-  cleanup(): void { try { chmodSync(this.home, 0o755); } catch { /* ignore */ } rmSync(this.home, { recursive: true, force: true }); }
+  cleanup(): void { rmSync(this.home, { recursive: true, force: true }); }
 }
 
 const worlds: World[] = [];
@@ -153,18 +153,16 @@ async function main(): Promise<void> {
     w.projects['/nonexistent/folder'] = { name: 'ghost', path: '/nonexistent/folder', id: 'g1' };
     const bare = join(w.home, 'work', 'bare'); mkdirSync(bare, { recursive: true });
     w.projects[bare] = { name: 'bare', path: bare, id: 'g2' };
-    const locked = w.project('locked'); w.bead(locked, 'l-1');
+    const locked = w.project('locked');
     w.save();
-    if (process.getuid && process.getuid() === 0) console.error('  (skipped: chmod 000 case does nothing as root)');
-    else {
-      chmodSync(join(locked, '.knowledge-graph'), 0o000);
-      const d = await read(w);
-      chmodSync(join(locked, '.knowledge-graph'), 0o755);
-      eq(d.left_out, 2, 'two projects left out (missing folder, no .knowledge-graph)');
-      assert(d.faults.length === 1 && d.faults[0].startsWith('locked:'), 'unreadable project: one fault with its name', d.faults.join('|'));
-      eq(d.beads.map(b => b.ref), ['a-1'], 'the other project is complete');
-      assert(!d.projects.some(p => p.name === 'ghost' || p.name === 'bare'), 'left-out projects are not shown');
-    }
+    // a project whose .knowledge-graph cannot be read for a reason other than "not there": a symbolic link that points at itself (ELOOP)
+    rmSync(join(locked, '.knowledge-graph'), { recursive: true, force: true });
+    symlinkSync('.knowledge-graph', join(locked, '.knowledge-graph'));
+    const d = await read(w);
+    eq(d.left_out, 2, 'two projects left out (missing folder, no .knowledge-graph)');
+    assert(d.faults.length === 1 && d.faults[0].startsWith('locked:'), 'unreadable project: one fault with its name', d.faults.join('|'));
+    eq(d.beads.map(b => b.ref), ['a-1'], 'the other project is complete');
+    assert(!d.projects.some(p => p.name === 'ghost' || p.name === 'bare'), 'left-out projects are not shown');
   }
 
   console.error('E-3 broken files');
