@@ -14,7 +14,7 @@ import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
 import { loadLedger } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
-import { checkStep, runStep, RunnerError, type StepRun } from './runner.js';
+import { checkStep, failureLines, runStep, RunnerError, type StepRun } from './runner.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
 import { getRuntimeVersion } from '../version.js';
 
@@ -108,7 +108,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     try { run = await runStep('validate', { settings, prompt: ask, workdir: o.project.workDir, timeoutMs, env }); }
     catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
     if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
-    if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${run.stderrTail.trim().split('\n').pop() ?? ''}` }; break; }
+    if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run.stderrTail)}` }; break; }
     const p = parseValidation(run.output, out, required);
     if (p.ok) { parsed = p; error = null; break; }
     error = { code: 'malformed_output', message: p.problems.join('; ') };

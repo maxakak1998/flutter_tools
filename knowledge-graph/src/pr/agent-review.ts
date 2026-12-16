@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
-import { checkStep, runStep, RunnerError, type StepRun } from './runner.js';
+import { checkStep, failureLines, runStep, RunnerError, type StepRun } from './runner.js';
 import { getSetting, type LoadedSettings } from './settings.js';
 import { fileDeclaring, type TemplateSet } from './templates.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
@@ -153,7 +153,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
       try { run = await runStep('review', { settings, runner: o.runner, prompt: ask, workdir: tmp, timeoutMs, env, variant: 'review' }); }
       catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], record: null }; throw e; }
       if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
-      if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${run.stderrTail.trim().split('\n').pop() ?? ''}` }; break; }
+      if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run.stderrTail)}` }; break; }
       const p = parseValidation(run.output, out);
       if (p.ok) { parsed = p; error = null; break; }
       error = { code: 'malformed_output', message: p.problems.join('; ') };

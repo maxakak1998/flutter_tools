@@ -176,6 +176,11 @@ export interface StepRun {
   resolved: Resolved;
 }
 
+/** The last non-blank lines of a failed runner's error output, at most five, in printed order: the cause comes before the closing line. */
+export function failureLines(stderrTail: string): string {
+  return stderrTail.split('\n').map(l => l.trimEnd()).filter(l => l.trim() !== '').slice(-5).join('\n');
+}
+
 /** The runner of a step: --runner, else pr.steps.<step>.runner (spec 5.1). */
 export function runnerNameFor(step: string, settings: LoadedSettings, flag?: string): string {
   const n = flag ?? getSetting(settings, `pr.steps.${step}.runner`);
