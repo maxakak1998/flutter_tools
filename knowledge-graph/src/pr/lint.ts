@@ -23,7 +23,8 @@ export function formatViolation(v: Violation): string {
   return `${v.rule} ${v.file}${v.line ? `:${v.line}` : ''}${v.item ? ` ${v.item}` : ''}: ${v.reason}${v.fix ? ` | fix: ${v.fix}` : ''}`;
 }
 
-export interface LintRun { exitCode: number; violations: Violation[]; info: string[]; lines: string[] }
+/** `lookup` is set when the packet lookup itself failed (kind 'none' = the branch has no packet), so a caller can tell that from a lint failure. */
+export interface LintRun { exitCode: number; violations: Violation[]; info: string[]; lines: string[]; lookup?: 'none' | 'unreadable' | 'ambiguous' }
 
 /** Roles each rule needs; "a|b" = any of. Rules not listed need no role. */
 export const RULE_NEEDS: Record<string, string[]> = {
@@ -741,7 +742,7 @@ async function runLintRun(lo: LintOptions): Promise<LintRun> {
   let o: Opened;
   try { o = await openPacket({ root: lo.root, packetId: lo.packetId, branch: lo.branch, sessionId: lo.sessionId, userFile: lo.userFile, env: lo.env, parse: true, check: fullTemplateCheck }); }
   catch (e) {
-    if (e instanceof OpenError) return { exitCode: e.exitCode, violations: e.exitCode === 4 && e.message === 'K2' ? [{ rule: 'K2', file: 'packet.json', reason: e.lines[0].replace(/^K2 packet\.json: /, '').split(' | fix: ')[0], fix: 'edit the files to the active templates, then set template to the output of kg change templates show --json' }] : [], info: [], lines: e.lines };
+    if (e instanceof OpenError) return { exitCode: e.exitCode, violations: e.exitCode === 4 && e.message === 'K2' ? [{ rule: 'K2', file: 'packet.json', reason: e.lines[0].replace(/^K2 packet\.json: /, '').split(' | fix: ')[0], fix: 'edit the files to the active templates, then set template to the output of kg change templates show --json' }] : [], info: [], lines: e.lines, ...(e.lookup ? { lookup: e.lookup } : {}) };
     throw e;
   }
   let diff: DiffHash | null = null;
