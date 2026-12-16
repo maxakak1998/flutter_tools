@@ -40,8 +40,6 @@ const bin = join(tmp, 'bin');
 mkdirSync(bin);
 for (const p of ['claude', 'ccs', 'codex']) writeExe(join(bin, p), '#!/bin/sh\nexit 0\n');
 const PATHENV = { PATH: bin };
-const TOOLS = 'Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)';
-const DENY = 'Bash(git diff *--output*) Bash(git diff --output*)';
 const errOf = (f: () => unknown): string => { try { f(); return ''; } catch (e) { return e instanceof RunnerError ? e.message : `not a RunnerError: ${String(e)}`; } };
 
 function partA(): void {
@@ -51,7 +49,7 @@ function partA(): void {
   assert(r.argv[0] === 'claude' && r.launcher_program === 'claude' && r.launcher_layer === 'default' && r.model === 'opus', 'no setting: the claude runner starts claude', JSON.stringify(r));
   files({ user: { agents: { launchers: { claude: ['ccs', 'claude'] } } } });
   r = resolveRunnerCommand('claude', load(), { env: PATHENV, cwd: root });
-  const want = ['ccs', 'claude', '-p', '--model', 'opus', '--output-format', 'text', '--permission-mode', 'dontAsk', '--allowedTools', TOOLS, '--disallowedTools', DENY, '--no-session-persistence', '--max-budget-usd', '5'];
+  const want = ['ccs', 'claude', '-p', '--model', 'opus', '--output-format', 'text', '--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--max-budget-usd', '5'];
   assert(JSON.stringify(r.argv) === JSON.stringify(want), 'a user launcher ["ccs","claude"] gives exactly the argv of spec 5.2', JSON.stringify(r.argv));
   assert(r.launcher_program === 'ccs' && r.launcher_layer === 'user', 'its program base name and layer');
   files({ user: { agents: { launchers: { claude: ['ccs', 'claude'] } } }, local: { agents: { launchers: { claude: ['claude'] } } } });
@@ -156,7 +154,7 @@ function partC(): void {
   const srcs = readdirSync(dir).filter(f => f.endsWith('.ts'));
   const text = (f: string) => readFileSync(join(dir, f), 'utf-8');
   const starters = srcs.filter(f => /from 'child_process'/.test(text(f))).sort();
-  assert(starters.join() === 'diff-hash.ts,evidence.ts,runner.ts', 'processes are started only by runner.ts, diff-hash.ts (git) and evidence.ts (the captured command)', starters.join());
+  assert(starters.join() === 'diff-hash.ts,evidence.ts,runner.ts,sealed-copy.ts', 'processes are started only by runner.ts, diff-hash.ts and sealed-copy.ts (git, a fixed program) and evidence.ts (the captured command)', starters.join());
   assert(['diff-hash.ts', 'evidence.ts'].every(f => !/pr\.runners|agents\.launchers|resolveRunnerCommand|launcherOf/.test(text(f))), 'the two other starters never read runner or launcher settings');
   const resolvers = srcs.filter(f => f !== 'runner.ts' && /resolveRunnerCommand\(|launcherOf\(/.test(text(f)));
   assert(resolvers.length === 0, 'no other file resolves a runner (they call runStep / checkStep)', resolvers.join());

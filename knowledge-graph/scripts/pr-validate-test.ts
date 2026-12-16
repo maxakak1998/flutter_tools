@@ -3,13 +3,16 @@
  * kg pr validate (spec 10, 7.7; tests 14.6, 14.8). Fixture packets and the fake runner; no model.
  *   Part A (task C2): the prompt: order, slots, a diff above max_diff_bytes; --print-prompt needs no runner.
  *   Part B (task C3): the run: verdicts, retries, timeout, setup errors, provenance, the status line.
- * Usage: npx tsx scripts/pr-validate-test.ts [A|B]
+ *   Part C (T-2.1): the sealed start lines, pinned flag by flag.
+ * Usage: npx tsx scripts/pr-validate-test.ts [A|B|C]
  */
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, mkdtempSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runValidate } from '../src/pr/validate.js';
+import { resolveRunnerCommand, runStep } from '../src/pr/runner.js';
+import { loadSettings } from '../src/pr/settings.js';
 import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
 import { runGate } from '../src/pr/gate.js';
 import { writeExe } from './fixtures/exe.js';
@@ -123,10 +126,45 @@ async function partB(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+/** T-2.1: the sealed start lines are pinned flag by flag, and an empty argument survives the runner's argument handling and the spawn. */
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: the start lines (T-2.1)');
+  const tmp = mkdtempSync(join(tmpdir(), 'kg-val-c-'));
+  const bin = join(tmp, 'bin');
+  mkdirSync(bin);
+  writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  const log = join(tmp, 'fake.log');
+  const env = { PATH: `${bin}:${NODE_PATH}`, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: join(tmp, 'a.json') };
+  writeFileSync(join(tmp, 'a.json'), JSON.stringify(['ok']));
+  try {
+    const settings = loadSettings({ projectRoot: tmp, userFile: join(tmp, 'none.json'), env: {} });
+    const argvOf = (variant?: 'review') => resolveRunnerCommand('claude', settings, { env, cwd: tmp, variant }).argv;
+    const SEALED = ['claude', '-p', '--model', 'opus', '--output-format', 'text', '--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob',
+      '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--max-budget-usd', '5'];
+    assert(JSON.stringify(argvOf()) === JSON.stringify(SEALED), 'the claude validation line is exactly the sealed list (R-5)', JSON.stringify(argvOf()));
+    const v = argvOf();
+    assert(!v.some(a => /^(Bash|Agent|Edit)\b/.test(a) || /allowedTools|disallowedTools/.test(a)) && !v.join(' ').includes('Bash'), 'it holds no Bash, Agent or Edit tool (R-5)');
+    const REVIEW = ['claude', '-p', '--model', 'opus', '--output-format', 'text', '--permission-mode', 'plan', '--tools', 'Read', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--max-turns', '12', '--max-budget-usd', '5'];
+    assert(JSON.stringify(argvOf('review')) === JSON.stringify(REVIEW), 'the review line differs from before only by --setting-sources "" in place of project,local (R-21)', JSON.stringify(argvOf('review')));
+    const codex = resolveRunnerCommand('codex', settings, { env: { PATH: `${bin}:${NODE_PATH}` }, cwd: tmp, checkPath: false, placeholders: { workdir: '/w', prompt_file: '/p', result_file: '/r' } }).argv;
+    assert(codex.join(' ') === 'codex exec --sandbox read-only --ephemeral --color never -C /w -o /r -', 'the codex line is unchanged', codex.join(' '));
+    // the empty element reaches the spawned program, for both runs
+    for (const variant of [undefined, 'review'] as const) {
+      rmSync(log, { force: true });
+      const r = await runStep('validate', { settings, prompt: 'q', workdir: tmp, timeoutMs: 60000, env, variant });
+      const argv: string[] = JSON.parse(readFileSync(log, 'utf-8').split('\n').find(l => l.includes('"argv"')) ?? '{}').argv ?? [];
+      const at = argv.indexOf('--setting-sources');
+      assert(r.kind === 'ok' && at >= 0 && argv[at + 1] === '' && argv[at + 2] === '--disable-slash-commands', `an empty element follows --setting-sources in the spawned argv (${variant ?? 'validate'}) (R-21)`, JSON.stringify(argv));
+    }
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
+  if (!only || only === 'C') await partC();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

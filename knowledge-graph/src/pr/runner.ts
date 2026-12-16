@@ -26,18 +26,23 @@ export interface RunnerConfig {
 }
 
 /**
- * The isolated start of the review (Epic knowle-mpwa6d9, BR-2): Read as the only tool, plan mode, no user settings (so no
- * user hooks, plugins or ~/.claude/CLAUDE.md), no MCP server and so no KG, no skills or slash commands, no saved session,
+ * The isolated start of the review (Epic knowle-mpwa6d9, BR-2): Read as the only tool, plan mode, no settings source at all (`--setting-sources ""`: no
+ * user hooks, plugins, ~/.claude/CLAUDE.md or CLAUDE.md in a folder above its own), no MCP server and so no KG, no skills or slash commands, no saved session,
  * a cap on turns and on spend. Its working folder is an empty temporary folder that holds only copies of the texts.
  */
 const CLAUDE_REVIEW_ARGS = ['-p', '--model', '{model}', '--output-format', 'text', '--permission-mode', 'plan',
-  '--tools', 'Read', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', 'project,local',
+  '--tools', 'Read', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '',
   '--disable-slash-commands', '--no-session-persistence', '--max-turns', '12', '--max-budget-usd', '{budget_usd}'];
 
+/**
+ * The sealed start of the validation (Epic knowle-um4mc6z, R-5): it reads and searches only (no shell, no agent, no edit),
+ * has no MCP server, no skills or slash commands, no saved session, and `--setting-sources ""` (the empty list) turns off
+ * every settings source: user, project and local settings, so no hooks, no CLAUDE.md above its working folder and no
+ * user instructions. Its working folder is the sealed copy of the checked commit (src/pr/sealed-copy.ts).
+ */
 const CLAUDE_ARGS = ['-p', '--model', '{model}', '--output-format', 'text', '--permission-mode', 'dontAsk',
-  '--allowedTools', 'Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)',
-  '--disallowedTools', 'Bash(git diff *--output*) Bash(git diff --output*)',
-  '--no-session-persistence', '--max-budget-usd', '{budget_usd}'];
+  '--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '',
+  '--disable-slash-commands', '--no-session-persistence', '--max-budget-usd', '{budget_usd}'];
 
 /**
  * The built-in runners (spec 5.1): `claude` and `codex` (flags as read from `claude --help` 2.1.340 and `codex exec --help`,

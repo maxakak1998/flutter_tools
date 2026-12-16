@@ -74,11 +74,11 @@ async function partA(): Promise<void> {
     // the built-in claude runner: the review start line (R-3, BR-2)
     const argv = resolveRunnerCommand('claude', g.settings(), { env: { PATH: NODE_PATH }, checkPath: false, variant: 'review' }).argv;
     const flag = (f: string) => argv[argv.indexOf(f) + 1];
-    assert(flag('--tools') === 'Read' && flag('--permission-mode') === 'plan' && flag('--setting-sources') === 'project,local' && flag('--model') === 'opus', 'the claude review start: Read only, plan mode, no user settings, opus', argv.join(' '));
+    assert(flag('--tools') === 'Read' && flag('--permission-mode') === 'plan' && flag('--setting-sources') === '' && flag('--model') === 'opus', 'the claude review start: Read only, plan mode, no user settings, opus', argv.join(' '));
     assert(argv.includes('--strict-mcp-config') && flag('--mcp-config') === '{"mcpServers":{}}' && argv.includes('--disable-slash-commands') && argv.includes('--no-session-persistence'), 'no MCP server, no slash commands, no saved session', argv.join(' '));
     assert(Number(flag('--max-turns')) > 0 && Number(flag('--max-budget-usd')) > 0, 'a cap on turns and on spend', argv.join(' '));
     const val = resolveRunnerCommand('claude', g.settings(), { env: { PATH: NODE_PATH }, checkPath: false }).argv;
-    assert(val.includes('--allowedTools') && !val.includes('--tools'), 'the validation start is unchanged');
+    assert(val.includes('--tools') && val.includes('Read,Grep,Glob') && !val.includes('--allowedTools'), 'the validation start is the sealed one (T-2.1)');
 
     launcher([process.execPath, FAKE]);
     let r = await review('epic', [reviewAnswer()]);
