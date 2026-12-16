@@ -991,20 +991,22 @@ function partNLayouts(): void {
     assert(r.code === 0 && r.text === '', 'E-12: a HEAD with no read permission: silent, exit 0', `${r.code} ${r.text}`);
 
     // E-21 (R-3): the note's calls are not cut by the budget that is nearly gone, and are limited to two
-    // The budget is gone before the note (2100 ms start delay > 2000 ms): a note call cut by the budget would get timeLeft = 1 ms and be killed,
-    // so a note that still names the branch proves its calls keep NUDGE_GIT_MS. No sleep in the wrapper: a slow git here would measure the machine
-    // (a `sleep 0.3` wrapper measured 580 to 730 ms wall, a cold first exec 610 ms, against the note's 500 ms limit), not the KG.
-    const ask0 = wrapper(root, 'ask0', null);
+    // The budget is gone before the note (2100 ms start delay > 2000 ms) and git hangs for 5 s. A note call cut by the budget would get
+    // timeLeft = 1 ms and end at once; a call that keeps NUDGE_GIT_MS (500 ms) waits for it. So the hook clock must show the wait (a lower bound a
+    // slow machine can only raise: no check here depends on git answering in time) and still stay under the budget plus 1500 ms (the BR-1 ceiling).
+    const hang = wrapper(root, 'hang5', '5');
     const gl = newRepo(root, 'limits');
     adopt(gl);
     const askEnv = { GIT_DIR: join(gl, '.git'), GIT_WORK_TREE: gl };
-    r = noteRun(gl, { wrap: ask0, root, env: askEnv, delayMs: 2100 });
-    assert(r.verdict === null && r.text === NOTE('feat/x'), 'E-21: with the budget gone the note still appears (its calls were not cut)', `${r.verdict}: ${r.text}`);
-    assert(count(ask0, 'symbolic-ref') === 1 && count(ask0, '--git-common-dir') <= 1, 'E-21: one `symbolic-ref` and at most one `--git-common-dir` line', logLines(ask0).join(' | '));
+    r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 2100 });
+    assert(r.verdict === null, 'E-21: the hook with a gone budget and a hung git exits by itself with a clock', String(r.verdict));
+    assert(r.clockMs >= 2100 + 500, 'E-21: the note call waited its full 500 ms although the budget was gone (not cut to the time left)', `${r.clockMs} ms`);
+    assert(count(hang, 'symbolic-ref') === 1 && count(hang, '--git-common-dir') <= 1, 'E-21: one `symbolic-ref` and at most one `--git-common-dir` line', logLines(hang).join(' | '));
     assert(r.clockMs < PUSH_BUDGET_MS + 1500, 'E-21: the hook clock stays under the budget plus 1500 ms', `${r.clockMs} ms`);
-    const ask5 = wrapper(root, 'ask5', '5');
-    r = noteRun(gl, { wrap: ask5, root, env: askEnv, delayMs: 600 });
-    assert(count(ask5, 'symbolic-ref') <= 1 && count(ask5, '--git-common-dir') <= 1, 'E-21: a git that sleeps 5 s: at most two note calls', logLines(ask5).join(' | '));
+    // the same git, budget not yet gone (600 ms delay): at most two note calls, each cut at 500 ms, ceiling budget + 500 + 1000
+    reset(hang);
+    r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 600 });
+    assert(count(hang, 'symbolic-ref') <= 1 && count(hang, '--git-common-dir') <= 1, 'E-21: a git that sleeps 5 s: at most two note calls', logLines(hang).join(' | '));
     assert(r.verdict === null && r.clockMs < PUSH_BUDGET_MS + 500 + 1000, 'E-21: each note call is cut at 500 ms: the hook clock stays under the budget plus 1500 ms', `${r.verdict} ${r.clockMs} ms`);
   } finally {
     try { chmodSync(join(root, 'head-unreadable', '.git', 'HEAD'), 0o644); } catch { /* not created */ }
