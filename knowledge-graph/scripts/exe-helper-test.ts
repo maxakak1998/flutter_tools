@@ -24,7 +24,8 @@ try {
   const here = new URL('.', import.meta.url).pathname;
   // pr-diff-hash-test chmods a tracked file to prove a mode change moves the diff hash: no executable is written there
   // the sync-visible tests restore the permissions of a folder they made read-only (no executable is written)
-  const exempt = new Set(['exe-helper-test.ts', 'pr-diff-hash-test.ts', 'sync-visible-daemon-test.ts', 'sync-visible-test.ts', 'team-sync-visible-test.ts']);
+  // pr-sealed-validate-test makes a temporary folder read-only to prove a copy into it fails, and restores its permissions (no executable is written)
+  const exempt = new Set(['exe-helper-test.ts', 'pr-diff-hash-test.ts', 'sync-visible-daemon-test.ts', 'sync-visible-test.ts', 'team-sync-visible-test.ts', 'pr-sealed-validate-test.ts']);
   const offenders = readdirSync(here).filter(f => f.endsWith('-test.ts') && !exempt.has(f)).filter(f => /chmodSync\(.*0o7|mode:\s*0o7/.test(readFileSync(join(here, f), 'utf-8')));
   assert(offenders.length === 0, 'no *-test.ts calls chmodSync(..., 0o7xx) or writes with mode 0o7xx', offenders.join(', '));
 } finally { rmSync(tmp, { recursive: true, force: true }); }

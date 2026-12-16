@@ -95,7 +95,7 @@ async function partA(): Promise<void> {
     const all = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
     const put = (p: string, data: string | Buffer): void => { mkdirSync(join(root, p, '..'), { recursive: true }); writeFileSync(join(root, p), data); };
     put('src/a.ts', 'export const a = 1;\n');
-    put('bin/run.sh', '#!/bin/sh\necho hi\n'); chmodSync(join(root, 'bin/run.sh'), 0o755);
+    mkdirSync(join(root, 'bin'), { recursive: true }); writeExe(join(root, 'bin/run.sh'), '#!/bin/sh\necho hi\n');
     put('data/all-bytes.bin', all);
     put('data/empty.txt', '');
     put('names/with space.txt', 'space');
@@ -193,8 +193,11 @@ async function partA(): Promise<void> {
       const ch = gitc(colRepo.root, 'rev-parse', 'HEAD');
       let err2: unknown;
       try {
+        // the writer simulates the file system of a case-insensitive machine: a second path with the same lower-cased name is an EEXIST (the same on every OS)
+        const seen = new Set<string>();
         await makeSealedCopy(colRepo.root, ch, { write: async (p, d, m) => {
-          if (existsSync(p) || p.toLowerCase().endsWith('a.txt') && existsSync(join(p, '..', 'a.txt'))) { const e = new Error('EEXIST: file already exists') as NodeJS.ErrnoException; e.code = 'EEXIST'; throw e; }
+          if (seen.has(p.toLowerCase())) { const e = new Error('EEXIST: file already exists') as NodeJS.ErrnoException; e.code = 'EEXIST'; throw e; }
+          seen.add(p.toLowerCase());
           writeFileSync(p, d, { flag: 'wx', mode: m });
         } });
       } catch (e) { err2 = e; }
