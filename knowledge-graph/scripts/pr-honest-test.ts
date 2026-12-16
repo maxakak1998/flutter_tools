@@ -15,6 +15,7 @@ import { assert, lint, edit, editJson, ids, finish } from './fixtures/pr-lint-he
 import { loadLedger } from '../src/pr/evidence.js';
 import { runLint } from '../src/pr/lint.js';
 import type { GoodPacket } from './fixtures/pr-fixture.js';
+import { hasRule } from './fixtures/rule-id.js';
 
 const SKELETON = `# Evidence
 ## 1. Summary
@@ -65,9 +66,9 @@ async function partA(): Promise<void> {
     edit(h, 'OUTPUT.md', s => s.replace('test:test/export_test.dart::exports selected invoices', 'test:test/export_test.dart::exports later'));
     await h.resync();
     const plain = await lint(h, false);
-    assert(plain.exitCode === 0 && plain.info.some(l => l.includes('X2') && l.includes('exports later') && l.includes('a task will add it')), 'R-8: plain lint accepts a test citation not written yet, with an info line', `${ids(plain)} ${plain.info.join(' | ')}`);
+    assert(plain.exitCode === 0 && plain.info.some(l => hasRule(l, 'X2') && l.includes('exports later') && l.includes('a task will add it')), 'R-8: plain lint accepts a test citation not written yet, with an info line', `${ids(plain)} ${plain.info.join(' | ')}`);
     const pl = await planning(h);
-    assert(pl.exitCode === 0 && pl.info.some(l => l.includes('X2') && l.includes('exports later')), 'R-8: planning lint accepts it too, with the info line', pl.lines.join('; '));
+    assert(pl.exitCode === 0 && pl.info.some(l => hasRule(l, 'X2') && l.includes('exports later')), 'R-8: planning lint accepts it too, with the info line', pl.lines.join('; '));
     const full = await lint(h, true);
     assert(full.violations.some(v => v.rule === 'X2' && v.reason.includes('exports later')), 'E-10: --complete fails X2 while the test is missing', ids(full));
     writeFileSync(join(h.root, 'test', 'export_test.dart'), `${readFileSync(join(h.root, 'test', 'export_test.dart'), 'utf-8')}test('exports later', () {});\n`);

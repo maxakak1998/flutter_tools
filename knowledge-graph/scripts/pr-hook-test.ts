@@ -26,6 +26,7 @@ import { diffHash } from '../src/pr/diff-hash.js';
 import { shippedTemplatesDir, loadTemplateSet } from '../src/pr/templates.js';
 import { renderSkeleton } from '../src/pr/render.js';
 import { writeExe } from './fixtures/exe.js';
+import { hasRule } from './fixtures/rule-id.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 
 let passed = 0;
@@ -394,7 +395,7 @@ async function partC(): Promise<void> {
     gitc(t.root, 'push', '-q', '-u', 'origin', t.branch);
     cpSync(shippedTemplatesDir(), join(t.kgDir, 'pr-templates'), { recursive: true }); // untracked: K1
     const r = await decide(t, 'gh pr create');
-    assert(r.code === 0 && r.lines.length === 1 && r.lines[0].includes('K1'), "K1 (the team's set is unusable): open with a note", r.lines.join('\n'));
+    assert(r.code === 0 && r.lines.length === 1 && hasRule(r.lines[0], 'K1'), "K1 (the team's set is unusable): open with a note", r.lines.join('\n'));
   } finally { t.cleanup(); }
 
   const n = await makeGoodPacketCopy();
