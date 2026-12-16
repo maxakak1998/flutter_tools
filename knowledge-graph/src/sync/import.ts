@@ -35,6 +35,7 @@ import { exportChunk, exportChunkToFile } from './export.js';
 import { recordSelfWrites, chunkRelPath } from './self-writes.js';
 import { refreshStatus, deferredIds } from './status.js';
 import { STEP_TAG, placeholderEmbedding } from '../tools/step-ref.js';
+import type { ImportProgress } from '../import-progress.js';
 import { importAttachments, gcOrphanBytesForRefs } from './attachment-sync.js';
 
 // ============================================================
@@ -87,6 +88,11 @@ export interface ImportOptions {
   protectSyncIds?: Iterable<string>;
   /** R9: refusal of the merge re-export when this kg is older than the project. */
   writeGuard?: () => string | null;
+  /**
+   * Progress of the chunks to compute (new or changed text, step beads out): once after counting (done 0), after each counted
+   * file, once before linking. Only the daemon's startup import passes it; nothing else changes with it.
+   */
+  onProgress?: (p: ImportProgress) => void;
 }
 
 /** R7: a missing manifest reads as "never imported" (last_import_at ''), which the gate treats as "every file is new". */
@@ -449,12 +455,30 @@ async function importAllRun(
   // Decision 4: a pending export shields its chunk only when the chunk was never synced.
   for (const sid of opts.protectSyncIds ?? []) if (!run.base.get(sid)) present.add(sid);
 
-  // 3. Process each remote sync chunk
+  // 3. Process each remote sync chunk. With onProgress, the chunks to compute are counted first: a file whose sync_id has
+  // no local chunk or whose local text hashes differently (a step bead is never embedded, so it is out).
+  const progress = opts.onProgress;
+  const toCompute = new Set<string>();
+  if (progress) {
+    for (const [fileKey, rawChunk] of remoteSyncChunks) {
+      const remote = normalizeSyncChunk(fileKey, rawChunk);
+      if (!remote || ((remote.tags ?? []).includes(STEP_TAG) && !!remote.issue_ref)) continue;
+      const local = await storage.findChunkBySyncId(remote.sync_id);
+      if (!local || computeContentHash(local.content) !== remote.content_hash) toCompute.add(remote.sync_id);
+    }
+  }
+  let done = 0;
+  let firstVectorAt: number | undefined;
+  const report = (phase: ImportProgress['phase']): void => progress?.({ phase, done, total: toCompute.size, firstVectorAt });
+  report('importing');
   for (const [fileKey, rawChunk] of remoteSyncChunks) {
     const remote = normalizeSyncChunk(fileKey, rawChunk);
     if (!remote) continue;
     present.add(remote.sync_id);
+    const counted = toCompute.has(remote.sync_id);
+    if (counted) firstVectorAt ??= Date.now();
     await importOneFile(remote, run, storage, embedder);
+    if (counted) { done++; report('importing'); }
   }
 
   // 4. Delete-by-absence: only a chunk this database has not changed since it last synced (R3, TR-4).
@@ -504,6 +528,7 @@ async function importAllRun(
   const edgeFileCount = await importEdgeFiles(edgesDir, storage, run.result);
 
   // 6. Re-run auto-linking for new/changed chunks (full corpus available)
+  report('linking');
   await relinkChunks(run, linker);
 
   // 6b. Import attachment byte-metadata rows (rebuild + delete-by-absence + byte GC).
