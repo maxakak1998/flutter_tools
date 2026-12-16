@@ -17,7 +17,7 @@
  *   Run `npm run build` first (Part B runs against dist/).
  */
 
-import { join, relative } from 'path';
+import { isAbsolute, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import {
   mkdtempSync,
@@ -782,8 +782,9 @@ function partN(): void {
 // run the real git (the slow one after a 700 ms sleep, which is more than the note's 500 ms git limit): a note that asked git
 // would time out and say nothing, so a note that appears (or stays silent for a packet) was read from the files.
 
-// the real binary, not the /usr/bin/git Xcode shim: the shim adds start-up time that a loaded machine stretches past the note's 500 ms limit
-const REAL_GIT = gitBin();
+// An absolute path to the real binary, never the plain name `git` (a wrapper that execs `git` finds itself first on PATH and loops: Linux CI,
+// where gitBin() answers `git`). On macOS gitBin() skips the /usr/bin/git Xcode shim, whose start-up a loaded machine stretches past the note's 500 ms limit.
+const REAL_GIT = isAbsolute(gitBin()) ? gitBin() : spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
 const NOTE = (b: string): string => `No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`;
 
 function gitIn(cwd: string, ...a: string[]): string {
