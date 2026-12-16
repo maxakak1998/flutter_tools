@@ -6,7 +6,7 @@
  * to the current folder and absolute). Also: the two empty lines, a sweep commit ignored, a focused bead above
  * a broad one, a tie broken by the committer timestamp, 3-decimal scores, links.ignore_paths kept, a time budget.
  */
-import { chmodSync, mkdirSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
@@ -38,6 +38,32 @@ function put(dir: string, rel: string, text: string): void {
 const bead = (kg: string, ref: string, title: string): void => {
   put(kg, `sync/chunks/${ref}.json`, JSON.stringify({ issue_ref: ref, summary: title, issue_status: 'open' }));
 };
+
+/**
+ * The clock of the time-promise checks (timed-tests-2 R-2, choice 3). The lookup reads `Date.now` only to decide, before
+ * each git call, whether the deadline has passed and how long that call may run; it then starts the call with a real
+ * operating-system timer of that length. So `Date.now` reads one hour before `deadline` until the fake git has written
+ * `flag` (the call before the hanging one has answered, so every normal call has no practical limit), then stands still
+ * 5 s before it: the hanging call is always started and is cut after 5 s, on any machine. 5 s only has to be far under the
+ * 20 s the fake hangs and one hour far over any normal git call. The real clock comes back in `finally`.
+ */
+function withClock<T>(flag: string, fn: (deadline: number) => T): T {
+  const realNow = Date.now;
+  const deadline = realNow();
+  Date.now = () => (existsSync(flag) ? deadline - 5000 : deadline - 3_600_000);
+  try { return fn(deadline); } finally { Date.now = realNow; }
+}
+
+/**
+ * A fake git for one hanging call: `body` is a `case "$*" in ... esac` that either runs `"$REAL"` and writes the flag, or
+ * hangs 20 s and then writes the done line. 20 s sits far above the 5 s cut and under the 30 s safety limit of every KG
+ * git call, so a missing cut would let the call finish and write the done line (the fake runs no git there, so a git delay
+ * never touches it; the cut kills the fake's own shell, so a cut call writes no done line).
+ */
+function writeFakeGit(bin: string, real: string, flag: string, done: string, counter: string, body: string): void {
+  rmSync(flag, { force: true }); rmSync(done, { force: true }); rmSync(counter, { force: true });
+  writeExe(join(bin, 'git'), `#!/bin/sh\nREAL="${real}"\ncount() { n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}; }\n${body}\nexec "$REAL" "$@"\n`);
+}
 
 /** One scenario; the KG project lives in `<repo>/<sub>` (sub '' = the repository root). */
 async function scenario(sub: string): Promise<void> {
@@ -110,22 +136,36 @@ async function scenario(sub: string): Promise<void> {
     const bin = join(repo.tmp, 'fakegit');
     mkdirSync(bin, { recursive: true });
     // Each fake is a new file: writeExe runs it once (--version matches no pattern) before the timed call that follows.
-    const fake = (pattern: string, hangSeconds = 5) => { writeExe(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *${pattern}*) sleep ${hangSeconds};; esac\nexec ${real} "$@"
-`); };
+    const flag = join(repo.tmp, 'flag');
+    const done = join(repo.tmp, 'done');
+    const counter = join(repo.tmp, 'count');
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}:${oldPath}`;
     try {
-      // The hang (20 s) is far past the deadline (8 s), and the deadline leaves room for the ten or so normal git calls
-      // before it even on a loaded machine (a 2.5 s deadline failed in the 4-wide parallel suite).
-      fake('kg-ign', 20);
-      // candidates run in the order given: kg-broad (0.167) then kg-focus (1.0) are found, kg-ign hangs
-      const t0 = Date.now();
-      const partial = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-broad'), brief('kg-focus'), brief('kg-ign')], settings: LINKS_DEFAULTS, deadline: Date.now() + 8000 });
-      assert(partial.missing.includes('code: git timed out') && Date.now() - t0 < 10000, 'a timeout after the first candidates ends with the reason within the budget', JSON.stringify(partial.missing));
+      // The beads run in the order given: kg-broad, kg-focus, kg-ign. kg-focus is the second, so its file list is the
+      // second `--name-only` call and the last call before kg-ign's history search, which hangs.
+      writeFakeGit(bin, real, flag, done, counter, [
+        'case "$*" in',
+        '  *--name-only*) count; "$REAL" "$@"; s=$?; [ "$(cat ' + counter + ')" -ge 2 ] && : > ' + flag + '; exit $s;;',
+        '  *kg-ign*) sleep 20; echo done > ' + done + '; exit 0;;',
+        'esac',
+      ].join('\n'));
+      const partial = withClock(flag, deadline => rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-broad'), brief('kg-focus'), brief('kg-ign')], settings: LINKS_DEFAULTS, deadline }));
+      assert(existsSync(flag), 'R-4: the lookup reached the file list of the second bead before the hang', JSON.stringify(partial));
+      assert(partial.missing.includes('code: git timed out'), 'a timeout after the first candidates ends with the reason', JSON.stringify(partial.missing));
       assert(partial.beads.map(b => b.ref).join(',') === 'kg-focus,kg-broad', 'R-4: the beads found before the timeout are kept, best first (sorted on the failure path)', partial.beads.map(b => b.ref).join(','));
-      fake('--show-prefix');
-      const noPrefix = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-focus')], settings: LINKS_DEFAULTS, deadline: Date.now() + 1500 });
+      assert(!existsSync(done), 'the hanging call was cut: it never wrote its done line');
+      // The hanging call of M1 is `--show-prefix`; the call before it is the shallow-repository question.
+      writeFakeGit(bin, real, flag, done, counter, [
+        'case "$*" in',
+        '  *--is-shallow-repository*) "$REAL" "$@"; s=$?; : > ' + flag + '; exit $s;;',
+        '  *--show-prefix*) sleep 20; echo done > ' + done + '; exit 0;;',
+        'esac',
+      ].join('\n'));
+      const noPrefix = withClock(flag, deadline => rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-focus')], settings: LINKS_DEFAULTS, deadline }));
+      assert(existsSync(flag), 'M1: the lookup reached the shallow-repository question before the hang', JSON.stringify(noPrefix));
       assert(noPrefix.missing.includes('code: git timed out') && noPrefix.beads.length === 0, 'M1: a timed-out `--show-prefix` is a timeout, not an empty prefix that turns ignore_paths off', JSON.stringify(noPrefix));
+      assert(!existsSync(done), 'M1: the hanging call was cut: it never wrote its done line');
     } finally {
       process.env.PATH = oldPath;
     }
@@ -147,20 +187,29 @@ async function scenario(sub: string): Promise<void> {
     const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
     const bin = join(repo.tmp, 'fakegit2');
     const counter = join(repo.tmp, 'count');
+    const flag = join(repo.tmp, 'flag');
+    const done = join(repo.tmp, 'done');
     mkdirSync(bin, { recursive: true });
-    writeExe(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--no-walk*) n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}; [ $n -ge 2 ] && sleep 5;; esac\nexec ${real} "$@"\n`);
-    // writeExe ran the wrapper once (not a --no-walk call, so the counter stays 0)
+    // The first `--no-walk` batch answers and writes the flag; the second hangs. writeExe ran the wrapper once (not a
+    // --no-walk call, so the counter stays 0).
+    const fakeBatches = (): void => writeFakeGit(bin, real, flag, done, counter, [
+      'case "$*" in',
+      '  *--no-walk*) count; if [ "$(cat ' + counter + ')" -ge 2 ]; then sleep 20; echo done > ' + done + '; exit 0; fi; "$REAL" "$@"; s=$?; : > ' + flag + '; exit $s;;',
+      'esac',
+    ].join('\n'));
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}:${oldPath}`;
     try {
-      writeFileSync(counter, '0');
-      let t0 = Date.now();
-      const infos = readCommits(repo.root, shas, Date.now() + 1500);
-      assert(Date.now() - t0 < 3500 && infos.size === 200, 'readCommits: the second batch is cut at the deadline, the first kept', `${Date.now() - t0} ms, ${infos.size} commits`);
-      writeFileSync(counter, '0');
-      t0 = Date.now();
-      const files = filesOfCommits(repo.root, shas, Date.now() + 1500);
-      assert(Date.now() - t0 < 3500 && files.size === 200, 'filesOfCommits: the second batch is cut at the deadline, the first kept', `${Date.now() - t0} ms, ${files.size} commits`);
+      fakeBatches();
+      const infos = withClock(flag, deadline => readCommits(repo.root, shas, deadline));
+      assert(existsSync(flag), 'readCommits: the first batch answered before the hang');
+      assert(infos.size === 200, 'readCommits: the second batch is cut at the deadline, the first kept', `${infos.size} commits`);
+      assert(!existsSync(done), 'readCommits: the hanging call was cut: it never wrote its done line');
+      fakeBatches();
+      const files = withClock(flag, deadline => filesOfCommits(repo.root, shas, deadline));
+      assert(existsSync(flag), 'filesOfCommits: the first batch answered before the hang');
+      assert(files.size === 200, 'filesOfCommits: the second batch is cut at the deadline, the first kept', `${files.size} commits`);
+      assert(!existsSync(done), 'filesOfCommits: the hanging call was cut: it never wrote its done line');
     } finally {
       process.env.PATH = oldPath;
     }
