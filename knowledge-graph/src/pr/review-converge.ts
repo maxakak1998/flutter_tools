@@ -111,6 +111,9 @@ export interface ConvergeInput {
   rerun: string;
 }
 
+/** The first-review reason when the source simply has no earlier record; a Converged: yes line leaves it out. */
+export const NO_EARLIER_REVIEW = 'no earlier review of this source';
+
 const plural = (n: number, word: string): string => `${n} ${word}`;
 const bySeverity = (fs: Array<{ severity: string }>): string => ['blocker', 'high', 'medium'].map(s => [s, fs.filter(f => f.severity === s).length] as const).filter(([, n]) => n).map(([s, n]) => `${n} ${s}`).join(', ');
 
@@ -122,7 +125,7 @@ export function convergence(i: ConvergeInput): { converged: boolean; line: strin
   const word = converged ? 'yes' : 'no';
   const next = converged ? '' : ` | next: ${i.nextIds.length ? `fix or answer ${i.nextIds.length === 1 ? i.nextIds[0] : `${i.nextIds.slice(0, -1).join(', ')} and ${i.nextIds[i.nextIds.length - 1]}`}, then ` : ''}${i.rerun}`;
   if (i.firstReason !== null) {
-    const parts = converged ? ['no finding at MEDIUM or above'] : [i.firstReason, ...(countedUp.length ? [bySeverity(countedUp)] : []), ...(i.status !== 'pass' ? [`status ${i.status}`] : [])];
+    const parts = converged ? [...(i.firstReason === NO_EARLIER_REVIEW ? [] : [i.firstReason]), 'no finding at MEDIUM or above'] : [i.firstReason, ...(countedUp.length ? [bySeverity(countedUp)] : []), ...(i.status !== 'pass' ? [`status ${i.status}`] : [])];
     return { converged, line: `Converged: ${word} (first review: ${parts.join('; ')})${next}` };
   }
   const count = (v: string): number => i.judgements.filter(j => j.verdict === v).length;

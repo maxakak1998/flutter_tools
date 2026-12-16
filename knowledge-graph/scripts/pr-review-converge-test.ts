@@ -82,8 +82,8 @@ async function partA(): Promise<void> {
   assert(med('"Second line was rewritten today."'), 'a MEDIUM quoting a changed line counts');
   assert(med('"stays as it was written" and "Second line was rewritten"'), 'one passage on a changed line is enough to count');
   assert(!med('"line stays as it was"'), 'a passage that occurs in two unchanged lines and in no changed line is not counted');
-  const dup = 'Same words appear here twice.\nSame words appear here twice.';
-  const c3 = conv.diffLines('Same words appear here twice.\nold line', `${dup}`);
+  const dup = 'Same words appear here twice.\nSame words appear here twice. Plus a few new ones.';
+  const c3 = conv.diffLines('Same words appear here twice.\nold line', dup);
   assert(conv.countsAsNew({ severity: 'medium', evidence: '"Same words appear here twice"' }, dup, c3), 'E-6: a passage that occurs in an unchanged and in a changed line counts');
   const removedOnly = conv.diffLines('The removed sentence was here.\nkept line number two', 'kept line number two');
   assert(conv.countsAsNew({ severity: 'medium', evidence: '"The removed sentence was here."' }, 'kept line number two', removedOnly), 'E-7: a passage found only in a removed line counts');
