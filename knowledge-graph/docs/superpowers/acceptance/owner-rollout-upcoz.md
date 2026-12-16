@@ -16,11 +16,11 @@ Cut a branch from a fresh clone of upcoz-mobile main and raise it with this chan
 ```bash
 git switch -c chore/kg-format-18 origin/main
 kg init
-git grep -n "kg pr new" -- CLAUDE.md AGENTS.md .claude
+git grep -c "kg pr new" -- CLAUDE.md AGENTS.md .claude
 kg doctor
 ```
 
-The grep finds the old command name in upcoz-mobile's notes (`CLAUDE.md`); change it to `kg change new`, and the grep then finds nothing.
+The grep counts the old command name in upcoz-mobile's notes (one match in `CLAUDE.md`); change it to `kg change new`, and the grep then finds nothing (exit 1).
 `kg init` raises `kg_format` to 18 and refreshes `.claude/` and `.knowledge-graph/installed.json`: commit all of it. `kg doctor` must show no failure.
 Failure: if it fails, nothing is merged or released until the cause is fixed.
 
