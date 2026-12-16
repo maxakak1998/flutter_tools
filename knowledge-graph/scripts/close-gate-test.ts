@@ -237,10 +237,14 @@ async function partE(): Promise<void> {
     p = await okc('https://github.com/acme/kg/pull/12');
     assert(p.merged_change === 'https://github.com/acme/kg/pull/12', 'E-6: no remote at all: the check is skipped', JSON.stringify(p));
     gitc(fx.root, 'remote', 'add', 'origin', 'git@github.com:Acme/KG.git');
-    writeFileSync(join(fx.kgDir, 'settings.local.json'), JSON.stringify({ pr: { remote: 'upstream' } }));
+    const sharedPath = join(fx.kgDir, 'settings.json');
+    const sharedText = readFileSync(sharedPath, 'utf-8');
+    const sharedObj = JSON.parse(sharedText);
+    sharedObj.pr.remote = 'upstream';
+    writeFileSync(sharedPath, JSON.stringify(sharedObj));
     p = await okc('https://github.com/acme/kg/pull/12');
     assert(p.merged_change === 'https://github.com/acme/kg/pull/12', 'E-6: pr.remote names a remote that does not exist: the check is skipped', JSON.stringify(p));
-    rmSync(join(fx.kgDir, 'settings.local.json'));
+    writeFileSync(sharedPath, sharedText);
 
     setRemote('git@github.com:o/kg.git');
     m = await refused(close(GL, { no_packet_reason: 'the developer left' }));
