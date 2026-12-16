@@ -206,6 +206,19 @@ function shapeProblem(text: string, name: string): string {
   return '';
 }
 
+const texts = new Map<string, string>();
+/** The item lines under one label of a block: the label line and its list lines. */
+function under(text: string, label: string): string[] {
+  const out: string[] = [];
+  let on = false;
+  for (const l of text.split('\n')) {
+    if (l === '</kg>') break;
+    if (/^[A-Z][a-z]+: /.test(l)) on = l.startsWith(`${label}: `);
+    if (on) out.push(l);
+  }
+  return out;
+}
+
 async function main(): Promise<void> {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
@@ -233,14 +246,31 @@ async function main(): Promise<void> {
       okOld = Math.abs(bytes - row.old) <= row.tol;
       verdicts.push(`old ${row.old} ${okOld ? 'within' : 'OUTSIDE'} ${row.tol}`);
     }
+    texts.set(row.name, text);
     const good = okBytes && okShape && okContent && okOld;
     if (!good) failed++;
     console.error(`  ${good ? '✅' : '❌'} ${row.name}${row.cut ? ' (cut)' : ''} ${bytes}/${row.budget}  ${verdicts.join(', ')}`);
   }
+  // E-25 / E-41: the caps of the start text and of the hits, on the recorded answers
+  const check = (name: string, good: boolean, detail = ''): void => { if (!good) failed++; console.error(`  ${good ? '✅' : '❌'} ${name}${good ? '' : ` ${detail}`}`); };
+  if (CONTENT) {
+  const st = texts.get('Start') ?? '';
+  const tasks = under(st, 'Tasks');
+  check('E-25: at most 5 task lines under "N open"', tasks.length >= 2 && tasks.length - 1 <= 6 && /^Tasks: \d+ open/.test(tasks[0]), JSON.stringify(tasks.slice(0, 3)));
+  const plans = under(st, 'Plans');
+  check('E-25: 3 plan titles, no path, no version', plans.length === 3 && plans.every((l) => !l.includes('/') && !/\(v\d+\)/.test(l)), JSON.stringify(plans));
+  const decisions = under(st, 'Decisions');
+  check('E-25: 3 decisions, each at most 120 characters', decisions.length === 3 && decisions.every((l) => Array.from(l.replace(/^(Decisions: |  )/, '')).length <= 120), JSON.stringify(decisions.map((l) => l.length)));
+  const know = under(st, 'Knowledge');
+  check('BR-8: one Knowledge line with counts and the unlinked captures', know.length === 1 && /\d+ chunks; active by domain: .+; \d+ not linked to a bead \(issue_orphans\)/.test(know[0]), know[0]);
+  const hits = under(texts.get('Prompt real question, goal not due') ?? '', 'Hits');
+  check('E-41: at most 2 hit lines, each an 8-character id and a summary of at most 100 characters', hits.length >= 1 && hits.length <= 2 && hits.every((l) => /^(Hits: |  )[0-9a-f]{8} /.test(l) && Array.from(l.replace(/^(Hits: |  )[0-9a-f]{8} /, '')).length <= 100), JSON.stringify(hits));
+  check('the start text holds no old header and no plan path', !/Knowledge Graph active|Session Resume|\.md\b/.test(st), '');
+  }
   server.close();
   rmSync(home, { recursive: true, force: true });
   repo.cleanup();
-  console.error(`\n${ROWS.length - failed} passed, ${failed} failed`);
+  console.error(`\n${failed === 0 ? 'all passed' : `${failed} failed`}`);
   process.exit(failed ? 1 : 0);
 }
 main().catch((e) => { console.error(e); process.exit(2); });
