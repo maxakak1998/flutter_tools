@@ -171,5 +171,51 @@ async function partD(): Promise<void> {
 }
 
 await partD();
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: the 30,000 cap holds in the daemon handlers, not only in the MCP schema');
+  const embedder = { embed: async () => ONE } as any;
+  const linker = { relinkChunk: async () => [], autoLink: async () => [] } as any;
+  const refusal = (n: string): string => `description is ${n} characters, over the limit of 30,000 | fix: shorten the Epic`;
+  const refused = async (fn: () => Promise<unknown>): Promise<string> => { try { await fn(); return ''; } catch (e) { return (e as Error).message; } };
+  await withStorage('kg-approval-e-', async (s) => {
+    const ok = await handleIssueCreate(s, embedder, linker, { title: 'Cap', description: 'x'.repeat(30000), source: 'prompt' }, 'kg');
+    assert((await s.getChunk(ok.id))?.content === `Cap\n\n${'x'.repeat(30000)}`, 'create: exactly 30,000 characters is stored whole');
+    const msg = await refused(() => handleIssueCreate(s, embedder, linker, { title: 'Cap2', description: 'x'.repeat(30001), source: 'prompt' }, 'kg'));
+    assert(msg === refusal('30,001'), 'create: 30,001 characters is refused with the one line', msg);
+    const emoji = await refused(() => handleIssueCreate(s, embedder, linker, { title: 'Cap3', description: '😀'.repeat(15001), source: 'prompt' }, 'kg'));
+    assert(emoji === refusal('30,002'), 'create: 15,001 emoji (30,002 UTF-16 units) is refused', emoji);
+    const stored = await handleIssueCreate(s, embedder, linker, { title: 'Cap4', description: '😀'.repeat(15000), source: 'prompt' }, 'kg');
+    assert(!!stored.issue_ref, 'create: 15,000 emoji (30,000 units) is stored');
+
+    const ref = ok.issue_ref;
+    const up = await refused(() => handleIssueUpdate(s, { issue_ref: ref, description: 'y'.repeat(30001) }, embedder));
+    assert(up === refusal('30,001'), 'update: 30,001 characters is refused with the one line', up);
+    assert((await s.getChunk(ok.id))?.content === `Cap\n\n${'x'.repeat(30000)}`, 'update: the refused text left the bead unchanged');
+    await handleIssueUpdate(s, { issue_ref: ref, description: 'y'.repeat(30000) }, embedder);
+    assert((await s.getChunk(ok.id))?.content === `Cap\n\n${'y'.repeat(30000)}`, 'update: exactly 30,000 characters is stored');
+  });
+  // a bead already over the cap (loaded from a sync file) stays editable by metadata
+  const syncRoot = realpathSync(mkdtempSync(join(tmpdir(), 'kg-approval-e-sync-')));
+  const syncDir = join(syncRoot, 'sync');
+  try {
+    await withStorage('kg-approval-e-a-', async (a) => {
+      await a.createChunk(issueChunk('e1', { content: `Title e1\n\n${'z'.repeat(32000)}` }));
+      await exportChunkToFile((await a.getChunk('e1'))!, syncDir);
+    });
+    await withStorage('kg-approval-e-b-', async (b) => {
+      await importAll(syncDir, b, embedder, linker, {} as any);
+      const c = await b.findChunkBySyncId('sync-e1');
+      assert(c?.content === `Title e1\n\n${'z'.repeat(32000)}`, 'sync import loads a 32,000-character bead whole');
+      const ref = c!.issue_ref!;
+      await handleIssueUpdate(b, { issue_ref: ref, status: 'in_progress' }, embedder);
+      await handleIssueUpdate(b, { issue_ref: ref, priority: 'p1' }, embedder);
+      await handleIssueUpdate(b, { issue_ref: ref, title: 'Title e1 renamed' }, embedder);
+      const after = await b.findChunkBySyncId('sync-e1');
+      assert(after?.issue_status === 'in_progress' && after.issue_priority === 'p1' && after.content.startsWith('Title e1 renamed\n\n'), 'status, priority and title updates of an over-cap bead are accepted');
+    });
+  } finally { rmSync(syncRoot, { recursive: true, force: true }); }
+}
+
+await partE();
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
