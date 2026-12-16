@@ -171,13 +171,15 @@ npx tsx scripts/bead-files-test.ts
 # and F7 registry.json under concurrent writers (needs `npm run build`).
 npx tsx scripts/worktree-kg-test.ts
 
-# Worktree hook folder (Epic knowle-rh8cloq): pre-edit and prime judge the folder an edit happens in (temp git repo, real `git worktree add` under .claude/worktrees, no daemon; run `npm run build` first); the commit-gate worktree cases live in pr-hook-test
+# Worktree hook folder (Epic knowle-rh8cloq): pre-edit and prime judge the folder an edit happens in (temp git repo, real `git worktree add` under .claude/worktrees, no daemon; run `npm run build` first); the commit-gate worktree cases live in pr-hook-test.
+# Parts D and E (knowle-el5whql): the same for a submodule (`git -c protocol.file.allow=always submodule add`) and separate-git-dir repositories, and editFolder through symbolic links.
 npx tsx scripts/worktree-hook-test.ts
 npx tsx scripts/registry-test.ts
 
 # One project rule — Part A source (discoverProject walk-up, .git stop, kg init); Part B kg-lib.sh
 # kg_find_dir vs the built discoverProject (bash + jq); Part C the CLI from a subfolder (doctor,
 # setup-hooks/skills, prime, serve). Run `npm run build` first for B and C. Optional argument A|B|C.
+# Also (knowle-el5whql): worktrees of a submodule and of separate-git-dir repositories (core.worktree forms, untrusted targets, links, no git process).
 npx tsx scripts/project-root-test.ts
 
 # Team readiness 4 — shared project artifacts. artifacts-test: the installer src/artifacts.ts (A pure, B install/states/legacy

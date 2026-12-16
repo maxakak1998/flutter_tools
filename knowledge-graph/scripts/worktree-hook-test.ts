@@ -7,13 +7,17 @@
  *   Part A (R-1, R-2, R-3, R-7, E-3): `kg goal pre-edit`: the no-packet line, the file's beads, the main checkout, no file path.
  *   Part B (R-8, E-2): a file in another repository, a folder that is gone: silent, exit 0.
  *   Part C (R-5, E-4): `kg prime` names the worktree's branch; a session started inside the worktree.
+ *   Part D (R-4, E-5): the same for a submodule and for separate-git-dir repositories (knowle-el5whql).
+ *   Part E (R-4, E-8): `editFolder` through symbolic links, for the same layouts.
  */
-import { existsSync, mkdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { makeRepo, gitc, commitAll } from './fixtures/pr-git.js';
+import { discoverProject } from '../src/project.js';
+import { editFolder } from '../src/edit-folder.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -111,6 +115,97 @@ console.error('\n📋 Part C: kg prime and a session started inside the worktree
   const insideB = pre(join(wtB, 'lib', 'x.dart'), wtB, { projectDir: wtB });
   assert(insideB.code === 0 && noPkt(insideB.text) === nudge('feat/wt-b'), 'E-4: a session started inside the worktree with no packet: its branch', insideB.text);
 }
+
+console.error('\n📋 Part D: a submodule and separate-git-dir repositories (R-4, E-5)');
+const fxM = makePrProject({ prefix: 'kg-wt-mod-' });
+const fxS = makePrProject({ prefix: 'kg-wt-sup-' });
+const LAY = join(fxS.repo.tmp, 'lay');
+mkdirSync(LAY, { recursive: true });
+const flow = (dir: string): void => writeFileSync(join(dir, '.knowledge-graph', 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+interface Lay { name: string; main: string; wt: string; mb: string; wb: string }
+const layouts: Lay[] = [];
+{
+  // submodule: superproject on super-main, submodule main on sub-main, a worktree of the submodule on feat/smw
+  gitc(fxS.root, 'switch', '-q', '-c', 'super-main');
+  gitc(fxS.root, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', fxM.root, 'sub');
+  gitc(fxS.root, 'commit', '-q', '-m', 'add sub');
+  const sub = join(fxS.root, 'sub');
+  gitc(sub, 'switch', '-q', '-c', 'sub-main');
+  const wt = join(sub, '.claude', 'worktrees', 'smw');
+  gitc(sub, 'worktree', 'add', '-q', '-b', 'feat/smw', wt);
+  flow(sub); flow(wt); flow(fxS.root);
+  layouts.push({ name: 'submodule', main: sub, wt, mb: 'sub-main', wb: 'feat/smw' });
+}
+for (const mode of ['none', 'rel'] as const) {
+  const main = join(LAY, `sep-${mode}`);
+  const gd = join(LAY, `sep-${mode}.git`);
+  gitc(LAY, 'clone', '-q', `--separate-git-dir=${gd}`, fxM.root, main);
+  gitc(main, 'switch', '-q', '-c', `sep-${mode}-main`);
+  const wt = join(main, '.claude', 'worktrees', 'sepw');
+  gitc(main, 'worktree', 'add', '-q', '-b', `feat/sepw-${mode}`, wt);
+  if (mode === 'rel') gitc(LAY, 'config', '--file', join(gd, 'config'), 'core.worktree', `../sep-${mode}`);
+  flow(main); flow(wt);
+  layouts.push({ name: `separate-git-dir (core.worktree ${mode})`, main, wt, mb: `sep-${mode}-main`, wb: `feat/sepw-${mode}` });
+}
+for (const L of layouts) {
+  const inWt = pre(join(L.wt, 'lib', 'x.dart'), L.wt, { projectDir: L.main });
+  assert(inWt.code === 0 && noPkt(inWt.text) === nudge(L.wb), `E-5: ${L.name}: session in the main checkout, file in the worktree: the worktree's branch`, inWt.text);
+  const inMain = pre(join(L.main, 'lib', 'x.dart'), L.main, { projectDir: L.wt });
+  assert(inMain.code === 0 && noPkt(inMain.text) === nudge(L.mb), `E-5: ${L.name}: session in the worktree, file in the main checkout: the main's branch`, inMain.text);
+  const same = pre(join(L.wt, 'lib', 'x.dart'), L.wt, { projectDir: L.wt });
+  assert(same.code === 0 && noPkt(same.text) === nudge(L.wb), `E-5: ${L.name}: session in the worktree, file in the worktree: the worktree's branch (BR-2)`, same.text);
+}
+{
+  // a superproject session editing a file inside its submodule: the submodule is another repository (BR-5)
+  const sup = pre(join(fxS.root, 'sub', 'lib', 'x.dart'), fxS.root, { projectDir: fxS.root });
+  assert(sup.code === 0 && noPkt(sup.text) === nudge('super-main') && !sup.text.includes('sub-main'),
+    'E-5: a superproject session editing a file in its submodule: the same output as before, never the submodule branch', sup.text);
+}
+
+console.error('\n📋 Part E: editFolder through symbolic links (R-4, E-8)');
+{
+  const real = join(fxS.repo.tmp, 'real');
+  const link = join(fxS.repo.tmp, 'link');
+  mkdirSync(real, { recursive: true });
+  symlinkSync(real, link);
+  const mkSub = (name: string): { main: string; wt: string } => {
+    const sup = join(real, name);
+    mkdirSync(sup, { recursive: true });
+    writeFileSync(join(sup, 'README.md'), `${name}\n`);
+    gitc(sup, 'init', '-q', '-b', 'main');
+    commitAll(sup, 'init');
+    gitc(sup, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', fxM.root, 'sub');
+    const main = join(sup, 'sub');
+    const wt = join(main, '.claude', 'worktrees', 'w');
+    gitc(main, 'worktree', 'add', '-q', '-b', `b-${name}`, wt);
+    return { main, wt };
+  };
+  const toLink = (p: string): string => join(link, p.slice(real.length + 1));
+  const both = (name: string, mainSession: string, wtSession: string, main: string, wt: string): void => {
+    const pm = discoverProject(mainSession);
+    const toWt = pm ? editFolder(pm, { filePath: join(wt, 'README.md') }).project.workDir : '';
+    assert(toWt === wt, `E-8: ${name}: main session, file in the worktree: the worktree folder`, `got ${toWt}`);
+    const pw = discoverProject(wtSession);
+    const toMain = pw ? editFolder(pw, { filePath: join(main, 'README.md') }).project.workDir : '';
+    assert(toMain === main, `E-8: ${name}: worktree session, file in the main checkout: the main folder`, `got ${toMain}`);
+  };
+  const one = mkSub('l1');
+  both('(1) searched through the link', toLink(one.main), toLink(one.wt), one.main, one.wt);
+  const two = mkSub('l2');
+  const l2common = realpathSync(resolve(two.main, gitc(two.main, 'rev-parse', '--git-common-dir')));
+  writeFileSync(join(two.wt, '.git'), `gitdir: ${join(toLink(l2common), 'worktrees', 'w')}\n`);
+  both('(2) the worktree .git file goes through the link', two.main, two.wt, two.main, two.wt);
+  const sep = join(real, 'l3');
+  const sepGd = join(real, 'l3.git');
+  gitc(real, 'clone', '-q', `--separate-git-dir=${sepGd}`, fxM.root, sep);
+  const sepWt = join(sep, '.claude', 'worktrees', 'w');
+  gitc(sep, 'worktree', 'add', '-q', '-b', 'b-l3', sepWt);
+  gitc(real, 'config', '--file', join(sepGd, 'config'), 'core.worktree', toLink(sep));
+  both('(3) absolute core.worktree through the link', sep, sepWt, sep, sepWt);
+}
+
+fxM.cleanup();
+fxS.cleanup();
 
 fx.cleanup();
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

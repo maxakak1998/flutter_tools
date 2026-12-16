@@ -15,7 +15,7 @@
  * print the same paths. HOME and KG_SESSIONS_DIR point into it: nothing touches ~/.knowledge-graph.
  */
 import { spawn, spawnSync } from 'child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -140,6 +140,78 @@ git(bare, 'worktree', 'add', '-q', '-b', 'bb', wtb);
 const wtbCfg = join(wtb, '.knowledge-graph', 'config.json');
 if (!existsSync(wtbCfg)) writeConfig(wtb, 'wtb'); // the clone carries the committed config: the worktree keeps its own
 
+// Worktrees of a submodule and of a separate-git-dir repository (knowle-el5whql): the common git folder is not named
+// `.git`, so the main checkout comes from `core.worktree` of its config, when the main checkout's `.git` leads back to it.
+//   sub layout:  <base>/sup (superproject) / sub (submodule main, project in kg/) and sub/.claude/worktrees/w (its worktree)
+//   sep layout:  <base>/<name> (main, `.git` FILE) + <base>/<name>.git (common folder) + <base>/<name>-wt (worktree)
+const gitSm = (cwd: string, ...args: string[]): void => git(cwd, '-c', 'protocol.file.allow=always', ...args);
+function buildSub(base: string): { sup: string; sub: string; wt: string } {
+  const src = join(base, 'subsrc');
+  mkdirSync(join(src, 'kg'), { recursive: true });
+  writeConfig(join(src, 'kg'), 'smkg');
+  mkdirSync(join(src, 'kg', 'deep'), { recursive: true });
+  writeFileSync(join(src, 'kg', 'deep', 'f.txt'), 'x');
+  git(src, 'init', '-q', '-b', 'main');
+  git(src, 'add', '-A');
+  git(src, 'commit', '-q', '-m', 'init');
+  const sup = join(base, 'sup');
+  mkdirSync(sup, { recursive: true });
+  writeFileSync(join(sup, 'README.md'), 'sup\n');
+  git(sup, 'init', '-q', '-b', 'main');
+  git(sup, 'add', '-A');
+  git(sup, 'commit', '-q', '-m', 'init');
+  gitSm(sup, 'submodule', 'add', '-q', src, 'sub');
+  git(sup, 'commit', '-q', '-m', 'add sub');
+  const sub = join(sup, 'sub');
+  const wt = join(sub, '.claude', 'worktrees', 'w');
+  git(sub, 'worktree', 'add', '-q', '-b', 'bw', wt);
+  return { sup, sub, wt };
+}
+type CoreWorktree = 'rel' | 'abs' | 'none';
+function buildSep(base: string, name: string, mode: CoreWorktree): { main: string; gd: string; wt: string } {
+  const main = join(base, name);
+  const gd = join(base, `${name}.git`);
+  const wt = join(base, `${name}-wt`);
+  mkdirSync(main, { recursive: true });
+  git(base, 'init', '-q', '--separate-git-dir', gd, '-b', 'main', main);
+  writeConfig(main, name);
+  git(main, 'add', '-A');
+  git(main, 'commit', '-q', '-m', 'init');
+  git(main, 'worktree', 'add', '-q', '-b', `b-${name.length}`, wt);
+  if (mode !== 'none') git(base, 'config', '--file', join(gd, 'config'), 'core.worktree', mode === 'rel' ? `../${name}` : main);
+  return { main, gd, wt };
+}
+const sm = buildSub(join(root, 'smbase'));
+const smKg = join(sm.sub, 'kg');
+const sepRel = buildSep(root, 'sprel', 'rel');
+const sepAbs = buildSep(root, 'spabs', 'abs');
+const sepNone = buildSep(root, 'spnone', 'none');
+// a plain repository whose .git/config names another folder as core.worktree: its worktree still maps by rule (a)
+const pcw = join(root, 'pcw');
+mkdirSync(pcw, { recursive: true });
+writeConfig(pcw, 'pcw');
+git(pcw, 'init', '-q', '-b', 'main');
+git(pcw, 'add', '-A');
+git(pcw, 'commit', '-q', '-m', 'init');
+const pcwWt = join(root, 'pcw-wt');
+git(pcw, 'worktree', 'add', '-q', '-b', 'bp', pcwWt);
+git(root, 'config', '--file', join(pcw, '.git', 'config'), 'core.worktree', join(root, 'elsewhere'));
+// a bare repository with core.worktree set: bare, so the worktree keeps its own project
+git(root, 'config', '--file', join(bare, 'config'), 'core.worktree', wtmain);
+
+// E-8 links: root/link -> root/real. (1) searched through the link, (2) a worktree `.git` file naming the common folder
+// through the link, (3) a separate-git-dir repository with an absolute core.worktree written through the link.
+const real = join(root, 'real');
+const link = join(root, 'link');
+mkdirSync(real, { recursive: true });
+symlinkSync(real, link);
+const l1 = buildSub(join(real, 'l1'));
+const l2 = buildSub(join(real, 'l2'));
+writeFileSync(join(l2.wt, '.git'), `gitdir: ${join(link, 'l2', 'sup', '.git', 'modules', 'sub', 'worktrees', 'w')}\n`);
+const l3 = buildSep(real, 'l3', 'none');
+git(real, 'config', '--file', join(l3.gd, 'config'), 'core.worktree', join(link, 'l3'));
+const viaLink = (p: string): string => join(link, p.slice(real.length + 1));
+
 /** Start folder -> expected project folder ('' = none). Parts A and B assert this same table. */
 const TABLE: Array<[string, string]> = [
   [repo, repo],
@@ -156,8 +228,105 @@ const TABLE: Array<[string, string]> = [
   [wt2, wt2],                     // the main checkout holds no project: the worktree's own
   [wt4, wt4],                     // unreadable commondir: today's result
   [wtb, wtb],                     // bare common folder is not named .git: today's result
+  // submodule and separate-git-dir worktrees (E-1, E-2, E-6, E-8)
+  [join(sm.wt, 'kg'), smKg],
+  [join(sm.wt, 'kg', 'deep'), smKg],
+  [smKg, smKg],                   // the submodule main checkout itself
+  [join(sepRel.wt), sepRel.main],
+  [join(sepAbs.wt), sepAbs.main],
+  [sepNone.wt, sepNone.wt],       // no core.worktree line: its own project
+  [sepRel.main, sepRel.main], [sepAbs.main, sepAbs.main], [sepNone.main, sepNone.main],
+  [pcwWt, pcw],                   // plain repository with core.worktree elsewhere: rule (a), unchanged
+  [join(viaLink(l1.wt), 'kg'), join(l1.sub, 'kg')],   // E-8 (1): searched through a symbolic link
+  [join(l2.wt, 'kg'), join(l2.sub, 'kg')],             // E-8 (2): the worktree's gitdir line goes through the link
+  [l3.wt, l3.main],                                    // E-8 (3): absolute core.worktree written through the link
   ...BAD_CONFIGS.map(([name]): [string, string] => [join(repo, name), '']), // not one JSON object: none, on both sides
 ];
+
+
+// E-3: the forms of `core.worktree` and `bare` both searches must read the same way. Each form is written as the whole
+// `config` of a separate-git-dir repository (main `fm`, common folder `fm.git`, worktree `fm-wt`, `hash#main` for a `#` in
+// the folder name); mapped = the worktree maps to the main checkout, else it keeps its own project.
+const fm = buildSep(root, 'fm', 'none');
+const hm = buildSep(root, 'hash#main', 'none');
+const FM = '../fm';
+const HM = '../hash#main';
+const C = (...l: string[]): string => `[core]\n${l.join('\n')}\n`;
+interface Form { name: string; text: string; mapped: boolean; hash?: boolean }
+const FORMS: Form[] = [
+  { name: 'tab-indented', text: C(`\tworktree = ${FM}`), mapped: true },
+  { name: '[CORE] and WorkTree', text: `[CORE]\n\tWorkTree = ${FM}\n`, mapped: true },
+  { name: 'no spaces around =', text: C(`worktree=${FM}`), mapped: true },
+  { name: 'quoted', text: C(`worktree = "${FM}"`), mapped: true },
+  { name: 'quoted with a comment', text: C(`worktree = "${FM}" # c`), mapped: true },
+  { name: 'quoted with a ; comment', text: C(`worktree = "${FM}";c`), mapped: true },
+  { name: 'plain with a # comment', text: C(`worktree = ${FM} # c`), mapped: true },
+  { name: 'plain with a ; comment', text: C(`worktree = ${FM} ; c`), mapped: true },
+  { name: 'quoted value holding #', text: C(`worktree = "${HM}"`), mapped: true, hash: true },
+  { name: 'plain value cut at #', text: C(`worktree = ${HM}`), mapped: false, hash: true },
+  { name: 'a bad line then a later good line', text: C('worktree = ..\\x', `worktree = ${FM}`), mapped: true },
+  { name: 'the later [core] section wins', text: `[core]\nworktree = ..\\x\n[user]\nname = a\n[core]\nworktree = ${FM}\n`, mapped: true },
+  { name: 'bare = false', text: C(`worktree = ${FM}`, 'bare = false'), mapped: true },
+  { name: 'bare with an empty value', text: C(`worktree = ${FM}`, 'bare ='), mapped: true },
+  { name: 'bare with a backslash', text: C(`worktree = ${FM}`, 'bare = x\\y'), mapped: true },
+  { name: 'bare = true then bare = false', text: C(`worktree = ${FM}`, 'bare = true', 'bare = false'), mapped: true },
+  { name: 'a backslash value', text: C('worktree = ..\\fm'), mapped: false },
+  { name: 'a plain value holding a quote', text: C('worktree = ../f"m'), mapped: false },
+  { name: 'empty quotes', text: C('worktree = ""'), mapped: false },
+  { name: 'an empty plain value', text: C('worktree ='), mapped: false },
+  { name: 'no =', text: C('worktree'), mapped: false },
+  { name: 'text after the closing quote', text: C(`worktree = "${FM}" x`), mapped: false },
+  { name: 'a good line then a later bad line', text: C(`worktree = ${FM}`, 'worktree = ..\\x'), mapped: false },
+  { name: '[include]', text: `[include]\npath = x\n[core]\nworktree = ${FM}\n`, mapped: false },
+  { name: '[Include] after the key', text: `[core]\nworktree = ${FM}\n[Include]\npath = x\n`, mapped: false },
+  { name: '[includeIf]', text: `[core]\nworktree = ${FM}\n[includeIf "gitdir:x"]\npath = x\n`, mapped: false },
+  { name: '[INCLUDEIF]', text: `[INCLUDEIF "gitdir:x"]\npath = x\n[core]\nworktree = ${FM}\n`, mapped: false },
+  ...['true', '"true"', 'yes', 'on', '1', 'TRUE'].map((v): Form => ({ name: `bare = ${v}`, text: C(`worktree = ${FM}`, `bare = ${v}`), mapped: false })),
+  { name: 'bare with no =', text: C(`worktree = ${FM}`, 'bare'), mapped: false },
+  { name: '[core "x"] holding the key', text: `[core "x"]\nworktree = ${FM}\n`, mapped: false },
+  { name: 'a key on the header line', text: `[core] worktree = ${FM}\n`, mapped: false },
+  { name: 'the header [ core ]', text: `[ core ]\nworktree = ${FM}\n`, mapped: false },
+];
+const formWt = (f: Form): string => (f.hash ? hm.wt : fm.wt);
+const formWant = (f: Form): string => (f.mapped ? (f.hash ? hm.main : fm.main) : formWt(f));
+const writeForm = (f: Form): void => writeFileSync(join(f.hash ? hm.gd : fm.gd, 'config'), f.text);
+
+// E-4: a good core.worktree whose target cannot be trusted: the worktree keeps its own project. `apply` breaks the
+// fixture and returns the undo.
+const e4 = buildSep(root, 'e4', 'rel');
+const e4Cfg = join(e4.gd, 'config');
+const e4Good = readFileSync(e4Cfg, 'utf-8');
+const e4DotGit = readFileSync(join(e4.main, '.git'), 'utf-8');
+const e4Json = readFileSync(join(e4.main, '.knowledge-graph', 'config.json'), 'utf-8');
+const other = join(root, 'other-repo');
+mkdirSync(other, { recursive: true });
+writeConfig(other, 'other');
+git(other, 'init', '-q', '-b', 'main');
+const noGit = join(root, 'no-git-folder');
+mkdirSync(noGit, { recursive: true });
+writeConfig(noGit, 'nogit');
+const E4: Array<{ name: string; apply: () => void; skip?: boolean }> = [
+  { name: 'a target that is another repository holding a project', apply: () => writeFileSync(e4Cfg, C(`worktree = ${other}`)) },
+  { name: 'a target with no project', apply: () => rmSync(join(e4.main, '.knowledge-graph'), { recursive: true }) },
+  { name: 'a config that is not one JSON object', apply: () => writeFileSync(join(e4.main, '.knowledge-graph', 'config.json'), '[]') },
+  { name: 'a folder that does not exist', apply: () => writeFileSync(e4Cfg, C(`worktree = ${join(root, 'no-such-folder')}`)) },
+  { name: 'a target with no .git', apply: () => writeFileSync(e4Cfg, C(`worktree = ${noGit}`)) },
+  { name: 'a .git file pointing nowhere', apply: () => writeFileSync(join(e4.main, '.git'), `gitdir: ${join(root, 'nowhere.git')}\n`) },
+  { name: 'a config that cannot be read', apply: () => chmodSync(e4Cfg, 0o000), skip: process.getuid?.() === 0 },
+];
+function e4Restore(): void {
+  chmodSync(e4Cfg, 0o644);
+  writeFileSync(e4Cfg, e4Good);
+  writeFileSync(join(e4.main, '.git'), e4DotGit);
+  mkdirSync(join(e4.main, '.knowledge-graph'), { recursive: true });
+  writeFileSync(join(e4.main, '.knowledge-graph', 'config.json'), e4Json);
+}
+
+/** stderr without the one `Discovered project` line every successful discovery already logs (unchanged). */
+const noise = (err: string): string => err.split('\n').filter((l) => l.trim() && !l.includes('Discovered project')).join('\n');
+
+// Rows that must make both searches print nothing (E-4): the new layouts.
+const SILENT_PREFIXES = ['smbase', 'sprel', 'spabs', 'spnone', 'pcw', 'real', 'link'].map((n) => join(root, n));
 
 const FIVE_HOOKS = [
   'kg-sync-conflict-check.sh',
@@ -173,6 +342,30 @@ async function partA(): Promise<void> {
     const got = discoverProject(from)?.projectDir ?? '';
     assert(got === want, `A: ${rel(from)} -> ${rel(want)}`, `got ${rel(got)}`);
   }
+
+
+  // E-3 / E-4: the forms of core.worktree and the untrusted targets, and silence while searching.
+  const quiet: string[] = [];
+  const origErr = console.error;
+  const origLog = console.log;
+  const capture = (...a: unknown[]): void => { quiet.push(a.map(String).join(' ')); };
+  for (const f of FORMS) {
+    writeForm(f);
+    console.error = capture; console.log = capture;
+    let got = '';
+    try { got = discoverProject(formWt(f))?.projectDir ?? ''; } finally { console.error = origErr; console.log = origLog; }
+    assert(got === formWant(f), `A: form "${f.name}" -> ${f.mapped ? 'main checkout' : 'own project'}`, `got ${rel(got)}`);
+  }
+  for (const k of E4) {
+    if (k.skip) continue;
+    k.apply();
+    console.error = capture; console.log = capture;
+    let got = '';
+    try { got = discoverProject(e4.wt)?.projectDir ?? ''; } finally { console.error = origErr; console.log = origLog; e4Restore(); }
+    assert(got === e4.wt, `A: ${k.name} -> own project`, `got ${rel(got)}`);
+  }
+  const quietNoise = quiet.filter((l) => !l.includes('Discovered project'));
+  assert(quietNoise.length === 0, 'A: no search of the E-3 / E-4 rows prints anything', quietNoise.slice(0, 3).join(' | '));
 
   // BR-8: a newer main kg_format refuses the worktree; a main with no project does not.
   const { worktreeFormatRefusal } = await import('../src/project.js');
@@ -220,21 +413,51 @@ function partB(): void {
   assert(existsSync(lib), 'B: setup-hooks.sh writes .claude/hooks/kg-lib.sh');
   if (!existsSync(lib)) return;
 
-  const findDir = (cwd: string, projectDir?: string): string => {
-    const e: Record<string, string> = { ...env, PWD: cwd };
+  // A stand-in `git` first on PATH logs every call: neither search may start a git process (BR-9).
+  const fakeBin = join(root, 'fake-git-bin');
+  const gitLog = join(root, 'git-calls.log');
+  mkdirSync(fakeBin, { recursive: true });
+  writeExe(join(fakeBin, 'git'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(gitLog)}\nexit 1\n`);
+  rmSync(gitLog, { force: true }); // writeExe's warm-up call logged one line
+  const envG = { ...env, PATH: `${fakeBin}:${env.PATH ?? ''}` };
+  const findRun = (cwd: string, projectDir?: string): { out: string; err: string } => {
+    const e: Record<string, string> = { ...envG, PWD: cwd };
     if (projectDir) e.CLAUDE_PROJECT_DIR = projectDir;
-    return (spawnSync('bash', ['-c', '. "$1"; kg_find_dir', 'kg-lib', lib], { cwd, env: e, encoding: 'utf-8' }).stdout ?? '').trim();
+    const r = spawnSync('bash', ['-c', '. "$1"; kg_find_dir', 'kg-lib', lib], { cwd, env: e, encoding: 'utf-8' });
+    return { out: (r.stdout ?? '').trim(), err: r.stderr ?? '' };
   };
-  const nodeFind = (from: string): string =>
-    (spawnSync(process.execPath, ['-e',
+  const findDir = (cwd: string, projectDir?: string): string => findRun(cwd, projectDir).out;
+  const nodeRun = (from: string): { out: string; err: string } => {
+    const r = spawnSync(process.execPath, ['-e',
       `import(${JSON.stringify(pathToFileURL(distProject).href)}).then((m) => { const p = m.discoverProject(process.argv[1]); console.log(p ? p.projectDir : ''); })`,
-      from], { env, encoding: 'utf-8' }).stdout ?? '').trim();
+      from], { env: envG, encoding: 'utf-8' });
+    return { out: (r.stdout ?? '').trim(), err: r.stderr ?? '' };
+  };
+  const nodeFind = (from: string): string => nodeRun(from).out;
 
+  const loud: string[] = [];
   for (const [from, want] of TABLE) {
-    const sh = findDir(from);
-    const js = nodeFind(from);
-    assert(sh === want && js === want, `B: ${rel(from)} -> ${rel(want)} in kg_find_dir and discoverProject`, `kg_find_dir ${rel(sh)}, discoverProject ${rel(js)}`);
+    const sh = findRun(from);
+    const js = nodeRun(from);
+    assert(sh.out === want && js.out === want, `B: ${rel(from)} -> ${rel(want)} in kg_find_dir and discoverProject`, `kg_find_dir ${rel(sh.out)}, discoverProject ${rel(js.out)}`);
+    if (SILENT_PREFIXES.some((x) => from.startsWith(x)) && (noise(sh.err) || noise(js.err))) loud.push(`${rel(from)}: ${sh.err}${js.err}`.slice(0, 120));
   }
+  // E-3 / E-4: the same forms in kg_find_dir and in the built discoverProject, and silence (stderr empty).
+  const both = (name: string, from: string, want: string): void => {
+    const sh = findRun(from);
+    const js = nodeRun(from);
+    assert(sh.out === want && js.out === want, `B: ${name} -> ${rel(want)} in kg_find_dir and discoverProject`, `kg_find_dir ${rel(sh.out)}, discoverProject ${rel(js.out)}`);
+    if (noise(sh.err) || noise(js.err)) loud.push(`${name}: ${sh.err}${js.err}`.slice(0, 120));
+  };
+  for (const f of FORMS) { writeForm(f); both(`form "${f.name}"`, formWt(f), formWant(f)); }
+  for (const k of E4) {
+    if (k.skip) continue;
+    k.apply();
+    try { both(k.name, e4.wt, e4.wt); } finally { e4Restore(); }
+  }
+  assert(loud.length === 0, 'B: neither search prints on stderr for the submodule, separate-git-dir, form and E-4 rows', loud.slice(0, 3).join(' | '));
+  assert(!existsSync(gitLog), 'B: no git process started by kg_find_dir or discoverProject over all rows', existsSync(gitLog) ? readFileSync(gitLog, 'utf-8').slice(-600) : '');
+
   assert(findDir(join(sub, 'x'), repo) === repo, 'B: kg_find_dir starts at $CLAUDE_PROJECT_DIR (repo), not $PWD (repo/sub/x)');
 
   // A RELATIVE CLAUDE_PROJECT_DIR is taken from $PWD; it must neither loop forever nor print a relative path.
@@ -332,6 +555,10 @@ async function partC(): Promise<void> {
   assert(pick(fromSub) !== '' && pick(fromSub) === pick(fromRoot), 'C: kg doctor prints the same hook and skill lines from repo/a/b and from repo');
   assert(fromSub.includes(`start Claude Code in ${repo}`) && !fromRoot.includes('start Claude Code in'),
     'C: kg doctor from a subfolder says where to start Claude Code, and only there');
+
+  // E-7: from a submodule worktree the Project line names the main checkout's project folder.
+  const smDoctor = doctor(join(sm.wt, 'kg'));
+  assert(smDoctor.includes(`(${smKg})`), 'C: kg doctor from a submodule worktree names the main checkout project folder', smDoctor.slice(0, 300));
 
   // Discovery starts at CLAUDE_PROJECT_DIR (here repo/c, which holds .git: no project), so doctor names
   // that folder and prime records it, not the cwd (repo/a/b).
