@@ -160,9 +160,14 @@ async function main(): Promise<void> {
   eq(await live.exit, 0, 'SIGTERM ends it with exit 0');
   assert(!existsSync(join(proj, '.knowledge-graph', 'daemon.pid')) && !existsSync(join(proj, '.knowledge-graph', 'data', 'daemon.pid')), 'no daemon.pid appeared in the fixture project');
   assert(readdirSync(join(proj, '.knowledge-graph')).sort().join() === ['state', 'sync'].join(), 'the project .knowledge-graph folder holds only what the fixture put there');
-  const sigint = await run([]);
-  sigint.child.kill('SIGINT');
-  eq(await sigint.exit, 0, 'SIGINT ends it with exit 0');
+  // A signal sent the moment the address line is read must find its handler already installed (before the fix, about 1 start in 10 died by the signal: exit null)
+  const codes: (number | null)[] = [];
+  for (let i = 0; i < 25; i++) {
+    const r = await run([]);
+    r.child.kill(i % 2 ? 'SIGINT' : 'SIGTERM');
+    codes.push(await r.exit);
+  }
+  eq(codes.filter(c => c !== 0), [], 'SIGINT and SIGTERM sent at once after the address line always end it with exit 0 (25 starts)');
 }
 
 main().catch(e => { console.error(e); failed++; }).finally(() => {

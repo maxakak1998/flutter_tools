@@ -23,9 +23,10 @@ export async function runBoardCli(argv: string[]): Promise<number | null> {
     if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') { console.error(`kg board: port ${port} is in use | fix: pick another with --port, or leave --port out`); return 2; }
     throw e;
   }
-  console.log(`kg board: http://127.0.0.1:${board.port}/`);
+  // The handlers come before the address line: whoever reads the line may signal at once, and a signal that finds no handler kills the process (exit null, not 0).
   const stop = (): void => { board.close().then(() => process.exit(0), () => process.exit(0)); };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+  console.log(`kg board: http://127.0.0.1:${board.port}/`);
   return null;
 }
