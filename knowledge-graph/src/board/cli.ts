@@ -1,0 +1,31 @@
+/**
+ * `kg board [--port N]` (Epic knowle-79m9b55): serve the board on 127.0.0.1 until SIGINT or SIGTERM.
+ * Early command: no project, no daemon, any folder; HOME decides the project list at call time.
+ * Resolves with an exit code when the command ends at once (bad usage, port in use), or with null while it serves
+ * (the signal handler exits the process itself, exit 0).
+ */
+import { startBoard } from './server.js';
+
+const USAGE = 'usage: kg board [--port N]   (N: an integer from 1 to 65535)';
+
+export async function runBoardCli(argv: string[]): Promise<number | null> {
+  const args = argv.slice(1);
+  let port = 0;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== '--port' || i + 1 >= args.length) { console.error(USAGE); return 2; }
+    const v = args[++i];
+    if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > 65535) { console.error(USAGE); return 2; }
+    port = Number(v);
+  }
+  let board;
+  try { board = await startBoard({ port }); }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') { console.error(`kg board: port ${port} is in use | fix: pick another with --port, or leave --port out`); return 2; }
+    throw e;
+  }
+  console.log(`kg board: http://127.0.0.1:${board.port}/`);
+  const stop = (): void => { board.close().then(() => process.exit(0), () => process.exit(0)); };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  return null;
+}

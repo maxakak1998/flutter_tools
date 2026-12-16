@@ -38,6 +38,7 @@ import { launcherReport } from './pr/runner.js';
 import { runLinksCli } from './links/cli.js';
 import { runPromisesCli } from './promises-cli.js';
 import { openPromises } from './promises.js';
+import { runBoardCli } from './board/cli.js';
 import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
 import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
@@ -267,6 +268,7 @@ COMMANDS
   goal <subcommand>  Per-session north star: set|get|clear|list (bind/pre-edit/on-close/on-anchor are hooks)
   links <ref>|--path P|--commit SHA  Related beads: code (git), meaning, confirmed links; links confirm (terminal only)
   promises [--json] | promises set <decision id> <bead ref>...|none  Decisions whose promised work is not done; set gives a decision its work field
+  board [--port N]   Read-only local web page: every bead of every KG project on this machine and what waits for you (127.0.0.1, no daemon)
   session <subcommand>  Machine-wide session dictionary: list|show|set|repair (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
   logs               View recent daemon logs (last 100 entries)
   reset-db           Delete the database (all chunks, edges, embeddings)
@@ -3390,7 +3392,7 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
 // dispatched before parseArgs, which reads any positional holding ':' as serve:PORT
 // and exits ("kg goal get \"fix a:b\"" used to die with "Invalid port number").
 // `links` too (links spec 7.3: `kg links --text "TypeError: x"`).
-const EARLY_COMMANDS = new Set(['pr', 'change', 'settings', 'goal', 'session', 'links', 'promises']);
+const EARLY_COMMANDS = new Set(['pr', 'change', 'settings', 'goal', 'session', 'links', 'promises', 'board']);
 const wantsHelp = rawArgs.includes('-h') || rawArgs.includes('--help');
 const parsed: ParsedArgs = EARLY_COMMANDS.has(rawArgs[0] ?? '') && !(wantsHelp && (rawArgs[0] === 'goal' || rawArgs[0] === 'session'))
   ? { command: rawArgs[0], keepData: false, force: false, dryRun: false, help: false, version: false, positionalArgs: rawArgs.slice(1) }
@@ -3408,7 +3410,7 @@ if (parsed.version) {
 
 // Linked worktree of a project (worktree-shared KG): its main checkout's project is used. A newer main kg_format
 // refuses every command (BR-8); kg init, setup-hooks and setup-skills write nothing there.
-if (parsed.command && parsed.command !== 'setup') {
+if (parsed.command && parsed.command !== 'setup' && parsed.command !== 'board') {
   const wtProject = discoverProject(cliStartDir(), true);
   const wtRefusal = worktreeFormatRefusal(wtProject)
     ?? (wtProject && ['init', 'setup-hooks', 'setup-skills'].includes(parsed.command) ? worktreeWriteRefusal(wtProject, parsed.command) : null);
@@ -3554,6 +3556,13 @@ switch (parsed.command) {
   case 'links':
     runLinksCli(rawArgs).then((code) => process.exit(code)).catch((e) => {
       console.error('kg links failed:', e);
+      process.exit(4);
+    });
+    break;
+
+  case 'board':
+    runBoardCli(rawArgs).then((code) => { if (code !== null) process.exit(code); }).catch((e) => {
+      console.error('kg board failed:', e);
       process.exit(4);
     });
     break;
