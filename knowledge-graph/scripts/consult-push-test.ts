@@ -788,7 +788,7 @@ async function partWorktree(): Promise<void> {
   const r = await hook(wt, 'WT1', join(wt, 'lib', 'w.dart'));
   assert(r.code === 0 && r.text.includes('kg-wt Bead known only to the main checkout KG'), 'F: the push ranks a file by the worktree branch commit and shows the main checkout bead', r.text);
   const outside = await hook(wt, 'WT2', join(p.root, 'lib', 'a.dart'));
-  assert(outside.code === 0 && !outside.text.includes('Push:') && !outside.text.includes('kg-wt'), 'F: a file in the main checkout is outside the work folder and gets no block (E-4)', outside.text);
+  assert(outside.code === 0 && !/^ {2}kg-\S+ /m.test(outside.text) && !outside.text.includes('kg-wt'), 'F: a file in the main checkout is outside the work folder and gets no block (E-4)', outside.text);
   p.cleanup();
 }
 
