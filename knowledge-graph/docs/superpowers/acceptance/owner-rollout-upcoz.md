@@ -1,4 +1,4 @@
-# Owner rollout list: KG format 18 into upcoz-mobile
+# Owner rollout list: KG format 23 into upcoz-mobile
 
 Replaces `owner-checklist-2026-12-10.md`. Nine steps, in order; each ends with who does it. Every command was run on scratch
 copies (proof rows in the change's proof file); what only happens at rollout is marked on its `Proof:` line.
@@ -6,7 +6,7 @@ copies (proof rows in the change's proof file); what only happens at rollout is 
 Rules for the whole list:
 
 - A running upcoz-mobile session keeps the hooks and code it read at its start. Close every upcoz-mobile session before step 4 and start them again at step 6.
-- Nobody starts before upcoz-mobile main is on format 18 (steps 3 to 5).
+- Nobody starts before upcoz-mobile main is on format 23 (steps 3 to 5).
 - If any step fails, stop, fix the cause, run the step again. Nothing later starts on a failed step.
 
 ### Step 0: prepare the upcoz-mobile change
@@ -14,14 +14,14 @@ Cut a branch from a fresh clone of upcoz-mobile main and raise it with this chan
 (set `HOME`, `KG_HOME` and `KG_BIN_DIR` first, so the real `kg` link is not replaced). (agent)
 
 ```bash
-git switch -c chore/kg-format-18 origin/main
+git switch -c chore/kg-format-23 origin/main
 kg init
 git grep -c "kg pr new" -- CLAUDE.md AGENTS.md .claude
 kg doctor
 ```
 
 The grep counts the old command name in upcoz-mobile's notes (one match in `CLAUDE.md`); change it to `kg change new`, and the grep then finds nothing (exit 1).
-`kg init` raises `kg_format` to 18 and refreshes `.claude/` and `.knowledge-graph/installed.json`: commit all of it. `kg doctor` must show no failure.
+`kg init` raises `kg_format` to 23 and refreshes `.claude/` and `.knowledge-graph/installed.json`: commit all of it. `kg doctor` must show no failure.
 Failure: if it fails, nothing is merged or released until the cause is fixed.
 
 Proof: EV-9
@@ -121,7 +121,7 @@ kg doctor
 kg change status
 ```
 
-Proof: EV-4 (the same two commands on a format-18 copy)
+Proof: EV-4 (the same two commands on a format-23 copy)
 
 ### Step 8: announce
 Send the quick start link (`docs/QUICKSTART.md`) and tell each teammate to run the install command again, pull upcoz-mobile main and restart Claude. (owner, then each teammate)

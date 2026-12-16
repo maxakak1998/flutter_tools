@@ -47,11 +47,11 @@ All checks passed!
 ## First start
 
 Start `claude` in the root of upcoz-mobile (a subfolder does not work).
-The first start reads all shared records once: about 15 to 25 minutes (17 minutes on a measured start, 3682 records).
-Until it ends, KG calls fail with this line. Wait once; do not restart:
+The first start reads all shared records once: about 10 to 20 minutes (17 minutes for 3682 records on a measured start, 14 minutes for 3102).
+Until it ends, every KG call answers with a progress line instead of the result. Wait once; do not restart:
 
 ```
-Failed to connect to daemon: The operation was aborted due to timeout
+KG is importing 2319 of 3682 chunks (about 6 min left). Every KG tool answers when the import is done; call again then.
 ```
 
 ## Your first change
@@ -94,7 +94,7 @@ Run `kg init` once, in the root of a project with no KG yet; never in upcoz-mobi
 
 - `kg` not found: the install folder is not on your PATH. Add the folder the installer named (`/usr/local/bin` or `~/.local/bin`) to PATH, open a new terminal.
 - Claude shows no KG tools: it was started outside the project root. Quit it and start `claude` in the root of upcoz-mobile.
-- First start is slow: it can take 15 to 25 minutes, and calls time out until it ends. Wait once; the number is on the First start step.
+- First start is slow: it can take 10 to 20 minutes, and every KG call answers "KG is importing N of M chunks" until it ends. Wait once; the number is on the First start step.
 - Ollama is not running: storing new text fails. Start Ollama (`ollama serve`); reading keeps working.
 - A session started before an update still has the old KG: restart Claude.
 - The installed KG is newer than your branch (`kg doctor` warns that the rule, hooks and skills are stale and suggests `kg init`): do not run it in upcoz-mobile. The KG still starts and answers, but it raises `kg_format` in `.knowledge-graph/config.json`, which git then shows as changed. Restore it, never commit it, then pull main after the owner's announcement and rebase your branch:
