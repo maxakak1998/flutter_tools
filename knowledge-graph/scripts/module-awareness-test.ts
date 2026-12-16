@@ -89,7 +89,7 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
     child.stdin.end(JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: join(root, file) } }));
   });
 }
-const cards = (t: string): string[] => t.split('\n').filter(l => /^Module M\d+ /.test(l));
+const cards = (t: string): string[] => t.split('\n').filter(l => /^(Module: |  )M\d+ /.test(l)).map(l => l.replace(/^(Module: |  )/, 'Module '));
 
 function partA(): void {
   console.error('\n📋 Part A: the reader and the card');
@@ -101,7 +101,7 @@ function partA(): void {
     assert(mods[1].purpose === 'Does the beta work.' && mods[1].doesNot.join() === 'Decide alpha rules', 'every module has its own');
     const card = moduleCard(mods[0]);
     assert(card.split('\n').length <= 6, 'the card is at most six lines', card);
-    assert(card.startsWith('Module M01 Alpha') && card.includes('Purpose: Does the alpha work.') && card.includes('Does not: Hold any data; Talk to the network')
+    assert(card.startsWith('M01 Alpha') && card.includes('Purpose: Does the alpha work.') && card.includes('Does not: Hold any data; Talk to the network')
       && card.includes('Contract: docs/arch/M01-alpha/contract.yaml') && card.includes('Decisions: docs/arch/M01-alpha/decisions/'), 'id and name, purpose, does not, contract, decisions');
     assert(modulesOfTags(['x', 'module:m03', 'module:M01', 'module:bad', 'module:M03']).join() === 'M01,M03', 'tags give module ids, upper case, sorted, no duplicates');
     assert(normalizeModuleId(' m7 ') === 'M7' && normalizeModuleId('X1') === null && normalizeModuleId('') === null, 'an id is M<digits>');
@@ -129,11 +129,11 @@ async function partB(): Promise<void> {
 
     // ---- BR-1 / BR-6: the module comes from the path; silences
     r = await hook(p.root, 'S3', 'lib/q.dart');
-    assert(r.code === 0 && !/Module M|issue_update/.test(r.text), 'AC-5: a file no module owns gets no module line', r.text);
+    assert(r.code === 0 && !/Module: |issue_update/.test(r.text), 'AC-5: a file no module owns gets no module line', r.text);
     r = await hook(p.root, 'S3', 'src/b/skip.ts');
-    assert(!/Module M/.test(r.text), 'AC-5: a path a `!` pattern excludes is not owned');
+    assert(!/Module: /.test(r.text), 'AC-5: a path a `!` pattern excludes is not owned');
     r = await hook(p.root, 'S3', '../outside/src/a/x.ts');
-    assert(r.code === 0 && !/Module M/.test(r.text), 'E-4: a file outside the project folder gets nothing');
+    assert(r.code === 0 && !/Module: /.test(r.text), 'E-4: a file outside the project folder gets nothing');
     r = await hook(p.root, 'S3', 'src/shared/two.ts');
     assert(cards(r.text).join() === 'Module M02 Beta,Module M03 Shared', 'E-5: a path owned by two modules shows both cards', r.text);
 
@@ -185,7 +185,7 @@ async function partB(): Promise<void> {
     syncBead(p.kgDir, 'knowle-ts', 'open', ['module:M01']);
     writeGoal(p.kgDir, 'GS', { goal: 'settings', issue_ref: 'knowle-ts' });
     r = await hook(p.root, 'GS', 'src/b/x.ts', { settings: { modules: { pre_edit: 'off' } } });
-    assert(r.code === 0 && !/Module M|issue_update/.test(r.text), 'BR-7: off shows nothing', r.text);
+    assert(r.code === 0 && !/Module: |issue_update/.test(r.text), 'BR-7: off shows nothing', r.text);
     r = await hook(p.root, 'GS', 'src/b/x.ts', { settings: { modules: { pre_edit: 'card' } } });
     assert(cards(r.text).join() === 'Module M02 Beta' && !r.text.includes('issue_update'), 'BR-7: card shows cards but never a scope line', r.text);
     r = await hook(p.root, 'GS', 'src/b/x.ts', { settings: { modules: { pre_edit: 'warn' } } });
@@ -198,7 +198,7 @@ async function partB(): Promise<void> {
     try {
       put(bare.root, '.knowledge-graph/config.json', JSON.stringify({ project_id: 'ma-bare', project_name: 'ma-bare' }));
       r = await hook(bare.root, 'B1', 'src/a/x.ts');
-      assert(r.code === 0 && !/Module M|issue_update/.test(r.text), 'AC-5: a project with no module map gets no module line');
+      assert(r.code === 0 && !/Module: |issue_update/.test(r.text), 'AC-5: a project with no module map gets no module line');
     } finally { bare.cleanup(); }
 
     // ---- E-3: an unreadable module file adds no line and never fails the hook
@@ -206,7 +206,7 @@ async function partB(): Promise<void> {
     chmodSync(join(p.root, 'docs/arch/M04-broken/module.yaml'), 0o000);
     try {
       r = await hook(p.root, 'E3', 'src/a/x.ts');
-      assert(r.code === 0 && !/Module M/.test(r.text), 'E-3: an unreadable module file gives no module line and exit 0', r.text);
+      assert(r.code === 0 && !/Module: /.test(r.text), 'E-3: an unreadable module file gives no module line and exit 0', r.text);
     } finally { chmodSync(join(p.root, 'docs/arch/M04-broken/module.yaml'), 0o644); }
   } finally { p.cleanup(); }
 }
@@ -239,7 +239,7 @@ async function partC(): Promise<void> {
     chmodSync(yaml, 0o000);
     try {
       r = await hook(p.root, 'C4', 'src/a/x.ts');
-      assert(r.code === 0 && !/Module M/.test(r.text), 'E-3: a module.yaml that becomes unreadable gives no module line, not the cached card', r.text);
+      assert(r.code === 0 && !/Module: /.test(r.text), 'E-3: a module.yaml that becomes unreadable gives no module line, not the cached card', r.text);
     } finally { chmodSync(yaml, 0o644); }
     r = await hook(p.root, 'C5', 'src/a/x.ts');
     assert(cards(r.text).join() === 'Module M01 Alpha Renamed', 'readable again: the card is back');
