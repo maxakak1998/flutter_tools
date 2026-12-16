@@ -96,6 +96,10 @@ console.error('\n📋 V1-V3 (task B5)');
     await g.resync();
     r = gate(g);
     assert(r.status === 0, 'opening the change (an address in the change line) does not make the verdict stale', r.out);
+    writeVerdict({ diff_hash: now.diff, packet_hash: now.packet });
+    writeFileSync(join(g.dir, 'verdict.json'), '{"schema": "kg-pr-verdict/1", "status": "pa'); // two writes at one instant can leave half a file (R-13)
+    r = gate(g);
+    assert(r.status === 1 && /^V1 verdict\.json: does not parse/m.test(r.out), 'a verdict.json that does not parse is V1, never passed (R-13)', r.out);
     writeVerdict({ diff_hash: now.diff, packet_hash: now.packet, status: 'needs_review' });
     r = gate(g);
     assert(r.status === 1 && r.out.includes(`V3 verdict.json: status is needs_review, accepted: pass | fix: answer the findings in ${vName}, then kg pr validate`), 'status needs_review: V3', r.out);

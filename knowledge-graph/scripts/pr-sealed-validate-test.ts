@@ -5,7 +5,8 @@
  *   Part B: the command: where the runner works, the clean-tree stop, the allow-list of start commands, setup refusals.
  *   Part C: endings and faults: the copy is removed after every ending, a failed copy writes no verdict.
  *   Part D: signals and concurrent runs, with a real child process.
- * Usage: npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D]
+ *   Part E: the docs phrases and the seam grep.
+ * Usage: npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D|E]
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -658,12 +659,33 @@ async function partD(): Promise<void> {
   }
 }
 
+function partE(): void {
+  console.error('\n📋 Part E: the docs and the test seams (T-5.1)');
+  const rule = readFileSync(join(REPO, '.claude', 'rules', 'pr-flow.md'), 'utf-8');
+  for (const phrase of ['sealed copy', 'commit or drop the uncommitted edits first', 'kg-validate-', '--setting-sources', 'exit 2', '130', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY']) {
+    assert(rule.includes(phrase), `.claude/rules/pr-flow.md holds "${phrase}" (R-15)`);
+  }
+  // R-25: the seams are reachable from code only
+  const dir = join(REPO, 'src');
+  const files: string[] = [];
+  const walkSrc = (d: string): void => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walkSrc(p); else if (e.name.endsWith('.ts')) files.push(p); } };
+  walkSrc(dir);
+  const seam = /copyHooks|beforeFile|\bwrite\s*:/;
+  const outside = files.filter(f => !/src\/pr\/(validate|sealed-copy)\.ts$/.test(f) && seam.test(readFileSync(f, 'utf-8')) && /copyHooks|beforeFile/.test(readFileSync(f, 'utf-8')));
+  assert(outside.length === 0, 'copyHooks and beforeFile appear in no file of src/ except validate.ts and sealed-copy.ts (R-25)', outside.join(', '));
+  const wired = ['validate.ts', 'sealed-copy.ts'].flatMap(n => readFileSync(join(dir, 'pr', n), 'utf-8').split('\n').filter(l => /copyHooks|beforeFile|\bwrite\s*:/.test(l) && /process\.env|parseFlags|getSetting|argv/.test(l)));
+  assert(wired.length === 0, 'no line of validate.ts or sealed-copy.ts that names a seam also reads the environment, the command line or a setting (R-25)', wired.join(' | '));
+  const cli = readFileSync(join(dir, 'pr', 'cli.ts'), 'utf-8');
+  assert(!/copyHooks|beforeFile/.test(cli), 'the command-line parser does not mention a seam (R-25)');
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') { await partB(); await partBRepos(); }
   if (!only || only === 'C') await partC();
   if (!only || only === 'D') await partD();
+  if (!only || only === 'E') partE();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
