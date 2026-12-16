@@ -16,9 +16,11 @@ import { renderEpicFile } from './export.js';
 import { loadLedger } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
-import { assertCleanTracked, DirtyTreeError, InterruptedError, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
+import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
 import { getRuntimeVersion } from '../version.js';
+
+const KG_DIFF_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
 
 export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string }
 
@@ -64,10 +66,19 @@ export function buildPrompt(i: PromptInput): string {
     const path = join(o.dir, `${f}.md`);
     parts.push(`----- ${f}.md -----`, existsSync(path) ? readFileSync(path, 'utf-8').trimEnd() : '(missing)', '');
   }
-  const d = git(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', ...range]).stdout;
+  // R-24: the differences of files inside a `.knowledge-graph` folder are not in the question (the copy leaves that folder out); one line says so
+  const changes = git(root, ['-c', 'core.quotepath=off', 'diff', '--name-status', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
+    .map(l => { const t = l.indexOf('\t'); return { status: l.slice(0, t), path: l.slice(t + 1) }; });
+  const inKg = (path: string): boolean => path.split('/').includes('.knowledge-graph');
+  const d = git(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', ...range, ':(exclude,glob)**/.knowledge-graph/**']).stdout;
   parts.push('----- diff -----');
-  parts.push(Buffer.byteLength(d) <= i.maxDiffBytes ? d.trimEnd()
-    : `The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is left out; the changed files listed above are in your working folder in full: read each one there.`);
+  if (changes.some(c => inKg(c.path))) parts.push(KG_DIFF_LINE);
+  if (Buffer.byteLength(d) <= i.maxDiffBytes) { parts.push(d.trimEnd()); return `${parts.join('\n')}\n`; }
+  parts.push(`The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is left out; the changed files listed above are in your working folder in full: read each one there.`);
+  // R-23: a deleted file, and a changed file under a left-out path, are not in the copy, so the cut question says so
+  const missing = changes.filter(c => !inKg(c.path) && (c.status === 'D' || isLeftOut(c.path)))
+    .map(c => `- ${c.path} (${c.status === 'D' ? 'deleted by this change' : 'left out of your working folder'})`);
+  if (missing.length) parts.push('Not viewable in your working folder:', ...missing);
   return `${parts.join('\n')}\n`;
 }
 

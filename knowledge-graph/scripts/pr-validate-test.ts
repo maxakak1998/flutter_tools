@@ -14,6 +14,7 @@ import { runValidate } from '../src/pr/validate.js';
 import { resolveRunnerCommand, runStep } from '../src/pr/runner.js';
 import { loadSettings } from '../src/pr/settings.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
+import { spawnSync } from 'child_process';
 import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
 import { runGate } from '../src/pr/gate.js';
 import { writeExe } from './fixtures/exe.js';
@@ -189,6 +190,8 @@ async function questionOf(c: { max: number; all: boolean }): Promise<{ text: str
   return { text: normalizeQuestion(readFileSync(file, 'utf-8'), g), g };
 }
 
+const KG_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
+const NOT_VIEWABLE = ['Not viewable in your working folder:', '- .claude/settings.json (left out of your working folder)', '- CLAUDE.md (left out of your working folder)', '- test/export_test.dart (deleted by this change)'].join('\n');
 const OLD_HINT = /The diff is (\d+) bytes, above (\d+); read each changed file listed above with: git diff <sha> <sha> -- <file>/;
 const NEW_HINT = 'The diff is $1 bytes, above $2, so it is left out; the changed files listed above are in your working folder in full: read each one there.';
 function firstDifference(a: string, b: string): string {
@@ -206,10 +209,31 @@ async function partD(): Promise<void> {
       const path = join(GOLDEN, `question-${c.name}.txt`);
       if (process.env.KG_WRITE_GOLDEN === '1') writeFileSync(path, text);
       const golden = readFileSync(path, 'utf-8');
-      // the saved copies are today's question; the new hint of a cut diff (R-20) is the only difference of the plain fixtures
-      const expected = c.max === 10 ? golden.replace(OLD_HINT, NEW_HINT) : golden;
-      assert(text === expected, `${c.name}: the question is the saved copy${c.max === 10 ? ' with only the cut-diff hint changed (R-14, R-20)' : ', byte for byte (R-14)'}`, firstDifference(text, expected));
+      // the saved copies are today's question; the new hint of a cut diff (R-20) is the only difference of the plain fixtures,
+      // and the .knowledge-graph line and the not-viewable list (R-24, R-23) appear only where such a file is in the change
+      let expected = golden;
+      if (c.all) {
+        const stripped = golden.replace(/diff --git a\/\.knowledge-graph\/[\s\S]*?(?=diff --git a\/CLAUDE\.md|$)/, '');
+        expected = golden.replace('----- diff -----\n', `----- diff -----\n${KG_LINE}\n`);
+        if (c.max !== 10) expected = stripped.replace('----- diff -----\n', `----- diff -----\n${KG_LINE}\n`);
+      }
+      if (c.max === 10) {
+        const want = c.all ? `${NEW_HINT}\n${NOT_VIEWABLE}` : NEW_HINT;
+        expected = expected.replace(OLD_HINT, want);
+        if (c.all) {
+          // the size git itself gives the diff the question would hold: the whole change minus the knowledge graph data and the .knowledge-graph files
+          const git = (...a: string[]) => spawnSync('git', ['-C', g.root, ...a], { encoding: 'utf-8' }).stdout;
+          const base = git('merge-base', 'origin/main', 'HEAD').trim();
+          const bytes = Buffer.byteLength(git('-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', base, 'HEAD', '--', '.', ':(exclude).knowledge-graph/sync', ':(exclude).knowledge-graph/state', ':(exclude).knowledge-graph/attachments', ':(exclude).knowledge-graph/reports', ':(exclude).knowledge-graph/packets', ':(exclude,glob)**/.knowledge-graph/**'));
+          expected = expected.replace(/The diff is \d+ bytes/, `The diff is ${bytes} bytes`);
+        }
+      }
+      assert(text === expected, `${c.name}: the question is today's saved copy${c.max === 10 ? ' with the cut-diff hint (R-20)' : ''}${c.all ? ', the .knowledge-graph differences left out with one line (R-24)' : ', byte for byte (R-14)'}${c.all && c.max === 10 ? ' and the not-viewable list (R-23)' : ''}`, firstDifference(text, expected));
       if (c.max === 10) assert(!/git (diff|show|log)/.test(text), `${c.name}: the cut question holds no git diff, git show or git log (E-25)`);
+      const section = text.split('----- diff -----\n')[1] ?? '';
+      if (c.all && c.max !== 10) assert(section.includes('diff --git a/.claude/settings.json') && section.includes('diff --git a/CLAUDE.md') && section.includes('deleted file mode') && !section.includes('.knowledge-graph/notes/note.md'), `${c.name}: the uncut question holds the .claude, CLAUDE.md and deleted-file differences in full and no .knowledge-graph difference (R-23, R-24)`);
+      if (c.all && c.max === 10) assert(/- test\/export_test\.dart \(deleted by this change\)/.test(section) && /- \.claude\/settings\.json \(left out of your working folder\)/.test(section) && /- CLAUDE\.md \(left out of your working folder\)/.test(section) && !/- \.knowledge-graph/.test(section), `${c.name}: the cut question names the deleted file as deleted and the .claude and CLAUDE.md files as not viewable, and no .knowledge-graph file one by one (AC-15, AC-20)`);
+      if (!c.all) assert(!text.includes(KG_LINE) && !text.includes('Not viewable'), `${c.name}: no .knowledge-graph line and no not-viewable list where nothing calls for them`);
     } finally { g.cleanup(); }
   }
 }
