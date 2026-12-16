@@ -7,7 +7,7 @@
  * Usage: npx tsx scripts/close-gate-test.ts [A|B|C|D|E]
  */
 import { join } from 'path';
-import { readFileSync, writeFileSync } from 'fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'fs';
 import { makeGoodPacket, makePrProject } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'fs';
@@ -17,6 +17,14 @@ import { closeParams } from '../src/close-gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { hasRule } from './fixtures/rule-id.js';
+import { personFile, recordPersonPrompt } from '../src/pr/person-prompt.js';
+
+// Sandboxed person records (Epic knowle-z2lrhvq): a close without proof needs the person's consent, so the cases that
+// close with `no_packet_reason` first give session `cg-sess` the person's words.
+const sandbox = mkdtempSync(join(tmpdir(), 'kg-close-gate-sb-'));
+const consentEnv = { TMPDIR: join(sandbox, 'tmp') } as NodeJS.ProcessEnv;
+process.env.KG_SESSIONS_DIR = join(sandbox, 'sessions');
+for (const ref of ['upcozm-nopacket', 'upcozm-elsewhere']) recordPersonPrompt('cg-sess', `close ${ref}`, new Date(), consentEnv);
 
 let passed = 0;
 let failed = 0;
@@ -32,7 +40,7 @@ async function partA(): Promise<void> {
   try {
     gitc(g.root, 'config', 'user.name', 'Ann Lee');
     const userFile = join(g.home, '.knowledge-graph', 'knowledge.json');
-    const o = { userFile, env: {} as NodeJS.ProcessEnv };
+    const o = { userFile, env: consentEnv, sessionId: 'cg-sess' };
     const project = g.project();
 
     let p = await closeParams(project, { issue_ref: g.beadRef }, o);
@@ -79,7 +87,7 @@ async function partC(): Promise<void> {
   const wt = join(realpathSync(mkdtempSync(join(tmpdir(), 'kg-close-wt-'))), 'wt');
   try {
     gitc(g.root, 'config', 'user.name', 'Ann Lee');
-    const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+    const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
     // the MCP client's checkout is main; the packet branch lives in a linked worktree
     gitc(g.root, 'checkout', '-q', 'main');
     gitc(g.root, 'worktree', 'add', '-q', wt, g.branch);
@@ -124,7 +132,7 @@ async function partD(): Promise<void> {
     const g = await makeGoodPacket();
     try {
       gitc(g.root, 'config', 'user.name', 'Ann Lee');
-      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
       const handed = diffHash(g.root, 'origin', 'main').hash;
       handOver(g, handed);
       mergeIntoMain(g);
@@ -141,7 +149,7 @@ async function partD(): Promise<void> {
     const g = await makeGoodPacket();
     try {
       gitc(g.root, 'config', 'user.name', 'Ann Lee');
-      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
       handOver(g, diffHash(g.root, 'origin', 'main').hash);
       mergeIntoMain(g);
       gitc(g.root, 'branch', '-d', g.branch);
@@ -153,7 +161,7 @@ async function partD(): Promise<void> {
   {
     const g = await makeGoodPacket();
     try {
-      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
       mergeIntoMain(g);
       const m = await refused(closeParams(g.project(), { issue_ref: g.beadRef }, o));
       assert(hasRule(m, 'X0'), 'R-2: a merged packet never handed over is still refused (X0)', m);
@@ -163,7 +171,7 @@ async function partD(): Promise<void> {
   {
     const g = await makeGoodPacket();
     try {
-      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
       handOver(g, diffHash(g.root, 'origin', 'main').hash);
       gitc(g.root, 'checkout', '-q', 'main');
       const m = await refused(closeParams(g.project(), { issue_ref: g.beadRef }, o));
@@ -175,7 +183,7 @@ async function partD(): Promise<void> {
     const g = await makeGoodPacket();
     try {
       gitc(g.root, 'config', 'user.name', 'Ann Lee');
-      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+      const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
       handOver(g, diffHash(g.root, 'origin', 'main').hash);
       gitc(g.root, 'checkout', '-q', 'main');
       gitc(g.root, 'merge', '-q', '--squash', g.branch);
@@ -192,7 +200,7 @@ async function partE(): Promise<void> {
   const fx = makePrProject({ prefix: 'kg-close-mc-' });
   try {
     gitc(fx.root, 'config', 'user.name', 'Ann Lee');
-    const o = { userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+    const o = { userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
     const project = fx.project();
     const setRemote = (url: string): void => { gitc(fx.root, 'remote', 'set-url', 'origin', url); };
     const GL = 'https://gitlab.com/acme/apps/upcoz/-/merge_requests/166';
@@ -264,7 +272,7 @@ async function partE(): Promise<void> {
   const g = await makeGoodPacket();
   try {
     gitc(g.root, 'config', 'user.name', 'Ann Lee');
-    const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} as NodeJS.ProcessEnv };
+    const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
     const project = g.project();
     const GH = 'https://github.com/other/app/pull/7';
     for (const mc of [GH, 'https://github.com/other/app/issues/12', 'https://github.com/acme/own/pull/1']) {
@@ -282,11 +290,128 @@ async function partE(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+/** Part F (Epic knowle-z2lrhvq, R-12): the umbrella close at the client and at the daemon. */
+async function partF(): Promise<void> {
+  console.error('\n📋 Part F: the umbrella close (R-12, E-36 to E-46)');
+  const { dirname } = await import('path');
+  const { mkdirSync } = await import('fs');
+  const fx = makePrProject({ prefix: 'kg-umbrella-' });
+  try {
+    gitc(fx.root, 'config', 'user.name', 'Ann Lee');
+    const chunks = join(fx.kgDir, 'sync', 'chunks');
+    mkdirSync(chunks, { recursive: true });
+    const put = (ref: string, status: string, tags: string[] = [], blocked: string[] = [], content = 'T\n\nbody') =>
+      writeFileSync(join(chunks, `${ref.replace(/\//g, '_')}.json`), JSON.stringify({ sync_id: `b-${ref}`, category: 'issue', summary: ref, content, tags, issue_ref: ref, issue_status: status, blocked_by: blocked, lifecycle: 'active' }));
+    const done = (ref: string) => { put(ref, 'closed'); put(`${ref}/pkt/T-1.1`, 'closed', ['pr-step']); };
+    done('knowle-aaaaaaa'); done('knowle-bbbbbbb');
+    const U = 'knowle-umbrell';
+    put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb', `${U}/pkt/T-1.1`]);
+    put(`${U}/pkt/T-1.1`, 'closed', ['pr-step']);
+    const project = fx.project();
+    const o = (sessionId: string) => ({ env: consentEnv, sessionId, userFile: join(fx.home, '.knowledge-graph', 'knowledge.json') });
+    const noConsent = `Cannot close ${U} without proof: the person has not asked for it in this session | fix: end your message to the person with the line 'Close without proof: ${U}?' and close again after they answer yes, or after they write 'close umbrell'`;
+    const say = (sid: string, text: string, minAgo = 1, more: Record<string, unknown> = {}) => {
+      const at = new Date(Date.now() - minAgo * 60_000).toISOString();
+      const f = personFile(sid, consentEnv);
+      mkdirSync(dirname(f), { recursive: true });
+      appendFileSync(f, `${JSON.stringify({ at, words: text, sha256: 'a'.repeat(64), urgent: false, ...more })}\n`);
+      return at;
+    };
+
+    let m = await refused(closeParams(project, { issue_ref: U }, o('u-none')));
+    assert(m === noConsent, 'E-37: all children done and no consent: the no-consent line', m);
+    m = await refused(closeParams(project, { issue_ref: U }, o('')));
+    assert(m.startsWith(`Cannot close ${U} without proof: no session id`), 'E-41: all children done but no session id: the no-session line', m);
+    const at = say('u-yes', 'có', 1, { q: { kind: 'close', words: ['umbrell'], fp: 'a'.repeat(16) }, reply: true });
+    let p = await closeParams(project, { issue_ref: U }, o('u-yes'));
+    assert(p.person_asked_at === at && JSON.stringify(p.umbrella_children) === JSON.stringify(['knowle-aaaaaaa', 'knowle-bbbbbbb']) && p.closed_by === 'Ann Lee' && !p.no_packet_reason, 'E-36: "có" to the question: the children (not the step ref), the record time and the name go to the daemon', JSON.stringify(p));
+    p = await closeParams(project, { issue_ref: U, umbrella_children: ['knowle-fake000'], person_asked_at: '2000-01-01T00:00:00Z' }, o('u-yes'));
+    assert(JSON.stringify(p.umbrella_children) === JSON.stringify(['knowle-aaaaaaa', 'knowle-bbbbbbb']) && p.person_asked_at === at, 'the caller cannot pass umbrella_children or person_asked_at');
+    say('u-cmd', 'close umbrell', 29);
+    p = await closeParams(project, { issue_ref: U }, o('u-cmd'));
+    assert(Array.isArray(p.umbrella_children), 'E-46: a command 29 minutes old consents (the exact 30 minute limit is pinned in close-consent-test)');
+
+    // E-39: issue_update that sets blocked_by and closes in one call: the list of the call
+    p = await closeParams(project, { issue_ref: U, status: 'closed', blocked_by: ['knowle-bbbbbbb'] }, o('u-yes'), 'issue_update');
+    assert(JSON.stringify(p.umbrella_children) === JSON.stringify(['knowle-bbbbbbb']), 'E-39: issue_update with blocked_by: the children are the list of the call', JSON.stringify(p));
+
+    // E-37: a child closed with no_packet_reason, an open child, a missing child
+    put('knowle-np00000', 'closed', ['closed-no-packet'], [], 'T\n\nClosed by Ann on 2026-12-16 without a packet: lost');
+    put('knowle-open000', 'open');
+    for (const [child, why] of [['knowle-np00000', 'closed without a packet (lost)'], ['knowle-open000', 'open'], ['knowle-missing', 'missing (not in the sync folder)']]) {
+      put(U, 'open', [], ['knowle-aaaaaaa', child]);
+      m = await refused(closeParams(project, { issue_ref: U }, o('')));
+      assert(m === `Cannot close ${U} as an umbrella: ${child} is not done (${child}: ${why}) | fix: finish and close ${child} with proof, or close ${U} with no_packet_reason (it then never counts as done)`, `E-37/E-46: ${child} not done: refused naming it, before the session id`, m);
+    }
+    // E-41: a child closed with merged_change and a child that is a done umbrella
+    put('knowle-elsewh', 'closed', ['closed-elsewhere']);
+    put('knowle-umbchi', 'closed', ['closed-umbrella', 'umbrella-of:knowle-aaaaaaa']);
+    put(U, 'open', [], ['knowle-elsewh', 'knowle-umbchi']);
+    p = await closeParams(project, { issue_ref: U }, o('u-yes'));
+    assert(Array.isArray(p.umbrella_children) && p.umbrella_children.length === 2, 'E-41: a merged_change child and a done umbrella child count as done');
+    // empty list: today's line with the hint
+    put(U, 'open', [], [`${U}/pkt/T-1.1`]);
+    m = await refused(closeParams(project, { issue_ref: U }, o('u-yes')));
+    assert(m.startsWith(`Cannot close ${U}: no packet of it on this machine`) && m.includes('list the beads that did its work in blocked_by (umbrella close)'), 'E-37: no children: today\'s line, with the umbrella hint added', m);
+    // with a reason it stays a close without proof, never an umbrella
+    put(U, 'open', [], ['knowle-aaaaaaa']);
+    p = await closeParams(project, { issue_ref: U, no_packet_reason: 'x' }, o('u-yes'));
+    assert(!('umbrella_children' in p) && p.no_packet_reason === 'x', 'E-37: with no_packet_reason: a close without proof, no children sent');
+  } finally { fx.cleanup(); }
+
+  // the daemon
+  const dx = makePrProject({ prefix: 'kg-umbrella-d-' });
+  const d = await startTempDaemon(dx.root);
+  try {
+    const mk = async (t: string) => (await d.rpc('issue_create', { title: t }) as { issue_ref: string }).issue_ref;
+    const [a, b, u1, u2, u3, u4, u5] = [await mk('A'), await mk('B'), await mk('U1'), await mk('U2'), await mk('U3'), await mk('U4'), await mk('U5')];
+    // issue_show hides tags: read the bead as the daemon exports it (the export is queued, so wait for the closed chunk)
+    const { readdirSync } = await import('fs');
+    const chunkDir = join(dx.kgDir, 'sync', 'chunks');
+    const view = async (r: string, wantClosed = true) => {
+      const text = JSON.stringify(await d.rpc('issue_show', { issue_ref: r }));
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        for (const f of existsSync(chunkDir) ? readdirSync(chunkDir) : []) {
+          const j = JSON.parse(readFileSync(join(chunkDir, f), 'utf-8')) as { issue_ref?: string; issue_status?: string; tags?: string[] };
+          if (j.issue_ref === r && (j.issue_status === 'closed') === wantClosed) return `${text} TAGS:${(j.tags ?? []).join(',')}`;
+        }
+        if (Date.now() > deadline) return `${text} TAGS:(chunk not exported)`;
+        await new Promise(res => setTimeout(res, 100));
+      }
+    };
+    const T = '2026-12-16T14:20:05.123Z';
+    const r1 = await d.rpc('issue_close', { issue_ref: u1, umbrella_children: [a, b], person_asked_at: T, closed_by: 'Ann Lee' }) as { status: string };
+    const v1 = await view(u1);
+    assert(r1.status === 'closed' && v1.includes(`as an umbrella (the person asked at ${T}): children done: ${a}, ${b}`) && v1.includes('closed-umbrella') && v1.includes(`umbrella-of:${a}`) && v1.includes(`umbrella-of:${b}`), 'E-36: the daemon writes the umbrella line and the freezing tags', v1.slice(0, 600));
+    let m = await refused(d.rpc('issue_close', { issue_ref: u2, umbrella_children: [] }));
+    assert(m.includes('no proof its work was done'), 'E-44: an empty child list: today\'s no-proof line', m);
+    m = await refused(d.rpc('issue_close', { issue_ref: u2, umbrella_children: ['knowle-nope000'] }));
+    assert(m.includes('no proof its work was done'), 'E-44: a child the daemon does not know: today\'s no-proof line', m);
+    await d.rpc('issue_close', { issue_ref: u2, umbrella_children: [a], person_asked_at: 'yesterday' });
+    assert((await view(u2)).includes(`as an umbrella: children done: ${a}`), 'E-44/E-10: a badly shaped person_asked_at leaves the time part out', (await view(u2)).slice(0, 400));
+    await d.rpc('issue_close', { issue_ref: u3, no_packet_reason: 'lost', umbrella_children: [a], person_asked_at: 'yesterday' });
+    const v3 = await view(u3);
+    assert(v3.includes('without a packet: lost') && v3.includes('closed-no-packet') && !v3.includes('closed-umbrella'), 'E-40/E-10: a reason close with made-up children stays a close without proof; a bad time leaves today\'s line', v3.slice(0, 500));
+    await d.rpc('issue_close', { issue_ref: u4, no_packet_reason: 'lost', person_asked_at: T });
+    assert((await view(u4)).includes(`without a packet (the person asked at ${T}): lost`), 'R-9: a well-shaped person_asked_at is in the close line');
+    // reopen: the umbrella tags go
+    await d.rpc('issue_update', { issue_ref: u1, status: 'open' });
+    const v1b = await view(u1, false);
+    assert(!v1b.includes('closed-umbrella') && !v1b.includes('umbrella-of:'), 'a reopened umbrella loses its tags');
+    // E-46: an open step of its own: the open-steps error
+    await d.rpc('issue_steps_sync', { epic_ref: u5, packet_id: 'pkt', steps: [{ tid: 'T-1.1', text: 'do T-1.1', phase: 1, done: false }] });
+    m = await refused(d.rpc('issue_close', { issue_ref: u5, umbrella_children: [a] }));
+    assert(m.includes('step bead(s) still open'), 'E-46: an umbrella with an open step of its own: the open-steps error from the daemon', m.slice(0, 300));
+  } finally { await d.stop(); dx.cleanup(); }
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') await partA();
 if (!part || part === 'B') await partB();
 if (!part || part === 'C') await partC();
 if (!part || part === 'D') await partD();
 if (!part || part === 'E') await partE();
+if (!part || part === 'F') await partF();
 console.error(`\n${failed ? '❌' : '✅'} close-gate-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

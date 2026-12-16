@@ -13,7 +13,7 @@ import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
 import { execFileSync, spawnSync } from 'child_process';
-import { openPromises, formatPromises } from '../src/promises.js';
+import { openPromises, formatPromises, beadDoneState } from '../src/promises.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -159,9 +159,45 @@ function partC(): void {
   } finally { fx.cleanup(); }
 }
 
+function partU(): void {
+  console.error('\n📋 Part U: an umbrella bead counts done through its recorded children (Epic knowle-z2lrhvq, R-12)');
+  const fx = new Fx();
+  const umbrella = (ref: string, children: string[], extra: string[] = []): void => fx.bead(ref, 'closed', ['closed-umbrella', ...children.map(c => `umbrella-of:${c}`), ...extra]);
+  try {
+    fx.done('kg-a'); fx.done('kg-b');
+    umbrella('kg-u', ['kg-a', 'kg-b']);
+    fx.decision('d-u', 'The umbrella is promised', ['work:kg-u']);
+    assert(!ids(fx).includes('d-u'), 'E-36: an umbrella closed over two done children counts done');
+    assert(beadDoneState(fx.kgDir, 'kg-u').done && beadDoneState(fx.kgDir, 'kg-u').text === 'kg-u: done (umbrella)', 'beadDoneState exports the same rule');
+
+    // E-38: a child reopened after the umbrella closed
+    fx.bead('kg-b', 'open');
+    assert(ids(fx).includes('d-u') && !beadDoneState(fx.kgDir, 'kg-u').done && beadDoneState(fx.kgDir, 'kg-u').text.includes('kg-b'), 'E-38: a child reopened: the umbrella no longer counts done and the text names the child');
+    fx.done('kg-b');
+    // a blocked_by edited after the close changes nothing: only the recorded tags decide
+    fx.bead('kg-u', 'closed', ['closed-umbrella', 'umbrella-of:kg-a', 'umbrella-of:kg-b']);
+    assert(!ids(fx).includes('d-u'), 'E-38: the recorded children decide, not a later blocked_by');
+    // two umbrellas that list each other
+    umbrella('kg-l1', ['kg-l2']); umbrella('kg-l2', ['kg-l1']);
+    assert(!beadDoneState(fx.kgDir, 'kg-l1').done && !beadDoneState(fx.kgDir, 'kg-l2').done, 'E-38: two umbrellas listing each other: neither counts done (a loop)');
+    // a done grandchild shared by two branches
+    fx.done('kg-d'); umbrella('kg-b2', ['kg-d']); umbrella('kg-c2', ['kg-d']); umbrella('kg-top', ['kg-b2', 'kg-c2']);
+    assert(beadDoneState(fx.kgDir, 'kg-top').done, 'E-38: a done grandchild shared by two branches still counts');
+    // E-41: a child closed elsewhere, and a child that is itself a done umbrella
+    fx.bead('kg-e', 'closed', ['closed-elsewhere']); umbrella('kg-top2', ['kg-e', 'kg-u']);
+    assert(beadDoneState(fx.kgDir, 'kg-top2').done, 'E-41: children closed elsewhere or closed as umbrella count');
+    // E-37: closed without a packet never counts; the line carries the person-asked part
+    fx.bead('kg-np', 'closed', ['closed-no-packet'], 'T\n\nClosed by Ann on 2026-12-16 without a packet (the person asked at 2026-12-16T14:20:05.123Z): lost');
+    assert(beadDoneState(fx.kgDir, 'kg-np').text === 'kg-np: closed without a packet (lost)', 'E-37: the reason shows through the (the person asked at) part', beadDoneState(fx.kgDir, 'kg-np').text);
+    umbrella('kg-up', ['kg-np']);
+    assert(!beadDoneState(fx.kgDir, 'kg-up').done, 'an umbrella over a child closed without a packet is not done');
+  } finally { fx.cleanup(); }
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') partA();
 if (!part || part === 'B') partB();
 if (!part || part === 'C') partC();
+if (!part || part === 'U') partU();
 console.error(`\n${failed ? '❌' : '✅'} promises-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

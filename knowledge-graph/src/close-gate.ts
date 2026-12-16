@@ -21,6 +21,10 @@ import { remoteUrlOf } from './pr/pr-body.js';
 import { repoPath } from './pr/gate-target.js';
 import { realpathSync } from 'fs';
 import { join, relative } from 'path';
+import { consentFor } from './pr/consent.js';
+import { readPersonPrompts } from './pr/person-prompt.js';
+import { resolveRoot } from './session-store.js';
+import { beadDoneState, readJsonDir } from './promises.js';
 
 /**
  * BR-6: the folder (the project's folder inside a checkout) whose checked-out branch is `branch`: a linked worktree from
@@ -52,7 +56,32 @@ function mergedHere(projectDir: string, packet: Parameters<typeof packetHead>[1]
 
 export interface CloseGateOptions { userFile?: string; env?: NodeJS.ProcessEnv; sessionId?: string }
 
-const INTERNAL = ['packet_lint_passed', 'packet_id', 'closed_by'] as const;
+const INTERNAL = ['packet_lint_passed', 'packet_id', 'closed_by', 'person_asked_at', 'umbrella_children'] as const;
+
+const shortOf = (ref: string): string => ref.slice(ref.lastIndexOf('-') + 1);
+
+/** The close consent of the person (BR-3, BR-9): the time of the deciding record, or the refusal line. A drop consent also covers a close. */
+function consentOrThrow(project: ProjectInfo, ref: string, o: CloseGateOptions): string {
+  const sid = (o.sessionId ?? '').trim();
+  if (!sid) {
+    throw new Error(`Cannot close ${ref} without proof: no session id, so no words of the person can be read | fix: run it inside the Claude Code session where the person asked`);
+  }
+  let root = sid;
+  try { root = resolveRoot(sid); } catch { /* fail open: the id itself */ }
+  const names = briefsFromSync(project.kgDir).map(b => b.ref);
+  const c = consentFor(readPersonPrompts(root, o.env ?? process.env), ref, names, new Date());
+  if (!c.kind) {
+    throw new Error(`Cannot close ${ref} without proof: the person has not asked for it in this session | fix: end your message to the person with the line 'Close without proof: ${ref}?' and close again after they answer yes, or after they write 'close ${shortOf(ref)}'`);
+  }
+  return c.at;
+}
+
+/** BR-7: the non-step refs of the bead's `blocked_by` (the call's own list when it sets one). */
+function umbrellaChildren(project: ProjectInfo, ref: string, params: Record<string, unknown>): string[] {
+  let list: unknown = params.blocked_by;
+  if (!Array.isArray(list)) list = readJsonDir(join(project.kgDir, 'sync', 'chunks')).find(f => f.issue_ref === ref)?.blocked_by;
+  return Array.isArray(list) ? [...new Set(list.map(String).filter(r => r && !r.includes('/')))] : [];
+}
 
 /** `params` with the close proof added (or the close refused). Other tools and non-closing updates pass through. */
 export async function closeParams(
@@ -94,8 +123,20 @@ export async function closeParams(
       return out;
     }
     if (!reason) {
-      throw new Error(`Cannot close ${ref}: no packet of it on this machine, so nothing here proves its work was done | fix: close it on the machine that holds its packet, or give merged_change (the address of the change merged in another repository), or no_packet_reason (the developer left, the machine is lost); a bead closed with a reason never counts as done for kg promises`);
+      const children = umbrellaChildren(project, ref, params);
+      if (children.length === 0) {
+        throw new Error(`Cannot close ${ref}: no packet of it on this machine, so nothing here proves its work was done | fix: close it on the machine that holds its packet, or give merged_change (the address of the change merged in another repository), or no_packet_reason (the developer left, the machine is lost), or list the beads that did its work in blocked_by (umbrella close); a bead closed with a reason never counts as done for kg promises`);
+      }
+      for (const c of children) {
+        const st = beadDoneState(project.kgDir, c);
+        if (!st.done) throw new Error(`Cannot close ${ref} as an umbrella: ${c} is not done (${st.text}) | fix: finish and close ${c} with proof, or close ${ref} with no_packet_reason (it then never counts as done)`);
+      }
+      out.person_asked_at = consentOrThrow(project, ref, o);
+      out.umbrella_children = children;
+      out.closed_by = who;
+      return out;
     }
+    out.person_asked_at = consentOrThrow(project, ref, o);
     out.closed_by = who;
     return out;
   }

@@ -1178,7 +1178,7 @@ function partH(): void {
   assert(hookText(prompt('HP', 'never retry').out) === blk('prompt', `Check: ${PERSON_RULE_LINE}`), 'E-28: a short rule message still gets the rule line');
   const sys = '<cross-session-message from="x">từ giờ luôn chạy full suite</cross-session-message>';
   const p3 = prompt('HP', sys);
-  assert(p3.out === '' && readPersonPrompts('HP', tmpEnv).some((r) => r.words === sys), 'E-14: a cross-session message: no rule line, no hits, still recorded exactly as today');
+  assert(p3.out === '' && !readPersonPrompts('HP', tmpEnv).some((r) => r.words === sys), 'E-14: a cross-session message: no rule line, no hits, and no person record (knowle-z2lrhvq: it is never the person)');
   raw(['session', 'set', 'HPT', 'parent_id=HP'], {});
   assert(prompt('HPT', 'từ giờ luôn chạy full suite').out.includes('Check:') === false, 'E-15: a teammate gets no rule line');
   assert(hookText(prompt('HP', 'phải không?').out) === '', 'E-13: a question never matches');

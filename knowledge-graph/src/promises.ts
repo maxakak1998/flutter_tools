@@ -36,13 +36,22 @@ export function isLiveItem(item: { sync_id: string; lifecycle: string; tags: str
 }
 
 /** The state of one bead as a promise sees it: done, or the words for why not. */
-function beadState(ref: string, beads: Map<string, Row>, all: Row[]): { done: boolean; text: string } {
+function beadState(ref: string, beads: Map<string, Row>, all: Row[], path: string[] = []): { done: boolean; text: string } {
   const b = beads.get(ref);
   if (!b) return { done: false, text: `${ref}: missing (not in the sync folder)` };
   if (b.issue_status !== 'closed') return { done: false, text: `${ref}: ${b.issue_status || 'open'}` };
   if (b.tags.includes('closed-no-packet')) {
-    const m = [...b.content.matchAll(/Closed by .+? on \S+ without a packet: (.*)/g)].pop();
+    const m = [...b.content.matchAll(/Closed by .+? on \S+ without a packet(?: \(the person asked at [^)]*\))?: (.*)/g)].pop();
     return { done: false, text: `${ref}: closed without a packet${m ? ` (${m[1].trim()})` : ''}` };
+  }
+  if (b.tags.includes('closed-umbrella')) {
+    // Done while every child recorded at its close is done. A ref that shows up again on its own path down the tree is a loop: not done.
+    if (path.includes(ref)) return { done: false, text: `${ref}: umbrella loop` };
+    for (const c of b.tags.filter(t => t.startsWith('umbrella-of:')).map(t => t.slice('umbrella-of:'.length))) {
+      const st = beadState(c, beads, all, [...path, ref]);
+      if (!st.done) return { done: false, text: `${ref}: umbrella child ${st.text}` };
+    }
+    return { done: true, text: `${ref}: done (umbrella)` };
   }
   if (b.tags.includes('closed-elsewhere')) return { done: true, text: `${ref}: done (merged elsewhere)` };
   const steps = all.filter(s => s.issue_ref.startsWith(`${ref}/`) && s.tags.includes('pr-step'));
@@ -54,12 +63,22 @@ function beadState(ref: string, beads: Map<string, Row>, all: Row[]): { done: bo
   return { done: true, text: `${ref}: done` };
 }
 
-export function openPromises(kgDir: string): OpenPromise[] {
-  const rows: Row[] = readJsonDir(join(kgDir, 'sync', 'chunks')).map(f => ({
+function loadRows(kgDir: string): Row[] {
+  return readJsonDir(join(kgDir, 'sync', 'chunks')).map(f => ({
     sync_id: str(f.sync_id), category: str(f.category), summary: str(f.summary), lifecycle: str(f.lifecycle), created_at: str(f.created_at),
     issue_ref: str(f.issue_ref), issue_status: str(f.issue_status), content: str(f.content),
     tags: Array.isArray(f.tags) ? f.tags.map(String) : [],
   }));
+}
+
+/** The one done rule of `kg promises`, for one bead of the sync folder: `{done, text}` (text = why not, or `done`). */
+export function beadDoneState(kgDir: string, ref: string): { done: boolean; text: string } {
+  const rows = loadRows(kgDir);
+  return beadState(ref, new Map(rows.filter(r => r.issue_ref).map(r => [r.issue_ref, r])), rows);
+}
+
+export function openPromises(kgDir: string): OpenPromise[] {
+  const rows = loadRows(kgDir);
   const beads = new Map(rows.filter(r => r.issue_ref).map(r => [r.issue_ref, r]));
   const superseded = supersededIds(kgDir);
   const out: OpenPromise[] = [];
