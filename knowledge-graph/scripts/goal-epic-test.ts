@@ -86,6 +86,17 @@ console.error('\n📋 Part B: the Epic goal text and applyEpicGoal (task T2)');
     assert(epicGoalInput(set, bead, ['BR-1']).input.done_criteria === undefined, 'a scope of business rules only: no done criteria');
     const long = { ...bead, description: bead.description.replace('Text for out_of_scope.', 'x'.repeat(400)) };
     assert(epicGoalInput(set, long, []).input.non_goals?.length === NON_GOALS_MAX && NON_GOALS_MAX === 300, 'non_goals keeps the first 300 characters');
+    // BR-10: the cut ends on a whole word plus "…", within 300 characters
+    const withOos = (t: string) => ({ ...bead, description: bead.description.replace('Text for out_of_scope.', t) });
+    const cutOf = (t: string) => epicGoalInput(set, withOos(t), []).input.non_goals;
+    const filler = 'aaaa '.repeat(58); // 290 characters
+    const wordCut = cutOf(filler + 'bb translating more text');
+    assert(wordCut === filler + 'bb…' && (wordCut?.length ?? 0) <= 300, 'E-8: "translating" starts at 293 and ends past 300: cut before it, never "translat"', wordCut);
+    assert(cutOf('y'.repeat(400)) === 'y'.repeat(299) + '…', 'E-8: a first word of 400 characters is cut at 299 plus "…"');
+    assert(cutOf(filler + 'bb, translating more text') === filler + 'bb…', 'E-8: a "," before the cut is removed: "word…", not "word,…"');
+    assert(cutOf(filler + 'bb; translating more text') === filler + 'bb…', 'E-8: a ";" before the cut is removed');
+    const exact = filler + 'b'.repeat(10);
+    assert(cutOf(exact) === exact && exact.length === 300, 'E-8: text of exactly 300 characters is unchanged');
     const bare: TemplateSet = JSON.parse(JSON.stringify(set));
     const er = bare.roles[bare.set.bead];
     er.sections = (er.sections ?? []).filter(d => d.role !== 'acceptance_criteria' && d.key !== 'out_of_scope');

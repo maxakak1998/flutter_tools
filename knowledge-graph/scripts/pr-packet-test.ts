@@ -4,8 +4,12 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, cpSync, rmSync } fr
 import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { gitc } from './fixtures/pr-git.js';
-import { makePrProject, writeBead, makeGoodPacketCopy, TSX, CLI } from './fixtures/pr-fixture.js';
+import { makePrProject, writeBead, makeGoodPacketCopy, epicDescription, FIX_TITLE, TSX, CLI } from './fixtures/pr-fixture.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
+import { sha256Hex } from '../src/pr/diff-hash.js';
+import { readBeadFromSync } from '../src/pr/bead.js';
+import { parseFile } from '../src/pr/roles-parse.js';
+import { epicText } from '../src/pr/render.js';
 import { findPacket, listPackets, PacketLookupError, packetsDir, openPacket } from '../src/pr/packet-store.js';
 
 let passed = 0;
@@ -146,6 +150,26 @@ try {
     assert(j.slots.find((x: { name: string }) => x.name === 'TODO').state === 'missing' && j.packet === 'bulk-export' && j.mode === 'full', 'status --json: an emptied file is missing', s2.out);
     assert(s2.status === 1, 'status exits 1 when a slot has problems');
   } finally { g.cleanup(); }
+}
+
+// R-3 (bead-refresh): `kg change new` stores the item hash of every criterion (AC and BR) of the Epic in packet.json
+{
+  const fx3 = makePrProject();
+  try {
+    const set = fx3.set();
+    writeBead(fx3.kgDir, 'upcozm-items01', FIX_TITLE, epicDescription(set), 1);
+    gitc(fx3.root, 'checkout', '-q', '-b', 'feat/items');
+    const r = fx3.kg(['pr', 'new', 'items', '--bead', 'upcozm-items01']);
+    assert(r.status === 0, 'items: kg change new exits 0', r.out + r.errOut);
+    const pj = JSON.parse(readFileSync(join(packetsDir(fx3.kgDir), 'items', 'packet.json'), 'utf-8'));
+    const bead = readBeadFromSync(fx3.kgDir, 'upcozm-items01')!;
+    const roles = set.roles[set.set.bead];
+    const want = parseFile(set.set.bead, epicText(roles, bead.title, bead.description), roles).items
+      .filter(i => i.role === 'acceptance_criteria' || i.role === 'business_rules');
+    assert(want.length >= 3, 'items: the fixture Epic has criteria', String(want.length));
+    assert(JSON.stringify(Object.keys(pj.bead.items ?? {})) === JSON.stringify(want.map(i => i.id)), 'items: one entry per criterion, in Epic order', JSON.stringify(pj.bead.items));
+    assert(want.every(i => pj.bead.items?.[i.id] === sha256Hex(i.text)), 'items: each value is the sha256 of the criterion text');
+  } finally { fx3.cleanup(); }
 }
 
 // LOW-5: findPacket rejects an id that is not a slug

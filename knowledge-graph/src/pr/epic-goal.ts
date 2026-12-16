@@ -18,6 +18,17 @@ import { activeTemplateSet, type TemplateSet } from './templates.js';
 /** design 5.2: non_goals = the first 300 characters of out_of_scope. */
 export const NON_GOALS_MAX = 300;
 
+/** BR-10: at most `max` characters; a longer text ends at its last whole word that fits, then "…" (white space and , ; : before it dropped); one word longer than max-1 is cut there. */
+function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let head = text.slice(0, max - 1);
+  if (!/\s/.test(text[max - 1])) {
+    const ws = head.search(/\s\S*$/);
+    if (ws > 0) head = head.slice(0, ws);
+  }
+  return head.replace(/[\s,;:]+$/, '') + '…';
+}
+
 /** Title + ` (<ref>)`; the scoped acceptance criteria (all when the scope is empty); out_of_scope. Nothing else. */
 export function epicGoalInput(set: TemplateSet, bead: BeadRead, scope: string[]): { input: GoalInput; info: string[] } {
   const roles = set.roles[set.set.bead];
@@ -35,7 +46,7 @@ export function epicGoalInput(set: TemplateSet, bead: BeadRead, scope: string[])
   if (decls.some(d => d.role === 'section' && d.key === 'out_of_scope')) {
     const sec = pf.sections.find(s => s.decl.role === 'section' && s.decl.key === 'out_of_scope');
     const text = (sec?.body ?? []).filter(b => !b.fenced).map(b => b.text.trim().replace(/^- /, '')).filter(Boolean).join('; ');
-    if (text) input.non_goals = text.slice(0, NON_GOALS_MAX);
+    if (text) input.non_goals = cutAtWord(text, NON_GOALS_MAX);
   } else {
     info.push('info: the Epic roles declare no out_of_scope section; the goal has no non-goals');
   }
@@ -62,10 +73,20 @@ function isTeammate(sessionId: string): boolean {
   try { return !!readSession(sessionId)?.parent_id; } catch { return false; }
 }
 
+/** BR-4: a pane teammate's Epic goal lives under its OWN session id; the lead's goal file is never written by it. */
+function goalKey(sessionId: string): string {
+  return isTeammate(sessionId) ? sanitizeSessionId(sessionId) : rootOf(sessionId);
+}
+
+/** True when the session (its goal key) has a goal; false for no session id. `kg change bead refresh` writes a missing goal. */
+export function hasSessionGoal(kgDir: string, sessionId: string): boolean {
+  if (!sessionId || !sanitizeSessionId(sessionId)) return false;
+  return readGoal(kgDir, goalKey(sessionId)) !== null;
+}
+
 export function applyEpicGoal(o: EpicGoalOptions): string[] {
   if (!o.sessionId || !sanitizeSessionId(o.sessionId)) return ['info: no session id; no goal written (kg change new reads CLAUDE_CODE_SESSION_ID)'];
-  // BR-4: a pane teammate's Epic goal lives under its OWN session id; the lead's goal file is never written by it.
-  const root = isTeammate(o.sessionId) ? sanitizeSessionId(o.sessionId) : rootOf(o.sessionId);
+  const root = goalKey(o.sessionId);
   const current = readGoal(o.kgDir, root);
   const d = decideEpicGoal(current, { issue_ref: o.bead.ref, content_sha256: o.bead.contentSha256, packet: o.packet });
   if (d.action === 'keep') return [d.line];

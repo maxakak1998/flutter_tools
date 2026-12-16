@@ -81,6 +81,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/pr/export.ts` | `kg change export`: the hashes in `handed_over`, the change body in local state, the W4 hand-over row (`state_set_context`); `renderEpicFile` (the Epic text the validation prompt reads) |
 | `src/pr/epic-goal.ts` | W3: the session goal written from the Epic (roles acceptance_criteria and out_of_scope), root only, origin epic |
 | `scripts/goal-epic-test.ts` | W3: decideEpicGoal, epicGoalInput / applyEpicGoal, kg change new and kg prime |
+| `scripts/bead-refresh-test.ts` | `kg change bead refresh`: criterion lines, citations, older packets, refusals, goal cases |
 | `src/pr/feedback.ts` | `kg change feedback`: findings keyed by a hash of their text, the copy in validations/, ready life_store calls (W4) |
 | `skills/kg-work/SKILL.md` | The one general work skill (U6, spec W5.4): flow, invariants, ten blocks, if-then and classification tables, three examples, under 150 lines; installed by kg init like the other skills |
 | `scripts/pr-feedback-test.ts` | kg change feedback: findings, copy, marks, JSON, CLI, the learning loop through a temp daemon |

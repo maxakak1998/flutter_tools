@@ -12,7 +12,7 @@ import { cpSync, existsSync, readFileSync, renameSync } from 'fs';
 import { join, resolve, basename, relative } from 'path';
 import { fileDeclaring, activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
-import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket } from './packet-store.js';
+import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket, refreshBead } from './packet-store.js';
 import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
@@ -584,6 +584,25 @@ const PR_COMMANDS: Record<string, Handler> = {
       throw e;
     }
   },
+  // <bead-commands>
+  /** `kg change bead <sub>`: commands that act on the bead a packet follows (Epic knowle-d3z4522). */
+  bead: async (args) => {
+    const [sub, ...rest] = args;
+    if (sub === 'refresh') {
+      const { flags } = parseFlags(rest, { packet: 'string' });
+      const o = await open(flags); if (typeof o === 'number') return o;
+      const sid = cliSessionId();
+      const { bead, info } = await readBead(o.project, o.packet.bead.ref, sid);
+      for (const l of info) err(l);
+      if (!bead) { out(`B1 packet.json: bead ${o.packet.bead.ref} not found | fix: run where the background program holds the bead, or kg sync import`); return EXIT.NEGATIVE; }
+      const r = refreshBead({ kgDir: o.project.kgDir, dir: o.dir, packet: o.packet, bead, set: o.set, modeFiles: o.modeFiles, sessionId: sid });
+      for (const l of r.lines) out(l);
+      for (const l of r.info) err(l);
+      return r.exit;
+    }
+    throw new UsageError('usage: kg change bead refresh [--packet ID]');
+  },
+  // </bead-commands>
   gate: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', branch: 'string', hook: 'bool', json: 'bool' });
     if (flags.hook) {
