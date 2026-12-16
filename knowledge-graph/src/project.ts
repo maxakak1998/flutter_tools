@@ -126,13 +126,98 @@ function firstLine(file: string): string | null {
 }
 
 /**
+ * The one value of a git `config` value text (BR-6 grammar; scripts/setup-hooks.sh kg_cfg_value is the same rule): plain
+ * (cut at the first `#` or `;`, trimmed) or `"..."` (a `#` or `;` inside is part of the value, only spaces or a comment may
+ * follow). Null when unreadable: empty, or holding a `\` (and a `"` in a plain value).
+ */
+function configValue(raw: string): string | null {
+  const v = raw.trimStart();
+  if (v.startsWith('"')) {
+    const end = v.indexOf('"', 1);
+    if (end < 0) return null;
+    const inner = v.slice(1, end);
+    if (!inner || inner.includes('\\')) return null;
+    const tail = v.slice(end + 1).trimStart();
+    return tail === '' || tail[0] === '#' || tail[0] === ';' ? inner : null;
+  }
+  const plain = v.replace(/[#;].*$/, '').trim();
+  return !plain || /["\\]/.test(plain) ? null : plain;
+}
+
+/**
+ * `core.worktree` and `bare` of a git `config` text, files only (BR-6; scripts/setup-hooks.sh kg_read_core reads the same
+ * way). A section header `[core]` (any letter case, nothing else inside the brackets) opens the core section; any other
+ * header closes it; a key on the header line is not seen. Inside core a key is `worktree` or `bare` (any case) with
+ * `=` and a value; the last line for a key wins, even an unreadable one. `worktree` is null when absent, unreadable or
+ * when an `[include]` or `[includeIf ...]` section appears anywhere (git applies includes in order). `bare` is true for
+ * `true`, `yes`, `on`, `1` (any case) or a key line with no `=`.
+ */
+function readCoreConfig(text: string): { worktree: string | null; bare: boolean } {
+  let inCore = false;
+  let include = false;
+  let worktree: string | null = null;
+  let bare = false;
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\r$/, '').trimStart();
+    if (line.startsWith('[')) {
+      const close = line.indexOf(']');
+      const name = close < 0 ? '' : line.slice(1, close);
+      inCore = name.toLowerCase() === 'core';
+      if (/^include(if)?(\s.*)?$/i.test(name)) include = true;
+      continue;
+    }
+    if (!inCore) continue;
+    const m = /^([A-Za-z][A-Za-z0-9-]*)\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    if (key !== 'worktree' && key !== 'bare') continue;
+    const rest = m[2];
+    let value: string | null | undefined; // undefined: no `=`
+    if (rest.startsWith('=')) value = configValue(rest.slice(1));
+    else if (rest === '' || rest[0] === '#' || rest[0] === ';') value = undefined;
+    else continue;
+    if (key === 'worktree') worktree = value ?? null;
+    else bare = value === undefined ? true : value !== null && /^(true|yes|on|1)$/i.test(value);
+  }
+  return { worktree: include ? null : worktree, bare };
+}
+
+/** The real path of the git folder a main checkout's `.git` (a folder, or a file `gitdir: X`) leads to; null when unreadable. */
+function gitFolderOf(checkout: string): string | null {
+  try {
+    const dotGit = join(checkout, '.git');
+    if (statSync(dotGit).isDirectory()) return realpathSync(dotGit);
+    const line = firstLine(dotGit);
+    if (!line || !line.startsWith('gitdir:')) return null;
+    const target = line.slice('gitdir:'.length).trim();
+    return target ? realpathSync(isAbsolute(target) ? target : join(checkout, target)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The main checkout of the common git folder `commonDir` (real path): the parent of a folder named `.git`; else the
+ * `core.worktree` of `<commonDir>/config` (a submodule's folder is `<super>/.git/modules/<name>`, a separate-git-dir
+ * repository's is anywhere) when the file does not mark the repository bare and the folder's own `.git` leads back to
+ * `commonDir`. Null otherwise.
+ */
+function mainCheckoutOf(commonDir: string): string | null {
+  if (basename(commonDir) === '.git') return dirname(commonDir);
+  const cfg = readCoreConfig(readFileSync(join(commonDir, 'config'), 'utf-8'));
+  if (cfg.bare || !cfg.worktree) return null;
+  const main = realpathSync(isAbsolute(cfg.worktree) ? cfg.worktree : join(commonDir, cfg.worktree));
+  return gitFolderOf(main) === commonDir ? main : null;
+}
+
+/**
  * Linked worktree -> main checkout (worktree-shared KG). `dir` holds the project the walk found. Go up from it to
  * the first folder holding `.git`; when that `.git` is a FILE `gitdir: <git folder>` and the git folder holds a
- * `commondir` file (a linked worktree; a submodule has none), the common git folder is the main checkout's `.git`
- * when it is named `.git` (a bare repository's is not). When the main checkout holds a parseable
- * `.knowledge-graph/config.json` at the same path relative to the repository top, that is the project.
- * Files only (no git process). Any unreadable piece gives null: today's result, the worktree's own project.
- * scripts/setup-hooks.sh `kg_find_dir` implements the same rule.
+ * `commondir` file (a linked worktree; a submodule's or separate-git-dir main checkout has none), the main checkout
+ * comes from the common git folder (mainCheckoutOf: its parent when it is named `.git`, else `core.worktree`).
+ * When the main checkout holds a parseable `.knowledge-graph/config.json` at the same path relative to the repository
+ * top, that is the project. Files only (no git process). Any unreadable piece gives null: today's result, the
+ * worktree's own project. scripts/setup-hooks.sh `kg_find_dir` implements the same rule.
  */
 function mapLinkedWorktree(dir: string): { projectDir: string; config: ProjectConfig; mainCheckout: string } | null {
   let top = dir;
@@ -151,9 +236,8 @@ function mapLinkedWorktree(dir: string): { projectDir: string; config: ProjectCo
     if (!isAbsolute(gitDir)) gitDir = join(top, gitDir);
     const common = firstLine(join(gitDir, 'commondir'));
     if (!common) return null;
-    const commonDir = realpathSync(isAbsolute(common) ? common : join(gitDir, common));
-    if (basename(commonDir) !== '.git') return null;
-    const mainCheckout = dirname(commonDir);
+    const mainCheckout = mainCheckoutOf(realpathSync(isAbsolute(common) ? common : join(gitDir, common)));
+    if (!mainCheckout) return null;
     const projectDir = join(mainCheckout, relative(realpathSync(top), realpathSync(dir)));
     const cfgPath = join(projectDir, KG_DIR_NAME, 'config.json');
     if (!existsSync(cfgPath)) return null;
