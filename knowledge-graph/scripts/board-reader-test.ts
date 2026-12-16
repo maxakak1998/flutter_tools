@@ -16,7 +16,7 @@ import { readBoard, ageText, chooseSet, type BoardData, type BoardBead } from '.
 import { activeTemplateSet, fileDeclaring, rolesHash, shippedTemplatesDir } from '../src/pr/templates.js';
 import { splitBeadContent } from '../src/pr/bead.js';
 import { epicText } from '../src/pr/render.js';
-import { writeRecord, textHash, type ReviewRecord, type ReviewKind, type ReviewStatus } from '../src/pr/agent-review.js';
+import { writeRecord, textHash, epicKeyOfText, type ReviewRecord, type ReviewKind, type ReviewStatus } from '../src/pr/agent-review.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -332,10 +332,10 @@ async function main(): Promise<void> {
     git(own, 'init', '-q', '-b', 'main');
     git(own, 'add', '-f', '.knowledge-graph/pr-templates');
     git(own, 'commit', '-q', '-m', 'templates');
-    const rec = (kg: string, kind: ReviewKind, text: string, status: ReviewStatus): void => {
+    const rec = (kg: string, kind: ReviewKind, text: string, status: ReviewStatus, o: { at?: string; key?: string } = {}): void => {
       writeRecord(kg, {
-        schema: 'kg-review/1', kind, sha256: textHash(text), status, model_status: status, findings: [], text: '', error: status === 'error' ? { code: 'x', message: 'y' } : null,
-        source: 't', runner: 'r', launcher: 'l', model: 'm', prompt_sha256: 'p', kg_version: '0', started_at: ago(HOUR), finished_at: ago(HOUR),
+        schema: 'kg-review/1', kind, sha256: textHash(text), ...(o.key ? { epic_key: o.key } : {}), status, model_status: status, findings: [], text: '', error: status === 'error' ? { code: 'x', message: 'y' } : null,
+        source: 't', runner: 'r', launcher: 'l', model: 'm', prompt_sha256: 'p', kg_version: '0', started_at: o.at ?? ago(HOUR), finished_at: o.at ?? ago(HOUR),
       } as unknown as ReviewRecord);
     };
     for (const [proj, label] of [[own, 'project'], [shp, 'shipped']] as const) {
@@ -362,11 +362,19 @@ async function main(): Promise<void> {
       // text edited after the review: record made for the old text
       w.bead(proj, 'v-edited', { desc: 'new body' });
       { const { title, description } = splitBeadContent('Title of v-edited\n\nold body'); rec(kg, 'epic', epicText(set.roles[set.set.bead], title, description), 'pass'); }
+      // Epic knowle-n1z37og: the "# T" file's record is found by its Epic key; a newer fail with the same key counts over an older pass
+      for (const ref of ['v-key', 'v-keyfail']) w.bead(proj, ref, {});
+      const fileOf = (ref: string, head: string): string => `${head}Title of ${ref}\n\nBody of ${ref}`;
+      const keyOf = (t: string): string | undefined => epicKeyOfText(t, set.roles[set.set.bead]);
+      rec(kg, 'epic', fileOf('v-key', '# '), 'pass', { key: keyOf(fileOf('v-key', '# ')) });
+      rec(kg, 'epic', fileOf('v-keyfail', '# '), 'pass', { key: keyOf(fileOf('v-keyfail', '# ')), at: ago(2 * HOUR) });
+      rec(kg, 'epic', fileOf('v-keyfail', 'EPIC: '), 'fail', { key: keyOf(fileOf('v-keyfail', 'EPIC: ')), at: ago(HOUR) });
       w.packet(proj, 'k-v-edited', { bead: 'v-edited', output: '# edited output\n' }); rec(kg, 'output', '# original output\n', 'pass');
       const d = await read(w);
       const v = (r: string): string => { const b = bead(d, r, proj); return `${b.verdicts.epic}/${b.verdicts.output}`; };
       eq([v('v-pass'), v('v-nr'), v('v-err'), v('v-none')], ['pass/pass', 'needs_review/fail', 'none/none', 'none/none'], `${label}: verdict values`);
       eq([v('v-closed'), v('v-nopkt'), v('v-edited')], ['none/none', 'pass/none', 'none/none'], `${label}: closed none, no packet only Epic, edited text none`);
+      eq([v('v-key').split('/')[0], v('v-keyfail').split('/')[0]], ['pass', 'fail'], `${label}: a key-matched pass shows pass; an older pass under a newer fail shows fail`);
       assert(!d.waiting.some(r => r.folder === proj && /^v-/.test(r.ref ?? '')), `${label}: verdicts make no waiting rows`);
     }
   }
