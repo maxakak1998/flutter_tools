@@ -184,7 +184,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const label = o.kind === 'epic' ? 'Epic' : 'output contract';
     const head = `${label} review ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened)` : ''}: runner ${record.runner} via ${record.launcher}, model ${record.model}, ${Math.round(run.durationMs / 1000)} s`;
     const lines = [head, ...(parsed ? [] : [`no verdict: ${error?.code} (${error?.message}); the record keeps the error and does not count as a review`]),
-      ...record.findings.map(f => `  [${f.severity}] ${f.title}${f.expected ? ` | expected: ${f.expected}` : ''}`)];
+      ...record.findings.flatMap(f => { const [first, ...rest] = f.expected.split('\n'); return [`  [${f.severity}] ${f.title}${first ? ` | expected: ${first}` : ''}`, ...rest.map(x => `    ${x}`)]; })];
     return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, record };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
