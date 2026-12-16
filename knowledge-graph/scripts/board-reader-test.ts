@@ -1,0 +1,468 @@
+#!/usr/bin/env npx tsx
+/**
+ * kg board reader (Epic knowle-79m9b55, packet kg-board, T-1.2): `readBoard` turns the machine's project list into the
+ * board's data, read only. Fixtures are real folders in a temp folder: a fake HOME with `.knowledge-graph/registry.json`,
+ * KG projects with `sync/chunks`, `sync/edges`, `state/pr/<id>/packet.json` + OUTPUT.md, `state/reviews`, and real git
+ * repositories where a case needs a remote or committed templates. The merge state itself is tested in board-git-test.ts.
+ * Usage: npx tsx scripts/board-reader-test.ts
+ */
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, readFileSync, readdirSync, cpSync, symlinkSync } from 'fs';
+import { join, dirname } from 'path';
+import { tmpdir } from 'os';
+import { fileURLToPath } from 'url';
+import { randomUUID } from 'crypto';
+import { execFileSync } from 'child_process';
+import { readBoard, ageText, chooseSet, type BoardData, type BoardBead } from '../src/board/reader.js';
+import { activeTemplateSet, fileDeclaring, rolesHash, shippedTemplatesDir } from '../src/pr/templates.js';
+import { splitBeadContent } from '../src/pr/bead.js';
+import { epicText } from '../src/pr/render.js';
+import { writeRecord, textHash, type ReviewRecord, type ReviewKind, type ReviewStatus } from '../src/pr/agent-review.js';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const eq = (a: unknown, b: unknown, name: string): void => assert(JSON.stringify(a) === JSON.stringify(b), name, `got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+
+const NOW = new Date('2026-12-16T12:00:00.000Z');
+const ago = (ms: number): string => new Date(NOW.getTime() - ms).toISOString();
+const MIN = 60_000; const HOUR = 60 * MIN; const DAY = 24 * HOUR;
+
+interface PacketOpts {
+  bead: string; title?: string; updated_at?: string | null; url?: string; opened_at?: string; branch?: string; target?: string;
+  urgent?: boolean; handed_at?: string; handed_packet?: string; handed_diff?: string;
+  review?: { packet_hash: string; diff_hash: string } | null; output?: string; raw?: string; abandoned?: boolean;
+}
+interface BeadOpts {
+  title?: string; desc?: string; status?: string; prio?: string; blocked_by?: string[]; tags?: string[]; lifecycle?: string;
+  updated?: string; version?: number; id?: string;
+}
+
+class World {
+  home = realpathSync(mkdtempSync(join(tmpdir(), 'kg-board-reader-')));
+  projects: Record<string, { name: string; path: string; id: string }> = {};
+  rawRegistry: string | null = null;
+  constructor() { mkdirSync(join(this.home, '.knowledge-graph'), { recursive: true }); }
+  project(name: string, folder?: string): string {
+    const path = folder ?? join(this.home, 'work', name);
+    mkdirSync(join(path, '.knowledge-graph', 'sync', 'chunks'), { recursive: true });
+    mkdirSync(join(path, '.knowledge-graph', 'sync', 'edges'), { recursive: true });
+    mkdirSync(join(path, '.knowledge-graph', 'state', 'pr'), { recursive: true });
+    this.projects[path] = { name, path, id: randomUUID() };
+    this.save();
+    return path;
+  }
+  save(): void {
+    const body = this.rawRegistry ?? JSON.stringify({ version: 1, projects: this.projects });
+    writeFileSync(join(this.home, '.knowledge-graph', 'registry.json'), body);
+  }
+  kg(p: string): string { return join(p, '.knowledge-graph'); }
+  /** Make the project folder a real git repository whose `origin` is `url`. */
+  remote(p: string, url: string): void {
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: p, stdio: 'ignore' });
+    execFileSync('git', ['remote', 'add', 'origin', url], { cwd: p, stdio: 'ignore' });
+  }
+  private put(p: string, sub: string, name: string, body: unknown): void { writeFileSync(join(this.kg(p), 'sync', sub, `${name}.json`), typeof body === 'string' ? body : JSON.stringify(body)); }
+  bead(p: string, ref: string, o: BeadOpts = {}): string {
+    const id = o.id ?? randomUUID();
+    const title = o.title ?? `Title of ${ref}`;
+    this.put(p, 'chunks', id, {
+      sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.status ?? 'open', issue_priority: o.prio ?? 'p2',
+      blocked_by: o.blocked_by ?? [], summary: title, content: `${title}\n\n${o.desc ?? `Body of ${ref}`}`, tags: o.tags ?? [],
+      lifecycle: o.lifecycle ?? 'active', created_at: ago(9 * DAY), updated_at: o.updated ?? ago(DAY), version: o.version ?? 1,
+    });
+    return id;
+  }
+  step(p: string, bead: string, t: string, o: { closed?: boolean; dropped?: boolean; summary?: string } = {}): void {
+    const ref = `${bead}/pk/${t}`;
+    const id = randomUUID();
+    this.put(p, 'chunks', id, {
+      sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.closed ? 'closed' : 'open', issue_priority: 'p2', blocked_by: [],
+      summary: o.summary ?? `${t} do the thing`, content: o.summary ?? `${t} do the thing`,
+      tags: ['pr-step', ...(o.dropped ? ['pr-step-dropped'] : [])], lifecycle: 'active', created_at: ago(8 * DAY), updated_at: ago(DAY), version: 1,
+    });
+  }
+  question(p: string, summary: string, o: { created?: string | null; lifecycle?: string; tags?: string[]; id?: string } = {}): string {
+    const id = o.id ?? randomUUID();
+    this.put(p, 'chunks', id, {
+      sync_id: id, category: 'question', summary, content: summary, tags: o.tags ?? [], lifecycle: o.lifecycle ?? 'active', issue_ref: '',
+      ...(o.created === null ? {} : { created_at: o.created ?? ago(DAY) }), updated_at: ago(DAY), version: 1,
+    });
+    return id;
+  }
+  edge(p: string, from: string, to: string, relation: string): void {
+    this.put(p, 'edges', randomUUID().slice(0, 16), { from_sync_id: from, to_sync_id: to, relation, created_at: ago(DAY) });
+  }
+  packet(p: string, id: string, o: PacketOpts): string {
+    const dir = join(this.kg(p), 'state', o.abandoned ? 'pr-abandoned' : 'pr', id);
+    mkdirSync(dir, { recursive: true });
+    if (o.raw !== undefined) writeFileSync(join(dir, 'packet.json'), o.raw);
+    else {
+      const body: Record<string, unknown> = {
+        schema: 'kg-pr-packet/1', id, title: o.title ?? `Packet ${id}`, mode: 'full', branch: o.branch ?? `feat/${id}`, target: o.target ?? 'main',
+        bead: { ref: o.bead, version: 1, content_sha256: 'x' }, change: { url: o.url ?? '', opened_at: o.opened_at ?? (o.url ? ago(2 * DAY) : '') },
+        handed_over: { at: o.handed_at ?? '', diff_hash: o.handed_diff ?? '', packet_hash: o.handed_packet ?? '', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } },
+        created_at: ago(5 * DAY),
+      };
+      if (o.updated_at !== null) body.updated_at = o.updated_at ?? ago(DAY);
+      if (o.urgent) body.urgent = { words: 'urgent', at: ago(3 * DAY), sha256: 'y' };
+      if (o.review) body.review = { words: 'ok', at: ago(HOUR), sha256: 'z', ...o.review };
+      writeFileSync(join(dir, 'packet.json'), JSON.stringify(body));
+    }
+    writeFileSync(join(dir, 'OUTPUT.md'), o.output ?? `# Output\nbody of ${id}\n`);
+    return dir;
+  }
+  cleanup(): void { rmSync(this.home, { recursive: true, force: true }); }
+}
+
+const worlds: World[] = [];
+const world = (): World => { const w = new World(); worlds.push(w); return w; };
+async function read(w: World): Promise<BoardData> {
+  return readBoard({ home: w.home, now: NOW });
+}
+const bead = (d: BoardData, ref: string, folder?: string): BoardBead => {
+  const b = d.beads.find(x => x.ref === ref && (!folder || x.folder === folder));
+  if (!b) throw new Error(`bead ${ref} not in the board`);
+  return b;
+};
+const git = (cwd: string, ...args: string[]): void => { execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'ignore' }); };
+
+async function main(): Promise<void> {
+  console.error('E-1 project list');
+  {
+    const w = world();
+    const d = await read(w);
+    eq([d.projects.length, d.beads.length, d.waiting.length, d.faults.length, d.left_out], [0, 0, 0, 0, 0], 'no registry.json: nothing, no fault');
+    w.rawRegistry = '{oops'; w.save();
+    const d2 = await read(w);
+    assert(d2.faults.length === 1 && d2.faults[0].includes('registry.json') && /JSON|token|position|Expected/i.test(d2.faults[0]), 'broken registry.json: one fault naming the file and the parse error', d2.faults[0]);
+    eq(d2.projects.length, 0, 'broken registry: no projects');
+    w.rawRegistry = JSON.stringify({ version: 1, projects: [] }); w.save();
+    const d3 = await read(w);
+    assert(d3.faults.length === 1 && d3.faults[0].includes('registry.json'), '"projects" not an object: one fault');
+    assert(typeof d3.generated_at === 'string' && d3.generated_at === NOW.toISOString(), 'generated_at is now');
+  }
+
+  console.error('E-2 missing and unreadable projects');
+  {
+    const w = world();
+    const a = w.project('alpha'); w.bead(a, 'a-1');
+    w.projects['/nonexistent/folder'] = { name: 'ghost', path: '/nonexistent/folder', id: 'g1' };
+    const bare = join(w.home, 'work', 'bare'); mkdirSync(bare, { recursive: true });
+    w.projects[bare] = { name: 'bare', path: bare, id: 'g2' };
+    const locked = w.project('locked');
+    w.save();
+    // a project whose .knowledge-graph cannot be read for a reason other than "not there": a symbolic link that points at itself (ELOOP)
+    rmSync(join(locked, '.knowledge-graph'), { recursive: true, force: true });
+    symlinkSync('.knowledge-graph', join(locked, '.knowledge-graph'));
+    const d = await read(w);
+    eq(d.left_out, 2, 'two projects left out (missing folder, no .knowledge-graph)');
+    assert(d.faults.length === 1 && d.faults[0].startsWith('locked:'), 'unreadable project: one fault with its name', d.faults.join('|'));
+    eq(d.beads.map(b => b.ref), ['a-1'], 'the other project is complete');
+    assert(!d.projects.some(p => p.name === 'ghost' || p.name === 'bare'), 'left-out projects are not shown');
+  }
+
+  console.error('E-3 broken files');
+  {
+    const w = world();
+    const p = w.project('alpha'); w.bead(p, 'a-1');
+    writeFileSync(join(w.kg(p), 'sync', 'chunks', 'bad.json'), '{');
+    writeFileSync(join(w.kg(p), 'sync', 'chunks', 'arr.json'), '[]');
+    w.packet(p, 'weird', { bead: 'a-1', raw: '[]' });
+    w.packet(p, 'broken', { bead: 'a-1', raw: '{' });
+    const d = await read(w);
+    eq([d.faults.length, d.beads.map(b => b.ref)], [0, ['a-1']], 'bad chunk and packets are skipped, the rest shows');
+    eq(bead(d, 'a-1').packet, null, 'a packet.json holding [] is not a packet');
+  }
+
+  console.error('E-4 stages');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.remote(p, 'git@github.com:acme/kg.git');
+    w.bead(p, 'b-closed', { status: 'closed', desc: 'text\nClosed by Kiet on 2026-12-01\nmore' });
+    w.packet(p, 'k-closed', { bead: 'b-closed', url: 'https://github.com/acme/kg/pull/1' });
+    w.bead(p, 'b-change'); w.packet(p, 'k-change', { bead: 'b-change', url: 'https://github.com/acme/kg/pull/2' });
+    w.bead(p, 'b-prog'); for (const [t, c] of [['T-1', 1], ['T-2', 1], ['T-3', 1], ['T-4', 0], ['T-5', 0]] as const) w.step(p, 'b-prog', t, { closed: !!c });
+    w.packet(p, 'k-prog', { bead: 'b-prog' });
+    w.bead(p, 'b-dropped'); w.step(p, 'b-dropped', 'T-1', { closed: true, dropped: true }); w.step(p, 'b-dropped', 'T-2'); w.step(p, 'b-dropped', 'T-3');
+    w.bead(p, 'b-steps-only'); w.step(p, 'b-steps-only', 'T-1');
+    w.bead(p, 'b-steps-closed'); w.step(p, 'b-steps-closed', 'T-1', { closed: true }); w.step(p, 'b-steps-closed', 'T-2');
+    w.bead(p, 'b-packet-only'); w.packet(p, 'k-po', { bead: 'b-packet-only' });
+    w.bead(p, 'b-open');
+    const d = await read(w);
+    const st = (ref: string): string => `${bead(d, ref).stage}${bead(d, ref).k !== null ? ` ${bead(d, ref).k}/${bead(d, ref).n}` : ''}`;
+    eq(st('b-closed'), 'closed', 'closed bead with a packet and an address is Closed');
+    eq(st('b-change'), 'change_open', 'an address, no merge known: Change open');
+    eq(st('b-prog'), 'in_progress 3/5', '3 of 5 steps closed: In progress 3/5');
+    eq(st('b-dropped'), 'planned', 'only closed step is dropped: Planned, no k/n');
+    eq(st('b-steps-only'), 'planned', 'step bead, no packet: Planned');
+    eq(st('b-steps-closed'), 'in_progress 1/2', 'step bead with one closed: In progress');
+    eq(st('b-packet-only'), 'planned', 'a packet and no steps: Planned');
+    eq(st('b-open'), 'open', 'nothing: Open');
+    assert(!d.beads.some(b => b.ref.includes('/')), 'step beads are never rows');
+    assert(bead(d, 'b-closed').closed_by === 'Closed by Kiet on 2026-12-01', 'closed bead shows its "Closed by" line', String(bead(d, 'b-closed').closed_by));
+  }
+
+  console.error('E-5 blocked');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.bead(p, 'dep-open'); w.bead(p, 'dep-closed', { status: 'closed' });
+    w.bead(p, 'x-status', { status: 'blocked' });
+    w.bead(p, 'x-open-dep', { blocked_by: ['dep-open'] });
+    w.bead(p, 'x-closed-dep', { blocked_by: ['dep-closed'] });
+    w.bead(p, 'x-step-ref', { blocked_by: ['dep-open/pk/T-1'] });
+    w.bead(p, 'x-unknown', { blocked_by: ['nope-1'] });
+    w.bead(p, 'x-closed-blocked', { status: 'closed', blocked_by: ['dep-open'] });
+    const d = await read(w);
+    const bl = (r: string): boolean => bead(d, r).blocked;
+    eq([bl('x-status'), bl('x-open-dep'), bl('x-closed-dep'), bl('x-step-ref'), bl('x-unknown'), bl('x-closed-blocked')], [true, true, false, false, false, false], 'blocked rules');
+    eq(bead(d, 'x-open-dep').blocked_by, [{ ref: 'dep-open', status: 'open' }], 'blocked-by beads come with their status');
+  }
+
+  console.error('E-6 packet choice');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.bead(p, 'b-1');
+    w.packet(p, 'old', { bead: 'b-1', updated_at: ago(3 * DAY), branch: 'feat/old' });
+    w.packet(p, 'new', { bead: 'b-1', updated_at: ago(HOUR), branch: 'feat/new' });
+    w.packet(p, 'newer-abandoned', { bead: 'b-1', updated_at: ago(MIN), branch: 'feat/abandoned', abandoned: true });
+    w.bead(p, 'b-2');
+    w.packet(p, 'b-pkt', { bead: 'b-2', updated_at: ago(HOUR), branch: 'feat/b' });
+    w.packet(p, 'a-pkt', { bead: 'b-2', updated_at: ago(HOUR), branch: 'feat/a' });
+    w.bead(p, 'b-3');
+    w.packet(p, 'no-time', { bead: 'b-3', updated_at: null, branch: 'feat/none' });
+    w.packet(p, 'with-time', { bead: 'b-3', updated_at: ago(30 * DAY), branch: 'feat/with' });
+    const d = await read(w);
+    eq(bead(d, 'b-1').packet?.branch, 'feat/new', 'later updated_at wins; an abandoned packet changes nothing');
+    eq(bead(d, 'b-2').packet?.id, 'a-pkt', 'equal times: a-pkt over b-pkt');
+    eq(bead(d, 'b-3').packet?.id, 'with-time', 'a packet with no updated_at loses');
+  }
+
+  console.error('E-7 urgent hand-over');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    const H = { handed_packet: 'sha256:p1', handed_diff: 'sha256:d1' };
+    const mk = (ref: string, o: Partial<PacketOpts>, b: BeadOpts = {}): void => { w.bead(p, ref, b); w.packet(p, `k-${ref}`, { bead: ref, ...o }); };
+    mk('u-none', { urgent: true, handed_at: ago(2 * HOUR), ...H });
+    mk('u-ok', { urgent: true, handed_at: ago(2 * HOUR), ...H, review: { packet_hash: 'sha256:p1', diff_hash: 'sha256:d1' } });
+    mk('u-diff', { urgent: true, handed_at: ago(2 * HOUR), ...H, review: { packet_hash: 'sha256:p1', diff_hash: 'sha256:d2' } });
+    mk('u-pkt', { urgent: true, handed_at: ago(2 * HOUR), ...H, review: { packet_hash: 'sha256:p2', diff_hash: 'sha256:d1' } });
+    mk('u-closed', { urgent: true, handed_at: ago(2 * HOUR), ...H }, { status: 'closed' });
+    mk('u-not-handed', { urgent: true });
+    mk('n-handed', { handed_at: ago(2 * HOUR), ...H });
+    const d = await read(w);
+    const rows = (ref: string): number => d.waiting.filter(r => r.ref === ref && r.label === 'Review hand-over').length;
+    eq(['u-none', 'u-ok', 'u-diff', 'u-pkt', 'u-closed', 'u-not-handed', 'n-handed'].map(rows), [1, 0, 1, 1, 0, 0, 0], 'review hand-over rows');
+    const r = d.waiting.find(x => x.ref === 'u-none')!;
+    eq([r.age, r.time, r.project], ['2h', ago(2 * HOUR), 'alpha'], 'row age comes from handed_over.at');
+    eq([bead(d, 'u-none').review_state, bead(d, 'u-ok').review_state, bead(d, 'u-diff').review_state, bead(d, 'u-not-handed').review_state, bead(d, 'n-handed').review_state],
+      ['waiting', 'reviewed', 'review covers an older hand-over', null, null], 'review state of the panel');
+    eq([bead(d, 'u-none').urgent, bead(d, 'n-handed').urgent], [true, false], 'urgent mark');
+  }
+
+  console.error('E-8 other repository');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    const q = w.project('norem');
+    const mk = (pp: string, ref: string, url: string, b: BeadOpts = {}): void => { w.bead(pp, ref, b); w.packet(pp, `k-${ref}`, { bead: ref, url }); };
+    mk(p, 'own', 'https://github.com/acme/kg/pull/12');
+    mk(p, 'other', 'https://github.com/other/app/pull/3');
+    mk(p, 'gitlab', 'https://gitlab.com/grp/sub/app/-/merge_requests/166');
+    mk(p, 'closed-other', 'https://github.com/other/app/pull/4', { status: 'closed' });
+    mk(p, 'text', 'not a url');
+    mk(q, 'no-remote', 'https://github.com/other/app/pull/5');
+    w.remote(p, 'git@github.com:Acme/KG.git');
+    const d = await read(w);
+    const merge = d.waiting.filter(r => r.kind === 'merge').map(r => `${r.ref}:${r.label}`).sort();
+    eq(merge, ['gitlab:Merge in grp/sub/app', 'other:Merge in other/app'], 'Merge-in rows only for another repository, not closed');
+    assert(bead(d, 'other').stage === 'change_open' && bead(d, 'gitlab').stage === 'change_open', 'another repository is never Merged');
+    eq(bead(d, 'text').change, { url: 'not a url', href: null }, 'an address that is not a link has no href');
+    eq(bead(d, 'own').change?.href, 'https://github.com/acme/kg/pull/12', 'an https address has an href');
+    const row = d.waiting.find(r => r.ref === 'other')!;
+    eq([row.time, row.age], [ago(2 * DAY), '2d'], 'merge row time is change.opened_at');
+  }
+
+  console.error('E-12 questions');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    const open = w.question(p, 'Which port?', { created: ago(3 * HOUR) });
+    w.question(p, 'Refuted one', { lifecycle: 'refuted' });
+    w.question(p, 'Archived one', { tags: ['archived'] });
+    const old = w.question(p, 'Superseded one'); const nw = w.question(p, 'Newer one', { created: ago(HOUR) });
+    w.edge(p, nw, old, 'supersedes');
+    w.question(p, 'No time', { created: null });
+    const d = await read(w);
+    const answers = d.waiting.filter(r => r.kind === 'answer');
+    eq(answers.map(r => r.title), ['No time', 'Which port?', 'Newer one'], 'open questions only; no-time first, then oldest first');
+    eq([answers[0].time, answers[0].age, answers[1].age, answers[0].label], [null, null, '3h', 'Answer'], 'ages and label');
+    assert(open.length > 0, 'fixture ok');
+  }
+
+  console.error('E-13 ages and order');
+  {
+    eq([30 * 1000, 59 * MIN, 90 * MIN, 23 * HOUR + 59 * MIN, 49 * HOUR, -3 * MIN].map(ms => ageText(ago(ms), NOW)),
+      ['0m', '59m', '1h', '23h', '2d', '0m'], 'age text rounds down; the future reads 0m');
+    eq([ageText('yesterday', NOW), ageText(null, NOW)], [null, null], 'a time that does not parse has no age');
+    const w = world();
+    const a = w.project('zeta'); const b = w.project('alpha');
+    w.question(a, 'b question', { created: ago(HOUR) });
+    w.question(b, 'b question', { created: ago(HOUR) });
+    w.question(b, 'a question', { created: ago(HOUR) });
+    w.question(a, 'oldest', { created: ago(2 * DAY) });
+    w.question(a, 'bad time', { created: 'yesterday' });
+    const d = await read(w);
+    eq(d.waiting.map(r => `${r.project}/${r.title}`), ['zeta/bad time', 'zeta/oldest', 'alpha/a question', 'alpha/b question', 'zeta/b question'], 'order: no time, oldest, project, title');
+  }
+
+  console.error('E-14 verdicts');
+  {
+    const w = world();
+    const own = w.project('own'); // project pr-templates, committed
+    const shp = w.project('shipped');
+    cpSync(shippedTemplatesDir(), join(own, '.knowledge-graph', 'pr-templates'), { recursive: true });
+    git(own, 'init', '-q', '-b', 'main');
+    git(own, 'add', '-f', '.knowledge-graph/pr-templates');
+    git(own, 'commit', '-q', '-m', 'templates');
+    const rec = (kg: string, kind: ReviewKind, text: string, status: ReviewStatus): void => {
+      writeRecord(kg, {
+        schema: 'kg-review/1', kind, sha256: textHash(text), status, model_status: status, findings: [], text: '', error: status === 'error' ? { code: 'x', message: 'y' } : null,
+        source: 't', runner: 'r', launcher: 'l', model: 'm', prompt_sha256: 'p', kg_version: '0', started_at: ago(HOUR), finished_at: ago(HOUR),
+      } as unknown as ReviewRecord);
+    };
+    for (const [proj, label] of [[own, 'project'], [shp, 'shipped']] as const) {
+      const active = activeTemplateSet(proj, undefined);
+      assert(!!active.set && active.source === label, `${label}: activeTemplateSet gives the ${label} set`, active.k1.join('|'));
+      const set = active.set!;
+      const mine = chooseSet(proj);
+      eq([mine?.dir, mine ? rolesHash(mine, mine.set.files) : null], [set.dir, rolesHash(set, set.set.files)], `${label}: the board chooses the same set (dir, rolesHash)`);
+      const outFile = `${fileDeclaring(set, 'requirements')}.md`;
+      const kg = w.kg(proj);
+      const mk = (ref: string, epicStatus: ReviewStatus | null, outStatus: ReviewStatus | null, b: BeadOpts = {}, withPacket = true): void => {
+        w.bead(proj, ref, b);
+        const { title, description } = splitBeadContent(`${b.title ?? `Title of ${ref}`}\n\n${b.desc ?? `Body of ${ref}`}`);
+        const et = epicText(set.roles[set.set.bead], title, description);
+        if (epicStatus) rec(kg, 'epic', et, epicStatus);
+        if (withPacket) {
+          const outText = `# Output for ${ref}\n`;
+          w.packet(proj, `k-${ref}`, { bead: ref, output: outText });
+          if (outStatus) rec(kg, 'output', outText, outStatus);
+        }
+      };
+      mk('v-pass', 'pass', 'pass'); mk('v-nr', 'needs_review', 'fail'); mk('v-err', 'error', 'error'); mk('v-none', null, null);
+      mk('v-closed', 'pass', 'pass', { status: 'closed' }); mk('v-nopkt', 'pass', null, {}, false);
+      // text edited after the review: record made for the old text
+      w.bead(proj, 'v-edited', { desc: 'new body' });
+      { const { title, description } = splitBeadContent('Title of v-edited\n\nold body'); rec(kg, 'epic', epicText(set.roles[set.set.bead], title, description), 'pass'); }
+      w.packet(proj, 'k-v-edited', { bead: 'v-edited', output: '# edited output\n' }); rec(kg, 'output', '# original output\n', 'pass');
+      const d = await read(w);
+      const v = (r: string): string => { const b = bead(d, r, proj); return `${b.verdicts.epic}/${b.verdicts.output}`; };
+      eq([v('v-pass'), v('v-nr'), v('v-err'), v('v-none')], ['pass/pass', 'needs_review/fail', 'none/none', 'none/none'], `${label}: verdict values`);
+      eq([v('v-closed'), v('v-nopkt'), v('v-edited')], ['none/none', 'pass/none', 'none/none'], `${label}: closed none, no packet only Epic, edited text none`);
+      assert(!d.waiting.some(r => r.folder === proj && /^v-/.test(r.ref ?? '')), `${label}: verdicts make no waiting rows`);
+    }
+  }
+
+  console.error('E-15 panel');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.bead(p, 'big', { blocked_by: ['dep'] }); w.bead(p, 'dep', { status: 'in_progress' });
+    for (let i = 1; i <= 11; i++) w.step(p, 'big', `T-${String(i).padStart(2, '0')}`, { closed: i <= 3, dropped: i === 6 });
+    w.packet(p, 'bigpkt', { bead: 'big', branch: 'feat/big', target: 'develop' });
+    const d = await read(w);
+    const b = bead(d, 'big');
+    eq(b.steps.length, 10, '11 steps, one dropped: 10 listed');
+    eq(b.steps.map(s => s.ref.split('/').pop()), ['T-01', 'T-02', 'T-03', 'T-04', 'T-05', 'T-07', 'T-08', 'T-09', 'T-10', 'T-11'], 'steps in ref order');
+    eq(b.steps.map(s => s.closed), [true, true, true, false, false, false, false, false, false, false], 'closed marks');
+    eq([b.packet, b.priority, b.merge_unknown, b.not_in_sync], [{ id: 'bigpkt', branch: 'feat/big', target: 'develop' }, 'p2', false, false], 'packet, priority and flags');
+    eq(b.blocked_by, [{ ref: 'dep', status: 'in_progress' }], 'blocked-by with status');
+  }
+
+  console.error('E-21 colors');
+  {
+    const w = world();
+    const a = w.project('twin', join(w.home, 'one', 'twin')); const b = w.project('twin', join(w.home, 'two', 'twin'));
+    w.bead(a, 'x-1'); w.bead(b, 'x-1');
+    const d1 = await read(w); const d2 = await read(w);
+    eq(d1.beads.map(x => x.color), d2.beads.map(x => x.color), 'same color index on every answer');
+    eq(d1.beads.map(x => x.folder).sort(), [a, b].sort(), 'two projects of one name keep their own folders');
+    assert(d1.beads.every(x => Number.isInteger(x.color) && x.color >= 0 && x.color <= 7), 'color index 0 to 7');
+    const w2 = world(); const c = w2.project('twin', a); w2.bead(c, 'x-2');
+    eq((await read(w2)).projects[0].color, d1.projects.find(p => p.folder === a)!.color, 'the index follows the folder path alone');
+  }
+
+  console.error('E-22 sync items');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    const oldId = w.bead(p, 'sup', { title: 'old', version: 1, updated: ago(5 * DAY) });
+    const newId = w.bead(p, 'sup', { title: 'new', status: 'in_progress', version: 2, updated: ago(DAY) });
+    w.edge(p, newId, oldId, 'supersedes');
+    w.bead(p, 'arch', { tags: ['archived'] });
+    w.bead(p, 'two', { title: 'stale', version: 1, updated: ago(4 * DAY) }); w.bead(p, 'two', { title: 'fresh', version: 1, updated: ago(HOUR) });
+    const d = await read(w);
+    eq(d.beads.map(b => b.ref).sort(), ['sup', 'two'], 'superseded and archived items make no row; one row per ref');
+    eq([bead(d, 'sup').title, bead(d, 'two').title], ['new', 'fresh'], 'the newest item gives the title');
+  }
+
+  console.error('E-23 packet without a bead in the sync files');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.packet(p, 'orphan', { bead: 'missing-1', title: 'Packet only title', urgent: true, handed_at: ago(HOUR), handed_packet: 'a', handed_diff: 'b' });
+    const d = await read(w);
+    const b = bead(d, 'missing-1');
+    eq([b.title, b.not_in_sync, b.stage, b.priority], ['Packet only title', true, 'planned', null], 'row made from the packet alone');
+    assert(d.waiting.some(r => r.ref === 'missing-1' && r.label === 'Review hand-over'), 'its hand-over row exists');
+  }
+
+  console.error('E-25 a readable label for every row');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    // a real item of the trading project: category question, summary empty, the text is in content
+    const raw = (id: string, o: Record<string, unknown>): void => writeFileSync(join(w.kg(p), 'sync', 'chunks', `${id}.json`), JSON.stringify({ sync_id: id, lifecycle: 'active', tags: [], updated_at: ago(DAY), version: 1, ...o }));
+    raw('q-empty', { category: 'question', summary: '', content: 'Option B collides with the queue.\nSecond line that is not the label.', created_at: ago(2 * DAY), issue_ref: '' });
+    raw('q-none', { category: 'question', summary: '', content: '', created_at: ago(3 * DAY), issue_ref: '' });
+    raw('q-long', { category: 'question', summary: '  ', content: `${'long '.repeat(80)}\nrest`, created_at: ago(4 * DAY), issue_ref: '' });
+    raw('b-bare', { category: 'issue', issue_ref: 'bare-1', issue_status: 'open', issue_priority: 'p2', summary: '', content: '', blocked_by: [], created_at: ago(DAY) });
+    raw('b-sum', { category: 'issue', issue_ref: 'sum-1', issue_status: 'open', issue_priority: 'p2', summary: 'Summary only', content: '', blocked_by: [], created_at: ago(DAY) });
+    const d = await read(w);
+    const titles = new Map(d.waiting.map(r => [r.age, r.title]));
+    eq(titles.get('2d'), 'Option B collides with the queue.', 'an empty summary falls back to the first line of the content');
+    eq(titles.get('3d'), 'Untitled question', 'no summary and no content: "Untitled question"');
+    const long = titles.get('4d') ?? '';
+    assert(long.length <= 200 && long.endsWith('…') && long.startsWith('long long'), 'a long first line is cut at 200 characters with an ellipsis', `${long.length}`);
+    assert(d.waiting.every(r => r.title.trim() !== ''), 'no waiting row has an empty label');
+    eq([bead(d, 'bare-1').title, bead(d, 'sum-1').title], ['bare-1', 'Summary only'], 'a bead with no title uses its summary, else its ref');
+    assert(d.beads.every(b => b.title.trim() !== ''), 'no bead row has an empty label');
+  }
+
+  console.error('R-11 source scan');
+  {
+    const dir = join(REPO, 'src', 'board');
+    const files = readdirSync(dir).filter(f => f.endsWith('.ts'));
+    assert(files.length > 0, 'src/board has source files');
+    const bad = /\b(writeFile|writeFileSync|appendFile|appendFileSync|mkdir|mkdirSync|rename|renameSync|unlink|unlinkSync|rmSync|rmdir|copyFile|copyFileSync|createWriteStream|truncate|utimes|symlink|chmod)\b|\bopen(Sync)?\([^)]*['"][wax+]|activeTemplateSet|loadRegistry|registerProject|updateLastAccessed|discoverProject|ensureDaemon|readBead\b|\bfetch\(|http\.request|http\.get|https\.|net\.connect|net\.createConnection|\bdns\./;
+    for (const f of files) {
+      const text = readFileSync(join(dir, f), 'utf-8').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+      const m = bad.exec(text);
+      assert(!m, `src/board/${f} has no write call, forbidden helper or outgoing network call`, m ? `found ${m[0]}` : undefined);
+    }
+  }
+}
+
+main().catch(e => { console.error(e); failed++; }).finally(() => {
+  for (const w of worlds) w.cleanup();
+  console.error(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});

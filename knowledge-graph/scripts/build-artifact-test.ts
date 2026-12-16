@@ -68,6 +68,7 @@ function expectedBuildArtifacts(srcFiles: Set<string>): Set<string> {
   }
 
   expected.add('dashboard/index.html');
+  expected.add('board/board.html');
   for (const f of templateFiles) expected.add(`pr/assets/templates/${f}`);
   return expected;
 }
@@ -90,14 +91,14 @@ function main(): void {
 
   const tsSourceCount = [...srcFiles].filter(file => file.endsWith('.ts') && !file.endsWith('.d.ts')).length;
   assert(
-    expectedFiles.size === tsSourceCount * 4 + 1 + templateFiles.length,
+    expectedFiles.size === tsSourceCount * 4 + 2 + templateFiles.length,
     'Expected artifact count matches source file count',
-    `expected=${tsSourceCount * 4 + 1 + templateFiles.length}, actual=${expectedFiles.size}`,
+    `expected=${tsSourceCount * 4 + 2 + templateFiles.length}, actual=${expectedFiles.size}`,
   );
 
   assert(templateFiles.length === 21, 'The shipped template set has 21 files (17 plus the 4 short texts: the 15 of the set and the review prompt with its roles file)', String(templateFiles.length));
 
-  const newCriticalOutputs = ['http-utils.js', 'version.js', 'dashboard/index.html', 'pr/assets/templates/set.json'];
+  const newCriticalOutputs = ['http-utils.js', 'version.js', 'dashboard/index.html', 'board/board.html', 'pr/assets/templates/set.json'];
   for (const file of newCriticalOutputs) {
     assert(distFiles.has(file), `Critical artifact present: ${file}`);
   }

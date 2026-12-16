@@ -1,0 +1,394 @@
+/**
+ * kg board reader (Epic knowle-79m9b55): turns the machine's project list into the data of the board page.
+ * Read only and daemon free: it reads `~/.knowledge-graph/registry.json`, then per project the sync files
+ * (`sync/chunks`, `sync/edges`), the packets (`state/pr`) and the review records (`state/reviews`), and decides
+ * everything the page shows (stage, k/n, blocked mark, waiting rows, verdicts, panel fields) on this side.
+ *
+ * Never called from here: the registry helpers that write (`loadRegistry`, `registerProject`, ...), the daemon,
+ * `activeTemplateSet` (it runs `git status`, which can rewrite `.git/index`) and any write helper.
+ */
+import { existsSync, readFileSync, readdirSync } from 'fs';
+import { homedir } from 'os';
+import { join } from 'path';
+import { createHash } from 'crypto';
+import { spawn } from 'child_process';
+import { readJsonDir, isLiveItem, supersededIds } from '../promises.js';
+import { splitBeadContent } from '../pr/bead.js';
+import { epicText } from '../pr/render.js';
+import { loadTemplateSet, checkTemplateSet, effectiveModes, fileDeclaring, shippedTemplatesDir, PROJECT_TEMPLATES_REL, type TemplateSet } from '../pr/templates.js';
+import { currentRecord } from '../pr/agent-review.js';
+import { listPackets } from '../pr/packet-store.js';
+import { repoPath, parseChangeRef } from '../pr/gate-target.js';
+import { gitBin } from '../git-bin.js';
+import { loadSettings, getSetting } from '../pr/settings.js';
+
+export const BOARD_GIT_MS = 2000;
+/**
+ * Most projects whose git runs at once, and so the most git processes at once (a project's own calls run one after another).
+ * A process start costs more when many start together, and where a security agent slows each exec by the number of execs in
+ * flight, the last of 14 projects started at once waited out its whole 2000 ms budget. Forced run (a fake git of 300 ms per exec
+ * in flight, 14 projects): all at once 12 to 13 timed out; a cap of 4: 0 to 2; of 3: 0 to 4; of 2: 0 in 5 of 5 runs. 2 is the
+ * largest cap that held, so a project's wait is one other exec ahead of it. 14 projects take 7 rounds.
+ */
+export const BOARD_GIT_PARALLEL = 2;
+
+export type Stage = 'open' | 'planned' | 'in_progress' | 'change_open' | 'merged' | 'closed';
+export type Verdict = 'pass' | 'needs_review' | 'fail' | 'none';
+export type ReviewState = 'waiting' | 'reviewed' | 'review covers an older hand-over';
+
+export interface BoardOptions {
+  /** The folder holding `.knowledge-graph/registry.json`; default: the home folder, read at call time. */
+  home?: string;
+  now?: Date;
+  /** The git budget of one project in milliseconds; default `BOARD_GIT_MS`. */
+  gitTimeoutMs?: number;
+}
+export interface BoardProject { name: string; folder: string; id: string; color: number; git_timed_out: boolean }
+export interface BoardStep { ref: string; summary: string; closed: boolean }
+export interface BoardBead {
+  project: string; folder: string; color: number; ref: string; title: string; priority: string | null;
+  stage: Stage; k: number | null; n: number | null; blocked: boolean; blocked_by: { ref: string; status: string }[];
+  packet: { id: string; branch: string; target: string } | null; steps: BoardStep[];
+  verdicts: { epic: Verdict; output: Verdict };
+  change: { url: string; href: string | null } | null;
+  urgent: boolean; review_state: ReviewState | null; merge_unknown: boolean; not_in_sync: boolean; closed_by: string | null;
+}
+export interface WaitingRow {
+  kind: 'review' | 'merge' | 'answer'; label: string; project: string; folder: string; color: number;
+  ref: string | null; title: string; time: string | null; age: string | null;
+}
+export interface BoardData { generated_at: string; projects: BoardProject[]; beads: BoardBead[]; waiting: WaitingRow[]; faults: string[]; left_out: number }
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const errCode = (e: unknown): string => ((e as NodeJS.ErrnoException)?.code ?? '');
+
+/** Eight fixed hues; the index of a project is a hash of its folder path, so it never changes between answers. */
+export function colorIndex(folder: string): number {
+  return createHash('sha256').update(folder).digest()[0] % 8;
+}
+
+const timeMs = (t: unknown): number | null => {
+  const s = str(t);
+  if (!s) return null;
+  const ms = Date.parse(s);
+  return Number.isNaN(ms) ? null : ms;
+};
+
+/** `0m`..`59m`, `1h`..`23h`, `1d`...: the floor of the time since `time`; a time after `now` reads `0m`; null for a missing or unreadable time. */
+export function ageText(time: string | null, now: Date): string | null {
+  const ms = timeMs(time);
+  if (ms === null) return null;
+  const minutes = Math.max(0, Math.floor((now.getTime() - ms) / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
+/**
+ * The template set a project's verdicts are read with: its own `pr-templates` folder when it exists, else the shipped set,
+ * each passed through `checkTemplateSet` (a set with problems gives none). Unlike `activeTemplateSet` it asks git nothing.
+ */
+export function chooseSet(projectRoot: string): TemplateSet | null {
+  try {
+    const projDir = join(projectRoot, PROJECT_TEMPLATES_REL);
+    const loaded = existsSync(projDir) ? loadTemplateSet(projDir, 'project') : loadTemplateSet(shippedTemplatesDir(), 'shipped');
+    if (!loaded.set) return null;
+    return checkTemplateSet(loaded.set, effectiveModes(loaded.set)).problems.length === 0 ? loaded.set : null;
+  } catch { return null; }
+}
+
+interface Item { sync_id: string; category: string; ref: string; status: string; priority: string; blocked_by: string[]; summary: string; content: string; tags: string[]; lifecycle: string; created_at: string; updated_at: string; version: number }
+interface Pkt {
+  id: string; dir: string; bead_ref: string; title: string; branch: string; target: string; updated_ms: number | null;
+  change_url: string; opened_at: string; urgent: boolean; handed_at: string; handed_packet: string; handed_diff: string;
+  review: { packet_hash: string; diff_hash: string } | null;
+}
+interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; set: TemplateSet | null }
+interface GitInfo { remote: string | null; merged: Set<string>; timedOut: boolean }
+
+function toItem(f: Obj): Item {
+  return {
+    sync_id: str(f.sync_id), category: str(f.category), ref: str(f.issue_ref), status: str(f.issue_status), priority: str(f.issue_priority),
+    blocked_by: strList(f.blocked_by), summary: str(f.summary), content: str(f.content), tags: strList(f.tags), lifecycle: str(f.lifecycle),
+    created_at: str(f.created_at), updated_at: str(f.updated_at), version: Number(f.version ?? 0) || 0,
+  };
+}
+
+/** Of several live items with one ref the latest `updated_at` wins, then the higher `version`. */
+function newer(a: Item, b: Item): boolean {
+  const ta = timeMs(a.updated_at) ?? -Infinity;
+  const tb = timeMs(b.updated_at) ?? -Infinity;
+  return ta !== tb ? ta > tb : a.version > b.version;
+}
+
+function toPacket(id: string, dir: string, raw: unknown): Pkt | null {
+  if (!isObj(raw) || !isObj(raw.bead) || !str(raw.bead.ref)) return null;
+  const change = isObj(raw.change) ? raw.change : {};
+  const handed = isObj(raw.handed_over) ? raw.handed_over : {};
+  const review = isObj(raw.review) ? { packet_hash: str(raw.review.packet_hash), diff_hash: str(raw.review.diff_hash) } : null;
+  return {
+    id, dir, bead_ref: str(raw.bead.ref), title: str(raw.title), branch: str(raw.branch), target: str(raw.target), updated_ms: timeMs(raw.updated_at),
+    change_url: str(change.url), opened_at: str(change.opened_at), urgent: isObj(raw.urgent), handed_at: str(handed.at),
+    handed_packet: str(handed.packet_hash), handed_diff: str(handed.diff_hash), review,
+  };
+}
+
+/** The packet that speaks for a bead: latest `updated_at`, ties by id ascending, a missing or unreadable time last. */
+function pickPacket(a: Pkt | undefined, b: Pkt): Pkt {
+  if (!a) return b;
+  const ta = a.updated_ms ?? -Infinity;
+  const tb = b.updated_ms ?? -Infinity;
+  if (ta !== tb) return ta > tb ? a : b;
+  return a.id <= b.id ? a : b;
+}
+
+type ProjectRead = { state: ProjectState } | { leftOut: true } | { fault: string };
+
+function readProject(name: string, folder: string, id: string): ProjectRead {
+  const kgDir = join(folder, '.knowledge-graph');
+  try { readdirSync(kgDir); }
+  catch (e) { return ['ENOENT', 'ENOTDIR'].includes(errCode(e)) ? { leftOut: true } : { fault: `${name}: ${reason(e)}` }; }
+  try {
+    const superseded = supersededIds(kgDir);
+    const beads = new Map<string, Item>();
+    const stepList = new Map<string, Map<string, Item>>();
+    const questions: Item[] = [];
+    for (const f of readJsonDir(join(kgDir, 'sync', 'chunks'))) {
+      const item = toItem(f);
+      if (!isLiveItem(item, superseded)) continue;
+      if (item.category === 'question') { questions.push(item); continue; }
+      if (item.category !== 'issue' || !item.ref) continue;
+      const slash = item.ref.indexOf('/');
+      if (slash === -1) { const cur = beads.get(item.ref); if (!cur || newer(item, cur)) beads.set(item.ref, item); continue; }
+      const parent = item.ref.slice(0, slash);
+      const group = stepList.get(parent) ?? new Map<string, Item>();
+      const cur = group.get(item.ref);
+      if (!cur || newer(item, cur)) group.set(item.ref, item);
+      stepList.set(parent, group);
+    }
+    const steps = new Map<string, Item[]>();
+    for (const [parent, group] of stepList) steps.set(parent, [...group.values()]);
+    const packets = new Map<string, Pkt>();
+    for (const entry of listPackets(kgDir)) {
+      const p = entry.packet ? toPacket(entry.id, entry.dir, entry.packet) : null;
+      if (p) packets.set(p.bead_ref, pickPacket(packets.get(p.bead_ref), p));
+    }
+    const project: BoardProject = { name, folder, id, color: colorIndex(folder), git_timed_out: false };
+    return { state: { project, kgDir, beads, steps, packets, questions, set: chooseSet(folder) } };
+  } catch (e) { return { fault: `${name}: ${reason(e)}` }; }
+}
+
+interface GitRun { code: number | null; stdout: string }
+interface Budget { aborted: boolean; stop: Set<() => void> }
+
+/**
+ * One read-only git call in the project's folder: `-c gc.auto=0` first and `GIT_OPTIONAL_LOCKS=0`, so nothing is written
+ * (no auto gc, no index refresh). It settles when the child exits or the project's budget aborts it; the child runs in its
+ * own process group so the abort also stops what a wrapper started, and the answer never waits for a pipe an orphan holds open.
+ */
+function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun> {
+  return new Promise(resolve => {
+    if (budget.aborted) { resolve({ code: null, stdout: '' }); return; }
+    const child = spawn(gitBin(), ['-c', 'gc.auto=0', ...args], { cwd: folder, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+    let out = '';
+    let settled = false;
+    const finish = (r: GitRun): void => { if (settled) return; settled = true; budget.stop.delete(abort); resolve(r); };
+    const abort = (): void => {
+      try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
+      child.stdout?.destroy();
+      finish({ code: null, stdout: '' });
+    };
+    budget.stop.add(abort);
+    child.stdout?.on('data', (c: Buffer) => { out += c.toString(); });
+    child.on('error', () => finish({ code: null, stdout: '' }));
+    child.on('close', code => finish({ code, stdout: out }));
+  });
+}
+
+/** Merge state of one project: its remote address, then `merge-base --is-ancestor` for each open change in its own repository, one call after another. */
+async function gitProject(s: ProjectState, budgetMs: number): Promise<GitInfo> {
+  const info: GitInfo = { remote: null, merged: new Set(), timedOut: false };
+  const budget: Budget = { aborted: false, stop: new Set() };
+  // The budget starts here, when the project gets its place in the pool, not while it waits for one.
+  const timer = setTimeout(() => { budget.aborted = true; info.timedOut = true; for (const stop of [...budget.stop]) stop(); }, budgetMs);
+  try {
+    let remoteName = 'origin';
+    try { const v = getSetting(loadSettings({ projectRoot: s.project.folder }), 'pr.remote'); if (typeof v === 'string' && v) remoteName = v; } catch { /* default */ }
+    const cfg = await runGit(s.project.folder, ['config', '--get', `remote.${remoteName}.url`], budget);
+    info.remote = cfg.code === 0 && cfg.stdout.trim() ? cfg.stdout.trim() : null;
+    for (const [ref, pkt] of s.packets) {
+      const bead = s.beads.get(ref);
+      if (bead?.status === 'closed' || !pkt.change_url || !pkt.branch || !pkt.target || otherRepo(pkt.change_url, info.remote)) continue;
+      const r = await runGit(s.project.folder, ['merge-base', '--is-ancestor', pkt.branch, pkt.target], budget);
+      if (r.code === 0) info.merged.add(ref);
+    }
+  } finally { clearTimeout(timer); }
+  if (info.timedOut) { info.remote = null; info.merged.clear(); }
+  return info;
+}
+
+/** The git step of every project, at most BOARD_GIT_PARALLEL projects at a time; one project's trouble never touches another's. */
+async function gitStep(states: ProjectState[], opts: BoardOptions): Promise<Map<string, GitInfo>> {
+  const infos: GitInfo[] = new Array(states.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let i = next++; i < states.length; i = next++) infos[i] = await gitProject(states[i], opts.gitTimeoutMs ?? BOARD_GIT_MS);
+  };
+  await Promise.all(Array.from({ length: Math.min(BOARD_GIT_PARALLEL, states.length) }, worker));
+  return new Map(states.map((s, i) => [s.project.folder, infos[i]]));
+}
+
+/** A change address counts as the project's own repository unless both it and the remote name a repository and they differ. */
+function otherRepo(url: string, remote: string | null): string | null {
+  if (!url || !remote) return null;
+  const ref = parseChangeRef(url);
+  if (!ref || !ref.repo) return null;
+  return ref.repo === repoPath(remote) ? null : ref.repo;
+}
+
+function closedByLine(content: string): string | null {
+  const lines = content.split('\n').map(l => l.trim()).filter(l => l.startsWith('Closed by '));
+  return lines.length ? lines[lines.length - 1] : null;
+}
+
+/** A question's label: its summary, else the first line of its content (cut at 200 characters), else "Untitled question". */
+function questionLabel(q: Item): string {
+  const first = q.content.split('\n').map(l => l.trim()).find(l => l !== '') ?? '';
+  const text = q.summary.trim() || first;
+  if (!text) return 'Untitled question';
+  return text.length > 200 ? `${text.slice(0, 199)}…` : text;
+}
+
+const refOrder = (a: { ref: string }, b: { ref: string }): number => a.ref.localeCompare(b.ref, 'en', { numeric: true });
+
+function verdictOf(s: ProjectState, kind: 'epic' | 'output', text: string | null): Verdict {
+  if (!s.set || text === null) return 'none';
+  const status = currentRecord(s.kgDir, kind, text)?.status;
+  return status === 'pass' || status === 'needs_review' || status === 'fail' ? status : 'none';
+}
+
+function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead[], waiting: WaitingRow[]): void {
+  const p = s.project;
+  const base = { project: p.name, folder: p.folder, color: p.color };
+  const push = (r: Omit<WaitingRow, 'project' | 'folder' | 'color' | 'age'>): void => {
+    const ms = timeMs(r.time);
+    const time = ms === null ? null : r.time;
+    waiting.push({ ...base, ...r, time, age: ageText(time, now) });
+  };
+  const refs = new Set<string>([...s.beads.keys(), ...s.packets.keys()]);
+  for (const ref of refs) {
+    const item = s.beads.get(ref) ?? null;
+    const pkt = s.packets.get(ref) ?? null;
+    const closed = item?.status === 'closed';
+    const split = item ? splitBeadContent(item.content) : null;
+    const title = (split?.title || item?.summary || pkt?.title || '').trim() || ref;
+    const allSteps = s.steps.get(ref) ?? [];
+    const live = allSteps.filter(x => !x.tags.includes('pr-step-dropped'));
+    const kClosed = live.filter(x => x.status === 'closed').length;
+    const repo = pkt ? otherRepo(pkt.change_url, git.remote) : null;
+    const merged = !!pkt && !!pkt.change_url && !repo && git.merged.has(ref);
+    let stage: Stage;
+    if (closed) stage = 'closed';
+    else if (merged) stage = 'merged';
+    else if (pkt && pkt.change_url) stage = 'change_open';
+    else if (kClosed >= 1) stage = 'in_progress';
+    else if (pkt || allSteps.length > 0) stage = 'planned';
+    else stage = 'open';
+    const blockedBy: { ref: string; status: string }[] = [];
+    let blocked = false;
+    for (const b of item?.blocked_by ?? []) {
+      const dep = b.includes('/') ? undefined : s.beads.get(b);
+      if (!dep) continue;
+      blockedBy.push({ ref: b, status: dep.status });
+      if (dep.status !== 'closed') blocked = true;
+    }
+    if (item?.status === 'blocked') blocked = true;
+    if (closed) blocked = false;
+    let reviewState: ReviewState | null = null;
+    if (pkt?.urgent && pkt.handed_at) {
+      if (!pkt.review) reviewState = 'waiting';
+      else reviewState = pkt.review.packet_hash === pkt.handed_packet && pkt.review.diff_hash === pkt.handed_diff ? 'reviewed' : 'review covers an older hand-over';
+    }
+    const epic = !closed && item && split ? epicTextOf(s, split) : null;
+    const outFile = s.set ? fileDeclaring(s.set, 'requirements') : null;
+    let outText: string | null = null;
+    if (!closed && pkt && outFile) { try { outText = readFileSync(join(pkt.dir, `${outFile}.md`), 'utf-8'); } catch { outText = null; } }
+    beads.push({
+      ...base, ref, title, priority: item ? item.priority || null : null, stage,
+      k: stage === 'in_progress' ? kClosed : null, n: stage === 'in_progress' ? live.length : null, blocked, blocked_by: blockedBy,
+      packet: pkt ? { id: pkt.id, branch: pkt.branch, target: pkt.target } : null,
+      steps: live.map(x => ({ ref: x.ref, summary: x.summary, closed: x.status === 'closed' })).sort(refOrder),
+      verdicts: { epic: verdictOf(s, 'epic', epic), output: verdictOf(s, 'output', outText) },
+      change: pkt && pkt.change_url ? { url: pkt.change_url, href: /^https?:\/\//.test(pkt.change_url) ? pkt.change_url : null } : null,
+      urgent: !!pkt?.urgent, review_state: reviewState, merge_unknown: p.git_timed_out && !!pkt?.change_url, not_in_sync: !item,
+      closed_by: closed && item ? closedByLine(item.content) : null,
+    });
+    if (closed || !pkt) continue;
+    if (pkt.urgent && pkt.handed_at && (!pkt.review || pkt.review.packet_hash !== pkt.handed_packet || pkt.review.diff_hash !== pkt.handed_diff)) {
+      push({ kind: 'review', label: 'Review hand-over', ref, title, time: pkt.handed_at });
+    }
+    if (repo && !p.git_timed_out) push({ kind: 'merge', label: `Merge in ${repo}`, ref, title, time: pkt.opened_at });
+  }
+  for (const q of s.questions) push({ kind: 'answer', label: 'Answer', ref: null, title: questionLabel(q), time: q.created_at });
+}
+
+function epicTextOf(s: ProjectState, split: { title: string; description: string }): string | null {
+  const roles = s.set?.roles[s.set.set.bead];
+  return roles ? epicText(roles, split.title, split.description) : null;
+}
+
+const PRIORITY = ['p0', 'p1', 'p2', 'p3'];
+const rank = (p: string | null): number => { const i = p ? PRIORITY.indexOf(p) : -1; return i === -1 ? PRIORITY.length : i; };
+
+export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
+  const now = opts.now ?? new Date();
+  const registryFile = join(opts.home ?? homedir(), '.knowledge-graph', 'registry.json');
+  const faults: string[] = [];
+  const entries: { name: string; folder: string; id: string }[] = [];
+  let raw: string | null = null;
+  try { raw = readFileSync(registryFile, 'utf-8'); }
+  catch (e) { if (errCode(e) !== 'ENOENT') faults.push(`${registryFile}: ${reason(e)}`); }
+  if (raw !== null) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isObj(parsed) || !isObj(parsed.projects)) faults.push(`${registryFile}: "projects" is not an object`);
+      else {
+        for (const [key, v] of Object.entries(parsed.projects)) {
+          if (!isObj(v)) continue;
+          entries.push({ name: str(v.name) || key, folder: str(v.path) || key, id: str(v.id) });
+        }
+      }
+    } catch (e) { faults.push(`${registryFile}: ${reason(e)}`); }
+  }
+  let leftOut = 0;
+  const states: ProjectState[] = [];
+  for (const e of entries) {
+    const r = readProject(e.name, e.folder, e.id);
+    if ('state' in r) states.push(r.state);
+    else if ('leftOut' in r) leftOut++;
+    else faults.push(r.fault);
+  }
+  const git = await gitStep(states, opts);
+  const budgetMs = opts.gitTimeoutMs ?? BOARD_GIT_MS;
+  for (const s of states) {
+    if (!git.get(s.project.folder)!.timedOut) continue;
+    s.project.git_timed_out = true;
+    faults.push(`${s.project.name}: git timed out after ${budgetMs / 1000} s; merge state and "Merge in" rows unknown`);
+  }
+  const beads: BoardBead[] = [];
+  const waiting: WaitingRow[] = [];
+  for (const s of states) buildProject(s, git.get(s.project.folder)!, now, beads, waiting);
+  waiting.sort((a, b) => {
+    const ta = timeMs(a.time); const tb = timeMs(b.time);
+    if (ta === null && tb !== null) return -1;
+    if (ta !== null && tb === null) return 1;
+    if (ta !== null && tb !== null && ta !== tb) return ta - tb;
+    return a.project.localeCompare(b.project) || a.title.localeCompare(b.title);
+  });
+  beads.sort((a, b) => rank(a.priority) - rank(b.priority) || a.project.localeCompare(b.project) || a.ref.localeCompare(b.ref, 'en', { numeric: true }));
+  return { generated_at: now.toISOString(), projects: states.map(s => s.project), beads, waiting, faults, left_out: leftOut };
+}
