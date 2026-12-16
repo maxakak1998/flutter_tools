@@ -5,6 +5,7 @@ import { Linker } from '../engine/linker.js';
 import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, StepEmitter, StoredChunk, isArchived, log } from '../types.js';
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
+import { assertDescriptionCap } from '../issue-cap.js';
 import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
 import { modulesOfTags, parseModuleIds, widenLine, withModuleTags } from '../bead-modules.js';
 import type { TextChunk } from '../links/related.js';
@@ -357,6 +358,7 @@ export async function handleIssueCreate(
   // LF only and a trimmed title: a CI job that rebuilds the Epic from its file recomputes this same hash
   const title = args.title.replace(/\r\n/g, '\n').trim();
   const description = args.description?.replace(/\r\n/g, '\n').trim();
+  assertDescriptionCap(description);
   if (description) refuseCopiedTitle(title, description);
   const content = description ? `${title}\n\n${description}` : title;
 
@@ -531,6 +533,7 @@ export async function handleIssueUpdate(
     const title = args.title !== undefined ? args.title.trim() : oldTitle;
     if (!title) throw new Error('title must not be empty');
     const base = args.description !== undefined ? args.description.trim() : oldDescription;
+    if (args.description !== undefined) assertDescriptionCap(base);
     // a status-only or priority-only update never gets here (E-6); a rename or a new description is checked against the new and the old title
     if (args.description !== undefined || title !== oldTitle) {
       refuseCopiedTitle(title, base);

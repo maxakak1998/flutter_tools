@@ -5,7 +5,7 @@
  *   Part A (task A1): the issue_approval column round-trips through create, update and the
  *     delete-and-recreate path of a re-embed.
  *   Part B (task A2): the sync file carries it (new, updated, metadata-only import).
- *   Part C (task A3): issue_create source, the 20,000 cap, MAX_EMBED_CHARS.
+ *   Part C (task A3): issue_create source, the 30,000 cap, MAX_EMBED_CHARS.
  *   Part D (U3): there is no approval command; the column stays legacy and is never written.
  */
 import { mkdtempSync, rmSync, realpathSync, readFileSync, writeFileSync } from 'fs';
@@ -108,11 +108,11 @@ async function partB(): Promise<void> {
 
 await partB();
 async function partC(): Promise<void> {
-  console.error('\n📋 Part C: source, the 20,000 cap, MAX_EMBED_CHARS (task A3)');
+  console.error('\n📋 Part C: source, the 30,000 cap, MAX_EMBED_CHARS (task A3)');
   assert(MAX_EMBED_CHARS === 5000, 'MAX_EMBED_CHARS is 5,000');
-  assert(ISSUE_DESCRIPTION_MAX === 20000, 'the bead description cap is 20,000');
-  assert(issueDescriptionSchema.safeParse('x'.repeat(20000)).success, 'the schema accepts 20,000 characters');
-  assert(!issueDescriptionSchema.safeParse('x'.repeat(20001)).success, 'the schema refuses 20,001 characters');
+  assert(ISSUE_DESCRIPTION_MAX === 30000, 'the bead description cap is 30,000');
+  assert(issueDescriptionSchema.safeParse('x'.repeat(30000)).success, 'the schema accepts 30,000 characters');
+  assert(!issueDescriptionSchema.safeParse('x'.repeat(30001)).success, 'the schema refuses 30,001 characters');
 
   // a recording fetch stands in for Ollama (/api/embed, body {model, input}): the embedder must send at most MAX_EMBED_CHARS
   const sent: unknown[] = [];
