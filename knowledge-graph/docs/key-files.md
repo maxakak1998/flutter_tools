@@ -43,6 +43,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/sync/kg-format.ts` | `kg_format` in `config.json` vs `KG_FORMAT`: read, raise, refusal text, write guard, `kg init` refusal |
 | `scripts/issue-ghost-test.ts` | Ghost-issue fix: evolve refuses beads (a no-ref issue-category chunk still evolves), `issue_update` title/description edit in place + sync file, read side ignores empty `issue_ref`, cleanup script dry run/apply (Part B needs `npm run build` + Ollama) |
 | `scripts/cleanup-ghost-issues.ts` | One-off: lists (default / `--dry-run`) or deletes (`--apply`) archive ghosts through the daemon's `knowledge_delete` RPC so their sync files go too |
+| `scripts/sync-self-write-race-test.ts` | Self-write ledger race: a pull between a chunk write and the end of a flush or a full export stays visible to the import gate; the stamp rules |
 | `scripts/sync-dataloss-test.ts` | Sync data-loss regressions: unparseable file never deletes, shutdown ordering, pre-export import, evolve archive export |
 | `scripts/sync-gate-test.ts` | Import gate vs own exports / pulled add-modify-delete; sync file without sync_id imports once |
 | `scripts/sync-rules-test.ts` | Team readiness 2 parts A-D: stable stringify, canonical file, `mergeBlockedBy`, base map and `decide`, write helper (R4/R5/R6/R9), import rules R0-R3, delete conflicts, `resolveConflict` |
@@ -118,7 +119,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/envelope-test.ts` | Verifies `classifyError`/`wrapSuccess`/`wrapError` map real handler messages to the right code+retryable (pure, no daemon) |
 | `scripts/goal-test.ts` | Verifies the per-session goal store + CLI goal hooks/injectors (bind, set/clear, on-close, on-anchor, pre-edit, context, prime); Part A pure, Part B/W against dist/ (no daemon), Part S (U2 step lines, markers per actor, epic fold; no daemon, PATH without git), Part C temp daemon + fake Ollama |
 | `scripts/workflow-hooks-test.ts` | W1 hook generator test: nudges reach the model, subagent nudge, Stop guard, no consult-gate script written and a failed Bash command prints nothing, registrations, removal, doctor (bash + jq, temp project; needs `npm run build`) |
-| `scripts/fake-ollama.ts` | Deterministic fake Ollama (`/api/tags`, `/api/embed`) for tests that start a temp daemon |
+| `scripts/fake-ollama.ts` | Deterministic fake Ollama (`/api/tags`, `/api/embed`) for tests that start a temp daemon; `delayEmbedMs` answers each embed late (a test that blocks its own event loop then times the daemon out) |
 | `src/links/format.ts` | Output shapes of KG links; L1 holds the `kg prime` `Refs:` line (`refsPrimeLine`); L2 adds the text block of `kg links` and the prime `Files of` / `Full list` lines |
 | `src/links/bead-links.ts` | `bead_links` element model: parse/format, latest-wins merge, both-sides view, footer line, sync-folder bead read |
 | `src/links/config.ts` | `links.*` settings and their defaults |

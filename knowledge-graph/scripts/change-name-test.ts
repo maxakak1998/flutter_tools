@@ -130,7 +130,7 @@ async function mcpErrors(): Promise<void> {
   // so the call below always meets a daemon that is still waiting for it (on CI it did so by chance).
   const d = await startTempDaemon(g.root, { delayEmbedMs: 1500 });
   try {
-    const synced = kg(g, ['change', 'todo', 'sync'], undefined, { CLAUDE_CODE_SESSION_ID: d.sessionId });
+    const synced = await kgAsync(g, ['change', 'todo', 'sync'], { CLAUDE_CODE_SESSION_ID: d.sessionId });
     assert(synced.status === 0, 'kg change todo sync creates the step beads through the daemon', synced.err);
     const step = `${g.beadRef}/${g.id}/T-1.1`;
     const msgs: string[] = [];
