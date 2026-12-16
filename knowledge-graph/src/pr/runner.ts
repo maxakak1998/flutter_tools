@@ -241,6 +241,8 @@ export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
     const r = await new Promise<{ code: number | null; out: string; errTail: string; timedOut: boolean; aborted: boolean }>((done) => {
       const childEnv = { ...env };
       for (const k of Object.keys(childEnv)) if (k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k === 'TMUX_PANE') delete childEnv[k];
+      // the KG's fixed sealed claude start (not configurable): Claude's auto-memory is keyed by the working folder and is no settings source, so the flag cannot turn it off
+      if (resolved.runner.agent === 'claude') childEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
       // detached: the child leads its own process group, so a timeout can stop a wrapper launcher's grandchild too
       const child = spawn(resolved.argv[0], resolved.argv.slice(1), { cwd: o.workdir, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
       let out = '';

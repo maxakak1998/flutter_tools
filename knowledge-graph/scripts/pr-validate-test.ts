@@ -151,9 +151,12 @@ async function partC(): Promise<void> {
     // the empty element reaches the spawned program, for both runs
     for (const variant of [undefined, 'review'] as const) {
       rmSync(log, { force: true });
-      const r = await runStep('validate', { settings, prompt: 'q', workdir: tmp, timeoutMs: 60000, env, variant });
+      const envOut = join(tmp, 'env.json');
+      const r = await runStep('validate', { settings, prompt: 'q', workdir: tmp, timeoutMs: 60000, env: { ...env, FAKE_RUNNER_ENV_OUT: envOut, CLAUDE_CODE_SESSION_ID: 'x', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' }, variant });
       const argv: string[] = JSON.parse(readFileSync(log, 'utf-8').split('\n').find(l => l.includes('"argv"')) ?? '{}').argv ?? [];
       const at = argv.indexOf('--setting-sources');
+      const childEnv = JSON.parse(readFileSync(envOut, 'utf-8'));
+      assert(childEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY === '1' && !('CLAUDE_CODE_SESSION_ID' in childEnv), `the child env turns auto-memory off and still drops the other CLAUDE_CODE_* variables (${variant ?? 'validate'}) (PB-1)`);
       assert(r.kind === 'ok' && at >= 0 && argv[at + 1] === '' && argv[at + 2] === '--disable-slash-commands', `an empty element follows --setting-sources in the spawned argv (${variant ?? 'validate'}) (R-21)`, JSON.stringify(argv));
     }
   } finally { rmSync(tmp, { recursive: true, force: true }); }

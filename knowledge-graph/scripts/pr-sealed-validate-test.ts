@@ -494,6 +494,10 @@ async function partC(): Promise<void> {
     r = await x.run([answer({ rows: [...ALL_ROWS.slice(0, 4), ['[R-5] requirement R-5', 'FAIL', 'no test']] })]);
     assert(r.exitCode === 1 && x.verdict().status === 'fail' && x.folders().length === 0, 'fail: the verdict is written and the copy is gone (R-9)');
     assert((await gateIssues()).includes('V3'), 'the gate refuses the verdict a fail writes (V3)');
+    edit(g, '.knowledge-graph/config.json', '{"project_id":"fixture","project_name":"fixture","edited":true}\n');
+    r = await x.run();
+    assert(r.exitCode === 0 && (await gateIssues()).length === 0, 'a pass written while a tracked .knowledge-graph file has an uncommitted edit is accepted by the gate (R-19)', r.lines.join('; '));
+    gitc(g.root, 'checkout', '--', '.knowledge-graph/config.json');
     r = await x.run([''], { FAKE_RUNNER_EXIT: '3', FAKE_RUNNER_STDERR: 'boom' });
     assert(r.exitCode === 4 && x.verdict().status === 'error' && x.verdict().error.code === 'runner_failed' && x.folders().length === 0, 'runner failure (exit 3): an error verdict as today and the copy is gone (E-24, R-9)', r.lines.join('; '));
     r = await x.run(['garbage', 'garbage again']);

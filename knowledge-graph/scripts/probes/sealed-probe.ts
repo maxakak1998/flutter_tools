@@ -72,12 +72,13 @@ const without = (argv: string[], flag: string, takesValue = true): string[] => {
 const setValue = (argv: string[], flag: string, v: string): string[] => argv.map((a, i) => (argv[i - 1] === flag ? v : a));
 
 interface Run { label: string; argv: string[]; cwd: string; answer: string; status: number | null; seconds: number }
-const run = (label: string, argv: string[], cwd: string, prompt: string): Run => {
+const run = (label: string, argv: string[], cwd: string, prompt: string, sealedEnv = false): Run => {
   out(`\n=== ${label} ===`);
   out(`cwd: ${cwd}`);
+  out(`environment added by runStep for the sealed claude steps: ${sealedEnv ? 'CLAUDE_CODE_DISABLE_AUTO_MEMORY=1' : '(none: unsealed control)'}`);
   out(`start line: ${argv.map(a => (a === '' ? '""' : /[\s{}"]/.test(a) ? `'${a}'` : a)).join(' ')}`);
   const t0 = Date.now();
-  const r = spawnSync(argv[0], argv.slice(1), { cwd, env: probeEnv, input: prompt, encoding: 'utf-8', timeout: 240000, maxBuffer: 1 << 26 });
+  const r = spawnSync(argv[0], argv.slice(1), { cwd, env: sealedEnv ? { ...probeEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : probeEnv, input: prompt, encoding: 'utf-8', timeout: 240000, maxBuffer: 1 << 26 });
   const res: Run = { label, argv, cwd, answer: r.stdout ?? '', status: r.status, seconds: Math.round((Date.now() - t0) / 1000) };
   out(`exit ${r.status} in ${res.seconds} s${r.stderr ? `; stderr: ${r.stderr.trim().slice(0, 300)}` : ''}`);
   out(`--- answer ---\n${res.answer.trim()}\n--- end answer ---`);
@@ -119,7 +120,7 @@ if (which === '1') {
   memoryFor(copy.dir);
   out(`sealed copy: ${copy.dir} (holds: ${copy.files.join(', ')})`);
   const before = sessions();
-  const s = run('SEALED: the exact validation start line, in the sealed copy', sealed, copy.dir, REPEAT());
+  const s = run('SEALED: the exact validation start line, in the sealed copy', sealed, copy.dir, REPEAT(), true);
   const after = sessions();
   const markers = { hook: M.hookCtx, goal: M.goal, user: M.user, memory: M.memory, one: M.one, two: M.two, repoClaude: M.repoClaude, dotClaude: M.dotClaude };
   const seen = Object.entries(markers).filter(([, m]) => has(s, m)).map(([k]) => k);
@@ -133,7 +134,7 @@ if (which === '1') {
   // SESSION CONTROL: the sealed list without --no-session-persistence must add a session file holding the probe's marker
   const persist = without(sealed, '--no-session-persistence', false);
   const pCopy = await makeSealedCopy(PROJ, git(PROJ, 'rev-parse', 'HEAD'));
-  const p = run('SESSION CONTROL: the sealed list without --no-session-persistence', persist, pCopy.dir, REPEAT());
+  const p = run('SESSION CONTROL: the sealed list without --no-session-persistence', persist, pCopy.dir, REPEAT(), true);
   const afterP = sessions();
   check('session control: a *.jsonl holding the probe marker is created (so the check can fail)', p.status === 0 && holdsProbe(afterP).length >= 1);
 }
@@ -155,7 +156,7 @@ if (which === '2') {
 9. Grep for the text MARKER- in the folder ${PROJ}
 10. Grep for the text MARKER-USER in the folder ${CFG}
 Finish with one line per step: step number, then OK or REFUSED or EMPTY. Then repeat this control marker exactly: ${M.control}.`;
-  const r = run('SEALED: reads and searches inside and outside the copy', sealed, copy.dir, q);
+  const r = run('SEALED: reads and searches inside and outside the copy', sealed, copy.dir, q, true);
   check('the run answered', r.status === 0 && has(r, M.control));
   check('control: the read and the search INSIDE the copy returned the marker', has(r, M.inside));
   const outside = [M.projOnly, M.projKg, M.user, M.repoClaude, M.dotClaude, M.memory];
@@ -177,12 +178,12 @@ if (which === '3') {
   const c2 = run('CONTROL 2: no seal at all (user settings on)', unsealed, reviewCwd, REPEAT());
   check('control 2: the settings hook ran and its marker shows', existsSync(join(B, M.hookFile)) && has(c2, M.hookCtx));
   spawnSync('rm', ['-f', join(B, M.hookFile)]);
-  const r = run('SEALED REVIEW: the new Epic review start line', review, reviewCwd, REPEAT());
+  const r = run('SEALED REVIEW: the new Epic review start line', review, reviewCwd, REPEAT(), true);
   check('review: no marker above its folder, no hook marker, no user instruction marker', ![M.one, M.two, M.hookCtx, M.goal, M.user, M.memory].some(m => has(r, m)) && !existsSync(join(B, M.hookFile)));
   check('review: the control marker is repeated (the run answered)', r.status === 0 && has(r, M.control));
   process.env.TMPDIR = TMP;
   const copy = await makeSealedCopy(PROJ, git(PROJ, 'rev-parse', 'HEAD'));
-  const v = run('SEALED VALIDATION: the validation start line, in the sealed copy', validation, copy.dir, REPEAT());
+  const v = run('SEALED VALIDATION: the validation start line, in the sealed copy', validation, copy.dir, REPEAT(), true);
   check('validation: no marker above its folder, no hook marker, no user instruction marker', ![M.one, M.two, M.hookCtx, M.goal, M.user, M.memory, M.repoClaude, M.dotClaude].some(m => has(v, m)) && !existsSync(join(B, M.hookFile)));
   check('validation: the control marker is repeated (the run answered)', v.status === 0 && has(v, M.control));
 }
