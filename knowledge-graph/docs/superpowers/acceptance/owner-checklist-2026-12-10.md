@@ -1,5 +1,7 @@
 # Owner checklist after the automated roadmap (2026-12-10)
 
+Replaced on 2026-12-16 by owner-rollout-upcoz.md; the steps below are kept as history and several no longer exist.
+
 Everything below needs a person, a real `claude` session, or a write the agents may not make
 (push, upcoz-mobile files, live KG). The roadmap's code is built, tested and committed locally
 (not pushed). Order = suggested order.

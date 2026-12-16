@@ -49,8 +49,9 @@ export function findCommands(text: string): Found[] {
     const re = /(?<![A-Za-z0-9_])kg(?![A-Za-z0-9_])/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(segment)) !== null) {
+      if (segment[m.index - 1] === '(' && segment[m.index + 2] === ')') continue; // a commit scope: chore(kg): ...
       const rest = segment.slice(m.index + 2).trim();
-      const words = rest === '' ? [] : rest.split(/\s+/).map(w => w.replace(/[.,;:)]+$/, ''));
+      const words = rest === '' ? [] : rest.split(/\s+/).map(w => w.replace(/[.,;:)"']+$/, '')).filter(w => w !== '');
       found.push({ line, words });
     }
   };
@@ -71,8 +72,9 @@ export function checkCommands(text: string, commands: Set<string>, subs: Set<str
     let ok = true;
     let cmd = 'kg' + (f.words.length ? ' ' + f.words.slice(0, 2).join(' ') : '');
     if (w1 !== undefined && !skipped(w1)) {
-      if (!commands.has(w1)) ok = false;
-      else if ((w1 === 'change' || w1 === 'pr') && w2 !== undefined && !skipped(w2) && !subs.has(w2)) ok = false;
+      const name = w1 === 'pr' ? 'change' : w1; // `kg pr` is the old name of `kg change`
+      if (!commands.has(name)) ok = false;
+      else if (name === 'change' && w2 !== undefined && !skipped(w2) && !subs.has(w2)) ok = false;
     }
     return { line: f.line, text: cmd, cmd, ok };
   });
@@ -120,7 +122,8 @@ function sections(text: string, level: string): Map<string, string[]> {
 function headingOrder(text: string, level: string, want: string[]): string[] {
   const lines = text.split('\n');
   const fenced = fenceMap(lines);
-  const got = lines.filter((l, i) => !fenced[i] && l.startsWith(level + ' ')).map(l => l.slice(level.length + 1).trim());
+  // a heading may carry a title after a colon: `### Step 0: prepare` counts as `Step 0`
+  const got = lines.filter((l, i) => !fenced[i] && l.startsWith(level + ' ')).map(l => l.slice(level.length + 1).trim().replace(/:.*$/, ''));
   const p: string[] = [];
   let at = -1;
   for (const w of want) {
@@ -231,7 +234,7 @@ function readCommandList(): { commands: Set<string>; subs: Set<string> } {
 
 function selfTest(): void {
   console.error('part 1: self-test on inline text');
-  const cmds = new Set(['init', 'doctor', 'change', 'pr', 'sync', 'query']);
+  const cmds = new Set(['init', 'doctor', 'change', 'sync', 'query']);
   const subs = new Set(['new', 'status', 'lint']);
   const bad = (t: string): boolean => checkCommands(t, cmds, subs).some(r => !r.ok);
   const good = (t: string): boolean => checkCommands(t, cmds, subs).every(r => r.ok) && checkCommands(t, cmds, subs).length > 0;
@@ -243,8 +246,9 @@ function selfTest(): void {
   assert(findCommands('the kg is nice, and pkg install, kgx foo').length === 0, 'E-1: prose kg is skipped');
   assert(findCommands('`pkg install` `kgx run`').length === 0, 'pkg install is not a command');
   assert(good('`kg <word>` `kg Foo`'), 'placeholder and upper-case words are skipped');
-  assert(good('`kg pr new`') && bad('`kg pr nosuch`'), 'E-3: kg pr new passes, kg pr nosuch fails');
-  assert(good('`kg`') && good('`kg change`'), 'E-13: a bare kg and a bare kg change pass');
+  assert(findCommands('`git commit -m "chore(kg): sync"`').length === 0, 'a commit scope (kg) is not a command');
+  assert(good('`kg pr new`') && good('git x `kg pr new"`') && bad('`kg pr nosuch`'), 'E-3: kg pr new passes, kg pr nosuch fails');
+  assert(good('`kg`') && good('`kg change`') && good('`kg:`'), 'E-13: a bare kg and a bare kg change pass');
 
   const readmeOk = 'x\n```bash\ncurl https://raw.githubusercontent.com/o/r/install.sh | bash\n```\nLink [q](docs/QUICKSTART.md)\n## Releases\n';
   assert(checkReadme(readmeOk).length === 0, 'E-4: a link after the install block and before the next heading passes');
