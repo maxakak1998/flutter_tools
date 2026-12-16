@@ -325,7 +325,7 @@ async function partC56(): Promise<void> {
     for (const [name, d] of [['one word changed', F.replace('another', 'a different')], ['inner trailing blank space', F.replace('Plain text of the Epic.', 'Plain text of the Epic. ')]] as const) {
       writeBead(fx.kgDir, 'upcozm-f560001', 'Review me', d, 1, undefined, false);
       r = cli(['pr', 'new', 'rev-a', '--bead', 'upcozm-f560001']);
-      assert(r.status === 2 && r.errOut.includes('no current agent review of the Epic') && r.errOut.includes('kg pr epic review upcozm-f560001') && !existsSync(join(packets, 'rev-a')), `E-13: a description with ${name}: refused with today's line`, r.errOut);
+      assert(r.status === 2 && r.errOut.includes('no current agent review of the Epic') && r.errOut.includes('kg change epic review upcozm-f560001') && !existsSync(join(packets, 'rev-a')), `E-13: a description with ${name}: refused with today's line`, r.errOut);
     }
     // E-12 / E-13: the description IS the file text (LF, no final newline)
     writeBead(fx.kgDir, 'upcozm-f560001', 'Review me', F, 1, undefined, false);
