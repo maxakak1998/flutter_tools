@@ -234,7 +234,7 @@ export function hashFile(path: string): string {
  *    (what GitHub prints for a secret it masks, e.g. `token: ***`, `AUTHORIZATION: basic ***`);
  *  - a long value (`=` then 32 or more of letters, digits, `+/_-`) is judged per match, and does not count when it sits
  *    inside a pair of the same quotes on one line and starts with `/` right after the opening quote (a quoted folder path);
- *  - `-----BEGIN` judges the whole text.
+ *  - a private-key header (`-----BEGIN ... PRIVATE KEY-----`) judges the whole text.
  * Any other match counts, so a real secret still warns.
  */
 const KEY_MATCHES = [
@@ -242,11 +242,13 @@ const KEY_MATCHES = [
   /["']?authorization["']?\s*[=:]/gi,
   /["']?(set-)?cookie["']?\s*[=:]/gi,
 ];
+/** A private-key header (RSA, EC, OPENSSH, PGP ... BLOCK); a certificate, a public key or a sentence naming the rule is not a secret. */
+const PRIVATE_KEY_HEADER = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----/;
 const MASKED_REST = /^\s*(?:[A-Za-z]+\s+)?\*\*\*\s*$/;
 const LONG_VALUE = /=(\s*)(["']?)([A-Za-z0-9+/_-]{32,})/g;
 
 export function looksLikeSecret(text: string): boolean {
-  if (/-----BEGIN/.test(text)) return true;
+  if (PRIVATE_KEY_HEADER.test(text)) return true;
   for (const line of text.split(/\r?\n/)) {
     for (const re of KEY_MATCHES) {
       for (const m of line.matchAll(re)) if (!MASKED_REST.test(line.slice((m.index ?? 0) + m[0].length))) return true;
