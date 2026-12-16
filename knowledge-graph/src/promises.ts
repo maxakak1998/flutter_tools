@@ -14,7 +14,7 @@ export interface OpenPromise { id: string; date: string; summary: string; reason
 
 interface Row { sync_id: string; category: string; summary: string; tags: string[]; lifecycle: string; created_at: string; issue_ref: string; issue_status: string; content: string }
 
-function readJsonDir(dir: string): Array<Record<string, unknown>> {
+export function readJsonDir(dir: string): Array<Record<string, unknown>> {
   if (!existsSync(dir)) return [];
   const out: Array<Record<string, unknown>> = [];
   for (const name of readdirSync(dir)) {
@@ -24,6 +24,16 @@ function readJsonDir(dir: string): Array<Record<string, unknown>> {
   return out;
 }
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** The `to_sync_id` of every `supersedes` edge: the items a newer one replaced. */
+export function supersededIds(kgDir: string): Set<string> {
+  return new Set(readJsonDir(join(kgDir, 'sync', 'edges')).filter(e => str(e.relation).toLowerCase() === 'supersedes').map(e => str(e.to_sync_id)));
+}
+
+/** A live item: not refuted, not tagged `archived`, not the target of a `supersedes` edge. Shared by `kg promises` and `kg board`. */
+export function isLiveItem(item: { sync_id: string; lifecycle: string; tags: string[] }, superseded: Set<string>): boolean {
+  return item.lifecycle !== 'refuted' && !item.tags.includes('archived') && !superseded.has(item.sync_id);
+}
 
 /** The state of one bead as a promise sees it: done, or the words for why not. */
 function beadState(ref: string, beads: Map<string, Row>, all: Row[]): { done: boolean; text: string } {
@@ -51,10 +61,10 @@ export function openPromises(kgDir: string): OpenPromise[] {
     tags: Array.isArray(f.tags) ? f.tags.map(String) : [],
   }));
   const beads = new Map(rows.filter(r => r.issue_ref).map(r => [r.issue_ref, r]));
-  const superseded = new Set(readJsonDir(join(kgDir, 'sync', 'edges')).filter(e => str(e.relation).toLowerCase() === 'supersedes').map(e => str(e.to_sync_id)));
+  const superseded = supersededIds(kgDir);
   const out: OpenPromise[] = [];
   for (const d of rows) {
-    if (d.category !== 'decision' || d.lifecycle === 'refuted' || d.tags.includes('archived') || superseded.has(d.sync_id)) continue;
+    if (d.category !== 'decision' || !isLiveItem(d, superseded)) continue;
     const work = d.tags.filter(t => t.startsWith('work:')).map(t => t.slice(5));
     let reason: string;
     if (work.includes('none')) continue;
