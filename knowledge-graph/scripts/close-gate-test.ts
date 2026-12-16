@@ -225,7 +225,7 @@ async function partE(): Promise<void> {
 
     setRemote('git@github.com:Acme/KG.git');
     let m = await refused(close('https://github.com/acme/kg/pull/12'));
-    assert(m.includes("this repository's") && m.includes('kg pr new') && m.includes('complete'), "E-5: an address of this repository (SSH remote, other case) is refused naming kg pr new and the complete check", m);
+    assert(m.includes("this repository's") && m.includes('kg change new') && m.includes('complete'), "E-5: an address of this repository (SSH remote, other case) is refused naming kg pr new and the complete check", m);
     setRemote('https://github.com/Acme/KG.git/');
     m = await refused(close('https://github.com/acme/kg/pull/12'));
     assert(m.includes("this repository's"), 'E-5: the same with an HTTPS remote ending in .git and a slash', m);

@@ -139,7 +139,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/promises.ts`, `src/promises-cli.ts` | `openPromises` (sync folder only, the done-bead rule), `kg promises`, `kg promises set` |
 | `src/close-capture.ts` | `closeCapture` / `captureLine`: decisions, learnings (`life:` tag) and rules linked to a closed bead or its steps, and the one-line result with a ready `life_store` call when none (information only) |
 | `src/close-gate.ts` | `closeParams`: the client's packet lint before a close, sends `packet_lint_passed` / `packet_id` / `closed_by` or refuses; with no packet, `merged_change` (form and own-repository check) or `no_packet_reason` |
-| `src/merged-change.ts` | `parseMergedChange`, `badMergedChange`: the address of a change merged in another repository (GitHub pull request or GitLab merge request), shared by the client and the daemon |
+| `src/merged-change.ts` | `parseMergedChange`, `badMergedChange`: the address of a change merged in another repository (a change on a code hosting site), shared by the client and the daemon |
 | `scripts/decision-work-test.ts`, `scripts/promises-test.ts`, `scripts/close-gate-test.ts` | Decision promises: work field and `decision_set_work` (temp KuzuDB); the reader, `kg promises` and the prime line (fixture sync folders, needs `npm run build`); the client close gate (also after a merge, Part D) and a raw-RPC refusal (needs `npm run build`) |
 | `src/links/knowledge.ts` | The knowledge kind (links 4.2): `buildKnowledgeIndex`, `knowledgeHits` (ln(B / k), hub, floor, steps folded), `beadsOfChunk` |
 | `src/links/text-kind.ts` | The code part of a text lookup: `translationKeys`, `textCode` |
