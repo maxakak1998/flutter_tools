@@ -261,6 +261,7 @@ const issueStatusEnum = z.enum(['open', 'in_progress', 'blocked', 'closed']);
 const issuePriorityEnum = z.enum(['p0', 'p1', 'p2', 'p3']);
 const importanceEnum = z.enum(['critical', 'high', 'medium', 'low']);
 const NO_PACKET_REASON = z.string().min(1).describe('Why this bead closes with no packet proof on this machine (the developer left, the machine is lost, no packet was ever needed). Stored in the bead text and tag closed-no-packet; such a bead never counts as done.');
+const MERGED_CHANGE = z.string().min(1).describe('The address of the change that merged this bead\'s work in ANOTHER repository, for a bead with no packet on this machine: http(s)://<host>/<owner>/<name>/pull/<n> or http(s)://<host>/<group>/.../<name>/-/merge_requests/<n> (anything after the number is dropped, a user name and password are removed). Stored in the bead text and tag closed-elsewhere; such a bead counts as done for kg promises. Refused with no_packet_reason, for an address of this repository (that work needs a packet) and when a packet of the bead is on this machine (the packet decides). Ignored by issue_update unless it closes the bead.');
 const lifecycleEnum = z.enum(['hypothesis', 'validated', 'promoted', 'canonical', 'refuted', 'active']);
 const relationEnum = z.enum(['relates_to', 'depends_on', 'contradicts', 'supersedes', 'triggers', 'requires', 'produces', 'is_part_of', 'constrains', 'precedes', 'transitions_to', 'governed_by']);
 const suggestedRelationEnum = z.enum(['relates_to', 'depends_on', 'contradicts', 'triggers', 'requires', 'produces', 'is_part_of', 'constrains', 'precedes', 'transitions_to', 'governed_by']);
@@ -966,6 +967,7 @@ export async function clientMain(
       modules: z.array(z.string()).optional().describe('Replace the bead\'s architecture module ids, e.g. ["M03","M07"]. Adding a module to a bead that already names some needs modules_reason'),
       modules_reason: z.string().max(500).optional().describe('Why the work spans the added module; added to the description with the date. Required when widening, ignored otherwise'),
       no_packet_reason: NO_PACKET_REASON.optional(),
+      merged_change: MERGED_CHANGE.optional(),
     },
     'issue_update',
     (p) => closeParams(project, p, { sessionId }, 'issue_update'),
@@ -973,11 +975,12 @@ export async function clientMain(
 
   proxyTool(
     'issue_close',
-    'Close an issue when its work is done. Hides it from default lists but PRESERVES its whole linked knowledge graph (decisions/insights stay queryable). Idempotent — closing an already-closed issue is a no-op. Reach for this to finish work instead of issue_update with status:closed. A bead closes only with proof its work was done: when a packet of it is on this machine its complete lint (kg pr lint --complete) must pass; with no packet here the close is refused unless no_packet_reason says why (the developer left, the machine is lost). A bead closed that way is never counted as done by kg promises. Step beads are never closed here: tick the task (kg pr tick).',
+    'Close an issue when its work is done. Hides it from default lists but PRESERVES its whole linked knowledge graph (decisions/insights stay queryable). Idempotent — closing an already-closed issue is a no-op. Reach for this to finish work instead of issue_update with status:closed. A bead closes only with proof its work was done: when a packet of it is on this machine its complete lint (kg pr lint --complete) must pass; with no packet here the close is refused unless merged_change gives the address of the change that merged the work in another repository (counts as done for kg promises) or no_packet_reason says why (the developer left, the machine is lost; such a bead is never counted as done by kg promises). Step beads are never closed here: tick the task (kg pr tick).',
     {
       issue_ref: z.string().describe('The short issue ref to close'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
       no_packet_reason: NO_PACKET_REASON.optional(),
+      merged_change: MERGED_CHANGE.optional(),
     },
     'issue_close',
     (p) => closeParams(project, p, { sessionId }, 'issue_close'),
