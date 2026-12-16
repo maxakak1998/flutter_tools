@@ -42,13 +42,13 @@ button[aria-expanded="true"] .caret { transform: rotate(90deg); }
 .block { margin-bottom: 20px; }
 .waiting { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 24px; }
 .empty { margin: 0; padding: 0 12px; height: 40px; line-height: 40px; color: var(--muted); }
-.row, .wrow { display: grid; align-items: center; column-gap: 10px; height: 32px; width: 100%; padding: 0 12px; border-top: 1px solid var(--line); }
-.block .row:first-of-type, .waiting .wrow:first-of-type { border-top: 0; }
-.row { grid-template-columns: 14px 8px 96px 112px minmax(0, 1fr) 34px 14px 10px; }
+.row, .wrow { display: grid; align-items: center; column-gap: 10px; height: 32px; width: 100%; padding: 0 12px; }
+.row + .row, .wrow + .wrow { border-top: 1px solid var(--line); }
+.row { grid-template-columns: 14px 8px 120px 112px minmax(0, 1fr) 34px 14px 10px; }
 .row > * { grid-row: 1; }
 .row .stage { grid-column: 1; } .row .dot { grid-column: 2; } .row .proj { grid-column: 3; } .row .ref { grid-column: 4; }
 .row .title { grid-column: 5; } .row .kn { grid-column: 6; } .row .prio { grid-column: 7; } .row .blocked { grid-column: 8; }
-.wrow { grid-template-columns: 140px 8px 96px minmax(0, 1fr) 40px; border-left: 2px solid var(--accent); padding-left: 10px; }
+.wrow { grid-template-columns: 140px 8px 120px minmax(0, 1fr) 40px; border-left: 2px solid var(--accent); padding-left: 10px; }
 .wrow > * { grid-row: 1; }
 .wrow .label { grid-column: 1; font-weight: 500; } .wrow .dot { grid-column: 2; } .wrow .proj { grid-column: 3; }
 .wrow .title { grid-column: 4; } .wrow .age { grid-column: 5; text-align: right; color: var(--muted); font-family: var(--mono); font-size: 12px; }
