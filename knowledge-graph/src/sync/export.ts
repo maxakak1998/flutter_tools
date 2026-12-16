@@ -1,5 +1,5 @@
 import { join } from 'path';
-import { writeFileSync, mkdirSync, unlinkSync, existsSync, readFileSync, readdirSync } from 'fs';
+import { writeFileSync, mkdirSync, unlinkSync, existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { IStorage } from '../storage/interface.js';
 import { StoredChunk, GraphEdge, log } from '../types.js';
 import { recordSelfWrites, chunkRelPath } from './self-writes.js';
@@ -133,11 +133,12 @@ export type WriteOutcome = 'written' | 'unchanged' | 'refused_marker' | 'refused
  *  - the target's canonical form equals what would be written, updated_at aside -> 'unchanged' (R5);
  *  - else 'written'.
  * With `base`, 'written' and 'unchanged' record the chunk as agreed with its file.
+ * With `stamps`, a 'written' file's mtime is read right after the write and kept under its relative path, for the self-write ledger.
  */
 export async function exportChunkToFile(
   chunk: StoredChunk,
   syncDir: string,
-  opts: { base?: SyncBase; guard?: () => string | null } = {},
+  opts: { base?: SyncBase; guard?: () => string | null; stamps?: Map<string, number> } = {},
 ): Promise<WriteOutcome> {
   if (opts.guard?.()) return 'refused_format';
   const chunksDir = join(syncDir, 'chunks');
@@ -157,6 +158,7 @@ export async function exportChunkToFile(
     }
   }
   writeFileSync(filePath, stableStringify(next) + '\n', 'utf-8');
+  opts.stamps?.set(chunkRelPath(next.sync_id), statSync(filePath).mtimeMs);
   opts.base?.setFrom(chunk);
   return 'written';
 }
@@ -207,6 +209,7 @@ export async function exportAll(
   const allChunks = await storage.listChunks({}, 10000);
   let chunkCount = 0;
   const written: string[] = [];
+  const stamps = new Map<string, number>();
   const gitConflict: string[] = [];
 
   for (const chunk of allChunks) {
@@ -216,7 +219,7 @@ export async function exportAll(
     if (!chunk.sync_id) continue;
     if (held.has(chunk.sync_id)) continue;
 
-    const outcome = await exportChunkToFile(chunk, syncDir, { base });
+    const outcome = await exportChunkToFile(chunk, syncDir, { base, stamps });
     if (outcome === 'refused_marker') { gitConflict.push(chunkRelPath(chunk.sync_id)); continue; }
     if (outcome === 'written') written.push(chunkRelPath(chunk.sync_id));
     chunkCount++;
@@ -240,7 +243,7 @@ export async function exportAll(
     'utf-8',
   );
   // Our own full export must not look like a pull to the import gate.
-  recordSelfWrites(syncDir, written);
+  recordSelfWrites(syncDir, written, {}, stamps);
   base.save();
   refreshStatus(syncDir, { gitConflictAdd: gitConflict, exportRefused: null });
 

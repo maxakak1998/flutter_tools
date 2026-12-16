@@ -37,13 +37,17 @@ function readManifest(manifestPath: string): Partial<SyncManifest> {
 /**
  * Merge freshly written (or removed) files into `prev`: each path present on disk gets its
  * current mtime, each missing path is dropped; every existing subdir's mtime is refreshed.
- * Call it right AFTER the writes, so the recorded mtimes are the ones the gate will see.
+ * `stamps` holds the mtime a writer read right after its own write: it is the one to record, because a file that a
+ * pull rewrites between the write and this call would otherwise be recorded with the pull's mtime and taken for ours
+ * (the pulled edit was then never imported and the next export wrote over it). A path without a stamp (removals, edge and
+ * attachment files) takes the mtime it has now, as before.
  */
-export function captureSelfWrites(syncDir: string, relPaths: Iterable<string>, prev?: SelfWrites): SelfWrites {
+export function captureSelfWrites(syncDir: string, relPaths: Iterable<string>, prev?: SelfWrites, stamps?: ReadonlyMap<string, number>): SelfWrites {
   const files: Record<string, number> = { ...(prev?.files ?? {}) };
   for (const rel of relPaths) {
     try {
-      files[rel] = statSync(join(syncDir, rel)).mtimeMs;
+      const stat = statSync(join(syncDir, rel)); // a path removed since its write is dropped, whatever its stamp
+      files[rel] = stamps?.get(rel) ?? stat.mtimeMs;
     } catch {
       delete files[rel];
     }
@@ -64,7 +68,7 @@ export function captureSelfWrites(syncDir: string, relPaths: Iterable<string>, p
  * `extra` overrides manifest fields in the same write (the AutoExporter passes counts +
  * last_export_at). Never throws — a failed record only costs one extra import.
  */
-export function recordSelfWrites(syncDir: string, relPaths: Iterable<string>, extra: Partial<SyncManifest> = {}): void {
+export function recordSelfWrites(syncDir: string, relPaths: Iterable<string>, extra: Partial<SyncManifest> = {}, stamps?: ReadonlyMap<string, number>): void {
   const manifestPath = join(syncDir, 'manifest.json');
   try {
     const existing = readManifest(manifestPath);
@@ -75,7 +79,7 @@ export function recordSelfWrites(syncDir: string, relPaths: Iterable<string>, ex
       chunk_count: existing.chunk_count ?? 0,
       edge_count: existing.edge_count ?? 0,
       ...extra,
-      self_writes: captureSelfWrites(syncDir, relPaths, existing.self_writes),
+      self_writes: captureSelfWrites(syncDir, relPaths, existing.self_writes, stamps),
     };
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf-8');
   } catch (e) {

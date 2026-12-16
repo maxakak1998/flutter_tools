@@ -7,7 +7,7 @@
  * No model is ever started: the agent programs are a fake `claude` (scripts/fixtures/fake-runner.mjs).
  */
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { makeGoodPacketCopy, BEAD_REF, type GoodPacket } from './fixtures/pr-fixture.js';
@@ -40,6 +40,22 @@ const PATH = `${BIN}:/usr/bin:/bin`;
 
 /** Everything the runs printed: the AC-2 words are searched in it at the end (R-4). */
 const captured: Array<{ label: string; text: string }> = [];
+
+/** `kg` without blocking this process: a test that hosts the daemon's embedder (the fake Ollama) must keep its event loop running while kg waits for the daemon. */
+function kgAsync(g: GoodPacket, args: string[], extraEnv: Record<string, string> = {}): Promise<Run> {
+  const env = { ...g.env, PATH, FAKE_RUNNER_ANSWERS: join(BIN, 'answers.json'), ...extraEnv };
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [DIST, ...args], { cwd: g.root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = ''; let err = '';
+    child.stdout.on('data', (c: Buffer) => { out += c.toString(); });
+    child.stderr.on('data', (c: Buffer) => { err += c.toString(); });
+    child.on('close', (status) => {
+      const run = { status, out, err };
+      captured.push({ label: `kg ${args.join(' ')}`, text: normalize(g, `${out}\n${err}`) });
+      resolve(run);
+    });
+  });
+}
 
 function kg(g: GoodPacket, args: string[], input?: string, extraEnv: Record<string, string> = {}): Run {
   const env = { ...g.env, PATH, FAKE_RUNNER_ANSWERS: join(BIN, 'answers.json'), ...extraEnv };
@@ -110,9 +126,11 @@ function lintJson(): void {
 async function mcpErrors(): Promise<void> {
   const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
   const g = await makeGoodPacketCopy({ prefix: 'kg-change-mcp-' });
-  const d = await startTempDaemon(g.root);
+  // The startup import embeds the fixture's sync folder under the daemon's RPC mutex, and the embedder is this process: slow it down on purpose
+  // so the call below always meets a daemon that is still waiting for it (on CI it did so by chance).
+  const d = await startTempDaemon(g.root, { delayEmbedMs: 1500 });
   try {
-    const synced = kg(g, ['change', 'todo', 'sync'], undefined, { CLAUDE_CODE_SESSION_ID: d.sessionId });
+    const synced = await kgAsync(g, ['change', 'todo', 'sync'], { CLAUDE_CODE_SESSION_ID: d.sessionId });
     assert(synced.status === 0, 'kg change todo sync creates the step beads through the daemon', synced.err);
     const step = `${g.beadRef}/${g.id}/T-1.1`;
     const msgs: string[] = [];

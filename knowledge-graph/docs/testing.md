@@ -33,6 +33,7 @@ npx tsx scripts/sync-gate-test.ts
 # Sync data-loss test — unparseable/empty sync file, shutdown drain-then-flush, flush under the RPC
 # mutex, no export over pulled-but-unimported files, evolve archive export. Temp KuzuDB, no Ollama.
 npx tsx scripts/sync-dataloss-test.ts
+npx tsx scripts/sync-self-write-race-test.ts   # self-write ledger: a pull inside a flush or a full export is imported, not skipped (source, temp KuzuDB, no daemon)
 
 # Team readiness 2 — sync keeps both sides. sync-rules: format/merge helpers, base map, write helper, import rules
 # (parts A-D). sync-base: sync_extra column, status file, kg_format, exporter, CLI (parts A, B, C, E). All temp KuzuDB,

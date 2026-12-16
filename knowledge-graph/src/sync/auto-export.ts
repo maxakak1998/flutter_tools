@@ -153,6 +153,8 @@ export function createAutoExporter(
     // Every sync path this flush wrote or removed → the self-write ledger (manifest),
     // so the import gate does not mistake our own exports for a git pull.
     const touched: string[] = [];
+    // The mtime each chunk file had right after we wrote it: the ledger records that, not the one it has when the flush ends.
+    const stamps = new Map<string, number>();
 
     // 1. Remove pending chunk files. Done BEFORE the pre-write import below, which would
     // otherwise re-create a locally deleted chunk from its still-present file. Recorded in
@@ -220,7 +222,7 @@ export function createAutoExporter(
         }
         sid = chunk.sync_id;
         if (held.has(sid)) { pendingExports.add(chunkId); continue; }
-        const out = await exportChunkToFile(chunk, syncDir, { base });
+        const out = await exportChunkToFile(chunk, syncDir, { base, stamps });
         if (out === 'written') { touched.push(chunkRelPath(sid)); exportedCount++; failures.delete(sid); }
         else if (out === 'unchanged') failures.delete(sid);
         else if (out === 'refused_marker') { pendingExports.add(chunkId); markers.push(chunkRelPath(sid)); }
@@ -273,7 +275,7 @@ export function createAutoExporter(
 
     // 5. Update manifest (+ self-write ledger)
     try {
-      await updateManifest(syncDir, touched);
+      await updateManifest(syncDir, touched, stamps);
     } catch (e) {
       log('AutoExporter: manifest update failed:', e);
     }
@@ -370,7 +372,7 @@ export function createAutoExporter(
 // Manifest update helper
 // ============================================================
 
-async function updateManifest(syncDir: string, touched: string[]): Promise<void> {
+async function updateManifest(syncDir: string, touched: string[], stamps: ReadonlyMap<string, number>): Promise<void> {
   const chunksDir = join(syncDir, 'chunks');
   const edgesDir = join(syncDir, 'edges');
 
@@ -386,7 +388,7 @@ async function updateManifest(syncDir: string, touched: string[]): Promise<void>
     last_export_at: new Date().toISOString(),
     chunk_count: chunkCount,
     edge_count: edgeCount,
-  });
+  }, stamps);
 }
 
 // ============================================================

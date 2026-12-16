@@ -23,6 +23,12 @@ export interface FakeOllamaControl {
   hangEmbed?: boolean;
   /** /api/embed answers 500. */
   failEmbed?: boolean;
+  /**
+   * /api/embed answers after this many ms. A test widens the window in which the daemon waits for its embedder (the startup
+   * import embeds the sync folder under the RPC mutex); the answer comes from THIS process, so it also shows a test that blocks
+   * its own event loop (spawnSync) while the daemon waits.
+   */
+  delayEmbedMs?: number;
   /** A test's own vector for a text (e.g. a known cosine similarity); undefined falls back to fakeVector. */
   vectorFor?: (text: string) => number[] | undefined;
 }
@@ -37,15 +43,16 @@ export async function startFakeOllama(control: FakeOllamaControl = {}): Promise<
         if (control.hangEmbed) return;   // never answer
         if (control.failEmbed) { res.writeHead(500); res.end('down'); return; }
       }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      if ((req.url ?? '').startsWith('/api/tags')) {
-        res.end(JSON.stringify({ models: [{ name: 'bge-m3:latest' }] }));
-        return;
-      }
-      let input: unknown = '';
-      try { input = JSON.parse(body).input; } catch { /* empty body */ }
-      const texts = Array.isArray(input) ? input.map(String) : [String(input ?? '')];
-      res.end(JSON.stringify({ embeddings: texts.map(t => control.vectorFor?.(t) ?? fakeVector(t)) }));
+      const isTags = (req.url ?? '').startsWith('/api/tags');
+      const answer = (): void => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (isTags) { res.end(JSON.stringify({ models: [{ name: 'bge-m3:latest' }] })); return; }
+        let input: unknown = '';
+        try { input = JSON.parse(body).input; } catch { /* empty body */ }
+        const texts = Array.isArray(input) ? input.map(String) : [String(input ?? '')];
+        res.end(JSON.stringify({ embeddings: texts.map(t => control.vectorFor?.(t) ?? fakeVector(t)) }));
+      };
+      if (!isTags && control.delayEmbedMs) setTimeout(answer, control.delayEmbedMs); else answer();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
