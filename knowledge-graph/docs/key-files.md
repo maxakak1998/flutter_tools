@@ -132,6 +132,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/links/config.ts` | `links.*` settings and their defaults |
 | `src/links/git-history.ts` | The only git reader of links: `runGit`, `runGitBefore` (no git is started once a deadline has passed), commits naming a bead, blame, file history, commit-size cache |
 | `scripts/fixtures/hook-clock.cjs`, `scripts/fixtures/hook-clock.ts`, `scripts/hook-clock-test.ts` | Test-only clock preload, its helper (`HOOK_KILL_MS`, `preloadEnv`, `judgeClock`) and its test: the timed hook checks measure the hook's own clock |
+| `scripts/fixtures/slow-machine.sh`, `scripts/fixtures/slow-start.cjs`, `scripts/slow-machine-test.ts` | Test-only helper that runs a command under forced slowness (`--git-delay`, `--start-delay` with `--start-match`, `--runner-delay`) to replay the red and green runs of a timed test, its start-delay preload and its test (timed-tests-2); nothing under src/ or dist/ loads them |
 | `src/links/related.ts` | The code kind, the assembled lookup (`computeRelated`), a bead's files (`beadFiles`, W2) |
 | `src/consult-push.ts` | consult-push R-2..R-4: `buildPush` (beads, chunks, hits under one 2000 ms budget counted from the hook's start through `spentMs`, never throws), `consultPush` (the per-agent record `kg-pushed-<key>` and the reason line of the `Push:` item), `markerDir` / `pushedFile` |
 | `src/hook-block.ts` | `hookBlock(name, items)`: the one shape of every hook injection (`<kg hook="NAME">`, labelled lines in a fixed order, list lines, `</kg>`), `cutBytes`, `cutChars`, `oneLine`, `blockSafe` |

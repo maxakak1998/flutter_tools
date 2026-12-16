@@ -157,6 +157,14 @@ npx tsx scripts/consult-push-test.ts
 # pr-hook-test.ts use it; pr-hook-test.ts runs the built dist/cli.js, so run `npm run build` first. This test needs no daemon and no Ollama.
 npx tsx scripts/hook-clock-test.ts
 
+# Slow machine (Epic timed-tests-2): `bash scripts/fixtures/slow-machine.sh [--git-delay SECONDS] [--start-delay MS --start-match TEXT] [--runner-delay MS] -- COMMAND` runs a command as if the
+# machine were slow, to replay a timed test's red and green runs: `--git-delay` puts a git first on PATH that sleeps and then runs the real git; `--start-delay` makes the first Node process whose command line
+# holds TEXT wait before any code loads (`scripts/fixtures/slow-start.cjs` through NODE_OPTIONS; a marker file makes it once-only, and the helper exits 3 when no process matched); `--runner-delay` exports
+# `KG_TEST_RUNNER_DELAY_MS`, which pr-sealed-validate-test reads when it writes its fake `claude`. It prints `slow-machine: ...` lines on stderr and exits with the command's code. Test-only: nothing under src/ or dist/ loads it.
+# The tests of timed-tests-2 keep no deadline of their own: links-path-test freezes `Date.now` until the call before the hang has answered, module-awareness-test and shell-edit-hook-test run under `KG_PUSH_NO_DEADLINE=1`,
+# pr-sealed-validate-test and worktree-kg-test wait for an event or the end of its process (printing `waiting for <event>` first), worktree-kg-test registers as a client of its temporary daemon.
+npx tsx scripts/slow-machine-test.ts
+
 # Module awareness EV-1: `issue_create` / `issue_update` `modules` as tags module:<ID>, `issue_show`, the `issue_list` filter, widening
 # refused without `modules_reason` and the dated line with one, bad ids. Temp KuzuDB, fake embedder, no daemon.
 npx tsx scripts/issue-modules-test.ts
