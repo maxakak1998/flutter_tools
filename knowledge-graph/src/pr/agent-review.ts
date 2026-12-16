@@ -13,11 +13,18 @@ import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, typ
 import { getSetting, type LoadedSettings } from './settings.js';
 import { fileDeclaring, type RolesFile, type TemplateSet } from './templates.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
+import { buildChanges, buildPreviousReview, convergence, countsAsNew, diffLines, NO_EARLIER_REVIEW, pickEarlier, pNumber, type Judgement } from './review-converge.js';
 import { getRuntimeVersion } from '../version.js';
 
 export type ReviewKind = 'epic' | 'output';
 export type ReviewStatus = 'pass' | 'fail' | 'needs_review' | 'error';
-export interface ReviewFinding { severity: string; title: string; evidence: string; expected: string; actual: string }
+export interface ReviewFinding {
+  severity: string; title: string; evidence: string; expected: string; actual: string;
+  /** A new finding of a re-review that counts (false: quoted only unchanged text); every finding of a first review counts. Absent in old records. */
+  counted?: boolean;
+  /** An earlier finding judged OPEN, copied with its first severity and text. */
+  carried?: boolean;
+}
 
 export interface ReviewRecord {
   schema: 'kg-review/1';
@@ -36,6 +43,18 @@ export interface ReviewRecord {
   source: string;
   runner: string; launcher: string; model: string;
   prompt_sha256: string; kg_version: string; started_at: string; finished_at: string;
+  // Epic knowle-t9aqmft: all optional, so a record written before still reads
+  /** The normalized text the reviewer read, so the next run can list the changed lines. */
+  reviewed_text?: string;
+  /** An output review: the hash of the Epic it was read against. */
+  epic_sha256?: string;
+  /** The earlier record this run judged (null on a first review) and each P-number's judgement. */
+  earlier?: { sha256: string; finished_at: string; judgements: Judgement[] } | null;
+  /** The author's `--answer` texts by P-number. */
+  answers?: Record<string, string>;
+  converged?: boolean;
+  /** Why the run was a first review; null on a re-review. */
+  first_review_reason?: string | null;
 }
 
 /** CRLF to LF and no trailing blank space: the same text read from a bead or from a draft file hashes the same. */
@@ -183,18 +202,30 @@ export interface ReviewOptions {
   /** `bead <ref>` or a file name. */
   source: string;
   runner?: string;
+  /** The author's answers to earlier findings, by P-number (`P2`): `--answer P2=text`. */
+  answers?: Record<string, string>;
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
 }
 export interface ReviewRun { exitCode: number; lines: string[]; record: ReviewRecord | null }
 
 /** The prompt: the facts, then the shipped step prompt (answer form included). The texts themselves are read from the folder. */
+const PREVIOUS_FILE = 'PREVIOUS_REVIEW.md';
+const CHANGES_FILE = 'CHANGES.md';
+
+/** The newest earlier verdict record of the same kind and source (an error run is not a review); null when none. */
+function earlierRecord(kgDir: string, kind: ReviewKind, source: string): ReviewRecord | null {
+  const all = listRecords(kgDir).filter(r => r.kind === kind && r.source === source && r.status !== 'error');
+  return all.reduce<ReviewRecord | null>((best, r) => (!best || r.finished_at >= best.finished_at ? r : best), null);
+}
+
 export function buildReviewPrompt(set: TemplateSet, kind: ReviewKind, files: string[]): string {
   const name = set.set.step_prompts.review;
   const facts = [
     'Facts from kg change (the knowledge graph tool):',
     `- you review: ${kind === 'epic' ? 'an Epic' : 'an output contract, against its Epic'}`,
     `- files in your current folder: ${files.join(', ')}`,
+    ...(files.includes(PREVIOUS_FILE) ? [`- this is a re-review: ${PREVIOUS_FILE} lists the earlier findings and ${CHANGES_FILE} the lines changed and removed since`] : []),
     '',
   ];
   return `${facts.join('\n')}${(set.texts[name] ?? '').trimEnd()}\n`;
@@ -213,9 +244,31 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     // the names come from the set (the shipped prompt calls the two files by them)
     const epicFile = `${o.set.set.bead}.md`;
     const outFile = `${fileDeclaring(o.set, 'requirements') ?? ''}.md`;
-    const files = [epicFile, ...(o.kind === 'output' ? [outFile] : [])];
+    // an earlier review of this source that can be judged again (BR-9, BR-10); otherwise this is a first review and the reason is named
+    const found = earlierRecord(o.kgDir, o.kind, o.source);
+    let firstReason: string | null = null;
+    if (!found) firstReason = NO_EARLIER_REVIEW;
+    else if (found.reviewed_text === undefined) firstReason = 'the earlier record has no stored text';
+    else if (o.kind === 'output' && found.epic_sha256 !== textHash(o.epic ?? '')) firstReason = 'the Epic changed since the earlier output review';
+    else if (!out.earlier) firstReason = 'the review template does not declare the earlier-findings section';
+    const before = firstReason === null ? found : null;
+    const none = out.issues?.none_text ?? '-'; // the roles' own "nothing" word, so the two files read like the answer form
+    const newText = normalizeText(o.text);
+    const changes = before ? diffLines(before.reviewed_text ?? '', newText) : null;
+    const picked = before ? pickEarlier(before.findings) : [];
+    const ids = picked.map((_, i) => pNumber(i));
+    const answers = o.answers ?? {};
+    const given = Object.keys(answers);
+    if (given.length && !before) return { exitCode: 2, lines: [`--answer: there is no earlier review to answer (first review: ${firstReason})`], record: null };
+    const unknown = given.filter(k => !ids.includes(k));
+    if (unknown.length) return { exitCode: 2, lines: [`--answer ${unknown.join(', ')}: no such earlier finding | ${ids.length ? `the numbers are ${ids.join(', ')}` : 'the earlier review has no finding to answer'}`], record: null };
+    const files = [epicFile, ...(o.kind === 'output' ? [outFile] : []), ...(before ? [PREVIOUS_FILE, CHANGES_FILE] : [])];
     writeFileSync(join(tmp, epicFile), `${normalizeText(o.kind === 'epic' ? o.text : o.epic ?? '')}\n`);
     if (o.kind === 'output') writeFileSync(join(tmp, outFile), `${normalizeText(o.text)}\n`);
+    if (before && changes) {
+      writeFileSync(join(tmp, PREVIOUS_FILE), buildPreviousReview(picked, answers, none));
+      writeFileSync(join(tmp, CHANGES_FILE), buildChanges(changes, none));
+    }
     try {
       const refusal = sealedRunnerRefusal('review', settings, o.runner); // R-17: only the KG's own fixed claude command starts the review
       if (refusal) return { exitCode: 2, lines: [refusal], record: null };
@@ -238,20 +291,51 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
       error = { code: 'malformed_output', message: p.problems.join('; ') };
       ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
     }
-    const status: ReviewStatus = parsed ? tighten(parsed, out) : 'error';
+    const status: ReviewStatus = parsed ? tighten(parsed, out, picked.map((f, i) => ({ id: pNumber(i), severity: f.severity }))) : 'error';
+    // each earlier P-number: the reviewer's word, OPEN when it said nothing usable; the OPEN ones stay as carried findings (BR-13)
     const key = o.kind === 'epic' ? epicKeyOfText(o.text, o.set.roles[o.set.set.bead]) : undefined;
+    const judgements: Judgement[] = picked.map((_, i) => {
+      const j = parsed?.earlier?.find(x => x.id === pNumber(i));
+      return { id: pNumber(i), verdict: j?.verdict ?? 'open', reason: j?.reason ?? '' };
+    });
+    const carried: ReviewFinding[] = picked.flatMap((f, i) => (judgements[i].verdict === 'open'
+      ? [{ severity: f.severity, title: f.title, evidence: f.evidence, expected: f.expected, actual: f.actual, carried: true, counted: true }] : []));
+    const fresh: ReviewFinding[] = (parsed?.issues ?? []).map(f => ({ ...f, counted: changes ? countsAsNew(f, newText, changes) : true }));
+    const findings = [...carried, ...fresh];
+    const conv = parsed ? convergence({
+      status, firstReason, judgements, newFindings: fresh.map(f => ({ severity: f.severity, counted: f.counted === true })), changedLines: changes?.changed.length ?? 0,
+      nextIds: pickEarlier(findings).map((_, i) => pNumber(i)),
+      mediumWord: out.issues?.severities.find(s => s.key === 'medium')?.word ?? 'medium',
+      rerun: o.kind === 'output' ? 'kg change output review' : `kg change epic review ${o.source.startsWith('bead ') ? o.source.slice(5) : `--file ${o.source}`}`,
+    }) : null;
     const record: ReviewRecord = {
       schema: 'kg-review/1', kind: o.kind, sha256: textHash(o.text),
       ...(key ? { epic_key: key } : {}), status, model_status: parsed?.model_status ?? '',
-      findings: parsed?.issues ?? [], text: parsed ? `${parsed.text.trimEnd()}\n` : '', error, source: o.source,
+      findings: parsed ? findings : [], text: parsed ? `${parsed.text.trimEnd()}\n` : '', error, source: o.source,
       runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model,
       prompt_sha256: sha256Hex(prompt), kg_version: getRuntimeVersion(), started_at: startedAt, finished_at: (o.now?.() ?? new Date()).toISOString(),
+      ...(parsed ? {
+        reviewed_text: newText, ...(o.kind === 'output' ? { epic_sha256: textHash(o.epic ?? '') } : {}),
+        earlier: before ? { sha256: before.sha256, finished_at: before.finished_at, judgements } : null,
+        answers, converged: conv?.converged ?? false, first_review_reason: firstReason,
+      } : {}),
     };
-    writeRecord(o.kgDir, record);
+    // an error run never replaces a record that holds a verdict (BR-15)
+    const existing = readRecord(o.kgDir, o.kind, o.text);
+    const keptVerdict = !parsed && !!existing && existing.status !== 'error';
+    if (!keptVerdict) writeRecord(o.kgDir, record);
     const label = o.kind === 'epic' ? 'Epic' : 'output contract';
     const head = `${label} review ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened)` : ''}: runner ${record.runner} via ${record.launcher}, model ${record.model}, ${Math.round(run.durationMs / 1000)} s`;
-    const lines = [head, ...(parsed ? [] : [`no verdict: ${error?.code} (${error?.message}); the record keeps the error and does not count as a review`]),
-      ...record.findings.flatMap(f => { const [first, ...rest] = f.expected.split('\n'); return [`  [${f.severity}] ${f.title}${first ? ` | expected: ${first}` : ''}`, ...rest.map(x => `    ${x}`)]; })];
+    const listed = pickEarlier(record.findings); // what the next run lists: its P-numbers are the ones --answer takes
+    const mark = (f: ReviewFinding): string => {
+      const at = listed.indexOf(f);
+      if (f.carried) return `${pNumber(at)} [${f.severity}, still open]`;
+      if (f.counted === false) return `[${f.severity}, outside the changes, not counted]`;
+      return `${at >= 0 ? `${pNumber(at)} ` : ''}[${f.severity}]`;
+    };
+    const lines = [head, ...(conv ? [conv.line] : []),
+      ...(parsed ? [] : [`no verdict: ${error?.code} (${error?.message}); ${keptVerdict ? 'the earlier record of this text, which holds a verdict, is kept' : 'the record keeps the error and does not count as a review'}`]),
+      ...record.findings.flatMap(f => { const [first, ...rest] = f.expected.split('\n'); return [`  ${mark(f)} ${f.title}${first ? ` | expected: ${first}` : ''}`, ...rest.map(x => `    ${x}`)]; })];
     return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, record };
   } finally {
     rmSync(tmp, { recursive: true, force: true });

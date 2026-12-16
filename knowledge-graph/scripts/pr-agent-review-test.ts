@@ -12,7 +12,7 @@
  */
 import { writeExe } from './fixtures/exe.js';
 import { spawnSync } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, writeCurrentVerdict, fakeReview, fakeFileReview, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
@@ -68,6 +68,8 @@ async function partA(): Promise<void> {
   const review = async (kind: ReviewKind, texts: string[], extra: Record<string, string> = {}, o: { text?: string; runner?: string } = {}) => {
     writeFileSync(answers, JSON.stringify(texts));
     rmSync(log, { force: true });
+    // every call here is a first review of its text (Epic knowle-t9aqmft: a record of the same source makes the next run a re-review, tested in pr-review-converge-test.ts)
+    for (const n of existsSync(reviewsDir(g.kgDir)) ? readdirSync(reviewsDir(g.kgDir)).filter(x => x.startsWith(`${kind}-`)) : []) rmSync(join(reviewsDir(g.kgDir), n));
     return runReview({
       kgDir: g.kgDir, settings: g.settings(), set, kind, text: o.text ?? (kind === 'epic' ? epic : output), epic, source: kind === 'epic' ? `bead ${g.beadRef}` : 'OUTPUT.md',
       runner: o.runner, env: { PATH: P, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, ...extra },
@@ -106,7 +108,7 @@ async function partA(): Promise<void> {
     r = await review('epic', [reviewAnswer({ status: 'FAIL', issues: ['* [HIGH] The goal cannot be proven', '* Expected: a measurable goal'] })]);
     assert(r.exitCode === 1 && r.record?.status === 'fail' && r.record.findings[0]?.severity === 'high' && r.lines.some(l => l.includes('The goal cannot be proven')), 'a blocking finding: fail, exit 1, the finding is printed', r.lines.join('; '));
     r = await review('epic', [reviewAnswer({ status: 'FAIL', issues: ['* **[HIGH]** Bold severity finding', '  * Expected: cases for these:', '    - case one', '    - case two', '', '* **[LOW] Whole line bold**'] })]);
-    assert(r.record?.findings.length === 2 && ['  [high] Bold severity finding | expected: cases for these:', '    - case one', '    - case two', '  [low] Whole line bold'].every((x, i) => r.lines[r.lines.length - 4 + i] === x), 'bold findings and a multi-line part: every finding and each line is printed', r.lines.join('; '));
+    assert(r.record?.findings.length === 2 && ['  P1 [high] Bold severity finding | expected: cases for these:', '    - case one', '    - case two', '  [low] Whole line bold'].every((x, i) => r.lines[r.lines.length - 4 + i] === x), 'bold findings and a multi-line part: every finding and each line is printed', r.lines.join('; '));
     assert(currentRecord(g.kgDir, 'epic', epic)?.status === 'fail', 'a fail is a current record: the person reads its findings (E-4)');
     r = await review('epic', [reviewAnswer({ status: 'NEEDS_REVIEW' })]);
     assert(r.exitCode === 3 && r.record?.status === 'needs_review', 'needs_review: exit 3');
@@ -189,6 +191,7 @@ async function partB(): Promise<void> {
     assert(r.status === 0 && currentRecord(g.kgDir, 'epic', epic)?.source === `bead ${g.beadRef}`, 'epic review <bead ref>: the record of the bead\'s Epic text', r.out + r.errOut);
     r = cli(['pr', 'epic', 'review', g.beadRef], [reviewAnswer({ status: 'FAIL', issues: ['* [HIGH] The goal cannot be proven'] })]);
     assert(r.status === 1 && r.out.includes('The goal cannot be proven'), 'a fail: exit 1, the finding on stdout', r.out + r.errOut);
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true }); // the fail record above would make this a re-review with an open HIGH (pr-review-converge-test.ts)
     r = cli(['pr', 'epic', 'review', g.beadRef], [reviewAnswer({ status: 'NEEDS_REVIEW' })]);
     assert(r.status === 3, 'needs_review: exit 3');
     r = cli(['pr', 'epic', 'review', g.beadRef], ['garbage', 'garbage']);

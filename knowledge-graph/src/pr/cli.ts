@@ -209,10 +209,26 @@ function readTextFile(file: string): string {
   return readFileSync(path, 'utf-8');
 }
 
-async function runReviewCommand(ctx: ProjectContext, kind: ReviewKind, text: string, epic: string, source: string, runner: string | undefined): Promise<number> {
+/** Epic knowle-t9aqmft BR-6: every `--answer P<n>=<text>` (repeatable, so taken out before the flag parser, which keeps the last value of a flag). */
+function takeAnswers(args: string[]): { rest: string[]; answers: Record<string, string> } {
+  const rest: string[] = [];
+  const answers: Record<string, string> = {};
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== '--answer') { rest.push(args[i]); continue; }
+    const v = args[++i];
+    const m = v === undefined ? null : /^(P\d+)=([\s\S]*)$/.exec(v);
+    if (!m) throw new UsageError('--answer takes P<n>=<text>, for example --answer P2="the term is defined above"');
+    if (!m[2].trim()) throw new UsageError(`--answer ${m[1]} has no text`);
+    if (answers[m[1]] !== undefined) throw new UsageError(`--answer ${m[1]} is given twice | fix: one answer per finding`);
+    answers[m[1]] = m[2];
+  }
+  return { rest, answers };
+}
+
+async function runReviewCommand(ctx: ProjectContext, kind: ReviewKind, text: string, epic: string, source: string, runner: string | undefined, answers: Record<string, string>): Promise<number> {
   const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
   if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
-  const r = await runReview({ kgDir: ctx.project.kgDir, settings: ctx.settings, set: active.set, kind, text, epic, source, runner });
+  const r = await runReview({ kgDir: ctx.project.kgDir, settings: ctx.settings, set: active.set, kind, text, epic, source, runner, answers });
   for (const l of r.lines) out(l);
   urgentReviewNote(ctx, r.exitCode);
   return r.exitCode;
@@ -220,8 +236,9 @@ async function runReviewCommand(ctx: ProjectContext, kind: ReviewKind, text: str
 
 /** `kg pr epic review <ref> | --file F [--runner NAME]` (Epic knowle-mpwa6d9, AC-1). */
 async function reviewEpic(args: string[]): Promise<number> {
-  const usage = 'usage: kg change epic review <ref> | --file F [--runner NAME]';
-  const { flags, positional } = parseFlags(args, { file: 'string', runner: 'string' });
+  const usage = 'usage: kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]...';
+  const { rest, answers } = takeAnswers(args);
+  const { flags, positional } = parseFlags(rest, { file: 'string', runner: 'string' });
   const ref = positional[0];
   if (!ref && typeof flags.file !== 'string') throw new UsageError(usage);
   const ctx = requireAdopted();
@@ -229,12 +246,13 @@ async function reviewEpic(args: string[]): Promise<number> {
   let source: string;
   if (typeof flags.file === 'string') { text = readTextFile(flags.file); source = basename(flags.file); }
   else { const b = await beadEpicText(ctx, ref); if (typeof b === 'number') return b; text = b.text; source = b.label; }
-  return runReviewCommand(ctx, 'epic', text, text, source, typeof flags.runner === 'string' ? flags.runner : undefined);
+  return runReviewCommand(ctx, 'epic', text, text, source, typeof flags.runner === 'string' ? flags.runner : undefined, answers);
 }
 
 /** `kg pr output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME]`: the same review of an output contract against its Epic. */
 async function reviewOutput(args: string[]): Promise<number> {
-  const { flags } = parseFlags(args, { file: 'string', bead: 'string', 'epic-file': 'string', packet: 'string', runner: 'string' });
+  const { rest, answers } = takeAnswers(args);
+  const { flags } = parseFlags(rest, { file: 'string', bead: 'string', 'epic-file': 'string', packet: 'string', runner: 'string' });
   const ctx = requireAdopted();
   let text: string;
   let source: string;
@@ -259,7 +277,7 @@ async function reviewOutput(args: string[]): Promise<number> {
     const b = await beadEpicText(ctx, beadRef); if (typeof b === 'number') return b;
     epic = b.text;
   }
-  return runReviewCommand(ctx, 'output', text, epic, source, typeof flags.runner === 'string' ? flags.runner : undefined);
+  return runReviewCommand(ctx, 'output', text, epic, source, typeof flags.runner === 'string' ? flags.runner : undefined, answers);
 }
 
 type Handler = (args: string[]) => Promise<number>;
@@ -679,7 +697,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   epic: async (args) => {
     const [sub, ...rest] = args;
     if (sub === 'review') return reviewEpic(rest);
-    if (sub !== 'check') throw new UsageError('usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME]');
+    if (sub !== 'check') throw new UsageError('usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]...');
     const { flags, positional } = parseFlags(rest, { file: 'string' });
     const ref = positional[0];
     if (!ref && typeof flags.file !== 'string') throw new UsageError('usage: kg change epic check <ref> | --file F');
@@ -709,7 +727,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   output: async (args) => {
     const [sub, ...rest] = args;
-    if (sub !== 'review') throw new UsageError('usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME]');
+    if (sub !== 'review') throw new UsageError('usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME] [--answer P<n>=TEXT]...');
     return reviewOutput(rest);
   },
   export: async (args) => {

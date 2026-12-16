@@ -4,6 +4,8 @@
   "output": {
     "verdict": { "heading": "### Review Result", "line_prefix": "Status:",
                  "words": { "pass": "PASS", "fail": "FAIL", "needs_review": "NEEDS_REVIEW" } },
+    "earlier": { "heading": "### Earlier Findings",
+                 "words": { "fixed": "FIXED", "open": "OPEN", "withdrawn": "WITHDRAWN" }, "optional": true },
     "issues": {
       "heading": "### Findings",
       "severities": [

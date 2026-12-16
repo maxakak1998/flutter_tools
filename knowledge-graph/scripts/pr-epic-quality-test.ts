@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 /**
  * Epic wording checks (P5: a name the terms section does not explain; P6: a claimed number with no source; P2: no summary),
- * against `kg pr epic check` and `kg pr lint`, plus the shipped template text (version 4, R/E/EV lines, summary, examples).
+ * against `kg pr epic check` and `kg pr lint`, plus the shipped template text (version 5, R/E/EV lines, summary, examples).
  * Temp folders only.
  */
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'fs';
@@ -122,7 +122,7 @@ for (const [name, text, rule] of [['a missing term', withName, 'P5'], ['an unsou
 }
 
 // ---------- the shipped template text ----------
-assert(set.set.version === 4, 'the shipped set is version 4');
+assert(set.set.version === 5, 'the shipped set is version 5');
 assert(fullTemplateCheck(set, { full: [...set.set.files] }).problems.length === 0 && shortCheckProblems(set).length === 0, 'kg pr templates check passes on the shipped set and its short texts (T6, T10)', JSON.stringify(fullTemplateCheck(set, { full: [...set.set.files] }).problems.concat(shortCheckProblems(set))));
 const order = roles.sections!.map(s => s.role === 'section' ? s.key : s.role);
 assert(order[0] === 'in_short' && order.indexOf('terms') === order.indexOf('goal') + 1, 'the summary opens the Epic and Terms follows Goal');

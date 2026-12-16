@@ -1,6 +1,6 @@
 # CLI reference
 
-The `change <sub>` and `(gate hook)` rows live in `.claude/rules/pr-flow.md`. The CLI tables are moved word for word from the package CLAUDE.md.
+The `change <sub>` and `(gate hook)` rows live in `.claude/rules/pr-flow.md` (a re-review takes `--answer P<n>=TEXT`; see `src/pr/review-converge.ts`, tested by `scripts/pr-review-converge-test.ts`). The CLI tables are moved word for word from the package CLAUDE.md.
 
 ### CLI Commands
 

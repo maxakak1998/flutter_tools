@@ -11,9 +11,13 @@ export interface VerdictIssue { severity: string; title: string; evidence: strin
 export interface ParsedValidation {
   ok: boolean; problems: string[]; text: string; model_status: string;
   requirements: VerdictRow[]; issues: VerdictIssue[]; missing_evidence: string[];
+  /** The optional earlier-findings section of a re-review: one verdict per P-number the answer names (Epic knowle-t9aqmft). */
+  earlier?: EarlierVerdict[];
 }
+export interface EarlierVerdict { id: string; verdict: 'fixed' | 'open' | 'withdrawn'; reason: string }
 
 const clean = (s: string): string => s.replace(/[*`]/g, '').trim();
+const EARLIER_LINE = /^(?:-\s*)?\[?(P\d+)\]?[\s:]+([A-Za-z_]+)\b[\s:]*(.*)$/;
 const LEADING_ID = /^\[?([A-Z]+-\d+(?:\.\d+)?)\]?(?![\w.-])/;
 const SEPARATOR = /^:?-+:?$/;
 
@@ -21,17 +25,21 @@ export function parseValidation(raw: string, out: OutputDecl, requiredIds: strin
   const problems: string[] = [];
   const headings = [out.verdict?.heading, out.requirement_table?.heading, out.issues?.heading, out.missing_evidence?.heading, out.summary?.heading]
     .filter((h): h is string => !!h);
+  const earlierHeading = out.earlier?.heading;
+  // the optional section is never required, but it ends the section before it
+  const ends = earlierHeading ? [...headings, earlierHeading] : headings;
   const all = raw.replace(/\r\n/g, '\n').split('\n');
   const start = all.findIndex(l => headings.includes(l.trim()));
   if (start < 0) return { ok: false, problems: ['no declared heading of the answer was found'], text: '', model_status: '', requirements: [], issues: [], missing_evidence: [] };
   const lines = all.slice(start);
   const hits = (h: string): number[] => lines.flatMap((l, i) => (l.trim() === h ? [i] : []));
+  if (earlierHeading && hits(earlierHeading).length > 1) problems.push(`heading "${earlierHeading}" occurs ${hits(earlierHeading).length} times`);
   for (const h of headings) { const n = hits(h).length; if (n !== 1) problems.push(n ? `heading "${h}" occurs ${n} times` : `heading "${h}" is missing`); }
   const body = (h: string | undefined): string[] => {
     const i = h ? hits(h)[0] : undefined;
     if (i === undefined) return [];
     const rest = lines.slice(i + 1);
-    const end = rest.findIndex(l => headings.includes(l.trim()));
+    const end = rest.findIndex(l => ends.includes(l.trim()));
     return end < 0 ? rest : rest.slice(0, end);
   };
 
@@ -100,13 +108,23 @@ export function parseValidation(raw: string, out: OutputDecl, requiredIds: strin
     ? body(me.heading).map(l => l.trim()).filter(l => /^[-*]\s/.test(l)).map(l => l.replace(/^[-*]\s+/, '').trim())
       .filter(x => x && !(me.none_text !== undefined && noneWord(x) === noneWord(me.none_text)))
     : [];
-  return { ok: problems.length === 0, problems, text: lines.join('\n').trimEnd(), model_status, requirements, issues, missing_evidence };
+  const earlier: EarlierVerdict[] = [];
+  const e = out.earlier;
+  if (e && hits(e.heading).length) for (const line of body(e.heading)) {
+    const m = EARLIER_LINE.exec(clean(line).replace(/^\s*\*\s*/, ''));
+    if (!m) continue;
+    const key = Object.entries(e.words).find(([, w]) => w === m[2])?.[0];
+    earlier.push({ id: m[1], verdict: (key as EarlierVerdict['verdict'] | undefined) ?? 'open', reason: m[3].trim() });
+  }
+  return { ok: problems.length === 0, problems, text: lines.join('\n').trimEnd(), model_status, requirements, issues, missing_evidence, earlier };
 }
 
 /** Spec 7.7: fail on a fail status, row or blocking issue; else needs_review on a not_proven row or missing evidence; never looser than the model. */
-export function tighten(p: Pick<ParsedValidation, 'model_status' | 'requirements' | 'issues' | 'missing_evidence'>, out: OutputDecl): 'pass' | 'fail' | 'needs_review' {
+export function tighten(p: Pick<ParsedValidation, 'model_status' | 'requirements' | 'issues' | 'missing_evidence'> & { earlier?: EarlierVerdict[] }, out: OutputDecl, earlier: Array<{ id: string; severity: string }> = []): 'pass' | 'fail' | 'needs_review' {
   const blocking = new Set((out.issues?.severities ?? []).filter(s => s.blocking).map(s => s.key));
-  if (p.model_status === 'fail' || p.requirements.some(r => r.result === 'fail') || p.issues.some(i => blocking.has(i.severity))) return 'fail';
+  // an earlier BLOCKER or HIGH that is not judged FIXED or WITHDRAWN (an unanswered number counts as OPEN) fails as if raised again
+  const stillOpen = earlier.some(f => blocking.has(f.severity) && !['fixed', 'withdrawn'].includes(p.earlier?.find(x => x.id === f.id)?.verdict ?? 'open'));
+  if (stillOpen || p.model_status === 'fail' || p.requirements.some(r => r.result === 'fail') || p.issues.some(i => blocking.has(i.severity))) return 'fail';
   if (p.model_status === 'needs_review' || p.requirements.some(r => r.result === 'not_proven') || p.missing_evidence.length > 0) return 'needs_review';
   return 'pass';
 }

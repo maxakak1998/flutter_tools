@@ -54,6 +54,7 @@ import { readFileSync } from 'node:fs';
 const records = JSON.parse(readFileSync(new URL('./fixtures/review-records-2026-12-16.json', import.meta.url), 'utf8')) as Record<string, { kind: string; text: string }>;
 const FINDING_LINE = /^\s*[*-]\s+\**\[(BLOCKER|HIGH|MEDIUM|LOW)\]/;
 const reviewOut = set.roles[set.set.step_prompts.review].output!;
+const answerlessReview = (): string => ['### Review Result', 'Status: PASS', '', '### Findings', 'None.', '', '### Final Summary', 'ok', ''].join('\n');
 for (const [id, rec] of Object.entries(records)) {
   const want = rec.text.split('\n').flatMap(l => { const m = FINDING_LINE.exec(l); return m ? [m[1].toLowerCase()] : []; });
   const got = parseValidation(rec.text, reviewOut, []).issues.map(i => i.severity);
@@ -79,6 +80,30 @@ assert(p.issues[0]?.actual === 'final line', 'a heading line ends a part', JSON.
 p = parse(answer({ issues: ['* **[HIGH]** Bold high'] }));
 assert(p.ok && p.model_status === 'pass' && tighten(p, out) === 'fail', 'a pass answer with a bold HIGH finding tightens to fail');
 assert(boldAnswer(['* [High] Wrong case']).ok === false, 'a severity word in the wrong case is still refused');
+
+
+// Sealed reviews converge (Epic knowle-t9aqmft): the optional "### Earlier Findings" section
+const withEarlier = (earlier: string[], issues: string[] = [], status = 'PASS') => ['### Review Result', `Status: ${status}`, '', '### Earlier Findings', ...earlier, '', '### Findings', ...(issues.length ? issues : ['None.']), '', '### Final Summary', 'ok', ''].join('\n');
+const rv = (t: string) => parseValidation(t, reviewOut, []);
+const verdicts = (t: string) => (rv(t).earlier ?? []).map(e => `${e.id}:${e.verdict}`).join();
+assert(reviewOut.earlier?.heading === '### Earlier Findings', 'the shipped review roles declare the earlier section');
+assert(verdicts(withEarlier(['* [P1] FIXED: done', '* [P2] OPEN: still', '* [P3] WITHDRAWN: not a defect'])) === 'P1:fixed,P2:open,P3:withdrawn', 'the earlier section is read in the prompt form');
+assert(verdicts(withEarlier(['P1 FIXED', 'P3 WITHDRAWN: reason', '- [P2] OPEN: x', '- P4 OPEN'])) === 'P1:fixed,P3:withdrawn,P2:open,P4:open', 'the Epic form is read: no brackets, no bullet, an optional colon');
+assert(verdicts(withEarlier(['* [P1] **FIXED**: bold word'])) === 'P1:fixed' && rv(withEarlier(['* [P1] FIXED: why: because'])).earlier?.[0].reason === 'why: because', 'a bold word and a reason holding a colon');
+assert(verdicts(withEarlier(['* [P1] DONE: all good', '* [P2] fixed'])) === 'P1:open,P2:open', 'an unknown or wrong-case word gives OPEN, and is no parse problem');
+assert(rv(withEarlier(['* [P1] DONE: x'])).ok && rv(withEarlier(['None.'])).earlier?.length === 0, 'an unknown word is not a problem; "None." gives no verdict');
+p = rv(answerlessReview());
+assert(p.ok && (p.earlier ?? []).length === 0, 'a missing earlier section is not a parse problem');
+assert(rv(withEarlier(['* [P1] FIXED'], ['* [MEDIUM] A finding', '* Evidence: "x"'])).issues.length === 1, 'the earlier section does not swallow the findings');
+const picked = [{ id: 'P1', severity: 'high' }, { id: 'P2', severity: 'medium' }];
+const tight = (t: string, pk = picked) => { const r = rv(t); return tighten(r, reviewOut, pk); };
+assert(tight(withEarlier(['P1 OPEN: x', 'P2 FIXED'])) === 'fail', 'an earlier HIGH judged OPEN tightens pass to fail');
+assert(tight(withEarlier(['P2 FIXED'])) === 'fail', 'an earlier HIGH with no answer counts as OPEN: fail (E-5)');
+assert(tight(withEarlier(['P1 DONE', 'P2 FIXED'])) === 'fail', 'an earlier HIGH with an unknown word counts as OPEN: fail (E-5)');
+assert(tight(withEarlier(['P1 FIXED', 'P2 OPEN'])) === 'pass', 'an earlier MEDIUM OPEN does not fail the status (BR-4 is for BLOCKER and HIGH)');
+assert(tight(withEarlier(['P1 WITHDRAWN: no', 'P2 FIXED'])) === 'pass', 'withdrawn and fixed pass');
+assert(tight(withEarlier(['P1 OPEN']), [{ id: 'P1', severity: 'blocker' }]) === 'fail', 'an earlier BLOCKER OPEN fails');
+assert(tighten(rv(answerlessReview()), reviewOut) === 'pass' && tighten(rv(answerlessReview()), reviewOut, []) === 'pass', 'without earlier findings tighten is as before');
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
