@@ -866,6 +866,11 @@ async function partF(): Promise<void> {
       r = await at(main, c);
       assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes(EXPORT_LINE), `E-5: ${c}: no packet recorded it, blocked with the export line`, r.code + '|' + r.lines.join('\n'));
     }
+    // Epic knowle-8fcunma E-7: the line says the export is its own call (the gate judges the whole command line before any part runs)
+    for (const c of ['gh pr ready 45', 'gh pr merge 45']) {
+      r = await at(main, c);
+      assert(r.code === 2 && r.lines.length === 1 && r.lines[0].includes('--url <address>') && r.lines[0].includes('as its own call'), `E-7 (newcomer-cli): ${c}: blocked, and the line names the export and "as its own call"`, r.code + '|' + r.lines.join('\n'));
+    }
     // E-5, E-15, E-21: another repository
     const tmpOther = other;
     for (const c of ['gh pr ready 36 -R other/repo', 'gh pr ready https://github.com/other/repo/pull/36', 'gh pr merge 36 --repo other/repo', `cd ${tmpOther} && gh pr ready 36`, 'GH_REPO=other/repo gh pr ready 36', 'glab mr merge 36 -R other/repo']) {

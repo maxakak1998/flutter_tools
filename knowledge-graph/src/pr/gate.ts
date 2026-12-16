@@ -415,7 +415,7 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
       if (ref.repo && thisRepo && ref.repo !== thisRepo) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.changeRef} is not this repository's ${remote}` }); continue; }
       const found = lookupChange(project.kgDir, ref, thisRepo);
       const shown = `${act.tool.startsWith('glab') ? '!' : '#'}${ref.number}`;
-      if (found.kind === 'none') { outcomes.push({ kind: 'block', lines: [`change ${shown}: no work packet recorded it | fix: kg change export --draft --url <address> records the number of a draft change; a change outside the work loop is marked ready or merged by the person outside Claude Code`] }); continue; }
+      if (found.kind === 'none') { outcomes.push({ kind: 'block', lines: [`change ${shown}: no work packet recorded it | fix: run kg change export --draft --url <address> as its own call first (the gate judges the whole command line before any part runs); it records the number of a draft change; a change outside the work loop is marked ready or merged by the person outside Claude Code`] }); continue; }
       if (found.kind === 'tie') { outcomes.push({ kind: 'block', lines: [`change ${shown}: packets ${found.ids.join(' and ')} recorded it with the same record time (or none) | fix: kg change export --draft --url <address> on the packet that owns it, or delete the other packet folder`] }); continue; }
       branch = (found.entry.packet as PacketJson).branch;
     } else {

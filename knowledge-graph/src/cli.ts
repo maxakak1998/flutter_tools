@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { join, dirname, resolve, basename } from 'path';
+import { join, dirname, resolve, basename, relative } from 'path';
 import { hookBlock, cutChars, oneLine, type HookItem } from './hook-block.js';
 import { homedir } from 'os';
 import {
@@ -15,7 +15,7 @@ import {
   constants,
 } from 'fs';
 import { fileURLToPath } from 'url';
-import { execSync } from 'child_process';
+import { execSync, spawnSync } from 'child_process';
 import { discoverProject, worktreeFormatRefusal, worktreeWriteRefusal, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { readInstallSource, formatInstalledFrom, checkUpdate } from './install-source.js';
 import { ensureDaemon } from './daemon-manager.js';
@@ -396,6 +396,42 @@ async function runSetup(parsed: ParsedArgs): Promise<void> {
 // Doctor command
 // ============================================================
 
+/** Sum of the file sizes under a folder, in bytes. */
+function folderBytes(dir: string): number {
+  let total = 0;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) total += folderBytes(p);
+    else if (e.isFile()) total += statSync(p).size;
+  }
+  return total;
+}
+
+/**
+ * One line per linked worktree that holds its own leftover database (an older kg made one per worktree; the project now
+ * uses the main checkout's). The main checkout's own data folder never counts. Nothing is deleted (Epic knowle-8fcunma R-5).
+ */
+function leftoverWorktreeDatabases(project: ProjectInfo): string[] {
+  const git = (cwd: string, ...a: string[]) => spawnSync('git', a, { cwd, encoding: 'utf-8' });
+  const topRun = git(project.projectDir, 'rev-parse', '--show-toplevel');
+  if (topRun.status !== 0) return [];
+  const top = realpathSync(topRun.stdout.trim());
+  const listed = git(top, 'worktree', 'list', '--porcelain');
+  if (listed.status !== 0) return [];
+  const rel = relative(top, realpathSync(project.projectDir));
+  const lines: string[] = [];
+  for (const l of listed.stdout.split('\n')) {
+    if (!l.startsWith('worktree ')) continue;
+    const wt = l.slice('worktree '.length);
+    if (!existsSync(wt) || realpathSync(wt) === top) continue;
+    const data = join(wt, rel, '.knowledge-graph', 'data');
+    if (!existsSync(data)) continue;
+    const mb = Math.round(folderBytes(data) / 1048576);
+    lines.push(`leftover database in a worktree: ${data} (${mb} MB) | fix: rm -rf '${data}' (the project uses the main checkout's database; kg deletes nothing)`);
+  }
+  return lines;
+}
+
 async function runDoctor(parsed: ParsedArgs): Promise<void> {
   const config = resolveConfig(parsed);
   // Use project-local DB path if in a project directory
@@ -427,6 +463,8 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   if (project) {
     const tracked = manifestTrackedLine(project.projectDir);
     if (tracked) checks.push({ name: 'Sync manifest', status: 'warn', detail: tracked });
+    try { for (const d of leftoverWorktreeDatabases(project)) checks.push({ name: 'Worktree database', status: 'warn', detail: d }); }
+    catch { /* a worktree list that cannot be read adds no line */ }
   }
 
   // 3. Ollama running
@@ -2655,6 +2693,26 @@ async function getDaemonUrl(project: ProjectInfo): Promise<string | null> {
   return null;
 }
 
+/**
+ * The daemon URL for a command that needs one (list, query, sync export/import/resolve): the running daemon, else start the
+ * project's daemon (a linked worktree maps to the main checkout's project, so it is that daemon). One stderr line says so;
+ * a failed start says why and exits 1. Hooks never call this: they use getDaemonUrl and skip silently (Epic knowle-8fcunma).
+ */
+async function getOrStartDaemon(project: ProjectInfo, parsed: ParsedArgs): Promise<string> {
+  const running = await getDaemonUrl(project);
+  if (running) return running;
+  console.error(`Starting the KG daemon for ${project.projectName}`);
+  updateLastAccessed(project.projectId);
+  const config = resolveConfig(parsed);
+  config.db.path = project.dbPath;
+  try {
+    return await ensureDaemon(project, config);
+  } catch (e) {
+    console.error(`Failed to start daemon: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+}
+
 // ============================================================
 // List command
 // ============================================================
@@ -2668,11 +2726,7 @@ async function runList(parsed: ParsedArgs): Promise<void> {
   }
 
   // Get daemon URL
-  const daemonUrl = await getDaemonUrl(project);
-  if (!daemonUrl) {
-    console.error('Daemon not running. Start with: kg serve');
-    process.exit(1);
-  }
+  const daemonUrl = await getOrStartDaemon(project, parsed);
 
   // Build filters
   const filters: Record<string, string> = {};
@@ -2755,11 +2809,7 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
     process.exit(1);
   }
 
-  const daemonUrl = await getDaemonUrl(project);
-  if (!daemonUrl) {
-    console.error('Daemon not running. Start with: kg serve');
-    process.exit(1);
-  }
+  const daemonUrl = await getOrStartDaemon(project, parsed);
 
   const filters: Record<string, string> = {};
   if (parsed.domain) filters.domain = parsed.domain;
@@ -2900,11 +2950,7 @@ async function runSyncExport(parsed: ParsedArgs): Promise<void> {
     process.exit(1);
   }
 
-  const daemonUrl = await getDaemonUrl(project);
-  if (!daemonUrl) {
-    console.error('Daemon not running. Start with: kg serve');
-    process.exit(1);
-  }
+  const daemonUrl = await getOrStartDaemon(project, parsed);
 
   const bold = '\x1b[1m';
   const dim = '\x1b[2m';
@@ -2948,7 +2994,7 @@ async function runSyncExport(parsed: ParsedArgs): Promise<void> {
   }
 }
 
-async function runSyncImport(): Promise<void> {
+async function runSyncImport(parsed: ParsedArgs): Promise<void> {
   const clientSession = requireCliSession(cliExplicitSession);
   const project = discoverProject(cliStartDir());
   if (!project) {
@@ -2956,11 +3002,7 @@ async function runSyncImport(): Promise<void> {
     process.exit(1);
   }
 
-  const daemonUrl = await getDaemonUrl(project);
-  if (!daemonUrl) {
-    console.error('Daemon not running. Start with: kg serve');
-    process.exit(1);
-  }
+  const daemonUrl = await getOrStartDaemon(project, parsed);
 
   const bold = '\x1b[1m';
   const dim = '\x1b[2m';
@@ -3058,11 +3100,7 @@ async function runSyncResolve(parsed: ParsedArgs): Promise<void> {
     process.exit(1);
   }
 
-  const daemonUrl = await getDaemonUrl(project);
-  if (!daemonUrl) {
-    console.error('Daemon not running. Start with: kg serve');
-    process.exit(1);
-  }
+  const daemonUrl = await getOrStartDaemon(project, parsed);
 
   const bold = '\x1b[1m';
   const reset = '\x1b[0m';
@@ -3447,7 +3485,7 @@ switch (parsed.command) {
         });
         break;
       case 'import':
-        runSyncImport().catch((e) => {
+        runSyncImport(parsed).catch((e) => {
           console.error('Sync import failed:', e);
           process.exit(1);
         });
