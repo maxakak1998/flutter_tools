@@ -127,6 +127,7 @@ npx tsx scripts/consult-push-test.ts
 # Hook clock (Epic hook-time): the timed hook checks measure the hook's own clock, never this process's wall clock. `scripts/fixtures/hook-clock.cjs` is a
 # test-only preload (never under src/, never in dist/): `NODE_OPTIONS="--require <it>"` plus `KG_TEST_HOOK_CLOCK` (output file) and `KG_TEST_HOOK_DELAY_MS`
 # (a start delay) make a Node hook wait, then write {pid, clockMs, exitAt} at exit; it deletes both variables first, so child Node processes do nothing.
+# Tests that judge CONTENT (what the push or note says) run with `KG_PUSH_NO_DEADLINE=1` (no deadline at all; never a raised budget number); only the hook-clock checks use the real 2000 ms budget.
 # `scripts/fixtures/hook-clock.ts` has HOOK_KILL_MS (20 s), `preloadEnv` and `judgeClock` (one failure line: killed, no clock file, bad clock, other pid, call never received).
 # The EV-4 checks of consult-push-test, goal-test Part N2 (the no-packet note against real layouts, slow and fast git wrappers that log first) and the U5c hang check of
 # pr-hook-test.ts use it; pr-hook-test.ts runs the built dist/cli.js, so run `npm run build` first. This test needs no daemon and no Ollama.

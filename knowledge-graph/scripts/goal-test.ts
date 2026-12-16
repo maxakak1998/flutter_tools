@@ -135,8 +135,8 @@ function runCli(args: string[], stdin: string, cwd: string, env: Record<string, 
 function runCliRaw(args: string[], stdin: string, cwd: string, env: Record<string, string> = {}): { code: number; out: string; err: string } {
   const r = spawnSync(process.execPath, [cliJs, ...args], {
     input: stdin, cwd, encoding: 'utf-8',
-    // KG_PUSH_BUDGET_MS: the cases through runCliRaw judge content, not the 2000 ms promise (Part N2's noteRun keeps the real budget)
-    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), CLAUDE_PROJECT_DIR: cwd, TMPDIR: join(cwd, '.tmp'), KG_PUSH_BUDGET_MS: '15000', ...env },
+    // KG_PUSH_NO_DEADLINE: the cases through runCliRaw judge content, not the 2000 ms promise: no deadline (Part N2's noteRun keeps the real budget)
+    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), CLAUDE_PROJECT_DIR: cwd, TMPDIR: join(cwd, '.tmp'), KG_PUSH_NO_DEADLINE: '1', ...env },
   });
   return { code: r.status ?? -1, out: r.stdout ?? '', err: r.stderr ?? '' };
 }

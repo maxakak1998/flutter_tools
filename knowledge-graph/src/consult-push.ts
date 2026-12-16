@@ -19,6 +19,8 @@ import { rankBeadsForFile, relToRoot, type FileRank } from './links/path-rank.js
 /** Total time of the lookup (git, daemon, search), in ms. `KG_PUSH_BUDGET_MS` overrides it (tests on a loaded machine). */
 export const PUSH_BUDGET_MS = 2000;
 const budgetFromEnv = (): number => { const n = Number(process.env.KG_PUSH_BUDGET_MS); return n > 0 ? n : PUSH_BUDGET_MS; };
+/** Test-only: `KG_PUSH_NO_DEADLINE=1` runs the lookup with no deadline at all, so a check of what the push says cannot fail on speed. The default is unchanged. */
+const noDeadlineFromEnv = (): boolean => process.env.KG_PUSH_NO_DEADLINE === '1';
 const MAX_BEADS = 3;
 const MAX_CHUNKS = 3;
 const MAX_HITS = 3;
@@ -62,12 +64,13 @@ function ensureMarkerDir(): void { mkdirSync(markerDir(), { recursive: true, mod
  * `git timed out`, before a daemon call `lookup timed out`. `env`/`userFile` reach the layered settings (tests).
  */
 export async function buildPush(i: {
-  project: ProjectInfo; filePath: string; sessionId: string; budgetMs?: number; spentMs?: number; userFile?: string; env?: NodeJS.ProcessEnv;
+  project: ProjectInfo; filePath: string; sessionId: string; budgetMs?: number; spentMs?: number; noDeadline?: boolean; userFile?: string; env?: NodeJS.ProcessEnv;
 }): Promise<PushResult> {
   const { project } = i;
   // whole ms: spentMs is a fractional performance.now(), and AbortSignal.timeout(left()) throws on a fraction
-  const deadline = Date.now() + (i.budgetMs ?? budgetFromEnv()) - Math.ceil(i.spentMs ?? 0);
-  const left = (): number => deadline - Date.now();
+  const deadline = (i.noDeadline ?? noDeadlineFromEnv()) ? undefined : Date.now() + (i.budgetMs ?? budgetFromEnv()) - Math.ceil(i.spentMs ?? 0);
+  const left = (): number => deadline === undefined ? Infinity : deadline - Date.now();
+  const timeoutSignal = (): AbortSignal | undefined => deadline === undefined ? undefined : AbortSignal.timeout(left());
   const none: PushResult = { block: '', heading: '', reason: null };
   const reasons: string[] = [];
   const fail = (r: string): void => { if (!reasons.includes(r)) reasons.push(r); };
@@ -124,7 +127,7 @@ export async function buildPush(i: {
     const port = parseInt(readFileSync(join(project.kgDir, 'daemon.port'), 'utf-8').trim(), 10);
     if (port > 0 && left() <= 0) healthTimedOut = true; // the budget went on git: a timeout, not a missing daemon
     else if (port > 0) {
-      const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(left()) });
+      const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: timeoutSignal() });
       const h = await res.json() as { status?: string; project_id?: string };
       if (h.status === 'ok' && h.project_id === project.projectId) url = `http://127.0.0.1:${port}`;
     }
@@ -135,7 +138,7 @@ export async function buildPush(i: {
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', method, params: { ...params, client_session_id: i.sessionId }, id: 1 }),
-      signal: AbortSignal.timeout(ms),
+      signal: timeoutSignal(),
     });
     const body = await res.json() as { result?: T; error?: { message?: string } };
     if (body.error) throw new Error(body.error.message ?? `${method} failed`);
