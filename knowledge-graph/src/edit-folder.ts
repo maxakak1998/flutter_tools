@@ -33,7 +33,7 @@ function checkoutTop(dir: string): string | null {
   }
 }
 
-/** The common git folder of the checkout at `top`: its `.git` folder, or for a linked worktree (`.git` is a file) the `commondir` of its git folder. */
+/** The common git folder of the checkout at `top`: its `.git` folder, for a linked worktree (`.git` is a file) the `commondir` of its git folder, and for a main checkout whose `.git` is a file with no `commondir` (a submodule, a separate-git-dir repository) that git folder itself. */
 function commonDirOf(top: string): string | null {
   try {
     const dotGit = join(top, '.git');
@@ -41,7 +41,8 @@ function commonDirOf(top: string): string | null {
     const line = readFileSync(dotGit, 'utf-8').split('\n')[0].trim();
     if (!line.startsWith('gitdir:')) return null;
     const gitDir = resolve(top, line.slice('gitdir:'.length).trim());
-    const common = readFileSync(join(gitDir, 'commondir'), 'utf-8').split('\n')[0].trim();
+    let common = '';
+    try { common = readFileSync(join(gitDir, 'commondir'), 'utf-8').split('\n')[0].trim(); } catch { /* no commondir: the git folder is the common folder */ }
     return common ? real(resolve(gitDir, common)) : real(gitDir);
   } catch { return null; }
 }
