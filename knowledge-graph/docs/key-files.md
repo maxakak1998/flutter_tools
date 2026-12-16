@@ -137,7 +137,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/issue-modules-test.ts` | Module awareness EV-1: `modules` and `modules_reason` on the issue tools |
 | `src/tools/decision-work.ts` | The work field of a decision (tags `work:<ref>` / `work:none`): `recordDecisionWithWork` (validate before any write, `open_bead`), `handleDecisionSetWork`, `workOf` |
 | `src/promises.ts`, `src/promises-cli.ts` | `openPromises` (sync folder only, the done-bead rule), `kg promises`, `kg promises set` |
-| `src/board/reader.ts` | `readBoard`: project list, per-project faults, stages, blocked, packet choice, waiting rows, verdicts, panel fields and the git step (remote, `merge-base --is-ancestor`, 2000 ms budget per project); read only |
+| `src/board/reader.ts` | `readBoard`: project list, per-project faults, stages, blocked, packet choice, waiting rows, verdicts, panel fields and the git step (remote, `merge-base --is-ancestor`, 2000 ms budget per project, at most 2 projects at a time); read only |
 | `src/board/server.ts`, `src/board/cli.ts` | `startBoard` (127.0.0.1, GET only, Host/Origin checks, page CSP) and `kg board [--port N]` |
 | `src/board/board.html` | The board page: inline CSS and JS, no external address; pure `renderBoard`/`renderPanel`/`esc`/`poller` |
 | `scripts/board-reader-test.ts`, `scripts/board-git-test.ts`, `scripts/board-server-test.ts`, `scripts/board-page-test.ts`, `scripts/probes/board-browser-probe.ts` | Board tests (fixture HOME, real git repos, `KG_GIT` wrapper; the server test needs `npm run build`; the page test runs the script in `vm`); the probe (not in the suite) drives headless Chrome |

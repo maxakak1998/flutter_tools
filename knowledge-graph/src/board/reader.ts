@@ -23,6 +23,14 @@ import { gitBin } from '../git-bin.js';
 import { loadSettings, getSetting } from '../pr/settings.js';
 
 export const BOARD_GIT_MS = 2000;
+/**
+ * Most projects whose git runs at once, and so the most git processes at once (a project's own calls run one after another).
+ * A process start costs more when many start together, and where a security agent slows each exec by the number of execs in
+ * flight, the last of 14 projects started at once waited out its whole 2000 ms budget. Forced run (a fake git of 300 ms per exec
+ * in flight, 14 projects): all at once 12 to 13 timed out; a cap of 4: 0 to 2; of 3: 0 to 4; of 2: 0 in 5 of 5 runs. 2 is the
+ * largest cap that held, so a project's wait is one other exec ahead of it. 14 projects take 7 rounds.
+ */
+export const BOARD_GIT_PARALLEL = 2;
 
 export type Stage = 'open' | 'planned' | 'in_progress' | 'change_open' | 'merged' | 'closed';
 export type Verdict = 'pass' | 'needs_review' | 'fail' | 'none';
@@ -201,31 +209,36 @@ function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun>
   });
 }
 
-/** Merge state of one project: its remote address, then `merge-base --is-ancestor` for each open change in its own repository. */
+/** Merge state of one project: its remote address, then `merge-base --is-ancestor` for each open change in its own repository, one call after another. */
 async function gitProject(s: ProjectState, budgetMs: number): Promise<GitInfo> {
   const info: GitInfo = { remote: null, merged: new Set(), timedOut: false };
   const budget: Budget = { aborted: false, stop: new Set() };
+  // The budget starts here, when the project gets its place in the pool, not while it waits for one.
   const timer = setTimeout(() => { budget.aborted = true; info.timedOut = true; for (const stop of [...budget.stop]) stop(); }, budgetMs);
   try {
     let remoteName = 'origin';
     try { const v = getSetting(loadSettings({ projectRoot: s.project.folder }), 'pr.remote'); if (typeof v === 'string' && v) remoteName = v; } catch { /* default */ }
     const cfg = await runGit(s.project.folder, ['config', '--get', `remote.${remoteName}.url`], budget);
     info.remote = cfg.code === 0 && cfg.stdout.trim() ? cfg.stdout.trim() : null;
-    const checks: Promise<void>[] = [];
     for (const [ref, pkt] of s.packets) {
       const bead = s.beads.get(ref);
       if (bead?.status === 'closed' || !pkt.change_url || !pkt.branch || !pkt.target || otherRepo(pkt.change_url, info.remote)) continue;
-      checks.push(runGit(s.project.folder, ['merge-base', '--is-ancestor', pkt.branch, pkt.target], budget).then(r => { if (r.code === 0) info.merged.add(ref); }));
+      const r = await runGit(s.project.folder, ['merge-base', '--is-ancestor', pkt.branch, pkt.target], budget);
+      if (r.code === 0) info.merged.add(ref);
     }
-    await Promise.all(checks);
   } finally { clearTimeout(timer); }
   if (info.timedOut) { info.remote = null; info.merged.clear(); }
   return info;
 }
 
-/** The git step of every project, all at once; one project's trouble never touches another's. */
+/** The git step of every project, at most BOARD_GIT_PARALLEL projects at a time; one project's trouble never touches another's. */
 async function gitStep(states: ProjectState[], opts: BoardOptions): Promise<Map<string, GitInfo>> {
-  const infos = await Promise.all(states.map(s => gitProject(s, opts.gitTimeoutMs ?? BOARD_GIT_MS)));
+  const infos: GitInfo[] = new Array(states.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let i = next++; i < states.length; i = next++) infos[i] = await gitProject(states[i], opts.gitTimeoutMs ?? BOARD_GIT_MS);
+  };
+  await Promise.all(Array.from({ length: Math.min(BOARD_GIT_PARALLEL, states.length) }, worker));
   return new Map(states.map((s, i) => [s.project.folder, infos[i]]));
 }
 
@@ -240,6 +253,14 @@ function otherRepo(url: string, remote: string | null): string | null {
 function closedByLine(content: string): string | null {
   const lines = content.split('\n').map(l => l.trim()).filter(l => l.startsWith('Closed by '));
   return lines.length ? lines[lines.length - 1] : null;
+}
+
+/** A question's label: its summary, else the first line of its content (cut at 200 characters), else "Untitled question". */
+function questionLabel(q: Item): string {
+  const first = q.content.split('\n').map(l => l.trim()).find(l => l !== '') ?? '';
+  const text = q.summary.trim() || first;
+  if (!text) return 'Untitled question';
+  return text.length > 200 ? `${text.slice(0, 199)}…` : text;
 }
 
 const refOrder = (a: { ref: string }, b: { ref: string }): number => a.ref.localeCompare(b.ref, 'en', { numeric: true });
@@ -264,7 +285,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const pkt = s.packets.get(ref) ?? null;
     const closed = item?.status === 'closed';
     const split = item ? splitBeadContent(item.content) : null;
-    const title = (split?.title || item?.summary || pkt?.title) ?? ref;
+    const title = (split?.title || item?.summary || pkt?.title || '').trim() || ref;
     const allSteps = s.steps.get(ref) ?? [];
     const live = allSteps.filter(x => !x.tags.includes('pr-step-dropped'));
     const kClosed = live.filter(x => x.status === 'closed').length;
@@ -312,7 +333,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     }
     if (repo && !p.git_timed_out) push({ kind: 'merge', label: `Merge in ${repo}`, ref, title, time: pkt.opened_at });
   }
-  for (const q of s.questions) push({ kind: 'answer', label: 'Answer', ref: null, title: q.summary, time: q.created_at });
+  for (const q of s.questions) push({ kind: 'answer', label: 'Answer', ref: null, title: questionLabel(q), time: q.created_at });
 }
 
 function epicTextOf(s: ProjectState, split: { title: string; description: string }): string | null {
