@@ -25,7 +25,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build'); process.exit(1); }
 
-const nudge = (b: string): string => `No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`;
+const nudge = (b: string): string => `Packet: No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`;
 
 const fx = makePrProject({ prefix: 'kg-wt-hook-' });
 const { root, kgDir } = fx;
@@ -54,7 +54,7 @@ const pre = (file: string | undefined, cwd: string, o: { projectDir?: string } =
   const r = run(['goal', 'pre-edit'], { session_id: `WT${++sid}`, cwd, tool_name: 'Edit', ...(file ? { tool_input: { file_path: file } } : { tool_input: {} }) }, o);
   return { code: r.code, text: hookText(r.out), err: r.err };
 };
-const noPkt = (t: string): string => (t.split('\n').find(l => l.startsWith('No packet on ')) ?? '');
+const noPkt = (t: string): string => (t.split('\n').find(l => l.startsWith('Packet: No packet on ')) ?? '');
 
 // ---- fixture: flow required, a bead with a commit on lib/w.dart (on main), two worktrees, one packet
 writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
@@ -84,7 +84,7 @@ console.error('\n📋 Part A: kg goal pre-edit in a linked worktree (CLAUDE_PROJ
   // the consult push: the same file, the same beads, in the main checkout and in the worktree
   const wf = pre(join(wtA, 'lib', 'w.dart'), wtA);
   const mf = pre(join(root, 'lib', 'w.dart'), root);
-  const push = (t: string): string => t.split('\n\n').filter(p => p.includes('kg-wt')).join('\n\n');
+  const push = (t: string): string => { const ls = t.split('\n'); const i = ls.findIndex(l => l.startsWith('Push:')); return i < 0 ? '' : ls.slice(i, ls.indexOf('</kg>')).join('\n'); };
   assert(push(mf.text).includes('kg-wt Bead of the worktree file'), 'R-3 setup: the main checkout shows the bead for lib/w.dart', mf.text);
   assert(push(wf.text) === push(mf.text) && push(wf.text) !== '', 'R-3: the worktree file shows the same beads block as the main checkout', `${wf.text}\n---\n${mf.text}`);
 }

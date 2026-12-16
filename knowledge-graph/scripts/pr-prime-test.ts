@@ -82,7 +82,7 @@ console.error('\n📋 Part B: kg prime and kg pr status (task C3)');
   const g = await makeGoodPacketCopy();
   try {
     const ctx = prime(g, join(g.repo.tmp, 'sessions'));
-    assert(ctx.includes(`${HEADING}\n${RULE}\nBranch ${g.branch} -> packet ${g.id}, bead ${g.beadRef}\n`), 'kg prime holds the rule and the packet line', ctx.slice(-900));
+    assert(ctx.includes(`Packet: ${RULE}\n  Branch ${g.branch} -> packet ${g.id}, bead ${g.beadRef}\n`), 'kg prime holds the rule and the packet line', ctx.slice(-900));
     assert(/^ {2}3 TODO +ok$/m.test(ctx) && ctx.includes(NEXT), 'kg prime holds one line per slot', ctx.slice(-900));
     assert(ctx.includes(`Commits on this branch end with: Refs: ${g.beadRef}`), "with no anchored bead the packet's bead gives the Refs line", ctx.slice(-400));
     assert(!existsSync(join(g.kgDir, 'daemon.port')), 'produced with no daemon running (none was started)');

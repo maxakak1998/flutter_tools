@@ -173,19 +173,20 @@ function partP(): void {
       const r = spawnSync(process.execPath, [cli, 'prime'], { cwd: proj, env, encoding: 'utf-8', input: JSON.stringify({ source, session_id: `proto-${source}` }) });
       try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext as string; } catch { return `UNPARSABLE: ${r.stdout}${r.stderr}`; }
     };
+    // BR-8: the hook prints one <kg hook="start"> block, never the static guide, the checklists or the missing-rule line.
+    const noGuide = (c: string): boolean => !['READ (before editing)', 'ANCHOR (when', 'CAPTURE (when', 'KG rules (short)', 'KG protocol rule missing', 'MANDATORY: Context was compacted', 'RE-ANCHOR'].some((x) => c.includes(x));
     let ctx = prime('startup');
-    assert(ctx.includes('READ (before editing)') && ctx.includes('KG rules (short)') && ctx.includes('KG protocol rule missing: run kg init, then commit .claude/'),
-      'P: without the rule: today\'s static text plus the missing-rule line (wt 11.13)', ctx.slice(0, 400));
+    assert(ctx.startsWith('<kg hook="start">') && ctx.endsWith('</kg>') && noGuide(ctx), 'P: without the rule: one start block, no static text', ctx.slice(0, 400));
     assert(!ctx.includes('.claude/skills/knowledge-graph/'), 'P: prime names no nested skill path');
     mkdirSync(join(proj, '.claude', 'rules'), { recursive: true });
     cpSync(RULE, join(proj, '.claude', 'rules', 'knowledge-graph.md'));
     ctx = prime('startup');
-    assert(ctx.includes('# Knowledge Graph active (protocol: .claude/rules/knowledge-graph.md)'), 'P: with the rule: one startup header line', ctx.slice(0, 300));
-    assert(!['READ (before editing)', 'ANCHOR (when', 'CAPTURE (when', 'KG rules (short)', 'KG protocol rule missing'].some((s) => ctx.includes(s)), 'P: with the rule: no static header lines, no short rules block (wt 3A.1)', ctx.slice(0, 600));
+    assert(ctx.startsWith('<kg hook="start">') && !ctx.includes('# Knowledge Graph active'), 'P: with the rule: one start block, no header line', ctx.slice(0, 300));
+    assert(noGuide(ctx), 'P: with the rule: no static header lines, no short rules block (wt 3A.1)', ctx.slice(0, 600));
     ctx = prime('compact');
-    assert(!ctx.includes('MANDATORY: Context was compacted') && ctx.includes('context compacted'), 'P: compact with the rule: one line, no checklist');
+    assert(ctx.startsWith('<kg hook="start">') && noGuide(ctx), 'P: compact with the rule: the same block, no checklist');
     ctx = prime('resume');
-    assert(!ctx.includes('RE-ANCHOR') && ctx.includes('session resumed'), 'P: resume with the rule: one line, no re-anchor advice');
+    assert(ctx.startsWith('<kg hook="start">') && noGuide(ctx), 'P: resume with the rule: the same block, no re-anchor advice');
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

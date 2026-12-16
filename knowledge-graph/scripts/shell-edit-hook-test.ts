@@ -42,19 +42,19 @@ try {
   appendFileSync(join(root, 'lib', 'b.dart'), 'b1\n');
   r = post('PS1');
   const t1 = ctx(r);
-  assert(r.status === 0 && t1.includes('KG for lib/a.dart') && t1.includes('KG for lib/b.dart') && t1.includes('kg-ps1'), 'the block of each changed file, with its bead', JSON.stringify({ t1, err: r.stderr?.slice(-200) }));
+  assert(r.status === 0 && t1.includes('lib/a.dart') && t1.includes('lib/b.dart') && t1.includes('kg-ps1'), 'the block of each changed file, with its bead', JSON.stringify({ t1, err: r.stderr?.slice(-200) }));
   assert(JSON.parse((r.stdout ?? '').trim().split('\n').pop()!).hookSpecificOutput.hookEventName === 'PostToolUse', 'it is a PostToolUse context');
   r = post('PS1');
   assert(ctx(r) === '', 'R-5: the same files again to the same agent: nothing (not shown twice)', ctx(r));
   r = post('PS1', root, 'ag1');
-  assert(ctx(r).includes('KG for lib/a.dart'), 'another agent of the session is shown the block once', ctx(r));
+  assert(ctx(r).includes('lib/a.dart'), 'another agent of the session is shown the block once', ctx(r));
 
   console.error('\n📋 R-5: a command run in a linked worktree');
   const wt = join(tmp, 'wt');
   spawnSync('git', ['-C', root, 'worktree', 'add', '-q', '-b', 'feat/wt', wt], { encoding: 'utf-8' });
   appendFileSync(join(wt, 'lib', 'a.dart'), 'worktree edit\n');
   r = post('PS3', wt);
-  assert(ctx(r).includes('KG for lib/a.dart') && ctx(r).includes('kg-ps1'), 'the block of a file changed in the worktree, with the main KG bead', JSON.stringify({ t: ctx(r), err: r.stderr?.slice(-200) }));
+  assert(ctx(r).includes('lib/a.dart') && ctx(r).includes('kg-ps1'), 'the block of a file changed in the worktree, with the main KG bead', JSON.stringify({ t: ctx(r), err: r.stderr?.slice(-200) }));
 
   console.error('\n📋 E-5: no error outside a repository');
   const plain = join(tmp, 'plain');

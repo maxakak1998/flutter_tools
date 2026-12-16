@@ -149,12 +149,12 @@ function partC(): void {
   };
   const fx = new Fx();
   try {
-    for (const s of ['startup', 'clear', 'resume']) assert(!prime(fx, s).includes('Open promises'), `no promises: nothing printed on ${s}`);
+    for (const s of ['startup', 'clear', 'resume']) assert(!prime(fx, s).includes('Promises:'), `no promises: nothing printed on ${s}`);
     fx.decision('d1', 'One', []); fx.decision('d2', 'Two', []);
     fx.decision('d3', 'Fine', ['work:none']);
     for (const s of ['startup', 'clear', 'resume']) {
       const t = prime(fx, s);
-      assert(t.includes('Open promises: 2 | list: kg promises') && t.split('Open promises').length === 2, `2 open promises: one line on ${s}`, t.slice(-300));
+      assert(t.includes('Promises: 2 open (kg promises)') && t.split('Promises:').length === 2, `2 open promises: one line on ${s}`, t.slice(-300));
     }
   } finally { fx.cleanup(); }
 }

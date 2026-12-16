@@ -314,7 +314,7 @@ function partB(): void {
   const kgDir = join(proj, '.knowledge-graph');
   const refused = run(['goal', 'bind'], JSON.stringify({ session_id: 'child1', tool_input: { goal: 'teammate goal' } }));
   assert(readGoal(kgDir, 'root1')?.goal === 'shared goal' && readGoal(kgDir, 'child1') === null, 'goal bind from a teammate is refused; the root keeps its goal');
-  assert(refused.out.includes('Goal not changed: the session goal belongs to the lead session'), 'the refusal reaches the model as additionalContext');
+  assert(refused.out.includes('Check: goal not changed: the goal belongs to the lead session; ask the lead'), 'the refusal reaches the model as additionalContext');
   const pre = run(['goal', 'pre-edit'], JSON.stringify({ session_id: 'child1', tool_input: { file_path: 'lib/x.dart' } }));
   assert(pre.out.includes('shared goal'), 'a teammate sees the root goal before its edits');
 
