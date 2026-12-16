@@ -60,7 +60,7 @@
 |---|------|---------|-------------|
 | 30 | `session_list` | List the session dictionary | Machine-wide sessions (newest first) with computed `root_id`; client-side tool |
 | 31 | `session_update` | Edit a dictionary entry | `{id, fields}` merge arbitrary fields (null deletes); cycle links warn |
-| 29 | `goal_set` | Set the session's north star | Short anti-drift goal (+ optional `done_criteria`/`non_goals`/`issue_ref`); auto-injected at session start, periodically by `kg context`, before edits, and after compaction. Stored as "set by agent, unverified"; ends when its bead closes or by `goal_clear`; root session only; latest call wins. |
+| 29 | `goal_set` | Set the session's north star | Short anti-drift goal (+ optional `done_criteria`/`non_goals`/`rules`/`issue_ref`; `rules` = the person's standing rules); auto-injected at session start, periodically by `kg context`, before edits, and after compaction. Stored as "set by agent, unverified"; ends when its bead closes or by `goal_clear`; root session only; latest call wins. |
 | 32 | `goal_clear` | End the session's goal | Archive the goal with a reason; root session only. |
 
 The two links tools (`issue_related`, `issue_relate`) are kg-beads tools like the issue family and are documented in [Links Tools](#links-tools-detail-links-l2). Tools 1-8 are documented in full below; 9-14 predate this reference. The decision & session-state tools (15-28) and the goal tool (29) are documented in the [Decision & Session-State Tools](#decision--session-state-tools-detail) section.
@@ -470,7 +470,7 @@ Fold old active-context events into a summary snapshot to keep the working-memor
 
 ## Goal Tool (detail)
 
-`goal_set` records the current session's anti-drift **north star**; `goal_clear` ends it. Both are validate-and-echo triggers only — the authoritative per-session write (or archive) is done by the `kg goal bind` PostToolUse hook (which receives the Claude Code `session_id` on stdin), because an MCP tool handler cannot learn its own session id. Only the root (lead) session may change the goal: the hook refuses a subagent (`agent_id`) or a teammate (`parent_id`) with "Goal not changed: ...". A goal ends by `goal_clear`, by the close of its `issue_ref` bead (hook `kg goal on-close`), or by a new `goal_set`; it is archived to `state/goals/.archive/`, never deleted. The goal is stored file-backed at `<kgDir>/state/goals/<root_session_id>.json` (volatile, not synced) and is PUSH-injected: at session start by `kg prime`, periodically by `kg context` (only when the goal changed or the context shrank or grew >= 100k since the last injection), before file edits by the `kg goal pre-edit` PreToolUse hook (with an anti-drift reminder), and after compaction by `kg prime`. There is deliberately no `goal_get` tool (it would hit the same session-id gap); Claude reads the goal from its injected context. See CLAUDE.md "Goal Subsystem".
+`goal_set` records the current session's anti-drift **north star**; `goal_clear` ends it. Both are validate-and-echo triggers only — the authoritative per-session write (or archive) is done by the `kg goal bind` PostToolUse hook (which receives the Claude Code `session_id` on stdin), because an MCP tool handler cannot learn its own session id. Only the root (lead) session may change the goal: the hook refuses a subagent (`agent_id`) or a teammate (`parent_id`) with `Check: goal not changed: ...`. A goal ends by `goal_clear`, by the close of its `issue_ref` bead (hook `kg goal on-close`), or by a new `goal_set`; it is archived to `state/goals/.archive/`, never deleted. The goal is stored file-backed at `<kgDir>/state/goals/<root_session_id>.json` (volatile, not synced) and is PUSH-injected: at session start by `kg prime`, periodically by `kg context` (only when the goal changed or the context shrank or grew >= 100k since the last injection), before file edits by the `kg goal pre-edit` PreToolUse hook (one goal line), and after compaction by `kg prime`. There is deliberately no `goal_get` tool (it would hit the same session-id gap); Claude reads the goal from its injected context. See CLAUDE.md "Goal Subsystem".
 
 ### session_list / session_update
 
@@ -489,7 +489,7 @@ Handled **client-side** in `client.ts` (machine-wide data at `~/.knowledge-graph
 | `non_goals` | string | no | Explicitly out-of-scope, to fight scope drift |
 | `issue_ref` | string | no | The bead this goal serves; closing that bead ends the goal |
 
-**Returns**: `{ ok: true, goal: { goal, done_criteria?, non_goals?, issue_ref? }, note }`. The goal is stored as "set by agent, unverified"; latest call wins (the old one is archived as `replaced`). Root session only. When anchoring a bead prints a ready `goal_set` call, make it.
+**Returns**: `{ ok: true, goal: { goal, done_criteria?, non_goals?, rules?, issue_ref? }, note }`. The goal is stored as "set by agent, unverified"; latest call wins (the old one is archived as `replaced`). Root session only. `rules` holds the standing rules of the person: without it the replaced goal's rules stay, an empty text clears them. When the anchor hook offers a `goal_set`, make the call that fits.
 
 ### goal_clear
 

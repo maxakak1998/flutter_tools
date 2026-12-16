@@ -96,7 +96,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/activity-log-test.ts` | activity.log rotation + hook `turn_stop` event tests |
 | `src/session-store.ts` | Machine-wide session dictionary (`~/.knowledge-graph/sessions/<id>.json`): read/write/fill-empty/resolveRoot/audit/teammate+continuation detection — shared by client, CLI, hooks |
 | `scripts/session-test.ts` | Session dictionary tests: Part A pure store, Part B built-CLI (set/list/show, audit hook, prime clear chaining) |
-| `src/goal-store.ts` | Per-session goal file store (read/write/archive/list/format; origin, issue_ref, source/mismatch/goal_set lines, bead status from sync/chunks, re-check throttle, `decideEpicGoal`, the replaced reason) — shared by handler, hooks, injectors |
+| `src/goal-store.ts` | Per-session goal file store (read/write/archive/list; goal item builders, rules, named beads, stale line; origin, issue_ref, source/mismatch/goal_set lines, bead status from sync/chunks, re-check throttle, `decideEpicGoal`, the replaced reason) — shared by handler, hooks, injectors |
 | `src/tools/goal.ts` | `goal_set` / `goal_clear` handlers — validate-and-echo (the `kg goal bind` hook writes or archives) |
 | `src/tools/decision.ts` | Decision-record handler — durable `decision` chunk, dedup bypassed |
 | `src/tools/state-context.ts` | `state_set_context` / `state_get_context` handlers |
@@ -125,7 +125,9 @@ Moved word for word from the package CLAUDE.md.
 | `src/links/git-history.ts` | The only git reader of links: `runGit`, `runGitBefore` (no git is started once a deadline has passed), commits naming a bead, blame, file history, commit-size cache |
 | `scripts/fixtures/hook-clock.cjs`, `scripts/fixtures/hook-clock.ts`, `scripts/hook-clock-test.ts` | Test-only clock preload, its helper (`HOOK_KILL_MS`, `preloadEnv`, `judgeClock`) and its test: the timed hook checks measure the hook's own clock |
 | `src/links/related.ts` | The code kind, the assembled lookup (`computeRelated`), a bead's files (`beadFiles`, W2) |
-| `src/consult-push.ts` | consult-push R-2..R-4: `buildPush` (beads, chunks, hits under one 2000 ms budget counted from the hook's start through `spentMs`, never throws), `consultPush` (the per-agent record `kg-pushed-<key>` and the `KG push:` reason line), `markerDir` / `pushedFile` |
+| `src/consult-push.ts` | consult-push R-2..R-4: `buildPush` (beads, chunks, hits under one 2000 ms budget counted from the hook's start through `spentMs`, never throws), `consultPush` (the per-agent record `kg-pushed-<key>` and the reason line of the `Push:` item), `markerDir` / `pushedFile` |
+| `src/hook-block.ts` | `hookBlock(name, items)`: the one shape of every hook injection (`<kg hook="NAME">`, labelled lines in a fixed order, list lines, `</kg>`), `cutBytes`, `cutChars`, `oneLine`, `blockSafe` |
+| `scripts/hook-block-test.ts`, `scripts/session-pointer-test.ts`, `scripts/hook-robust-test.ts`, `scripts/hook-size-test.ts`, `scripts/fixtures/hook-size/` | Hook injections (knowle-qkylt3j): pure pieces, the pointer guard, never-blocks, and the byte budgets with the recorded daemon answers |
 | `src/post-shell.ts` | Epic knowle-p4knd8w AC-5: `changedTrackedFiles(workDir)` (tracked files that differ from HEAD, newest first) and `shellEditBlocks`: `consultPush` for each (at most 5, once per agent and file); behind `kg goal post-shell` |
 | `scripts/fixtures/exe.ts` | `writeExe(path, text)`: write, chmod 755 and run once with `--version` (the first exec of a new file can wait seconds on the macOS scan); every test that writes an executable uses it (`scripts/exe-helper-test.ts` scans for hand-written ones) |
 | `src/module-awareness.ts` | Module awareness: `moduleLines` (the card, scope line and offer of `kg goal pre-edit`), `moduleIndex` (cached by mtimes), `seenFile`, `preEditMode` (`modules.pre_edit`), `primeModulesLine` |
@@ -134,7 +136,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/links/path-rank.ts` | consult-push R-1: `rankBeadsForFile` (file, beads, settings, optional `deadline` in epoch ms, turned into the time left before every git call and batch; a timeout keeps the beads found so far, sorted -> ranked `{ref, score, newest, commits, files}`, prints nothing; the pre-edit hook reuses it) and `relToRoot` |
 | `scripts/links-path-test.ts` | consult-push R-1 / EV-1 cases: root and subfolder project, relative and absolute path, empty lines, sweep, tie, 3 decimals, ignore_paths, time budget |
 | `scripts/module-awareness-test.ts` | Module awareness EV-2: the hook's module lines on a fixture docs folder, the index cache, the seen-record cleanup |
-| `scripts/module-prime-test.ts` | Module awareness EV-3: the `Modules of` line of `kg prime` |
+| `scripts/module-prime-test.ts` | Module awareness EV-3: the `Module:` line of `kg prime` |
 | `scripts/issue-modules-test.ts` | Module awareness EV-1: `modules` and `modules_reason` on the issue tools |
 | `src/tools/decision-work.ts` | The work field of a decision (tags `work:<ref>` / `work:none`): `recordDecisionWithWork` (validate before any write, `open_bead`), `handleDecisionSetWork`, `workOf` |
 | `src/promises.ts`, `src/promises-cli.ts` | `openPromises` (sync folder only, the done-bead rule), `kg promises`, `kg promises set` |

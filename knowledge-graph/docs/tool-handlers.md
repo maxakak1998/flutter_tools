@@ -198,7 +198,7 @@ Note: The "cannot promote refuted" guard checks confidence (< 0.2), not lifecycl
 
 **Parameters**: `reason` (required, non-empty).
 
-**Flow**: `handleGoalClear()` trims the reason (throws `validation` when empty) and returns `{ ok: true, reason, note }` — validate-and-echo like `goal_set`. The `kg goal bind` hook archives the goal to `state/goals/.archive/<root>-<time>.json` with `ended_at` and `end_reason` (`archiveGoal()`); a subagent's or teammate's call gets "Goal not changed: ..." as `additionalContext`. The daemon route (`case 'goal_clear'`) and the `anchor_cleared` / `next_step` fields of `issue_close` and `anchored_issue` of `life_store` live in `daemon.ts`. Injection (session start + periodic per-prompt ledger / pre-edit / post-compact) is done by `kg context`, `kg goal pre-edit`, and `kg prime` reading `<kgDir>/state/goals/<session_id>.json`.
+**Flow**: `handleGoalClear()` trims the reason (throws `validation` when empty) and returns `{ ok: true, reason, note }` — validate-and-echo like `goal_set`. The `kg goal bind` hook archives the goal to `state/goals/.archive/<root>-<time>.json` with `ended_at` and `end_reason` (`archiveGoal()`); a subagent's or teammate's call gets `Check: goal not changed: ...` in a `<kg hook="goal">` block. The daemon route (`case 'goal_clear'`) and the `anchor_cleared` / `next_step` fields of `issue_close` and `anchored_issue` of `life_store` live in `daemon.ts`. Injection (session start + periodic per-prompt ledger / pre-edit / post-compact) is done by `kg context`, `kg goal pre-edit`, and `kg prime` reading `<kgDir>/state/goals/<session_id>.json`.
 
 ---
 
