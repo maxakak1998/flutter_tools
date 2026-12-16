@@ -517,7 +517,9 @@ async function partC(): Promise<void> {
     await x.run();
     const baselineMs = Date.now() - b0;
     const limitMs = 2000 + baselineMs;
-    console.error(`  timeout case: runner delay ${Number(process.env.KG_TEST_RUNNER_DELAY_MS) || 0} ms, baseline ${baselineMs} ms, limit ${limitMs} ms`);
+    const runnerDelayMs = Number(process.env.KG_TEST_RUNNER_DELAY_MS) || 0;
+    assert(baselineMs >= runnerDelayMs, 'the fake runner waited its runner delay before it answered (a lower bound: the delay was really applied)', `${baselineMs} ms for a delay of ${runnerDelayMs} ms`);
+    console.error(`  timeout case: runner delay ${runnerDelayMs} ms, baseline ${baselineMs} ms, limit ${limitMs} ms`);
     writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { validator: { timeout_seconds: limitMs / 1000 } } }));
     const t0 = Date.now();
     r = await x.run([answer()], { FAKE_RUNNER_IGNORE_TERM: '1' });
