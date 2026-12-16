@@ -217,6 +217,7 @@ for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-mo
 # kg change feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
 # Sealed validation (Epic knowle-um4mc6z; A the copy, B the command, C endings and faults, D signals with a real child process, E docs phrases and seam grep; fake `claude` on PATH, TMPDIR private; the real-claude probes are `npx tsx scripts/probes/sealed-probe.ts <1|2|3> <file outside the tree>` and cost a few cents): npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D|E]
+# Epic key (Epic knowle-n1z37og): the title-line split, `epic_key` and the lookup: npx tsx scripts/epic-key-test.ts; a "# T" file review then `kg change new` (fake runner): npx tsx scripts/epic-file-review-test.ts; the daemon's refusal of a copied title and `issue_show` `description`: npx tsx scripts/issue-title-copy-test.ts
 # Agent review (Epic knowle-mpwa6d9; A the reviewer's start and the record, B epic review / output review, C kg change new and the commit gate (and the item 56 flow), D autonomy V4/V5, E Review: agent; fake runner, no daemon): npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]
 # Urgent work (Epic knowle-0579qjm; the person record and the kg context hook, new --urgent, review --person, U1/U2, status line; no daemon): npx tsx scripts/pr-urgent-test.ts
 

@@ -300,6 +300,18 @@ export async function scanBackwardCandidates(
   }
 }
 
+/**
+ * BR-7 (Epic knowle-n1z37og): the stored text is the title, a blank line and the description, so a description that starts with
+ * the title line (alone, or followed by a blank line) shows the title twice and breaks the Epic review hash. Throws the one line.
+ */
+function refuseCopiedTitle(title: string, description: string): void {
+  const lines = description.replace(/\r\n/g, '\n').split('\n');
+  const first = lines.findIndex(l => l.trim() !== '');
+  if (first === -1 || lines[first].trim() !== title.trim()) return;
+  const next = lines[first + 1];
+  if (next === undefined || next.trim() === '') throw new Error(`description repeats the title "${title.trim()}" | fix: pass issue_show's description field, without the title`);
+}
+
 // ============================================================
 // issue_create
 // ============================================================
@@ -345,6 +357,7 @@ export async function handleIssueCreate(
   // LF only and a trimmed title: a CI job that rebuilds the Epic from its file recomputes this same hash
   const title = args.title.replace(/\r\n/g, '\n').trim();
   const description = args.description?.replace(/\r\n/g, '\n').trim();
+  if (description) refuseCopiedTitle(title, description);
   const content = description ? `${title}\n\n${description}` : title;
 
   const metadata: ChunkMetadata = {
@@ -518,6 +531,11 @@ export async function handleIssueUpdate(
     const title = args.title !== undefined ? args.title.trim() : oldTitle;
     if (!title) throw new Error('title must not be empty');
     const base = args.description !== undefined ? args.description.trim() : oldDescription;
+    // a status-only or priority-only update never gets here (E-6); a rename or a new description is checked against the new and the old title
+    if (args.description !== undefined || title !== oldTitle) {
+      refuseCopiedTitle(title, base);
+      if (title !== oldTitle) refuseCopiedTitle(oldTitle, base);
+    }
     const description = widened ? (base ? `${base}\n\n${widened}` : widened) : base;
     const content = description ? `${title}\n\n${description}` : title;
     if (content !== issue.content) {
@@ -608,7 +626,7 @@ export async function handleIssueShow(
   storage: IStorage,
   args: { issue_ref: string },
 ): Promise<{
-  issue: ReturnType<typeof toIssueSummary> & { content: string; source: string };
+  issue: ReturnType<typeof toIssueSummary> & { content: string; description: string; source: string };
   linked: Array<{ id: string; category: string; summary: string; created_at: string; lifecycle: string; tags: string[]; superseded?: true }>;
   attachments: Array<{ sha256: string; caption: string; rel_path: string; filename?: string }>;
   steps: Array<{ issue_ref: string; title: string; status: string; blocked_by: string[]; dropped: boolean }>;
@@ -649,11 +667,17 @@ export async function handleIssueShow(
     .map(c => ({ issue_ref: c.issue_ref, title: c.summary, status: c.issue_status, blocked_by: c.blocked_by, dropped: (c.tags ?? []).includes(DROPPED_TAG) }));
 
   return {
-    issue: { ...toIssueSummary(issue), content: issue.content, source: issue.source ?? '' },
+    issue: { ...toIssueSummary(issue), content: issue.content, description: descriptionOf(issue.content), source: issue.source ?? '' },
     linked,
     attachments,
     steps,
   };
+}
+
+/** The text of a bead after its title and the blank line (empty for a title-only bead). */
+function descriptionOf(content: string): string {
+  const sep = content.indexOf('\n\n');
+  return sep === -1 ? '' : content.slice(sep + 2);
 }
 
 /** Extract a sanitized extension from an original filename (default png). */
