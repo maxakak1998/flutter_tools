@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.4 Real probe: make `kg pr epic review` fail on an unknown model through a temporary setting and capture the message.",
+  "content_hash": "sha256:55a66bed7da5c62d0c9f453542b678ed5889e4d9f210c003edb13810d99c8f4f",
+  "created_at": "2026-12-16T01:31:26.499Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-p5w5g6i/runner-error-lines/T-1.4",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:runner-error-lines",
+  "summary": "T-1.4 Real probe: make `kg pr epic review` fail on an unknown model through a temporary setting and capture the message.",
+  "sync_id": "83974087-be8e-4b52-a5e6-3b4b42db40c3",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T01:38:32.568Z",
+  "version": 2
+}

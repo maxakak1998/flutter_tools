@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "While building knowle-um4mc6z, probe 1 on claude 2.1.348 (haiku, separate CLAUDE_CONFIG_DIR) showed that the sealed run still loads Claude Code auto-memory (MARKER-MEMORY reached the answer), even with `--setting-sources \"\"`, because auto-memory is not a settings source. Setting CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 stopped it (answer NONE). runStep strips every CLAUDE_CODE_* variable from the child env, so the KG sets this one after the strip as part of the fixed sealed start of both the validation and the Epic review run; it is not configurable. The rejected alternative was relying on the random temp folder having no memory, which is sealed only by accident and would leak if Claude Code added folder-independent memory. This adds one env var to R-5/R-17 of the owner-approved output contract; the owner was told and may object.",
+  "content_hash": "sha256:fccd4988521eff41b84102130906867b2eea207916bd3912c099e6435874b5da",
+  "created_at": "2026-12-16T03:58:16.285Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "sealed validator",
+    "auto-memory",
+    "claude_code_disable_auto_memory",
+    "probe",
+    "isolation"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Sealed validator PB-1 (agent, automated mode): sealed claude runs set CLAUDE_CODE_DISABLE_AUTO_MEMORY=1, since auto-memory is not a settings source and leaked in probe 1.",
+  "sync_id": "03ce7427-5342-475b-8572-3e48bc99136b",
+  "tags": [
+    "work:knowle-um4mc6z"
+  ],
+  "updated_at": "2026-12-16T03:58:16.285Z",
+  "version": 1
+}

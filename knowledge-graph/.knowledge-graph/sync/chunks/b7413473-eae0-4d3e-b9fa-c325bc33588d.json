@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The plan of knowle-18kyfji found two gaps. The owner did not follow the question (\"chưa hiểu\"), so after explaining with examples the agent decided: (1) `gh pr merge --disable-auto` always passes, like undoing ready, because stopping a merge is never the risky direction; under v1 the gate would have blocked the cancel of an unreviewed urgent auto-merge. (2) GitLab marks a merge request ready when its title loses the draft prefix, which `glab mr update --title` can do. The gate sees only the new title, so any title edit whose new title lacks a draft prefix (Draft:, [Draft], (Draft), WIP:, any case) is judged as mark ready. (3) Raw `gh api` and `glab api` calls are a known limit in Out of scope, because no parser can read every API call and blocking them all would stop legitimate reads. Also settled: a merge judged through a branch needs a recorded change number, and a bare number matches only recorded addresses of this repository.",
+  "content_hash": "sha256:37037920d9658dd60af04b40592846742dc0c41a21b1019dc3fe9e6b2d221366",
+  "created_at": "2026-12-16T03:15:28.679Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "gate",
+    "disable-auto",
+    "glab title draft",
+    "gh api limit",
+    "mark ready",
+    "urgent"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Gate-target Epic v2 (agent, automated mode): cancelling auto-merge always passes; a glab title edit without a draft prefix counts as mark ready; raw gh/glab api is a known limit.",
+  "sync_id": "b7413473-eae0-4d3e-b9fa-c325bc33588d",
+  "tags": [
+    "work:knowle-18kyfji"
+  ],
+  "updated_at": "2026-12-16T03:15:28.679Z",
+  "version": 1
+}

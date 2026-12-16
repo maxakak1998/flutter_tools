@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-um4mc6z/sealed-validator/T-3.1",
+    "knowle-um4mc6z/sealed-validator/T-3.2",
+    "knowle-um4mc6z/sealed-validator/T-3.3",
+    "knowle-um4mc6z/sealed-validator/T-3.4",
+    "knowle-um4mc6z/sealed-validator/T-4.2"
+  ],
+  "category": "issue",
+  "content": "T-4.3 Manual probe 3 (AC-12): the Epic review run and the validation run, each with a marker CLAUDE.md one and two levels above its working folder; a control with today's review flags must show the marker; capture to `/tmp/sealed-probe-3.txt`.",
+  "content_hash": "sha256:1e9b14114fcfb66e618f452e7de5aca72719811bb6f2c177930a3e800f7094d8",
+  "created_at": "2026-12-16T01:18:50.686Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-um4mc6z/sealed-validator/T-4.3",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:sealed-validator",
+  "summary": "T-4.3 Manual probe 3 (AC-12): the Epic review run and the validation run, each with a marker CLAUDE.md one and two levels above its working folder; a control with today's review flags must show the ma",
+  "sync_id": "49c63401-3a7e-4e02-9d3b-b4107b1222ea",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T04:13:21.473Z",
+  "version": 3
+}

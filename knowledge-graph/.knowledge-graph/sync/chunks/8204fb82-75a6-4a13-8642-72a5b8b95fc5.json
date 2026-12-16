@@ -3,14 +3,14 @@
   "bead_links": [],
   "blocked_by": [],
   "category": "issue",
-  "content": "The fourth dogfood list is resolved: the commit gate follows the command's own folder, runner errors show their real cause, and load-sensitive tests measure their own baseline\n\nItems 54 (commit gate ignores `cd <dir> &&` in the command: subagent worktree commits pass ungated; PROVEN), 53 (runner error shows the first stderr line, hid a 429; PROVEN by hand), 51 (wall-clock budgets in pr-hook U5c and KG push tests under load), 50 (goal-test D5 flake, suspected NUDGE_GIT_MS 500) and 52 (re-judge after 53) of knowle-zi4muuv. Epic to be written in v4 form and reviewed (kg pr epic review) before kg pr new.",
-  "content_hash": "sha256:b2a31cd8db4ff5c3f17b047c7f50d6fd568017f5c36b3e4a86d635631becf312",
+  "content": "The fourth dogfood list is resolved: the commit gate follows the command's own folder, runner errors show their real cause, and load-sensitive tests measure their own baseline\n\nItems 54 (commit gate ignores `cd <dir> &&` in the command: subagent worktree commits pass ungated; PROVEN again by Gate D run 3 T10 2026-12-16: `cd <wt> && git commit` and `git -C <wt> commit` from the main checkout -> \"not gated: commit: <wt> is a different repository\", /tmp/gate-d/t10.log), 57 (2026-12-16, same family as 54, found live: `gh pr ready 36` run from the main checkout on branch main, while the urgent packet's branch hotfix/runner-error-lines was checked out only in a linked worktree, passed ungated with \"info: <branch> is not checked out here; the gate judges only the current branch\" (src/pr/gate.ts ~429) BEFORE the person's one review; in a project with a merge-when-green bot (upcoz auto-rebase arms every non-draft MR) that lets the MR merge with no review, defeating U1. The ready/open action must be judged for the branch it names, from any checkout, using the packet found by branch), 51 (wall-clock budgets in pr-hook U5c and KG push tests under load), 50 (goal-test D5 flake, suspected NUDGE_GIT_MS 500), 52 (re-judge after p5w5g6i merges: likely the same stdout root cause), 55 (a bead whose work lands in another repository, e.g. knowle-8qa14at done by upcoz MR !166, closes only with no_packet_reason and never counts as done in kg promises; needs proof from another repository such as a merged MR URL) and 56 (`kg pr epic review --file F` passed, then issue_create with description = the exact text of F, yet `kg pr new` refused \"no current agent review of the Epic\": the bead text hashes differently from the file; seen again with um4mc6z and nxvw46h; root cause in how the bead text is read back vs the file, src/pr/agent-review.ts textHash). Item 53 moved to the urgent bead knowle-p5w5g6i (PR #36). Raised to p0 on 2026-12-16 because 54 and 57 let code and merges pass the gate; fix both before urgent or the gate reaches other teams. Epic to be written in v4 form and reviewed (kg pr epic review) before kg pr new.",
+  "content_hash": "sha256:c5caacb961c4e43159bf6dcd4e2c769892b65e09b6468c3c5fffceea2405ff70",
   "created_at": "2026-12-15T23:30:17.840Z",
   "domain": "issues",
   "entities": [],
-  "importance": "high",
+  "importance": "critical",
   "issue_approval": "",
-  "issue_priority": "p1",
+  "issue_priority": "p0",
   "issue_ref": "knowle-cblbeck",
   "issue_status": "open",
   "keywords": [
@@ -27,6 +27,6 @@
   "summary": "The fourth dogfood list is resolved: the commit gate follows the command's own folder, runner errors show their real cause, and load-sensitive tests measure their own baseline",
   "sync_id": "8204fb82-75a6-4a13-8642-72a5b8b95fc5",
   "tags": [],
-  "updated_at": "2026-12-15T23:30:17.840Z",
-  "version": 1
+  "updated_at": "2026-12-16T01:50:07.185Z",
+  "version": 4
 }

@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Add failing test cases to the validate test and the review test: the real shape (API error on stdout, warning on stderr; long stderr with empty stdout), and see them fail first.",
+  "content_hash": "sha256:f3641c7c9bcb25da84b8b26d4c56ab33ec4f6ac0ff5a5a1f57bdb04993e520d1",
+  "created_at": "2026-12-16T00:39:14.839Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-p5w5g6i/runner-error-lines/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:runner-error-lines",
+  "summary": "T-1.1 Add failing test cases to the validate test and the review test: the real shape (API error on stdout, warning on stderr; long stderr with empty stdout), and see them fail first.",
+  "sync_id": "34e7e6d3-c674-443b-9195-9edb13339c11",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T01:38:30.528Z",
+  "version": 4
+}

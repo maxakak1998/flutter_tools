@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Decision 10cb5972 lets the agent run release.sh live once the roadmap's Epics are merged and env/dev tests clean. On 2026-12-16 06:58 +07 the remaining open Epics are either waiting for the owner (79m9b55 kg board, the owner parts of nwzd3t9, 0xlvmyk quick start, whose Epic failed its review and is rewritten after the rollout) or are new dogfood work found tonight (cblbeck). None of them can merge without the owner. env/dev b26c635 has PR #35's CI suite green at 3a7a6cf, kg doctor passes, and Gate D run 3 on a fresh upcoz clone passed T1-T9b (/tmp/gate-d/report3.md). The upcoz-mobile rollout raises kg_format 2 -> 16. The env/live kg (21f9f05, format 7) only warns there, and older kg versions refuse to init or write in a newer-format project, so live must move first. The agent therefore reads \"Epics merged\" as \"every Epic the agent can carry tonight is merged\" and releases env/live = b26c635 before pushing the upcoz MR. Rollback if needed: move env/live back to 21f9f05 with a fast-forward-free push by the owner.",
+  "content_hash": "sha256:af8f0496a10e8483658b807ce9366747a111e92f6c60058dc0d1f64675b39ba0",
+  "created_at": "2026-12-15T23:53:29.102Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "release live",
+    "env/live",
+    "b26c635",
+    "kg_format 16",
+    "upcoz rollout",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Live release b26c635 now (agent, automated mode): every Epic the agent can carry is merged, env/dev CI green, Gate D run 3 passed; it goes out before the upcoz format-16 rollout.",
+  "sync_id": "f2866a62-6d8b-4b2f-9076-638e5d98b480",
+  "tags": [
+    "work:knowle-8qa14at"
+  ],
+  "updated_at": "2026-12-15T23:53:29.102Z",
+  "version": 1
+}

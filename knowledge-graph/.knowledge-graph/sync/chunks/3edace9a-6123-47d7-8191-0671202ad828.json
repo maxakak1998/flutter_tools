@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Test first (scripts/pr-sealed-validate-test.ts part A), then `src/pr/sealed-copy.ts`: `assertCleanTracked(root)` (`git status --porcelain -z --untracked-files=no`), `makeSealedCopy(root, commit, {write?})` (leave-out names matched without regard to case, `git hash-object` check of each file) (the `write` function and the `copyHooks.beforeFile` callback of `runValidate` are the only test seams; no env variable) (`mkdtemp` `kg-validate-`, list by `git ls-tree -r -z`, bytes by one `git cat-file --batch`, leave-out segments, mode 120000 as plain target text, mode 160000 skipped, executable bit, async between files so a signal handler can run, any error removes the folder and rethrows) and `removeSealedCopy`. The writer is an injectable argument, only for the fault tests; the list is taken from the repository top (`git ls-tree -r -z --full-tree`), so a project in a subfolder gets the whole commit.",
+  "content_hash": "sha256:9b310860a6352f69a62d4c879a5ce292887fc86018eced9e08550d7bc16c9e4f",
+  "created_at": "2026-12-16T01:01:45.689Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-um4mc6z/sealed-validator/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:sealed-validator",
+  "summary": "T-1.1 Test first (scripts/pr-sealed-validate-test.ts part A), then `src/pr/sealed-copy.ts`: `assertCleanTracked(root)` (`git status --porcelain -z --untracked-files=no`), `makeSealedCopy(root, commit,",
+  "sync_id": "3edace9a-6123-47d7-8191-0671202ad828",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:14:28.798Z",
+  "version": 7
+}

@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The handoff planned to message every peer session to stop right after the upcoz MR merged. On 2026-12-16 07:15 +07 the owner's upcoz-mobile checkout is still on local main 99444adf9 with 761 uncommitted paths, and its old consult-gate hooks are still on disk. Sessions there see no change until the owner pulls origin/main (96ed84d02), and that working tree is the owner's to update. Two of the four peer sessions (rb-nudge, w360-hub s86) are busy. Stopping peers now would leave them idle until the owner, who must restart by hand, is back around 08:00. The agent therefore only notifies the owner: pull upcoz main when convenient, then restart in one go every session whose kg MCP client started before the b26c635 install at 06:33 +07 (fde-roadmap, rb-nudge, decision-proxy owner-debug, w360-hub s86, and this one). The agent messages the peers only when the owner says to.",
+  "content_hash": "sha256:aa110ba36ae465bb2a126380149c6d90f099e0150e34cef5f9d20c77fc496cbf",
+  "created_at": "2026-12-16T00:12:12.852Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "reset",
+    "restart sessions",
+    "upcoz rollout",
+    "peer sessions",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "One reset deferred to the owner (agent, automated mode): upcoz rollout reaches sessions only after the owner pulls their checkout, and two peer sessions are busy.",
+  "sync_id": "2eb95cad-1db0-497f-a133-ad0ef82e4775",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-16T00:12:12.852Z",
+  "version": 1
+}

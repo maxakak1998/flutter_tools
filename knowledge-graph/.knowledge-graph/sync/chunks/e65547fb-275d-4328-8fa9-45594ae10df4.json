@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-um4mc6z/sealed-validator/T-2.1",
+    "knowle-um4mc6z/sealed-validator/T-2.2",
+    "knowle-um4mc6z/sealed-validator/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-3.1 Test first (parts B and C), then `src/pr/validate.ts`: after `checkStep` and the `--print-prompt` return, `assertCleanTracked` over the whole repository with paths inside any `.knowledge-graph` folder excluded by pathspec (exit 2, the wording and at most 10 names; a deleted or renamed tracked file outside it counts), read `HEAD` once (the question's diff and the fingerprint use that sha too), refuse a configured start command (any of the three KG settings layers) or a runner that is not `claude` (exit 2 with the fix line, before any copy; the model stays configurable and goes into the fixed command), stop on case-only path collisions (exit 2 naming both), stop on an unborn branch or a folder outside a repository (exit 2), `makeSealedCopy`, pass the copy as `workdir` to both attempts of the retry loop, remove it in `finally`; a copy error exits 2 with \"could not write the sealed copy: <error>\" and writes no verdict; a runner start error (`RunnerError`) writes NO verdict and leaves the old files; a runner failure and an answer still unreadable after the retry keep writing the error verdict as today, and a timeout keeps `runner_timeout` (AC-6). Move the existing cases of scripts/pr-validate-test.ts to committed clean trees.",
+  "content_hash": "sha256:e7c1896e1778fa15e78c9fd8ac449243a20f889cc50fe05a74c635c59c139afc",
+  "created_at": "2026-12-16T01:01:45.713Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-um4mc6z/sealed-validator/T-3.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:sealed-validator",
+  "summary": "T-3.1 Test first (parts B and C), then `src/pr/validate.ts`: after `checkStep` and the `--print-prompt` return, `assertCleanTracked` over the whole repository with paths inside any `.knowledge-graph` ",
+  "sync_id": "e65547fb-275d-4328-8fa9-45594ae10df4",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:33:22.776Z",
+  "version": 9
+}
