@@ -31,6 +31,8 @@ export interface FakeOllamaControl {
   delayEmbedMs?: number;
   /** A test's own vector for a text (e.g. a known cosine similarity); undefined falls back to fakeVector. */
   vectorFor?: (text: string) => number[] | undefined;
+  /** Counts the /api/embed requests this server has answered (a test reads it to prove ORDER instead of a clock). */
+  embedsAnswered?: number;
 }
 
 /** `control` is read per request, so a test can flip a mode while the server runs. */
@@ -50,6 +52,7 @@ export async function startFakeOllama(control: FakeOllamaControl = {}): Promise<
         let input: unknown = '';
         try { input = JSON.parse(body).input; } catch { /* empty body */ }
         const texts = Array.isArray(input) ? input.map(String) : [String(input ?? '')];
+        control.embedsAnswered = (control.embedsAnswered ?? 0) + 1;
         res.end(JSON.stringify({ embeddings: texts.map(t => control.vectorFor?.(t) ?? fakeVector(t)) }));
       };
       if (!isTags && control.delayEmbedMs) setTimeout(answer, control.delayEmbedMs); else answer();
