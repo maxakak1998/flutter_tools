@@ -8,7 +8,7 @@
  */
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, mkdtempSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
-import { basename, join } from 'path';
+import { join } from 'path';
 import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runValidate } from '../src/pr/validate.js';
 import { resolveRunnerCommand, runStep } from '../src/pr/runner.js';
@@ -59,24 +59,26 @@ async function partB(): Promise<void> {
   const g = await makeGoodPacketCopy({ prefix: 'kg-val-b-', shared: { validator: { timeout_seconds: 120, max_diff_bytes: 400000 } } });
   const log = join(g.repo.tmp, 'fake.log');
   const answers = join(g.repo.tmp, 'answers.json');
-  const launcher = (argv: string[]) => writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: argv } } }));
+  // validation starts `claude` from PATH only (R-17): a fake `claude` in its own folder stands in for the model
+  const bin = join(g.repo.tmp, 'bin');
+  writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  const PATH_WITH_CLAUDE = `${bin}:${NODE_PATH}`;
   const starts = () => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0);
   const verdict = () => JSON.parse(readFileSync(join(g.dir, 'verdict.json'), 'utf-8'));
   const vmd = join(g.dir, 'VALIDATION.md');
   const run = async (texts: string[], extra: Record<string, string> = {}, opts: { runner?: string; base?: string } = {}) => {
     writeFileSync(answers, JSON.stringify(texts));
     rmSync(log, { force: true });
-    return runValidate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: { PATH: NODE_PATH, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, ...extra }, ...opts });
+    return runValidate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: { PATH: PATH_WITH_CLAUDE, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, ...extra }, ...opts });
   };
   try {
-    launcher([process.execPath, FAKE]);
     let r = await run([answer()]);
     let vd = verdict();
     assert(r.exitCode === 0 && vd.status === 'pass' && vd.model_status === 'pass' && readFileSync(vmd, 'utf-8') === `${answer().trimEnd()}\n`, 'canned pass: exit 0, VALIDATION.md equals the answer', r.lines.join('; '));
-    assert(vd.runner === 'claude' && vd.launcher === basename(process.execPath) && vd.producer === 'runner' && vd.model === 'opus' && vd.requirements.length === 5 && /^sha256:/.test(vd.diff_hash), 'verdict fields (7.7)');
-    assert(vd.overrides.some((x: { key: string; layer: string }) => x.key === 'agents.launchers.claude' && x.layer === 'user'), 'a user-layer launcher is listed in overrides (14.8)');
+    assert(vd.runner === 'claude' && vd.launcher === 'claude' && vd.producer === 'runner' && vd.model === 'opus' && vd.requirements.length === 5 && /^sha256:/.test(vd.diff_hash), 'verdict fields (7.7)');
+    assert(Array.isArray(vd.overrides), 'the verdict lists the settings overrides (14.8)');
     const prov = JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).provenance.VALIDATION;
-    assert(prov?.producer === 'runner' && prov.launcher === basename(process.execPath) && prov.model_source === 'runner', 'the runner-written file has its provenance');
+    assert(prov?.producer === 'runner' && prov.launcher === 'claude' && prov.model_source === 'runner', 'the runner-written file has its provenance');
     writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { gate: { require_validation: true } } }));
     const gate = await runGate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: {} });
     assert(!gate.violations.some(x => /^V[123]$/.test(x.rule)), 'with require_validation the gate accepts this verdict (V1-V3)', gate.lines.join('; '));
@@ -109,17 +111,11 @@ async function partB(): Promise<void> {
     rmSync(join(g.dir, 'verdict.json'), { force: true });
     r = await run([answer()], {}, { runner: 'nope' });
     assert(r.exitCode === 2 && starts() === 0 && !existsSync(join(g.dir, 'verdict.json')), 'unknown runner: exit 2 before any start, no verdict');
-    launcher(['ccs', 'claude']);
+    r = await run([answer()], { PATH: NODE_PATH });
+    assert(r.exitCode === 2 && r.lines[0].startsWith('launcher "claude" for claude is not on PATH') && !existsSync(join(g.dir, 'verdict.json')), 'claude not on PATH: exit 2, no verdict (14.8)', r.lines.join('; '));
     r = await run([answer()]);
-    assert(r.exitCode === 2 && r.lines[0].startsWith('launcher "ccs" for claude is not on PATH') && !existsSync(join(g.dir, 'verdict.json')), 'launcher not on PATH: exit 2, no verdict (14.8)', r.lines.join('; '));
-    const bin = join(g.repo.tmp, 'bin');
-    mkdirSync(bin, { recursive: true });
-    writeExe(join(bin, 'ccs'), `#!/bin/sh\nshift\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
-    launcher(['ccs', '--secret-profile']);
-    r = await run([answer()], { PATH: `${bin}:${NODE_PATH}` });
-    const raw = readFileSync(join(g.dir, 'verdict.json'), 'utf-8') + readFileSync(join(g.dir, 'packet.json'), 'utf-8');
-    assert(r.exitCode === 0 && verdict().launcher === 'ccs' && !raw.includes('secret-profile'), 'a launcher argument never reaches the verdict or packet.json (14.8)');
-    r = await run([answer()], { PATH: `${bin}:${NODE_PATH}` }, { base: 'no-such-ref' });
+    assert(r.exitCode === 0 && verdict().launcher === 'claude', 'the verdict records the program name (14.8)');
+    r = await run([answer()], {}, { base: 'no-such-ref' });
     assert(r.exitCode === 2 && r.lines[0].includes('cannot compute the diff hash'), 'no diff hash: exit 2 (index deviation 13)');
     const c = g.kg(['pr', 'validate', '--packet-dir', 'x']);
     assert(c.status === 2 && /unknown flag --packet-dir/.test(c.errOut), '--packet-dir is an unknown flag (knowle-xnzgw4r)', c.errOut);

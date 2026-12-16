@@ -39,6 +39,14 @@ export function repoTop(root: string): string {
   return r.stdout.toString('utf-8').trim();
 }
 
+/** The commit `HEAD` names, read fresh from git; a SealedCopyError for an unborn branch or a folder outside a repository. */
+export function readHead(root: string): string {
+  const top = repoTop(root);
+  const r = gitRun(top, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
+  if (r.status !== 0) throw new SealedCopyError('the repository has no commit yet | fix: commit the change first');
+  return r.stdout.toString('utf-8').trim();
+}
+
 /**
  * Throws DirtyTreeError when any tracked file of the whole repository has an uncommitted edit (modified, staged,
  * deleted or renamed). Untracked files do not count, and neither does any path inside a `.knowledge-graph` folder at

@@ -3,6 +3,7 @@
  * the diff and packet hashes, the prompt (facts, the step prompt with its slots filled, the Epic and the
  * packet files, the diff), the runner through runStep (runner.ts, the only process start), parse and tighten
  * (verdict.ts), VALIDATION.md and verdict.json. No host, no scheduling (D12, D17). Prints nothing.
+ * The runner works in a sealed copy of the checked commit (Epic knowle-um4mc6z, sealed-copy.ts), never in the developer's folder.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { basename, join } from 'path';
@@ -14,7 +15,8 @@ import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
 import { loadLedger } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
-import { checkStep, failureLines, runStep, RunnerError, type StepRun } from './runner.js';
+import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
+import { assertCleanTracked, DirtyTreeError, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
 import { getRuntimeVersion } from '../version.js';
 
@@ -72,6 +74,8 @@ export function buildPrompt(i: PromptInput): string {
 export interface ValidateOptions {
   root: string; packetId?: string; runner?: string; base?: string; printPrompt?: string;
   sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; now?: () => Date;
+  /** Test seam (delay or fault before each file of the copy); reachable only from code, never from the command line or the environment (R-25). */
+  copyHooks?: { beforeFile?: (path: string) => Promise<void> | void };
 }
 export interface ValidateRun { exitCode: number; lines: string[]; info: string[] }
 
@@ -85,13 +89,19 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no validate step prompt with an output block'], info };
   const env = v.env ?? process.env;
   const settings = loadSettings({ projectRoot: o.project.projectDir, userFile: v.userFile, env: v.env, flags: v.runner ? { pr: { steps: { validate: { runner: v.runner } } } } : undefined });
+  let headSha: string | undefined;
   if (!v.printPrompt) {
-    try { checkStep('validate', { settings, workdir: o.project.workDir, env }); }
-    catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+    try {
+      const refusal = sealedRunnerRefusal('validate', settings, v.runner);
+      if (refusal) return { exitCode: 2, lines: [refusal], info };
+      checkStep('validate', { settings, workdir: o.project.workDir, env });
+    } catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+    try { assertCleanTracked(o.project.workDir); headSha = readHead(o.project.workDir); } // HEAD is read once: the copy, the question's diff and the fingerprint all use it (R-16)
+    catch (e) { if (e instanceof DirtyTreeError || e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
   }
   const remote = String(getSetting(o.settings, 'pr.remote'));
   let diff: DiffHash;
-  try { diff = diffHash(o.project.workDir, remote, o.packet.target, { base: v.base }); }
+  try { diff = diffHash(o.project.workDir, remote, o.packet.target, { base: v.base, head: headSha }); }
   catch (e) { return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info }; }
   const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);
@@ -104,15 +114,22 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   let parsed: ParsedValidation | null = null;
   let error: { code: string; message: string } | null = null;
   let ask = prompt;
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try { run = await runStep('validate', { settings, prompt: ask, workdir: o.project.workDir, timeoutMs, env }); }
-    catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
-    if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
-    if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }
-    const p = parseValidation(run.output, out, required);
-    if (p.ok) { parsed = p; error = null; break; }
-    error = { code: 'malformed_output', message: p.problems.join('; ') };
-    ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
+  let copy: SealedCopy;
+  try { copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile }); }
+  catch (e) { return { exitCode: 2, lines: [`could not write the sealed copy: ${(e as Error).message}`], info }; }
+  try {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try { run = await runStep('validate', { settings, prompt: ask, workdir: copy.dir, timeoutMs, env }); }
+      catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+      if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
+      if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }
+      const p = parseValidation(run.output, out, required);
+      if (p.ok) { parsed = p; error = null; break; }
+      error = { code: 'malformed_output', message: p.problems.join('; ') };
+      ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
+    }
+  } finally {
+    removeSealedCopy(copy.dir); // after the runner has exited (runStep returns only then)
   }
   const status = parsed ? tighten(parsed, out) : 'error';
   const finishedAt = (v.now?.() ?? new Date()).toISOString();

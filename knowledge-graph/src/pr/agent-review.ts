@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
-import { checkStep, failureLines, runStep, RunnerError, type StepRun } from './runner.js';
+import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { getSetting, type LoadedSettings } from './settings.js';
 import { fileDeclaring, type TemplateSet } from './templates.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
@@ -141,7 +141,11 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const files = [epicFile, ...(o.kind === 'output' ? [outFile] : [])];
     writeFileSync(join(tmp, epicFile), `${normalizeText(o.kind === 'epic' ? o.text : o.epic ?? '')}\n`);
     if (o.kind === 'output') writeFileSync(join(tmp, outFile), `${normalizeText(o.text)}\n`);
-    try { checkStep('review', { settings, runner: o.runner, workdir: tmp, env, variant: 'review' }); }
+    try {
+      const refusal = sealedRunnerRefusal('review', settings, o.runner); // R-17: only the KG's own fixed claude command starts the review
+      if (refusal) return { exitCode: 2, lines: [refusal], record: null };
+      checkStep('review', { settings, runner: o.runner, workdir: tmp, env, variant: 'review' });
+    }
     catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], record: null }; throw e; }
     const prompt = buildReviewPrompt(o.set, o.kind, files);
     const startedAt = (o.now?.() ?? new Date()).toISOString();

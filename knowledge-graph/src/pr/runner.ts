@@ -189,6 +189,31 @@ export function failureLines(run: Pick<StepRun, 'output' | 'stderrTail'>): strin
   return [...last(run.output), ...last(run.stderrTail)].join('\n');
 }
 
+/** The only runner keys a KG settings layer may still give the Claude runner for a sealed step (R-17); all else is refused. */
+export const SEALED_RUNNER_KEYS = ['model', 'budget_usd'];
+
+/**
+ * R-17: validation and the Epic review start the KG's own fixed `claude` command (the sealed argument lists above), so a start
+ * command, a launcher, a wrapper program, an extra environment variable or any other runner would reopen the seal. Returns
+ * the refusal line (with its fix), or null when the step may run. Setup only: nothing is started or written.
+ */
+export function sealedRunnerRefusal(step: 'validate' | 'review', settings: LoadedSettings, flag?: string): string | null {
+  const what = step === 'validate' ? 'validation' : 'the Epic review';
+  const name = runnerNameFor(step, settings, flag);
+  if (name !== 'claude') return `${what} needs the built-in claude runner, not "${name}" | fix: ${flag ? 'drop --runner or use --runner claude' : `set pr.steps.${step}.runner to claude`}`;
+  const own = getSetting(settings, 'pr.runners.claude');
+  const keys = typeof own === 'object' && own !== null && !Array.isArray(own) ? Object.keys(own) : [];
+  const bad = keys.find(k => !SEALED_RUNNER_KEYS.includes(k));
+  if (bad) {
+    const layer = settings.layerOf[`pr.runners.claude.${bad}`];
+    return `${what} starts claude with a fixed sealed command, so pr.runners.claude.${bad}${layer ? ` (${layer} settings)` : ''} is refused | fix: remove runners.claude.${bad} (only model and budget_usd may stay)`;
+  }
+  if (getSetting(settings, 'agents.launchers.claude') !== undefined) {
+    return `${what} starts claude itself from PATH, so agents.launchers.claude (${settings.layerOf['agents.launchers.claude'] ?? 'default'} settings) is refused | fix: remove agents.launchers.claude`;
+  }
+  return null;
+}
+
 /** The runner of a step: --runner, else pr.steps.<step>.runner (spec 5.1). */
 export function runnerNameFor(step: string, settings: LoadedSettings, flag?: string): string {
   const n = flag ?? getSetting(settings, `pr.steps.${step}.runner`);

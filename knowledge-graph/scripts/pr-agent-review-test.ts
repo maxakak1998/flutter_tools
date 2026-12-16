@@ -10,6 +10,7 @@
  * Fixture packets and the fake runner (scripts/fixtures/fake-runner.mjs); no model is ever started.
  * Usage: npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E|F]
  */
+import { writeExe } from './fixtures/exe.js';
 import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -43,6 +44,12 @@ const NODE_BIN = mkdtempSync(join(tmpdir(), 'kg-rev-node-'));
 symlinkSync(process.execPath, join(NODE_BIN, 'node'));
 const NODE_PATH = `${NODE_BIN}:/usr/bin:/bin`;
 const userFileOf = (g: GoodPacket) => join(g.home, '.knowledge-graph', 'knowledge.json');
+/** The review starts `claude` from PATH only (R-17): a fake `claude` in its own folder stands in for the model; the PATH that finds it. */
+function fakeClaudePath(g: GoodPacket): string {
+  const bin = join(g.repo.tmp, 'bin');
+  writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  return `${bin}:${NODE_PATH}`;
+}
 
 interface Start { argv: string[]; cwd: string; files: string[] }
 
@@ -51,7 +58,7 @@ async function partA(): Promise<void> {
   const g = await makeGoodPacketCopy({ prefix: 'kg-rev-a-' });
   const log = join(g.repo.tmp, 'fake.log');
   const answers = join(g.repo.tmp, 'answers.json');
-  const launcher = (argv: string[]) => writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: argv } } }));
+  const P = fakeClaudePath(g);
   const starts = (): Start[] => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).map(l => JSON.parse(l) as Start) : []);
   const set = g.set();
   const bead = (await readBead(g.project(), g.beadRef, '')).bead;
@@ -63,7 +70,7 @@ async function partA(): Promise<void> {
     rmSync(log, { force: true });
     return runReview({
       kgDir: g.kgDir, settings: g.settings(), set, kind, text: o.text ?? (kind === 'epic' ? epic : output), epic, source: kind === 'epic' ? `bead ${g.beadRef}` : 'OUTPUT.md',
-      runner: o.runner, env: { PATH: NODE_PATH, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, ...extra },
+      runner: o.runner, env: { PATH: P, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, ...extra },
     });
   };
   try {
@@ -80,7 +87,6 @@ async function partA(): Promise<void> {
     const val = resolveRunnerCommand('claude', g.settings(), { env: { PATH: NODE_PATH }, checkPath: false }).argv;
     assert(val.includes('--tools') && val.includes('Read,Grep,Glob') && !val.includes('--allowedTools'), 'the validation start is the sealed one (T-2.1)');
 
-    launcher([process.execPath, FAKE]);
     let r = await review('epic', [reviewAnswer()]);
     const s1 = starts();
     assert(r.exitCode === 0 && r.record?.status === 'pass' && s1.length === 1, 'a pass: exit 0, one start, a record', r.lines.join('; '));
@@ -91,7 +97,7 @@ async function partA(): Promise<void> {
 
     // the record is bound to the text (R-4, BR-3)
     const rec = currentRecord(g.kgDir, 'epic', epic);
-    assert(!!rec && rec.sha256 === textHash(epic) && rec.model === 'opus' && rec.runner === 'claude' && rec.launcher === basename(process.execPath) && rec.source === `bead ${g.beadRef}` && /^[0-9a-f]{64}$/.test(rec.prompt_sha256), 'the record holds the hash, model, runner, launcher and source');
+    assert(!!rec && rec.sha256 === textHash(epic) && rec.model === 'opus' && rec.runner === 'claude' && rec.launcher === 'claude' && rec.source === `bead ${g.beadRef}` && /^[0-9a-f]{64}$/.test(rec.prompt_sha256), 'the record holds the hash, model, runner, launcher and source');
     assert(currentRecord(g.kgDir, 'epic', epic.replace(/\n/g, '\r\n')) !== null, 'the same text with CRLF finds the record: a draft file and the bead share it');
     assert(currentRecord(g.kgDir, 'epic', `${epic}\nOne more word.`) === null && currentRecord(g.kgDir, 'output', epic) === null, 'an edited text, or the other kind, has no record: stale (R-4)');
     assert(currentRecord(g.kgDir, 'output', output) !== null && listRecords(g.kgDir).length >= 2 && existsSync(reviewsDir(g.kgDir)), 'the output record is kept beside it');
@@ -119,26 +125,34 @@ async function partA(): Promise<void> {
     const slow = loadSettings({ projectRoot: g.root, userFile: userFileOf(g), env: {}, flags: { pr: { reviewer: { timeout_seconds: 2 } } } });
     writeFileSync(answers, JSON.stringify([reviewAnswer()]));
     const t0 = Date.now();
-    r = await runReview({ kgDir: g.kgDir, settings: slow, set, kind: 'epic', text: epic, source: 'x', env: { PATH: NODE_PATH, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, FAKE_RUNNER_SLEEP_MS: '30000' } });
+    r = await runReview({ kgDir: g.kgDir, settings: slow, set, kind: 'epic', text: epic, source: 'x', env: { PATH: P, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, FAKE_RUNNER_SLEEP_MS: '30000' } });
     assert(r.exitCode === 4 && r.record?.error?.code === 'runner_timeout' && Date.now() - t0 < 12000, 'a reviewer that never answers is killed: exit 4, runner_timeout (E-2)', `${Date.now() - t0}ms`);
 
-    // a project that points the runner at another program gets that program for the review too (R-2, BR-1)
+    // a project cannot point the review at another program, another start command or a launcher (R-17)
     rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
     writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { runners: { mine: { command: [process.execPath, FAKE], args: ['--mine', '{model}'], model: 'opus', prompt: 'stdin', result: 'stdout' } }, steps: { review: { runner: 'mine' } } } }));
     r = await review('epic', [reviewAnswer()]);
-    assert(r.exitCode === 0 && JSON.stringify(starts()[0]?.argv) === '["--mine","opus"]' && r.record?.runner === 'mine', 'a custom runner without review_args is started with its own args', JSON.stringify(starts()[0]?.argv));
-    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { runners: { mine: { command: [process.execPath, FAKE], args: ['--mine'], review_args: ['--only-review'], model: 'opus', prompt: 'stdin', result: 'stdout' } }, steps: { review: { runner: 'mine' } } } }));
+    assert(r.exitCode === 2 && /needs the built-in claude runner/.test(r.lines[0]) && starts().length === 0 && listRecords(g.kgDir).length === 0, 'a custom runner is refused for the review: exit 2, no start, no record (R-17)', r.lines.join('; '));
+    for (const [k, v] of [['args', ['--resume', 'x']], ['review_args', ['--only-review']], ['command', ['/tmp/wrapper']]] as Array<[string, unknown]>) {
+      writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { runners: { claude: { [k]: v } } } }));
+      r = await review('epic', [reviewAnswer()]);
+      assert(r.exitCode === 2 && r.lines[0].includes(`runners.claude.${k}`) && starts().length === 0 && listRecords(g.kgDir).length === 0, `a configured ${k} of the claude runner is refused for the review, naming the key (R-17, E-27)`, r.lines.join('; '));
+    }
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { runners: { claude: { model: 'sonnet' } } } }));
     r = await review('epic', [reviewAnswer()]);
-    assert(JSON.stringify(starts()[0]?.argv) === '["--only-review"]', 'a custom runner with review_args is started with those', JSON.stringify(starts()[0]?.argv));
+    assert(r.exitCode === 0 && starts()[0]?.argv[starts()[0].argv.indexOf('--model') + 1] === 'sonnet', 'a configured model reaches the review start line (AC-18)', r.lines.join('; '));
     rmSync(join(g.kgDir, 'settings.local.json'));
+    writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: [process.execPath, FAKE] } } }));
+    r = await review('epic', [reviewAnswer()]);
+    assert(r.exitCode === 2 && /agents\.launchers\.claude/.test(r.lines[0]) && starts().length === 0, 'a launcher is refused for the review (R-17)', r.lines.join('; '));
+    rmSync(userFileOf(g), { force: true });
 
     // setup errors write nothing and start nothing (E-1)
     rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
     r = await review('epic', [reviewAnswer()], {}, { runner: 'nope' });
     assert(r.exitCode === 2 && starts().length === 0 && listRecords(g.kgDir).length === 0, 'an unknown runner: exit 2, no start, no record', r.lines.join('; '));
-    launcher(['ccs', 'claude']);
-    r = await review('epic', [reviewAnswer()]);
-    assert(r.exitCode === 2 && r.lines[0].startsWith('launcher "ccs" for claude is not on PATH') && starts().length === 0 && listRecords(g.kgDir).length === 0, 'a launcher not on PATH: exit 2, one line with its fix, no record (E-1)', r.lines.join('; '));
+    r = await runReview({ kgDir: g.kgDir, settings: g.settings(), set, kind: 'epic', text: epic, source: 'x', env: { PATH: NODE_PATH, FAKE_RUNNER_LOG: log } });
+    assert(r.exitCode === 2 && r.lines[0].startsWith('launcher "claude" for claude is not on PATH') && starts().length === 0 && listRecords(g.kgDir).length === 0, 'claude not on PATH: exit 2, one line with its fix, no record (E-1)', r.lines.join('; '));
     const noPrompt = { ...set, set: { ...set.set, step_prompts: { validate: set.set.step_prompts.validate } } };
     r = await runReview({ kgDir: g.kgDir, settings: g.settings(), set: noPrompt, kind: 'epic', text: epic, source: 'x', env: { PATH: NODE_PATH } });
     assert(r.exitCode === 4 && r.lines[0].startsWith('K1 template') && listRecords(g.kgDir).length === 0, 'a template set without the review prompt: exit 4 with its fix');
@@ -155,15 +169,15 @@ async function partB(): Promise<void> {
   if (!bead) throw new Error('fixture bead missing');
   const epic = epicText(set.roles[set.set.bead], bead.title, bead.description);
   const output = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8');
-  const cli = (args: string[], texts: string[] = [reviewAnswer()]) => {
+  const P = fakeClaudePath(g);
+  const cli = (args: string[], texts: string[] = [reviewAnswer()], path = P) => {
     writeFileSync(answers, JSON.stringify(texts));
     rmSync(log, { force: true });
-    const r = spawnSync(TSX, [CLI, ...args], { cwd: g.root, encoding: 'utf-8', env: { ...g.env, PATH: NODE_PATH, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers } });
+    const r = spawnSync(TSX, [CLI, ...args], { cwd: g.root, encoding: 'utf-8', env: { ...g.env, PATH: path, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers } });
     return { status: r.status, out: r.stdout ?? '', errOut: r.stderr ?? '' };
   };
   const startsN = () => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0);
   try {
-    writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: [process.execPath, FAKE] } } }));
     const draft = join(g.repo.tmp, 'draft-epic.md');
     writeFileSync(draft, epic.replace(/\n/g, '\r\n'));
     let r = cli(['pr', 'epic', 'review', '--file', draft]);
@@ -203,11 +217,10 @@ async function partB(): Promise<void> {
     const p = readPacket(g.dir);
     p.urgent = { words: 'urgent: bulk export is broken', at: new Date().toISOString(), sha256: 'a'.repeat(64) };
     writePacket(g.dir, p);
-    writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: ['ccs', 'claude'] } } }));
-    r = cli(['pr', 'output', 'review']);
+    r = cli(['pr', 'output', 'review'], [reviewAnswer()], NODE_PATH);
     assert(r.status === 2 && r.out.includes('the review never blocks it, the hotfix goes on'), 'an urgent packet: a setup error prints the note (R-7, BR-5)', r.out + r.errOut);
     const q = readPacket(g.dir); delete q.urgent; writePacket(g.dir, q);
-    r = cli(['pr', 'output', 'review']);
+    r = cli(['pr', 'output', 'review'], [reviewAnswer()], NODE_PATH);
     assert(r.status === 2 && !r.out.includes('hotfix goes on'), 'a packet that is not urgent gets no such note');
   } finally { g.cleanup(); }
 }
