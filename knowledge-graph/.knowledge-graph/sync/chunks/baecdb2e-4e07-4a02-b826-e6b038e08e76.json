@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-18kyfji/gate-target/T-1.1"
+  ],
+  "category": "issue",
+  "content": "T-1.2 Fix the commit check in `src/pr/gate.ts` (`commitCheck` ~line 228) to compare `--git-common-dir`, and the `rel` outside-repository test in `hookDecision` the same way; prove EV-1.",
+  "content_hash": "sha256:6959b9c1bb8e6a870988e53cd8e67cbeac0080ff6589543d4e933707c7e21e3e",
+  "created_at": "2026-12-16T03:10:37.226Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-18kyfji/gate-target/T-1.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:gate-target",
+  "summary": "T-1.2 Fix the commit check in `src/pr/gate.ts` (`commitCheck` ~line 228) to compare `--git-common-dir`, and the `rel` outside-repository test in `hookDecision` the same way; prove EV-1.",
+  "sync_id": "baecdb2e-4e07-4a02-b826-e6b038e08e76",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:54:00.904Z",
+  "version": 2
+}

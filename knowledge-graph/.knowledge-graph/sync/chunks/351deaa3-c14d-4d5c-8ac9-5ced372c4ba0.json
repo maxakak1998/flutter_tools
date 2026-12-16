@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.2 Make the shared helper take stdout and stderr (last five non-blank lines of each, stdout first) and use it in both commands; document it in the pr-flow rule.",
+  "content_hash": "sha256:d4ed914260cfb1aaa83ed652951ccbac6823f7163b6fc4ca3aa6935ded04cfb2",
+  "created_at": "2026-12-16T00:39:14.850Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-p5w5g6i/runner-error-lines/T-1.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:runner-error-lines",
+  "summary": "T-1.2 Make the shared helper take stdout and stderr (last five non-blank lines of each, stdout first) and use it in both commands; document it in the pr-flow rule.",
+  "sync_id": "351deaa3-c14d-4d5c-8ac9-5ced372c4ba0",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T01:38:31.176Z",
+  "version": 4
+}

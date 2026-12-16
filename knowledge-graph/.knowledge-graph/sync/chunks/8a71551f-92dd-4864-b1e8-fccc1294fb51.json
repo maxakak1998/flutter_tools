@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "For knowle-um4mc6z the output review asked what happens to a verdict.json that the old, unsealed validation run wrote before the rollout. Ruling: it stays valid for the change fingerprint it names, and no migration or marking is added. The gate's V2 already ties a verdict to its diff hash and packet hash (src/pr/validation-rules.ts), so the next commit of that change needs a new run, which is sealed. Few packets hold such a verdict, and invalidating them would only force a rerun on unchanged code. A related point is also settled: a marker in a committed claude.md that the change itself edits reaches the question through the change's differences (BR-12). That is the change under review, not the author's private view, so it is allowed.",
+  "content_hash": "sha256:a15eb2d9c0353feaf1734c0d19995c473dd5815346eef85ce1d75dcce3cc353e",
+  "created_at": "2026-12-16T01:45:14.652Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "sealed validator",
+    "old verdict",
+    "diff hash",
+    "v2",
+    "migration"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Sealed validator (agent, automated mode): a pass verdict written by the old unsealed run stays valid for its own change fingerprint; any new commit needs a sealed run.",
+  "sync_id": "8a71551f-92dd-4864-b1e8-fccc1294fb51",
+  "tags": [
+    "work:knowle-um4mc6z"
+  ],
+  "updated_at": "2026-12-16T01:45:14.652Z",
+  "version": 1
+}

@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-um4mc6z/sealed-validator/T-3.1",
+    "knowle-um4mc6z/sealed-validator/T-3.2",
+    "knowle-um4mc6z/sealed-validator/T-3.3",
+    "knowle-um4mc6z/sealed-validator/T-3.4",
+    "knowle-um4mc6z/sealed-validator/T-4.1"
+  ],
+  "category": "issue",
+  "content": "T-4.2 Manual probe 2 (AC-9): the same start, asked to read marker files by full path in the project folder, its `.knowledge-graph` folder and the user instruction files, and to search by name and content; capture to `/tmp/sealed-probe-2.txt`, with a first read and search of a marker inside the copy that succeeds (the control) and the exact start line.",
+  "content_hash": "sha256:a792da3be233cac2c1ea5a7e32764e78d7fb68e594f685abc60143bbc3a20688",
+  "created_at": "2026-12-16T01:01:45.732Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-um4mc6z/sealed-validator/T-4.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:sealed-validator",
+  "summary": "T-4.2 Manual probe 2 (AC-9): the same start, asked to read marker files by full path in the project folder, its `.knowledge-graph` folder and the user instruction files, and to search by name and cont",
+  "sync_id": "bb66f350-d8eb-413d-930c-0e055eac3e1e",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T04:13:20.759Z",
+  "version": 5
+}

@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "The PR gate hook judges what a command ACTS ON, not where it runs (Epic knowle-18kyfji, src/pr/gate-target.ts). One resolver turns a command into repository (by --git-common-dir), folder, branch checked out there, and the packet of THIS repository that recorded a change number or address. The gate reads the judged branch's own checkout (withBranchCheckout). This supersedes 90fa6f99, which let the hook only print \"info: <branch> is not checked out here\" for a branch not checked out where the command runs: it was made before urgent packets and merge-when-tests-pass bots, and let gh pr ready 36 from the main checkout and a commit into a linked worktree pass unchecked (dogfood items 54 and 57).",
+  "content_hash": "sha256:5961b9c3307794787cdee8b1a4c2448bb5d733f34bbab2640a0a7394248b72e0",
+  "created_at": "2026-12-16T03:53:47.715Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "gate-target",
+    "hook",
+    "worktree",
+    "gh pr ready",
+    "90fa6f99"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Gate judges a command's target (folder, branch, change), superseding 90fa6f99's info-only line",
+  "sync_id": "d3cf515d-48f9-4feb-a6b2-f89d80f151c9",
+  "tags": [
+    "work:knowle-18kyfji"
+  ],
+  "updated_at": "2026-12-16T03:53:47.715Z",
+  "version": 1
+}

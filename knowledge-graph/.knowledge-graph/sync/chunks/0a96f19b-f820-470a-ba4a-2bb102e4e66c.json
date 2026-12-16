@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-um4mc6z/sealed-validator/T-2.1",
+    "knowle-um4mc6z/sealed-validator/T-2.2",
+    "knowle-um4mc6z/sealed-validator/T-3.3"
+  ],
+  "category": "issue",
+  "content": "T-3.4 Test first, then in `buildPrompt` (src/pr/validate.ts): leave out the differences of files inside a `.knowledge-graph` folder with one line saying so (R-24); when the differences are cut, name deleted files as deleted and left-out-path files as not viewable (R-23). Golden fixtures cover short, cut, deleted, `.claude` and `.knowledge-graph` cases.",
+  "content_hash": "sha256:1355ad2fd4d8e7b5836544affd0f720606625a0c8d0822cf18f8d955f26ccf43",
+  "created_at": "2026-12-16T01:38:47.663Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-um4mc6z/sealed-validator/T-3.4",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:sealed-validator",
+  "summary": "T-3.4 Test first, then in `buildPrompt` (src/pr/validate.ts): leave out the differences of files inside a `.knowledge-graph` folder with one line saying so (R-24); when the differences are cut, name d",
+  "sync_id": "0a96f19b-f820-470a-ba4a-2bb102e4e66c",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:53:43.197Z",
+  "version": 2
+}

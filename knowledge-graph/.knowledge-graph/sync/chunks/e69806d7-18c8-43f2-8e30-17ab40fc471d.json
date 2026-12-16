@@ -1,0 +1,35 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Asked whether to keep knowle-3iiunv4 (gemini and claude-bare validation runners) and whether to re-enable the ccs codex runner after its quota ran out, the owner answered on 2026-12-16: \"Ko cần thiết dùng model ngoài đâu, dùng chính claude cũng đc, góc nhìn khác là được\" (no outside model is needed; Claude itself is fine, what matters is a different view). Consequences: knowle-3iiunv4 closes unbuilt; the default claude runner (opus, a fresh run that sees only the Epic or the change) stays the reviewer and validator; the ccs codex config at /tmp/knowledge.json.ccs-codex is not restored. The codex runner code shipped in uwl16pz stays available but unused. The independent view comes from a separate Claude run with no access to the author's session, plus V4's rule that the validator's model family differs from the author's (builders run on sonnet, the validator on opus).",
+  "content_hash": "sha256:e78d2bae8a4bdd339663f7e6339b16f62d72ce23da88a43e76e6b9c6ec130c72",
+  "created_at": "2026-12-16T00:36:08.864Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "runner",
+    "validator",
+    "outside model",
+    "gemini",
+    "codex",
+    "claude-bare",
+    "owner decision"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Owner 2026-12-16: no outside models for review or validation; Claude itself (a separate run, another view) is enough. gemini/claude-bare runners dropped, ccs codex stays off.",
+  "sync_id": "e69806d7-18c8-43f2-8e30-17ab40fc471d",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-16T00:36:08.864Z",
+  "version": 1
+}

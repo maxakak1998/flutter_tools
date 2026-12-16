@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-18kyfji/gate-target/T-1.5"
+  ],
+  "category": "issue",
+  "content": "T-1.6 Write and pass the duplicate-record, branch-fallback and merge-needs-number cases; the merge-with-no-number block uses `change.url`.",
+  "content_hash": "sha256:fce029f7388302bcb98c71ae1c03d2c338eb17b48f361181b23463c55d298cd9",
+  "created_at": "2026-12-16T03:10:37.257Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-18kyfji/gate-target/T-1.6",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:gate-target",
+  "summary": "T-1.6 Write and pass the duplicate-record, branch-fallback and merge-needs-number cases; the merge-with-no-number block uses `change.url`.",
+  "sync_id": "98d727c3-3b2f-4508-845f-50925dcea185",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:54:03.668Z",
+  "version": 2
+}

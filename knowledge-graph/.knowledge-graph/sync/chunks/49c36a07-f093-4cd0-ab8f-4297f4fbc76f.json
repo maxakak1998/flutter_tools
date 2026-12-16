@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "While planning knowle-um4mc6z (Epic v2), plan-sv asked three things. Rulings, which follow the owner's 2026-12-16 \"no outside model, isolated Claude\" decision (d71b66c7): (1) `kg pr validate` refuses a runner whose agent is not claude, codex included, with exit 2. (2) For validate and for the Epic review, the claude start command is exactly the KG's built-in sealed argument list. A configured args or review_args for the claude runner on these two steps is refused. An allow-list replaces a deny-list, so flags such as --resume, --system-prompt-file, --agents or --settings cannot reopen the seal. (3) The sealed copy is the whole repository at the checked commit, even when the KG project sits in a subfolder; the copy cost on a large repository is accepted. (4) An interrupted validate exits 130. Probes on claude 2.1.348 showed that `--setting-sources project,local` still loads a CLAUDE.md from parent folders and that `--setting-sources \"\"` stops it, so both runs use the empty value.",
+  "content_hash": "sha256:c083f73953a2c30d8d1654293d7ea5c6fdc6b65f12586ac621fb48e3bce6fa23",
+  "created_at": "2026-12-16T01:28:44.748Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "sealed validator",
+    "allow-list",
+    "runner args",
+    "setting-sources",
+    "codex refused",
+    "exit 130"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Sealed validator plan rulings (agent, automated mode): validate and Epic review accept only the claude runner with the KG's built-in sealed args (allow-list); whole-repo copy; exit 130 on interrupt.",
+  "sync_id": "49c36a07-f093-4cd0-ab8f-4297f4fbc76f",
+  "tags": [
+    "work:knowle-um4mc6z"
+  ],
+  "updated_at": "2026-12-16T01:28:44.748Z",
+  "version": 1
+}

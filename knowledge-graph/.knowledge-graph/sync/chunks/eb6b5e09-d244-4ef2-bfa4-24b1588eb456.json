@@ -3,8 +3,8 @@
   "bead_links": [],
   "blocked_by": [],
   "category": "issue",
-  "content": "The gemini and claude-bare validation runners ship once each has one real smoke run\n\nCut from knowle-uwl16pz (decision: ship only runners with a real smoke run). The code is in commit 55429a4 on branch feat/pr-commands-rest (src/pr/runner.ts entries claude-bare and gemini, their tests in scripts/pr-runner-test.ts). Blocked on outside access: gemini-cli 0.36 is refused by Google for individuals ('migrate to Antigravity'), so a supported Gemini client or an enterprise account is needed; claude-bare needs an ANTHROPIC_API_KEY on the machine. Done when each runner resolves with its launcher, refuses a missing credential before start, and has one recorded real smoke run on a throwaway temp repo.",
-  "content_hash": "sha256:2ccf9358db46125ccac502158959a5c906309be9f312ae6277f4c8b8a480fc4f",
+  "content": "The gemini and claude-bare validation runners ship once each has one real smoke run\n\nCut from knowle-uwl16pz (decision: ship only runners with a real smoke run). The code is in commit 55429a4 on branch feat/pr-commands-rest (src/pr/runner.ts entries claude-bare and gemini, their tests in scripts/pr-runner-test.ts). Blocked on outside access: gemini-cli 0.36 is refused by Google for individuals ('migrate to Antigravity'), so a supported Gemini client or an enterprise account is needed; claude-bare needs an ANTHROPIC_API_KEY on the machine. Done when each runner resolves with its launcher, refuses a missing credential before start, and has one recorded real smoke run on a throwaway temp repo.\n\nClosed by Kiet on 2026-12-16 without a packet: Dropped, not built: the owner decided on 2026-12-16 that no outside model is needed for review or validation; Claude itself gives the other view.",
+  "content_hash": "sha256:bb20dcaccaaf0873b072c89c8d58d553c49a93832f3b161ffc942177680b7bfe",
   "created_at": "2026-12-15T16:07:04.309Z",
   "domain": "issues",
   "entities": [],
@@ -12,7 +12,7 @@
   "issue_approval": "",
   "issue_priority": "p3",
   "issue_ref": "knowle-3iiunv4",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "the",
     "gemini",
@@ -26,7 +26,9 @@
   "source": "",
   "summary": "The gemini and claude-bare validation runners ship once each has one real smoke run",
   "sync_id": "eb6b5e09-d244-4ef2-bfa4-24b1588eb456",
-  "tags": [],
-  "updated_at": "2026-12-15T16:07:04.309Z",
-  "version": 1
+  "tags": [
+    "closed-no-packet"
+  ],
+  "updated_at": "2026-12-16T00:36:09.621Z",
+  "version": 2
 }

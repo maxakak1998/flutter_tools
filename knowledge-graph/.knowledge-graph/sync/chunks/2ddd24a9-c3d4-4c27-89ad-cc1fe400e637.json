@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-um4mc6z/sealed-validator/T-1.1",
+    "knowle-um4mc6z/sealed-validator/T-2.1"
+  ],
+  "category": "issue",
+  "content": "T-2.2 Test first, then an `abort?: AbortSignal` option on `runStep` (src/pr/runner.ts): on abort, SIGTERM to the child's process group, SIGKILL after 5 s, and the returned promise resolves only after the child has exited, with a kind `interrupted`. Add fake-runner modes: hold until a gate file exists, print its folder listing and its pid into the log, and one that ignores SIGTERM and logs whether its folder still exists on every tick.",
+  "content_hash": "sha256:98420a91cfc36b2efc1e1683946973c6ab9c5f28baa32a4d9c65637d5de2cbc7",
+  "created_at": "2026-12-16T01:01:45.706Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-um4mc6z/sealed-validator/T-2.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:sealed-validator",
+  "summary": "T-2.2 Test first, then an `abort?: AbortSignal` option on `runStep` (src/pr/runner.ts): on abort, SIGTERM to the child's process group, SIGKILL after 5 s, and the returned promise resolves only after ",
+  "sync_id": "2ddd24a9-c3d4-4c27-89ad-cc1fe400e637",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:20:59.401Z",
+  "version": 3
+}

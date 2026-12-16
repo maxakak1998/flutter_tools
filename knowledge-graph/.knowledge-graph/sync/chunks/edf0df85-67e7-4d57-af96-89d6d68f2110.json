@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "Owner 2026-12-16 asked to rename the PR flow to the change flow and to keep validation on Claude but isolated (\"dùng claude vs góc nhìn khác và cô lập\"). The agent found the validator runs in the developer's folder with user settings, hooks and MCP (the KG included; src/pr/runner.ts CLAUDE_ARGS), unlike the sealed Epic review run. Choices after five rounds of independent Epic review: (1) change flow: `kg change` is the name, `kg pr` stays a silent alias with no note, because the installed kg-pr-gate.sh captures stderr; source folder, state/pr folders, settings key pr, PR_BODY files and the hook file name stay, so no packet moves. (2) Sealed validator: it runs in a temporary kg-validate- copy of the checked commit without .git, .knowledge-graph, .claude, .mcp.json, CLAUDE.md or CLAUDE.local.md at any depth, with symbolic links written as plain files. It refuses a tree with uncommitted tracked edits and uses the review run's flags. The environment is not stripped, because removing CLAUDE_CONFIG_DIR could break the login. Epics: /tmp/sealed-validator-epic.md, /tmp/change-flow-epic.md. Order: sealed validator first, then the rename.",
+  "content_hash": "sha256:01dc5c7168dbf266ccfb2b20aedc5ae87ef8ec5d5f55a1a9420f2f845ac99a7b",
+  "created_at": "2026-12-16T00:51:05.916Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "change flow",
+    "rename",
+    "kg change",
+    "sealed validator",
+    "isolation",
+    "kg pr validate"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Change-flow + sealed-validator Epic choices (agent, pending owner review): silent kg pr alias, internal pr names kept; validator in a stripped copy, dirty tree refused.",
+  "sync_id": "edf0df85-67e7-4d57-af96-89d6d68f2110",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-16T00:51:05.916Z",
+  "version": 1
+}

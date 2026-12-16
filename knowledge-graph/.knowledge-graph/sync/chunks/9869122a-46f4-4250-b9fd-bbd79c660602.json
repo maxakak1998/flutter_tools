@@ -1,0 +1,31 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-18kyfji/gate-target/T-1.6"
+  ],
+  "category": "issue",
+  "content": "T-1.7 Update the old test lines that expected the info line; run the full hook test file.",
+  "content_hash": "sha256:e0e0b61d7799d98ae9cabfa9530838ac8e0cc15ce8ef5949479ffdc56a2f990d",
+  "created_at": "2026-12-16T03:10:37.265Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-18kyfji/gate-target/T-1.7",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:gate-target",
+  "summary": "T-1.7 Update the old test lines that expected the info line; run the full hook test file.",
+  "sync_id": "9869122a-46f4-4250-b9fd-bbd79c660602",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:54:04.378Z",
+  "version": 2
+}

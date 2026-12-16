@@ -1,0 +1,29 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "issue",
+  "content": "T-1.1 Add Part F to `scripts/pr-hook-test.ts` with a fixture helper that builds a temp repo, an inside and an outside linked worktree, and packets (plain, urgent with and without review); write the commit cases and see them fail.",
+  "content_hash": "sha256:3d1afc3fe369a70dbca4d308cd1699ed87a4c561a521060b8e80d6c1df041f01",
+  "created_at": "2026-12-16T03:10:37.217Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-18kyfji/gate-target/T-1.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:gate-target",
+  "summary": "T-1.1 Add Part F to `scripts/pr-hook-test.ts` with a fixture helper that builds a temp repo, an inside and an outside linked worktree, and packets (plain, urgent with and without review); write the co",
+  "sync_id": "779aee9b-9d2b-4060-b75d-3225d24a79a2",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:54:00.182Z",
+  "version": 2
+}

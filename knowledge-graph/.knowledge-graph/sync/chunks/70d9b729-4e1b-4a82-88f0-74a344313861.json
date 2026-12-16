@@ -3,8 +3,8 @@
   "bead_links": [],
   "blocked_by": [],
   "category": "issue",
-  "content": "One real urgent fix runs end to end with the released kg: the owner types an urgent request, a teammate fixes it in its own worktree, the owner reviews once, it merges\n\nFollow-up of knowle-0579qjm AC-6 (decision: the real run needs the released urgent code and the owner's own prompt). Steps: after env/dev holds the urgent code, the owner types a small urgent request; check the person record (state/person-prompts), kg pr new --urgent on a hotfix/ branch in a teammate worktree, the fix, kg pr export, the owner's one review recorded by kg pr review --person, gate U1/U2 pass, merge. Proof: the commands' output and the PR link. Done when that PR is merged.",
-  "content_hash": "sha256:2b2808a4c4186d29bff21c0ed6c19a4c2b048bd50fb91e4aba39875df721194e",
+  "content": "One real urgent fix runs end to end with the released kg: the owner types an urgent request, a teammate fixes it in its own worktree, the owner reviews once, it merges\n\nFollow-up of knowle-0579qjm AC-6 (decision: the real run needs the released urgent code and the owner's own prompt). Steps: after env/dev holds the urgent code, the owner types a small urgent request; check the person record (state/person-prompts), kg pr new --urgent on a hotfix/ branch in a teammate worktree, the fix, kg pr export, the owner's one review recorded by kg pr review --person, gate U1/U2 pass, merge. Proof: the commands' output and the PR link. Done when that PR is merged.\n\nClosed by Kiet on 2026-12-16 without a packet: This bead is the end-to-end proof of the urgent flow, not a code change; its proof is packet runner-error-lines of knowle-p5w5g6i: the owner typed \"urgent\" (person record 00:33Z), kg pr new --urgent on hotfix/runner-error-lines in a worktree, a teammate fixed it, kg pr export, the owner's one review recorded by kg pr review --person (\"ok\", 02:03Z), kg pr gate exit 0, PR #36 merged as f27c93c.",
+  "content_hash": "sha256:a6a67bde4710b108ef1537cdc9a24d7a58f6bb0ad30fdd3a2badb47893795586",
   "created_at": "2026-12-15T17:21:25.633Z",
   "domain": "issues",
   "entities": [],
@@ -12,7 +12,7 @@
   "issue_approval": "",
   "issue_priority": "p2",
   "issue_ref": "knowle-91r8mvv",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "one",
     "real",
@@ -26,7 +26,9 @@
   "source": "",
   "summary": "One real urgent fix runs end to end with the released kg: the owner types an urgent request, a teammate fixes it in its own worktree, the owner reviews once, it merges",
   "sync_id": "70d9b729-4e1b-4a82-88f0-74a344313861",
-  "tags": [],
-  "updated_at": "2026-12-15T17:21:25.633Z",
-  "version": 1
+  "tags": [
+    "closed-no-packet"
+  ],
+  "updated_at": "2026-12-16T02:04:25.512Z",
+  "version": 2
 }

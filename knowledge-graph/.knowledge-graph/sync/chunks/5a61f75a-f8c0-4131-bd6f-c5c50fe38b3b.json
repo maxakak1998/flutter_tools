@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [],
+  "category": "decision",
+  "content": "After PR #37 merged (1d42b1e) and env/dev was installed from it (doctor all checks passed), the agent releases env/live at the same commit, following decision 75c56232. Reason: before #37, a commit into a linked worktree, or a \"mark ready\" for a change whose branch is checked out elsewhere, passed the gate unchecked. In upcoz-mobile the auto-rebase bot arms merge-when-pipeline-succeeds on every non-draft MR, so an unreviewed urgent change could merge. CI for #37 had no REAL failure. The one FLAKY file (consult-push-test, item 38) is pre-existing; its root cause is proven and its fix is Epic A of knowle-cblbeck. env/live also picks up #36 and #38 (sealed validator), which are already on env/dev. Next: kg init (KG_FORMAT 17) in flutter_tools, and the upcoz format-17 rollout MR.",
+  "content_hash": "sha256:4bbf79613ad637334f317b2fc8ae20d7f884023a4b4103d1b60f105c0642ca70",
+  "created_at": "2026-12-16T06:06:47.656Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "",
+  "issue_ref": "",
+  "issue_status": "",
+  "keywords": [
+    "release",
+    "env/live",
+    "gate-target",
+    "upcoz",
+    "automated mode"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "",
+  "summary": "Release env/live at 1d42b1e (agent, automated mode): the gate-target fix (#37) closes a review bypass that upcoz's merge-when-green bot makes real.",
+  "sync_id": "5a61f75a-f8c0-4131-bd6f-c5c50fe38b3b",
+  "tags": [
+    "work:none"
+  ],
+  "updated_at": "2026-12-16T06:06:47.656Z",
+  "version": 1
+}

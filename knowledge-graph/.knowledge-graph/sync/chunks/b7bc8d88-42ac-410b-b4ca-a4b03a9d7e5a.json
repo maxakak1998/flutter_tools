@@ -1,0 +1,37 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-p5w5g6i/runner-error-lines/T-1.1",
+    "knowle-p5w5g6i/runner-error-lines/T-1.2",
+    "knowle-p5w5g6i/runner-error-lines/T-1.3",
+    "knowle-p5w5g6i/runner-error-lines/T-1.4"
+  ],
+  "category": "issue",
+  "content": "A failed review or validation run shows the error that explains it, from the runner's answer channel first\n\n# A failed review or validation run shows the error that explains it, from the runner's answer channel first\n\n# In short\nWhen the program that reviews an Epic or validates a change fails, the KG builds its failure message only from the program's error channel.\nClaude prints the real cause of an API failure, such as \"usage limit reached\", on its normal answer channel, and only a harmless warning on the error channel, so the KG showed the warning and hid the cause.\nAfter the fix the message shows the last lines of the answer channel first, then those of the error channel.\n\n# Problem\nA failed review or validation run reports only error-channel lines, while Claude prints the API error on its normal answer channel, which hid a usage-limit error during the overnight run (source: bead:knowle-zi4muuv).\n\n# Goal\nA failed run reports the lines that name the failure from both channels, so the person sees why it failed without opening a log.\n\n# Terms\n- runner: the outside program (by default Claude, started as `claude -p`) that the KG starts to review an Epic or validate a change.\n- answer channel: the stream where a program prints its normal output (stdout); Claude prints its answer there, and also an API error such as \"API Error: 429\".\n- error channel: the stream where a program prints its warnings and errors (stderr), separate from its normal answer.\n- `kg pr validate`: the KG command that asks the runner whether a change meets its Epic.\n- `kg pr epic review`: the KG command that asks the runner to read an Epic and point out problems.\n\n# Users\n- The person or agent who runs `kg pr validate` or `kg pr epic review` and reads why it failed.\n\n# User journey\n1. The person runs `kg pr epic review` or `kg pr validate`.\n2. The runner fails, for example because its usage limit is reached; Claude prints the cause on the answer channel and a warning on the error channel.\n3. The KG prints \"exit N:\" with only the error-channel warning, so the cause is lost (source: bead:knowle-zi4muuv).\n\n# Business rules\n- [BR-1] A failure message holds the last non-blank lines of the answer channel, at most five, then the last non-blank lines of the error channel, at most five, each in the order printed. Example: a runner that prints \"API Error: 429 usage limit reached\" on the answer channel and an unrecognized-model warning on the error channel shows the API error first and the warning after it.\n- [BR-2] A failure message stays short: blank lines are dropped and a longer output keeps only its last five non-blank lines per channel; a channel with nothing in it adds nothing. Example: a runner that prints a long stack trace on the error channel and nothing on the answer channel shows only the trace's final five lines.\n\n# Assumptions & Constraints\nAssumptions (including external dependencies):\n- Claude prints an API failure on its answer channel and exits non-zero, as a probe with an unknown model showed on 2026-12-16.\nConstraints:\n- A successful run, a timeout and the answer parsing do not change.\n- The same rule applies to both commands, through one shared helper.\n\n# Out of scope\n- Everything else, including retrying a failed run.\n\n# Acceptance criteria\n- [AC-1] When a runner fails after printing an API error on the answer channel and a warning on the error channel, then the failure message of `kg pr validate` and of `kg pr epic review` holds the API error line and the warning, the API error first.\n- [AC-2] When a runner fails after printing a long error output and nothing on the answer channel, then the failure message holds only the last five non-blank error lines.\n- [AC-3] When the real Claude command fails on an unknown model, then the failure message holds its \"API Error\" line.\n\nClosed by Kiet on 2026-12-16: packet runner-error-lines passed the complete lint",
+  "content_hash": "sha256:7f59d021c43f04d74926a122deb052a1703be784756e9b31140376ebdeb219b8",
+  "created_at": "2026-12-16T00:35:29.845Z",
+  "domain": "kg-roadmap",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-p5w5g6i",
+  "issue_status": "closed",
+  "keywords": [
+    "runner error",
+    "stderr",
+    "kg pr validate",
+    "kg pr epic review",
+    "urgent",
+    "dogfood item 53"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "prompt",
+  "summary": "A failed review or validation run shows the error that explains it, from the runner's answer channel first",
+  "sync_id": "b7bc8d88-42ac-410b-b4ca-a4b03a9d7e5a",
+  "tags": [],
+  "updated_at": "2026-12-16T02:04:13.775Z",
+  "version": 3
+}

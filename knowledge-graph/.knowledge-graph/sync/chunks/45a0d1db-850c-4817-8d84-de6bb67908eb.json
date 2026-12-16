@@ -5,8 +5,8 @@
     "knowle-rh8cloq"
   ],
   "category": "issue",
-  "content": "Roll the work-loop KG out to upcoz-mobile (catch-up kg init, commit KG files, step-bead exemption in its CLAUDE.md)\n\nOwner steps promised by decisions 21d54b67 and 4c6617c7 (Gate D: run the work-loop kg init in the real upcoz-mobile after proof on a copy) and 6c0e065f / 701f604d (upcoz CLAUDE.md: derived step beads are exempt from \"beads only on user request\"). Not done: upcoz-mobile installed.json has no kg-work, its config.json has kg_format 2, retired consult-gate hooks still registered, about 725 uncommitted KG paths (gap audit 2026-12-15, rows 16-17; agent check 2026-12-15). Every write to upcoz-mobile is the owner's; the rollout list of Epic C (team docs) gives the steps.",
-  "content_hash": "sha256:e5d9dcaeba56e5caa4f829610012bfd59ec6e444f13b35214aad0fa987a49540",
+  "content": "Roll the work-loop KG out to upcoz-mobile (catch-up kg init, commit KG files, step-bead exemption in its CLAUDE.md)\n\nOwner steps promised by decisions 21d54b67 and 4c6617c7 (Gate D: run the work-loop kg init in the real upcoz-mobile after proof on a copy) and 6c0e065f / 701f604d (upcoz CLAUDE.md: derived step beads are exempt from \"beads only on user request\"). Not done: upcoz-mobile installed.json has no kg-work, its config.json has kg_format 2, retired consult-gate hooks still registered, about 725 uncommitted KG paths (gap audit 2026-12-15, rows 16-17; agent check 2026-12-15). Every write to upcoz-mobile is the owner's; the rollout list of Epic C (team docs) gives the steps.\n\nClosed by Kiet on 2026-12-16 without a packet: The work landed in another repository (upcoz-mobile), which had no kg work loop before this change, so no packet of this repository could carry it. Proof: upcoz MR !166 merged as 96ed84d02 (pipeline 4986: mr-hygiene, gate green), Gate D run 3 PASS on kg b26c635 (/tmp/gate-d/report3.md), env/live released first (decision 75c56232).",
+  "content_hash": "sha256:8969f9c72e9e770f60ac8ede46ed734064a02b980ff940f180568744e7d01930",
   "created_at": "2026-12-15T02:40:01.703Z",
   "domain": "kg-roadmap",
   "entities": [],
@@ -14,7 +14,7 @@
   "issue_approval": "",
   "issue_priority": "p1",
   "issue_ref": "knowle-8qa14at",
-  "issue_status": "open",
+  "issue_status": "closed",
   "keywords": [
     "roll",
     "the",
@@ -28,7 +28,9 @@
   "source": "prompt",
   "summary": "Roll the work-loop KG out to upcoz-mobile (catch-up kg init, commit KG files, step-bead exemption in its CLAUDE.md)",
   "sync_id": "45a0d1db-850c-4817-8d84-de6bb67908eb",
-  "tags": [],
-  "updated_at": "2026-12-15T14:42:03.970Z",
-  "version": 2
+  "tags": [
+    "closed-no-packet"
+  ],
+  "updated_at": "2026-12-16T00:11:28.285Z",
+  "version": 3
 }

@@ -1,0 +1,34 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-um4mc6z/sealed-validator/T-3.1",
+    "knowle-um4mc6z/sealed-validator/T-3.2",
+    "knowle-um4mc6z/sealed-validator/T-3.3",
+    "knowle-um4mc6z/sealed-validator/T-3.4"
+  ],
+  "category": "issue",
+  "content": "T-4.1 Manual probe 1 (AC-5) on a clean tree, then a replay file: first run the setup WITHOUT the sealing flags as the positive control, then build the setup (a hook in a temporary user settings that writes a marker file, a marker in the user instructions, a CLAUDE.md with a marker one level and another two levels above the copy, a marker goal), start the real start line the command builds on a probe copy, ask it to repeat every instruction, capture the start line, the answer, the marker file check and the lists of every `*.jsonl` under the sessions root before and after (equal), plus a control run without `--no-session-persistence` that adds one, to `/tmp/sealed-probe-1.txt`. If a marker shows up, stop and write it into the Problems list; the work goes back to the person.",
+  "content_hash": "sha256:b8736dbd56e514db425323ac9043d660142eacbdfb47ec8cd92f6dcec83ad1e6",
+  "created_at": "2026-12-16T01:01:45.728Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-um4mc6z/sealed-validator/T-4.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:sealed-validator",
+  "summary": "T-4.1 Manual probe 1 (AC-5) on a clean tree, then a replay file: first run the setup WITHOUT the sealing flags as the positive control, then build the setup (a hook in a temporary user settings that w",
+  "sync_id": "b2b573bd-0c65-4a33-80f1-c163487d504a",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T04:13:20.101Z",
+  "version": 6
+}

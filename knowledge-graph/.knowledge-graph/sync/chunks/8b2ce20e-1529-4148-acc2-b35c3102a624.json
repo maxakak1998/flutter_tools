@@ -1,0 +1,37 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-18kyfji/gate-target/T-1.1",
+    "knowle-18kyfji/gate-target/T-1.2",
+    "knowle-18kyfji/gate-target/T-1.3",
+    "knowle-18kyfji/gate-target/T-1.4",
+    "knowle-18kyfji/gate-target/T-1.5",
+    "knowle-18kyfji/gate-target/T-1.6",
+    "knowle-18kyfji/gate-target/T-1.7"
+  ],
+  "category": "issue",
+  "content": "T-2.1 Add failing cases to `scripts/pr-export-test.ts` (mark-ready note for urgent without review; `opened_at` kept on the same address, renewed on a new one), then print the note in `src/pr/export.ts` and fix the time rule if the test shows it wrong.",
+  "content_hash": "sha256:95149ae68a048e3f39307fb0399d9d049d0fe507d3916e50ea7de6d314cbe1d1",
+  "created_at": "2026-12-16T03:10:37.274Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-18kyfji/gate-target/T-2.1",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:gate-target",
+  "summary": "T-2.1 Add failing cases to `scripts/pr-export-test.ts` (mark-ready note for urgent without review; `opened_at` kept on the same address, renewed on a new one), then print the note in `src/pr/export.ts",
+  "sync_id": "8b2ce20e-1529-4148-acc2-b35c3102a624",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:54:05.121Z",
+  "version": 2
+}

@@ -1,0 +1,32 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-18kyfji/gate-target/T-1.2",
+    "knowle-18kyfji/gate-target/T-1.4"
+  ],
+  "category": "issue",
+  "content": "T-1.5 Replace the change branch of `hookDecision` (~lines 414-432): resolve the packet by change (number from address, case-insensitive repo compare, tie-break by `change.opened_at`), then by named branch, then by the branch checked out in the action's folder; drop the \"not checked out here\" info; run `runGate` on that branch with S2 for it.",
+  "content_hash": "sha256:a9beb9c0d0899b80fad41d0567870f389191badc0aad904f735b14d8e05c7c50",
+  "created_at": "2026-12-16T03:10:37.250Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "critical",
+  "issue_approval": "",
+  "issue_priority": "p0",
+  "issue_ref": "knowle-18kyfji/gate-target/T-1.5",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:gate-target",
+  "summary": "T-1.5 Replace the change branch of `hookDecision` (~lines 414-432): resolve the packet by change (number from address, case-insensitive repo compare, tie-break by `change.opened_at`), then by named br",
+  "sync_id": "7f85389e-19ee-4bef-b304-204823dd8b6d",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:54:03.027Z",
+  "version": 2
+}

@@ -1,0 +1,33 @@
+{
+  "attachment_refs": [],
+  "bead_links": [],
+  "blocked_by": [
+    "knowle-um4mc6z/sealed-validator/T-2.1",
+    "knowle-um4mc6z/sealed-validator/T-2.2",
+    "knowle-um4mc6z/sealed-validator/T-3.1"
+  ],
+  "category": "issue",
+  "content": "T-3.2 Test first (part D), then the signal handling in `src/pr/validate.ts`: before the copy install SIGINT, SIGTERM and SIGHUP handlers that set an `AbortController`; the copy loop and `runStep` take its signal; the handlers are removed in `finally`; exit 130, one line \"interrupted\", no verdict. The test starts the CLI as a child process, sends SIGINT and SIGHUP during the run and SIGTERM during a slowed copy, and runs two validations at once with a gate file.",
+  "content_hash": "sha256:1e84d5ec8d970f993796c28f85c93cb1d903032c69858e692224f2bef56e5c8b",
+  "created_at": "2026-12-16T01:01:45.721Z",
+  "domain": "pr-step",
+  "entities": [],
+  "importance": "high",
+  "issue_approval": "",
+  "issue_priority": "p1",
+  "issue_ref": "knowle-um4mc6z/sealed-validator/T-3.2",
+  "issue_status": "closed",
+  "keywords": [
+    "pr-step"
+  ],
+  "layer": "core-knowledge",
+  "lifecycle": "active",
+  "source": "todo:sealed-validator",
+  "summary": "T-3.2 Test first (part D), then the signal handling in `src/pr/validate.ts`: before the copy install SIGINT, SIGTERM and SIGHUP handlers that set an `AbortController`; the copy loop and `runStep` take",
+  "sync_id": "e3e000dd-c3c1-4517-b015-52854b0894a3",
+  "tags": [
+    "pr-step"
+  ],
+  "updated_at": "2026-12-16T03:42:40.498Z",
+  "version": 3
+}
