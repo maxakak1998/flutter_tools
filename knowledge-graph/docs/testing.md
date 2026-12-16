@@ -206,6 +206,9 @@ npx tsx scripts/artifacts-test.ts
 # (WORDS_LIST=1 lists every match); artifacts-test Part C = the upgrade from main's texts; pr-hook-test Part I = the old and the new gate hook through the real kg.
 npx tsx scripts/change-name-test.ts
 npx tsx scripts/change-flow-words-test.ts
+# Quick start (Epic knowle-0xlvmyk): quickstart-docs-test = every `kg` command on docs/QUICKSTART.md and the owner rollout list exists (read from the built `dist/cli.js`),
+# the README link, the 150-line limit, no machine path, the fixed headings and texts; a self-test part runs one case per rule on inline text. Needs `npm run build`.
+npx tsx scripts/quickstart-docs-test.ts
 npx tsx scripts/team-onboarding-test.ts
 npx tsx scripts/protocol-test.ts
 # Team readiness 5 — one install command. install-test: install.sh end to end (spec 8.3 Part D: no jq, curl | bash
