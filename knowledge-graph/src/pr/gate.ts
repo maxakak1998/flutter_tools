@@ -12,8 +12,9 @@ import { formatViolation, runLint, fullTemplateCheck, checkStructure, checkPlace
 import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
 import { getSetting, loadSettings, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
+import { readCheckoutFiles } from '../edit-folder.js';
 import { analyzeCommand, type CommitInfo, type HookAction } from './hook-commands.js';
-import { gitPath, repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
+import { repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
@@ -141,15 +142,24 @@ interface CommitCtx {
 
 const COMMIT_READ_MS = 2000;
 
-/** For a linked worktree: the matching project folder inside the main worktree, else null. */
+/**
+ * For a linked worktree: the matching project folder inside the main worktree, else null. One git process
+ * (`rev-parse --git-dir --git-common-dir --show-toplevel`: three lines, each resolved against `root`), for the layouts
+ * whose main checkout the files cannot name (see `readCheckoutFiles`).
+ */
 function mainWorktreeRoot(root: string, timeoutMs?: number): string | null {
-  const gd = gitPath(root, '--git-dir', timeoutMs);
-  const common = gitPath(root, '--git-common-dir', timeoutMs);
-  const top = gitPath(root, '--show-toplevel', timeoutMs);
-  if (!gd || !common || !top || gd === common) return null;
-  const mainTop = dirname(common);
-  const rel = relative(top, realpathSync(root));
-  const cand = join(mainTop, rel);
+  const r = git(root, ['rev-parse', '--git-dir', '--git-common-dir', '--show-toplevel'], timeoutMs);
+  const lines = r.stdout.split('\n').map(l => l.trim()).filter(Boolean);
+  if (r.status !== 0 || lines.length !== 3) return null;
+  let gd: string, common: string, top: string;
+  try { [gd, common, top] = lines.map(l => realpathSync(resolve(root, l))); } catch { return null; }
+  if (gd === common) return null;
+  return matchingProjectIn(dirname(common), top, root);
+}
+
+/** `<mainTop>/<root's path inside its checkout `top`>` when that folder is a KG project, else null. */
+function matchingProjectIn(mainTop: string, top: string, root: string): string | null {
+  const cand = join(mainTop, relative(top, realpathSync(root)));
   return existsSync(join(cand, '.knowledge-graph', 'config.json')) ? cand : null;
 }
 
@@ -285,8 +295,12 @@ function reviewCheck(o: Opened): Outcome[] {
 /**
  * D5: the one-line nudge `kg goal pre-edit` adds before a code edit when the flow is required and the branch has no packet
  * (working folder only; in a linked worktree also the main worktree's) or is a target branch. null = say nothing.
- * Fails open on anything: no git, a KG-owned file, a file outside the project, unreadable settings. At most two short git
- * calls (branch, worktree paths), each cut off after NUDGE_GIT_MS, no daemon.
+ * Fails open on anything: no git, a KG-owned file, a file outside the project, unreadable settings. The branch, and in a
+ * linked worktree the main checkout, are read from git's own files (`readCheckoutFiles`: no process, no time limit, so the
+ * KG's time budget never meets them). Git is asked, as before, only in the layouts files cannot answer (GIT_DIR or
+ * GIT_WORK_TREE set, no `.git`, bare, reftable, a HEAD symref outside refs/heads/; for the main checkout also a worktree
+ * whose common git folder is not named `.git`): at most two short calls (branch, main checkout in one process), each cut
+ * off after NUDGE_GIT_MS and never shortened by the budget. No daemon.
  */
 const NUDGE_GIT_MS = 500;
 export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): string | null {
@@ -296,7 +310,8 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
     const rel = abs ? relative(project.workDir, abs) : null;
     if (rel !== null && (rel.startsWith('..') || isAbsolute(rel))) return null; // outside the project
     if (kgOwnedPath(rel)) return null;
-    const branch = currentBranch(project.workDir, NUDGE_GIT_MS);
+    const files = readCheckoutFiles(project.workDir, deps.env ?? process.env);
+    const branch = files.kind === 'files' ? files.branch : currentBranch(project.workDir, NUDGE_GIT_MS);
     if (!branch) return null;
     const settings = loadSettings({ projectRoot: project.projectDir, userFile: deps.userFile, env: deps.env });
     const find = (kgDir: string, root: string): PacketJson | null => {
@@ -306,7 +321,9 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
     };
     let packet = find(project.kgDir, project.workDir);
     if (!packet) { // a linked worktree: the gate also looks in the main worktree (state/pr is gitignored)
-      const main = mainWorktreeRoot(project.workDir, NUDGE_GIT_MS);
+      const main = files.kind === 'files' && files.mainTop !== 'ask'
+        ? (files.mainTop ? matchingProjectIn(files.mainTop, files.top, project.workDir) : null)
+        : mainWorktreeRoot(project.workDir, NUDGE_GIT_MS);
       if (main) packet = find(join(main, '.knowledge-graph'), main);
     }
     const onTarget = isTargetBranch(branch, String(getSetting(settings, 'pr.target_branch')), packet?.target);

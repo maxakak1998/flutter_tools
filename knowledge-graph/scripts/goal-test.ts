@@ -724,7 +724,8 @@ function partN(): void {
   writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
   assert(pre('lib/x.dart') === nudge('main'), 'D5: required, on the target branch, no packet: the nudge', pre('lib/x.dart'));
   // the same nudge; an absolute path inside the project also gets the one-time `KG push:` line (no daemon here)
-  assert(preRaw(join(proj, 'lib/x.dart'), 'N-abs') === `${nudge('main')}\n\nKG push: no KG daemon running`, 'D5: an absolute path inside the project is judged the same');
+  const abs = preRaw(join(proj, 'lib/x.dart'), 'N-abs');
+  assert(abs === `${nudge('main')}\n\nKG push: no KG daemon running`, 'D5: an absolute path inside the project is judged the same', abs);
   assert(pre(join(kgDir, 'notes.md')) === '' && pre(join(proj, '.claude/skills/kg-work/SKILL.md')) === '', 'D5: a KG-owned file: silent');
   sh('checkout', '-q', '-b', 'feat/x');
   assert(pre('lib/x.dart') === nudge('feat/x'), 'D5: a feature branch with no packet: the nudge');
@@ -863,7 +864,7 @@ function partNLayouts(): void {
     const wm = newRepo(root, 'wt-main');
     const w = join(root, 'wt-linked');
     gitIn(wm, 'worktree', 'add', '-q', '-b', 'feat/wt', w);
-    adopt(w);
+    adopt(wm); // a linked worktree uses the main checkout's KG folder: the flow is adopted there
     for (const rel of [false, true]) {
       const id = rel ? 'E-8' : 'E-7';
       if (rel) {
@@ -986,7 +987,9 @@ function partNLayouts(): void {
     assert(r.code === 0 && r.text === '', 'E-12: a HEAD with no read permission: silent, exit 0', `${r.code} ${r.text}`);
 
     // E-21 (R-3): the note's calls are not cut by the budget that is nearly gone, and are limited to two
-    const ask300 = wrapper(root, 'ask300', '0.3');
+    // The sleep is 150 ms, not 300 ms: a `sleep 0.3` wrapper measured 580 to 730 ms wall (git shim and load add ~280 ms), more than the
+    // note's 500 ms limit. 150 ms is still longer than the budget left at the note (200 ms minus the hook's start-up), so a call cut by the budget would fail.
+    const ask300 = wrapper(root, 'ask150', '0.15');
     const gl = newRepo(root, 'limits');
     adopt(gl);
     const askEnv = { GIT_DIR: join(gl, '.git'), GIT_WORK_TREE: gl };
