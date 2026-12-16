@@ -11,7 +11,7 @@ import { getSetting } from './settings.js';
 import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, type RunRecord } from './evidence.js';
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
-import { sectionName, parseFile, type Item, type ParsedFile } from './roles-parse.js';
+import { sectionName, parseFile, type Citation, type Item, type ParsedFile } from './roles-parse.js';
 import { checkEpicQuality } from './epic-quality.js';
 import { openStepsInSync } from './steps.js';
 import { rulesV, rulesAgentReview } from './validation-rules.js';
@@ -84,12 +84,17 @@ const stripFence = (lines: string[]): string => {
  * The template-role check of an Epic text (spec 8.3): P2, P3 and I1, every violation labelled
  * `label` (a bead's `bead <ref>`, or a draft file's name). Used by `kg pr epic check`.
  */
-export function checkEpic(set: TemplateSet, text: string, label: string): Violation[] {
+export function checkEpic(set: TemplateSet, text: string, label: string, root?: string): Violation[] {
   const name = set.set.bead;
   const roles = set.roles[name];
   const pf = parseFile(name, text, roles);
   const v = [...checkStructure(pf, roles), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true)];
-  return v.filter(x => x.rule !== 'I2').map(x => ({ ...x, file: label }));
+  // With a folder, the citations are read at HEAD, as the planning check reads the Epic when it has no diff (the same `citationIssue`).
+  if (root !== undefined) for (const c of pf.citations) {
+    const issue = citationIssue(c, headFile(root, c.path, 'HEAD'), 'HEAD');
+    if (issue) v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason });
+  }
+  return v.map(x => ({ ...x, file: label }));
 }
 
 export function checkStructure(pf: ParsedFile, roles: RolesFile): Violation[] {
@@ -356,6 +361,16 @@ export function fileAtRev(root: string, path: string, rev: string): string | nul
 }
 const headFile = fileAtRev;
 
+/** X1 (file missing, or a line past its end) or X2 (test name not in the file) for one citation, given the cited file's text at `where`; null when it holds. */
+function citationIssue(c: Citation, text: string | null, where: string): { rule: 'X1' | 'X2'; reason: string } | null {
+  if (c.kind === 'file') {
+    if (text === null) return { rule: 'X1', reason: `${c.path} does not exist at ${where}` };
+    if (c.line && text.split('\n').length - (text.endsWith('\n') ? 1 : 0) < c.line) return { rule: 'X1', reason: `${c.path} has no line ${c.line} at ${where}` };
+    return null;
+  }
+  return text === null || !text.includes(c.name ?? '') ? { rule: 'X2', reason: `no test named "${c.name}" in ${c.path} at ${where}` } : null;
+}
+
 function rulesX(ctx: Ctx): void {
   const { o, model } = ctx;
   const root = o.project.workDir;
@@ -384,15 +399,11 @@ function rulesX(ctx: Ctx): void {
         text = headFile(root, c.path, head);
         where = diff ? `the head ${h7}` : 'HEAD';
       }
-      if (c.kind === 'file') {
-        if (text === null) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} does not exist at ${where}` });
-        else if (c.line && text.split('\n').length - (text.endsWith('\n') ? 1 : 0) < c.line) ctx.v.push({ rule: 'X1', file: pf.label, item: c.item ?? undefined, reason: `${c.path} has no line ${c.line} at ${where}` });
-      } else if (text === null || !text.includes(c.name ?? '')) {
-        const reason = `no test named "${c.name}" in ${c.path} at ${where}`;
-        // BR-5: the plan cites tests its tasks will add; only the complete lint, which judges the finished change, fails them (the Epic describes the merge base, so it keeps the violation)
-        if (!ctx.complete && !isEpic) ctx.info.push(`info: X2 ${pf.label}${c.item ? ` ${c.item}` : ''}: ${reason}; accepted until --complete: a task will add it`);
-        else ctx.v.push({ rule: 'X2', file: pf.label, item: c.item ?? undefined, reason });
-      }
+      const issue = citationIssue(c, text, where);
+      if (!issue) continue;
+      // BR-5: the plan cites tests its tasks will add; only the complete lint, which judges the finished change, fails them (the Epic describes the merge base, so it keeps the violation)
+      if (issue.rule === 'X2' && !ctx.complete && !isEpic) ctx.info.push(`info: X2 ${pf.label}${c.item ? ` ${c.item}` : ''}: ${issue.reason}; accepted until --complete: a task will add it`);
+      else ctx.v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason });
     }
   }
   if (ctx.planning || !model.evidenceName || !canRun(ctx, 'X3')) return;

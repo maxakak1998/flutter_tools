@@ -193,7 +193,7 @@ try {
       return r.violations.filter(v => ['I2', 'X1', 'X2'].includes(v.rule) && v.file === 'EPIC.md').map(v => `${v.rule} ${v.reason}`).sort();
     };
     const epicLines = (content: string): string[] =>
-      checkEpic(set, content, 'bead x', { root: g.root }).filter(v => ['I2', 'X1', 'X2'].includes(v.rule)).map(v => `${v.rule} ${v.reason}`).sort();
+      checkEpic(set, content, 'bead x', g.root).filter(v => ['I2', 'X1', 'X2'].includes(v.rule)).map(v => `${v.rule} ${v.reason}`).sort();
     const good = original.content as string;
     assert(epicLines(good).length === 0, 'E-5: the good Epic has no I2, X1 or X2');
     const cases: Array<[string, string, RegExp]> = [
