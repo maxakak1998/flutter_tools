@@ -163,7 +163,7 @@ npx tsx scripts/hook-clock-test.ts
 # `KG_TEST_RUNNER_DELAY_MS`, which pr-sealed-validate-test reads when it writes its fake `claude`. It prints `slow-machine: ...` lines on stderr and exits with the command's code. Test-only: nothing under src/ or dist/ loads it.
 # The tests of timed-tests-2 keep no deadline of their own: links-path-test freezes `Date.now` until the call before the hang has answered, module-awareness-test and shell-edit-hook-test run under `KG_PUSH_NO_DEADLINE=1`,
 # pr-sealed-validate-test and worktree-kg-test wait for an event or the end of its process (printing `waiting for <event>` first), worktree-kg-test registers as a client of its temporary daemon.
-# `bash scripts/fixtures/suite-load-run.sh LOG_PREFIX FILE...` runs the suite runner on those files three times in a row under twelve `yes` processes and fails on any run that is not clean (no `FLAKY` or `REAL` line).
+# `bash scripts/fixtures/suite-load-run.sh FILE...` runs the suite runner on those files three times in a row under twelve `yes` processes and fails on any run that is not clean (no `FLAKY` or `REAL` line).
 npx tsx scripts/slow-machine-test.ts
 
 # Module awareness EV-1: `issue_create` / `issue_update` `modules` as tags module:<ID>, `issue_show`, the `issue_list` filter, widening

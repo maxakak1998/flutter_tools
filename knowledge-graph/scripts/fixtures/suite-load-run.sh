@@ -2,11 +2,13 @@
 # Test-only helper (timed-tests-2 EV-12): run the suite runner on a list of files three times in a row while twelve
 # endless processes keep the processors busy (two more than a ten-processor machine has), and fail when a run fails or
 # prints a `FLAKY <file>` or `REAL <file>` line (the runner re-runs a failed file once alone; either word means the file
-# failed its first attempt). Logs: <LOG_PREFIX>-1.log ... Usage:
-#   bash scripts/fixtures/suite-load-run.sh LOG_PREFIX FILE...
+# failed its first attempt). The logs go to a new temporary folder named on stderr. Usage:
+#   bash scripts/fixtures/suite-load-run.sh FILE...
 # The burners are always killed on exit.
-[ "$#" -ge 2 ] || { echo "usage: suite-load-run.sh LOG_PREFIX FILE..." >&2; exit 2; }
-prefix=$1; shift
+[ "$#" -ge 1 ] || { echo "usage: suite-load-run.sh FILE..." >&2; exit 2; }
+logs=$(mktemp -d "${TMPDIR:-/tmp}/suite-load.XXXXXX") || exit 2
+prefix=$logs/run
+echo "suite-load-run: logs in $logs" >&2
 cd "$(dirname "$0")/../.." || exit 2
 npm run build >/dev/null 2>&1 || { echo "suite-load-run: build failed" >&2; exit 2; }
 pids=
