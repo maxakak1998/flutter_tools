@@ -25,16 +25,16 @@ Each block: do X -> tool -> done when Y. Load the named KG skill, then list `.cl
 skills whose description fits the area of code. Never copy their rules here.
 
 1. **Understand**: read the report (a ticket, screenshot, log or message) -> `knowledge_query`, skill `kg-exploring` -> done when you can state the ask in one sentence.
-2. **Locate**: `kg pr modules --paths <paths>`, `knowledge_query`, code search -> done when you know the files and the rules that hold there.
+2. **Locate**: `kg change modules --paths <paths>`, `knowledge_query`, code search -> done when you know the files and the rules that hold there.
 3. **Classify**: the table below, skill `kg-beads` -> done when the request is one of the four classes.
-4. **Plan**: `git switch -c <slug>` from the target branch; draft the Epic in `/tmp/<slug>-epic.md`, `kg pr epic check --file /tmp/<slug>-epic.md`, then `kg pr epic review --file /tmp/<slug>-epic.md` (an independent agent reads only the Epic and answers; fix the findings you agree with and run it again); the person reviews the Epic together with the findings.
-   Then `issue_create {description: <the Epic>}`, `kg pr new <slug> --bead <ref>` (it refuses without a current review of the Epic text: an edit of one word needs a new review), write the output contract and the task file, `kg pr output review` (the same review for the output contract), `kg pr lint --planning` (it judges the plan only: no diff, no proof file yet); the person reviews the output contract with the findings -> done when `--planning` exits 0 and the person said yes.
-5. **Do one task**: `state_set_context {current_issue: <bead>/<packet>/<T-id>}` (the ref after `Next ready step:` in `kg pr status`), skill `kg-session-state`, edit, commit the code with `Refs:` -> done when the change works and is committed.
-6. **Prove**: on a clean tree, `kg pr evidence run --row <ids> -- <test command>`; for a check a command cannot show, capture a file outside the work tree (`/tmp`; a file inside it makes the tree dirty) and `kg pr evidence attach --row <ids> --steps "<replay steps>" <file>` (a new attach after a change replaces the old capture; `kg pr evidence detach <id>` drops one); then `kg pr evidence sync` -> done when every proof is for the current code and the row is proven.
-7. **Tick**: `kg pr tick T-x` -> done when it prints `ticked T-x`. The packet stays in `.knowledge-graph/state/pr/` on this machine; nothing of it is committed.
-8. **Write back**: stop, put the problem in the file it belongs to, `kg pr lint` -> done when lint is clean.
+4. **Plan**: `git switch -c <slug>` from the target branch; draft the Epic in `/tmp/<slug>-epic.md`, `kg change epic check --file /tmp/<slug>-epic.md`, then `kg change epic review --file /tmp/<slug>-epic.md` (an independent agent reads only the Epic and answers; fix the findings you agree with and run it again); the person reviews the Epic together with the findings.
+   Then `issue_create {description: <the Epic>}`, `kg change new <slug> --bead <ref>` (it refuses without a current review of the Epic text: an edit of one word needs a new review), write the output contract and the task file, `kg change output review` (the same review for the output contract), `kg change lint --planning` (it judges the plan only: no diff, no proof file yet); the person reviews the output contract with the findings -> done when `--planning` exits 0 and the person said yes.
+5. **Do one task**: `state_set_context {current_issue: <bead>/<packet>/<T-id>}` (the ref after `Next ready step:` in `kg change status`), skill `kg-session-state`, edit, commit the code with `Refs:` -> done when the change works and is committed.
+6. **Prove**: on a clean tree, `kg change evidence run --row <ids> -- <test command>`; for a check a command cannot show, capture a file outside the work tree (`/tmp`; a file inside it makes the tree dirty) and `kg change evidence attach --row <ids> --steps "<replay steps>" <file>` (a new attach after a change replaces the old capture; `kg change evidence detach <id>` drops one); then `kg change evidence sync` -> done when every proof is for the current code and the row is proven.
+7. **Tick**: `kg change tick T-x` -> done when it prints `ticked T-x`. The packet stays in `.knowledge-graph/state/pr/` on this machine; nothing of it is committed.
+8. **Write back**: stop, put the problem in the file it belongs to, `kg change lint` -> done when lint is clean.
    A change to the Epic or the output contract goes back to the person (`issue_update` for the Epic).
-9. **Hand over**: `kg pr lint --complete`, `kg pr gate`; list each attached file with its path and replay steps in chat, the person reviews them on their machine; on their ok: push the code, `kg pr export`, run the command it prints, `kg pr export --url <address>` -> done when the gate passes (the packet is never pushed). Merge only when every task is ticked and the proof file is complete.
+9. **Hand over**: `kg change lint --complete`, `kg change gate`; list each attached file with its path and replay steps in chat, the person reviews them on their machine; on their ok: push the code, `kg change export`, run the command it prints, `kg change export --url <address>` -> done when the gate passes (the packet is never pushed). Merge only when every task is ticked and the proof file is complete.
 10. **Learn**: `life_store` (skill `kg-life-knowledge`), `knowledge_validate` (skill `kg-lifecycle`), `issue_close` -> done when the bead is closed.
 
 Work-in-progress commits inside a task are fine; they hold code, never packet files.
@@ -43,9 +43,9 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 
 - An Epic is for a reader who is not an engineer: judge it for plain wording before the person sees it (a 2-3 line summary first, everyday words, short sentences, every internal name explained, one example per rule, each criterion as "When X, then Y").
 - Sources: record each item's source in `sources.json`; a stored chunk is a rule only if trusted (`pr.grounding.min_confidence`).
-- An empty or unreachable KG: `kg pr new ... --grounding empty|unavailable`.
-- A small fix: `kg pr templates show --short`, then `kg pr new ... --short`.
-- A review file comes back: `kg pr feedback <file>`, then store each finding with `life_store`.
+- An empty or unreachable KG: `kg change new ... --grounding empty|unavailable`.
+- A small fix: `kg change templates show --short`, then `kg change new ... --short`.
+- A review file comes back: `kg change feedback <file>`, then store each finding with `life_store`.
 
 ## If-then
 
@@ -56,14 +56,14 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 | proof is stale (the code changed after the run or the attach) | commit, run block 6 again |
 | the Epic or the output contract must change | stop, back to the person, `issue_update` |
 | a tool or hook blocks | load `kg-troubleshooting`, never bypass |
-| the hook blocks a code commit | no packet: open it (`kg pr new`); packet unfilled: fill it, `kg pr lint`; no current agent review: `kg pr epic review <ref>` or `kg pr output review` (an edit of the text makes the old review stale) |
-| `kg pr tick` refuses (no proof, or an earlier task is open) | prove or finish the earlier task, tick again |
-| a proof run fails | write a `- [PB-n]` item in the task file's problem list that names the run id (`r-xxxxxxxx`), fix the code, prove again; `kg pr lint --complete` fails (E8) until it does |
-| a restart (new session, `/clear`, a rebase) | `kg pr status --resume`, then redo each task it lists: untick, prove, tick |
+| the hook blocks a code commit | no packet: open it (`kg change new`); packet unfilled: fill it, `kg change lint`; no current agent review: `kg change epic review <ref>` or `kg change output review` (an edit of the text makes the old review stale) |
+| `kg change tick` refuses (no proof, or an earlier task is open) | prove or finish the earlier task, tick again |
+| a proof run fails | write a `- [PB-n]` item in the task file's problem list that names the run id (`r-xxxxxxxx`), fix the code, prove again; `kg change lint --complete` fails (E8) until it does |
+| a restart (new session, `/clear`, a rebase) | `kg change status --resume`, then redo each task it lists: untick, prove, tick |
 | a brief to an agent that cannot write files (a plan or read-only agent) | name the file the lead saves its report to, or the report is lost |
-| a step bead looks wrong | edit the task file, `kg pr todo sync`; `kg pr abandon --reason TEXT` drops the packet; never `issue_*` on a step |
+| a step bead looks wrong | edit the task file, `kg change todo sync`; `kg change abandon --reason TEXT` drops the packet; never `issue_*` on a step |
 | a check that needs eyes or an outside system | capture what fits the team with the project's own skills: a recording or screenshots for a UI, a request/response transcript or logs for an API, a test report for QC, a query result for data; attach it (block 6) |
-| the person asks whether X is done, or where the evidence is | `issue_show` on the bead (its `evidence` section), `kg pr lint --complete`, then list the files with paths and replay steps |
+| the person asks whether X is done, or where the evidence is | `issue_show` on the bead (its `evidence` section), `kg change lint --complete`, then list the files with paths and replay steps |
 | a new request | block 3 first |
 
 ## Classify
@@ -73,24 +73,24 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 | 1. same scope, same acceptance | add a task line to the task file; the goal stays |
 | 2. same goal, scope or acceptance changes | edit the Epic and the output contract with the person; the goal follows the Epic |
 | 3. independent, not urgent | `issue_create` its own bead; it waits in `issue_ready`; the goal stays |
-| 4. independent, urgent | commit work-in-progress or stash, `goal_clear`, new branch, `kg pr new` on the new bead; the old packet stays as it is |
+| 4. independent, urgent | commit work-in-progress or stash, `goal_clear`, new branch, `kg change new` on the new bead; the old packet stays as it is |
 
 ## Autonomy
 
-Only when the person is away and asked for it: `kg pr new <slug> --bead <ref> --review agent --author-model <the model that writes the code>`. The agent review of the Epic and the output contract then stands in for the person's review, and the gate asks for more: `kg pr validate` is required (V1 to V3), the validator runs on another model family than the author (V4, `--runner` picks another), and both review records say pass (V5; a review that says fail or needs_review is answered in the text, then run again). `kg prime`, `kg pr status` and `kg pr export` show `Review: agent`. Irreversible actions still stop for the person. An urgent packet never uses this: it takes the person's one review before merge.
+Only when the person is away and asked for it: `kg change new <slug> --bead <ref> --review agent --author-model <the model that writes the code>`. The agent review of the Epic and the output contract then stands in for the person's review, and the gate asks for more: `kg change validate` is required (V1 to V3), the validator runs on another model family than the author (V4, `--runner` picks another), and both review records say pass (V5; a review that says fail or needs_review is answered in the text, then run again). `kg prime`, `kg change status` and `kg change export` show `Review: agent`. Irreversible actions still stop for the person. An urgent packet never uses this: it takes the person's one review before merge.
 
 ## Urgent
 
-Only the person declares urgent: they write "urgent" (or `/kg-work urgent`) with the task. Never decide it yourself; the hook records the person's own words and `kg pr new --urgent` refuses without them. Urgent is faster, nothing is dropped: all four files exist and pass the same lint, code starts before any review, and the person reviews once, before merge.
+Only the person declares urgent: they write "urgent" (or `/kg-work urgent`) with the task. Never decide it yourself; the hook records the person's own words and `kg change new --urgent` refuses without them. Urgent is faster, nothing is dropped: all four files exist and pass the same lint, code starts before any review, and the person reviews once, before merge.
 
 1. Lead: `issue_create` a p0 bead (the Epic is its description). Your own branch, packet and goal stay as they are.
 2. Lead: `git worktree add -b hotfix/<slug> <repo>/.claude/worktrees/<slug> <target>`, then start a teammate in that folder; it shares this project's beads and packets.
-3. Teammate: `kg pr new <slug> --bead <ref> --urgent` (short texts, branch `hotfix/<slug>`), fills the Epic, output contract and task file, and codes without waiting for a review; blocks 5 to 7 as usual.
-4. Teammate: `kg pr lint --complete`, `kg pr export`, then ONE hand-over message to the lead: the four files, the proof list and the change.
-5. Lead: passes it to the person. When they answer, `kg pr review --person` records it (it needs the person's reply after the export, and binds the packet and the diff); `kg pr gate` passes only then, and fails again if either changes. Merge, `issue_close`, remove the worktree.
+3. Teammate: `kg change new <slug> --bead <ref> --urgent` (short texts, branch `hotfix/<slug>`), fills the Epic, output contract and task file, and codes without waiting for a review; blocks 5 to 7 as usual.
+4. Teammate: `kg change lint --complete`, `kg change export`, then ONE hand-over message to the lead: the four files, the proof list and the change.
+5. Lead: passes it to the person. When they answer, `kg change review --person` records it (it needs the person's reply after the export, and binds the packet and the diff); `kg change gate` passes only then, and fails again if either changes. Merge, `issue_close`, remove the worktree.
 
 ## Examples
 
 - **Reported bug** (a ticket, screenshot, log or message): Understand (read the report) -> Locate -> Classify -> Plan -> [Do -> Prove -> Tick] -> Hand over -> Learn.
-- **Production hotfix**: Understand -> Locate -> Classify (class 4 if mid-goal) -> Plan with `kg pr new <slug> --bead <ref> --short` -> Do -> Prove -> Tick -> Hand over -> Learn. The production tag stops for the person.
+- **Production hotfix**: Understand -> Locate -> Classify (class 4 if mid-goal) -> Plan with `kg change new <slug> --bead <ref> --short` -> Do -> Prove -> Tick -> Hand over -> Learn. The production tag stops for the person.
 - **Feature from a spec or design link**: Understand (the spec) -> Locate -> Plan (tasks ordered with `(after T-x)`) -> [Do -> Prove -> Tick] per task -> Hand over -> Learn.

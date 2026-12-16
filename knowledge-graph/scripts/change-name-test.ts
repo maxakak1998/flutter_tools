@@ -11,6 +11,7 @@ import { spawnSync } from 'child_process';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { makeGoodPacketCopy, BEAD_REF, type GoodPacket } from './fixtures/pr-fixture.js';
+import { readPacket } from '../src/pr/packet-store.js';
 import { writeExe } from './fixtures/exe.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
 import { WORDS, withoutAllowed } from './fixtures/change-words.js';
@@ -176,6 +177,22 @@ async function mcpErrors(): Promise<void> {
       ['abandon'],
     ];
     for (const args of table) parity(a, b, args);
+
+    console.error('\n📋 a packet made by main opens under both names (R-8, R-10, E-8, EV-6)');
+    // The roles files are unchanged, so the roles hash of the full set is the one main's kg wrote into every open packet (K2).
+    const MAIN_ROLES = 'sha256:b4bb95a5ea5c5d559bc28d9a684254b575bbfcd05f7a58fa7d3c3e6bf719c097';
+    // the table above ran `templates init` in a and b (an uncommitted template folder is K1), so this uses two fresh copies
+    const f1 = await makeGoodPacketCopy({ prefix: 'kg-change-c-' });
+    const f2 = await makeGoodPacketCopy({ prefix: 'kg-change-d-' });
+    try {
+      const shown = JSON.parse(kg(f1, ['change', 'templates', 'show', '--json']).out) as { packet_template: { full: { roles_hash: string } } };
+      assert(shown.packet_template.full.roles_hash === MAIN_ROLES, 'the shipped roles hash equals the one of main 1d42b1e', shown.packet_template.full.roles_hash);
+      for (const [g, name] of [[f1, 'change'], [f2, 'pr']] as const) {
+        const rec = readPacket(g.dir).template.roles_hash;
+        const st = kg(g, [name, 'status']);
+        assert(rec === MAIN_ROLES && st.status === 0 && !/K2/.test(st.out + st.err) && g.dir.includes(join('.knowledge-graph', 'state', 'pr')), `kg ${name} status opens a packet written with main's roles hash: no K2, same folder`, `${rec} ${st.status} ${st.out}${st.err}`);
+      }
+    } finally { f1.cleanup(); f2.cleanup(); }
 
     console.error('\n📋 no pr section (E-4)');
     const rmA = join(a.kgDir, 'settings.json');

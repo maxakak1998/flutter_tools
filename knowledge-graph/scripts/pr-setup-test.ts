@@ -88,6 +88,16 @@ try {
   assert(c.status === 1 && c.fails.some(l => l.includes('AGENTS.md') && /edited|older/.test(l) && l.includes('fix: kg change setup')), '--check: an edited block is a FAIL with its fix', c.out);
   r = kg(['pr', 'setup']);
   assert(read(agentsMd) === `${head}${block}\n${tail}` && check().status === 0, 'E-8: setup restores the block and keeps the text around it', String(read(agentsMd)));
+  // Epic knowle-nxvw46h (E-10): a block that main 1d42b1e wrote (kg pr words) is judged older, then rewritten between the same markers
+  const OLD_BLOCK = "<!-- kg-pr-flow:begin -->\n## KG PR flow (written by `kg pr setup`; text between the markers is overwritten)\nEvery change goes through a work packet: the files of the project template set (`kg pr status` lists them slot by slot), one of them an approved KG bead.\nThis agent has no kg hook, so run the checks yourself:\n- Start with `kg pr status`. No packet on your branch: `kg pr new <slug> --bead <ref>`.\n- While you work: `kg pr lint`; prove each task with `kg pr evidence run --row <ids> -- <command>`, then `kg pr tick T-x`.\n- Before you hand over, `kg pr lint --complete` and `kg pr gate` must both exit 0.\n- Every commit for the bead ends with the trailer `Refs: <bead ref>`.\n- Packet files stay on this machine; never commit or push them.\n<!-- kg-pr-flow:end -->";
+  writeFileSync(agentsMd, `${head}${OLD_BLOCK}\n${tail}`);
+  c = check();
+  assert(c.status === 1 && c.fails.some(l => l.includes('AGENTS.md') && /edited|older/.test(l) && l.includes('fix: kg change setup')), 'E-10: a block written by the older kg fails --check, the fix names kg change setup', c.out);
+  r = kg(['change', 'setup']);
+  assert(read(agentsMd) === `${head}${block}\n${tail}` && check().status === 0, 'E-10: kg change setup rewrites only the text between the markers', String(read(agentsMd)));
+  const snap1 = JSON.stringify(watched.map(read));
+  kg(['change', 'setup']);
+  assert(JSON.stringify(watched.map(read)) === snap1, 'E-10: a second run writes nothing');
   // a missing file and a file without the block
   rmSync(geminiMd);
   c = check();

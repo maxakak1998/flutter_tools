@@ -33,4 +33,4 @@ Load a skill at its moment:
 - `kg-work`: for any request for work (bug, feature, fix, ticket): every change goes through a work packet.
 - `knowledge-graph-guide`: when no row above fits.
 
-Every change goes through a work packet: load `kg-work`; `kg pr status` at the start, `kg pr gate` before handing over.
+Every change goes through a work packet: load `kg-work`; `kg change status` at the start, `kg change gate` before handing over.
