@@ -80,20 +80,20 @@ export function pickEarlier<T extends ConvFinding>(findings: T[]): T[] {
 export const pNumber = (i: number): string => `P${i + 1}`;
 
 /** PREVIOUS_REVIEW.md: one block per picked finding with its answer, or `None.`. */
-export function buildPreviousReview(picked: ConvFinding[], answers: Record<string, string>): string {
-  if (!picked.length) return 'None.\n';
+export function buildPreviousReview(picked: ConvFinding[], answers: Record<string, string>, none: string): string {
+  if (!picked.length) return `${none}\n`;
   const blocks = picked.map((f, i) => {
     const id = pNumber(i);
-    return [`## ${id} [${f.severity.toUpperCase()}] ${f.title}`, `Evidence: ${f.evidence || '(none)'}`, `Expected: ${f.expected || '(none)'}`, ...(answers[id] ? [`Author's answer: ${answers[id]}`] : [])].join('\n');
+    return [`## ${id} [${f.severity.toUpperCase()}] ${f.title}`, `Quoted: ${f.evidence || '-'}`, `Should say: ${f.expected || '-'}`, ...(answers[id] ? [`Author's answer: ${answers[id]}`] : [])].join('\n');
   });
   return `# Earlier findings\n\n${blocks.join('\n\n')}\n`;
 }
 
 /** CHANGES.md: the changed lines with their numbers in the new text, then the removed lines; `No lines changed.` when both are empty. */
-export function buildChanges(ch: Changes): string {
+export function buildChanges(ch: Changes, none: string): string {
   if (!ch.changed.length && !ch.removed.length) return 'No lines changed.\n';
-  const changed = ch.changed.length ? ch.changed.map(c => `- line ${c.line}: ${c.text}`).join('\n') : 'None.';
-  const removed = ch.removed.length ? ch.removed.map(r => `- ${r}`).join('\n') : 'None.';
+  const changed = ch.changed.length ? ch.changed.map(c => `- line ${c.line}: ${c.text}`).join('\n') : none;
+  const removed = ch.removed.length ? ch.removed.map(r => `- ${r}`).join('\n') : none;
   return `# Changed lines (numbers are lines of the new text)\n${changed}\n\n# Removed lines (earlier lines that no longer occur)\n${removed}\n`;
 }
 
@@ -109,6 +109,8 @@ export interface ConvergeInput {
   nextIds: string[];
   /** The command to run again. */
   rerun: string;
+  /** The reviewer's word for the MEDIUM severity (from the roles file), for the first-review line. */
+  mediumWord: string;
 }
 
 /** The first-review reason when the source simply has no earlier record; a Converged: yes line leaves it out. */
@@ -125,7 +127,7 @@ export function convergence(i: ConvergeInput): { converged: boolean; line: strin
   const word = converged ? 'yes' : 'no';
   const next = converged ? '' : ` | next: ${i.nextIds.length ? `fix or answer ${i.nextIds.length === 1 ? i.nextIds[0] : `${i.nextIds.slice(0, -1).join(', ')} and ${i.nextIds[i.nextIds.length - 1]}`}, then ` : ''}${i.rerun}`;
   if (i.firstReason !== null) {
-    const parts = converged ? [...(i.firstReason === NO_EARLIER_REVIEW ? [] : [i.firstReason]), 'no finding at MEDIUM or above'] : [i.firstReason, ...(countedUp.length ? [bySeverity(countedUp)] : []), ...(i.status !== 'pass' ? [`status ${i.status}`] : [])];
+    const parts = converged ? [...(i.firstReason === NO_EARLIER_REVIEW ? [] : [i.firstReason]), `no finding at ${i.mediumWord} or above`] : [i.firstReason, ...(countedUp.length ? [bySeverity(countedUp)] : []), ...(i.status !== 'pass' ? [`status ${i.status}`] : [])];
     return { converged, line: `Converged: ${word} (first review: ${parts.join('; ')})${next}` };
   }
   const count = (v: string): number => i.judgements.filter(j => j.verdict === v).length;

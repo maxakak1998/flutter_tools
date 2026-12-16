@@ -252,6 +252,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     else if (o.kind === 'output' && found.epic_sha256 !== textHash(o.epic ?? '')) firstReason = 'the Epic changed since the earlier output review';
     else if (!out.earlier) firstReason = 'the review template does not declare the earlier-findings section';
     const before = firstReason === null ? found : null;
+    const none = out.issues?.none_text ?? '-'; // the roles' own "nothing" word, so the two files read like the answer form
     const newText = normalizeText(o.text);
     const changes = before ? diffLines(before.reviewed_text ?? '', newText) : null;
     const picked = before ? pickEarlier(before.findings) : [];
@@ -265,8 +266,8 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     writeFileSync(join(tmp, epicFile), `${normalizeText(o.kind === 'epic' ? o.text : o.epic ?? '')}\n`);
     if (o.kind === 'output') writeFileSync(join(tmp, outFile), `${normalizeText(o.text)}\n`);
     if (before && changes) {
-      writeFileSync(join(tmp, PREVIOUS_FILE), buildPreviousReview(picked, answers));
-      writeFileSync(join(tmp, CHANGES_FILE), buildChanges(changes));
+      writeFileSync(join(tmp, PREVIOUS_FILE), buildPreviousReview(picked, answers, none));
+      writeFileSync(join(tmp, CHANGES_FILE), buildChanges(changes, none));
     }
     try {
       const refusal = sealedRunnerRefusal('review', settings, o.runner); // R-17: only the KG's own fixed claude command starts the review
@@ -304,6 +305,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const conv = parsed ? convergence({
       status, firstReason, judgements, newFindings: fresh.map(f => ({ severity: f.severity, counted: f.counted === true })), changedLines: changes?.changed.length ?? 0,
       nextIds: pickEarlier(findings).map((_, i) => pNumber(i)),
+      mediumWord: out.issues?.severities.find(s => s.key === 'medium')?.word ?? 'medium',
       rerun: o.kind === 'output' ? 'kg change output review' : `kg change epic review ${o.source.startsWith('bead ') ? o.source.slice(5) : `--file ${o.source}`}`,
     }) : null;
     const record: ReviewRecord = {

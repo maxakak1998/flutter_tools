@@ -397,7 +397,7 @@ function partE(): void {
   const installed = read('.claude/skills/kg-work/SKILL.md');
   const prompt = read('assets/pr/templates/REVIEW_PROMPT.md');
   const roles = read('assets/pr/templates/REVIEW_PROMPT.roles.json');
-  const stop = (t: string) => /until it prints `?Converged: yes`?/.test(t) && /always fix a BLOCKER or HIGH/.test(t);
+  const stop = (t: string) => /until it prints `?Converged: yes`?/.test(t) && /always fix a blocker or high/i.test(t);
   assert(stop(flow) && /Converged: no/.test(flow), 'pr-flow.md: the stop rule and the meaning of the Converged line (R-12, AC-10)');
   assert(stop(skill) && stop(installed), 'both kg-work skill copies: the stop rule (R-12, AC-10)');
   const block4 = (t: string) => t.split('\n').filter(l => l.startsWith('4. **Plan**')).join('\n');

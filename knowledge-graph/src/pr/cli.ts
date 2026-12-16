@@ -217,7 +217,7 @@ function takeAnswers(args: string[]): { rest: string[]; answers: Record<string, 
     if (args[i] !== '--answer') { rest.push(args[i]); continue; }
     const v = args[++i];
     const m = v === undefined ? null : /^(P\d+)=([\s\S]*)$/.exec(v);
-    if (!m) throw new UsageError('--answer takes P<n>=<text>, for example --answer P2="the term is defined in Terms"');
+    if (!m) throw new UsageError('--answer takes P<n>=<text>, for example --answer P2="the term is defined above"');
     if (!m[2].trim()) throw new UsageError(`--answer ${m[1]} has no text`);
     if (answers[m[1]] !== undefined) throw new UsageError(`--answer ${m[1]} is given twice | fix: one answer per finding`);
     answers[m[1]] = m[2];
