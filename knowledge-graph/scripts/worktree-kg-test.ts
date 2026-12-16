@@ -75,7 +75,7 @@ const daemon = await startTempDaemon(g.root);
 await fetch(`${daemon.url}/rpc/connect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: daemon.sessionId, pid: process.pid }) });
 console.error(`client pid ${process.pid}`);
 const daemonPid = Number(readFileSync(join(g.kgDir, 'daemon.pid'), 'utf-8').trim());
-console.error(`daemon pid ${daemonPid}`);
+console.error(`daemon pid ${daemonPid}, log ${join(g.kgDir, 'logs', 'daemon.log')}`); // what a run killed from outside needs to find the daemon's reaper and idle lines
 const rpc = (method: string, params: Record<string, unknown>): Promise<unknown> => daemon.rpc(method, params);
 try {
   const mainPort = readFileSync(join(g.kgDir, 'daemon.port'), 'utf-8').trim();
