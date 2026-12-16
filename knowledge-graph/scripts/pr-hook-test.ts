@@ -70,6 +70,13 @@ function partA(): void {
   for (const t of ['Draft: x', '[Draft] x', '(Draft) x', 'WIP: x', 'wip: x', 'DRAFT: x', '[draft] x']) assert(mg(`glab mr update 36 --title "${t}"`) === undefined, `R-14: a title starting "${t.slice(0, 8)}" is a draft: not judged`);
   assert(mg('glab mr update 36 --draft') === undefined && mg('glab mr update 36 --description-file f') === undefined && mg('glab mr update 36 --title x --draft') === undefined, 'R-14: --draft and a description edit are not judged');
   assert(mg('glab mr update 36 --ready')?.kind === 'ready' && mg('glab mr update 36 --ready --title "Draft: x"')?.kind === 'ready', 'R-14: --ready wins over a draft title in the same command');
+  // [PB-1] shell comments: an unquoted word starting with # ends the line's text; quoted or inside a word it stays
+  assert(mg('gh pr ready #36')?.changeRef === null && mg('gh pr ready #36')?.branch === null, 'PB-1: gh pr ready #36 runs with no argument (the shell reads #36 as a comment)', show('gh pr ready #36'));
+  assert(mg('gh pr merge #36 --auto')?.changeRef === null && mg('glab mr merge #36')?.changeRef === null, 'PB-1: gh pr merge #36 and glab mr merge #36 too');
+  assert(mg("gh pr ready '#36'")?.changeRef === '36' && mg('gh pr ready "#36"')?.changeRef === '36' && mg('gh pr ready \\#36')?.changeRef === '36', 'PB-1: a quoted or escaped #36 stays an argument');
+  assert(splitSegments('echo a#b').flatMap(s => s.words).join() === 'echo,a#b' && splitSegments('git commit -m x # why').flatMap(s => s.words).join() === 'git,commit,-m,x', 'PB-1: # inside a word stays, a # word ends the line');
+  assert(analyzeCommand('git commit -m x # gh pr ready 36').actions.every(x => x.kind === 'commit') && analyzeCommand('git commit -m x # gh pr ready 36').actions.length === 1, 'PB-1: a comment never holds a command');
+  assert(analyzeCommand('gh pr ready 36 # now\ngh pr merge 36').actions.map(x => x.kind).join() === 'ready,merge' && analyzeCommand('git push # c\ngit commit -m x').actions.map(x => x.kind).join() === 'push,commit', 'PB-1: the next line after a comment still counts');
   const chain = analyzeCommand('git -C w commit -am x && gh pr ready 36 && gh pr merge 36');
   assert(chain.actions.map(x => x.kind).join() === 'commit,ready,merge', 'E-12: every judged command of a chained line is an action', show('chain'));
   assert(mg("gh api repos/o/r/pulls/36 -X PATCH -f draft=false") === undefined || mg("gh api repos/o/r/pulls/36 -X PATCH -f draft=false")?.kind !== 'ready', 'E-14: raw gh api ready calls stay a known limit (not classified as ready)');
@@ -776,10 +783,15 @@ async function partF(): Promise<void> {
     const URL36 = 'https://github.com/o/r/pull/36';
     await setChange(URL36); setUrgent(true);
     // E-4, E-5-ish: an urgent change with no review, by number, address, merge, auto-merge, glab, title edit
-    for (const c of ['gh pr ready 36', 'gh pr ready https://github.com/o/r/pull/36/files', 'gh pr merge 36', 'gh pr merge 36 --auto', 'glab mr update 36 --ready', 'glab mr merge 36', 'glab mr update 36 --title "Fix x"', 'gh pr ready #36']) {
+    for (const c of ['gh pr ready 36', 'gh pr ready https://github.com/o/r/pull/36/files', 'gh pr merge 36', 'gh pr merge 36 --auto', 'glab mr update 36 --ready', 'glab mr merge 36', 'glab mr update 36 --title "Fix x"',  `gh pr ready '#36'`]) {
       r = await at(main, c);
       assert(r.code === 2 && U1(r.lines), `E-4: ${c} from the main checkout is blocked naming the missing review`, r.code + '|' + r.lines.join('\n'));
     }
+    // [PB-1] unquoted #36 is a shell comment: the command has no argument and acts on the checked-out branch
+    r = await at(main, 'gh pr ready #36');
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S0 packet: branch main has no packet')) && !U1(r.lines), 'PB-1: gh pr ready #36 from the main checkout is judged as gh pr ready (main has no packet), not as change 36', r.code + '|' + r.lines.join('\n'));
+    r = await at(main, `cd ${wtGood} && gh pr merge #36`);
+    assert(r.code === 2 && U1(r.lines), 'PB-1: cd <packet worktree> && gh pr merge #36 is judged for the checked-out branch (its urgent packet)', r.code + '|' + r.lines.join('\n'));
     r = await at(wtIn, 'gh pr ready 36'); // E-23: from a different linked worktree
     assert(r.code === 2 && U1(r.lines), 'E-23: from inside another linked worktree the packet is still found (main checkout KG folder)', r.code + '|' + r.lines.join('\n'));
     for (const c of ['gh pr ready --undo', 'glab mr update 36 --draft', 'gh pr merge 36 --disable-auto', 'gh pr create --draft', 'gh pr create -d', 'glab mr create --draft', 'glab mr update 36 --title "Draft: x"', 'glab mr update 36 --title "(Draft) x"', 'glab mr update 36 --title "wip: x"', 'glab mr update 36 --title "[draft] x"']) {
