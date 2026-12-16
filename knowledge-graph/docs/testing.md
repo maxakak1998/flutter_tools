@@ -235,6 +235,9 @@ npx tsx scripts/issue-approval-test.ts
 # through the CLI.
 npx tsx scripts/goal-epic-test.ts
 
+# kg change bead refresh (knowle-d3z4522): temp repo and sessions folder, no daemon; needs `npm run build`.
+npx tsx scripts/bead-refresh-test.ts
+
 # Vector hits nearest first, also after updateChunk re-embeds a chunk and after reopen (knowle-plz7771):
 # KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.
 # Temp KuzuDB, no Ollama; argument `surreal` runs the SurrealDB backend.

@@ -73,10 +73,20 @@ function isTeammate(sessionId: string): boolean {
   try { return !!readSession(sessionId)?.parent_id; } catch { return false; }
 }
 
+/** BR-4: a pane teammate's Epic goal lives under its OWN session id; the lead's goal file is never written by it. */
+function goalKey(sessionId: string): string {
+  return isTeammate(sessionId) ? sanitizeSessionId(sessionId) : rootOf(sessionId);
+}
+
+/** True when the session (its goal key) has a goal; false for no session id. `kg change bead refresh` writes a missing goal. */
+export function hasSessionGoal(kgDir: string, sessionId: string): boolean {
+  if (!sessionId || !sanitizeSessionId(sessionId)) return false;
+  return readGoal(kgDir, goalKey(sessionId)) !== null;
+}
+
 export function applyEpicGoal(o: EpicGoalOptions): string[] {
   if (!o.sessionId || !sanitizeSessionId(o.sessionId)) return ['info: no session id; no goal written (kg change new reads CLAUDE_CODE_SESSION_ID)'];
-  // BR-4: a pane teammate's Epic goal lives under its OWN session id; the lead's goal file is never written by it.
-  const root = isTeammate(o.sessionId) ? sanitizeSessionId(o.sessionId) : rootOf(o.sessionId);
+  const root = goalKey(o.sessionId);
   const current = readGoal(o.kgDir, root);
   const d = decideEpicGoal(current, { issue_ref: o.bead.ref, content_sha256: o.bead.contentSha256, packet: o.packet });
   if (d.action === 'keep') return [d.line];

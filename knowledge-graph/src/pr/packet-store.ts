@@ -6,6 +6,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { git, diffHash, sha256Hex } from './diff-hash.js';
+import { applyEpicGoal, hasSessionGoal } from './epic-goal.js';
 import { renderSkeleton, epicText } from './render.js';
 import { rolesHash, type TemplateSet } from './templates.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
@@ -221,6 +222,75 @@ export function rebindPacket(i: RebindInput): { packet: PacketJson; matched: boo
   p.target = target;
   writePacket(i.dir, p);
   return { packet: p, matched };
+}
+
+export interface RefreshInput {
+  kgDir: string; dir: string; packet: PacketJson; bead: BeadRead; set: TemplateSet; modeFiles: string[];
+  /** The caller's session (`kg change new` reads CLAUDE_CODE_SESSION_ID the same way); '' = no goal is written. */
+  sessionId: string;
+}
+/** `exit` 1 = refused, nothing changed. `info` lines go to stderr. */
+export interface RefreshResult { exit: 0 | 1; lines: string[]; info: string[] }
+
+/** The ids of `ids` that `text` names as whole words: "AC-2" and "AC-2," and "AC-2." cite AC-2, "AC-20", "AC-2a", "AC-2.1" do not. */
+function citedIds(text: string, ids: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const id of ids) {
+    if (new RegExp(`(?<![\\w-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.\\w)`).test(text)) out.add(id);
+  }
+  return out;
+}
+
+/**
+ * `kg change bead refresh` (Epic knowle-d3z4522): record the bead's current version, text hash and item hashes in packet.json and
+ * say which criteria changed, were added or removed and which packet files cite each. Changes only packet.json's `bead` field,
+ * plus the session goal (BR-9) when the version or hash moved, or when the session has none.
+ */
+export function refreshBead(i: RefreshInput): RefreshResult {
+  const p = i.packet;
+  const ref = p.bead.ref;
+  const now = epicCriterionHashes(i.set, i.bead);
+  if (p.bead.version > i.bead.version) {
+    return { exit: 1, lines: [`packet ${p.id} is at v${p.bead.version} but bead ${ref} reads v${i.bead.version} | fix: run where the background program holds the bead, or kg sync import`], info: [] };
+  }
+  if (now.duplicates.length) {
+    return { exit: 1, lines: [`bead ${ref} has the criterion id ${now.duplicates.join(', ')} twice | fix: give each criterion of the Epic its own id, then refresh`], info: [] };
+  }
+  const ids = Object.keys(now.items);
+  const old = p.bead.items;
+  const unchanged = p.bead.version === i.bead.version && p.bead.content_sha256 === i.bead.contentSha256;
+  const files = [fileDeclaring(i.set, 'requirements'), fileDeclaring(i.set, 'phases')]
+    .filter((n): n is string => !!n && i.modeFiles.includes(n) && existsSync(join(i.dir, `${n}.md`)));
+  const texts = files.map(n => ({ n, cited: citedIds(readFileSync(join(i.dir, `${n}.md`), 'utf-8'), [...ids, ...Object.keys(old ?? {})]) }));
+  const citedBy = (id: string): string => {
+    const f = texts.filter(t => t.cited.has(id)).map(t => `${t.n}.md`);
+    return f.length ? `cited by ${f.join(', ')}` : 'not cited';
+  };
+  const lines: string[] = [];
+  if (unchanged) lines.push(`packet ${p.id}: bead ${ref} already at v${i.bead.version}`);
+  else if (p.bead.version === i.bead.version) lines.push(`packet ${p.id}: bead ${ref} v${i.bead.version}, text changed`);
+  else lines.push(`packet ${p.id}: bead ${ref} v${p.bead.version} -> v${i.bead.version}`);
+  if (old) {
+    for (const id of ids) {
+      if (!(id in old)) lines.push(`new: ${id} (${citedBy(id)})`);
+      else if (old[id] !== now.items[id]) lines.push(`changed: ${id} (${citedBy(id)})`);
+    }
+    for (const id of Object.keys(old)) if (!(id in now.items)) lines.push(`removed: ${id} (${citedBy(id)})`);
+  } else {
+    const cited = ids.filter(id => texts.some(t => t.cited.has(id)));
+    const rest = ids.filter(id => !cited.includes(id));
+    if (cited.length) lines.push(`re-check (no earlier copy): ${cited.join(', ')}`);
+    if (rest.length) lines.push(`not cited: ${rest.join(', ')}`);
+  }
+  const info: string[] = [];
+  if (!unchanged || !old) {
+    p.bead = { ref, version: i.bead.version, content_sha256: i.bead.contentSha256, items: now.items };
+    writePacket(i.dir, p);
+  }
+  if (!unchanged || !hasSessionGoal(i.kgDir, i.sessionId)) {
+    for (const l of applyEpicGoal({ kgDir: i.kgDir, sessionId: i.sessionId, bead: i.bead, set: i.set, scope: p.scope, packet: p.id })) (l.startsWith('info:') ? info : lines).push(l);
+  }
+  return { exit: 0, lines, info };
 }
 
 /** A command cannot go on: print `lines`, exit with `exitCode` (2 usage/config, 4 template). `lookup` = why no packet was found. */
