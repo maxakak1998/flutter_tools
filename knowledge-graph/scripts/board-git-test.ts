@@ -1,0 +1,140 @@
+#!/usr/bin/env npx tsx
+/**
+ * kg board git step (Epic knowle-79m9b55, packet kg-board, T-2.2): merge state and the remote come from local git, per
+ * project in parallel, inside one 2000 ms budget each, without a write. Real temp repositories; a `git` wrapper named
+ * in KG_GIT (the override `resolveGit` reads first) logs argv and GIT_OPTIONAL_LOCKS and sleeps 5 s for the slow projects,
+ * then runs the real git by its absolute path.
+ * Usage: npx tsx scripts/board-git-test.ts
+ */
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, chmodSync, readFileSync, existsSync } from 'fs';
+import { join } from 'path';
+import { tmpdir } from 'os';
+import { randomUUID } from 'crypto';
+import { execFileSync } from 'child_process';
+import { readBoard, type BoardData, type BoardBead } from '../src/board/reader.js';
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const eq = (a: unknown, b: unknown, name: string): void => assert(JSON.stringify(a) === JSON.stringify(b), name, `got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+
+const NOW = new Date('2026-12-16T12:00:00.000Z');
+const ago = (ms: number): string => new Date(NOW.getTime() - ms).toISOString();
+const DAY = 24 * 3_600_000;
+const REAL_GIT = execFileSync('which', ['git'], { encoding: 'utf-8' }).trim();
+const home = realpathSync(mkdtempSync(join(tmpdir(), 'kg-board-git-')));
+const projects: Record<string, { name: string; path: string; id: string }> = {};
+mkdirSync(join(home, '.knowledge-graph'), { recursive: true });
+
+const git = (cwd: string, ...args: string[]): string => execFileSync(REAL_GIT, ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf-8' });
+
+/** A KG project folder that is also a real git repository: main with two commits, a merged branch and an unmerged one. */
+function project(name: string, remote: string | null): string {
+  const path = join(home, 'work', name);
+  mkdirSync(join(path, '.knowledge-graph', 'sync', 'chunks'), { recursive: true });
+  mkdirSync(join(path, '.knowledge-graph', 'state', 'pr'), { recursive: true });
+  git(path, 'init', '-q', '-b', 'main');
+  writeFileSync(join(path, 'f.txt'), '1');
+  git(path, 'add', 'f.txt'); git(path, 'commit', '-q', '-m', 'one');
+  git(path, 'branch', 'feat/merged');
+  writeFileSync(join(path, 'f.txt'), '2');
+  git(path, 'commit', '-q', '-am', 'two');
+  git(path, 'checkout', '-q', '-b', 'feat/unmerged');
+  writeFileSync(join(path, 'g.txt'), 'x');
+  git(path, 'add', 'g.txt'); git(path, 'commit', '-q', '-m', 'three');
+  git(path, 'checkout', '-q', 'main');
+  if (remote) git(path, 'remote', 'add', 'origin', remote);
+  projects[path] = { name, path, id: randomUUID() };
+  writeFileSync(join(home, '.knowledge-graph', 'registry.json'), JSON.stringify({ version: 1, projects }));
+  return path;
+}
+function bead(p: string, ref: string, o: { url?: string; branch?: string; closed?: boolean } = {}): void {
+  const id = randomUUID();
+  writeFileSync(join(p, '.knowledge-graph', 'sync', 'chunks', `${id}.json`), JSON.stringify({
+    sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.closed ? 'closed' : 'open', issue_priority: 'p2', blocked_by: [], summary: `T ${ref}`,
+    content: `T ${ref}\n\nbody`, tags: [], lifecycle: 'active', created_at: ago(9 * DAY), updated_at: ago(DAY), version: 1,
+  }));
+  if (o.url === undefined) return;
+  const dir = join(p, '.knowledge-graph', 'state', 'pr', `k-${ref}`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'packet.json'), JSON.stringify({
+    schema: 'kg-pr-packet/1', id: `k-${ref}`, title: `P ${ref}`, branch: o.branch ?? 'feat/merged', target: 'main', bead: { ref, version: 1, content_sha256: 'x' },
+    change: { url: o.url, opened_at: ago(2 * DAY) }, handed_over: { at: '', diff_hash: '', packet_hash: '' }, updated_at: ago(DAY),
+  }));
+  writeFileSync(join(dir, 'OUTPUT.md'), '# Output\n');
+}
+const find = (d: BoardData, folder: string, ref: string): BoardBead => {
+  const b = d.beads.find(x => x.folder === folder && x.ref === ref);
+  if (!b) throw new Error(`bead ${ref} missing`);
+  return b;
+};
+const OWN = 'https://github.com/acme/kg/pull/7';
+const OTHER = 'https://github.com/other/app/pull/3';
+
+async function main(): Promise<void> {
+  const log = join(home, 'git-calls.log');
+  const wrapper = join(home, 'slow-git.sh');
+  writeFileSync(wrapper, `#!/bin/bash\necho "$GIT_OPTIONAL_LOCKS|$PWD|$*" >> "${log}"\ncase ":$KB_SLOW:" in *":$PWD:"*) sleep 5;; esac\nexec "${REAL_GIT}" "$@"\n`);
+  chmodSync(wrapper, 0o755);
+
+  const main1 = project('main-proj', 'git@github.com:Acme/KG.git');
+  bead(main1, 'm-merged', { url: OWN, branch: 'feat/merged' });
+  bead(main1, 'm-unmerged', { url: OWN, branch: 'feat/unmerged' });
+  bead(main1, 'm-unknown-branch', { url: OWN, branch: 'feat/nope' });
+  bead(main1, 'm-other-repo', { url: OTHER, branch: 'feat/merged' });
+  bead(main1, 'm-closed', { url: OWN, branch: 'feat/merged', closed: true });
+  bead(main1, 'm-plain');
+  const norem = project('no-remote', null);
+  bead(norem, 'n-merged', { url: OWN, branch: 'feat/merged' });
+  const fast = project('fast-proj', 'git@github.com:Acme/KG.git');
+  bead(fast, 'f-merged', { url: OWN, branch: 'feat/merged' });
+  const slow1 = project('slow-one', 'git@github.com:Acme/KG.git');
+  bead(slow1, 's1-merged', { url: OWN, branch: 'feat/merged' }); bead(slow1, 's1-other', { url: OTHER, branch: 'feat/merged' }); bead(slow1, 's1-plain');
+  const slow2 = project('slow-two', 'git@github.com:Acme/KG.git');
+  bead(slow2, 's2-merged', { url: OWN, branch: 'feat/merged' }); bead(slow2, 's2-other', { url: OTHER, branch: 'feat/merged' });
+
+  process.env.KG_GIT = wrapper;
+  process.env.KB_SLOW = `${slow1}:${slow2}`;
+  const t0 = Date.now();
+  const d = await readBoard({ home, now: NOW });
+  const took = Date.now() - t0;
+
+  console.error('E-9 merged state');
+  eq(['m-merged', 'm-unmerged', 'm-unknown-branch', 'm-other-repo', 'm-closed', 'm-plain'].map(r => find(d, main1, r).stage),
+    ['merged', 'change_open', 'change_open', 'change_open', 'closed', 'open'], 'merged, not merged, unknown branch, other repository never merged, closed, plain');
+  eq(find(d, norem, 'n-merged').stage, 'merged', 'no remote: the address counts as own, merge checked');
+  assert(!d.faults.some(f => f.startsWith('main-proj') || f.startsWith('no-remote') || f.startsWith('fast-proj')), 'an unknown branch is not a fault', d.faults.join('|'));
+  eq(d.waiting.filter(r => r.folder === main1 && r.kind === 'merge').map(r => r.label), ['Merge in other/app'], 'Merge-in row for the other repository only');
+
+  console.error('E-10 slow git');
+  assert(took < 4000, 'two slow projects: the answer comes in under 4000 ms (they run in parallel)', `took ${took} ms`);
+  for (const [folder, name] of [[slow1, 'slow-one'], [slow2, 'slow-two']] as const) {
+    assert(d.projects.find(p => p.folder === folder)?.git_timed_out === true, `${name} has git_timed_out`);
+    assert(d.faults.includes(`${name}: git timed out after 2 s; merge state and "Merge in" rows unknown`), `${name} has its fault line`, d.faults.join('|'));
+    assert(!d.beads.some(b => b.folder === folder && b.stage === 'merged'), `${name}: no Merged`);
+    assert(!d.waiting.some(r => r.folder === folder && r.kind === 'merge'), `${name}: no Merge-in rows`);
+  }
+  eq([find(d, slow1, 's1-plain').stage, find(d, slow1, 's1-merged').stage, find(d, slow1, 's1-merged').merge_unknown], ['open', 'change_open', true], 'other beads of a slow project are complete, the change says merge state unknown');
+  eq([find(d, fast, 'f-merged').stage, d.projects.find(p => p.folder === fast)?.git_timed_out], ['merged', false], 'a fast project keeps its merge state');
+
+  console.error('E-11 git calls');
+  const lines = existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];
+  assert(lines.length > 0, 'the wrapper logged calls');
+  assert(lines.some(l => /\|-c gc\.auto=0 config --get remote\.origin\.url$/.test(l)), 'a `config --get remote.origin.url` call');
+  assert(lines.some(l => / merge-base --is-ancestor feat\/merged main$/.test(l)), 'a `merge-base --is-ancestor` call');
+  assert(lines.every(l => l.startsWith('0|')), 'every call has GIT_OPTIONAL_LOCKS=0');
+  assert(lines.every(l => /\|-c gc\.auto=0 (config --get |merge-base --is-ancestor )/.test(l)), 'every call starts with -c gc.auto=0 and is config --get or merge-base --is-ancestor', lines.find(l => !/\|-c gc\.auto=0 (config --get |merge-base --is-ancestor )/.test(l)));
+  assert(!lines.some(l => /\b(fetch|status|rev-parse|ls-files)\b/.test(l)), 'no fetch, status, rev-parse or ls-files');
+  const mergeChecks = lines.filter(l => l.startsWith(`0|${main1}|`) && l.includes('merge-base'));
+  eq(mergeChecks.length, 3, 'main-proj: merge checks for the three open own-repository changes only (not the closed bead, not the other repository)');
+}
+
+main().catch(e => { console.error(e); failed++; }).finally(() => {
+  delete process.env.KG_GIT; delete process.env.KB_SLOW;
+  rmSync(home, { recursive: true, force: true });
+  console.error(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});
