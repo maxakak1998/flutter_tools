@@ -24,7 +24,7 @@ function makeRepo(name: string, adopted: boolean): string {
   mkdirSync(join(repo, '.knowledge-graph'), { recursive: true });
   git(tmp, 'init', '-q', '-b', 'main', repo);
   git(repo, 'config', 'user.email', 't@t.t'); git(repo, 'config', 'user.name', 't');
-  writeFileSync(join(repo, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 1, project_id: `p-${name}`, project_name: name }));
+  writeFileSync(join(repo, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 1, project_id: `p-${name}`, project_name: name, created_at: '2026-01-01T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: 300_000 }, overrides: {} }));
   if (adopted) writeFileSync(join(repo, '.knowledge-graph', 'settings.json'), JSON.stringify({ pr: {} }));
   writeFileSync(join(repo, '.gitignore'), '.knowledge-graph/data/\n.knowledge-graph/daemon.*\n.knowledge-graph/logs/\n.knowledge-graph/cache/\n.knowledge-graph/state/\n');
   git(repo, 'add', '-A'); git(repo, 'commit', '-q', '-m', 'init');
@@ -33,7 +33,7 @@ function makeRepo(name: string, adopted: boolean): string {
 
 const baseEnv = { ...process.env, HOME: tmp, KG_SESSIONS_DIR: join(tmp, 'sessions'), OLLAMA_URL: 'http://127.0.0.1:9', CLAUDE_CODE_SESSION_ID: 'NC1' };
 const run = (cwd: string, args: string[], input = '') => {
-  const r = spawnSync(process.execPath, [CLI, ...args], { cwd, env: { ...baseEnv, CLAUDE_PROJECT_DIR: cwd }, input, encoding: 'utf-8', timeout: 120_000 });
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd, env: { ...baseEnv, CLAUDE_PROJECT_DIR: cwd }, input, encoding: 'utf-8', timeout: 60_000 });
   return { code: r.status, out: strip(r.stdout ?? ''), err: strip(r.stderr ?? '') };
 };
 const portFile = (repo: string) => join(repo, '.knowledge-graph', 'daemon.port');
@@ -88,7 +88,7 @@ try {
   const bad = makeRepo('bad', true); repos.push(bad);
   writeFileSync(join(bad, '.knowledge-graph', 'data'), 'a regular file where the data folder should be');
   const f = run(bad, ['list']);
-  assert(f.code === 1 && f.err.includes('Failed to start daemon:'), 'kg list: "Failed to start daemon:" and exit 1', `${f.code} ${f.err.slice(-300)}`);
+  assert(f.code === 1 && f.err.includes('Failed to start daemon: the daemon exited') && !f.err.includes('timed out'), 'kg list: "Failed to start daemon:" with the daemon\'s exit as the cause (not a timeout), exit 1', `${f.code} ${f.err.slice(-300)}`);
 
   console.error('\n📋 E-5: kg change status on a branch with no packet');
   git(main, 'checkout', '-q', '-b', 'fix/newbranch');

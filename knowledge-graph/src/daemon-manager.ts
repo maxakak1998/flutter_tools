@@ -98,12 +98,24 @@ function spawnDaemon(project: ProjectInfo, config: KnowledgeConfig, port?: numbe
       reject(new Error(`${DAEMON_STARTUP_TIMEOUT_MESSAGE} after ${STARTUP_TIMEOUT_MS / 1000}s${hint}`));
     }, STARTUP_TIMEOUT_MS);
 
+    // A daemon that dies before it writes daemon.port (a data folder it cannot create) says so at once, not after the timeout.
+    child.once('exit', (code, signal) => {
+      clearInterval(interval);
+      clearTimeout(timeout);
+      const logFile = join(project.kgDir, 'logs', 'daemon.log');
+      reject(new Error(`the daemon exited (${signal ?? `code ${code}`}) before it was ready${existsSync(logFile) ? '\nCheck logs: kg logs' : ''}`));
+    });
+
     const interval = setInterval(() => {
       if (existsSync(project.daemonPortFile)) {
         clearInterval(interval);
         clearTimeout(timeout);
         const port = parseInt(readFileSync(project.daemonPortFile, 'utf-8').trim(), 10);
         log(`Daemon spawned on port ${port}`);
+        // fork() opens an IPC channel that child.unref() leaves ref'd: without this a short command (kg list) that
+        // started the daemon would not exit until the daemon idled out. Nothing sends on that channel.
+        if (child.connected) child.disconnect();
+        child.removeAllListeners('exit');
         resolve(`http://127.0.0.1:${port}`);
       }
     }, 100);
