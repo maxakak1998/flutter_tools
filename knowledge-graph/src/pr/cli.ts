@@ -667,7 +667,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       if (!bead) { out(`B1 ${label}: not found | fix: create it with issue_create`); return EXIT.NEGATIVE; }
       text = epicText(set.roles[set.set.bead], bead.title, bead.description);
     }
-    const v = checkEpic(set, text, label);
+    const v = checkEpic(set, text, label, project.workDir);
     for (const x of v) out(formatViolation(x));
     if (v.length) return EXIT.NEGATIVE;
     out(`ok: ${label} passes the Epic roles of ${set.set.name} v${set.set.version}`);
