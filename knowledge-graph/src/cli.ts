@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { join, dirname, resolve } from 'path';
+import { join, dirname, resolve, basename } from 'path';
 import { homedir } from 'os';
 import {
   readFileSync,
@@ -1933,8 +1933,13 @@ async function runPrime(): Promise<void> {
   // procKey). Fail-open: never block session start.
   if (sessionId) {
     try {
+      // R-1: only a real start moves the per-process pointer. A real start's hook input names the
+      // transcript `<session_id>.jsonl`; a hand-run or test `kg prime` has no such path, and a known
+      // teammate (its record has parent_id) already holds its own pointer. Otherwise a stray run would
+      // steal the pointer and the lead's next /clear would chain to the stray id and lose its goal.
+      const realStart = !!transcriptPath && basename(transcriptPath) === `${sessionId}.jsonl` && !readSession(sessionId)?.parent_id;
       fillSession(sessionId, { started_at: new Date().toISOString(), status: 'active', project_dir: project?.projectDir ?? cliStartDir() });
-      const prev = swapProcPointer(procKey(), sessionId);
+      const prev = realStart ? swapProcPointer(procKey(), sessionId) : '';
       // Chain ONLY on /clear (new id, same process). /resume REUSES the original id of
       // an old session, so chaining it would make the throwaway session its root.
       if (prev && source === 'clear') {
