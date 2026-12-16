@@ -37,6 +37,7 @@ import { runReview, currentRecord, currentEpicRecord, missingRecordLine, REVIEW_
 import { runFeedback } from './feedback.js';
 import { listRows, formatRow } from './pr-list.js';
 import { runGate, hookDecision } from './gate.js';
+import { runBeadWrite, BEAD_WRITE_USAGE } from './bead-write.js';
 import { homedir } from 'os';
 
 /** The root of a session through the dictionary; the id itself when the dictionary cannot say. */
@@ -618,7 +619,22 @@ const PR_COMMANDS: Record<string, Handler> = {
       for (const l of r.info) err(l);
       return r.exit;
     }
-    throw new UsageError('usage: kg change bead refresh [--packet ID]');
+    if (sub === 'write') {
+      const { flags, positional } = parseFlags(rest, { file: 'string', new: 'bool', priority: 'string', session: 'string' });
+      const ctx = requireAdopted();
+      const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
+      if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
+      if (positional.length > 1) throw new UsageError(BEAD_WRITE_USAGE);
+      const r = await runBeadWrite({
+        project: ctx.project, roles: active.set.roles[active.set.set.bead], ref: positional[0], isNew: flags.new === true,
+        file: typeof flags.file === 'string' ? flags.file : undefined, priority: typeof flags.priority === 'string' ? flags.priority : undefined,
+        sessionId: cliSessionId(typeof flags.session === 'string' ? flags.session : undefined),
+      });
+      for (const l of r.lines) out(l);
+      for (const l of r.info) err(l);
+      return r.exit;
+    }
+    throw new UsageError(`usage: kg change bead refresh [--packet ID] | ${BEAD_WRITE_USAGE.replace('usage: ', '')}`);
   },
   // </bead-commands>
   gate: async (args) => {

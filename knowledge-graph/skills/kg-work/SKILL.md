@@ -28,12 +28,12 @@ skills whose description fits the area of code. Never copy their rules here.
 2. **Locate**: `kg change modules --paths <paths>`, `knowledge_query`, code search -> done when you know the files and the rules that hold there.
 3. **Classify**: the table below, skill `kg-beads` -> done when the request is one of the four classes.
 4. **Plan**: `git switch -c <slug>` from the target branch; draft the Epic in `/tmp/<slug>-epic.md`, `kg change epic check --file /tmp/<slug>-epic.md`, then `kg change epic review --file /tmp/<slug>-epic.md` (an independent agent reads only the Epic and answers; fix the findings you agree with, answer the others with `--answer P<n>=TEXT`, and run it again until it prints `Converged: yes`; always fix a blocker or high finding); the person reviews the Epic together with the findings.
-   Then `issue_create {description: <the Epic>}`, `kg change new <slug> --bead <ref>` (it refuses without a current review of the Epic text: an edit of one word needs a new review), write the output contract and the task file, `kg change output review` (the same review for the output contract), `kg change lint --planning` (it judges the plan only: no diff, no proof file yet); the person reviews the output contract with the findings -> done when `--planning` exits 0 and the person said yes.
+   Then `kg change bead write --new --file /tmp/<slug>-epic.md` (the file's title line becomes the bead's title and the rest its description, up to 30,000 characters; never a raw daemon call; the same Epic later: `kg change bead write <ref> --file F`, last write wins), `kg change new <slug> --bead <ref>` (it refuses without a current review of the Epic text: an edit of one word needs a new review), write the output contract and the task file, `kg change output review` (the same review for the output contract), `kg change lint --planning` (it judges the plan only: no diff, no proof file yet); the person reviews the output contract with the findings -> done when `--planning` exits 0 and the person said yes.
 5. **Do one task**: `state_set_context {current_issue: <bead>/<packet>/<T-id>}` (the ref after `Next ready step:` in `kg change status`), skill `kg-session-state`, edit, commit the code with `Refs:` -> done when the change works and is committed.
 6. **Prove**: on a clean tree, `kg change evidence run --row <ids> -- <test command>`; for a check a command cannot show, capture a file outside the work tree (`/tmp`; a file inside it makes the tree dirty) and `kg change evidence attach --row <ids> --steps "<replay steps>" <file>` (a new attach after a change replaces the old capture; `kg change evidence detach <id>` drops one); then `kg change evidence sync` -> done when every proof is for the current code and the row is proven.
 7. **Tick**: `kg change tick T-x` -> done when it prints `ticked T-x`. The packet stays in `.knowledge-graph/state/pr/` on this machine; nothing of it is committed.
 8. **Write back**: stop, put the problem in the file it belongs to, `kg change lint` -> done when lint is clean.
-   A change to the Epic or the output contract goes back to the person (`issue_update` for the Epic).
+   A change to the Epic or the output contract goes back to the person (`kg change bead write <ref> --file F` for the Epic).
 9. **Hand over**: `kg change lint --complete`, `kg change gate`; list each attached file with its path and replay steps in chat, the person reviews them on their machine; on their ok: push the code, `kg change export`, run the command it prints, `kg change export --url <address>` -> done when the gate passes (the packet is never pushed). Merge only when every task is ticked and the proof file is complete.
 10. **Learn**: `life_store` (skill `kg-life-knowledge`), `knowledge_validate` (skill `kg-lifecycle`), `issue_close` -> done when the bead is closed.
 
@@ -54,7 +54,7 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 | two hypotheses failed | ask the person |
 | a file outside the bead's modules | widen the scope and write the reason in the task file |
 | proof is stale (the code changed after the run or the attach) | commit, run block 6 again |
-| the Epic or the output contract must change | stop, back to the person, `issue_update` |
+| the Epic or the output contract must change | stop, back to the person, `kg change bead write <ref> --file F` |
 | a tool or hook blocks | load `kg-troubleshooting`, never bypass |
 | the hook blocks a code commit | no packet: open it (`kg change new`); packet unfilled: fill it, `kg change lint`; no current agent review: `kg change epic review <ref>` or `kg change output review` (an edit of the text makes the old review stale) |
 | `kg change tick` refuses (no proof, or an earlier task is open) | prove or finish the earlier task, tick again |
@@ -84,7 +84,7 @@ Only when the person is away and asked for it: `kg change new <slug> --bead <ref
 
 Only the person declares urgent: they write "urgent" (or `/kg-work urgent`) with the task. Never decide it yourself; the hook records the person's own words and `kg change new --urgent` refuses without them. Urgent is faster, nothing is dropped: all four files exist and pass the same lint, code starts before any review, and the person reviews once, before merge.
 
-1. Lead: `issue_create` a p0 bead (the Epic is its description). Your own branch, packet and goal stay as they are.
+1. Lead: `kg change bead write --new --priority p0 --file F` a p0 bead (the Epic is its description). Your own branch, packet and goal stay as they are.
 2. Lead: `git worktree add -b hotfix/<slug> <repo>/.claude/worktrees/<slug> <target>`, then start a teammate in that folder; it shares this project's beads and packets.
 3. Teammate: `kg change new <slug> --bead <ref> --urgent` (short texts, branch `hotfix/<slug>`), fills the Epic, output contract and task file, and codes without waiting for a review; blocks 5 to 7 as usual.
 4. Teammate: `kg change lint --complete`, `kg change export`, then ONE hand-over message to the lead: the four files, the proof list and the change.

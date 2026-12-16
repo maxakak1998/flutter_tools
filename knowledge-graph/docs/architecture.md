@@ -388,7 +388,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | Goal size | no hard cap (only `goal` required/non-empty; keep short — re-injected at start, before edits and periodically) | `goal-store.ts` |
 | Chunk categories | 7 (`fact` `rule` `insight` `question` `workflow` `decision` `issue`) | `types.ts` |
 | Issue tools (kg beads) | 9 (`issue_create` `issue_update` `issue_close` `issue_list` `issue_ready` `issue_show` `issue_link` `issue_orphans` `issue_stale`); `issue_create` takes `source`; `issue_show` also returns `source`; `issue_show` / `issue_list` no longer return `approval`, and the daemon method `issue_approve` is gone (KG decision 07a5a90c) | `tools/issue.ts` |
-| Max issue description | 20,000 chars (`ISSUE_DESCRIPTION_MAX`, `issue_create` and `issue_update`) | `client.ts` |
+| Max issue description | 30,000 chars (`ISSUE_DESCRIPTION_MAX`; checked in the MCP schema and in the `issue_create` and `issue_update` handlers, one refusal line `description is <n> characters, over the limit of 30,000 \| fix: shorten the Epic`; sync import and rebuild load any stored bead whole; `kg change bead write` is the command that writes an Epic file) | `issue-cap.ts`, re-exported by `client.ts` |
 | `MAX_EMBED_CHARS` | 5,000: only the first 5,000 characters of a text are embedded | `engine/embedder.ts` |
 | `issue_approval` chunk column | JSON `{by, at, content_sha256}`, `''` when none; synced in the chunk sync file, imported by the metadata-only path; legacy: never written (KG decision 07a5a90c: no approval command), kept so old values still sync | `types.ts`, `storage/*`, `sync/*` |
 | Session-state artifact types | 4 (`active_context` `task` `event` `plan`) | `types.ts` |

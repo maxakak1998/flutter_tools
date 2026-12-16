@@ -236,7 +236,7 @@ npx tsx scripts/step-beads-test.ts
 npx tsx scripts/step-links-test.ts
 
 # Bead as Epic, server side: the legacy issue_approval column (never written, KG decision 07a5a90c), its sync file, issue_create source,
-# the 20,000 cap, MAX_EMBED_CHARS. Temp KuzuDB, fake embedder, no Ollama, no daemon.
+# the 30,000 cap (schema and daemon handlers), MAX_EMBED_CHARS. Temp KuzuDB, fake embedder, no Ollama, no daemon.
 npx tsx scripts/issue-approval-test.ts
 
 # W3 goal from the Epic (kg change new): goal-store decision (pure), src/pr/epic-goal.ts, kg change new + kg prime
@@ -245,6 +245,11 @@ npx tsx scripts/goal-epic-test.ts
 
 # kg change bead refresh (knowle-d3z4522): temp repo and sessions folder, no daemon; needs `npm run build`.
 npx tsx scripts/bead-refresh-test.ts
+
+# kg change bead write (knowle-qhvtilb): temp project, temp daemon with the fake Ollama, the built CLI as a child; needs `npm run build`.
+npm run build && npx tsx scripts/bead-write-test.ts
+# The docs name the command and the 30,000 cap, and no doc or skill tells anyone to POST a bead change to the daemon.
+npx tsx scripts/bead-write-docs-test.ts
 
 # Vector hits nearest first, also after updateChunk re-embeds a chunk and after reopen (knowle-plz7771):
 # KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.

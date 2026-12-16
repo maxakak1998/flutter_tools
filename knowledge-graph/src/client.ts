@@ -4,6 +4,7 @@
  */
 
 import { openPromises } from './promises.js';
+import { ISSUE_DESCRIPTION_MAX, descriptionCapLine } from './issue-cap.js';
 import { closeParams } from './close-gate.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -37,9 +38,8 @@ import { beadEvidence } from './pr/evidence-view.js';
 import { linksSettings } from './links/config.js';
 import { isImportingMessage } from './import-progress.js';
 
-/** A bead's description cap (PR spec 8.3): an Epic of any realistic length; a guard against a pasted document. */
-export const ISSUE_DESCRIPTION_MAX = 20000;
-export const issueDescriptionSchema = z.string().max(ISSUE_DESCRIPTION_MAX);
+export { ISSUE_DESCRIPTION_MAX };
+export const issueDescriptionSchema = z.string().refine(s => s.length <= ISSUE_DESCRIPTION_MAX, s => ({ message: descriptionCapLine(s.length) }));
 
 // ============================================================
 // RPC call to daemon
@@ -949,7 +949,7 @@ export async function clientMain(
     "Create a durable, team-synced issue/bug/ticket as a first-class graph node (kg beads). Use for actionable work that must be DONE and tracked — NOT for 'what am I doing now' (that's state_set_context) or a design rationale (that's decision_record). Returns a short issue_ref (e.g. 'upcoz-a3f9') to cite in commits/PRs. On creation it backward-scans pre-existing chunks: it auto-links high-similarity orphans (returned as auto_linked_chunks) and returns candidate_orphans (borderline matches) — review those and issue_link the relevant ones, so 'work first, file issue later' chunks are gathered instead of orphaned. It also returns related_beads: earlier beads whose text reads alike (hints only); for a hotfix, show them and ask the person which one it fixes, propose it with issue_relate {relation: 'fixes'}, and the person confirms with kg links confirm. Per project policy, create issues on user request/confirmation, not speculatively.",
     {
       title: z.string().min(1).max(200).describe('Short issue title (becomes the summary)'),
-      description: issueDescriptionSchema.optional().describe('Full issue detail: repro, root cause, scope; an Epic in its template shape (up to 20,000 characters)'),
+      description: issueDescriptionSchema.optional().describe('Full issue detail: repro, root cause, scope; an Epic in its template shape (up to 30,000 characters)'),
       source: z.string().max(500).optional().describe('Where the issue came from: a ticket address, or "prompt"'),
       priority: issuePriorityEnum.optional().describe('p0 (highest) .. p3. Default p2'),
       blocked_by: z.array(z.string()).optional().describe('issue_ref values (short IDs, NOT UUIDs) this issue is blocked by'),
