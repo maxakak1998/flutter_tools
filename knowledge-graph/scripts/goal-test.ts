@@ -37,6 +37,7 @@ import { randomUUID } from 'crypto';
 import { execFileSync, spawnSync } from 'child_process';
 import { startFakeOllama } from './fake-ollama.js';
 import { hookBlock } from '../src/hook-block.js';
+import { readPersonPrompts, PERSON_RULE_LINE, PERSON_RULE_LINE_NO_GOAL } from '../src/pr/person-prompt.js';
 import {
   normalizeGoalInput,
   writeGoal,
@@ -1074,6 +1075,127 @@ function partT(): void {
   assert(readFileSync(join(kgDir, 'state', 'goals', 'LD-T1.json'), 'utf-8') === leadBefore, 'the lead\'s goal file is byte for byte unchanged');
 }
 
+
+// ============================================================
+// Part H — hook injections (knowle-qkylt3j): rules, named beads, stale, close count, drift, person rule, one goal line
+// ============================================================
+function partH(): void {
+  console.error('\nPart H — rules, named beads, stale goal, drift, person rule');
+  const proj = makeTempProject();
+  const kgDir = join(proj, '.knowledge-graph');
+  const tmpEnv = { TMPDIR: join(proj, '.tmp') };
+  const raw = (args: string[], payload: Record<string, unknown>, env: Record<string, string> = {}) => runCliRaw(args, JSON.stringify(payload), proj, { ...tmpEnv, ...env });
+  const bind = (sid: string, ti: Record<string, unknown>, extra: Record<string, unknown> = {}) => raw(['goal', 'bind'], { session_id: sid, tool_name: 'mcp__knowledge-graph__goal_set', tool_input: ti, ...extra });
+  const clear = (sid: string, extra: Record<string, unknown> = {}) => raw(['goal', 'bind'], { session_id: sid, tool_name: 'mcp__knowledge-graph__goal_clear', tool_input: { reason: 'done' }, ...extra });
+  const close = (sid: string, ref: string, extra: Record<string, unknown> = {}) => raw(['goal', 'on-close'], { session_id: sid, tool_input: { issue_ref: ref }, tool_response: envelope(true, {}), ...extra });
+  const anchor = (sid: string, ref: string, extra: Record<string, unknown> = {}) => raw(['goal', 'on-anchor'], { session_id: sid, tool_input: { current_issue: ref }, tool_response: envelope(true, {}), ...extra });
+  const edit = (sid: string) => raw(['goal', 'pre-edit'], { session_id: sid, tool_input: { file_path: 'lib/x.dart' } });
+  const start = (sid: string, source = 'startup') => hookText(raw(['prime'], { source, session_id: sid, transcript_path: `/tmp/projects/${sid}.jsonl` }, { CLAUDE_CODE_MESSAGING_SOCKET: '', TMUX_PANE: '' }).out);
+  const setAt = (sid: string, iso: string) => { const f = join(kgDir, 'state', 'goals', `${sid}.json`); const g = JSON.parse(readFileSync(f, 'utf-8')); g.set_at = iso; writeFileSync(f, JSON.stringify(g)); };
+
+  // E-11 + E-47: rules carry, clear, and where they show
+  bind('H1', { goal: 'goal one', rules: 'Root cause only' });
+  assert(readGoal(kgDir, 'H1')?.rules === 'Root cause only', 'R-7: bind stores the rules');
+  bind('H1', { goal: 'goal two' });
+  assert(readGoal(kgDir, 'H1')?.rules === 'Root cause only' && readGoal(kgDir, 'H1')?.goal === 'goal two', 'E-11: a goal_set without rules keeps them');
+  const sh = start('H1');
+  assert(sh.includes('Rules: Root cause only') && sh.startsWith('<kg hook="start">'), 'E-47: the start shows the rules', sh);
+  assert(!hookText(edit('H1').out).includes('Rules'), 'E-47: the edit hook shows no rules');
+  const cl = clear('H1');
+  assert(hookText(cl.out) === blk('goal', 'Check: goal cleared. Its rules: Root cause only') && readGoal(kgDir, 'H1') === null, 'E-22: the lead\'s goal_clear of a goal with rules prints the cleared line');
+  bind('H1', { goal: 'goal three' });
+  assert(hookText(clear('H1').out) === '', 'E-22: no rules, no line');
+  bind('H1', { goal: 'g', rules: 'r' });
+  bind('H1', { goal: 'g2', rules: '' });
+  assert(readGoal(kgDir, 'H1')?.rules === undefined, 'E-11: empty rules clear them');
+  clear('H1');
+
+  // E-27: a teammate's or subagent's goal_set leaves the file and set_at alone
+  bind('HL', { goal: 'lead goal' });
+  const before = readFileSync(join(kgDir, 'state', 'goals', 'HL.json'), 'utf-8');
+  raw(['session', 'set', 'HT', 'parent_id=HL'], {});
+  const tm = bind('HT', { goal: 'teammate goal' });
+  const ag = bind('HL', { goal: 'x' }, { agent_id: 'ag1' });
+  assert(hookText(tm.out) === blk('goal', `Check: ${GOAL_NOT_CHANGED_CHECK}`) && hookText(ag.out) === hookText(tm.out) && readFileSync(join(kgDir, 'state', 'goals', 'HL.json'), 'utf-8') === before, 'E-27: refused, file and set_at unchanged, the Check line printed');
+  assert(hookText(bind('HL', { goal: 'lead goal' }).out) === '', 'E-27: the lead\'s goal_set prints nothing');
+  clear('HL');
+
+  // umbrella goal naming eight beads
+  const refs = Array.from({ length: 8 }, (_, i) => `kgt-h00000${i + 1}`);
+  refs.forEach((r) => writeSyncBead(kgDir, r, 'open', `Bead ${r}`));
+  writeSyncBead(kgDir, 'kgt-hother', 'open', 'Other bead');
+  bind('HU', { goal: `Finish ${refs.map((r) => r.slice(4)).join(' ')} and a because version` });
+  const bare = (sid: string) => hookText(raw(['prime'], { source: 'startup', session_id: sid }, { CLAUDE_CODE_MESSAGING_SOCKET: '', TMUX_PANE: '' }).out);
+  assert(!bare('HU').includes('named beads closed'), 'E-8/E-32: fresh goal, none closed: no stale line');
+  // E-23, E-45: the first close prints the bare count; the goal file stays
+  assert(hookText(close('HU', refs[0]).out) === blk('close', 'Check: 1 of 8 named beads closed') && readGoal(kgDir, 'HU') !== null, 'E-23/E-45: the first close counts itself although the sync folder still shows it open');
+  // E-34: four closed in the sync folder, the fifth closes now
+  refs.slice(0, 4).forEach((r) => writeSyncBead(kgDir, r, 'closed', `Bead ${r}`));
+  assert(hookText(close('HU', refs[4]).out) === blk('close', 'Check: 5 of 8 named beads closed: goal_set to refresh, or goal_clear'), 'E-34: the fifth close of eight asks for a refresh');
+  assert(hookText(close('HU', 'kgt-hother').out) === '' && readGoal(kgDir, 'HU') !== null, 'E-43: a bead the goal does not name: no line, the goal stays');
+  raw(['session', 'set', 'HT2', 'parent_id=HU'], {});
+  assert(hookText(close('HT2', refs[5]).out) === '' && hookText(close('HU', refs[5], { agent_id: 'ag1' }).out) === '', 'E-26: a teammate\'s or subagent\'s close prints no count or stale line');
+  // the lead's full copies carry the stale line, a teammate's do not (E-31)
+  assert(bare('HU').includes('Check: 4 of 8 named beads closed') === false && bare('HU').includes('5 of 8') === false, 'sync shows 4 of 8 closed: not above half, no stale line at the start');
+  writeSyncBead(kgDir, refs[4], 'closed', 'x');
+  assert(bare('HU').includes('Check: 5 of 8 named beads closed: goal_set to refresh, or goal_clear'), 'R-6: the lead\'s start carries the count stale line');
+  assert(!bare('HT2').includes('named beads closed'), 'E-31: a teammate\'s full copy carries no stale line');
+  // E-3 drift: anchor a bead the umbrella goal does not name, and a named one
+  assert(hookText(anchor('HU', 'kgt-hother').out) === blk('anchor', 'Check: the goal does not name kgt-hother: goal_set to add it, or go on'), 'R-5: the anchor of an unnamed bead prints the drift line');
+  assert(hookText(anchor('HU', refs[6]).out) === '' && hookText(anchor('HT2', 'kgt-hother').out) === '' && hookText(anchor('HU', 'kgt-hother', { agent_id: 'ag1' }).out) === '', 'R-5/E-43: a named bead, a teammate and a subagent get nothing');
+  // E-5, E-33: no goal -> the two-line offer for the lead only
+  clear('HU');
+  assert(hookText(anchor('HU', 'kgt-hother').out).includes('Several beads: goal_set {goal, rules} without issue_ref'), 'R-3: the lead with no goal gets the two-line offer');
+  assert(hookText(anchor('HT2', 'kgt-hother').out) === '' && hookText(anchor('HU', 'kgt-hother', { agent_id: 'ag1' }).out) === '', 'E-5: a teammate and a subagent get no goal line');
+  // E-7: no sync folder -> no drift, no count, the goal stays
+  const proj2 = makeTempProject();
+  const kg2 = join(proj2, '.knowledge-graph');
+  writeGoal(kg2, 'HN', { goal: 'Finish abcdefg and hijklmn' });
+  const r2 = runCliRaw(['goal', 'on-anchor'], JSON.stringify({ session_id: 'HN', tool_input: { current_issue: 'kgt-zzz' }, tool_response: envelope(true, {}) }), proj2, tmpEnv);
+  assert(r2.code === 0 && hookText(r2.out) === '' && readGoal(kg2, 'HN') !== null, 'E-7: an empty sync folder: no drift line, the goal stays');
+
+  // E-36/E-8: 26 hours old, one closed: exactly the age line; a goal naming no bead: age line only
+  bind('HA', { goal: `Finish ${refs.slice(0, 4).map((r) => r.slice(4)).join(' ')}` });
+  refs.slice(0, 4).forEach((r, i) => writeSyncBead(kgDir, r, i === 0 ? 'closed' : 'open', `Bead ${r}`));
+  setAt('HA', new Date(Date.now() - 26 * 3_600_000).toISOString());
+  assert(bare('HA').includes('Check: goal set 26 hours ago: goal_set to refresh, or goal_clear'), 'E-36: one of four closed, 26 hours old: exactly the age line');
+  bind('HB', { goal: 'no bead named here' });
+  setAt('HB', new Date(Date.now() - 25 * 3_600_000).toISOString());
+  assert(bare('HB').includes('Check: goal set 25 hours ago: goal_set to refresh, or goal_clear') && hookText(anchor('HB', 'kgt-hother').out) === '', 'E-8: a goal naming no bead, 25 hours old: the age line, anchoring prints nothing');
+  // a goal_set restarts the clock (BR-4)
+  bind('HB', { goal: 'no bead named here' });
+  assert(!bare('HB').includes('hours ago'), 'E-11: a lead write restarts the clock');
+
+  // prompt hook: rule line, person record, hits skipped, nothing to say
+  const tr = join(proj, 'tr-h.jsonl');
+  writeTranscript(tr, 1000, 0, 0);
+  const prompt = (sid: string, text: string, extra: Record<string, unknown> = {}) => raw(['context'], { prompt: text, session_id: sid, transcript_path: tr, ...extra });
+  bind('HP', { goal: 'prompt goal' });
+  const p1 = prompt('HP', 'từ giờ không được retry test');
+  assert(hookText(p1.out).startsWith('<kg hook="prompt">') && hookText(p1.out).includes('Goal: prompt goal') && hookText(p1.out).includes(`Check: ${PERSON_RULE_LINE}`), 'R-8: the due goal and the rule line');
+  assert(readPersonPrompts('HP', tmpEnv).some((r) => r.words === 'từ giờ không được retry test'), 'R-8: the person record holds the words, written first');
+  assert(prompt('HP', 'ok').out === '', 'E-16: nothing to say: no output at all');
+  assert(hookText(prompt('HP', 'never retry').out) === blk('prompt', `Check: ${PERSON_RULE_LINE}`), 'E-28: a short rule message still gets the rule line');
+  const sys = '<cross-session-message from="x">từ giờ luôn chạy full suite</cross-session-message>';
+  const p3 = prompt('HP', sys);
+  assert(p3.out === '' && readPersonPrompts('HP', tmpEnv).some((r) => r.words === sys), 'E-14: a cross-session message: no rule line, no hits, still recorded exactly as today');
+  raw(['session', 'set', 'HPT', 'parent_id=HP'], {});
+  assert(prompt('HPT', 'từ giờ luôn chạy full suite').out.includes('Check:') === false, 'E-15: a teammate gets no rule line');
+  assert(hookText(prompt('HP', 'phải không?').out) === '', 'E-13: a question never matches');
+  clear('HP');
+  assert(hookText(prompt('HP', 'rule: always test first').out) === blk('prompt', `Check: ${PERSON_RULE_LINE_NO_GOAL}`), 'E-24: no goal gives the no-goal form');
+  // E-38: daemon down / broken input
+  assert(prompt('HP', 'chạy test tiếp đi nhé').code === 0 && raw(['context'], {}).code !== 99, 'E-38: no daemon: exits 0');
+
+  // edit hook: one goal line, same on a second edit, no warning (E-21, E-42, E-17)
+  bind('HE', { goal: 'Hoàn thành mọi bead mở để KG sẵn sàng sản xuất. '.repeat(8) + '\nline two' });
+  const e1 = hookText(edit('HE').out);
+  const e2 = hookText(edit('HE').out);
+  const gl = e1.split('\n').filter((l) => l.startsWith('Goal:'));
+  assert(gl.length === 1 && Buffer.byteLength(gl[0]) <= 160 && gl[0].endsWith('…') && e1 === e2 && !e1.includes('CHECK BEFORE PROCEEDING'), 'E-17/E-21/E-42: one goal line of at most 160 bytes, the same on the next edit, no warning', e1);
+  assert(!/^#|\*\*/m.test(e1 + sh), 'R-9: no heading or bold in the hook output');
+}
+
 async function main(): Promise<void> {
   partA();
   partB();
@@ -1082,6 +1204,7 @@ async function main(): Promise<void> {
   partS();
   partN();
   partNLayouts();
+  partH();
   await partC();
   console.error(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
