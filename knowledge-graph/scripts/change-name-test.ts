@@ -155,7 +155,7 @@ async function mcpErrors(): Promise<void> {
     const h3 = kg(b, ['pr', '--help']);
     assert(h1.status === 0 && h2.status === 0 && h3.status === 0, 'kg change -h, kg change --help and kg pr --help exit 0');
     assert(h1.err === h2.err && h2.err === h3.err && h1.err.startsWith('usage: kg change <subcommand> [flags]\n'), 'the three help texts are equal and start with the change usage', h3.err);
-    assert(h1.err.includes('subcommands: abandon, diff-hash, epic, evidence, export, feedback, gate, lint, list, modules, new, output, rebind, review, setup, stamp, status, templates, tick, todo, validate'), 'the help lists the sub-commands');
+    assert(h1.err.includes('subcommands: abandon, bead, diff-hash, epic, evidence, export, feedback, gate, lint, list, modules, new, output, rebind, review, setup, stamp, status, templates, tick, todo, validate'), 'the help lists the sub-commands');
     for (const name of ['change', 'pr']) {
       const bad = kg(a, [name, 'nosuch']);
       assert(bad.status === 2 && bad.err.startsWith('kg change: unknown or not yet available subcommand "nosuch"\nusage: kg change <subcommand> [flags]'), `kg ${name} nosuch: the change error and the usage, exit 2`, bad.err);
