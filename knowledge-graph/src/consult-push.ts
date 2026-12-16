@@ -1,7 +1,8 @@
 /**
  * The KG push of `kg goal pre-edit` (consult-push R-2, R-3, R-4): before an Edit or Write, the file's beads
  * (links R-1 ranking), their decisions and rules, and the strong search hits, as one short block.
- * One time budget covers git, the daemon and the search; a failed part becomes one reason, never a throw.
+ * One time budget covers git, the daemon and the search, and counts from the start of the hook process (`spentMs`); a
+ * failed part becomes one reason, never a throw.
  * The same block is not shown twice to one agent, and the same reason is not repeated (a record per agent in the
  * hook marks folder). Reads the daemon port file and never starts a daemon. Prints nothing.
  */
@@ -12,7 +13,7 @@ import type { ProjectInfo } from './project.js';
 import { isArchived } from './types.js';
 import { briefsFromSync } from './links/bead-links.js';
 import { linksSettings, type LinksSettings } from './links/config.js';
-import { runGit, timeLeft } from './links/git-history.js';
+import { runGitBefore } from './links/git-history.js';
 import { rankBeadsForFile, relToRoot, type FileRank } from './links/path-rank.js';
 
 /** Total time of the lookup (git, daemon, search), in ms. `KG_PUSH_BUDGET_MS` overrides it (tests on a loaded machine). */
@@ -53,12 +54,19 @@ function readRankCache(path: string, key: string): RankCache {
 
 function ensureMarkerDir(): void { mkdirSync(markerDir(), { recursive: true, mode: 0o700 }); }
 
-/** `timeoutMs` passed to every git and daemon call. `env`/`userFile` reach the layered settings (tests). */
+/**
+ * The time budget counts from the start of the hook process: `spentMs` is what the hook already spent before the push
+ * (`performance.now()`), taken out of the budget, so `deadline = now + budget - spentMs`. A caller that passes none keeps
+ * the budget's start at this call. The lookup is the git calls and the daemon calls (`/health`, each `/rpc`); a call is
+ * never started with no time left: before the first git call the answer is `lookup timed out`, before a later git call
+ * `git timed out`, before a daemon call `lookup timed out`. `env`/`userFile` reach the layered settings (tests).
+ */
 export async function buildPush(i: {
-  project: ProjectInfo; filePath: string; sessionId: string; budgetMs?: number; userFile?: string; env?: NodeJS.ProcessEnv;
+  project: ProjectInfo; filePath: string; sessionId: string; budgetMs?: number; spentMs?: number; userFile?: string; env?: NodeJS.ProcessEnv;
 }): Promise<PushResult> {
   const { project } = i;
-  const deadline = Date.now() + (i.budgetMs ?? budgetFromEnv());
+  // whole ms: spentMs is a fractional performance.now(), and AbortSignal.timeout(left()) throws on a fraction
+  const deadline = Date.now() + (i.budgetMs ?? budgetFromEnv()) - Math.ceil(i.spentMs ?? 0);
   const left = (): number => deadline - Date.now();
   const none: PushResult = { block: '', heading: '', reason: null };
   const reasons: string[] = [];
@@ -69,8 +77,10 @@ export async function buildPush(i: {
   if (!rel || rel.startsWith('..')) return none; // outside the project
   const file = relToRoot(project.workDir, project.workDir, abs);
 
+  if (left() <= 0) return { ...none, reason: 'lookup timed out' }; // the budget went before the push: no git, no port file, no request
+
   // Git: the repository prefix of the project folder (also tells "not a repository" from "git broke").
-  const pre = runGit(project.workDir, ['rev-parse', '--show-prefix'], timeLeft(deadline));
+  const pre = runGitBefore(project.workDir, ['rev-parse', '--show-prefix'], deadline);
   if (pre.timedOut) return { ...none, reason: 'git timed out' };
   if (!pre.ok) return /not a git repository/i.test(pre.stderr) ? none : { ...none, reason: 'git failed' };
   const heading = `${pre.stdout.trim()}${file}`;
@@ -78,7 +88,7 @@ export async function buildPush(i: {
   const settings: LinksSettings = linksSettings(project.projectDir, { userFile: i.userFile, env: i.env });
   const beads = briefsFromSync(project.kgDir);
   // The ranking is cached per file under (ref tips, ranking settings, bead refs): it only changes when a ref moves.
-  const tips = runGit(project.workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], timeLeft(deadline));
+  const tips = runGitBefore(project.workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], deadline);
   const cacheKey = tips.ok ? createHash('sha256').update(JSON.stringify([tips.stdout, settings.refs_only_since, settings.sweep_files, settings.ignore_paths, beads.map(b => b.ref).sort()])).digest('hex') : '';
   const cachePath = rankCachePath(project.workDir);
   const cache = cacheKey ? readRankCache(cachePath, cacheKey) : null;
@@ -112,7 +122,7 @@ export async function buildPush(i: {
   let healthTimedOut = false;
   try {
     const port = parseInt(readFileSync(join(project.kgDir, 'daemon.port'), 'utf-8').trim(), 10);
-    if (port > 0 && left() < 1) healthTimedOut = true; // the budget went on git: a timeout, not a missing daemon
+    if (port > 0 && left() <= 0) healthTimedOut = true; // the budget went on git: a timeout, not a missing daemon
     else if (port > 0) {
       const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(left()) });
       const h = await res.json() as { status?: string; project_id?: string };
@@ -121,7 +131,7 @@ export async function buildPush(i: {
   } catch (e) { healthTimedOut = isTimeout(e); /* refused or stale port: no daemon */ }
   const rpc = async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
     const ms = left();
-    if (ms < 1) throw new Error('lookup timed out');
+    if (ms <= 0) throw new Error('lookup timed out');
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', method, params: { ...params, client_session_id: i.sessionId }, id: 1 }),
@@ -209,7 +219,7 @@ function readPushed(path: string): PushedRecord {
  * plus one `KG push: <reason>` line unless it is the reason it got last. Never throws.
  */
 export async function consultPush(i: {
-  project: ProjectInfo; filePath: string; sessionId: string; agentId?: string; budgetMs?: number; userFile?: string; env?: NodeJS.ProcessEnv;
+  project: ProjectInfo; filePath: string; sessionId: string; agentId?: string; budgetMs?: number; spentMs?: number; userFile?: string; env?: NodeJS.ProcessEnv;
 }): Promise<string> {
   try {
     const push = await buildPush(i);
