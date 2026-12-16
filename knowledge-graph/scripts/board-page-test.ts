@@ -126,13 +126,13 @@ async function main(): Promise<void> {
   await flush();
   eq([answers.length, timers.map(t => t.ms)], [1, [5000]], 'after an answer it waits 5000 ms');
   timers[0].fn(); await flush();
-  eq([fetches, timers.length], [2, 2], 'and asks again only when that timer fires');
+  eq([fetches, timers.length, answers.length], [2, 2, 2], 'and asks again only when that timer fires');
   mode = 'fail';
   timers[1].fn(); await flush();
   eq([errors.length, timers.length, timers[2].ms], [1, 3, 5000], 'after a failure it also waits 5000 ms and reports the error');
   mode = 'ok';
   timers[2].fn(); await flush();
-  eq([answers.length, errors.length], [2, 1], 'the next success reports data again');
+  eq([answers.length, errors.length], [3, 1], 'the next success reports data again (3 answers, 1 error in all)');
 }
 
 main().catch(e => { console.error(e); failed++; }).finally(() => {
