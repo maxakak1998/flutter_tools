@@ -3,8 +3,7 @@
  * kg board reader (Epic knowle-79m9b55, packet kg-board, T-1.2): `readBoard` turns the machine's project list into the
  * board's data, read only. Fixtures are real folders in a temp folder: a fake HOME with `.knowledge-graph/registry.json`,
  * KG projects with `sync/chunks`, `sync/edges`, `state/pr/<id>/packet.json` + OUTPUT.md, `state/reviews`, and real git
- * repositories for the verdict cases. The git step itself is tested in board-git-test.ts; here the remote address of a
- * project comes from the `remoteFor` option.
+ * repositories where a case needs a remote or committed templates. The merge state itself is tested in board-git-test.ts.
  * Usage: npx tsx scripts/board-reader-test.ts
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, chmodSync, readFileSync, readdirSync, cpSync } from 'fs';
@@ -61,6 +60,11 @@ class World {
     writeFileSync(join(this.home, '.knowledge-graph', 'registry.json'), body);
   }
   kg(p: string): string { return join(p, '.knowledge-graph'); }
+  /** Make the project folder a real git repository whose `origin` is `url`. */
+  remote(p: string, url: string): void {
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: p, stdio: 'ignore' });
+    execFileSync('git', ['remote', 'add', 'origin', url], { cwd: p, stdio: 'ignore' });
+  }
   private put(p: string, sub: string, name: string, body: unknown): void { writeFileSync(join(this.kg(p), 'sync', sub, `${name}.json`), typeof body === 'string' ? body : JSON.stringify(body)); }
   bead(p: string, ref: string, o: BeadOpts = {}): string {
     const id = o.id ?? randomUUID();
@@ -116,8 +120,8 @@ class World {
 
 const worlds: World[] = [];
 const world = (): World => { const w = new World(); worlds.push(w); return w; };
-async function read(w: World, remotes: Record<string, string | null> = {}): Promise<BoardData> {
-  return readBoard({ home: w.home, now: NOW, remoteFor: (folder: string) => remotes[folder] ?? null });
+async function read(w: World): Promise<BoardData> {
+  return readBoard({ home: w.home, now: NOW });
 }
 const bead = (d: BoardData, ref: string, folder?: string): BoardBead => {
   const b = d.beads.find(x => x.ref === ref && (!folder || x.folder === folder));
@@ -180,7 +184,7 @@ async function main(): Promise<void> {
   {
     const w = world();
     const p = w.project('alpha');
-    const rm = { 'https://github.com/acme/kg': 'git@github.com:acme/kg.git' };
+    w.remote(p, 'git@github.com:acme/kg.git');
     w.bead(p, 'b-closed', { status: 'closed', desc: 'text\nClosed by Kiet on 2026-12-01\nmore' });
     w.packet(p, 'k-closed', { bead: 'b-closed', url: 'https://github.com/acme/kg/pull/1' });
     w.bead(p, 'b-change'); w.packet(p, 'k-change', { bead: 'b-change', url: 'https://github.com/acme/kg/pull/2' });
@@ -191,7 +195,7 @@ async function main(): Promise<void> {
     w.bead(p, 'b-steps-closed'); w.step(p, 'b-steps-closed', 'T-1', { closed: true }); w.step(p, 'b-steps-closed', 'T-2');
     w.bead(p, 'b-packet-only'); w.packet(p, 'k-po', { bead: 'b-packet-only' });
     w.bead(p, 'b-open');
-    const d = await read(w, { [p]: rm['https://github.com/acme/kg'] });
+    const d = await read(w);
     const st = (ref: string): string => `${bead(d, ref).stage}${bead(d, ref).k !== null ? ` ${bead(d, ref).k}/${bead(d, ref).n}` : ''}`;
     eq(st('b-closed'), 'closed', 'closed bead with a packet and an address is Closed');
     eq(st('b-change'), 'change_open', 'an address, no merge known: Change open');
@@ -277,7 +281,8 @@ async function main(): Promise<void> {
     mk(p, 'closed-other', 'https://github.com/other/app/pull/4', { status: 'closed' });
     mk(p, 'text', 'not a url');
     mk(q, 'no-remote', 'https://github.com/other/app/pull/5');
-    const d = await read(w, { [p]: 'git@github.com:Acme/KG.git' });
+    w.remote(p, 'git@github.com:Acme/KG.git');
+    const d = await read(w);
     const merge = d.waiting.filter(r => r.kind === 'merge').map(r => `${r.ref}:${r.label}`).sort();
     eq(merge, ['gitlab:Merge in grp/sub/app', 'other:Merge in other/app'], 'Merge-in rows only for another repository, not closed');
     assert(bead(d, 'other').stage === 'change_open' && bead(d, 'gitlab').stage === 'change_open', 'another repository is never Merged');

@@ -11,6 +11,7 @@ import { existsSync, readFileSync, readdirSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import { createHash } from 'crypto';
+import { spawn } from 'child_process';
 import { readJsonDir, isLiveItem, supersededIds } from '../promises.js';
 import { splitBeadContent } from '../pr/bead.js';
 import { epicText } from '../pr/render.js';
@@ -18,6 +19,8 @@ import { loadTemplateSet, checkTemplateSet, effectiveModes, fileDeclaring, shipp
 import { currentRecord } from '../pr/agent-review.js';
 import { listPackets } from '../pr/packet-store.js';
 import { repoPath, parseChangeRef } from '../pr/gate-target.js';
+import { gitBin } from '../git-bin.js';
+import { loadSettings, getSetting } from '../pr/settings.js';
 
 export const BOARD_GIT_MS = 2000;
 
@@ -29,9 +32,8 @@ export interface BoardOptions {
   /** The folder holding `.knowledge-graph/registry.json`; default: the home folder, read at call time. */
   home?: string;
   now?: Date;
+  /** The git budget of one project in milliseconds; default `BOARD_GIT_MS`. */
   gitTimeoutMs?: number;
-  /** Test seam of T-1.2: the remote address of a project folder, until the git step exists. */
-  remoteFor?: (folder: string) => string | null;
 }
 export interface BoardProject { name: string; folder: string; id: string; color: number; git_timed_out: boolean }
 export interface BoardStep { ref: string; summary: string; closed: boolean }
@@ -172,11 +174,59 @@ function readProject(name: string, folder: string, id: string): ProjectRead {
   } catch (e) { return { fault: `${name}: ${reason(e)}` }; }
 }
 
-/** The git step: remote address and merged beads per project. Filled in by task T-2.2; until then only the test seam. */
+interface GitRun { code: number | null; stdout: string }
+interface Budget { aborted: boolean; stop: Set<() => void> }
+
+/**
+ * One read-only git call in the project's folder: `-c gc.auto=0` first and `GIT_OPTIONAL_LOCKS=0`, so nothing is written
+ * (no auto gc, no index refresh). It settles when the child exits or the project's budget aborts it; the child runs in its
+ * own process group so the abort also stops what a wrapper started, and the answer never waits for a pipe an orphan holds open.
+ */
+function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun> {
+  return new Promise(resolve => {
+    if (budget.aborted) { resolve({ code: null, stdout: '' }); return; }
+    const child = spawn(gitBin(), ['-c', 'gc.auto=0', ...args], { cwd: folder, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+    let out = '';
+    let settled = false;
+    const finish = (r: GitRun): void => { if (settled) return; settled = true; budget.stop.delete(abort); resolve(r); };
+    const abort = (): void => {
+      try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
+      child.stdout?.destroy();
+      finish({ code: null, stdout: '' });
+    };
+    budget.stop.add(abort);
+    child.stdout?.on('data', (c: Buffer) => { out += c.toString(); });
+    child.on('error', () => finish({ code: null, stdout: '' }));
+    child.on('close', code => finish({ code, stdout: out }));
+  });
+}
+
+/** Merge state of one project: its remote address, then `merge-base --is-ancestor` for each open change in its own repository. */
+async function gitProject(s: ProjectState, budgetMs: number): Promise<GitInfo> {
+  const info: GitInfo = { remote: null, merged: new Set(), timedOut: false };
+  const budget: Budget = { aborted: false, stop: new Set() };
+  const timer = setTimeout(() => { budget.aborted = true; info.timedOut = true; for (const stop of [...budget.stop]) stop(); }, budgetMs);
+  try {
+    let remoteName = 'origin';
+    try { const v = getSetting(loadSettings({ projectRoot: s.project.folder }), 'pr.remote'); if (typeof v === 'string' && v) remoteName = v; } catch { /* default */ }
+    const cfg = await runGit(s.project.folder, ['config', '--get', `remote.${remoteName}.url`], budget);
+    info.remote = cfg.code === 0 && cfg.stdout.trim() ? cfg.stdout.trim() : null;
+    const checks: Promise<void>[] = [];
+    for (const [ref, pkt] of s.packets) {
+      const bead = s.beads.get(ref);
+      if (bead?.status === 'closed' || !pkt.change_url || !pkt.branch || !pkt.target || otherRepo(pkt.change_url, info.remote)) continue;
+      checks.push(runGit(s.project.folder, ['merge-base', '--is-ancestor', pkt.branch, pkt.target], budget).then(r => { if (r.code === 0) info.merged.add(ref); }));
+    }
+    await Promise.all(checks);
+  } finally { clearTimeout(timer); }
+  if (info.timedOut) { info.remote = null; info.merged.clear(); }
+  return info;
+}
+
+/** The git step of every project, all at once; one project's trouble never touches another's. */
 async function gitStep(states: ProjectState[], opts: BoardOptions): Promise<Map<string, GitInfo>> {
-  const out = new Map<string, GitInfo>();
-  for (const s of states) out.set(s.project.folder, { remote: opts.remoteFor?.(s.project.folder) ?? null, merged: new Set(), timedOut: false });
-  return out;
+  const infos = await Promise.all(states.map(s => gitProject(s, opts.gitTimeoutMs ?? BOARD_GIT_MS)));
+  return new Map(states.map((s, i) => [s.project.folder, infos[i]]));
 }
 
 /** A change address counts as the project's own repository unless both it and the remote name a repository and they differ. */
@@ -302,6 +352,12 @@ export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
     else faults.push(r.fault);
   }
   const git = await gitStep(states, opts);
+  const budgetMs = opts.gitTimeoutMs ?? BOARD_GIT_MS;
+  for (const s of states) {
+    if (!git.get(s.project.folder)!.timedOut) continue;
+    s.project.git_timed_out = true;
+    faults.push(`${s.project.name}: git timed out after ${budgetMs / 1000} s; merge state and "Merge in" rows unknown`);
+  }
   const beads: BoardBead[] = [];
   const waiting: WaitingRow[] = [];
   for (const s of states) buildProject(s, git.get(s.project.folder)!, now, beads, waiting);
