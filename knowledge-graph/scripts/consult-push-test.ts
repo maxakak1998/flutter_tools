@@ -473,12 +473,12 @@ async function partFailures(): Promise<void> {
     writeExe(join(flagBin, 'git'), `#!/bin/sh\ncase "$*" in *for-each-ref*) ${realGit} "$@"; r=$?; touch "${flag}"; exit $r;; esac\nexec ${realGit} "$@"\n`);
     process.env.TMPDIR = HOOK_TMP;
     try {
-      await buildPush({ project: proj, filePath: file2, sessionId: 'L3warm', env: { ...process.env } }); // warms the ranking cache for this file and these tips
+      await buildPush({ project: proj, filePath: file2, sessionId: 'L3warm', budgetMs: 60_000, env: { ...process.env } }); // warms the ranking cache for this file and these tips (a warm-up cut short by a loaded machine is never cached)
       rmSync(flag, { force: true });
       writeFileSync(portFile, '12345');
       process.env.PATH = `${flagBin}:${oldPath}`;
       Date.now = () => realNow() + (existsSync(flag) ? 60_000 : 0);
-      const r = await buildPush({ project: proj, filePath: file2, sessionId: 'L3', env: { ...process.env } });
+      const r = await buildPush({ project: proj, filePath: file2, sessionId: 'L3', budgetMs: 15_000, env: { ...process.env } }); // the clock jumps 60 s: any budget is gone then
       assert(existsSync(flag) && r.reason === 'lookup timed out', 'L3: the budget gone before /health reports `lookup timed out`, not `no KG daemon running`', `${r.reason}`);
     } finally {
       Date.now = realNow;
@@ -542,13 +542,13 @@ async function partFailures(): Promise<void> {
         process.env.TMPDIR = HOOK_TMP;
         Date.now = () => realNow() + (existsSync(flag) ? 60_000 : 0);
         requests = 0;
-        try { const r = await buildPush({ project: proj2, filePath: file2, sessionId: name, env: { ...process.env } }); return { reason: r.reason, log: calls(log) }; }
+        try { const r = await buildPush({ project: proj2, filePath: file2, sessionId: name, budgetMs: 15_000, env: { ...process.env } }); return { reason: r.reason, log: calls(log) }; }
         finally { Date.now = realNow; process.env.PATH = oldPath; if (oldTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = oldTmp; }
       };
       writeFileSync(portFile, String(port));
       const afterPrefix = await jump('show-prefix', 'e23a');
       assert(afterPrefix.reason === 'git timed out' && !afterPrefix.log.some(l => l.includes('for-each-ref')) && requests === 0, 'E-23: no time left after `rev-parse --show-prefix`: `git timed out`, no `for-each-ref`, no daemon request', `${afterPrefix.reason}: ${afterPrefix.log.join(' | ')} / ${requests} requests`);
-      await buildPush({ project: proj2, filePath: file2, sessionId: 'e23warm', env: { ...process.env } }); // warm the ranking cache for the next case
+      await buildPush({ project: proj2, filePath: file2, sessionId: 'e23warm', budgetMs: 60_000, env: { ...process.env } }); // warm the ranking cache for the next case
       const afterTips = await jump('for-each-ref', 'e23b');
       assert(afterTips.reason === 'lookup timed out' && requests === 0, 'E-23: no time left after `for-each-ref`: `lookup timed out`, no /health request', `${afterTips.reason} / ${requests} requests`);
     } finally {

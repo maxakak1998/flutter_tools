@@ -134,10 +134,13 @@ async function scenario(sub: string): Promise<void> {
   }
 }
 
+const BATCH_DEADLINE_MS = 6000;
 // L4: more than 200 commits means more than one batch; a git that hangs on the second batch must end at the deadline
 // (timeLeft per batch), not run for runGit's own 30 s default per call.
 {
   console.error('\n📋 batches: a hang on the second --no-walk batch ends at the deadline');
+  // The first batch needs time to finish before the deadline (a loaded machine took more than the earlier 1500 ms and the case failed with 0 commits);
+  // the second batch sleeps 60 s, so a deadline that is not honoured shows as a run of a minute.
   const repo = makeRepo('kg-links-batch-');
   try {
     const stream = Array.from({ length: 230 }, (_, i) => `commit refs/heads/main\ncommitter T <t@t> ${1700000000 + i} +0000\ndata 3\nc${String(i % 10)}\n\n`).join('');
@@ -148,19 +151,19 @@ async function scenario(sub: string): Promise<void> {
     const bin = join(repo.tmp, 'fakegit2');
     const counter = join(repo.tmp, 'count');
     mkdirSync(bin, { recursive: true });
-    writeExe(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--no-walk*) n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}; [ $n -ge 2 ] && sleep 5;; esac\nexec ${real} "$@"\n`);
+    writeExe(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *--no-walk*) n=$(cat ${counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > ${counter}; [ $n -ge 2 ] && sleep 60;; esac\nexec ${real} "$@"\n`);
     // writeExe ran the wrapper once (not a --no-walk call, so the counter stays 0)
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}:${oldPath}`;
     try {
       writeFileSync(counter, '0');
       let t0 = Date.now();
-      const infos = readCommits(repo.root, shas, Date.now() + 1500);
-      assert(Date.now() - t0 < 3500 && infos.size === 200, 'readCommits: the second batch is cut at the deadline, the first kept', `${Date.now() - t0} ms, ${infos.size} commits`);
+      const infos = readCommits(repo.root, shas, Date.now() + BATCH_DEADLINE_MS);
+      assert(Date.now() - t0 < BATCH_DEADLINE_MS + 3500 && infos.size === 200, 'readCommits: the second batch is cut at the deadline, the first kept', `${Date.now() - t0} ms, ${infos.size} commits`);
       writeFileSync(counter, '0');
       t0 = Date.now();
-      const files = filesOfCommits(repo.root, shas, Date.now() + 1500);
-      assert(Date.now() - t0 < 3500 && files.size === 200, 'filesOfCommits: the second batch is cut at the deadline, the first kept', `${Date.now() - t0} ms, ${files.size} commits`);
+      const files = filesOfCommits(repo.root, shas, Date.now() + BATCH_DEADLINE_MS);
+      assert(Date.now() - t0 < BATCH_DEADLINE_MS + 3500 && files.size === 200, 'filesOfCommits: the second batch is cut at the deadline, the first kept', `${Date.now() - t0} ms, ${files.size} commits`);
     } finally {
       process.env.PATH = oldPath;
     }

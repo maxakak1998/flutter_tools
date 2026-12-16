@@ -108,7 +108,10 @@ async function partB(): Promise<void> {
     writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { validator: { timeout_seconds: 2 } } }));
     const t0 = Date.now();
     r = await run([answer()], { FAKE_RUNNER_SLEEP_MS: '30000' });
-    assert(r.exitCode === 4 && verdict().error.code === 'runner_timeout' && Date.now() - t0 < 12000, 'timeout: killed, error runner_timeout', `${Date.now() - t0}ms`);
+    // Killed, not waited for: the fake runner logs {done} only after its 30 s sleep and its answer, so no {done} line means the timeout killed it.
+    // (A wall-clock bound on the whole run measured the machine: node start-up of the validator alone took 14 s under load, dogfood item 38 family.)
+    const answered = existsSync(log) && readFileSync(log, 'utf-8').includes('"done"');
+    assert(r.exitCode === 4 && verdict().error.code === 'runner_timeout' && !answered, 'timeout: killed, error runner_timeout', `${Date.now() - t0}ms, answered=${answered}`);
     rmSync(join(g.kgDir, 'settings.local.json'), { force: true });
 
     rmSync(join(g.dir, 'verdict.json'), { force: true });
