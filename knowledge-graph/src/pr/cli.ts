@@ -24,7 +24,9 @@ import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
 import { cliSessionId, resolveRoot } from '../session-store.js';
-import { latestUrgent } from './person-prompt.js';
+import { latestUrgent, readPersonPrompts } from './person-prompt.js';
+import { consentFor } from './consent.js';
+import { briefsFromSync } from '../links/bead-links.js';
 import { recordReview, ReviewRefusal } from './review.js';
 import { runExport } from './export.js';
 import { architectDocFolders, readModules, mapPaths } from './modules.js';
@@ -41,6 +43,19 @@ import { homedir } from 'os';
 function rootSessionOf(sessionId: string): string {
   if (!sessionId) return '';
   try { return resolveRoot(sessionId); } catch { return sessionId; }
+}
+
+/**
+ * BR-2: the person's consent to drop `ref`, read from the person records of the caller's root. null = consented; else the one
+ * refusal line. The session comes from the environment when it is set (an agent inside a session cannot point the check at
+ * another root), else from `--session` (BR-9, choice 9).
+ */
+function dropRefusal(kgDir: string, ref: string, sessionFlag: unknown): string | null {
+  const sid = (process.env.CLAUDE_CODE_SESSION_ID ?? '').trim() || (typeof sessionFlag === 'string' ? sessionFlag.trim() : '');
+  if (!sid) return `abandon: dropping ${ref} needs the person's consent, but no session id, so no words of the person can be read | fix: run it inside the Claude Code session where the person asked`;
+  const c = consentFor(readPersonPrompts(rootSessionOf(sid)), ref, briefsFromSync(kgDir).map(b => b.ref), new Date());
+  if (c.kind === 'drop') return null;
+  return `abandon: dropping ${ref} needs the person's consent in this session | fix: end your message to the person with the line 'Drop and close without proof: ${ref}?' and run it again after they answer yes, or after they write 'drop ${ref.slice(ref.lastIndexOf('-') + 1)}'`;
 }
 
 export const EXIT ={ OK: 0, NEGATIVE: 1, USAGE: 2, NEEDS_REVIEW: 3, TOOL: 4 } as const;
@@ -724,12 +739,18 @@ const PR_COMMANDS: Record<string, Handler> = {
       // the way out with no state/pr/<id>/ on this machine: drops the Epic's open steps only
       if (flags.packet !== undefined) throw new UsageError('--epic and --packet exclude each other');
       const { project } = requireAdopted();
+      const known = briefsFromSync(project.kgDir).map(b => b.ref);
+      const epicRef = known.includes(flags.epic) ? flags.epic : known.find(r => r.endsWith(`-${flags.epic}`)) ?? flags.epic;
+      const refusal = dropRefusal(project.kgDir, epicRef, flags.session);
+      if (refusal) { out(refusal); return EXIT.USAGE; }
       const r = await abandonEpic(project, { epic: flags.epic, sessionId: sid, reason: flags.reason.trim() });
       for (const l of r.lines) out(l);
       for (const l of r.info) err(l);
       return r.exitCode;
     }
     const o = await open(flags); if (typeof o === 'number') return o;
+    const refusal = dropRefusal(o.project.kgDir, o.packet.bead.ref, flags.session);
+    if (refusal) { out(refusal); return EXIT.USAGE; }
     const r = await abandonPacket(o, { sessionId: sid, reason: flags.reason.trim() });
     for (const l of r.lines) out(l);
     for (const l of r.info) err(l);

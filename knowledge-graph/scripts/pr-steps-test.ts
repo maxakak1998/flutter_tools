@@ -11,7 +11,8 @@
 import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, cpSync, mkdtempSync, realpathSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
+import { recordPersonPrompt } from '../src/pr/person-prompt.js';
 import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
 import { openPacket } from '../src/pr/packet-store.js';
@@ -27,6 +28,17 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 const opened = (g: GoodPacket, sessionId = '') => openPacket({ root: g.root, packetId: g.id, sessionId, userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {}, parse: true, check: fullTemplateCheck });
 const todo = (g: GoodPacket) => join(g.dir, 'TODO.md');
+
+// Epic knowle-z2lrhvq: dropping a packet needs the person's consent. `asPerson` runs `kg` in session `ps-sess` after the
+// person's messages `texts` (sandboxed person records); `texts` empty = the person wrote nothing; `sid` '' = no session id.
+const consentBox = mkdtempSync(join(tmpdir(), 'kg-steps-consent-'));
+const consentTmp = join(consentBox, 'tmp');
+const consentEnv = (sid: string): NodeJS.ProcessEnv => ({ TMPDIR: consentTmp, KG_SESSIONS_DIR: join(consentBox, 'sessions'), CLAUDE_CODE_SESSION_ID: sid });
+function asPerson(g: GoodPacket, args: string[], texts: string[], sid = 'ps-sess', at: Date = new Date()): { status: number | null; out: string; errOut: string } {
+  for (const t of texts) recordPersonPrompt(sid || 'ps-sess', t, at, { TMPDIR: consentTmp } as NodeJS.ProcessEnv);
+  const r = spawnSync(TSX, [CLI, ...args], { cwd: g.root, env: { ...g.env, ...consentEnv(sid) }, encoding: 'utf-8' });
+  return { status: r.status, out: r.stdout ?? '', errOut: r.stderr ?? '' };
+}
 
 async function partA(): Promise<void> {
   console.error('\n📋 Part A: no daemon (task A5)');
@@ -60,13 +72,13 @@ async function partA(): Promise<void> {
     assert((desiredSteps(await opened(g)).why).includes('.md is missing'), 'no task file: no projection');
     // a step bead as the daemon exports it (a step ref holds "/", so not through writeBead, which names the file by ref)
     writeFileSync(join(g.kgDir, 'sync', 'chunks', 'step-t11.json'), JSON.stringify({ sync_id: 'step-t11', issue_ref: `${g.beadRef}/${g.id}/T-1.1`, issue_status: 'open', content: 'T-1.1 x', tags: ['pr-step'] }));
-    c = g.kg(['pr', 'abandon', '--reason', 'dropped']);
+    c = asPerson(g, ['pr', 'abandon', '--reason', 'dropped'], [`drop ${g.beadRef}`]);
     assert(c.status === 2 && existsSync(g.dir) && c.out.includes('still open'), 'abandon refuses while a step is open and no daemon can close it', c.out + c.errOut);
     unlinkSync(join(g.kgDir, 'sync', 'chunks', 'step-t11.json'));
   } finally { g.cleanup(); }
   const h = await makeGoodPacketCopy();
   try {
-    const c = h.kg(['pr', 'abandon', '--reason', 'not needed']);
+    const c = asPerson(h, ['pr', 'abandon', '--reason', 'not needed'], [`drop ${h.beadRef}`]);
     const moved = join(h.kgDir, 'state', 'pr-abandoned');
     assert(c.status === 0 && !existsSync(h.dir) && readdirSync(moved).length === 1, 'abandon with no open step moves the packet folder', c.out + c.errOut);
     const kept = join(moved, readdirSync(moved)[0], 'abandoned.json');
@@ -239,7 +251,7 @@ async function partM(): Promise<void> {
   // 1b. --epic refuses while a working folder exists, and names --packet
   const x = await makeGoodPacketCopy();
   try {
-    const c = x.kg(['pr', 'abandon', '--epic', x.beadRef, '--reason', 'gone']);
+    const c = asPerson(x, ['pr', 'abandon', '--epic', x.beadRef, '--reason', 'gone'], [`drop ${x.beadRef}`]);
     assert(c.status === 2 && c.out.includes(`kg change abandon --packet ${x.id}`), 'L1: --epic refuses while a working folder exists, and names --packet', c.out + c.errOut);
   } finally { x.cleanup(); }
 
@@ -247,10 +259,10 @@ async function partM(): Promise<void> {
   const h = await makeGoodPacketCopy();
   try {
     rmSync(h.dir, { recursive: true, force: true });
-    let c = h.kg(['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone']);
+    let c = asPerson(h, ['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone'], [`drop ${h.beadRef}`]);
     assert(c.status === 1 && c.out.includes('nothing was dropped'), '--epic with no open step: says nothing was dropped, exit 1', c.out + c.errOut);
     writeFileSync(join(h.kgDir, 'sync', 'chunks', 'step-m11.json'), JSON.stringify({ sync_id: 'step-m11', issue_ref: `${h.beadRef}/${h.id}/T-1.1`, issue_status: 'open', content: 'T-1.1 x', tags: ['pr-step'] }));
-    c = h.kg(['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone']);
+    c = asPerson(h, ['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone'], []);
     assert(c.status === 4 && c.out.includes('still open') && c.out.includes(`kg change abandon --epic ${h.beadRef}`), '--epic with open steps and no daemon: exit 4 and names the fix', c.out + c.errOut);
     c = h.kg(['pr', 'abandon', '--epic', h.beadRef, '--packet', h.id, '--reason', 'gone']);
     assert(c.status === 2 && c.errOut.includes('exclude each other'), '--epic and --packet exclude each other', c.errOut);
@@ -269,7 +281,8 @@ async function partM(): Promise<void> {
     const exported = () => readdirSync(join(k.kgDir, 'sync', 'chunks')).some(f => { try { const j = JSON.parse(readFileSync(join(k.kgDir, 'sync', 'chunks', f), 'utf-8')); return j.issue_ref === ref && j.issue_status !== 'closed'; } catch { return false; } });
     while (!exported() && Date.now() < deadline) await new Promise(res => setTimeout(res, 250));
     rmSync(k.dir, { recursive: true, force: true });
-    const r = await runCli(['pr', 'abandon', '--epic', k.beadRef, '--reason', 'lost the folder'], k.root, { ...k.env, CLAUDE_CODE_SESSION_ID: sid });
+    recordPersonPrompt(sid, `drop ${k.beadRef}`, new Date(), { TMPDIR: consentTmp } as NodeJS.ProcessEnv);
+    const r = await runCli(['pr', 'abandon', '--epic', k.beadRef, '--reason', 'lost the folder'], k.root, { ...k.env, ...consentEnv(sid) });
     const after = await d.rpc('issue_show', { issue_ref: k.beadRef }) as { steps: Array<{ status: string; dropped: boolean }> };
     assert(r.status === 0 && after.steps.length > 0 && after.steps.every(s => s.status === 'closed' && s.dropped), '--epic drops the open steps of the Epic through the daemon, with no packet folder', (r.stdout ?? '') + (r.stderr ?? ''));
     assert(!!(r.stdout ?? '').includes(`abandoned the steps of ${k.beadRef}`), 'and says so');
@@ -326,6 +339,73 @@ async function partD(): Promise<void> {
   } finally { await d.stop(); g.cleanup(); }
 }
 
+/** Part K (Epic knowle-z2lrhvq, R-8): dropping a packet or the steps of an Epic needs the person's drop consent; every case runs `kg change abandon`. */
+async function partK(): Promise<void> {
+  console.error('\n📋 Part K: abandon needs the person\'s consent (R-8)');
+  const { closeParams } = await import('../src/close-gate.js');
+  process.env.KG_SESSIONS_DIR = join(consentBox, 'sessions');
+  const stepFile = (g: GoodPacket) => join(g.kgDir, 'sync', 'chunks', 'step-k11.json');
+  const openStep = (g: GoodPacket) => writeFileSync(stepFile(g), JSON.stringify({ sync_id: 'step-k11', issue_ref: `${g.beadRef}/${g.id}/T-1.1`, issue_status: 'open', content: 'T-1.1 x', tags: ['pr-step'] }));
+  const stepOpen = (g: GoodPacket) => JSON.parse(readFileSync(stepFile(g), 'utf-8')).issue_status === 'open';
+  const short = (r: string) => r.slice(r.lastIndexOf('-') + 1);
+  const ab = ['pr', 'abandon', '--reason', 'dropped'];
+  const noConsent = (r: string) => `abandon: dropping ${r} needs the person's consent in this session | fix: end your message to the person with the line 'Drop and close without proof: ${r}?' and run it again after they answer yes, or after they write 'drop ${short(r)}'`;
+  const noSession = (r: string) => `abandon: dropping ${r} needs the person's consent, but no session id, so no words of the person can be read | fix: run it inside the Claude Code session where the person asked`;
+  const now = Date.now();
+  const g = await makeGoodPacketCopy();
+  try {
+    openStep(g);
+    let c = asPerson(g, ab, [], 'k-none');
+    assert(c.status === 2 && c.out.trim() === noConsent(g.beadRef) && existsSync(g.dir) && stepOpen(g), 'E-12: no words of the person: the consent line, exit 2, the folder and the step stay', c.out + c.errOut);
+    c = asPerson(g, ab, [], '');
+    assert(c.status === 2 && c.out.trim() === noSession(g.beadRef) && existsSync(g.dir), 'E-16: no session id: the no-session line, exit 2, the folder stays', c.out + c.errOut);
+    c = asPerson(g, ab, [`close ${short(g.beadRef)}`], 'k-close');
+    assert(c.status === 2 && c.out.trim() === noConsent(g.beadRef) && existsSync(g.dir) && stepOpen(g), 'E-12: "close <ref>" only: a close word never allows a drop', c.out + c.errOut);
+    c = asPerson(g, ab, [`drop ${short(g.beadRef)}`], 'k-old', new Date(now - 31 * 60_000));
+    assert(c.status === 2 && existsSync(g.dir), 'E-31: a drop message 31 minutes old: refused', c.out + c.errOut);
+    // E-22: the environment session decides, `--session` cannot point the check at another root
+    recordPersonPrompt('k-other', `drop ${short(g.beadRef)}`, new Date(), { TMPDIR: consentTmp } as NodeJS.ProcessEnv);
+    c = asPerson(g, [...ab, '--session', 'k-other'], [], 'k-env');
+    assert(c.status === 2 && c.out.trim() === noConsent(g.beadRef) && existsSync(g.dir), 'E-22: --session of another root is ignored while the environment names a session', c.out + c.errOut);
+    // consent by the question and a yes
+    const tp = join(consentBox, 'k.jsonl');
+    writeFileSync(tp, `${JSON.stringify({ type: 'assistant', uuid: 'k1', message: { role: 'assistant', content: [{ type: 'text', text: `Drop and close without proof: ${g.beadRef}?` }] } })}\n`);
+    recordPersonPrompt('k-yes', 'có', new Date(), { TMPDIR: consentTmp } as NodeJS.ProcessEnv, tp);
+    unlinkSync(stepFile(g));
+    c = asPerson(g, ab, [], 'k-yes');
+    assert(c.status === 0 && !existsSync(g.dir), 'E-26: "có" to the drop question: the abandon runs', c.out + c.errOut);
+    // BR-2: the same drop consent covers the close of the bead; 26 minutes after the message, still; 31, not
+    const project = g.project();
+    const o = (sid: string) => ({ env: { TMPDIR: consentTmp } as NodeJS.ProcessEnv, sessionId: sid, userFile: join(g.home, '.knowledge-graph', 'knowledge.json') });
+    const p = await closeParams(project, { issue_ref: g.beadRef, no_packet_reason: 'dropped' }, o('k-yes'));
+    assert(typeof p.person_asked_at === 'string', 'after the drop, the close of the same bead needs no new consent');
+    recordPersonPrompt('k-26', `drop ${short(g.beadRef)}`, new Date(now - 26 * 60_000), { TMPDIR: consentTmp } as NodeJS.ProcessEnv);
+    recordPersonPrompt('k-31', `drop ${short(g.beadRef)}`, new Date(now - 31 * 60_000), { TMPDIR: consentTmp } as NodeJS.ProcessEnv);
+    assert(!!(await closeParams(project, { issue_ref: g.beadRef, no_packet_reason: 'x' }, o('k-26'))).person_asked_at, 'E-31: a close 26 minutes after the drop message goes through');
+    const m = await closeParams(project, { issue_ref: g.beadRef, no_packet_reason: 'x' }, o('k-31')).then(() => '', e => (e as Error).message);
+    assert(m.startsWith(`Cannot close ${g.beadRef} without proof: the person has not asked`), 'E-31: 31 minutes after it, the close is refused', m);
+  } finally { g.cleanup(); }
+
+  // --epic form: neither folder, one open step
+  const h = await makeGoodPacketCopy();
+  try {
+    rmSync(h.dir, { recursive: true, force: true });
+    openStep(h);
+    const ep = ['pr', 'abandon', '--epic', short(h.beadRef), '--reason', 'gone'];
+    let c = asPerson(h, ep, [`close ${short(h.beadRef)}`], 'k-e1');
+    assert(c.status === 2 && c.out.trim() === noConsent(h.beadRef) && stepOpen(h), 'E-22: --epic with a short ref: the line names the full ref; the step stays open', c.out + c.errOut);
+    c = asPerson(h, ep, [], '');
+    assert(c.status === 2 && c.out.trim() === noSession(h.beadRef) && stepOpen(h), 'E-16/E-22: --epic with no session id: the no-session line', c.out + c.errOut);
+    c = asPerson(h, ['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone'], [`drop ${short(h.beadRef)}`], 'k-e2');
+    assert(c.status === 4 && c.out.includes('still open'), 'E-22: with drop consent it runs as today (no daemon: exit 4)', c.out + c.errOut);
+    unlinkSync(stepFile(h));
+    c = asPerson(h, ep, [`drop ${short(h.beadRef)}`], 'k-e3');
+    assert(c.status === 1 && c.out.includes('nothing was dropped'), 'E-22: with consent and no open step: today\'s line, exit 1', c.out + c.errOut);
+    c = asPerson(h, ep, [], 'k-e4');
+    assert(c.status === 2 && c.out.trim() === noConsent(h.beadRef), 'E-22: no consent and no open step: the consent line first', c.out + c.errOut);
+  } finally { h.cleanup(); }
+}
+
 async function lintComplete(g: GoodPacket): Promise<string[]> {
   const { runLint } = await import('../src/pr/lint.js');
   return (await runLint({ root: g.root, packetId: g.id, complete: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} })).lines;
@@ -339,6 +419,7 @@ const only = process.argv[2];
   if (!only || only === 'V') await partV();
   if (!only || only === 'M') await partM();
   if (!only || only === 'D') await partD();
+  if (!only || only === 'K') await partK();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

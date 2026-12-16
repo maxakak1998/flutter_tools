@@ -9,6 +9,7 @@ import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
 import { modulesOfTags, parseModuleIds, widenLine, withModuleTags } from '../bead-modules.js';
 import type { TextChunk } from '../links/related.js';
 import { badMergedChange, parseMergedChange } from '../merged-change.js';
+import { PERSON_ASKED_AT_SHAPE } from '../pr/consent.js';
 import { loadKnowledgeIndex, knowledgeHits, beadsOfChunk, type KnowledgeHint } from '../links/knowledge.js';
 import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLinks, parseBeadLink, storingRef, type BeadBrief, type BeadRelation } from '../links/bead-links.js';
 
@@ -402,10 +403,16 @@ export async function handleIssueCreate(
  * name it in the close line), or a `no_packet_reason` (the packet is gone or lives on a machine that cannot be
  * reached). The daemon refuses a close that carries neither.
  */
-export interface CloseProof { packet_lint_passed?: boolean; packet_id?: string; closed_by?: string; no_packet_reason?: string; merged_change?: string }
+export interface CloseProof {
+  packet_lint_passed?: boolean; packet_id?: string; closed_by?: string; no_packet_reason?: string; merged_change?: string;
+  /** Internal, set by the MCP client (never in a tool schema): when the person asked (BR-8) and the umbrella's done children (BR-7). */
+  person_asked_at?: string; umbrella_children?: string[];
+}
 
 export const CLOSED_NO_PACKET_TAG = 'closed-no-packet';
 export const CLOSED_ELSEWHERE_TAG = 'closed-elsewhere';
+export const CLOSED_UMBRELLA_TAG = 'closed-umbrella';
+export const UMBRELLA_OF_PREFIX = 'umbrella-of:';
 
 export async function handleIssueUpdate(
   storage: IStorage,
@@ -452,7 +459,7 @@ export async function handleIssueUpdate(
   const mergedRaw = typeof args.merged_change === 'string' ? args.merged_change.trim() : '';
   let closeLine = '';
   let closeTags: string[] | undefined;
-  const CLOSE_TAGS = [CLOSED_NO_PACKET_TAG, CLOSED_ELSEWHERE_TAG];
+  const isCloseTag = (t: string): boolean => t === CLOSED_NO_PACKET_TAG || t === CLOSED_ELSEWHERE_TAG || t === CLOSED_UMBRELLA_TAG || t.startsWith(UMBRELLA_OF_PREFIX);
   if (closing) {
     // The packet proof decides: an address given next to the flag is ignored (the client drops it on the packet path).
     const merged = !args.packet_lint_passed && mergedRaw ? parseMergedChange(mergedRaw) : null;
@@ -460,20 +467,30 @@ export async function handleIssueUpdate(
       throw new Error(`Cannot close ${args.issue_ref}: both merged_change and no_packet_reason are given | fix: give one: merged_change (the address of the merged change in another repository) or no_packet_reason`);
     }
     if (!args.packet_lint_passed && mergedRaw && !merged) throw new Error(`Cannot close ${args.issue_ref}: ${badMergedChange(mergedRaw)}`);
-    if (!args.packet_lint_passed && !reason && !merged) {
+    // BR-7: an umbrella closes through children the client judged done; the daemon only needs them to be beads it knows.
+    let umbrella: string[] = [];
+    if (!args.packet_lint_passed && !reason && !merged && Array.isArray(args.umbrella_children) && args.umbrella_children.length > 0) {
+      const found = await Promise.all(args.umbrella_children.map(c => (typeof c === 'string' && c ? findByRef(storage, c) : Promise.resolve(null))));
+      if (found.every(Boolean)) umbrella = [...new Set(args.umbrella_children)];
+    }
+    if (!args.packet_lint_passed && !reason && !merged && umbrella.length === 0) {
       throw new Error(`Cannot close ${args.issue_ref}: no proof its work was done | fix: close it on the machine that holds its packet (kg change lint --complete must pass there), or give merged_change (the address of the change merged in another repository), or no_packet_reason (the packet is gone or its machine is out of reach); a bead closed with a reason never counts as done for kg promises`);
     }
     const who = (args.closed_by ?? '').replace(/\s+/g, ' ').trim() || 'unknown';
     const on = new Date().toISOString().slice(0, 10);
-    closeLine = args.packet_lint_passed
+    const asked = typeof args.person_asked_at === 'string' && PERSON_ASKED_AT_SHAPE.test(args.person_asked_at) ? ` (the person asked at ${args.person_asked_at})` : '';
+    closeLine = umbrella.length
+      ? `Closed by ${who} on ${on} as an umbrella${asked}: children done: ${umbrella.join(', ')}`
+      : args.packet_lint_passed
       ? `Closed by ${who} on ${on}: packet ${(args.packet_id ?? '').trim() || 'unknown'} passed the complete lint`
       : merged
         ? `Closed by ${who} on ${on}: work merged in another repository: ${merged.address}`
-        : `Closed by ${who} on ${on} without a packet: ${reason.replace(/\s+/g, ' ')}`;
-    closeTags = (issue.tags ?? []).filter(t => !CLOSE_TAGS.includes(t));
-    if (!args.packet_lint_passed) closeTags.push(merged ? CLOSED_ELSEWHERE_TAG : CLOSED_NO_PACKET_TAG);
-  } else if (nextStatus !== 'closed' && (issue.tags ?? []).some(t => CLOSE_TAGS.includes(t))) {
-    closeTags = (issue.tags ?? []).filter(t => !CLOSE_TAGS.includes(t)); // reopened: the next close judges itself
+        : `Closed by ${who} on ${on} without a packet${asked}: ${reason.replace(/\s+/g, ' ')}`;
+    closeTags = (issue.tags ?? []).filter(t => !isCloseTag(t));
+    if (umbrella.length) closeTags.push(CLOSED_UMBRELLA_TAG, ...umbrella.map(c => `${UMBRELLA_OF_PREFIX}${c}`));
+    else if (!args.packet_lint_passed) closeTags.push(merged ? CLOSED_ELSEWHERE_TAG : CLOSED_NO_PACKET_TAG);
+  } else if (nextStatus !== 'closed' && (issue.tags ?? []).some(isCloseTag)) {
+    closeTags = (issue.tags ?? []).filter(t => !isCloseTag(t)); // reopened: the next close judges itself
   }
 
   // Modules (Epic knowle-nwzd3t9): `modules` replaces the bead's module set. Adding a module to a bead that already names
@@ -555,6 +572,7 @@ export async function handleIssueClose(
     status: 'closed',
     expected_version: args.expected_version,
     packet_lint_passed: args.packet_lint_passed, packet_id: args.packet_id, closed_by: args.closed_by, no_packet_reason: args.no_packet_reason, merged_change: args.merged_change,
+    person_asked_at: args.person_asked_at, umbrella_children: args.umbrella_children,
   });
   log('Closed issue:', args.issue_ref);
   return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false };

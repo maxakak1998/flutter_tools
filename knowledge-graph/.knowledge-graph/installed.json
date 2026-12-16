@@ -24,14 +24,14 @@
     ".claude/hooks/kg-track-code-edits.sh": "0376c334624a",
     ".claude/rules/knowledge-graph.md": "fa769e904f4e",
     ".claude/settings.json#hooks": "5b8d8b3dcfd3",
-    ".claude/skills/kg-beads/SKILL.md": "26baadbcff02",
+    ".claude/skills/kg-beads/SKILL.md": "29af25015e7a",
     ".claude/skills/kg-exploring/SKILL.md": "14616b2f391c",
     ".claude/skills/kg-life-knowledge/SKILL.md": "3a99d0248ca8",
     ".claude/skills/kg-lifecycle/SKILL.md": "4b8af988ab78",
     ".claude/skills/kg-session-state/SKILL.md": "f65fb61b225c",
     ".claude/skills/kg-storing/SKILL.md": "b9058c963eae",
     ".claude/skills/kg-troubleshooting/SKILL.md": "514a7bfcfb54",
-    ".claude/skills/kg-work/SKILL.md": "52c653a11e88",
+    ".claude/skills/kg-work/SKILL.md": "aeee0905d0d1",
     ".claude/skills/knowledge-graph-guide/SKILL.md": "4032d0feaddd"
   }
 }

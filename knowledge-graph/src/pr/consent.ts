@@ -1,0 +1,109 @@
+/**
+ * The person's consent to close a bead without proof, or to drop its packet (Epic knowle-z2lrhvq). Pure: it reads person
+ * records (see person-prompt.ts) and answers yes or no; it never prints and never touches a file.
+ *
+ * A record consents in one of two strict forms (BR-3):
+ *  - command: every word is a close, drop or filler word or a bead name, with one close or drop word (never both) and one
+ *    bead name, and no question mark;
+ *  - yes: the record is a reply to a consent question, and every word of it is a yes word.
+ * The newest record that names the bead decides. Only the last 20 records, made at most 30 minutes ago, count.
+ */
+
+export const CONSENT_WINDOW_MS = 30 * 60 * 1000;
+export const CONSENT_RECORDS = 20;
+/** A question keeps at most this many words of at most this many characters (20 = the record bound; 64 is well above a full ref). */
+export const MAX_QUESTION_WORDS = 20;
+export const MAX_QUESTION_WORD_LENGTH = 64;
+
+export const CLOSE_WORDS = ['close', 'đóng'];
+export const DROP_WORDS = ['drop', 'abandon', 'bỏ', 'hủy', 'huỷ'];
+export const FILLER_WORDS = ['the', 'bead', 'beads', 'and', 'và', 'đi', 'please'];
+export const YES_WORDS = ['có', 'yes', 'y', 'ok', 'okay', 'được', 'ừ', 'go', 'đồng', 'ý'];
+
+export type ConsentKind = 'close' | 'drop';
+
+export interface ConsentQuestion { kind: ConsentKind; words: string[]; fp: string }
+/** The fields of a person record the judgment reads. */
+export interface ConsentRecord { at: string; words: string; long?: boolean; q?: ConsentQuestion; reply?: boolean }
+export interface Consent { kind: ConsentKind | null; at: string; reason: string }
+
+/** NFC, lower case, ’ to ', then runs of letters, digits, apostrophes and hyphens. */
+export function words(text: string): string[] {
+  return text.normalize('NFC').toLowerCase().replace(/’/g, "'").match(/[\p{L}\p{N}'-]+/gu) ?? [];
+}
+
+const QUESTION_PREFIX: Array<[string, ConsentKind]> = [['drop and close without proof:', 'drop'], ['close without proof:', 'close']];
+
+/**
+ * The consent question the last non-empty line of `text` holds, else null: lower-cased, stars, underscores, quotes,
+ * backticks and spaces around the line removed, ending with `?`; the words after the colon are returned (they must be
+ * bead names, which `consentFor` checks). More than 20 words, or a word of more than 64 characters: null (fails closed).
+ */
+export function parseQuestion(text: string): { kind: ConsentKind; words: string[] } | null {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  if (lines.length === 0) return null;
+  const line = lines[lines.length - 1].normalize('NFC').toLowerCase().replace(/^[\s*_"'`“”‘’]+|[\s*_"'`“”‘’]+$/g, '');
+  if (!line.endsWith('?')) return null;
+  for (const [prefix, kind] of QUESTION_PREFIX) {
+    if (!line.startsWith(prefix)) continue;
+    const w = words(line.slice(prefix.length));
+    if (w.length === 0 || w.length > MAX_QUESTION_WORDS || w.some(x => x.length > MAX_QUESTION_WORD_LENGTH)) return null;
+    return { kind, words: w };
+  }
+  return null;
+}
+
+/** The short name of a ref: the part after its last hyphen (`knowle-cblbeck` gives `cblbeck`). */
+function shortOf(ref: string): string { return ref.slice(ref.lastIndexOf('-') + 1); }
+
+/** Does `word` name `ref` (its full ref or its short name)? */
+function names(word: string, ref: string): boolean {
+  const r = ref.toLowerCase();
+  return word === r || word === shortOf(r);
+}
+
+/** `consentFor`'s verdict on one record for `ref`. */
+function judge(rec: ConsentRecord, ref: string, known: (w: string) => boolean): { names: boolean; kind: ConsentKind | null } {
+  if (rec.long) return { names: true, kind: null };
+  const w = words(rec.words);
+  const q = rec.reply && rec.q && rec.q.words.length > 0 && rec.q.words.every(known) ? rec.q : null;
+  const ownNames = w.some(x => names(x, ref));
+  const questionNames = !!q && q.words.some(x => names(x, ref));
+  if (!ownNames && !questionNames) return { names: false, kind: null };
+  if (rec.words.includes('?')) return { names: true, kind: null };
+  // (a) command
+  const close = w.some(x => CLOSE_WORDS.includes(x));
+  const drop = w.some(x => DROP_WORDS.includes(x));
+  const named = w.some(known);
+  if (ownNames && (close !== drop) && named && w.every(x => CLOSE_WORDS.includes(x) || DROP_WORDS.includes(x) || FILLER_WORDS.includes(x) || known(x))) {
+    return { names: true, kind: drop ? 'drop' : 'close' };
+  }
+  // (b) yes
+  if (q && questionNames && w.length > 0 && w.every(x => YES_WORDS.includes(x))) return { names: true, kind: q.kind };
+  return { names: true, kind: null };
+}
+
+/**
+ * Did the person consent to closing or dropping `ref`? `records` are one root's person records, oldest first;
+ * `beadNames` the refs of every bead of the project (`ref` itself always counts as a bead name). The newest record of the
+ * last 20, made at most 30 minutes before `now` (inclusive), that names the bead decides.
+ */
+export function consentFor(records: ConsentRecord[], ref: string, beadNames: string[], now: Date): Consent {
+  const refs = [...new Set([ref, ...beadNames].map(r => r.toLowerCase()))];
+  const known = (w: string): boolean => refs.some(r => names(w, r));
+  const recent = records.slice(-CONSENT_RECORDS).filter(r => {
+    const t = Date.parse(r.at);
+    return Number.isFinite(t) && t <= now.getTime() && now.getTime() - t <= CONSENT_WINDOW_MS;
+  });
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const j = judge(recent[i], ref, known);
+    if (!j.names) continue;
+    return j.kind
+      ? { kind: j.kind, at: recent[i].at, reason: `consent: ${j.kind}` }
+      : { kind: null, at: recent[i].at, reason: 'the newest message that names the bead is no consent' };
+  }
+  return { kind: null, at: '', reason: 'no message of the person names the bead in the last 30 minutes' };
+}
+
+/** BR-8: the time shape the daemon accepts as `person_asked_at`. */
+export const PERSON_ASKED_AT_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
