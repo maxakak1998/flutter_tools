@@ -17,7 +17,7 @@
  *   Run `npm run build` first (Part B runs against dist/).
  */
 
-import { join } from 'path';
+import { join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import {
   mkdtempSync,
@@ -28,6 +28,9 @@ import {
   readdirSync,
   readFileSync,
   utimesSync,
+  realpathSync,
+  chmodSync,
+  appendFileSync,
 } from 'fs';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
@@ -57,6 +60,9 @@ import {
   type GoalRecord,
 } from '../src/goal-store.js';
 import { handleGoalSet, handleGoalClear } from '../src/tools/goal.js';
+import { PUSH_BUDGET_MS } from '../src/consult-push.js';
+import { writeExe } from './fixtures/exe.js';
+import { HOOK_KILL_MS, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
 
 let passed = 0;
 let failed = 0;
@@ -768,6 +774,236 @@ function partN(): void {
   rmSync(proj, { recursive: true, force: true });
 }
 
+// ---------------------------------------------------------------- Part N2: the no-packet note reads git's own files
+// hook-time R-3 to R-6, R-11. Real repositories in temp folders; the git wrappers on PATH log their arguments FIRST and then
+// run the real git (the slow one after a 700 ms sleep, which is more than the note's 500 ms git limit): a note that asked git
+// would time out and say nothing, so a note that appears (or stays silent for a packet) was read from the files.
+
+const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+const NOTE = (b: string): string => `No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`;
+
+function gitIn(cwd: string, ...a: string[]): string {
+  const r = spawnSync(REAL_GIT, ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'protocol.file.allow=always', ...a], { encoding: 'utf-8' });
+  if (r.status !== 0) throw new Error(`git ${a.join(' ')} in ${cwd}: ${r.stderr}`);
+  return r.stdout;
+}
+function writeKg(d: string): void {
+  mkdirSync(join(d, '.knowledge-graph'), { recursive: true });
+  writeFileSync(join(d, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'goal-test', project_name: 'goal-test' }));
+}
+const adopt = (d: string): void => writeFileSync(join(d, '.knowledge-graph', 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+function putPacket(d: string, branch: string, id = 'pp'): void {
+  const dir = join(d, '.knowledge-graph', 'state', 'pr', id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'packet.json'), JSON.stringify({ schema: 'kg-pr-packet/1', id, branch, target: 'main' }));
+}
+/** A repository whose first commit tracks `.knowledge-graph/config.json` (a linked worktree then has its own project folder). */
+function newRepo(root: string, name: string, branch = 'feat/x', initArgs: string[] = []): string {
+  const d = join(root, name);
+  mkdirSync(d, { recursive: true });
+  const r = spawnSync(REAL_GIT, ['init', '-q', '-b', 'main', ...initArgs, d], { encoding: 'utf-8' });
+  if (r.status !== 0) throw new Error(`git init: ${r.stderr}`);
+  writeKg(d);
+  gitIn(d, 'add', '-f', '.knowledge-graph/config.json');
+  gitIn(d, 'commit', '-q', '-m', 'init');
+  if (branch !== 'main') gitIn(d, 'checkout', '-q', '-b', branch);
+  return realpathSync(d);
+}
+interface Wrap { path: string; log: string }
+function wrapper(root: string, name: string, sleepSec: string | null): Wrap {
+  const dir = join(root, `bin-${name}`);
+  const log = join(root, `${name}.log`);
+  writeExe(join(dir, 'git'), `#!/bin/sh\necho "$*" >> "${log}"\n${sleepSec ? `sleep ${sleepSec}\n` : ''}exec ${REAL_GIT} "$@"\n`);
+  writeFileSync(log, ''); // the warm-up run of writeExe logged one line
+  return { path: `${dir}:${process.env.PATH}`, log };
+}
+const logLines = (w: Wrap): string[] => readFileSync(w.log, 'utf-8').split('\n').filter(Boolean);
+const count = (w: Wrap, s: string): number => logLines(w).filter(l => l.includes(s)).length;
+const reset = (w: Wrap): void => writeFileSync(w.log, '');
+let noteSeq = 0;
+interface NoteRun { text: string; code: number; verdict: string | null; clockMs: number; err: string }
+/** One `kg goal pre-edit` of `lib/x.dart` in project folder `dir`; with `delayMs` it loads the clock preload and the verdict judges it. */
+function noteRun(dir: string, o: { wrap?: Wrap; path?: string; env?: Record<string, string>; delayMs?: number; root: string }): NoteRun {
+  const clockFile = join(o.root, `clock-${noteSeq++}.json`);
+  const base: NodeJS.ProcessEnv = { ...process.env, KG_SESSIONS_DIR: join(dir, '.sessions'), CLAUDE_PROJECT_DIR: dir, TMPDIR: join(dir, '.tmp'), ...(o.wrap ? { PATH: o.wrap.path } : {}), ...(o.path !== undefined ? { PATH: o.path } : {}), ...(o.env ?? {}) };
+  const env = o.delayMs === undefined ? base : preloadEnv(clockFile, o.delayMs, base);
+  const r = spawnSync(process.execPath, [cliJs, 'goal', 'pre-edit'], {
+    input: JSON.stringify({ session_id: `N2-${noteSeq}`, tool_input: { file_path: 'lib/x.dart' } }), cwd: dir, encoding: 'utf-8', env, timeout: HOOK_KILL_MS, killSignal: 'SIGKILL',
+  });
+  const killed = r.signal === 'SIGKILL';
+  return {
+    text: ownText(r.stdout ?? ''), code: r.status ?? -1, err: r.stderr ?? '',
+    verdict: o.delayMs === undefined ? null : judgeClock({ killed, clockFile, pid: r.pid }),
+    clockMs: readClock(clockFile)?.clockMs ?? Infinity,
+  };
+}
+
+function partNLayouts(): void {
+  console.error('\nPart N2: the no-packet note reads git\'s files (slow git: 700 ms, the note\'s limit is 500 ms)');
+  if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-note-')));
+  const slow = wrapper(root, 'slow', '0.7');
+  const fast = wrapper(root, 'fast', null);
+  try {
+    // (1) file-read layouts, slow git
+    // E-6: a main checkout (also with no git on PATH at all)
+    const m = newRepo(root, 'main-co');
+    adopt(m);
+    let r = noteRun(m, { wrap: slow, root });
+    assert(r.code === 0 && r.text === NOTE('feat/x'), 'E-6: a main checkout without a packet: the note names the branch', r.text);
+    assert(count(slow, 'symbolic-ref') === 0 && count(slow, '--git-common-dir') === 0, 'E-6: no `symbolic-ref` and no `--git-common-dir` in the git log', logLines(slow).join(' | '));
+    const nogit = mkdtempSync(join(root, 'nogit-'));
+    r = noteRun(m, { path: nogit, root });
+    assert(r.code === 0 && r.text === NOTE('feat/x'), 'E-6: with no git on PATH the note still names the branch, exit 0', `${r.code} ${r.text} ${r.err.slice(-200)}`);
+    putPacket(m, 'feat/x');
+    r = noteRun(m, { wrap: slow, root });
+    assert(r.code === 0 && r.text === '', 'E-6: a packet on the branch in the project folder: silent', r.text);
+
+    // E-7 / E-8: a linked worktree as git makes it (absolute gitdir, relative commondir), then with a relative gitdir
+    const wm = newRepo(root, 'wt-main');
+    const w = join(root, 'wt-linked');
+    gitIn(wm, 'worktree', 'add', '-q', '-b', 'feat/wt', w);
+    adopt(w);
+    for (const rel of [false, true]) {
+      const id = rel ? 'E-8' : 'E-7';
+      if (rel) {
+        const gitdir = readFileSync(join(w, '.git'), 'utf-8').replace(/^gitdir:\s*/, '').trim();
+        writeFileSync(join(w, '.git'), `gitdir: ${relative(realpathSync(w), gitdir)}\n`);
+      }
+      rmSync(join(wm, '.knowledge-graph', 'state'), { recursive: true, force: true });
+      reset(slow);
+      r = noteRun(w, { wrap: slow, root });
+      assert(r.code === 0 && r.text === NOTE('feat/wt'), `${id}: a linked worktree, no packet anywhere: the note names the worktree's branch`, r.text);
+      putPacket(wm, 'feat/wt');
+      r = noteRun(w, { wrap: slow, root });
+      assert(r.code === 0 && r.text === '', `${id}: a packet for the branch in the main checkout's KG folder: silent`, r.text);
+      assert(count(slow, 'symbolic-ref') === 0 && count(slow, '--git-common-dir') === 0, `${id}: no \`symbolic-ref\` and no \`--git-common-dir\` in the git log`, logLines(slow).join(' | '));
+    }
+
+    // E-9: the KG project inside a submodule checkout
+    const src = newRepo(root, 'sm-src', 'main');
+    const sup = newRepo(root, 'sm-super', 'main');
+    gitIn(sup, 'submodule', 'add', '-q', src, 'sub');
+    gitIn(sup, 'commit', '-q', '-m', 'add sub');
+    const sm = join(sup, 'sub');
+    gitIn(sm, 'checkout', '-q', '-b', 'feat/sm');
+    adopt(sm);
+    reset(slow);
+    r = noteRun(sm, { wrap: slow, root });
+    assert(r.code === 0 && r.text === NOTE('feat/sm'), 'E-9: a submodule checkout without a packet: the note names its branch', r.text);
+    putPacket(sm, 'feat/sm');
+    r = noteRun(sm, { wrap: slow, root });
+    assert(r.code === 0 && r.text === '' && count(slow, 'symbolic-ref') === 0, 'E-9: a packet on the submodule branch: silent; no `symbolic-ref` in the log', `${r.text} | ${logLines(slow).join(' | ')}`);
+
+    // E-11: a repository with a separate git folder
+    const sepGit = join(root, 'sep.gitdir');
+    const sep = newRepo(root, 'sep-co', 'feat/x', ['--separate-git-dir', sepGit]);
+    adopt(sep);
+    reset(slow);
+    r = noteRun(sep, { wrap: slow, root });
+    assert(r.code === 0 && r.text === NOTE('feat/x'), 'E-11: a separate git folder, no packet: the note appears', r.text);
+    putPacket(sep, 'feat/x');
+    r = noteRun(sep, { wrap: slow, root });
+    assert(r.code === 0 && r.text === '' && count(slow, 'symbolic-ref') === 0, 'E-11: a packet on the branch: silent; no `symbolic-ref` in the log', `${r.text} | ${logLines(slow).join(' | ')}`);
+
+    // (3) E-10: linked worktrees whose common git folder is not named `.git`: branch from files, main checkout asked once
+    for (const [label, main, branch] of [['a submodule', sm, 'feat/smw'], ['a separate-git-folder repository', sep, 'feat/sgw']] as const) {
+      const wt = join(root, `wt-of-${branch.replace('/', '-')}`);
+      gitIn(main, 'worktree', 'add', '-q', '-b', branch, wt);
+      adopt(wt);
+      reset(slow);
+      r = noteRun(wt, { wrap: slow, root });
+      assert(r.code === 0 && r.text === NOTE(branch), `E-10: a worktree of ${label}, no packet: the note names its branch (read from files)`, r.text);
+      assert(count(slow, 'symbolic-ref') === 0 && count(slow, '--git-common-dir') === 1, `E-10: the main checkout is asked once (one \`--git-common-dir\` line) for ${label}`, logLines(slow).join(' | '));
+    }
+
+    // (2) E-13..E-17: layouts the files cannot answer: the note asks git, fast git
+    const asks = (id: string, what: string): void => assert(count(fast, 'symbolic-ref') >= 1, `${id}: ${what}: the note asked git (\`symbolic-ref\` in the log)`, logLines(fast).join(' | '));
+    const gv = /git version (\d+)\.(\d+)/.exec(spawnSync(REAL_GIT, ['--version'], { encoding: 'utf-8' }).stdout);
+    const gitOk = !!gv && (Number(gv[1]) > 2 || (Number(gv[1]) === 2 && Number(gv[2]) >= 45));
+    console.error(`  git version ${spawnSync(REAL_GIT, ['--version'], { encoding: 'utf-8' }).stdout.trim()}`);
+    assert(gitOk, 'E-13: git 2.45 or later (reftable)', spawnSync(REAL_GIT, ['--version'], { encoding: 'utf-8' }).stdout.trim());
+    if (gitOk) {
+      const rt = newRepo(root, 'reftable', 'main', ['--ref-format=reftable']);
+      adopt(rt);
+      reset(fast);
+      r = noteRun(rt, { wrap: fast, root });
+      asks('E-13', 'a reftable repository');
+      assert(r.code === 0 && r.text === NOTE('main'), 'E-13: and it names the branch', r.text);
+    }
+    const rr = newRepo(root, 'remotes-head');
+    adopt(rr);
+    writeFileSync(join(rr, '.git', 'HEAD'), 'ref: refs/remotes/origin/x\n');
+    reset(fast);
+    r = noteRun(rr, { wrap: fast, root });
+    asks('E-14', 'a HEAD outside refs/heads/');
+    assert(r.code === 0 && r.text === NOTE('origin/x'), 'E-14: git answers `origin/x`, the note names it', r.text);
+    const ge = newRepo(root, 'git-env');
+    adopt(ge);
+    reset(fast);
+    r = noteRun(ge, { wrap: fast, root, env: { GIT_DIR: join(ge, '.git'), GIT_WORK_TREE: ge } });
+    asks('E-15', 'GIT_DIR and GIT_WORK_TREE set');
+    assert(r.code === 0 && r.text === NOTE('feat/x'), 'E-15: and the note appears on a branch with no packet', r.text);
+    const nog = realpathSync(mkdtempSync(join(root, 'no-git-above-')));
+    writeKg(nog);
+    adopt(nog);
+    reset(fast);
+    r = noteRun(nog, { wrap: fast, root });
+    asks('E-16', 'no `.git` above the project folder');
+    assert(r.code === 0 && r.text === '', 'E-16: git finds no repository: the note says nothing, exit 0', r.text);
+    const bare = newRepo(root, 'bare-flag');
+    adopt(bare);
+    appendFileSync(join(bare, '.git', 'config'), '[core]\n\tbare = true\n');
+    reset(fast);
+    r = noteRun(bare, { wrap: fast, root });
+    asks('E-17', 'a `.git` folder with `bare = true`');
+
+    // E-12: layouts that say nothing, no git process needed
+    const det = newRepo(root, 'detached');
+    adopt(det);
+    gitIn(det, 'checkout', '-q', '--detach');
+    r = noteRun(det, { wrap: slow, root });
+    assert(r.code === 0 && r.text === '', 'E-12: a detached HEAD: silent', r.text);
+    const gone = realpathSync(mkdtempSync(join(root, 'gitdir-gone-')));
+    writeKg(gone);
+    adopt(gone);
+    writeFileSync(join(gone, '.git'), `gitdir: ${join(root, 'nowhere')}\n`);
+    r = noteRun(gone, { wrap: slow, root });
+    assert(r.code === 0 && r.text === '', 'E-12: a `.git` file whose gitdir is missing: silent, exit 0', `${r.code} ${r.text}`);
+    for (const [label, head] of [['an empty HEAD', ''], ['a HEAD holding garbage', 'garbage\n']] as const) {
+      const d = newRepo(root, `head-${label.split(' ')[1]}`);
+      adopt(d);
+      writeFileSync(join(d, '.git', 'HEAD'), head);
+      r = noteRun(d, { wrap: slow, root });
+      assert(r.code === 0 && r.text === '', `E-12: ${label}: silent, exit 0`, `${r.code} ${r.text}`);
+    }
+    assert(process.getuid?.() !== 0, 'E-12: the test does not run as root (a mode-000 HEAD would be readable)');
+    const nr = newRepo(root, 'head-unreadable');
+    adopt(nr);
+    chmodSync(join(nr, '.git', 'HEAD'), 0o000);
+    r = noteRun(nr, { wrap: slow, root });
+    chmodSync(join(nr, '.git', 'HEAD'), 0o644);
+    assert(r.code === 0 && r.text === '', 'E-12: a HEAD with no read permission: silent, exit 0', `${r.code} ${r.text}`);
+
+    // E-21 (R-3): the note's calls are not cut by the budget that is nearly gone, and are limited to two
+    const ask300 = wrapper(root, 'ask300', '0.3');
+    const gl = newRepo(root, 'limits');
+    adopt(gl);
+    const askEnv = { GIT_DIR: join(gl, '.git'), GIT_WORK_TREE: gl };
+    r = noteRun(gl, { wrap: ask300, root, env: askEnv, delayMs: 1800 });
+    assert(r.verdict === null && r.text === NOTE('feat/x'), 'E-21: with 200 ms of the budget left the note still appears (its calls were not cut)', `${r.verdict}: ${r.text}`);
+    assert(count(ask300, 'symbolic-ref') === 1 && count(ask300, '--git-common-dir') <= 1, 'E-21: one `symbolic-ref` and at most one `--git-common-dir` line', logLines(ask300).join(' | '));
+    assert(r.clockMs < PUSH_BUDGET_MS + 1500, 'E-21: the hook clock stays under the budget plus 1500 ms', `${r.clockMs} ms`);
+    const ask5 = wrapper(root, 'ask5', '5');
+    r = noteRun(gl, { wrap: ask5, root, env: askEnv, delayMs: 600 });
+    assert(count(ask5, 'symbolic-ref') <= 1 && count(ask5, '--git-common-dir') <= 1, 'E-21: a git that sleeps 5 s: at most two note calls', logLines(ask5).join(' | '));
+    assert(r.verdict === null && r.clockMs < PUSH_BUDGET_MS + 500 + 1000, 'E-21: each note call is cut at 500 ms: the hook clock stays under the budget plus 1500 ms', `${r.verdict} ${r.clockMs} ms`);
+  } finally {
+    try { chmodSync(join(root, 'head-unreadable', '.git', 'HEAD'), 0o644); } catch { /* not created */ }
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 function partT(): void {
   console.error('\nPart T — BR-4: a teammate reads its own goal first, then its root\'s; the lead\'s goal file is never touched');
   if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
@@ -821,6 +1057,7 @@ async function main(): Promise<void> {
   partT();
   partS();
   partN();
+  partNLayouts();
   await partC();
   console.error(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
