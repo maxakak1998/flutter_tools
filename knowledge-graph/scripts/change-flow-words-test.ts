@@ -41,7 +41,7 @@ const ENTRIES: Entry[] = [
   { id: 'K5', file: '.claude/skills/sync-docs/SKILL.md', text: 'commit message or PR' },
   // `kg pr gate --hook` is the call the generated hook makes (R-7): a guide may only quote it to describe what the hook runs.
   // The pin is an upper count: a new line that tells a reader to run the old call fails.
-  { id: 'K5', file: 'scripts/setup-hooks.sh', text: 'kg pr gate --hook', max: 5 },
+  { id: 'K5', file: 'scripts/setup-hooks.sh', text: 'kg pr gate --hook', max: 3 },
   { id: 'K5', file: 'docs/hooks-deep-dive.md', text: 'kg pr gate --hook', max: 1 },
   { id: 'K5', file: '.claude/rules/pr-flow.md', text: 'kg pr gate --hook', max: 1 },
 ];

@@ -27,6 +27,7 @@ import { shippedTemplatesDir, loadTemplateSet } from '../src/pr/templates.js';
 import { renderSkeleton } from '../src/pr/render.js';
 import { writeExe } from './fixtures/exe.js';
 import { hasRule } from './fixtures/rule-id.js';
+import { contentVersion } from '../src/artifacts.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 
 let passed = 0;
@@ -1033,11 +1034,69 @@ async function partH(): Promise<void> {
   }
 }
 
+
+
+/**
+ * [Epic knowle-nxvw46h, R-6, R-7, E-6, E-7, E-11, E-15] The hook of the change flow, old and new, run through the real kg
+ * (dist/cli.js on PATH as `kg`). The old hook is a copy of the one upcoz-mobile has installed (version ee11d80481c4); the new one
+ * is what setup-hooks.sh generates now. Both must block with the marker line and reasons that name `kg change`, both keep
+ * calling `kg pr gate --hook` (so a teammate's older kg still gates), and neither judges `kg change new` / `kg pr new`.
+ */
+async function partI(): Promise<void> {
+  console.error('\n📋 Part I: the old and the new hook through the real kg (R-6, R-7)');
+  if (spawnSync('jq', ['--version']).status !== 0) { assert(false, 'jq is installed (required by setup-hooks.sh)'); return; }
+  const OLD = join(ROOT, 'scripts', 'fixtures', 'kg-pr-gate-ee11d80481c4.sh');
+  assert(contentVersion(readFileSync(OLD, 'utf-8')) === 'ee11d80481c4', 'the fixture is the hook upcoz-mobile has installed (version ee11d80481c4)');
+  const proj = installProject();
+  const NEW = join(proj, '.claude', 'hooks', 'kg-pr-gate.sh');
+  const newText = readFileSync(NEW, 'utf-8');
+  assert(/kg pr gate --hook 2>&1 >\/dev\/null\)/.test(newText) && !/kg change gate/.test(newText), 'R-7: the generated call line is still kg pr gate --hook');
+  assert(newText.includes('case "$ERR" in *"kg-pr-gate: blocked"*) exit 2') && !/PR flow|PR spec|\bPR\b/.test(newText), 'R-7: the marker match is as it was, the comments say change flow');
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), 'kg-hook-i-bin-')));
+  writeExe(join(bin, 'kg'), `#!/bin/sh\nexec "${process.execPath}" "${join(ROOT, 'dist', 'cli.js')}" "$@"\n`);
+  const stubBin = realpathSync(mkdtempSync(join(tmpdir(), 'kg-hook-i-old-')));
+  // a kg from before the change: it has the gate under its old name and no `change`
+  writeExe(join(stubBin, 'kg'), `#!/bin/sh\nif [ "$1 $2 $3" = "pr gate --hook" ]; then cat >/dev/null; echo "kg-pr-gate: blocked" >&2; echo "S0 packet: branch x has no packet | fix: kg pr new <slug> --bead <ref>" >&2; exit 2; fi\necho "Unknown command: $1" >&2\nexit 2\n`);
+  const g = await makeGoodPacketCopy({ prefix: 'kg-hook-i-' });
+  const h = await makeGoodPacketCopy({ prefix: 'kg-hook-i-' });
+  try {
+    const run = (hook: string, g2: GoodPacket, command: string, path: string) => spawnSync('bash', [hook], {
+      cwd: g2.root, input: bashJson(command, g2.root), encoding: 'utf-8',
+      env: { ...g2.env, PATH: `${path}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: g2.root, KG_RUN_EXTRA_PATH: '' },
+    });
+    // g: the flow is required (kg-work recorded), a branch with no packet, a tracked code file changed
+    writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    gitc(g.root, 'checkout', '-q', '-b', 'feat/nopkt', 'main');
+    writeFileSync(join(g.root, 'lib', 'export.dart'), 'void exportInvoices() { /* nopkt */ }\n');
+    // h: a packet that fails the gate (its task file is gone) on its own branch
+    unlinkSync(join(h.dir, 'TODO.md'));
+    const blocked = (r: ReturnType<typeof run>, reason: RegExp, name: string): void => {
+      const lines = r.stderr.split('\n');
+      const at = lines.indexOf('kg-pr-gate: blocked');
+      const first = lines.findIndex(l => reason.test(l));
+      assert(r.status === 2 && at >= 0 && first > at, `${name}: exit 2, the marker on its own line, then the reasons`, `${r.status}\n${r.stderr}`);
+      assert(!/\bkg pr (new|lint|evidence|export|validate|tick)\b/.test(r.stderr.replace('kg-pr-gate', '')), `${name}: the reasons name kg change, never kg pr`, r.stderr);
+    };
+    for (const [label, hook] of [['old hook (ee11d80481c4)', OLD], ['new hook', NEW]] as const) {
+      blocked(run(hook, g, 'git commit -am x', bin), /kg change new <slug> --bead <ref>/, `E-6/E-7 ${label}: a code commit with no packet`);
+      blocked(run(hook, h, 'gh pr create --title x', bin), /^P1 slot 3 TODO\.md.*kg change lint/, `E-6/E-7 ${label}: a non-draft gh pr create on a failing packet`);
+      for (const cmd of ['kg change new x --bead y', 'kg pr new x --bead y']) {
+        const r = run(hook, g, cmd, bin);
+        assert(r.status === 0 && r.stdout === '' && r.stderr === '', `E-15 ${label}: "${cmd}" passes with no line`, `${r.status} ${r.stdout}${r.stderr}`);
+      }
+    }
+    // E-11: a kg from before this change on PATH, with the new hook: the call is the old name, so it still gates
+    const old = run(NEW, g, 'git commit -am x', stubBin);
+    assert(old.status === 2 && old.stderr.includes('kg-pr-gate: blocked') && old.stderr.includes('S0 packet'), 'E-11: an older kg on PATH with the new hook still blocks', `${old.status} ${old.stderr}`);
+  } finally { g.cleanup(); h.cleanup(); rmSync(proj, { recursive: true, force: true }); rmSync(bin, { recursive: true, force: true }); rmSync(stubBin, { recursive: true, force: true }); }
+}
+
 await partC();
 await partD();
 await partE();
 await partF();
 await partG();
 await partH();
+await partI();
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
