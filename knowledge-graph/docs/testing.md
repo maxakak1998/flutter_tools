@@ -105,7 +105,7 @@ npx tsx scripts/links-text-test.ts
 npx tsx scripts/links-show-test.ts
 npx tsx scripts/links-prime-related-test.ts
 
-# Decision promises (Epic knowle-n53hs7h): work field + decision_set_work (temp KuzuDB, fake embedder); the open-promise reader, kg promises, the prime line (Parts B, C need npm run build); the client close gate (needs npm run build); the daemon close rules are Part G of step-beads-test
+# Decision promises (Epic knowle-n53hs7h): work field + decision_set_work (temp KuzuDB, fake embedder); the open-promise reader and the closed-elsewhere rule, kg promises, the prime line (Parts B, C need npm run build); the client close gate, Part E = merged_change (needs npm run build); the daemon close rules are Part G of step-beads-test
 npx tsx scripts/decision-work-test.ts
 npx tsx scripts/promises-test.ts
 npx tsx scripts/close-gate-test.ts
@@ -183,7 +183,7 @@ for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-mo
 # kg pr feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
 # Sealed validation (Epic knowle-um4mc6z; A the copy, B the command, C endings and faults, D signals with a real child process, E docs phrases and seam grep; fake `claude` on PATH, TMPDIR private; the real-claude probes are `npx tsx scripts/probes/sealed-probe.ts <1|2|3> <file outside the tree>` and cost a few cents): npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D|E]
-# Agent review (Epic knowle-mpwa6d9; A the reviewer's start and the record, B epic review / output review, C kg pr new and the commit gate, D autonomy V4/V5, E Review: agent; fake runner, no daemon): npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]
+# Agent review (Epic knowle-mpwa6d9; A the reviewer's start and the record, B epic review / output review, C kg pr new and the commit gate (and the item 56 flow), D autonomy V4/V5, E Review: agent; fake runner, no daemon): npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]
 # Urgent work (Epic knowle-0579qjm; the person record and the kg context hook, new --urgent, review --person, U1/U2, status line; no daemon): npx tsx scripts/pr-urgent-test.ts
 
 # Step beads (decision 6c0e065f, sub-project 4 part 0): ref form, placeholder embedding, sync plan (A, pure);
