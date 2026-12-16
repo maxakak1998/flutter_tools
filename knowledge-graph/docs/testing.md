@@ -110,6 +110,16 @@ npx tsx scripts/decision-work-test.ts
 npx tsx scripts/promises-test.ts
 npx tsx scripts/close-gate-test.ts
 
+# kg board (Epic knowle-79m9b55): reader, git step, server and command (needs npm run build), page logic in vm
+npx tsx scripts/board-reader-test.ts
+npx tsx scripts/board-git-test.ts
+npm run proof:board-server   # build + scripts/board-server-test.ts
+npx tsx scripts/board-page-test.ts
+# Browser probe, not in the suite (headless Chrome through DevTools; writes /tmp/kg-board-probe-*.png and /tmp/kg-board-probe.log)
+npx tsx scripts/probes/board-browser-probe.ts
+# Full suite after a build, as one proof command (package script)
+npm run proof:board-suite
+
 # Packet honest (Epic knowle-zs1ifqo): pr-honest-test = lint --planning, X2 info before --complete, E8/E9/W6, the test result with current runs only and its count line (temp git repos); pr-resume-test = kg change status --resume; close-gate-test Part C = a close from main with the branch in a linked worktree; the tick warning is pr-steps-test Part D (needs npm run build), the KG-data-only change gate pr-hook-test Part E
 npx tsx scripts/pr-honest-test.ts
 npx tsx scripts/pr-resume-test.ts

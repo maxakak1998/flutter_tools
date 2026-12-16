@@ -400,3 +400,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 ## Git process cost
 
 Every git question is a process start (20-30 ms) and on macOS `/usr/bin/git` is the Xcode shim, which costs about 35 ms more per call. `src/git-bin.ts` returns the real binary behind the shim (no process start, once per process; a fake or Homebrew git first on PATH is kept; `KG_GIT` overrides). `src/git-cache.ts` gives each command run (lint, gate, export, evidence capture, evidence sync) a cache of read-only answers, so the same cwd + arguments start one process; status, ls-files, check-ignore and writers are never cached and nothing is shared between runs. Test: `scripts/git-binary-test.ts`.
+
+## Board (`kg board`)
+
+`kg board` is read only and needs no daemon: `src/board/reader.ts` reads the machine's project list and each project's sync files, packets and review records straight from disk, and `src/board/server.ts` serves one page and `/api/board` on `127.0.0.1`. It never writes to a project, never calls the daemon, `activeTemplateSet` (its `git status` can rewrite `.git/index`) or the registry helpers that write. Its only git calls are `config --get remote.<pr.remote>.url` and `merge-base --is-ancestor`, with `-c gc.auto=0` and `GIT_OPTIONAL_LOCKS=0`, inside a 2000 ms budget per project (all projects in parallel); a project over budget shows a fault line and no merge state. The existing dashboard (`src/dashboard/`) is unrelated: it needs the daemon and shows one project's pipeline events.
