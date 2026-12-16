@@ -5,12 +5,17 @@
  * folder. `kg pr new --urgent` and `kg pr review --person` only read it; nothing else writes it.
  */
 import { createHash } from 'crypto';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { markerDir } from '../consult-push.js';
 import { sanitizeSessionId } from '../goal-store.js';
+import { parseQuestion, type ConsentQuestion } from './consent.js';
 
-export interface PersonPrompt { at: string; words: string; sha256: string; urgent: boolean }
+/** `long`, `q` and `reply` are the consent fields (Epic knowle-z2lrhvq); a line without them reads as not long, no reply. */
+export interface PersonPrompt { at: string; words: string; sha256: string; urgent: boolean; long?: boolean; q?: ConsentQuestion; reply?: boolean }
+
+/** The transcript tail the hook reads to find the agent's last text. */
+export const TRANSCRIPT_TAIL_BYTES = 256 * 1024;
 
 /** An urgent declaration counts for `kg pr new --urgent` this long. */
 export const URGENT_WINDOW_MS = 30 * 60 * 1000;
@@ -69,20 +74,70 @@ export function readPersonPrompts(rootSession: string, env: NodeJS.ProcessEnv = 
     if (!line.trim()) continue;
     try {
       const r = JSON.parse(line) as Partial<PersonPrompt>;
-      if (typeof r.at === 'string' && typeof r.words === 'string' && typeof r.sha256 === 'string') out.push({ at: r.at, words: r.words, sha256: r.sha256, urgent: r.urgent === true });
+      if (typeof r.at === 'string' && typeof r.words === 'string' && typeof r.sha256 === 'string') {
+        const rec: PersonPrompt = { at: r.at, words: r.words, sha256: r.sha256, urgent: r.urgent === true };
+        if (r.long === true) rec.long = true;
+        const q = r.q as Partial<ConsentQuestion> | undefined;
+        if (q && (q.kind === 'close' || q.kind === 'drop') && Array.isArray(q.words) && q.words.every(w => typeof w === 'string') && typeof q.fp === 'string') {
+          rec.q = { kind: q.kind, words: q.words, fp: q.fp };
+          if (r.reply === true) rec.reply = true;
+        }
+        out.push(rec);
+      }
     } catch { /* a torn line is no record */ }
   }
   return out;
 }
 
+/**
+ * The consent question the agent's last text ends with, read from the last 256 KB of the transcript: the last assistant entry
+ * that holds text, its last non-empty line. `fp` = the first 16 hex characters of the SHA-256 of that raw entry line.
+ * A missing or unreadable transcript, or no assistant text in the tail: null.
+ */
+export function lastQuestion(transcriptPath: string | undefined): ConsentQuestion | null {
+  if (!transcriptPath) return null;
+  let tail: string;
+  try {
+    const fd = openSync(transcriptPath, 'r');
+    try {
+      const size = fstatSync(fd).size;
+      const start = Math.max(0, size - TRANSCRIPT_TAIL_BYTES);
+      const buf = Buffer.alloc(size - start);
+      readSync(fd, buf, 0, buf.length, start);
+      tail = buf.toString('utf-8');
+      if (start > 0) tail = tail.slice(tail.indexOf('\n') + 1); // the first line is cut in the middle
+    } finally { closeSync(fd); }
+  } catch { return null; }
+  const lines = tail.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const raw = lines[i];
+    if (!raw.trim()) continue;
+    let text = '';
+    try {
+      const e = JSON.parse(raw) as { type?: string; message?: { role?: string; content?: unknown } };
+      if (e.type !== 'assistant' && e.message?.role !== 'assistant') continue;
+      const c = e.message?.content;
+      if (typeof c === 'string') text = c;
+      else if (Array.isArray(c)) text = c.map(b => (b && typeof b === 'object' && (b as { type?: string }).type === 'text' ? String((b as { text?: unknown }).text ?? '') : '')).filter(Boolean).join('\n');
+    } catch { continue; }
+    if (!text.trim()) continue;
+    const q = parseQuestion(text);
+    return q ? { kind: q.kind, words: q.words, fp: createHash('sha256').update(raw).digest('hex').slice(0, 16) } : null;
+  }
+  return null;
+}
+
 /** Append one record, keeping the last MAX_RECORDS. Never throws: a read-only folder only costs the record. */
-export function recordPersonPrompt(rootSession: string, prompt: string, now: Date = new Date(), env: NodeJS.ProcessEnv = process.env): void {
-  if (!sanitizeSessionId(rootSession) || !prompt.trim() || isAgentEnvelope(prompt)) return;
+export function recordPersonPrompt(rootSession: string, prompt: string, now: Date = new Date(), env: NodeJS.ProcessEnv = process.env, transcriptPath?: string): void {
+  if (!sanitizeSessionId(rootSession) || !prompt.trim() || isSystemMessage(prompt)) return;
   try {
     mkdirSync(markerDir(env), { recursive: true, mode: 0o700 });
     const rec: PersonPrompt = { at: now.toISOString(), words: prompt.slice(0, MAX_WORDS), sha256: createHash('sha256').update(prompt).digest('hex'), urgent: declaresUrgent(prompt) };
     const path = personFile(rootSession, env);
     const kept = readPersonPrompts(rootSession, env);
+    if (prompt.length > MAX_WORDS) rec.long = true;
+    const q = lastQuestion(transcriptPath);
+    if (q) { rec.q = q; if (!kept.some(k => k.q?.fp === q.fp)) rec.reply = true; }
     if (kept.length >= MAX_RECORDS) {
       const keep = [...kept.slice(kept.length - MAX_RECORDS + 1), rec];
       writeFileSync(path, `${keep.map(r => JSON.stringify(r)).join('\n')}\n`, { mode: 0o600 });

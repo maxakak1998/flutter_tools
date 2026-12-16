@@ -2090,7 +2090,7 @@ async function runContext(): Promise<void> {
   }
   requireHookSession(sessionId, 'context');
   // The person's own words (Epic knowle-0579qjm): only this hook sees them; `kg pr new --urgent` and `kg pr review --person` read the record.
-  recordPersonPrompt(rootOf(sessionId), promptText);
+  recordPersonPrompt(rootOf(sessionId), promptText, new Date(), process.env, transcriptPath);
 
   // 2. Discover project (cheap fs walk). No project → nothing to inject.
   const project = discoverProject(cliStartDir());
