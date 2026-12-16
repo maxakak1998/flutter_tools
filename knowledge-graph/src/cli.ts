@@ -647,11 +647,11 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     // U5a: judged only once the work-loop kg init ran here (kg-work recorded); before that nothing is said.
     if (project && flowRequired(project.projectDir)) {
       checks.push(ps.adopted
-        ? { name: 'PR flow', status: 'ok', detail: 'the pr section is in .knowledge-graph/settings.json' }
-        : { name: 'PR flow', status: 'fail', detail: 'no pr section in .knowledge-graph/settings.json | fix: kg init' });
+        ? { name: 'change flow', status: 'ok', detail: 'the pr section is in .knowledge-graph/settings.json' }
+        : { name: 'change flow', status: 'fail', detail: 'no pr section in .knowledge-graph/settings.json | fix: kg init' });
     } else if (project && !ps.adopted) {
       // dogfood item 7: before kg-work is recorded nothing was said, so a project could run for weeks without the flow unnoticed
-      checks.push({ name: 'PR flow', status: 'warn', detail: 'off: no pr section in .knowledge-graph/settings.json | to turn it on: kg init' });
+      checks.push({ name: 'change flow', status: 'warn', detail: 'off: no pr section in .knowledge-graph/settings.json | to turn it on: kg init' });
     }
   } catch (e) {
     checks.push({ name: 'Settings', status: 'fail', detail: e instanceof PrSettingsError ? e.message : `could not be read: ${(e as Error).message}` });

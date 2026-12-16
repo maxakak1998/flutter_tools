@@ -127,7 +127,7 @@ async function partB(): Promise<void> {
     r = await runFeedback({ ...base, file: oddName });
     assert(!r.lines.join('\n').includes('\x1b') && !r.lines.join('\n').includes('\x07') && !r.lines.join('\n').includes('\r'), 'MED-2: no ESC, BEL or CR reaches the printed lines', JSON.stringify(r.lines));
     const markLine = r.lines.find(l => l.startsWith('after storing them: ')) ?? '';
-    assert(markLine.startsWith(`after storing them: kg pr feedback '${oddName.replace(/'/g, "'\\''")}' --mark `), 'LOW-3: the printed --mark line single-quotes the path (a quote becomes \'\\\'\')', markLine);
+    assert(markLine.startsWith(`after storing them: kg change feedback '${oddName.replace(/'/g, "'\\''")}' --mark `), 'LOW-3: the printed --mark line single-quotes the path (a quote becomes \'\\\'\')', markLine);
   } finally { g.cleanup(); }
 }
 
@@ -148,7 +148,7 @@ async function partC(): Promise<void> {
     r = g.kg(['pr', 'feedback', file, '--mark', key]);
     assert(r.status === 0 && readPacket(g.dir).feedback_marked.includes(key), '--mark KEYS through the CLI', r.errOut);
     r = g.kg(['pr', 'feedback']);
-    assert(r.status === 2 && r.errOut.includes('usage: kg pr feedback <file>'), 'no file: exit 2 with the usage line', r.errOut);
+    assert(r.status === 2 && r.errOut.includes('usage: kg change feedback <file>'), 'no file: exit 2 with the usage line', r.errOut);
     r = g.kg(['pr', '--help']);
     assert(/subcommands: .*\bfeedback\b/.test(r.errOut), 'kg pr --help lists feedback', r.errOut);
   } finally { g.cleanup(); }

@@ -55,7 +55,7 @@ export function stripCredentials(changeUrl: string): string {
 
 export function handOverRow(packetId: string, beadRef: string, changeUrl: string): HandOverRow {
   const ref = stripCredentials(changeUrl);
-  return { focus: `Handed over ${packetId} for ${beadRef}`, next_step: 'wait for review; then kg pr feedback <file>', refs: ref ? [ref] : [] };
+  return { focus: `Handed over ${packetId} for ${beadRef}`, next_step: 'wait for review; then kg change feedback <file>', refs: ref ? [ref] : [] };
 }
 
 /** mech 2: the ready call printed when the row cannot be recorded. */
@@ -147,7 +147,7 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
 /** The mark-ready command of an urgent packet, printed with the note that it runs only after the person's review. */
 function markReadyLines(kind: 'gh' | 'glab' | 'both', changeUrl: string): string[] {
   const n = parseChangeRef(changeUrl)?.number ?? '<number>';
-  const note = "mark ready after the person's review (kg pr review --person), never before";
+  const note = "mark ready after the person's review (kg change review --person), never before";
   const gh = `gh pr ready ${n}`; const glab = `glab mr update ${n} --ready`;
   return kind === 'gh' ? [`next: ${note}: ${gh}`] : kind === 'glab' ? [`next: ${note}: ${glab}`] : [`next (GitHub): ${note}: ${gh}`, `next (GitLab): ${note}: ${glab}`];
 }

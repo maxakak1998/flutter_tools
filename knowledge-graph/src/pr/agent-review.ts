@@ -104,7 +104,7 @@ export function missingRecordLine(kind: ReviewKind, text: string, fix: string): 
   return `no current agent review of the ${label} (text ${textHash(text).slice(7, 19)}): never reviewed, or edited since | fix: ${fix}`;
 }
 
-export const REVIEW_FIX = { epic: (ref: string): string => `kg pr epic review ${ref}`, output: 'kg pr output review' };
+export const REVIEW_FIX = { epic: (ref: string): string => `kg change epic review ${ref}`, output: 'kg change output review' };
 
 export interface ReviewOptions {
   kgDir: string;
@@ -127,7 +127,7 @@ export interface ReviewRun { exitCode: number; lines: string[]; record: ReviewRe
 export function buildReviewPrompt(set: TemplateSet, kind: ReviewKind, files: string[]): string {
   const name = set.set.step_prompts.review;
   const facts = [
-    'Facts from kg pr (the knowledge graph tool):',
+    'Facts from kg change (the knowledge graph tool):',
     `- you review: ${kind === 'epic' ? 'an Epic' : 'an output contract, against its Epic'}`,
     `- files in your current folder: ${files.join(', ')}`,
     '',
@@ -139,7 +139,7 @@ export function buildReviewPrompt(set: TemplateSet, kind: ReviewKind, files: str
 export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
   const name = o.set.set.step_prompts.review;
   const out = name ? o.set.roles[name]?.output : undefined;
-  if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no review step prompt with an output block | fix: kg pr templates init --force (the shipped set has one), or add it to the project templates'], record: null };
+  if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no review step prompt with an output block | fix: kg change templates init --force (the shipped set has one), or add it to the project templates'], record: null };
   const env = o.env ?? process.env;
   const settings = o.settings;
   const timeoutMs = Number(getSetting(settings, 'pr.reviewer.timeout_seconds') ?? 600) * 1000;

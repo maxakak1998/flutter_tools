@@ -1,4 +1,4 @@
-Facts about this change, from kg pr validate (the knowledge graph tool):
+Facts about this change, from kg change validate (the knowledge graph tool):
 - repository: <tmp>/origin.git
 - branch: feat/bulk-export, target main (diff base origin/main)
 - base commit: <sha>
@@ -7,7 +7,7 @@ Facts about this change, from kg pr validate (the knowledge graph tool):
 - mode: full
 - changed files:
   - lib/export.dart (+1 -1)
-- lint (kg pr lint --complete): clean
+- lint (kg change lint --complete): clean
 - captured runs:
   - <run> `make gate TEST=test/export_test.dart`, exit 0, rows EV-1, EV-3, for the current diff: yes
   - <run> `make gate`, exit 0, rows EV-2, EV-4, EV-5, for the current diff: yes

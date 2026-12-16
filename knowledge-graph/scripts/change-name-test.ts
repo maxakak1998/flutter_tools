@@ -13,6 +13,9 @@ import { tmpdir } from 'os';
 import { makeGoodPacketCopy, BEAD_REF, type GoodPacket } from './fixtures/pr-fixture.js';
 import { writeExe } from './fixtures/exe.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
+import { WORDS, withoutAllowed } from './fixtures/change-words.js';
+import { makePrProject, writeBead, epicDescription, FIX_TITLE } from './fixtures/pr-fixture.js';
+import { gitc, commitAll } from './fixtures/pr-git.js';
 
 let passed = 0;
 let failed = 0;
@@ -34,10 +37,15 @@ writeExe(join(BIN, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "
 writeFileSync(join(BIN, 'answers.json'), JSON.stringify([reviewAnswer()]));
 const PATH = `${BIN}:/usr/bin:/bin`;
 
-function kg(g: GoodPacket, args: string[], input?: string): Run {
-  const env = { ...g.env, PATH, FAKE_RUNNER_ANSWERS: join(BIN, 'answers.json') };
+/** Everything the runs printed: the AC-2 words are searched in it at the end (R-4). */
+const captured: Array<{ label: string; text: string }> = [];
+
+function kg(g: GoodPacket, args: string[], input?: string, extraEnv: Record<string, string> = {}): Run {
+  const env = { ...g.env, PATH, FAKE_RUNNER_ANSWERS: join(BIN, 'answers.json'), ...extraEnv };
   const r = spawnSync(process.execPath, [DIST, ...args], { cwd: g.root, env, encoding: 'utf-8', input });
-  return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
+  const run = { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
+  captured.push({ label: `kg ${args.join(' ')}`, text: normalize(g, `${run.out}\n${run.err}`) });
+  return run;
 }
 
 /** Times, generated ids, hashes and the temp folder of one copy, so the two copies print equal text. */
@@ -56,6 +64,63 @@ function parity(a: GoodPacket, b: GoodPacket, args: string[], label = args.join(
   assert(same, `kg change ${label} equals kg pr ${label} (exit ${c.status})`,
     `change: ${c.status} ${JSON.stringify(normalize(a, c.out + '|' + c.err)).slice(0, 300)}\n     pr: ${p.status} ${JSON.stringify(normalize(b, p.out + '|' + p.err)).slice(0, 300)}`);
   return c;
+}
+
+/**
+ * The violations of `kg lint --json` on an unfilled packet as main 1d42b1e printed them: rule, file, line or item, and the
+ * keys of each entry. The words of `fix` change (R-5); everything a program reads stays.
+ */
+const MAIN_LINT: string[] = [
+  'P2 OUTPUT.md:2 [file,fix,line,reason,rule]', 'P2 OUTPUT.md:3 [file,fix,line,reason,rule]', 'P2 OUTPUT.md:4 [file,fix,line,reason,rule]',
+  'P2 OUTPUT.md:5 [file,fix,line,reason,rule]', 'P2 OUTPUT.md:6 [file,fix,line,reason,rule]', 'P2 TODO.md:3 [file,fix,line,reason,rule]',
+  'P2 TODO.md:2 [file,fix,line,reason,rule]', 'P2 TODO.md:4 [file,fix,line,reason,rule]', 'P2 EVIDENCE.md:3 [file,fix,line,reason,rule]',
+  'P2 EVIDENCE.md:4 [file,fix,line,reason,rule]', 'P2 EVIDENCE.md:12 [file,fix,line,reason,rule]', 'C1 EPIC.md:AC-1 [file,fix,item,reason,rule]',
+  'C1 EPIC.md:AC-2 [file,fix,item,reason,rule]', 'C3 EPIC.md:BR-1 [file,item,reason,rule]', 'C3 EPIC.md:BR-2 [file,item,reason,rule]',
+  'C3 EPIC.md:BR-3 [file,item,reason,rule]', 'E1 EVIDENCE.md: [file,fix,reason,rule]', 'E6 EVIDENCE.md:3 [file,line,reason,rule]', 'E6 EVIDENCE.md:5 [file,line,reason,rule]',
+];
+
+function lintJson(): void {
+  const fx = makePrProject({ prefix: 'kg-change-unfilled-' });
+  try {
+    gitc(fx.root, 'checkout', '-q', '-b', 'feat/unfilled');
+    writeBead(fx.kgDir, BEAD_REF, FIX_TITLE, epicDescription(fx.set()), 1, 'Kiet');
+    writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void exportInvoices() { /* x */ }\n');
+    commitAll(fx.root, `feature\n\nRefs: ${BEAD_REF}`);
+    const run = (args: string[]): Run => {
+      const r = spawnSync(process.execPath, [DIST, ...args], { cwd: fx.root, env: { ...fx.env, PATH }, encoding: 'utf-8' });
+      return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' };
+    };
+    const made = run(['change', 'new', 'unfilled', '--bead', BEAD_REF]);
+    assert(made.status === 0, 'kg change new opens the unfilled packet', made.err);
+    const l = run(['change', 'lint', '--json']);
+    const j = JSON.parse(l.out) as { exit: number; violations: Array<Record<string, unknown>>; info: string[]; lines: string[] };
+    const shown = j.violations.map(v => `${v.rule} ${v.file}:${v.line ?? v.item ?? ''} [${Object.keys(v).sort().join(',')}]`);
+    assert(l.status === 1 && JSON.stringify(shown) === JSON.stringify(MAIN_LINT), 'the keys and the rule ids equal those of main for the same packet', shown.join('\n     '));
+    assert(Object.keys(j).join() === 'exit,violations,info,lines', 'the top-level keys are unchanged');
+    const fixes = j.violations.map(v => v.fix).filter((f): f is string => typeof f === 'string');
+    const naming = fixes.filter(f => /\bkg \w+/.test(f));
+    assert(naming.length > 0 && naming.every(f => /\bkg change\b/.test(f)), 'every fix that names a command names kg change', naming.join(' | '));
+    captured.push({ label: 'kg change lint --json (unfilled)', text: `${l.out}\n${l.err}`.split(fx.repo.tmp).join('<TMP>') });
+    const t = run(['change', 'lint']);
+    captured.push({ label: 'kg change lint (unfilled)', text: `${t.out}\n${t.err}`.split(fx.repo.tmp).join('<TMP>') });
+  } finally { fx.cleanup(); }
+}
+
+async function mcpErrors(): Promise<void> {
+  const { startTempDaemon } = await import('./fixtures/pr-daemon.js');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-change-mcp-' });
+  const d = await startTempDaemon(g.root);
+  try {
+    const synced = kg(g, ['change', 'todo', 'sync'], undefined, { CLAUDE_CODE_SESSION_ID: d.sessionId });
+    assert(synced.status === 0, 'kg change todo sync creates the step beads through the daemon', synced.err);
+    const step = `${g.beadRef}/${g.id}/T-1.1`;
+    const msgs: string[] = [];
+    for (const [method, params] of [['issue_close', { issue_ref: g.beadRef }], ['issue_update', { issue_ref: g.beadRef, status: 'closed' }], ['issue_close', { issue_ref: step }], ['issue_update', { issue_ref: step, priority: 'p1' }]] as Array<[string, Record<string, unknown>]>) {
+      try { await d.rpc(method, params); msgs.push(`${method} ${JSON.stringify(params)}: no error`); } catch (e) { msgs.push((e as Error).message); }
+    }
+    assert(msgs.every(m => /kg change/.test(m)), 'each refusal names kg change', msgs.join('\n     '));
+    for (const m of msgs) captured.push({ label: 'MCP error', text: m });
+  } finally { await d.stop(); g.cleanup(); }
 }
 
 (async () => {
@@ -118,7 +183,27 @@ function parity(a: GoodPacket, b: GoodPacket, args: string[], label = args.join(
     writeFileSync(rmA, '{}\n');
     writeFileSync(rmB, '{}\n');
     for (const args of [['status'], ['lint'], ['list'], ['new', 'x', '--bead', 'y']]) parity(a, b, args, `${args.join(' ')} (no pr section)`);
-    // The wording of these texts ("not adopted the change flow") and the AC-2 word scan are added with the rewording (T-2.2).
+    const none = kg(a, ['change', 'status']);
+    assert(none.status === 2 && /not adopted the change flow/.test(none.out + none.err) && /fix: kg init/.test(none.out + none.err), 'a project with no pr section: "not adopted the change flow ... fix: kg init"', none.out + none.err);
+
+    console.error('\n📋 init, doctor and prime in the fixture (R-4)');
+    kg(a, ['doctor']);
+    kg(a, ['prime'], JSON.stringify({ session_id: 'cn-1', source: 'startup' }));
+    kg(a, ['init']);
+    console.error('\n📋 lint JSON on an unfilled packet (R-5, E-5, EV-2)');
+    lintJson();
+
+    console.error('\n📋 MCP tool errors through a temp daemon (R-4)');
+    await mcpErrors();
+
+    console.error('\n📋 the AC-2 words in everything printed (R-4, EV-1)');
+    // K4 (the old-name sentence of the main help) is removed by its exact text; the shipped template folder is a path inside the
+    // package (dist/pr/assets/templates), not a text a reader is given: like the temp folder, it is normalized.
+    const clean = (t: string): string => withoutAllowed(t.split('kg pr is the old name of kg change').join(' ').split(join(REPO, 'dist', 'pr')).join('<DIST>'));
+    const left = captured.flatMap(c => [...clean(c.text).matchAll(WORDS)].map(m => `${c.label}: ...${clean(c.text).slice(Math.max(0, (m.index ?? 0) - 40), (m.index ?? 0) + 40).replace(/\s+/g, ' ')}...`));
+    assert(captured.length > 100 && left.length === 0, `no AC-2 word is left in ${captured.length} captured outputs (K1 to K3 removed)`, '\n     ' + left.slice(0, 15).join('\n     '));
+    const mainHelp = kg(a, ['--help']).out;
+    assert((mainHelp.match(/kg pr/g) ?? []).length === 1, 'kg --help names "kg pr" exactly once');
   } finally {
     a.cleanup();
     b.cleanup();

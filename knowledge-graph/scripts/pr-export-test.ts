@@ -166,7 +166,7 @@ console.error('\n📋 W4: the hand-over row (workflow-tools design 7; task T4)')
     assert(r.exitCode === 0 && !r.lines.some(l => l.includes('state_set_context')), 'a draft export records no hand-over and prints no call', r.lines.join('\n'));
     r = await runExport({ root: g.root, draft: false, url: URL, sessionId: '', userFile: userFileOf(g), env: {} });
     const row = handOverRow(g.id, g.beadRef, URL);
-    assert(row.focus === `Handed over ${g.id} for ${g.beadRef}` && row.next_step === 'wait for review; then kg pr feedback <file>' && JSON.stringify(row.refs) === JSON.stringify([URL]), 'the row holds the packet, the bead and the change address', JSON.stringify(row));
+    assert(row.focus === `Handed over ${g.id} for ${g.beadRef}` && row.next_step === 'wait for review; then kg change feedback <file>' && JSON.stringify(row.refs) === JSON.stringify([URL]), 'the row holds the packet, the bead and the change address', JSON.stringify(row));
     assert(r.exitCode === 0 && r.lines[r.lines.length - 1] === handOverCallLine(row) && handOverCallLine(row).startsWith('next: record the hand-over: state_set_context {'), 'a ready export without a daemon or session prints the ready call last', r.lines.join('\n'));
     assert(JSON.stringify(handOverRow('p', 'r', '').refs) === '[]', 'no address recorded yet: refs is empty');
     const secret = 'https://oauth2:TOKEN@host.example/x/-/merge_requests/1';

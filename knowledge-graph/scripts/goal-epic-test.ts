@@ -47,7 +47,7 @@ console.error('\n📋 Part A: decideEpicGoal and the replaced reason (task T1)')
   const otherGoal = { ...agentGoal, issue_ref: 'kgt-other' };
   const other = decideEpicGoal(otherGoal, epic);
   assert(other.action === 'keep' && other.line === epicGoalKeptLine(otherGoal, 'kgt-e1'), 'a goal for another bead: kept (5.4)', JSON.stringify(other));
-  assert(other.action === 'keep' && other.line === 'Goal kept: the session goal belongs to bead kgt-other. To make the Epic kgt-e1 the goal: goal_clear {reason: "switching to kgt-e1"}, then kg pr new again.', 'the kept line names the ready calls', other.action === 'keep' ? other.line : '');
+  assert(other.action === 'keep' && other.line === 'Goal kept: the session goal belongs to bead kgt-other. To make the Epic kgt-e1 the goal: goal_clear {reason: "switching to kgt-e1"}, then kg change new again.', 'the kept line names the ready calls', other.action === 'keep' ? other.line : '');
   const noRef = decideEpicGoal({ goal: 'g', session_id: 'R', set_at: '' }, epic);
   assert(noRef.action === 'keep' && noRef.line.startsWith('Goal kept: the session goal is not tied to a bead.'), 'a goal with no bead: kept', JSON.stringify(noRef));
 

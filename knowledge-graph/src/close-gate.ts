@@ -110,7 +110,7 @@ export async function closeParams(
     const run = await runLint({ root: folder, packetId: e.id, complete: true, sessionId: o.sessionId ?? '', userFile: o.userFile, env: o.env });
     if (run.exitCode !== 0) {
       const lines = (run.lines.length ? run.lines : run.violations.map(v => `${v.rule} ${v.file}: ${v.reason}`)).slice(0, 5);
-      throw new Error(`Cannot close ${ref}: packet ${e.id} fails the complete lint (${run.violations.length} violation(s)); first: ${lines.join(' / ')} | fix: kg pr lint --complete, then close again`);
+      throw new Error(`Cannot close ${ref}: packet ${e.id} fails the complete lint (${run.violations.length} violation(s)); first: ${lines.join(' / ')} | fix: kg change lint --complete, then close again`);
     }
   }
   out.packet_lint_passed = true;

@@ -22,41 +22,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 
-/** The AC-2 words, any letter case. `\bpr\b` also covers `PR flow`, `PR-flow` and `kg pr`; `PRs` and `pull request` are added. */
-const WORDS = /\bpr\b|\bprs\b|pull request/gi;
-
-/** K1 to K3: strings allowed in any file (case-sensitive), as patterns. */
-const ANY_FILE: RegExp[] = [
-  // K1: BR-5 kept names
-  /\bsrc\/pr\b[A-Za-z0-9_./-]*/g,
-  /(?:\.knowledge-graph\/)?state\/pr(?:-abandoned)?\/?/g,
-  /\bpr-abandoned\b/g,
-  /["'`]pr["'`]/g,                       // the settings key as a quoted string
-  /\bpr section\b/g,
-  /\bpr\.[a-z_]+(?:\.[a-z_]+)*/g,        // pr.<key>
-  /\bPR_BODY(?:\.roles\.json|\.md)?/g,
-  /\bpr_body\b/g,
-  /\bkg-pr-gate(?:\.sh|:)?/g,
-  // K2: other paths, markers and program-read values
-  /\bpr-templates\b/g,
-  /\bpr-flow\.md\b/g,
-  /\bkg-rule-marker-pr-flow\b/g,
-  /\bkg-pr-flow:(?:begin|end)\b/g,
-  /\.claude\/skills\/kg-pr-flow\b/g,
-  /\bkg-pr-(?:packet|run|retire|verdict|feedback)\/1\b/g,
-  /\bpr-(?:step-dropped|step|findings|finding)\b/g,
-  /\bassets\/pr\b/g,
-  /\bscripts\/(?:fixtures\/)?pr-[A-Za-z0-9*._-]*/g,
-  /\b2026-12-09-ai-pr-flow-[a-z0-9-]*\.md\b/g,
-  /- PR:/g,
-  /<PR URL>/g,
-  // K3: hosting site commands
-  /\bgh pr(?: [a-z-]+)?/g,
-  /\bglab mr [a-z-]+/g,
-  /\/pulls\b/g,
-  /\bmerge_request\b/g,
-  /\*"pr "\*/g,
-];
+import { WORDS, ANY_FILE } from './fixtures/change-words.js';
 
 /** K2: the stems `pr-<name>` of the test and fixture names, only in these three files. */
 const STEM_FILES = new Set(['docs/testing.md', 'docs/key-files.md', 'CLAUDE.md']);
@@ -118,7 +84,7 @@ function strip(file: string, text: string, counts: Map<Entry, number>): string {
   return t;
 }
 
-export interface Hit { file: string; line: number; word: string; text: string }
+export interface Hit { file: string; line: number; word: string; text: string; near: string }
 
 /** The units of one file that still hold an AC-2 word after the allow-list; and the entry counts. */
 export function scanUnits(file: string, units: Unit[], counts: Map<Entry, number>): Hit[] {
@@ -128,7 +94,7 @@ export function scanUnits(file: string, units: Unit[], counts: Map<Entry, number
     if (u.text === 'pr' && file.endsWith('.ts')) continue;
     for (const ln of u.text.split('\n').map((t, i) => ({ t, i }))) {
       const rest = strip(file, ln.t, counts);
-      for (const m of rest.matchAll(WORDS)) hits.push({ file, line: u.line + ln.i, word: m[0], text: ln.t.trim().slice(0, 140) });
+      for (const m of rest.matchAll(WORDS)) hits.push({ file, line: u.line + ln.i, word: m[0], text: ln.t.trim().slice(0, 140), near: rest.slice(Math.max(0, (m.index ?? 0) - 45), (m.index ?? 0) + 45).replace(/\s+/g, ' ') });
     }
   }
   return hits;
@@ -218,6 +184,7 @@ assert(stale.length === 0, 'every K4/K5 entry matches, none beyond its pin', sta
 const byFile = new Map<string, Hit[]>();
 for (const h of hits) byFile.set(h.file, [...(byFile.get(h.file) ?? []), h]);
 const shown = [...byFile.entries()].slice(0, 12).map(([f, hs]) => `${f}: ${hs.length} (first ${hs[0].line}: ${hs[0].text})`);
+if (process.env.WORDS_LIST) for (const h of hits) console.error(`${h.file}:${h.line}: ...${h.near}...`); // WORDS_LIST=1 lists every match
 assert(hits.length === 0, `no AC-2 word is left outside the allow-list (${hits.length} lines in ${byFile.size} files)`, '\n     ' + shown.join('\n     '));
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

@@ -48,25 +48,25 @@ export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null)
   if (getSetting(o.settings, 'pr.gate.require_validation') !== true && !agent) return [];
   const vName = `${o.set.set.validation_file}.md`;
   const verdictPath = join(o.dir, 'verdict.json');
-  if (!existsSync(join(o.dir, vName)) || !existsSync(verdictPath)) return [{ rule: 'V1', file: 'packet', reason: 'no local validation', fix: 'kg pr validate' }];
+  if (!existsSync(join(o.dir, vName)) || !existsSync(verdictPath)) return [{ rule: 'V1', file: 'packet', reason: 'no local validation', fix: 'kg change validate' }];
   let verdict: { diff_hash?: string; packet_hash?: string; mode?: string; status?: string; model?: string };
   try { verdict = JSON.parse(readFileSync(verdictPath, 'utf-8')); }
-  catch (e) { return [{ rule: 'V1', file: 'verdict.json', reason: `does not parse: ${(e as Error).message}`, fix: 'kg pr validate' }]; }
+  catch (e) { return [{ rule: 'V1', file: 'verdict.json', reason: `does not parse: ${(e as Error).message}`, fix: 'kg change validate' }]; }
   const ph = packetHash(o, beadSha);
   const dh = diff?.hash ?? '';
   if (verdict.diff_hash !== dh || verdict.packet_hash !== ph || verdict.mode !== o.packet.mode) {
     const mode = verdict.mode !== o.packet.mode ? ` in mode ${verdict.mode}` : '';
-    return [{ rule: 'V2', file: 'verdict.json', reason: `made for diff ${short(verdict.diff_hash)} / packet ${short(verdict.packet_hash)}${mode}, the change is now ${short(dh)} / ${short(ph)}`, fix: 'kg pr validate' }];
+    return [{ rule: 'V2', file: 'verdict.json', reason: `made for diff ${short(verdict.diff_hash)} / packet ${short(verdict.packet_hash)}${mode}, the change is now ${short(dh)} / ${short(ph)}`, fix: 'kg change validate' }];
   }
   const out: Violation[] = [];
   const accepted = (getSetting(o.settings, 'pr.gate.accepted_status') as string[] | undefined) ?? ['pass'];
-  if (!accepted.includes(String(verdict.status))) out.push({ rule: 'V3', file: 'verdict.json', reason: `status is ${verdict.status}, accepted: ${accepted.join(', ')}`, fix: `answer the findings in ${vName}, then kg pr validate` });
+  if (!accepted.includes(String(verdict.status))) out.push({ rule: 'V3', file: 'verdict.json', reason: `status is ${verdict.status}, accepted: ${accepted.join(', ')}`, fix: `answer the findings in ${vName}, then kg change validate` });
   // V4 (Epic knowle-mpwa6d9, BR-6): in autonomy mode the validator runs on another model family than the author
   if (agent) {
     const vm = modelFamily(verdict.model);
     const am = modelFamily(o.packet.author_model);
-    if (!verdict.model || verdict.model === 'unknown') out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator's model is unknown, so it cannot be shown to differ from the author's (${am || 'unknown'})`, fix: 'kg settings set pr.runners.claude.model <model> (a runner that names its model), then kg pr validate' });
-    else if (!am || vm === am) out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator ran on ${verdict.model}, the same model family as the author (${o.packet.author_model ?? 'unknown'})`, fix: 'kg pr validate --runner <a runner on another model family>' });
+    if (!verdict.model || verdict.model === 'unknown') out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator's model is unknown, so it cannot be shown to differ from the author's (${am || 'unknown'})`, fix: 'kg settings set pr.runners.claude.model <model> (a runner that names its model), then kg change validate' });
+    else if (!am || vm === am) out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator ran on ${verdict.model}, the same model family as the author (${o.packet.author_model ?? 'unknown'})`, fix: 'kg change validate --runner <a runner on another model family>' });
   }
   return out;
 }

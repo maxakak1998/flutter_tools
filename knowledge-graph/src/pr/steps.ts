@@ -27,7 +27,7 @@ export function desiredSteps(o: Pick<Opened, 'set' | 'packet' | 'model' | 'modeF
   if (!pf) return { steps: null, why: `${name}.md is missing` };
   // any bad item of the file counts: a task line that landed below the Problems section is a bad problems item
   const bad = pf.badItems;
-  if (bad.length) return { steps: null, why: `${name}.md has ${bad.length} list line(s) the linter rejects (kg pr lint)` };
+  if (bad.length) return { steps: null, why: `${name}.md has ${bad.length} list line(s) the linter rejects (kg change lint)` };
   const steps = pf.items.filter(i => i.role === 'tasks').map(i => ({ tid: i.id, text: i.text, phase: i.phase ?? 0, done: i.checked === true, after: i.after }));
   if (!steps.length) return { steps: null, why: 'no task lines' };
   return { steps, why: '' };
@@ -158,7 +158,7 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     const s = await syncSteps(await open(), a.sessionId);
     info.push(...s.lines, ...s.info);
     // BR-3: the tick never starts a daemon; without one the step bead is left as it was, and the person is told how to catch up
-    if (!s.synced) info.push(`warning: ${a.tid} is ${a.undo ? 'unticked' : 'ticked'} and its step bead stays ${a.undo ? 'closed' : 'open'} | fix: kg pr todo sync inside a Claude Code session of this project`);
+    if (!s.synced) info.push(`warning: ${a.tid} is ${a.undo ? 'unticked' : 'ticked'} and its step bead stays ${a.undo ? 'closed' : 'open'} | fix: kg change todo sync inside a Claude Code session of this project`);
     return { exitCode: 0, info, lines: [`${a.undo ? 'unticked' : 'ticked'} ${a.tid}`] };
   } finally {
     // only our own lock: a stale one broken meanwhile belongs to somebody else now
@@ -262,7 +262,7 @@ export async function abandonPacket(o: Opened, a: { sessionId: string; reason: s
   if (!s.synced) {
     const open = openStepsInSync(o.project.kgDir, o.packet.bead.ref, o.packet.id);
     if (open.length) {
-      return { exitCode: 2, info: s.info, lines: [`abandon: ${open.length} step bead(s) of ${o.packet.id} are still open (${open.join(', ')}) and no daemon dropped them | fix: run kg pr abandon inside a Claude Code session of this project`] };
+      return { exitCode: 2, info: s.info, lines: [`abandon: ${open.length} step bead(s) of ${o.packet.id} are still open (${open.join(', ')}) and no daemon dropped them | fix: run kg change abandon inside a Claude Code session of this project`] };
     }
   }
   const at = (a.now ?? new Date()).toISOString();
@@ -285,7 +285,7 @@ export async function abandonPacket(o: Opened, a: { sessionId: string; reason: s
  */
 export async function abandonEpic(project: Opened['project'], a: { epic: string; sessionId: string; reason: string; now?: Date }): Promise<{ exitCode: number; lines: string[]; info: string[] }> {
   const live = listPackets(project.kgDir).find(e => e.packet?.bead.ref === a.epic)?.id;
-  if (live) return { exitCode: 2, info: [], lines: [`abandon: packet ${live} of ${a.epic} still has a working folder | fix: kg pr abandon --packet ${live} --reason TEXT`] };
+  if (live) return { exitCode: 2, info: [], lines: [`abandon: packet ${live} of ${a.epic} still has a working folder | fix: kg change abandon --packet ${live} --reason TEXT`] };
   const open = openStepsInSync(project.kgDir, a.epic);
   if (!open.length) return { exitCode: 1, info: [], lines: [`abandon: ${a.epic} has no open step bead; nothing was dropped`] };
   const packets = [...new Set(open.map(r => parseStepRef(r)?.packet).filter((p): p is string => !!p))];
@@ -294,7 +294,7 @@ export async function abandonEpic(project: Opened['project'], a: { epic: string;
   for (const p of packets) {
     const s = await pushSteps(project, a.epic, p, [], a.sessionId);
     info.push(...s.info);
-    if (!s.synced) return { exitCode: 4, info, lines: [`abandon: ${open.length} step bead(s) of ${a.epic} are still open (${open.join(', ')}) and no daemon dropped them | fix: run kg pr abandon --epic ${a.epic} inside a Claude Code session of this project`] };
+    if (!s.synced) return { exitCode: 4, info, lines: [`abandon: ${open.length} step bead(s) of ${a.epic} are still open (${open.join(', ')}) and no daemon dropped them | fix: run kg change abandon --epic ${a.epic} inside a Claude Code session of this project`] };
     lines.push(...s.lines);
   }
   const at = (a.now ?? new Date()).toISOString();

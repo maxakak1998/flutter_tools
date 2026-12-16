@@ -158,11 +158,11 @@ async function partC(): Promise<void> {
     assert(beadHintsFromHits([{ chunk: step, distance: 0 }], 'x', 0.5).length === 0, 'a step is never a meaning hint');
     let msg = '';
     try { await handleIssueClose(storage, { issue_ref: epic }); } catch (e) { msg = (e as Error).message; }
-    assert(msg.startsWith(`Cannot close ${epic}: 2 step bead(s) still open (${epic}/bulk-export/T-1.2, ${epic}/bulk-export/T-2.1)`) && msg.includes('kg pr tick') && msg.includes('kg pr abandon'), 'closing the Epic is refused while steps are open, and names them', msg);
+    assert(msg.startsWith(`Cannot close ${epic}: 2 step bead(s) still open (${epic}/bulk-export/T-1.2, ${epic}/bulk-export/T-2.1)`) && msg.includes('kg change tick') && msg.includes('kg change abandon'), 'closing the Epic is refused while steps are open, and names them', msg);
     assert((await findByRef(storage, epic))?.issue_status === 'open' && (await findByRef(storage, `${epic}/bulk-export/T-1.2`))?.issue_status === 'open', 'nothing was closed by the refusal');
     let viaUpdate = '';
     try { await handleIssueUpdate(storage, { issue_ref: epic, status: 'closed' }); } catch (e) { viaUpdate = (e as Error).message; }
-    assert(viaUpdate.startsWith(`Cannot close ${epic}: 2 step bead(s) still open`) && viaUpdate.includes('kg pr todo sync') && (await findByRef(storage, epic))?.issue_status === 'open', 'issue_update {status: closed} is refused the same way, and the fix line names the sync', viaUpdate);
+    assert(viaUpdate.startsWith(`Cannot close ${epic}: 2 step bead(s) still open`) && viaUpdate.includes('kg change todo sync') && (await findByRef(storage, epic))?.issue_status === 'open', 'issue_update {status: closed} is refused the same way, and the fix line names the sync', viaUpdate);
     await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED.map(d => ({ ...d, done: true })) });
     const closed = await handleIssueClose(storage, { issue_ref: epic, no_packet_reason: 'test' });
     assert(closed.status === 'closed' && !closed.already_closed, 'the Epic closes once every step is ticked', JSON.stringify(closed));
@@ -199,7 +199,7 @@ async function partD(): Promise<void> {
 async function partE(): Promise<void> {
   console.error('\n📋 Part E: a live step bead is write-protected outside TODO.md sync (review MED-2)');
   const { storage, root, epic } = await epicDb('kg-steps-e-');
-  const MSG = 'step beads follow TODO.md: edit TODO.md, then kg pr todo sync';
+  const MSG = 'step beads follow TODO.md: edit TODO.md, then kg change todo sync';
   const errOf = async (f: () => Promise<unknown>): Promise<string> => { try { await f(); return ''; } catch (e) { return (e as Error).message; } };
   try {
     await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: DESIRED });
@@ -237,7 +237,7 @@ async function partG(): Promise<void> {
       ['issue_update', () => handleIssueUpdate(storage, { issue_ref: epic, status: 'closed' })],
     ] as const) {
       const m = await errOf(fn);
-      assert(m.startsWith(`Cannot close ${epic}: no proof`) && m.includes('no_packet_reason') && m.includes('kg pr lint --complete'), `${name} with neither the flag nor a reason is refused (E-4)`, m);
+      assert(m.startsWith(`Cannot close ${epic}: no proof`) && m.includes('no_packet_reason') && m.includes('kg change lint --complete'), `${name} with neither the flag nor a reason is refused (E-4)`, m);
     }
     assert((await findByRef(storage, epic))?.issue_status === 'open', 'the refusal changed nothing');
     assert((await errOf(() => handleIssueClose(storage, { issue_ref: epic, no_packet_reason: '   ' }))).includes('no proof'), 'a blank reason counts as none');

@@ -63,7 +63,7 @@ function isTeammate(sessionId: string): boolean {
 }
 
 export function applyEpicGoal(o: EpicGoalOptions): string[] {
-  if (!o.sessionId || !sanitizeSessionId(o.sessionId)) return ['info: no session id; no goal written (kg pr new reads CLAUDE_CODE_SESSION_ID)'];
+  if (!o.sessionId || !sanitizeSessionId(o.sessionId)) return ['info: no session id; no goal written (kg change new reads CLAUDE_CODE_SESSION_ID)'];
   // BR-4: a pane teammate's Epic goal lives under its OWN session id; the lead's goal file is never written by it.
   const root = isTeammate(o.sessionId) ? sanitizeSessionId(o.sessionId) : rootOf(o.sessionId);
   const current = readGoal(o.kgDir, root);

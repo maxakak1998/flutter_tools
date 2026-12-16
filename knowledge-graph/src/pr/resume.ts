@@ -33,4 +33,4 @@ export function resumeList(o: Opened, diff: DiffHash | null): ResumeItem[] {
 }
 
 /** `T-2.1 <text>: <reason>; <reason> | kg pr tick T-2.1 --undo` */
-export const resumeLine = (i: ResumeItem): string => `${i.tid} ${i.text}: ${i.reasons.join('; ')} | kg pr tick ${i.tid} --undo`;
+export const resumeLine = (i: ResumeItem): string => `${i.tid} ${i.text}: ${i.reasons.join('; ')} | kg change tick ${i.tid} --undo`;

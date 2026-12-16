@@ -338,7 +338,7 @@ export function decideEpicGoal(
 export function epicGoalKeptLine(current: GoalRecord, ref: string): string {
   const owner = current.issue_ref ? `belongs to bead ${current.issue_ref}` : 'is not tied to a bead';
   return `Goal kept: the session goal ${owner}. To make the Epic ${ref} the goal: ` +
-    `goal_clear {reason: "switching to ${ref}"}, then kg pr new again.`;
+    `goal_clear {reason: "switching to ${ref}"}, then kg change new again.`;
 }
 
 // ============================================================

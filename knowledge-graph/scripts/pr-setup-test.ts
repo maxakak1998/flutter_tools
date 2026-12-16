@@ -72,7 +72,7 @@ try {
 
   console.error('\n📋 the instruction blocks of AGENTS.md and GEMINI.md (Epic knowle-uwl16pz R-7, R-8)');
   const block = instructionBlock();
-  assert(block.startsWith(BLOCK_BEGIN) && block.trimEnd().endsWith(BLOCK_END) && block.includes('kg pr gate'), 'the block is marked and names the gate');
+  assert(block.startsWith(BLOCK_BEGIN) && block.trimEnd().endsWith(BLOCK_END) && block.includes('kg change gate'), 'the block is marked and names the gate');
   assert(read(agentsMd) === `${block}\n` && read(geminiMd) === `${block}\n`, 'setup created both files holding the block', String(read(agentsMd)));
   assert(!/skill/i.test(block), 'the block names no Claude Code skill (codex and gemini have none of ours)');
   // text outside the markers is never touched (BR-6)
@@ -83,18 +83,18 @@ try {
   assert(r.status === 0 && read(agentsMd) === `${head}${block}\n${tail}`, 'a file with the current block between team text is left byte for byte', r.out);
   assert(r.out.includes('AGENTS.md') && r.out.includes('GEMINI.md'), 'setup says what it did to each file', r.out);
   // an edited block: --check flags it, setup restores it, the team text stays
-  writeFileSync(agentsMd, `${head}${block.replace('kg pr gate', 'kg pr nothing')}\n${tail}`);
+  writeFileSync(agentsMd, `${head}${block.replace('kg change gate', 'kg change nothing')}\n${tail}`);
   c = check();
-  assert(c.status === 1 && c.fails.some(l => l.includes('AGENTS.md') && /edited|older/.test(l) && l.includes('fix: kg pr setup')), '--check: an edited block is a FAIL with its fix', c.out);
+  assert(c.status === 1 && c.fails.some(l => l.includes('AGENTS.md') && /edited|older/.test(l) && l.includes('fix: kg change setup')), '--check: an edited block is a FAIL with its fix', c.out);
   r = kg(['pr', 'setup']);
   assert(read(agentsMd) === `${head}${block}\n${tail}` && check().status === 0, 'E-8: setup restores the block and keeps the text around it', String(read(agentsMd)));
   // a missing file and a file without the block
   rmSync(geminiMd);
   c = check();
-  assert(c.fails.some(l => l.includes('GEMINI.md') && l.includes('missing') && l.includes('fix: kg pr setup')), '--check: a missing file is a FAIL', c.out);
+  assert(c.fails.some(l => l.includes('GEMINI.md') && l.includes('missing') && l.includes('fix: kg change setup')), '--check: a missing file is a FAIL', c.out);
   writeFileSync(agentsMd, '# Team rules\nno trailing newline');
   c = check();
-  assert(c.fails.some(l => l.includes('AGENTS.md') && l.includes('no PR-flow block')), '--check: a file with no block is a FAIL', c.out);
+  assert(c.fails.some(l => l.includes('AGENTS.md') && l.includes('no change-flow block')), '--check: a file with no block is a FAIL', c.out);
   r = kg(['pr', 'setup']);
   assert(read(agentsMd) === `# Team rules\nno trailing newline\n\n${block}\n` && read(geminiMd) === `${block}\n`, 'setup appends after a blank line and recreates the missing file');
   const snap2 = JSON.stringify(watched.map(read));
@@ -124,14 +124,14 @@ try {
   rmSync(sj, { force: true });
   // U6: kg init itself installs and records kg-work, so "init without a record" no longer exists; the doctor line is still gated on the record.
   r = kg(['doctor']);
-  assert(/PR flow\b.*\boff\b.*kg init/.test(r.out) && !/PR flow.*no pr section.*fix/.test(r.out), 'doctor: without the kg-work record and without a pr section: the one `off` line naming kg init, not the failure line (AC-3)', r.out);
+  assert(/change flow\b.*\boff\b.*kg init/.test(r.out) && !/change flow.*no pr section.*fix/.test(r.out), 'doctor: without the kg-work record and without a pr section: the one `off` line naming kg init, not the failure line (AC-3)', r.out);
   writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
   r = kg(['doctor']);
-  assert(/PR flow.*no pr section.*fix: kg init/.test(r.out.replace(/\n\s+/g, ' ')), 'doctor: PR flow fails once required and the section is missing', r.out);
+  assert(/change flow.*no pr section.*fix: kg init/.test(r.out.replace(/\n\s+/g, ' ')), 'doctor: change flow fails once required and the section is missing', r.out);
   r = kg(['init']);
   assert(r.status === 0 && hasPr() && r.out.includes('wrote the pr section'), 'H1: kg init with a kg-work record writes the pr section', r.out + r.err);
   r = kg(['doctor']);
-  assert(/PR flow/.test(r.out) && !/PR flow.*no pr section/.test(r.out.replace(/\n\s+/g, ' ')), 'doctor: PR flow ok once adopted', r.out);
+  assert(/change flow/.test(r.out) && !/change flow.*no pr section/.test(r.out.replace(/\n\s+/g, ' ')), 'doctor: change flow ok once adopted', r.out);
   r = kg(['init']);
   assert(r.out.includes('pr section present'), 'a second kg init says the section is present', r.out);
   const obj = JSON.parse(readFileSync(sj, 'utf-8')); obj.pr.enabled = false; writeFileSync(sj, JSON.stringify(obj));

@@ -206,13 +206,13 @@ function rulesK2P(ctx: Ctx): void {
   if (ctx.complete) {
     for (const name of o.modeFiles) {
       if (name === o.set.set.bead) continue;
-      if (!model.files[name]) ctx.v.push({ rule: 'P1', file: label(name), reason: `missing (mode ${o.packet.mode} requires ${o.modeFiles.join(', ')})`, fix: 'write it with the kg-work skill, then kg pr lint' });
+      if (!model.files[name]) ctx.v.push({ rule: 'P1', file: label(name), reason: `missing (mode ${o.packet.mode} requires ${o.modeFiles.join(', ')})`, fix: 'write it with the kg-work skill, then kg change lint' });
     }
   }
   for (const name of o.modeFiles) {
     const pf = model.files[name];
     if (!pf || (ctx.planning && name === model.evidenceName)) continue; // planning judges no proof file
-    ctx.v.push(...checkStructure(pf, o.set.roles[name]).map(x => ({ ...x, fix: 'write the section, then kg pr lint' })));
+    ctx.v.push(...checkStructure(pf, o.set.roles[name]).map(x => ({ ...x, fix: 'write the section, then kg change lint' })));
     ctx.v.push(...checkPlaceholders(pf, placeholderSource(o.set, name)));
   }
   const account = o.set.set.account;
@@ -221,11 +221,11 @@ function rulesK2P(ctx: Ctx): void {
     if (ensureAccountFile(o)) ctx.info.push(`info: ${label(account)} did not exist and was written from the template`);
     const text = readFileSync(join(o.dir, label(account)), 'utf-8');
     const pf = parseFile(account, text, o.set.roles[account]);
-    const fix = `write the account in ${label(account)} (the written part of the PR body), then kg pr lint --complete`;
+    const fix = `write the account in ${label(account)} (the written part of the PR body), then kg change lint --complete`;
     ctx.v.push(...[...checkStructure(pf, o.set.roles[account]), ...checkPlaceholders(pf, placeholderSource(o.set, account))].map(x => ({ ...x, fix })));
   }
   if (ctx.complete) {
-    for (const name of o.modeFiles) if (!(name in o.packet.provenance)) ctx.info.push(`info: P4 ${label(name)}: nobody is recorded as its writer | fix: kg pr stamp ${name}`);
+    for (const name of o.modeFiles) if (!(name in o.packet.provenance)) ctx.info.push(`info: P4 ${label(name)}: nobody is recorded as its writer | fix: kg change stamp ${name}`);
     ctx.info.push(...stampDrift(o, model.bead?.contentSha256 ?? null));
   }
 }
@@ -280,14 +280,14 @@ function rulesC(ctx: Ctx): void {
       else if (!expected.includes(row.id)) ctx.v.push({ rule: 'C6', file: f, line: row.line, reason: `row ${row.id} matches no item it should list` });
       seen.add(row.id);
     }
-    for (const id of expected) if (!seen.has(id)) ctx.v.push({ rule: 'C6', file: f, reason: `no row for ${id}`, fix: 'kg pr evidence sync' });
+    for (const id of expected) if (!seen.has(id)) ctx.v.push({ rule: 'C6', file: f, reason: `no row for ${id}`, fix: 'kg change evidence sync' });
   }
 }
 
 function rulesB(ctx: Ctx): void {
   const { o, model } = ctx;
   if (!o.packet.bead.ref || !model.bead) {
-    ctx.v.push({ rule: 'B1', file: 'packet.json', reason: `bead ${o.packet.bead.ref || '(none)'} not found`, fix: 'create it with issue_create, or kg pr new --bead <ref>' });
+    ctx.v.push({ rule: 'B1', file: 'packet.json', reason: `bead ${o.packet.bead.ref || '(none)'} not found`, fix: 'create it with issue_create, or kg change new --bead <ref>' });
     ctx.info.push('info: B3 B4 C1 C3 skipped: the bead cannot be read');
     return;
   }
@@ -405,7 +405,7 @@ function rulesX(ctx: Ctx): void {
     const p = evidenceFilePath(o.dir, rec);
     if (!p) { ctx.v.push({ rule: 'X3', file: `runs/${rec.id}.json`, reason: `file ${rec.id} names ${name}, which is not a file of the packet's evidence folder` }); ctx.ledgerBroken = true; continue; }
     if (!existsSync(p)) { ctx.info.push(`info: X3 ${name} (file ${rec.id}) is not on this machine; its record stands`); continue; }
-    if (statSync(p).size !== rec.file_bytes || hashFile(p) !== rec.file_sha256) { ctx.v.push({ rule: 'X3', file: name, reason: `file ${rec.id}: the file changed after it was attached`, fix: 'attach the file again: kg pr evidence attach' }); ctx.ledgerBroken = true; }
+    if (statSync(p).size !== rec.file_bytes || hashFile(p) !== rec.file_sha256) { ctx.v.push({ rule: 'X3', file: name, reason: `file ${rec.id}: the file changed after it was attached`, fix: 'attach the file again: kg change evidence attach' }); ctx.ledgerBroken = true; }
   }
   const known = new Map(ledger.records.map(r => [r.id, r]));
   const cited: RunRecord[] = [];
@@ -426,7 +426,7 @@ function rulesX(ctx: Ctx): void {
   for (const rec of x4Runs) {
     let words: string[];
     try { words = splitCommand(rec.command ?? ''); }
-    catch { ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: 'command cannot be split', fix: 'record the run again: kg pr evidence run' }); continue; }
+    catch { ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: 'command cannot be split', fix: 'record the run again: kg change evidence run' }); continue; }
     const undecided = (): void => { ctx.info.push(`info: X4 ${evLabel} ${rec.id}: "${rec.command}" is not checked`); };
     const problems = checkProofCommand({ mode: 'lint', root, head: x4Head, words, ctx: proofCtx ?? undefined });
     for (const p of problems) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: formatProofProblem(p), fix: p.fix });
@@ -482,19 +482,19 @@ function rulesE(ctx: Ctx): void {
   const synced = DIFF_LINE.exec(trBody[0] ?? '');
 
   // E1
-  if (!synced) ctx.v.push({ rule: 'E1', file: f, reason: 'test result section has no Diff hash line', fix: 'kg pr evidence sync' });
+  if (!synced) ctx.v.push({ rule: 'E1', file: f, reason: 'test result section has no Diff hash line', fix: 'kg change evidence sync' });
   else {
-    if (ctx.diff && synced[1] !== ctx.diff.hash) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: `test result is for diff ${shortHash(synced[1])}, the change is now ${shortHash(ctx.diff.hash)}`, fix: 'kg pr evidence sync' });
+    if (ctx.diff && synced[1] !== ctx.diff.hash) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: `test result is for diff ${shortHash(synced[1])}, the change is now ${shortHash(ctx.diff.hash)}`, fix: 'kg change evidence sync' });
     const expected = new Map(computeRows(o, model, records, synced[1]).map(r => [r.id, r]));
     for (const row of pt.rows) {
       const want = row.id ? expected.get(row.id) : undefined;
       if (!want) continue; // C6 owns extra and missing rows
       const cells = rowCells(table, want);
       const same = table.columns.every((c, i) => c.role === 'text' || (row.byRole[c.role] ?? '') === cells[i]);
-      if (!same) ctx.v.push({ rule: 'E1', file: f, line: row.line, item: row.id ?? undefined, reason: 'table differs from the ledger', fix: 'kg pr evidence sync' });
+      if (!same) ctx.v.push({ rule: 'E1', file: f, line: row.line, item: row.id ?? undefined, reason: 'table differs from the ledger', fix: 'kg change evidence sync' });
     }
     const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', records, retired: ledger.retired }).slice(1);
-    if (JSON.stringify(trBody.slice(1)) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: 'test result section differs from the ledger', fix: 'kg pr evidence sync' });
+    if (JSON.stringify(trBody.slice(1)) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: 'test result section differs from the ledger', fix: 'kg change evidence sync' });
   }
   // U6b: the evidence-files table is exactly the ledger's attached files
   const filesDecl = evidenceFilesTable(o, model);
@@ -502,11 +502,11 @@ function rulesE(ctx: Ctx): void {
   if (filesDecl && ft) {
     const want = fileProofs(records).map(p => fileCells(filesDecl, p));
     const have = ft.rows.map(r => filesDecl.columns.map(c => r.byRole[c.role] ?? ''));
-    if (JSON.stringify(have) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: ft.headerLine, reason: 'evidence files table differs from the ledger', fix: 'kg pr evidence sync' });
+    if (JSON.stringify(have) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: ft.headerLine, reason: 'evidence files table differs from the ledger', fix: 'kg change evidence sync' });
   }
   const notesSec = sectionOf(pf, 'notes');
   const haveBypass = (notesSec?.body ?? []).map(b => b.text).filter(t => t.startsWith(BYPASS_PREFIX));
-  if (JSON.stringify(haveBypass) !== JSON.stringify(bypassLines(o.packet))) ctx.v.push({ rule: 'E1', file: f, reason: 'bypass lines differ from packet.json', fix: 'kg pr evidence sync' });
+  if (JSON.stringify(haveBypass) !== JSON.stringify(bypassLines(o.packet))) ctx.v.push({ rule: 'E1', file: f, reason: 'bypass lines differ from packet.json', fix: 'kg change evidence sync' });
 
   // E2
   if (ctx.diff && canRun(ctx, 'E2')) {
@@ -517,7 +517,7 @@ function rulesE(ctx: Ctx): void {
       if (proofs.length === 0) { ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: 'has no captured proof' }); continue; }
       for (const p of proofs) {
         const rowIds = row.derived ? row.evIds.join(',') : row.id;
-        const fix = p.kind === 'file' ? `kg pr evidence attach --row ${rowIds} --steps "<replay steps>" <file>` : `kg pr evidence run --row ${rowIds} -- ${p.command ?? '<command>'}`;
+        const fix = p.kind === 'file' ? `kg change evidence attach --row ${rowIds} --steps "<replay steps>" <file>` : `kg change evidence run --row ${rowIds} -- ${p.command ?? '<command>'}`;
         if (p.diff_hash !== now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(now)}`, fix });
         else if (p.dirty) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} ran in a dirty tree`, fix });
         else if (p.exit_code !== 0) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} exited ${p.exit_code}`, fix });
@@ -532,7 +532,7 @@ function rulesE(ctx: Ctx): void {
       if (row.derived) continue;
       const current = row.proofs.filter(p => p.diff_hash === now);
       if (current.length > 0 && current.every(p => p.kind === 'run' && !(p.tail ?? '').trim())) {
-        ctx.info.push(`info: weak proof: ${row.id} is shown only by runs that captured no output (${current.map(p => `run:${p.id}`).join(', ')}) | fix: run a command that prints what it checked, or kg pr evidence attach --row ${row.id} --steps "<replay steps>" <file>`);
+        ctx.info.push(`info: weak proof: ${row.id} is shown only by runs that captured no output (${current.map(p => `run:${p.id}`).join(', ')}) | fix: run a command that prints what it checked, or kg change evidence attach --row ${row.id} --steps "<replay steps>" <file>`);
       }
     }
   }
@@ -572,7 +572,7 @@ function rulesE(ctx: Ctx): void {
     for (const [id, s] of fileStatus) if (s === 'not_proven' && !notes.has(id)) ctx.v.push({ rule: 'E7', file: f, item: id, reason: 'not proven, and the notes do not say why', fix: `capture a proof, or add "- [${id}] not proven: <reason>" to the notes` });
     for (const r of model.byRole.requirements ?? []) {
       const ids = [r.id, ...evidenceFor(r.id, model).map(e => e.id)];
-      if (!ids.some(id => fileStatus.get(id) === 'pass')) ctx.v.push({ rule: 'E7', file: f, item: r.id, reason: 'no pass row proves it', fix: 'kg pr evidence run --row <EV id> -- <command>' });
+      if (!ids.some(id => fileStatus.get(id) === 'pass')) ctx.v.push({ rule: 'E7', file: f, item: r.id, reason: 'no pass row proves it', fix: 'kg change evidence run --row <EV id> -- <command>' });
     }
   }
 }
@@ -599,7 +599,7 @@ function rulesH(ctx: Ctx): void {
     const named = problems.map(p => itemLine(ctx, p)).join('\n');
     for (const r of ctx.records.filter(x => x.kind === 'run' && x.exit_code !== 0)) {
       if (named.includes(r.id)) continue;
-      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no problem item names it`, fix: `add "- [PB-n] <what failed and why> (${r.id})" under ${where} in ${file}, or kg pr evidence retire ${r.id} --reason TEXT when the run itself was wrong` });
+      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no problem item names it`, fix: `add "- [PB-n] <what failed and why> (${r.id})" under ${where} in ${file}, or kg change evidence retire ${r.id} --reason TEXT when the run itself was wrong` });
     }
   }
   if (canRun(ctx, 'E9')) {
@@ -662,7 +662,7 @@ function checkTasks(ctx: Ctx, tasks: Item[], flags: { w4: boolean; w5: boolean; 
   if (flags.w4 && flags.stale && !ctx.diff && tasks.length) ctx.info.push('info: W4 staleness skipped: no diff hash');
   for (const t of tasks) {
     if (flags.w4) for (const ref of t.refs.filter(r => evidence.some(e => e.id === r))) {
-      const fix = `kg pr evidence run --row ${ref} -- <command>`;
+      const fix = `kg change evidence run --row ${ref} -- <command>`;
       const proofs = latestProofs(ref, ctx.records);
       if (proofs.length === 0) { ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `serves ${ref}, which has no captured proof`, fix }); continue; }
       for (const p of proofs) {
@@ -676,7 +676,7 @@ function checkTasks(ctx: Ctx, tasks: Item[], flags: { w4: boolean; w5: boolean; 
       const prev = lower.length ? Math.max(...lower) : null;
       const blockers = [...new Set([...(prev === null ? [] : all.filter(x => x.phase === prev).map(x => x.id)), ...t.after])];
       for (const b of blockers.filter(id => all.some(x => x.id === id))) { // an unknown `after` id is I3's
-        if (all.find(x => x.id === b)?.checked !== true) ctx.v.push({ rule: 'W5', file: t.file, line: t.line, item: t.id, reason: `ticked before its blocker ${b}`, fix: `tick ${b} first, or kg pr tick ${t.id} --undo` });
+        if (all.find(x => x.id === b)?.checked !== true) ctx.v.push({ rule: 'W5', file: t.file, line: t.line, item: t.id, reason: `ticked before its blocker ${b}`, fix: `tick ${b} first, or kg change tick ${t.id} --undo` });
       }
     }
   }
@@ -694,7 +694,7 @@ function rulesW(ctx: Ctx): void {
   const flagged = ticked.filter(t => ctx.o.packet.ticks?.[t.id]?.steps_open);
   if (ctx.complete && flagged.length) {
     const open = new Set(openStepsInSync(ctx.o.project.kgDir, ctx.o.packet.bead.ref, ctx.o.packet.id));
-    for (const t of flagged) if (open.has(`${ctx.o.packet.bead.ref}/${ctx.o.packet.id}/${t.id}`)) ctx.v.push({ rule: 'W6', file: t.file, line: t.line, item: t.id, reason: 'ticked while no daemon closed its step bead, which is still open', fix: 'kg pr todo sync inside a Claude Code session of this project' });
+    for (const t of flagged) if (open.has(`${ctx.o.packet.bead.ref}/${ctx.o.packet.id}/${t.id}`)) ctx.v.push({ rule: 'W6', file: t.file, line: t.line, item: t.id, reason: 'ticked while no daemon closed its step bead, which is still open', fix: 'kg change todo sync inside a Claude Code session of this project' });
   }
 }
 
@@ -741,7 +741,7 @@ async function runLintRun(lo: LintOptions): Promise<LintRun> {
   let o: Opened;
   try { o = await openPacket({ root: lo.root, packetId: lo.packetId, branch: lo.branch, sessionId: lo.sessionId, userFile: lo.userFile, env: lo.env, parse: true, check: fullTemplateCheck }); }
   catch (e) {
-    if (e instanceof OpenError) return { exitCode: e.exitCode, violations: e.exitCode === 4 && e.message === 'K2' ? [{ rule: 'K2', file: 'packet.json', reason: e.lines[0].replace(/^K2 packet\.json: /, '').split(' | fix: ')[0], fix: 'edit the files to the active templates, then set template to the output of kg pr templates show --json' }] : [], info: [], lines: e.lines };
+    if (e instanceof OpenError) return { exitCode: e.exitCode, violations: e.exitCode === 4 && e.message === 'K2' ? [{ rule: 'K2', file: 'packet.json', reason: e.lines[0].replace(/^K2 packet\.json: /, '').split(' | fix: ')[0], fix: 'edit the files to the active templates, then set template to the output of kg change templates show --json' }] : [], info: [], lines: e.lines };
     throw e;
   }
   let diff: DiffHash | null = null;

@@ -975,7 +975,7 @@ export async function clientMain(
 
   proxyTool(
     'issue_close',
-    'Close an issue when its work is done. Hides it from default lists but PRESERVES its whole linked knowledge graph (decisions/insights stay queryable). Idempotent — closing an already-closed issue is a no-op. Reach for this to finish work instead of issue_update with status:closed. A bead closes only with proof its work was done: when a packet of it is on this machine its complete lint (kg pr lint --complete) must pass; with no packet here the close is refused unless merged_change gives the address of the change that merged the work in another repository (counts as done for kg promises) or no_packet_reason says why (the developer left, the machine is lost; such a bead is never counted as done by kg promises). Step beads are never closed here: tick the task (kg pr tick).',
+    'Close an issue when its work is done. Hides it from default lists but PRESERVES its whole linked knowledge graph (decisions/insights stay queryable). Idempotent — closing an already-closed issue is a no-op. Reach for this to finish work instead of issue_update with status:closed. A bead closes only with proof its work was done: when a packet of it is on this machine its complete lint (kg change lint --complete) must pass; with no packet here the close is refused unless merged_change gives the address of the change that merged the work in another repository (counts as done for kg promises) or no_packet_reason says why (the developer left, the machine is lost; such a bead is never counted as done by kg promises). Step beads are never closed here: tick the task (kg change tick).',
     {
       issue_ref: z.string().describe('The short issue ref to close'),
       expected_version: z.number().int().optional().describe('Optimistic CAS — reject if the current version differs'),
@@ -993,7 +993,7 @@ export async function clientMain(
       status: issueStatusEnum.optional().describe('Filter to one status'),
       priority: issuePriorityEnum.optional().describe('Filter to one priority'),
       include_closed: z.boolean().optional().describe('Include closed issues (default false)'),
-      include_steps: z.boolean().optional().describe('Also list step beads (tag pr-step: the TODO items of an Epic packet, written by kg pr todo sync); default false'),
+      include_steps: z.boolean().optional().describe('Also list step beads (tag pr-step: the TODO items of an Epic packet, written by kg change todo sync); default false'),
       module: z.string().optional().describe('Only beads that name this architecture module id (e.g. "M03")'),
     },
     'issue_list',
@@ -1107,7 +1107,7 @@ export async function clientMain(
     "List ready-to-work issues: open/in_progress issues whose every blocker is closed (like `bd ready`). Priority-sorted (p0 first). Answers 'what can I pick up next that isn't blocked'.",
     {
       priority: issuePriorityEnum.optional().describe('Filter to one priority'),
-      include_steps: z.boolean().optional().describe('Also list step beads (tag pr-step: the TODO items of an Epic packet, written by kg pr todo sync); default false'),
+      include_steps: z.boolean().optional().describe('Also list step beads (tag pr-step: the TODO items of an Epic packet, written by kg change todo sync); default false'),
     },
     'issue_ready',
   );

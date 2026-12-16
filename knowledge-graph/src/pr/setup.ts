@@ -50,12 +50,12 @@ export const INSTRUCTION_FILES = ['AGENTS.md', 'GEMINI.md'];
 export function instructionBlock(): string {
   return [
     BLOCK_BEGIN,
-    '## KG PR flow (written by `kg pr setup`; text between the markers is overwritten)',
-    'Every change goes through a work packet: the files of the project template set (`kg pr status` lists them slot by slot), one of them an approved KG bead.',
+    '## KG change flow (written by `kg change setup`; text between the markers is overwritten)',
+    'Every change goes through a work packet: the files of the project template set (`kg change status` lists them slot by slot), one of them an approved KG bead.',
     'This agent has no kg hook, so run the checks yourself:',
-    '- Start with `kg pr status`. No packet on your branch: `kg pr new <slug> --bead <ref>`.',
-    '- While you work: `kg pr lint`; prove each task with `kg pr evidence run --row <ids> -- <command>`, then `kg pr tick T-x`.',
-    '- Before you hand over, `kg pr lint --complete` and `kg pr gate` must both exit 0.',
+    '- Start with `kg change status`. No packet on your branch: `kg change new <slug> --bead <ref>`.',
+    '- While you work: `kg change lint`; prove each task with `kg change evidence run --row <ids> -- <command>`, then `kg change tick T-x`.',
+    '- Before you hand over, `kg change lint --complete` and `kg change gate` must both exit 0.',
     '- Every commit for the bead ends with the trailer `Refs: <bead ref>`.',
     '- Packet files stay on this machine; never commit or push them.',
     BLOCK_END,
@@ -84,7 +84,7 @@ export interface InstructionResult { file: string; action: 'created' | 'replaced
 export function setupInstructionFiles(projectRoot: string): InstructionResult[] {
   const block = instructionBlock();
   const states = INSTRUCTION_FILES.map(f => ({ f, path: join(projectRoot, f), st: findBlock(join(projectRoot, f)) }));
-  for (const x of states) if (x.st.kind === 'broken') throw new Error(`${x.f} has ${BLOCK_BEGIN} but no ${BLOCK_END} | fix: add the end marker, or delete the begin marker line, then run kg pr setup again`);
+  for (const x of states) if (x.st.kind === 'broken') throw new Error(`${x.f} has ${BLOCK_BEGIN} but no ${BLOCK_END} | fix: add the end marker, or delete the begin marker line, then run kg change setup again`);
   return states.map(({ f, path, st }): InstructionResult => {
     if (st.kind === 'missing') { writeFileSync(path, `${block}\n`); return { file: f, action: 'created' }; }
     const text = st.text ?? '';
@@ -104,12 +104,12 @@ export function instructionCheck(projectRoot: string): CheckLine[] {
   const block = instructionBlock();
   return INSTRUCTION_FILES.map((f): CheckLine => {
     const st = findBlock(join(projectRoot, f));
-    if (st.kind === 'missing') return { status: 'fail', text: `${f} is missing | fix: kg pr setup` };
-    if (st.kind === 'none') return { status: 'fail', text: `${f} has no PR-flow block | fix: kg pr setup` };
-    if (st.kind === 'broken') return { status: 'fail', text: `${f} has the begin marker but no end marker | fix: add ${BLOCK_END}, then kg pr setup` };
+    if (st.kind === 'missing') return { status: 'fail', text: `${f} is missing | fix: kg change setup` };
+    if (st.kind === 'none') return { status: 'fail', text: `${f} has no change-flow block | fix: kg change setup` };
+    if (st.kind === 'broken') return { status: 'fail', text: `${f} has the begin marker but no end marker | fix: add ${BLOCK_END}, then kg change setup` };
     return (st.text ?? '').slice(st.start, st.end) === block
-      ? { status: 'ok', text: `${f} holds the current PR-flow block` }
-      : { status: 'fail', text: `${f}: the PR-flow block was edited, or is from an older kg | fix: kg pr setup (rewrites the text between the markers)` };
+      ? { status: 'ok', text: `${f} holds the current change-flow block` }
+      : { status: 'fail', text: `${f}: the change-flow block was edited, or is from an older kg | fix: kg change setup (rewrites the text between the markers)` };
   });
 }
 
@@ -171,7 +171,7 @@ export function setupCheck(projectRoot: string, o: { userFile?: string; env?: No
   lines.push(...instructionCheck(projectRoot));
   lines.push(git(projectRoot, ['check-ignore', '-q', LOCAL_SETTINGS_REL]).status === 0
     ? { status: 'ok', text: `${LOCAL_SETTINGS_REL} is ignored by git` }
-    : { status: 'fail', text: `${LOCAL_SETTINGS_REL} is not ignored by git | fix: kg pr setup` });
+    : { status: 'fail', text: `${LOCAL_SETTINGS_REL} is not ignored by git | fix: kg change setup` });
   if (settings) {
     const a = activeTemplateSet(projectRoot, getSetting(settings, 'pr.gate.modes'), fullTemplateCheck);
     if (a.set) {

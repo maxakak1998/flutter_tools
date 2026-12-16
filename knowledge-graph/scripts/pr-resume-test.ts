@@ -51,7 +51,7 @@ try {
   assert(r.every(i => i.reasons.every(x => !x.startsWith('proof'))), 'R-3: the text change alone does not make a proof stale');
   const before = digest(g);
   const view = g.kg(['pr', 'status', '--resume', '--packet', g.id]);
-  assert(view.status === 0 && view.out.includes('T-2.1') && view.out.includes('R-1 changed') && view.out.split('\n').filter(l => l.startsWith('T-')).every(l => /kg pr tick T-\d\.\d --undo$/.test(l)), 'R-3: each line ends with the untick command', view.out);
+  assert(view.status === 0 && view.out.includes('T-2.1') && view.out.includes('R-1 changed') && view.out.split('\n').filter(l => l.startsWith('T-')).every(l => /kg change tick T-\d\.\d --undo$/.test(l)), 'R-3: each line ends with the untick command', view.out);
   assert(digest(g) === before, 'E-6/BR-2: --resume changes no packet file');
 
   // a served item gone

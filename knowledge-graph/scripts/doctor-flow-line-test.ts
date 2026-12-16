@@ -24,19 +24,19 @@ try {
 
   console.error('\n📋 R-3: a project with no pr section (and kg-work never recorded)');
   const doc = strip(run(['doctor']).stdout ?? '');
-  const docLine = doc.split('\n').filter(l => /PR flow/.test(l));
+  const docLine = doc.split('\n').filter(l => /change flow/.test(l));
   assert(docLine.length === 1 && docLine[0].includes('kg init') && /off/.test(docLine[0]), 'kg doctor prints one PR flow line, saying it is off and naming kg init', JSON.stringify(docLine));
   const pr = run(['prime'], JSON.stringify({ session_id: 'FL1', source: 'startup' }));
   const ctx: string = (() => { try { return JSON.parse(pr.stdout ?? '').hookSpecificOutput.additionalContext; } catch { return ''; } })();
-  const primeLines = ctx.split('\n').filter(l => /PR flow/.test(l));
+  const primeLines = ctx.split('\n').filter(l => /change flow/.test(l));
   assert(primeLines.length === 1 && primeLines[0].includes('kg init') && /off/.test(primeLines[0]), 'kg prime prints the same one line', JSON.stringify(primeLines) + (pr.stderr ?? '').slice(-200));
 
   console.error('\n📋 E-3: a project that adopted the flow gets no off line');
   writeFileSync(join(proj, '.knowledge-graph', 'settings.json'), JSON.stringify({ pr: {} }));
   const doc2 = strip(run(['doctor']).stdout ?? '');
-  assert(!doc2.split('\n').some(l => /PR flow.*\boff\b/.test(l)), 'kg doctor: no off line', doc2.split('\n').filter(l => /PR flow/.test(l)).join('|'));
+  assert(!doc2.split('\n').some(l => /change flow.*\boff\b/.test(l)), 'kg doctor: no off line', doc2.split('\n').filter(l => /change flow/.test(l)).join('|'));
   const pr2 = run(['prime'], JSON.stringify({ session_id: 'FL2', source: 'startup' }));
-  assert(!(pr2.stdout ?? '').includes('PR flow is off'), 'kg prime: no off line');
+  assert(!(pr2.stdout ?? '').includes('change flow is off'), 'kg prime: no off line');
 } finally { rmSync(tmp, { recursive: true, force: true }); }
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
