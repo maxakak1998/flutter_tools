@@ -39,11 +39,11 @@ Run `npm run build` to confirm no TypeScript errors were introduced.
 | Changed a config default | `docs/architecture.md` Config + Constraints sections |
 | Added/removed a tool | `docs/tools.md`, `docs/tool-handlers.md`, `docs/architecture.md` Constraints |
 | Changed search scoring | `docs/engine.md`, `docs/claude-interaction.md` Query flow, `docs/architecture.md` Constraints |
-| Changed CLI command/flag | `docs/cli.md` (the `pr` rows: `.claude/rules/pr-flow.md`), `docs/mcp-server.md` CLI section, `cli.ts` help text |
+| Changed CLI command/flag | `docs/cli.md` (the `change` rows: `.claude/rules/pr-flow.md`), `docs/mcp-server.md` CLI section, `cli.ts` help text |
 | Changed architecture flow | `docs/claude-interaction.md` diagrams, `docs/architecture.md`; CLAUDE.md overview only if the one-screen picture changes |
 | Changed schema/relations | `docs/storage.md`, `docs/metadata.md`, `docs/architecture.md` Constraints |
 | Added/changed a test | `docs/testing.md` (one command per file) |
-| Changed an area (PR flow, sync, sessions and goals, daemon and client, links and consult push, artifacts and install) | that area's `.claude/rules/<area>.md` |
+| Changed an area (change flow, sync, sessions and goals, daemon and client, links and consult push, artifacts and install) | that area's `.claude/rules/<area>.md` |
 
 ## Checklist
 

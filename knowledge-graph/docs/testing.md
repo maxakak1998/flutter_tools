@@ -110,7 +110,7 @@ npx tsx scripts/decision-work-test.ts
 npx tsx scripts/promises-test.ts
 npx tsx scripts/close-gate-test.ts
 
-# Packet honest (Epic knowle-zs1ifqo): pr-honest-test = lint --planning, X2 info before --complete, E8/E9/W6, the test result with current runs only and its count line (temp git repos); pr-resume-test = kg pr status --resume; close-gate-test Part C = a close from main with the branch in a linked worktree; the tick warning is pr-steps-test Part D (needs npm run build), the KG-data-only PR gate pr-hook-test Part E
+# Packet honest (Epic knowle-zs1ifqo): pr-honest-test = lint --planning, X2 info before --complete, E8/E9/W6, the test result with current runs only and its count line (temp git repos); pr-resume-test = kg change status --resume; close-gate-test Part C = a close from main with the branch in a linked worktree; the tick warning is pr-steps-test Part D (needs npm run build), the KG-data-only change gate pr-hook-test Part E
 npx tsx scripts/pr-honest-test.ts
 npx tsx scripts/pr-resume-test.ts
 
@@ -157,6 +157,11 @@ npx tsx scripts/project-root-test.ts
 # protocol-test (W0): R the rule and artifacts.json, S the 9 skills, L the reader and `previous` hashes (source); P kg prime
 # with and without the rule (needs `npm run build`). All use temp HOME / KG_SESSIONS_DIR, never a real claude.
 npx tsx scripts/artifacts-test.ts
+# Change flow rename (Epic knowle-nxvw46h): change-name-test = kg change vs its old name `pr` on two copies of one fixture (needs `npm run build`), the AC-2 word scan of every
+# printed text, lint JSON pinned from main, MCP errors through a temp daemon, roles hash; change-flow-words-test = the fixed search of src literals and the text files
+# (WORDS_LIST=1 lists every match); artifacts-test Part C = the upgrade from main's texts; pr-hook-test Part I = the old and the new gate hook through the real kg.
+npx tsx scripts/change-name-test.ts
+npx tsx scripts/change-flow-words-test.ts
 npx tsx scripts/team-onboarding-test.ts
 npx tsx scripts/protocol-test.ts
 # Team readiness 5 — one install command. install-test: install.sh end to end (spec 8.3 Part D: no jq, curl | bash
@@ -173,17 +178,17 @@ npx tsx scripts/serve-noproject-test.ts
 # Stale client notice: stale-client-test (A the notice state, B a real kg serve process on a temp daemon, KG_INSTALL_SOURCE_FILE in a temp folder; needs `npm run build`).
 npx tsx scripts/stale-client-test.ts
 
-# PR flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
+# change flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
 # scratch git repos in temp folders, no daemon, no Ollama. pr-lint (split in three files, helpers in `scripts/fixtures/pr-lint-helpers.ts`), pr-evidence, pr-change-table take minutes. The sample packet is built once per test file and options key (`makeGoodPacketCopy`, golden copy in its own temp folder, removed at exit) and every check takes its own copy, so a check may break its packet freely; `makeGoodPacket` stays the fresh build. `npx tsx scripts/pr-fixture-copy-test.ts` covers the copy isolation.
 for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-modules pr-templates pr-epic-quality pr-parse pr-no-literal \
          pr-packet pr-evidence pr-lint pr-lint-extra pr-lint-proof pr-change-table pr-gate pr-hook pr-honest pr-resume pr-stamp pr-export pr-setup pr-prime \
          pr-steps pr-runner pr-verdict pr-validate pr-sealed-validate pr-feedback pr-skill; do npx tsx scripts/$t-test.ts; done
 # The parallel suite runner marks PASS / FLAKY / REAL on scratch files (sets KG_SUITE_SKIP_BUILD): npx tsx scripts/run-suite-parallel-test.ts
 # CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt; the job also prints the last 80 lines of the FAILED FIRST ATTEMPT of every FLAKY file and uploads the runner's logs folder as the artifact kg-suite-logs): npx tsx scripts/ci-workflow-test.ts
-# kg pr feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
+# kg change feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
 # Sealed validation (Epic knowle-um4mc6z; A the copy, B the command, C endings and faults, D signals with a real child process, E docs phrases and seam grep; fake `claude` on PATH, TMPDIR private; the real-claude probes are `npx tsx scripts/probes/sealed-probe.ts <1|2|3> <file outside the tree>` and cost a few cents): npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D|E]
-# Agent review (Epic knowle-mpwa6d9; A the reviewer's start and the record, B epic review / output review, C kg pr new and the commit gate (and the item 56 flow), D autonomy V4/V5, E Review: agent; fake runner, no daemon): npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]
+# Agent review (Epic knowle-mpwa6d9; A the reviewer's start and the record, B epic review / output review, C kg change new and the commit gate (and the item 56 flow), D autonomy V4/V5, E Review: agent; fake runner, no daemon): npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]
 # Urgent work (Epic knowle-0579qjm; the person record and the kg context hook, new --urgent, review --person, U1/U2, status line; no daemon): npx tsx scripts/pr-urgent-test.ts
 
 # Step beads (decision 6c0e065f, sub-project 4 part 0): ref form, placeholder embedding, sync plan (A, pure);
@@ -197,7 +202,7 @@ npx tsx scripts/step-links-test.ts
 # the 20,000 cap, MAX_EMBED_CHARS. Temp KuzuDB, fake embedder, no Ollama, no daemon.
 npx tsx scripts/issue-approval-test.ts
 
-# W3 goal from the Epic (kg pr new): goal-store decision (pure), src/pr/epic-goal.ts, kg pr new + kg prime
+# W3 goal from the Epic (kg change new): goal-store decision (pure), src/pr/epic-goal.ts, kg change new + kg prime
 # through the CLI.
 npx tsx scripts/goal-epic-test.ts
 
@@ -211,7 +216,7 @@ npx tsx scripts/vector-reembed-test.ts
 # A and B: temp KuzuDB, fake embedder, no Ollama.
 npx tsx scripts/governing-rules-test.ts
 
-# Live-check findings (knowle-cwu6t2g): A `kg sync status` lists held conflicts, B PR dirty check ignores KG-owned files, D archives are never auto-link sources, E evolve writes nothing when the re-embedding fails. Temp KuzuDB / git repo, fake embedder, no Ollama.
+# Live-check findings (knowle-cwu6t2g): A `kg sync status` lists held conflicts, B change dirty check ignores KG-owned files, D archives are never auto-link sources, E evolve writes nothing when the re-embedding fails. Temp KuzuDB / git repo, fake embedder, no Ollama.
 npx tsx scripts/live-findings-test.ts
 ```
 
@@ -236,7 +241,7 @@ npx tsx scripts/init-gitignore-test.ts
 npx tsx scripts/issue-ghost-test.ts
 # Local-only packets (knowle-xnzgw4r): a packet stays in .knowledge-graph/state/pr/<id>/, kg never writes a packet file git tracks. Scratch repository, no daemon.
 npx tsx scripts/local-packets-test.ts
-# Dogfood list 2 (knowle-p4knd8w): the shared executable helper (scripts/fixtures/exe.ts writeExe: writes, chmods and runs a fake executable once, because the first exec of a new file can wait ~3.3 s on the macOS scan; a scan test forbids hand-written chmod 0o7xx), citations outside the project folder, brief issue_create, the capture warning, the PR-flow-off line, the epic-goal refresh, OLLAMA_URL, identical vectors / mixed int-fraction lists in kuzu, hooks without node, the shell-edit hook, and a slow git for the prime warning.
+# Dogfood list 2 (knowle-p4knd8w): the shared executable helper (scripts/fixtures/exe.ts writeExe: writes, chmods and runs a fake executable once, because the first exec of a new file can wait ~3.3 s on the macOS scan; a scan test forbids hand-written chmod 0o7xx), citations outside the project folder, brief issue_create, the capture warning, the change-flow-off line, the epic-goal refresh, OLLAMA_URL, identical vectors / mixed int-fraction lists in kuzu, hooks without node, the shell-edit hook, and a slow git for the prime warning.
 npx tsx scripts/exe-helper-test.ts && npx tsx scripts/pr-citation-outside-test.ts && npx tsx scripts/issue-create-brief-test.ts && npx tsx scripts/capture-bead-warning-test.ts && npx tsx scripts/doctor-flow-line-test.ts && npx tsx scripts/epic-goal-refresh-test.ts && npx tsx scripts/ollama-url-test.ts && npx tsx scripts/vector-duplicates-test.ts && npx tsx scripts/hook-no-node-test.ts && npx tsx scripts/shell-edit-hook-test.ts && npx tsx scripts/prime-slow-git-test.ts
 # Tests that start a daemon never block the event loop for more than 5 s between two daemon calls (spawnSync, a run of git commits): the daemon closes an idle keep-alive socket after 5 s and the next fetch fails with ECONNRESET (dogfood items 36, 38, 40; use an async spawn). consult-push-test prints its hook runs and the daemon log when a check fails.
 # CLAUDE.md size guard (knowle-mnfpi7c): the package CLAUDE.md stays at or under 30000 characters; detail goes to docs/ or .claude/rules/. Pure.

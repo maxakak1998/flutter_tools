@@ -14,9 +14,9 @@
 |------|-------|---------------|
 | `CLAUDE.md` | What every session needs, at most 30,000 characters (`scripts/claude-md-size-test.ts`) | What the KG is, content boundary, build and test commands, one-screen architecture overview, critical implementation rules, the "Where the detail lives" table. **Never add detail here.** |
 | `docs/testing.md` | Test commands | One command per test file, what it covers and needs |
-| `docs/cli.md` | CLI reference | CLI Commands and Options tables (the `pr` rows are in `.claude/rules/pr-flow.md`) |
+| `docs/cli.md` | CLI reference | CLI Commands and Options tables (the `change` rows are in `.claude/rules/pr-flow.md`) |
 | `docs/key-files.md` | Key files | One row per source file, script and doc |
-| `.claude/rules/<area>.md` | Path-scoped area detail (`paths:` header, loads when a file of the area is read) | pr-flow, sync, sessions-goals, daemon-client, links-push, artifacts-install: the detail of that area |
+| `.claude/rules/<area>.md` | Path-scoped area detail (`paths:` header, loads when a file of the area is read) | change flow (file `pr-flow.md`), sync, sessions-goals, daemon-client, links-push, artifacts-install: the detail of that area |
 | `docs/architecture.md` | 4-layer overview, data flows, config, limitations | Layer diagram, layer relationships, config tables, known limitations |
 | `docs/mcp-server.md` | Layer 1: CLI, transport, startup, shutdown | Entry point path, startup lifecycle, CLI commands table |
 | `docs/tool-handlers.md` | Layer 2: Each tool handler's flow | Handler parameters, internal flows, result types |
@@ -38,7 +38,7 @@ Use this matrix to determine which doc files need updating after a code change.
 | Tool added/removed/renamed | `docs/tools.md`, `docs/architecture.md` Constraints | Tool call lifecycle | - | Tool registration | Add/remove handler section | - | - | Tool table + param section | Field constraints (if schema changed) |
 | Tool parameter changed | `docs/architecture.md` Constraints (if limit) | - | - | Zod schema | Handler params | - | - | Param table | Field constraints |
 | Config default changed | `docs/architecture.md` Config + Constraints | - | Config section | - | - | Constructor values (if engine) | - | - | - |
-| CLI command added/removed | `docs/cli.md` (`pr` rows: pr-flow rule) | - | - | CLI Commands table | - | - | - | - | - |
+| CLI command added/removed | `docs/cli.md` (`change` rows: the change-flow rule, `pr-flow.md`) | - | - | CLI Commands table | - | - | - | - | - |
 | CLI flag added/removed | `docs/cli.md` | - | - | CLI Flags table | - | - | - | - | - |
 | Search pipeline changed | `docs/architecture.md` Constraints | Query flow diagram | - | - | - | Pipeline steps, weights | - | - | - |
 | Scoring weights changed | `docs/architecture.md` Constraints | Score merge diagram | - | - | - | Weight table | - | - | - |

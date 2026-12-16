@@ -85,7 +85,7 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
   storage/kuzu.ts     → KuzuDB backend (HNSW vector index, cosine, 1024 dims)
   storage/surreal.ts  → SurrealDB backend (embedded mode via @surrealdb/node)
   tools/*.ts          → 8 tool handlers
-  pr/*.ts             → PR flow (module M10): daemon-less `kg pr` / `kg settings`, no calls to a host or model
+  src/pr/*.ts         → change flow (module M10): daemon-less `kg change` / `kg settings`, no calls to a host or model
   dashboard/          → HTTP + SSE for real-time pipeline visualization
 ```
 
@@ -105,14 +105,14 @@ This file holds what every session needs. Detail is in `docs/` (read on demand) 
 | Topic | File |
 |---|---|
 | Test commands, one per test file, suite runners | `docs/testing.md` |
-| CLI commands and options (all but `pr` and the PR gate hook) | `docs/cli.md` |
+| CLI commands and options (all but `change` and the gate hook) | `docs/cli.md` |
 | Key files table (one line per source file, script and doc) | `docs/key-files.md` |
 | MCP tool reference (all 48 tools) | `docs/tools.md` |
 | Search pipeline, auto-linking, dedup, learning system, query philosophy | `docs/engine.md` |
 | Graph schema, categories, edges, storage backends | `docs/storage.md` |
 | Metadata schema, content philosophy, interview-first | `docs/metadata.md` |
 | Configuration, all system constraints, attachment subsystem | `docs/architecture.md` |
-| PR flow: `kg pr` rows and the PR gate hook | `.claude/rules/pr-flow.md` (`src/pr/**`, `scripts/pr-*`, `assets/pr/**`) |
+| change flow: `kg change` rows and the gate hook | `.claude/rules/pr-flow.md` (`src/pr/**`, `scripts/pr-*`, `assets/pr/**`) |
 | Sync folder, import and export, conflicts | `.claude/rules/sync.md` (`src/sync/**`, `scripts/sync-*`) |
 | Session state, goals, session dictionary, state and goal tools | `.claude/rules/sessions-goals.md` |
 | Daemon, daemon manager, client proxy, response envelope | `.claude/rules/daemon-client.md` |
