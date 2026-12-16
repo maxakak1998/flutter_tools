@@ -5,7 +5,7 @@
  * A decision is active when it is category decision, not refuted, not archived and not the target of a
  * SUPERSEDES edge. Its work field is the tags `work:<ref>` / `work:none`. It is an open promise when it has no
  * work tag, or when none of its named beads is done. A done bead is closed, has step beads, at least one step
- * was not dropped, every step that was not dropped is closed, and it was not closed without a packet.
+ * was not dropped, every step that was not dropped is closed, and it was not closed without a packet; a closed bead tagged `closed-elsewhere` (work merged in another repository, the address in its close line) is done without step beads.
  */
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -34,6 +34,7 @@ function beadState(ref: string, beads: Map<string, Row>, all: Row[]): { done: bo
     const m = [...b.content.matchAll(/Closed by .+? on \S+ without a packet: (.*)/g)].pop();
     return { done: false, text: `${ref}: closed without a packet${m ? ` (${m[1].trim()})` : ''}` };
   }
+  if (b.tags.includes('closed-elsewhere')) return { done: true, text: `${ref}: done (merged elsewhere)` };
   const steps = all.filter(s => s.issue_ref.startsWith(`${ref}/`) && s.tags.includes('pr-step'));
   if (steps.length === 0) return { done: false, text: `${ref}: closed without steps` };
   const live = steps.filter(s => !s.tags.includes('pr-step-dropped'));
