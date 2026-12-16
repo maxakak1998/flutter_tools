@@ -5,8 +5,8 @@
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { git, diffHash } from './diff-hash.js';
-import { renderSkeleton } from './render.js';
+import { git, diffHash, sha256Hex } from './diff-hash.js';
+import { renderSkeleton, epicText } from './render.js';
 import { rolesHash, type TemplateSet } from './templates.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, getSetting, SettingsError, type LoadedSettings } from './settings.js';
@@ -21,7 +21,8 @@ export interface PacketJson {
   schema: 'kg-pr-packet/1';
   id: string; title: string; mode: 'full';
   branch: string; origin_branch: string; origin_diff_hashes: string[]; origin_target: string; target: string;
-  bead: { ref: string; version: number; content_sha256: string };
+  /** `items`: criterion id -> sha256 of its text, as the Epic read at `version`; absent in a packet opened before `kg change bead refresh` existed. */
+  bead: { ref: string; version: number; content_sha256: string; items?: Record<string, string> };
   scope: string[]; related: RelatedEntry[]; claims: { id: string; text: string }[];
   template: { name: string; version: number; files: string[]; roles_hash: string };
   grounding: { kg: 'used' | 'empty' | 'unavailable'; architect_docs: string[] };
@@ -152,6 +153,23 @@ export interface NewPacketInput {
   authorModel?: string;
 }
 
+/**
+ * The Epic's criteria (acceptance criteria and business rules), in Epic order: id -> sha256 of the item text, the hash a tick
+ * stores. `duplicates` lists an id that appears twice; the first text wins in `items`.
+ */
+export function epicCriterionHashes(set: TemplateSet, bead: BeadRead): { items: Record<string, string>; duplicates: string[] } {
+  const roles = set.roles[set.set.bead];
+  const parsed = parseFile(set.set.bead, epicText(roles, bead.title, bead.description), roles);
+  const items: Record<string, string> = {};
+  const duplicates: string[] = [];
+  for (const i of parsed.items) {
+    if (i.role !== 'acceptance_criteria' && i.role !== 'business_rules') continue;
+    if (i.id in items) { if (!duplicates.includes(i.id)) duplicates.push(i.id); continue; }
+    items[i.id] = sha256Hex(i.text);
+  }
+  return { items, duplicates };
+}
+
 export function createPacket(kgDir: string, input: NewPacketInput): { dir: string; packet: PacketJson; files: string[] } {
   if (!SLUG.test(input.id)) throw new PacketLookupError(`packet id "${input.id}" must be lower-case letters, digits, "-", "." or "_"`, 'none');
   const dir = join(packetsDir(kgDir), input.id);
@@ -162,7 +180,7 @@ export function createPacket(kgDir: string, input: NewPacketInput): { dir: strin
   const packet: PacketJson = {
     schema: 'kg-pr-packet/1', id: input.id, title: input.bead.title, mode: input.mode,
     branch: input.branch, origin_branch: input.branch, origin_diff_hashes: [], origin_target: input.target, target: input.target,
-    bead: { ref: input.bead.ref, version: input.bead.version, content_sha256: input.bead.contentSha256 },
+    bead: { ref: input.bead.ref, version: input.bead.version, content_sha256: input.bead.contentSha256, items: epicCriterionHashes(input.set, input.bead).items },
     scope: input.scope, related: [], claims: [],
     template: { name: input.set.set.name, version: input.set.set.version, files: input.modeFiles, roles_hash: rolesHash(input.set, input.modeFiles) },
     grounding: { kg: input.grounding ?? 'used', architect_docs: input.architectDocs },
@@ -259,7 +277,6 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
 
 import { readBead, type BeadRead, type BeadReadResult } from './bead.js';
 import { parseFile, type Item, type ParsedFile } from './roles-parse.js';
-import { epicText } from './render.js';
 import { fileDeclaring, type ListDecl } from './templates.js';
 
 export interface PacketModel {
