@@ -45,11 +45,12 @@ The anchor (`current_issue`) is the thread stitching memory + chunks back to the
 | You make a git commit while working an issue | End the message with the trailer `Refs: <ref>` (several issues: `Refs: upcozm-a, upcozm-b`). A ref in the body text does not count. `kg prime` reminds you with `Commits on this branch end with: Refs: <ref>` |
 | Status changes (start/block) | `issue_update {status}` — update in place, do NOT create a new issue |
 | Work is done | `issue_close <ref>` — dedicated close verb (not issue_update) |
+| A close with no proof here (`no_packet_reason`) | only with the person's own consent: end your message to the person with the line `Close without proof: <ref>?` and close after they answer yes (or after they write `close <short ref>`); an umbrella bead with no packet closes through its done beads in `blocked_by`, with the same question |
 | "What can I pick up?" | `issue_ready` (open issues with no open blockers) |
 | "What have we forgotten?" | `issue_stale` (open issues untouched > N days) |
 | A decision/insight wasn't linked to its issue | `issue_orphans` → `issue_link` |
 
-**Anti-graveyard:** the old beads tracker rotted into 200 unresolved issues because AI created them speculatively. Do NOT repeat that: outside a work request (`kg-work`), create issues only when the user wants one tracked. A step bead is never closed or edited by hand: closing an Epic is refused while its steps are open (tick the task, `kg change todo sync`, or `kg change abandon`). Use `issue_stale` to catch backlog nobody returned to, and close aggressively.
+**Anti-graveyard:** the old beads tracker rotted into 200 unresolved issues because AI created them speculatively. Do NOT repeat that: outside a work request (`kg-work`), create issues only when the user wants one tracked. A step bead is never closed or edited by hand: closing an Epic is refused while its steps are open (tick the task, `kg change todo sync`, or `kg change abandon`, which needs the person's consent: the line `Drop and close without proof: <ref>?`). Use `issue_stale` to catch backlog nobody returned to, and close aggressively.
 
 ## Answering the classic questions
 - "What bugs are open?" → `issue_list`

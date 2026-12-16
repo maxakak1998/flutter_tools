@@ -61,7 +61,8 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 | a proof run fails | write a `- [PB-n]` item in the task file's problem list that names the run id (`r-xxxxxxxx`), fix the code, prove again; `kg change lint --complete` fails (E8) until it does |
 | a restart (new session, `/clear`, a rebase) | `kg change status --resume`, then redo each task it lists: untick, prove, tick |
 | a brief to an agent that cannot write files (a plan or read-only agent) | name the file the lead saves its report to, or the report is lost |
-| a step bead looks wrong | edit the task file, `kg change todo sync`; `kg change abandon --reason TEXT` drops the packet; never `issue_*` on a step |
+| a step bead looks wrong | edit the task file, `kg change todo sync`; `kg change abandon --reason TEXT` drops the packet (only with the person's consent: end your message to the person with the line `Drop and close without proof: <ref>?` and run it after they answer yes); never `issue_*` on a step |
+| a bead must close with no packet proof (`no_packet_reason`), or an umbrella bead closes through `blocked_by` | ask the person first: end your message with the line `Close without proof: <ref>?`; the close goes through after their yes (or after they write `close <short ref>`); never decide it yourself |
 | a check that needs eyes or an outside system | capture what fits the team with the project's own skills: a recording or screenshots for a UI, a request/response transcript or logs for an API, a test report for QC, a query result for data; attach it (block 6) |
 | the person asks whether X is done, or where the evidence is | `issue_show` on the bead (its `evidence` section), `kg change lint --complete`, then list the files with paths and replay steps |
 | a new request | block 3 first |
