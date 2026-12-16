@@ -3,13 +3,18 @@
  * kg pr validate (spec 10, 7.7; tests 14.6, 14.8). Fixture packets and the fake runner; no model.
  *   Part A (task C2): the prompt: order, slots, a diff above max_diff_bytes; --print-prompt needs no runner.
  *   Part B (task C3): the run: verdicts, retries, timeout, setup errors, provenance, the status line.
- * Usage: npx tsx scripts/pr-validate-test.ts [A|B]
+ *   Part C (T-2.1): the sealed start lines, pinned flag by flag.
+ * Usage: npx tsx scripts/pr-validate-test.ts [A|B|C]
  */
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, mkdtempSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
-import { basename, join } from 'path';
-import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
+import { join } from 'path';
+import { makeGoodPacketCopy, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runValidate } from '../src/pr/validate.js';
+import { resolveRunnerCommand, runStep } from '../src/pr/runner.js';
+import { loadSettings } from '../src/pr/settings.js';
+import { commitAll, gitc } from './fixtures/pr-git.js';
+import { spawnSync } from 'child_process';
 import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
 import { runGate } from '../src/pr/gate.js';
 import { writeExe } from './fixtures/exe.js';
@@ -40,7 +45,7 @@ async function partA(): Promise<void> {
     const file = join(h.repo.tmp, 'prompt.md');
     await runValidate({ root: h.root, printPrompt: file, sessionId: '', userFile: userFileOf(h), env: {} });
     const p = readFileSync(file, 'utf-8');
-    assert(p.includes('above 10; read each changed file') && !p.includes('diff --git'), 'a diff above max_diff_bytes: the list and the git instruction');
+    assert(p.includes('above 10, so it is left out') && p.includes('in your working folder in full') && !p.includes('diff --git') && !/git (diff|show|log)/.test(p), 'a diff above max_diff_bytes: the list and the hint to read the files in the copy, no git command (R-20)');
   } finally { h.cleanup(); }
 }
 
@@ -56,24 +61,27 @@ async function partB(): Promise<void> {
   const g = await makeGoodPacketCopy({ prefix: 'kg-val-b-', shared: { validator: { timeout_seconds: 120, max_diff_bytes: 400000 } } });
   const log = join(g.repo.tmp, 'fake.log');
   const answers = join(g.repo.tmp, 'answers.json');
-  const launcher = (argv: string[]) => writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: argv } } }));
+  // validation starts `claude` from PATH only (R-17): a fake `claude` in its own folder stands in for the model
+  const bin = join(g.repo.tmp, 'bin');
+  writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  const PATH_WITH_CLAUDE = `${bin}:${NODE_PATH}`;
   const starts = () => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0);
   const verdict = () => JSON.parse(readFileSync(join(g.dir, 'verdict.json'), 'utf-8'));
   const vmd = join(g.dir, 'VALIDATION.md');
   const run = async (texts: string[], extra: Record<string, string> = {}, opts: { runner?: string; base?: string } = {}) => {
     writeFileSync(answers, JSON.stringify(texts));
     rmSync(log, { force: true });
-    return runValidate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: { PATH: NODE_PATH, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, ...extra }, ...opts });
+    return runValidate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: { PATH: PATH_WITH_CLAUDE, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, ...extra }, ...opts });
   };
   try {
-    launcher([process.execPath, FAKE]);
     let r = await run([answer()]);
     let vd = verdict();
     assert(r.exitCode === 0 && vd.status === 'pass' && vd.model_status === 'pass' && readFileSync(vmd, 'utf-8') === `${answer().trimEnd()}\n`, 'canned pass: exit 0, VALIDATION.md equals the answer', r.lines.join('; '));
-    assert(vd.runner === 'claude' && vd.launcher === basename(process.execPath) && vd.producer === 'runner' && vd.model === 'opus' && vd.requirements.length === 5 && /^sha256:/.test(vd.diff_hash), 'verdict fields (7.7)');
-    assert(vd.overrides.some((x: { key: string; layer: string }) => x.key === 'agents.launchers.claude' && x.layer === 'user'), 'a user-layer launcher is listed in overrides (14.8)');
+    assert(vd.runner === 'claude' && vd.launcher === 'claude' && vd.producer === 'runner' && vd.model === 'opus' && vd.requirements.length === 5 && /^sha256:/.test(vd.diff_hash), 'verdict fields (7.7)');
+    assert(Array.isArray(vd.overrides), 'the verdict lists the settings overrides (14.8)');
+    assert(Object.keys(vd).join(',') === 'schema,status,model_status,mode,diff_hash,packet_hash,producer,runner,launcher,model,overrides,kg_version,prompt_sha256,started_at,finished_at,requirements,issues,missing_evidence,error', 'verdict.json has the same field names in the same order as before (R-14)', Object.keys(vd).join(','));
     const prov = JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).provenance.VALIDATION;
-    assert(prov?.producer === 'runner' && prov.launcher === basename(process.execPath) && prov.model_source === 'runner', 'the runner-written file has its provenance');
+    assert(prov?.producer === 'runner' && prov.launcher === 'claude' && prov.model_source === 'runner', 'the runner-written file has its provenance');
     writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { gate: { require_validation: true } } }));
     const gate = await runGate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: {} });
     assert(!gate.violations.some(x => /^V[123]$/.test(x.rule)), 'with require_validation the gate accepts this verdict (V1-V3)', gate.lines.join('; '));
@@ -106,27 +114,139 @@ async function partB(): Promise<void> {
     rmSync(join(g.dir, 'verdict.json'), { force: true });
     r = await run([answer()], {}, { runner: 'nope' });
     assert(r.exitCode === 2 && starts() === 0 && !existsSync(join(g.dir, 'verdict.json')), 'unknown runner: exit 2 before any start, no verdict');
-    launcher(['ccs', 'claude']);
+    r = await run([answer()], { PATH: NODE_PATH });
+    assert(r.exitCode === 2 && r.lines[0].startsWith('launcher "claude" for claude is not on PATH') && !existsSync(join(g.dir, 'verdict.json')), 'claude not on PATH: exit 2, no verdict (14.8)', r.lines.join('; '));
     r = await run([answer()]);
-    assert(r.exitCode === 2 && r.lines[0].startsWith('launcher "ccs" for claude is not on PATH') && !existsSync(join(g.dir, 'verdict.json')), 'launcher not on PATH: exit 2, no verdict (14.8)', r.lines.join('; '));
-    const bin = join(g.repo.tmp, 'bin');
-    mkdirSync(bin, { recursive: true });
-    writeExe(join(bin, 'ccs'), `#!/bin/sh\nshift\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
-    launcher(['ccs', '--secret-profile']);
-    r = await run([answer()], { PATH: `${bin}:${NODE_PATH}` });
-    const raw = readFileSync(join(g.dir, 'verdict.json'), 'utf-8') + readFileSync(join(g.dir, 'packet.json'), 'utf-8');
-    assert(r.exitCode === 0 && verdict().launcher === 'ccs' && !raw.includes('secret-profile'), 'a launcher argument never reaches the verdict or packet.json (14.8)');
-    r = await run([answer()], { PATH: `${bin}:${NODE_PATH}` }, { base: 'no-such-ref' });
+    assert(r.exitCode === 0 && verdict().launcher === 'claude', 'the verdict records the program name (14.8)');
+    r = await run([answer()], {}, { base: 'no-such-ref' });
     assert(r.exitCode === 2 && r.lines[0].includes('cannot compute the diff hash'), 'no diff hash: exit 2 (index deviation 13)');
     const c = g.kg(['pr', 'validate', '--packet-dir', 'x']);
     assert(c.status === 2 && /unknown flag --packet-dir/.test(c.errOut), '--packet-dir is an unknown flag (knowle-xnzgw4r)', c.errOut);
   } finally { g.cleanup(); }
 }
 
+/** T-2.1: the sealed start lines are pinned flag by flag, and an empty argument survives the runner's argument handling and the spawn. */
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: the start lines (T-2.1)');
+  const tmp = mkdtempSync(join(tmpdir(), 'kg-val-c-'));
+  const bin = join(tmp, 'bin');
+  mkdirSync(bin);
+  writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
+  const log = join(tmp, 'fake.log');
+  const env = { PATH: `${bin}:${NODE_PATH}`, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: join(tmp, 'a.json') };
+  writeFileSync(join(tmp, 'a.json'), JSON.stringify(['ok']));
+  try {
+    const settings = loadSettings({ projectRoot: tmp, userFile: join(tmp, 'none.json'), env: {} });
+    const argvOf = (variant?: 'review') => resolveRunnerCommand('claude', settings, { env, cwd: tmp, variant }).argv;
+    const SEALED = ['claude', '-p', '--model', 'opus', '--output-format', 'text', '--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob',
+      '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--max-budget-usd', '5'];
+    assert(JSON.stringify(argvOf()) === JSON.stringify(SEALED), 'the claude validation line is exactly the sealed list (R-5)', JSON.stringify(argvOf()));
+    const v = argvOf();
+    assert(!v.some(a => /^(Bash|Agent|Edit)\b/.test(a) || /allowedTools|disallowedTools/.test(a)) && !v.join(' ').includes('Bash'), 'it holds no Bash, Agent or Edit tool (R-5)');
+    const REVIEW = ['claude', '-p', '--model', 'opus', '--output-format', 'text', '--permission-mode', 'plan', '--tools', 'Read', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--max-turns', '12', '--max-budget-usd', '5'];
+    assert(JSON.stringify(argvOf('review')) === JSON.stringify(REVIEW), 'the review line differs from before only by --setting-sources "" in place of project,local (R-21)', JSON.stringify(argvOf('review')));
+    const codex = resolveRunnerCommand('codex', settings, { env: { PATH: `${bin}:${NODE_PATH}` }, cwd: tmp, checkPath: false, placeholders: { workdir: '/w', prompt_file: '/p', result_file: '/r' } }).argv;
+    assert(codex.join(' ') === 'codex exec --sandbox read-only --ephemeral --color never -C /w -o /r -', 'the codex line is unchanged', codex.join(' '));
+    // the empty element reaches the spawned program, for both runs
+    for (const variant of [undefined, 'review'] as const) {
+      rmSync(log, { force: true });
+      const envOut = join(tmp, 'env.json');
+      const r = await runStep('validate', { settings, prompt: 'q', workdir: tmp, timeoutMs: 60000, env: { ...env, FAKE_RUNNER_ENV_OUT: envOut, CLAUDE_CODE_SESSION_ID: 'x', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' }, variant });
+      const argv: string[] = JSON.parse(readFileSync(log, 'utf-8').split('\n').find(l => l.includes('"argv"')) ?? '{}').argv ?? [];
+      const at = argv.indexOf('--setting-sources');
+      const childEnv = JSON.parse(readFileSync(envOut, 'utf-8'));
+      assert(childEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY === '1' && !('CLAUDE_CODE_SESSION_ID' in childEnv), `the child env turns auto-memory off and still drops the other CLAUDE_CODE_* variables (${variant ?? 'validate'}) (PB-1)`);
+      assert(r.kind === 'ok' && at >= 0 && argv[at + 1] === '' && argv[at + 2] === '--disable-slash-commands', `an empty element follows --setting-sources in the spawned argv (${variant ?? 'validate'}) (R-21)`, JSON.stringify(argv));
+    }
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+}
+
+// ---- the question (T-3.3, T-3.4): golden compare ------------------------------------------------------------------
+const GOLDEN = join(REPO, 'scripts', 'fixtures', 'golden');
+/** Volatile parts of a question (commit and diff hashes, run ids, the temporary repository path) replaced by fixed words. */
+function normalizeQuestion(text: string, g: GoodPacket): string {
+  return text.split(g.repo.tmp).join('<tmp>')
+    .replace(/\b[0-9a-f]{40}\b/g, '<sha>').replace(/sha256:[0-9a-f]{64}/g, 'sha256:<hash>').replace(/\br-[0-9a-f]{8}\b/g, '<run>')
+    .replace(/\(sha256 [0-9a-f]{12};/g, '(sha256 <short>;').replace(/\b(commit|head|at) [0-9a-f]{7}\b/g, '$1 <short-sha>').replace(/at \d{4}-\d\d-\d\dT[\d:.]+Z/g, 'at <time>').replace(/^index [0-9a-f]+\.\.[0-9a-f]+/gm, 'index <a>..<b>');
+}
+/** The fixed changes of the `all` fixture: a deleted file, a `.claude` hook, a CLAUDE.md, a knowledge graph file (R-23, R-24). */
+function changeEverything(g: GoodPacket): void {
+  rmSync(join(g.root, 'test', 'export_test.dart'));
+  mkdirSync(join(g.root, '.claude'), { recursive: true });
+  writeFileSync(join(g.root, '.claude', 'settings.json'), '{"hooks":{"SessionStart":[]}}\n');
+  writeFileSync(join(g.root, 'CLAUDE.md'), 'Project rules.\n');
+  mkdirSync(join(g.root, '.knowledge-graph', 'notes'), { recursive: true });
+  writeFileSync(join(g.root, '.knowledge-graph', 'notes', 'note.md'), 'A template note.\n');
+  commitAll(g.root, withRefs('change everything', g.beadRef));
+}
+const CASES: Array<{ name: string; max: number; all: boolean }> = [
+  { name: 'short', max: 400000, all: false }, { name: 'cut', max: 10, all: false },
+  { name: 'all-short', max: 400000, all: true }, { name: 'all-cut', max: 10, all: true },
+];
+async function questionOf(c: { max: number; all: boolean }): Promise<{ text: string; g: GoodPacket }> {
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-q-', shared: { validator: { timeout_seconds: 1500, max_diff_bytes: c.max } } });
+  if (c.all) changeEverything(g);
+  const file = join(g.repo.tmp, 'question.md');
+  const r = await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {} });
+  if (r.exitCode !== 0) throw new Error(`--print-prompt failed: ${r.lines.join('; ')}`);
+  return { text: normalizeQuestion(readFileSync(file, 'utf-8'), g), g };
+}
+
+const KG_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
+const NOT_VIEWABLE = ['Not viewable in your working folder:', '- .claude/settings.json (left out of your working folder)', '- CLAUDE.md (left out of your working folder)', '- test/export_test.dart (deleted by this change)'].join('\n');
+const OLD_HINT = /The diff is (\d+) bytes, above (\d+); read each changed file listed above with: git diff <sha> <sha> -- <file>/;
+const NEW_HINT = 'The diff is $1 bytes, above $2, so it is left out; the changed files listed above are in your working folder in full: read each one there.';
+function firstDifference(a: string, b: string): string {
+  const x = a.split('\n'); const y = b.split('\n');
+  const i = x.findIndex((l, k) => l !== y[k]);
+  return i < 0 ? 'same lines' : `line ${i + 1}: got "${x[i]}" want "${y[i]}"`;
+}
+
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: the question, golden compare (T-3.3, T-3.4)');
+  mkdirSync(GOLDEN, { recursive: true });
+  for (const c of CASES) {
+    const { text, g } = await questionOf(c);
+    try {
+      const path = join(GOLDEN, `question-${c.name}.txt`);
+      if (process.env.KG_WRITE_GOLDEN === '1') writeFileSync(path, text);
+      const golden = readFileSync(path, 'utf-8');
+      // the saved copies are today's question; the new hint of a cut diff (R-20) is the only difference of the plain fixtures,
+      // and the .knowledge-graph line and the not-viewable list (R-24, R-23) appear only where such a file is in the change
+      let expected = golden;
+      if (c.all) {
+        const stripped = golden.replace(/diff --git a\/\.knowledge-graph\/[\s\S]*?(?=diff --git a\/CLAUDE\.md|$)/, '');
+        expected = golden.replace('----- diff -----\n', `----- diff -----\n${KG_LINE}\n`);
+        if (c.max !== 10) expected = stripped.replace('----- diff -----\n', `----- diff -----\n${KG_LINE}\n`);
+      }
+      if (c.max === 10) {
+        const want = c.all ? `${NEW_HINT}\n${NOT_VIEWABLE}` : NEW_HINT;
+        expected = expected.replace(OLD_HINT, want);
+        if (c.all) {
+          // the size git itself gives the diff the question would hold: the whole change minus the knowledge graph data and the .knowledge-graph files
+          const git = (...a: string[]) => spawnSync('git', ['-C', g.root, ...a], { encoding: 'utf-8' }).stdout;
+          const base = git('merge-base', 'origin/main', 'HEAD').trim();
+          const bytes = Buffer.byteLength(git('-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', base, 'HEAD', '--', '.', ':(exclude).knowledge-graph/sync', ':(exclude).knowledge-graph/state', ':(exclude).knowledge-graph/attachments', ':(exclude).knowledge-graph/reports', ':(exclude).knowledge-graph/packets', ':(exclude,glob)**/.knowledge-graph/**'));
+          expected = expected.replace(/The diff is \d+ bytes/, `The diff is ${bytes} bytes`);
+        }
+      }
+      assert(text === expected, `${c.name}: the question is today's saved copy${c.max === 10 ? ' with the cut-diff hint (R-20)' : ''}${c.all ? ', the .knowledge-graph differences left out with one line (R-24)' : ', byte for byte (R-14)'}${c.all && c.max === 10 ? ' and the not-viewable list (R-23)' : ''}`, firstDifference(text, expected));
+      if (c.max === 10) assert(!/git (diff|show|log)/.test(text), `${c.name}: the cut question holds no git diff, git show or git log (E-25)`);
+      const section = text.split('----- diff -----\n')[1] ?? '';
+      if (c.all && c.max !== 10) assert(section.includes('diff --git a/.claude/settings.json') && section.includes('diff --git a/CLAUDE.md') && section.includes('deleted file mode') && !section.includes('.knowledge-graph/notes/note.md'), `${c.name}: the uncut question holds the .claude, CLAUDE.md and deleted-file differences in full and no .knowledge-graph difference (R-23, R-24)`);
+      if (c.all && c.max === 10) assert(/- test\/export_test\.dart \(deleted by this change\)/.test(section) && /- \.claude\/settings\.json \(left out of your working folder\)/.test(section) && /- CLAUDE\.md \(left out of your working folder\)/.test(section) && !/- \.knowledge-graph/.test(section), `${c.name}: the cut question names the deleted file as deleted and the .claude and CLAUDE.md files as not viewable, and no .knowledge-graph file one by one (AC-15, AC-20)`);
+      if (!c.all) assert(!text.includes(KG_LINE) && !text.includes('Not viewable'), `${c.name}: no .knowledge-graph line and no not-viewable list where nothing calls for them`);
+    } finally { g.cleanup(); }
+  }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
+  if (!only || only === 'C') await partC();
+  if (!only || only === 'D') await partD();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

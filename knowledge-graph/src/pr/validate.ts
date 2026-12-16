@@ -3,6 +3,7 @@
  * the diff and packet hashes, the prompt (facts, the step prompt with its slots filled, the Epic and the
  * packet files, the diff), the runner through runStep (runner.ts, the only process start), parse and tighten
  * (verdict.ts), VALIDATION.md and verdict.json. No host, no scheduling (D12, D17). Prints nothing.
+ * The runner works in a sealed copy of the checked commit (Epic knowle-um4mc6z, sealed-copy.ts), never in the developer's folder.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { basename, join } from 'path';
@@ -14,9 +15,12 @@ import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
 import { loadLedger } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
-import { checkStep, failureLines, runStep, RunnerError, type StepRun } from './runner.js';
+import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
+import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
 import { getRuntimeVersion } from '../version.js';
+
+const KG_DIFF_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
 
 export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string }
 
@@ -62,16 +66,27 @@ export function buildPrompt(i: PromptInput): string {
     const path = join(o.dir, `${f}.md`);
     parts.push(`----- ${f}.md -----`, existsSync(path) ? readFileSync(path, 'utf-8').trimEnd() : '(missing)', '');
   }
-  const d = git(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', ...range]).stdout;
+  // R-24: the differences of files inside a `.knowledge-graph` folder are not in the question (the copy leaves that folder out); one line says so
+  const changes = git(root, ['-c', 'core.quotepath=off', 'diff', '--name-status', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
+    .map(l => { const t = l.indexOf('\t'); return { status: l.slice(0, t), path: l.slice(t + 1) }; });
+  const inKg = (path: string): boolean => path.split('/').includes('.knowledge-graph');
+  const d = git(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', ...range, ':(exclude,glob)**/.knowledge-graph/**']).stdout;
   parts.push('----- diff -----');
-  parts.push(Buffer.byteLength(d) <= i.maxDiffBytes ? d.trimEnd()
-    : `The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}; read each changed file listed above with: git diff ${diff.range.base} ${diff.range.head} -- <file>`);
+  if (changes.some(c => inKg(c.path))) parts.push(KG_DIFF_LINE);
+  if (Buffer.byteLength(d) <= i.maxDiffBytes) { parts.push(d.trimEnd()); return `${parts.join('\n')}\n`; }
+  parts.push(`The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is left out; the changed files listed above are in your working folder in full: read each one there.`);
+  // R-23: a deleted file, and a changed file under a left-out path, are not in the copy, so the cut question says so
+  const missing = changes.filter(c => !inKg(c.path) && (c.status === 'D' || isLeftOut(c.path)))
+    .map(c => `- ${c.path} (${c.status === 'D' ? 'deleted by this change' : 'left out of your working folder'})`);
+  if (missing.length) parts.push('Not viewable in your working folder:', ...missing);
   return `${parts.join('\n')}\n`;
 }
 
 export interface ValidateOptions {
   root: string; packetId?: string; runner?: string; base?: string; printPrompt?: string;
   sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; now?: () => Date;
+  /** Test seam (delay or fault before each file of the copy); reachable only from code, never from the command line or the environment (R-25). */
+  copyHooks?: { beforeFile?: (path: string) => Promise<void> | void };
 }
 export interface ValidateRun { exitCode: number; lines: string[]; info: string[] }
 
@@ -85,13 +100,19 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no validate step prompt with an output block'], info };
   const env = v.env ?? process.env;
   const settings = loadSettings({ projectRoot: o.project.projectDir, userFile: v.userFile, env: v.env, flags: v.runner ? { pr: { steps: { validate: { runner: v.runner } } } } : undefined });
+  let headSha: string | undefined;
   if (!v.printPrompt) {
-    try { checkStep('validate', { settings, workdir: o.project.workDir, env }); }
-    catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+    try {
+      const refusal = sealedRunnerRefusal('validate', settings, v.runner);
+      if (refusal) return { exitCode: 2, lines: [refusal], info };
+      checkStep('validate', { settings, workdir: o.project.workDir, env });
+    } catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+    try { assertCleanTracked(o.project.workDir); headSha = readHead(o.project.workDir); } // HEAD is read once: the copy, the question's diff and the fingerprint all use it (R-16)
+    catch (e) { if (e instanceof DirtyTreeError || e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
   }
   const remote = String(getSetting(o.settings, 'pr.remote'));
   let diff: DiffHash;
-  try { diff = diffHash(o.project.workDir, remote, o.packet.target, { base: v.base }); }
+  try { diff = diffHash(o.project.workDir, remote, o.packet.target, { base: v.base, head: headSha }); }
   catch (e) { return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info }; }
   const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);
@@ -100,45 +121,68 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   const timeoutMs = Number(getSetting(settings, 'pr.validator.timeout_seconds') ?? 1500) * 1000;
   const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
   const startedAt = (v.now?.() ?? new Date()).toISOString();
-  let run!: StepRun;
-  let parsed: ParsedValidation | null = null;
-  let error: { code: string; message: string } | null = null;
-  let ask = prompt;
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try { run = await runStep('validate', { settings, prompt: ask, workdir: o.project.workDir, timeoutMs, env }); }
-    catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
-    if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
-    if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }
-    const p = parseValidation(run.output, out, required);
-    if (p.ok) { parsed = p; error = null; break; }
-    error = { code: 'malformed_output', message: p.problems.join('; ') };
-    ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
+  // Stop signals (SIGINT, SIGTERM, SIGHUP) set one flag: the copy loop and the runner both watch it (R-12). The handlers are installed before the
+  // copy and removed in `finally`; an interrupt exits 130 with one line and no verdict.
+  const ac = new AbortController();
+  const onSignal = (): void => ac.abort();
+  const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  for (const sig of SIGNALS) process.on(sig, onSignal);
+  try {
+    let run!: StepRun;
+    let parsed: ParsedValidation | null = null;
+    let error: { code: string; message: string } | null = null;
+    let ask = prompt;
+    let copy: SealedCopy;
+    try { copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal }); }
+    catch (e) {
+      if (e instanceof InterruptedError) return { exitCode: 130, lines: ['interrupted'], info };
+      return { exitCode: 2, lines: [`could not write the sealed copy: ${(e as Error).message}`], info };
+    }
+    try {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try { run = await runStep('validate', { settings, prompt: ask, workdir: copy.dir, timeoutMs, env, abort: ac.signal }); }
+        catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+        if (run.kind === 'interrupted') return { exitCode: 130, lines: ['interrupted'], info };
+        if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
+        if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }
+        const p = parseValidation(run.output, out, required);
+        if (p.ok) { parsed = p; error = null; break; }
+        error = { code: 'malformed_output', message: p.problems.join('; ') };
+        ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
+      }
+    } finally {
+      removeSealedCopy(copy.dir); // after the runner has exited (runStep returns only then)
+    }
+    // a signal that came after the runner's answer: the flag is read right before the synchronous writes, so no verdict is written
+    if (ac.signal.aborted) return { exitCode: 130, lines: ['interrupted'], info };
+    const status = parsed ? tighten(parsed, out) : 'error';
+    const finishedAt = (v.now?.() ?? new Date()).toISOString();
+    const beadSha = o.model?.bead?.contentSha256 ?? null;
+    const vName = o.set.set.validation_file;
+    const vPath = join(o.dir, `${vName}.md`);
+    const text = parsed ? `${parsed.text.trimEnd()}\n` : '';
+    const verdict = {
+      schema: 'kg-pr-verdict/1', status, model_status: parsed?.model_status ?? '', mode: o.packet.mode,
+      diff_hash: diff.hash, packet_hash: packetHash(o, beadSha), producer: 'runner', runner: run.resolved.name,
+      launcher: run.resolved.launcher_program, model: run.resolved.model, overrides: settings.overrides,
+      kg_version: getRuntimeVersion(), prompt_sha256: sha256Hex(prompt), started_at: startedAt, finished_at: finishedAt,
+      requirements: (parsed?.requirements ?? []).map(r => ({ id: r.id, result: r.result, reason: r.reason })),
+      issues: parsed?.issues ?? [], missing_evidence: parsed?.missing_evidence ?? [], error,
+    };
+    // a stale text never sits beside a new verdict (index deviation 12)
+    if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
+    writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
+    if (parsed) {
+      o.packet.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };
+      writePacket(o.dir, o.packet);
+    }
+    const head = `validation ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened, 7.7)` : ''}: runner ${run.resolved.name} via ${run.resolved.launcher_program}, model ${run.resolved.model}, ${Math.round(run.durationMs / 1000)} s`;
+    const lines = [head, parsed ? `wrote ${vPath} and verdict.json` : `no ${vName}.md: ${error?.code} (${error?.message}); verdict.json records it`,
+      ...(parsed?.requirements ?? []).filter(r => r.result !== 'pass').map(r => `  ${r.id ?? r.text}: ${r.result}: ${r.reason}`)];
+    return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, info: [...info, ...lint.info] };
+  } finally {
+    for (const sig of SIGNALS) process.off(sig, onSignal);
   }
-  const status = parsed ? tighten(parsed, out) : 'error';
-  const finishedAt = (v.now?.() ?? new Date()).toISOString();
-  const beadSha = o.model?.bead?.contentSha256 ?? null;
-  const vName = o.set.set.validation_file;
-  const vPath = join(o.dir, `${vName}.md`);
-  const text = parsed ? `${parsed.text.trimEnd()}\n` : '';
-  const verdict = {
-    schema: 'kg-pr-verdict/1', status, model_status: parsed?.model_status ?? '', mode: o.packet.mode,
-    diff_hash: diff.hash, packet_hash: packetHash(o, beadSha), producer: 'runner', runner: run.resolved.name,
-    launcher: run.resolved.launcher_program, model: run.resolved.model, overrides: settings.overrides,
-    kg_version: getRuntimeVersion(), prompt_sha256: sha256Hex(prompt), started_at: startedAt, finished_at: finishedAt,
-    requirements: (parsed?.requirements ?? []).map(r => ({ id: r.id, result: r.result, reason: r.reason })),
-    issues: parsed?.issues ?? [], missing_evidence: parsed?.missing_evidence ?? [], error,
-  };
-  // a stale text never sits beside a new verdict (index deviation 12)
-  if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
-  writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
-  if (parsed) {
-    o.packet.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };
-    writePacket(o.dir, o.packet);
-  }
-  const head = `validation ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened, 7.7)` : ''}: runner ${run.resolved.name} via ${run.resolved.launcher_program}, model ${run.resolved.model}, ${Math.round(run.durationMs / 1000)} s`;
-  const lines = [head, parsed ? `wrote ${vPath} and verdict.json` : `no ${vName}.md: ${error?.code} (${error?.message}); verdict.json records it`,
-    ...(parsed?.requirements ?? []).filter(r => r.result !== 'pass').map(r => `  ${r.id ?? r.text}: ${r.result}: ${r.reason}`)];
-  return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, info: [...info, ...lint.info] };
 }
 
 /** Spec 7.7: `kg pr status` shows the tightened status and the model's, and whether the verdict is stale. */

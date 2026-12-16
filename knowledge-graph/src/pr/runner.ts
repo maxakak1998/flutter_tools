@@ -26,18 +26,23 @@ export interface RunnerConfig {
 }
 
 /**
- * The isolated start of the review (Epic knowle-mpwa6d9, BR-2): Read as the only tool, plan mode, no user settings (so no
- * user hooks, plugins or ~/.claude/CLAUDE.md), no MCP server and so no KG, no skills or slash commands, no saved session,
+ * The isolated start of the review (Epic knowle-mpwa6d9, BR-2): Read as the only tool, plan mode, no settings source at all (`--setting-sources ""`: no
+ * user hooks, plugins, ~/.claude/CLAUDE.md or CLAUDE.md in a folder above its own), no MCP server and so no KG, no skills or slash commands, no saved session,
  * a cap on turns and on spend. Its working folder is an empty temporary folder that holds only copies of the texts.
  */
 const CLAUDE_REVIEW_ARGS = ['-p', '--model', '{model}', '--output-format', 'text', '--permission-mode', 'plan',
-  '--tools', 'Read', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', 'project,local',
+  '--tools', 'Read', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '',
   '--disable-slash-commands', '--no-session-persistence', '--max-turns', '12', '--max-budget-usd', '{budget_usd}'];
 
+/**
+ * The sealed start of the validation (Epic knowle-um4mc6z, R-5): it reads and searches only (no shell, no agent, no edit),
+ * has no MCP server, no skills or slash commands, no saved session, and `--setting-sources ""` (the empty list) turns off
+ * every settings source: user, project and local settings, so no hooks, no CLAUDE.md above its working folder and no
+ * user instructions. Its working folder is the sealed copy of the checked commit (src/pr/sealed-copy.ts).
+ */
 const CLAUDE_ARGS = ['-p', '--model', '{model}', '--output-format', 'text', '--permission-mode', 'dontAsk',
-  '--allowedTools', 'Read Grep Glob Agent Bash(git diff *) Bash(git log *) Bash(git show *)',
-  '--disallowedTools', 'Bash(git diff *--output*) Bash(git diff --output*)',
-  '--no-session-persistence', '--max-budget-usd', '{budget_usd}'];
+  '--tools', 'Read,Grep,Glob', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '',
+  '--disable-slash-commands', '--no-session-persistence', '--max-budget-usd', '{budget_usd}'];
 
 /**
  * The built-in runners (spec 5.1): `claude` and `codex` (flags as read from `claude --help` 2.1.340 and `codex exec --help`,
@@ -163,10 +168,12 @@ export interface StepOptions {
   env?: NodeJS.ProcessEnv;
   /** `'review'`: start with the runner's `review_args` (src/pr/agent-review.ts). */
   variant?: 'review';
+  /** On abort: SIGTERM to the child's process group, SIGKILL 5 s later; the promise resolves only after the child has exited (kind `interrupted`). */
+  abort?: AbortSignal;
 }
 
 export interface StepRun {
-  kind: 'ok' | 'timeout' | 'failed';
+  kind: 'ok' | 'timeout' | 'failed' | 'interrupted';
   exitCode: number | null;
   output: string;
   stderrTail: string;
@@ -180,6 +187,31 @@ export interface StepRun {
 export function failureLines(run: Pick<StepRun, 'output' | 'stderrTail'>): string {
   const last = (t: string): string[] => t.split('\n').map(l => l.trimEnd()).filter(l => l.trim() !== '').slice(-5);
   return [...last(run.output), ...last(run.stderrTail)].join('\n');
+}
+
+/** The only runner keys a KG settings layer may still give the Claude runner for a sealed step (R-17); all else is refused. */
+export const SEALED_RUNNER_KEYS = ['model', 'budget_usd'];
+
+/**
+ * R-17: validation and the Epic review start the KG's own fixed `claude` command (the sealed argument lists above), so a start
+ * command, a launcher, a wrapper program, an extra environment variable or any other runner would reopen the seal. Returns
+ * the refusal line (with its fix), or null when the step may run. Setup only: nothing is started or written.
+ */
+export function sealedRunnerRefusal(step: 'validate' | 'review', settings: LoadedSettings, flag?: string): string | null {
+  const what = step === 'validate' ? 'validation' : 'the Epic review';
+  const name = runnerNameFor(step, settings, flag);
+  if (name !== 'claude') return `${what} needs the built-in claude runner, not "${name}" | fix: ${flag ? 'drop --runner or use --runner claude' : `set pr.steps.${step}.runner to claude`}`;
+  const own = getSetting(settings, 'pr.runners.claude');
+  const keys = typeof own === 'object' && own !== null && !Array.isArray(own) ? Object.keys(own) : [];
+  const bad = keys.find(k => !SEALED_RUNNER_KEYS.includes(k));
+  if (bad) {
+    const layer = settings.layerOf[`pr.runners.claude.${bad}`];
+    return `${what} starts claude with a fixed sealed command, so pr.runners.claude.${bad}${layer ? ` (${layer} settings)` : ''} is refused | fix: remove runners.claude.${bad} (only model and budget_usd may stay)`;
+  }
+  if (getSetting(settings, 'agents.launchers.claude') !== undefined) {
+    return `${what} starts claude itself from PATH, so agents.launchers.claude (${settings.layerOf['agents.launchers.claude'] ?? 'default'} settings) is refused | fix: remove agents.launchers.claude`;
+  }
+  return null;
 }
 
 /** The runner of a step: --runner, else pr.steps.<step>.runner (spec 5.1). */
@@ -203,33 +235,46 @@ export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
     const resolved = resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env, cwd: o.workdir, placeholders: ph, variant: o.variant });
     if (resolved.runner.prompt === 'file') writeFileSync(ph.prompt_file, o.prompt);
     const started = Date.now();
-    const r = await new Promise<{ code: number | null; out: string; errTail: string; timedOut: boolean }>((done) => {
+    if (o.abort?.aborted) {
+      return { kind: 'interrupted', exitCode: null, output: '', stderrTail: '', startedAt: new Date(started).toISOString(), finishedAt: new Date(started).toISOString(), durationMs: 0, resolved };
+    }
+    const r = await new Promise<{ code: number | null; out: string; errTail: string; timedOut: boolean; aborted: boolean }>((done) => {
       const childEnv = { ...env };
       for (const k of Object.keys(childEnv)) if (k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k === 'TMUX_PANE') delete childEnv[k];
+      // the KG's fixed sealed claude start (not configurable): Claude's auto-memory is keyed by the working folder and is no settings source, so the flag cannot turn it off
+      if (resolved.runner.agent === 'claude') childEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
       // detached: the child leads its own process group, so a timeout can stop a wrapper launcher's grandchild too
       const child = spawn(resolved.argv[0], resolved.argv.slice(1), { cwd: o.workdir, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
       let out = '';
       let errTail = '';
       let timedOut = false;
+      let aborted = false;
       let killer: NodeJS.Timeout | undefined;
       let settled = false;
       const signal = (sig: NodeJS.Signals): void => {
         try { if (child.pid) process.kill(-child.pid, sig); else child.kill(sig); } catch { /* already gone */ }
       };
-      const timer = setTimeout(() => {
-        timedOut = true;
+      // stop the child's process group: SIGTERM now, SIGKILL after 5 s, and finish only once the child has exited
+      let stopping = false;
+      const stop = (): void => {
+        if (stopping) return;
+        stopping = true;
         signal('SIGTERM');
         killer = setTimeout(() => signal('SIGKILL'), 5000);
         child.on('exit', (code) => setTimeout(() => { signal('SIGKILL'); finish(code); }, 200));
-      }, o.timeoutMs);
+      };
+      const timer = setTimeout(() => { timedOut = true; stop(); }, o.timeoutMs);
+      const onAbort = (): void => { aborted = true; stop(); };
+      o.abort?.addEventListener('abort', onAbort, { once: true });
       const finish = (code: number | null, extra = ''): void => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         if (killer) clearTimeout(killer);
+        o.abort?.removeEventListener('abort', onAbort);
         child.stdout.destroy();
         child.stderr.destroy();
-        done({ code, out, errTail: `${errTail}${extra}`, timedOut });
+        done({ code, out, errTail: `${errTail}${extra}`, timedOut, aborted });
       };
       child.stdout.on('data', (c: Buffer) => { out += c.toString('utf-8'); });
       child.stderr.on('data', (c: Buffer) => { errTail = `${errTail}${c.toString('utf-8')}`.slice(-4000); });
@@ -241,7 +286,7 @@ export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
     const finished = Date.now();
     const output = resolved.runner.result === 'file' ? (existsSync(ph.result_file) ? readFileSync(ph.result_file, 'utf-8') : '') : r.out;
     return {
-      kind: r.timedOut ? 'timeout' : r.code === 0 ? 'ok' : 'failed', exitCode: r.code, output, stderrTail: r.errTail.slice(-2000),
+      kind: r.aborted ? 'interrupted' : r.timedOut ? 'timeout' : r.code === 0 ? 'ok' : 'failed', exitCode: r.code, output, stderrTail: r.errTail.slice(-2000),
       startedAt: new Date(started).toISOString(), finishedAt: new Date(finished).toISOString(), durationMs: finished - started, resolved,
     };
   } finally {

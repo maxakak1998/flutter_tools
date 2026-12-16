@@ -8,21 +8,35 @@
 //   FAKE_RUNNER_NOISE    a line printed before the answer (a launcher's notice, spec 14.8)
 //   FAKE_RUNNER_STDERR   text written to the error channel before the answer
 //   FAKE_RUNNER_SLEEP_MS wait before answering; FAKE_RUNNER_EXIT the exit code
+//   FAKE_RUNNER_GATE     hold (after logging its start, with its pid) until this file exists, then answer
+//   FAKE_RUNNER_SIGNAL_PARENT  a signal name sent to the program that started it, right after the answer is printed (before it exits)
+//   FAKE_RUNNER_IGNORE_TERM  ignore SIGTERM and hold until SIGKILL; log {tick, folder_exists} for its working folder every 100 ms
 import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
+
+if (process.env.FAKE_RUNNER_IGNORE_TERM) process.on('SIGTERM', () => {});
 
 const chunks = [];
 for await (const c of process.stdin) chunks.push(c);
 const prompt = Buffer.concat(chunks).toString('utf-8');
 const log = process.env.FAKE_RUNNER_LOG;
 const starts = log && existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0;
-if (log) appendFileSync(log, `${JSON.stringify({ argv: process.argv.slice(2), prompt_bytes: Buffer.byteLength(prompt), cwd: process.cwd(), files: readdirSync(process.cwd()).sort() })}\n`);
+if (log) appendFileSync(log, `${JSON.stringify({ argv: process.argv.slice(2), prompt_bytes: Buffer.byteLength(prompt), cwd: process.cwd(), pid: process.pid, files: readdirSync(process.cwd()).sort() })}\n`);
 if (process.env.FAKE_RUNNER_PROMPT_OUT) writeFileSync(process.env.FAKE_RUNNER_PROMPT_OUT, prompt);
 if (process.env.FAKE_RUNNER_ENV_OUT) writeFileSync(process.env.FAKE_RUNNER_ENV_OUT, JSON.stringify(process.env));
+if (process.env.FAKE_RUNNER_IGNORE_TERM) {
+  const here = process.cwd();
+  let tick = 0;
+  setInterval(() => { if (log) appendFileSync(log, `${JSON.stringify({ tick: ++tick, folder_exists: existsSync(here) })}\n`); }, 100);
+  await new Promise(() => {}); // until SIGKILL
+}
+const gate = process.env.FAKE_RUNNER_GATE;
+while (gate && !existsSync(gate)) await new Promise(r => setTimeout(r, 50));
 const sleep = Number(process.env.FAKE_RUNNER_SLEEP_MS ?? 0);
 if (sleep) await new Promise(r => setTimeout(r, sleep));
 const answers = process.env.FAKE_RUNNER_ANSWERS ? JSON.parse(readFileSync(process.env.FAKE_RUNNER_ANSWERS, 'utf-8')) : ['ok'];
 if (process.env.FAKE_RUNNER_NOISE) process.stdout.write(`${process.env.FAKE_RUNNER_NOISE}\n`);
 if (process.env.FAKE_RUNNER_STDERR) process.stderr.write(`${process.env.FAKE_RUNNER_STDERR}\n`);
 process.stdout.write(answers[Math.min(starts, answers.length - 1)]);
+if (process.env.FAKE_RUNNER_SIGNAL_PARENT) process.kill(process.ppid, process.env.FAKE_RUNNER_SIGNAL_PARENT);
 if (log) appendFileSync(log, `${JSON.stringify({ done: starts })}\n`);
 process.exitCode = Number(process.env.FAKE_RUNNER_EXIT ?? 0);
