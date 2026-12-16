@@ -16,7 +16,7 @@ import { renderEpicFile } from './export.js';
 import { loadLedger } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
-import { assertCleanTracked, DirtyTreeError, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
+import { assertCleanTracked, DirtyTreeError, InterruptedError, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
 import { getRuntimeVersion } from '../version.js';
 
@@ -110,52 +110,68 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   const timeoutMs = Number(getSetting(settings, 'pr.validator.timeout_seconds') ?? 1500) * 1000;
   const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
   const startedAt = (v.now?.() ?? new Date()).toISOString();
-  let run!: StepRun;
-  let parsed: ParsedValidation | null = null;
-  let error: { code: string; message: string } | null = null;
-  let ask = prompt;
-  let copy: SealedCopy;
-  try { copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile }); }
-  catch (e) { return { exitCode: 2, lines: [`could not write the sealed copy: ${(e as Error).message}`], info }; }
+  // Stop signals (SIGINT, SIGTERM, SIGHUP) set one flag: the copy loop and the runner both watch it (R-12). The handlers are installed before the
+  // copy and removed in `finally`; an interrupt exits 130 with one line and no verdict.
+  const ac = new AbortController();
+  const onSignal = (): void => ac.abort();
+  const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  for (const sig of SIGNALS) process.on(sig, onSignal);
   try {
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try { run = await runStep('validate', { settings, prompt: ask, workdir: copy.dir, timeoutMs, env }); }
-      catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
-      if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
-      if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }
-      const p = parseValidation(run.output, out, required);
-      if (p.ok) { parsed = p; error = null; break; }
-      error = { code: 'malformed_output', message: p.problems.join('; ') };
-      ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
+    let run!: StepRun;
+    let parsed: ParsedValidation | null = null;
+    let error: { code: string; message: string } | null = null;
+    let ask = prompt;
+    let copy: SealedCopy;
+    try { copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal }); }
+    catch (e) {
+      if (e instanceof InterruptedError) return { exitCode: 130, lines: ['interrupted'], info };
+      return { exitCode: 2, lines: [`could not write the sealed copy: ${(e as Error).message}`], info };
     }
+    try {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try { run = await runStep('validate', { settings, prompt: ask, workdir: copy.dir, timeoutMs, env, abort: ac.signal }); }
+        catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
+        if (run.kind === 'interrupted') return { exitCode: 130, lines: ['interrupted'], info };
+        if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
+        if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }
+        const p = parseValidation(run.output, out, required);
+        if (p.ok) { parsed = p; error = null; break; }
+        error = { code: 'malformed_output', message: p.problems.join('; ') };
+        ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
+      }
+    } finally {
+      removeSealedCopy(copy.dir); // after the runner has exited (runStep returns only then)
+    }
+    // a signal that came after the runner's answer: the flag is read right before the synchronous writes, so no verdict is written
+    if (ac.signal.aborted) return { exitCode: 130, lines: ['interrupted'], info };
+    const status = parsed ? tighten(parsed, out) : 'error';
+    const finishedAt = (v.now?.() ?? new Date()).toISOString();
+    const beadSha = o.model?.bead?.contentSha256 ?? null;
+    const vName = o.set.set.validation_file;
+    const vPath = join(o.dir, `${vName}.md`);
+    const text = parsed ? `${parsed.text.trimEnd()}\n` : '';
+    const verdict = {
+      schema: 'kg-pr-verdict/1', status, model_status: parsed?.model_status ?? '', mode: o.packet.mode,
+      diff_hash: diff.hash, packet_hash: packetHash(o, beadSha), producer: 'runner', runner: run.resolved.name,
+      launcher: run.resolved.launcher_program, model: run.resolved.model, overrides: settings.overrides,
+      kg_version: getRuntimeVersion(), prompt_sha256: sha256Hex(prompt), started_at: startedAt, finished_at: finishedAt,
+      requirements: (parsed?.requirements ?? []).map(r => ({ id: r.id, result: r.result, reason: r.reason })),
+      issues: parsed?.issues ?? [], missing_evidence: parsed?.missing_evidence ?? [], error,
+    };
+    // a stale text never sits beside a new verdict (index deviation 12)
+    if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
+    writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
+    if (parsed) {
+      o.packet.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };
+      writePacket(o.dir, o.packet);
+    }
+    const head = `validation ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened, 7.7)` : ''}: runner ${run.resolved.name} via ${run.resolved.launcher_program}, model ${run.resolved.model}, ${Math.round(run.durationMs / 1000)} s`;
+    const lines = [head, parsed ? `wrote ${vPath} and verdict.json` : `no ${vName}.md: ${error?.code} (${error?.message}); verdict.json records it`,
+      ...(parsed?.requirements ?? []).filter(r => r.result !== 'pass').map(r => `  ${r.id ?? r.text}: ${r.result}: ${r.reason}`)];
+    return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, info: [...info, ...lint.info] };
   } finally {
-    removeSealedCopy(copy.dir); // after the runner has exited (runStep returns only then)
+    for (const sig of SIGNALS) process.off(sig, onSignal);
   }
-  const status = parsed ? tighten(parsed, out) : 'error';
-  const finishedAt = (v.now?.() ?? new Date()).toISOString();
-  const beadSha = o.model?.bead?.contentSha256 ?? null;
-  const vName = o.set.set.validation_file;
-  const vPath = join(o.dir, `${vName}.md`);
-  const text = parsed ? `${parsed.text.trimEnd()}\n` : '';
-  const verdict = {
-    schema: 'kg-pr-verdict/1', status, model_status: parsed?.model_status ?? '', mode: o.packet.mode,
-    diff_hash: diff.hash, packet_hash: packetHash(o, beadSha), producer: 'runner', runner: run.resolved.name,
-    launcher: run.resolved.launcher_program, model: run.resolved.model, overrides: settings.overrides,
-    kg_version: getRuntimeVersion(), prompt_sha256: sha256Hex(prompt), started_at: startedAt, finished_at: finishedAt,
-    requirements: (parsed?.requirements ?? []).map(r => ({ id: r.id, result: r.result, reason: r.reason })),
-    issues: parsed?.issues ?? [], missing_evidence: parsed?.missing_evidence ?? [], error,
-  };
-  // a stale text never sits beside a new verdict (index deviation 12)
-  if (parsed) writeFileSync(vPath, text); else rmSync(vPath, { force: true });
-  writeFileSync(join(o.dir, 'verdict.json'), `${JSON.stringify(verdict, null, 2)}\n`);
-  if (parsed) {
-    o.packet.provenance[vName] = { producer: 'runner', runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model, model_source: run.resolved.model === 'unknown' ? 'none' : 'runner', session_id: '', at: finishedAt, sha256: sha256Hex(text) };
-    writePacket(o.dir, o.packet);
-  }
-  const head = `validation ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened, 7.7)` : ''}: runner ${run.resolved.name} via ${run.resolved.launcher_program}, model ${run.resolved.model}, ${Math.round(run.durationMs / 1000)} s`;
-  const lines = [head, parsed ? `wrote ${vPath} and verdict.json` : `no ${vName}.md: ${error?.code} (${error?.message}); verdict.json records it`,
-    ...(parsed?.requirements ?? []).filter(r => r.result !== 'pass').map(r => `  ${r.id ?? r.text}: ${r.result}: ${r.reason}`)];
-  return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, info: [...info, ...lint.info] };
 }
 
 /** Spec 7.7: `kg pr status` shows the tightened status and the model's, and whether the verdict is stale. */

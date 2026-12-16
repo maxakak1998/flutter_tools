@@ -20,6 +20,9 @@ export const isLeftOut = (path: string): boolean => path.split('/').some(s => LE
 /** A setup failure of the copy; the message is what the command prints after "could not write the sealed copy: ". */
 export class SealedCopyError extends Error {}
 
+/** A stop signal reached the command while the copy was being written. */
+export class InterruptedError extends Error { constructor() { super('interrupted'); } }
+
 /** Tracked files with an uncommitted edit; the message is the one line the command prints. */
 export class DirtyTreeError extends Error {
   constructor(public files: string[]) {
@@ -126,6 +129,8 @@ export interface SealedCopyOptions {
   write?: (path: string, data: Buffer, mode: number) => Promise<void> | void;
   /** Test seam (delay): called with each committed path before it is written. */
   beforeFile?: (path: string) => Promise<void> | void;
+  /** A signal handler's flag: checked between files; a partial copy is removed and InterruptedError thrown. */
+  signal?: AbortSignal;
 }
 export interface SealedCopy { dir: string; files: string[] }
 
@@ -145,7 +150,8 @@ export async function makeSealedCopy(root: string, commit: string, o: SealedCopy
     let i = 0;
     for await (const data of blobs(top, entries.map(e => e.sha))) {
       const e = entries[i++];
-      await new Promise<void>(r => setImmediate(r));
+      await new Promise<void>(r => setImmediate(r)); // control goes back to the event loop, so a signal handler can run
+      if (o.signal?.aborted) throw new InterruptedError();
       if (o.beforeFile) await o.beforeFile(e.path);
       const target = join(dir, e.path);
       mkdirSync(dirname(target), { recursive: true });

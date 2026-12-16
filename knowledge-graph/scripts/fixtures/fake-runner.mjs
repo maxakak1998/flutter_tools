@@ -9,6 +9,7 @@
 //   FAKE_RUNNER_STDERR   text written to the error channel before the answer
 //   FAKE_RUNNER_SLEEP_MS wait before answering; FAKE_RUNNER_EXIT the exit code
 //   FAKE_RUNNER_GATE     hold (after logging its start, with its pid) until this file exists, then answer
+//   FAKE_RUNNER_SIGNAL_PARENT  a signal name sent to the program that started it, right after the answer is printed (before it exits)
 //   FAKE_RUNNER_IGNORE_TERM  ignore SIGTERM and hold until SIGKILL; log {tick, folder_exists} for its working folder every 100 ms
 import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 
@@ -36,5 +37,6 @@ const answers = process.env.FAKE_RUNNER_ANSWERS ? JSON.parse(readFileSync(proces
 if (process.env.FAKE_RUNNER_NOISE) process.stdout.write(`${process.env.FAKE_RUNNER_NOISE}\n`);
 if (process.env.FAKE_RUNNER_STDERR) process.stderr.write(`${process.env.FAKE_RUNNER_STDERR}\n`);
 process.stdout.write(answers[Math.min(starts, answers.length - 1)]);
+if (process.env.FAKE_RUNNER_SIGNAL_PARENT) process.kill(process.ppid, process.env.FAKE_RUNNER_SIGNAL_PARENT);
 if (log) appendFileSync(log, `${JSON.stringify({ done: starts })}\n`);
 process.exitCode = Number(process.env.FAKE_RUNNER_EXIT ?? 0);

@@ -4,15 +4,17 @@
  *   Part A: the copy (src/pr/sealed-copy.ts): leave-out names, bytes, modes, links, faults, the clean-tree check.
  *   Part B: the command: where the runner works, the clean-tree stop, the allow-list of start commands, setup refusals.
  *   Part C: endings and faults: the copy is removed after every ending, a failed copy writes no verdict.
- * Usage: npx tsx scripts/pr-sealed-validate-test.ts [A|B|C]
+ *   Part D: signals and concurrent runs, with a real child process.
+ * Usage: npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D]
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, relative } from 'path';
-import { spawnSync } from 'child_process';
+import { pathToFileURL } from 'url';
+import { spawn, spawnSync } from 'child_process';
 import { commitAll, gitc, makeRepo } from './fixtures/pr-git.js';
 import { assertCleanTracked, makeSealedCopy, removeSealedCopy, DirtyTreeError, SealedCopyError } from '../src/pr/sealed-copy.js';
-import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runValidate, type ValidateRun } from '../src/pr/validate.js';
 import { runGate } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
@@ -537,11 +539,127 @@ async function partC(): Promise<void> {
   }
 }
 
+interface Child { proc: ReturnType<typeof spawn>; exit: Promise<{ code: number | null; signal: string | null; out: string }> }
+
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: signals and concurrency (T-3.2)');
+  const priv = realpathSync(mkdtempSync(join(tmpdir(), 'kg-sealed-d-')));
+  const prevTmp = process.env.TMPDIR;
+  process.env.TMPDIR = priv;
+  const x = await setup('kg-sealed-d-');
+  const { g } = x;
+  const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
+  const until = async (f: () => boolean, what: string): Promise<void> => { const t = Date.now(); while (!f()) { if (Date.now() - t > 40000) throw new Error(`timed out waiting for ${what}`); await sleep(20); } };
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const start = (extra: Record<string, string>, o: { harness?: boolean } = {}): Child => {
+    const env = { ...g.env, PATH: `${x.bin}:${NODE_PATH}`, TMPDIR: priv, FAKE_RUNNER_ANSWERS: join(g.repo.tmp, 'answers.json'), ...(o.harness ? { HARNESS_ROOT: g.root, HARNESS_USER_FILE: x.userFile } : {}), ...extra };
+    // node itself, not the tsx wrapper: a signal must reach kg directly, and the exit code seen is kg's own
+    const proc = spawn(process.execPath, ['--import', pathToFileURL(join(REPO, 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs')).href, ...(o.harness ? [join(REPO, 'scripts', 'fixtures', 'validate-harness.ts')] : [CLI, 'pr', 'validate'])], { cwd: g.root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    proc.stdout?.on('data', (c: Buffer) => { out += c.toString(); });
+    proc.stderr?.on('data', (c: Buffer) => { out += c.toString(); });
+    return { proc, exit: new Promise(res => proc.on('close', (code, signal) => res({ code, signal, out }))) };
+  };
+  const logLines = (log: string): Array<Record<string, any>> => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : []);
+  const folders = (): string[] => readdirSync(priv).filter(n => n.startsWith('kg-validate-'));
+  try {
+    writeFileSync(join(g.repo.tmp, 'answers.json'), JSON.stringify([answer()]));
+    let r = await x.run();
+    assert(r.exitCode === 0, 'setup: a first validation wrote a verdict');
+    const old = readFileSync(x.vpath, 'utf-8');
+    const oldV = readFileSync(join(g.dir, 'VALIDATION.md'), 'utf-8');
+    const unchanged = (): boolean => readFileSync(x.vpath, 'utf-8') === old && readFileSync(join(g.dir, 'VALIDATION.md'), 'utf-8') === oldV;
+
+    // E-9 and the SIGHUP twin: a signal while the runner is held: its pid is gone before the folder is, exit 130, no verdict
+    for (const sig of ['SIGINT', 'SIGHUP'] as const) {
+      const log = join(g.repo.tmp, `d-${sig}.log`);
+      const gate = join(g.repo.tmp, `gate-${sig}`);
+      rmSync(log, { force: true });
+      const c = start({ FAKE_RUNNER_LOG: log, FAKE_RUNNER_GATE: gate });
+      await until(() => logLines(log).some(l => 'pid' in l), 'the runner to start');
+      const pid = logLines(log)[0].pid as number;
+      const folder = logLines(log)[0].cwd as string;
+      assert(existsSync(folder) && folders().length === 1, `${sig}: the copy exists while the runner is held`);
+      process.kill(c.proc.pid as number, sig);
+      let wrong = 0;
+      let samples = 0;
+      const done = { v: false };
+      void c.exit.then(() => { done.v = true; });
+      while (!done.v) { samples++; if (!existsSync(folder) && alive(pid)) wrong++; await sleep(5); }
+      const e = await c.exit;
+      assert(e.code === 130 && /interrupted/.test(e.out) && !alive(pid) && !existsSync(folder) && folders().length === 0 && unchanged(), `${sig}: exit 130, one "interrupted" line, the runner's pid and the folder gone, the old verdict untouched (E-9)`, `${e.code} ${e.signal} ${e.out.slice(-300)}`);
+      assert(wrong === 0, `${sig}: the runner was never alive after its folder was removed (${samples} samples)`);
+    }
+
+    // E-18 and E-28: SIGINT to the whole foreground group; the runner (own group) ignores SIGTERM and logs its folder at every tick
+    {
+      const log = join(g.repo.tmp, 'd-term.log');
+      rmSync(log, { force: true });
+      const c = start({ FAKE_RUNNER_LOG: log, FAKE_RUNNER_IGNORE_TERM: '1' });
+      await until(() => logLines(log).filter(l => 'tick' in l).length >= 2, 'two ticks');
+      const pid = logLines(log)[0].pid as number;
+      const pgidOf = (p: number): number => Number(spawnSync('ps', ['-o', 'pgid=', '-p', String(p)], { encoding: 'utf-8' }).stdout.trim());
+      assert(pgidOf(pid) === pid && pgidOf(pid) !== (c.proc.pid as number), "the runner leads its own process group, different from kg's (E-28)", `${pgidOf(pid)} ${pid} ${c.proc.pid}`);
+      const t0 = Date.now();
+      process.kill(-(c.proc.pid as number), 'SIGINT');
+      await sleep(1500);
+      assert(alive(pid) && existsSync(logLines(log)[0].cwd), 'a runner that ignores SIGTERM is still alive and its folder still exists 1.5 s after the signal (E-18)');
+      const e = await c.exit;
+      const ticks = logLines(log).filter(l => 'tick' in l);
+      assert(e.code === 130 && !alive(pid) && folders().length === 0 && Date.now() - t0 >= 4500 && ticks.every(t => t.folder_exists === true) && unchanged(), 'SIGKILL lands about 5 s later; the folder existed at every tick; the pid is gone before the folder; exit 130, no verdict, no error verdict (E-18, E-28)', `${e.code} ${Date.now() - t0}ms ${e.out.slice(-200)}`);
+    }
+
+    // E-10: SIGTERM during a slowed copy removes the partial folder; the runner never starts
+    {
+      const log = join(g.repo.tmp, 'd-copy.log');
+      rmSync(log, { force: true });
+      const c = start({ FAKE_RUNNER_LOG: log, HARNESS_COPY_DELAY_MS: '150' }, { harness: true });
+      await until(() => folders().length === 1 && readdirSync(join(priv, folders()[0])).length > 0, 'the copy to begin');
+      process.kill(c.proc.pid as number, 'SIGTERM');
+      const e = await c.exit;
+      assert(e.code === 130 && /interrupted/.test(e.out) && folders().length === 0 && logLines(log).length === 0 && unchanged(), 'SIGTERM during the copy: the partial folder is removed, the runner never starts, exit 130 (E-10)', `${e.code} ${e.out.slice(-300)}`);
+    }
+
+    // E-32: SIGINT arrives right after the runner returned its answer: no verdict is written
+    {
+      const log = join(g.repo.tmp, 'd-late.log');
+      rmSync(log, { force: true });
+      const c = start({ FAKE_RUNNER_LOG: log, FAKE_RUNNER_SIGNAL_PARENT: 'SIGINT' });
+      const e = await c.exit;
+      assert(e.code === 130 && folders().length === 0 && unchanged(), 'a SIGINT right after the answer: no verdict is written, the folder is gone, exit 130 (E-32)', `${e.code} ${e.out.slice(-300)}`);
+    }
+
+    // R-13 / E-16: two runs at once hold two folders and each removes its own; a leftover folder of another run is untouched
+    {
+      mkdirSync(join(priv, 'kg-validate-old'));
+      writeFileSync(join(priv, 'kg-validate-old', 'keep.txt'), 'leftover');
+      const logs = [join(g.repo.tmp, 'd-p1.log'), join(g.repo.tmp, 'd-p2.log')];
+      const gates = [join(g.repo.tmp, 'gate-p1'), join(g.repo.tmp, 'gate-p2')];
+      for (const f of [...logs, ...gates]) rmSync(f, { force: true });
+      const cs = [0, 1].map(i => start({ FAKE_RUNNER_LOG: logs[i], FAKE_RUNNER_GATE: gates[i] }));
+      await until(() => logLines(logs[0]).some(l => 'pid' in l) && logLines(logs[1]).some(l => 'pid' in l), 'both runners to start');
+      const [f1, f2] = [logLines(logs[0])[0].cwd as string, logLines(logs[1])[0].cwd as string];
+      assert(f1 !== f2 && existsSync(f1) && existsSync(f2) && folders().length === 3, 'two validations at once hold two different folders (R-13)', `${f1} ${f2}`);
+      writeFileSync(gates[0], '');
+      const e1 = await cs[0].exit;
+      assert(e1.code === 0 && !existsSync(f1) && existsSync(f2), 'after the first ends, its folder is gone and the second one still exists (R-13)', `${e1.code} ${e1.out.slice(-200)}`);
+      writeFileSync(gates[1], '');
+      const e2 = await cs[1].exit;
+      assert(e2.code === 0 && !existsSync(f2) && folders().join() === 'kg-validate-old' && readFileSync(join(priv, 'kg-validate-old', 'keep.txt'), 'utf-8') === 'leftover', 'then both are gone and the leftover kg-validate-old of another run is untouched (R-13, E-16)', `${e2.code} ${e2.out.slice(-200)}`);
+    }
+  } finally {
+    g.cleanup();
+    if (prevTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = prevTmp;
+    rmSync(priv, { recursive: true, force: true });
+  }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') { await partB(); await partBRepos(); }
   if (!only || only === 'C') await partC();
+  if (!only || only === 'D') await partD();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
