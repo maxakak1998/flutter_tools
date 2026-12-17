@@ -127,7 +127,7 @@ try {
     }
     for (const f of ['scripts/new.sh', 'ev3.sh', 'check.mjs']) unlinkSync(join(pc.root, f));
     const accepted: string[][] = [
-      ['bash', 'scripts/ok.sh'], ['make', 'gate', 'TEST=test/export_test.dart'], ['sh', '-c', 'echo a'], ['git', 'diff', 'origin/main'],
+      ['bash', 'scripts/ok.sh'], ['make', 'gate', 'TEST=test/export_test.dart'], ['sh', 'scripts/ok.sh', 'a'], ['git', 'diff', 'origin/main'],
       ['bash', 'scripts/ok.sh', '--coverage-path=coverage/lcov.info'], ['echo', './...'], ['echo', 'tests/a.py::name'],
       ['make', 'build'], ['echo', 'build', 'apk'], // a bare word naming an ignored folder is an argument
     ];

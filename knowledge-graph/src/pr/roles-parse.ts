@@ -23,6 +23,9 @@ export interface ParsedFile {
 }
 
 export const ID_TAG = /^\[([A-Z]+)-(\d+(?:\.\d+)?)\]\s*(.*)$/;
+/** An id tag of the list's own prefix whose number part is anything: it gets a fault that names the form to use. */
+const LOOSE_TAG = /^\[([A-Z]+)-([^\]\s]+)\]/;
+const USED_TAG = /^- (?:\[[ xX]\]\s+)?\[([A-Z]+)-(\d+(?:\.\d+)?)\]/;
 const CHECKBOX = /^\[( |x|X)\]\s+(.*)$/;
 const REFS_AT_END = /\s*\(([A-Z]+-\d+(?:\.\d+)?(?:\s*,\s*[A-Z]+-\d+(?:\.\d+)?)*)\)\s*$/;
 const AFTER_AT_END = /\s*\(after\s+([A-Z]+-\d+(?:\.\d+)?(?:\s*,\s*[A-Z]+-\d+(?:\.\d+)?)*)\)\s*$/;
@@ -40,7 +43,8 @@ export function splitRow(line: string): string[] {
   return inner.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
 }
 
-export function parseItemLine(raw: string, list: ListDecl, role: string, file: string, line: number, phase: number | null): Item | BadItem {
+/** `used`: the numbers already taken in this list (in this phase for a phase list); the fault suggests the next free one. */
+export function parseItemLine(raw: string, list: ListDecl, role: string, file: string, line: number, phase: number | null, used: number[] = []): Item | BadItem {
   const bad = (reason: string): BadItem => ({ file, line, role, raw, reason });
   let rest = raw.slice(2);
   let checked: boolean | null = null;
@@ -50,13 +54,25 @@ export function parseItemLine(raw: string, list: ListDecl, role: string, file: s
     checked = cb[1] !== ' ';
     rest = cb[2];
   }
+  const next = Math.max(0, ...used) + 1;
+  const numberFault = (text: string): BadItem => {
+    if (list.id_scope !== 'phase') return bad(`id ${list.id_prefix}-${text} must be ${list.id_prefix}-<n>: use a whole number, such as ${list.id_prefix}-${next}`);
+    const own = /^(\d+)[.-]/.exec(text)?.[1];
+    const at = own !== undefined ? Number(own) : (phase ?? 1);
+    return bad(`id ${list.id_prefix}-${text} must be ${list.id_prefix}-${at}.<n>: use phase and number, such as ${list.id_prefix}-${at}.${at === (phase ?? 1) ? next : 1}`);
+  };
   const idm = ID_TAG.exec(rest);
-  if (!idm) return bad(`item has no id (expected prefix ${list.id_prefix})`);
+  if (!idm) {
+    const loose = LOOSE_TAG.exec(rest);
+    if (loose && loose[1] === list.id_prefix) return numberFault(loose[2]);
+    return bad(`item has no id (expected prefix ${list.id_prefix})`);
+  }
   const [, prefix, num, after] = idm;
   if (prefix !== list.id_prefix) return bad(`id ${prefix}-${num} has the wrong prefix (expected ${list.id_prefix})`);
   if (list.id_scope === 'phase') {
-    if (!/^\d+\.\d+$/.test(num) || (phase !== null && Number(num.split('.')[0]) !== phase)) return bad(`id ${prefix}-${num} must be ${prefix}-${phase ?? 'p'}.<n> in this phase`);
-  } else if (!/^\d+$/.test(num)) return bad(`id ${prefix}-${num} must be ${prefix}-<n>`);
+    if (!/^\d+\.\d+$/.test(num)) return numberFault(num);
+    if (phase !== null && Number(num.split('.')[0]) !== phase) return bad(`id ${prefix}-${num} must be ${prefix}-${phase}.<n> in this phase`);
+  } else if (!/^\d+$/.test(num)) return numberFault(num);
   const afterm = AFTER_AT_END.exec(after);
   const afterIds = afterm ? afterm[1].split(',').map(s => s.trim()) : [];
   const body = afterm ? after.slice(0, afterm.index) : after;
@@ -102,9 +118,16 @@ export function parseFile(name: string, text: string, roles: RolesFile): ParsedF
     const sec = sectionName(s.decl);
 
     const takeList = (list: ListDecl, role: string) => {
+      const used: number[] = [];
+      for (const b of body) {
+        const m = b.fenced ? null : USED_TAG.exec(b.text);
+        if (!m || m[1] !== list.id_prefix) continue;
+        const n = list.id_scope === 'phase' ? (m[2].includes('.') && (s.phase === null || Number(m[2].split('.')[0]) === s.phase) ? Number(m[2].split('.')[1]) : NaN) : (/^\d+$/.test(m[2]) ? Number(m[2]) : NaN);
+        if (!Number.isNaN(n)) used.push(n);
+      }
       for (const b of body) {
         if (b.fenced || !b.text.startsWith('- ')) continue;
-        const r = parseItemLine(b.text, list, role, label, b.line, s.phase);
+        const r = parseItemLine(b.text, list, role, label, b.line, s.phase, used);
         if ('reason' in r) badItems.push(r); else items.push(r);
       }
     };

@@ -290,4 +290,45 @@ import { hasRule } from './fixtures/rule-id.js';
   }
 }
 
+// dogfood5b (Epic knowle-hx04pu1, E-6): the plan lint judges the first backticked command of each proof line, and a shell started with -c is refused
+{
+  const { checkProofCommand } = await import('../src/pr/proof-command.js');
+  const { splitCommand } = await import('../src/pr/evidence.js');
+  const { runLint } = await import('../src/pr/lint.js');
+  const judge = (cmd: string) => checkProofCommand({ mode: 'lint', root: process.cwd(), head: 'HEAD', words: splitCommand(cmd) });
+  const refusedByCheck = [`bash -c 'make a'`, 'sh -lc x', 'bash -o pipefail -c x', 'bash --norc -c x', 'env FOO=1 sh -c x', 'env -u FOO sh -c x', 'env -- sh -c x', 'env -i sh -c x', 'env sh -c x', `env -S 'sh -c x'`, `env --split-string='sh -c x'`, '"bash" -c x', 'tools/zsh -c x', 'ksh -ec x'];
+  for (const cmd of refusedByCheck) {
+    const r = judge(cmd);
+    assert(r.some(p => p.reason === 'shell code'), `E-6: the shared check refuses ${cmd} as shell code`, JSON.stringify(r));
+  }
+  for (const cmd of ['bash -- -c', 'bash scripts/x.sh -c ci', `python3 -c 'print(1)'`, `node -e 'x'`, 'sh scripts/x.sh', 'env FOO=1 make gate']) {
+    assert(!judge(cmd).some(p => p.reason === 'shell code'), `E-6: the shared check does not refuse ${cmd} as shell code`, JSON.stringify(judge(cmd)));
+  }
+  const g = await makeGoodPacketCopy();
+  try {
+    const ev2 = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8').split('\n').find(l => l.includes('[EV-2]'))!;
+    const withSpan = (span: string) => ev2.replace('Authorization test', `Authorization test ${span}`);
+    const planning = () => runLint({ root: g.root, complete: false, planning: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+    const x4ev = (r: { violations: Array<{ rule: string; file: string; item?: string; reason: string }> }) => r.violations.filter(v => v.rule === 'X4' && v.file === 'OUTPUT.md' && v.item === 'EV-2');
+    const planned = ['make a && make b', `bash -c 'make a'`, 'sh -lc x', '/usr/bin/env node x.js', '~/x.sh', 'bash -o pipefail -c x', 'bash --norc -c x', 'env FOO=1 sh -c x', 'env -u FOO sh -c x', 'env -- sh -c x', 'env -i sh -c x', 'env sh -c x', `env -S 'sh -c x'`, `env --split-string='sh -c x'`, '"bash" -c x'];
+    for (const cmd of planned) {
+      edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpan(`\`${cmd}\``)));
+      const rp = await planning();
+      assert(x4ev(rp).length >= 1, `E-6: --planning refuses the planned command ${cmd}`, rp.lines.join('; '));
+      if (cmd === 'make a && make b' || cmd === `bash -c 'make a'`) assert(x4ev(await lint(g, false)).length >= 1 && x4ev(await lint(g, true)).length >= 1, `E-6: plain and complete lint refuse ${cmd} too`);
+      edit(g, 'OUTPUT.md', s => s.replace(withSpan(`\`${cmd}\``), ev2));
+    }
+    for (const span of ['`npx tsx scripts/new-test.ts`', '`bash -- -c`', '`bash scripts/x.sh -c ci`', '`python3 -c \'print(1)\'`', '`make gate` then `a | b`']) {
+      edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpan(span)));
+      const rp = await planning();
+      assert(x4ev(rp).length === 0, `E-6: --planning passes ${span}`, rp.lines.join('; '));
+      if (span.startsWith('`npx')) assert(x4ev(await lint(g, false)).length === 0, 'E-6: plain lint passes a command naming a file not yet committed');
+      edit(g, 'OUTPUT.md', s => s.replace(withSpan(span), ev2));
+    }
+    assert(x4ev(await planning()).length === 0, 'E-6: a proof line with no backticked text is skipped');
+    const run = g.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'bash', '-c', 'make a']);
+    assert(run.status === 2 && (run.out + run.errOut).includes('shell code'), 'E-6: evidence run -- bash -c is refused as shell code', `${run.status} ${run.out}${run.errOut}`);
+  } finally { g.cleanup(); }
+}
+
 finish();

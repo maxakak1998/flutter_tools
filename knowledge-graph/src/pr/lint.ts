@@ -249,6 +249,22 @@ const inScope = (o: Opened, id: string) => o.packet.scope.length === 0 || o.pack
 const servesEvidence = (t: Item, evidence: Item[]): boolean => t.refs.some(r => evidence.some(e => e.id === r));
 const noEvidenceViolation = (t: Item): Violation => ({ rule: 'C7', file: t.file, line: t.line, item: t.id, reason: 'serves no evidence item, so its tick would prove nothing', fix: 'end the task with the (EV-n) it produces, or merge it into a task that does' });
 
+const ID_FORM = /^[A-Z]+-\d+(?:\.\d+)?$/;
+const ID_SHAPED = /^[A-Z]+-\S+$/;
+
+/** Why an item with no ids serves nothing: the words its closing brackets hold, when it ends with a bracket group. */
+function servesNothingReason(text: string): string {
+  const m = /\(([^()]*)\)\s*$/.exec(text);
+  const parts = m ? m[1].split(',').map(x => x.trim()).filter(Boolean) : [];
+  if (!m || parts.length === 0) return 'serves nothing';
+  const group = `(${m[1].trim()})`;
+  const shaped = parts.filter(p => ID_SHAPED.test(p));
+  if (shaped.length === 0) return `its closing brackets ${group} name no id; name the ids it serves, such as (AC-1)`;
+  const bad = parts.filter(p => !ID_FORM.test(p));
+  const valid = parts.filter(p => ID_FORM.test(p));
+  return `its closing brackets ${group} hold ${bad.join(', ')}, which are not ids; keep only ids, such as (${valid.length ? valid.join(', ') : `${shaped[0].split('-')[0]}-1`})`;
+}
+
 function rulesC(ctx: Ctx): void {
   const { o, model } = ctx;
   const R = model.byRole.requirements ?? [];
@@ -259,7 +275,7 @@ function rulesC(ctx: Ctx): void {
     if (inScope(o, ac.id) && !R.some(r => r.refs.includes(ac.id))) ctx.v.push({ rule: 'C1', file: ac.file, item: ac.id, reason: 'no requirement serves it', fix: `add a requirement ending with (${ac.id}), or take ${ac.id} out of the packet's scope` });
   }
   for (const it of model.byId.values()) {
-    if ((listDeclOf(o.set, it.role)?.serves ?? []).length && it.refs.length === 0) ctx.v.push({ rule: 'C2', file: it.file, item: it.id, reason: 'serves nothing' });
+    if ((listDeclOf(o.set, it.role)?.serves ?? []).length && it.refs.length === 0) ctx.v.push({ rule: 'C2', file: it.file, item: it.id, reason: servesNothingReason(it.text) });
   }
   if (canRun(ctx, 'C3')) for (const br of model.byRole.business_rules ?? []) {
     if (inScope(o, br.id) && !R.some(r => r.refs.includes(br.id))) ctx.v.push({ rule: 'C3', file: br.file, item: br.id, reason: 'nothing implements it' });
@@ -371,6 +387,24 @@ function citationIssue(c: Citation, text: string | null, where: string): { rule:
   return text === null || !text.includes(c.name ?? '') ? { rule: 'X2', reason: `no test named "${c.name}" in ${c.path} at ${where}` } : null;
 }
 
+const FIRST_SPAN = /`([^`\n]+)`/;
+
+/** X4 over the plan: the first backticked text of each proof line is the command it promises, judged by the shared check (its text only, never whether its files exist yet). */
+function plannedProofCommands(ctx: Ctx, root: string): void {
+  let proofCtx: ReturnType<typeof makeProofContext> | undefined;
+  for (const it of ctx.model.byRole.evidence_required ?? []) {
+    const span = FIRST_SPAN.exec(it.text)?.[1];
+    if (span === undefined) continue;
+    let words: string[];
+    try { words = splitCommand(span.trim()); }
+    catch { ctx.v.push({ rule: 'X4', file: it.file, line: it.line, item: it.id, reason: 'command cannot be split', fix: 'write the command with plain spaces and double quotes only' }); continue; }
+    proofCtx ??= makeProofContext(root, ctx.diff?.range.head ?? 'HEAD');
+    for (const p of checkProofCommand({ mode: 'lint', root, head: ctx.diff?.range.head ?? 'HEAD', words, ctx: proofCtx })) {
+      ctx.v.push({ rule: 'X4', file: it.file, line: it.line, item: it.id, reason: formatProofProblem(p), fix: p.fix });
+    }
+  }
+}
+
 function rulesX(ctx: Ctx): void {
   const { o, model } = ctx;
   const root = o.project.workDir;
@@ -406,6 +440,7 @@ function rulesX(ctx: Ctx): void {
       else ctx.v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason });
     }
   }
+  plannedProofCommands(ctx, root);
   if (ctx.planning || !model.evidenceName || !canRun(ctx, 'X3')) return;
   const ledger = loadLedger(o.dir);
   ctx.records = ledger.records;

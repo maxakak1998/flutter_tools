@@ -29,15 +29,15 @@ const put = (epic: string, key: string, text: string) => epic.replace(`Text for 
 assert(rules(goodEpic) === '', 'a generated Epic with Terms None passes (no backticked name, no file path)', rules(goodEpic));
 
 // ---------- terms ----------
-const withName = put(goodEpic, 'goal', 'Make `kg pr lint` stricter.');
+const withName = put(goodEpic, 'goal', 'Make `lintRules` stricter.');
 assert(rules(withName) === 'P5', 'a backticked name that Terms (None) does not explain gives P5', rules(withName));
 const v = checkEpic(set, withName, 'draft');
-assert(v[0].reason.includes('kg pr lint') && v[0].file === 'draft' && v[0].line !== undefined, 'P5 names the term and its line', JSON.stringify(v[0]));
-const explained = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`kg pr lint\`: checks the four packet files.`);
+assert(v[0].reason.includes('lintRules') && v[0].file === 'draft' && v[0].line !== undefined, 'P5 names the term and its line', JSON.stringify(v[0]));
+const explained = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`lintRules\`: checks the four packet files.`);
 assert(rules(explained) === '', 'the same Epic with a Terms item passes', rules(explained));
-const plainItem = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- kg pr lint: checks the four packet files.`);
+const plainItem = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- lintRules: checks the four packet files.`);
 assert(rules(plainItem) === '', 'a Terms item whose name has no backticks explains the backticked name', rules(plainItem));
-const noExplanation = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`kg pr lint\`:`);
+const noExplanation = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`lintRules\`:`);
 assert(rules(noExplanation).includes('P5'), 'a Terms item with a name and no explanation does not explain it', rules(noExplanation));
 const withPath = put(goodEpic, 'goal', 'Edit src/pr/lint.ts and see https://example.com/a/b.html (source: file:src/pr/lint.ts:12).');
 const pathHits = checkEpic(set, withPath, 'draft');
@@ -100,7 +100,7 @@ assert(rules(goodEpic.replace(/Text for in_short\.\n/, '')).includes('P2'), 'an 
     let r = run(goodEpic);
     assert(r.status === 0 && r.out.includes('ok: draft-epic.md'), 'epic check: a good draft passes', r.out + r.errOut);
     r = run(withName);
-    assert(r.status === 1 && /^P5 draft-epic\.md:\d+.*kg pr lint/m.test(r.out), 'epic check: an unexplained term exits 1 and names it', r.out + r.errOut);
+    assert(r.status === 1 && /^P5 draft-epic\.md:\d+.*lintRules/m.test(r.out), 'epic check: an unexplained term exits 1 and names it', r.out + r.errOut);
     r = run(unsourced);
     assert(r.status === 1 && /^P6 draft-epic\.md:\d+.*4 chat rounds/m.test(r.out), 'epic check: an unsourced number exits 1 and names the sentence', r.out + r.errOut);
     r = run(noSummary);
@@ -137,5 +137,25 @@ for (const [label, texts] of [['full', set.texts], ['short', set.shortTexts!]] a
 assert(/Example:/.test(set.texts[set.set.bead]) && /When .*, then /.test(set.texts[set.set.bead]) && set.shortTexts![set.set.bead].includes('Example:') && /When .*, then /.test(set.shortTexts![set.set.bead]), 'the Epic templates ask for an example per rule and "When X, then Y" criteria');
 const vp = readFileSync(join(shippedTemplatesDir(), `${set.set.step_prompts.validate}.md`), 'utf-8');
 assert(/plain|everyday/i.test(vp), 'the validation prompt tells the reviewer to judge plain wording');
+
+// ---------- examples are not names; Terms folders explain the paths they hold (dogfood5b: E-1, E-2) ----------
+{
+  const withText = (t: string) => put(goodEpic, 'goal', t);
+  const p5 = (epic: string) => checkEpic(set, epic, 'draft').filter(x => x.rule === 'P5').map(x => x.reason).join(' | ');
+  assert(p5(withText('Run `kg change gate --packet x`, read `Converged: yes`, set `"opus"` or `\'x\'`.')) === '', 'E-1: a backticked command line, output line and quoted values are examples, not terms', p5(withText('Run `kg change gate --packet x`, read `Converged: yes`, set `"opus"` or `\'x\'`.')));
+  assert(p5(withText('Call `lintRules` here.')).includes('lintRules'), 'E-1: a backticked single word is still a term');
+  assert(p5(withText('See `src/pr/lint.ts` here.')).includes('src/pr/lint.ts'), 'E-1: a backticked path is still a term');
+  assert(p5(withText('Say `"opus` or `"a\'` here.')).includes('"opus'), 'E-1: an opening quote with no closing quote is still a term', p5(withText('Say `"opus` or `"a\'` here.')));
+  assert(p5(withText('Say `"a\'` here.')).includes('"a\''), 'E-1: mixed quote marks are still a term');
+  const terms = (line: string) => goodEpic.replace(`${termsH}\n${noneText}`, `${termsH}\n${line}`);
+  const using = (path: string) => terms('- `src/pr/`: the change-flow code.').replace('Text for goal.', `Edit ${path} now.`);
+  assert(p5(using('src/pr/lint.ts')) === '', 'E-2: a Terms folder with a trailing slash explains a file inside it', p5(using('src/pr/lint.ts')));
+  assert(p5(terms('- `src/pr`: the change-flow code.').replace('Text for goal.', 'Edit src/pr/lint.ts now.')) === '', 'E-2: a Terms folder without a trailing slash explains a file inside it');
+  assert(p5(using('src/prx/a.ts')).includes('src/prx/a.ts'), 'E-2: a sibling folder whose name starts the same is not explained', p5(using('src/prx/a.ts')));
+  const packetTerms = terms('- `.knowledge-graph/state/pr/<id>/`: the packet folder.');
+  assert(p5(packetTerms.replace('Text for goal.', 'Read .knowledge-graph/state/pr/dogfood5b/OUTPUT.md now.')) === '', 'E-2: a Terms folder with an angle-bracket part explains a file in any packet folder', p5(packetTerms.replace('Text for goal.', 'Read .knowledge-graph/state/pr/dogfood5b/OUTPUT.md now.')));
+  assert(p5(packetTerms.replace('Text for goal.', 'Read `.knowledge-graph/state/pr/<id>/uploads.json` now.')) === '', 'E-2: a backticked path with an angle-bracket part inside the Terms folder is explained', p5(packetTerms.replace('Text for goal.', 'Read `.knowledge-graph/state/pr/<id>/uploads.json` now.')));
+  assert(p5(withText('Read .knowledge-graph/state/pr/<id>/uploads.json now.')).includes('.knowledge-graph/state/pr/<id>/uploads.json'), 'E-2: an unbacked path with an angle-bracket part is judged whole, not cut at the bracket', p5(withText('Read .knowledge-graph/state/pr/<id>/uploads.json now.')));
+}
 
 finish();

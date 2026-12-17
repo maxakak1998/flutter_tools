@@ -82,6 +82,42 @@ function leadsOutsideAtHead(ctx: ProofContext, rel: string): boolean {
   return false;
 }
 
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
+const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const unquote = (w: string): string => w.replace(/^'+|'+$/g, '');
+
+/**
+ * True when the command starts a shell with -c (the code to run is then inside the command, not in a committed file).
+ * The program is the first word, or after `env` the first word that is not an env option, an option value (-u, -C), `--` or
+ * NAME=value; the value of `-S` / `--split-string` is split into words and judged as the start of the program.
+ */
+export function startsShellWithC(words: string[]): boolean {
+  let w = words;
+  const baseOf = (x: string): string => x.slice(x.lastIndexOf('/') + 1);
+  if (w.length > 0 && baseOf(w[0]) === 'env') {
+    let i = 1;
+    for (; i < w.length; i++) {
+      const x = w[i];
+      if (x === '-S' || x === '--split-string') { w = [...unquote(w[i + 1] ?? '').split(/\s+/).filter(Boolean), ...w.slice(i + 2)]; i = -1; break; }
+      if (x.startsWith('--split-string=') || (x.startsWith('-S') && !x.startsWith('--') && x.length > 2)) { w = [...unquote(x.slice(x.startsWith('-S') ? 2 : 15)).split(/\s+/).filter(Boolean), ...w.slice(i + 1)]; i = -1; break; }
+      if (x === '-u' || x === '-C' || x === '--unset' || x === '--chdir') { i++; continue; }
+      if (x.startsWith('-') || ENV_ASSIGNMENT.test(x)) continue;
+      break;
+    }
+    if (i !== -1) w = w.slice(i);
+  }
+  if (w.length === 0 || !SHELLS.has(baseOf(w[0]))) return false;
+  for (let j = 1; j < w.length; j++) {
+    const x = w[j];
+    if (x === '--') return false;
+    if (x.startsWith('--')) continue;
+    if (x === '-o' || x === '+o' || x === '-O' || x === '+O') { j++; continue; }
+    if (/^[-+][A-Za-z]+$/.test(x)) { if (x[0] === '-' && x.includes('c')) return true; continue; }
+    return false;
+  }
+  return false;
+}
+
 const lstatOk = (p: string): boolean => { try { lstatSync(p); return true; } catch { return false; } };
 const isDir = (p: string): boolean => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
 
@@ -96,6 +132,8 @@ export function checkProofCommand(o: ProofCheck): ProofProblem[] {
   if (tl && !ctx.sha) return [{ piece: '', reason: `head ${o.head.slice(0, 7)} is not available`, fix: PROOF_FIX }];
   const prefix = tl?.prefix ?? '';
   const sha7 = (ctx.sha ?? o.head).slice(0, 7);
+
+  if (startsShellWithC(o.words)) add(o.words[0], 'shell code');
 
   const judgePiece = (p: string, isValue: boolean): void => {
     if (!p || p.startsWith('-')) return;

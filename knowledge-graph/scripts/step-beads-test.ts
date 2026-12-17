@@ -74,6 +74,10 @@ function partA(): void {
   assert(!!drop && drop.status === 'closed' && drop.tags.includes(DROPPED_TAG), 'a removed id closes as dropped');
   assert(JSON.stringify(plan.update.find(w => w.ref === ref('T-2.1'))?.blocked_by) === JSON.stringify([ref('T-1.1')]), 'the next phase is blocked by what remains');
   assert(!(plan.epicBlockedBy ?? []).includes(ref('T-1.2')), 'a dropped step leaves the Epic blockers');
+  assert(JSON.stringify((plan as { dropped?: string[] }).dropped) === JSON.stringify([ref('T-1.2')]), 'E-5: the plan lists the dropped refs apart from update', JSON.stringify((plan as { dropped?: string[] }).dropped));
+  plan = planStepSync(E2, 'p', [S('T-1.1', 1, true), S('T-1.2', 1, true), S('T-2.1', 2)], existing);
+  assert(JSON.stringify((plan as { dropped?: string[] }).dropped) === '[]' && plan.update.some(w => w.ref === ref('T-1.2')), 'E-5: a ticked task is closed through update and never listed as dropped');
+  plan = planStepSync(E2, 'p', [S('T-1.1', 1, true), S('T-2.1', 2)], existing);
   const dropped = existing.map(e => (e.ref === ref('T-1.2') ? { ...e, status: 'closed', tags: [STEP_TAG, DROPPED_TAG] } : e));
   plan = planStepSync(E2, 'p', desired, dropped);
   assert(plan.update.some(w => w.ref === ref('T-1.2') && w.status === 'open' && w.tags.join() === STEP_TAG), 'an id that comes back is reopened, the dropped tag gone');
@@ -131,6 +135,11 @@ async function partB(): Promise<void> {
     assert(r.created.length + r.updated.length === 0 && r.changed_ids.length === 0, 'a second sync writes nothing');
     r = await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: [S('T-1.1', 1, true), S('T-1.2', 1, true), S('T-2.1', 2)] });
     assert(r.updated.join() === `${epic}/bulk-export/T-1.2` && (await findByRef(storage, r.updated[0]))!.issue_status === 'closed', 'a tick closes its step');
+    assert(JSON.stringify((r as { dropped?: string[] }).dropped) === '[]', 'E-5: a tick is not a dropped task in the daemon result', JSON.stringify(r));
+    r = await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: [S('T-1.1', 1, true), S('T-2.1', 2)] });
+    assert(JSON.stringify((r as { dropped?: string[] }).dropped) === JSON.stringify([`${epic}/bulk-export/T-1.2`]) && r.updated.join() === `${epic}/bulk-export/T-2.1`, 'E-5: a task removed from the plan is in the daemon result dropped list', JSON.stringify(r));
+    r = await handleIssueStepsSync(storage, { epic_ref: epic, packet_id: 'bulk-export', steps: [S('T-1.1', 1, true), S('T-2.1', 2)] });
+    assert(JSON.stringify((r as { dropped?: string[] }).dropped) === '[]', 'E-5: a task already dropped is not named again', JSON.stringify(r));
     let msg = '';
     try { await handleIssueStepsSync(storage, { epic_ref: step.issue_ref, packet_id: 'x', steps: [] }); } catch (e) { msg = (e as Error).message; }
     assert(msg.startsWith('Cannot sync step beads'), 'a step ref is refused as an Epic', msg);

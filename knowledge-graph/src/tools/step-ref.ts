@@ -14,7 +14,8 @@ const TID = /^[A-Z]+-\d+(?:\.\d+)?$/;
 export interface StepSpec { tid: string; text: string; phase: number; done: boolean; after?: string[] }
 export interface ExistingStep { ref: string; status: string; content: string; blocked_by: string[]; tags: string[] }
 export interface StepWrite { ref: string; content: string; status: 'open' | 'closed'; blocked_by: string[]; tags: string[] }
-export interface StepPlan { skipped: string; create: StepWrite[]; update: StepWrite[]; epicBlockedBy: string[] | null }
+/** `dropped`: the refs of `update` that close because their task left the plan (a tick is not a drop). */
+export interface StepPlan { skipped: string; create: StepWrite[]; update: StepWrite[]; dropped: string[]; epicBlockedBy: string[] | null }
 export interface EpicView { ref: string; status: string; blocked_by: string[] }
 
 /** `<epic>/<packet>/<T-id>`: sync-stable; a minted ref (`<prefix>-<base36>`) never holds `/`. */
@@ -75,7 +76,7 @@ const same = (a: string[], b: string[]): boolean => a.length === b.length && a.e
  * Epic is not synced.
  */
 export function planStepSync(epic: EpicView, packet: string, desired: StepSpec[], existing: ExistingStep[]): StepPlan {
-  if (epic.status === 'closed') return { skipped: `Epic ${epic.ref} is closed; its steps are not synced`, create: [], update: [], epicBlockedBy: null };
+  if (epic.status === 'closed') return { skipped: `Epic ${epic.ref} is closed; its steps are not synced`, create: [], update: [], dropped: [], epicBlockedBy: null };
   const phases = [...new Set(desired.map(s => s.phase))].sort((a, b) => a - b);
   const want = new Map<string, StepWrite>();
   for (const s of desired) {
@@ -90,6 +91,7 @@ export function planStepSync(epic: EpicView, packet: string, desired: StepSpec[]
     e.status !== w.status || e.content !== w.content || !same(e.blocked_by, w.blocked_by) || !same(e.tags, w.tags);
   const create: StepWrite[] = [];
   const update: StepWrite[] = [];
+  const dropped: string[] = [];
   for (const w of want.values()) {
     const e = have.get(w.ref);
     if (!e) create.push(w);
@@ -98,9 +100,9 @@ export function planStepSync(epic: EpicView, packet: string, desired: StepSpec[]
   for (const e of existing) {
     if (want.has(e.ref)) continue;
     const w: StepWrite = { ref: e.ref, content: e.content, status: 'closed', blocked_by: e.blocked_by, tags: [STEP_TAG, DROPPED_TAG] };
-    if (changed(e, w)) update.push(w);
+    if (changed(e, w)) { update.push(w); dropped.push(w.ref); }
   }
   const prefix = `${epic.ref}/${packet}/`;
   const blockers = [...epic.blocked_by.filter(r => !r.startsWith(prefix)), ...want.keys()];
-  return { skipped: '', create, update, epicBlockedBy: same(blockers, epic.blocked_by) ? null : blockers };
+  return { skipped: '', create, update, dropped, epicBlockedBy: same(blockers, epic.blocked_by) ? null : blockers };
 }

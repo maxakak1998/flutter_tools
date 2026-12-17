@@ -28,6 +28,9 @@ export interface BeadWriteResult { lines: string[]; info: string[]; exit: 0 | 1 
 
 const fault = (line: string): BeadWriteResult => ({ lines: [line], info: [], exit: 2 });
 
+/** The title line the active Epic roles ask for, with `{name}` shown as `<title>` (a bead holds an Epic). */
+const titleForm = (roles: RolesFile | undefined): string => (roles?.title?.line ?? '# {name}').replace('{name}', '<title>');
+
 class DaemonRefusal extends Error {}
 
 export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult> {
@@ -48,7 +51,7 @@ export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult
   if (!text.trim()) return fault(`${o.file} is empty | fix: write the Epic into it first`);
 
   const { title, body } = splitEpicTitle(text, o.roles);
-  if (o.isNew && !title) return fault(`${o.file} has no title line | fix: start the file with its title line, as the Epic template says`);
+  if (o.isNew && !title) return fault(`${o.file} has no title line (expected "${titleForm(o.roles)}") | fix: start the file with its title line, as the Epic template says`);
   if (!body) return fault(`${o.file} has a title line but no body | fix: write the Epic body below the title`);
   if (body.length > ISSUE_DESCRIPTION_MAX) return fault(descriptionCapLine(body.length));
 
@@ -76,7 +79,7 @@ export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult
     const r = await rpc<{ version: number }>('issue_update', { issue_ref: o.ref, ...(title ? { title } : {}), description: body });
     return {
       lines: [`bead ${o.ref} v${shown.issue.version} -> v${r.version}, description ${n} characters`],
-      info: title ? [] : [`info: the file has no title line; the bead keeps its title "${shown.issue.title}"`],
+      info: title ? [] : [`info: the file has no title line; the bead keeps its title "${shown.issue.title}" (expected "${titleForm(o.roles)}")`],
       exit: 0,
     };
   } catch (e) {

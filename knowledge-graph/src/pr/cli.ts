@@ -666,7 +666,11 @@ const PR_COMMANDS: Record<string, Handler> = {
     const r = await runLint({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, complete: !!flags.complete, planning: !!flags.planning });
     if (flags.json) out(JSON.stringify({ exit: r.exitCode, violations: r.violations, info: r.info, lines: r.lines }, null, 2));
     else { for (const l of r.lines) out(l); for (const l of r.info) err(l); }
-    if (r.exitCode !== 2 && r.exitCode !== 4) await stepsAfter(flags);
+    if (r.exitCode !== 2 && r.exitCode !== 4) {
+      // the plan lint syncs the steps only when the plan passes; plain and complete lint keep syncing (a tick closes its step through them)
+      if (flags.planning && r.exitCode !== 0) err('info: step beads not synced: the plan fails kg change lint --planning');
+      else await stepsAfter(flags);
+    }
     return r.exitCode;
   },
   status: async (args) => {
