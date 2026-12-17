@@ -245,6 +245,12 @@ for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-mo
 # Review convergence (Epic knowle-t9aqmft; `src/pr/review-converge.ts`, the re-review and `--answer`; A the pure rules, B re-review sequences with the fake runner, C `--answer` through the commands, D old and new records against the gate, E docs and prompt text; `scripts/pr-review-converge-test.ts` [A|B|C|D|E]): npx tsx scripts/pr-review-converge-test.ts
 # Urgent work (Epic knowle-0579qjm; the person record and the kg context hook, new --urgent, review --person, U1/U2, status line; no daemon): npx tsx scripts/pr-urgent-test.ts
 
+# Owner approval points (Epic knowle-o8tud2r part 1; temp projects, real child processes; release-test and hooks need `npm run build`):
+npx tsx scripts/approvals-settings-test.ts   # pr.approvals, owner_only policy, F6, this repository's release owner
+npx tsx scripts/approvals-store-test.ts      # records, ask, wait, race, terminal words
+npx tsx scripts/approvals-gate-test.ts       # commit gate, A1-A3, urgent, rebase
+npx tsx scripts/approvals-hooks-test.ts      # start line, Stop hook, repository registration
+
 # Step beads (decision 6c0e065f, sub-project 4 part 0): ref form, placeholder embedding, sync plan (A, pure);
 # issue_steps_sync (B), hidden from issue_list/ready/stale + listed by issue_show + the Epic cannot close while a step is open (C),
 # import without embedding or relink (D). Temp KuzuDB, fake embedder, no Ollama, no daemon.
