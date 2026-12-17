@@ -61,7 +61,7 @@ const okIds = (name: string, text: string): string[] => parseFile(name, text, se
     r = await c2(`${bare} (AC-9a)`, bare);
     assert(r.length === 1 && r[0] === 'serves nothing', 'E-4: no bracket group keeps "serves nothing"', r.join(' | '));
     r = await c2(bare, `${bare} (for example a slow network)`);
-    assert(r.length === 1 && r[0].includes('hold'), 'E-4: a requirement ending in a plain bracket remark is judged by C2', r.join(' | '));
+    assert(r.length === 1 && r[0].includes('name no id'), 'E-4: a requirement ending in a plain bracket remark names no id', r.join(' | '));
   } finally { g.cleanup(); }
 }
 
