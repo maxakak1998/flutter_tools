@@ -137,7 +137,7 @@ async function main(): Promise<void> {
     }
   }
   for (const off of [true, false]) {
-    const g = await makeGoodPacketCopy({ prefix: 'kg-tc-e3s-', shared: off ? { gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: false } } : undefined });
+    const g = await makeGoodPacketCopy({ prefix: 'kg-tc-e3s-', shared: off ? { code_validator: { required: false }, gate: { accepted_status: ['pass'], require_bead_ref: false } } : undefined });
     try {
       commit(g.root, wrongMsg('w'));
       const r = post(g, 'git commit -m x');

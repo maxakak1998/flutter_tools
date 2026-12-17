@@ -428,7 +428,7 @@ async function partD(): Promise<void> {
     const setMode = (author?: string) => { const q = readPacket(g.dir); if (author === undefined) { delete q.review_mode; delete q.author_model; } else { q.review_mode = 'agent'; q.author_model = author; } writePacket(g.dir, q); };
     assert(rules(await gate()) === '', 'a packet that is not in autonomy mode is judged as before: no V rule (setting off)');
     setMode('sonnet');
-    assert(rules(await gate()) === 'V1', 'autonomy mode requires validation although pr.gate.require_validation is off: V1 with no local validation (R-8, BR-6)');
+    assert(rules(await gate()) === 'V1', 'autonomy mode requires validation although pr.code_validator.required is off: V1 with no local validation (R-8, BR-6)');
     await writeCurrentVerdict(g, { model: 'opus' });
     let x = await gate();
     assert(rules(x) === '' && x.exitCode === 0, 'a current pass validated by opus for a sonnet author: no V rule (R-8)', x.lines.join('; '));
