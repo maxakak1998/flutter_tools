@@ -2018,7 +2018,7 @@ async function runPrime(): Promise<void> {
   if (project && primeBeadRef) {
     try {
       const ls = linksSettings(projectSettingsRoots(project));
-      const f = beadFiles(workDir ?? project.workDir, primeBeadRef, ls, ls.git_timeout_ms);
+      const f = beadFiles(workDir ?? project.workDir, primeBeadRef, ls, process.env.KG_PUSH_NO_DEADLINE === '1' ? undefined : ls.git_timeout_ms); // test-only switch: no deadline (consult-push.ts)
       const why = f.files.length ? undefined : f.missing.find(m => !m.includes('(shallow)'));
       // Links L3 (links 7.4): the related beads of the last lookup, read from the cache only (no git, no model).
       fileItems.push(...[filesPrimeLine(primeBeadRef, f.files.map(x => x.path), why), primeRelatedBlock(project.kgDir, primeBeadRef), refsText, fullListPrimeLine(primeBeadRef)].filter(Boolean));

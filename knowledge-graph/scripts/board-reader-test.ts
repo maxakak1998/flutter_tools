@@ -14,12 +14,16 @@ import { randomUUID } from 'crypto';
 import { execFileSync } from 'child_process';
 import { readBoard, ageText, chooseSet, type BoardData, type BoardBead } from '../src/board/reader.js';
 import { classifyFolder } from '../src/project-missing.js';
+import { writeExe } from './fixtures/exe.js';
 import { activeTemplateSet, fileDeclaring, rolesHash, shippedTemplatesDir } from '../src/pr/templates.js';
 import { splitBeadContent } from '../src/pr/bead.js';
 import { epicText } from '../src/pr/render.js';
 import { writeRecord, textHash, epicKeyOfText, type ReviewRecord, type ReviewKind, type ReviewStatus } from '../src/pr/agent-review.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
+// Every check below is about what the board shows, so git gets no budget (the test-only switch, src/board/reader.ts): a loaded
+// machine cannot turn a Merge-in row into "git timed out". The one case about the budget itself sets `gitTimeoutMs` (E-8b).
+process.env.KG_PUSH_NO_DEADLINE = '1';
 let passed = 0;
 let failed = 0;
 function assert(condition: boolean, name: string, detail?: string): void {
@@ -302,6 +306,23 @@ async function main(): Promise<void> {
     eq(bead(d, 'own').change?.href, 'https://github.com/acme/kg/pull/12', 'an https address has an href');
     const row = d.waiting.find(r => r.ref === 'other')!;
     eq([row.time, row.age], [ago(2 * DAY), '2d'], 'merge row time is change.opened_at');
+  }
+
+  console.error('E-8b git budget');
+  {
+    // The budget itself: a git that never answers (it sleeps 30 s) is cut at the caller's `gitTimeoutMs`, whatever the machine's speed.
+    const w = world();
+    const p = w.project('alpha');
+    w.bead(p, 'hung'); w.packet(p, 'k-hung', { bead: 'hung', url: 'https://github.com/other/app/pull/9' });
+    w.remote(p, 'git@github.com:acme/kg.git');
+    const fake = join(w.home, 'fakegit'); mkdirSync(fake, { recursive: true });
+    writeExe(join(fake, 'git'), '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexec sleep 30\n'); // --version is the warm-up run of writeExe: it never reaches the sleep
+    const before = process.env.KG_GIT;
+    process.env.KG_GIT = join(fake, 'git');
+    let d: BoardData;
+    try { d = await readBoard({ home: w.home, now: NOW, gitTimeoutMs: 300 }); } finally { if (before === undefined) delete process.env.KG_GIT; else process.env.KG_GIT = before; }
+    eq([d.projects[0].git_timed_out, bead(d, 'hung').merge_unknown, d.waiting.filter(r => r.kind === 'merge').length], [true, true, 0], 'a git that never answers: the project is marked, the merge state unknown, no Merge-in row');
+    assert(d.faults.length === 1 && d.faults[0].startsWith('alpha: git timed out after 0.3 s;'), 'a git that never answers: exactly one fault, naming the project and the budget', JSON.stringify(d.faults));
   }
 
   console.error('E-12 questions');
