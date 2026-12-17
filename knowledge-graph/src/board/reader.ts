@@ -7,7 +7,7 @@
  * Never called from here: the registry helpers that write (`loadRegistry`, `registerProject`, ...), the daemon,
  * `activeTemplateSet` (it runs `git status`, which can rewrite `.git/index`) and any write helper.
  */
-import { existsSync, readFileSync, readdirSync } from 'fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import { createHash } from 'crypto';
@@ -21,6 +21,8 @@ import { listPackets } from '../pr/packet-store.js';
 import { repoPath, parseChangeRef } from '../pr/gate-target.js';
 import { gitBin } from '../git-bin.js';
 import { loadSettings, getSetting } from '../pr/settings.js';
+import { parseBeadLink, flipRelation, isProposed } from '../links/bead-links.js';
+import { classifyFolder, type FolderKind } from '../project-missing.js';
 
 export const BOARD_GIT_MS = 2000;
 /**
@@ -32,7 +34,7 @@ export const BOARD_GIT_MS = 2000;
  */
 export const BOARD_GIT_PARALLEL = 2;
 
-export type Stage = 'open' | 'planned' | 'in_progress' | 'change_open' | 'merged' | 'closed';
+export type Stage = 'open' | 'planned' | 'building' | 'change_open' | 'merged' | 'closed';
 export type Verdict = 'pass' | 'needs_review' | 'fail' | 'none';
 export type ReviewState = 'waiting' | 'reviewed' | 'review covers an older hand-over';
 
@@ -52,12 +54,22 @@ export interface BoardBead {
   verdicts: { epic: Verdict; output: Verdict };
   change: { url: string; href: string | null } | null;
   urgent: boolean; review_state: ReviewState | null; merge_unknown: boolean; not_in_sync: boolean; closed_by: string | null;
+  /** The latest sign of work on a building bead (tick, run file, step marker), an ISO time; null otherwise. */
+  last_activity: string | null;
+  /** The close time of a closed bead (the `updated_at` of its sync item); null when not closed or unreadable. */
+  closed_at: string | null;
+  parts: { n: number; k: number; m: number } | null; part_list: { ref: string; stage: Stage | 'unknown' }[];
+  links: BoardLink[];
 }
+export interface BoardLink { ref: string; relation: string; stage: Stage | 'unknown'; proposed: boolean }
+export interface BoardMissing { name: string; folder: string; kind: Exclude<FolderKind, 'present'> }
 export interface WaitingRow {
   kind: 'review' | 'merge' | 'answer'; label: string; project: string; folder: string; color: number;
   ref: string | null; title: string; time: string | null; age: string | null;
+  /** The first 8 characters of a question's `sync_id`; null on the other kinds. */
+  id: string | null;
 }
-export interface BoardData { generated_at: string; projects: BoardProject[]; beads: BoardBead[]; waiting: WaitingRow[]; faults: string[]; left_out: number }
+export interface BoardData { generated_at: string; projects: BoardProject[]; beads: BoardBead[]; waiting: WaitingRow[]; older_questions: WaitingRow[]; faults: string[]; missing: BoardMissing[] }
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -101,18 +113,20 @@ export function chooseSet(projectRoot: string): TemplateSet | null {
   } catch { return null; }
 }
 
-interface Item { sync_id: string; category: string; ref: string; status: string; priority: string; blocked_by: string[]; summary: string; content: string; tags: string[]; lifecycle: string; created_at: string; updated_at: string; version: number }
+interface Item { bead_links: string[]; sync_id: string; category: string; ref: string; status: string; priority: string; blocked_by: string[]; summary: string; content: string; tags: string[]; lifecycle: string; created_at: string; updated_at: string; version: number }
 interface Pkt {
   id: string; dir: string; bead_ref: string; title: string; branch: string; target: string; updated_ms: number | null;
   change_url: string; opened_at: string; urgent: boolean; handed_at: string; handed_packet: string; handed_diff: string;
   review: { packet_hash: string; diff_hash: string } | null;
+  /** Task id -> tick time in ms (null when unreadable), from `packet.json` `ticks`. */
+  ticks: Map<string, number | null>;
 }
-interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; set: TemplateSet | null }
+interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
 interface GitInfo { remote: string | null; merged: Set<string>; timedOut: boolean }
 
 function toItem(f: Obj): Item {
   return {
-    sync_id: str(f.sync_id), category: str(f.category), ref: str(f.issue_ref), status: str(f.issue_status), priority: str(f.issue_priority),
+    bead_links: strList(f.bead_links), sync_id: str(f.sync_id), category: str(f.category), ref: str(f.issue_ref), status: str(f.issue_status), priority: str(f.issue_priority),
     blocked_by: strList(f.blocked_by), summary: str(f.summary), content: str(f.content), tags: strList(f.tags), lifecycle: str(f.lifecycle),
     created_at: str(f.created_at), updated_at: str(f.updated_at), version: Number(f.version ?? 0) || 0,
   };
@@ -134,6 +148,7 @@ function toPacket(id: string, dir: string, raw: unknown): Pkt | null {
     id, dir, bead_ref: str(raw.bead.ref), title: str(raw.title), branch: str(raw.branch), target: str(raw.target), updated_ms: timeMs(raw.updated_at),
     change_url: str(change.url), opened_at: str(change.opened_at), urgent: isObj(raw.urgent), handed_at: str(handed.at),
     handed_packet: str(handed.packet_hash), handed_diff: str(handed.diff_hash), review,
+    ticks: new Map(isObj(raw.ticks) ? Object.entries(raw.ticks).map(([t, v]): [string, number | null] => [t, isObj(v) ? timeMs(v.at) : null]) : []),
   };
 }
 
@@ -146,12 +161,14 @@ function pickPacket(a: Pkt | undefined, b: Pkt): Pkt {
   return a.id <= b.id ? a : b;
 }
 
-type ProjectRead = { state: ProjectState } | { leftOut: true } | { fault: string };
+type ProjectRead = { state: ProjectState } | { missing: BoardMissing } | { fault: string };
 
 function readProject(name: string, folder: string, id: string): ProjectRead {
   const kgDir = join(folder, '.knowledge-graph');
-  try { readdirSync(kgDir); }
-  catch (e) { return ['ENOENT', 'ENOTDIR'].includes(errCode(e)) ? { leftOut: true } : { fault: `${name}: ${reason(e)}` }; }
+  let kind: FolderKind;
+  try { kind = classifyFolder(folder); }
+  catch (e) { return { fault: `${name}: ${reason(e)}` }; }
+  if (kind !== 'present') return { missing: { name, folder, kind } };
   try {
     const superseded = supersededIds(kgDir);
     const beads = new Map<string, Item>();
@@ -177,8 +194,9 @@ function readProject(name: string, folder: string, id: string): ProjectRead {
       const p = entry.packet ? toPacket(entry.id, entry.dir, entry.packet) : null;
       if (p) packets.set(p.bead_ref, pickPacket(packets.get(p.bead_ref), p));
     }
+    const markers = readJsonDir(join(kgDir, 'state', 'steps')).map(m => ({ ref: str(m.ref), ms: timeMs(m.at) })).filter(m => m.ref);
     const project: BoardProject = { name, folder, id, color: colorIndex(folder), git_timed_out: false };
-    return { state: { project, kgDir, beads, steps, packets, questions, set: chooseSet(folder) } };
+    return { state: { project, kgDir, beads, steps, packets, questions, markers, set: chooseSet(folder) } };
   } catch (e) { return { fault: `${name}: ${reason(e)}` }; }
 }
 
@@ -272,14 +290,34 @@ function verdictOf(s: ProjectState, kind: 'epic' | 'output', text: string | null
   return status === 'pass' || status === 'needs_review' || status === 'fail' ? status : 'none';
 }
 
-function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead[], waiting: WaitingRow[]): void {
+const QUESTION_RECENT_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Signs of work on a packet, read from files only: tick times, the modification time of each `runs/*.json`, step markers of this packet. */
+function packetSignals(s: ProjectState, pkt: Pkt): number[] {
+  const times: number[] = [];
+  let any = pkt.ticks.size > 0;
+  for (const ms of pkt.ticks.values()) if (ms !== null) times.push(ms);
+  try {
+    for (const name of readdirSync(join(pkt.dir, 'runs'))) {
+      if (!name.endsWith('.json')) continue;
+      any = true;
+      try { times.push(statSync(join(pkt.dir, 'runs', name)).mtimeMs); } catch { /* gone between listing and stat */ }
+    }
+  } catch { /* no runs folder */ }
+  const prefix = `${pkt.bead_ref}/${pkt.id}/`;
+  for (const m of s.markers) if (m.ref.startsWith(prefix)) { any = true; if (m.ms !== null) times.push(m.ms); }
+  return any ? (times.length ? times : [NaN]) : [];
+}
+
+function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead[], waiting: WaitingRow[], older: WaitingRow[]): void {
   const p = s.project;
   const base = { project: p.name, folder: p.folder, color: p.color };
-  const push = (r: Omit<WaitingRow, 'project' | 'folder' | 'color' | 'age'>): void => {
+  const push = (r: Omit<WaitingRow, 'project' | 'folder' | 'color' | 'age' | 'id'> & { id?: string }, into: WaitingRow[] = waiting): void => {
     const ms = timeMs(r.time);
     const time = ms === null ? null : r.time;
-    waiting.push({ ...base, ...r, time, age: ageText(time, now) });
+    into.push({ ...base, id: null, ...r, time, age: ageText(time, now) });
   };
+  const mine: BoardBead[] = [];
   const refs = new Set<string>([...s.beads.keys(), ...s.packets.keys()]);
   for (const ref of refs) {
     const item = s.beads.get(ref) ?? null;
@@ -289,14 +327,17 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const title = (split?.title || item?.summary || pkt?.title || '').trim() || ref;
     const allSteps = s.steps.get(ref) ?? [];
     const live = allSteps.filter(x => !x.tags.includes('pr-step-dropped'));
-    const kClosed = live.filter(x => x.status === 'closed').length;
+    const taskOf = (x: Item): string => x.ref.slice(x.ref.lastIndexOf('/') + 1);
+    const kDone = live.filter(x => x.status === 'closed' || !!pkt?.ticks.has(taskOf(x))).length;
+    const signals = pkt ? packetSignals(s, pkt) : [];
+    const building = signals.length > 0 || live.some(x => x.status === 'closed');
     const repo = pkt ? otherRepo(pkt.change_url, git.remote) : null;
     const merged = !!pkt && !!pkt.change_url && !repo && git.merged.has(ref);
     let stage: Stage;
     if (closed) stage = 'closed';
     else if (merged) stage = 'merged';
     else if (pkt && pkt.change_url) stage = 'change_open';
-    else if (kClosed >= 1) stage = 'in_progress';
+    else if (building) stage = 'building';
     else if (pkt || allSteps.length > 0) stage = 'planned';
     else stage = 'open';
     const blockedBy: { ref: string; status: string }[] = [];
@@ -318,15 +359,19 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const outFile = s.set ? fileDeclaring(s.set, 'requirements') : null;
     let outText: string | null = null;
     if (!closed && pkt && outFile) { try { outText = readFileSync(join(pkt.dir, `${outFile}.md`), 'utf-8'); } catch { outText = null; } }
-    beads.push({
+    const stamps = signals.filter(x => !Number.isNaN(x));
+    mine.push({
       ...base, ref, title, priority: item ? item.priority || null : null, stage,
-      k: stage === 'in_progress' ? kClosed : null, n: stage === 'in_progress' ? live.length : null, blocked, blocked_by: blockedBy,
+      k: stage === 'building' && live.length > 0 ? kDone : null, n: stage === 'building' && live.length > 0 ? live.length : null, blocked, blocked_by: blockedBy,
       packet: pkt ? { id: pkt.id, branch: pkt.branch, target: pkt.target } : null,
       steps: live.map(x => ({ ref: x.ref, summary: x.summary, closed: x.status === 'closed' })).sort(refOrder),
       verdicts: { epic: verdictOf(s, 'epic', epic, split), output: verdictOf(s, 'output', outText) },
       change: pkt && pkt.change_url ? { url: pkt.change_url, href: /^https?:\/\//.test(pkt.change_url) ? pkt.change_url : null } : null,
       urgent: !!pkt?.urgent, review_state: reviewState, merge_unknown: p.git_timed_out && !!pkt?.change_url, not_in_sync: !item,
       closed_by: closed && item ? closedByLine(item.content) : null,
+      last_activity: stage === 'building' && stamps.length ? new Date(Math.max(...stamps)).toISOString() : null,
+      closed_at: closed && item && timeMs(item.updated_at) !== null ? item.updated_at : null,
+      parts: null, part_list: [], links: [],
     });
     if (closed || !pkt) continue;
     if (pkt.urgent && pkt.handed_at && (!pkt.review || pkt.review.packet_hash !== pkt.handed_packet || pkt.review.diff_hash !== pkt.handed_diff)) {
@@ -334,7 +379,42 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     }
     if (repo && !p.git_timed_out) push({ kind: 'merge', label: `Merge in ${repo}`, ref, title, time: pkt.opened_at });
   }
-  for (const q of s.questions) push({ kind: 'answer', label: 'Answer', ref: null, title: questionLabel(q), time: q.created_at });
+  for (const q of s.questions) {
+    const ms = timeMs(q.created_at);
+    const recent = ms === null || now.getTime() - ms <= QUESTION_RECENT_MS;
+    push({ kind: 'answer', label: 'Answer', ref: null, title: questionLabel(q), time: q.created_at, id: q.sync_id.slice(0, 8) }, recent ? waiting : older);
+  }
+  addPartsAndLinks(s, mine);
+  beads.push(...mine);
+}
+
+/** Second pass, once every bead of the project has its own stage: the parts line of a blocked-by list and the links seen from both sides. */
+function addPartsAndLinks(s: ProjectState, mine: BoardBead[]): void {
+  const stageOf = new Map(mine.map(b => [b.ref, b.stage] as const));
+  const known = (ref: string): Stage | 'unknown' => (ref.includes('/') ? undefined : stageOf.get(ref)) ?? 'unknown';
+  const links = new Map<string, BoardLink[]>();
+  const addLink = (to: string, l: Omit<BoardLink, 'stage'>): void => {
+    const list = links.get(to) ?? [];
+    if (!list.some(x => x.ref === l.ref && x.relation === l.relation)) list.push({ ...l, stage: known(l.ref) });
+    links.set(to, list);
+  };
+  for (const item of s.beads.values()) {
+    for (const raw of item.bead_links) {
+      const e = parseBeadLink(raw);
+      if (!e || e.relation === 'rejected') continue;
+      const proposed = isProposed(e);
+      addLink(item.ref, { ref: e.other, relation: e.relation, proposed });
+      addLink(e.other, { ref: item.ref, relation: flipRelation(e.relation), proposed });
+    }
+  }
+  for (const b of mine) {
+    const item = s.beads.get(b.ref);
+    const list = [...new Set(item?.blocked_by ?? [])].map(ref => ({ ref, stage: known(ref) }));
+    b.part_list = list;
+    const counted = list.filter(x => x.stage !== 'unknown');
+    b.parts = counted.length ? { n: counted.length, k: counted.filter(x => x.stage === 'closed').length, m: counted.filter(x => x.stage === 'building').length } : null;
+    b.links = (links.get(b.ref) ?? []).sort((x, y) => x.ref.localeCompare(y.ref, 'en', { numeric: true }));
+  }
 }
 
 function epicTextOf(s: ProjectState, split: { title: string; description: string }): string | null {
@@ -365,12 +445,12 @@ export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
       }
     } catch (e) { faults.push(`${registryFile}: ${reason(e)}`); }
   }
-  let leftOut = 0;
+  const missing: BoardMissing[] = [];
   const states: ProjectState[] = [];
   for (const e of entries) {
     const r = readProject(e.name, e.folder, e.id);
     if ('state' in r) states.push(r.state);
-    else if ('leftOut' in r) leftOut++;
+    else if ('missing' in r) missing.push(r.missing);
     else faults.push(r.fault);
   }
   const git = await gitStep(states, opts);
@@ -382,14 +462,17 @@ export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
   }
   const beads: BoardBead[] = [];
   const waiting: WaitingRow[] = [];
-  for (const s of states) buildProject(s, git.get(s.project.folder)!, now, beads, waiting);
-  waiting.sort((a, b) => {
+  const older: WaitingRow[] = [];
+  for (const s of states) buildProject(s, git.get(s.project.folder)!, now, beads, waiting, older);
+  const byTime = (a: WaitingRow, b: WaitingRow): number => {
     const ta = timeMs(a.time); const tb = timeMs(b.time);
     if (ta === null && tb !== null) return -1;
     if (ta !== null && tb === null) return 1;
     if (ta !== null && tb !== null && ta !== tb) return ta - tb;
     return a.project.localeCompare(b.project) || a.title.localeCompare(b.title);
-  });
+  };
+  waiting.sort(byTime);
+  older.sort(byTime);
   beads.sort((a, b) => rank(a.priority) - rank(b.priority) || a.project.localeCompare(b.project) || a.ref.localeCompare(b.ref, 'en', { numeric: true }));
-  return { generated_at: now.toISOString(), projects: states.map(s => s.project), beads, waiting, faults, left_out: leftOut };
+  return { generated_at: now.toISOString(), projects: states.map(s => s.project), beads, waiting, older_questions: older, faults, missing };
 }
