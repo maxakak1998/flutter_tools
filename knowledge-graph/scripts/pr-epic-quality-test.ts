@@ -29,15 +29,15 @@ const put = (epic: string, key: string, text: string) => epic.replace(`Text for 
 assert(rules(goodEpic) === '', 'a generated Epic with Terms None passes (no backticked name, no file path)', rules(goodEpic));
 
 // ---------- terms ----------
-const withName = put(goodEpic, 'goal', 'Make `kg pr lint` stricter.');
+const withName = put(goodEpic, 'goal', 'Make `lintRules` stricter.');
 assert(rules(withName) === 'P5', 'a backticked name that Terms (None) does not explain gives P5', rules(withName));
 const v = checkEpic(set, withName, 'draft');
-assert(v[0].reason.includes('kg pr lint') && v[0].file === 'draft' && v[0].line !== undefined, 'P5 names the term and its line', JSON.stringify(v[0]));
-const explained = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`kg pr lint\`: checks the four packet files.`);
+assert(v[0].reason.includes('lintRules') && v[0].file === 'draft' && v[0].line !== undefined, 'P5 names the term and its line', JSON.stringify(v[0]));
+const explained = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`lintRules\`: checks the four packet files.`);
 assert(rules(explained) === '', 'the same Epic with a Terms item passes', rules(explained));
-const plainItem = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- kg pr lint: checks the four packet files.`);
+const plainItem = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- lintRules: checks the four packet files.`);
 assert(rules(plainItem) === '', 'a Terms item whose name has no backticks explains the backticked name', rules(plainItem));
-const noExplanation = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`kg pr lint\`:`);
+const noExplanation = withName.replace(`${termsH}\n${roles.sections!.find(s => s.role === 'terms')!.none_text}`, `${termsH}\n- \`lintRules\`:`);
 assert(rules(noExplanation).includes('P5'), 'a Terms item with a name and no explanation does not explain it', rules(noExplanation));
 const withPath = put(goodEpic, 'goal', 'Edit src/pr/lint.ts and see https://example.com/a/b.html (source: file:src/pr/lint.ts:12).');
 const pathHits = checkEpic(set, withPath, 'draft');
@@ -100,7 +100,7 @@ assert(rules(goodEpic.replace(/Text for in_short\.\n/, '')).includes('P2'), 'an 
     let r = run(goodEpic);
     assert(r.status === 0 && r.out.includes('ok: draft-epic.md'), 'epic check: a good draft passes', r.out + r.errOut);
     r = run(withName);
-    assert(r.status === 1 && /^P5 draft-epic\.md:\d+.*kg pr lint/m.test(r.out), 'epic check: an unexplained term exits 1 and names it', r.out + r.errOut);
+    assert(r.status === 1 && /^P5 draft-epic\.md:\d+.*lintRules/m.test(r.out), 'epic check: an unexplained term exits 1 and names it', r.out + r.errOut);
     r = run(unsourced);
     assert(r.status === 1 && /^P6 draft-epic\.md:\d+.*4 chat rounds/m.test(r.out), 'epic check: an unsourced number exits 1 and names the sentence', r.out + r.errOut);
     r = run(noSummary);

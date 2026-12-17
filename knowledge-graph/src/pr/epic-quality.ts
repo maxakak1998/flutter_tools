@@ -11,7 +11,9 @@ const BACKTICKED = /`([^`\n]+)`/g;
 /** A candidate path: segments joined by slashes (a URL's slash is not preceded by a path character); `isPath` decides. */
 /** A citation written whole inside backticks. */
 const BACKTICKED_CITE = new RegExp(`\`(?:${TEST_CITE.source}|${FILE_CITE.source})\``, 'g');
-const PATH_CANDIDATE = /(?<![\w./:@-])\.?[\w@.-]+(?:\/[\w@.-]+)+\/?/g;
+const SEGMENT = String.raw`(?:[\w@.-]|<[\w@.-]+>)+`; // a placeholder part such as <id> is part of the path, not a cut
+const PATH_CANDIDATE = new RegExp(String.raw`(?<![\w./:@-])\.?${SEGMENT}(?:\/${SEGMENT})+\/?`, 'g');
+const PLACEHOLDER = /^<[^<>]+>$/;
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 const ID = /\b[A-Z]+-\d+(?:\.\d+)?\b/g;
 const MIXED_WORD = /\b(?=\w*\d)(?=\w*[A-Za-z_])\w+\b/g;
@@ -47,15 +49,33 @@ function isPath(tok: string): boolean {
   return /\.[A-Za-z][A-Za-z0-9]*$/.test(tok) || tok.endsWith('/') || segs.length >= 3 || tok.startsWith('.') || segs.some(x => /[-_]/.test(x));
 }
 
-/** Names the text uses as internal names: backticked words, then file paths in the rest of the line. */
+/** A backticked span that shows what to type or what appears (white space inside, or the same plain quote mark on both ends) is an example, never a name. */
+function isExample(text: string): boolean {
+  return /\s/.test(text) || (text.length >= 2 && (text[0] === '"' || text[0] === "'") && text[text.length - 1] === text[0]);
+}
+
+/** Names the text uses as internal names: backticked words (examples are not names), then file paths in the rest of the line. */
 function namesIn(line: string): string[] {
   const found: string[] = [];
-  const rest = line.replace(BACKTICKED, (_m, inner: string) => { found.push(inner.trim()); return ' '; });
+  const rest = line.replace(BACKTICKED, (_m, inner: string) => { const t = inner.trim(); if (!isExample(t)) found.push(t); return ' '; });
   for (const m of rest.matchAll(PATH_CANDIDATE)) {
     const tok = m[0].replace(/[.,;:]+$/, '');
     if (isPath(tok)) found.push(tok);
   }
   return found;
+}
+
+/** A name is explained by a Terms item of the same name, or (a path) by a Terms folder holding it by whole path parts; a `<...>` part of the folder matches any one part. */
+function isExplained(name: string, explained: Set<string>): boolean {
+  if (explained.has(name)) return true;
+  if (!name.includes('/')) return false;
+  const np = name.split('/').filter(Boolean);
+  for (const t of explained) {
+    if (!t.includes('/')) continue;
+    const tp = t.split('/').filter(Boolean);
+    if (tp.length <= np.length && tp.every((part, i) => part === np[i] || PLACEHOLDER.test(part))) return true;
+  }
+  return false;
 }
 
 function checkTerms(pf: ParsedFile, roles: RolesFile): Violation[] {
@@ -92,7 +112,7 @@ function checkTerms(pf: ParsedFile, roles: RolesFile): Violation[] {
     if (isFence) fenced = !fenced;
     if (skip) return;
     for (const name of namesIn(withoutCitations(withoutSources(raw, roles.sources)))) {
-      if (explained.has(name) || reported.has(name)) continue;
+      if (isExplained(name, explained) || reported.has(name)) continue;
       reported.add(name);
       v.push({ rule: 'P5', file: pf.label, line: i + 1, reason: `"${name}" is used but the terms section does not explain it`, fix: `add the item "- ${name}: <what it means in everyday words>" to the terms section, or write it in plain words` });
     }
