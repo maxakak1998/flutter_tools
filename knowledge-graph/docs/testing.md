@@ -60,6 +60,12 @@ npx tsx scripts/import-progress-test.ts
 npx tsx scripts/import-progress-daemon-test.ts
 # TR6 P4: `kg list --limit N` prints "showing N of TOTAL" when it cuts the list (temp daemon, CLI from source; run `npm run build` first).
 npx tsx scripts/list-total-test.ts
+# knowle-sjc6cup: the temp daemon fixture stops the daemon on a fresh connection (not the fetch pool) and stops the daemon that serves the project NOW (a CLI child may have replaced it); run `npm run build` first.
+npx tsx scripts/temp-daemon-stop-test.ts
+# Replay a test under CPU load (the stress profile: 2 x cores `yes` burners, killed on exit), one result line per run; logs in $KG_STRESS_LOGS. Use it to prove a flake red, then green (a re-run pass is no proof).
+bash scripts/stress-repeat.sh scripts/list-total-test.ts 10
+# The docs name the stop test and the helper, src/pr/evidence.ts changed by under 40 lines (BR-7 of knowle-sjc6cup), CLAUDE.md size test.
+bash scripts/two-flakes-check.sh
 
 # activity.log test — size-based rotation (src/activity-log.ts) + the generated
 # hook scripts (setup-hooks.sh into a temp project; rotation + turn_stop). Needs jq.

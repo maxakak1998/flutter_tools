@@ -24,7 +24,10 @@ const fx = makePrProject({ shared: { evidence: { tail_lines: 2 } } });
 try {
   writeBead(fx.kgDir, 'upcozm-ev00001', 'Bulk export', '# Problem\nSlow.');
   gitc(fx.root, 'checkout', '-q', '-b', 'feat/ev');
-  writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void x() {}\n'); commitAll(fx.root, 'feature');
+  writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void x() {}\n');
+  // knowle-sjc6cup: a committed script prints chosen lines and exits as told (the runner refuses inline code)
+  writeFileSync(join(fx.root, 'emit.js'), "const [code, ...lines] = process.argv.slice(2);\nfor (const l of lines) console.log(l);\nprocess.exit(Number(code));\n");
+  commitAll(fx.root, 'feature');
   fx.kg(['pr', 'new', 'ev', '--bead', 'upcozm-ev00001']);
   const dir = join(packetsDir(fx.kgDir), 'ev');
   const packet = () => JSON.parse(readFileSync(join(dir, 'packet.json'), 'utf-8'));
@@ -48,6 +51,16 @@ try {
   assert(rEcho?.tail === 'two\nthree' && rEcho.rows.length === 0, 'tail keeps evidence.tail_lines lines; no --row proves nothing', JSON.stringify(rEcho));
   assert(readFileSync(join(dir, 'runs', `${rEcho?.id}.log`), 'utf-8') === 'one\ntwo\nthree\n', 'the .log file holds the whole output');
   assert(rEcho?.command === 'printf "one\\\\ntwo\\\\nthree\\\\n"', 'command quoting', rEcho?.command);
+  // knowle-sjc6cup: a failed run keeps the lines that name the failure in front of the tail (r-47e51556 lost its failing line)
+  fx.kg(['pr', 'evidence', 'run', '--', 'node', 'emit.js', '1', '  ❌ the failing check — detail', 'l1', 'l2', 'l3']);
+  const rFail = loadLedger(dir).records.find(r => r.command.includes('emit.js 1') && r.command.includes('l3'));
+  assert(rFail?.exit_code === 1 && rFail.tail === '  ❌ the failing check — detail\nl2\nl3', 'a failed run keeps its failing line in front of the last tail_lines lines', JSON.stringify(rFail));
+  fx.kg(['pr', 'evidence', 'run', '--', 'node', 'emit.js', '1', 'l0', '  ❌ near the end', 'l9']);
+  const rNear = loadLedger(dir).records.find(r => r.command.includes('emit.js 1') && r.command.includes('l9'));
+  assert(rNear?.tail === '  ❌ near the end\nl9', 'a failed run whose last lines already hold the failing line: no duplicate', JSON.stringify(rNear));
+  fx.kg(['pr', 'evidence', 'run', '--', 'node', 'emit.js', '0', '  ❌ printed by a passing run', 'p1', 'p2', 'p3']);
+  const rPass = loadLedger(dir).records.find(r => r.command.includes('emit.js 0') && r.command.includes('p3'));
+  assert(rPass?.exit_code === 0 && rPass.tail === 'p2\np3', 'a passing run keeps the last tail_lines lines only', JSON.stringify(rPass));
 
   // dirty tree
   writeFileSync(join(fx.root, 'scratch.txt'), 'x\n');
