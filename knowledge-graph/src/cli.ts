@@ -1139,6 +1139,7 @@ async function runInit(parsed: ParsedArgs): Promise<void> {
     try {
       const r = setupSettings(targetDir);
       console.log(`  ${r.wroteSection ? 'wrote the pr section of .knowledge-graph/settings.json' : r.removedDisabled ? 'removed "enabled": false from the pr section' : 'pr section present'}`);
+      for (const m of r.messages) console.log(`  ${m}`);
     } catch (e) { console.error(`  warning: the pr section was not written: ${e instanceof Error ? e.message : String(e)}`); }
   }
   const tracked = manifestTrackedLine(targetDir);

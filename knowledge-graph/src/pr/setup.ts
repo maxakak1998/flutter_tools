@@ -8,37 +8,134 @@ import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { ensureGitignoreEntries } from '../project.js';
 import { readInstalled } from '../artifacts.js';
-import { PR_DEFAULTS } from './config.js';
+import { homedir } from 'os';
+import { CHECKER_ROLES, OLD_NAMES, PR_DEFAULTS } from './config.js';
 import { git } from './diff-hash.js';
 import { launcherReport } from './runner.js';
 import { loadSettings, getSetting, SOURCE_OF, type LoadedSettings } from './settings.js';
 import { activeTemplateSet } from './templates.js';
 import { fullTemplateCheck } from './lint.js';
 
-export interface SetupResult { settingsPath: string; wroteSection: boolean; removedDisabled: boolean }
+export interface SetupResult {
+  settingsPath: string; wroteSection: boolean; removedDisabled: boolean;
+  /** Lines to print after the pr-section line: renames, fills and notes (Epic knowle-8n6fcpe, BR-12, BR-16). */
+  messages: string[];
+}
 
-export function setupSettings(projectRoot: string): SetupResult {
-  const settingsPath = join(projectRoot, '.knowledge-graph', 'settings.json');
-  let obj: Record<string, unknown> = {};
-  if (existsSync(settingsPath)) {
-    const parsed: unknown = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(`${settingsPath} is not a JSON object`);
-    obj = parsed as Record<string, unknown>;
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function readObj(path: string): Obj | null {
+  if (!existsSync(path)) return null;
+  const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'));
+  if (!isObj(parsed)) throw new Error(`${path} is not a JSON object`);
+  return parsed;
+}
+
+/** The value at a dotted path below `root`, and whether it is there. */
+function getAt(root: Obj, path: string[]): { has: boolean; value?: unknown } {
+  let cur: unknown = root;
+  for (const p of path) { if (!isObj(cur) || !(p in cur)) return { has: false }; cur = cur[p]; }
+  return { has: true, value: cur };
+}
+function setAt(root: Obj, path: string[], value: unknown): void {
+  let cur = root;
+  for (const p of path.slice(0, -1)) { if (!isObj(cur[p])) cur[p] = {}; cur = cur[p] as Obj; }
+  cur[path[path.length - 1]] = value;
+}
+/** Remove the leaf, then the objects it leaves empty, `runners` and the section itself excepted. */
+function removeAt(root: Obj, path: string[]): void {
+  const chain: Obj[] = [root];
+  for (const p of path.slice(0, -1)) chain.push(chain[chain.length - 1][p] as Obj);
+  delete chain[chain.length - 1][path[path.length - 1]];
+  for (let i = chain.length - 1; i >= 1; i--) {
+    if (Object.keys(chain[i]).length === 0 && path[i - 1] !== 'runners') delete chain[i - 1][path[i - 1]]; else break;
   }
+}
+const sub = (key: string): string[] => key.split('.').slice(1); // a `pr.` key, below the pr section
+
+/** The old names of a `pr` object read as the new ones, in place (the same rule as the reader: the new key wins). True when it changed. */
+function renameOldChecker(pr: Obj): boolean {
+  let changed = false;
+  for (const [old, news] of Object.entries(OLD_NAMES)) {
+    const at = getAt(pr, sub(old));
+    if (!at.has) continue;
+    for (const nk of news) if (!getAt(pr, sub(nk)).has) setAt(pr, sub(nk), at.value);
+    removeAt(pr, sub(old));
+    changed = true;
+  }
+  return changed;
+}
+
+/** Every `pr.<role>.<field>` of the three blocks with its built-in value. */
+function checkerFields(): Array<{ key: string; path: string[]; value: unknown }> {
+  const out: Array<{ key: string; path: string[]; value: unknown }> = [];
+  for (const role of CHECKER_ROLES) for (const [field, value] of Object.entries(PR_DEFAULTS[role])) out.push({ key: `pr.${role}.${field}`, path: [role, field], value });
+  return out;
+}
+
+/** The checker fields the user file sets, under a new or an old name (only read, never written). */
+function userSetFields(userFile: string): Set<string> {
+  const set = new Set<string>();
+  try {
+    const u = readObj(userFile);
+    if (!u || !isObj(u.pr)) return set;
+    for (const f of checkerFields()) if (getAt(u.pr, f.path).has) set.add(f.key);
+    for (const [old, news] of Object.entries(OLD_NAMES)) if (getAt(u.pr, sub(old)).has) for (const nk of news) set.add(nk);
+  } catch { /* an unreadable user file masks nothing we can name */ }
+  return set;
+}
+
+export function setupSettings(projectRoot: string, o: { userFile?: string } = {}): SetupResult {
+  const settingsPath = join(projectRoot, '.knowledge-graph', 'settings.json');
+  const localPath = join(projectRoot, '.knowledge-graph', 'settings.local.json');
+  const obj: Obj = readObj(settingsPath) ?? {}; // a shared file that does not parse throws here, before anything is written
   let wroteSection = false;
   let removedDisabled = false;
-  if (!(typeof obj.pr === 'object' && obj.pr !== null)) {
+  let renamed = false;
+  const filled: string[] = [];
+  let changed = false;
+  if (!isObj(obj.pr)) {
     obj.pr = JSON.parse(JSON.stringify(PR_DEFAULTS));
-    writeFileSync(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
     wroteSection = true;
-  } else if ((obj.pr as Record<string, unknown>).enabled === false) {
-    // a disabled section counts as missing (settings.adopted): repair it instead of leaving a dead end
-    delete (obj.pr as Record<string, unknown>).enabled;
-    writeFileSync(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
-    removedDisabled = true;
+    changed = true;
+    for (const f of checkerFields()) filled.push(f.key);
+  } else {
+    const pr = obj.pr as Obj;
+    if (pr.enabled === false) {
+      // a disabled section counts as missing (settings.adopted): repair it instead of leaving a dead end
+      delete pr.enabled;
+      removedDisabled = true;
+      changed = true;
+    }
+    if (renameOldChecker(pr)) { renamed = true; changed = true; }
+    for (const f of checkerFields()) {
+      if (getAt(pr, f.path).has) continue;
+      setAt(pr, f.path, f.value);
+      filled.push(f.key);
+      changed = true;
+    }
+  }
+  if (changed) writeFileSync(settingsPath, `${JSON.stringify(obj, null, 2)}\n`);
+  const messages: string[] = [];
+  if (!wroteSection && renamed) messages.push('renamed the old checker settings in .knowledge-graph/settings.json; commit it');
+  else if (!wroteSection && filled.length) messages.push('filled the missing checker settings in .knowledge-graph/settings.json; commit it');
+  // the local file: only the old names are renamed; a file that does not parse is left as it is
+  try {
+    const local = readObj(localPath);
+    if (local && isObj(local.pr) && renameOldChecker(local.pr)) {
+      writeFileSync(localPath, `${JSON.stringify(local, null, 2)}\n`);
+      messages.push('renamed the old checker settings in .knowledge-graph/settings.local.json');
+    }
+  } catch { /* left untouched */ }
+  if (filled.length) {
+    const masked = userSetFields(o.userFile ?? join(homedir(), '.knowledge-graph', 'knowledge.json'));
+    for (const key of filled) {
+      if (masked.has(key)) messages.push(`note: ${SOURCE_OF.user} sets ${key}, which the shared file now sets too, so it is no longer used | fix: move it to .knowledge-graph/settings.local.json`);
+    }
   }
   ensureGitignoreEntries(projectRoot);
-  return { settingsPath, wroteSection, removedDisabled };
+  return { settingsPath, wroteSection, removedDisabled, messages };
 }
 
 export const BLOCK_BEGIN = '<!-- kg-pr-flow:begin -->';

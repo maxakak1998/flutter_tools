@@ -61,7 +61,7 @@ try {
   c = check();
   assert(c.status === 0 && c.fails.length === 0, '--check passes after setup and setup-hooks', c.out);
   assert(/^ok: .*settings/m.test(c.out) && /^ok: .*kg-pr-gate\.sh/m.test(c.out) && /^ok: .*settings\.local\.json/m.test(c.out)
-    && /^ok: template set /m.test(c.out) && !/SKILL\.md/.test(c.out) && /^ok: Launcher claude: node \(user\)/m.test(c.out) && /^ok: Runner validate: claude: node -p /m.test(c.out), '--check prints one line per item', c.out);
+    && /^ok: template set /m.test(c.out) && !/SKILL\.md/.test(c.out) && /^ok: Launcher claude: node \(user\)/m.test(c.out) && /^ok: Runner code_validator: claude: node -p /m.test(c.out) && /^ok: Runner epic_reviewer: claude: node -p /m.test(c.out) && /^ok: Runner output_reviewer: claude: node -p /m.test(c.out), '--check prints one line per item', c.out);
   r = kg(['pr', 'templates', 'init']);
   c = check();
   assert(r.status === 0 && c.status === 1 && c.fails.some(l => l.includes('K1 template')), '--check fails when the template folder is untracked', c.out);
@@ -157,6 +157,88 @@ try {
   r = kg(['init']);
   assert(r.status === 0 && read(skillDst) === read(join(ROOT, 'skills', 'kg-work', 'SKILL.md')) && flowRequired(root), 'kg init copies skills/kg-work and records it: flowRequired is true', r.out + r.err);
   assert(!existsSync(join(root, '.claude', 'skills', 'kg-pr-flow')), 'kg init installs no kg-pr-flow');
+
+  console.error('\n📋 checker settings: new projects, renames, fills, notes (Epic knowle-8n6fcpe, R-1, R-6)');
+  const lp = join(kgDir, 'settings.local.json');
+  const up = join(home, '.knowledge-graph', 'knowledge.json');
+  const userBase = { agents: { launchers: { claude: ['node'] } } };
+  const put = (f: string, o: unknown) => writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o, null, 2));
+  const reset = (shared: unknown | null, local: unknown | null, user: object = {}) => {
+    if (shared === null) rmSync(sj, { force: true }); else put(sj, shared);
+    if (local === null) rmSync(lp, { force: true }); else put(lp, local);
+    put(up, { ...userBase, ...user });
+  };
+  const jr = (f: string): any => JSON.parse(readFileSync(f, 'utf-8'));
+  const RENAMED = 'renamed the old checker settings in .knowledge-graph/settings.json; commit it';
+  const RENAMED_LOCAL = 'renamed the old checker settings in .knowledge-graph/settings.local.json';
+  const FILLED = 'filled the missing checker settings in .knowledge-graph/settings.json; commit it';
+  const noteOf = (k: string) => `note: ~/.knowledge-graph/knowledge.json sets ${k}, which the shared file now sets too, so it is no longer used | fix: move it to .knowledge-graph/settings.local.json`;
+  const noRename = (t: string) => !t.includes('renamed the old') && !t.includes('filled the missing') && !t.includes('note:');
+
+  // R-1: a new project gets the three blocks and no old name
+  reset(null, null);
+  r = kg(['change', 'setup']);
+  let sh1 = jr(sj).pr;
+  assert(r.status === 0 && r.out.includes('wrote the pr section') && noRename(r.out), 'R-1: a new project: wrote the pr section, no rename or fill line', r.out + r.err);
+  assert(sh1.epic_reviewer?.model === 'opus' && sh1.output_reviewer?.timeout_seconds === 600 && sh1.code_validator?.max_diff_bytes === 400000 && sh1.code_validator?.required === false && sh1.steps === undefined && sh1.reviewer === undefined && sh1.validator === undefined && sh1.gate?.require_validation === undefined, 'R-1: the new section holds the three blocks and no old name', JSON.stringify(sh1));
+  // E-15: a new project whose user file sets code_validator.model: the note, and still no rename or fill line
+  reset(null, null, { pr: { code_validator: { model: 'sonnet' } } });
+  r = kg(['change', 'setup']);
+  assert(r.out.includes('wrote the pr section') && r.out.includes(noteOf('pr.code_validator.model')) && !r.out.includes('renamed the old') && !r.out.includes('filled the missing') && !r.out.includes('pr.code_validator.runner, which'), 'E-15: a new section prints the note for the user file field and no rename or fill line', r.out);
+
+  // E-10: a format-23 project through kg init
+  const old23 = { pr: { version: 1, target_branch: 'main', steps: { validate: { runner: 'claude' }, review: { runner: 'claude' } }, reviewer: { timeout_seconds: 900 }, validator: { timeout_seconds: 1500, max_diff_bytes: 400000 }, gate: { require_validation: true, accepted_status: ['pass'], require_bead_ref: true }, remote: 'origin', evidence: { tail_lines: 20 }, runners: { claude: { model: 'sonnet' } } } };
+  reset(old23, { pr: { steps: { validate: { runner: 'claude' } }, gate: { require_validation: false } } });
+  const userBytes = readFileSync(up, 'utf-8');
+  writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+  r = kg(['init']);
+  const sh2 = jr(sj).pr; const lo2 = jr(lp).pr;
+  assert(r.status === 0 && r.out.includes(RENAMED) && r.out.includes(RENAMED_LOCAL), 'E-10: kg init prints the shared and the local rename line', r.out + r.err);
+  assert(sh2.steps === undefined && sh2.reviewer === undefined && sh2.validator === undefined && sh2.gate?.require_validation === undefined && JSON.stringify(sh2.runners) === '{}', 'E-10: no old name left in the shared file; runners stays, emptied', JSON.stringify(sh2));
+  assert(sh2.epic_reviewer?.runner === 'claude' && sh2.output_reviewer?.runner === 'claude' && sh2.epic_reviewer.timeout_seconds === 900 && sh2.output_reviewer.timeout_seconds === 900 && sh2.code_validator?.runner === 'claude' && sh2.code_validator.model === 'sonnet' && sh2.code_validator.timeout_seconds === 1500 && sh2.code_validator.max_diff_bytes === 400000 && sh2.code_validator.required === true, 'E-10: every old value moved to its new key', JSON.stringify(sh2));
+  assert(sh2.epic_reviewer.model === 'opus' && sh2.output_reviewer.model === 'opus', 'E-10: the missing reviewer models are filled with their built-in value');
+  assert(sh2.version === 1 && sh2.target_branch === 'main' && sh2.remote === 'origin' && sh2.evidence.tail_lines === 20 && JSON.stringify(sh2.gate) === '{"accepted_status":["pass"],"require_bead_ref":true}', 'E-10: every other key keeps its value');
+  assert(JSON.stringify(lo2) === '{"code_validator":{"runner":"claude","required":false}}', 'E-10: the local file ends with code_validator.runner and code_validator.required only', JSON.stringify(lo2));
+  assert(readFileSync(up, 'utf-8') === userBytes, 'E-10: the user file is byte-identical');
+  const before2 = [readFileSync(sj, 'utf-8'), readFileSync(lp, 'utf-8')];
+  r = kg(['init']);
+  assert(readFileSync(sj, 'utf-8') === before2[0] && readFileSync(lp, 'utf-8') === before2[1] && noRename(r.out) && r.out.includes('pr section present'), 'E-10: a second kg init leaves both files byte-identical and prints no rename line or note', r.out);
+  rmSync(join(kgDir, 'installed.json'), { force: true });
+
+  // E-11: a note only for a field setup filled and the user file sets
+  reset({ pr: { version: 1 } }, null, { pr: { reviewer: { timeout_seconds: 900 } } });
+  r = kg(['change', 'setup']);
+  assert(r.out.includes(FILLED) && !r.out.includes('renamed the old') && r.out.includes(noteOf('pr.epic_reviewer.timeout_seconds')) && r.out.includes(noteOf('pr.output_reviewer.timeout_seconds')) && !r.out.includes('sets pr.code_validator'), 'E-11: the user file sets reviewer.timeout_seconds, the shared file lacks the blocks: fill line and the two notes', r.out);
+  reset({ pr: { version: 1, validator: { timeout_seconds: 900 } } }, null, { pr: { code_validator: { timeout_seconds: 5 } } });
+  r = kg(['change', 'setup']);
+  assert(r.out.includes(RENAMED) && !r.out.includes('sets pr.code_validator.timeout_seconds'), 'E-11: a renamed field gets no note', r.out);
+
+  // E-14: both names in one shared file
+  reset({ pr: { version: 1, validator: { timeout_seconds: 900 }, code_validator: { timeout_seconds: 1500 }, gate: { require_validation: true }, runners: { claude: { model: 'opus' } } } }, null);
+  kg(['change', 'setup']);
+  const sh3 = jr(sj).pr;
+  assert(sh3.code_validator.timeout_seconds === 1500 && sh3.validator === undefined && sh3.gate === undefined && JSON.stringify(sh3.runners) === '{}' && sh3.code_validator.required === true, 'E-14: only code_validator.timeout_seconds 1500 is left; the emptied gate is removed, runners: {} stays', JSON.stringify(sh3));
+
+  // E-15: fill only, then nothing
+  const full = { runner: 'claude', model: 'opus', timeout_seconds: 600 };
+  reset({ pr: { version: 1, epic_reviewer: full, code_validator: { runner: 'claude', model: 'opus', timeout_seconds: 1500, max_diff_bytes: 400000, required: false } } }, null);
+  r = kg(['change', 'setup']);
+  assert(r.out.includes(FILLED) && !r.out.includes('renamed the old') && jr(sj).pr.output_reviewer?.model === 'opus', 'E-15: a shared file with new names lacking output_reviewer: the fill line and the block', r.out);
+  const bytes3 = readFileSync(sj, 'utf-8');
+  r = kg(['change', 'setup']);
+  assert(noRename(r.out) && readFileSync(sj, 'utf-8') === bytes3, 'E-15: a second run prints nothing and changes nothing', r.out);
+
+  // E-13: a shared file that does not parse is left alone, and so is the local file
+  reset('{ not json', { pr: { gate: { require_validation: true } } });
+  const b13 = [readFileSync(sj, 'utf-8'), readFileSync(lp, 'utf-8')];
+  r = kg(['change', 'setup']);
+  assert(readFileSync(sj, 'utf-8') === b13[0] && readFileSync(lp, 'utf-8') === b13[1], 'E-13: setup writes neither file when the shared file does not parse', r.out + r.err);
+  assert(/JSON|parse|Unexpected/i.test(r.out + r.err), 'E-13: and says why (today\'s message)', r.out + r.err);
+  reset(old23, null);
+  put(lp, '{ not json');
+  kg(['change', 'setup']);
+  assert(readFileSync(lp, 'utf-8') === '{ not json' && jr(sj).pr.steps === undefined, 'a local file that does not parse is left alone; the shared file is still renamed');
+  rmSync(lp, { force: true });
 } finally { repo.cleanup(); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
