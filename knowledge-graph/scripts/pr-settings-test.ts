@@ -298,6 +298,18 @@ try {
     const mainRun = run(wr.root);
     assert(/F5 /.test(mainRun.stdout + mainRun.stderr), 'E-15: in the main checkout the main file is still read (F5 shows)', (mainRun.stdout + mainRun.stderr).slice(0, 400));
 
+    // E-17: the owner's release gate set in the worktree's tracked settings holds when a release is checked from that worktree.
+    {
+      const sha = 'a'.repeat(40);
+      const approved = (cwd: string) => spawnSync('node', [join(process.cwd(), 'dist', 'cli.js'), 'change', 'approved', 'release', '--subject', `dev:${sha}`], { cwd, env, encoding: 'utf-8' });
+      writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify({ pr: { version: 1, approvals: { release: 'owner' } } }));
+      const inWt = approved(wt);
+      assert(inWt.status === 1 && !(inWt.stdout + inWt.stderr).includes('the agent decides here'), 'E-17: release: owner in the worktree settings refuses `change approved release` from the worktree (no approval yet)', `${inWt.status} ${inWt.stdout}${inWt.stderr}`.slice(0, 300));
+      const inMain = approved(wr.root);
+      assert(inMain.status === 0 && inMain.stdout.includes('the agent decides here'), 'E-17: the main checkout without that setting still lets the agent decide', `${inMain.status} ${inMain.stdout}${inMain.stderr}`.slice(0, 300));
+      writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify(NEW));
+    }
+
     const { projectSettingsRoots } = await import('../src/pr/settings.js') as { projectSettingsRoots?: (p: { projectDir: string; workDir: string }) => { projectRoot: string; sharedRoot: string } };
     if (typeof projectSettingsRoots !== 'function') throw new Error('projectSettingsRoots is not exported by src/pr/settings.ts');
     const mainRoots = projectSettingsRoots({ projectDir: wr.root, workDir: wr.root });
