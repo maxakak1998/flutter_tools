@@ -26,20 +26,17 @@ export function slotStates(o: Pick<Opened, 'set' | 'modeFiles'>, violations: Vio
 }
 
 /**
- * The one line `kg change status` and `kg doctor` print in a linked worktree: which settings file the change flow reads (the
- * main checkout's), and that this worktree's own copy is not read when it holds one that differs. Null in the main checkout.
- * Reads file paths and bytes only, never a setting name.
+ * The one line `kg change status` and `kg doctor` print in a linked worktree: the shared settings file is the worktree's own
+ * (a branch's), the local one is the main checkout's (a machine's). Null in the main checkout. Reads file paths only.
  */
 export function settingsSourceLine(project: Pick<ProjectInfo, 'projectDir' | 'workDir'>): string | null {
   if (project.workDir === project.projectDir) return null;
-  const read = join(project.projectDir, '.knowledge-graph', 'settings.json');
-  const own = join(project.workDir, '.knowledge-graph', 'settings.json');
-  const bytes = (f: string): Buffer | null => { try { return existsSync(f) ? readFileSync(f) : null; } catch { return null; } };
-  const readBytes = bytes(read);
-  const ownBytes = bytes(own);
-  const notRead = ownBytes !== null && (readBytes === null || !ownBytes.equals(readBytes));
-  const head = readBytes === null ? `settings: no settings.json in ${project.projectDir}; the defaults are used` : `settings: read from ${read}`;
-  return notRead ? `${head}; this worktree's copy is not read` : head;
+  const sharedDir = join(project.workDir, '.knowledge-graph');
+  const shared = join(sharedDir, 'settings.json');
+  const local = join(project.projectDir, '.knowledge-graph', 'settings.local.json');
+  return existsSync(shared)
+    ? `settings: shared from ${shared}, local from ${local}`
+    : `settings: no shared file in ${sharedDir} (defaults used), local from ${local}`;
 }
 
 export const WORK_HEADING = '## Work packet';

@@ -466,7 +466,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     checks.push({ name: 'Config file', status: 'warn', detail: `not found — run: knowledge-graph setup` });
   }
 
-  // 2a. A linked worktree reads the main checkout's settings file (Epic knowle-gmk6t27, item ay)
+  // 2a. A linked worktree reads its own shared settings file and the main checkout's local one (Epic knowle-99jqzd4)
   const sourceLine = project ? settingsSourceLine(project) : null;
   if (sourceLine) checks.push({ name: 'Settings file', status: 'ok', detail: sourceLine.replace(/^settings: /, '') });
 
