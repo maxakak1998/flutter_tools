@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makePrProject, TSX, CLI } from './fixtures/pr-fixture.js';
+import { hasRule } from './fixtures/rule-id.js';
 
 let passed = 0;
 let failed = 0;
@@ -106,7 +107,7 @@ try {
   r = fx.kg(['settings', 'set', 'pr.evidence.tail_lines', '5']);
   assert(r.status === 0 && json(local).pr.evidence.tail_lines === 5, 'E-4: a problem already in another file does not block an unrelated set', text(r));
   r = fx.kg(['settings', 'set', 'pr.runners.x.api_token', '"abc"', '--user']);
-  assert(r.status === 2 && /F3/.test(text(r)), 'but the same kind of change is still refused');
+  assert(r.status === 2 && hasRule(text(r), 'F3'), 'but the same kind of change is still refused');
   r = fx.kg(['settings', 'frobnicate']);
   assert(r.status === 2 && !/deferred/.test(text(r)), 'no message says deferred any more', text(r));
   assert(!/deferred/.test(fx.kg(['settings', '--help']).errOut), 'usage has no deferred word');

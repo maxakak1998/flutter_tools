@@ -23,6 +23,7 @@ import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { hookDecision, runGate } from '../src/pr/gate.js';
 import { gitc } from './fixtures/pr-git.js';
 import type { TemplateSet } from '../src/pr/templates.js';
+import { hasRule, lacksRule } from './fixtures/rule-id.js';
 
 let passed = 0;
 let failed = 0;
@@ -164,7 +165,7 @@ async function partB(): Promise<void> {
     const f2 = h.files();
     assert(JSON.stringify(h.startFiles()) === '["CHANGES.md","EPIC.md","PREVIOUS_REVIEW.md"]', 'R-2, R-3: a re-review folder holds PREVIOUS_REVIEW.md and CHANGES.md', JSON.stringify(h.startFiles()));
     const prev = f2['PREVIOUS_REVIEW.md'] ?? '';
-    assert(/P1/.test(prev) && prev.includes('First medium') && /P2/.test(prev) && prev.includes('Second medium') && !prev.includes('A low one') && prev.includes('gamma is intended'), 'R-2: the P-numbers of the earlier MEDIUM findings with the answer; no LOW', prev);
+    assert(hasRule(prev, 'P1') && prev.includes('First medium') && hasRule(prev, 'P2') && prev.includes('Second medium') && !prev.includes('A low one') && prev.includes('gamma is intended'), 'R-2: the P-numbers of the earlier MEDIUM findings with the answer; no LOW', prev);
     const chg = f2['CHANGES.md'] ?? '';
     assert(/2/.test(chg) && chg.includes(B2) && chg.includes(D) && chg.includes(B) && chg.indexOf(B2) < chg.indexOf(B), 'R-3: the changed lines with their numbers, then the removed line', chg);
     assert(r.exitCode === 0 && /^Converged: no \(earlier review: 1 fixed, 1 open;/.test(r.lines[1] ?? '') && /next: .*P1 and P2/.test(r.lines[1] ?? ''), 'R-7, R-8: Converged: no with the counts and the next step', r.lines[1]);
@@ -177,7 +178,7 @@ async function partB(): Promise<void> {
     const t3 = [A, B2, C, D, E].join('\n');
     r = await h.run('epic', [reviewAnswer({ earlier: ['P1 FIXED', '- [P2] WITHDRAWN: the term is defined'] })], { text: t3, source: 'a.md' });
     const prev3 = h.files()['PREVIOUS_REVIEW.md'] ?? '';
-    assert(prev3.indexOf('Second medium') > -1 && prev3.indexOf('Second medium') < prev3.indexOf('Third medium') && !prev3.includes('Fourth medium') && !prev3.includes('Fifth low') && !/P3/.test(prev3), 'E-17: run 3 lists the carried finding as P1, the counted one as P2, and nothing else', prev3);
+    assert(prev3.indexOf('Second medium') > -1 && prev3.indexOf('Second medium') < prev3.indexOf('Third medium') && !prev3.includes('Fourth medium') && !prev3.includes('Fifth low') && lacksRule(prev3, 'P3'), 'E-17: run 3 lists the carried finding as P1, the counted one as P2, and nothing else', prev3);
     assert(r.exitCode === 0 && /^Converged: yes \(earlier review: 1 fixed, 1 withdrawn;/.test(r.lines[1] ?? '') && rec(g, 'epic', t3)?.converged === true, 'AC-2: every P-number fixed or withdrawn: Converged: yes, the record says so', r.lines[1]);
     assert(rec(g, 'epic', t3)?.findings.length === 0, 'nothing carried when everything is fixed or withdrawn');
 
@@ -302,11 +303,11 @@ async function partC(): Promise<void> {
     assert(r.status === 0 && r.out.includes('Converged: no (first review') && r.out.includes('P3 [medium] m3'), 'the command prints the Converged line and the P-numbers', r.out + r.errOut);
     writeFileSync(file, [A, B, C, D].join('\n'));
     r = cli(['pr', 'epic', 'review', '--file', file, '--answer', 'P2=a', '--answer', 'P2=b']);
-    assert(r.status === 2 && startsN() === 0 && /P2/.test(r.errOut), 'E-13: the same P-number twice: exit 2, no start', r.errOut);
+    assert(r.status === 2 && startsN() === 0 && hasRule(r.errOut, 'P2'), 'E-13: the same P-number twice: exit 2, no start', r.errOut);
     r = cli(['pr', 'epic', 'review', '--file', file, '--answer', 'P2=']);
     assert(r.status === 2 && startsN() === 0, 'E-13: an empty answer text: exit 2, no start', r.errOut);
     r = cli(['pr', 'epic', 'review', '--file', file, '--answer', 'P9=x']);
-    assert(r.status === 2 && startsN() === 0 && /P1/.test(r.out + r.errOut) && /P3/.test(r.out + r.errOut), 'E-13: P9 with P1 to P3: exit 2, no start, names the existing numbers', r.out + r.errOut);
+    assert(r.status === 2 && startsN() === 0 && hasRule(r.out + r.errOut, 'P1') && hasRule(r.out + r.errOut, 'P3'), 'E-13: P9 with P1 to P3: exit 2, no start, names the existing numbers', r.out + r.errOut);
     r = cli(['pr', 'epic', 'review', '--file', file, '--answer', 'P1=because', '--answer', 'P3=other'], [reviewAnswer({ earlier: ['P1 FIXED', 'P2 FIXED', 'P3 FIXED'] })]);
     assert(r.status === 0 && startsN() === 1 && /Converged: yes/.test(r.out) && readFileSync(join(copy, 'PREVIOUS_REVIEW.md'), 'utf-8').includes('because'), 'two repeated --answer options reach PREVIOUS_REVIEW.md (R-8)', r.out + r.errOut);
     const other = join(g.repo.tmp, 'first.md');
