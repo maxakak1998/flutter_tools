@@ -13,7 +13,7 @@ import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, write
 import { getSetting, loadSettings, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
-import { analyzeCommand, type CommitInfo, type HookAction } from './hook-commands.js';
+import { analyzeCommand, answerAddressRefusal, type CommitInfo, type HookAction } from './hook-commands.js';
 import { repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchCheckout, type FolderTarget } from './gate-target.js';
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
@@ -374,6 +374,8 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
  * cannot judge, pass the rest. Silent where the flow is not adopted (spec 4.2).
  */
 export async function hookDecision(input: HookInput, deps: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): Promise<HookResult> {
+  const refusal = answerAddressRefusal(input.command); // board-approvals-ui BR-13: before any project lookup, in every folder
+  if (refusal) return { code: 2, lines: [refusal] };
   const a = analyzeCommand(input.command);
   if (a.actions.length === 0) return { code: 0, lines: [] };
   const project = discoverProject(input.cwd);
