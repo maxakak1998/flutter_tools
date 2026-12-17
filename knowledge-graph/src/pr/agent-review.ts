@@ -14,7 +14,7 @@ import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, typ
 import { getSetting, type LoadedSettings } from './settings.js';
 import { fileDeclaring, type RolesFile, type TemplateSet } from './templates.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
-import { buildChanges, buildPreviousReview, convergence, countsAsNew, diffLines, NO_EARLIER_REVIEW, pickEarlier, pNumber, type Judgement } from './review-converge.js';
+import { answerFor, buildChanges, buildPreviousReview, convergence, countsAsNew, diffLines, isSkippedDispute, NO_EARLIER_REVIEW, pickEarlier, pNumber, repeatOf, type Judgement } from './review-converge.js';
 import { getRuntimeVersion } from '../version.js';
 
 export type ReviewKind = 'epic' | 'output';
@@ -25,6 +25,10 @@ export interface ReviewFinding {
   counted?: boolean;
   /** An earlier finding judged OPEN, copied with its first severity and text. */
   carried?: boolean;
+  /** The author's latest answer to this finding (a new `--answer` replaces it); kept until the finding is fixed or withdrawn. */
+  answer?: string;
+  /** The answer the reviewer read when it last judged this finding open; absent when it was open without an answer. */
+  kept_open_with?: string;
 }
 
 export interface ReviewRecord {
@@ -264,11 +268,14 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     if (given.length && !before) return { exitCode: 2, lines: [`--answer: there is no earlier review to answer (first review: ${firstReason})`], record: null };
     const unknown = given.filter(k => !ids.includes(k));
     if (unknown.length) return { exitCode: 2, lines: [`--answer ${unknown.join(', ')}: no such earlier finding | ${ids.length ? `the numbers are ${ids.join(', ')}` : 'the earlier review has no finding to answer'}`], record: null };
+    // a dispute the reviewer already judged open with this very answer, on passages that did not change, is not asked again
+    const DISPUTE_REASON = 'dispute: answer and quoted lines unchanged, not asked again';
+    const skip = new Set<number>(changes ? picked.flatMap((f, i) => (isSkippedDispute(f, answerFor(f, pNumber(i), answers), newText, changes) ? [i] : [])) : []);
     const files = [epicFile, ...(o.kind === 'output' ? [outFile] : []), ...(before ? [PREVIOUS_FILE, CHANGES_FILE] : [])];
     writeFileSync(join(tmp, epicFile), `${normalizeText(o.kind === 'epic' ? o.text : o.epic ?? '')}\n`);
     if (o.kind === 'output') writeFileSync(join(tmp, outFile), `${normalizeText(o.text)}\n`);
     if (before && changes) {
-      writeFileSync(join(tmp, PREVIOUS_FILE), buildPreviousReview(picked, answers, none));
+      writeFileSync(join(tmp, PREVIOUS_FILE), buildPreviousReview(picked, answers, none, skip));
       writeFileSync(join(tmp, CHANGES_FILE), buildChanges(changes, none));
     }
     try {
@@ -297,15 +304,28 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     // each earlier P-number: the reviewer's word, OPEN when it said nothing usable; the OPEN ones stay as carried findings (BR-13)
     const key = o.kind === 'epic' ? epicKeyOfText(o.text, o.set.roles[o.set.set.bead]) : undefined;
     const judgements: Judgement[] = picked.map((_, i) => {
+      if (skip.has(i)) return { id: pNumber(i), verdict: 'open', reason: DISPUTE_REASON };
       const j = parsed?.earlier?.find(x => x.id === pNumber(i));
       return { id: pNumber(i), verdict: j?.verdict ?? 'open', reason: j?.reason ?? '' };
     });
-    const carried: ReviewFinding[] = picked.flatMap((f, i) => (judgements[i].verdict === 'open'
-      ? [{ severity: f.severity, title: f.title, evidence: f.evidence, expected: f.expected, actual: f.actual, carried: true, counted: true }] : []));
-    const fresh: ReviewFinding[] = (parsed?.issues ?? []).map(f => ({ ...f, counted: changes ? countsAsNew(f, newText, changes) : true }));
+    const disputes = new Map<ReviewFinding, number>(); // carried skipped disputes, by their index in picked
+    const carried: ReviewFinding[] = picked.flatMap((f, i) => {
+      if (judgements[i].verdict !== 'open') return [];
+      const shown = answerFor(f, pNumber(i), answers); // the answer the reviewer read in this run (a skipped dispute was not shown, its answer is the one it was kept with)
+      const c: ReviewFinding = { severity: f.severity, title: f.title, evidence: f.evidence, expected: f.expected, actual: f.actual, carried: true, counted: true, ...(shown ? { answer: shown } : {}), ...(skip.has(i) ? { kept_open_with: f.kept_open_with } : shown ? { kept_open_with: shown } : {}) };
+      if (skip.has(i)) disputes.set(c, i);
+      return [c];
+    });
+    const repeats = new Map<ReviewFinding, ReviewFinding>(); // a new finding -> the skipped dispute it repeats
+    const fresh: ReviewFinding[] = (parsed?.issues ?? []).map(f => {
+      const hit = repeatOf(f, [...disputes].map(([c, i]) => ({ id: pNumber(i), f: c })));
+      const nf: ReviewFinding = { ...f, counted: hit ? false : changes ? countsAsNew(f, newText, changes) : true };
+      if (hit) repeats.set(nf, [...disputes.keys()].find(c => pNumber(disputes.get(c) as number) === hit) as ReviewFinding);
+      return nf;
+    });
     const findings = [...carried, ...fresh];
     const conv = parsed ? convergence({
-      status, firstReason, judgements, newFindings: fresh.map(f => ({ severity: f.severity, counted: f.counted === true })), changedLines: changes?.changed.length ?? 0,
+      status, firstReason, judgements, newFindings: fresh.map(f => ({ severity: f.severity, counted: f.counted === true })), changedLines: changes?.changed.length ?? 0, disputed: skip.size,
       nextIds: pickEarlier(findings).map((_, i) => pNumber(i)),
       mediumWord: out.issues?.severities.find(s => s.key === 'medium')?.word ?? 'medium',
       rerun: o.kind === 'output' ? 'kg change output review' : `kg change epic review ${o.source.startsWith('bead ') ? o.source.slice(5) : `--file ${o.source}`}`,
@@ -331,13 +351,15 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const listed = pickEarlier(record.findings); // what the next run lists: its P-numbers are the ones --answer takes
     const mark = (f: ReviewFinding): string => {
       const at = listed.indexOf(f);
-      if (f.carried) return `${pNumber(at)} [${f.severity}, still open]`;
+      if (f.carried) return `${pNumber(at)} [${f.severity}, ${disputes.has(f) ? 'disputed, not asked again' : 'still open'}]`;
+      const rep = repeats.get(f);
+      if (rep) return `[${f.severity}, repeats ${pNumber(listed.indexOf(rep))}, not counted]`;
       if (f.counted === false) return `[${f.severity}, outside the changes, not counted]`;
       return `${at >= 0 ? `${pNumber(at)} ` : ''}[${f.severity}]`;
     };
     const lines = [head, ...(conv ? [conv.line] : []),
       ...(parsed ? [] : [`no verdict: ${error?.code} (${error?.message}); ${keptVerdict ? 'the earlier record of this text, which holds a verdict, is kept' : 'the record keeps the error and does not count as a review'}`]),
-      ...record.findings.flatMap(f => { const [first, ...rest] = f.expected.split('\n'); return [`  ${mark(f)} ${f.title}${first ? ` | expected: ${first}` : ''}`, ...rest.map(x => `    ${x}`)]; })];
+      ...record.findings.flatMap(f => { if (disputes.has(f)) return [`  ${mark(f)} ${f.title} | answer: ${(f.answer ?? '').split('\n')[0]}`]; const [first, ...rest] = f.expected.split('\n'); return [`  ${mark(f)} ${f.title}${first ? ` | expected: ${first}` : ''}`, ...rest.map(x => `    ${x}`)]; })];
     return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, record };
   } finally {
     rmSync(tmp, { recursive: true, force: true });

@@ -182,7 +182,7 @@ async function partB(): Promise<void> {
 
     // run 3: P1 = the carried one, P2 = the counted one, nothing else (E-17); all fixed: converged (AC-2)
     const t3 = [A, B2, C, D, E].join('\n');
-    r = await h.run('epic', [reviewAnswer({ earlier: ['P1 FIXED', '- [P2] WITHDRAWN: the term is defined'] })], { text: t3, source: 'a.md' });
+    r = await h.run('epic', [reviewAnswer({ earlier: ['P1 FIXED', '- [P2] WITHDRAWN: the term is defined'] })], { text: t3, source: 'a.md', answers: { P1: 'gamma changed its reason' } }); // a changed answer: the answered dispute is listed again (item 9)
     const prev3 = h.files()['PREVIOUS_REVIEW.md'] ?? '';
     assert(prev3.indexOf('Second medium') > -1 && prev3.indexOf('Second medium') < prev3.indexOf('Third medium') && !prev3.includes('Fourth medium') && !prev3.includes('Fifth low') && lacksRule(prev3, 'P3'), 'E-17: run 3 lists the carried finding as P1, the counted one as P2, and nothing else', prev3);
     assert(r.exitCode === 0 && /^Converged: yes \(earlier review: 1 fixed, 1 withdrawn;/.test(r.lines[1] ?? '') && rec(g, 'epic', t3)?.converged === true, 'AC-2: every P-number fixed or withdrawn: Converged: yes, the record says so', r.lines[1]);
@@ -222,6 +222,52 @@ async function partB3(): Promise<void> {
     await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: the edit did not help'] })], { text: [A, B, 'Gamma rule: the export file is deleted after two days.', D].join('\n'), source: 'e.md' });
     const prev = h.files()['PREVIOUS_REVIEW.md'] ?? '';
     assert(prev.includes('Second medium') && prev.includes("Author's answer: because"), 'E-3: an edited quoted line: the finding is listed again with the earlier answer', prev);
+
+    const t3b = [A, B, C, D, E].join('\n');
+    const dispute = async (src: string, sev: string, quote?: string): Promise<void> => {
+      await h.run('epic', [reviewAnswer({ issues: finding(sev, 'Disputed one', quote ?? B) })], { text: t1, source: src });
+      await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: still not clear'] })], { text: t2, source: src, answers: { P1: 'because' } });
+    };
+    // E-2: open without an answer is not a dispute
+    await h.run('epic', [reviewAnswer({ issues: finding('MEDIUM', 'Unanswered one', B) })], { text: t1, source: 'f.md' });
+    await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: no word from the author'] })], { text: t2, source: 'f.md' });
+    await h.run('epic', [reviewAnswer()], { text: t3b, source: 'f.md' });
+    assert((h.files()['PREVIOUS_REVIEW.md'] ?? '').includes('Unanswered one'), 'E-2: an unanswered open finding is listed again, it is no dispute', h.files()['PREVIOUS_REVIEW.md']);
+    // E-4: a new answer replaces the old one
+    await dispute('g.md', 'MEDIUM');
+    await h.run('epic', [reviewAnswer({ earlier: ['* [P1] FIXED: ok'] })], { text: t3b, source: 'g.md', answers: { P1: 'other' } });
+    const pg = h.files()['PREVIOUS_REVIEW.md'] ?? '';
+    assert(pg.includes("Author's answer: other") && !pg.includes('because'), 'E-4: a new --answer replaces the kept one and the dispute is listed', pg);
+    // E-5: a short quote, or a passage found nowhere: listed again
+    await dispute('i.md', 'MEDIUM', 'short');
+    await h.run('epic', [reviewAnswer()], { text: t3b, source: 'i.md' });
+    assert((h.files()['PREVIOUS_REVIEW.md'] ?? '').includes('Disputed one'), 'E-5: a dispute with only a short passage is listed again', h.files()['PREVIOUS_REVIEW.md']);
+    await dispute('j.md', 'MEDIUM', 'a passage that is nowhere in it');
+    await h.run('epic', [reviewAnswer()], { text: t3b, source: 'j.md' });
+    assert((h.files()['PREVIOUS_REVIEW.md'] ?? '').includes('Disputed one'), 'E-5: a dispute whose passage is found nowhere is listed again', h.files()['PREVIOUS_REVIEW.md']);
+    // E-6: the Epic changes: a first review, nothing carried
+    const out1 = [A, B].join('\n');
+    await h.run('output', [reviewAnswer({ issues: finding('MEDIUM', 'Output one', B) })], { text: out1, epic: t1, source: 'OUT.md' });
+    await h.run('output', [reviewAnswer({ earlier: ['* [P1] OPEN: still'] })], { text: `${out1}\n${D}`, epic: t1, source: 'OUT.md', answers: { P1: 'because' } });
+    const r6 = await h.run('output', [reviewAnswer()], { text: `${out1}\n${D}\n${E}`, epic: t2, source: 'OUT.md' });
+    assert(!('PREVIOUS_REVIEW.md' in h.files()) && /first review: the Epic changed/.test(r6.lines[1] ?? ''), 'E-6: the Epic changed: a first review, no PREVIOUS_REVIEW.md, no answer carried', r6.lines.join('; '));
+    // E-7: a HIGH dispute skipped still fails the review
+    await dispute('k.md', 'HIGH');
+    const r7 = await h.run('epic', [reviewAnswer()], { text: t3b, source: 'k.md' });
+    assert(r7.exitCode === 1 && r7.record?.status === 'fail' && r7.lines.some(l => l.includes('P1 [high, disputed, not asked again] Disputed one | answer: because')), 'E-7: a skipped HIGH dispute: status fail, exit 1, printed as disputed', r7.lines.join('; '));
+    // E-12: a new HIGH quoting the same passage of a skipped HIGH dispute is a repeat: still fails, takes no P-number
+    await dispute('l.md', 'HIGH');
+    const r12 = await h.run('epic', [reviewAnswer({ issues: finding('HIGH', 'Same thing again', B) })], { text: t3b, source: 'l.md' });
+    assert(r12.exitCode === 1 && r12.lines.some(l => l.includes('[high, repeats P1, not counted] Same thing again')) && r12.record?.findings.find(f => f.title === 'Same thing again')?.counted === false, 'E-12: the repeat is printed as a repeat of P1 and not counted; the review still fails', r12.lines.join('; '));
+    await h.run('epic', [reviewAnswer()], { text: `${t3b}\n${A} again`, source: 'l.md', answers: { P1: 'new reason' } });
+    const p12 = h.files()['PREVIOUS_REVIEW.md'] ?? '';
+    assert(hasRule(p12, 'P1') && lacksRule(p12, 'P2'), 'E-12: the next run lists the dispute only: the repeat took no P-number', p12);
+    // PB-1: a HIGH quoting a MEDIUM dispute is a new finding: it counts and is listed next run
+    await dispute('m.md', 'MEDIUM');
+    const r13 = await h.run('epic', [reviewAnswer({ issues: finding('HIGH', 'Worse than thought', B) })], { text: t3b, source: 'm.md' });
+    assert(!r13.lines.some(l => l.includes('repeats')) && r13.record?.findings.find(f => f.title === 'Worse than thought')?.counted === true, 'PB-1: a more severe finding on a skipped dispute counts as new', r13.lines.join('; '));
+    await h.run('epic', [reviewAnswer()], { text: `${t3b}\n${A} again`, source: 'm.md' });
+    assert((h.files()['PREVIOUS_REVIEW.md'] ?? '').includes('Worse than thought'), 'PB-1: the next run lists the HIGH', h.files()['PREVIOUS_REVIEW.md']);
   } finally { g.cleanup(); }
 }
 
