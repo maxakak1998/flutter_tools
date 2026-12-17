@@ -47,10 +47,14 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
     stop: async () => {
       let pid = 0;
       try { pid = Number(readFileSync(project.daemonPidFile, 'utf-8').trim()); } catch { /* no pid file: nothing to wait for */ }
+      // The daemon that serves the project NOW: under load the one started above can idle out (60 s with no client) and a CLI
+      // child starts a replacement on another port, whose pid is the one in the pid file (knowle-sjc6cup).
+      let target = url;
+      try { const port = Number(readFileSync(project.daemonPortFile, 'utf-8').trim()); if (port > 0) target = `http://127.0.0.1:${port}`; } catch { /* no port file: the address from start */ }
       let post = 'no answer';
       const t0 = Date.now();
       try {
-        post = `HTTP ${await postFresh(`${url}/rpc/shutdown`, JSON.stringify({ force: true }), 1500)} after ${Date.now() - t0} ms`;
+        post = `HTTP ${await postFresh(`${target}/rpc/shutdown`, JSON.stringify({ force: true }), 1500)} after ${Date.now() - t0} ms`;
       } catch (e) {
         const err = e as Error & { code?: string };
         post = `failed after ${Date.now() - t0} ms: ${err.name} ${err.message} (${err.code ?? 'no code'})`; // gone, or the evidence below
