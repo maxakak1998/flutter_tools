@@ -48,6 +48,7 @@ button[aria-expanded="true"] .caret { transform: rotate(90deg); }
 .wrow > * { grid-row: 1; }
 .wrow .label { grid-column: 1; font-weight: 500; white-space: nowrap; overflow: hidden; } .wrow .dot { grid-column: 2; } .wrow .proj { grid-column: 3; }
 .wrow .title { grid-column: 4; } .wrow .age { grid-column: 5; text-align: right; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.wrow .title .qid { margin: 0 8px 0 0; }
 .qid { margin-left: 6px; color: var(--muted); font-family: var(--mono); font-size: 11px; font-weight: 400; }
 button.wrow:hover, .card:hover, .card.is-selected { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .proj, .ref, .kn { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -99,7 +100,7 @@ a { color: var(--accent); }
 .panel .atext { margin: 0 0 12px; padding: 8px; max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 .answer { display: flex; gap: 8px; margin: 16px 0 8px; }
 .act { padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; font-weight: 500; }
-.act.accept, .act.send { background: var(--accent); border-color: var(--accent); color: #fff; }
+.act.accept, .act.send { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .act:disabled { opacity: .45; cursor: not-allowed; }
 .reasonbox { display: grid; gap: 6px; margin-bottom: 8px; }
 .reasonbox textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
@@ -198,8 +199,10 @@ function cardHtml(b, ui, nowIso) {
 }
 function waitingRow(r) {
   var isApproval = r.kind === 'approval';
-  var inner = '<span class="label">' + esc(r.label) + (isApproval && r.ref ? '<span class="qid">' + esc(r.ref) + '</span>' : '') + (r.id ? '<span class="qid">' + esc(r.id) + '</span>' : '') + '</span><i class="dot ' + colorClass(r.color) + '" aria-hidden="true"></i>' +
-    '<span class="proj">' + esc(r.project) + '</span><span class="title">' + esc(r.title) + '</span><span class="age">' + esc(r.age) + '</span>';
+  // an approval row keeps the bead and the question id next to its title, where the room is; the label column stays short
+  var ids = isApproval ? (r.ref ? '<span class="qid">' + esc(r.ref) + '</span>' : '') + '<span class="qid">' + esc(r.id) + '</span>' : '';
+  var inner = '<span class="label">' + esc(r.label) + (!isApproval && r.id ? '<span class="qid">' + esc(r.id) + '</span>' : '') + '</span><i class="dot ' + colorClass(r.color) + '" aria-hidden="true"></i>' +
+    '<span class="proj">' + esc(r.project) + '</span><span class="title">' + ids + esc(r.title) + '</span><span class="age">' + esc(r.age) + '</span>';
   if (isApproval) return '<button class="wrow" data-select data-folder="' + esc(r.folder) + '" data-approval="' + esc(r.id) + '" data-key="w:approval:' + esc(r.folder) + ':' + esc(r.id) + '">' + inner + '</button>';
   if (r.ref) return '<button class="wrow" data-select data-folder="' + esc(r.folder) + '" data-ref="' + esc(r.ref) + '" data-key="w:' + esc(keyOf(r.folder, r.ref)) + '">' + inner + '</button>';
   return '<div class="wrow" title="' + esc(r.title) + '">' + inner + '</div>';
