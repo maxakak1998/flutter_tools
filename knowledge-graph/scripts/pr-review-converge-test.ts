@@ -50,6 +50,7 @@ interface Conv {
   diffLines(oldText: string, newText: string): Changes;
   quotedPassages(evidence: string): string[];
   countsAsNew(f: { severity: string; evidence: string }, newText: string, ch: Changes): boolean;
+  convergence(i: { status: string; firstReason: string | null; judgements: Array<{ id: string; verdict: string; reason: string }>; newFindings: Array<{ severity: string; counted: boolean }>; changedLines: number; nextIds: string[]; rerun: string; mediumWord: string }): { converged: boolean; line: string };
 }
 const conv: Conv | null = await import('../src/pr/review-converge.js').then(m => m as unknown as Conv, () => null);
 
@@ -93,6 +94,11 @@ async function partA(): Promise<void> {
   assert(med('"First line"'), 'E-9: a passage shorter than 12 characters is no quote: counts');
   assert(!med('"First line" and "First line stays as it was written."'), 'E-9: a short passage beside a placeable one is ignored');
   assert(conv.countsAsNew({ severity: 'high', evidence: '"First line stays as it was written."' }, text, c2) && conv.countsAsNew({ severity: 'blocker', evidence: '"First line stays as it was written."' }, text, c2), 'a HIGH or BLOCKER always counts');
+
+  // E-8 (R-5): the Converged line that asks for an answer shows the answer form
+  const cv = (nextIds: string[]) => conv.convergence({ status: 'pass', firstReason: null, judgements: nextIds.map(id => ({ id, verdict: 'open', reason: '' })), newFindings: [], changedLines: 1, nextIds, rerun: 'kg change output review', mediumWord: 'medium' }).line;
+  assert(cv(['P1']).endsWith('| next: fix or answer P1 (--answer P1=TEXT), then kg change output review'), 'E-8: one number: the answer form follows it', cv(['P1']));
+  assert(cv(['P1', 'P2', 'P3']).endsWith('| next: fix or answer P1, P2 and P3 (--answer P1=TEXT), then kg change output review'), 'E-8: three numbers: the form names the first', cv(['P1', 'P2', 'P3']));
 }
 
 interface Harness {
@@ -191,6 +197,31 @@ async function partB(): Promise<void> {
     assert(/^Converged: no/.test(r.lines[1] ?? ''), 'E-12: a MEDIUM that quotes nothing counts', r.lines[1]);
     r = await h.run('epic', [reviewAnswer({ issues: finding('HIGH', 'Really wrong', E) })], { text: t3, source: 'a.md' });
     assert(r.exitCode === 1 && r.record?.status === 'fail' && /^Converged: no/.test(r.lines[1] ?? ''), 'E-12, AC-4: a new HIGH on unchanged text fails', r.lines.join('; '));
+  } finally { g.cleanup(); }
+}
+
+async function partB3(): Promise<void> {
+  console.error('\n📋 Part B3: an answer stays with its finding; an unchanged dispute is not asked again (item 9)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-conv-b3-' });
+  const h = harness(g);
+  try {
+    const t1 = [A, B, C].join('\n');
+    const t2 = [A, B, C, D].join('\n');
+    // E-1: answered once, kept open with it; run 3 without --answer does not ask again, the record still holds the answer
+    await h.run('epic', [reviewAnswer({ issues: finding('MEDIUM', 'First medium', B) })], { text: t1, source: 'd.md' });
+    await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: still not clear'] })], { text: t2, source: 'd.md', answers: { P1: 'because' } });
+    assert(rec(g, 'epic', t2)?.findings[0]?.answer === 'because', 'E-1: run 2 keeps the answer on the finding', JSON.stringify(rec(g, 'epic', t2)?.findings));
+    const t3 = [A, B, C, D, E].join('\n');
+    const r3 = await h.run('epic', [reviewAnswer()], { text: t3, source: 'd.md' });
+    assert(!(h.files()['PREVIOUS_REVIEW.md'] ?? '').includes('First medium'), 'E-1: run 3 does not list the unchanged dispute for the reviewer', h.files()['PREVIOUS_REVIEW.md']);
+    assert(rec(g, 'epic', t3)?.findings[0]?.answer === 'because' && /disputed, not asked again/.test(r3.lines.join('\n')) && /^Converged: no/.test(r3.lines[1] ?? ''), 'E-1: the answer is still in the record, the line says disputed, Converged stays no', r3.lines.join('; '));
+
+    // E-3: the quoted line is edited in run 3, no --answer: the reviewer is asked again, with the run 2 answer
+    await h.run('epic', [reviewAnswer({ issues: finding('MEDIUM', 'Second medium', C) })], { text: t1, source: 'e.md' });
+    await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: still not clear'] })], { text: t2, source: 'e.md', answers: { P1: 'because' } });
+    await h.run('epic', [reviewAnswer({ earlier: ['* [P1] OPEN: the edit did not help'] })], { text: [A, B, 'Gamma rule: the export file is deleted after two days.', D].join('\n'), source: 'e.md' });
+    const prev = h.files()['PREVIOUS_REVIEW.md'] ?? '';
+    assert(prev.includes('Second medium') && prev.includes("Author's answer: because"), 'E-3: an edited quoted line: the finding is listed again with the earlier answer', prev);
   } finally { g.cleanup(); }
 }
 
@@ -414,7 +445,7 @@ function partE(): void {
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
-  if (!only || only === 'B') { await partB(); await partB2(); }
+  if (!only || only === 'B') { await partB(); await partB3(); await partB2(); }
   if (!only || only === 'C') await partC();
   if (!only || only === 'D') await partD();
   if (!only || only === 'E') partE();
