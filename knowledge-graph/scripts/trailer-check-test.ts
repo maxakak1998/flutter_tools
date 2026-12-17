@@ -46,11 +46,11 @@ async function main(): Promise<void> {
     const cases: Array<[string, string, string, string]> = [
       ['credited trailer', `s\n\nRefs: ${ref}\n${CO}`, ref, 'ok'],
       ['step ref', `s\n\nRefs: ${ref}/p/T-1.1\n${CO}`, ref, 'ok'],
-      ['no Refs line', `s\n\nWhy: x`, ref, 'missing'],
-      ['another bead', `s\n\nRefs: upcozm-other`, 'upcozm-other', 'ok'],
+      ['no Refs line', `s\n\nWhy: x`, '', 'missing'],
+      ['another bead', `s\n\nRefs: upcozm-other`, 'upcozm-other', 'missing'],
       ['gym-trainer message', `s\n\nRefs: ${ref}\n\n${CO}`, '', 'not-last'],
       ['subject then Refs then blank', `s\nRefs: ${ref}\n\n${CO}`, '', 'not-last'],
-      ['text above in the last paragraph', `s\n\nWhy: a long line\nRefs: ${ref}`, '', 'shares:text-above'],
+      ['text above in the last paragraph', `s\n\nsome prose without a colon\nRefs: ${ref}`, '', 'shares:text-above'],
       ['text below in the last paragraph', `s\n\nRefs: ${ref}\nsee notes`, '', 'shares:text-below'],
       ['only line', `Refs: ${ref}`, '', 'shares:subject'],
     ];
@@ -190,7 +190,7 @@ async function main(): Promise<void> {
       let r = post(g, 'git commit -m x');
       assert(r.lines.length === 1 && r.lines[0].includes('move it to the end of the message as its own last paragraph') && !r.lines[0].includes('Co-Authored-By'), 'case b without Co-Authored-By: end of message', r.text);
       commit(g.root, wrongMsg('older-a')); // the earlier wrong ones are now older than HEAD
-      commit(g.root, `subject\n\nWhy: x\nRefs: ${g.beadRef}`);
+      commit(g.root, `subject\n\nsome prose without a colon\nRefs: ${g.beadRef}`);
       commit(g.root, `subject\n\nRefs: ${g.beadRef}\nsee notes`);
       commit(g.root, `Refs: ${g.beadRef}`);
       commit(g.root, `right\n\nRefs: ${g.beadRef}\n${CO}`);
@@ -208,7 +208,7 @@ async function main(): Promise<void> {
       assert(post(sub, 'git commit -m x').lines[0]?.includes('move the text below it above it'), 'case c text-below: move the text above', post(sub, 'git commit -m x').text);
       commit(sub.root, `Refs: ${sub.beadRef}`);
       assert(post(sub, 'git commit -m x').lines[0]?.includes('add a subject line, then a blank line'), 'case c subject: add a subject line', post(sub, 'git commit -m x').text);
-      commit(sub.root, `subject\n\nWhy: x\nRefs: ${sub.beadRef}`);
+      commit(sub.root, `subject\n\nsome prose without a colon\nRefs: ${sub.beadRef}`);
       assert(post(sub, 'git commit -m x').lines[0]?.includes('put a blank line before it'), 'case c text-above: blank line', post(sub, 'git commit -m x').text);
     } finally { sub.cleanup(); }
   }
@@ -244,7 +244,7 @@ async function main(): Promise<void> {
     const msgs: Array<[string, (ref: string) => string, string, string]> = [
       ['missing', () => wrongMsg('m'), 'no Refs: trailer names', 'no Refs: trailer names'],
       ['not last', r => `n\n\nRefs: ${r}\n\n${CO}`, 'not in the last paragraph', 'not in the last paragraph'],
-      ['shares', r => `s\n\nWhy: a line\nRefs: ${r}`, 'does not read it as a trailer', 'shares its paragraph'],
+      ['shares', r => `s\n\nsome prose without a colon\nRefs: ${r}`, 'does not read it as a trailer', 'shares its paragraph'],
     ];
     for (const [name, make, b5Word, hookWord] of msgs) {
       const g = await makeGoodPacketCopy({ prefix: 'kg-tc-ag-' });
