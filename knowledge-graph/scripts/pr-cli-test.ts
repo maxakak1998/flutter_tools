@@ -4,7 +4,8 @@
  * global parseArgs, which reads any positional holding ':' as serve:PORT and exits.
  * Spawns the CLI from SOURCE through the tsx binary inside a temp project. No daemon.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, rmSync, realpathSync } from 'fs';
+import { createHash } from 'crypto';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
@@ -31,9 +32,19 @@ writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({
 }));
 const env = { ...process.env, HOME: home, KG_SESSIONS_DIR: join(tmp, 'sessions'), CLAUDE_CODE_SESSION_ID: 'cli-test-session', CLAUDE_PROJECT_DIR: '' };
 
-function kg(args: string[]): { status: number | null; all: string } {
+function kg(args: string[]): { status: number | null; all: string; out: string } {
   const r = spawnSync(TSX, [CLI, ...args], { cwd: proj, env, encoding: 'utf-8' });
-  return { status: r.status, all: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+  return { status: r.status, all: `${r.stdout ?? ''}${r.stderr ?? ''}`, out: r.stdout ?? '' };
+}
+
+/** Path and content hash of every file under the temp project, plus the folder's own entries: what a command changed. */
+function snapshot(dir: string = proj): string {
+  const rows: string[] = [];
+  for (const n of readdirSync(dir).sort()) {
+    const f = join(dir, n);
+    rows.push(statSync(f).isDirectory() ? `${f}/\n${snapshot(f)}` : `${f} ${createHash('sha256').update(readFileSync(f)).digest('hex')}`);
+  }
+  return rows.join('\n');
 }
 
 try {
@@ -63,6 +74,20 @@ try {
     const pd = kg(['pr', c, '--packet-dir', 'x']);
     assert(pd.status === 2 && /unknown/i.test(pd.all), `kg pr ${c} --packet-dir x exits 2 as an unknown option (knowle-xnzgw4r)`, `status ${pd.status}: ${pd.all}`);
   }
+
+  // knowle-gmk6t27 R-6 / E-5: --help on every kg change subcommand prints its usage line, exits 0 and changes nothing
+  const SUBS = ['abandon', 'bead', 'diff-hash', 'epic', 'evidence', 'export', 'feedback', 'gate', 'lint', 'list', 'modules', 'new', 'output', 'rebind', 'review', 'setup', 'stamp', 'status', 'templates', 'tick', 'todo', 'validate'];
+  const withSub = ['epic check', 'epic review', 'evidence run', 'evidence attach', 'bead write', 'bead refresh', 'todo sync', 'templates show', 'templates init'];
+  for (const c of [...SUBS, ...withSub]) {
+    const before = snapshot();
+    const h = kg(['change', ...c.split(' '), '--help']);
+    assert(h.status === 0 && h.out.includes(`usage: kg change ${c.split(' ')[0]}`), `kg change ${c} --help prints its usage on stdout and exits 0`, `status ${h.status}: ${h.all.slice(0, 200)}`);
+    assert(snapshot() === before, `kg change ${c} --help changes no file (no packet, no daemon files)`);
+  }
+  const hn = kg(['change', 'new', 'x', '--bead', 'b-1', '--help']);
+  assert(hn.status === 0 && hn.out.includes('usage: kg change new') && !hn.all.includes('unknown flag'), 'kg change new <slug> --bead B --help still prints the usage of new', hn.all.slice(0, 200));
+  const after = kg(['change', 'evidence', 'run', '--', 'echo', '--help']);
+  assert(!after.out.includes('usage: kg change evidence run') , 'a --help after -- belongs to the command, not to kg', after.all.slice(0, 200));
 
   const serve = kg(['serve:notaport']);
   assert(serve.all.includes('Invalid port number'), 'serve:PORT parsing is unchanged for other commands', serve.all);

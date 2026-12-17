@@ -35,7 +35,7 @@ import { handleExport } from './tools/export.js';
 import { handleIngest } from './tools/ingest.js';
 import { handleLifeStore } from './tools/life-store.js';
 import { handleDecisionRecord } from './tools/decision.js';
-import { recordDecisionWithWork, handleDecisionSetWork } from './tools/decision-work.js';
+import { recordDecisionWithWork, handleDecisionSetWork, linkDecisionToBeads } from './tools/decision-work.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
 import { closeCapture, captureLine, type CaptureCount } from './close-capture.js';
 import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue, betterBeadWarning, findByRef } from './tools/issue.js';
@@ -791,22 +791,14 @@ async function daemonMain(): Promise<void> {
           autoExporter.queueChunkExport(drResult.id);
           // Auto-link the decision to the session's current issue (closed loop).
           // Surface the outcome on `anchored_issue` (same rationale as knowledge_store).
-          const drAnchor = await anchorRef();
-          const drLinkedIssueId = await autoLinkToIssue(storage, drResult.id, drAnchor);
-          if (drLinkedIssueId) {
-            drResult.anchored_issue = drAnchor;
-            const better = await betterBeadWarning(storage, embedder, params.content, drResult.id, drAnchor!, linksSettings(dirname(kgDir!)).meaning_floor);
-            if (better) drResult.warnings.push(better);
-          } else {
-            drResult.anchored_issue = null;
-            drResult.warnings.push(
-              drAnchor
-                ? `current_issue "${drAnchor}" did not resolve to a known issue — this decision is not linked to any issue (orphan).`
-                : NO_ANCHOR_WARNING
-            );
-          }
+          const drLink = await linkDecisionToBeads(
+            storage, embedder, { id: drResult.id, content: params.content }, [...(Array.isArray(params.work) ? params.work.map(String) : []), ...(drResult.opened_bead ? [drResult.opened_bead] : [])], await anchorRef(),
+            linksSettings(dirname(kgDir!)).meaning_floor, NO_ANCHOR_WARNING,
+          );
+          drResult.anchored_issue = drLink.anchored_issue;
+          drResult.warnings.push(...drLink.warnings);
           // If a SUPERSEDES edge or an auto-link was created, refresh edge files too
-          if (drResult.superseded_id || drLinkedIssueId) {
+          if (drResult.superseded_id || drLink.linked) {
             autoExporter.queueEdgeRefresh();
           }
           result = drResult;

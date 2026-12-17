@@ -2,7 +2,7 @@ import { IStorage } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
 import { IssuePriority, StoreResult, log } from '../types.js';
-import { findByRef, handleIssueCreate } from './issue.js';
+import { autoLinkToIssue, betterBeadWarning, findByRef, handleIssueCreate } from './issue.js';
 import { parseStepRef } from './step-ref.js';
 
 /**
@@ -114,4 +114,29 @@ export async function handleDecisionSetWork(
   await storage.updateChunk(chunk.id, { tags: withWorkTags(chunk.tags, refs), version });
   log('decision_set_work:', chunk.id, refs.join(','));
   return { id: chunk.id, work: refs, version };
+}
+
+/**
+ * Where a just-recorded decision is linked (closed loop). Today: the session anchor only.
+ * Returns the bead ref shown as `anchored_issue` and the warnings to add; the orphan warning only when nothing was linked.
+ */
+export async function linkDecisionToBeads(
+  storage: IStorage,
+  embedder: Embedder,
+  d: { id: string; content: string },
+  _work: readonly string[],
+  anchor: string | null,
+  meaningFloor: number,
+  noAnchorWarning: string,
+): Promise<{ anchored_issue: string | null; warnings: string[]; linked: boolean }> {
+  const linkedId = await autoLinkToIssue(storage, d.id, anchor);
+  if (linkedId) {
+    const better = await betterBeadWarning(storage, embedder, d.content, d.id, anchor!, meaningFloor);
+    return { anchored_issue: anchor, warnings: better ? [better] : [], linked: true };
+  }
+  return {
+    anchored_issue: null,
+    warnings: [anchor ? `current_issue "${anchor}" did not resolve to a known issue — this decision is not linked to any issue (orphan).` : noAnchorWarning],
+    linked: false,
+  };
 }
