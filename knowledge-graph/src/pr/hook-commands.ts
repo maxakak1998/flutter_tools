@@ -13,6 +13,15 @@ export function isDraftTitle(title: string | null | undefined): boolean {
   return DRAFT_PREFIXES.some(p => t.startsWith(p.toLowerCase()));
 }
 
+/** The line a command that sends a request to the board's answer address is refused with (board-approvals-ui, BR-13). */
+export const ANSWER_ADDRESS_REFUSAL = 'answer: only the owner answers an approval, on the board page | fix: tell the person the id; they answer on kg board or in this chat';
+const SENDS_REQUEST = /(?<![\w-])(?:curl|wget|http|https|nc|fetch|request|urllib|requests|Invoke-WebRequest)(?![\w-])/i;
+
+/** The refusal line when the command text names `/api/answer` together with a word that sends a request; null for a read of the code. */
+export function answerAddressRefusal(command: string): string | null {
+  return command.includes('/api/answer') && SENDS_REQUEST.test(command) ? ANSWER_ADDRESS_REFUSAL : null;
+}
+
 export interface Refspec { src: string; dst: string; del: boolean }
 
 /** What a `git commit` would record (U5c): the flags that change which paths it takes. */

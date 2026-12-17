@@ -48,6 +48,7 @@ button[aria-expanded="true"] .caret { transform: rotate(90deg); }
 .wrow > * { grid-row: 1; }
 .wrow .label { grid-column: 1; font-weight: 500; white-space: nowrap; overflow: hidden; } .wrow .dot { grid-column: 2; } .wrow .proj { grid-column: 3; }
 .wrow .title { grid-column: 4; } .wrow .age { grid-column: 5; text-align: right; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.wrow .title .qid { margin: 0 8px 0 0; }
 .qid { margin-left: 6px; color: var(--muted); font-family: var(--mono); font-size: 11px; font-weight: 400; }
 button.wrow:hover, .card:hover, .card.is-selected { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .proj, .ref, .kn { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -96,6 +97,13 @@ a { color: var(--accent); }
 .step.done .what { color: var(--muted); }
 .step .id { flex: none; color: var(--muted); font-family: var(--mono); font-size: 12px; }
 .warn { color: var(--danger); }
+.panel .atext { margin: 0 0 12px; padding: 8px; max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.answer { display: flex; gap: 8px; margin: 16px 0 8px; }
+.act { padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; font-weight: 500; }
+.act.accept, .act.send { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.act:disabled { opacity: .45; cursor: not-allowed; }
+.reasonbox { display: grid; gap: 6px; margin-bottom: 8px; }
+.reasonbox textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
 </style>
 </head>
 <body>
@@ -190,14 +198,23 @@ function cardHtml(b, ui, nowIso) {
     '<span class="ctitle">' + esc(b.title) + '</span>' + (l3.length ? '<span class="l3">' + l3.join('') + '</span>' : '') + '</button>';
 }
 function waitingRow(r) {
-  var inner = '<span class="label">' + esc(r.label) + (r.id ? '<span class="qid">' + esc(r.id) + '</span>' : '') + '</span><i class="dot ' + colorClass(r.color) + '" aria-hidden="true"></i>' +
-    '<span class="proj">' + esc(r.project) + '</span><span class="title">' + esc(r.title) + '</span><span class="age">' + esc(r.age) + '</span>';
+  var isApproval = r.kind === 'approval';
+  // an approval row keeps the bead and the question id next to its title, where the room is; the label column stays short
+  var ids = isApproval ? (r.ref ? '<span class="qid">' + esc(r.ref) + '</span>' : '') + '<span class="qid">' + esc(r.id) + '</span>' : '';
+  var inner = '<span class="label">' + esc(r.label) + (!isApproval && r.id ? '<span class="qid">' + esc(r.id) + '</span>' : '') + '</span><i class="dot ' + colorClass(r.color) + '" aria-hidden="true"></i>' +
+    '<span class="proj">' + esc(r.project) + '</span><span class="title">' + ids + esc(r.title) + '</span><span class="age">' + esc(r.age) + '</span>';
+  if (isApproval) return '<button class="wrow" data-select data-folder="' + esc(r.folder) + '" data-approval="' + esc(r.id) + '" data-key="w:approval:' + esc(r.folder) + ':' + esc(r.id) + '">' + inner + '</button>';
   if (r.ref) return '<button class="wrow" data-select data-folder="' + esc(r.folder) + '" data-ref="' + esc(r.ref) + '" data-key="w:' + esc(keyOf(r.folder, r.ref)) + '">' + inner + '</button>';
   return '<div class="wrow" title="' + esc(r.title) + '">' + inner + '</div>';
 }
 
 function panelFor(data, ui) {
   if (!ui || !ui.selected) return '';
+  if (ui.selected.approvalId) {
+    var row = null;
+    (data.waiting || []).forEach(function (r) { if (r.kind === 'approval' && r.folder === ui.selected.folder && r.id === ui.selected.approvalId) row = r; });
+    return row ? renderApprovalPanel(row, ui) : '';
+  }
   var found = null;
   (data.beads || []).forEach(function (b) { if (b.folder === ui.selected.folder && b.ref === ui.selected.ref) found = b; });
   return found ? renderPanel(found, data, ui) : '';
@@ -244,6 +261,55 @@ function renderPanel(b, data, ui) {
   if (b.urgent) h += '<h3>Urgent</h3><p>' + esc(b.review_state ? 'Person review: ' + b.review_state : 'Not handed over yet.') + '</p>';
   if (b.closed_by) h += '<p class="meta">' + esc(b.closed_by) + '</p>';
   return h + '</aside>';
+}
+
+var NEEDS_TOKEN = 'Open the address kg board printed to answer here.';
+function renderApprovalPanel(r, ui) {
+  var a = r.approval || {};
+  var h = '<aside class="panel' + (ui && ui.fresh ? ' enter' : '') + '" aria-label="Approval details">';
+  h += '<button class="close" data-close aria-label="Close details">Close</button>';
+  h += '<h2>' + esc(r.label) + '</h2>';
+  h += '<div class="where"><i class="dot ' + colorClass(r.color) + '" aria-hidden="true"></i><span>' + esc(r.project) + '</span>' + (r.ref ? '<span class="ref">' + esc(r.ref) + '</span>' : '') + '</div>';
+  h += '<div class="folder mono">' + esc(r.folder) + '</div>';
+  h += '<p>' + esc(r.title) + '</p>';
+  h += '<h3>Point</h3><p>' + esc(a.point) + '</p>';
+  if (a.packet) h += '<h3>Packet</h3><p class="mono">' + esc(a.packet) + '</p>';
+  h += '<h3>Question</h3><p class="mono">' + esc(r.id) + '</p>';
+  if (safeHref(a.url)) h += '<h3>Change</h3><p><a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">' + esc(a.url) + '</a></p>';
+  if (a.text) h += '<h3>Text</h3><pre class="atext">' + esc(a.text) + '</pre>';
+  if (!ui || !ui.token) h += '<p class="note">' + NEEDS_TOKEN + '</p>';
+  else {
+    h += '<div class="answer"><button class="act accept" data-answer="approve" data-key="answer:approve">Accept</button><button class="act reject" data-reject-open data-key="answer:reject">Reject</button></div>';
+    if (ui.rejecting) {
+      var empty = !ui.reason || ui.reason.trim() === '';
+      h += '<div class="reasonbox"><label for="reason" class="meta">Reason (up to 500 characters)</label><textarea id="reason" data-reason data-key="reason" maxlength="500" rows="3">' + esc(ui.reason || '') + '</textarea>' +
+        '<button class="act send" data-send data-key="answer:send"' + (empty ? ' disabled' : '') + '>Send</button></div>';
+    }
+  }
+  if (ui && ui.answerError) h += '<p class="warn" role="alert">' + esc(ui.answerError) + '</p>';
+  return h + '</aside>';
+}
+
+function tokenFromHash(h) {
+  var m = /^#token=([0-9a-f]{32})$/.exec(h || '');
+  return m ? m[1] : null;
+}
+
+/** Post one answer; resolves with {ok, message} and never rejects. */
+function sendAnswer(o) {
+  var body = { folder: o.folder, id: o.id, answer: o.answer };
+  if (o.answer === 'reject') body.reason = o.reason;
+  var asked;
+  try {
+    asked = Promise.resolve(o.fetch('/api/answer', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-KG-Board-Token': o.token }, body: JSON.stringify(body) }));
+  } catch (e) { asked = Promise.reject(e); }
+  return asked.then(function (r) {
+    if (r.ok) return { ok: true, message: '' };
+    return Promise.resolve(r.json()).then(function (j) { return { ok: false, message: String((j && j.error) || ('status ' + r.status)) }; }, function () { return { ok: false, message: 'status ' + r.status }; });
+  }).then(function (x) {
+    if (!x.ok && !x.message) x.message = 'The answer was refused.';
+    return x;
+  }, function (e) { return { ok: false, message: 'The answer could not be sent: ' + (e && e.message ? e.message : e) }; });
 }
 
 function unreachableLine() { return '<p class="note" role="status">The board cannot be reached. Trying again in 5 s.</p>'; }
@@ -308,6 +374,17 @@ function renderBoard(data, ui) {
   return h + '</main>' + panel + '</div>';
 }
 
+/** Replace the page; the reason box the owner is typing in is a new node afterwards, so its text, caret or selection and focus are put back. */
+function redrawKeeping(app, active, html) {
+  var saved = null;
+  if (active && active.getAttribute && active.getAttribute('data-key') === 'reason') saved = { value: active.value, start: active.selectionStart, end: active.selectionEnd };
+  app.innerHTML = html;
+  if (saved) {
+    var box = app.querySelector('[data-reason]');
+    if (box) { box.value = saved.value; box.focus({ preventScroll: true }); box.setSelectionRange(saved.start, saved.end); }
+  }
+}
+
 function poller(o) {
   var stopped = false;
   function run() {
@@ -324,21 +401,37 @@ function poller(o) {
 }
 
 function mount() {
+  var ui0token = null;
   var app = document.getElementById('app');
-  var ui = { selected: null, project: projectFromHash(window.location.hash), olderOpen: false, doneOlderOpen: false, unreachable: false, fresh: false };
+  var fromAddress = tokenFromHash(window.location.hash);
+  try {
+    if (fromAddress) window.sessionStorage.setItem('kg-board-token', fromAddress);
+    ui0token = window.sessionStorage.getItem('kg-board-token');
+  } catch (e) { ui0token = fromAddress; }
+  if (fromAddress) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  var ui = { selected: null, project: projectFromHash(window.location.hash), olderOpen: false, doneOlderOpen: false, unreachable: false, fresh: false, token: ui0token, rejecting: false, reason: '', answerError: '' };
   var data = null;
   function draw() {
     if (!data) { app.innerHTML = ui.unreachable ? unreachableLine() : ''; return; }
     var y = window.scrollY;
     var el = document.activeElement;
     var focusKey = el && el.getAttribute ? el.getAttribute('data-key') : null;
-    app.innerHTML = renderBoard(data, ui);
+    redrawKeeping(app, el, renderBoard(data, ui));
     ui.fresh = false;
     window.scrollTo(0, y);
-    if (focusKey) {
+    if (focusKey && focusKey !== 'reason') {
       var all = app.querySelectorAll('[data-key]');
       for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-key') === focusKey) { all[i].focus({ preventScroll: true }); break; }
     }
+  }
+  function answer(choice) {
+    var sel = ui.selected;
+    if (!sel || !sel.approvalId || !ui.token) return;
+    sendAnswer({ fetch: function (u, init) { return window.fetch(u, init); }, token: ui.token, folder: sel.folder, id: sel.approvalId, answer: choice, reason: ui.reason }).then(function (r) {
+      if (r.ok) { ui.selected = null; ui.rejecting = false; ui.reason = ''; ui.answerError = ''; }
+      else ui.answerError = r.message;
+      draw();
+    });
   }
   function close() { if (ui.selected) { ui.selected = null; draw(); } }
   app.addEventListener('click', function (e) {
@@ -346,14 +439,25 @@ function mount() {
     if (sel) {
       var folder = sel.getAttribute('data-folder');
       var ref = sel.getAttribute('data-ref');
-      var same = ui.selected && ui.selected.folder === folder && ui.selected.ref === ref;
-      ui.selected = same ? null : { folder: folder, ref: ref };
-      ui.fresh = !same;
+      var apr = sel.getAttribute('data-approval');
+      var same = ui.selected && ui.selected.folder === folder && (apr ? ui.selected.approvalId === apr : ui.selected.ref === ref);
+      ui.selected = same ? null : (apr ? { folder: folder, approvalId: apr } : { folder: folder, ref: ref });
+      ui.fresh = !same; ui.rejecting = false; ui.reason = ''; ui.answerError = '';
       draw();
-    } else if (e.target.closest('[data-toggle-older]')) { ui.olderOpen = !ui.olderOpen; draw(); }
+    } else if (e.target.closest('[data-answer]')) { answer('approve'); }
+    else if (e.target.closest('[data-reject-open]')) { ui.rejecting = true; ui.answerError = ''; draw(); var box = app.querySelector('[data-reason]'); if (box) box.focus(); }
+    else if (e.target.closest('[data-send]')) { if (ui.reason && ui.reason.trim() !== '') answer('reject'); }
+    else if (e.target.closest('[data-toggle-older]')) { ui.olderOpen = !ui.olderOpen; draw(); }
     else if (e.target.closest('[data-toggle-done-older]')) { ui.doneOlderOpen = !ui.doneOlderOpen; draw(); }
     else if (e.target.closest('[data-close]')) close();
     else if (ui.selected && !e.target.closest('.panel') && !e.target.closest('a')) close();
+  });
+  app.addEventListener('input', function (e) {
+    var box = e.target && e.target.closest ? e.target.closest('[data-reason]') : null;
+    if (!box) return;
+    ui.reason = box.value;
+    var send = app.querySelector('[data-send]');
+    if (send) send.disabled = box.value.trim() === '';
   });
   app.addEventListener('change', function (e) {
     var pick = e.target.closest ? e.target.closest('[data-project-picker]') : null;

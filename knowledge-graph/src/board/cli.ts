@@ -27,6 +27,6 @@ export async function runBoardCli(argv: string[]): Promise<number | null> {
   const stop = (): void => { board.close().then(() => process.exit(0), () => process.exit(0)); };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  console.log(`kg board: http://127.0.0.1:${board.port}/`);
+  console.log(`kg board: http://127.0.0.1:${board.port}/#token=${board.token}`);
   return null;
 }

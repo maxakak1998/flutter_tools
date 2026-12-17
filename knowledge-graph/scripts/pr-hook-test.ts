@@ -6,7 +6,7 @@
  *   Part C (task B7): the hook's decision on real packets (scratch repos), in-process and through `kg pr gate --hook`.
  *   Part E (Epic knowle-zs1ifqo, R-6): a pull request whose only change is KG data is not blocked by S0, as its commit is not.
  */
-import { analyzeCommand, isDraftTitle, type HookAction } from '../src/pr/hook-commands.js';
+import { analyzeCommand, isDraftTitle, answerAddressRefusal, type HookAction } from '../src/pr/hook-commands.js';
 import { splitSegments } from '../src/pr/gate-hook.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, realpathSync, unlinkSync, readdirSync } from 'fs';
 import { spawnSync, spawn } from 'child_process';
@@ -207,6 +207,8 @@ function partB(): void {
     unlinkSync(log);
     assert(run('git -C sub push', 2).status === 2 && existsSync(log), 'git -C <dir> push triggers too');
     unlinkSync(log);
+    assert(run(`curl -X POST http://127.0.0.1:4321/api/answer -d '{}'`, 2).status === 2 && existsSync(log), 'board-approvals-ui E-8: a command naming /api/answer starts kg through the prefilter, and its exit 2 blocks');
+    unlinkSync(log);
     assert(run('git commit -m x', 2).status === 2 && existsSync(log), 'U5c H1: a plain git commit starts kg, and its exit 2 blocks');
     assert(run('git add -A && git commit -m x', 0).status === 0, 'U5c H1: kg says pass for a commit: exit 0');
     unlinkSync(log);
@@ -269,6 +271,35 @@ function partB(): void {
 }
 
 partB();
+
+/** Board approvals (board-approvals-ui, BR-13, E-8): an agent never posts an answer to the board's answer address. */
+async function partAnswerAddress(): Promise<void> {
+  console.error('\n📋 answer address (E-8)');
+  const LINE = 'answer: only the owner answers an approval, on the board page | fix: tell the person the id; they answer on kg board or in this chat';
+  for (const c of [
+    `curl -X POST http://127.0.0.1:4321/api/answer -d '{}'`,
+    `node -e "fetch('http://127.0.0.1:4321/api/answer')"`,
+    `wget --post-data={} http://localhost:1/api/answer`,
+    `python3 -c "import requests; requests.post('http://127.0.0.1:1/api/answer')"`,
+    `python3 -c "import urllib.request as u; u.urlopen('http://x/api/answer')"`,
+    `echo hi && curl -s 127.0.0.1:4321/api/answer`,
+    `Invoke-WebRequest -Uri http://127.0.0.1:1/api/answer`,
+    `nc 127.0.0.1 4321 <<< 'POST /api/answer HTTP/1.1'`,
+  ]) assert(answerAddressRefusal(c) === LINE, `refused: ${c}`, String(answerAddressRefusal(c)));
+  for (const c of [`grep -n "/api/answer" src/board/server.ts`, `rg /api/answer docs`, 'git status', `curl http://127.0.0.1:4321/api/board`, `grep -rn "/api/answer" src/board/http-utils.ts`, `sed -n 1,20p src/board/server.ts`]) {
+    assert(answerAddressRefusal(c) === null, `passes: ${c}`, String(answerAddressRefusal(c)));
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'kg-hook-answer-'));
+  try {
+    const r = await hookDecision({ command: `curl -X POST http://127.0.0.1:4321/api/answer -d '{}'`, cwd: dir, sessionId: '' }, { env: {} });
+    assert(r.code === 2 && r.lines.includes(LINE), 'hookDecision blocks it with the line, in any folder', JSON.stringify(r));
+    const ok = await hookDecision({ command: `grep -n "/api/answer" src/board/server.ts`, cwd: dir, sessionId: '' }, { env: {} });
+    assert(ok.code === 0 && ok.lines.length === 0, 'hookDecision lets a read of the code pass');
+    const cli = spawnSync(TSX, [CLI, 'pr', 'gate', '--hook'], { cwd: dir, input: JSON.stringify({ tool_input: { command: `curl http://127.0.0.1:1/api/answer` }, cwd: dir }), encoding: 'utf-8' });
+    assert(cli.status === 2 && cli.stderr.includes('kg-pr-gate: blocked') && cli.stderr.includes(LINE), 'kg pr gate --hook exits 2 with the block marker and the line', `${cli.status} ${cli.stderr}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+await partAnswerAddress();
 async function partC(): Promise<void> {
   console.error('\n📋 Part C: the decision on real packets (task B7)');
   const decide = (g: GoodPacket, command: string, cwd = g.root) =>
