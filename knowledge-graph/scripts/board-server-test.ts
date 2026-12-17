@@ -13,6 +13,8 @@ import { randomUUID, createHash } from 'crypto';
 import { execFileSync, spawn, type ChildProcess } from 'child_process';
 import { request, createServer, type IncomingHttpHeaders } from 'http';
 import { connect } from 'net';
+import { makePrProject } from './fixtures/pr-fixture.js';
+import { createApproval, readApproval, answerApproval, approvalsDir } from '../src/approvals/store.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(REPO, 'dist', 'cli.js');
@@ -63,23 +65,32 @@ function fixture(): string {
     const qid = randomUUID();
     writeFileSync(join(kg, 'sync', 'chunks', `${qid}.json`), JSON.stringify({ sync_id: qid, category: 'question', summary: label, content: label, tags: [], lifecycle: 'active', issue_ref: '', created_at: at, updated_at: at, version: 1 }));
   }
+  const appr = approvalsDir(kg);
+  mkdirSync(appr, { recursive: true });
+  const record = (id: string, status: string, via: string): void => writeFileSync(join(appr, `${id}.json`), `${JSON.stringify({
+    schema: 'kg-approval/1', id, kind: 'handover', work: `pk-${id}`, subject: { hash: 'sha256:x', text: 'the text' }, bead: 'a-1', packet: `pk-${id}`, asked_by: 's',
+    asked_at: '2026-12-16T10:00:00.000Z', status, reason: '', via, answered_at: status === 'pending' ? '' : '2026-12-16T11:00:00.000Z', replaced_by: '',
+  }, null, 2)}\n`);
+  for (const id of ['a1b2c3d4', 'c0ffee01', 'c0ffee02', 'c0ffee03', '99999999']) record(id, 'pending', '');
+  record('5a5a5a5a', 'stale', ''); record('7e7e7e7e', 'rejected', 'cli');
   mkdirSync(join(home, '.knowledge-graph'), { recursive: true });
   const gone = join(home, 'work', 'gone');
   writeFileSync(registryFile, JSON.stringify({ version: 1, projects: { [p]: { name: 'alpha', path: p, id: randomUUID() }, [gone]: { name: 'gone', path: gone, id: randomUUID() } } }));
   return p;
 }
 
-interface Running { child: ChildProcess; port: number; stdout: string; stderr: string; exit: Promise<number | null> }
+interface Running { child: ChildProcess; port: number; token: string; stdout: string; stderr: string; exit: Promise<number | null> }
 function run(args: string[]): Promise<Running> {
   const child = spawn(process.execPath, [CLI, 'board', ...args], { cwd: cwdFolder, env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   children.push(child);
-  const r: Running = { child, port: 0, stdout: '', stderr: '', exit: new Promise(res => child.on('close', c => res(c))) };
+  const r: Running = { child, port: 0, token: '', stdout: '', stderr: '', exit: new Promise(res => child.on('close', c => res(c))) };
   return new Promise(resolve => {
     child.stderr!.on('data', (c: Buffer) => { r.stderr += c.toString(); });
     child.stdout!.on('data', (c: Buffer) => {
       r.stdout += c.toString();
-      const m = /^kg board: http:\/\/127\.0\.0\.1:(\d+)\/$/m.exec(r.stdout);
-      if (m && !r.port) { r.port = Number(m[1]); resolve(r); }
+      // the first line decides: a start that prints no token still resolves, so the assertions on it fail instead of hanging
+      const m = /^kg board: http:\/\/127\.0\.0\.1:(\d+)\/(?:#token=([0-9a-f]{32}))?$/m.exec(r.stdout);
+      if (m && !r.port) { r.port = Number(m[1]); r.token = m[2] ?? ''; resolve(r); }
     });
     r.exit.then(() => resolve(r));
   });
@@ -97,6 +108,42 @@ function get(port: number, path: string, o: { method?: string; headers?: Record<
     req.end();
   });
 }
+interface PostOpts { origin?: string | null; token?: string | null; type?: string | null; host?: string }
+/** POST /api/answer; the defaults are a valid request (board origin, the token, JSON); null drops a header. */
+function post(port: number, token: string, body: unknown, o: PostOpts = {}): Promise<Reply> {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  const headers: Record<string, string> = { 'Content-Length': String(Buffer.byteLength(text)) };
+  const origin = o.origin === undefined ? `http://127.0.0.1:${port}` : o.origin;
+  if (origin !== null) headers.Origin = origin;
+  const tok = o.token === undefined ? token : o.token;
+  if (tok !== null) headers['X-KG-Board-Token'] = tok;
+  const type = o.type === undefined ? 'application/json' : o.type;
+  if (type !== null) headers['Content-Type'] = type;
+  if (o.host) headers.Host = o.host;
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path: '/api/answer', method: 'POST', headers }, res => {
+      let out = '';
+      res.on('data', (c: Buffer) => { out += c.toString(); });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: out }));
+    });
+    req.on('error', reject);
+    req.end(text);
+  });
+}
+const errOf = (r: Reply): string => { try { return String(JSON.parse(r.body).error ?? ''); } catch { return r.body; } };
+
+/** Files only (name -> content hash); directories only by name, since an answer renames a file in a folder and so moves its time. */
+function fileSnapshot(roots: string[]): Map<string, string> {
+  const snap = new Map<string, string>();
+  const add = (path: string): void => {
+    const st = statSync(path);
+    if (st.isDirectory()) { snap.set(path, 'dir'); for (const n of readdirSync(path)) add(join(path, n)); }
+    else snap.set(path, createHash('sha256').update(readFileSync(path)).digest('hex'));
+  };
+  for (const r of roots) add(r);
+  return snap;
+}
+
 function raw(port: number, text: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const s = connect(port, '127.0.0.1', () => s.write(text));
@@ -137,7 +184,7 @@ async function main(): Promise<void> {
   holder.close();
 
   const live = await run([]);
-  assert(live.port > 0 && /^kg board: http:\/\/127\.0\.0\.1:\d+\/\n$/.test(live.stdout.split('\n').slice(0, 1).join('\n') + '\n'), 'first stdout line is the address', live.stdout);
+  assert(live.port > 0 && /^kg board: http:\/\/127\.0\.0\.1:\d+\/#token=[0-9a-f]{32}\n$/.test(live.stdout.split('\n').slice(0, 1).join('\n') + '\n'), 'E-4: first stdout line is the address with #token= of 32 hex characters', live.stdout);
   const port = live.port;
 
   console.error('E-16 refusals and headers');
@@ -167,6 +214,110 @@ async function main(): Promise<void> {
   const diff = [...new Set([...before.keys(), ...after.keys()])].filter(k => before.get(k) !== after.get(k));
   assert(before.size > 20 && diff.length === 0, '100 answers: no file added, removed, changed or touched (.git included)', diff.slice(0, 5).join(', '));
   assert(![...after.keys()].some(k => k.endsWith('index.lock')), 'no index.lock left');
+
+  console.error('E-4 token');
+  assert(!page.body.includes(live.token) && !page.body.includes('#token'), 'E-4: the HTML of GET / does not hold the token');
+  const second = await run([]);
+  assert(second.token !== '' && second.token !== live.token, 'E-4: a second start prints another token', `${second.token} / ${live.token}`);
+  eq((await post(second.port, live.token, { folder: proj, id: 'a1b2c3d4', answer: 'approve' })).status, 403, 'E-4: the token of an older start is useless');
+  second.child.kill('SIGTERM'); await second.exit;
+
+  console.error('E-5 refusals leave the record alone');
+  const apprDir = approvalsDir(join(proj, '.knowledge-graph'));
+  const recText = (id: string): string => readFileSync(join(apprDir, `${id}.json`), 'utf-8');
+  const good = { folder: proj, id: 'a1b2c3d4', answer: 'approve' };
+  const untouched = recText('a1b2c3d4');
+  const refused: [string, Reply, number, string][] = [
+    ['no token header', await post(port, live.token, good, { token: null }), 403, 'token missing or wrong'],
+    ['a wrong token', await post(port, live.token, good, { token: 'f'.repeat(32) }), 403, 'token missing or wrong'],
+    ['no Origin', await post(port, live.token, good, { origin: null }), 403, 'origin not allowed'],
+    ['Origin evil.example', await post(port, live.token, good, { origin: 'http://evil.example' }), 403, 'origin not allowed'],
+    ['Origin of another local port', await post(port, live.token, good, { origin: `http://127.0.0.1:${port + 1}` }), 403, 'origin not allowed'],
+    ['Host evil.example', await post(port, live.token, good, { host: 'evil.example' }), 403, 'host not allowed'],
+    ['a folder outside the project list', await post(port, live.token, { ...good, folder: cwdFolder }), 404, 'no such approval'],
+    ['id ../x', await post(port, live.token, { ...good, id: '../x' }), 404, 'no such approval'],
+    ['an id that has no record', await post(port, live.token, { ...good, id: 'deadbeef' }), 404, 'no such approval'],
+    ['a content type that is not JSON', await post(port, live.token, JSON.stringify(good), { type: 'text/plain' }), 400, ''],
+    ['a body that does not parse', await post(port, live.token, '{oops'), 400, ''],
+    ['a body over 64 KB', await post(port, live.token, JSON.stringify({ ...good, reason: 'x'.repeat(70_000) })), 400, ''],
+    ['an answer that is neither approve nor reject', await post(port, live.token, { ...good, answer: 'maybe' }), 400, ''],
+  ];
+  for (const [name, r, status, msg] of refused) assert(r.status === status && (!msg || errOf(r) === msg), `E-5: ${name}: ${status}${msg ? ` ${msg}` : ''}`, `${r.status} ${r.body.slice(0, 120)}`);
+  eq(recText('a1b2c3d4'), untouched, 'E-5: the record file is the same byte for byte after every refusal');
+  assert(!readdirSync(apprDir).some(f => f.endsWith('.lock')), 'E-5: no lock file left');
+
+  console.error('E-6 approve, and a second answer');
+  const ok = await post(port, live.token, { folder: proj, id: 'c0ffee01', answer: 'approve' });
+  assert(ok.status === 200 && JSON.parse(ok.body).status === 'approved', 'E-6: approve with the token and the board origin: 200 {status: approved}', ok.body);
+  const rec = readApproval(join(proj, '.knowledge-graph'), 'c0ffee01');
+  eq([rec?.status, rec?.via, rec?.reason], ['approved', 'board', ''], 'E-6: the record is approved via board');
+  const once = recText('c0ffee01');
+  const again = await post(port, live.token, { folder: proj, id: 'c0ffee01', answer: 'approve' });
+  assert(again.status === 409 && errOf(again) === 'already answered: approved via board', 'E-6: a second POST: 409 already answered: approved via board', again.body);
+  for (const [id, line] of [['5a5a5a5a', 'already answered: stale'], ['7e7e7e7e', 'already answered: rejected via cli']] as const) {
+    const before409 = recText(id);
+    const r = await post(port, live.token, { folder: proj, id, answer: 'approve' });
+    assert(r.status === 409 && errOf(r) === line, `E-6: ${id} gives 409 ${line}`, r.body);
+    eq(recText(id), before409, `E-6: ${id} unchanged byte for byte`);
+  }
+  eq(recText('c0ffee01'), once, 'E-6: the answered record is unchanged byte for byte');
+  const late = answerApproval(join(proj, '.knowledge-graph'), 'c0ffee01', { status: 'rejected', via: 'cli', reason: 'late' });
+  assert(!late.ok && late.line === 'already answered: approved via board', 'E-6: a later terminal reject is refused (part 1 rule)');
+
+  console.error('E-10 reject needs a reason');
+  for (const [name, reason] of [['an empty reason', ''], ['no reason', undefined], ['a reason of 501 characters', 'x'.repeat(501)]] as const) {
+    const r = await post(port, live.token, { folder: proj, id: 'c0ffee02', answer: 'reject', ...(reason === undefined ? {} : { reason }) });
+    eq(r.status, 400, `E-10: reject with ${name}: 400`);
+  }
+  assert(readApproval(join(proj, '.knowledge-graph'), 'c0ffee02')?.status === 'pending', 'E-10: the record is still pending');
+  const rj = await post(port, live.token, { folder: proj, id: 'c0ffee02', answer: 'reject', reason: 'split it' });
+  const rjRec = readApproval(join(proj, '.knowledge-graph'), 'c0ffee02');
+  assert(rj.status === 200 && rjRec?.status === 'rejected' && rjRec.reason === 'split it' && rjRec.via === 'board', 'E-10: reject with "split it": 200, rejected, reason, via board', rj.body);
+  assert((await post(port, live.token, { folder: proj, id: 'c0ffee03', answer: 'reject', reason: 'x'.repeat(500) })).status === 200, 'E-10: a reason of exactly 500 characters is accepted');
+
+  console.error('E-7 and E-10 a waiting command is woken');
+  const fx = makePrProject({ prefix: 'kg-board-wait-' });
+  const waitHome = realpathSync(fx.root);
+  const reg = JSON.parse(readFileSync(registryFile, 'utf-8'));
+  reg.projects[waitHome] = { name: 'waiter', path: waitHome, id: randomUUID() };
+  writeFileSync(registryFile, JSON.stringify(reg));
+  const waitStart = (id: string): { out: () => string; done: Promise<number | null> } => {
+    const c = spawn(process.execPath, [CLI, 'change', 'wait', id], { cwd: fx.root, env: fx.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    children.push(c);
+    let o = '';
+    c.stdout!.on('data', (d: Buffer) => { o += d.toString(); }); c.stderr!.on('data', (d: Buffer) => { o += d.toString(); });
+    return { out: () => o, done: new Promise(res => c.on('close', code => res(code))) };
+  };
+  const armed = async (id: string): Promise<boolean> => {
+    const end = Date.now() + 20000;
+    while (Date.now() < end) { if (readdirSync(approvalsDir(fx.kgDir)).some(f => f.startsWith(`${id}.wait-`))) return true; await new Promise(r => setTimeout(r, 50)); }
+    return false;
+  };
+  for (const [answer, reason, line, code] of [['approve', undefined, (id: string) => `approved ${id} (board)`, 0], ['reject', 'split it', (id: string) => `rejected ${id}: split it`, 1]] as const) {
+    const w = createApproval(fx.kgDir, { kind: 'release', work: `dev:${answer.padEnd(40, 'a')}`, subject: { hash: 'sha256:x' }, askedBy: 't' });
+    const proc = waitStart(w.id);
+    assert(await armed(w.id), `${answer}: the wait command is running`);
+    const t0 = Date.now();
+    const r = await post(port, live.token, { folder: waitHome, id: w.id, answer, ...(reason ? { reason } : {}) });
+    const exit = await proc.done;
+    assert(r.status === 200 && exit === code && proc.out().includes(line(w.id)) && Date.now() - t0 < 2000, `${answer}: the wait command ends within 2 s with "${line(w.id)}" and exit ${code}`, `${r.status} ${exit} ${proc.out()} ${Date.now() - t0} ms`);
+  }
+  rmSync(fx.repo.tmp, { recursive: true, force: true });
+
+  console.error('E-9 read only but for one record');
+  {
+    const roots = [join(home, 'work', 'alpha')];
+    const extras = [join(home, '.knowledge-graph')];
+    const snap = (): Map<string, string> => { const m = fileSnapshot(roots); for (const f of fileSnapshot(extras)) m.set(...f); return m; };
+    const b = snap();
+    for (let i = 0; i < 100; i++) { const r = await get(port, '/api/board'); if (r.status !== 200) { assert(false, `answer ${i} is 200`); break; } }
+    const acc = await post(port, live.token, { folder: proj, id: '99999999', answer: 'approve' });
+    const a = snap();
+    const changed = [...new Set([...b.keys(), ...a.keys()])].filter(k => b.get(k) !== a.get(k)).map(k => relative(proj, k));
+    assert(acc.status === 200, 'E-9: the Accept is 200', acc.body);
+    eq(changed, [join('.knowledge-graph', 'state', 'approvals', '99999999.json')], 'E-9: 100 GET answers and one POST Accept change exactly that record file');
+    assert(![...a.keys()].some(k => k.endsWith('.lock') || k.endsWith('.tmp')), 'E-9: no lock or temp file left');
+  }
 
   console.error('E-17 shutdown');
   live.child.kill('SIGTERM');
