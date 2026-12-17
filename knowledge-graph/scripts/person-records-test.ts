@@ -122,11 +122,12 @@ console.error('\n📋 E-8: a read-only marks folder costs the record, never a th
 {
   const { env } = sandbox();
   mkdirSync(markerDir(env), { recursive: true });
-  chmodSync(markerDir(env), 0o500);
+  const dirMode = statSync(markerDir(env)).mode;
+  chmodSync(markerDir(env), 0o500); // a folder that can be listed but not written
   let threw = false;
   try { recordPersonPrompt('R', 'cannot save', new Date(T0), env); } catch { threw = true; }
   const left = readdirSync(markerDir(env));
-  chmodSync(markerDir(env), 0o700);
+  chmodSync(markerDir(env), dirMode);
   assert(!threw && left.length === 0, 'no throw and nothing written', left.join(','));
 }
 
