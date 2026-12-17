@@ -387,6 +387,24 @@ function citationIssue(c: Citation, text: string | null, where: string): { rule:
   return text === null || !text.includes(c.name ?? '') ? { rule: 'X2', reason: `no test named "${c.name}" in ${c.path} at ${where}` } : null;
 }
 
+const FIRST_SPAN = /`([^`\n]+)`/;
+
+/** X4 over the plan: the first backticked text of each proof line is the command it promises, judged by the shared check (its text only, never whether its files exist yet). */
+function plannedProofCommands(ctx: Ctx, root: string): void {
+  let proofCtx: ReturnType<typeof makeProofContext> | undefined;
+  for (const it of ctx.model.byRole.evidence_required ?? []) {
+    const span = FIRST_SPAN.exec(it.text)?.[1];
+    if (span === undefined) continue;
+    let words: string[];
+    try { words = splitCommand(span.trim()); }
+    catch { ctx.v.push({ rule: 'X4', file: it.file, line: it.line, item: it.id, reason: 'command cannot be split', fix: 'write the command with plain spaces and double quotes only' }); continue; }
+    proofCtx ??= makeProofContext(root, ctx.diff?.range.head ?? 'HEAD');
+    for (const p of checkProofCommand({ mode: 'lint', root, head: ctx.diff?.range.head ?? 'HEAD', words, ctx: proofCtx })) {
+      ctx.v.push({ rule: 'X4', file: it.file, line: it.line, item: it.id, reason: formatProofProblem(p), fix: p.fix });
+    }
+  }
+}
+
 function rulesX(ctx: Ctx): void {
   const { o, model } = ctx;
   const root = o.project.workDir;
@@ -422,6 +440,7 @@ function rulesX(ctx: Ctx): void {
       else ctx.v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason });
     }
   }
+  plannedProofCommands(ctx, root);
   if (ctx.planning || !model.evidenceName || !canRun(ctx, 'X3')) return;
   const ledger = loadLedger(o.dir);
   ctx.records = ledger.records;
