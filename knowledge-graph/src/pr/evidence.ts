@@ -161,7 +161,14 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
   dropGitCache(); // the proof command may have committed, checked out or reset: no answer from before it may be reused
   const output = Buffer.concat(chunks);
   const lines = output.toString('utf-8').replace(/\n$/, '').split('\n');
-  const tail = o.tailLines > 0 && output.length > 0 ? lines.slice(-o.tailLines).join('\n') : '';
+  // A failed run also keeps the lines that name the failure (a check line with the failure mark, an Error: line), in front of the
+  // last lines, so a failing check far from the end is not lost (r-47e51556 of goal-test lost its failing line this way).
+  let tail = '';
+  if (o.tailLines > 0 && output.length > 0) {
+    const last = lines.slice(-o.tailLines);
+    const named = exitCode === 0 ? [] : lines.slice(0, Math.max(0, lines.length - last.length)).filter(l => /^\s*(❌|Error:|Fatal error:)/.test(l)).slice(0, 5);
+    tail = [...named, ...last].join('\n');
+  }
   const record = saveRecord(o.packetDir, {
     schema: 'kg-pr-run/1', kind: 'run', rows: o.rows, command: o.argv.map(quoteArg).join(' '),
     exit_code: exitCode, started_at: started.toISOString(), duration_ms: Math.round(Date.now() - started.getTime()),
