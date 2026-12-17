@@ -17,6 +17,7 @@ import * as status from '../src/sync/status.js';
 import * as autoExport from '../src/sync/auto-export.js';
 import { createAutoExporter } from '../src/sync/auto-export.js';
 import { exportAll } from '../src/sync/export.js';
+import { importAll } from '../src/sync/import.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -207,11 +208,34 @@ async function partD(): Promise<void> {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+// ---------------------------------------------------------------- Part E (packet dogfood6b, E-5)
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: an import names a broken link file (E-5)');
+  await withDb('kg-vis-e-', async (s, syncDir) => {
+    await s.createChunk(input('a'));
+    await s.createChunk(input('b'));
+    await exportAll(s, syncDir);
+    mkdirSync(join(syncDir, 'edges'), { recursive: true });
+    writeFileSync(join(syncDir, 'edges', 'good-edge.json'), JSON.stringify({ from_sync_id: 'sync-a', relation: 'relates_to', to_sync_id: 'sync-b' }));
+    writeFileSync(join(syncDir, 'edges', 'cut-edge.json'), '{"from_sync_id": "sync-a", "rel');
+    writeFileSync(join(syncDir, 'edges', 'marker-edge.json'), '<<<<<<< HEAD\n{"from_sync_id": "x"}\n=======\n{"from_sync_id": "y"}\n>>>>>>> branch\n');
+    writeFileSync(join(syncDir, 'edges', '.DS_Store'), 'x');
+    const r = await importAll(syncDir, s, { embed: async () => ZERO } as any, { relinkChunk: async () => [] } as any, {} as any);
+    const statusPath = join(syncDir, '.status.json');
+    const raw = (existsSync(statusPath) ? JSON.parse(readFileSync(statusPath, 'utf-8')) : { git_conflict: [] }) as { git_conflict: string[] };
+    assert(raw.git_conflict.includes('edges/cut-edge.json'), 'the cut-off edge file is in the conflict list', JSON.stringify(raw.git_conflict));
+    assert(status.readStatus(syncDir).git_conflict.includes('edges/marker-edge.json'), 'an edge file with merge markers shows in kg sync status', JSON.stringify(status.readStatus(syncDir).git_conflict));
+    assert(!raw.git_conflict.some((f) => f.includes('DS_Store')) && !raw.git_conflict.includes('edges/good-edge.json'), 'a .DS_Store and the good edge are not in the conflict list', JSON.stringify(raw.git_conflict));
+    assert(r.new_edges === 1, 'the good edge is imported as today', String(r.new_edges));
+  });
+}
+
 async function main(): Promise<void> {
   console.error('🧪 Sync visible test');
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
   if (!only || only === 'D') await partD();
+  if (!only || only === 'E') await partE();
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed\n`);
   process.exit(failed > 0 ? 1 : 0);
 }

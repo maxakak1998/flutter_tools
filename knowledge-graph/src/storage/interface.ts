@@ -1,5 +1,8 @@
 import { StoredChunk, GraphEdge, QueryFilters, ListFilters, SessionStateRow, SessionStateFilters, AttachmentRow, AttachmentFilters } from '../types.js';
 
+/** A listChunks limit that means every item; the scan test (scripts/list-limit-scan-test.ts) allows it. */
+export const ALL_ITEMS = Number.MAX_SAFE_INTEGER;
+
 export interface IStorage {
   /** Where the database lives; the sync base map sits beside it (<dbPath>.synced.json). */
   readonly dbPath: string;

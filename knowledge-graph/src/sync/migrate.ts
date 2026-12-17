@@ -74,7 +74,7 @@ export async function migrateV1toV2(
  * Find all chunks with empty sync_id and assign a UUID.
  * Returns the count of chunks backfilled.
  */
-async function backfillSyncIds(storage: IStorage): Promise<number> {
+export async function backfillSyncIds(storage: IStorage): Promise<number> {
   const allChunks = await storage.listChunks({}, 10000);
   let count = 0;
 

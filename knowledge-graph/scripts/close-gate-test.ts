@@ -4,10 +4,10 @@
  * non-step bead, the client looks for a packet of the bead on this machine and runs the complete lint.
  *   Part A: closeParams on a lint-clean packet, a broken one, no packet, a step ref.
  *   Part B: a raw daemon RPC with neither the flag nor a reason is refused (needs `npm run build`).
- * Usage: npx tsx scripts/close-gate-test.ts [A|B|C|D|E]
+ * Usage: npx tsx scripts/close-gate-test.ts [A|B|C|D|E|F|G]
  */
 import { join } from 'path';
-import { appendFileSync, readFileSync, writeFileSync } from 'fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { makeGoodPacket, makePrProject } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'fs';
@@ -18,6 +18,7 @@ import { diffHash } from '../src/pr/diff-hash.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { hasRule } from './fixtures/rule-id.js';
 import { personFile, recordPersonPrompt } from '../src/pr/person-prompt.js';
+import { briefsFromSync } from '../src/links/bead-links.js';
 
 // Sandboxed person records (Epic knowle-z2lrhvq): a close without proof needs the person's consent, so the cases that
 // close with `no_packet_reason` first give session `cg-sess` the person's words.
@@ -406,6 +407,58 @@ async function partF(): Promise<void> {
   } finally { await d.stop(); dx.cleanup(); }
 }
 
+async function partG(): Promise<void> {
+  console.error('\n📋 Part G: a refused close names the broken item files (packet dogfood6b, E-4)');
+  const fx = makePrProject({ prefix: 'kg-close-broken-' });
+  try {
+    gitc(fx.root, 'config', 'user.name', 'Ann Lee');
+    const o = { userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
+    const project = fx.project();
+    const chunks = join(project.kgDir, 'sync', 'chunks');
+    mkdirSync(chunks, { recursive: true });
+    const bead = (name: string, ref: string, status: string): void => writeFileSync(join(chunks, `${name}.json`), JSON.stringify({ sync_id: name, category: 'issue', summary: ref, content: 'T', tags: [], issue_ref: ref, issue_status: status, lifecycle: 'active' }));
+    bead('good-open', 'upcozm-nopacket', 'open');
+    bead('good-two', 'upcozm-other', 'open');
+
+    // no broken file: today's refusal; a .DS_Store is not an item file
+    const base = await refused(closeParams(project, { issue_ref: 'upcozm-umb' }, o));
+    assert(base.includes('no packet of it on this machine') && !base.includes('broken item file'), 'no broken file: today\'s refusal, no note', base);
+    writeFileSync(join(chunks, '.DS_Store'), 'x');
+    assert(await refused(closeParams(project, { issue_ref: 'upcozm-umb' }, o)) === base, 'only a .DS_Store in sync/chunks: the refusal is byte-equal to today\'s');
+
+    // an unrelated broken file: today's refusal plus the note
+    writeFileSync(join(chunks, 'cut-off.json'), '{"sync_id": "cut');
+    let m = await refused(closeParams(project, { issue_ref: 'upcozm-umb' }, o));
+    const note = 'the sync folder holds 1 broken item file(s): .knowledge-graph/sync/chunks/cut-off.json;';
+    assert(m.startsWith(base) && m.includes(`\n${note}`) && m.includes('| fix: restore a good copy from git history'), 'E-4: no packet, an unrelated file broken: today\'s refusal plus the note naming the file', m);
+
+    // the umbrella's own item file is the cut one
+    writeFileSync(join(chunks, 'umb-own.json'), '{"issue_ref": "upcozm-umb", "blocked_by": ["upc');
+    m = await refused(closeParams(project, { issue_ref: 'upcozm-umb' }, o));
+    assert(m.startsWith(base) && m.includes('2 broken item file(s)') && m.includes('sync/chunks/umb-own.json') && m.includes('sync/chunks/cut-off.json'), 'E-4: an umbrella whose own file is cut off: refused, the note names that file', m);
+
+    // a close that does not refuse is untouched: no note
+    const p = await closeParams(project, { issue_ref: 'upcozm-nopacket', no_packet_reason: 'the developer left' }, o);
+    assert(p.no_packet_reason === 'the developer left' && p.closed_by === 'Ann Lee', 'E-4: a close with a reason and the person\'s consent passes as today with a file broken (the consent check reads the readable bead)', JSON.stringify(p));
+
+    // the related-beads reader: one broken bead file leaves the others as today
+    const refs = briefsFromSync(project.kgDir).map(b => b.ref);
+    assert(refs.join(',') === 'upcozm-nopacket,upcozm-other', 'E-4: briefsFromSync with broken bead files returns every other bead', refs.join(','));
+  } finally { fx.cleanup(); }
+
+  // a packet that passes closes as today although an unrelated file is broken: no note, no error
+  const g = await makeGoodPacket();
+  try {
+    gitc(g.root, 'config', 'user.name', 'Ann Lee');
+    const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };
+    const project = g.project();
+    mkdirSync(join(project.kgDir, 'sync', 'chunks'), { recursive: true });
+    writeFileSync(join(project.kgDir, 'sync', 'chunks', 'cut-off.json'), '{"sync_id"');
+    const p = await closeParams(project, { issue_ref: g.beadRef }, o);
+    assert(p.packet_lint_passed === true && p.packet_id === g.id, 'E-4: a passing packet closes as today while an unrelated file is broken', JSON.stringify(p));
+  } finally { g.cleanup(); }
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') await partA();
 if (!part || part === 'B') await partB();
@@ -413,5 +466,6 @@ if (!part || part === 'C') await partC();
 if (!part || part === 'D') await partD();
 if (!part || part === 'E') await partE();
 if (!part || part === 'F') await partF();
+if (!part || part === 'G') await partG();
 console.error(`\n${failed ? '❌' : '✅'} close-gate-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
