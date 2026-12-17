@@ -24,7 +24,7 @@ import { join, relative } from 'path';
 import { consentFor } from './pr/consent.js';
 import { readPersonPrompts } from './pr/person-prompt.js';
 import { resolveRoot } from './session-store.js';
-import { beadDoneState, readJsonDir } from './promises.js';
+import { beadDoneState, readJsonDir, brokenItemFiles, brokenFilesNote } from './promises.js';
 
 /**
  * BR-6: the folder (the project's folder inside a checkout) whose checked-out branch is `branch`: a linked worktree from
@@ -83,12 +83,30 @@ function umbrellaChildren(project: ProjectInfo, ref: string, params: Record<stri
   return Array.isArray(list) ? [...new Set(list.map(String).filter(r => r && !r.includes('/')))] : [];
 }
 
-/** `params` with the close proof added (or the close refused). Other tools and non-closing updates pass through. */
+/**
+ * `params` with the close proof added (or the close refused). Other tools and non-closing updates pass through. A refusal
+ * adds a note when the sync folder holds item files that do not parse: what the check missed may be in them.
+ */
 export async function closeParams(
   project: ProjectInfo,
   params: Record<string, unknown>,
   o: CloseGateOptions = {},
   tool: 'issue_close' | 'issue_update' = 'issue_close',
+): Promise<Record<string, unknown>> {
+  try {
+    return await closeParamsChecked(project, params, o, tool);
+  } catch (e) {
+    const note = e instanceof Error ? brokenFilesNote(brokenItemFiles(project.kgDir)) : '';
+    if (!note) throw e;
+    throw new Error(`${(e as Error).message}\n${note}`);
+  }
+}
+
+async function closeParamsChecked(
+  project: ProjectInfo,
+  params: Record<string, unknown>,
+  o: CloseGateOptions,
+  tool: 'issue_close' | 'issue_update',
 ): Promise<Record<string, unknown>> {
   const ref = String(params.issue_ref ?? '');
   const out: Record<string, unknown> = { ...params };

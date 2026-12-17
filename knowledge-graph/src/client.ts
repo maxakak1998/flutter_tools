@@ -3,7 +3,7 @@
  * Speaks MCP protocol to Claude Code via stdio, forwards tool calls to daemon via HTTP.
  */
 
-import { openPromises } from './promises.js';
+import { openPromises, brokenItemFiles, brokenFileWarning } from './promises.js';
 import { ISSUE_DESCRIPTION_MAX, descriptionCapLine } from './issue-cap.js';
 import { closeParams } from './close-gate.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -535,11 +535,15 @@ export async function clientMain(
     description: string,
     schema: Record<string, z.ZodTypeAny>,
     handler: (params: any) => Promise<unknown>,
+    /** Lines added after the result, one text block each; the result block itself is unchanged. */
+    extraBlocks?: () => string[],
   ) {
     server.tool(name, description, ACTOR_TOOLS.has(name) ? { ...schema, agent_id: AGENT_ID_SCHEMA } : schema, async (params) => {
       try {
         requireSession();
-        return noticed({ content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(await handler(params)), null, 2) }] });
+        const content = [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(await handler(params)), null, 2) }];
+        for (const t of extraBlocks?.() ?? []) content.push({ type: 'text' as const, text: t });
+        return noticed({ content });
       } catch (e) {
         return noticed({ content: [{ type: 'text' as const, text: JSON.stringify(wrapError(e), null, 2) }], isError: true });
       }
@@ -1046,9 +1050,10 @@ export async function clientMain(
   // Decisions whose promised work is not done (Epic knowle-n53hs7h): read from the sync folder, no daemon call.
   clientTool(
     'decision_promises',
-    'List the open promises: active decisions (not superseded, refuted or archived) that carry no work field, or whose named beads are none of them done. Each entry has the decision id, date, summary and the reason it is open. Reads the sync folder only. Fix an entry by giving the decision its work (kg promises set <id> <bead ref>... | none) or by finishing the bead.',
+    'List the open promises: active decisions (not superseded, refuted or archived) that carry no work field, or whose named beads are none of them done. Each entry has the decision id, date, summary and the reason it is open. Reads the sync folder only. One more text block per item file that does not parse names it (a decision in it is not read). Fix an entry by giving the decision its work (kg promises set <id> <bead ref>... | none) or by finishing the bead.',
     {},
     async () => openPromises(project.kgDir),
+    () => brokenItemFiles(project.kgDir).map(brokenFileWarning),
   );
 
   clientTool(
