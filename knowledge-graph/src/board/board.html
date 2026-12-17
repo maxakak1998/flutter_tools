@@ -27,7 +27,7 @@ body { margin: 0; font: 13px/1.45 var(--sans); color: var(--text); background: v
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .shell { padding: 20px 24px 64px; }
-.main { max-width: 880px; margin: 0 auto; }
+.main { max-width: 1480px; margin: 0 auto; }
 .has-panel .main { margin: 0 444px 0 24px; max-width: none; }
 .top { display: flex; align-items: baseline; gap: 12px; padding: 4px 12px 16px; }
 h1 { margin: 0; font-size: 15px; font-weight: 600; }
@@ -42,25 +42,37 @@ button[aria-expanded="true"] .caret { transform: rotate(90deg); }
 .block { margin-bottom: 20px; }
 .waiting { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 24px; }
 .empty { margin: 0; padding: 0 12px; height: 40px; line-height: 40px; color: var(--muted); }
-.row, .wrow { display: grid; align-items: center; column-gap: 10px; height: 32px; width: 100%; padding: 0 12px; }
-.row + .row, .wrow + .wrow { border-top: 1px solid var(--line); }
-.row { grid-template-columns: 14px 8px 120px 112px minmax(0, 1fr) 34px 14px 10px; }
-.row > * { grid-row: 1; }
-.row .stage { grid-column: 1; } .row .dot { grid-column: 2; } .row .proj { grid-column: 3; } .row .ref { grid-column: 4; }
-.row .title { grid-column: 5; } .row .kn { grid-column: 6; } .row .prio { grid-column: 7; } .row .blocked { grid-column: 8; }
-.wrow { grid-template-columns: 140px 8px 120px minmax(0, 1fr) 40px; border-left: 2px solid var(--accent); padding-left: 10px; }
+.wrow { display: grid; align-items: center; column-gap: 10px; height: 32px; width: 100%; padding: 0 12px; }
+.wrow + .wrow { border-top: 1px solid var(--line); }
+.wrow { grid-template-columns: 150px 8px 120px minmax(0, 1fr) 40px; border-left: 2px solid var(--accent); padding-left: 10px; }
 .wrow > * { grid-row: 1; }
-.wrow .label { grid-column: 1; font-weight: 500; } .wrow .dot { grid-column: 2; } .wrow .proj { grid-column: 3; }
+.wrow .label { grid-column: 1; font-weight: 500; white-space: nowrap; overflow: hidden; } .wrow .dot { grid-column: 2; } .wrow .proj { grid-column: 3; }
 .wrow .title { grid-column: 4; } .wrow .age { grid-column: 5; text-align: right; color: var(--muted); font-family: var(--mono); font-size: 12px; }
-button.row:hover, button.wrow:hover, .row.is-selected { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.qid { margin-left: 6px; color: var(--muted); font-family: var(--mono); font-size: 11px; font-weight: 400; }
+button.wrow:hover, .card:hover, .card.is-selected { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .proj, .ref, .kn { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ref, .kn { font-family: var(--mono); font-size: 12px; }
 .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 0 12px; }
+.picker select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.board { display: grid; grid-template-columns: repeat(6, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding: 0 12px 4px; align-items: start; }
+.colhead { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; height: 20px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.colhead .count { font-family: var(--mono); }
+.col { min-width: 0; }
+.well { min-height: 40px; border: 1px dashed var(--line); border-radius: 6px; }
+.card { display: block; width: 100%; margin-bottom: 8px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.card.is-selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.card .l1 { display: flex; align-items: center; gap: 8px; }
+.card .l1 .ref { flex: 1; min-width: 0; }
+.card .ctitle { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0; font-weight: 500; }
+.card .l3 { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 12px; }
+.older { margin: 0 0 8px; }
+.older button { display: flex; align-items: center; gap: 8px; height: 24px; font-size: 12px; color: var(--muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: block; }
 .c0 { background: var(--c0); } .c1 { background: var(--c1); } .c2 { background: var(--c2); } .c3 { background: var(--c3); }
 .c4 { background: var(--c4); } .c5 { background: var(--c5); } .c6 { background: var(--c6); } .c7 { background: var(--c7); }
 .stage { display: block; color: var(--muted); }
-.stage.s-in_progress, .stage.s-change_open, .stage.s-merged { color: var(--text); }
+.stage.s-building, .stage.s-change_open, .stage.s-merged { color: var(--text); }
 .prio { display: block; color: var(--muted); } .prio.p0 { color: var(--danger); }
 .blocked { width: 10px; height: 10px; background: var(--danger); display: block; border-radius: 1px; }
 a { color: var(--accent); }
@@ -89,9 +101,10 @@ a { color: var(--accent); }
 <body>
 <div id="app"><p class="empty">Loading the board.</p></div>
 <script>
-var STAGES = [['open', 'Open'], ['planned', 'Planned'], ['in_progress', 'In progress'], ['change_open', 'Change open'], ['merged', 'Merged'], ['closed', 'Closed']];
+var STAGES = [['open', 'To do'], ['planned', 'Planned'], ['building', 'Building'], ['change_open', 'Change open'], ['merged', 'Merged'], ['closed', 'Done']];
 var STAGE_WORD = {};
 STAGES.forEach(function (s) { STAGE_WORD[s[0]] = s[1]; });
+var DONE_WINDOW_MS = 7 * 24 * 3600 * 1000;
 var VERDICT_WORD = { pass: 'passed', needs_review: 'needs review', fail: 'failed', none: 'not reviewed yet' };
 
 function esc(s) {
@@ -109,10 +122,10 @@ function pie(f) {
   return '<path d="M7 7 L7 3.5 A3.5 3.5 0 ' + (f > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + ' Z" fill="currentColor"/>';
 }
 function stageIcon(stage, k, n) {
-  var word = STAGE_WORD[stage] || 'Open';
+  var word = STAGE_WORD[stage] || 'To do';
   var inner = '';
   if (stage === 'planned') inner = pie(0.25);
-  else if (stage === 'in_progress') inner = n > 0 ? pie(Math.min(1, k / n) >= 1 ? 0.999 : k / n) : '';
+  else if (stage === 'building') inner = n > 0 ? pie(Math.min(1, k / n) >= 1 ? 0.999 : k / n) : '';
   else if (stage === 'change_open') inner = pie(0.75);
   else if (stage === 'merged') inner = '<circle cx="7" cy="7" r="3.5" fill="currentColor"/>';
   else if (stage === 'closed') inner = '<path d="M4.4 7.2 L6.2 9 L9.8 5.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>';
@@ -128,19 +141,55 @@ function prioIcon(p) {
   return '<svg class="prio ' + esc(p) + '" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label="Priority ' + esc(p) + '">' + bars + '</svg>';
 }
 
-function beadRow(b, ui) {
+function ageOf(time, nowIso) {
+  var t = Date.parse(time); var n = Date.parse(nowIso);
+  if (isNaN(t) || isNaN(n)) return null;
+  var m = Math.max(0, Math.floor((n - t) / 60000));
+  if (m < 60) return m + 'm';
+  var h = Math.floor(m / 60);
+  return h < 24 ? h + 'h' : Math.floor(h / 24) + 'd';
+}
+function projectHash(folder) { return '#project=' + encodeURIComponent(folder); }
+function projectFromHash(h) {
+  var m = /^#project=(.*)$/.exec(h || '');
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch (e) { return null; }
+}
+function prioRank(p) { var i = ['p0', 'p1', 'p2', 'p3'].indexOf(p); return i === -1 ? 4 : i; }
+function cardSort(a, b) { return prioRank(a.priority) - prioRank(b.priority) || String(a.ref).localeCompare(String(b.ref), 'en', { numeric: true }); }
+function projectList(data) {
+  var counts = {};
+  (data.beads || []).forEach(function (b) { if (b.stage !== 'closed') counts[b.folder] = (counts[b.folder] || 0) + 1; });
+  return (data.projects || []).map(function (p) { return { name: p.name, folder: p.folder, open: counts[p.folder] || 0 }; })
+    .sort(function (a, b) { return a.name.localeCompare(b.name) || (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0); });
+}
+function pickedFolder(list, want) {
+  var found = null;
+  list.forEach(function (p) { if (p.folder === want) found = p; });
+  if (found) return found.folder;
+  var best = null;
+  list.forEach(function (p) {
+    if (!best || p.open > best.open || (p.open === best.open && (p.name.localeCompare(best.name) < 0 || (p.name === best.name && p.folder < best.folder)))) best = p;
+  });
+  return best ? best.folder : null;
+}
+function cardHtml(b, ui, nowIso) {
   var key = keyOf(b.folder, b.ref);
   var on = ui && ui.selected && ui.selected.folder === b.folder && ui.selected.ref === b.ref;
-  return '<button class="row' + (on ? ' is-selected' : '') + '" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '" data-key="' + esc(key) + '" title="' + esc(b.title) + '">' +
-    stageIcon(b.stage, b.k, b.n) + '<i class="dot ' + colorClass(b.color) + '" aria-hidden="true"></i>' +
-    '<span class="proj">' + esc(b.project) + '</span><span class="ref">' + esc(b.ref) + '</span><span class="title">' + esc(b.title) + '</span>' +
-    (b.stage === 'in_progress' && b.n > 0 ? '<span class="kn">' + esc(b.k) + '/' + esc(b.n) + '</span>' : '') +
-    prioIcon(b.priority) +
-    (b.blocked ? '<span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>' : '') +
-    '</button>';
+  var l3 = [];
+  if (b.stage === 'building') {
+    var age = b.last_activity ? ageOf(b.last_activity, nowIso) : null;
+    var head = b.n > 0 ? esc(b.k) + '/' + esc(b.n) : 'Building';
+    l3.push('<span class="kn">' + head + (age ? ' \u00b7 ' + esc(age) : '') + '</span>');
+  }
+  if (b.parts && b.parts.n > 0) l3.push('<span class="parts">parts ' + esc(b.parts.k) + '/' + esc(b.parts.n) + ' done, ' + esc(b.parts.m) + ' building</span>');
+  return '<button class="card' + (on ? ' is-selected' : '') + '" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '" data-key="' + esc(key) + '" title="' + esc(b.title) + '">' +
+    '<span class="l1"><span class="ref">' + esc(b.ref) + '</span>' + prioIcon(b.priority) +
+    (b.blocked ? '<span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>' : '') + '</span>' +
+    '<span class="ctitle">' + esc(b.title) + '</span>' + (l3.length ? '<span class="l3">' + l3.join('') + '</span>' : '') + '</button>';
 }
 function waitingRow(r) {
-  var inner = '<span class="label">' + esc(r.label) + '</span><i class="dot ' + colorClass(r.color) + '" aria-hidden="true"></i>' +
+  var inner = '<span class="label">' + esc(r.label) + (r.id ? '<span class="qid">' + esc(r.id) + '</span>' : '') + '</span><i class="dot ' + colorClass(r.color) + '" aria-hidden="true"></i>' +
     '<span class="proj">' + esc(r.project) + '</span><span class="title">' + esc(r.title) + '</span><span class="age">' + esc(r.age) + '</span>';
   if (r.ref) return '<button class="wrow" data-select data-folder="' + esc(r.folder) + '" data-ref="' + esc(r.ref) + '" data-key="w:' + esc(keyOf(r.folder, r.ref)) + '">' + inner + '</button>';
   return '<div class="wrow" title="' + esc(r.title) + '">' + inner + '</div>';
@@ -160,13 +209,21 @@ function renderPanel(b, data, ui) {
   h += '<h2>' + esc(b.title) + '</h2>';
   h += '<div class="where"><i class="dot ' + colorClass(b.color) + '" aria-hidden="true"></i><span>' + esc(b.project) + '</span><span class="ref">' + esc(b.ref) + '</span></div>';
   h += '<div class="folder mono">' + esc(b.folder) + '</div>';
-  h += '<div class="state">' + stageIcon(b.stage, b.k, b.n) + '<span>' + esc(STAGE_WORD[b.stage] || b.stage) + (b.stage === 'in_progress' && b.n > 0 ? ' ' + esc(b.k) + '/' + esc(b.n) : '') + '</span>' +
+  h += '<div class="state">' + stageIcon(b.stage, b.k, b.n) + '<span>' + esc(STAGE_WORD[b.stage] || b.stage) + (b.stage === 'building' && b.n > 0 ? ' ' + esc(b.k) + '/' + esc(b.n) : '') + '</span>' +
     (b.priority ? prioIcon(b.priority) + '<span class="meta">' + esc(b.priority) + '</span>' : '') + '</div>';
   if (b.not_in_sync) h += '<p class="warn">bead not in the sync files yet</p>';
   if (b.blocked) {
     h += '<h3>Blocked</h3>';
     if (b.blocked_by && b.blocked_by.length) b.blocked_by.forEach(function (d) { h += '<p><span class="ref">' + esc(d.ref) + '</span> ' + esc(d.status) + '</p>'; });
     else h += '<p>Marked blocked.</p>';
+  }
+  if (b.part_list && b.part_list.length) {
+    h += '<h3>Parts</h3>';
+    b.part_list.forEach(function (x) { h += '<p><span class="ref">' + esc(x.ref) + '</span> <span>' + esc(STAGE_WORD[x.stage] || 'unknown') + '</span></p>'; });
+  }
+  if (b.links && b.links.length) {
+    h += '<h3>Linked beads</h3>';
+    b.links.forEach(function (l) { h += '<p>' + esc(String(l.relation).replace(/_/g, ' ')) + ' <span class="ref">' + esc(l.ref) + '</span> <span>' + esc(STAGE_WORD[l.stage] || 'unknown') + '</span>' + (l.proposed ? ' <span class="meta">proposed</span>' : '') + '</p>'; });
   }
   if (b.packet) h += '<h3>Packet</h3><p><span class="mono">' + esc(b.packet.id) + '</span></p><p class="mono">' + esc(b.packet.branch) + ' &rarr; ' + esc(b.packet.target) + '</p>';
   if (b.steps && b.steps.length) {
@@ -193,29 +250,55 @@ function unreachableLine() { return '<p class="note" role="status">The board can
 function renderBoard(data, ui) {
   var beads = data.beads || [];
   var waiting = data.waiting || [];
+  var older = data.older_questions || [];
+  var nowIso = data.generated_at;
   var panel = panelFor(data, ui);
+  var list = projectList(data);
+  var folder = pickedFolder(list, ui && ui.project);
   var h = '<div class="shell' + (panel ? ' has-panel' : '') + '"><main class="main">';
   h += '<header class="top"><h1>kg board</h1><span class="meta">' + waiting.length + ' waiting</span></header>';
   if (ui && ui.unreachable) h += unreachableLine();
   h += '<section class="waiting" aria-label="Waiting for you"><h2 class="group"><span>Waiting for you</span><span class="count">' + waiting.length + '</span></h2>';
   h += waiting.length ? waiting.map(waitingRow).join('') : '<p class="empty">Nothing waits for you.</p>';
+  if (older.length) {
+    var oo = !!(ui && ui.olderOpen);
+    h += '<h2 class="group"><button data-toggle-older aria-expanded="' + oo + '"><i class="caret" aria-hidden="true"></i><span>Older questions (' + older.length + ')</span></button></h2>';
+    if (oo) h += older.map(waitingRow).join('');
+  }
   h += '</section>';
-  if (beads.length === 0) h += '<p class="empty">No beads yet.</p>';
-  STAGES.forEach(function (s) {
-    var list = beads.filter(function (b) { return b.stage === s[0]; });
-    if (!list.length) return;
-    var head = stageIcon(s[0], 0, 0) + '<span>' + s[1] + '</span><span class="count">' + list.length + '</span>';
-    if (s[0] === 'closed') {
-      var open = !!(ui && ui.closedOpen);
-      h += '<section class="block"><h2 class="group" data-stage="closed"><button data-toggle-closed aria-expanded="' + open + '"><i class="caret" aria-hidden="true"></i>' + head + '</button></h2>';
-      if (open) h += list.map(function (b) { return beadRow(b, ui); }).join('');
+  if (beads.length === 0 || folder === null) h += '<p class="empty">No beads yet.</p>';
+  else {
+    h += '<div class="picker"><label for="project-picker" class="meta">Project</label><select id="project-picker" data-project-picker data-key="picker">';
+    list.forEach(function (p) {
+      h += '<option value="' + esc(p.folder) + '" title="' + esc(p.folder) + '"' + (p.folder === folder ? ' selected' : '') + '>' + esc(p.name) + ' (' + p.open + ')</option>';
+    });
+    h += '</select></div><div class="board">';
+    var mine = beads.filter(function (b) { return b.folder === folder; });
+    STAGES.forEach(function (st) {
+      var all = mine.filter(function (b) { return b.stage === st[0]; });
+      var shown = all, hidden = [];
+      if (st[0] === 'closed') {
+        var gen = Date.parse(nowIso);
+        var when = function (b) { var t = Date.parse(b.closed_at); return isNaN(t) ? null : t; };
+        shown = all.filter(function (b) { var t = when(b); return t !== null && gen - t <= DONE_WINDOW_MS; }).sort(function (a, b) { return when(b) - when(a); });
+        hidden = all.filter(function (b) { return shown.indexOf(b) === -1; }).sort(function (a, b) { return (when(b) || 0) - (when(a) || 0); });
+      } else shown = all.slice().sort(cardSort);
+      h += '<section class="col" data-stage="' + st[0] + '"><h2 class="colhead" data-stage="' + st[0] + '">' + stageIcon(st[0], 0, 0) + '<span>' + st[1] + '</span><span class="count">' + all.length + '</span></h2>';
+      if (all.length === 0) h += '<div class="well"></div>';
+      h += shown.map(function (b) { return cardHtml(b, ui, nowIso); }).join('');
+      if (hidden.length) {
+        var open = !!(ui && ui.doneOlderOpen);
+        h += '<div class="older"><button data-toggle-done-older aria-expanded="' + open + '"><i class="caret" aria-hidden="true"></i><span>' + hidden.length + ' older</span></button></div>';
+        if (open) h += hidden.map(function (b) { return cardHtml(b, ui, nowIso); }).join('');
+      }
       h += '</section>';
-    } else {
-      h += '<section class="block"><h2 class="group" data-stage="' + s[0] + '">' + head + '</h2>' + list.map(function (b) { return beadRow(b, ui); }).join('') + '</section>';
-    }
-  });
+    });
+    h += '</div>';
+  }
   var notes = (data.faults || []).map(function (f) { return '<p>' + esc(f) + '</p>'; });
-  if (data.left_out > 0) notes.push('<p>' + esc(data.left_out) + ' projects in the project list were not found on disk</p>');
+  var miss = data.missing || [];
+  miss.forEach(function (m) { notes.push('<p>' + esc(m.folder) + ': ' + (m.kind === 'disk_not_attached' ? 'disk not attached' : 'not found') + '</p>'); });
+  if (miss.some(function (m) { return m.kind === 'not_found'; })) notes.push('<p>Drop the not-found ones: <code>kg projects prune</code></p>');
   if (notes.length) h += '<footer class="faults">' + notes.join('') + '</footer>';
   return h + '</main>' + panel + '</div>';
 }
@@ -237,7 +320,7 @@ function poller(o) {
 
 function mount() {
   var app = document.getElementById('app');
-  var ui = { selected: null, closedOpen: false, unreachable: false, fresh: false };
+  var ui = { selected: null, project: projectFromHash(window.location.hash), olderOpen: false, doneOlderOpen: false, unreachable: false, fresh: false };
   var data = null;
   function draw() {
     if (!data) { app.innerHTML = ui.unreachable ? unreachableLine() : ''; return; }
@@ -262,10 +345,16 @@ function mount() {
       ui.selected = same ? null : { folder: folder, ref: ref };
       ui.fresh = !same;
       draw();
-    } else if (e.target.closest('[data-toggle-closed]')) { ui.closedOpen = !ui.closedOpen; draw(); }
+    } else if (e.target.closest('[data-toggle-older]')) { ui.olderOpen = !ui.olderOpen; draw(); }
+    else if (e.target.closest('[data-toggle-done-older]')) { ui.doneOlderOpen = !ui.doneOlderOpen; draw(); }
     else if (e.target.closest('[data-close]')) close();
     else if (ui.selected && !e.target.closest('.panel') && !e.target.closest('a')) close();
   });
+  app.addEventListener('change', function (e) {
+    var pick = e.target.closest ? e.target.closest('[data-project-picker]') : null;
+    if (pick) window.location.hash = projectHash(pick.value);
+  });
+  window.addEventListener('hashchange', function () { ui.project = projectFromHash(window.location.hash); draw(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
   poller({
     fetch: function (u) { return window.fetch(u, { cache: 'no-store' }); },
