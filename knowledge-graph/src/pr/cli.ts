@@ -622,7 +622,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       return r.exit;
     }
     if (sub === 'write') {
-      const { flags, positional } = parseFlags(rest, { file: 'string', new: 'bool', priority: 'string', session: 'string' });
+      const { flags, positional } = parseFlags(rest, { file: 'string', new: 'bool', priority: 'string', session: 'string', version: 'string' });
       const ctx = requireAdopted();
       const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
       if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
@@ -630,6 +630,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       const r = await runBeadWrite({
         project: ctx.project, roles: active.set.roles[active.set.set.bead], ref: positional[0], isNew: flags.new === true,
         file: typeof flags.file === 'string' ? flags.file : undefined, priority: typeof flags.priority === 'string' ? flags.priority : undefined,
+        version: typeof flags.version === 'string' ? flags.version : undefined,
         sessionId: cliSessionId(typeof flags.session === 'string' ? flags.session : undefined),
       });
       for (const l of r.lines) out(l);

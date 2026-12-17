@@ -12,7 +12,7 @@ import { ISSUE_DESCRIPTION_MAX, descriptionCapLine } from '../issue-cap.js';
 import { splitEpicTitle } from './agent-review.js';
 import type { RolesFile } from './templates.js';
 
-export const BEAD_WRITE_USAGE = 'usage: kg change bead write <ref> --file F | kg change bead write --new --file F [--priority p0|p1|p2|p3] [--session ID] (the file starts with its title line, as the Epic template says; last write wins)';
+export const BEAD_WRITE_USAGE = 'usage: kg change bead write <ref> --file F --version N | kg change bead write --new --file F [--priority p0|p1|p2|p3] [--session ID] (the file starts with its title line, as the Epic template says; a write to an existing bead names the version its text is based on with --version N)';
 const PRIORITIES = ['p0', 'p1', 'p2', 'p3'];
 
 export interface BeadWriteOptions {
@@ -22,6 +22,8 @@ export interface BeadWriteOptions {
   isNew: boolean;
   file?: string;
   priority?: string;
+  /** The text of --version: the version of the bead the file's text is based on (an existing bead only). */
+  version?: string;
   sessionId: string;
 }
 export interface BeadWriteResult { lines: string[]; info: string[]; exit: 0 | 1 | 2 }
@@ -39,6 +41,13 @@ export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult
   if (!o.sessionId) return fault(`no session id: the daemon needs one | fix: run inside Claude Code (CLAUDE_CODE_SESSION_ID), or pass --session <id> (kg session list)`);
   if (o.priority !== undefined && !o.isNew) return fault(`--priority goes with --new only | ${BEAD_WRITE_USAGE}`);
   if (o.priority !== undefined && !PRIORITIES.includes(o.priority)) return fault(`--priority must be p0, p1, p2 or p3, not "${o.priority}" | ${BEAD_WRITE_USAGE}`);
+
+  let expected: number | undefined;
+  if (o.version !== undefined) {
+    if (o.isNew) return fault(`--version goes with a bead ref, not --new | ${BEAD_WRITE_USAGE}`);
+    if (!/^[1-9]\d*$/.test(o.version)) return fault(`--version must be a whole number of 1 or more, not "${o.version}" | ${BEAD_WRITE_USAGE}`);
+    expected = Number(o.version);
+  }
 
   let text: string;
   try {
@@ -76,14 +85,21 @@ export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult
       return { lines: [`bead ${r.issue_ref} created, v1, description ${n} characters`], info: [], exit: 0 };
     }
     const shown = await rpc<{ issue: { title: string; version: number } }>('issue_show', { issue_ref: o.ref });
-    const r = await rpc<{ version: number }>('issue_update', { issue_ref: o.ref, ...(title ? { title } : {}), description: body });
+    if (expected === undefined) {
+      return fault(`--version N is required for an existing bead: bead ${o.ref} is v${shown.issue.version}; name the version your text is based on (issue_show, or the "vN -> vM" line of your last write) | fix: kg change bead write ${o.ref} --file ${o.file} --version <the version you read>`);
+    }
+    const r = await rpc<{ version: number }>('issue_update', { issue_ref: o.ref, ...(title ? { title } : {}), description: body, expected_version: expected });
     return {
       lines: [`bead ${o.ref} v${shown.issue.version} -> v${r.version}, description ${n} characters`],
       info: title ? [] : [`info: the file has no title line; the bead keeps its title "${shown.issue.title}" (expected "${titleForm(o.roles)}")`],
       exit: 0,
     };
   } catch (e) {
-    if (e instanceof DaemonRefusal) return { lines: [e.message], info: [], exit: 1 };
+    if (e instanceof DaemonRefusal) {
+      const conflict = /^Version conflict for \S+: expected (\d+), current (\d+)\./.exec(e.message);
+      if (conflict) return { lines: [`bead ${o.ref} is v${conflict[2]}, your text is based on v${conflict[1]} | fix: read it (issue_show), merge the changes into your file, then write with --version ${conflict[2]}`], info: [], exit: 1 };
+      return { lines: [e.message], info: [], exit: 1 };
+    }
     return { lines: [`the KG daemon could not be reached: ${(e as Error).message} | fix: kg doctor`], info: [], exit: 1 };
   }
 }
