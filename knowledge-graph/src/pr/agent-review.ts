@@ -9,6 +9,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
 import { epicText } from './render.js';
+import { roleKey } from './config.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { getSetting, type LoadedSettings } from './settings.js';
 import { fileDeclaring, type RolesFile, type TemplateSet } from './templates.js';
@@ -239,7 +240,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
   const env = o.env ?? process.env;
   const settings = o.settings;
   const role = o.kind === 'epic' ? 'epic_reviewer' : 'output_reviewer';
-  const timeoutMs = Number(getSetting(settings, `pr.${role}.timeout_seconds`) ?? 600) * 1000;
+  const timeoutMs = Number(getSetting(settings, roleKey(role, 'timeout_seconds')) ?? 600) * 1000;
   const tmp = mkdtempSync(join(tmpdir(), 'kg-review-'));
   try {
     // the names come from the set (the shipped prompt calls the two files by them)

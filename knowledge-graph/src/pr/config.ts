@@ -31,7 +31,17 @@ export const STRICTER_ONLY_KEYS = ['pr.code_validator.required'];
 export const LISTED_PREFIXES = ['pr.runners.', 'agents.launchers.'];
 /** The runner and model of each checker are listed too (exact keys). */
 export const CHECKER_ROLES = ['epic_reviewer', 'output_reviewer', 'code_validator'] as const;
-export const LISTED_KEYS = CHECKER_ROLES.flatMap(r => [`pr.${r}.runner`, `pr.${r}.model`]);
+/** The settings key of each field of each role's block, written out so a search finds every key by its full name. */
+const ROLE_KEYS: Record<(typeof CHECKER_ROLES)[number], Record<string, string>> = {
+  epic_reviewer: { runner: 'pr.epic_reviewer.runner', model: 'pr.epic_reviewer.model', timeout_seconds: 'pr.epic_reviewer.timeout_seconds' },
+  output_reviewer: { runner: 'pr.output_reviewer.runner', model: 'pr.output_reviewer.model', timeout_seconds: 'pr.output_reviewer.timeout_seconds' },
+  code_validator: {
+    runner: 'pr.code_validator.runner', model: 'pr.code_validator.model', timeout_seconds: 'pr.code_validator.timeout_seconds',
+    max_diff_bytes: 'pr.code_validator.max_diff_bytes', required: 'pr.code_validator.required',
+  },
+};
+export const roleKey = (role: (typeof CHECKER_ROLES)[number], field: string): string => ROLE_KEYS[role][field];
+export const LISTED_KEYS = CHECKER_ROLES.flatMap(r => [roleKey(r, 'runner'), roleKey(r, 'model')]);
 
 /**
  * The one table of old names (Epic knowle-8n6fcpe, BR-8): each old dotted key and the new keys it stands for. Every reader,

@@ -9,7 +9,7 @@ import { join } from 'path';
 import { ensureGitignoreEntries } from '../project.js';
 import { readInstalled } from '../artifacts.js';
 import { homedir } from 'os';
-import { CHECKER_ROLES, OLD_NAMES, PR_DEFAULTS } from './config.js';
+import { CHECKER_ROLES, OLD_NAMES, PR_DEFAULTS, roleKey } from './config.js';
 import { git } from './diff-hash.js';
 import { launcherReport } from './runner.js';
 import { loadSettings, getSetting, SOURCE_OF, type LoadedSettings } from './settings.js';
@@ -70,7 +70,7 @@ function renameOldChecker(pr: Obj): boolean {
 /** Every `pr.<role>.<field>` of the three blocks with its built-in value. */
 function checkerFields(): Array<{ key: string; path: string[]; value: unknown }> {
   const out: Array<{ key: string; path: string[]; value: unknown }> = [];
-  for (const role of CHECKER_ROLES) for (const [field, value] of Object.entries(PR_DEFAULTS[role])) out.push({ key: `pr.${role}.${field}`, path: [role, field], value });
+  for (const role of CHECKER_ROLES) for (const [field, value] of Object.entries(PR_DEFAULTS[role])) out.push({ key: roleKey(role, field), path: [role, field], value });
   return out;
 }
 

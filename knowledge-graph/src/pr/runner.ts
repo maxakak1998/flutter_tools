@@ -9,7 +9,7 @@ import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, w
 import { tmpdir } from 'os';
 import { basename, delimiter, isAbsolute, join, resolve } from 'path';
 import { getSetting, type Layer, type LoadedSettings } from './settings.js';
-import { CHECKER_ROLES } from './config.js';
+import { CHECKER_ROLES, roleKey } from './config.js';
 import { modelFamily } from './validation-rules.js';
 
 export const FAMILIES = ['claude', 'codex', 'gemini'] as const;
@@ -215,7 +215,7 @@ const shown = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : J
 export function sealedRunnerRefusal(role: CheckerRole, settings: LoadedSettings, flag?: string): string | null {
   const what = WHAT[role];
   const name = runnerNameFor(role, settings, flag);
-  if (name !== 'claude') return `${what} needs the built-in claude runner, not "${name}" | fix: ${flag ? `drop --runner or use --runner claude (pr.${role}.runner holds the default)` : `set pr.${role}.runner to claude`}`;
+  if (name !== 'claude') return `${what} needs the built-in claude runner, not "${name}" | fix: ${flag ? `drop --runner or use --runner claude (${roleKey(role, 'runner')} holds the default)` : `set ${roleKey(role, 'runner')} to claude`}`;
   const own = getSetting(settings, 'pr.runners.claude');
   const keys = typeof own === 'object' && own !== null && !Array.isArray(own) ? Object.keys(own) : [];
   const bad = keys.find(k => !SEALED_RUNNER_KEYS.includes(k));
@@ -226,7 +226,7 @@ export function sealedRunnerRefusal(role: CheckerRole, settings: LoadedSettings,
   if (getSetting(settings, 'agents.launchers.claude') !== undefined) {
     return `${what} starts claude itself from PATH, so agents.launchers.claude (${settings.layerOf['agents.launchers.claude'] ?? 'default'} settings) is refused | fix: remove agents.launchers.claude`;
   }
-  const key = `pr.${role}.model`;
+  const key = roleKey(role, 'model');
   const model = getSetting(settings, key);
   const layer = settings.layerOf[key] ?? 'default';
   const fix = layer === 'env' ? 'remove it from KG_SETTINGS'
@@ -241,14 +241,14 @@ export function sealedRunnerRefusal(role: CheckerRole, settings: LoadedSettings,
 
 /** The runner of a role: --runner, else pr.<role>.runner (spec 5.1). */
 export function runnerNameFor(role: CheckerRole, settings: LoadedSettings, flag?: string): string {
-  const n = flag ?? getSetting(settings, `pr.${role}.runner`);
-  if (typeof n !== 'string' || !n) throw new RunnerError(`no runner for ${role} | fix: set pr.${role}.runner in .knowledge-graph/settings.json`);
+  const n = flag ?? getSetting(settings, roleKey(role, 'runner'));
+  if (typeof n !== 'string' || !n) throw new RunnerError(`no runner for ${role} | fix: set ${roleKey(role, 'runner')} in .knowledge-graph/settings.json`);
   return n;
 }
 
 /** The model the role starts with: its own `pr.<role>.model`, or the runner's when the block names none. */
 function roleModel(role: CheckerRole, settings: LoadedSettings): string | undefined {
-  const m = getSetting(settings, `pr.${role}.model`);
+  const m = getSetting(settings, roleKey(role, 'model'));
   return typeof m === 'string' && m !== '' ? m : undefined;
 }
 
@@ -341,7 +341,7 @@ export function launcherReport(settings: LoadedSettings, o: { env?: NodeJS.Proce
   }
   if (!o.adopted) return lines;
   for (const role of CHECKER_ROLES) {
-    const n = getSetting(settings, `pr.${role}.runner`);
+    const n = getSetting(settings, roleKey(role, 'runner'));
     const runner = typeof n === 'string' ? n : '';
     try {
       const r = resolveRunnerCommand(runner, settings, { env, cwd, checkPath: false, model: roleModel(role, settings) });
