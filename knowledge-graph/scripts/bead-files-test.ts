@@ -94,7 +94,7 @@ async function partB(): Promise<void> {
     const dir = join(fx.kgDir, 'sync', 'chunks');
     const end = Date.now() + 20000;
     while (Date.now() < end && !(existsSync(dir) && readdirSync(dir).some(f => readFileSync(join(dir, f), 'utf-8').includes(ref)))) await new Promise(r => setTimeout(r, 250));
-    const text = prime(fx.root, d.sessionId);
+    const text = prime(fx.root, d.sessionId, { KG_PUSH_NO_DEADLINE: '1' }); // a check of the line's content: git has no deadline (test-only switch, src/cli.ts)
     assert(text.includes(`Files of ${ref}: lib/export.dart`), 'prime: the Files line of the anchored bead', text.slice(-600));
     assert(text.includes(`Commits on this branch end with: Refs: ${ref}`) && text.includes(`Full list: kg links ${ref}`), 'prime: the Refs line and the Full list line', text.slice(-600));
     const slow = prime(fx.root, d.sessionId, { KG_SETTINGS: JSON.stringify({ links: { git_timeout_ms: 1 } }) });

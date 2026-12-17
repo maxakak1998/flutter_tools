@@ -116,9 +116,11 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
     let killed = false;
     child.stdout.on('data', c => { out += c; });
     child.stderr.on('data', c => { err += c; });
-    const killer = setTimeout(() => { killed = true; child.kill('SIGKILL'); }, HOOK_KILL_MS);
+    // A content check has no kill timer: it ends when the hook exits (a slow git must not decide its result). Only a time-promise run
+    // (`delayMs`: the hook must exit by itself) is cut, after HOOK_KILL_MS, and then judgeClock reports it.
+    const killer = o.delayMs === undefined ? undefined : setTimeout(() => { killed = true; child.kill('SIGKILL'); }, HOOK_KILL_MS);
     child.on('close', code => {
-      clearTimeout(killer);
+      if (killer) clearTimeout(killer);
       const verdict = o.delayMs === undefined ? null : judgeClock({ killed, clockFile, pid: child.pid! });
       const clockMs = readClock(clockFile)?.clockMs ?? Infinity;
       hookTrace.push(`${new Date().toISOString()} ${sessionId} ${file.replace(root, '')} exit=${code} ${Date.now() - t0}ms stdout=${JSON.stringify(out.slice(0, 400))} stderr=${JSON.stringify(err.slice(0, 600))}`);
@@ -131,11 +133,39 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
   });
 }
 /**
+ * A git on PATH for the cases about the daemon's time limit: the two calls a hook makes once the file's ranking is cached
+ * (`rev-parse --show-prefix`, `for-each-ref`) answer at once with what the real git answered just now, so the budget is spent
+ * on the daemon, not on the speed of git. Any other call is logged to `calls` and goes to the real git.
+ */
+function instantGit(root: string, name: string): { path: string; calls: () => string } {
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim(); // an absolute path, found before the fake folder is on PATH: the fake must never call itself
+  const real = (...a: string[]): string => spawnSync(realGit, ['-C', root, '-c', 'core.quotepath=off', ...a], { encoding: 'utf-8' }).stdout;
+  const dir = join(TMP, `instantgit-${name}`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'prefix'), real('rev-parse', '--show-prefix'));
+  writeFileSync(join(dir, 'tips'), real('for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'));
+  const calls = join(dir, 'calls');
+  writeFileSync(calls, '');
+  writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$*" in\n  --version) exit 0;;\n  *" rev-parse --show-prefix") cat "${dir}/prefix"; exit 0;;\n  *" for-each-ref "*) cat "${dir}/tips"; exit 0;;\nesac\necho "$*" >> "${calls}"\nexec "${realGit}" "$@"\n`);
+  return { path: `${dir}:${process.env.PATH}`, calls: () => readFileSync(calls, 'utf-8').trim() };
+}
+/**
  * The time promise of the push is counted from the hook's own start (hook-time R-1): a run with `delayMs` loads the clock
  * preload, which holds the start back by 600 ms (node start-up and load fall inside it) and writes the hook's clock at exit.
  * The check is that clock against the budget plus 500 ms, never this process's wall clock (dogfood items 38, 50, 51).
  */
 const START_DELAY_MS = 600;
+const HOUR = 3_600_000;
+/**
+ * A replacement for Date.now for a run of buildPush whose budget must end by a jump, not by the speed of git: the first read
+ * (buildPush's own, when it sets the deadline) is the real time, so the deadline is 2 s ahead; every later read is one hour
+ * before that start until `flag` exists (so each git call gets an hour's limit) and 60 s after it from then on (the deadline has passed).
+ */
+function clockJumpingAfter(realNow: () => number, flag: string): () => number {
+  const t0 = realNow();
+  let first = true;
+  return () => { if (first) { first = false; return t0; } return existsSync(flag) ? t0 + 60_000 : t0 - HOUR; };
+}
 const withinBudget = (r: HookRun): boolean => r.verdict === null && r.clockMs < PUSH_BUDGET_MS + 500;
 const clockDetail = (r: HookRun): string => `${r.verdict ?? `hook clock ${Math.round(r.clockMs)} ms`}: ${r.text}`;
 // the reason lines of the Push item: plain lines two spaces in, naming a failed part of the lookup
@@ -324,7 +354,9 @@ async function partDaemon(): Promise<void> {
     await hook(p.root, 'K2warm', fileC);
     control.failEmbed = false;
     control.hangEmbed = true;
-    const hang = (await hook(p.root, 'K2', fileC, { realBudget: true, delayMs: START_DELAY_MS }));
+    const quick = instantGit(p.root, 'k2');
+    const hang = (await hook(p.root, 'K2', fileC, { realBudget: true, delayMs: START_DELAY_MS, path: quick.path }));
+    assert(quick.calls() === '', 'EV-4: the timed call made no git call but the two of a cached ranking', quick.calls());
     assert(hang.code === 0 && pushLines(hang.text).join('|') === 'lookup timed out' && withinBudget(hang), 'EV-4: a daemon delayed past 2000 ms (hung Ollama) gives one line within 2500 ms of the hook start', clockDetail(hang));
     control.hangEmbed = false;
   } finally {
@@ -396,7 +428,9 @@ async function partFailures(): Promise<void> {
     const se = (await hook(p.root, 'F4', file));
     assert(se.code === 0 && pushLines(se.text).join('|') === 'KG search failed' && se.text.includes('kg-x1'), 'EV-4: a failing search gives one line and keeps the beads', se.text);
     mode = 'slow';
-    const sl = (await hook(p.root, 'F5', file, { realBudget: true, delayMs: START_DELAY_MS }));
+    const quickF = instantGit(p.root, 'f5');
+    const sl = (await hook(p.root, 'F5', file, { realBudget: true, delayMs: START_DELAY_MS, path: quickF.path }));
+    assert(quickF.calls() === '', 'EV-4: the timed call made no git call but the two of a cached ranking', quickF.calls());
     assert(sl.code === 0 && pushLines(sl.text).join('|') === 'lookup timed out' && withinBudget(sl), 'EV-4: a daemon delayed past 2000 ms gives one line within 2500 ms of the hook start', clockDetail(sl));
 
     mode = 'ok';
@@ -461,7 +495,7 @@ async function partFailures(): Promise<void> {
   assert(sh1.text.includes('kg-x2') && walks() === before + 2, 'L1: on a shallow clone the second lookup walks the history again (nothing cached)', `${walks() - before} walks: ${sh1.text}`);
 
   // L3: a budget used up before /health is "lookup timed out", not "no KG daemon running". In-process buildPush; the fake git
-  // drops a flag when `for-each-ref` ends and Date.now jumps 60 s ahead from then on, so the ranking (cached) costs nothing
+  // drops a flag when `for-each-ref` ends; Date.now reads an hour before the deadline until then and past it from then on, so the ranking (cached) costs nothing
   // and the clock is past the deadline exactly when the port file is read. No timing luck involved.
   {
     const proj = discoverProject(p.root)!;
@@ -478,8 +512,7 @@ async function partFailures(): Promise<void> {
       rmSync(flag, { force: true });
       writeFileSync(portFile, '12345');
       process.env.PATH = `${flagBin}:${oldPath}`;
-      const frozen = realNow(); // frozen until the flag: the budget cannot end by speed, only by the jump
-      Date.now = () => frozen + (existsSync(flag) ? 60_000 : 0);
+      Date.now = clockJumpingAfter(realNow, flag);
       const r = await buildPush({ project: proj, filePath: file2, sessionId: 'L3', env: { ...process.env } });
       assert(existsSync(flag) && r.reason === 'lookup timed out', 'L3: the budget gone before /health reports `lookup timed out`, not `no KG daemon running`', `${r.reason}`);
     } finally {
@@ -542,8 +575,7 @@ async function partFailures(): Promise<void> {
         writeFileSync(log, '');
         process.env.PATH = `${dir}:${oldPath}`;
         process.env.TMPDIR = HOOK_TMP;
-        const frozen = realNow(); // frozen until the flag: the budget cannot end by speed, only by the jump
-        Date.now = () => frozen + (existsSync(flag) ? 60_000 : 0);
+        Date.now = clockJumpingAfter(realNow, flag);
         requests = 0;
         try { const r = await buildPush({ project: proj2, filePath: file2, sessionId: name, env: { ...process.env } }); return { reason: r.reason, log: calls(log) }; }
         finally { Date.now = realNow; process.env.PATH = oldPath; if (oldTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = oldTmp; }

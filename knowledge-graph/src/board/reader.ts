@@ -226,7 +226,9 @@ function readProject(name: string, folder: string, id: string): ProjectRead {
 }
 
 interface GitRun { code: number | null; stdout: string }
-interface Budget { aborted: boolean; stop: Set<() => void> }
+/** `callMs`: a limit for each call alone, set only when the project has no budget (test-only switch): the 30 s every KG git call has. */
+interface Budget { aborted: boolean; stop: Set<() => void>; callMs?: number }
+const GIT_CALL_SAFETY_MS = 30_000;
 
 /**
  * One read-only git call in the project's folder: `-c gc.auto=0` first and `GIT_OPTIONAL_LOCKS=0`, so nothing is written
@@ -239,13 +241,14 @@ function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun>
     const child = spawn(gitBin(), ['-c', 'gc.auto=0', ...args], { cwd: folder, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'ignore'], detached: true });
     let out = '';
     let settled = false;
-    const finish = (r: GitRun): void => { if (settled) return; settled = true; budget.stop.delete(abort); resolve(r); };
+    const finish = (r: GitRun): void => { if (settled) return; settled = true; clearTimeout(callTimer); budget.stop.delete(abort); resolve(r); };
     const abort = (): void => {
       try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
       child.stdout?.destroy();
       finish({ code: null, stdout: '' });
     };
     budget.stop.add(abort);
+    const callTimer = budget.callMs === undefined ? undefined : setTimeout(abort, budget.callMs);
     child.stdout?.on('data', (c: Buffer) => { out += c.toString(); });
     child.on('error', () => finish({ code: null, stdout: '' }));
     child.on('close', code => finish({ code, stdout: out }));
@@ -253,11 +256,11 @@ function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun>
 }
 
 /** Merge state of one project: its remote address, then `merge-base --is-ancestor` for each open change in its own repository, one call after another. */
-async function gitProject(s: ProjectState, budgetMs: number): Promise<GitInfo> {
+async function gitProject(s: ProjectState, budgetMs: number | undefined): Promise<GitInfo> {
   const info: GitInfo = { remote: null, merged: new Set(), timedOut: false };
-  const budget: Budget = { aborted: false, stop: new Set() };
-  // The budget starts here, when the project gets its place in the pool, not while it waits for one.
-  const timer = setTimeout(() => { budget.aborted = true; info.timedOut = true; for (const stop of [...budget.stop]) stop(); }, budgetMs);
+  const budget: Budget = { aborted: false, stop: new Set(), ...(budgetMs === undefined ? { callMs: GIT_CALL_SAFETY_MS } : {}) };
+  // The budget starts here, when the project gets its place in the pool, not while it waits for one. No budget: no timer (test-only switch).
+  const timer = budgetMs === undefined ? undefined : setTimeout(() => { budget.aborted = true; info.timedOut = true; for (const stop of [...budget.stop]) stop(); }, budgetMs);
   try {
     let remoteName = 'origin';
     try { const v = getSetting(loadSettings({ projectRoot: s.project.folder }), 'pr.remote'); if (typeof v === 'string' && v) remoteName = v; } catch { /* default */ }
@@ -274,12 +277,20 @@ async function gitProject(s: ProjectState, budgetMs: number): Promise<GitInfo> {
   return info;
 }
 
+/**
+ * The git budget of one project: `opts.gitTimeoutMs`, else `BOARD_GIT_MS`; undefined (no budget at all) under the test-only
+ * `KG_PUSH_NO_DEADLINE=1` (the switch of the KG push, consult-push.ts) when the caller sets none, so a check of what the board
+ * shows cannot fail on the speed of git. The default is unchanged.
+ */
+const gitBudgetMs = (opts: BoardOptions): number | undefined =>
+  opts.gitTimeoutMs ?? (process.env.KG_PUSH_NO_DEADLINE === '1' ? undefined : BOARD_GIT_MS);
+
 /** The git step of every project, at most BOARD_GIT_PARALLEL projects at a time; one project's trouble never touches another's. */
 async function gitStep(states: ProjectState[], opts: BoardOptions): Promise<Map<string, GitInfo>> {
   const infos: GitInfo[] = new Array(states.length);
   let next = 0;
   const worker = async (): Promise<void> => {
-    for (let i = next++; i < states.length; i = next++) infos[i] = await gitProject(states[i], opts.gitTimeoutMs ?? BOARD_GIT_MS);
+    for (let i = next++; i < states.length; i = next++) infos[i] = await gitProject(states[i], gitBudgetMs(opts));
   };
   await Promise.all(Array.from({ length: Math.min(BOARD_GIT_PARALLEL, states.length) }, worker));
   return new Map(states.map((s, i) => [s.project.folder, infos[i]]));
@@ -493,7 +504,7 @@ export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
     else faults.push(r.fault);
   }
   const git = await gitStep(states, opts);
-  const budgetMs = opts.gitTimeoutMs ?? BOARD_GIT_MS;
+  const budgetMs = gitBudgetMs(opts) ?? BOARD_GIT_MS;
   for (const s of states) {
     if (!git.get(s.project.folder)!.timedOut) continue;
     s.project.git_timed_out = true;

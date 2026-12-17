@@ -83,7 +83,7 @@ function fixture(): string {
 
 interface Running { child: ChildProcess; port: number; token: string; stdout: string; stderr: string; exit: Promise<number | null> }
 function run(args: string[], cli: string = CLI): Promise<Running> {
-  const child = spawn(process.execPath, [cli, 'board', ...args], { cwd: cwdFolder, env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [cli, 'board', ...args], { cwd: cwdFolder, env: { ...process.env, HOME: home, KG_PUSH_NO_DEADLINE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] }); // git gets no budget: the checks are about what the board shows (src/board/reader.ts)
   children.push(child);
   const r: Running = { child, port: 0, token: '', stdout: '', stderr: '', exit: new Promise(res => child.on('close', c => res(c))) };
   return new Promise(resolve => {
