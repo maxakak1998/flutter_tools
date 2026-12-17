@@ -157,6 +157,7 @@ async function partB(): Promise<void> {
     assert(mid.version === before.version && mid.priority === before.priority && mid.status !== 'closed', 'a refused close changed nothing (version, priority, status)');
     r = await call('issue_update', { issue_ref: ref, priority: 'p1' });
     assert(!r?.isError, 'issue_update without a close passes through a stale client', JSON.stringify(r).slice(0, 300));
+    writeFileSync(f, record(C));
     r = await call('knowledge_list', { limit: 1 });
     assert(r?.content?.length === 2 && !r.isError, 'knowledge_list on a stale client: its result plus the notice');
   } finally {

@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { makeRpcRequest } from './rpc.js';
 import { log, DAEMON_SHUTTING_DOWN_MESSAGE, DAEMON_STARTUP_TIMEOUT_MESSAGE } from './types.js';
 import { getRuntimeVersion } from './version.js';
-import { createStaleNotice, withNotice } from './stale-client.js';
+import { createStaleNotice, staleCloseRefusal, withNotice } from './stale-client.js';
 import { ensureDaemon } from './daemon-manager.js';
 import type { ProjectInfo } from './project.js';
 import type { KnowledgeConfig } from './config.js';
@@ -480,6 +480,12 @@ export async function clientMain(
   const server = new McpServer({ name: 'knowledge-graph', version: getRuntimeVersion() });
   // Knowle-jaeb8hr: a client older than the installed kg says so, once per installed build, after the result.
   const stale = createStaleNotice();
+  // Knowle-sihi315: a stale client refuses a close before the close check runs (the call fails through the error envelope).
+  const refuseStaleClose = (tool: string, params: Record<string, unknown>): Record<string, unknown> => {
+    const line = staleCloseRefusal(stale.builds(), tool, params);
+    if (line) throw new Error(line);
+    return params;
+  };
   const noticed = <R extends { content: Array<{ type: 'text'; text: string }> }>(r: R): R => withNotice(r, stale.next());
 
   // Helper: proxy tool call to daemon
@@ -981,7 +987,7 @@ export async function clientMain(
       merged_change: MERGED_CHANGE.optional(),
     },
     'issue_update',
-    (p) => closeParams(project, p, { sessionId }, 'issue_update'),
+    (p) => closeParams(project, refuseStaleClose('issue_update', p), { sessionId }, 'issue_update'),
   );
 
   proxyTool(
@@ -994,7 +1000,7 @@ export async function clientMain(
       merged_change: MERGED_CHANGE.optional(),
     },
     'issue_close',
-    (p) => closeParams(project, p, { sessionId }, 'issue_close'),
+    (p) => closeParams(project, refuseStaleClose('issue_close', p), { sessionId }, 'issue_close'),
   );
 
   proxyTool(
