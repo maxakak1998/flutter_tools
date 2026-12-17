@@ -138,4 +138,24 @@ assert(/Example:/.test(set.texts[set.set.bead]) && /When .*, then /.test(set.tex
 const vp = readFileSync(join(shippedTemplatesDir(), `${set.set.step_prompts.validate}.md`), 'utf-8');
 assert(/plain|everyday/i.test(vp), 'the validation prompt tells the reviewer to judge plain wording');
 
+// ---------- examples are not names; Terms folders explain the paths they hold (dogfood5b: E-1, E-2) ----------
+{
+  const withText = (t: string) => put(goodEpic, 'goal', t);
+  const p5 = (epic: string) => checkEpic(set, epic, 'draft').filter(x => x.rule === 'P5').map(x => x.reason).join(' | ');
+  assert(p5(withText('Run `kg change gate --packet x`, read `Converged: yes`, set `"opus"` or `\'x\'`.')) === '', 'E-1: a backticked command line, output line and quoted values are examples, not terms', p5(withText('Run `kg change gate --packet x`, read `Converged: yes`, set `"opus"` or `\'x\'`.')));
+  assert(p5(withText('Call `lintRules` here.')).includes('lintRules'), 'E-1: a backticked single word is still a term');
+  assert(p5(withText('See `src/pr/lint.ts` here.')).includes('src/pr/lint.ts'), 'E-1: a backticked path is still a term');
+  assert(p5(withText('Say `"opus` or `"a\'` here.')).includes('"opus'), 'E-1: an opening quote with no closing quote is still a term', p5(withText('Say `"opus` or `"a\'` here.')));
+  assert(p5(withText('Say `"a\'` here.')).includes('"a\''), 'E-1: mixed quote marks are still a term');
+  const terms = (line: string) => goodEpic.replace(`${termsH}\n${noneText}`, `${termsH}\n${line}`);
+  const using = (path: string) => terms('- `src/pr/`: the change-flow code.').replace('Text for goal.', `Edit ${path} now.`);
+  assert(p5(using('src/pr/lint.ts')) === '', 'E-2: a Terms folder with a trailing slash explains a file inside it', p5(using('src/pr/lint.ts')));
+  assert(p5(terms('- `src/pr`: the change-flow code.').replace('Text for goal.', 'Edit src/pr/lint.ts now.')) === '', 'E-2: a Terms folder without a trailing slash explains a file inside it');
+  assert(p5(using('src/prx/a.ts')).includes('src/prx/a.ts'), 'E-2: a sibling folder whose name starts the same is not explained', p5(using('src/prx/a.ts')));
+  const packetTerms = terms('- `.knowledge-graph/state/pr/<id>/`: the packet folder.');
+  assert(p5(packetTerms.replace('Text for goal.', 'Read .knowledge-graph/state/pr/dogfood5b/OUTPUT.md now.')) === '', 'E-2: a Terms folder with an angle-bracket part explains a file in any packet folder', p5(packetTerms.replace('Text for goal.', 'Read .knowledge-graph/state/pr/dogfood5b/OUTPUT.md now.')));
+  assert(p5(packetTerms.replace('Text for goal.', 'Read `.knowledge-graph/state/pr/<id>/uploads.json` now.')) === '', 'E-2: a backticked path with an angle-bracket part inside the Terms folder is explained', p5(packetTerms.replace('Text for goal.', 'Read `.knowledge-graph/state/pr/<id>/uploads.json` now.')));
+  assert(p5(withText('Read .knowledge-graph/state/pr/<id>/uploads.json now.')).includes('.knowledge-graph/state/pr/<id>/uploads.json'), 'E-2: an unbacked path with an angle-bracket part is judged whole, not cut at the bracket', p5(withText('Read .knowledge-graph/state/pr/<id>/uploads.json now.')));
+}
+
 finish();

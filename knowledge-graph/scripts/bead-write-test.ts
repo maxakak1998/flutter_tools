@@ -7,7 +7,7 @@
  *   Part C: daemon refusals printed unchanged (unknown ref, copied title), an unreachable daemon
  *   Part D: a reviewed Epic file written with the command needs no new review; the no-title-line exception
  */
-import { mkdirSync, writeFileSync, mkdtempSync, rmSync, realpathSync, chmodSync, symlinkSync, existsSync } from 'fs';
+import { mkdirSync, writeFileSync, readFileSync, mkdtempSync, rmSync, realpathSync, chmodSync, symlinkSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawn } from 'child_process';
@@ -141,6 +141,23 @@ async function main(): Promise<void> {
     raw = '';
     try { await d.rpc('issue_create', { title: 'raw', description: 'y'.repeat(30001) }); } catch (e) { raw = (e as Error).message; }
     assert(raw.includes(REFUSAL('30,001')), 'E-7: a raw /rpc create over the cap gets the same line', raw);
+
+    // dogfood5b (Epic knowle-hx04pu1, E-7): the message names the expected title line form
+    {
+      const nt = await kg(['--new', '--file', put('e7.md', 'Just text, no title.\n')]);
+      assert(nt.status === 2 && nt.out.includes('has no title line (expected "EPIC: <title>")'), 'E-7: --new with no title line names the form "EPIC: <title>"', JSON.stringify(nt));
+      const ex = await kg([ref, '--file', put('e7b.md', 'Only a description.\n')]);
+      assert(ex.status === 0 && ex.errOut.includes('(expected "EPIC: <title>")'), 'E-7: an existing bead gets the info line naming the same form', JSON.stringify(ex));
+      const story = makePrProject({ prefix: 'kg-bead-write-story-', editTemplates: dir => {
+        const f = join(dir, 'EPIC.roles.json');
+        writeFileSync(f, readFileSync(f, 'utf-8').replace('"EPIC: {name}"', '"STORY: {name}"'));
+      } });
+      try {
+        const senv = { ...story.env, CLAUDE_CODE_SESSION_ID: 'bead-write-test-session' }; delete senv.CLAUDE_PROJECT_DIR;
+        const sr = await runKg(story.root, senv, ['--new', '--file', put('e7c.md', 'Just text, no title.\n')]);
+        assert(sr.status === 2 && sr.out.includes('(expected "STORY: <title>")'), 'E-7: a project template set with another title line shows that form', JSON.stringify(sr));
+      } finally { story.cleanup(); }
+    }
 
     console.error('\n📋 Part C: daemon refusals and an unreachable daemon');
     r = await kg(['kg-zzzzzzz', '--file', put('c1.md', '# T\n\nbody\n')]);
