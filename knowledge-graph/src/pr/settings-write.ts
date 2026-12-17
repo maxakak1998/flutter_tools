@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { homedir } from 'os';
-import { policyOf } from './config.js';
+import { OLD_NAMES, policyOf } from './config.js';
 import { fatalFindings, SOURCE_OF, type Layer, type LoadOptions } from './settings.js';
 
 export type WriteLayer = 'user' | 'shared' | 'local';
@@ -38,7 +38,7 @@ export function layerFile(o: Pick<WriteOptions, 'projectRoot' | 'userFile' | 'la
 function checkKey(key: string): string[] {
   const parts = key.split('.');
   if (parts.length < 2 || parts.some(p => !p) || !SECTIONS.includes(parts[0])) {
-    throw new SettingsWriteError(`${key} is not a setting: a key starts with one of ${SECTIONS.join(', ')} and has a name after it, like pr.gate.require_validation | fix: kg settings show lists the keys`);
+    throw new SettingsWriteError(`${key} is not a setting: a key starts with one of ${SECTIONS.join(', ')} and has a name after it, like pr.code_validator.required | fix: kg settings show lists the keys`);
   }
   return parts;
 }
@@ -66,6 +66,8 @@ function newFatal(o: WriteOptions, next: Obj): string[] {
 
 export function setSetting(o: WriteOptions, value: unknown): { file: string } {
   const parts = checkKey(o.key);
+  const renamed = OLD_NAMES[o.key];
+  if (renamed) throw new SettingsWriteError(`${o.key} is an old name | fix: ${renamed.map(k => `kg settings set ${k} <value>`).join(' and ')}`);
   const file = layerFile(o);
   const policy = policyOf(o.key);
   if (policy === 'locked' && o.layer !== 'shared') {

@@ -26,20 +26,20 @@ try {
   console.error('\n📋 set and unset write the named layer (R-1)');
   assert(!existsSync(local), 'setup: no local file yet');
   const sharedBefore = read(shared);
-  let r = fx.kg(['settings', 'set', 'pr.validator.timeout_seconds', '900']);
+  let r = fx.kg(['settings', 'set', 'pr.code_validator.timeout_seconds', '900']);
   assert(r.status === 0 && r.out.includes('settings.local.json') && r.out.includes('(local)'), 'set defaults to --local and prints the layer', text(r));
-  assert(json(local).pr.validator.timeout_seconds === 900, 'the local file is created holding the value (JSON number)');
+  assert(json(local).pr.code_validator.timeout_seconds === 900, 'the local file is created holding the value (JSON number)');
   assert(read(shared) === sharedBefore, 'the shared file is untouched');
   r = fx.kg(['settings', 'show']);
-  assert(r.out.includes('pr.validator.timeout_seconds = 900  (local)'), 'show reflects it with its layer', r.out);
+  assert(r.out.includes('pr.code_validator.timeout_seconds = 900  (local)'), 'show reflects it with its layer', r.out);
 
-  r = fx.kg(['settings', 'unset', 'pr.validator.timeout_seconds']);
+  r = fx.kg(['settings', 'unset', 'pr.code_validator.timeout_seconds']);
   assert(r.status === 0 && r.out.includes('(local)'), 'unset prints the layer', text(r));
-  assert(json(local).pr === undefined || json(local).pr.validator === undefined, 'the key and its emptied parents are gone from the local file', read(local) ?? '');
+  assert(json(local).pr === undefined || json(local).pr.code_validator === undefined, 'the key and its emptied parents are gone from the local file', read(local) ?? '');
   r = fx.kg(['settings', 'show']);
-  assert(r.out.includes('pr.validator.timeout_seconds = 1500  (shared)') || r.out.includes('pr.validator.timeout_seconds = 1500  (default)'), 'show falls back to the lower layer', r.out);
+  assert(r.out.includes('pr.code_validator.timeout_seconds = 1500  (shared)') || r.out.includes('pr.code_validator.timeout_seconds = 1500  (default)'), 'show falls back to the lower layer', r.out);
   const localAfter = read(local);
-  r = fx.kg(['settings', 'unset', 'pr.validator.timeout_seconds']);
+  r = fx.kg(['settings', 'unset', 'pr.code_validator.timeout_seconds']);
   assert(r.status === 1 && r.out.includes('nothing to change') && read(local) === localAfter, 'E-3: unset of a key the layer does not hold: nothing to change, exit 1, file untouched', text(r));
 
   r = fx.kg(['settings', 'set', 'pr.evidence.tail_lines', '7', '--shared']);
@@ -72,15 +72,35 @@ try {
   refuse('F3: credential_env that is not a variable name', ['pr.runners.x.credential_env', '"my key"'], [/F3/]);
   refuse('F4: a codex launcher starting ccs', ['agents.launchers.codex', '["ccs","codex"]', '--user'], [/F4/]);
   refuse('a locked key outside the shared file', ['pr.target_branch', '"dev"'], [/locked/, /pr\.target_branch/]);
-  refuse('a stricter-only key turned off in the local layer', ['pr.gate.require_validation', 'false'], [/stricter/, /pr\.gate\.require_validation/]);
-  refuse('a stricter-only key turned off in the user layer', ['pr.gate.require_validation', 'false', '--user'], [/stricter/]);
+  refuse('a stricter-only key turned off in the local layer', ['pr.code_validator.required', 'false'], [/stricter/, /pr\.code_validator\.required/]);
+  refuse('a stricter-only key turned off in the user layer', ['pr.code_validator.required', 'false', '--user'], [/stricter/]);
   refuse('E-1: a value that is not JSON', ['pr.remote', 'origin', '--shared'], [/JSON/]);
   refuse('E-1: a key outside pr, agents and links', ['ollama.url', '"x"'], [/pr, agents|agents, links|pr\.|section/]);
   refuse('a key that runs through a scalar', ['pr.version.deep', '1', '--shared'], [/not an object|scalar|is 1/]);
-  assert(fx.kg(['settings', 'set', 'pr.gate.require_validation', 'true']).status === 0, 'a stricter-only key turned ON is allowed');
+  assert(fx.kg(['settings', 'set', 'pr.code_validator.required', 'true']).status === 0, 'a stricter-only key turned ON is allowed');
   assert(fx.kg(['settings', 'set', 'pr.target_branch', '"develop"', '--shared']).status === 0 && json(shared).pr.target_branch === 'develop', 'a locked key is allowed in the shared file');
-  assert(fx.kg(['settings', 'set', 'pr.gate.require_validation', 'false', '--shared']).status === 0, 'the team layer may turn a stricter-only key off (it defines the team value)');
-  assert(fx.kg(['settings', 'set', 'pr.gate.require_validation', 'true', '--shared']).status === 0, 'setup: shared back on');
+  assert(fx.kg(['settings', 'set', 'pr.code_validator.required', 'false', '--shared']).status === 0, 'the team layer may turn a stricter-only key off (it defines the team value)');
+  assert(fx.kg(['settings', 'set', 'pr.code_validator.required', 'true', '--shared']).status === 0, 'setup: shared back on');
+
+  console.error('\n📋 old names (Epic knowle-8n6fcpe, R-7, E-12)');
+  const snap2 = () => JSON.stringify([read(shared), read(local), read(userFile)]);
+  const b = snap2();
+  r = fx.kg(['settings', 'set', 'pr.steps.review.runner', '"claude"']);
+  assert(r.status === 2 && text(r).includes('pr.steps.review.runner is an old name | fix: ') && text(r).includes('pr.epic_reviewer.runner') && text(r).includes('pr.output_reviewer.runner') && snap2() === b, 'E-12: set of a two-way old name exits 2 naming both new keys, nothing written', text(r));
+  r = fx.kg(['settings', 'set', 'pr.runners.claude.model', '"sonnet"', '--shared']);
+  assert(r.status === 2 && text(r).includes('pr.runners.claude.model is an old name | fix: kg settings set pr.code_validator.model <value>') && snap2() === b, 'set of an old one-way name names its new key', text(r));
+  r = fx.kg(['settings', 'set', 'pr.code_validator.required', 'false']);
+  assert(r.status === 2 && /stricter/.test(text(r)) && text(r).includes('pr.code_validator.required'), 'E-12: pr.code_validator.required false in the local layer is refused as stricter-only', text(r));
+  r = fx.kg(['settings', 'set', 'pr.epic_reviewer.model', '"claude-opus-4-1"']);
+  assert(r.status === 0 && json(local).pr.epic_reviewer.model === 'claude-opus-4-1', 'a role key is set like any other', text(r));
+  r = fx.kg(['settings', 'unset', 'pr.epic_reviewer.model']);
+  assert(r.status === 0, 'and unset', text(r));
+  writeFileSync(shared, JSON.stringify({ ...json(shared), pr: { ...json(shared).pr, gate: { ...(json(shared).pr.gate ?? {}), require_validation: true } } }));
+  r = fx.kg(['settings', 'unset', 'pr.gate.require_validation', '--shared']);
+  assert(r.status === 0 && json(shared).pr.gate?.require_validation === undefined, 'E-12: unset accepts an old name and removes it', text(r));
+  r = fx.kg(['settings', 'show']);
+  assert(r.status === 0 && !/pr\.(steps|reviewer|validator|gate\.require_validation|runners\.claude\.model)/.test(r.out) && ['pr.epic_reviewer.runner', 'pr.output_reviewer.model', 'pr.code_validator.required'].every(k => r.out.includes(k)), 'R-7: show lists new names only', r.out);
+  assert(!/pr\.(steps|reviewer|validator)/.test(fx.kg(['settings', 'set', 'ollama.url', '"x"']).errOut), 'the not-a-setting message does not use an old name');
 
   writeFileSync(userFile, JSON.stringify({ pr: { runners: { old: { api_token: 'x' } } } }));
   r = fx.kg(['settings', 'set', 'pr.evidence.tail_lines', '5']);
