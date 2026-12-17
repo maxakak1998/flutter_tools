@@ -374,6 +374,17 @@ function renderBoard(data, ui) {
   return h + '</main>' + panel + '</div>';
 }
 
+/** Replace the page; the reason box the owner is typing in is a new node afterwards, so its text, caret or selection and focus are put back. */
+function redrawKeeping(app, active, html) {
+  var saved = null;
+  if (active && active.getAttribute && active.getAttribute('data-key') === 'reason') saved = { value: active.value, start: active.selectionStart, end: active.selectionEnd };
+  app.innerHTML = html;
+  if (saved) {
+    var box = app.querySelector('[data-reason]');
+    if (box) { box.value = saved.value; box.focus({ preventScroll: true }); box.setSelectionRange(saved.start, saved.end); }
+  }
+}
+
 function poller(o) {
   var stopped = false;
   function run() {
@@ -405,10 +416,10 @@ function mount() {
     var y = window.scrollY;
     var el = document.activeElement;
     var focusKey = el && el.getAttribute ? el.getAttribute('data-key') : null;
-    app.innerHTML = renderBoard(data, ui);
+    redrawKeeping(app, el, renderBoard(data, ui));
     ui.fresh = false;
     window.scrollTo(0, y);
-    if (focusKey) {
+    if (focusKey && focusKey !== 'reason') {
       var all = app.querySelectorAll('[data-key]');
       for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-key') === focusKey) { all[i].focus({ preventScroll: true }); break; }
     }
