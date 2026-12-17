@@ -41,6 +41,13 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 
 ## Also
 
+- Commit message end: the `Refs:` line and the `Co-Authored-By:` line are ONE paragraph at the very end, no blank line between them and nothing after them (git reads trailers only from the last paragraph). Check with `git log -1 --format=%B | git interpret-trailers --parse`. After a commit with a wrong end, the hook names the fix.
+
+```
+Refs: <bead ref>
+Co-Authored-By: Claude <noreply@anthropic.com>
+```
+
 - An Epic is for a reader who is not an engineer: judge it for plain wording before the person sees it (a 2-3 line summary first, everyday words, short sentences, every internal name explained, one example per rule, each criterion as "When X, then Y").
 - Sources: record each item's source in `sources.json`; a stored chunk is a rule only if trusted (`pr.grounding.min_confidence`).
 - An empty or unreachable KG: `kg change new ... --grounding empty|unavailable`.

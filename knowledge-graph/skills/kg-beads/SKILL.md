@@ -50,6 +50,13 @@ The anchor (`current_issue`) is the thread stitching memory + chunks back to the
 | "What have we forgotten?" | `issue_stale` (open issues untouched > N days) |
 | A decision/insight wasn't linked to its issue | `issue_orphans` → `issue_link` |
 
+The end of a commit message is one paragraph: the `Refs:` line directly above `Co-Authored-By:`, no blank line between them, nothing after them (git reads trailers only from the last paragraph):
+
+```
+Refs: <bead ref>
+Co-Authored-By: Claude <noreply@anthropic.com>
+```
+
 **Anti-graveyard:** the old beads tracker rotted into 200 unresolved issues because AI created them speculatively. Do NOT repeat that: outside a work request (`kg-work`), create issues only when the user wants one tracked. A step bead is never closed or edited by hand: closing an Epic is refused while its steps are open (tick the task, `kg change todo sync`, or `kg change abandon`, which needs the person's consent: the line `Drop and close without proof: <ref>?`). Use `issue_stale` to catch backlog nobody returned to, and close aggressively.
 
 ## Answering the classic questions

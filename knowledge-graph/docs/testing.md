@@ -248,6 +248,8 @@ npx tsx scripts/step-beads-test.ts
 npx tsx scripts/pr-item-ids-test.ts
 # Step beads and the plan lint (Epic knowle-hx04pu1): a failing lint --planning syncs nothing, dropped tasks are named; temp daemon from dist/, the test runs npm run build itself.
 npx tsx scripts/pr-planning-steps-test.ts
+# A Refs trailer git does not read is caught right after the commit (knowle-jlzmnf7): refsCase table, `kg goal post-shell` over scratch repos, B5 agreement, skill text. Needs npm run build.
+npx tsx scripts/trailer-check-test.ts
 # A step names its Epic: B5 and the links code kind / bead files fold a step into its Epic. Scratch repos.
 npx tsx scripts/step-links-test.ts
 
