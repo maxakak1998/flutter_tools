@@ -48,6 +48,7 @@ try {
   writeFileSync(join(g.dir, 'OUTPUT.md'), out.replace('User can export up to 500 invoices.', 'User can export up to 1000 invoices.'));
   r = await resume(g);
   assert(r.some(i => i.tid === 'T-2.1' && i.reasons.some(x => x.startsWith('R-1 changed'))), 'R-3: a task whose served item changed is listed', JSON.stringify(r));
+  assert(r.find(i => i.tid === 'T-2.1')?.untick === true, 'R-4: a changed served item is marked for --undo');
   assert(r.every(i => i.reasons.every(x => !x.startsWith('proof'))), 'R-3: the text change alone does not make a proof stale');
   const before = digest(g);
   const view = g.kg(['pr', 'status', '--resume', '--packet', g.id]);
@@ -67,6 +68,7 @@ try {
   writeFileSync(join(g.dir, 'packet.json'), JSON.stringify(p, null, 2));
   r = await resume(g);
   assert(r.length === 1 && r[0].tid === 'T-3.2' && r[0].reasons[0].includes('ticked by hand'), 'R-3: a task ticked by hand is listed', JSON.stringify(r));
+  assert(r[0].untick === true, 'R-4: a task ticked by hand is marked for --undo', JSON.stringify(r));
   p.ticks['T-3.2'] = { at: new Date().toISOString(), diff_hash: '', served: {} };
   writeFileSync(join(g.dir, 'packet.json'), JSON.stringify(p, null, 2));
 
@@ -75,6 +77,11 @@ try {
   commitAll(g.root, withRefs('after the runs', g.beadRef));
   r = await resume(g);
   assert(r.length > 0 && r.every(i => i.reasons.some(x => x.startsWith('proof') && x.includes('was captured for diff'))), 'R-3: with new code every task serving a proof is listed as stale', JSON.stringify(r));
+  assert(r.every(i => i.untick === false), 'R-4: a stale proof alone is not marked for --undo', JSON.stringify(r));
+  const stale = g.kg(['pr', 'status', '--resume', '--packet', g.id]);
+  const taskLines = stale.out.split('\n').filter(l => /^T-\d/.test(l));
+  assert(taskLines.length === r.length && taskLines.every(l => l.endsWith('| kg change evidence rerun') && !l.includes('--undo')), 'R-4: a proof-only task ends with the re-run command, not --undo', stale.out);
+  assert(stale.out.includes('re-run the proofs') && /untick, prove and tick each one marked --undo/.test(stale.out), 'R-4: the header says which tasks to untick and which to re-run', stale.out);
   const json = g.kg(['pr', 'status', '--resume', '--json', '--packet', g.id]);
   let parsed: { resume?: Array<{ tid: string }> } = {};
   try { parsed = JSON.parse(json.out); } catch { /* reported below */ }

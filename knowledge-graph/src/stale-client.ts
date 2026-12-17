@@ -19,6 +19,8 @@ const short = (id: string): string => id.slice(0, 7);
 export interface StaleNotice {
   /** The notice for the installed build, once per build; null when there is nothing to say. */
   next(): string | null;
+  /** The client's own build and the installed one when they differ (the installed id is re-read on each call); else null. */
+  builds(): { own: string; installed: string } | null;
 }
 
 /** Call at client start: it keeps the id the client runs on. */
@@ -33,7 +35,24 @@ export function createStaleNotice(path?: string): StaleNotice {
       shown = installed;
       return `kg client is older than the installed kg (client ${short(own)}, installed ${short(installed)}): restart Claude Code to use the installed kg.`;
     },
+    builds() {
+      if (!own) return null;
+      const installed = buildId(path);
+      return installed && installed !== own ? { own, installed } : null;
+    },
   };
+}
+
+/**
+ * Knowle-sihi315 (BR-1, BR-2): a stale client must not run the close check, because that check reads template files the
+ * installed kg has replaced and would judge a packet with mixed code. The line when `builds` is not null and the call
+ * closes a bead (`issue_close`, or `issue_update` whose status is `closed`); else null.
+ */
+export function staleCloseRefusal(builds: { own: string; installed: string } | null, tool: string, params: Record<string, unknown>): string | null {
+  if (!builds) return null;
+  const closes = tool === 'issue_close' || (tool === 'issue_update' && params.status === 'closed');
+  if (!closes) return null;
+  return `Cannot close ${String(params.issue_ref)} in this session: its kg client (${short(builds.own)}) is not the installed kg (${short(builds.installed)}), so the close check would mix its code with the installed files | fix: run /mcp and reconnect knowledge-graph (or restart Claude Code), then close again`;
 }
 
 /** The result with the notice line added as one more text block; the result itself is untouched. */

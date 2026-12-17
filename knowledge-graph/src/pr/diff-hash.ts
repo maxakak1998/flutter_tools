@@ -45,7 +45,7 @@ export function gitOk(root: string, args: string[]): string {
   return r.stdout;
 }
 
-/** Spec 7.5 step 2: drop index lines (a binary pair becomes `binary <new blob>`), empty every hunk header. */
+/** Spec 7.5 step 2: drop index lines (a binary pair becomes `binary <new blob>`), drop the line numbers of every hunk header and keep its function context. */
 export function normalizeDiff(raw: string): string {
   const lines = raw.split('\n');
   const kept: string[] = [];
@@ -59,7 +59,9 @@ export function normalizeDiff(raw: string): string {
       }
       continue;
     }
-    if (/^@@ -\d/.test(line)) { kept.push('@@'); continue; }
+    // Keep where the lines sit (the function context git prints after the second @@), drop the line numbers.
+    const hunk = /^@@ -\d[^@]*@@(.*)$/.exec(line);
+    if (hunk) { kept.push(`@@${hunk[1]}`); continue; }
     kept.push(line);
   }
   return kept.join('\n');
@@ -110,7 +112,7 @@ export function packetHead(root: string, packet: { branch: string; handed_over?:
 
 export function rawDiff(root: string, base: string, head: string): string {
   return gitOk(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
-    '--diff-algorithm=myers', '--unified=1', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', '--inter-hunk-context=0', '-O/dev/null', base, head, '--', '.', ...KG_DATA_EXCLUDES]);
+    '--diff-algorithm=myers', '--unified=0', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', '--inter-hunk-context=0', '-O/dev/null', base, head, '--', '.', ...KG_DATA_EXCLUDES]);
 }
 
 export interface DiffHash { hash: string; short: string; empty: boolean; range: DiffRange }
