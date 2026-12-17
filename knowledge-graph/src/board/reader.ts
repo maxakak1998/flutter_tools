@@ -64,10 +64,12 @@ export interface BoardBead {
 export interface BoardLink { ref: string; relation: string; stage: Stage | 'unknown'; proposed: boolean }
 export interface BoardMissing { name: string; folder: string; kind: Exclude<FolderKind, 'present'> }
 export interface WaitingRow {
-  kind: 'review' | 'merge' | 'answer'; label: string; project: string; folder: string; color: number;
+  kind: 'review' | 'merge' | 'answer' | 'approval'; label: string; project: string; folder: string; color: number;
   ref: string | null; title: string; time: string | null; age: string | null;
   /** The first 8 characters of a question's `sync_id`; null on the other kinds. */
   id: string | null;
+  /** What an approval row shows in the side panel (the record's point, packet and `subject`); null on the other kinds. */
+  approval: { point: string; packet: string; text: string; url: string } | null;
 }
 export interface BoardData { generated_at: string; projects: BoardProject[]; beads: BoardBead[]; waiting: WaitingRow[]; older_questions: WaitingRow[]; faults: string[]; missing: BoardMissing[] }
 
@@ -121,7 +123,8 @@ interface Pkt {
   /** Task id -> tick time in ms (null when unreadable), from `packet.json` `ticks`. */
   ticks: Map<string, number | null>;
 }
-interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
+interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; approvals: ApprovalRow[]; approvalFaults: string[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
+interface ApprovalRow { id: string; point: string; work: string; bead: string; packet: string; asked_at: string; text: string; url: string }
 interface GitInfo { remote: string | null; merged: Set<string>; timedOut: boolean }
 
 function toItem(f: Obj): Item {
@@ -161,6 +164,27 @@ function pickPacket(a: Pkt | undefined, b: Pkt): Pkt {
   return a.id <= b.id ? a : b;
 }
 
+const APPROVAL_FILE = /^([0-9a-f]{8})\.json$/;
+
+/** The pending approval records of a project (`state/approvals/<8 hex>.json`, schema `kg-approval/1`); a file that does not parse is a fault line. */
+function readApprovals(name: string, kgDir: string): { rows: ApprovalRow[]; faults: string[] } {
+  const dir = join(kgDir, 'state', 'approvals');
+  const rows: ApprovalRow[] = [];
+  const faults: string[] = [];
+  let names: string[] = [];
+  try { names = readdirSync(dir); } catch (e) { if (errCode(e) !== 'ENOENT') faults.push(`${name}: ${dir}: ${reason(e)}`); return { rows, faults }; }
+  for (const file of names) {
+    const m = APPROVAL_FILE.exec(file);
+    if (!m) continue;
+    let r: unknown;
+    try { r = JSON.parse(readFileSync(join(dir, file), 'utf-8')); } catch (e) { faults.push(`${name}: ${join(dir, file)}: ${reason(e)}`); continue; }
+    if (!isObj(r) || r.schema !== 'kg-approval/1' || r.id !== m[1] || r.status !== 'pending') continue;
+    const subject = isObj(r.subject) ? r.subject : {};
+    rows.push({ id: m[1], point: str(r.kind), work: str(r.work), bead: str(r.bead), packet: str(r.packet), asked_at: str(r.asked_at), text: str(subject.text), url: str(subject.url) });
+  }
+  return { rows, faults };
+}
+
 type ProjectRead = { state: ProjectState } | { missing: BoardMissing } | { fault: string };
 
 function readProject(name: string, folder: string, id: string): ProjectRead {
@@ -196,7 +220,8 @@ function readProject(name: string, folder: string, id: string): ProjectRead {
     }
     const markers = readJsonDir(join(kgDir, 'state', 'steps')).map(m => ({ ref: str(m.ref), ms: timeMs(m.at) })).filter(m => m.ref);
     const project: BoardProject = { name, folder, id, color: colorIndex(folder), git_timed_out: false };
-    return { state: { project, kgDir, beads, steps, packets, questions, markers, set: chooseSet(folder) } };
+    const approvals = readApprovals(name, kgDir);
+    return { state: { project, kgDir, beads, steps, packets, questions, approvals: approvals.rows, approvalFaults: approvals.faults, markers, set: chooseSet(folder) } };
   } catch (e) { return { fault: `${name}: ${reason(e)}` }; }
 }
 
@@ -312,10 +337,10 @@ function packetSignals(s: ProjectState, pkt: Pkt): number[] {
 function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead[], waiting: WaitingRow[], older: WaitingRow[]): void {
   const p = s.project;
   const base = { project: p.name, folder: p.folder, color: p.color };
-  const push = (r: Omit<WaitingRow, 'project' | 'folder' | 'color' | 'age' | 'id'> & { id?: string }, into: WaitingRow[] = waiting): void => {
+  const push = (r: Omit<WaitingRow, 'project' | 'folder' | 'color' | 'age' | 'id' | 'approval'> & { id?: string; approval?: WaitingRow['approval'] }, into: WaitingRow[] = waiting): void => {
     const ms = timeMs(r.time);
     const time = ms === null ? null : r.time;
-    into.push({ ...base, id: null, ...r, time, age: ageText(time, now) });
+    into.push({ ...base, id: null, approval: null, ...r, time, age: ageText(time, now) });
   };
   const mine: BoardBead[] = [];
   const refs = new Set<string>([...s.beads.keys(), ...s.packets.keys()]);
@@ -383,6 +408,13 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const ms = timeMs(q.created_at);
     const recent = ms === null || now.getTime() - ms <= QUESTION_RECENT_MS;
     push({ kind: 'answer', label: 'Answer', ref: null, title: questionLabel(q), time: q.created_at, id: q.sync_id.slice(0, 8) }, recent ? waiting : older);
+  }
+  for (const a of s.approvals) {
+    const item = a.bead ? s.beads.get(a.bead) : undefined;
+    const split = item ? splitBeadContent(item.content) : null;
+    const sha = /^([^:]+):([0-9a-f]+)$/.exec(a.work);
+    const title = (split?.title || item?.summary || '').trim() || a.packet || (a.point === 'release' && sha ? `${sha[1]} ${sha[2].slice(0, 7)}` : a.work);
+    push({ kind: 'approval', label: `Approve ${a.point}`, ref: a.bead || null, title, time: a.asked_at, id: a.id, approval: { point: a.point, packet: a.packet, text: a.text, url: a.url } });
   }
   addPartsAndLinks(s, mine);
   beads.push(...mine);
@@ -464,8 +496,10 @@ export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
   const beads: BoardBead[] = [];
   const waiting: WaitingRow[] = [];
   const older: WaitingRow[] = [];
+  for (const s of states) faults.push(...s.approvalFaults);
   for (const s of states) buildProject(s, git.get(s.project.folder)!, now, beads, waiting, older);
   const byTime = (a: WaitingRow, b: WaitingRow): number => {
+    if ((a.kind === 'approval') !== (b.kind === 'approval')) return a.kind === 'approval' ? -1 : 1;
     const ta = timeMs(a.time); const tb = timeMs(b.time);
     if (ta === null && tb !== null) return -1;
     if (ta !== null && tb === null) return 1;
