@@ -4,7 +4,7 @@
  * review run (agent-review.ts) reads the earlier record, writes the two files and stores the result.
  */
 
-export interface ConvFinding { severity: string; title: string; evidence: string; expected: string; actual: string; counted?: boolean; carried?: boolean }
+export interface ConvFinding { severity: string; title: string; evidence: string; expected: string; actual: string; counted?: boolean; carried?: boolean; answer?: string; kept_open_with?: string }
 export interface Changes { changed: { line: number; text: string }[]; removed: string[] }
 export interface Judgement { id: string; verdict: 'fixed' | 'open' | 'withdrawn'; reason: string }
 
@@ -42,14 +42,13 @@ export function quotedPassages(evidence: string): string[] {
 }
 
 /**
- * Does a new finding count? A BLOCKER or HIGH always does. A MEDIUM or LOW does not only when it has a passage of at least 12
- * characters and every such passage occurs in the new text only inside unchanged lines (every place) and in no removed line;
- * a paraphrase found nowhere, no quote or only short passages count.
+ * Is every quoted passage of this evidence unchanged in the new text? True only when there is at least one passage of 12 or
+ * more characters, each occurs in the new text only inside unchanged lines (every place) and in no removed line; a paraphrase
+ * found nowhere, no quote or only short passages are not unchanged.
  */
-export function countsAsNew(f: { severity: string; evidence: string }, newText: string, ch: Changes): boolean {
-  if (BLOCKING.has(f.severity)) return true;
-  const passages = quotedPassages(f.evidence).filter(p => p.length >= MIN_PASSAGE);
-  if (!passages.length) return true;
+export function passagesUnchanged(evidence: string, newText: string, ch: Changes): boolean {
+  const passages = quotedPassages(evidence).filter(p => p.length >= MIN_PASSAGE);
+  if (!passages.length) return false;
   // the new text as the passages are compared with it: one space between lines, and the range of each changed line in it
   const changedLines = new Set(ch.changed.map(c => c.line));
   let hay = '';
@@ -63,12 +62,41 @@ export function countsAsNew(f: { severity: string; evidence: string }, newText: 
   });
   const removed = ch.removed.map(collapse).join(' ');
   for (const p of passages) {
-    if (removed.includes(p)) return true;
+    if (removed.includes(p)) return false;
     let at = hay.indexOf(p);
-    if (at < 0) return true;
-    for (; at >= 0; at = hay.indexOf(p, at + 1)) if (ranges.some(([s, e]) => at < e && at + p.length > s)) return true;
+    if (at < 0) return false;
+    for (; at >= 0; at = hay.indexOf(p, at + 1)) if (ranges.some(([s, e]) => at < e && at + p.length > s)) return false;
   }
-  return false;
+  return true;
+}
+
+/** Does a new finding count? A BLOCKER or HIGH always does; a MEDIUM or LOW does not only when its passages are unchanged (`passagesUnchanged`). */
+export function countsAsNew(f: { severity: string; evidence: string }, newText: string, ch: Changes): boolean {
+  return BLOCKING.has(f.severity) || !passagesUnchanged(f.evidence, newText, ch);
+}
+
+/**
+ * A dispute (an earlier finding the reviewer kept open while reading an answer) the reviewer is not asked about again: the
+ * answer it would read now equals the one it kept it open with and its quoted passages are unchanged.
+ */
+export function isSkippedDispute(f: ConvFinding, answerNow: string | undefined, newText: string, ch: Changes): boolean {
+  return f.kept_open_with !== undefined && answerNow === f.kept_open_with && passagesUnchanged(f.evidence, newText, ch);
+}
+
+const RANK: Record<string, number> = { blocker: 3, high: 2, medium: 1, low: 0 };
+
+/**
+ * The P-number of the skipped dispute a new finding repeats: it quotes a passage (12 or more characters) equal to one of the
+ * dispute's and its severity is not above the dispute's (PB-1: a more severe one is a new finding). Null when none.
+ */
+export function repeatOf(f: { severity: string; evidence: string }, disputes: Array<{ id: string; f: ConvFinding }>): string | null {
+  const mine = new Set(quotedPassages(f.evidence).filter(p => p.length >= MIN_PASSAGE));
+  if (!mine.size) return null;
+  for (const d of disputes) {
+    if ((RANK[f.severity] ?? 0) > (RANK[d.f.severity] ?? 0)) continue;
+    if (quotedPassages(d.f.evidence).some(p => mine.has(p))) return d.id;
+  }
+  return null;
 }
 
 /** The earlier findings that get P-numbers (BR-13): carried ones first, then counted new ones; MEDIUM and above only. */
@@ -79,13 +107,18 @@ export function pickEarlier<T extends ConvFinding>(findings: T[]): T[] {
 
 export const pNumber = (i: number): string => `P${i + 1}`;
 
-/** PREVIOUS_REVIEW.md: one block per picked finding with its answer, or `None.`. */
-export function buildPreviousReview(picked: ConvFinding[], answers: Record<string, string>, none: string): string {
-  if (!picked.length) return `${none}\n`;
-  const blocks = picked.map((f, i) => {
+/** The answer a picked finding carries into this run: a new `--answer` for its P-number, else the one it already holds. */
+export const answerFor = (f: ConvFinding, id: string, answers: Record<string, string>): string | undefined => answers[id] || f.answer || undefined;
+
+/** PREVIOUS_REVIEW.md: one block per picked finding with its answer (a skipped dispute is left out, the others keep their numbers), or `None.`. */
+export function buildPreviousReview(picked: ConvFinding[], answers: Record<string, string>, none: string, skip: ReadonlySet<number> = new Set()): string {
+  const blocks = picked.flatMap((f, i) => {
+    if (skip.has(i)) return [];
     const id = pNumber(i);
-    return [`## ${id} [${f.severity.toUpperCase()}] ${f.title}`, `Quoted: ${f.evidence || '-'}`, `Should say: ${f.expected || '-'}`, ...(answers[id] ? [`Author's answer: ${answers[id]}`] : [])].join('\n');
+    const a = answerFor(f, id, answers);
+    return [[`## ${id} [${f.severity.toUpperCase()}] ${f.title}`, `Quoted: ${f.evidence || '-'}`, `Should say: ${f.expected || '-'}`, ...(a ? [`Author's answer: ${a}`] : [])].join('\n')];
   });
+  if (!blocks.length) return `${none}\n`;
   return `# Earlier findings\n\n${blocks.join('\n\n')}\n`;
 }
 
@@ -105,6 +138,8 @@ export interface ConvergeInput {
   /** The new findings, each with its counted mark. */
   newFindings: Array<{ severity: string; counted: boolean }>;
   changedLines: number;
+  /** How many of the open judgements are disputes not asked again. */
+  disputed?: number;
   /** The P-numbers the next run will list (carried first, then counted new). */
   nextIds: string[];
   /** The command to run again. */
@@ -122,16 +157,17 @@ const bySeverity = (fs: Array<{ severity: string }>): string => ['blocker', 'hig
 /** Converged (BR-7) and the line the command prints (BR-8, BR-10). */
 export function convergence(i: ConvergeInput): { converged: boolean; line: string } {
   const countedUp = i.newFindings.filter(f => f.counted && MEDIUM_UP.has(f.severity));
-  const open = i.judgements.filter(j => j.verdict === 'open').length;
-  const converged = i.status === 'pass' && open === 0 && countedUp.length === 0;
+  const disputed = i.disputed ?? 0;
+  const open = i.judgements.filter(j => j.verdict === 'open').length - disputed;
+  const converged = i.status === 'pass' && open === 0 && disputed === 0 && countedUp.length === 0;
   const word = converged ? 'yes' : 'no';
-  const next = converged ? '' : ` | next: ${i.nextIds.length ? `fix or answer ${i.nextIds.length === 1 ? i.nextIds[0] : `${i.nextIds.slice(0, -1).join(', ')} and ${i.nextIds[i.nextIds.length - 1]}`}, then ` : ''}${i.rerun}`;
+  const next = converged ? '' : ` | next: ${i.nextIds.length ? `fix or answer ${i.nextIds.length === 1 ? i.nextIds[0] : `${i.nextIds.slice(0, -1).join(', ')} and ${i.nextIds[i.nextIds.length - 1]}`} (--answer ${i.nextIds[0]}=TEXT), then ` : ''}${i.rerun}`;
   if (i.firstReason !== null) {
     const parts = converged ? [...(i.firstReason === NO_EARLIER_REVIEW ? [] : [i.firstReason]), `no finding at ${i.mediumWord} or above`] : [i.firstReason, ...(countedUp.length ? [bySeverity(countedUp)] : []), ...(i.status !== 'pass' ? [`status ${i.status}`] : [])];
     return { converged, line: `Converged: ${word} (first review: ${parts.join('; ')})${next}` };
   }
   const count = (v: string): number => i.judgements.filter(j => j.verdict === v).length;
-  const earlier = [['fixed', count('fixed')], ['withdrawn', count('withdrawn')], ['open', open]].filter(([, n]) => n).map(([w, n]) => plural(n as number, w as string)).join(', ');
+  const earlier = [['fixed', count('fixed')], ['withdrawn', count('withdrawn')], ['open', open], ['disputed', disputed]].filter(([, n]) => n).map(([w, n]) => plural(n as number, w as string)).join(', ');
   const parts = [`earlier review: ${earlier || 'nothing to judge'}`, ...(countedUp.length ? [`new: ${bySeverity(countedUp)}`] : []), ...(i.changedLines ? [`${i.changedLines} changed line${i.changedLines === 1 ? '' : 's'}`] : [])];
   return { converged, line: `Converged: ${word} (${parts.join('; ')})${next}` };
 }
