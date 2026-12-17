@@ -67,7 +67,7 @@ export function reviewLine(packet: Pick<PacketJson, 'review_mode'>): string | nu
   return packet.review_mode === 'agent' ? 'Review: agent (the agent review stands in for the person\'s; validation is required, rules V4 and V5)' : null;
 }
 
-export interface PrimeBlock { lines: string[]; beadRef: string | null }
+export interface PrimeBlock { lines: string[]; beadRef: string | null; packetId?: string }
 
 /** The `kg prime` block (spec 4.3a): no daemon, silent unless the shared settings have a pr section. */
 export async function primeBlock(root: string, o: { userFile?: string; env?: NodeJS.ProcessEnv; skipNextStep?: boolean; project?: ProjectInfo } = {}): Promise<PrimeBlock> {
@@ -115,5 +115,5 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
     for (const s of slots) lines.push(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
   }
   lines.push('Next: kg change gate (lists each problem with its fix). Skill: kg-work.');
-  return { lines, beadRef: packet.bead.ref };
+  return { lines, beadRef: packet.bead.ref, packetId: packet.id };
 }

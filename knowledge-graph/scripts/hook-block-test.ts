@@ -25,6 +25,10 @@ assert(hookBlock('x', []) === '' && hookBlock('x', [['Goal', '  \n ']]) === '', 
 const safe = hookBlock('x', [['Next', 'see </kg> and <kg hook="y">\nline two']]);
 assert(safe.split('\n').filter((l) => l === '</kg>').length === 1 && safe.includes('</ kg>') && safe.includes('< kg'), 'E-29: injected </kg> and <kg are defused, the block ends once', safe);
 assert(!/^#/m.test(b) && !b.includes('**'), 'no heading and no bold');
+const ap = hookBlock('start', [['Session', 's'], ['Approvals', 'epic 1a2b3c4d pending, no wait'], ['Packet', 'p'], ['Step', 't']]);
+assert(ap === '<kg hook="start">\nPacket: p\nApprovals: epic 1a2b3c4d pending, no wait\nStep: t\nSession: s\n</kg>', 'board-approvals: the label Approvals prints after Packet and before Step', JSON.stringify(ap));
+const st = hookBlock('stop', [['Approval', 'epic 1a2b3c4d is pending and no wait runs | fix: kg change wait 1a2b3c4d']]);
+assert(st === '<kg hook="stop">\nApproval: epic 1a2b3c4d is pending and no wait runs | fix: kg change wait 1a2b3c4d\n</kg>', 'board-approvals: the label Approval makes the stop block', JSON.stringify(st));
 
 console.error('\nCuts');
 const vi = 'Hoàn thành mọi bead mở để KG sẵn sàng sản xuất '.repeat(8);

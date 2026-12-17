@@ -15,7 +15,7 @@
 
 export const HOOK_LABELS = [
   'Goal', 'Rules', 'Check', 'Focus', 'Next', 'Tasks', 'Plans', 'Decisions', 'Knowledge',
-  'Promises', 'Packet', 'Step', 'Files', 'Module', 'Push', 'Hits', 'Session',
+  'Promises', 'Packet', 'Approvals', 'Approval', 'Step', 'Files', 'Module', 'Push', 'Hits', 'Session',
 ] as const;
 export type HookLabel = (typeof HOOK_LABELS)[number];
 export type HookItem = [HookLabel, string];
