@@ -195,6 +195,9 @@ npx tsx scripts/bead-files-test.ts
 # and F7 registry.json under concurrent writers (needs `npm run build`).
 npx tsx scripts/worktree-kg-test.ts
 
+# Cross-project gate (Epic knowle-8zu3a0g): a command into another KG project's folder is judged by that project (scratch projects from makeGoodPacketCopy, real git, no daemon; sockets-free, run with TMPDIR=/tmp)
+TMPDIR=/tmp npx tsx scripts/pr-hook-cross-project-test.ts
+
 # Worktree hook folder (Epic knowle-rh8cloq): pre-edit and prime judge the folder an edit happens in (temp git repo, real `git worktree add` under .claude/worktrees, no daemon; run `npm run build` first); the commit-gate worktree cases live in pr-hook-test.
 # Parts D and E (knowle-el5whql): the same for a submodule (`git -c protocol.file.allow=always submodule add`) and separate-git-dir repositories, and editFolder through symbolic links.
 npx tsx scripts/worktree-hook-test.ts

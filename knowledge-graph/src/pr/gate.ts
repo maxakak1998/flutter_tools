@@ -372,6 +372,8 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
 /**
  * `kg pr gate --hook` (spec 9.4): block the author's own gap, open (with one line) what the hook
  * cannot judge, pass the rest. Silent where the flow is not adopted (spec 4.2).
+ * Epic knowle-8zu3a0g: an action whose target folder lies in ANOTHER git repository that is a KG project B is judged by
+ * B's own rules (`judgeProject` with B), under one head line naming B; every other action is judged by this project.
  */
 export async function hookDecision(input: HookInput, deps: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): Promise<HookResult> {
   const refusal = answerAddressRefusal(input.command); // board-approvals-ui BR-13: before any project lookup, in every folder
@@ -380,6 +382,31 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
   if (a.actions.length === 0) return { code: 0, lines: [] };
   const project = discoverProject(input.cwd);
   if (!project) return { code: 0, lines: [] };
+  const mine: HookAction[] = [];
+  const others = new Map<string, { project: ProjectInfo; actions: HookAction[] }>();
+  for (const act of a.actions) {
+    const other = act.dir ? otherProjectOf(project, input.cwd, act.dir) : null;
+    if (!other) { mine.push(act); continue; }
+    const group = others.get(other.workDir) ?? { project: other, actions: [] };
+    group.actions.push(act);
+    others.set(other.workDir, group);
+  }
+  const judged: Array<{ result: HookResult; head: string | null }> = [];
+  if (mine.length) judged.push({ result: await judgeProject(project, mine, a.skipReason, input, deps), head: null });
+  for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
+  const blocked = judged.some(j => j.result.code === 2);
+  const lines = judged.filter(j => !blocked || j.result.code === 2).flatMap(j => (j.result.lines.length ? [...(j.head ? [j.head] : []), ...j.result.lines] : []));
+  return { code: blocked ? 2 : 0, lines };
+}
+
+/** The KG project of another git repository that `dir` (a command's target folder, relative to `cwd`) lies in; null when `dir` is in this project's repository, unreadable, or holds no KG project. */
+function otherProjectOf(project: ProjectInfo, cwd: string, dir: string): ProjectInfo | null {
+  const f = resolveFolder(project.workDir, cwd, dir);
+  return f.kind === 'other-repo' ? discoverProject(f.dir, true) : null;
+}
+
+/** The judgement of `actions` (the ones on one project's repository) by that project's own rules; every project, this one or another, goes through here. */
+async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: { userFile?: string; env?: NodeJS.ProcessEnv }): Promise<HookResult> {
   const root = project.workDir; // git questions; the project files (settings, installed.json) are read from projectDir
   let settings;
   try { settings = loadSettings({ projectRoot: project.projectDir, userFile: deps.userFile, env: deps.env }); }
@@ -398,25 +425,25 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
   const folderOf = (x: HookAction): FolderTarget => { let f = folders.get(x); if (!f) { f = resolveFolder(root, input.cwd, x.dir); folders.set(x, f); } return f; };
   const branchOf = (x: HookAction): string | null => { const f = folderOf(x); return f.kind === 'ok' ? f.branch : null; };
 
-  if (a.skipReason && !missing) {
+  if (skipReason && !missing) {
     const at = new Date().toISOString();
-    for (const act of a.actions) for (const t of targetsOf(act, branchOf(act))) {
+    for (const act of actions) for (const t of targetsOf(act, branchOf(act))) {
       try {
         const { dir, packet } = findPacket(project.kgDir, root, { branch: t.branch });
         let hash = '';
         try { hash = diffHash(root, remote, packet.target).hash; } catch { /* recorded without a hash */ }
-        packet.gate_bypass.push({ at, kind: 'hook', reason: a.skipReason, command: act.text, diff_hash: hash });
+        packet.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash });
         writePacket(dir, packet);
       } catch { /* no packet for that branch: the activity line still records it */ }
     }
-    appendActivity(join(project.kgDir, 'activity.log'), { ts: at, session: input.sessionId || 'unknown', event: 'pr_gate_bypass', reason: a.skipReason, command: a.actions.map(x => x.text).join(' ; ') });
-    return { code: 0, lines: [`kg-pr-gate: bypassed (${a.skipReason}); recorded in the packet and in .knowledge-graph/activity.log`] };
+    appendActivity(join(project.kgDir, 'activity.log'), { ts: at, session: input.sessionId || 'unknown', event: 'pr_gate_bypass', reason: skipReason, command: actions.map(x => x.text).join(' ; ') });
+    return { code: 0, lines: [`kg-pr-gate: bypassed (${skipReason}); recorded in the packet and in .knowledge-graph/activity.log`] };
   }
 
   const remoteUrl = git(root, ['remote', 'get-url', remote]).stdout.trim();
   const thisRepo = remoteUrl ? repoPath(remoteUrl) : ''; // '' = no pull-request remote: only the other-repository checks are skipped
   const outcomes: Outcome[] = [];
-  for (const act of a.actions) {
+  for (const act of actions) {
     const folder = folderOf(act);
     if (folder.kind === 'other-repo') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: ${folder.dir} is a different repository` }); continue; }
     if (folder.kind === 'unknown') { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.tool} runs outside this repository: git cannot read a repository at ${folder.dir}` }); continue; }
@@ -472,7 +499,7 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     if (g.exitCode === 4 && !g.lines.some(l => l.startsWith('K2'))) { outcomes.push({ kind: 'open', line: `${NOT_GATED}the team's template set is unusable (K1); run kg change templates check` }); continue; }
     const lines = g.exitCode === 0 ? [] : [...g.lines];
     // S2: the change must show the content the evidence describes
-    const pushedEarlier = act.pushes || a.actions.some(x => x.index < act.index && x.pushes && targetsOf(x, branchOf(x)).some(t => t.branch === branch));
+    const pushedEarlier = act.pushes || actions.some(x => x.index < act.index && x.pushes && targetsOf(x, branchOf(x)).some(t => t.branch === branch));
     if (!pushedEarlier) {
       const pushed = git(root, ['rev-parse', '--verify', '-q', `${branch}@{push}`]);
       if (pushed.status !== 0) lines.push(`S2 branch ${branch}: never pushed | fix: push first (git push -u ${remote} ${branch}), then run the command again`);
