@@ -6,6 +6,9 @@
 import { readFileSync, writeFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { attachFile } from '../src/pr/evidence.js';
 import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
@@ -187,6 +190,26 @@ console.error('\n📋 a linked worktree (worktree-shared KG: the packet is the m
     }
     gitc(g.root, 'worktree', 'remove', '--force', wt);
   } finally { g.cleanup(); }
+}
+
+console.error('\n📋 X6 and A2 stop the gate (knowle-og86vs4, R-1, R-2)');
+{
+  const g = await makeGoodPacketCopy();
+  const d = realpathSync(mkdtempSync(join(tmpdir(), 'kg-gate-x6-')));
+  try {
+    writeFileSync(join(d, 'run.log'), 'password=hunter2\n');
+    const rec = attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-1'], source: join(d, 'run.log'), steps: 'Read the log', by: 'test' });
+    await g.resync();
+    const name = (rec.file_name ?? '').replace(/^evidence\//, '');
+    let r = gate(g);
+    assert(r.status === 1 && new RegExp(`^X6 .*${name.replace(/\./g, '\\.')}`, 'm').test(r.out), 'a secret-looking proof file: the gate stops with X6', r.out + r.err);
+    writeFileSync(join(g.dir, 'TODO.md'), readFileSync(join(g.dir, 'TODO.md'), 'utf-8').replace(/(## Problems\n)[\s\S]*$/, `$1- [PB-1] ${name}: masked test value\n`));
+    r = gate(g);
+    assert(r.status === 0, 'with the waiver line the gate passes', r.out + r.err);
+    writeFileSync(join(g.dir, 'ACCOUNT.md'), readFileSync(join(g.dir, 'ACCOUNT.md'), 'utf-8').replace('## Checks and reviews\n', '## Checks and reviews\n- Risk (flagged by the builder): calls are skipped\n'));
+    r = gate(g);
+    assert(r.status === 1 && /^A2 ACCOUNT\.md:\d+: /m.test(r.out), 'a "Risk" line outside ## Risks: the gate stops with A2', r.out + r.err);
+  } finally { g.cleanup(); rmSync(d, { recursive: true, force: true }); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
