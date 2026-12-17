@@ -49,8 +49,8 @@ try {
   assert(Object.keys(set.roles).sort().join() === 'ACCOUNT,EPIC,EVIDENCE,OUTPUT,PR_BODY,REVIEW_PROMPT,TODO,VALIDATION_PROMPT', 'roles of every file, step prompt, the body file and the account file');
   // EV-1: the shipped set v3 declares and loads the account file; a set without the key loads and checks as before (E-1)
   assert(set.set.version === 5 && set.set.account === 'ACCOUNT' && !set.set.files.includes('ACCOUNT'), 'v5: set.json declares the account file, which is not a packet slot');
-  assert((set.roles.ACCOUNT.sections ?? []).map(x => x.key).join() === 'summary,what_was_built,user_changes,choices,checks_reviews,tests,pending' && set.roles.ACCOUNT.sections?.every(x => x.required) === true && set.roles.ACCOUNT.sections?.[6].none_text === 'None.', 'the account roles declare seven required sections, Pending with its none-text');
-  assert((set.texts.ACCOUNT.match(/<[^<>\n]+>/g) ?? []).length === 7 && set.texts.ACCOUNT.startsWith('# Account: {name}\n'), 'the account text holds the title line and one placeholder per section');
+  assert((set.roles.ACCOUNT.sections ?? []).map(x => x.key ?? x.role).join() === 'summary,what_was_built,user_changes,choices,checks_reviews,tests,risks,pending' && set.roles.ACCOUNT.sections?.filter(x => x.required).length === 7 && set.roles.ACCOUNT.sections?.find(x => x.role === 'risks')?.required === false && set.roles.ACCOUNT.sections?.[6].none_text === 'None.' && set.roles.ACCOUNT.sections?.[7].none_text === 'None.', 'the account roles declare seven required sections and the optional risks section (before Pending), each with its none-text');
+  assert((set.texts.ACCOUNT.match(/<[^<>\n]+>/g) ?? []).length === 8 && set.texts.ACCOUNT.startsWith('# Account: {name}\n'), 'the account text holds the title line and one placeholder per section');
   assert(rolesHash(set, set.set.files) === rolesHash({ ...set, set: { ...set.set, account: undefined } }, set.set.files), 'the account file is outside the roles hash');
   const noAcc = copy(d => { const sj = json(d, 'set.json'); delete sj.account; wjson(d, 'set.json', sj); unlinkSync(join(d, 'ACCOUNT.md')); unlinkSync(join(d, 'ACCOUNT.roles.json')); });
   const noAccLoaded = loadTemplateSet(noAcc, 'project');
@@ -85,7 +85,7 @@ try {
     ['T2', d => wr(d, 'VALIDATION_PROMPT.md', rd(d, 'VALIDATION_PROMPT.md').replace('### Missing Evidence\n', ''))],
     ['T3', d => { const r = json(d, 'EPIC.roles.json'); r.sections[0].role = 'sectoin'; wjson(d, 'EPIC.roles.json', r); }],
     ['T3', d => { const r = json(d, 'EVIDENCE.roles.json'); r.sections[1].table.columns[2].role = 'statuss'; wjson(d, 'EVIDENCE.roles.json', r); }],
-    ['T4', d => { const r = json(d, 'TODO.roles.json'); r.sections[0].parts[1].list.serves.push('risks'); wjson(d, 'TODO.roles.json', r); }],
+    ['T4', d => { const r = json(d, 'TODO.roles.json'); r.sections[0].parts[1].list.serves.push('hazards'); wjson(d, 'TODO.roles.json', r); }],
     ['T4', d => { const r = json(d, 'OUTPUT.roles.json'); r.sections[3].list.id_prefix = 'R'; wjson(d, 'OUTPUT.roles.json', r); }],
     ['T5', d => { const r = json(d, 'EVIDENCE.roles.json'); delete r.sections[1].table.status_words.not_proven; wjson(d, 'EVIDENCE.roles.json', r); }],
     ['T5', d => { const r = json(d, 'VALIDATION_PROMPT.roles.json'); r.output.verdict.words.fail = 'PASS'; wjson(d, 'VALIDATION_PROMPT.roles.json', r); }],

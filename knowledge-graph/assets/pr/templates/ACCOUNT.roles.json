@@ -9,6 +9,7 @@
     { "role": "section", "key": "choices", "heading": "## Choices", "required": true },
     { "role": "section", "key": "checks_reviews", "heading": "## Checks and reviews", "required": true },
     { "role": "section", "key": "tests", "heading": "## Tests", "required": true },
+    { "role": "risks", "heading": "## Risks", "required": false, "none_text": "None." },
     { "role": "section", "key": "pending", "heading": "## Pending", "required": true, "none_text": "None." }
   ]
 }

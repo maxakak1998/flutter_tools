@@ -218,17 +218,23 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   return { path, files, info, copies: copies.map(c => c.path), chars: body.length, limit: hostLimit, largest };
 }
 
+/** Where a proof file looks like it holds a secret: its replay steps and/or its content (empty when it does not). The one scanner behind the export warning and rule X6. */
+export function secretPlaces(f: BodyFile, maxBytes = 20 * 1048576): string[] {
+  const where: string[] = [];
+  if (looksLikeSecret(f.rec.steps ?? '')) where.push('its replay steps');
+  if (isTextFile(f.rec.file_name ?? '') && existsSync(f.abs)) {
+    let text = '';
+    try { text = readFileSync(f.abs, 'utf-8').slice(0, maxBytes); } catch { /* unreadable: not scanned */ }
+    if (looksLikeSecret(text)) where.push('its content');
+  }
+  return where;
+}
+
 /** One warning per file whose text (or replay steps) looks like it holds a secret. Nothing is changed (H2). */
 export function secretWarnings(files: BodyFile[], maxBytes = 20 * 1048576): string[] {
   const out: string[] = [];
   for (const f of files) {
-    const where: string[] = [];
-    if (looksLikeSecret(f.rec.steps ?? '')) where.push('its replay steps');
-    if (isTextFile(f.rec.file_name ?? '') && existsSync(f.abs)) {
-      let text = '';
-      try { text = readFileSync(f.abs, 'utf-8').slice(0, maxBytes); } catch { /* unreadable: not scanned */ }
-      if (looksLikeSecret(text)) where.push('its content');
-    }
+    const where = secretPlaces(f, maxBytes);
     if (where.length) out.push(`warning: ${f.rel} looks like it holds a secret in ${where.join(' and ')}; it is ${isInlined(f) ? 'shown in the body' : 'uploaded'} as it is: remove the secret, capture again, attach again`);
   }
   return out;

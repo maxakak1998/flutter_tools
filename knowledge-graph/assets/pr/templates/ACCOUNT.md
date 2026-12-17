@@ -11,5 +11,7 @@
 <the checks, reviews and approvals the change went through, and what each found>
 ## Tests
 <the tests that cover the change and the result of running them>
+## Risks
+<each risk of this change as a list item that names its PB-n or R-n; write None. when there is none>
 ## Pending
 <what is left to do or to decide; write None. when nothing is>
