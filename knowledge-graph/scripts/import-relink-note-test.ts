@@ -36,15 +36,15 @@ function input(id: string): any {
   };
 }
 
-interface Hooks { createChunk?: (n: number) => void; listChunks?: () => void }
+interface Hooks { createChunk?: (n: number) => void; listChunks?: (created: number) => void }
 /** The storage with a throw where a test wants the import to stop. */
 function stopping(s: IStorage, h: Hooks): IStorage {
   let creates = 0;
   return new Proxy(s, {
     get(t, p) {
       const v = Reflect.get(t, p, t) as unknown;
-      if (p === 'createChunk') return async (...a: unknown[]) => { h.createChunk?.(++creates); return (v as Function).apply(t, a); };
-      if (p === 'listChunks') return async (...a: unknown[]) => { h.listChunks?.(); return (v as Function).apply(t, a); };
+      if (p === 'createChunk') return async (...a: unknown[]) => { creates++; h.createChunk?.(creates); return (v as Function).apply(t, a); };
+      if (p === 'listChunks') return async (...a: unknown[]) => { h.listChunks?.(creates); return (v as Function).apply(t, a); };
       return typeof v === 'function' ? (v as Function).bind(t) : v;
     },
   });
@@ -102,7 +102,7 @@ async function partA(): Promise<void> {
   });
   await withEnv('stopped before step 4; the next import has nothing new to copy', async (e) => {
     writeFiles(e, 12);
-    assert(await rejects(importPlain(e, stopping(e.s, { listChunks: () => { throw new Error('stop before step 4'); } }))), 'the import stopped');
+    assert(await rejects(importPlain(e, stopping(e.s, { listChunks: (n) => { if (n > 0) throw new Error('stop before step 4'); } }))), 'the import stopped');
     const ids = existsSync(e.note) ? readNote(e) : [];
     assert(ids.length === 12, 'the note lists all 12 stored chunks', String(ids.length));
     e.relinked.length = 0;
@@ -142,7 +142,7 @@ async function partA(): Promise<void> {
     writeFiles(e, 2);
     const other = join(e.root, 'worktree', '.knowledge-graph');
     mkdirSync(other, { recursive: true });
-    await rejects(importPlain(e, stopping(e.s, { listChunks: () => { throw new Error('stop'); } })));
+    await rejects(importPlain(e, stopping(e.s, { listChunks: (n) => { if (n > 0) throw new Error('stop'); } })));
     assert(existsSync(e.note) && !existsSync(join(other, 'state', 'import-relink.json')), 'the note is under the database owner\'s .knowledge-graph/state, not the folder the command ran in');
   });
 }

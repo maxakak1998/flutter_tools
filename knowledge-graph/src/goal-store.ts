@@ -29,7 +29,7 @@ import {
   fstatSync,
 } from 'fs';
 import { epicOfStep } from './tools/step-ref.js';
-import { cutBytes, oneLine, type HookItem } from './hook-block.js';
+import { cutAtWord, cutBytes, oneLine, type HookItem } from './hook-block.js';
 
 // No hard length cap on goal fields (by user decision). The block is injected
 // at session start, before edits and periodically by `kg context` (see the
@@ -253,14 +253,20 @@ export function goalPlain(rec: GoalRecord): string {
   return [rec.goal, rec.done_criteria, rec.non_goals, rec.rules, goalSourceLine(rec)].filter(Boolean).join('\n');
 }
 
+/** The prompt hook's cut of a long criteria text (`cut` characters at a whole word, then the pointer); the full text without `cut`. */
+export const GOAL_CUT_POINTER = ' (full: kg goal get)';
+function cutLong(text: string, cut?: number): string {
+  return cut !== undefined && text.length > cut ? cutAtWord(text, cut) + GOAL_CUT_POINTER : text;
+}
+
 /**
  * The goal as `hookBlock` items: `Goal:` (goal text, then `Done when:`, `Not in scope:` and `Source:` as list lines)
  * and `Rules:`. `now` adds the age after the source line; leave it out where the text is hashed.
  */
-export function goalItems(rec: GoalRecord, now?: number): HookItem[] {
+export function goalItems(rec: GoalRecord, now?: number, opts: { cut?: number } = {}): HookItem[] {
   const lines = [rec.goal];
-  if (rec.done_criteria) lines.push(`Done when: ${rec.done_criteria}`);
-  if (rec.non_goals) lines.push(`Not in scope: ${rec.non_goals}`);
+  if (rec.done_criteria) lines.push(`Done when: ${cutLong(rec.done_criteria, opts.cut)}`);
+  if (rec.non_goals) lines.push(`Not in scope: ${cutLong(rec.non_goals, opts.cut)}`);
   lines.push(goalSourceLine(rec, now));
   const items: HookItem[] = [['Goal', lines.join('\n')]];
   if (rec.rules) items.push(['Rules', rec.rules]);

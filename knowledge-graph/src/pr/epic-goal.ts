@@ -9,6 +9,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { archiveGoal, decideEpicGoal, EPIC_REPLACED_REASON, listGoalSessions, readGoal, sanitizeSessionId, writeGoal, type GoalInput, type GoalOrigin, type GoalRecord } from '../goal-store.js';
 import { readSession, resolveRoot } from '../session-store.js';
+import { cutAtWord } from '../hook-block.js';
 import { readBeadFromSync, type BeadRead } from './bead.js';
 import { getSetting, loadSettings } from './settings.js';
 import { parseFile } from './roles-parse.js';
@@ -17,17 +18,6 @@ import { activeTemplateSet, type TemplateSet } from './templates.js';
 
 /** design 5.2: non_goals = the first 300 characters of out_of_scope. */
 export const NON_GOALS_MAX = 300;
-
-/** BR-10: at most `max` characters; a longer text ends at its last whole word that fits, then "…" (white space and , ; : before it dropped); one word longer than max-1 is cut there. */
-function cutAtWord(text: string, max: number): string {
-  if (text.length <= max) return text;
-  let head = text.slice(0, max - 1);
-  if (!/\s/.test(text[max - 1])) {
-    const ws = head.search(/\s\S*$/);
-    if (ws > 0) head = head.slice(0, ws);
-  }
-  return head.replace(/[\s,;:]+$/, '') + '…';
-}
 
 /** Title + ` (<ref>)`; the scoped acceptance criteria (all when the scope is empty); out_of_scope. Nothing else. */
 export function epicGoalInput(set: TemplateSet, bead: BeadRead, scope: string[]): { input: GoalInput; info: string[] } {

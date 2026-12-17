@@ -315,7 +315,7 @@ Record an architectural/design decision as a durable, queryable chunk. Unlike `k
 | `importance` | enum | no | `critical` `high` `medium` `low` (defaults to `high`) |
 | `supersedes_id` | string | no | Chunk id of the decision this replaces |
 | `rationale` | string | no | Reason for superseding (used on the `SUPERSEDES` edge) |
-| `work` | string[] | yes (unless `open_bead`) | Bead ref(s) that will do the work the decision promises, or `["none"]`. `none` stands alone; an unknown ref or a step ref is refused; refused before anything is written. Stored as tags `work:<ref>` / `work:none` |
+| `work` | string[] | yes (unless `open_bead`) | Bead ref(s) that will do the work the decision promises, or `["none"]`. `none` stands alone; an unknown ref or a step ref is refused; refused before anything is written. Stored as tags `work:<ref>` / `work:none`. After the write the decision is linked to **each** named work bead (`RELATES_TO`, not auto-created, so it syncs); a bead that is missing or closed adds a warning naming it. The session anchor is linked only when `work` is `["none"]`; the orphan warning appears only when nothing was linked (`linkDecisionToBeads`, `src/tools/decision-work.ts`). `anchored_issue` is the first linked work bead, else the anchor, else null |
 | `open_bead` | `{title, description?, priority?}` | no | Create the bead first; its ref joins `work` and is returned as `opened_bead` |
 
 **Returns**: `StoreResult` — `{ id, auto_links[], warnings[], superseded_id?, ... }` (same shape as `knowledge_store`). Category is forced to `decision`, layer to `core-knowledge`. When `supersedes_id` is given, a `SUPERSEDES` edge is created from the new chunk to the prior decision, forming a queryable lineage.

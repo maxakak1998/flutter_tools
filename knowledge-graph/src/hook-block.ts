@@ -86,3 +86,14 @@ export function hookBlock(name: string, items: HookItem[]): string {
   if (out.length === 0) return '';
   return [`<kg hook="${name}">`, ...out, '</kg>'].join('\n');
 }
+
+/** At most `max` characters; a longer text ends at its last whole word that fits, then "…" (white space and , ; : before it dropped); one word longer than max-1 is cut there. */
+export function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let head = text.slice(0, max - 1);
+  if (!/\s/.test(text[max - 1])) {
+    const ws = head.search(/\s\S*$/);
+    if (ws > 0) head = head.slice(0, ws);
+  }
+  return head.replace(/[\s,;:]+$/, '') + '…';
+}

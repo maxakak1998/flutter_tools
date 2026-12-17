@@ -117,18 +117,33 @@ export async function handleDecisionSetWork(
 }
 
 /**
- * Where a just-recorded decision is linked (closed loop). Today: the session anchor only.
- * Returns the bead ref shown as `anchored_issue` and the warnings to add; the orphan warning only when nothing was linked.
+ * Where a just-recorded decision is linked (closed loop). Each work bead is linked (a recorded fact, so the edge
+ * syncs); a ref that is not an open bead adds a warning naming it. The session anchor takes over only when the work
+ * field is `none`. The orphan warning appears only when nothing was linked. `anchored_issue` is the first linked work
+ * bead, else the anchor, else null.
  */
 export async function linkDecisionToBeads(
   storage: IStorage,
   embedder: Embedder,
   d: { id: string; content: string },
-  _work: readonly string[],
+  work: readonly string[],
   anchor: string | null,
   meaningFloor: number,
   noAnchorWarning: string,
 ): Promise<{ anchored_issue: string | null; warnings: string[]; linked: boolean }> {
+  const refs = [...new Set(work.map(w => w.trim()).filter(r => r && r !== WORK_NONE))];
+  const warnings: string[] = [];
+  const linkedRefs: string[] = [];
+  for (const ref of refs) {
+    const bead = await findByRef(storage, ref);
+    if (!bead) { warnings.push(`work bead ${ref} does not exist; the decision is not linked to it`); continue; }
+    if (await autoLinkToIssue(storage, d.id, ref)) linkedRefs.push(ref);
+    else warnings.push(`work bead ${ref} is ${bead.issue_status === 'closed' ? 'closed' : 'not linkable'}; the decision is not linked to it`);
+  }
+  if (refs.length > 0) {
+    if (linkedRefs.length === 0) warnings.push(`this decision is not linked to any issue (orphan): none of its work beads could be linked`);
+    return { anchored_issue: linkedRefs[0] ?? null, warnings, linked: linkedRefs.length > 0 };
+  }
   const linkedId = await autoLinkToIssue(storage, d.id, anchor);
   if (linkedId) {
     const better = await betterBeadWarning(storage, embedder, d.content, d.id, anchor!, meaningFloor);

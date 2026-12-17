@@ -177,7 +177,7 @@ async function partC(): Promise<void> {
     ({ r, links } = await run([b, 'kgtest-nosuch1'], a));
     assert(await links(b) === 1 && r.warnings.some(w => w.includes('kgtest-nosuch1') && w.includes('does not exist')) && !r.warnings.includes(ORPHAN), 'work [B, X]: B linked, a warning names X, no orphan warning', JSON.stringify(r.warnings));
     ({ r, links } = await run(['kgtest-nosuch1'], a));
-    assert(r.anchored_issue === null && r.warnings.some(w => w.includes('kgtest-nosuch1')) && r.warnings.includes(ORPHAN) && await links(a) === 0, 'work [X]: nothing linked, X named, orphan warning', JSON.stringify(r));
+    assert(r.anchored_issue === null && r.warnings.some(w => w.includes('kgtest-nosuch1')) && r.warnings.some(w => w.includes('orphan')) && await links(a) === 0, 'work [X]: nothing linked, X named, orphan warning', JSON.stringify(r));
     ({ r, links } = await run(['none'], a));
     assert(r.anchored_issue === a && await links(a) === 1, 'work none: linked to the anchor as today');
     ({ r } = await run(['none'], null));

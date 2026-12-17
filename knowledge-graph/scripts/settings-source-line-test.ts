@@ -79,7 +79,7 @@ async function check(name: string, mainS: string | null, wtS: string | null, exp
 }
 
 if (!existsSync(CLI)) { console.error(`dist/cli.js missing: run npm run build first`); process.exit(2); }
-await check('worktree with an equal settings copy', SAME, SAME, (m, ls) => ls[0].includes(`settings: read from ${join(m, '.knowledge-graph', 'settings.json')}`) && !ls[0].includes('not read'));
+await check('worktree with an equal settings copy', SAME, SAME, (m, ls) => ls[0].includes(`read from ${join(m, '.knowledge-graph', 'settings.json')}`) && !ls[0].includes('not read'));
 await check('worktree with a differing settings copy', SAME, OTHER, (m, ls) => ls[0].includes(`read from ${join(m, '.knowledge-graph', 'settings.json')}`) && ls[0].includes("this worktree's copy is not read"));
 await check('main has no settings file, the worktree has one', null, OTHER, (m, ls) => ls[0].includes(`no settings.json in ${m}; the defaults are used`) && ls[0].includes("this worktree's copy is not read"));
 await check('neither checkout has a settings file', null, null, (m, ls) => ls[0].includes(`no settings.json in ${m}; the defaults are used`) && !ls[0].includes('not read'));

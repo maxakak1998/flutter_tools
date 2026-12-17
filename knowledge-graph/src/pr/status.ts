@@ -1,4 +1,6 @@
 /** `kg pr status` (spec 4.1, 4.3): the packet's state slot by slot, folded from lint --complete. */
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
 import type { Opened, PacketJson } from './packet-store.js';
 import { currentBranch, findPacket, openPacket, PacketLookupError } from './packet-store.js';
 import { runLint, fullTemplateCheck, type Violation } from './lint.js';
@@ -21,6 +23,23 @@ export function slotStates(o: Pick<Opened, 'set' | 'modeFiles'>, violations: Vio
     return { n: i + 1, name, state: missing ? 'missing' : mine.length ? `${mine.length} problems` : 'ok', problems: mine.length };
   });
   return { slots, other: violations.filter(v => !used.has(v)).length };
+}
+
+/**
+ * The one line `kg change status` and `kg doctor` print in a linked worktree: which settings file the change flow reads (the
+ * main checkout's), and that this worktree's own copy is not read when it holds one that differs. Null in the main checkout.
+ * Reads file paths and bytes only, never a setting name.
+ */
+export function settingsSourceLine(project: Pick<ProjectInfo, 'projectDir' | 'workDir'>): string | null {
+  if (project.workDir === project.projectDir) return null;
+  const read = join(project.projectDir, '.knowledge-graph', 'settings.json');
+  const own = join(project.workDir, '.knowledge-graph', 'settings.json');
+  const bytes = (f: string): Buffer | null => { try { return existsSync(f) ? readFileSync(f) : null; } catch { return null; } };
+  const readBytes = bytes(read);
+  const ownBytes = bytes(own);
+  const notRead = ownBytes !== null && (readBytes === null || !ownBytes.equals(readBytes));
+  const head = readBytes === null ? `settings: no settings.json in ${project.projectDir}; the defaults are used` : `settings: read from ${read}`;
+  return notRead ? `${head}; this worktree's copy is not read` : head;
 }
 
 export const WORK_HEADING = '## Work packet';
