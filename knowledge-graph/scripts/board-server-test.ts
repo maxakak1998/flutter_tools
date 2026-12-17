@@ -10,10 +10,11 @@ import { join, dirname, relative } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { randomUUID, createHash } from 'crypto';
-import { execFileSync, spawn, type ChildProcess } from 'child_process';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'child_process';
 import { request, createServer, type IncomingHttpHeaders } from 'http';
 import { connect } from 'net';
 import { makePrProject } from './fixtures/pr-fixture.js';
+import { recordPersonPrompt } from '../src/pr/person-prompt.js';
 import { createApproval, readApproval, answerApproval, approvalsDir } from '../src/approvals/store.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -301,6 +302,20 @@ async function main(): Promise<void> {
     const r = await post(port, live.token, { folder: waitHome, id: w.id, answer, ...(reason ? { reason } : {}) });
     const exit = await proc.done;
     assert(r.status === 200 && exit === code && proc.out().includes(line(w.id)) && Date.now() - t0 < 2000, `${answer}: the wait command ends within 2 s with "${line(w.id)}" and exit ${code}`, `${r.status} ${exit} ${proc.out()} ${Date.now() - t0} ms`);
+    // E-6: after a board answer a terminal answer is refused, whatever the person typed (part 1 rule, through the real CLI)
+    const sessions = join(fx.repo.tmp, 'sessions'); mkdirSync(sessions, { recursive: true });
+    const marks = mkdtempSync('/tmp/kgm-');
+    const cenv = { ...fx.env, TMPDIR: marks, KG_SESSIONS_DIR: sessions, CLAUDE_CODE_SESSION_ID: 'sess-A' };
+    const before = readFileSync(join(approvalsDir(fx.kgDir), `${w.id}.json`), 'utf-8');
+    const winner = answer === 'approve' ? 'approved' : 'rejected';
+    for (const [cmd, words, extra] of [['reject', `reject ${w.id}`, ['--reason', 'late']], ['approve', `ok ${w.id}`, []]] as const) {
+      recordPersonPrompt('sess-A', words, new Date(Date.now() + 5000), { TMPDIR: marks } as NodeJS.ProcessEnv);
+      const t = spawnSync(process.execPath, [CLI, 'change', cmd, w.id, ...extra], { cwd: fx.root, env: cenv, encoding: 'utf-8' });
+      const said = `${t.stdout}${t.stderr}`;
+      assert(t.status === 1 && said.includes(`already answered: ${winner} via board`), `E-6: a terminal \`change ${cmd}\` after the board ${answer} is refused with "already answered: ${winner} via board"`, `${t.status} ${said}`);
+    }
+    eq(readFileSync(join(approvalsDir(fx.kgDir), `${w.id}.json`), 'utf-8'), before, `E-6: the record is unchanged byte for byte after the terminal attempts (${answer})`);
+    rmSync(marks, { recursive: true, force: true });
   }
   rmSync(fx.repo.tmp, { recursive: true, force: true });
 
