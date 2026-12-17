@@ -68,7 +68,9 @@ assert(getSetting(loaded, 'pr.code_validator.required') === true, 'R-5: getSetti
 
 // --- R-8: the docs name the rule and the test
 const flow = read('.claude/rules/pr-flow.md');
-assert(flow.split('\n').some(l => l.includes('VALIDATION_PROMPT') && l.includes('REVIEW_PROMPT') && /root cause/.test(l) && l.includes('pr.code_validator.required')), 'R-8: pr-flow.md names the root-cause rule in both prompts and the required validator');
+const flowLines = flow.split('\n');
+assert(flowLines.some(l => l.includes('VALIDATION_PROMPT') && l.includes('REVIEW_PROMPT') && /root cause/.test(l)), 'R-8: pr-flow.md names the root-cause rule in both prompts');
+assert(flowLines.some(l => l.includes('pr.code_validator.required') && l.includes('V1') && l.includes('V2') && l.includes('V3')), 'R-8: pr-flow.md names the required validator and what the gate then asks');
 assert(read('docs/testing.md').includes('review-root-cause-test'), 'R-8: docs/testing.md lists this test');
 assert(read('docs/key-files.md').includes('review-root-cause-test'), 'R-8: docs/key-files.md lists this test');
 
