@@ -45,7 +45,7 @@ export function gitOk(root: string, args: string[]): string {
   return r.stdout;
 }
 
-/** Spec 7.5 step 2: drop index lines (a binary pair becomes `binary <new blob>`), empty every hunk header. */
+/** Spec 7.5 step 2: drop index lines (a binary pair becomes `binary <new blob>`), drop the line numbers of every hunk header and keep its function context. */
 export function normalizeDiff(raw: string): string {
   const lines = raw.split('\n');
   const kept: string[] = [];
@@ -59,7 +59,9 @@ export function normalizeDiff(raw: string): string {
       }
       continue;
     }
-    if (/^@@ -\d/.test(line)) { kept.push('@@'); continue; }
+    // Keep where the lines sit (the function context git prints after the second @@), drop the line numbers.
+    const hunk = /^@@ -\d[^@]*@@(.*)$/.exec(line);
+    if (hunk) { kept.push(`@@${hunk[1]}`); continue; }
     kept.push(line);
   }
   return kept.join('\n');

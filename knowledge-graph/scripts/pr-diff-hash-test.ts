@@ -25,7 +25,7 @@ const raw = [
   'diff --git a/b.bin b/b.bin', 'index 3333333..4444444 100644', 'Binary files a/b.bin and b/b.bin differ', '',
 ].join('\n');
 const norm = normalizeDiff(raw);
-assert(!norm.includes('index ') && norm.includes('\n@@\n'), 'normalizeDiff drops index lines and empties hunk headers', norm);
+assert(!norm.includes('index ') && norm.includes('\n@@ line 8\n') && !/@@ -\d/.test(norm), 'normalizeDiff drops index lines and the line numbers of every hunk header, keeps the function context', norm);
 assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'normalizeDiff replaces a binary index pair by the new blob id', norm);
 
 // --- 1. stable across a real rebase over a target that changed a line 2 lines from the hunk
@@ -89,8 +89,7 @@ assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'norma
     const p1 = h(r.root);
     gitc(r.root, 'checkout', '-q', '-b', 'p2', 'main');
     writeFileSync(join(r.root, 'a.txt'), 'a()\nb()\nc()\nx()\nd()\n'); commitAll(r.root, 'x after c');
-    // knowle-sihi315 (BR-5): the hash covers the own lines only, so the same line added in two places is the same own lines.
-    assert(h(r.root) === p1, '4: the same line added in two places gives one hash (own lines only, hunk positions are not hashed)');
+    assert(h(r.root) !== p1, '4: the same line added in two places gives two hashes');
 
     const changes: Array<[string, () => void]> = [
       ['text edit', () => writeFileSync(join(r.root, 'a.txt'), 'a()\nb()\nc()\nx()\nd()\ne()\n')],
@@ -131,23 +130,39 @@ assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'norma
   } finally { r.cleanup(); }
 }
 
-// --- 10. the hash covers the own lines only (BR-5, E-3): a rebase that puts main's line next to ours keeps it
+// --- 10. the hash covers the own lines and where they sit (function context), not the line numbers (BR-5, E-3)
 {
   const r = makeRepo();
   try {
-    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nc\nd\n'); commitAll(r.root, 'base'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    const fn = (body: string[]): string => ['function f() {', ...body.map(l => `  ${l}`), '}', 'function g() {', '  z', '}', ''].join('\n');
+    writeFileSync(join(r.root, 'f.ts'), fn(['a', 'b', 'c', 'd'])); commitAll(r.root, 'base'); gitc(r.root, 'push', '-q', 'origin', 'main');
     gitc(r.root, 'checkout', '-q', '-b', 'own');
-    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nX\nc\nd\n'); writeFileSync(join(r.root, 'g.ts'), 'g\n'); commitAll(r.root, 'own lines');
+    writeFileSync(join(r.root, 'f.ts'), fn(['a', 'b', 'X', 'c', 'd'])); writeFileSync(join(r.root, 'g.ts'), 'g\n'); commitAll(r.root, 'own lines');
     const before = h(r.root);
     gitc(r.root, 'checkout', '-q', 'main');
-    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nM\nc\nd\n'); writeFileSync(join(r.root, 'other.txt'), 'o\n'); commitAll(r.root, 'main moves'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    writeFileSync(join(r.root, 'f.ts'), ['// a header', '// of three', '// lines', fn(['a', 'b', 'M', 'c', 'd'])].join('\n')); writeFileSync(join(r.root, 'other.txt'), 'o\n'); commitAll(r.root, 'main moves'); gitc(r.root, 'push', '-q', 'origin', 'main');
     gitc(r.root, 'checkout', '-q', 'own');
     try { gitc(r.root, 'rebase', '-q', 'origin/main'); } catch { /* the conflict is the case */ }
-    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nM\nX\nc\nd\n');
+    writeFileSync(join(r.root, 'f.ts'), ['// a header', '// of three', '// lines', fn(['a', 'b', 'M', 'X', 'c', 'd'])].join('\n'));
     gitc(r.root, 'add', '-A'); gitc(r.root, '-c', 'core.editor=true', 'rebase', '--continue');
-    assert(h(r.root) === before, '10/E-3: main\'s line placed beside ours does not change the hash');
-    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nM\nY\nc\nd\n'); commitAll(r.root, 'edit own line');
+    assert(h(r.root) === before, '10/E-3: main\'s line beside ours and shifted line numbers keep the hash');
+    writeFileSync(join(r.root, 'f.ts'), ['// a header', '// of three', '// lines', fn(['a', 'b', 'M', 'Y', 'c', 'd'])].join('\n')); commitAll(r.root, 'edit own line');
     assert(h(r.root) !== before, '10/E-3: editing our own line changes the hash');
+  } finally { r.cleanup(); }
+}
+
+// --- 11. the same line added in two different functions of one file: two hashes (position kept without line numbers)
+{
+  const r = makeRepo();
+  try {
+    const src = (inF: string[], inG: string[]): string => ['function f() {', '  a', ...inF, '  b', '}', 'function g() {', '  c', ...inG, '  d', '}', ''].join('\n');
+    writeFileSync(join(r.root, 'm.ts'), src([], [])); commitAll(r.root, 'base'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'checkout', '-q', '-b', 'in-f');
+    writeFileSync(join(r.root, 'm.ts'), src(['  x'], [])); commitAll(r.root, 'x in f');
+    const inF = h(r.root);
+    gitc(r.root, 'checkout', '-q', '-b', 'in-g', 'main');
+    writeFileSync(join(r.root, 'm.ts'), src([], ['  x'])); commitAll(r.root, 'x in g');
+    assert(h(r.root) !== inF, '11: the same line added in two functions of one file gives two hashes');
   } finally { r.cleanup(); }
 }
 
