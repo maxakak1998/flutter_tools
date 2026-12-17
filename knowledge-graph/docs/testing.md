@@ -305,6 +305,9 @@ npx tsx scripts/exe-helper-test.ts && npx tsx scripts/pr-citation-outside-test.t
 npx tsx scripts/newcomer-cli-test.ts
 # CLAUDE.md size guard (knowle-mnfpi7c): the package CLAUDE.md stays at or under 30000 characters; detail goes to docs/ or .claude/rules/. Pure.
 npx tsx scripts/claude-md-size-test.ts
+# Person record store (Epic knowle-o8vwrgn): person-race-test = two windows of one root save at once, window A a child stopped before its first write or first delete (E-1, E-2); person-records-test = record names, 20-record cleanup, the reader (old file then folder), read-only folder, envelope, vanishing file, removed temporary file (E-3 to E-11). Both sandboxed (TMPDIR), child helper `scripts/fixtures/person-writer.ts`
+npx tsx scripts/person-race-test.ts
+npx tsx scripts/person-records-test.ts
 ```
 
 # Close consent (Epic knowle-z2lrhvq): close-consent-test = word rules, command and yes forms, the deciding record, the person record fields, `kg context` end to end (sandboxed hook folder and sessions); close-consent-gate-test = closeParams without a packet and `kg change abandon` with no consent (raw person records, loads against the base build); close-gate-test Part F = the umbrella close at the client and the daemon; pr-steps-test Part K = abandon consent through the command; promises-test Part U = umbrella counted done: npx tsx scripts/close-consent-test.ts && npx tsx scripts/close-consent-gate-test.ts
