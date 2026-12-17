@@ -14,14 +14,51 @@ export interface OpenPromise { id: string; date: string; summary: string; reason
 
 interface Row { sync_id: string; category: string; summary: string; tags: string[]; lifecycle: string; created_at: string; issue_ref: string; issue_status: string; content: string }
 
-export function readJsonDir(dir: string): Array<Record<string, unknown>> {
+/**
+ * Every `.json` object of a folder. A `.json` file that does not parse or is not a JSON object is left out and, when `broken`
+ * is given, named there as `<file name>: <reason>`; other names (a `.DS_Store`) are passed over.
+ */
+export function readJsonDir(dir: string, broken?: string[]): Array<Record<string, unknown>> {
   if (!existsSync(dir)) return [];
   const out: Array<Record<string, unknown>> = [];
   for (const name of readdirSync(dir)) {
     if (!name.endsWith('.json')) continue;
-    try { const f = JSON.parse(readFileSync(join(dir, name), 'utf-8')); if (f && typeof f === 'object') out.push(f); } catch { /* unreadable: skipped */ }
+    try {
+      const f = JSON.parse(readFileSync(join(dir, name), 'utf-8'));
+      if (f && typeof f === 'object' && !Array.isArray(f)) out.push(f);
+      else broken?.push(`${name}: ${NOT_AN_OBJECT}`);
+    } catch (e) { broken?.push(`${name}: ${(e as Error).message.replace(/\s+/g, ' ')}`); }
   }
   return out;
+}
+const NOT_AN_OBJECT = 'not a JSON object';
+
+/** The item files of `sync/chunks` that are not read, as `sync/chunks/<file>: <reason>` (paths relative to `.knowledge-graph/`), sorted. */
+export function brokenItemFiles(kgDir: string): string[] {
+  const broken: string[] = [];
+  readJsonDir(join(kgDir, 'sync', 'chunks'), broken);
+  return broken.map(b => `sync/chunks/${b}`).sort();
+}
+
+const pathOf = (entry: string): string => entry.slice(0, entry.indexOf(': '));
+
+/** The one fix text for a broken item file; `paths` are relative to `.knowledge-graph/`. */
+export function BROKEN_FILE_FIX(paths: string[]): string {
+  return `restore a good copy from git history (git log -- ${paths.map(p => `.knowledge-graph/${p}`).join(' ')}), or ask the teammate who wrote it to export it again`;
+}
+
+/** The warning line for one `brokenItemFiles` entry. */
+export function brokenFileWarning(entry: string): string {
+  const reason = entry.slice(entry.indexOf(': ') + 2);
+  const what = reason === NOT_AN_OBJECT ? `is ${NOT_AN_OBJECT}` : `does not parse (${reason})`;
+  return `warning: .knowledge-graph/${pathOf(entry)} ${what}; a decision or bead in it is not read | fix: ${BROKEN_FILE_FIX([pathOf(entry)])}`;
+}
+
+/** The note a refused close carries when item files are broken (empty list: ''). */
+export function brokenFilesNote(entries: string[]): string {
+  if (entries.length === 0) return '';
+  const paths = entries.map(pathOf);
+  return `the sync folder holds ${paths.length} broken item file(s): ${paths.map(p => `.knowledge-graph/${p}`).join(', ')}; the data the close check missed may be in them | fix: ${BROKEN_FILE_FIX(paths)}`;
 }
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 

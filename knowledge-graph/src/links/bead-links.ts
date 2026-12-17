@@ -3,8 +3,8 @@
  * because it is a person's judgment that no file or commit can recompute. Pure helpers plus one
  * read of the sync folder for the daemon-less paths (`kg links`, the Epic footer). Prints nothing.
  */
-import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { readJsonDir } from '../promises.js';
 
 export const BEAD_RELATIONS = ['fixes', 'fixed_by', 'related', 'rejected'] as const;
 export type BeadRelation = typeof BEAD_RELATIONS[number];
@@ -100,14 +100,9 @@ export function relatedBeadsLine(ref: string, beads: Array<Pick<BeadBrief, 'ref'
 
 /** Every bead of `.knowledge-graph/sync/chunks/` (a non-empty issue_ref), sorted by ref; unreadable files skipped. */
 export function briefsFromSync(kgDir: string): BeadBrief[] {
-  const dir = join(kgDir, 'sync', 'chunks');
-  if (!existsSync(dir)) return [];
   const out: BeadBrief[] = [];
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith('.json')) continue;
-    let f: Record<string, unknown>;
-    try { f = JSON.parse(readFileSync(join(dir, name), 'utf-8')); } catch { continue; }
-    if (!f || typeof f.issue_ref !== 'string' || !f.issue_ref) continue;
+  for (const f of readJsonDir(join(kgDir, 'sync', 'chunks'))) {
+    if (typeof f.issue_ref !== 'string' || !f.issue_ref) continue;
     out.push({
       ref: f.issue_ref,
       title: typeof f.summary === 'string' ? f.summary : '',

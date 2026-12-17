@@ -45,6 +45,8 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/prompt-goal-cut-test.ts` | The prompt hook cuts Done when and Not in scope to 300 characters; session start and `kg goal get` stay full (needs `npm run build`) |
 | `scripts/import-progress-test.ts` | "importing N of M", in-process: the line, `importAll` count and `onProgress`, the `importing` envelope |
 | `scripts/import-progress-daemon-test.ts` | Same bead on temp daemons: calls answered during a long import, queued call, short import, `kg prime`, stop and restart, Ollama failing |
+| `scripts/all-items-read-test.ts` | Every-item reads: a limit spy over a temp Kuzu storage records `ALL_ITEMS` for export, sync base reseed, id fill-in, knowledge export, briefing, issue list, step list and the knowledge index; `kg list` request through a stand-in daemon port (needs `npm run build`) |
+| `scripts/list-limit-scan-test.ts` | Scans `src/**/*.ts` for `listChunks(` limits: `ALL_ITEMS`, a number below 1000 or an allowed read with its `// kept limit:` comment; fixture rows prove the failures |
 | `scripts/team-sync-visible-test.ts` | Team readiness 3 two-machine cases T-8 (failed export) and T-9 (no Ollama on B); same fixture as `team-sync-test.ts` |
 | `scripts/sync-visible-daemon-test.ts` | Team readiness 3 daemon end to end: forced export failure shown by hook and CLI, shutdown record, re-queue at start (temp daemon + fake Ollama; needs `npm run build`) |
 | `src/sync/kg-format.ts` | `kg_format` in `config.json` vs `KG_FORMAT`: read, raise, refusal text, write guard, `kg init` refusal |
@@ -159,7 +161,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/module-prime-test.ts` | Module awareness EV-3: the `Module:` line of `kg prime` |
 | `scripts/issue-modules-test.ts` | Module awareness EV-1: `modules` and `modules_reason` on the issue tools |
 | `src/tools/decision-work.ts` | The work field of a decision (tags `work:<ref>` / `work:none`): `recordDecisionWithWork` (validate before any write, `open_bead`), `handleDecisionSetWork`, `workOf` |
-| `src/promises.ts`, `src/promises-cli.ts` | `openPromises` (sync folder only, the done-bead rule), `kg promises`, `kg promises set` |
+| `src/promises.ts`, `src/promises-cli.ts` | `openPromises` (sync folder only, the done-bead rule), `readJsonDir` (names a file that does not parse), `brokenItemFiles`, `brokenFileWarning`, `kg promises` (warnings on stderr), `kg promises set` |
 | `src/project-missing.ts`, `src/projects-cli.ts` | `classifyFolder` (present, not found or disk not attached; read only, shared by the board and the prune) and `kg projects prune` (`pruneMissingProjects` in `src/project.ts` does the locked, strict read-drop-write) |
 | `src/board/reader.ts` | `readBoard`: project list, named missing projects, per-project faults, stages (Building from ticks, `runs/` files, step markers, closed steps), parts, links, recent and older questions, blocked, packet choice, waiting rows, verdicts, panel fields and the git step (remote, `merge-base --is-ancestor`, 2000 ms budget per project, at most 2 projects at a time); read only |
 | `src/board/server.ts`, `src/board/cli.ts` | `startBoard` (127.0.0.1, GET plus the one `POST /api/answer` guarded by a per-start token and the board origin; Host/Origin checks, page CSP) and `kg board [--port N]` (prints the address with `#token=`) |

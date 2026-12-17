@@ -4,7 +4,7 @@
  * k = beads the chunk links to; a hub chunk (k above hub_chunk_beads) adds nothing. Derived at query
  * time from the graph's edges; nothing is stored. Pure functions over plain rows, plus one loader.
  */
-import type { IStorage } from '../storage/interface.js';
+import { ALL_ITEMS, type IStorage } from '../storage/interface.js';
 import { isArchived } from '../types.js';
 import { epicOfStep } from '../tools/step-ref.js';
 
@@ -78,8 +78,8 @@ export function beadsOfChunk(ix: KnowledgeIndex, chunkId: string): { chunk: Know
 }
 
 /** Reads the graph once: every bead and chunk, and every edge. */
-export async function loadKnowledgeIndex(storage: IStorage, beadChunks: Array<{ id: string; issue_ref: string }>, cap: number): Promise<KnowledgeIndex> {
-  const chunks = await storage.listChunks({}, cap);
+export async function loadKnowledgeIndex(storage: IStorage, beadChunks: Array<{ id: string; issue_ref: string }>): Promise<KnowledgeIndex> {
+  const chunks = await storage.listChunks({}, ALL_ITEMS);
   const edges = await storage.getAllEdges();
   return buildKnowledgeIndex({
     beads: beadChunks.map(b => ({ id: b.id, ref: b.issue_ref })),

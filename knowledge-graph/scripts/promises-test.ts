@@ -4,6 +4,7 @@
  * no Ollama.
  *   Part A (T-2.1): the reader and its done-bead rule (src/promises.ts).
  *   Part B (T-2.1): `kg promises` text and JSON through the built CLI (needs `npm run build`).
+ *   Part W (packet dogfood6b, E-3): a broken item file is named by a warning, in `kg promises` and in `decision_promises`.
  *   Part C (T-2.2): the `Open promises: N | list: kg promises` line of `kg prime`.
  * Usage: npx tsx scripts/promises-test.ts [A|B|C]   (no argument: every part)
  */
@@ -12,7 +13,9 @@ import { join, dirname } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
-import { execFileSync, spawnSync } from 'child_process';
+import { execFileSync, spawn, spawnSync } from 'child_process';
+import { makePrProject } from './fixtures/pr-fixture.js';
+import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { openPromises, formatPromises, beadDoneState } from '../src/promises.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -137,6 +140,65 @@ function partB(): void {
   } finally { fx.cleanup(); }
 }
 
+/** Two open promises, one cut-off item file, one item file holding `[]`, one broken edge file and a `.DS_Store`. */
+function writeBrokenSync(chunks: string, edges: string): void {
+  const dec = (id: string, summary: string): void => writeFileSync(join(chunks, `${id}.json`), JSON.stringify({ sync_id: id, category: 'decision', summary, content: summary, tags: [], lifecycle: 'active', created_at: '2026-12-10T10:00:00.000Z', issue_ref: '' }));
+  mkdirSync(chunks, { recursive: true }); mkdirSync(edges, { recursive: true });
+  dec('aaaa1111-0000', 'First promise'); dec('bbbb2222-0000', 'Second promise');
+  writeFileSync(join(chunks, 'cut-off.json'), '{"sync_id": "cc');
+  writeFileSync(join(chunks, 'array.json'), '[]');
+  writeFileSync(join(edges, 'cut-edge.json'), '{"from_sync_id"');
+  writeFileSync(join(chunks, '.DS_Store'), 'x');
+}
+
+async function partW(): Promise<void> {
+  console.error('\n📋 Part W: a broken item file is named (packet dogfood6b, E-3)');
+  const fx = new Fx();
+  try {
+    writeBrokenSync(join(fx.kgDir, 'sync', 'chunks'), join(fx.kgDir, 'sync', 'edges'));
+    const r = cli(fx, []);
+    const warnings = r.stderr.split('\n').filter(l => l.startsWith('warning:'));
+    assert(r.status === 0 && r.stdout.includes('aaaa1111') && r.stdout.includes('bbbb2222') && !r.stdout.includes('warning'), 'kg promises lists both promises on stdout, exit 0', r.stdout + r.stderr);
+    assert(warnings.length === 2, 'kg promises prints exactly two warnings on stderr', r.stderr);
+    assert(warnings.some(w => w.startsWith('warning: .knowledge-graph/sync/chunks/cut-off.json does not parse (') && w.includes('a decision or bead in it is not read')), 'the cut-off file is named with its parse message', r.stderr);
+    assert(warnings.some(w => w.startsWith('warning: .knowledge-graph/sync/chunks/array.json is not a JSON object')), 'the [] file is named as not a JSON object', r.stderr);
+    assert(warnings.length === 2 && warnings.every(w => w.includes('| fix: restore a good copy from git history')), 'each warning carries the fix', r.stderr);
+    assert(!r.stderr.includes('cut-edge') && !r.stderr.includes('DS_Store'), 'a broken link file and a .DS_Store give no warning', r.stderr);
+    const j = cli(fx, ['--json']);
+    assert(j.status === 0 && JSON.parse(j.stdout).length === 2, '--json stdout is the same list, still valid JSON', j.stdout);
+  } finally { fx.cleanup(); }
+
+  // decision_promises through a real MCP client process
+  const px = makePrProject({ prefix: 'kg-promises-mcp-' });
+  const d = await startTempDaemon(px.root);
+  const env = { ...process.env, HOME: px.home, KG_SESSIONS_DIR: join(px.root, '..', 'sessions'), CLAUDE_CODE_SESSION_ID: 'S', CLAUDE_PROJECT_DIR: '' } as NodeJS.ProcessEnv;
+  const child = spawn(process.execPath, [join(REPO, 'dist', 'cli.js'), 'serve'], { cwd: px.root, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let buf = '';
+  child.stdout.on('data', (x) => { buf += x.toString(); });
+  const lines = (): any[] => buf.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  const send = (o: unknown): void => { child.stdin.write(JSON.stringify(o) + '\n'); };
+  const waitFor = async (cond: () => boolean): Promise<void> => { const end = Date.now() + 30000; while (Date.now() < end && !cond()) await new Promise(r => setTimeout(r, 100)); };
+  try {
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } } });
+    await waitFor(() => lines().some(m => m.id === 1));
+    send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    const kg = join(px.root, '.knowledge-graph');
+    writeBrokenSync(join(kg, 'sync', 'chunks'), join(kg, 'sync', 'edges'));
+    send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'decision_promises', arguments: {} } });
+    await waitFor(() => lines().some(m => m.id === 2));
+    const res = lines().find(m => m.id === 2)?.result;
+    const text: string[] = (res?.content ?? []).map((c: { text: string }) => c.text);
+    const list = text[0] ? JSON.parse(text[0]) : null;
+    const ids2 = JSON.stringify(list).includes('aaaa1111') && JSON.stringify(list).includes('bbbb2222');
+    assert(text.length === 3 && ids2 && !res?.isError, 'decision_promises: the same JSON result plus two more text blocks', JSON.stringify(res).slice(0, 400));
+    assert(text.length === 3 && text.slice(1).every(t => t.startsWith('warning: .knowledge-graph/sync/chunks/')) && text.slice(1).some(t => t.includes('cut-off.json does not parse (')) && text.slice(1).some(t => t.includes('array.json is not a JSON object')), 'decision_promises: one block per broken item file, not for the edge file', JSON.stringify(text.slice(1)));
+  } finally {
+    child.kill('SIGTERM');
+    await d.stop();
+    px.cleanup();
+  }
+}
+
 function partC(): void {
   console.error('\n📋 Part C: the kg prime line (T-2.2)');
   const prime = (fx: Fx, source: string): string => {
@@ -197,6 +259,7 @@ function partU(): void {
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') partA();
 if (!part || part === 'B') partB();
+if (!part || part === 'W') await partW();
 if (!part || part === 'C') partC();
 if (!part || part === 'U') partU();
 console.error(`\n${failed ? '❌' : '✅'} promises-test: ${passed} passed, ${failed} failed`);

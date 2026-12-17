@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
-import { IStorage } from '../storage/interface.js';
+import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { log } from '../types.js';
 import { exportAll } from './export.js';
 
@@ -74,8 +74,8 @@ export async function migrateV1toV2(
  * Find all chunks with empty sync_id and assign a UUID.
  * Returns the count of chunks backfilled.
  */
-async function backfillSyncIds(storage: IStorage): Promise<number> {
-  const allChunks = await storage.listChunks({}, 10000);
+export async function backfillSyncIds(storage: IStorage): Promise<number> {
+  const allChunks = await storage.listChunks({}, ALL_ITEMS);
   let count = 0;
 
   for (const chunk of allChunks) {

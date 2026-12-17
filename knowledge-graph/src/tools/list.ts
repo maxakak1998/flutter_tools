@@ -14,6 +14,7 @@ export async function handleList(
   const storageFilters = { ...filters };
   delete storageFilters.min_confidence;
 
+  // kept limit: the caller of knowledge_list chooses how many items it wants
   const chunks = await storage.listChunks(storageFilters, limit);
 
   // Exclude operational/entity-index layers by default (cross-layer isolation)

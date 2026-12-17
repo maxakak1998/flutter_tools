@@ -1,5 +1,5 @@
 import { computeDecay } from '../engine/confidence.js';
-import { IStorage } from '../storage/interface.js';
+import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { ExportResult, StoredChunk } from '../types.js';
 
 const LIFECYCLE_ORDER: Record<string, number> = {
@@ -27,7 +27,7 @@ export async function handleExport(
   includeContent: boolean,
   decayRates?: Record<string, number>,
 ): Promise<ExportResult> {
-  const allChunks = await storage.listChunks({}, 10000);
+  const allChunks = await storage.listChunks({}, ALL_ITEMS);
   // Exclude operational/entity-index layers from domain export (cross-layer isolation)
   const chunks = allChunks.filter(c => c.layer !== 'operational' && c.layer !== 'entity-index');
   const minLevel = minLifecycle ? LIFECYCLE_ORDER[minLifecycle] : undefined;

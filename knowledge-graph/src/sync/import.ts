@@ -1,7 +1,7 @@
 import { join, dirname } from 'path';
 import { readFileSync, readdirSync, writeFileSync, existsSync, unlinkSync, mkdirSync, renameSync } from 'fs';
 import { randomUUID } from 'crypto';
-import { IStorage } from '../storage/interface.js';
+import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
 import { RELATION_TABLE_MAP, log, type StoredChunk } from '../types.js';
@@ -323,7 +323,7 @@ async function addNotedRelinks(run: Run, note: RelinkNote, storage: IStorage, re
   const have = new Set(run.relink.map((r) => r.id));
   const candidates = readable
     ? [...note.ids]
-    : (await storage.listChunks({}, Number.MAX_SAFE_INTEGER)).filter((c) => !NOT_RELINKED_LAYERS.includes(c.layer ?? '')).map((c) => c.id);
+    : (await storage.listChunks({}, ALL_ITEMS)).filter((c) => !NOT_RELINKED_LAYERS.includes(c.layer ?? '')).map((c) => c.id);
   for (const id of candidates) {
     if (have.has(id)) continue;
     const c = await storage.getChunk(id);
@@ -384,8 +384,8 @@ async function importOneFile(remote: RawSyncChunk, run: Run, storage: IStorage, 
 }
 
 /** Step 5: import edge files whose endpoints both exist locally; existing edges are skipped. Returns how many files were read. */
-async function importEdgeFiles(edgesDir: string, storage: IStorage, result: ImportResult): Promise<number> {
-  const remoteEdges = readJsonDir<SyncEdgeFile>(edgesDir);
+async function importEdgeFiles(edgesDir: string, storage: IStorage, result: ImportResult, unparseable?: string[]): Promise<number> {
+  const remoteEdges = readJsonDir<SyncEdgeFile>(edgesDir, undefined, unparseable);
   const existingEdges = await storage.getAllEdges();
 
   // Build a set of existing non-auto edge hashes for comparison
@@ -573,7 +573,7 @@ async function importAllRun(
       if (await storage.findChunkBySyncId(old.sync_id)) carried.push(old);
     }
   } else {
-    for (const localChunk of await storage.listChunks({}, Number.MAX_SAFE_INTEGER)) {  // every chunk: a removed one past 10,000 is judged too
+    for (const localChunk of await storage.listChunks({}, ALL_ITEMS)) {  // every chunk: a removed one past 10,000 is judged too
       // Skip chunks without sync_id (legacy or operational)
       if (!localChunk.sync_id) continue;
       // Skip operational/entity-index layers (not synced)
@@ -608,7 +608,9 @@ async function importAllRun(
   }
 
   // 5. Import edges from sync/edges/
-  const edgeFileCount = await importEdgeFiles(edgesDir, storage, run.result);
+  const unparseableEdges: string[] = [];
+  const edgeFileCount = await importEdgeFiles(edgesDir, storage, run.result, unparseableEdges);
+  if (unparseableEdges.length > 0) log(`importAll: ${unparseableEdges.length} edge file(s) failed to parse — those links are not imported: ${unparseableEdges.join(', ')}`);
 
   // 6. Re-run auto-linking for new/changed chunks (full corpus available)
   report('linking');
@@ -659,7 +661,7 @@ async function importAllRun(
   // 8. Persist conflicts to .conflicts.json for hook detection, and what sync could not do to .status.json
   persistConflicts(syncDir, run.result.blocked_chunks);
   refreshStatus(syncDir, {
-    gitConflictAdd: [...unparseable.map((f) => `chunks/${f}`), ...re.refusedMarkers],
+    gitConflictAdd: [...unparseable.map((f) => `chunks/${f}`), ...unparseableEdges.map((f) => `edges/${f}`), ...re.refusedMarkers],
     ...(re.refusedFormat ? { exportRefused: re.refusedFormat } : {}),
     importDeferred: toDeferrals(run.result.deferred),   // a full import judges every file: it replaces the list
     importFailed: null,

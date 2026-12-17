@@ -23,6 +23,7 @@ export async function handleLifeDraftSkill(
   force?: boolean,
 ): Promise<LifeDraftSkillResult> {
   // 1. List chunks in the operational layer for the given domain
+  // kept limit: a skill draft reads the first 1000 learnings of the domain
   const chunks = await storage.listChunks({ layer: 'operational', domain }, 1000);
 
   // 2. Filter: score === 10 (Math.round(confidence * 10) === 10) AND lifecycle !== 'refuted'

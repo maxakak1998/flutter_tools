@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
-import type { IStorage } from '../storage/interface.js';
+import { ALL_ITEMS, type IStorage } from '../storage/interface.js';
 import { log, type StoredChunk } from '../types.js';
 import { canonicalSyncFile, extrasJson, stableStringify, type RawSyncChunk } from './format.js';
 import { exportChunk } from './export.js';
@@ -152,7 +152,7 @@ export async function loadSyncBase(storage: IStorage): Promise<SyncBase> {
     log(`loadSyncBase: ${path} does not parse, reseeding from the database`);
   }
   const base = new SyncBase(path, {});
-  for (const c of await storage.listChunks({}, 10000)) {
+  for (const c of await storage.listChunks({}, ALL_ITEMS)) {
     if (!c.sync_id || EXCLUDED_LAYERS.includes(c.layer ?? '')) continue;
     base.setFrom(c);
   }
