@@ -528,7 +528,7 @@ async function main(): Promise<void> {
     eq([t1.parts, t1.stage, t1.blocked], [{ n: 3, k: 1, m: 1 }, 'open', true], 'E-7: parts n 3, k 1, m 1; own stage open; blocked');
     const t2 = bead(d, 'top2') as typeof t1;
     eq([t2.parts, (t2.part_list ?? []).map(x => `${x.ref}:${x.stage}`)], [{ n: 1, k: 0, m: 0 }, ['do:open', 'ghost-9:unknown']], 'E-7: unknown ref listed as unknown, never counted');
-    eq((bead(d, 'top3') as typeof t1).parts, null, 'E-7: only a step ref: parts null');
+    eq([(bead(d, 'top3') as typeof t1).parts, (bead(d, 'top3') as typeof t1).part_list], [null, []], 'E-7: only its own step ref: no parts, no part list');
   }
 
   console.error('E-8 bead links from both sides');

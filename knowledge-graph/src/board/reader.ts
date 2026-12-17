@@ -409,7 +409,8 @@ function addPartsAndLinks(s: ProjectState, mine: BoardBead[]): void {
   }
   for (const b of mine) {
     const item = s.beads.get(b.ref);
-    const list = [...new Set(item?.blocked_by ?? [])].map(ref => ({ ref, stage: known(ref) }));
+    // a ref with a slash is a step of this bead (shown under Steps), never a part
+    const list = [...new Set(item?.blocked_by ?? [])].filter(ref => !ref.includes('/')).map(ref => ({ ref, stage: known(ref) }));
     b.part_list = list;
     const counted = list.filter(x => x.stage !== 'unknown');
     b.parts = counted.length ? { n: counted.length, k: counted.filter(x => x.stage === 'closed').length, m: counted.filter(x => x.stage === 'building').length } : null;

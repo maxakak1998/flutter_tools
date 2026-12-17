@@ -3,7 +3,6 @@
  * kg board page (Epic knowle-79m9b55, packet kg-board, T-4.2): the logic of `src/board/board.html` in Node `vm`.
  * The one inline script starts only when `document` exists, so the context has none; the test calls its pure functions
  * `renderBoard(data, ui)`, `renderPanel(bead, data)`, `esc(s)` and `poller({ fetch, setTimeout, onData, onError, delayMs })`.
- * Real-browser behaviour is shown by scripts/probes/board-browser-probe.ts.
  * Usage: npx tsx scripts/board-page-test.ts
  */
 import { readFileSync } from 'fs';
@@ -109,10 +108,16 @@ async function main(): Promise<void> {
   assert(dopen.includes('o-8') && dopen.includes('o-20') && dopen.includes('aria-expanded="true"'), 'it shows the two older ones when opened and stays open across a redraw');
   assert(!P.renderBoard(board([mk('a', '/w/a', 'x-1', 'closed', { closed_at: null })]), ui0()).includes('data-ref="x-1"'), 'a closed bead with no readable time counts as older');
 
-  console.error('E-15 waiting list over every project');
+  console.error('E-15 waiting list follows the picker');
   const row = (o: Record<string, unknown> = {}): any => ({ kind: 'answer', label: 'Answer', project: 'b', folder: '/w/b', color: 1, ref: null, title: 'Which port?', time: iso(DAY), age: '1d', id: 'abcd1234', ...o });
-  const wl = P.renderBoard(board([mk('a', '/w/a', 'a-1', 'open'), mk('b', '/w/b', 'b-1', 'open')], [row()]), ui0({ project: '/w/a' }));
-  assert(wl.includes('Which port?') && wl.includes('abcd1234'), 'the picked project has nothing waiting; another project\'s question shows, with its id');
+  const wboard = board([mk('a', '/w/a', 'a-1', 'open'), mk('b', '/w/b', 'b-1', 'open')], [row(), row({ project: 'a', folder: '/w/a', title: 'Which db?', id: '99998888' })], { older_questions: [row({ title: 'Old b', id: 'oldb0001' }), row({ project: 'a', folder: '/w/a', title: 'Old a', id: 'olda0001' })] });
+  const wa = P.renderBoard(wboard, ui0({ project: '/w/a', olderOpen: true }));
+  assert(wa.includes('Which db?') && wa.includes('99998888') && !wa.includes('Which port?') && wa.includes('Old a') && !wa.includes('Old b') && wa.includes('Older questions (1)'), 'project a picked: only a\'s questions, waiting and older');
+  const wb = P.renderBoard(wboard, ui0({ project: '/w/b' }));
+  assert(wb.includes('Which port?') && wb.includes('abcd1234') && !wb.includes('Which db?') && wb.includes('1 waiting</span>'), 'project b picked: only b\'s question, with its id; the header counts 1');
+  assert(/>a \(1, 1 waiting\)</.test(wb) && />b \(1, 1 waiting\)</.test(wb), 'the picker entries show how many items wait in each project');
+  assert(!P.renderBoard(board([mk('a', '/w/a', 'a-1', 'open')]), ui0()).includes(' waiting)'), 'no waiting items: the entry shows no waiting count');
+  assert(!P.renderBoard(board([mk('a', '/w/a', 'p-1', 'open', { parts: null, part_list: [] })]), ui0()).includes('class="parts"'), 'a card with no parts shows no parts line');
 
   console.error('E-16 card order');
   const ord = P.renderBoard(board([mk('a', '/w/a', 'x-10', 'open', { priority: 'p2' }), mk('a', '/w/a', 'x-2', 'open', { priority: 'p2' }), mk('a', '/w/a', 'x-30', 'open', { priority: null }), mk('a', '/w/a', 'x-40', 'open', { priority: 'p0' })]), ui0());
@@ -127,7 +132,7 @@ async function main(): Promise<void> {
   eq([P.projectFromHash('#project=%2Fw%2Fb%20c'), P.projectFromHash(''), P.projectFromHash('#other=1')], ['/w/b c', null, null], 'and reads back');
 
   console.error('E-20 values from the reader');
-  const q = (id: string, t: string): any => row({ id, title: t });
+  const q = (id: string, t: string): any => row({ id, title: t, folder: '/w/a', project: 'a' });
   const rich = board([
     mk('a', '/w/a', 'p-1', 'building', { k: 0, n: 4, last_activity: iso(3 * 3600_000) }),
     mk('a', '/w/a', 'p-2', 'building', { k: null, n: null, last_activity: iso(2 * 3600_000) }),

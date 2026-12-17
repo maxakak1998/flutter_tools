@@ -158,9 +158,10 @@ function projectFromHash(h) {
 function prioRank(p) { var i = ['p0', 'p1', 'p2', 'p3'].indexOf(p); return i === -1 ? 4 : i; }
 function cardSort(a, b) { return prioRank(a.priority) - prioRank(b.priority) || String(a.ref).localeCompare(String(b.ref), 'en', { numeric: true }); }
 function projectList(data) {
-  var counts = {};
+  var counts = {}, waits = {};
   (data.beads || []).forEach(function (b) { if (b.stage !== 'closed') counts[b.folder] = (counts[b.folder] || 0) + 1; });
-  return (data.projects || []).map(function (p) { return { name: p.name, folder: p.folder, open: counts[p.folder] || 0 }; })
+  (data.waiting || []).forEach(function (r) { waits[r.folder] = (waits[r.folder] || 0) + 1; });
+  return (data.projects || []).map(function (p) { return { name: p.name, folder: p.folder, open: counts[p.folder] || 0, waiting: waits[p.folder] || 0 }; })
     .sort(function (a, b) { return a.name.localeCompare(b.name) || (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0); });
 }
 function pickedFolder(list, want) {
@@ -249,12 +250,14 @@ function unreachableLine() { return '<p class="note" role="status">The board can
 
 function renderBoard(data, ui) {
   var beads = data.beads || [];
-  var waiting = data.waiting || [];
-  var older = data.older_questions || [];
   var nowIso = data.generated_at;
   var panel = panelFor(data, ui);
   var list = projectList(data);
   var folder = pickedFolder(list, ui && ui.project);
+  // the waiting list follows the picker: only the picked project's rows (every row when no project is known)
+  var ofPicked = function (r) { return folder === null || r.folder === folder; };
+  var waiting = (data.waiting || []).filter(ofPicked);
+  var older = (data.older_questions || []).filter(ofPicked);
   var h = '<div class="shell' + (panel ? ' has-panel' : '') + '"><main class="main">';
   h += '<header class="top"><h1>kg board</h1><span class="meta">' + waiting.length + ' waiting</span></header>';
   if (ui && ui.unreachable) h += unreachableLine();
@@ -266,15 +269,17 @@ function renderBoard(data, ui) {
     if (oo) h += older.map(waitingRow).join('');
   }
   h += '</section>';
-  if (beads.length === 0 || folder === null) h += '<p class="empty">No beads yet.</p>';
+  if (folder === null) h += '<p class="empty">No beads yet.</p>';
   else {
     h += '<div class="picker"><label for="project-picker" class="meta">Project</label><select id="project-picker" data-project-picker data-key="picker">';
     list.forEach(function (p) {
-      h += '<option value="' + esc(p.folder) + '" title="' + esc(p.folder) + '"' + (p.folder === folder ? ' selected' : '') + '>' + esc(p.name) + ' (' + p.open + ')</option>';
+      h += '<option value="' + esc(p.folder) + '" title="' + esc(p.folder) + '"' + (p.folder === folder ? ' selected' : '') + '>' + esc(p.name) + ' (' + p.open + (p.waiting ? ', ' + p.waiting + ' waiting' : '') + ')</option>';
     });
-    h += '</select></div><div class="board">';
+    h += '</select></div>';
     var mine = beads.filter(function (b) { return b.folder === folder; });
-    STAGES.forEach(function (st) {
+    if (mine.length === 0) h += '<p class="empty">No beads yet.</p>';
+    else h += '<div class="board">';
+    (mine.length === 0 ? [] : STAGES).forEach(function (st) {
       var all = mine.filter(function (b) { return b.stage === st[0]; });
       var shown = all, hidden = [];
       if (st[0] === 'closed') {
@@ -293,7 +298,7 @@ function renderBoard(data, ui) {
       }
       h += '</section>';
     });
-    h += '</div>';
+    if (mine.length > 0) h += '</div>';
   }
   var notes = (data.faults || []).map(function (f) { return '<p>' + esc(f) + '</p>'; });
   var miss = data.missing || [];

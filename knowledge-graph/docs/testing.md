@@ -131,8 +131,6 @@ npm run proof:board-server   # build + scripts/board-server-test.ts
 npx tsx scripts/board-page-test.ts
 # kg projects prune (Epic knowle-1x57bbe): needs npm run build
 npx tsx scripts/projects-prune-test.ts
-# Browser probe, not in the suite (headless Chrome through DevTools; writes /tmp/kg-board-probe-*.png and /tmp/kg-board-probe.log)
-npx tsx scripts/probes/board-browser-probe.ts
 # Full suite after a build, as one proof command (package script)
 npm run proof:board-suite
 
