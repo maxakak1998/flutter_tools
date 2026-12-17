@@ -51,6 +51,7 @@ import { editFolder } from './edit-folder.js';
 import { primeBlock } from './pr/status.js';
 import { freshGoal } from './pr/epic-goal.js';
 import { shellEditBlocks } from './post-shell.js';
+import { localTrailerChecks } from './pr/trailer-check.js';
 import { flowRequired, setupSettings } from './pr/setup.js';
 import { noPacketNudge } from './pr/gate.js';
 import { recordPersonPrompt, readsAsStandingRule, isSystemMessage, PERSON_RULE_LINE, PERSON_RULE_LINE_NO_GOAL } from './pr/person-prompt.js';
@@ -2373,7 +2374,8 @@ async function runGoal(): Promise<void> {
         // Epic knowle-rh8cloq: the KG is the session's, the changed files are the command folder's (a worktree)
         const edit = editFolder(project, { cwd: typeof hook.cwd === 'string' ? hook.cwd : undefined });
         const pushes = await shellEditBlocks({ project: edit.project, sessionId, agentId: agent, exempt: isExemptEditPath });
-        emitBlock('PostToolUse', 'shell', pushes.map((t): HookItem => ['Push', t]));
+        const checks = localTrailerChecks({ project, command: String(hook.tool_input?.command ?? ''), cwd: typeof hook.cwd === 'string' && hook.cwd ? hook.cwd : cliStartDir() });
+        emitBlock('PostToolUse', 'shell', [...pushes.map((t): HookItem => ['Push', t]), ...checks.map((t): HookItem => ['Check', t])]);
       }
     } catch { /* never break the command */ }
     process.exit(0);

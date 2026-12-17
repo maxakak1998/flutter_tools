@@ -107,6 +107,15 @@ await runCases(CASES);
     const both = (await lint(glued)).violations.filter(v => v.rule === 'B5');
     assert(both.length === 2 && both.filter(v => v.reason === `no Refs: trailer names ${glued.beadRef}`).length === 1, 'B5: a commit with no Refs: line keeps the missing-trailer message', JSON.stringify(both.map(v => v.reason)));
   } finally { glued.cleanup(); }
+  // knowle-jlzmnf7 R-3: a Refs: line above a later paragraph is case b; the fix moves it, it does not add a blank line
+  const notLast = await makeGoodPacketCopy();
+  try {
+    writeFileSync(join(notLast.root, 'lib', 'extra.dart'), 'void extra() {}\n');
+    commitAll(notLast.root, `not last\n\nRefs: ${notLast.beadRef}\n\nCo-Authored-By: Claude <noreply@anthropic.com>`);
+    await reprove(notLast);
+    const b5 = (await lint(notLast)).violations.filter(v => v.rule === 'B5');
+    assert(b5.length === 1 && b5[0].reason.includes('not in the last paragraph') && (b5[0].fix ?? '').includes('directly above Co-Authored-By:') && !(b5[0].fix ?? '').includes('blank line before the Refs: line') && !(b5[0].fix ?? '').includes('--trailer'), 'B5: a Refs: line above a later paragraph gets the move fix (case b)', JSON.stringify(b5));
+  } finally { notLast.cleanup(); }
   const off = await makeGoodPacketCopy({ shared: { gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: false } } });
   try {
     writeFileSync(join(off.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(off.root, 'no trailer'); await reprove(off);
