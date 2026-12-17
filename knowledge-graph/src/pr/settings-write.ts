@@ -23,16 +23,19 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 export interface WriteOptions {
   /** Folder holding `.knowledge-graph/`; null outside a project (the user layer only). */
   projectRoot: string | null;
+  /** Folder whose settings.json is the shared layer (a linked worktree's own); default `projectRoot`. */
+  sharedRoot?: string | null;
   userFile?: string;
   env?: NodeJS.ProcessEnv;
   layer: WriteLayer;
   key: string;
 }
 
-export function layerFile(o: Pick<WriteOptions, 'projectRoot' | 'userFile' | 'layer'>): string {
+export function layerFile(o: Pick<WriteOptions, 'projectRoot' | 'sharedRoot' | 'userFile' | 'layer'>): string {
   if (o.layer === 'user') return o.userFile ?? join(homedir(), '.knowledge-graph', 'knowledge.json');
-  if (!o.projectRoot) throw new SettingsWriteError(`no .knowledge-graph/ up to the git top level; the ${o.layer} layer lives in a project | fix: run it inside a project, or add --user`);
-  return join(o.projectRoot, '.knowledge-graph', o.layer === 'shared' ? 'settings.json' : 'settings.local.json');
+  const root = o.layer === 'shared' ? (o.sharedRoot ?? o.projectRoot) : o.projectRoot;
+  if (!root) throw new SettingsWriteError(`no .knowledge-graph/ up to the git top level; the ${o.layer} layer lives in a project | fix: run it inside a project, or add --user`);
+  return join(root, '.knowledge-graph', o.layer === 'shared' ? 'settings.json' : 'settings.local.json');
 }
 
 function checkKey(key: string): string[] {
@@ -58,7 +61,7 @@ function save(file: string, obj: Obj): void {
 
 /** Only the findings the change adds: the layer as it would be, minus what the files already held. */
 function newFatal(o: WriteOptions, next: Obj): string[] {
-  const lo: LoadOptions = { projectRoot: o.projectRoot, userFile: o.userFile, env: o.env };
+  const lo: LoadOptions = { projectRoot: o.projectRoot, sharedRoot: o.sharedRoot, userFile: o.userFile, env: o.env };
   const before = new Set(fatalFindings(lo).map(f => f.message));
   const after = fatalFindings(lo, { layer: o.layer as Layer, obj: next }).map(f => f.message);
   return after.filter(m => !before.has(m));
