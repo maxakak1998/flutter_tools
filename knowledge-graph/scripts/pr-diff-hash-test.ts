@@ -89,7 +89,8 @@ assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'norma
     const p1 = h(r.root);
     gitc(r.root, 'checkout', '-q', '-b', 'p2', 'main');
     writeFileSync(join(r.root, 'a.txt'), 'a()\nb()\nc()\nx()\nd()\n'); commitAll(r.root, 'x after c');
-    assert(h(r.root) !== p1, '4: the same line added in two places gives two hashes');
+    // knowle-sihi315 (BR-5): the hash covers the own lines only, so the same line added in two places is the same own lines.
+    assert(h(r.root) === p1, '4: the same line added in two places gives one hash (own lines only, hunk positions are not hashed)');
 
     const changes: Array<[string, () => void]> = [
       ['text edit', () => writeFileSync(join(r.root, 'a.txt'), 'a()\nb()\nc()\nx()\nd()\ne()\n')],

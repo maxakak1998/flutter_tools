@@ -110,7 +110,7 @@ export function packetHead(root: string, packet: { branch: string; handed_over?:
 
 export function rawDiff(root: string, base: string, head: string): string {
   return gitOk(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
-    '--diff-algorithm=myers', '--unified=1', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', '--inter-hunk-context=0', '-O/dev/null', base, head, '--', '.', ...KG_DATA_EXCLUDES]);
+    '--diff-algorithm=myers', '--unified=0', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', '--inter-hunk-context=0', '-O/dev/null', base, head, '--', '.', ...KG_DATA_EXCLUDES]);
 }
 
 export interface DiffHash { hash: string; short: string; empty: boolean; range: DiffRange }
