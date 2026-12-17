@@ -1,19 +1,23 @@
 /**
  * kg board server (Epic knowle-79m9b55): `http.createServer` on 127.0.0.1 serving the page and one JSON address.
- * Everything is a GET; a foreign Host (DNS rebinding) or Origin is refused before any board data is read; the board is
- * read once per request and nothing is kept between requests.
+ * Reading is GET only; a foreign Host (DNS rebinding) or Origin is refused before any board data is read; the board is
+ * read once per request and nothing is kept between requests. The one write is `POST /api/answer` (board-approvals-ui):
+ * it needs the start's token and the board's own origin, and it changes only one approval record, through part 1's
+ * `answerApproval`.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { isAllowedLocalOrigin } from '../http-utils.js';
-import { readBoard } from './reader.js';
+import { randomBytes, timingSafeEqual } from 'crypto';
+import { readBoard, readRegistryEntries } from './reader.js';
+import { answerApproval } from '../approvals/store.js';
 
 const PAGE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:";
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
-export interface BoardServer { port: number; close: () => Promise<void> }
+export interface BoardServer { port: number; token: string; close: () => Promise<void> }
 export interface StartOptions { port: number; home?: string }
 
 function hostAllowed(header: string | undefined): boolean {
@@ -27,11 +31,61 @@ function send(res: ServerResponse, status: number, type: string, body: string, e
 }
 const refuse = (res: ServerResponse, status: number, message: string): void => send(res, status, 'application/json', JSON.stringify({ error: message }));
 
+const MAX_BODY = 64 * 1024;
+const MAX_REASON = 500;
+const APPROVAL_ID = /^[0-9a-f]{8}$/;
+
+function tokenMatches(given: string | string[] | undefined, token: string): boolean {
+  if (typeof given !== 'string') return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** The body as text, or null when it is longer than MAX_BODY (the rest is read and dropped so the answer can go out). */
+function readBody(req: IncomingMessage): Promise<string | null> {
+  return new Promise(resolve => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    req.on('data', (c: Buffer) => { size += c.length; if (size > MAX_BODY) over = true; else chunks.push(c); });
+    req.on('end', () => resolve(over ? null : Buffer.concat(chunks).toString('utf-8')));
+    req.on('error', () => resolve(null));
+  });
+}
+
+/** `POST /api/answer`: the checks run in order, each refusal writes nothing. */
+async function answer(req: IncomingMessage, res: ServerResponse, port: number, token: string, home: string | undefined): Promise<void> {
+  const origin = req.headers.origin;
+  if (origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}`) return refuse(res, 403, 'origin not allowed');
+  if (!tokenMatches(req.headers['x-kg-board-token'], token)) return refuse(res, 403, 'token missing or wrong');
+  const body = await readBody(req);
+  if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) return refuse(res, 400, 'content type must be application/json');
+  if (body === null) return refuse(res, 400, `body is longer than ${MAX_BODY} bytes`);
+  let input: unknown;
+  try { input = JSON.parse(body); } catch { return refuse(res, 400, 'body is not JSON'); }
+  const b = typeof input === 'object' && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
+  const { folder, id, answer: choice, reason } = b;
+  if (typeof folder !== 'string' || typeof id !== 'string' || !APPROVAL_ID.test(id) || !readRegistryEntries(home).entries.some(e => e.folder === folder)) return refuse(res, 404, 'no such approval');
+  if (choice !== 'approve' && choice !== 'reject') return refuse(res, 400, 'answer must be approve or reject');
+  if (choice === 'reject' && (typeof reason !== 'string' || reason.trim() === '' || reason.length > MAX_REASON)) return refuse(res, 400, `a rejection needs a reason of 1 to ${MAX_REASON} characters`);
+  const r = answerApproval(join(folder, '.knowledge-graph'), id, choice === 'approve'
+    ? { status: 'approved', via: 'board' }
+    : { status: 'rejected', via: 'board', reason: reason as string });
+  if (r.ok) return send(res, 200, 'application/json', JSON.stringify({ status: r.record.status }), { 'Cache-Control': 'no-store' });
+  refuse(res, r.code === 'answered' ? 409 : 404, r.code === 'answered' ? r.line : 'no such approval');
+}
+
 export function startBoard(opts: StartOptions): Promise<BoardServer> {
   const pagePath = join(dirname(fileURLToPath(import.meta.url)), 'board.html');
+  const token = randomBytes(16).toString('hex');
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     if (!hostAllowed(req.headers.host)) return refuse(res, 403, 'host not allowed');
     if (!isAllowedLocalOrigin(req.headers.origin)) return refuse(res, 403, 'origin not allowed');
+    if (req.method === 'POST' && (req.url ?? '').split('?')[0] === '/api/answer') {
+      answer(req, res, boardPort, token, opts.home).catch(e => refuse(res, 500, e instanceof Error ? e.message : String(e)));
+      return;
+    }
     if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return refuse(res, 405, 'only GET is served'); }
     const path = (req.url ?? '/').split('?')[0];
     if (path === '/') {
@@ -47,13 +101,15 @@ export function startBoard(opts: StartOptions): Promise<BoardServer> {
     }
     refuse(res, 404, 'not found');
   });
+  let boardPort = opts.port;
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(opts.port, '127.0.0.1', () => {
       server.off('error', reject);
       const addr = server.address();
+      boardPort = typeof addr === 'object' && addr ? addr.port : opts.port;
       resolve({
-        port: typeof addr === 'object' && addr ? addr.port : opts.port,
+        port: boardPort, token,
         close: () => new Promise<void>(done => { server.close(() => done()); server.closeAllConnections(); }),
       });
     });

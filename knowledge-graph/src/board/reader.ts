@@ -458,9 +458,9 @@ function epicTextOf(s: ProjectState, split: { title: string; description: string
 const PRIORITY = ['p0', 'p1', 'p2', 'p3'];
 const rank = (p: string | null): number => { const i = p ? PRIORITY.indexOf(p) : -1; return i === -1 ? PRIORITY.length : i; };
 
-export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
-  const now = opts.now ?? new Date();
-  const registryFile = join(opts.home ?? homedir(), '.knowledge-graph', 'registry.json');
+/** The machine's project list as the board reads it: `<home>/.knowledge-graph/registry.json`; a broken file is a fault line, a missing one is an empty list. */
+export function readRegistryEntries(home?: string): { entries: { name: string; folder: string; id: string }[]; faults: string[] } {
+  const registryFile = join(home ?? homedir(), '.knowledge-graph', 'registry.json');
   const faults: string[] = [];
   const entries: { name: string; folder: string; id: string }[] = [];
   let raw: string | null = null;
@@ -478,6 +478,12 @@ export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
       }
     } catch (e) { faults.push(`${registryFile}: ${reason(e)}`); }
   }
+  return { entries, faults };
+}
+
+export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
+  const now = opts.now ?? new Date();
+  const { entries, faults } = readRegistryEntries(opts.home);
   const missing: BoardMissing[] = [];
   const states: ProjectState[] = [];
   for (const e of entries) {
