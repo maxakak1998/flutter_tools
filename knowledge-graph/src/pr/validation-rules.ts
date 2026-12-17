@@ -1,6 +1,6 @@
 /**
  * Packet hash and the validation rules V1 to V5 (spec 9.4; Epic knowle-mpwa6d9 BR-6): one implementation, run by `kg pr gate`
- * (V1 to V3 when `pr.gate.require_validation` is on) and by `kg pr lint --complete` for an autonomy packet (V1 to V5).
+ * (V1 to V3 when `pr.code_validator.required` is on) and by `kg pr lint --complete` for an autonomy packet (V1 to V5).
  * No process, no host. Prints nothing.
  */
 import { existsSync, readFileSync } from 'fs';
@@ -42,10 +42,10 @@ export function modelFamily(name: string | undefined): string {
   return /(opus|sonnet|haiku|fable)/.exec(n)?.[1] ?? n;
 }
 
-/** V1-V3 (spec 9.4), when gate.require_validation is on (a local file may turn it on, never off) or the packet is in autonomy mode, which adds V4. */
+/** V1-V3 (spec 9.4), when code_validator.required is on (a local file may turn it on, never off) or the packet is in autonomy mode, which adds V4. */
 export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
   const agent = o.packet.review_mode === 'agent';
-  if (getSetting(o.settings, 'pr.gate.require_validation') !== true && !agent) return [];
+  if (getSetting(o.settings, 'pr.code_validator.required') !== true && !agent) return [];
   const vName = `${o.set.set.validation_file}.md`;
   const verdictPath = join(o.dir, 'verdict.json');
   if (!existsSync(join(o.dir, vName)) || !existsSync(verdictPath)) return [{ rule: 'V1', file: 'packet', reason: 'no local validation', fix: 'kg change validate' }];
@@ -65,8 +65,8 @@ export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null)
   if (agent) {
     const vm = modelFamily(verdict.model);
     const am = modelFamily(o.packet.author_model);
-    if (!verdict.model || verdict.model === 'unknown') out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator's model is unknown, so it cannot be shown to differ from the author's (${am || 'unknown'})`, fix: 'kg settings set pr.runners.claude.model <model> (a runner that names its model), then kg change validate' });
-    else if (!am || vm === am) out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator ran on ${verdict.model}, the same model family as the author (${o.packet.author_model ?? 'unknown'})`, fix: 'kg change validate --runner <a runner on another model family>' });
+    if (!verdict.model || verdict.model === 'unknown') out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator's model is unknown, so it cannot be shown to differ from the author's (${am || 'unknown'})`, fix: 'kg settings set pr.code_validator.model <model> (a model name), then kg change validate' });
+    else if (!am || vm === am) out.push({ rule: 'V4', file: 'verdict.json', reason: `the validator ran on ${verdict.model}, the same model family as the author (${o.packet.author_model ?? 'unknown'})`, fix: 'kg settings set pr.code_validator.model <a model of another family> --local, then kg change validate' });
   }
   return out;
 }

@@ -77,7 +77,7 @@ console.error('\n📋 the check (task B4)');
 
 console.error('\n📋 V1-V3 (task B5)');
 {
-  const g = await makeGoodPacketCopy({ shared: { gate: { require_validation: true, accepted_status: ['pass'], require_bead_ref: true } } });
+  const g = await makeGoodPacketCopy({ shared: { code_validator: { required: true }, gate: { accepted_status: ['pass'], require_bead_ref: true } } });
   try {
     const vName = `${g.set().set.validation_file}.md`;
     const current = async () => {
@@ -117,7 +117,7 @@ console.error('\n📋 V1-V3 (task B5)');
 }
 {
   const g = await makeGoodPacketCopy();
-  try { assert(gate(g).status === 0, 'require_validation off (default): no V rule runs without a verdict'); } finally { g.cleanup(); }
+  try { assert(gate(g).status === 0, 'code_validator.required off (default): no V rule runs without a verdict'); } finally { g.cleanup(); }
 }
 console.error('\n📋 rebind (task B6)');
 {

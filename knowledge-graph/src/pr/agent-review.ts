@@ -9,6 +9,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
 import { epicText } from './render.js';
+import { roleKey } from './config.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { getSetting, type LoadedSettings } from './settings.js';
 import { fileDeclaring, type RolesFile, type TemplateSet } from './templates.js';
@@ -238,7 +239,8 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
   if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no review step prompt with an output block | fix: kg change templates init --force (the shipped set has one), or add it to the project templates'], record: null };
   const env = o.env ?? process.env;
   const settings = o.settings;
-  const timeoutMs = Number(getSetting(settings, 'pr.reviewer.timeout_seconds') ?? 600) * 1000;
+  const role = o.kind === 'epic' ? 'epic_reviewer' : 'output_reviewer';
+  const timeoutMs = Number(getSetting(settings, roleKey(role, 'timeout_seconds')) ?? 600) * 1000;
   const tmp = mkdtempSync(join(tmpdir(), 'kg-review-'));
   try {
     // the names come from the set (the shipped prompt calls the two files by them)
@@ -270,9 +272,9 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
       writeFileSync(join(tmp, CHANGES_FILE), buildChanges(changes, none));
     }
     try {
-      const refusal = sealedRunnerRefusal('review', settings, o.runner); // R-17: only the KG's own fixed claude command starts the review
+      const refusal = sealedRunnerRefusal(role, settings, o.runner); // R-17: only the KG's own fixed claude command starts the review
       if (refusal) return { exitCode: 2, lines: [refusal], record: null };
-      checkStep('review', { settings, runner: o.runner, workdir: tmp, env, variant: 'review' });
+      checkStep(role, { settings, runner: o.runner, workdir: tmp, env, variant: 'review' });
     }
     catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], record: null }; throw e; }
     const prompt = buildReviewPrompt(o.set, o.kind, files);
@@ -282,7 +284,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     let error: { code: string; message: string } | null = null;
     let ask = prompt;
     for (let attempt = 1; attempt <= 2; attempt++) {
-      try { run = await runStep('review', { settings, runner: o.runner, prompt: ask, workdir: tmp, timeoutMs, env, variant: 'review' }); }
+      try { run = await runStep(role, { settings, runner: o.runner, prompt: ask, workdir: tmp, timeoutMs, env, variant: 'review' }); }
       catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], record: null }; throw e; }
       if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }
       if (run.kind === 'failed') { error = { code: 'runner_failed', message: `exit ${run.exitCode}: ${failureLines(run)}` }; break; }

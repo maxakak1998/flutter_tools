@@ -40,7 +40,7 @@ async function partA(): Promise<void> {
     assert(p.includes('on branch feat/bulk-export at repos ') && !p.includes('{{'), 'the slots are filled');
     assert(p.includes('- mode: full') && p.includes('Bead: upcozm-fix0001') && p.includes('- diff hash: sha256:'), 'the facts and the Epic footer');
   } finally { g.cleanup(); }
-  const h = await makeGoodPacketCopy({ prefix: 'kg-val-h-', shared: { validator: { timeout_seconds: 1500, max_diff_bytes: 10 } } });
+  const h = await makeGoodPacketCopy({ prefix: 'kg-val-h-', shared: { code_validator: { timeout_seconds: 1500, max_diff_bytes: 10 } } });
   try {
     const file = join(h.repo.tmp, 'prompt.md');
     await runValidate({ root: h.root, printPrompt: file, sessionId: '', userFile: userFileOf(h), env: {} });
@@ -58,7 +58,7 @@ const NODE_PATH = `${NODE_BIN}:/usr/bin:/bin`;
 
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: the run (task C3)');
-  const g = await makeGoodPacketCopy({ prefix: 'kg-val-b-', shared: { validator: { timeout_seconds: 120, max_diff_bytes: 400000 } } });
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-b-', shared: { code_validator: { timeout_seconds: 120, max_diff_bytes: 400000 } } });
   const log = join(g.repo.tmp, 'fake.log');
   const answers = join(g.repo.tmp, 'answers.json');
   // validation starts `claude` from PATH only (R-17): a fake `claude` in its own folder stands in for the model
@@ -82,9 +82,9 @@ async function partB(): Promise<void> {
     assert(Object.keys(vd).join(',') === 'schema,status,model_status,mode,diff_hash,packet_hash,producer,runner,launcher,model,overrides,kg_version,prompt_sha256,started_at,finished_at,requirements,issues,missing_evidence,error', 'verdict.json has the same field names in the same order as before (R-14)', Object.keys(vd).join(','));
     const prov = JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).provenance.VALIDATION;
     assert(prov?.producer === 'runner' && prov.launcher === 'claude' && prov.model_source === 'runner', 'the runner-written file has its provenance');
-    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { gate: { require_validation: true } } }));
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { code_validator: { required: true } } }));
     const gate = await runGate({ root: g.root, sessionId: '', userFile: userFileOf(g), env: {} });
-    assert(!gate.violations.some(x => /^V[123]$/.test(x.rule)), 'with require_validation the gate accepts this verdict (V1-V3)', gate.lines.join('; '));
+    assert(!gate.violations.some(x => /^V[123]$/.test(x.rule)), 'with code_validator.required the gate accepts this verdict (V1-V3)', gate.lines.join('; '));
     rmSync(join(g.kgDir, 'settings.local.json'));
     const st = g.kg(['pr', 'status']);
     assert(st.out.includes('validation: pass (model said pass)') && !st.out.includes('stale'), 'kg pr status shows the verdict line', st.out);
@@ -105,7 +105,7 @@ async function partB(): Promise<void> {
     assert(verdict().error.message === 'exit 3: trace 8\ntrace 9\ntrace 10\ntrace 11\ntrace 12', 'a long error output keeps only its last five lines (AC-2)', verdict().error.message);
     // Only this case has a short budget (its fake runner sleeps 30 s, so it times out whatever the load); every other case runs with a
     // 120 s budget it never approaches (dogfood item 45: a 2 s budget for all of them turned a slow first exec into runner_timeout).
-    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { validator: { timeout_seconds: 2 } } }));
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { code_validator: { timeout_seconds: 2 } } }));
     const t0 = Date.now();
     r = await run([answer()], { FAKE_RUNNER_SLEEP_MS: '30000' });
     // Killed, not waited for: the fake runner logs {done} only after its 30 s sleep and its answer, so no {done} line means the timeout killed it.
@@ -155,7 +155,7 @@ async function partC(): Promise<void> {
     for (const variant of [undefined, 'review'] as const) {
       rmSync(log, { force: true });
       const envOut = join(tmp, 'env.json');
-      const r = await runStep('validate', { settings, prompt: 'q', workdir: tmp, timeoutMs: 60000, env: { ...env, FAKE_RUNNER_ENV_OUT: envOut, CLAUDE_CODE_SESSION_ID: 'x', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' }, variant });
+      const r = await runStep(variant ? 'epic_reviewer' : 'code_validator', { settings, prompt: 'q', workdir: tmp, timeoutMs: 60000, env: { ...env, FAKE_RUNNER_ENV_OUT: envOut, CLAUDE_CODE_SESSION_ID: 'x', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '0' }, variant });
       const argv: string[] = JSON.parse(readFileSync(log, 'utf-8').split('\n').find(l => l.includes('"argv"')) ?? '{}').argv ?? [];
       const at = argv.indexOf('--setting-sources');
       const childEnv = JSON.parse(readFileSync(envOut, 'utf-8'));
@@ -188,7 +188,7 @@ const CASES: Array<{ name: string; max: number; all: boolean }> = [
   { name: 'all-short', max: 400000, all: true }, { name: 'all-cut', max: 10, all: true },
 ];
 async function questionOf(c: { max: number; all: boolean }): Promise<{ text: string; g: GoodPacket }> {
-  const g = await makeGoodPacketCopy({ prefix: 'kg-val-q-', shared: { validator: { timeout_seconds: 1500, max_diff_bytes: c.max } } });
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-q-', shared: { code_validator: { timeout_seconds: 1500, max_diff_bytes: c.max } } });
   if (c.all) changeEverything(g);
   const file = join(g.repo.tmp, 'question.md');
   const r = await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {} });

@@ -9,8 +9,13 @@ import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, w
 import { tmpdir } from 'os';
 import { basename, delimiter, isAbsolute, join, resolve } from 'path';
 import { getSetting, type Layer, type LoadedSettings } from './settings.js';
+import { CHECKER_ROLES, roleKey } from './config.js';
+import { modelFamily } from './validation-rules.js';
 
 export const FAMILIES = ['claude', 'codex', 'gemini'] as const;
+
+/** The three checkers, each named by its job (Epic knowle-8n6fcpe); the settings block of a role is `pr.<role>`. */
+export type CheckerRole = (typeof CHECKER_ROLES)[number];
 
 export interface RunnerConfig {
   agent?: string;
@@ -124,7 +129,11 @@ export function fillArgs(args: string[], r: RunnerConfig, ph: Placeholders): str
 }
 
 /** `variant: 'review'` starts the runner with its `review_args` (else its `args`). */
-export interface ResolveOptions { env?: NodeJS.ProcessEnv; cwd?: string; placeholders?: Placeholders; checkPath?: boolean; variant?: 'review' }
+export interface ResolveOptions {
+  env?: NodeJS.ProcessEnv; cwd?: string; placeholders?: Placeholders; checkPath?: boolean; variant?: 'review';
+  /** The model of the role that starts the runner: it fills `{model}` and is the `Resolved.model`; absent = the runner's own model. */
+  model?: string;
+}
 
 /** The one resolver (spec 5.2): the launcher (or command) followed by args with the placeholders filled. */
 export function resolveRunnerCommand(name: string, settings: LoadedSettings, o: ResolveOptions = {}): Resolved {
@@ -155,12 +164,13 @@ export function resolveRunnerCommand(name: string, settings: LoadedSettings, o: 
     throw new RunnerError(`runner "${name}" needs the environment variable ${r.credential_env} | fix: export ${r.credential_env} before the command (settings name the variable, never its value)`);
   }
   const ph = o.placeholders ?? { workdir: cwd, prompt_file: '{prompt_file}', result_file: '{result_file}' };
+  if (o.model !== undefined) r.model = o.model;
   return { name, runner: r, argv: [...head, ...fillArgs(o.variant === 'review' ? r.review_args ?? r.args : r.args, r, ph)], launcher_program: basename(head[0]), launcher_layer: layer, model: r.model ?? 'unknown' };
 }
 
 export interface StepOptions {
   settings: LoadedSettings;
-  /** --runner (layer flag); else pr.steps.<step>.runner. */
+  /** --runner (layer flag); else pr.<role>.runner. */
   runner?: string;
   prompt: string;
   workdir: string;
@@ -189,50 +199,71 @@ export function failureLines(run: Pick<StepRun, 'output' | 'stderrTail'>): strin
   return [...last(run.output), ...last(run.stderrTail)].join('\n');
 }
 
-/** The only runner keys a KG settings layer may still give the Claude runner for a sealed step (R-17); all else is refused. */
-export const SEALED_RUNNER_KEYS = ['model', 'budget_usd'];
+/** The only runner key a KG settings layer may still give the Claude runner for a sealed step (R-17); all else is refused. The model moved to the role blocks. */
+export const SEALED_RUNNER_KEYS = ['budget_usd'];
+
+const WHAT: Record<CheckerRole, string> = { epic_reviewer: 'the Epic review', output_reviewer: 'the output review', code_validator: 'validation' };
+/** A model value as the refusal shows it: the text itself when it is a non-empty string, else its JSON form (`""`, `5`). */
+const shown = (v: unknown): string => (typeof v === 'string' && v !== '' ? v : JSON.stringify(v) ?? 'unset');
 
 /**
- * R-17: validation and the Epic review start the KG's own fixed `claude` command (the sealed argument lists above), so a start
- * command, a launcher, a wrapper program, an extra environment variable or any other runner would reopen the seal. Returns
- * the refusal line (with its fix), or null when the step may run. Setup only: nothing is started or written.
+ * R-17: validation and the two reviews start the KG's own fixed `claude` command (the sealed argument lists above), so a start
+ * command, a launcher, a wrapper program, an extra environment variable or any other runner would reopen the seal. The reviews run
+ * on opus (Epic knowle-8n6fcpe, BR-3) and the validator needs a model name. Only the value that wins across the layers is judged.
+ * Returns the refusal line (with its fix), or null when the step may run. Setup only: nothing is started or written.
  */
-export function sealedRunnerRefusal(step: 'validate' | 'review', settings: LoadedSettings, flag?: string): string | null {
-  const what = step === 'validate' ? 'validation' : 'the Epic review';
-  const name = runnerNameFor(step, settings, flag);
-  if (name !== 'claude') return `${what} needs the built-in claude runner, not "${name}" | fix: ${flag ? 'drop --runner or use --runner claude' : `set pr.steps.${step}.runner to claude`}`;
+export function sealedRunnerRefusal(role: CheckerRole, settings: LoadedSettings, flag?: string): string | null {
+  const what = WHAT[role];
+  const name = runnerNameFor(role, settings, flag);
+  if (name !== 'claude') return `${what} needs the built-in claude runner, not "${name}" | fix: ${flag ? `drop --runner or use --runner claude (${roleKey(role, 'runner')} holds the default)` : `set ${roleKey(role, 'runner')} to claude`}`;
   const own = getSetting(settings, 'pr.runners.claude');
   const keys = typeof own === 'object' && own !== null && !Array.isArray(own) ? Object.keys(own) : [];
   const bad = keys.find(k => !SEALED_RUNNER_KEYS.includes(k));
   if (bad) {
     const layer = settings.layerOf[`pr.runners.claude.${bad}`];
-    return `${what} starts claude with a fixed sealed command, so pr.runners.claude.${bad}${layer ? ` (${layer} settings)` : ''} is refused | fix: remove runners.claude.${bad} (only model and budget_usd may stay)`;
+    return `${what} starts claude with a fixed sealed command, so pr.runners.claude.${bad}${layer ? ` (${layer} settings)` : ''} is refused | fix: remove runners.claude.${bad} (only budget_usd may stay)`;
   }
   if (getSetting(settings, 'agents.launchers.claude') !== undefined) {
     return `${what} starts claude itself from PATH, so agents.launchers.claude (${settings.layerOf['agents.launchers.claude'] ?? 'default'} settings) is refused | fix: remove agents.launchers.claude`;
   }
+  const key = roleKey(role, 'model');
+  const model = getSetting(settings, key);
+  const layer = settings.layerOf[key] ?? 'default';
+  const fix = layer === 'env' ? 'remove it from KG_SETTINGS'
+    : role === 'code_validator' ? `kg settings set pr.code_validator.model '"opus"' --${layer}` : `kg settings unset ${key} --${layer}`;
+  if (role === 'code_validator') {
+    if (typeof model !== 'string' || model.trim() === '') return `${key} must be a model name, not ${shown(model)} (${layer} settings) | fix: ${fix}`;
+  } else if (typeof model !== 'string' || modelFamily(model) !== 'opus') {
+    return `${what} runs on opus, so ${key} ${shown(model)} (${layer} settings) is refused | fix: ${fix}`;
+  }
   return null;
 }
 
-/** The runner of a step: --runner, else pr.steps.<step>.runner (spec 5.1). */
-export function runnerNameFor(step: string, settings: LoadedSettings, flag?: string): string {
-  const n = flag ?? getSetting(settings, `pr.steps.${step}.runner`);
-  if (typeof n !== 'string' || !n) throw new RunnerError(`no runner for step ${step} | fix: set pr.steps.${step}.runner in .knowledge-graph/settings.json`);
+/** The runner of a role: --runner, else pr.<role>.runner (spec 5.1). */
+export function runnerNameFor(role: CheckerRole, settings: LoadedSettings, flag?: string): string {
+  const n = flag ?? getSetting(settings, roleKey(role, 'runner'));
+  if (typeof n !== 'string' || !n) throw new RunnerError(`no runner for ${role} | fix: set ${roleKey(role, 'runner')} in .knowledge-graph/settings.json`);
   return n;
 }
 
-/** Resolve without starting, so a setup error comes out before a prompt is built (spec 5.2). */
-export function checkStep(step: string, o: Pick<StepOptions, 'settings' | 'runner' | 'workdir' | 'env' | 'variant'>): Resolved {
-  return resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env: o.env, cwd: o.workdir, variant: o.variant });
+/** The model the role starts with: its own `pr.<role>.model`, or the runner's when the block names none. */
+function roleModel(role: CheckerRole, settings: LoadedSettings): string | undefined {
+  const m = getSetting(settings, roleKey(role, 'model'));
+  return typeof m === 'string' && m !== '' ? m : undefined;
 }
 
-/** Start the step's runner once: prompt in, result out; SIGTERM after timeoutMs, SIGKILL 5 s later. The only process start from runner settings. */
-export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
+/** Resolve without starting, so a setup error comes out before a prompt is built (spec 5.2). */
+export function checkStep(role: CheckerRole, o: Pick<StepOptions, 'settings' | 'runner' | 'workdir' | 'env' | 'variant'>): Resolved {
+  return resolveRunnerCommand(runnerNameFor(role, o.settings, o.runner), o.settings, { env: o.env, cwd: o.workdir, variant: o.variant, model: roleModel(role, o.settings) });
+}
+
+/** Start the role's runner once: prompt in, result out; SIGTERM after timeoutMs, SIGKILL 5 s later. The only process start from runner settings. */
+export async function runStep(role: CheckerRole, o: StepOptions): Promise<StepRun> {
   const env = o.env ?? process.env;
   const tmp = mkdtempSync(join(tmpdir(), 'kg-runner-'));
   const ph: Placeholders = { workdir: o.workdir, prompt_file: join(tmp, 'prompt.md'), result_file: join(tmp, 'result.md') };
   try {
-    const resolved = resolveRunnerCommand(runnerNameFor(step, o.settings, o.runner), o.settings, { env, cwd: o.workdir, placeholders: ph, variant: o.variant });
+    const resolved = resolveRunnerCommand(runnerNameFor(role, o.settings, o.runner), o.settings, { env, cwd: o.workdir, placeholders: ph, variant: o.variant, model: roleModel(role, o.settings) });
     if (resolved.runner.prompt === 'file') writeFileSync(ph.prompt_file, o.prompt);
     const started = Date.now();
     if (o.abort?.aborted) {
@@ -296,7 +327,7 @@ export async function runStep(step: string, o: StepOptions): Promise<StepRun> {
 
 export interface ReportLine { name: string; ok: boolean; detail: string }
 
-/** kg doctor and kg pr setup --check (spec 4.2, 5.2): each launcher, its layer and its program; in an adopted project each step's runner. */
+/** kg doctor and kg pr setup --check (spec 4.2, 5.2): each launcher, its layer and its program; in an adopted project each role's runner. */
 export function launcherReport(settings: LoadedSettings, o: { env?: NodeJS.ProcessEnv; cwd?: string; adopted: boolean }): ReportLine[] {
   const env = o.env ?? process.env;
   const cwd = o.cwd ?? process.cwd();
@@ -309,13 +340,13 @@ export function launcherReport(settings: LoadedSettings, o: { env?: NodeJS.Proce
     lines.push(at ? { name, ok: true, detail: `${l.argv.join(' ')} (${l.layer}): ${at}` } : { name, ok: false, detail: missingLauncher(fam, l.argv[0]) });
   }
   if (!o.adopted) return lines;
-  const steps = getSetting(settings, 'pr.steps');
-  for (const [step, v] of Object.entries(typeof steps === 'object' && steps !== null ? steps as Record<string, { runner?: unknown }> : {})) {
-    const runner = typeof v?.runner === 'string' ? v.runner : '';
+  for (const role of CHECKER_ROLES) {
+    const n = getSetting(settings, roleKey(role, 'runner'));
+    const runner = typeof n === 'string' ? n : '';
     try {
-      const r = resolveRunnerCommand(runner, settings, { env, cwd, checkPath: false });
-      lines.push({ name: `Runner ${step}`, ok: true, detail: `${runner}: ${r.argv.join(' ')}` });
-    } catch (e) { lines.push({ name: `Runner ${step}`, ok: false, detail: (e as Error).message }); }
+      const r = resolveRunnerCommand(runner, settings, { env, cwd, checkPath: false, model: roleModel(role, settings) });
+      lines.push({ name: `Runner ${role}`, ok: true, detail: `${runner}: ${r.argv.join(' ')}` });
+    } catch (e) { lines.push({ name: `Runner ${role}`, ok: false, detail: (e as Error).message }); }
   }
   return lines;
 }

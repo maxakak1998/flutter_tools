@@ -116,7 +116,7 @@ await runCases(CASES);
     const b5 = (await lint(notLast)).violations.filter(v => v.rule === 'B5');
     assert(b5.length === 1 && b5[0].reason.includes('not in the last paragraph') && (b5[0].fix ?? '').includes('directly above Co-Authored-By:') && !(b5[0].fix ?? '').includes('blank line before the Refs: line') && !(b5[0].fix ?? '').includes('--trailer'), 'B5: a Refs: line above a later paragraph gets the move fix (case b)', JSON.stringify(b5));
   } finally { notLast.cleanup(); }
-  const off = await makeGoodPacketCopy({ shared: { gate: { require_validation: false, accepted_status: ['pass'], require_bead_ref: false } } });
+  const off = await makeGoodPacketCopy({ shared: { code_validator: { required: false }, gate: { accepted_status: ['pass'], require_bead_ref: false } } });
   try {
     writeFileSync(join(off.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(off.root, 'no trailer'); await reprove(off);
     const r = await lint(off);

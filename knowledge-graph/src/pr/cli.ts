@@ -297,6 +297,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     }
     const r = setupSettings(project.projectDir);
     out(r.wroteSection ? `wrote the pr section of ${r.settingsPath}` : r.removedDisabled ? `removed "enabled": false from the pr section of ${r.settingsPath}; the flow is on again` : `${r.settingsPath} already has a pr section; left as it is`);
+    for (const m of r.messages) out(m);
     out('ignored: .knowledge-graph/settings.local.json');
     let files: ReturnType<typeof setupInstructionFiles>;
     try { files = setupInstructionFiles(project.projectDir); } catch (e) { throw new UsageError((e as Error).message); }
