@@ -15,7 +15,10 @@ export interface StepsSyncResult {
   /** Why something was not written ('' when everything was). */
   skipped: string;
   created: string[];
+  /** Steps changed for any reason but a removed task. */
   updated: string[];
+  /** Steps closed because their task left the task file (a tick is an update, not a drop). */
+  dropped: string[];
   epic_blocked_by_changed: boolean;
   /** Chunk ids whose sync files must be rewritten: the steps written, and the Epic when its blockers changed. */
   changed_ids: string[];
@@ -36,7 +39,7 @@ export async function handleIssueStepsSync(storage: IStorage, args: { epic_ref: 
     args.packet_id, steps,
     existing.map(c => ({ ref: c.issue_ref, status: c.issue_status, content: c.content, blocked_by: c.blocked_by ?? [], tags: c.tags ?? [] })),
   );
-  const res: StepsSyncResult = { epic_ref: args.epic_ref, packet_id: args.packet_id, skipped: plan.skipped, created: [], updated: [], epic_blocked_by_changed: false, changed_ids: [] };
+  const res: StepsSyncResult = { epic_ref: args.epic_ref, packet_id: args.packet_id, skipped: plan.skipped, created: [], updated: [], dropped: [], epic_blocked_by_changed: false, changed_ids: [] };
   for (const w of plan.create) {
     const id = randomUUID();
     await storage.createChunk({
@@ -53,7 +56,7 @@ export async function handleIssueStepsSync(storage: IStorage, args: { epic_ref: 
     const c = existing.find(e => e.issue_ref === w.ref) as StoredChunk;
     // No embedding in the update: the placeholder is keyed by the ref, which never changes (SET path, no re-insert).
     await storage.updateChunk(c.id, { content: w.content, summary: w.content.slice(0, 200), issue_status: w.status, blocked_by: w.blocked_by, tags: w.tags, version: c.version + 1 });
-    res.updated.push(w.ref);
+    (plan.dropped.includes(w.ref) ? res.dropped : res.updated).push(w.ref);
     res.changed_ids.push(c.id);
   }
   if (plan.epicBlockedBy) {
@@ -62,6 +65,6 @@ export async function handleIssueStepsSync(storage: IStorage, args: { epic_ref: 
     res.epic_blocked_by_changed = true;
     res.changed_ids.push(epic.id);
   }
-  log('Step beads:', args.epic_ref, args.packet_id, `${res.created.length} created, ${res.updated.length} updated`);
+  log('Step beads:', args.epic_ref, args.packet_id, `${res.created.length} created, ${res.updated.length} updated, ${res.dropped.length} dropped`);
   return res;
 }

@@ -62,7 +62,7 @@ async function pushSteps(project: Opened['project'], epicRef: string, packetId: 
   if (!sessionId) return notSynced('no session id (CLAUDE_CODE_SESSION_ID, or --session ID)');
   const url = await healthyDaemonUrl(project);
   if (!url) return notSynced('no running daemon of this project (kg never starts one for this)');
-  let body: { result?: { created: string[]; updated: string[]; skipped: string }; error?: { message?: string } };
+  let body: { result?: { created: string[]; updated: string[]; dropped?: string[]; skipped: string }; error?: { message?: string } };
   try {
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -73,10 +73,12 @@ async function pushSteps(project: Opened['project'], epicRef: string, packetId: 
   } catch (e) { return notSynced((e as Error).message); }
   if (body.error || !body.result) return notSynced(body.error?.message ?? 'the daemon gave no result');
   const r = body.result;
-  const n = r.created.length + r.updated.length;
+  const dropped = r.dropped ?? [];
+  const n = r.created.length + r.updated.length + dropped.length;
+  const names = dropped.map(x => parseStepRef(x)?.tid ?? x).join(', ');
   return {
     synced: true,
-    lines: [n ? `step beads of ${epicRef}: ${r.created.length} created, ${r.updated.length} updated` : `step beads of ${epicRef}: current`],
+    lines: [n ? `step beads of ${epicRef}: ${r.created.length} created, ${r.updated.length} updated${dropped.length ? `, ${dropped.length} dropped (${names})` : ''}` : `step beads of ${epicRef}: current`],
     info: r.skipped ? [`info: ${r.skipped}`] : [],
   };
 }
