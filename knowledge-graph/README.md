@@ -15,6 +15,8 @@ curl -fsSL https://raw.githubusercontent.com/maxakak1998/flutter_tools/refs/head
 claude                                         # started in the project root
 ```
 
+New to the KG? Start with the [quick start](docs/QUICKSTART.md): install, first change, trouble.
+
 The installer:
 
 1. Checks Node.js >= 18, npm, `rsync` and `jq` (the KG hooks need `jq`; on macOS with Homebrew it installs it, otherwise it
