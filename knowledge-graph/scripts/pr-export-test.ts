@@ -3,10 +3,11 @@
  * `kg pr export` (spec 7.8, 8.6; tests 14.5 row a): records the hashes, writes the PR body into local state and
  * writes no hand-over folder (knowle-xnzgw4r). Scratch repos from the fixture; no daemon, no network.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { homedir, tmpdir } from 'os';
 import { commitAll, gitc } from './fixtures/pr-git.js';
+import { writeExe } from './fixtures/exe.js';
 import { attachFile } from '../src/pr/evidence.js';
 import { bodyFiles, cutRequirement, detectHost, hostCommand, hostOf, pathCleaner, type BodyFile } from '../src/pr/pr-body.js';
 import { spawnSync } from 'child_process';
@@ -457,7 +458,8 @@ console.error('\n📋 GitLab evidence uploads (aw)');
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-aw-')));
   const stubs = join(scratch, 'bin'); mkdirSync(stubs);
   const marker = join(scratch, 'marker');
-  for (const n of ['glab', 'gh']) { writeFileSync(join(stubs, n), `#!/bin/sh\necho ${n} >> '${marker}'\n`); chmodSync(join(stubs, n), 0o755); }
+  for (const n of ['glab', 'gh']) writeExe(join(stubs, n), `#!/bin/sh\necho ${n} >> '${marker}'\n`);
+  rmSync(marker, { force: true }); // writeExe warms each stand-in by running it once; only a start after this line counts
   const CANARY = 'canary-token-5f3a9';
   const env = { ...g.env, PATH: `${stubs}:${g.env.PATH ?? process.env.PATH}`, GITLAB_TOKEN: CANARY, GITHUB_TOKEN: CANARY, GH_TOKEN: CANARY };
   const cli = (args: string[]) => { const r = spawnSync(TSX, [CLI, 'pr', 'export', ...args], { cwd: g.root, env, encoding: 'utf-8' }); return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' }; };
