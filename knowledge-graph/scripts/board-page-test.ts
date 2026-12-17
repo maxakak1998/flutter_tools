@@ -25,7 +25,7 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Fn = (...a: any[]) => any;
-interface Page { renderBoard: Fn; renderPanel: Fn; esc: Fn; poller: Fn; projectHash: Fn; projectFromHash: Fn; tokenFromHash: Fn; sendAnswer: Fn }
+interface Page { renderBoard: Fn; renderPanel: Fn; esc: Fn; poller: Fn; projectHash: Fn; projectFromHash: Fn; tokenFromHash: Fn; sendAnswer: Fn; redrawKeeping: Fn }
 function load(): Page {
   const ctx = vm.createContext({ console });
   vm.runInContext(scripts[0][1], ctx);
@@ -215,6 +215,32 @@ async function main(): Promise<void> {
   assert(down.ok === false && down.message.length > 0, 'E-3: a failed request gives a message');
   assert(!html.includes(TOKEN) && !/#token=[0-9a-f]{32}/.test(html), 'E-3: the page file holds no token');
   assert(html.includes('sessionStorage') && html.includes('kg-board-token') && html.includes('replaceState'), 'E-3: the page keeps the token in sessionStorage and removes it from the address');
+
+  console.error('approvals: a redraw keeps the reason box the owner is typing in');
+  const mkBox = (value: string, s0: number, e0: number, key = 'reason'): any => {
+    const b: any = { value, selectionStart: s0, selectionEnd: e0, focused: false, getAttribute: (k: string) => (k === 'data-key' ? key : null), focus: () => { b.focused = true; }, setSelectionRange: (a: number, c: number) => { b.selectionStart = a; b.selectionEnd = c; } };
+    return b;
+  };
+  {
+    const typing = mkBox('split it, then', 5, 5); typing.focused = true; // the caret sits after "split", in the middle of the text
+    const fresh = mkBox('', 14, 14); // what the redraw renders: a new node whose caret is at the end
+    const app: any = { innerHTML: 'old', querySelector: (q: string) => (q === '[data-reason]' && app.innerHTML !== 'old' ? fresh : null) };
+    P.redrawKeeping(app, typing, '<new>');
+    eq([app.innerHTML, fresh.value, fresh.selectionStart, fresh.selectionEnd, fresh.focused], ['<new>', 'split it, then', 5, 5, true], 'the redraw keeps the text, the caret and the focus of the reason box');
+    const sel = mkBox('abcdef', 1, 4); sel.focused = true;
+    const fresh2 = mkBox('', 6, 6);
+    const app2: any = { innerHTML: 'old', querySelector: () => fresh2 };
+    P.redrawKeeping(app2, sel, '<x>');
+    eq([fresh2.selectionStart, fresh2.selectionEnd], [1, 4], 'a selected range is kept too');
+    const other = mkBox('x', 0, 0, 'answer:approve'); other.focused = true;
+    const fresh3 = mkBox('', 0, 0);
+    const app3: any = { innerHTML: 'old', querySelector: () => fresh3 };
+    P.redrawKeeping(app3, other, '<y>');
+    eq([app3.innerHTML, fresh3.value, fresh3.focused], ['<y>', '', false], 'another focused element leaves the new box alone');
+    const app4: any = { innerHTML: 'old', querySelector: () => null };
+    P.redrawKeeping(app4, typing, '<z>');
+    eq(app4.innerHTML, '<z>', 'a redraw without a reason box still draws');
+  }
 
   console.error('E-19 poller');
   const timers: { fn: () => void; ms: number }[] = [];
