@@ -3,10 +3,28 @@
  * embedder: the recipe of scripts/goal-test.ts Part C. Needs `npm run build`. Never the real Ollama.
  */
 import { readFileSync } from 'fs';
+import { request as httpRequest } from 'http';
 import { join } from 'path';
 import { startFakeOllama, type FakeOllamaControl } from '../fake-ollama.js';
 
 export interface TempDaemon { url: string; sessionId: string; rpc(method: string, params: Record<string, unknown>): Promise<unknown>; stop(): Promise<void> }
+
+/**
+ * POST on a connection of its own (`agent: false`: opened for this request, closed after it). The shared fetch pool keeps idle
+ * keep-alive sockets, the daemon's HTTP server closes them after 5 s, and a test that blocks its own loop in spawnSync (the CLI
+ * runs) does not notice: a POST on such a socket gets ECONNRESET/EPIPE before the daemon reads it (knowle-sjc6cup).
+ */
+function postFresh(target: string, body: string, timeoutMs: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(target, { method: 'POST', agent: false, timeout: timeoutMs, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode ?? 0));
+    });
+    req.on('timeout', () => req.destroy(new Error(`no answer within ${timeoutMs} ms`)));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
 
 export async function startTempDaemon(projectRoot: string, control: FakeOllamaControl = {}): Promise<TempDaemon> {
   const { ensureDaemon } = await import('../../dist/daemon-manager.js');
@@ -32,11 +50,10 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
       let post = 'no answer';
       const t0 = Date.now();
       try {
-        const res = await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) });
-        post = `HTTP ${res.status} after ${Date.now() - t0} ms`;
+        post = `HTTP ${await postFresh(`${url}/rpc/shutdown`, JSON.stringify({ force: true }), 1500)} after ${Date.now() - t0} ms`;
       } catch (e) {
-        const err = e as Error & { cause?: { code?: string; message?: string } };
-        post = `failed after ${Date.now() - t0} ms: ${err.name} ${err.message} (${err.cause?.code ?? err.cause?.message ?? 'no cause'})`; // gone, or the evidence below
+        const err = e as Error & { code?: string };
+        post = `failed after ${Date.now() - t0} ms: ${err.name} ${err.message} (${err.code ?? 'no code'})`; // gone, or the evidence below
       }
       // The shutdown RPC only starts the daemon's drain: it still flushes its exporter into the project folder. Return once the
       // process is gone, or a test that removes the folder next races the flush (ENOTEMPTY from rmSync).
