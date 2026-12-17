@@ -8,16 +8,26 @@
  * Run: npx tsx scripts/release-test.ts
  */
 import { spawnSync } from 'child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { writeExe } from './fixtures/exe.js';
+import { makePrProject } from './fixtures/pr-fixture.js';
+import { listApprovals, answerApproval } from '../src/approvals/store.js';
 
-const SCRIPT = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'scripts', 'release.sh');
+const REAL_PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = realpathSync(mkdtempSync(join(tmpdir(), 'kg-release-')));
+// a temp package folder: the script's own folder decides where dist/cli.js is looked for; its dist is the real build
+const PKG = join(BASE, 'pkg');
+mkdirSync(join(PKG, 'scripts'), { recursive: true });
+writeFileSync(join(PKG, 'scripts', 'release.sh'), readFileSync(join(REAL_PKG, 'scripts', 'release.sh'), 'utf-8'));
+symlinkSync(join(REAL_PKG, 'dist'), join(PKG, 'dist'));
+const SCRIPT = join(PKG, 'scripts', 'release.sh');
+// the KG project the approval check reads: release is agent here, so the older cases below run as before
+const KGFX = makePrProject({ prefix: 'kg-release-kg-' });
 const BARE = join(BASE, 'remote.git'); const WORK = join(BASE, 'work');
-const ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } as Record<string, string>;
+const ENV = { ...process.env, KG_RELEASE_PROJECT: '', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } as Record<string, string>;
 let passed = 0; let failed = 0;
 function assert(c: boolean, name: string, detail?: string): void {
   if (c) { console.error(`  ok   ${name}`); passed++; } else { console.error(`  FAIL ${name}${detail ? ` -- ${detail}` : ''}`); failed++; }
@@ -30,9 +40,10 @@ function git(cwd: string, ...args: string[]): string {
 const remoteRef = (ref: string): string => spawnSync('git', ['--git-dir', BARE, 'rev-parse', '--verify', '-q', ref], { encoding: 'utf-8' }).stdout.trim();
 const remoteRefs = (): string => git(BASE, '--git-dir', BARE, 'for-each-ref');
 const release = (...args: string[]) => {
-  const r = spawnSync('bash', [SCRIPT, ...args], { cwd: WORK, encoding: 'utf-8', env: ENV });
+  const r = spawnSync('bash', [SCRIPT, ...args], { cwd: WORK, encoding: 'utf-8', env: { ...ENV, ...KGENV } });
   return { code: r.status ?? -1, all: (r.stdout ?? '') + (r.stderr ?? '') };
 };
+let KGENV: Record<string, string> = {};
 let k = 0;
 /** A new commit on the work clone's current branch; returns its id. */
 function commit(): string { writeFileSync(join(WORK, 'f.txt'), `${++k}\n`); git(WORK, 'add', '-A'); git(WORK, 'commit', '-qm', `c${k}`); return git(WORK, 'rev-parse', 'HEAD'); }
@@ -45,6 +56,7 @@ function main(): void {
     git(BASE, 'init', '-q', '--bare', BARE);
     mkdirSync(WORK); git(WORK, 'init', '-q', '-b', 'main'); git(WORK, 'remote', 'add', 'origin', BARE);
     const c1 = commit(); git(WORK, 'push', '-q', 'origin', 'main');
+    KGENV = { KG_RELEASE_PROJECT: KGFX.root, HOME: KGFX.home, KG_SETTINGS: '', CLAUDE_CODE_SESSION_ID: 'rel-sess' };
 
     console.error('\n[dev]');
     let r = release('dev');
@@ -113,8 +125,40 @@ function main(): void {
     rmSync(hook);
     r = release('live');
     assert(r.code === 0 && remoteRef('refs/heads/env/live') === c4 && remoteRef(`refs/tags/${tagName(6)}^{commit}`) === c4, 'after the hook is gone the same release works and reuses the number', r.all);
+    console.error('\n[owner approval of a release (E-11)]');
+    const local = join(KGFX.kgDir, 'settings.local.json');
+    writeFileSync(local, JSON.stringify({ pr: { approvals: { release: 'owner' } } }));
+    git(WORK, 'checkout', '-q', 'main');
+    const c5 = commit(); git(WORK, 'push', '-q', 'origin', 'main');
+    before = remoteRefs();
+    r = release('dev');
+    assert(r.code === 1 && r.all.includes(`release: the owner approves releases here; no approved request for dev ${c5.slice(0, 7)} | fix: bash scripts/release.sh dev --ask, then kg change wait <id>`) && remoteRefs() === before, 'owner release, no record: refused with the --ask line, nothing pushed', r.all);
+    r = release('dev', '--dry-run');
+    assert(r.code === 1 && r.all.includes('the owner approves releases here') && remoteRefs() === before, 'a dry run is refused too', r.all);
+    r = release('dev', '--ask');
+    const rec = listApprovals(KGFX.kgDir).filter(a => a.kind === 'release' && a.status === 'pending');
+    assert(r.code === 0 && rec.length === 1 && rec[0].work === `dev:${c5}` && /pending|asked/.test(r.all) && remoteRefs() === before, '--ask writes one pending record and releases nothing', r.all);
+    assert((rec[0]?.subject.text ?? '').includes(' c') && (rec[0]?.subject.text ?? '').split('\n').filter(Boolean).length >= 1, 'the record text lists the commits');
+    r = release('dev');
+    assert(r.code === 1 && remoteRefs() === before, 'pending is not approval');
+    answerApproval(KGFX.kgDir, rec[0].id, { status: 'approved', via: 'board' });
+    r = release('dev');
+    assert(r.code === 0 && remoteRef('refs/heads/env/dev') === c5, 'after the owner approves, the release goes through', r.all);
+    const c6 = commit(); git(WORK, 'push', '-q', 'origin', 'main');
+    before = remoteRefs();
+    r = release('dev');
+    assert(r.code === 1 && remoteRefs() === before, 'an approval for another commit does not count', r.all);
+    writeFileSync(local, JSON.stringify({ pr: { approvals: { release: 'agent' } } }));
+    r = release('dev');
+    assert(r.code === 0 && remoteRef('refs/heads/env/dev') === c6, 'release agent: as before, no record needed', r.all);
+    unlinkSync(join(PKG, 'dist'));
+    git(WORK, 'checkout', '-q', 'main');
+    commit(); git(WORK, 'push', '-q', 'origin', 'main');
+    before = remoteRefs();
+    r = release('dev');
+    assert(r.code === 1 && r.all.includes(`release: build the KG first (npm run build in ${PKG})`) && remoteRefs() === before, 'no dist/cli.js: the build line, nothing pushed', r.all);
   } catch (e) { console.error(`  CRASH ${e instanceof Error ? e.stack : e}`); failed++; }
-  finally { rmSync(BASE, { recursive: true, force: true }); }
+  finally { KGFX.cleanup(); rmSync(BASE, { recursive: true, force: true }); }
   console.error(`\nResults: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }
