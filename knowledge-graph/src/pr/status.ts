@@ -1,5 +1,5 @@
 /** `kg pr status` (spec 4.1, 4.3): the packet's state slot by slot, folded from lint --complete. */
-import { existsSync, readFileSync } from 'fs';
+import { existsSync } from 'fs';
 import { join } from 'path';
 import type { Opened, PacketJson } from './packet-store.js';
 import { currentBranch, findPacket, openPacket, PacketLookupError } from './packet-store.js';

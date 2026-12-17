@@ -1084,6 +1084,13 @@ function requireProject(): string {
   return project.projectDir;
 }
 
+/** The folder `kg setup-hooks` and `kg setup-skills` install into: the checkout the command runs in (a linked worktree's own folder, else the project folder). */
+function requireWorkDir(): string {
+  const project = discoverProject(cliStartDir());
+  requireProject();
+  return project!.workDir;
+}
+
 /** Install or refresh the shared artifacts (team-readiness 7.1) and print one line per target. Exits 1 on failure. */
 function installAndPrint(root: string, only: ArtifactKind | undefined, overwrite: boolean, force = false): void {
   refuseHome(root, force);
@@ -1452,7 +1459,7 @@ async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
     console.error('Error: jq is required for hook setup. Install: brew install jq');
     process.exit(1);
   }
-  const root = requireProject();
+  const root = requireWorkDir();
   if (parsed.local) {
     refuseHome(root, parsed.force);
     // R9 before anything is written (the script writes first), then raise kg_format as `kg init` does.
@@ -2691,7 +2698,7 @@ function getSkillsSourceDir(): string {
 }
 
 async function runSetupSkills(parsed: ParsedArgs): Promise<void> {
-  const root = requireProject();
+  const root = requireWorkDir();
   console.log('Installing KG skills at .claude/skills/<name>/SKILL.md...\n');
   installAndPrint(root, 'skill', false, parsed.force);
   console.log('\nRestart Claude Code to activate skills.');
@@ -3377,11 +3384,11 @@ if (parsed.version) {
 }
 
 // Linked worktree of a project (worktree-shared KG): its main checkout's project is used. A newer main kg_format
-// refuses every command (BR-8); kg init, setup-hooks and setup-skills write nothing there.
+// refuses every command (BR-8); kg init and kg setup-hooks --local write nothing there (setup-hooks and setup-skills install into the worktree's own folder).
 if (parsed.command && parsed.command !== 'setup' && parsed.command !== 'board') {
   const wtProject = discoverProject(cliStartDir(), true);
   const wtRefusal = worktreeFormatRefusal(wtProject)
-    ?? (wtProject && ['init', 'setup-hooks', 'setup-skills'].includes(parsed.command) ? worktreeWriteRefusal(wtProject, parsed.command) : null);
+    ?? (wtProject && (parsed.command === 'init' || (parsed.command === 'setup-hooks' && parsed.local)) ? worktreeWriteRefusal(wtProject, parsed.command + (parsed.local ? ' --local' : '')) : null);
   if (wtRefusal) {
     console.error(wtRefusal);
     process.exit(1);
