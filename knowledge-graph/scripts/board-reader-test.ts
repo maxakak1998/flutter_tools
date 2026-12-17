@@ -119,6 +119,16 @@ class World {
     writeFileSync(join(dir, 'OUTPUT.md'), o.output ?? `# Output\nbody of ${id}\n`);
     return dir;
   }
+  /** One approval record file under `state/approvals/` (board-approvals-ui, E-1); `raw` writes the text as is. */
+  approval(p: string, id: string, o: { kind?: string; work?: string; bead?: string; packet?: string; status?: string; asked_at?: string; text?: string; url?: string; raw?: string } = {}): void {
+    const dir = join(this.kg(p), 'state', 'approvals');
+    mkdirSync(dir, { recursive: true });
+    const body = o.raw ?? JSON.stringify({
+      schema: 'kg-approval/1', id, kind: o.kind ?? 'handover', work: o.work ?? o.packet ?? '', subject: { hash: 'sha256:x', ...(o.text !== undefined ? { text: o.text } : {}), ...(o.url ? { url: o.url } : {}) },
+      bead: o.bead ?? '', packet: o.packet ?? '', asked_by: 's', asked_at: o.asked_at ?? ago(HOUR), status: o.status ?? 'pending', reason: '', via: '', answered_at: '', replaced_by: '',
+    });
+    writeFileSync(join(dir, o.raw !== undefined ? id : `${id}.json`), body);
+  }
   cleanup(): void { rmSync(this.home, { recursive: true, force: true }); }
 }
 
@@ -564,6 +574,36 @@ async function main(): Promise<void> {
     eq(classifyFolder(join(mounts, 'fulldisk', 'proj'), [mounts]), 'not_found', 'E-9: under a disk folder that holds files: not found');
     eq(classifyFolder(join(mounts, 'nodisk', 'proj'), [mounts]), 'disk_not_attached', 'E-9: under a missing disk folder: disk not attached');
     eq(classifyFolder(a, [mounts]), 'present', 'E-9: a project folder is present');
+  }
+
+  console.error('approvals E-1 (board-approvals-ui)');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.bead(p, 'a-1', { title: 'Approve me' });
+    w.approval(p, 'aaaaaaaa', { kind: 'handover', bead: 'a-1', packet: 'pk-1', asked_at: ago(2 * HOUR), text: 'Hello <script>x</script>', url: 'https://example.com/pr/1' });
+    w.approval(p, 'bbbbbbbb', { kind: 'epic', bead: 'a-1', status: 'approved' });
+    w.approval(p, 'cccccccc', { kind: 'epic', bead: 'a-1', status: 'stale' });
+    w.approval(p, 'notes.json', { raw: '{"schema":"kg-approval/1"}' });
+    w.approval(p, 'dddddddd.json', { raw: '{oops' });
+    const sha = '1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d';
+    w.approval(p, 'eeeeeeee', { kind: 'release', work: `dev:${sha}`, asked_at: ago(3 * HOUR) });
+    w.approval(p, '11111111', { kind: 'output', packet: 'pk-9', work: 'pk-9', asked_at: ago(HOUR) });
+    w.question(p, 'An older question', { created: ago(5 * HOUR) });
+    const d = await read(w);
+    const rows = d.waiting.filter(r => r.kind === 'approval');
+    eq(rows.map(r => r.id), ['eeeeeeee', 'aaaaaaaa', '11111111'], 'E-1: only the pending records show, oldest first');
+    eq(d.waiting.slice(0, 3).map(r => r.kind), ['approval', 'approval', 'approval'], 'E-1: approval rows come before the other rows');
+    const a = rows.find(r => r.id === 'aaaaaaaa')!;
+    eq([a.label, a.ref, a.title, a.time, a.age], ['Approve handover', 'a-1', 'Approve me', ago(2 * HOUR), '2h'], 'E-1: label, bead, bead title, time and age');
+    eq(a.approval, { point: 'handover', packet: 'pk-1', text: 'Hello <script>x</script>', url: 'https://example.com/pr/1' }, 'E-1: the approval part');
+    const rel = rows.find(r => r.id === 'eeeeeeee')!;
+    eq([rel.label, rel.ref, rel.title], ['Approve release', null, 'dev 1a2b3c4'], 'E-1: a release record has no bead and reads <channel> <short sha>');
+    const out = rows.find(r => r.id === '11111111')!;
+    eq([out.ref, out.title], [null, 'pk-9'], 'E-1: no bead and no release: the packet id is the title');
+    eq(d.waiting.filter(r => r.kind !== 'approval').length, 1, 'E-1: the question row stays');
+    assert(d.faults.length === 1 && d.faults[0].includes('dddddddd.json'), 'E-1: the unparsable record file adds one fault', d.faults.join('|'));
+    assert(d.waiting.every(r => 'approval' in r), 'E-1: every waiting row has an approval field (null off the approval kind)');
   }
 
   console.error('R-11 source scan');
