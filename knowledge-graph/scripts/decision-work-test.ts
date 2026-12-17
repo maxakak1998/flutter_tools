@@ -15,7 +15,7 @@ import { Linker } from '../src/engine/linker.js';
 import { handleIssueCreate } from '../src/tools/issue.js';
 import { handleDecisionRecord } from '../src/tools/decision.js';
 import { parseSetArgs, expandSyncId, setLine } from '../src/promises-cli.js';
-import { recordDecisionWithWork, handleDecisionSetWork, WORK_FORMS_HINT, workOf } from '../src/tools/decision-work.js';
+import { recordDecisionWithWork, handleDecisionSetWork, linkDecisionToBeads, WORK_FORMS_HINT, workOf } from '../src/tools/decision-work.js';
 
 let passed = 0;
 let failed = 0;
@@ -152,8 +152,44 @@ async function partB(): Promise<void> {
   });
 }
 
+/** Part C (E-1 of knowle-gmk6t27): a decision is linked to each work bead; the session anchor only for work none. */
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: decision links its work beads (knowle-gmk6t27 R-1)');
+  const ORPHAN = 'ORPHAN-WARNING';
+  await fixture('kg-dwork-c-', async (f) => {
+    const a = await bead(f, 'Anchor bead');
+    const b = await bead(f, 'Work bead B');
+    const c = await bead(f, 'Work bead C');
+    const idOf = async (ref: string) => (await issues(f)).find(x => x.issue_ref === ref)!.id;
+    const edgesTo = async (d: string, ref: string) => (await f.storage.getAllEdges()).filter(e => e.from === d && e.to === ref && e.relation === 'relates_to' && e.auto_created === false).length;
+    let n = 0;
+    const run = async (work: string[], anchor: string | null) => {
+      const d = (await rec(f, { work: work.every(w => w === 'none' || w.startsWith('kgtest-') && w !== 'kgtest-nosuch1') ? work : ['none'], summary: `Decision ${++n}` })) as any;
+      const r = await linkDecisionToBeads(f.storage, f.embedder, { id: d.id, content: 'We decided X.' }, work, anchor, 0.55, ORPHAN);
+      const links = async (ref: string) => edgesTo(d.id, await idOf(ref));
+      return { r, links };
+    };
+    let { r, links } = await run([b], a);
+    assert(r.anchored_issue === b && await links(b) === 1 && await links(a) === 0, 'work [B] with anchor A: linked to B only, anchored_issue B', JSON.stringify(r));
+    assert(!r.warnings.includes(ORPHAN) && r.warnings.every(w => !w.includes('orphan')), 'work [B]: no orphan warning', JSON.stringify(r.warnings));
+    ({ r, links } = await run([b, c], a));
+    assert(await links(b) === 1 && await links(c) === 1 && await links(a) === 0, 'work [B, C]: both linked, the anchor not');
+    ({ r, links } = await run([b, 'kgtest-nosuch1'], a));
+    assert(await links(b) === 1 && r.warnings.some(w => w.includes('kgtest-nosuch1') && w.includes('does not exist')) && !r.warnings.includes(ORPHAN), 'work [B, X]: B linked, a warning names X, no orphan warning', JSON.stringify(r.warnings));
+    ({ r, links } = await run(['kgtest-nosuch1'], a));
+    assert(r.anchored_issue === null && r.warnings.some(w => w.includes('kgtest-nosuch1')) && r.warnings.some(w => w.includes('orphan')) && await links(a) === 0, 'work [X]: nothing linked, X named, orphan warning', JSON.stringify(r));
+    ({ r, links } = await run(['none'], a));
+    assert(r.anchored_issue === a && await links(a) === 1, 'work none: linked to the anchor as today');
+    ({ r } = await run(['none'], null));
+    assert(r.anchored_issue === null && r.warnings.includes(ORPHAN), 'work none, no anchor: orphan warning as today');
+    const m = await refused(rec(f, { work: [`${b}/pkt/T-1.1`] }));
+    assert(m.toLowerCase().includes('step'), 'a step bead ref is still refused', m);
+  });
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') await partA();
 if (!part || part === 'B') await partB();
+if (!part || part === 'C') await partC();
 console.error(`\n${failed ? '❌' : '✅'} decision-work-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

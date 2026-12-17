@@ -49,7 +49,7 @@ import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
 import { moduleItems, primeModulesLine } from './module-awareness.js';
 import { editFolder } from './edit-folder.js';
-import { primeBlock } from './pr/status.js';
+import { primeBlock, settingsSourceLine } from './pr/status.js';
 import { freshGoal } from './pr/epic-goal.js';
 import { shellEditBlocks } from './post-shell.js';
 import { localTrailerChecks } from './pr/trailer-check.js';
@@ -269,6 +269,7 @@ COMMANDS
   doctor             Check dependencies (Ollama, DB, Node, daemon)
   list               List knowledge chunks (--domain, --category, --lifecycle, --limit N; default 50, prints the total when cut)
   query <topic>      Search knowledge by topic (--domain)
+  issue show <ref>   Print one bead and what is linked to it
   sync status        Show sync state (chunks/edges tracked, last export/import)
   sync export        Full export to sync/ (--dry-run to preview)
   sync import        Delta import from sync/ files
@@ -462,6 +463,10 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   } else {
     checks.push({ name: 'Config file', status: 'warn', detail: `not found — run: knowledge-graph setup` });
   }
+
+  // 2a. A linked worktree reads the main checkout's settings file (Epic knowle-gmk6t27, item ay)
+  const sourceLine = project ? settingsSourceLine(project) : null;
+  if (sourceLine) checks.push({ name: 'Settings file', status: 'ok', detail: sourceLine.replace(/^settings: /, '') });
 
   // 2b. Team readiness R7: a per-machine manifest.json that git still tracks
   if (project) {
@@ -2129,7 +2134,7 @@ async function runContext(): Promise<void> {
       || shouldInjectGoal(readInjection(project.kgDir, sessionId), hash, ctxTokens, goalRefreshTokens());
     if (due) {
       writeInjection(project.kgDir, sessionId, hash, ctxTokens);
-      items.push(...goalItems(goalRecord, Date.now()));
+      items.push(...goalItems(goalRecord, Date.now(), { cut: PROMPT_GOAL_CUT }));
       if (lead) {
         const stale = staleLine(goalRecord, namedBeads(goalRecord, project.kgDir), Date.now());
         if (stale) checks.push(stale);
@@ -2812,6 +2817,54 @@ async function runList(parsed: ParsedArgs): Promise<void> {
 // Query command
 // ============================================================
 
+/** The prompt hook shows Done when and Not in scope to this many characters (Epic knowle-gmk6t27, item bh); session start and `kg goal get` show all. */
+const PROMPT_GOAL_CUT = 300;
+
+const ISSUE_USAGE = 'usage: kg issue show <ref>';
+
+/** `kg issue show <ref>` (Epic knowle-gmk6t27, item at): the bead and its linked chunks, from the daemon's issue_show (the MCP tool's data). */
+async function runIssue(parsed: ParsedArgs): Promise<void> {
+  const [sub, ref, ...extra] = parsed.positionalArgs;
+  if (sub !== 'show' || !ref || extra.length > 0) {
+    console.error(ISSUE_USAGE);
+    process.exit(2);
+    return;
+  }
+  const clientSession = requireCliSession(cliExplicitSession);
+  const project = discoverProject(cliStartDir());
+  if (!project) {
+    console.error('No .knowledge-graph/ found. Run `kg init` first.');
+    process.exit(1);
+  }
+  const daemonUrl = await getOrStartDaemon(project, parsed);
+  const res = await fetch(`${daemonUrl}/rpc`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_show', params: { issue_ref: ref, client_session_id: clientSession }, id: 1 }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const body = await res.json() as {
+    result?: { issue: { issue_ref: string; title: string; status: string; priority: string; blocked_by?: string[]; description?: string }; linked: Array<{ id: string; category: string; summary: string }> };
+    error?: { message: string };
+  };
+  if (body.error || !body.result) {
+    const msg = body.error?.message ?? 'no answer';
+    console.error(/not found/i.test(msg) ? `kg issue show: ${ref} not found` : `Error: ${msg}`);
+    process.exit(1);
+    return;
+  }
+  const { issue, linked } = body.result;
+  console.log(`${issue.issue_ref} [${issue.status}, ${issue.priority}] ${issue.title}`);
+  if (issue.blocked_by?.length) console.log(`blocked by: ${issue.blocked_by.join(', ')}`);
+  console.log('');
+  console.log((issue.description ?? '').trimEnd());
+  if (linked.length > 0) {
+    console.log('');
+    console.log('linked:');
+    for (const c of linked) console.log(`${c.id.slice(0, 8)} ${c.category} ${c.summary}`);
+  }
+}
+
 async function runQuery(parsed: ParsedArgs): Promise<void> {
   const clientSession = requireCliSession(cliExplicitSession);
   const project = discoverProject(cliStartDir());
@@ -3424,6 +3477,13 @@ switch (parsed.command) {
   case 'list':
     runList(parsed).catch((e) => {
       console.error('List failed:', e);
+      process.exit(1);
+    });
+    break;
+
+  case 'issue':
+    runIssue(parsed).catch((e) => {
+      console.error('Issue failed:', e);
       process.exit(1);
     });
     break;

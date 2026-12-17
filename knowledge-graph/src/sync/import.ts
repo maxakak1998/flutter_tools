@@ -1,5 +1,5 @@
-import { join } from 'path';
-import { readFileSync, readdirSync, writeFileSync, existsSync, unlinkSync } from 'fs';
+import { join, dirname } from 'path';
+import { readFileSync, readdirSync, writeFileSync, existsSync, unlinkSync, mkdirSync, renameSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { IStorage } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
@@ -258,6 +258,82 @@ async function recordingFailure<T>(syncDir: string, fn: () => Promise<T>): Promi
   }
 }
 
+// ============================================================
+// The relink note (Epic knowle-gmk6t27, item am): the chunks an import stored and has not relinked yet
+// ============================================================
+
+/** A chunk that is never embedded for real (a step bead) or never synced is not relinked. */
+const NOT_RELINKED_LAYERS = ['operational', 'entity-index'];
+
+/**
+ * `<kgDir>/state/import-relink.json` of the project whose database is imported (the sync folder's parent, so a worktree
+ * import writes the main checkout's): a JSON list of chunk ids, written whole through a temp file and a rename. A crash
+ * leaves the old note or the new one, never a cut one; the next import relinks every noted chunk as well as its own.
+ */
+class RelinkNote {
+  readonly ids = new Set<string>();
+  private readonly dir: string;
+  readonly file: string;
+  readonly broken: string;
+
+  constructor(syncDir: string) {
+    this.dir = join(dirname(syncDir), 'state');
+    this.file = join(this.dir, 'import-relink.json');
+    this.broken = join(this.dir, 'import-relink.broken.json');
+  }
+
+  /** The noted ids of an earlier import; false when the file exists but cannot be read (it is kept renamed for a person). */
+  load(): boolean {
+    if (!existsSync(this.file)) return true;
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(this.file, 'utf-8'));
+      if (!Array.isArray(parsed) || !parsed.every((i) => typeof i === 'string')) throw new Error('not a list of chunk ids');
+      for (const id of parsed) this.ids.add(id);
+      return true;
+    } catch (e) {
+      log(`importAll: the relink note ${this.file} cannot be read (${e instanceof Error ? e.message : String(e)}); every local chunk is relinked once and the file is kept as ${this.broken}`);
+      try { renameSync(this.file, this.broken); } catch (r) { log(`importAll: could not move the relink note aside: ${r instanceof Error ? r.message : String(r)}`); }
+      return false;
+    }
+  }
+
+  /** Note the ids and write the file now. A failed write is logged, the old file stays, the import goes on. */
+  add(ids: string[]): void {
+    let grew = false;
+    for (const id of ids) if (!this.ids.has(id)) { this.ids.add(id); grew = true; }
+    if (!grew) return;
+    const tmp = `${this.file}.tmp`;
+    try {
+      mkdirSync(this.dir, { recursive: true });
+      writeFileSync(tmp, JSON.stringify([...this.ids]) + '\n', 'utf-8');
+      renameSync(tmp, this.file);
+    } catch (e) {
+      log(`importAll: could not write the relink note ${this.file}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** Relinking is done: the note has nothing left to say. */
+  clear(): void {
+    try { if (existsSync(this.file)) unlinkSync(this.file); } catch (e) { log(`importAll: could not remove the relink note ${this.file}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+}
+
+/** Add the chunks of an earlier, stopped import to this run's relink list; an id with no chunk is dropped from the note. */
+async function addNotedRelinks(run: Run, note: RelinkNote, storage: IStorage, readable: boolean): Promise<void> {
+  const have = new Set(run.relink.map((r) => r.id));
+  const candidates = readable
+    ? [...note.ids]
+    : (await storage.listChunks({}, Number.MAX_SAFE_INTEGER)).filter((c) => !NOT_RELINKED_LAYERS.includes(c.layer ?? '')).map((c) => c.id);
+  for (const id of candidates) {
+    if (have.has(id)) continue;
+    const c = await storage.getChunk(id);
+    if (!c) { note.ids.delete(id); continue; }
+    if ((c.tags ?? []).includes(STEP_TAG) && !!c.issue_ref) continue;
+    run.relink.push({ id, embedding: c.embedding, domain: c.domain, layer: c.layer ?? null, bead: !!c.issue_ref });
+    have.add(id);
+  }
+}
+
 /** Step 3 for one normalized sync file: create it, take the file, keep the local side, or hold a conflict (R0-R3); R8 defers. */
 async function importOneFile(remote: RawSyncChunk, run: Run, storage: IStorage, embedder: Embedder): Promise<void> {
   const local = await storage.findChunkBySyncId(remote.sync_id);
@@ -471,13 +547,20 @@ async function importAllRun(
   let firstVectorAt: number | undefined;
   const report = (phase: ImportProgress['phase']): void => progress?.({ phase, done, total: toCompute.size, firstVectorAt });
   report('importing');
+  // Items of a stopped import: noted before relinking, relinked now with this run's own.
+  const note = new RelinkNote(syncDir);
+  const noteReadable = note.load();
+  await addNotedRelinks(run, note, storage, noteReadable);
   for (const [fileKey, rawChunk] of remoteSyncChunks) {
     const remote = normalizeSyncChunk(fileKey, rawChunk);
     if (!remote) continue;
     present.add(remote.sync_id);
     const counted = toCompute.has(remote.sync_id);
     if (counted) firstVectorAt ??= Date.now();
+    const relinkBefore = run.relink.length;
     await importOneFile(remote, run, storage, embedder);
+    // Every chunk stored by step 3 is noted before the next file is read, so a stop here loses no relink.
+    note.add(run.relink.slice(relinkBefore).map((r) => r.id));
     if (counted) { done++; report('importing'); }
   }
 
@@ -490,7 +573,7 @@ async function importAllRun(
       if (await storage.findChunkBySyncId(old.sync_id)) carried.push(old);
     }
   } else {
-    for (const localChunk of await storage.listChunks({}, 10000)) {
+    for (const localChunk of await storage.listChunks({}, Number.MAX_SAFE_INTEGER)) {  // every chunk: a removed one past 10,000 is judged too
       // Skip chunks without sync_id (legacy or operational)
       if (!localChunk.sync_id) continue;
       // Skip operational/entity-index layers (not synced)
@@ -530,6 +613,7 @@ async function importAllRun(
   // 6. Re-run auto-linking for new/changed chunks (full corpus available)
   report('linking');
   await relinkChunks(run, linker);
+  note.clear();
 
   // 6b. Import attachment byte-metadata rows (rebuild + delete-by-absence + byte GC).
   // Order-independent w.r.t. chunk import — linkage is lazy via chunk.attachment_refs.

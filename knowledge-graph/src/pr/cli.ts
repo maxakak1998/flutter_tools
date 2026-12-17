@@ -16,7 +16,7 @@ import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupEr
 import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
-import { slotStates, urgentLine, reviewLine } from './status.js';
+import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status.js';
 import { resumeList, resumeLine } from './resume.js';
 import { createInterface } from 'readline/promises';
 import { captureRun, recordManual, syncEvidence, attachFile, detachFile, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
@@ -676,6 +676,10 @@ const PR_COMMANDS: Record<string, Handler> = {
   status: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', json: 'bool', resume: 'bool' });
     const packetId = typeof flags.packet === 'string' ? flags.packet : undefined;
+    // In a linked worktree: which settings file is read (JSON output keeps stdout clean, so the line goes to stderr there)
+    const here = discoverProject(startDir(), true);
+    const sourceLine = here ? settingsSourceLine(here) : null;
+    if (sourceLine) (flags.json ? err : out)(sourceLine);
     if (flags.resume) {
       // BR-2: after a restart, list the ticked tasks that no longer hold; nothing is unticked or written
       const o = await openParsed(flags, '');
@@ -895,6 +899,42 @@ const SETTINGS_COMMANDS: Record<string, Handler> = {
   // </settings-commands>
 };
 
+/**
+ * The usage line of each subcommand, for `--help` (Epic knowle-gmk6t27, item bf). The text of a subcommand's own usage error
+ * where it has one; the others list their flags. A subcommand with its own subcommands prints them all on one line.
+ */
+const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
+  change: {
+    abandon: 'usage: kg change abandon [--packet ID | --epic REF] --reason TEXT [--session ID]',
+    bead: `usage: kg change bead refresh [--packet ID] | ${BEAD_WRITE_USAGE.replace('usage: ', '')}`,
+    'diff-hash': 'usage: kg change diff-hash [--base REF] [--head REF]',
+    epic: 'usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]...',
+    evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | attach --row IDS --steps "<replay steps>" [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID]',
+    export: 'usage: kg change export [--url ADDRESS] [--draft]',
+    feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
+    gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook] [--json]',
+    lint: 'usage: kg change lint [--packet ID] [--complete | --planning] [--json]',
+    list: 'usage: kg change list [--bead REF] [--json]',
+    modules: 'usage: kg change modules --diff | --paths P... [--json]',
+    new: 'usage: kg change new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]',
+    output: 'usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME] [--answer P<n>=TEXT]...',
+    rebind: 'usage: kg change rebind --branch B [--target T] [--packet ID]',
+    review: "usage: kg change review --person [--packet ID]  (records the person's one review of an urgent packet)",
+    setup: 'usage: kg change setup [--check]',
+    stamp: 'usage: kg change stamp <SLOT> [--producer person] [--model M] [--packet ID]',
+    status: 'usage: kg change status [--packet ID] [--json] [--resume]',
+    templates: 'usage: kg change templates init [--force] | check [--dir D] | show [--json | --short]',
+    tick: 'usage: kg change tick <T-id> [--undo] [--packet ID] [--session ID]',
+    todo: 'usage: kg change todo sync [--packet ID] [--session ID]',
+    validate: 'usage: kg change validate [--packet ID] [--runner NAME] [--base REF] [--print-prompt FILE]',
+  },
+  settings: {
+    show: 'usage: kg settings show [--json]',
+    set: "usage: kg settings set <key> <JSON value> [--local | --shared | --user]  (strings need quotes: '\"text\"')",
+    unset: 'usage: kg settings unset <key> [--local | --shared | --user]',
+  },
+};
+
 function usage(family: string): void {
   const table = family === 'settings' ? SETTINGS_COMMANDS : PR_COMMANDS;
   const names = Object.keys(table).sort();
@@ -914,6 +954,12 @@ export async function runPrCli(argv: string[]): Promise<number> {
     err(`kg ${family}: unknown or not yet available subcommand "${sub}"`);
     usage(family);
     return EXIT.USAGE;
+  }
+  // `--help` before any `--` prints the subcommand's usage and runs nothing (the words after `--` belong to a command)
+  const dashes = rest.indexOf('--');
+  if ((dashes < 0 ? rest : rest.slice(0, dashes)).includes('--help')) {
+    const line = SUBCOMMAND_USAGE[family]?.[sub];
+    if (line) { out(line); return EXIT.OK; }
   }
   try {
     const code = await handler(rest);
