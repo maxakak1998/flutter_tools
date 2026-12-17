@@ -25,7 +25,7 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Fn = (...a: any[]) => any;
-interface Page { renderBoard: Fn; renderPanel: Fn; esc: Fn; poller: Fn; projectHash: Fn; projectFromHash: Fn }
+interface Page { renderBoard: Fn; renderPanel: Fn; esc: Fn; poller: Fn; projectHash: Fn; projectFromHash: Fn; tokenFromHash: Fn; sendAnswer: Fn }
 function load(): Page {
   const ctx = vm.createContext({ console });
   vm.runInContext(scripts[0][1], ctx);
@@ -167,6 +167,54 @@ async function main(): Promise<void> {
   const waitRow = P.renderBoard(board([bead()], [{ kind: 'review', label: 'Review hand-over', project: 'alpha', folder: '/w/alpha', color: 2, ref: 'a-1', title: 'A title', time: '2026-12-16T10:00:00.000Z', age: '2h', id: null }, { kind: 'answer', label: 'Answer', project: 'alpha', folder: '/w/alpha', color: 2, ref: null, title: 'Which port?', time: null, age: null, id: null }]), ui0());
   assert(waitRow.includes('Review hand-over') && waitRow.includes('>2h<') && count(waitRow, 'class="wrow') === 2, 'waiting rows draw label, age and title');
   assert(count(waitRow, /<button class="wrow/g) === 1, 'only the bead row is clickable; the Answer row is not');
+
+  console.error('approvals E-2 rows and panel (board-approvals-ui)');
+  const TOKEN = 'ab'.repeat(16);
+  const arow = (o: Record<string, unknown> = {}): any => ({
+    kind: 'approval', label: 'Approve handover', project: 'alpha', folder: '/w/alpha', color: 2, ref: 'a-1', title: 'A title', time: iso(2 * 3600_000), age: '2h', id: 'aaaaaaaa',
+    approval: { point: 'handover', packet: 'pk-1', text: 'Read this <script>alert(1)</script> text', url: 'https://example.com/pr/1' }, ...o,
+  });
+  const aboard = board([bead()], [arow(), { kind: 'answer', label: 'Answer', project: 'alpha', folder: '/w/alpha', color: 2, ref: null, title: 'Which port?', time: null, age: null, id: 'q1q1q1q1', approval: null }]);
+  const rows = P.renderBoard(aboard, ui0());
+  assert(rows.includes('Approve handover') && rows.includes('a-1') && rows.includes('aaaaaaaa') && rows.includes('>2h<') && rows.indexOf('Approve handover') < rows.indexOf('Which port?'), 'E-2: an approval row shows label, bead, id and age, before the question');
+  assert(/<button class="wrow[^>]*data-approval="aaaaaaaa"/.test(rows), 'E-2: the approval row is a clickable button');
+  assert(!rows.includes('class="panel'), 'E-2: no panel until a click');
+  const asel = { folder: '/w/alpha', approvalId: 'aaaaaaaa' };
+  const aopen = P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN }));
+  assert(aopen.includes('class="panel') && aopen.includes('pk-1') && aopen.includes('a-1') && aopen.includes('handover'), 'E-2: a click shows the panel with point, bead and packet');
+  assert(aopen.includes('&lt;script&gt;alert(1)&lt;/script&gt;') && !aopen.includes('<script>alert'), 'E-2: text holding <script> shows as text');
+  assert(/<pre[^>]*>[^<]*Read this/.test(aopen), 'E-2: the text sits in a <pre>');
+  assert(aopen.includes('href="https://example.com/pr/1"') && aopen.includes('rel="noopener noreferrer"'), 'E-2: an https url draws a safe link');
+  const js = P.renderBoard(board([bead()], [arow({ approval: { point: 'handover', packet: '', text: '', url: 'javascript:alert(1)' } })]), ui0({ selected: asel, token: TOKEN }));
+  assert(!js.includes('<a ') && !js.includes('href="javascript'), 'E-2: a url of javascript: shows no link');
+  assert(!P.renderBoard(board([bead()], [arow()]), ui0({ selected: { folder: '/w/alpha', approvalId: 'zzzzzzzz' }, token: TOKEN })).includes('class="panel'), 'E-2: a selection naming no record opens no panel');
+
+  console.error('approvals E-3 buttons and token');
+  assert(aopen.includes('data-answer="approve"') && aopen.includes('>Accept<') && aopen.includes('data-reject-open') && aopen.includes('>Reject<'), 'E-3: with a token: Accept and Reject buttons');
+  assert(!aopen.includes('data-send') && !aopen.includes('<textarea'), 'E-3: no reason box until Reject is pressed');
+  const rej = P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN, rejecting: true, reason: '' }));
+  assert(rej.includes('<textarea') && rej.includes('maxlength="500"') && /<button[^>]*data-send[^>]*disabled/.test(rej), 'E-3: Reject opens the reason box; Send is disabled while it is empty');
+  const rej2 = P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN, rejecting: true, reason: 'split it' }));
+  assert(rej2.includes('split it') && /<button[^>]*data-send/.test(rej2) && !/<button[^>]*data-send[^>]*disabled/.test(rej2), 'E-3: with a reason Send is enabled and the box keeps the text');
+  assert(!/<button[^>]*data-send[^>]*disabled/.test(P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN, rejecting: true, reason: 'x' }))), 'E-3: one character is enough');
+  assert(/<button[^>]*data-send[^>]*disabled/.test(P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN, rejecting: true, reason: '   ' }))), 'E-3: spaces only keep Send disabled');
+  const notok = P.renderBoard(aboard, ui0({ selected: asel, token: null }));
+  assert(!notok.includes('data-answer') && !notok.includes('data-reject-open') && notok.includes('Open the address kg board printed to answer here.') && notok.includes('Read this'), 'E-3: no token: the text and the line, no buttons');
+  assert(P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN, answerError: 'already answered: approved via board' })).includes('already answered: approved via board'), 'E-3: a refused answer shows its message in the panel');
+  eq([P.tokenFromHash(`#token=${TOKEN}`), P.tokenFromHash('#token=zz'), P.tokenFromHash(''), P.tokenFromHash('#project=%2Fw')], [TOKEN, null, null, null], 'E-3: the token is read from the address after #');
+  const sent: any[] = [];
+  const okFetch = async (u: string, init: any): Promise<any> => { sent.push([u, init]); return { ok: true, status: 200, json: async () => ({ status: 'rejected' }) }; };
+  const r1 = await P.sendAnswer({ fetch: okFetch, token: TOKEN, folder: '/w/alpha', id: 'aaaaaaaa', answer: 'reject', reason: 'split it' });
+  eq([sent[0][0], sent[0][1].method, sent[0][1].headers['X-KG-Board-Token'], sent[0][1].headers['Content-Type'], JSON.parse(sent[0][1].body)], ['/api/answer', 'POST', TOKEN, 'application/json', { folder: '/w/alpha', id: 'aaaaaaaa', answer: 'reject', reason: 'split it' }], 'E-3: Send posts {answer: reject, reason: "split it"} with the token header');
+  eq(r1, { ok: true, message: '' }, 'E-3: an accepted answer reports ok');
+  await P.sendAnswer({ fetch: okFetch, token: TOKEN, folder: '/w/alpha', id: 'aaaaaaaa', answer: 'approve' });
+  eq(JSON.parse(sent[1][1].body), { folder: '/w/alpha', id: 'aaaaaaaa', answer: 'approve' }, 'E-3: Accept posts no reason');
+  const bad = await P.sendAnswer({ fetch: async () => ({ ok: false, status: 409, json: async () => ({ error: 'already answered: approved via board' }) }), token: TOKEN, folder: '/w', id: 'aaaaaaaa', answer: 'approve' });
+  eq(bad, { ok: false, message: 'already answered: approved via board' }, 'E-3: a refusal gives its message');
+  const down = await P.sendAnswer({ fetch: async () => { throw new Error('down'); }, token: TOKEN, folder: '/w', id: 'aaaaaaaa', answer: 'approve' });
+  assert(down.ok === false && down.message.length > 0, 'E-3: a failed request gives a message');
+  assert(!html.includes(TOKEN) && !/#token=[0-9a-f]{32}/.test(html), 'E-3: the page file holds no token');
+  assert(html.includes('sessionStorage') && html.includes('kg-board-token') && html.includes('replaceState'), 'E-3: the page keeps the token in sessionStorage and removes it from the address');
 
   console.error('E-19 poller');
   const timers: { fn: () => void; ms: number }[] = [];
