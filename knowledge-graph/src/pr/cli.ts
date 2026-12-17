@@ -17,7 +17,7 @@ import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
 import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status.js';
-import { resumeList, resumeLine } from './resume.js';
+import { resumeList, resumeLine, resumeHeader } from './resume.js';
 import { createInterface } from 'readline/promises';
 import { captureRun, recordManual, syncEvidence, attachFile, detachFile, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
@@ -692,7 +692,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       const list = resumeList(o, rd);
       if (flags.json) out(JSON.stringify({ packet: o.packet.id, resume: list }, null, 2));
       else if (!list.length) out(`resume: every ticked task of ${o.packet.id} still holds`);
-      else { out(`resume: ${list.length} ticked task(s) of ${o.packet.id} no longer hold; redo each (untick, prove, tick):`); for (const i of list) out(resumeLine(i)); }
+      else { out(resumeHeader(list.length, o.packet.id)); for (const i of list) out(resumeLine(i)); }
       return EXIT.OK;
     }
     const r = await runLint({ root: startDir(), packetId, complete: true });
