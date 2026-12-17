@@ -28,7 +28,7 @@
       "runner": "claude",
       "timeout_seconds": 1500,
       "max_diff_bytes": 400000,
-      "required": false,
+      "required": true,
       "model": "opus"
     },
     "epic_reviewer": {

@@ -253,6 +253,9 @@ for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-mo
 # CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt; the job also prints the last 80 lines of the FAILED FIRST ATTEMPT of every FLAKY file and uploads the runner's logs folder as the artifact kg-suite-logs): npx tsx scripts/ci-workflow-test.ts
 # kg change feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
+# Root-cause rule in the reviewer prompts (Epic knowle-41xyrsa): rule 9 of VALIDATION_PROMPT, rule 3 of REVIEW_PROMPT (symptom patches, old-code proof, bug-fix definition, exceptions, no never/always), the set loaded without a project copy, `pr.code_validator.required` in this repository's shared settings, the docs lines. No daemon, no model.
+npx tsx scripts/review-root-cause-test.ts
+
 # Sealed validation (Epic knowle-um4mc6z; A the copy, B the command, C endings and faults, D signals with a real child process, E docs phrases and seam grep; fake `claude` on PATH, TMPDIR private; the real-claude probes are `npx tsx scripts/probes/sealed-probe.ts <1|2|3> <file outside the tree>` and cost a few cents): npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D|E]
 # Epic key (Epic knowle-n1z37og): the title-line split, `epic_key` and the lookup: npx tsx scripts/epic-key-test.ts; a "# T" file review then `kg change new` (fake runner): npx tsx scripts/epic-file-review-test.ts; the daemon's refusal of a copied title and `issue_show` `description`: npx tsx scripts/issue-title-copy-test.ts
 # Agent review (Epic knowle-mpwa6d9; A the reviewer's start and the record, B epic review / output review, C kg change new and the commit gate (and the item 56 flow), D autonomy V4/V5, E Review: agent; fake runner, no daemon): npx tsx scripts/pr-agent-review-test.ts [A|B|C|D|E]

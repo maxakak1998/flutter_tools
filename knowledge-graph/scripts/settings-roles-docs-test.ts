@@ -65,7 +65,7 @@ assert(/\bF5\b/.test(read('docs/cli.md')), 'docs/cli.md names F5');
 assert(read('docs/testing.md').includes('settings-roles-docs'), 'docs/testing.md lists this test');
 const own = JSON.parse(read('.knowledge-graph/settings.json')).pr as Record<string, any>;
 assert(own.steps === undefined && own.reviewer === undefined && own.validator === undefined && own.gate?.require_validation === undefined && own.runners?.claude?.model === undefined, 'this repository\'s settings file holds no old name');
-assert(CHECKER_ROLES.every(r => own[r]?.runner === 'claude' && typeof own[r]?.model === 'string' && typeof own[r]?.timeout_seconds === 'number') && own.code_validator?.required === false, 'this repository\'s settings file holds the three blocks');
+assert(CHECKER_ROLES.every(r => own[r]?.runner === 'claude' && typeof own[r]?.model === 'string' && typeof own[r]?.timeout_seconds === 'number') && own.code_validator?.required === true, 'this repository\'s settings file holds the three blocks');
 assert(KG_FORMAT >= 26, 'KG_FORMAT is 26 or later (the role names shipped in 26; a later change raises it again)', String(KG_FORMAT));
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
