@@ -751,9 +751,10 @@ const PR_COMMANDS: Record<string, Handler> = {
     return reviewOutput(rest);
   },
   export: async (args) => {
-    const { flags } = parseFlags(args, { url: 'string', draft: 'bool' });
+    const { flags } = parseFlags(args, { url: 'string', draft: 'bool', uploads: 'string' });
     const r = await runExport({
       root: startDir(), draft: !!flags.draft,
+      uploads: typeof flags.uploads === 'string' ? flags.uploads : undefined,
       url: typeof flags.url === 'string' ? flags.url : undefined,
     });
     for (const l of r.lines) out(l);

@@ -15,7 +15,11 @@ import { ensureAccountFile, openPacket, OpenError, writePacket, type Opened, typ
 import { packetHash, runGate } from './gate.js';
 import { reviewLine } from './status.js';
 import { parseChangeRef } from './gate-target.js';
-import { detectHost, hostCommand, remoteUrlOf, secretWarnings, writePrBody } from './pr-body.js';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
+import { bodyFiles, detectHost, hostCommand, remoteUrlOf, secretWarnings, shq, writePrBody } from './pr-body.js';
+import { loadLedger } from './evidence.js';
+import { linkedFiles, matchAnswers, needUpload, parseAnswers } from './uploads.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import type { RolesFile } from './templates.js';
 
@@ -23,6 +27,8 @@ const asList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is 
 
 export interface ExportOptions {
   root: string; url?: string; draft: boolean;
+  /** A file of the host's upload answers (`glab api .../uploads`), read back into packet.json. */
+  uploads?: string;
   sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; now?: Date;
 }
 export interface ExportRun { exitCode: number; lines: string[]; info: string[] }
@@ -97,6 +103,14 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   catch (e) { if (e instanceof OpenError) return { exitCode: e.exitCode, lines: e.lines, info: [] }; throw e; }
   const info: string[] = [...o.notes];
   const at = (eo.now ?? new Date()).toISOString();
+  // the answers file is read first: a bad answer stops the export before anything is written
+  let answers: string[] | null = null;
+  if (eo.uploads) {
+    if (!existsSync(eo.uploads)) return { exitCode: 1, lines: [`uploads: ${eo.uploads} not found`], info: [] };
+    const parsed = parseAnswers(readFileSync(eo.uploads, 'utf-8'));
+    if (parsed.fault) return { exitCode: 1, lines: [`uploads: answer ${parsed.fault.n} (line ${parsed.fault.line}): ${parsed.fault.what} | fix: remove this answer from the file and run its upload command again`], info: [] };
+    answers = parsed.urls;
+  }
   // 7.8 step 1: record the address first (E6 then accepts only it)
   if (eo.url && eo.url !== o.packet.change.url) { o.packet.change = { url: eo.url, opened_at: at }; writePacket(o.dir, o.packet); }
   // a packet made before the account file existed gets it now (the gate below then reports it as unfilled)
@@ -104,6 +118,16 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
   // step 2: the computed parts of the evidence file
   try { await syncEvidence(o, eo.sessionId); }
   catch (e) { info.push(`info: evidence sync failed: ${(e as Error).message.split('\n')[0]}`); }
+  // the answers of the upload commands: kept in packet.json with the hash of the file they were made for (GitLab only)
+  if (answers) {
+    if (hostKindOf(o) === 'glab') {
+      const m = matchAnswers(answers, linkedFiles(bodyFiles(o, loadLedger(o.dir).records)), at);
+      info.push(...m.info);
+      const names = new Set(m.records.map(r => r.file_name));
+      o.packet.uploads = [...(o.packet.uploads ?? []).filter(u => !names.has(u.file_name)), ...m.records];
+      writePacket(o.dir, o.packet);
+    } else info.push('info: uploads: the remote is not a known GitLab host; the answers are not read');
+  }
   // step 3: the gate; a violation stops a ready export
   const gate = await runGate({ root: o.project.workDir, packetId: o.packet.id, sessionId: eo.sessionId, userFile: eo.userFile, env: eo.env, skipReview: true }); // the urgent review comes after the hand-over
   info.push(...gate.info);
@@ -130,7 +154,7 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
       // item 58: the size is information, never a refusal (GitHub's real limit is not 65536 for every path); the command is always printed
       if (body.limit !== undefined && body.chars > body.limit) info.push(`info: body: ${body.chars} characters, over ${body.limit}; largest part: ${body.largest.label} (${body.largest.chars} characters)`);
       const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files, copies: body.copies, changeUrl: stripCredentials(o.packet.change.url) || undefined });
-      lines.push(`  body: ${body.path}`, ...secretWarnings(body.files), ...cmd.warnings, ...cmd.lines);
+      lines.push(`  body: ${body.path}`, ...secretWarnings(body.files), ...cmd.warnings, ...uploadLines(o, body.files, hostKindOf(o)), ...cmd.lines);
       // Epic knowle-18kyfji BR-4: an urgent change is marked ready only after the person's review, which the gate then checks
       if (!eo.draft && o.packet.urgent && !o.packet.review) lines.push(...markReadyLines(detectHost(remoteUrl, hosts), o.packet.change.url));
     } else info.push('info: no body file in the template set; no PR/MR body or host command');
@@ -142,6 +166,27 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
     lines.push(await recordHandOver(o.project, sid, row) ? 'recorded the hand-over in the session state (state_set_context)' : handOverCallLine(row));
   }
   return { exitCode: 0, lines, info };
+}
+
+function hostKindOf(o: Opened): 'gh' | 'glab' | 'both' {
+  const remoteUrl = remoteUrlOf(o.project.workDir, String(getSetting(o.settings, 'pr.remote')));
+  return detectHost(remoteUrl, { github: asList(getSetting(o.settings, 'pr.hosts.github')), gitlab: asList(getSetting(o.settings, 'pr.hosts.gitlab')) });
+}
+
+/**
+ * On a known GitLab host a linked proof file opens only through the host's upload link: the count warning, one upload command per file
+ * without a kept answer for its current content, and the read-back command. Nothing is printed when every link is kept.
+ */
+function uploadLines(o: Opened, files: Parameters<typeof needUpload>[0], kind: 'gh' | 'glab' | 'both'): string[] {
+  const need = kind === 'glab' ? needUpload(files, o.packet.uploads) : [];
+  if (!need.length) return [];
+  const file = join(o.dir, 'uploads.json');
+  const url = stripCredentials(o.packet.change.url);
+  return [
+    `warning: ${need.length} evidence files are linked by a link that does not open on GitLab yet; upload them, then read the answers back`,
+    ...need.map(f => `next: glab api projects/:fullpath/uploads --form ${shq(`file=@${f.abs}`)} >> ${shq(file)}`),
+    `next: kg change export --uploads ${shq(file)}${url ? ` --url ${shq(url)}` : ''}`,
+  ];
 }
 
 /** The mark-ready command of an urgent packet, printed with the note that it runs only after the person's review. */

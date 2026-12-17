@@ -3,8 +3,11 @@
  * The linter, part 2 of 3: the second half of the one-mutation-per-rule cases, then scope, G3, X5, E7, diff-hash and
  * skipped-rule checks. See pr-lint-test.ts; shared helpers: fixtures/pr-lint-helpers.ts.
  */
-import { existsSync, readFileSync, writeFileSync, unlinkSync, readdirSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, unlinkSync, readdirSync, mkdtempSync, realpathSync, rmSync } from 'fs';
 import { join } from 'path';
+import { tmpdir } from 'os';
+import { attachFile } from '../src/pr/evidence.js';
+import { readPacket } from '../src/pr/packet-store.js';
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
 import { assert, ids, lint, edit, editJson, runCases, finish, type Case } from './fixtures/pr-lint-helpers.js';
@@ -143,6 +146,91 @@ await runCases(CASES);
     const r2 = await lint(h);
     assert(r2.exitCode === 0 && r2.info.includes('info: packet bulk-export holds claims (H-1, H-2); write each as a required proof item'), 'old claims: one info line', r2.info.join('; '));
   } finally { h.cleanup(); }
+}
+
+// ---------- dogfood-5 (knowle-og86vs4): X6 secret waiver, A1-A3 risk lines ----------
+const attachText = async (g: Awaited<ReturnType<typeof makeGoodPacketCopy>>, name: string, content: string, steps = 'Read the log'): Promise<string> => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), 'kg-x6-')));
+  try {
+    writeFileSync(join(d, name), content);
+    const rec = attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-1'], source: join(d, name), steps, by: 'test' });
+    await g.resync();
+    return (rec.file_name ?? '').replace(/^evidence\//, '');
+  } finally { rmSync(d, { recursive: true, force: true }); }
+};
+const waive = (g: Awaited<ReturnType<typeof makeGoodPacketCopy>>, text: string) => edit(g, 'TODO.md', s => s.replace(/(## Problems\n)[\s\S]*$/, `$1${text}\n`));
+const x6 = (r: Awaited<ReturnType<typeof lint>>) => r.violations.filter(v => v.rule === 'X6');
+
+{ // E-1 (R-1): X6 and its waiver
+  const g = await makeGoodPacketCopy();
+  try {
+    const name = await attachText(g, 'run.log', 'start\npassword=hunter2\n');
+    const r = await lint(g);
+    assert(x6(r).length === 1 && x6(r)[0].reason.includes(name) && x6(r)[0].fix === `add "- [PB-n] ${name}: <why it is safe>" under ## Problems in TODO.md, or remove the secret, capture again and attach again`, 'E-1: a log holding password=hunter2 is X6, naming the file and the fix', r.lines.join('; '));
+    waive(g, `- [PB-2] ${name}: masked test value`);
+    assert(x6(await lint(g)).length === 0, 'E-1: "- [PB-2] <name>: masked test value" waives it');
+    waive(g, `- [PB-2] ${name}`);
+    assert(x6(await lint(g)).length === 1, 'E-1: the name with no colon and no reason does not waive');
+    waive(g, `- [PB-2] ${name}: `);
+    assert(x6(await lint(g)).length === 1, 'E-1: a colon with nothing after it does not waive');
+    waive(g, `- [PB-2] see ${name}: masked`);
+    assert(x6(await lint(g)).length === 1, 'E-1: a line that does not start with the name does not waive');
+    waive(g, `- [PB-2] ${name.toUpperCase()}: masked`);
+    assert(x6(await lint(g)).length === 1, 'E-1: the name in other letter case does not waive');
+  } finally { g.cleanup(); }
+}
+{
+  const g = await makeGoodPacketCopy();
+  try {
+    const name = await attachText(g, 'clean.log', 'all good\n', 'Run with token=abc123');
+    const r = await lint(g);
+    assert(x6(r).length === 1 && x6(r)[0].reason.includes('replay steps'), 'E-1: a secret only in the replay steps is X6', r.lines.join('; '));
+    waive(g, `- [PB-1] ${name}: test value`);
+    assert(x6(await lint(g)).length === 0, 'E-1: and the same waiver clears it');
+    const g2 = await makeGoodPacketCopy();
+    try {
+      await attachText(g2, 'ok.log', 'all good\n');
+      assert(x6(await lint(g2)).length === 0, 'X6: a clean file raises nothing');
+    } finally { g2.cleanup(); }
+  } finally { g.cleanup(); }
+}
+
+{ // E-2 (R-2, R-6): the account's risk rules
+  const A1 = 'name an existing PB-n of TODO.md or R-n of OUTPUT.md in the risk line';
+  const A2 = 'move this line to ## Risks as a list item that names its PB-n or R-n';
+  const A3 = 'make this text a list item that names its PB-n or R-n, or write None.';
+  const risks = (body: string) => (s: string) => s.replace(/## Risks\n[\s\S]*?(?=\n## |$)/, `## Risks\n${body}`);
+  const rows: { note: string; mutate: (s: string) => string; rule?: string; fix?: string; pb3?: boolean }[] = [
+    { note: 'a risk naming an existing PB-3 passes', mutate: risks('- Calls are skipped (PB-3)'), pb3: true },
+    { note: 'a risk naming an existing R-1 passes', mutate: risks('- Slow on big files (R-1)') },
+    { note: 'None. passes', mutate: risks('None.') },
+    { note: '- None. passes', mutate: risks('- None.') },
+    { note: 'no id', mutate: risks('- Calls are skipped'), rule: 'A1', fix: A1 },
+    { note: '(maybe later)', mutate: risks('- Calls are skipped (maybe later)'), rule: 'A1', fix: A1 },
+    { note: 'PB-99 does not exist', mutate: risks('- Calls are skipped (PB-99)'), rule: 'A1', fix: A1 },
+    { note: 'R-9 does not exist', mutate: risks('- Calls are skipped (R-9)'), rule: 'A1', fix: A1 },
+    { note: '(BR-2) alone is not a ruling id', mutate: risks('- Calls are skipped (BR-2)'), rule: 'A1', fix: A1 },
+    { note: 'Risk line under Checks and reviews', mutate: s => s.replace('## Checks and reviews\n', '## Checks and reviews\n- Risk (flagged by the builder): calls are skipped\n'), rule: 'A2', fix: A2 },
+    { note: '**Risks:** line', mutate: s => s.replace('## Checks and reviews\n', '## Checks and reviews\n**Risks:** calls are skipped\n'), rule: 'A2', fix: A2 },
+    { note: '### Risks heading', mutate: s => s.replace('## Tests\n', '## Tests\n### Risks\n'), rule: 'A2', fix: A2 },
+    { note: '"Risky refactor" is not a Risk line', mutate: s => s.replace('## Checks and reviews\n', '## Checks and reviews\nRisky refactor was avoided.\n') },
+    { note: 'two exact ## Risks blocks are both checked', mutate: s => risks('None.')(s).replace('## Pending', '## Risks\n- Calls are skipped\n## Pending'), rule: 'A1', fix: A1 },
+    { note: 'None yet. is not None.', mutate: risks('None yet.'), rule: 'A3', fix: A3 },
+    { note: 'a plain sentence under ## Risks', mutate: risks('Calls are skipped.'), rule: 'A3', fix: A3 },
+    { note: 'old template (no ## Risks), no Risk line, passes', mutate: s => s.replace(/## Risks\n[\s\S]*?(?=## Pending)/, '') },
+    { note: 'old template with "- Risk: ..." under Checks and reviews', mutate: s => s.replace(/## Risks\n[\s\S]*?(?=## Pending)/, '').replace('## Checks and reviews\n', '## Checks and reviews\n- Risk: calls are skipped\n'), rule: 'A2', fix: A2 },
+  ];
+  for (const row of rows) {
+    const g = await makeGoodPacketCopy();
+    try {
+      if (row.pb3) edit(g, 'TODO.md', s => s.replace(/(## Problems\n)[\s\S]*$/, '$1- [PB-3] Calls are skipped on purpose\n'));
+      edit(g, 'ACCOUNT.md', row.mutate);
+      const r = await lint(g);
+      const a = r.violations.filter(v => /^A[123]$/.test(v.rule));
+      const ok = row.rule ? a.length >= 1 && a.every(v => v.rule === row.rule && v.fix === row.fix && v.file === 'ACCOUNT.md' && typeof v.line === 'number') : a.length === 0;
+      assert(ok && (row.rule ? true : r.exitCode === 0), `E-2: ${row.note}`, r.lines.join('; '));
+    } finally { g.cleanup(); }
+  }
 }
 
 finish();

@@ -137,7 +137,7 @@ export function loadTemplateSet(dir: string, source: 'project' | 'shipped'): { s
 export const NAMED_ROLES = [
   'business_rules', 'acceptance_criteria', 'requirements', 'edge_cases', 'evidence_required', 'phases', 'phase_goal',
   'tasks', 'definition_of_done', 'summary', 'change_ref', 'commit_ref', 'related', 'evidence_table', 'test_result',
-  'reproduce_failure', 'notes', 'problems', 'evidence_files', 'terms',
+  'reproduce_failure', 'notes', 'problems', 'evidence_files', 'terms', 'risks',
 ];
 export const COLUMN_ROLES = ['requirement', 'evidence', 'status', 'result', 'reason', 'text', 'proof_row', 'file', 'kind', 'sha256', 'steps'];
 /** The slots `kg pr export` fills in the PR/MR body text; a declared slot outside this list would reach the host as raw {{text}} (T7). */

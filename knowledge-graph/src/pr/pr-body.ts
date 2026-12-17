@@ -17,6 +17,7 @@ import { tableRow } from './render.js';
 import { DIFF_LINE, looksLikeSecret, fileLabel, renderTestResultBody, fileProofs, isSafeEvidenceName, isTextFile, loadLedger, sectionOf, type RunRecord } from './evidence.js';
 import type { Opened } from './packet-store.js';
 import type { EmbedsDecl } from './templates.js';
+import { keptUrl, type UploadRecord } from './uploads.js';
 
 /** One distinct evidence file of the ledger with every proof row it serves. */
 export interface BodyFile { rec: RunRecord; rows: string[]; abs: string; rel: string }
@@ -45,11 +46,11 @@ function tableText(pf: ParsedFile, role: string): string {
   return t ? pf.lines.slice(t.headerLine - 1, t.endLine).join('\n') : '';
 }
 
-function embedOf(f: BodyFile, embeds: EmbedsDecl, limit: number, host: HostKind, info: string[]): string {
+function embedOf(f: BodyFile, embeds: EmbedsDecl, limit: number, host: HostKind, info: string[], kept: UploadRecord[] | undefined): string {
   const rec = f.rec;
   const name = rec.file_name ?? '';
   const vars: Record<string, string> = {
-    row: f.rows.join(', '), label: fileLabel(name), path: `./${name}`, kind: rec.file_kind ?? '',
+    row: f.rows.join(', '), label: fileLabel(name), path: (host === 'glab' && keptUrl(kept, f)) || `./${name}`, kind: rec.file_kind ?? '',
     sha256: rec.file_sha256 ?? '', steps: rec.steps ?? '', note: '', fence: '```', content: '',
   };
   if (isMedia(f) && host !== 'glab') return fill(rec.file_kind === 'image' ? embeds.image : embeds.video, vars);
@@ -203,7 +204,7 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
     bead: `${o.model?.bead?.title ?? o.packet.title} (${o.packet.bead.ref})`,
     table: pf ? tableText(pf, 'evidence_table') : '',
     files_table: pf ? tableText(pf, 'evidence_files') : '',
-    files: roles.embeds ? files.map(f => { const t = embedOf(f, roles.embeds as EmbedsDecl, limit, host, info); parts.push({ label: fileLabel(f.rec.file_name ?? ''), chars: t.length }); return t; }).join('\n\n') : '',
+    files: roles.embeds ? files.map(f => { const t = embedOf(f, roles.embeds as EmbedsDecl, limit, host, info, o.packet.uploads); parts.push({ label: fileLabel(f.rec.file_name ?? ''), chars: t.length }); return t; }).join('\n\n') : '',
     test_result: testResult.join('\n'),
   };
   // one pass over the template text: a value that holds a slot token (a log naming one) is never substituted again
@@ -218,17 +219,23 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   return { path, files, info, copies: copies.map(c => c.path), chars: body.length, limit: hostLimit, largest };
 }
 
+/** Where a proof file looks like it holds a secret: its replay steps and/or its content (empty when it does not). The one scanner behind the export warning and rule X6. */
+export function secretPlaces(f: BodyFile, maxBytes = 20 * 1048576): string[] {
+  const where: string[] = [];
+  if (looksLikeSecret(f.rec.steps ?? '')) where.push('its replay steps');
+  if (isTextFile(f.rec.file_name ?? '') && existsSync(f.abs)) {
+    let text = '';
+    try { text = readFileSync(f.abs, 'utf-8').slice(0, maxBytes); } catch { /* unreadable: not scanned */ }
+    if (looksLikeSecret(text)) where.push('its content');
+  }
+  return where;
+}
+
 /** One warning per file whose text (or replay steps) looks like it holds a secret. Nothing is changed (H2). */
 export function secretWarnings(files: BodyFile[], maxBytes = 20 * 1048576): string[] {
   const out: string[] = [];
   for (const f of files) {
-    const where: string[] = [];
-    if (looksLikeSecret(f.rec.steps ?? '')) where.push('its replay steps');
-    if (isTextFile(f.rec.file_name ?? '') && existsSync(f.abs)) {
-      let text = '';
-      try { text = readFileSync(f.abs, 'utf-8').slice(0, maxBytes); } catch { /* unreadable: not scanned */ }
-      if (looksLikeSecret(text)) where.push('its content');
-    }
+    const where = secretPlaces(f, maxBytes);
     if (where.length) out.push(`warning: ${f.rel} looks like it holds a secret in ${where.join(' and ')}; it is ${isInlined(f) ? 'shown in the body' : 'uploaded'} as it is: remove the secret, capture again, attach again`);
   }
   return out;
@@ -254,7 +261,7 @@ export function detectHost(remoteUrl: string, hosts: { github: string[]; gitlab:
   return 'both';
 }
 
-const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+export const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 
 export const MAX_ATTACH_FILES = 50;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -301,7 +308,8 @@ export function hostCommand(i: HostCommandInput): { lines: string[]; warnings: s
   const attachCopies = (i.copies ?? []).map(c => ` --attach ${shq(c)}`).join('');
   const draft = i.draft ? ' --draft' : '';
   const gh = `gh pr create${draft} --title ${shq(i.title)} --body-file ${shq(i.bodyPath)}${attach(media)}`;
-  const glab = `glab mr create${draft} --title ${shq(i.title)} --description-file ${shq(i.bodyPath)}${attachCopies}${attach(glabFiles)}`;
+  // a known GitLab host gets its evidence files by the upload commands (uploads.ts); an unknown host keeps the --attach form
+  const glab = `glab mr create${draft} --title ${shq(i.title)} --description-file ${shq(i.bodyPath)}${attachCopies}${kind === 'glab' ? '' : attach(glabFiles)}`;
   const lines = kind === 'gh' ? [`next: ${gh}`] : kind === 'glab' ? [`next: ${glab}`] : [`next (GitHub): ${gh}`, `next (GitLab): ${glab}`];
   return { lines, warnings };
 }

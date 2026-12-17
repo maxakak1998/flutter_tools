@@ -16,6 +16,7 @@ import { sectionName, parseFile, type Citation, type Item, type ParsedFile } fro
 import { checkEpicQuality } from './epic-quality.js';
 import { openStepsInSync } from './steps.js';
 import { rulesV, rulesAgentReview } from './validation-rules.js';
+import { bodyFiles, secretPlaces } from './pr-body.js';
 import { openPacket, OpenError, listDeclOf, ensureAccountFile, type Opened, type PacketModel } from './packet-store.js';
 
 export interface Violation { rule: string; file: string; line?: number; item?: string; reason: string; fix?: string }
@@ -208,6 +209,65 @@ export function checkIds(files: ParsedFile[], set: TemplateSet, present: (role: 
 
 // ---------- the packet rules ----------
 
+const ids = (items: Item[] | undefined): Set<string> => new Set((items ?? []).map(i => i.id));
+const RULING = /(?<![A-Za-z0-9])(?:PB|R)-\d+(?![A-Za-z0-9])/g;
+
+export interface RiskNames { heading: string; none: string; problemsFile: string; requirementsFile: string }
+
+/**
+ * A1-A3 (`--complete`, knowle-og86vs4 R-2): a risk in the account names the ruling that settles it. The risks section (the roles file
+ * declares its heading and none-text) is every block from a line holding exactly that heading to the next heading of level 1 or 2.
+ * A1: a top-level list item (its indented lines belong to it) names no PB-n / R-n, or names one that does not exist. A2: a line that
+ * starts with the word of that heading (singular or plural) outside the section, or a heading that does so other than the section's own.
+ * A3: text in the section that is neither a list item nor exactly the none-text (bare or as a list item).
+ */
+export function checkRisks(text: string, file: string, names: RiskNames, problemIds: Set<string>, requirementIds: Set<string>): Violation[] {
+  const v: Violation[] = [];
+  const { heading, none } = names;
+  const bare = heading.replace(/^#+\s*/, '');
+  const word = new RegExp(`^${bare.replace(/s$/i, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?\\b`, 'i');
+  const noneLines = new Set([none, `- ${none}`]);
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const inBlock = new Array<boolean>(lines.length).fill(false);
+  let fenced = false;
+  const fence = lines.map(l => { if (/^\s*```/.test(l)) { fenced = !fenced; return true; } return fenced; });
+  for (let i = 0; i < lines.length; i++) {
+    if (fence[i] || lines[i] !== heading) continue;
+    inBlock[i] = true;
+    for (let j = i + 1; j < lines.length && !(/^#{1,2} /.test(lines[j]) && !fence[j]); j++) inBlock[j] = true;
+  }
+  const A1 = `name an existing PB-n of ${names.problemsFile} or R-n of ${names.requirementsFile} in the risk line`;
+  const A2 = `move this line to ${heading} as a list item that names its PB-n or R-n`;
+  const A3 = `make this text a list item that names its PB-n or R-n, or write ${none}`;
+  const flush = (item: { line: number; text: string } | null): void => {
+    if (!item) return;
+    const named = item.text.match(RULING) ?? [];
+    const exists = (id: string): boolean => (id.startsWith('PB-') ? problemIds : requirementIds).has(id);
+    if (!named.length || named.some(id => !exists(id))) v.push({ rule: 'A1', file, line: item.line, reason: named.length ? `the risk names ${named.filter(id => !exists(id)).join(', ')}, which does not exist` : 'a risk line names no PB-n or R-n', fix: A1 });
+  };
+  for (let start = 0; start < lines.length; start++) {
+    if (!inBlock[start] || lines[start] !== heading) continue;
+    let end = start + 1;
+    while (end < lines.length && inBlock[end] && lines[end] !== heading) end++;
+    const body = lines.slice(start + 1, end).map((l, k) => ({ l, n: start + 2 + k })).filter(x => x.l.trim() !== '');
+    if (body.length === 1 && noneLines.has(body[0].l.trim())) continue;
+    let item: { line: number; text: string } | null = null;
+    for (const { l, n } of body) {
+      if (/^<[^<>]+>$/.test(l.trim())) continue; // an unfilled template placeholder is P3's
+      if (/^[-*] /.test(l)) { flush(item); item = noneLines.has(l.trim()) ? null : { line: n, text: l }; }
+      else if (/^\s/.test(l) && item) item.text += `\n${l}`;
+      else if (!noneLines.has(l.trim()) || /^\s/.test(l)) { flush(item); item = null; v.push({ rule: 'A3', file, line: n, reason: `text under ${bare} is not a list item`, fix: A3 }); }
+    }
+    flush(item);
+  }
+  lines.forEach((l, i) => {
+    if (inBlock[i] || fence[i]) return;
+    const h = /^#{1,6}\s+(.*)$/.exec(l);
+    if (h ? word.test(h[1]) : word.test(l.replace(/^\s*(?:[-*]\s+)?(?:\*\*)?/, ''))) v.push({ rule: 'A2', file, line: i + 1, reason: 'a risk line outside its own section', fix: A2 });
+  });
+  return v;
+}
+
 function rulesK2P(ctx: Ctx): void {
   const { o, model } = ctx;
   if (ctx.complete) {
@@ -230,6 +290,9 @@ function rulesK2P(ctx: Ctx): void {
     const pf = parseFile(account, text, o.set.roles[account]);
     const fix = `write the account in ${label(account)} (the written part of the PR body), then kg change lint --complete`;
     ctx.v.push(...[...checkStructure(pf, o.set.roles[account]), ...checkPlaceholders(pf, placeholderSource(o.set, account))].map(x => ({ ...x, fix })));
+    const risk = (o.set.roles[account].sections ?? []).find(x => x.role === 'risks');
+    const pFile = fileOfRole(o, 'problems'); const rFile = fileOfRole(o, 'requirements');
+    if (risk && pFile && rFile) ctx.v.push(...checkRisks(text, label(account), { heading: risk.heading, none: risk.none_text ?? '', problemsFile: label(pFile), requirementsFile: label(rFile) }, ids(model.byRole.problems), ids(model.byRole.requirements)));
   }
   if (ctx.complete) {
     for (const name of o.modeFiles) if (!(name in o.packet.provenance)) ctx.info.push(`info: P4 ${label(name)}: nobody is recorded as its writer | fix: kg change stamp ${name}`);
@@ -636,6 +699,26 @@ const problemsHeading = (o: Opened): string => (o.set.roles[fileOfRole(o, 'probl
  * retired one is not in it) is named, by its id, by a Problems item. E9: every feedback key marked as acted on is named
  * by a task, an edge case, an evidence item or a Problems item.
  */
+/**
+ * X6 (`--complete` only, knowle-og86vs4 R-1): a proof file or replay steps that look like a secret stop the hand-over unless a
+ * Problems item, after its `[PB-n] `, starts with the file's name (as it is after `evidence/`), a colon and a reason.
+ * The scanner is the export warning's own (`secretPlaces`), so the warning and the gate never disagree.
+ */
+function ruleX6(ctx: Ctx): void {
+  if (!ctx.complete || ctx.ledgerBroken || ctx.planning) return;
+  const waivers = (ctx.model.byRole.problems ?? []).map(p => itemLine(ctx, p).replace(/^\s*[-*]\s*\[PB-\d+\]\s*/, ''));
+  const problems = fileOfRole(ctx.o, 'problems');
+  if (!problems) return; // no file declares a Problems list: no waiver is possible, and the rest of the rules skip as well
+  const where = problemsHeading(ctx.o);
+  for (const f of bodyFiles(ctx.o, ctx.records)) {
+    const places = secretPlaces(f);
+    if (!places.length) continue;
+    const name = f.rel.replace(/^evidence\//, '');
+    if (waivers.some(w => w.startsWith(`${name}:`) && /\S/.test(w.slice(name.length + 1)))) continue;
+    ctx.v.push({ rule: 'X6', file: label(problems), reason: `${f.rel} looks like it holds a secret in ${places.join(' and ')}`, fix: `add "- [PB-n] ${name}: <why it is safe>" under ${where} in ${label(problems)}, or remove the secret, capture again and attach again` });
+  }
+}
+
 function rulesH(ctx: Ctx): void {
   if (!ctx.complete) return;
   const { o, model } = ctx;
@@ -754,7 +837,7 @@ export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { viola
   return { violations: ctx.v, info: ctx.info };
 }
 
-export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, rulesW];
+export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, ruleX6, rulesW];
 /** AC-7: planning judges the Epic, the output contract and the task file only: no diff, no proof file, no ledger, no ticks. */
 export const PLANNING_RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, rulesG, rulesX];
 

@@ -3,10 +3,11 @@
  * `kg pr export` (spec 7.8, 8.6; tests 14.5 row a): records the hashes, writes the PR body into local state and
  * writes no hand-over folder (knowle-xnzgw4r). Scratch repos from the fixture; no daemon, no network.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { homedir, tmpdir } from 'os';
 import { commitAll, gitc } from './fixtures/pr-git.js';
+import { writeExe } from './fixtures/exe.js';
 import { attachFile } from '../src/pr/evidence.js';
 import { bodyFiles, cutRequirement, detectHost, hostCommand, hostOf, pathCleaner, type BodyFile } from '../src/pr/pr-body.js';
 import { spawnSync } from 'child_process';
@@ -210,7 +211,7 @@ console.error('\n📋 the PR/MR body and the one host command (U6b)');
   const many = hostCommand({ remoteUrl: 'git@github.com:o/r.git', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [...Array.from({ length: 51 }, (_, i) => fake(`f${i}.log`, 'log', 1)), fake('big.png', 'image', 11 * 1048576), fake('big.mp4', 'video', 101 * 1048576), fake('ok.mp4', 'video', 99 * 1048576)] });
   assert(many.warnings.length === 3 && !many.warnings.some(w => w.includes('files to attach')) && many.warnings.some(w => w.includes('big.png') && w.includes('10 MB')) && many.warnings.some(w => w.includes('big.mp4') && w.includes('100 MB')) && !many.warnings.some(w => w.includes('ok.mp4')) && many.warnings.some(w => w.startsWith('warning: GitHub gets no upload for')), 'warnings: an image over 10 MB, a video over 100 MB, files GitHub cannot upload (L2); the count only covers what gh attaches (L1)', many.warnings.join('\n'));
   const manyGl = hostCommand({ remoteUrl: 'https://gitlab.com/o/r', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [...Array.from({ length: 51 }, (_, i) => fake(`f${i}.log`, 'log', 1)), fake('a.png', 'image', 1), fake('b.png', 'image', 1)] });
-  assert(manyGl.warnings.some(w => w.includes('53 files to attach')) && manyGl.lines[0].startsWith("next: glab mr create --title 't' --description-file '/b.md' --attach ") && !manyGl.warnings.some(w => w.startsWith('warning: GitHub')), 'glab: --description-file, the count is of what glab attaches (L1)', manyGl.warnings.join('\n'));
+  assert(manyGl.warnings.some(w => w.includes('53 files to attach')) && manyGl.lines[0] === "next: glab mr create --title 't' --description-file '/b.md'" && !manyGl.warnings.some(w => w.startsWith('warning: GitHub')), 'glab: --description-file, the count warning stays, and a known GitLab host attaches no evidence file (they are uploaded, knowle-og86vs4)', manyGl.warnings.join('\n'));
   assert(!hostCommand({ remoteUrl: 'https://gitlab.com/o/r', hosts: none, title: 't', draft: false, bodyPath: '/b.md', files: [fake('../../s.json', 'json', 1), fake('ok.png', 'image', 1)] }).lines[0].includes('s.json'), 'M2: a record with an unsafe name is left out of the command');
   assert(bodyFiles({ dir: '/p' }, [{ ...fake('x', 'log', 1).rec, file_sha256: 'a', file_name: 'evidence/../../s.json' }]).length === 0, 'M2: bodyFiles skips an unsafe name');
   assert(!many.lines[0].includes('f0.log') && many.lines[0].includes('big.png') && many.lines[0].includes('ok.mp4'), 'gh attaches images and videos only', many.lines[0].slice(0, 200));
@@ -229,6 +230,8 @@ console.error('\n📋 the PR/MR body and the one host command (U6b)');
     const har = attach(mk('leak.har', '{"headers": {"Authorization": "Bearer abc"}}'), ['EV-1'], 'Record with token=abc123');
     attach(mk('tok.log', 'see {{test_result}} here\n'), ['EV-2'], 'Read the log');
     await g.resync();
+    // X6 (knowle-og86vs4): the secret-looking capture stops a ready export unless the task file's Problems list waives it
+    writeFileSync(join(g.dir, 'TODO.md'), readFileSync(join(g.dir, 'TODO.md'), 'utf-8').replace(/(## Problems\n)[\s\S]*$/, `$1- [PB-1] ${(har.file_name ?? '').replace(/^evidence\//, '')}: the token in this capture is a made-up test value\n`));
     const draft = await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
     assert(draft.exitCode === 0 && draft.lines.some(l => l.startsWith('next (GitHub): gh pr create --draft ')) && draft.lines.some(l => l.startsWith('next (GitLab): glab mr create --draft ')), 'a local remote is unknown: both host forms, --draft passed on', draft.lines.join('\n'));
     const r = await runExport({ root: g.root, draft: false, sessionId: '', userFile: userFileOf(g), env: {} });
@@ -446,6 +449,101 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
       for (const n of Object.keys(loud)) assert(warned(n), `still warns: ${n} (${JSON.stringify(loud[n].slice(0, 60))})`);
     } finally { g.cleanup(); rmSync(scratch2, { recursive: true, force: true }); }
   }
+}
+
+// ---------- dogfood-5 (knowle-og86vs4): GitLab uploads and the read-back (R-3 to R-6, E-3 to E-6) ----------
+console.error('\n📋 GitLab evidence uploads (aw)');
+{
+  const g = await makeGoodPacketCopy();
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-aw-')));
+  const stubs = join(scratch, 'bin'); mkdirSync(stubs);
+  const marker = join(scratch, 'marker');
+  for (const n of ['glab', 'gh']) writeExe(join(stubs, n), `#!/bin/sh\necho ${n} >> '${marker}'\n`);
+  rmSync(marker, { force: true }); // writeExe warms each stand-in by running it once; only a start after this line counts
+  const CANARY = 'canary-token-5f3a9';
+  const env = { ...g.env, PATH: `${stubs}:${g.env.PATH ?? process.env.PATH}`, GITLAB_TOKEN: CANARY, GITHUB_TOKEN: CANARY, GH_TOKEN: CANARY };
+  const cli = (args: string[]) => { const r = spawnSync(TSX, [CLI, 'pr', 'export', ...args], { cwd: g.root, env, encoding: 'utf-8' }); return { status: r.status, out: r.stdout ?? '', err: r.stderr ?? '' }; };
+  const walk = (d: string): string[] => readdirSync(d).flatMap(n => { const f = join(d, n); return statSync(f).isDirectory() ? walk(f) : [f]; });
+  try {
+    const mk = (name: string, content: string | Buffer) => { const q = join(scratch, name); writeFileSync(q, content); return q; };
+    const attach = (source: string, rows: string[], steps: string) => attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows, source, steps, by: 'test' });
+    const shot = attach(mk('shot.png', 'png'), ['EV-1'], 'Open the app');
+    const bundle = attach(mk('bundle.zip', 'zip'), ['EV-2'], 'Zip the report');
+    attach(mk('run.log', 'GET /export 200\n'), ['EV-3'], 'Read the log');
+    const spaced = attach(mk('a b.png', 'png2'), ['EV-4'], 'Open the second screen');
+    await g.resync();
+    gitc(g.root, 'remote', 'set-url', 'origin', 'git@gitlab.com:o/r.git');
+    const base = (rec: { file_name?: string }) => (rec.file_name ?? '').replace(/^evidence\//, '');
+    const upLine = (rec: { file_name?: string }) => `next: glab api projects/:fullpath/uploads --form 'file=@${join(g.dir, rec.file_name ?? '')}' >> '${join(g.dir, 'uploads.json')}'`;
+    // E-3: three linked files (png, zip, second png), the log is inlined
+    let r = cli([]);
+    assert(r.status === 0, 'E-3: a ready GitLab export succeeds', r.out + r.err);
+    assert(r.out.includes('warning: 3 evidence files are linked by a link that does not open on GitLab yet; upload them, then read the answers back'), 'E-3: one count warning', r.out);
+    assert([shot, bundle, spaced].every(f => r.out.split('\n').includes(upLine(f))) && r.out.split('\n').filter(l => l.startsWith('next: glab api ')).length === 3 && !r.out.split('\n').some(l => l.startsWith('next: glab api') && l.includes('run.log')), 'E-3: one upload line per linked file (three), never for the inlined log', r.out);
+    assert(r.out.split('\n').includes(`next: kg change export --uploads '${join(g.dir, 'uploads.json')}'`), 'E-3: the read-back line', r.out);
+    const create = r.out.split('\n').find(l => l.startsWith('next: glab mr create')) ?? '';
+    assert(create !== '' && !create.includes(`--attach '${join(g.dir, 'evidence')}`) && create.includes(`--attach '${join(g.dir, 'body', 'EPIC.md')}'`), 'E-3: glab mr create keeps the copies and drops the evidence --attach', create);
+    assert(r.out.indexOf('warning: 3 evidence') < r.out.indexOf('next: glab api') && r.out.indexOf('next: kg change export --uploads') < r.out.indexOf('next: glab mr create'), 'E-3: order: warning, uploads, read-back, host command');
+    // E-4: the answers file in GitLab's format
+    const sName = base(shot); const bName = base(bundle); const spName = base(spaced);
+    const answers = [
+      JSON.stringify({ alt: 'shot', url: `/uploads/aa11/${sName}`, full_path: `/o/r/uploads/aa11/${sName}`, markdown: `![shot](/uploads/aa11/${sName})` }, null, 2),
+      JSON.stringify({ url: '/uploads/zz00/unrelated.png' }),
+      `${JSON.stringify({ url: `/uploads/b1/${bName}` })}${JSON.stringify({ url: `/uploads/b2/${bName}` })}`,
+      JSON.stringify({ url: `/uploads/cc22/${spName.replace(/[^A-Za-z0-9._+-]/g, '_')}` }, null, 2),
+    ].join('\n');
+    const up = join(g.dir, 'uploads.json');
+    writeFileSync(up, `${answers}\n`);
+    r = cli(['--uploads', up]);
+    assert(r.status === 0, 'E-4: the read-back export succeeds', r.out + r.err);
+    assert(r.err.includes('info: uploads: unrelated.png is not linked by the change text; ignored') || r.out.includes('info: uploads: unrelated.png is not linked by the change text; ignored'), 'E-4: an answer for no linked file is an info line', r.out + r.err);
+    let body = readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8');
+    const kept = readPacket(g.dir) as unknown as { uploads?: { file_name: string; sha256: string; url: string; at: string }[] };
+    assert(body.includes(`](/uploads/aa11/${sName})`) && body.includes(`](/uploads/b2/${bName})`) && !body.includes('/uploads/b1/') && body.includes(`](/uploads/cc22/`), 'E-4: each linked file links by its upload url; the second answer for a file wins; the stored-name rule matches', body);
+    assert(!body.includes(`](./${shot.file_name})`) && !body.includes(`](./${bundle.file_name})`), 'E-4: no ./evidence/ link is left for them');
+    assert(kept.uploads?.length === 3 && kept.uploads.every(u => /^[0-9a-f]{64}$/.test(u.sha256) && u.at && u.url.startsWith('/uploads/')) && kept.uploads.find(u => u.file_name === bundle.file_name)?.url === `/uploads/b2/${bName}`, 'E-4: packet.json keeps file name, sha256, url and time for each', JSON.stringify(kept.uploads));
+    assert(!r.out.includes('next: glab api') && !/evidence files are linked/.test(r.out), 'E-4: every linked file has a kept address: no upload line, no count warning', r.out);
+    r = cli(['--url', 'https://gitlab.com/o/r/-/merge_requests/9']);
+    assert(r.status === 0 && !r.out.includes('next: glab api') && !/evidence files are linked/.test(r.out), 'E-4: a later export with --url reuses the kept urls: no upload line', r.out + r.err);
+    assert(readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8').includes(`](/uploads/aa11/${sName})`), 'E-4: and the body keeps the same links');
+    // a changed file and a new file need uploads again
+    const shot2 = attach(mk('shot.png', 'png-changed'), ['EV-1'], 'Open the app again');
+    const extra = attach(mk('extra.pdf', 'pdf'), ['EV-5'], 'Run the QC suite');
+    await g.resync();
+    r = cli(['--url', 'https://gitlab.com/o/r/-/merge_requests/9']);
+    const lines2 = r.out.split('\n');
+    assert(lines2.includes('warning: 2 evidence files are linked by a link that does not open on GitLab yet; upload them, then read the answers back') && lines2.includes(upLine(shot2)) && lines2.includes(upLine(extra)) && lines2.filter(l => l.startsWith('next: glab api')).length === 2, 'E-4: after one file changed and one was added, the warning says 2 and exactly those two get upload lines', r.out + r.err);
+    assert(lines2.includes(`next: kg change export --uploads '${up}' --url 'https://gitlab.com/o/r/-/merge_requests/9'`), 'E-4: the read-back line carries --url once the packet has an address', r.out);
+    // E-5: a broken answers file stops and writes nothing
+    const snap = () => `${readFileSync(join(g.dir, 'packet.json'), 'utf-8')}\n${readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8')}`;
+    const before = snap();
+    writeFileSync(up, `${JSON.stringify({ url: `/uploads/q1/${base(shot2)}`, alt: 'x' }, null, 2)}\nglab: 401 Unauthorized\n${JSON.stringify({ url: `/uploads/q2/${base(extra)}` })}\n`);
+    r = cli(['--uploads', up]);
+    assert(r.status === 1 && `${r.out}${r.err}`.includes('uploads: answer 2 (line 5): ') && `${r.out}${r.err}`.includes('| fix: remove this answer from the file and run its upload command again'), 'E-5: glab error text on line 5: answer 2 (line 5) with the fix', r.out + r.err);
+    assert(snap() === before, 'E-5: packet.json and the body are unchanged');
+    writeFileSync(up, '{"message":"401 Unauthorized"}\n');
+    r = cli(['--uploads', up]);
+    assert(r.status === 1 && `${r.out}${r.err}`.includes('uploads: answer 1 (line 1): ') && snap() === before, 'E-5: an object with no url field is answer 1, nothing written', r.out + r.err);
+    writeFileSync(up, 'not json\n');
+    r = cli(['--uploads', up]);
+    assert(r.status === 1 && `${r.out}${r.err}`.includes('uploads: answer 1 (line 1): ') && snap() === before, 'E-5: text that is not an object is answer 1 line 1', r.out + r.err);
+    r = cli(['--uploads', join(g.dir, 'nope.json')]);
+    assert(r.status === 1 && `${r.out}${r.err}`.includes('not found'), 'E-5: a missing file exits 1 with "not found"', r.out + r.err);
+    writeFileSync(up, '');
+    r = cli(['--uploads', up]);
+    assert(r.status === 0, 'E-5: an empty file is zero answers and the export runs', r.out + r.err);
+    // E-6: no process of a host was started, no token reached an output or a file
+    assert(!existsSync(marker), 'E-6: the stand-in glab and gh were never started');
+    const leaked = walk(g.dir).filter(f => readFileSync(f).includes(CANARY));
+    assert(leaked.length === 0 && !r.out.includes(CANARY) && !r.err.includes(CANARY), 'E-6: the canary token appears in no file or output', leaked.join(', '));
+    // E-6: GitHub and unknown hosts print no upload line
+    for (const url of ['git@github.com:o/r.git', '/nowhere/bare.git']) {
+      gitc(g.root, 'remote', 'set-url', 'origin', url);
+      const o2 = cli(['--draft']);
+      assert(o2.status === 0 && !/glab api|--uploads|evidence files are linked/.test(o2.out), `E-6: ${url} prints no upload line or count warning`, o2.out + o2.err);
+    }
+    assert(!existsSync(marker), 'E-6: still no host program started');
+  } finally { g.cleanup(); rmSync(scratch, { recursive: true, force: true }); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

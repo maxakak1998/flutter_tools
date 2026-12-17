@@ -193,7 +193,7 @@ import { hasRule } from './fixtures/rule-id.js';
       if (f === 'OUTPUT.md') t = t.replace('- [ ] [R-1]', '- [x] [R-1]').replace('- [ ] [EV-1] Concrete text.', '- [ ] [EV-1] Fix test `test:test/export_test.dart::exports selected invoices`');
       writeFileSync(join(dir, f), t);
     }
-    writeFileSync(join(dir, 'ACCOUNT.md'), fill(readFileSync(join(dir, 'ACCOUNT.md'), 'utf-8')));
+    writeFileSync(join(dir, 'ACCOUNT.md'), fill(readFileSync(join(dir, 'ACCOUNT.md'), 'utf-8')).replace(/(## Risks\n)[^\n]*\n/, '$1None.\n')); // a risk text must name its ruling, so the filled account has none
     assert(fx.kg(['pr', 'tick', 'T-1.1']).status !== 0, 'short packet: T-1.1 (E-1, EV-1) is refused before the proof exists');
     assert(fx.kg(['pr', 'tick', 'T-1.2']).status !== 0, 'short packet: T-1.2 (R-1, EV-1) is refused before the proof exists');
     assert(fx.kg(['pr', 'tick', 'T-1.3']).status !== 0, 'short packet: T-1.3 (EV-1) is refused before the proof exists');

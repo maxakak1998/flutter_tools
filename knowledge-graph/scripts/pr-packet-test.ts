@@ -52,7 +52,7 @@ try {
   assert(['OUTPUT.md', 'TODO.md', 'EVIDENCE.md'].every(f => existsSync(join(dir, f))) && !existsSync(join(dir, 'EPIC.md')), 'skeletons for every mode file except the bead');
   assert(readFileSync(join(dir, 'TODO.md'), 'utf-8').startsWith('# TODO: Bulk export'), 'skeleton title from the packet title');
   const acct = existsSync(join(dir, 'ACCOUNT.md')) ? readFileSync(join(dir, 'ACCOUNT.md'), 'utf-8') : '';
-  assert(acct.startsWith('# Account: Bulk export\n') && (acct.match(/^## /gm) ?? []).length === 7 && (acct.match(/<[^<>\n]+>/g) ?? []).length === 7 && n1.out.includes('ACCOUNT.md'), 'EV-1: kg pr new writes ACCOUNT.md with the title filled, seven sections and their placeholders', acct);
+  assert(acct.startsWith('# Account: Bulk export\n') && (acct.match(/^## /gm) ?? []).length === 8 && (acct.match(/<[^<>\n]+>/g) ?? []).length === 8 && n1.out.includes('ACCOUNT.md'), 'EV-1: kg pr new writes ACCOUNT.md with the title filled, eight sections and their placeholders', acct);
   assert(!('ACCOUNT' in p.provenance) && !p.template.files.includes('ACCOUNT'), 'the account file is not a packet slot');
 
   // U4b: --short writes the short texts, title substituted; every task serves EV-1 since C7 (a tick needs a proof to rest on)
