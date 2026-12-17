@@ -39,7 +39,7 @@
 | # | Tool | Purpose | When to use |
 |---|------|---------|-------------|
 | 15 | `decision_record` | Durable decision | Record a design decision (Chunk, dedup bypassed, supersede lineage); names its `work` bead(s) or `none` |
-| 15b | `decision_promises` | Open promises | List active decisions whose promised work is not done (id, date, summary, reason); reads the sync folder, no daemon |
+| 15b | `decision_promises` | Open promises | List active decisions whose promised work is not done (id, date, summary, reason); reads the sync folder, no daemon; one more text block per item file that does not parse (a `warning: .knowledge-graph/<path> ...` line), the JSON result unchanged |
 | 16 | `state_set_context` | Set working focus | Record what you're doing now + next step (append-only) |
 | 17 | `state_get_context` | Read working focus | "What was I doing?" — latest focus + recent trail |
 | 18 | `state_save_plan` | Snapshot a plan | Clone a `.md` plan into immutable, versioned state |

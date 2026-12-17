@@ -134,6 +134,9 @@ npx tsx scripts/issue-show-cli-test.ts
 npx tsx scripts/prompt-goal-cut-test.ts
 npx tsx scripts/promises-test.ts
 npx tsx scripts/close-gate-test.ts
+# packet dogfood6b: every-item reads (limit spy on a temp Kuzu storage, the `kg list` request through a stand-in daemon port; needs npm run build) and the listChunks limit scan (fixture text and the real src/)
+npx tsx scripts/all-items-read-test.ts
+npx tsx scripts/list-limit-scan-test.ts
 
 # kg board (Epic knowle-79m9b55): reader, git step, server and command (needs npm run build), page logic in vm
 npx tsx scripts/board-reader-test.ts
