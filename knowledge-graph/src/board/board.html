@@ -191,6 +191,7 @@ function cardHtml(b, ui, nowIso) {
     var head = b.n > 0 ? esc(b.k) + '/' + esc(b.n) : 'Building';
     l3.push('<span class="kn">' + head + (age ? ' \u00b7 ' + esc(age) : '') + '</span>');
   }
+  if (!isKnownStage(b.stage)) l3.push('<span class="kn">' + esc(b.stage) + '</span>');
   if (b.parts && b.parts.n > 0) l3.push('<span class="parts">parts ' + esc(b.parts.k) + '/' + esc(b.parts.n) + ' done, ' + esc(b.parts.m) + ' building</span>');
   return '<button class="card' + (on ? ' is-selected' : '') + '" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '" data-key="' + esc(key) + '" title="' + esc(b.title) + '">' +
     '<span class="l1"><span class="ref">' + esc(b.ref) + '</span>' + prioIcon(b.priority) +
@@ -312,6 +313,14 @@ function sendAnswer(o) {
   }, function (e) { return { ok: false, message: 'The answer could not be sent: ' + (e && e.message ? e.message : e) }; });
 }
 
+function restartLine() { return '<p class="note" role="status">kg board was restarted: reload this page</p>'; }
+function isKnownStage(stage) { return STAGES.some(function (st) { return st[0] === stage; }); }
+/** Keep the board_run of the first good answer; a later answer with another value means the board process behind this page restarted. */
+function noteBoardRun(ui, d) {
+  if (!d || typeof d.board_run !== 'string') return;
+  if (!ui.firstRun) ui.firstRun = d.board_run;
+  else if (d.board_run !== ui.firstRun) ui.restarted = true;
+}
 function unreachableLine() { return '<p class="note" role="status">The board cannot be reached. Trying again in 5 s.</p>'; }
 
 function renderBoard(data, ui) {
@@ -326,6 +335,7 @@ function renderBoard(data, ui) {
   var older = (data.older_questions || []).filter(ofPicked);
   var h = '<div class="shell' + (panel ? ' has-panel' : '') + '"><main class="main">';
   h += '<header class="top"><h1>kg board</h1><span class="meta">' + waiting.length + ' waiting</span></header>';
+  if (ui && ui.restarted) h += restartLine();
   if (ui && ui.unreachable) h += unreachableLine();
   h += '<section class="waiting" aria-label="Waiting for you"><h2 class="group"><span>Waiting for you</span><span class="count">' + waiting.length + '</span></h2>';
   h += waiting.length ? waiting.map(waitingRow).join('') : '<p class="empty">Nothing waits for you.</p>';
@@ -345,8 +355,12 @@ function renderBoard(data, ui) {
     var mine = beads.filter(function (b) { return b.folder === folder; });
     if (mine.length === 0) h += '<p class="empty">No beads yet.</p>';
     else h += '<div class="board">';
-    (mine.length === 0 ? [] : STAGES).forEach(function (st) {
-      var all = mine.filter(function (b) { return b.stage === st[0]; });
+    // a card whose stage this page does not know still shows: an extra column after the six, only while such a card exists
+    var unknown = mine.filter(function (b) { return !isKnownStage(b.stage); });
+    var columns = STAGES.slice();
+    if (unknown.length) columns.push(['', 'Unknown stage']);
+    (mine.length === 0 ? [] : columns).forEach(function (st) {
+      var all = st[0] === '' ? unknown : mine.filter(function (b) { return b.stage === st[0]; });
       var shown = all, hidden = [];
       if (st[0] === 'closed') {
         var gen = Date.parse(nowIso);
@@ -354,7 +368,7 @@ function renderBoard(data, ui) {
         shown = all.filter(function (b) { var t = when(b); return t !== null && gen - t <= DONE_WINDOW_MS; }).sort(function (a, b) { return when(b) - when(a); });
         hidden = all.filter(function (b) { return shown.indexOf(b) === -1; }).sort(function (a, b) { return (when(b) || 0) - (when(a) || 0); });
       } else shown = all.slice().sort(cardSort);
-      h += '<section class="col" data-stage="' + st[0] + '"><h2 class="colhead" data-stage="' + st[0] + '">' + stageIcon(st[0], 0, 0) + '<span>' + st[1] + '</span><span class="count">' + all.length + '</span></h2>';
+      h += '<section class="col" data-stage="' + (st[0] === '' ? 'unknown' : st[0]) + '"><h2 class="colhead" data-stage="' + (st[0] === '' ? 'unknown' : st[0]) + '">' + (st[0] === '' ? '' : stageIcon(st[0], 0, 0)) + '<span>' + st[1] + '</span><span class="count">' + all.length + '</span></h2>';
       if (all.length === 0) h += '<div class="well"></div>';
       h += shown.map(function (b) { return cardHtml(b, ui, nowIso); }).join('');
       if (hidden.length) {
@@ -468,7 +482,7 @@ function mount() {
   poller({
     fetch: function (u) { return window.fetch(u, { cache: 'no-store' }); },
     setTimeout: function (fn, ms) { return window.setTimeout(fn, ms); },
-    onData: function (d) { data = d; ui.unreachable = false; draw(); },
+    onData: function (d) { noteBoardRun(ui, d); data = d; ui.unreachable = false; draw(); },
     onError: function () { ui.unreachable = true; draw(); },
     delayMs: 5000
   });
