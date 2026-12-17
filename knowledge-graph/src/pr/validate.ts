@@ -99,13 +99,13 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   const out = name ? o.set.roles[name]?.output : undefined;
   if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no validate step prompt with an output block'], info };
   const env = v.env ?? process.env;
-  const settings = loadSettings({ projectRoot: o.project.projectDir, userFile: v.userFile, env: v.env, flags: v.runner ? { pr: { steps: { validate: { runner: v.runner } } } } : undefined });
+  const settings = loadSettings({ projectRoot: o.project.projectDir, userFile: v.userFile, env: v.env, flags: v.runner ? { pr: { code_validator: { runner: v.runner } } } : undefined });
   let headSha: string | undefined;
   if (!v.printPrompt) {
     try {
-      const refusal = sealedRunnerRefusal('validate', settings, v.runner);
+      const refusal = sealedRunnerRefusal('code_validator', settings, v.runner);
       if (refusal) return { exitCode: 2, lines: [refusal], info };
-      checkStep('validate', { settings, workdir: o.project.workDir, env });
+      checkStep('code_validator', { settings, workdir: o.project.workDir, env });
     } catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
     try { assertCleanTracked(o.project.workDir); headSha = readHead(o.project.workDir); } // HEAD is read once: the copy, the question's diff and the fingerprint all use it (R-16)
     catch (e) { if (e instanceof DirtyTreeError || e instanceof SealedCopyError) return { exitCode: 2, lines: [e.message], info }; throw e; }
@@ -116,9 +116,9 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   catch (e) { return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info }; }
   const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);
-  const prompt = buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir) });
+  const prompt = buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.code_validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir) });
   if (v.printPrompt) { writeFileSync(v.printPrompt, prompt); return { exitCode: 0, lines: [`wrote the prompt to ${v.printPrompt}`], info }; }
-  const timeoutMs = Number(getSetting(settings, 'pr.validator.timeout_seconds') ?? 1500) * 1000;
+  const timeoutMs = Number(getSetting(settings, 'pr.code_validator.timeout_seconds') ?? 1500) * 1000;
   const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
   const startedAt = (v.now?.() ?? new Date()).toISOString();
   // Stop signals (SIGINT, SIGTERM, SIGHUP) set one flag: the copy loop and the runner both watch it (R-12). The handlers are installed before the
@@ -140,7 +140,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     }
     try {
       for (let attempt = 1; attempt <= 2; attempt++) {
-        try { run = await runStep('validate', { settings, prompt: ask, workdir: copy.dir, timeoutMs, env, abort: ac.signal }); }
+        try { run = await runStep('code_validator', { settings, prompt: ask, workdir: copy.dir, timeoutMs, env, abort: ac.signal }); }
         catch (e) { if (e instanceof RunnerError) return { exitCode: 2, lines: [e.message], info }; throw e; }
         if (run.kind === 'interrupted') return { exitCode: 130, lines: ['interrupted'], info };
         if (run.kind === 'timeout') { error = { code: 'runner_timeout', message: `killed after ${timeoutMs / 1000} s` }; break; }

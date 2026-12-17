@@ -78,7 +78,7 @@ for (const [name, editSet, changesRoles] of ROWS) {
 
 // 6.8 "Require Validation": a settings edit, no template change; V rules are sub-project 3
 {
-  const g = await makeGoodPacketCopy({ shared: { gate: { require_validation: true, accepted_status: ['pass'] } } });
+  const g = await makeGoodPacketCopy({ shared: { code_validator: { required: true }, gate: { accepted_status: ['pass'] } } });
   try { assert((await lint(g)).exitCode === 0, '6.8 "require validation": no template change, packet still clean in sub-project 2'); } finally { g.cleanup(); }
 }
 

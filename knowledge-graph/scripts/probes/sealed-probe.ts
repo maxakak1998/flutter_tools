@@ -64,7 +64,7 @@ mkdirSync(join(PROJ, '.knowledge-graph'), { recursive: true });
 writeFileSync(join(PROJ, '.knowledge-graph', 'marker.txt'), `${M.projKg}\n`);
 
 // ---- the start lines, from the builder the commands use ----
-const settings = loadSettings({ projectRoot: PROJ, userFile: join(B, 'none.json'), env: {}, flags: { pr: { runners: { claude: { model: 'haiku' } } } } });
+const settings = loadSettings({ projectRoot: PROJ, userFile: join(B, 'none.json'), env: {}, flags: { pr: { code_validator: { model: 'haiku' } } } });
 const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !(k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k === 'TMUX_PANE'))) as NodeJS.ProcessEnv; // as runStep does
 const probeEnv = { ...ENV, CLAUDE_CONFIG_DIR: CFG, TMPDIR: TMP };
 const lineOf = (variant?: 'review'): string[] => resolveRunnerCommand('claude', settings, { env: ENV, cwd: B, variant, placeholders: { workdir: B, prompt_file: '', result_file: '' } }).argv;

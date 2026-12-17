@@ -60,7 +60,7 @@ interface Setup {
 }
 
 /** A good packet on a committed clean tree, a fake `claude` first on PATH, and TMPDIR pointing at a private folder (set by the caller). */
-async function setup(prefix: string, shared: Record<string, unknown> = { validator: { timeout_seconds: 120, max_diff_bytes: 400000 } }): Promise<Setup> {
+async function setup(prefix: string, shared: Record<string, unknown> = { code_validator: { timeout_seconds: 120, max_diff_bytes: 400000 } }): Promise<Setup> {
   const g = await makeGoodPacketCopy({ prefix, shared });
   const bin = join(g.repo.tmp, 'bin');
   // Test-only runner delay (timed-tests-2 R-5): the KG starts the runner with a sealed set of settings, so the delay can only
@@ -390,10 +390,27 @@ async function partB(): Promise<void> {
       assert(bad.length === 0, `${L.name} settings: every configured start command, program, environment, prompt mode or other agent is refused with exit 2 before any copy, naming the key (E-27)`, bad.join(' || '));
     }
     // a configured model (and a spend cap) is the only change in the fixed command
-    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { runners: { claude: { model: 'sonnet', budget_usd: 2 } } } }));
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { code_validator: { model: 'sonnet' }, runners: { claude: { budget_usd: 2 } } } }));
     r = await x.run();
     const want = [...SEALED_ARGV]; want[want.indexOf('opus')] = 'sonnet'; want[want.length - 1] = '2';
     assert(r.exitCode === 0 && JSON.stringify(x.starts()[0]?.argv) === JSON.stringify(want) && x.verdict().model === 'sonnet', 'a configured model and budget go into the fixed command and nothing else changes (AC-18)', JSON.stringify(x.starts()[0]?.argv));
+    // Epic knowle-8n6fcpe: the validator's model is its own block. An empty or non-text model is refused before the copy (E-5); a model Claude does not know is a runner_failed verdict
+    const vKept = readFileSync(x.vpath, 'utf-8');
+    for (const [v, shownAs] of [['', '""'], [5, '5']] as Array<[unknown, string]>) {
+      writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { code_validator: { model: v } } }));
+      r = await x.run();
+      assert(r.exitCode === 2 && r.lines[0] === `pr.code_validator.model must be a model name, not ${shownAs} (local settings) | fix: kg settings set pr.code_validator.model '"opus"' --local` && x.starts().length === 0 && x.folders().length === 0 && readFileSync(x.vpath, 'utf-8') === vKept, `E-5: a local validator model ${shownAs} is refused before any copy`, r.lines.join('; '));
+      rmSync(join(g.kgDir, 'settings.local.json'));
+      r = await x.run([answer()], { KG_SETTINGS: JSON.stringify({ pr: { code_validator: { model: v } } }) });
+      assert(r.exitCode === 2 && r.lines[0] === `pr.code_validator.model must be a model name, not ${shownAs} (env settings) | fix: remove it from KG_SETTINGS` && x.starts().length === 0 && x.folders().length === 0, `E-5: a KG_SETTINGS validator model ${shownAs} is refused with its own fix`, r.lines.join('; '));
+    }
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { code_validator: { model: 'claude-no-such-model' } } }));
+    r = await x.run([''], { FAKE_RUNNER_EXIT: '1', FAKE_RUNNER_STDERR: 'unrecognized model claude-no-such-model' });
+    assert(r.exitCode === 4 && x.verdict().error.code === 'runner_failed' && x.verdict().error.message.includes('unrecognized model claude-no-such-model') && x.verdict().model === 'claude-no-such-model', 'E-5: a model Claude does not know: a runner_failed verdict with its error line, the verdict names the model', r.lines.join('; '));
+    // E-6: the old runners.claude.model still picks the validator's model, through the rename
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { runners: { claude: { model: 'sonnet' } } } }));
+    r = await x.run();
+    assert(r.exitCode === 0 && x.verdict().model === 'sonnet' && x.starts()[0]?.argv.includes('sonnet'), 'E-6: an old runners.claude.model "sonnet" starts the validation with --model sonnet', r.lines.join('; '));
     rmSync(join(g.kgDir, 'settings.local.json'));
   } finally {
     g.cleanup();
@@ -488,7 +505,7 @@ async function partC(): Promise<void> {
   const x = await setup('kg-sealed-c-');
   const { g } = x;
   const gateIssues = async (): Promise<string[]> => {
-    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { gate: { require_validation: true } } }));
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { code_validator: { required: true } } }));
     const gate = await runGate({ root: g.root, sessionId: '', userFile: x.userFile, env: {} });
     rmSync(join(g.kgDir, 'settings.local.json'));
     return gate.violations.filter(v => /^V[123]$/.test(v.rule)).map(v => v.rule);
@@ -520,7 +537,7 @@ async function partC(): Promise<void> {
     const runnerDelayMs = Number(process.env.KG_TEST_RUNNER_DELAY_MS) || 0;
     assert(baselineMs >= runnerDelayMs, 'the fake runner waited its runner delay before it answered (a lower bound: the delay was really applied)', `${baselineMs} ms for a delay of ${runnerDelayMs} ms`);
     console.error(`  timeout case: runner delay ${runnerDelayMs} ms, baseline ${baselineMs} ms, limit ${limitMs} ms`);
-    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { validator: { timeout_seconds: limitMs / 1000 } } }));
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { code_validator: { timeout_seconds: limitMs / 1000 } } }));
     const t0 = Date.now();
     r = await x.run([answer()], { FAKE_RUNNER_IGNORE_TERM: '1' });
     rmSync(join(g.kgDir, 'settings.local.json'));
