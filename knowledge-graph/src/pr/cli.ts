@@ -5,7 +5,7 @@
  * not adopted, 3 needs-review, 4 a template or a tool failed.
  */
 import { discoverProject, type ProjectInfo } from '../project.js';
-import { loadSettings, SettingsError, SOURCE_OF, type LoadedSettings } from './settings.js';
+import { loadSettings, projectSettingsRoots, SettingsError, SOURCE_OF, type LoadedSettings } from './settings.js';
 import { setSetting, unsetSetting, SettingsWriteError, WRITE_LAYERS, type WriteLayer } from './settings-write.js';
 import { setupSettings, setupCheck, setupInstructionFiles, formatCheckLine } from './setup.js';
 import { cpSync, existsSync, readFileSync, renameSync } from 'fs';
@@ -126,7 +126,7 @@ export function loadProjectSettings(flags?: Record<string, unknown>): { project:
   const project = discoverProject(startDir());
   let settings: LoadedSettings;
   try {
-    settings = loadSettings({ projectRoot: project?.projectDir ?? null, flags });
+    settings = loadSettings({ ...(project ? projectSettingsRoots(project) : { projectRoot: null }), flags });
   } catch (e) {
     if (e instanceof SettingsError) throw new UsageError(e.message);
     throw e;

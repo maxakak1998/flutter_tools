@@ -3,7 +3,7 @@
  * src/pr/settings.ts (a neutral mechanism: shared `.knowledge-graph/settings.json`, local, user, env);
  * the defaults live here.
  */
-import { loadSettings, getSetting } from '../pr/settings.js';
+import { loadSettings, getSetting, type SettingsRoots } from '../pr/settings.js';
 
 export interface LinksSettings {
   /** Ticket keys of a bead, read from its title and `source` (links 4.1 route 2). */
@@ -48,10 +48,10 @@ export const LINKS_DEFAULTS: LinksSettings = {
 };
 
 /** Effective links settings for a project root (null: user and env layers only). Never throws. */
-export function linksSettings(projectRoot: string | null, o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): LinksSettings {
+export function linksSettings(roots: string | null | SettingsRoots, o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): LinksSettings {
   const out: LinksSettings = { ...LINKS_DEFAULTS, ignore_paths: [...LINKS_DEFAULTS.ignore_paths] };
   let loaded;
-  try { loaded = loadSettings({ projectRoot, userFile: o.userFile, env: o.env }); } catch { return out; }
+  try { loaded = loadSettings({ ...(typeof roots === 'object' && roots ? roots : { projectRoot: roots }), userFile: o.userFile, env: o.env }); } catch { return out; }
   for (const key of Object.keys(LINKS_DEFAULTS) as Array<keyof LinksSettings>) {
     const v = getSetting(loaded, `links.${key}`);
     const d = LINKS_DEFAULTS[key];

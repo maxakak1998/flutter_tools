@@ -15,7 +15,7 @@ import { findPacket } from './packet-store.js';
 import { analyzeCommand } from './hook-commands.js';
 import { resolveFolder } from './gate-target.js';
 import { commitIsKgDataOnly } from './lint.js';
-import { loadSettings, getSetting } from './settings.js';
+import { loadSettings, getSetting, projectSettingsRoots } from './settings.js';
 import type { ProjectInfo } from '../project.js';
 
 export type RefsCase =
@@ -99,7 +99,7 @@ export function localTrailerChecks(o: { project: ProjectInfo; command: string; c
       if (folder.kind !== 'ok' || !folder.branch || dirs.has(folder.dir)) continue;
       dirs.add(folder.dir);
       const { packet } = findPacket(o.project.kgDir, root, { branch: folder.branch });
-      const settings = loadSettings({ projectRoot: o.project.projectDir });
+      const settings = loadSettings({ ...projectSettingsRoots(o.project) });
       if (getSetting(settings, 'pr.gate.require_bead_ref') === false) continue;
       const ref = packet.bead.ref;
       if (!ref) continue;

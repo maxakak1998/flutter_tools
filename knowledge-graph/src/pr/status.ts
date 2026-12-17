@@ -5,7 +5,7 @@ import type { Opened, PacketJson } from './packet-store.js';
 import { currentBranch, findPacket, openPacket, PacketLookupError } from './packet-store.js';
 import { runLint, fullTemplateCheck, type Violation } from './lint.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
-import { loadSettings, getSetting, type LoadedSettings } from './settings.js';
+import { loadSettings, getSetting, projectSettingsRoots, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type TemplateSet } from './templates.js';
 import { readPacketTodo, nextReadyStep } from './steps.js';
 import { flowRequired } from './setup.js';
@@ -74,7 +74,7 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   const project = o.project ?? discoverProject(root); // `project`: the session's KG with the edit folder as workDir (a worktree that holds no project folder of its own)
   if (!project) return { lines: [], beadRef: null };
   let settings: LoadedSettings;
-  try { settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env }); }
+  try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: o.userFile, env: o.env }); }
   catch { return { lines: [], beadRef: null }; }
   const required = flowRequired(project.projectDir); // U5a [H1]: the new prime lines only where kg-work is recorded
   if (!settings.adopted) return required ? { lines: [WORK_HEADING, 'change flow missing: run kg init'], beadRef: null } : { lines: [PR_FLOW_OFF_LINE], beadRef: null };

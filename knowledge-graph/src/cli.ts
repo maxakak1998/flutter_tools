@@ -35,7 +35,7 @@ import {
 } from './config.js';
 import { log } from './types.js';
 import { runPrCli } from './pr/cli.js';
-import { loadSettings as loadPrSettings, SettingsError as PrSettingsError } from './pr/settings.js';
+import { loadSettings as loadPrSettings, projectSettingsRoots, SettingsError as PrSettingsError } from './pr/settings.js';
 import { launcherReport } from './pr/runner.js';
 import { runLinksCli } from './links/cli.js';
 import { runPromisesCli } from './promises-cli.js';
@@ -2010,7 +2010,7 @@ async function runPrime(): Promise<void> {
   // links.git_timeout_ms) and where the full list is. Best effort: never breaks prime.
   if (project && primeBeadRef) {
     try {
-      const ls = linksSettings(project.projectDir);
+      const ls = linksSettings(projectSettingsRoots(project));
       const f = beadFiles(workDir ?? project.workDir, primeBeadRef, ls, ls.git_timeout_ms);
       const why = f.files.length ? undefined : f.missing.find(m => !m.includes('(shallow)'));
       // Links L3 (links 7.4): the related beads of the last lookup, read from the cache only (no git, no model).
@@ -2179,7 +2179,7 @@ async function runContext(): Promise<void> {
       signal: AbortSignal.timeout(2500),
     });
     const body = await res.json() as { result?: { chunks: ContextChunkResult[]; total: number } };
-    const hits = body.result?.chunks ? promptHits(body.result.chunks, linksSettings(project.projectDir).meaning_floor) : [];
+    const hits = body.result?.chunks ? promptHits(body.result.chunks, linksSettings(projectSettingsRoots(project)).meaning_floor) : [];
     for (const h of hits) items.push(['Hits', h]);
   } catch {
     // Timeout, connection error: the goal part still goes out, the hits are dropped.

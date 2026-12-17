@@ -10,7 +10,7 @@ import { basename, join } from 'path';
 import { diffHash, git, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
 import { fullTemplateCheck, runLint } from './lint.js';
 import { openPacket, OpenError, writePacket, type Opened } from './packet-store.js';
-import { getSetting, loadSettings } from './settings.js';
+import { getSetting, loadSettings, projectSettingsRoots } from './settings.js';
 import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
 import { loadLedger } from './evidence.js';
@@ -99,7 +99,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   const out = name ? o.set.roles[name]?.output : undefined;
   if (!name || !out) return { exitCode: 4, lines: ['K1 template: set.json names no validate step prompt with an output block'], info };
   const env = v.env ?? process.env;
-  const settings = loadSettings({ projectRoot: o.project.projectDir, userFile: v.userFile, env: v.env, flags: v.runner ? { pr: { code_validator: { runner: v.runner } } } : undefined });
+  const settings = loadSettings({ ...projectSettingsRoots(o.project), userFile: v.userFile, env: v.env, flags: v.runner ? { pr: { code_validator: { runner: v.runner } } } : undefined });
   let headSha: string | undefined;
   if (!v.printPrompt) {
     try {
