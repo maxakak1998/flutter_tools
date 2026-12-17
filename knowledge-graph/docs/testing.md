@@ -151,6 +151,8 @@ npm run proof:board-suite
 # Packet honest (Epic knowle-zs1ifqo): pr-honest-test = lint --planning, X2 info before --complete, E8/E9/W6, the test result with current runs only and its count line (temp git repos); pr-resume-test = kg change status --resume; close-gate-test Part C = a close from main with the branch in a linked worktree; the tick warning is pr-steps-test Part D (needs npm run build), the KG-data-only change gate pr-hook-test Part E
 npx tsx scripts/pr-honest-test.ts
 npx tsx scripts/pr-resume-test.ts
+# Evidence rerun (Epic knowle-sihi315): pr-evidence-rerun-test = out-of-date commands re-run once, dirty tree, attached files listed, red-first left alone (needs `npm run build`).
+npx tsx scripts/pr-evidence-rerun-test.ts
 
 # consult-push R-1 `kg links --path`: ranking per file in a root project and a subfolder project, sweep, tie, empty lines,
 # 3-decimal score, ignore_paths, time budget. Scratch repositories, source via tsx, no daemon, no Ollama.
