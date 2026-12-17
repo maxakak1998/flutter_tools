@@ -234,7 +234,7 @@ npx tsx scripts/stale-client-test.ts
 # scratch git repos in temp folders, no daemon, no Ollama. pr-lint (split in three files, helpers in `scripts/fixtures/pr-lint-helpers.ts`), pr-evidence, pr-change-table take minutes. The sample packet is built once per test file and options key (`makeGoodPacketCopy`, golden copy in its own temp folder, removed at exit) and every check takes its own copy, so a check may break its packet freely; `makeGoodPacket` stays the fresh build. `npx tsx scripts/pr-fixture-copy-test.ts` covers the copy isolation.
 for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-modules pr-templates pr-epic-quality pr-parse pr-item-ids pr-no-literal \
          pr-packet pr-evidence pr-lint pr-lint-extra pr-lint-proof pr-change-table pr-gate pr-hook pr-honest pr-resume pr-stamp pr-export pr-setup pr-prime \
-         pr-steps pr-runner pr-verdict pr-validate pr-sealed-validate pr-feedback pr-skill; do npx tsx scripts/$t-test.ts; done
+         pr-steps pr-runner pr-verdict pr-validate pr-sealed-validate pr-feedback pr-skill settings-roles-docs; do npx tsx scripts/$t-test.ts; done
 # The parallel suite runner marks PASS / FLAKY / REAL on scratch files (sets KG_SUITE_SKIP_BUILD): npx tsx scripts/run-suite-parallel-test.ts
 # CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt; the job also prints the last 80 lines of the FAILED FIRST ATTEMPT of every FLAKY file and uploads the runner's logs folder as the artifact kg-suite-logs): npx tsx scripts/ci-workflow-test.ts
 # kg change feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts

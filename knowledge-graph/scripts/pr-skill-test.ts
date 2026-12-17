@@ -145,7 +145,7 @@ async function partB(): Promise<void> {
     ['no current agent review: `kg change epic review <ref>` or `kg change output review`', 'knowle-mpwa6d9 AC-4: the if-then row for the commit gate'],
     ['## Autonomy', 'knowle-mpwa6d9 AC-6: the autonomy block'],
     ['--review agent --author-model <the model that writes the code>', 'knowle-mpwa6d9 AC-6: the packet is opened in autonomy mode'],
-    ['(V4, `--runner` picks another)', 'knowle-mpwa6d9 BR-6: V4, another model validates'],
+    ["(V4; choose the validator's model with `code_validator.model`)", 'knowle-mpwa6d9 BR-6: V4, another model validates'],
   ];
   for (const stale of ['media evidence command: next unit', 'a screenshot, a ticket']) assert(!flat.includes(stale), `U6b: the old wording is gone: ${stale}`);
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);

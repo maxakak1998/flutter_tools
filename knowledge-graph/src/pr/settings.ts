@@ -276,7 +276,7 @@ export function loadSettings(opts: LoadOptions): LoadedSettings {
   return { values: unflatten(effective), layerOf, adopted: isObj(raw.shared.pr) && raw.shared.pr.enabled !== false, findings, overrides };
 }
 
-/** Read an effective value by dotted key (`pr.gate.require_validation`). */
+/** Read an effective value by dotted key (`pr.code_validator.required`). */
 export function getSetting(s: LoadedSettings, key: string): unknown {
   let cur: unknown = s.values;
   for (const p of key.split('.')) { if (!isObj(cur)) return undefined; cur = cur[p]; }

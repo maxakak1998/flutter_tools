@@ -78,7 +78,7 @@ Work-in-progress commits inside a task are fine; they hold code, never packet fi
 
 ## Autonomy
 
-Only when the person is away and asked for it: `kg change new <slug> --bead <ref> --review agent --author-model <the model that writes the code>`. The agent review of the Epic and the output contract then stands in for the person's review, and the gate asks for more: `kg change validate` is required (V1 to V3), the validator runs on another model family than the author (V4, `--runner` picks another), and both review records say pass (V5; a review that says fail or needs_review is answered in the text, then run again). `kg prime`, `kg change status` and `kg change export` show `Review: agent`. Irreversible actions still stop for the person. An urgent packet never uses this: it takes the person's one review before merge.
+Only when the person is away and asked for it: `kg change new <slug> --bead <ref> --review agent --author-model <the model that writes the code>`. The agent review of the Epic and the output contract then stands in for the person's review, and the gate asks for more: `kg change validate` is required (V1 to V3), the validator runs on another model family than the author (V4; choose the validator's model with `code_validator.model`), and both review records say pass (V5; a review that says fail or needs_review is answered in the text, then run again). `kg prime`, `kg change status` and `kg change export` show `Review: agent`. Irreversible actions still stop for the person. An urgent packet never uses this: it takes the person's one review before merge.
 
 ## Urgent
 

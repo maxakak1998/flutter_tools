@@ -98,6 +98,7 @@ Moved word for word from the package CLAUDE.md.
 | `skills/kg-work/SKILL.md` | The one general work skill (U6, spec W5.4): flow, invariants, ten blocks, if-then and classification tables, three examples, under 150 lines; installed by kg init like the other skills |
 | `scripts/pr-feedback-test.ts` | kg change feedback: findings, copy, marks, JSON, CLI, the learning loop through a temp daemon |
 | `scripts/pr-skill-test.ts` | --grounding, the kg-work skill's shape, line budget and the names it uses |
+| `scripts/settings-roles-docs-test.ts` | The checker settings by role: no old key outside the old-name tables, the kg-work skill, docs/cli.md, this repository's settings file and KG_FORMAT 26 |
 | `assets/pr/templates/` | The shipped template set (data, copied into `dist/` by the build) |
 | `scripts/fixtures/pr-git.ts`, `scripts/fixtures/pr-fixture.ts`, `scripts/fixtures/pr-daemon.ts` | Scratch git repos; a project that adopted the change flow and a lint-clean packet (`makeGoodPacket`, a fresh build; `makeGoodPacketCopy`, a copy of a golden build made once per test file and options key, which the `scripts/pr-*` tests use); a temp daemon |
 | `scripts/pr-fixture-copy-test.ts`, `scripts/fixtures/pr-fixture-copy-child.ts` | The built-once sample packet: a copy shares no file, git history, remote or KG folder with the golden copy or another copy; options keys; golden copies removed after a throw or `process.exit` (the child file is the process it spawns) |
