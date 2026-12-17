@@ -11,7 +11,7 @@ import { archiveGoal, decideEpicGoal, EPIC_REPLACED_REASON, listGoalSessions, re
 import { readSession, resolveRoot } from '../session-store.js';
 import { cutAtWord } from '../hook-block.js';
 import { readBeadFromSync, type BeadRead } from './bead.js';
-import { getSetting, loadSettings } from './settings.js';
+import { getSetting, loadSettings, projectSettingsRoots } from './settings.js';
 import { parseFile } from './roles-parse.js';
 import { epicText } from './render.js';
 import { activeTemplateSet, type TemplateSet } from './templates.js';
@@ -118,14 +118,14 @@ export function endPacketGoals(kgDir: string, packetId: string, callerSessionId:
  * Local only: the bead comes from the sync folder, the packet's scope from its packet.json. Silent on any error (BR-4): the
  * goal as stored is returned.
  */
-export function freshGoal(project: { kgDir: string; projectDir: string }, key: string): GoalRecord | null {
+export function freshGoal(project: { kgDir: string; projectDir: string; workDir?: string }, key: string): GoalRecord | null {
   const rec = readGoal(project.kgDir, key);
   const origin = rec?.origin;
   if (!rec || origin?.kind !== 'epic' || !rec.issue_ref || !origin.content_sha256) return rec; // no recorded hash: nothing to compare
   try {
     const bead = readBeadFromSync(project.kgDir, rec.issue_ref);
     if (!bead || bead.contentSha256 === origin.content_sha256) return rec;
-    const settings = loadSettings({ projectRoot: project.projectDir });
+    const settings = loadSettings({ ...projectSettingsRoots({ projectDir: project.projectDir, workDir: project.workDir ?? project.projectDir }) });
     const active = activeTemplateSet(project.projectDir, getSetting(settings, 'pr.gate.modes'));
     if (!active.set) return rec;
     let scope: string[] = [];

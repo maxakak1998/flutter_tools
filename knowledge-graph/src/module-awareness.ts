@@ -13,14 +13,14 @@ import { readBeadsFromSync } from './goal-store.js';
 import { modulesOfTags } from './bead-modules.js';
 import { markerDir } from './consult-push.js';
 import { architectDocFolders, mapPaths, moduleYamlFiles, readModules, type ModuleInfo } from './pr/modules.js';
-import { getSetting, loadSettings } from './pr/settings.js';
+import { getSetting, loadSettings, projectSettingsRoots, type SettingsRoots } from './pr/settings.js';
 
 export type PreEditMode = 'off' | 'card' | 'warn';
 
 /** `modules.pre_edit` (shared, local, user or env layer); any value but off, card or warn reads as warn. */
-export function preEditMode(projectRoot: string | null, o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): PreEditMode {
+export function preEditMode(roots: string | null | SettingsRoots, o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): PreEditMode {
   try {
-    const v = getSetting(loadSettings({ projectRoot, userFile: o.userFile, env: o.env }), 'modules.pre_edit');
+    const v = getSetting(loadSettings({ ...(typeof roots === 'object' && roots ? roots : { projectRoot: roots }), userFile: o.userFile, env: o.env }), 'modules.pre_edit');
     return v === 'off' || v === 'card' ? v : 'warn';
   } catch { return 'warn'; }
 }
@@ -107,12 +107,12 @@ export function moduleItems(i: {
 }): string[] {
   try {
     const env = i.env ?? process.env;
-    const mode = preEditMode(i.project.projectDir, { userFile: i.userFile, env });
+    const mode = preEditMode(projectSettingsRoots(i.project), { userFile: i.userFile, env });
     if (mode === 'off') return [];
     const { workDir, kgDir } = i.project;
     const rel = relative(workDir, resolve(i.filePath)).split('\\').join('/');
     if (!rel || rel.startsWith('..')) return [];
-    const settings = loadSettings({ projectRoot: i.project.projectDir, userFile: i.userFile, env });
+    const settings = loadSettings({ ...projectSettingsRoots(i.project), userFile: i.userFile, env });
     const configured = getSetting(settings, 'pr.grounding.architect_docs');
     const folders = architectDocFolders(workDir, Array.isArray(configured) ? configured.map(String) : []);
     if (folders.length === 0) return [];
@@ -158,9 +158,9 @@ export function moduleItems(i: {
 export function primeModulesLine(project: ProjectInfo, beadRef: string, tags: readonly string[], o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): string {
   try {
     const ids = modulesOfTags(tags);
-    if (ids.length === 0 || preEditMode(project.projectDir, o) === 'off') return '';
+    if (ids.length === 0 || preEditMode(projectSettingsRoots(project), o) === 'off') return '';
     const env = o.env ?? process.env;
-    const configured = getSetting(loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env }), 'pr.grounding.architect_docs');
+    const configured = getSetting(loadSettings({ ...projectSettingsRoots(project), userFile: o.userFile, env }), 'pr.grounding.architect_docs');
     const folders = architectDocFolders(project.workDir, Array.isArray(configured) ? configured.map(String) : []);
     const index = folders.length ? moduleIndex(project.workDir, folders, env) : [];
     return `${beadRef}: ${ids.map(id => `${id} ${index.find(m => m.id === id)?.name ?? ''}`.trimEnd()).join(', ')}`;

@@ -15,6 +15,7 @@ import { briefsFromSync } from './links/bead-links.js';
 import { linksSettings, type LinksSettings } from './links/config.js';
 import { runGitBefore } from './links/git-history.js';
 import { rankBeadsForFile, relToRoot, type FileRank } from './links/path-rank.js';
+import { projectSettingsRoots } from './pr/settings.js';
 
 /** Total time of the lookup (git, daemon, search), in ms. `KG_PUSH_BUDGET_MS` overrides it (tests on a loaded machine). */
 export const PUSH_BUDGET_MS = 2000;
@@ -88,7 +89,7 @@ export async function buildPush(i: {
   if (!pre.ok) return /not a git repository/i.test(pre.stderr) ? none : { ...none, reason: 'git failed' };
   const heading = `${pre.stdout.trim()}${file}`;
 
-  const settings: LinksSettings = linksSettings(project.projectDir, { userFile: i.userFile, env: i.env });
+  const settings: LinksSettings = linksSettings(projectSettingsRoots(project), { userFile: i.userFile, env: i.env });
   const beads = briefsFromSync(project.kgDir);
   // The ranking is cached per file under (ref tips, ranking settings, bead refs): it only changes when a ref moves.
   const tips = runGitBefore(project.workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], deadline);

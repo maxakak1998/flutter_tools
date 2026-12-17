@@ -10,7 +10,7 @@ import { applyEpicGoal, hasSessionGoal } from './epic-goal.js';
 import { renderSkeleton, epicText } from './render.js';
 import { rolesHash, type TemplateSet } from './templates.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
-import { loadSettings, getSetting, SettingsError, type LoadedSettings } from './settings.js';
+import { loadSettings, getSetting, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type SetCheck } from './templates.js';
 
 /** The person's words from the UserPromptSubmit hook record: the text (500 chars), the time, the sha256 of the whole prompt. */
@@ -316,7 +316,7 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   const project = discoverProject(o.root);
   if (!project) throw new OpenError('no project', 2, ['no .knowledge-graph/ up to the git top level | fix: kg init']);
   let settings: LoadedSettings;
-  try { settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env }); }
+  try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: o.userFile, env: o.env }); }
   catch (e) { if (e instanceof SettingsError) throw new OpenError(e.message, 2, [e.message]); throw e; }
   const fatal = settings.findings.filter(f => f.fatal);
   if (fatal.length) throw new OpenError('settings refused', 2, fatal.map(f => f.message));

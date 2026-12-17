@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, readFileSy
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
-import { makeRepo } from './fixtures/pr-git.js';
+import { makeRepo, gitc } from './fixtures/pr-git.js';
 import { loadSettings, getSetting, type LoadOptions } from '../src/pr/settings.js';
 import { OLD_NAMES } from '../src/pr/config.js';
 
@@ -256,6 +256,82 @@ try {
     const f1 = kgc(['settings', 'show']);
     assert(f1.status === 2 && f1.errOut.includes('F1 .knowledge-graph/settings.json'), 'F1 makes settings show exit 2 with the F1 line');
   } finally { r.cleanup(); }
+}
+
+// Item 7 (Epic knowle-99jqzd4): in a linked worktree the shared layer is the worktree's file, the local layer the main checkout's.
+{
+  console.error('\n[worktree] shared layer from the worktree, local layer from the main checkout');
+  const wr = makeRepo('kg-pr-settings-wt-');
+  try {
+    const mainKg = join(wr.root, '.knowledge-graph');
+    mkdirSync(mainKg, { recursive: true });
+    writeFileSync(join(mainKg, 'config.json'), JSON.stringify({ project_id: 'p1', project_name: 'p', kg_format: 1 }));
+    writeFileSync(join(wr.root, '.gitignore'), '.knowledge-graph/settings.json\n.knowledge-graph/settings.local.json\n.knowledge-graph/data/\n');
+    gitc(wr.root, 'add', '-A'); gitc(wr.root, 'commit', '-q', '-m', 'kg config');
+    const wt = join(wr.tmp, 'wt');
+    gitc(wr.root, 'worktree', 'add', '-q', '-b', 'fix/wt', wt);
+    const OLD = { pr: { version: 1, gate: { require_validation: true } } };
+    const NEW = { pr: { version: 1, code_validator: { required: true } } };
+    writeFileSync(join(mainKg, 'settings.json'), JSON.stringify(OLD));
+    mkdirSync(join(wt, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify(NEW));
+    writeFileSync(join(mainKg, 'settings.local.json'), JSON.stringify({ pr: { evidence: { tail_lines: 7 } } }));
+    const f5w = (x: ReturnType<typeof load>) => x.findings.filter(f => f.rule === 'F5');
+
+    const roots = { projectRoot: wr.root, sharedRoot: wt };
+    s = loadSettings({ ...roots, userFile, env: {} });
+    assert(f5w(s).length === 0, 'E-7: the worktree file has the new key: no F5 from the main checkout key', f5w(s)[0]?.message);
+    assert(getSetting(s, 'pr.evidence.tail_lines') === 7 && s.layerOf['pr.evidence.tail_lines'] === 'local', 'local layer is read from the main checkout');
+
+    rmSync(join(wt, '.knowledge-graph', 'settings.json'));
+    writeFileSync(join(mainKg, 'settings.json'), JSON.stringify({ pr: { version: 1, remote: 'upstream' } }));
+    s = loadSettings({ ...roots, userFile, env: {} });
+    assert(getSetting(s, 'pr.remote') === 'origin' && getSetting(s, 'pr.evidence.tail_lines') === 7, 'E-8: no worktree file: the shared layer is empty, the local layer still reads the main checkout');
+    writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify(NEW));
+    writeFileSync(join(mainKg, 'settings.json'), JSON.stringify(OLD));
+
+    const env = { ...process.env, HOME: join(tmp, 'home') } as NodeJS.ProcessEnv;
+    delete env.CLAUDE_PROJECT_DIR;
+    const run = (cwd: string) => spawnSync('node', [join(process.cwd(), 'dist', 'cli.js'), 'settings', 'show'], { cwd, env, encoding: 'utf-8' });
+    const wtRun = run(wt);
+    assert(!/F5 /.test(wtRun.stdout + wtRun.stderr), 'E-13: kg settings show in the worktree (the path of kg change status that loads settings) prints no F5 for the key held only in the main checkout', (wtRun.stdout + wtRun.stderr).slice(0, 400));
+    const mainRun = run(wr.root);
+    assert(/F5 /.test(mainRun.stdout + mainRun.stderr), 'E-15: in the main checkout the main file is still read (F5 shows)', (mainRun.stdout + mainRun.stderr).slice(0, 400));
+
+    // E-17: the owner's release gate set in the worktree's tracked settings holds when a release is checked from that worktree.
+    {
+      const sha = 'a'.repeat(40);
+      const approved = (cwd: string) => spawnSync('node', [join(process.cwd(), 'dist', 'cli.js'), 'change', 'approved', 'release', '--subject', `dev:${sha}`], { cwd, env, encoding: 'utf-8' });
+      writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify({ pr: { version: 1, approvals: { release: 'owner' } } }));
+      const inWt = approved(wt);
+      assert(inWt.status === 1 && !(inWt.stdout + inWt.stderr).includes('the agent decides here'), 'E-17: release: owner in the worktree settings refuses `change approved release` from the worktree (no approval yet)', `${inWt.status} ${inWt.stdout}${inWt.stderr}`.slice(0, 300));
+      const inMain = approved(wr.root);
+      assert(inMain.status === 0 && inMain.stdout.includes('the agent decides here'), 'E-17: the main checkout without that setting still lets the agent decide', `${inMain.status} ${inMain.stdout}${inMain.stderr}`.slice(0, 300));
+      writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), JSON.stringify(NEW));
+    }
+
+    const { projectSettingsRoots } = await import('../src/pr/settings.js') as { projectSettingsRoots?: (p: { projectDir: string; workDir: string }) => { projectRoot: string; sharedRoot: string } };
+    if (typeof projectSettingsRoots !== 'function') throw new Error('projectSettingsRoots is not exported by src/pr/settings.ts');
+    const mainRoots = projectSettingsRoots({ projectDir: wr.root, workDir: wr.root });
+    assert(mainRoots.sharedRoot === mainRoots.projectRoot && mainRoots.projectRoot === wr.root, 'E-15: projectSettingsRoots in the main checkout: sharedRoot equals projectRoot');
+    const wtRoots = projectSettingsRoots({ projectDir: wr.root, workDir: wt });
+    assert(wtRoots.projectRoot === wr.root && wtRoots.sharedRoot === wt, 'projectSettingsRoots in a worktree: local from projectDir, shared from workDir');
+  } catch (e) { assert(false, 'worktree block ran to the end', String(e)); } finally { wr.cleanup(); }
+}
+
+// E-14: every loadSettings call under src/ that passes a ProjectInfo's projectDir also passes the shared root.
+{
+  console.error('\n[source check] loadSettings callers');
+  const { readdirSync, statSync } = await import('fs');
+  const walk = (d: string): string[] => readdirSync(d).flatMap(n => { const f = join(d, n); return statSync(f).isDirectory() ? walk(f) : f.endsWith('.ts') ? [f] : []; });
+  const bad: string[] = [];
+  for (const f of walk(join(process.cwd(), 'src'))) {
+    readFileSync(f, 'utf-8').split('\n').forEach((line, i) => {
+      if (!line.includes('loadSettings(') || line.includes('export function')) return;
+      if (/projectRoot:\s*[^,}]*projectDir/.test(line) && !/sharedRoot|projectSettingsRoots\(/.test(line)) bad.push(`${f.replace(process.cwd() + '/', '')}:${i + 1}`);
+    });
+  }
+  assert(bad.length === 0, 'E-14: no loadSettings call passes a projectDir without sharedRoot', bad.join(', '));
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

@@ -8,8 +8,9 @@
  * refused; a newer main kg_format refuses every command. Needs `npm run build` (the daemon runs from dist/).
  */
 import { spawn } from 'child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
+import { createHash } from 'crypto';
 import { makeGoodPacket, withRefs, fakeReview, epicOf, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
@@ -144,14 +145,22 @@ try {
   assert(!porcelain.includes('.knowledge-graph'), 'git status --porcelain in the worktree lists no .knowledge-graph path', porcelain);
   const stray = ['daemon.port', 'daemon.pid', 'data', 'activity.log', 'cache', 'logs', 'sync/manifest.json'].filter(f => existsSync(join(wt, '.knowledge-graph', f)));
   assert(stray.length === 0, 'the worktree has no daemon files, database, activity log or manifest', stray.join(','));
-  for (const cmd of ['init', 'setup-hooks', 'setup-skills']) {
-    const r = await kg(wt, [cmd]);
-    assert(r.status === 1 && r.err.includes(g.root) && r.err.includes('linked worktree'), `kg ${cmd} in the worktree is refused and names the main checkout`, r.out + r.err);
+  // Item 8 (Epic knowle-99jqzd4): kg init and kg setup-hooks --local stay refused; setup-hooks and setup-skills install into the worktree.
+  for (const args of [['init'], ['setup-hooks', '--local']]) {
+    const r = await kg(wt, args);
+    assert(r.status === 1 && r.err.includes(g.root) && r.err.includes('which holds the project | fix: run it there'), `E-12: kg ${args.join(' ')} in the worktree is refused and names the main checkout`, r.out + r.err);
   }
   assert(!existsSync(join(wt, '.claude')), 'the refused commands wrote no .claude folder');
-  const entries = readdirSync(join(wt, '.knowledge-graph'));
-  assert(!entries.includes('installed.json') || gitc(wt, 'ls-files', '.knowledge-graph/installed.json') !== '', 'no untracked installed.json appeared in the worktree', entries.join(','));
-
+  const hashTree = (dir: string): string => { const out: string[] = []; const walk = (d: string) => { if (!existsSync(d)) return; for (const n of readdirSync(d).sort()) { const f = join(d, n); statSync(f).isDirectory() ? walk(f) : out.push(`${f}:${createHash('sha256').update(readFileSync(f)).digest('hex')}`); } }; walk(dir); return out.join('\n'); };
+  const mainClaudeBefore = hashTree(join(g.root, '.claude'));
+  const hooks = await kg(wt, ['setup-hooks']);
+  assert(hooks.status === 0, 'E-11: kg setup-hooks in the worktree exits 0', hooks.out + hooks.err);
+  assert(existsSync(join(wt, '.claude', 'hooks', 'kg-pr-gate.sh')), 'E-11: the gate hook is installed in the worktree');
+  const wtSettings = existsSync(join(wt, '.claude', 'settings.json')) ? readFileSync(join(wt, '.claude', 'settings.json'), 'utf-8') : '';
+  assert(wtSettings.includes('kg-pr-gate.sh'), 'E-11: the worktree .claude/settings.json holds the KG hook entries', wtSettings.slice(0, 200));
+  const skills = await kg(wt, ['setup-skills']);
+  assert(skills.status === 0 && existsSync(join(wt, '.claude', 'skills', 'kg-work', 'SKILL.md')), 'E-11: kg setup-skills in the worktree exits 0 and installs a skill', skills.out + skills.err);
+  assert(hashTree(join(g.root, '.claude')) === mainClaudeBefore, 'E-11: every file under the main checkout .claude keeps its hash');
   console.error('\n📋 a newer main kg_format refuses the worktree');
   const cfgPath = join(g.kgDir, 'config.json');
   const cfg = JSON.parse(readFileSync(cfgPath, 'utf-8'));

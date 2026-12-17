@@ -35,7 +35,7 @@ import {
 } from './config.js';
 import { log } from './types.js';
 import { runPrCli } from './pr/cli.js';
-import { loadSettings as loadPrSettings, SettingsError as PrSettingsError } from './pr/settings.js';
+import { loadSettings as loadPrSettings, projectSettingsRoots, SettingsError as PrSettingsError } from './pr/settings.js';
 import { launcherReport } from './pr/runner.js';
 import { runLinksCli } from './links/cli.js';
 import { runPromisesCli } from './promises-cli.js';
@@ -466,7 +466,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     checks.push({ name: 'Config file', status: 'warn', detail: `not found — run: knowledge-graph setup` });
   }
 
-  // 2a. A linked worktree reads the main checkout's settings file (Epic knowle-gmk6t27, item ay)
+  // 2a. A linked worktree reads its own shared settings file and the main checkout's local one (Epic knowle-99jqzd4)
   const sourceLine = project ? settingsSourceLine(project) : null;
   if (sourceLine) checks.push({ name: 'Settings file', status: 'ok', detail: sourceLine.replace(/^settings: /, '') });
 
@@ -1084,6 +1084,13 @@ function requireProject(): string {
   return project.projectDir;
 }
 
+/** The folder `kg setup-hooks` and `kg setup-skills` install into: the checkout the command runs in (a linked worktree's own folder, else the project folder). */
+function requireWorkDir(): string {
+  const project = discoverProject(cliStartDir());
+  requireProject();
+  return project!.workDir;
+}
+
 /** Install or refresh the shared artifacts (team-readiness 7.1) and print one line per target. Exits 1 on failure. */
 function installAndPrint(root: string, only: ArtifactKind | undefined, overwrite: boolean, force = false): void {
   refuseHome(root, force);
@@ -1452,7 +1459,7 @@ async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
     console.error('Error: jq is required for hook setup. Install: brew install jq');
     process.exit(1);
   }
-  const root = requireProject();
+  const root = requireWorkDir();
   if (parsed.local) {
     refuseHome(root, parsed.force);
     // R9 before anything is written (the script writes first), then raise kg_format as `kg init` does.
@@ -2010,7 +2017,7 @@ async function runPrime(): Promise<void> {
   // links.git_timeout_ms) and where the full list is. Best effort: never breaks prime.
   if (project && primeBeadRef) {
     try {
-      const ls = linksSettings(project.projectDir);
+      const ls = linksSettings(projectSettingsRoots(project));
       const f = beadFiles(workDir ?? project.workDir, primeBeadRef, ls, ls.git_timeout_ms);
       const why = f.files.length ? undefined : f.missing.find(m => !m.includes('(shallow)'));
       // Links L3 (links 7.4): the related beads of the last lookup, read from the cache only (no git, no model).
@@ -2179,7 +2186,7 @@ async function runContext(): Promise<void> {
       signal: AbortSignal.timeout(2500),
     });
     const body = await res.json() as { result?: { chunks: ContextChunkResult[]; total: number } };
-    const hits = body.result?.chunks ? promptHits(body.result.chunks, linksSettings(project.projectDir).meaning_floor) : [];
+    const hits = body.result?.chunks ? promptHits(body.result.chunks, linksSettings(projectSettingsRoots(project)).meaning_floor) : [];
     for (const h of hits) items.push(['Hits', h]);
   } catch {
     // Timeout, connection error: the goal part still goes out, the hits are dropped.
@@ -2691,7 +2698,7 @@ function getSkillsSourceDir(): string {
 }
 
 async function runSetupSkills(parsed: ParsedArgs): Promise<void> {
-  const root = requireProject();
+  const root = requireWorkDir();
   console.log('Installing KG skills at .claude/skills/<name>/SKILL.md...\n');
   installAndPrint(root, 'skill', false, parsed.force);
   console.log('\nRestart Claude Code to activate skills.');
@@ -3377,11 +3384,11 @@ if (parsed.version) {
 }
 
 // Linked worktree of a project (worktree-shared KG): its main checkout's project is used. A newer main kg_format
-// refuses every command (BR-8); kg init, setup-hooks and setup-skills write nothing there.
+// refuses every command (BR-8); kg init and kg setup-hooks --local write nothing there (setup-hooks and setup-skills install into the worktree's own folder).
 if (parsed.command && parsed.command !== 'setup' && parsed.command !== 'board') {
   const wtProject = discoverProject(cliStartDir(), true);
   const wtRefusal = worktreeFormatRefusal(wtProject)
-    ?? (wtProject && ['init', 'setup-hooks', 'setup-skills'].includes(parsed.command) ? worktreeWriteRefusal(wtProject, parsed.command) : null);
+    ?? (wtProject && (parsed.command === 'init' || (parsed.command === 'setup-hooks' && parsed.local)) ? worktreeWriteRefusal(wtProject, parsed.command + (parsed.local ? ' --local' : '')) : null);
   if (wtRefusal) {
     console.error(wtRefusal);
     process.exit(1);

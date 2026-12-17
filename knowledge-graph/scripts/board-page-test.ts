@@ -25,7 +25,7 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Fn = (...a: any[]) => any;
-interface Page { renderBoard: Fn; renderPanel: Fn; esc: Fn; poller: Fn; projectHash: Fn; projectFromHash: Fn; tokenFromHash: Fn; sendAnswer: Fn; redrawKeeping: Fn }
+interface Page { renderBoard: Fn; renderPanel: Fn; esc: Fn; poller: Fn; projectHash: Fn; projectFromHash: Fn; tokenFromHash: Fn; sendAnswer: Fn; redrawKeeping: Fn; noteBoardRun: Fn }
 function load(): Page {
   const ctx = vm.createContext({ console });
   vm.runInContext(scripts[0][1], ctx);
@@ -240,6 +240,32 @@ async function main(): Promise<void> {
     const app4: any = { innerHTML: 'old', querySelector: () => null };
     P.redrawKeeping(app4, typing, '<z>');
     eq(app4.innerHTML, '<z>', 'a redraw without a reason box still draws');
+  }
+
+  console.error('item 6: unknown stage column and restart line');
+  {
+    const withUnknown = P.renderBoard(board([bead({ ref: 'a-1', stage: 'left_out' }), bead({ ref: 'a-2', stage: 'building' })]), ui0());
+    assert(/Unknown stage/.test(withUnknown) && withUnknown.includes('left_out'), 'E-3: a card with an unknown stage shows in an Unknown stage column with its stage name');
+    assert(/\(2\)/.test(withUnknown) || withUnknown.includes(' (2'), 'E-3: the picker label counts both cards', (withUnknown.match(/<option[^>]*>[^<]*/) ?? [''])[0]);
+    const known = P.renderBoard(board([bead({ ref: 'a-1', stage: 'open' }), bead({ ref: 'a-2', stage: 'building' })]), ui0());
+    assert(!/Unknown stage/.test(known), 'E-4: only known stages: no Unknown stage column');
+    const evilStage = P.renderBoard(board([bead({ ref: 'a-3', stage: '<b>x</b>' })]), ui0());
+    assert(!evilStage.includes('<b>x</b>') && evilStage.includes('&lt;b&gt;x&lt;/b&gt;'), 'an unknown stage name is escaped');
+    const ui: any = ui0();
+    const feed = (run: string): void => P.noteBoardRun(ui, { ...board([bead()]), board_run: run });
+    feed('aaaaaaaa'); feed('aaaaaaaa');
+    assert(!P.renderBoard(board([bead()]), ui).includes('kg board was restarted: reload this page'), 'E-5: a, a: no restart line');
+    feed('bbbbbbbb');
+    const line = P.renderBoard(board([bead()]), ui);
+    assert(line.includes('kg board was restarted: reload this page') && /role="status"/.test(line), 'E-5: a, a, b: the restart line shows (role status) and the board still renders', line.slice(0, 200));
+    const ui2: any = ui0();
+    P.noteBoardRun(ui2, { ...board([]), board_run: 'aaaaaaaa' });
+    P.noteBoardRun(ui2, undefined);
+    P.noteBoardRun(ui2, { ...board([]), board_run: 'bbbbbbbb' });
+    assert(P.renderBoard(board([bead()]), ui2).includes('kg board was restarted: reload this page'), 'E-5: a, a failed refresh, b: the line appears after b');
+    const ui3: any = ui0();
+    P.noteBoardRun(ui3, { ...board([]), board_run: 'bbbbbbbb' });
+    assert(!P.renderBoard(board([bead()]), ui3).includes('kg board was restarted'), 'E-5: a first answer of b shows no line');
   }
 
   console.error('E-19 poller');

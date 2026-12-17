@@ -11,6 +11,7 @@ import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { randomUUID, createHash } from 'crypto';
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'child_process';
+import { cpSync, symlinkSync, unlinkSync } from 'fs';
 import { request, createServer, type IncomingHttpHeaders } from 'http';
 import { connect } from 'net';
 import { makePrProject } from './fixtures/pr-fixture.js';
@@ -81,8 +82,8 @@ function fixture(): string {
 }
 
 interface Running { child: ChildProcess; port: number; token: string; stdout: string; stderr: string; exit: Promise<number | null> }
-function run(args: string[]): Promise<Running> {
-  const child = spawn(process.execPath, [CLI, 'board', ...args], { cwd: cwdFolder, env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+function run(args: string[], cli: string = CLI): Promise<Running> {
+  const child = spawn(process.execPath, [cli, 'board', ...args], { cwd: cwdFolder, env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   children.push(child);
   const r: Running = { child, port: 0, token: '', stdout: '', stderr: '', exit: new Promise(res => child.on('close', c => res(c))) };
   return new Promise(resolve => {
@@ -332,6 +333,52 @@ async function main(): Promise<void> {
     assert(acc.status === 200, 'E-9: the Accept is 200', acc.body);
     eq(changed, [join('.knowledge-graph', 'state', 'approvals', '99999999.json')], 'E-9: 100 GET answers and one POST Accept change exactly that record file');
     assert(![...a.keys()].some(k => k.endsWith('.lock') || k.endsWith('.tmp')), 'E-9: no lock or temp file left');
+  }
+
+  // Item 6 (Epic knowle-99jqzd4): one process, one version of page and reader; a missing page fails at start; board_run tells a restart.
+  console.error('item 6: page read once at start, board_run, missing page');
+  const copyOfDist = (): { dir: string; cli: string; page: string } => {
+    const dir = realpathSync(mkdtempSync(join('/tmp', 'kg-bd-')));
+    cpSync(join(REPO, 'dist'), join(dir, 'dist'), { recursive: true });
+    writeFileSync(join(dir, 'package.json'), readFileSync(join(REPO, 'package.json')));
+    symlinkSync(join(REPO, 'node_modules'), join(dir, 'node_modules'));
+    return { dir, cli: join(dir, 'dist', 'cli.js'), page: join(dir, 'dist', 'board', 'board.html') };
+  };
+  {
+    const c = copyOfDist();
+    const first = await run([], c.cli);
+    const before = await get(first.port, '/');
+    writeFileSync(c.page, '<!doctype html><html><body>a different page, written after the start</body></html>');
+    const after = await get(first.port, '/');
+    assert(before.status === 200 && after.body === before.body, 'E-1: a page file replaced after the start changes nothing the board sends', `before ${before.body.length} bytes, after ${after.body.length} bytes`);
+    const second = await run([], c.cli);
+    const b1 = (JSON.parse((await get(first.port, '/api/board')).body) as { board_run?: string }).board_run;
+    const b1again = (JSON.parse((await get(first.port, '/api/board')).body) as { board_run?: string }).board_run;
+    const b2 = (JSON.parse((await get(second.port, '/api/board')).body) as { board_run?: string }).board_run;
+    assert(typeof b1 === 'string' && /^[0-9a-f]{8}$/.test(b1) && b1 === b1again, 'E-6: one board gives the same board_run on two requests (8 hex characters)', String(b1));
+    assert(typeof b2 === 'string' && b2 !== b1, 'E-6: two boards give two different board_run values', `${b1} ${b2}`);
+    first.child.kill('SIGTERM'); second.child.kill('SIGTERM');
+    await first.exit; await second.exit;
+    rmSync(c.dir, { recursive: true, force: true });
+  }
+  {
+    const c = copyOfDist();
+    unlinkSync(c.page);
+    const probe = createServer();
+    await new Promise<void>(res => probe.listen(0, '127.0.0.1', res));
+    const freePort = (probe.address() as { port: number }).port;
+    await new Promise<void>(res => probe.close(() => res()));
+    const r = await run(['--port', String(freePort)], c.cli);
+    // A board that starts anyway never exits: bound the wait so a regression fails this check instead of hanging the file.
+    const code = await Promise.race([r.exit, new Promise<string>(res => setTimeout(() => res('still running'), 8000))]);
+    if (code === 'still running') { r.child.kill('SIGKILL'); await r.exit; }
+    const lines = r.stderr.split('\n').filter(l => l.startsWith('kg board:'));
+    assert(code === 1 && lines.length === 1 && lines[0].startsWith(`kg board: cannot read the page ${c.page}: `), 'E-2: kg board with the page file missing exits 1 with the one cannot-read line', `${code} ${r.stderr}`);
+    const again = createServer();
+    const bound = await new Promise<boolean>(res => { again.once('error', () => res(false)); again.listen(freePort, '127.0.0.1', () => res(true)); });
+    again.close();
+    assert(bound, 'E-2: the port is still free afterwards (nothing listened)');
+    rmSync(c.dir, { recursive: true, force: true });
   }
 
   console.error('E-17 shutdown');

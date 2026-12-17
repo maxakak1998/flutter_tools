@@ -2,10 +2,11 @@
 /**
  * `kg settings set` and `unset` (spec 5 "Setting a key", Epic knowle-uwl16pz R-1, R-2): a temp project and HOME, spawned from source; no daemon.
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makePrProject, TSX, CLI } from './fixtures/pr-fixture.js';
+import { gitc } from './fixtures/pr-git.js';
 import { hasRule } from './fixtures/rule-id.js';
 
 let passed = 0;
@@ -111,6 +112,26 @@ try {
   r = fx.kg(['settings', 'frobnicate']);
   assert(r.status === 2 && !/deferred/.test(text(r)), 'no message says deferred any more', text(r));
   assert(!/deferred/.test(fx.kg(['settings', '--help']).errOut), 'usage has no deferred word');
+
+  console.error('\n📋 in a linked worktree --shared writes the worktree file, --local the main checkout file (item 7, E-9)');
+  {
+    const wt = join(fx.repo.tmp, 'wt9');
+    gitc(fx.root, 'worktree', 'add', '-q', '-b', 'fix/w9', wt);
+    const wtShared = join(wt, '.knowledge-graph', 'settings.json');
+    const inWt = (args: string[]) => { const x = spawnSync(TSX, [CLI, ...args], { cwd: wt, env: fx.env, encoding: 'utf-8' }); return { status: x.status, out: x.stdout, errOut: x.stderr }; };
+    const mainSharedBytes = read(shared);
+    const mainLocalBefore = read(local);
+    let w = inWt(['settings', 'set', 'pr.remote', '"upstream"', '--shared']);
+    assert(w.status === 0 && existsSync(wtShared) && json(wtShared).pr.remote === 'upstream', 'E-9: --shared in the worktree writes the worktree file', text(w));
+    assert(read(shared) === mainSharedBytes, 'E-9: the main checkout shared file keeps its bytes');
+    rmSync(wtShared, { force: true });
+    w = inWt(['settings', 'set', 'pr.remote', '"upstream"', '--shared']);
+    assert(w.status === 0 && json(wtShared).pr.remote === 'upstream' && read(shared) === mainSharedBytes, 'E-9: with no worktree file --shared creates it and leaves the main file alone', text(w));
+    w = inWt(['settings', 'set', 'pr.evidence.tail_lines', '9', '--local']);
+    assert(w.status === 0 && json(local).pr.evidence.tail_lines === 9 && !existsSync(join(wt, '.knowledge-graph', 'settings.local.json')), 'E-9: --local in the worktree writes the main checkout local file', text(w));
+    writeFileSync(local, mainLocalBefore ?? '{}');
+    if (mainLocalBefore === null) rmSync(local, { force: true });
+  }
 } finally {
   fx.cleanup();
 }

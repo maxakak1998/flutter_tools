@@ -16,7 +16,7 @@ import { runLint } from './pr/lint.js';
 import { git, commitMergedInto, packetHead } from './pr/diff-hash.js';
 import { briefsFromSync } from './links/bead-links.js';
 import { badMergedChange, parseMergedChange } from './merged-change.js';
-import { loadSettings, getSetting } from './pr/settings.js';
+import { loadSettings, getSetting, projectSettingsRoots } from './pr/settings.js';
 import { remoteUrlOf } from './pr/pr-body.js';
 import { repoPath } from './pr/gate-target.js';
 import { realpathSync } from 'fs';
@@ -130,7 +130,7 @@ async function closeParamsChecked(
       if (!merged) throw new Error(`Cannot close ${ref}: ${badMergedChange(mergedRaw)}`);
       let remote = '';
       try {
-        const settings = loadSettings({ projectRoot: project.projectDir, userFile: o.userFile, env: o.env });
+        const settings = loadSettings({ ...projectSettingsRoots(project), userFile: o.userFile, env: o.env });
         remote = remoteUrlOf(project.projectDir, String(getSetting(settings, 'pr.remote') ?? 'origin'));
       } catch { /* settings that do not load: no remote to compare with */ }
       if (remote && repoPath(merged.repoUrl) === repoPath(remote.replace(/\/+$/, ''))) {

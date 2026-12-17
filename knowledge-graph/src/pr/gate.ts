@@ -10,7 +10,7 @@ import { artifactsDir, readArtifactList } from '../artifacts.js';
 import { diffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { formatViolation, runLint, fullTemplateCheck, checkStructure, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
 import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
-import { getSetting, loadSettings, SettingsError, type LoadedSettings } from './settings.js';
+import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { readCheckoutFiles } from '../edit-folder.js';
 import { analyzeCommand, answerAddressRefusal, type CommitInfo, type HookAction } from './hook-commands.js';
@@ -350,7 +350,7 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
     const files = readCheckoutFiles(project.workDir, deps.env ?? process.env);
     const branch = files.kind === 'files' ? files.branch : currentBranch(project.workDir, NUDGE_GIT_MS);
     if (!branch) return null;
-    const settings = loadSettings({ projectRoot: project.projectDir, userFile: deps.userFile, env: deps.env });
+    const settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env });
     const find = (kgDir: string, root: string): PacketJson | null => {
       try { return findPacket(kgDir, root, { branch }).packet; }
       catch (e) { if (!(e instanceof PacketLookupError && e.kind === 'none')) throw e; }
@@ -409,7 +409,7 @@ function otherProjectOf(project: ProjectInfo, cwd: string, dir: string): Project
 async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: { userFile?: string; env?: NodeJS.ProcessEnv }): Promise<HookResult> {
   const root = project.workDir; // git questions; the project files (settings, installed.json) are read from projectDir
   let settings;
-  try { settings = loadSettings({ projectRoot: project.projectDir, userFile: deps.userFile, env: deps.env }); }
+  try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }); }
   catch (e) { if (e instanceof SettingsError) return { code: 0, lines: [`${NOT_GATED}${e.message}`] }; throw e; }
   // U5a [H1]: without a pr section the block applies only where the work-loop kg init ran (kg-work recorded); else silent as before.
   let required = false;

@@ -36,6 +36,11 @@ export interface LoadedSettings {
 export interface LoadOptions {
   /** Folder holding `.knowledge-graph/`; null outside a project (user and default layers only). */
   projectRoot: string | null;
+  /**
+   * Folder whose `.knowledge-graph/settings.json` is the shared layer; default: `projectRoot`. A linked worktree passes its
+   * own folder (the shared file is tracked: a branch's), while the local layer stays at `projectRoot` (ignored: a machine's).
+   */
+  sharedRoot?: string | null;
   /** Defaults to ~/.knowledge-graph/knowledge.json, resolved at call time. */
   userFile?: string;
   env?: NodeJS.ProcessEnv;
@@ -93,7 +98,7 @@ function readLayers(opts: LoadOptions): { maps: Record<Layer, Map<string, unknow
   const raw: Record<Layer, Obj> = {
     default: { pr: PR_DEFAULTS },
     user: sections(readLayerFile(userFile, SOURCE_OF.user)),
-    shared: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.json'), SOURCE_OF.shared)) : {},
+    shared: (opts.sharedRoot ?? opts.projectRoot) ? sections(readLayerFile(join((opts.sharedRoot ?? opts.projectRoot)!, '.knowledge-graph', 'settings.json'), SOURCE_OF.shared)) : {},
     local: opts.projectRoot ? sections(readLayerFile(join(opts.projectRoot, '.knowledge-graph', 'settings.local.json'), SOURCE_OF.local)) : {},
     env: {},
     flag: sections(opts.flags ?? null),
@@ -234,6 +239,14 @@ export function fatalFindings(opts: LoadOptions, replace?: { layer: Layer; obj: 
   const { raw } = readLayers(opts);
   if (replace) raw[replace.layer] = sections(replace.obj);
   return checkFatal(raw);
+}
+
+/** The two folders a project's settings come from: local at the project's folder, shared at the checkout the command runs in. */
+export interface SettingsRoots { projectRoot: string; sharedRoot: string }
+
+/** Equal in the main checkout; in a linked worktree the shared file is the worktree's own. */
+export function projectSettingsRoots(project: { projectDir: string; workDir: string }): SettingsRoots {
+  return { projectRoot: project.projectDir, sharedRoot: project.workDir };
 }
 
 export function loadSettings(opts: LoadOptions): LoadedSettings {

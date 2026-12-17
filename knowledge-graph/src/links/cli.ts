@@ -16,6 +16,7 @@ import { linksSettings } from './config.js';
 import { writeLinksCache } from './cache.js';
 import { formatPathLinks, formatRelatedText, type PathLinks } from './format.js';
 import { rankBeadsForFile, relToRoot } from './path-rank.js';
+import { projectSettingsRoots } from '../pr/settings.js';
 
 const USAGE = 'usage: kg links <ref> | <chunk id or 8+ char prefix> | --path P [--path P2 ...] | --commit SHA | --text "..." [--all] [--json] [--session ID]\n'
   + '       kg links confirm <ref> <other> --relation fixes|fixed_by|related|rejected [--by NAME] [--note TEXT] [--session ID]';
@@ -86,7 +87,7 @@ export async function runLinks(a: LinksArgs, o: { root: string; cwd?: string; se
     const result = computeRelated({
       subject: a.text !== undefined ? { text: a.text } : chunkId ? { chunk_id: chunkId } : a.ref ? { issue_ref: a.ref } : a.commit ? { commit: a.commit } : { paths },
       base, root: project.workDir, kgDir: project.kgDir,
-      settings: linksSettings(project.projectDir, { userFile: o.userFile, env: o.env }),
+      settings: linksSettings(projectSettingsRoots(project), { userFile: o.userFile, env: o.env }),
       all: a.all, userFile: o.userFile, env: o.env,
     });
     // The cache `kg prime` reads: the whole answer for a bead (not --all, never a text, chunk, path or commit).
@@ -103,7 +104,7 @@ export async function runPathLinks(a: LinksArgs, o: { root: string; cwd?: string
   const project = discoverProject(o.root);
   if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init');
   const base = await relatedBase(project, undefined, o.sessionId);
-  const settings = linksSettings(project.projectDir, { userFile: o.userFile, env: o.env });
+  const settings = linksSettings(projectSettingsRoots(project), { userFile: o.userFile, env: o.env });
   const byRef = new Map(base.beads.map(b => [b.ref, b]));
   const missing = new Set<string>();
   const files = a.paths.map(p => {
