@@ -441,6 +441,23 @@ export function fileAtRev(root: string, path: string, rev: string): string | nul
 }
 const headFile = fileAtRev;
 
+/** The makefile GNU make reads at `rev`: the first of GNUmakefile, makefile, Makefile that git tracks there (the git tree, never the disk, so a case-insensitive disk cannot change the answer). All three names are tried in the project folder before the top of the repository, as make never looks in a parent folder. */
+export function makefileAtRev(root: string, rev: string): { name: string; text: string } | null {
+  const top = git(root, ['rev-parse', '--show-toplevel']);
+  const places: Array<() => (name: string) => string | null> = [
+    () => name => { const r = git(root, ['show', `${rev}:./${name}`]); return r.status === 0 ? r.stdout : null; },
+    () => name => { if (top.status !== 0) return null; const r = git(top.stdout.trim(), ['show', `${rev}:${name}`]); return r.status === 0 ? r.stdout : null; },
+  ];
+  for (const place of places) {
+    const read = place();
+    for (const name of ['GNUmakefile', 'makefile', 'Makefile']) {
+      const text = read(name);
+      if (text !== null) return { name, text };
+    }
+  }
+  return null;
+}
+
 /** X1 (file missing, or a line past its end) or X2 (test name not in the file) for one citation, given the cited file's text at `where`; null when it holds. */
 function citationIssue(c: Citation, text: string | null, where: string): { rule: 'X1' | 'X2'; reason: string } | null {
   if (c.kind === 'file') {
@@ -530,9 +547,9 @@ function rulesX(ctx: Ctx): void {
   // X4 judges the command's text and the head tree only (never the working tree), so every machine reaches the same verdict
   const x4Head = ctx.diff?.range.head ?? 'HEAD';
   const x4Runs = canRun(ctx, 'X4') ? cited.filter(r => r.kind === 'run') : [];
-  // the head tree, the Makefile and package.json are read once per lint, not once per run or per word
+  // the head tree, the makefile and package.json are read once per lint, not once per run or per word
   const proofCtx = x4Runs.length > 0 ? makeProofContext(root, x4Head) : null;
-  let mkCache: string | undefined;
+  let mkCache: { name: string; text: string } | null | undefined;
   let pkgScripts: Record<string, unknown> | undefined;
   for (const rec of x4Runs) {
     let words: string[];
@@ -543,11 +560,12 @@ function rulesX(ctx: Ctx): void {
     for (const p of problems) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: formatProofProblem(p), fix: p.fix });
     if (problems.length > 0) continue;
     if (words[0] === 'make') {
-      const mk = (mkCache ??= headFile(root, 'Makefile', x4Head) ?? '');
+      if (mkCache === undefined) mkCache = makefileAtRev(root, x4Head);
+      const mk = mkCache?.text ?? '';
       const redirected = words.some(w => /^(-C|-f|--directory|--file|--makefile)/.test(w));
       if (redirected || /^\s*-?(include|sinclude)\s/m.test(mk)) { undecided(); continue; }
       const target = words.slice(1).find(w => !w.startsWith('-') && !w.includes('='));
-      if (target && !new RegExp(`^([^:\\n]*\\s)?${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'm').test(mk)) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: `Makefile has no target "${target}"` });
+      if (target && !new RegExp(`^([^:\\n]*\\s)?${target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`, 'm').test(mk)) ctx.v.push({ rule: 'X4', file: evLabel, item: rec.id, reason: mkCache ? `${mkCache.name} has no target "${target}"` : `no makefile is tracked at the head, so no target "${target}"` });
     } else if (['npm', 'pnpm', 'yarn'].includes(words[0]) && ((words[1] === 'run' && words[2]) || words[1] === 'test')) {
       const script = words[1] === 'test' ? 'test' : words[2];
       if (pkgScripts === undefined) {
