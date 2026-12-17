@@ -43,6 +43,8 @@ export interface PacketJson {
   review?: PersonWords & { packet_hash: string; diff_hash: string };
   /** `kg pr tick` snapshots by task id; absent in older packets (read as `{}`). */
   ticks?: Record<string, TickSnapshot>;
+  /** GitLab upload answers kept by `kg change export --uploads`, one per proof file, valid while the file's sha256 is unchanged (knowle-og86vs4). */
+  uploads?: { file_name: string; sha256: string; url: string; at: string }[];
   created_at: string; updated_at: string;
 }
 
