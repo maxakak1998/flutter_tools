@@ -4,6 +4,10 @@
  * `gate.require_bead_ref` is rule B5 of the links design (6.1): default true, locked.
  */
 
+export const APPROVAL_POINTS = ['epic', 'output', 'handover', 'release'] as const;
+export type ApprovalPoint = (typeof APPROVAL_POINTS)[number];
+export type ApprovalWho = 'agent' | 'owner';
+
 export const PR_DEFAULTS = {
   version: 1,
   target_branch: 'main',
@@ -18,6 +22,8 @@ export const PR_DEFAULTS = {
   hosts: { github: [] as string[], gitlab: [] as string[] },
   grounding: { min_confidence: 0.5, architect_docs: [] as string[] },
   runners: {} as Record<string, unknown>,
+  /** Owner approval points (board-approvals): `agent` keeps today's checks, `owner` needs an approved record. */
+  approvals: { epic: 'agent', output: 'agent', handover: 'agent', release: 'agent' } as Record<ApprovalPoint, ApprovalWho>,
 };
 
 /** Only the shared file (or the default) decides these; any other layer is ignored with F2. */
@@ -27,6 +33,8 @@ export const LOCKED_KEYS = [
 ];
 /** Another layer may turn these on, never off. */
 export const STRICTER_ONLY_KEYS = ['pr.code_validator.required'];
+/** Another layer may raise these from `agent` to `owner`, never lower them (`pr.approvals.<point>`). */
+export const OWNER_ONLY_PREFIX = 'pr.approvals.';
 /** Used from any layer, but listed by F2 and recorded as an override when not from shared. */
 export const LISTED_PREFIXES = ['pr.runners.', 'agents.launchers.'];
 /** The runner and model of each checker are listed too (exact keys). */
@@ -57,13 +65,14 @@ export const OLD_NAMES: Record<string, string[]> = {
   'pr.gate.require_validation': ['pr.code_validator.required'],
 };
 
-export type KeyPolicy = 'locked' | 'stricter_only' | 'listed' | 'normal';
+export type KeyPolicy = 'locked' | 'stricter_only' | 'owner_only' | 'listed' | 'normal';
 
 const under = (key: string, prefix: string): boolean => key === prefix || key.startsWith(`${prefix}.`);
 
 export function policyOf(key: string): KeyPolicy {
   if (LOCKED_KEYS.some(p => under(key, p))) return 'locked';
   if (STRICTER_ONLY_KEYS.includes(key)) return 'stricter_only';
+  if (key.startsWith(OWNER_ONLY_PREFIX)) return 'owner_only';
   if (LISTED_KEYS.includes(key) || LISTED_PREFIXES.some(p => key.startsWith(p))) return 'listed';
   return 'normal';
 }

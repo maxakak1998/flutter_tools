@@ -76,6 +76,9 @@ export function setSetting(o: WriteOptions, value: unknown): { file: string } {
   if (policy === 'stricter_only' && o.layer !== 'shared' && value !== true) {
     throw new SettingsWriteError(`${o.key} is a stricter-only key: ${SOURCE_OF[o.layer]} may turn it on, never off (F2) | fix: kg settings set ${o.key} true, or change the team value with --shared`);
   }
+  if (policy === 'owner_only' && o.layer !== 'shared' && value !== 'owner') {
+    throw new SettingsWriteError(`${o.key} is a stricter-only key: ${SOURCE_OF[o.layer]} may set it to "owner", never to anything lower (F2) | fix: kg settings set ${o.key} '"owner"', or change the team value with --shared`);
+  }
   const obj = readObject(file);
   let cur: Obj = obj;
   for (const p of parts.slice(0, -1)) {
