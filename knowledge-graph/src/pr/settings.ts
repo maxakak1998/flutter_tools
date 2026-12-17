@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, join } from 'path';
-import { OLD_NAMES, PR_DEFAULTS, policyOf, overrideKeyOf } from './config.js';
+import { OLD_NAMES, PR_DEFAULTS, APPROVAL_POINTS, policyOf, overrideKeyOf } from './config.js';
 
 export type Layer = 'default' | 'user' | 'shared' | 'local' | 'env' | 'flag';
 const ORDER: Layer[] = ['default', 'user', 'shared', 'local', 'env', 'flag'];
@@ -20,7 +20,7 @@ export const SOURCE_OF: Record<Layer, string> = {
   flag: 'command flag',
 };
 
-export interface SettingsFinding { rule: 'F1' | 'F2' | 'F3' | 'F4' | 'F5'; source: string; key: string; message: string; fatal: boolean }
+export interface SettingsFinding { rule: 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6'; source: string; key: string; message: string; fatal: boolean }
 
 export interface LoadedSettings {
   /** Effective values: `{ pr: {...}, agents: {...} }`. */
@@ -209,11 +209,25 @@ function checkFatal(raw: Record<Layer, Obj>): SettingsFinding[] {
       });
     }
   }
+  // F6 (board-approvals): pr.approvals holds only the four points, each "agent" or "owner".
+  for (const layer of ORDER) {
+    if (layer === 'default') continue;
+    const pr = raw[layer].pr;
+    const approvals = isObj(pr) ? pr.approvals : undefined;
+    if (!isObj(approvals)) continue;
+    for (const [point, v] of Object.entries(approvals)) {
+      if (!(APPROVAL_POINTS as readonly string[]).includes(point)) {
+        found.push({ rule: 'F6', source: SOURCE_OF[layer], key: `pr.approvals.${point}`, fatal: true, message: `F6 ${SOURCE_OF[layer]}: pr.approvals.${point} is not an approval point (${APPROVAL_POINTS.join(', ')}) | fix: remove pr.approvals.${point} from ${SOURCE_OF[layer]}` });
+      } else if (v !== 'agent' && v !== 'owner') {
+        found.push({ rule: 'F6', source: SOURCE_OF[layer], key: `pr.approvals.${point}`, fatal: true, message: `F6 ${SOURCE_OF[layer]}: pr.approvals.${point} must be "agent" or "owner" | fix: set pr.approvals.${point} to "agent" or "owner" in ${SOURCE_OF[layer]}` });
+      }
+    }
+  }
   return found;
 }
 
 /**
- * The fatal findings (F1, F3, F4) of the layers as they stand, or with one layer's file object swapped for `replace`
+ * The fatal findings (F1, F3, F4, F6) of the layers as they stand, or with one layer's file object swapped for `replace`
  * (what `kg settings set` would write): the write is refused when the swap adds a finding.
  */
 export function fatalFindings(opts: LoadOptions, replace?: { layer: Layer; obj: Record<string, unknown> }): SettingsFinding[] {
@@ -239,12 +253,14 @@ export function loadSettings(opts: LoadOptions): LoadedSettings {
     const teamValue = teamLayer ? maps[teamLayer].get(key) : undefined;
     let winner: Layer | null = null;
     let value: unknown = undefined;
+    // the stricter value of a key that may only be tightened: `true` for a switch, "owner" for an approval point
+    const strictest = policy === 'owner_only' ? 'owner' : true;
     // Walk the layers in precedence order so shared lands after user and before local.
     for (const l of ORDER) {
       if (!maps[l].has(key)) continue;
       const v = maps[l].get(key);
       if (l === 'default' || l === 'shared') {
-        if (policy === 'stricter_only' && value === true) continue; // never lowered by the team value
+        if ((policy === 'stricter_only' || policy === 'owner_only') && value === strictest) continue; // never lowered by the team value
         winner = l; value = v;
         continue;
       }
@@ -252,8 +268,8 @@ export function loadSettings(opts: LoadOptions): LoadedSettings {
         if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue, held(l, key)));
         continue;
       }
-      if (policy === 'stricter_only') {
-        if (v === true) { winner = l; value = true; }
+      if (policy === 'stricter_only' || policy === 'owner_only') {
+        if (v === strictest) { winner = l; value = v; }
         else if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue, held(l, key)));
         continue;
       }

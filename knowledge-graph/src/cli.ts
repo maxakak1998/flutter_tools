@@ -50,6 +50,7 @@ import { consultPush } from './consult-push.js';
 import { moduleItems, primeModulesLine } from './module-awareness.js';
 import { editFolder } from './edit-folder.js';
 import { primeBlock, settingsSourceLine } from './pr/status.js';
+import { approvalsLine, stopAnswer } from './approvals/hooks.js';
 import { freshGoal } from './pr/epic-goal.js';
 import { shellEditBlocks } from './post-shell.js';
 import { localTrailerChecks } from './pr/trailer-check.js';
@@ -1994,11 +1995,14 @@ async function runPrime(): Promise<void> {
   let primeBeadRef: string | null = anchorOpen ? anchorRef! : null;
   // PR packet block (PR spec 4.3a): no daemon; silent unless the project adopted the flow; never breaks prime.
   let packetLines: string[] = [];
+  let approvalsText = '';
   if (project) {
     try {
       const pr = await primeBlock(workDir ?? project.workDir, { project: workProject ?? project, skipNextStep: !!stepText });
       packetLines = pr.lines.filter((l) => !l.startsWith('## ')).map((l) => l.trimStart());
       if (!refsText && pr.beadRef) { refsText = refsPrimeLine(pr.beadRef); primeBeadRef = pr.beadRef; }
+      const approvals = pr.packetId ? approvalsLine(project.kgDir, pr.packetId, pr.beadRef ?? '') : null; // board-approvals: a local read of state/approvals
+      if (approvals) approvalsText = approvals;
     } catch { /* best effort */ }
   }
   // Links L2 + W2 (links 7.4, workflow-tools 6.2): the bead's files from its Refs: commits (local git under
@@ -2022,6 +2026,7 @@ async function runPrime(): Promise<void> {
   if (packetLines.length) items.push(['Packet', packetLines.join('\n')]);
   const packetsWarning = project ? packetsIgnoreWarning(project.projectDir) : null; // knowle-xnzgw4r: every prime source
   if (packetsWarning) items.push(['Packet', packetsWarning]);
+  if (approvalsText) items.push(['Approvals', approvalsText]);
   if (stepText) items.push(['Step', stepText]);
   for (const f of fileItems) items.push(['Files', f]);
   if (moduleText) items.push(['Module', moduleText]);
@@ -2315,6 +2320,19 @@ async function runGoal(): Promise<void> {
         }
       }
     } catch { /* never break the tool */ }
+    process.exit(0);
+    return;
+  }
+
+  if (sub === 'stop') {
+    // board-approvals BR-14: a pending approval question of this session with no live wait blocks the stop once with a reminder.
+    try {
+      const hook = await readHookStdin();
+      const sessionId: string = hook.session_id || '';
+      const project = sessionId ? discoverProject(cliStartDir()) : null;
+      const answer = project ? stopAnswer(project.kgDir, rootOf(sessionId), hook) : null;
+      if (answer) console.log(answer);
+    } catch { /* never break the turn */ }
     process.exit(0);
     return;
   }

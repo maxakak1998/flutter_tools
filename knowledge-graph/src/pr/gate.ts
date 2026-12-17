@@ -24,6 +24,9 @@ import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './vali
 export { packetHash, rulesV, rulesAgentReview, modelFamily, repoPath };
 import { currentRecord, currentEpicRecord, missingRecordLine, REVIEW_FIX } from './agent-review.js';
 import { epicText } from './render.js';
+import { approvalCheck, approvalLine, approvalWho } from '../approvals/check.js';
+import { epicSubject, handoverSubject, outputSubject } from '../approvals/subject.js';
+import type { ApprovalPoint } from './config.js';
 
 export interface GateOptions { root: string; packetId?: string; branch?: string; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; /** `kg pr export` asks for the review only after it (Epic knowle-0579qjm): leave U1 and U2 out. */ skipReview?: boolean }
 
@@ -52,6 +55,8 @@ export function gateLine(v: Violation, o: Opened): string {
 /** U1, U2 (Epic knowle-0579qjm, BR-4): an urgent packet merges only after the person's one review of this packet and this diff. */
 export function rulesU(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
   if (!o.packet.urgent) return [];
+  // board-approvals BR-3: an approved hand-over record for this exact change stands in for the person's review
+  if (approvalCheck(o.project.kgDir, 'handover', o.packet.id, handoverHash(o, diff, beadSha)).status === 'pass') return [];
   const fix = 'show the person the hand-over message, then kg change review --person after their reply';
   const rv = o.packet.review;
   if (!rv) return [{ rule: 'U1', file: 'packet', reason: 'urgent: the one review before merge by the person is not recorded', fix }];
@@ -59,6 +64,22 @@ export function rulesU(o: Opened, diff: DiffHash | null, beadSha: string | null)
   const dh = diff?.hash ?? '';
   if (rv.packet_hash !== ph || rv.diff_hash !== dh) return [{ rule: 'U2', file: 'packet', reason: `the person reviewed diff ${short(rv.diff_hash)} / packet ${short(rv.packet_hash)}, the change is now ${short(dh)} / ${short(ph)}`, fix: `kg change export again, then ${fix}` }];
   return [];
+}
+
+/** The hash a hand-over approval is answered for: the packet and the diff as they stand. */
+function handoverHash(o: Opened, diff: DiffHash | null, beadSha: string | null): string {
+  return handoverSubject(packetHash(o, beadSha), diff?.hash ?? '').hash;
+}
+
+/** A1 (missing or pending), A2 (answered for another version), A3 (rejected): an owner hand-over needs an approved record of this change. An urgent packet is covered by U1 and U2. */
+export function rulesA(o: Opened, diff: DiffHash | null, beadSha: string | null): Violation[] {
+  if (o.packet.urgent || approvalWho(o.settings, 'handover') !== 'owner') return [];
+  const c = approvalCheck(o.project.kgDir, 'handover', o.packet.id, handoverHash(o, diff, beadSha));
+  const line = approvalLine('handover', c);
+  if (!line) return [];
+  const [reason, fix] = line.split(' | fix: ');
+  const rule = c.status === 'rejected' ? 'A3' : c.status === 'stale' ? 'A2' : 'A1';
+  return [{ rule, file: 'packet', reason, fix }];
 }
 
 export function runGate(go: GateOptions): Promise<GateRun> {
@@ -86,7 +107,7 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
   const beadSha = (await readBead(o.project, o.packet.bead.ref, go.sessionId)).bead?.contentSha256 ?? null;
   // an autonomy packet's V1 to V5 come from `kg pr lint --complete` (one implementation, validation-rules.ts); the setting-driven V1 to V3 are added here
   if (o.packet.review_mode !== 'agent') v.push(...rulesV(o, diff, beadSha));
-  if (!go.skipReview) v.push(...rulesU(o, diff, beadSha));
+  if (!go.skipReview) v.push(...rulesU(o, diff, beadSha), ...rulesA(o, diff, beadSha));
   return { exitCode: v.length ? 1 : 0, violations: v, lines: v.map(x => gateLine(x, o)), info: lint.info, opened: o, diff };
 }
 
@@ -289,7 +310,23 @@ function reviewCheck(o: Opened): Outcome[] {
     const text = readFileSync(outPath, 'utf-8');
     if (!currentRecord(o.project.kgDir, 'output', text)) lines.push(`commit: ${missingRecordLine('output', text, REVIEW_FIX.output)}`);
   }
+  lines.push(...approvalLines(o, outPath && existsSync(outPath) ? readFileSync(outPath, 'utf-8') : null));
   return lines.length ? [{ kind: 'block', lines }] : [];
+}
+
+/** board-approvals BR-5, BR-6: for the Epic and the output contract set to `owner`, one `commit: ...` line per point without an approved record of the text in hand. */
+function approvalLines(o: Opened, outputText: string | null): string[] {
+  const lines: string[] = [];
+  const check = (point: ApprovalPoint, work: string, hash: string): void => {
+    const line = approvalLine(point, approvalCheck(o.project.kgDir, point, work, hash));
+    if (line) lines.push(`commit: ${line}`);
+  };
+  const beadName = o.set.set.bead;
+  if (approvalWho(o.settings, 'epic') === 'owner' && o.packet.bead.ref && o.modeFiles.includes(beadName) && o.model?.bead) {
+    check('epic', o.packet.bead.ref, epicSubject(o.set.roles[beadName], o.model.bead.title, o.model.bead.description).hash);
+  }
+  if (approvalWho(o.settings, 'output') === 'owner' && outputText !== null) check('output', o.packet.id, outputSubject(outputText).hash);
+  return lines;
 }
 
 /**

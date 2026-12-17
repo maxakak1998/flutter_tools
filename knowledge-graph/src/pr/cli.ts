@@ -39,6 +39,7 @@ import { listRows, formatRow } from './pr-list.js';
 import { runGate, hookDecision } from './gate.js';
 import { runBeadWrite, BEAD_WRITE_USAGE } from './bead-write.js';
 import { homedir } from 'os';
+import { approvalHandlers } from '../approvals/cli.js';
 
 /** The root of a session through the dictionary; the id itself when the dictionary cannot say. */
 function rootSessionOf(sessionId: string): string {
@@ -854,6 +855,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     for (const r of rows) out(formatRow(r));
     return EXIT.OK;
   },
+  ...approvalHandlers({ out, err, UsageError, parseFlags, requireAdopted, open, cliSessionId, rootSessionOf }),
   // </pr-commands>
 };
 /** The layer flag (default --local), the project (null outside one) and the positional words of `kg settings set|unset`. */

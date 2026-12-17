@@ -1434,6 +1434,8 @@ add_hook "SessionEnd" "" ".claude/hooks/kg-session-end-cleanup.sh"
 
 # --- Stop ---
 add_hook "Stop" "" ".claude/hooks/kg-learning-capture-check.sh"
+# board-approvals: a pending owner question with no `kg change wait` running blocks the stop once with a reminder
+add_hook "Stop" "" "kg goal stop"
 
 # --- SubagentStop (harvest learnings when a subagent returns) ---
 add_hook "SubagentStop" "" ".claude/hooks/kg-nudge-subagent-learning.sh"
@@ -1506,6 +1508,7 @@ echo "  [PreToolUse]          kg-require-validate-evidence.sh"
 echo "  [PreToolUse]          kg-collect-plan-findings.sh (gate ExitPlanMode until KG review)"
 echo "  [PreToolUse]          kg-pr-gate.sh (Bash: opening / readying a change, or pushing one handed over as ready -> kg pr gate --hook)"
 echo "  [wrapper]             kg-run.sh (shared registrations run kg through it; exits 0 when kg is missing)"
+echo "  [Stop]                kg goal stop (a pending owner approval question with no running kg change wait: one reminder, then the turn ends)"
 echo "  [PreToolUse]          kg goal pre-edit (session goal + anti-drift, then the KG block of the file, before Edit/Write)"
 echo "  [PostToolUse]         kg-clear-plan-reviewed-after-exit.sh (re-arm plan gate after success)"
 echo "  [PostToolUse]         kg-mark-domains-checked.sh"

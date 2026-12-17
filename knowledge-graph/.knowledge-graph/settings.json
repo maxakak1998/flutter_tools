@@ -40,6 +40,9 @@
       "runner": "claude",
       "model": "opus",
       "timeout_seconds": 600
+    },
+    "approvals": {
+      "release": "owner"
     }
   }
 }

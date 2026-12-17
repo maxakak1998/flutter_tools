@@ -52,6 +52,7 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 - Sources: record each item's source in `sources.json`; a stored chunk is a rule only if trusted (`pr.grounding.min_confidence`).
 - An empty or unreachable KG: `kg change new ... --grounding empty|unavailable`.
 - A small fix: `kg change templates show --short`, then `kg change new ... --short`.
+- Owner approval points: where `pr.approvals.<point>` (epic, output, handover, release) is `owner`, an approved record is needed before the commit, the merge or the release. Run `kg change ask <point>`, start `kg change wait <id>` as a background command, then end the turn: the owner answers on kg board or in this terminal, and the wait wakes the session. `kg change approved <point>` checks without asking; a reminder at the stop names a question that has no wait running.
 - A review file comes back: `kg change feedback <file>`, then store each finding with `life_store`.
 
 ## If-then
