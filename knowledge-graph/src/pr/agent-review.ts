@@ -224,6 +224,29 @@ function earlierRecord(kgDir: string, kind: ReviewKind, source: string): ReviewR
   return all.reduce<ReviewRecord | null>((best, r) => (!best || r.finished_at >= best.finished_at ? r : best), null);
 }
 
+/** Why the next run of this source is a first review (BR-9, BR-10), or null when it would be a re-review of `found`. */
+export function firstReviewReason(found: ReviewRecord | null, kind: ReviewKind, epic: string, out: { earlier?: unknown }): string | null {
+  if (!found) return NO_EARLIER_REVIEW;
+  if (found.reviewed_text === undefined) return 'the earlier record has no stored text';
+  if (kind === 'output' && found.epic_sha256 !== textHash(epic)) return 'the Epic changed since the earlier output review';
+  if (!out.earlier) return 'the review template does not declare the earlier-findings section';
+  return null;
+}
+
+/**
+ * The commit gate's line for a text with no record of its exact text (item 10): when the newest earlier record of the same source
+ * could be re-reviewed, it names that review's UTC time and how many lines changed and were removed since; otherwise today's
+ * missing-record line. The exact-text bind is unchanged: this only says how small the needed re-review is.
+ */
+export function staleReviewLine(kgDir: string, set: TemplateSet, kind: ReviewKind, source: string, text: string, epic: string, fix: string): string {
+  const name = set.set.step_prompts.review;
+  const out = name ? set.roles[name]?.output : undefined;
+  const found = earlierRecord(kgDir, kind, source);
+  if (!out || !found || firstReviewReason(found, kind, epic, out) !== null) return missingRecordLine(kind, text, fix);
+  const ch = diffLines(found.reviewed_text ?? '', normalizeText(text));
+  return `the ${kind === 'epic' ? 'Epic' : 'output contract'} changed since its review of ${found.finished_at.slice(0, 16).replace('T', ' ')} UTC (${ch.changed.length} changed, ${ch.removed.length} removed line) | fix: ${fix} (re-reviews those lines and the earlier findings)`;
+}
+
 export function buildReviewPrompt(set: TemplateSet, kind: ReviewKind, files: string[]): string {
   const name = set.set.step_prompts.review;
   const facts = [
@@ -252,11 +275,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const outFile = `${fileDeclaring(o.set, 'requirements') ?? ''}.md`;
     // an earlier review of this source that can be judged again (BR-9, BR-10); otherwise this is a first review and the reason is named
     const found = earlierRecord(o.kgDir, o.kind, o.source);
-    let firstReason: string | null = null;
-    if (!found) firstReason = NO_EARLIER_REVIEW;
-    else if (found.reviewed_text === undefined) firstReason = 'the earlier record has no stored text';
-    else if (o.kind === 'output' && found.epic_sha256 !== textHash(o.epic ?? '')) firstReason = 'the Epic changed since the earlier output review';
-    else if (!out.earlier) firstReason = 'the review template does not declare the earlier-findings section';
+    const firstReason = firstReviewReason(found, o.kind, o.epic ?? '', out);
     const before = firstReason === null ? found : null;
     const none = out.issues?.none_text ?? '-'; // the roles' own "nothing" word, so the two files read like the answer form
     const newText = normalizeText(o.text);

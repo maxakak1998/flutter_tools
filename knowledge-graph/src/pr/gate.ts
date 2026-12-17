@@ -22,7 +22,7 @@ import { readBead } from './bead.js';
 import { flowRequired } from './setup.js';
 import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './validation-rules.js';
 export { packetHash, rulesV, rulesAgentReview, modelFamily, repoPath };
-import { currentRecord, currentEpicRecord, missingRecordLine, REVIEW_FIX } from './agent-review.js';
+import { currentRecord, currentEpicRecord, staleReviewLine, REVIEW_FIX } from './agent-review.js';
 import { epicText } from './render.js';
 import { approvalCheck, approvalLine, approvalWho } from '../approvals/check.js';
 import { epicSubject, handoverSubject, outputSubject } from '../approvals/subject.js';
@@ -301,14 +301,14 @@ function reviewCheck(o: Opened): Outcome[] {
     const bead = o.model?.bead; // read by openPacket inside the hook's time limit: a second read here could hang on a stuck daemon
     if (bead) {
       const text = epicText(o.set.roles[beadName], bead.title, bead.description);
-      if (!currentEpicRecord(o.project.kgDir, o.set.roles[beadName], bead.title, bead.description)) lines.push(`commit: ${missingRecordLine('epic', text, REVIEW_FIX.epic(o.packet.bead.ref))}`);
+      if (!currentEpicRecord(o.project.kgDir, o.set.roles[beadName], bead.title, bead.description)) lines.push(`commit: ${staleReviewLine(o.project.kgDir, o.set, 'epic', `bead ${o.packet.bead.ref}`, text, text, REVIEW_FIX.epic(o.packet.bead.ref))}`);
     }
   }
   const outName = fileDeclaring(o.set, 'requirements');
   const outPath = outName ? join(o.dir, `${outName}.md`) : '';
   if (outPath && existsSync(outPath)) {
     const text = readFileSync(outPath, 'utf-8');
-    if (!currentRecord(o.project.kgDir, 'output', text)) lines.push(`commit: ${missingRecordLine('output', text, REVIEW_FIX.output)}`);
+    if (!currentRecord(o.project.kgDir, 'output', text)) lines.push(`commit: ${staleReviewLine(o.project.kgDir, o.set, 'output', `${outName}.md of packet ${o.packet.id}`, text, o.model?.bead ? epicText(o.set.roles[beadName], o.model.bead.title, o.model.bead.description) : '', REVIEW_FIX.output)}`);
   }
   lines.push(...approvalLines(o, outPath && existsSync(outPath) ? readFileSync(outPath, 'utf-8') : null));
   return lines.length ? [{ kind: 'block', lines }] : [];
