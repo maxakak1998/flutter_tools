@@ -6,6 +6,7 @@ import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
 import { makeRepo } from './fixtures/pr-git.js';
 import { loadSettings, getSetting, type LoadOptions } from '../src/pr/settings.js';
+import { OLD_NAMES } from '../src/pr/config.js';
 
 let passed = 0;
 let failed = 0;
@@ -30,7 +31,7 @@ function files(f: { user?: object; shared?: object; local?: object }): void {
 function load(extra: Partial<LoadOptions> = {}) {
   return loadSettings({ projectRoot: root, userFile, env: {}, ...extra });
 }
-const T = (n: number) => ({ pr: { validator: { timeout_seconds: n } } });
+const T = (n: number) => ({ pr: { code_validator: { timeout_seconds: n } } });
 let s: ReturnType<typeof load>;
 
 try {
@@ -38,30 +39,30 @@ try {
   files({ user: T(1), shared: T(2), local: T(3) });
   const env4 = { KG_SETTINGS: JSON.stringify(T(4)) };
   s = load({ env: env4, flags: T(5) });
-  assert(getSetting(s, 'pr.validator.timeout_seconds') === 5 && s.layerOf['pr.validator.timeout_seconds'] === 'flag', 'flag beats everything');
+  assert(getSetting(s, 'pr.code_validator.timeout_seconds') === 5 && s.layerOf['pr.code_validator.timeout_seconds'] === 'flag', 'flag beats everything');
   s = load({ env: env4 });
-  assert(getSetting(s, 'pr.validator.timeout_seconds') === 4 && s.layerOf['pr.validator.timeout_seconds'] === 'env', 'KG_SETTINGS beats local');
-  assert(load().layerOf['pr.validator.timeout_seconds'] === 'local', 'local beats shared');
+  assert(getSetting(s, 'pr.code_validator.timeout_seconds') === 4 && s.layerOf['pr.code_validator.timeout_seconds'] === 'env', 'KG_SETTINGS beats local');
+  assert(load().layerOf['pr.code_validator.timeout_seconds'] === 'local', 'local beats shared');
   files({ user: T(1), shared: T(2) });
-  assert(load().layerOf['pr.validator.timeout_seconds'] === 'shared', 'shared beats user');
+  assert(load().layerOf['pr.code_validator.timeout_seconds'] === 'shared', 'shared beats user');
   files({ user: T(1) });
-  assert(load().layerOf['pr.validator.timeout_seconds'] === 'user', 'user beats default');
+  assert(load().layerOf['pr.code_validator.timeout_seconds'] === 'user', 'user beats default');
   files({});
   s = load();
-  assert(getSetting(s, 'pr.validator.timeout_seconds') === 1500 && s.layerOf['pr.validator.timeout_seconds'] === 'default', 'built-in default');
+  assert(getSetting(s, 'pr.code_validator.timeout_seconds') === 1500 && s.layerOf['pr.code_validator.timeout_seconds'] === 'default', 'built-in default');
   assert(s.adopted === false, 'no pr section in the shared file: not adopted');
 
   // objects merge, arrays replace
-  files({ user: { pr: { validator: { timeout_seconds: 9 } } }, shared: { pr: { validator: { max_diff_bytes: 7 }, runners: { x: { args: ['a', 'b'] } } } }, local: { pr: { runners: { x: { args: ['c'] } } } } });
+  files({ user: { pr: { code_validator: { timeout_seconds: 9 } } }, shared: { pr: { code_validator: { max_diff_bytes: 7 }, runners: { x: { args: ['a', 'b'] } } } }, local: { pr: { runners: { x: { args: ['c'] } } } } });
   s = load();
-  assert(getSetting(s, 'pr.validator.timeout_seconds') === 9 && getSetting(s, 'pr.validator.max_diff_bytes') === 7, 'objects merge key by key across layers');
+  assert(getSetting(s, 'pr.code_validator.timeout_seconds') === 9 && getSetting(s, 'pr.code_validator.max_diff_bytes') === 7, 'objects merge key by key across layers');
   assert(JSON.stringify(getSetting(s, 'pr.runners.x.args')) === '["c"]', 'an array is replaced whole, not appended');
   assert(s.adopted === true, 'a pr section in the shared file: adopted');
   files({ shared: { pr: { enabled: false } } });
   assert(load().adopted === false, 'U5a: enabled: false counts as missing');
   files({ shared: { pr: { enabled: true } } });
   assert(load().adopted === true, 'U5a: enabled: true is adopted');
-  files({ local: { pr: { enabled: false } }, shared: { pr: { validator: { timeout_seconds: 2 } } } });
+  files({ local: { pr: { enabled: false } }, shared: { pr: { code_validator: { timeout_seconds: 2 } } } });
   assert(load().adopted === true, 'U5a: only the shared file decides adoption');
 
   // pr.handover.dir is gone (knowle-xnzgw4r): no default, and a value left in a file is read as any plain key
@@ -87,20 +88,80 @@ try {
   assert(s.findings.length === 0 && getSetting(s, 'pr.target_branch') === 'main', 'an old pr.hotfix section is ignored: no finding', s.findings.map(f => f.message).join('; '));
 
   // stricter only
-  files({ shared: { pr: {} }, local: { pr: { gate: { require_validation: true } } } });
+  files({ shared: { pr: {} }, local: { pr: { code_validator: { required: true } } } });
   s = load();
-  assert(getSetting(s, 'pr.gate.require_validation') === true && !s.findings.some(f => f.rule === 'F2'), 'local require_validation true is used, no F2');
-  files({ shared: { pr: { gate: { require_validation: true } } }, local: { pr: { gate: { require_validation: false } } } });
+  assert(getSetting(s, 'pr.code_validator.required') === true && !s.findings.some(f => f.rule === 'F2'), 'local require_validation true is used, no F2');
+  files({ shared: { pr: { code_validator: { required: true } } }, local: { pr: { code_validator: { required: false } } } });
   s = load();
-  assert(getSetting(s, 'pr.gate.require_validation') === true && s.findings.some(f => f.rule === 'F2' && f.key === 'pr.gate.require_validation'), 'local false under shared true is ignored with F2');
+  assert(getSetting(s, 'pr.code_validator.required') === true && s.findings.some(f => f.rule === 'F2' && f.key === 'pr.code_validator.required'), 'local false under shared true is ignored with F2');
 
   // listed overrides
-  files({ shared: { pr: {} }, local: { pr: { steps: { validate: { runner: 'my-runner' } }, runners: { claude: { model: 'sonnet' } } } } });
+  files({ shared: { pr: {} }, local: { pr: { code_validator: { runner: 'my-runner', model: 'sonnet' }, epic_reviewer: { model: 'opus' }, runners: { claude: { budget_usd: 1 } } } } });
   s = load();
-  assert(getSetting(s, 'pr.steps.validate.runner') === 'my-runner', 'a local steps.validate.runner is used');
-  assert(getSetting(s, 'pr.runners.claude.model') === 'sonnet', 'a local runners.claude is used');
-  assert(s.overrides.some(o => o.key === 'pr.steps.validate.runner' && o.layer === 'local') && s.overrides.some(o => o.key === 'pr.runners.claude' && o.layer === 'local'), 'both are listed as overrides');
-  assert(s.findings.filter(f => f.rule === 'F2').length === 2, 'and printed by F2');
+  assert(getSetting(s, 'pr.code_validator.runner') === 'my-runner', 'a local code_validator.runner is used');
+  assert(getSetting(s, 'pr.code_validator.model') === 'sonnet', 'E-8: a local code_validator.model is used');
+  assert(['pr.code_validator.runner', 'pr.code_validator.model', 'pr.epic_reviewer.model', 'pr.runners.claude'].every(k => s.overrides.some(o => o.key === k && o.layer === 'local')), 'E-8: runner and model keys are listed as overrides', JSON.stringify(s.overrides));
+  assert(s.findings.filter(f => f.rule === 'F2').length === 4, 'and printed by F2', String(s.findings.length));
+  assert(s.findings.some(f => f.rule === 'F2' && f.message.includes('used, and recorded in the verdict') && f.message.includes('pr.code_validator.model = "sonnet"')), 'E-8: F2 says used, and recorded in the verdict');
+
+  // R-1: the built-in values hold the three blocks and no old name
+  files({});
+  s = load();
+  const d = (k: string) => getSetting(s, k);
+  assert(d('pr.epic_reviewer.runner') === 'claude' && d('pr.epic_reviewer.model') === 'opus' && d('pr.epic_reviewer.timeout_seconds') === 600, 'R-1: epic_reviewer built-in');
+  assert(d('pr.output_reviewer.runner') === 'claude' && d('pr.output_reviewer.model') === 'opus' && d('pr.output_reviewer.timeout_seconds') === 600, 'R-1: output_reviewer built-in');
+  assert(d('pr.code_validator.runner') === 'claude' && d('pr.code_validator.model') === 'opus' && d('pr.code_validator.timeout_seconds') === 1500 && d('pr.code_validator.max_diff_bytes') === 400000 && d('pr.code_validator.required') === false, 'R-1: code_validator built-in');
+  assert(d('pr.steps') === undefined && d('pr.reviewer') === undefined && d('pr.validator') === undefined && d('pr.gate.require_validation') === undefined, 'R-1: no old name in the built-in values');
+  assert(Object.keys(OLD_NAMES).length === 7 && OLD_NAMES['pr.gate.require_validation'][0] === 'pr.code_validator.required', 'OLD_NAMES holds the seven old names');
+
+  // R-5: old names read as new names, one F5 line per layer
+  const f5 = (x: ReturnType<typeof load>) => x.findings.filter(f => f.rule === 'F5');
+  files({ shared: { pr: { validator: { timeout_seconds: 900, max_diff_bytes: 5 }, steps: { validate: { runner: 'claude' }, review: { runner: 'claude' } }, gate: { require_validation: true }, runners: { claude: { model: 'sonnet' } } } } });
+  s = load();
+  assert(d('pr.code_validator.timeout_seconds') === 900 && d('pr.code_validator.max_diff_bytes') === 5 && d('pr.code_validator.required') === true && d('pr.code_validator.model') === 'sonnet', 'R-5: old shared names act as the new names');
+  assert(s.layerOf['pr.code_validator.timeout_seconds'] === 'shared' && s.layerOf['pr.epic_reviewer.runner'] === 'shared' && s.layerOf['pr.output_reviewer.runner'] === 'shared', 'R-5: the layer is the layer of the old key');
+  assert(d('pr.validator') === undefined && d('pr.steps') === undefined && s.layerOf['pr.validator.timeout_seconds'] === undefined && s.layerOf['pr.runners.claude.model'] === undefined, 'R-5: no old key reaches values or layerOf');
+  assert(f5(s).length === 1 && !f5(s)[0].fatal && f5(s)[0].source === '.knowledge-graph/settings.json', 'R-5: one F5 line for the layer');
+  assert(f5(s)[0].message === 'F5 .knowledge-graph/settings.json: old names read as new: steps.review.runner -> epic_reviewer.runner, steps.review.runner -> output_reviewer.runner, steps.validate.runner -> code_validator.runner, runners.claude.model -> code_validator.model, validator.timeout_seconds -> code_validator.timeout_seconds, validator.max_diff_bytes -> code_validator.max_diff_bytes, gate.require_validation -> code_validator.required | fix: kg init (renames them in the project files)', f5(s)[0]?.message);
+  // E-1: both names in one layer, the new name wins
+  files({ shared: { pr: { validator: { timeout_seconds: 900 }, code_validator: { timeout_seconds: 1500 } } } });
+  s = load();
+  assert(d('pr.code_validator.timeout_seconds') === 1500 && f5(s).length === 1 && f5(s)[0].message.includes('validator.timeout_seconds (ignored: code_validator.timeout_seconds is set)') && !f5(s)[0].message.includes('->'), 'E-1: the new name wins, F5 shows the ignored pair', f5(s)[0]?.message);
+  // E-2: a two-way old name fills only the new names the layer does not set
+  files({ shared: { pr: { reviewer: { timeout_seconds: 900 }, epic_reviewer: { timeout_seconds: 600 } } } });
+  s = load();
+  assert(d('pr.epic_reviewer.timeout_seconds') === 600 && d('pr.output_reviewer.timeout_seconds') === 900, 'E-2: Epic 600, output 900');
+  assert(f5(s)[0].message.includes('reviewer.timeout_seconds (ignored: epic_reviewer.timeout_seconds is set), reviewer.timeout_seconds -> output_reviewer.timeout_seconds'), 'E-2: F5 shows both pairs', f5(s)[0]?.message);
+  // an old value under a new one from another layer: each layer renames inside itself, so the higher layer still wins
+  files({ shared: { pr: { code_validator: { timeout_seconds: 700 } } }, local: { pr: { validator: { timeout_seconds: 800 } } } });
+  s = load();
+  assert(d('pr.code_validator.timeout_seconds') === 800 && s.layerOf['pr.code_validator.timeout_seconds'] === 'local', 'R-5: an old name in a higher layer wins over the new name below it');
+  // E-3: user file and KG_SETTINGS, each with its own fix
+  const userFix = "in ~/.knowledge-graph/knowledge.json give each old key's value to every new key it points to with ->, then delete the old key; an old key with only ignored entries is only deleted";
+  files({ user: { pr: { reviewer: { timeout_seconds: 900 }, epic_reviewer: { timeout_seconds: 600 }, validator: { timeout_seconds: 5 }, code_validator: { timeout_seconds: 6 } } } });
+  s = load();
+  assert(f5(s).length === 1 && f5(s)[0].message.endsWith(`| fix: ${userFix}`) && !f5(s)[0].message.includes('kg init'), 'E-3: the user file fix names no command', f5(s)[0]?.message);
+  files({});
+  s = load({ env: { KG_SETTINGS: JSON.stringify({ pr: { steps: { validate: { runner: 'claude' } } } }) } });
+  assert(f5(s).length === 1 && f5(s)[0].message === `F5 KG_SETTINGS: old names read as new: steps.validate.runner -> code_validator.runner | fix: ${userFix.replace('~/.knowledge-graph/knowledge.json', 'KG_SETTINGS')}`, 'E-3: KG_SETTINGS old names read, own fix', f5(s)[0]?.message);
+  files({ local: { pr: { steps: { validate: { runner: 'claude' } } } } });
+  s = load();
+  assert(f5(s)[0]?.source === '.knowledge-graph/settings.local.json' && f5(s)[0].message.endsWith('| fix: kg init (renames them in the project files)'), 'F5 for the local file names kg init');
+  s = load({ flags: { pr: { code_validator: { runner: 'x' } } } });
+  assert(f5(s).length === 1 && getSetting(s, 'pr.code_validator.runner') === 'x', 'the flag layer holds new names only and gets no F5');
+  // E-7: stricter-only under both names; the F2 fix names the key the file holds
+  files({ shared: { pr: { gate: { require_validation: true } } }, local: { pr: { code_validator: { required: false } } } });
+  s = load();
+  assert(d('pr.code_validator.required') === true && s.findings.some(f => f.rule === 'F2' && f.message === "F2 .knowledge-graph/settings.local.json: pr.code_validator.required false differs from the team's true; ignored | fix: remove pr.code_validator.required from .knowledge-graph/settings.local.json"), 'E-7: shared old true, local new false: required, fix names the new key', s.findings.map(f => f.message).join('; '));
+  files({ shared: { pr: { code_validator: { required: true } } }, local: { pr: { gate: { require_validation: false } } } });
+  s = load();
+  assert(d('pr.code_validator.required') === true && s.findings.some(f => f.rule === 'F2' && f.message === "F2 .knowledge-graph/settings.local.json: pr.gate.require_validation false differs from the team's true; ignored | fix: remove pr.gate.require_validation from .knowledge-graph/settings.local.json"), 'E-7: shared new true, local old false: required, fix names the old key', s.findings.map(f => f.message).join('; '));
+  files({ shared: { pr: {} }, local: { pr: { gate: { require_validation: true } } } });
+  assert(getSetting(load(), 'pr.code_validator.required') === true, 'E-7: a local old name may turn required on');
+  // listed under old names: an old runner name is listed as its new key
+  files({ shared: { pr: {} }, local: { pr: { steps: { review: { runner: 'mine' } } } } });
+  s = load();
+  assert(['pr.epic_reviewer.runner', 'pr.output_reviewer.runner'].every(k => s.overrides.some(o => o.key === k && o.layer === 'local')), 'R-4: an old local steps.review.runner is listed under both new keys', JSON.stringify(s.overrides));
 
   // the user file's other keys are not settings
   assert(!Object.keys(s.layerOf).some(k => k.startsWith('ollama')), 'user-file keys other than agents and pr are ignored');
@@ -169,7 +230,7 @@ try {
     const s1 = kgc(['pr', 'setup']);
     assert(s1.status === 0, 'kg pr setup exits 0', s1.errOut);
     const shared = JSON.parse(readFileSync(join(r.root, '.knowledge-graph', 'settings.json'), 'utf-8'));
-    assert(shared.pr?.target_branch === 'main' && shared.pr?.gate?.require_validation === false, 'setup writes the pr section with the defaults');
+    assert(shared.pr?.target_branch === 'main' && shared.pr?.code_validator?.required === false, 'setup writes the pr section with the defaults');
     shared.pr.remote = 'upstream';
     writeFileSync(join(r.root, '.knowledge-graph', 'settings.json'), JSON.stringify(shared, null, 2));
     kgc(['pr', 'setup']);

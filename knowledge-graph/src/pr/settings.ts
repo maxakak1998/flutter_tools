@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, join } from 'path';
-import { PR_DEFAULTS, policyOf, overrideKeyOf } from './config.js';
+import { OLD_NAMES, PR_DEFAULTS, policyOf, overrideKeyOf } from './config.js';
 
 export type Layer = 'default' | 'user' | 'shared' | 'local' | 'env' | 'flag';
 const ORDER: Layer[] = ['default', 'user', 'shared', 'local', 'env', 'flag'];
@@ -20,7 +20,7 @@ export const SOURCE_OF: Record<Layer, string> = {
   flag: 'command flag',
 };
 
-export interface SettingsFinding { rule: 'F1' | 'F2' | 'F3' | 'F4'; source: string; key: string; message: string; fatal: boolean }
+export interface SettingsFinding { rule: 'F1' | 'F2' | 'F3' | 'F4' | 'F5'; source: string; key: string; message: string; fatal: boolean }
 
 export interface LoadedSettings {
   /** Effective values: `{ pr: {...}, agents: {...} }`. */
@@ -108,10 +108,42 @@ function readLayers(opts: LoadOptions): { maps: Record<Layer, Map<string, unknow
   return { maps, raw };
 }
 
-function f2Ignored(layer: Layer, key: string, v: unknown, team: unknown): SettingsFinding {
+/** What the rename of one layer remembers: the old key that gave each new key. */
+type Renamed = Map<string, string>;
+
+const USER_FIX = (where: string): string => `in ${where} give each old key's value to every new key it points to with ->, then delete the old key; an old key with only ignored entries is only deleted`;
+
+/**
+ * Old names read as new names inside one layer (Epic knowle-8n6fcpe, BR-8, BR-10, BR-15): per new key, the old value fills it
+ * when the layer does not set it, and is dropped otherwise. The old key leaves the map, so no later step sees it. One F5
+ * finding per layer that held an old key.
+ */
+function renameOldNames(layer: Layer, map: Map<string, unknown>, findings: SettingsFinding[]): Renamed {
+  const renamed: Renamed = new Map();
+  if (layer === 'default' || layer === 'flag') return renamed;
+  const own = new Set(map.keys());
+  const parts: string[] = [];
+  const bare = (k: string): string => k.replace(/^pr\./, '');
+  for (const [old, news] of Object.entries(OLD_NAMES)) {
+    if (!map.has(old)) continue;
+    const value = map.get(old);
+    for (const nk of news) {
+      if (own.has(nk)) parts.push(`${bare(old)} (ignored: ${bare(nk)} is set)`);
+      else { map.set(nk, value); renamed.set(nk, old); parts.push(`${bare(old)} -> ${bare(nk)}`); }
+    }
+    map.delete(old);
+  }
+  if (parts.length) {
+    const fix = layer === 'shared' || layer === 'local' ? 'kg init (renames them in the project files)' : USER_FIX(layer === 'user' ? SOURCE_OF.user : 'KG_SETTINGS');
+    findings.push({ rule: 'F5', source: SOURCE_OF[layer], key: [...renamed.values()][0] ?? '', fatal: false, message: `F5 ${SOURCE_OF[layer]}: old names read as new: ${parts.join(', ')} | fix: ${fix}` });
+  }
+  return renamed;
+}
+
+function f2Ignored(layer: Layer, key: string, v: unknown, team: unknown, held: string = key): SettingsFinding {
   return {
     rule: 'F2', source: SOURCE_OF[layer], key, fatal: false,
-    message: `F2 ${SOURCE_OF[layer]}: ${key} ${JSON.stringify(v)} differs from the team's ${team === undefined ? 'unset' : JSON.stringify(team)}; ignored | fix: remove ${key} from ${SOURCE_OF[layer]}`,
+    message: `F2 ${SOURCE_OF[layer]}: ${held} ${JSON.stringify(v)} differs from the team's ${team === undefined ? 'unset' : JSON.stringify(team)}; ignored | fix: remove ${held} from ${SOURCE_OF[layer]}`,
   };
 }
 
@@ -193,6 +225,8 @@ export function fatalFindings(opts: LoadOptions, replace?: { layer: Layer; obj: 
 export function loadSettings(opts: LoadOptions): LoadedSettings {
   const { maps, raw } = readLayers(opts);
   const findings: SettingsFinding[] = checkFatal(raw);
+  const renamedBy = Object.fromEntries(ORDER.map(l => [l, renameOldNames(l, maps[l], findings)])) as Record<Layer, Renamed>;
+  const held = (l: Layer, key: string): string => renamedBy[l].get(key) ?? key;
   const overrides: { key: string; layer: Layer }[] = [];
   const effective = new Map<string, unknown>();
   const layerOf: Record<string, Layer> = {};
@@ -215,12 +249,12 @@ export function loadSettings(opts: LoadOptions): LoadedSettings {
         continue;
       }
       if (policy === 'locked') {
-        if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue));
+        if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue, held(l, key)));
         continue;
       }
       if (policy === 'stricter_only') {
         if (v === true) { winner = l; value = true; }
-        else if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue));
+        else if (!same(v, teamValue)) findings.push(f2Ignored(l, key, v, teamValue, held(l, key)));
         continue;
       }
       winner = l; value = v;
