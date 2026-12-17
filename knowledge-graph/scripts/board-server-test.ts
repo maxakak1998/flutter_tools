@@ -51,8 +51,21 @@ function fixture(): string {
     schema: 'kg-pr-packet/1', id: 'k-1', title: 'P', mode: 'full', branch: 'feat/x', target: 'main', bead: { ref: 'a-1', version: 1, content_sha256: 'x' },
     change: { url: 'https://github.com/acme/kg/pull/1', opened_at: '2026-12-10T00:00:00.000Z' }, handed_over: { at: '', diff_hash: '', packet_hash: '' }, updated_at: '2026-12-10T00:00:00.000Z',
   }));
+  // what the board reads besides the sync files: packet run files, step markers, ticks, a step bead and questions (one recent, one old)
+  const kg = join(p, '.knowledge-graph');
+  mkdirSync(join(kg, 'state', 'pr', 'k-1', 'runs'), { recursive: true });
+  writeFileSync(join(kg, 'state', 'pr', 'k-1', 'runs', 'r-1.json'), '{}');
+  mkdirSync(join(kg, 'state', 'steps'), { recursive: true });
+  writeFileSync(join(kg, 'state', 'steps', 's-1.json'), JSON.stringify({ ref: 'a-1/k-1/T-1', at: '2026-12-10T00:00:00.000Z' }));
+  const stepId = randomUUID();
+  writeFileSync(join(kg, 'sync', 'chunks', `${stepId}.json`), JSON.stringify({ sync_id: stepId, category: 'issue', issue_ref: 'a-1/k-1/T-1', issue_status: 'open', issue_priority: 'p1', blocked_by: [], summary: 'T-1 step', content: 'T-1 step', tags: ['pr-step'], lifecycle: 'active', created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-10T00:00:00.000Z', version: 1 }));
+  for (const [label, at] of [['recent question', new Date().toISOString()], ['old question', '2026-01-01T00:00:00.000Z']]) {
+    const qid = randomUUID();
+    writeFileSync(join(kg, 'sync', 'chunks', `${qid}.json`), JSON.stringify({ sync_id: qid, category: 'question', summary: label, content: label, tags: [], lifecycle: 'active', issue_ref: '', created_at: at, updated_at: at, version: 1 }));
+  }
   mkdirSync(join(home, '.knowledge-graph'), { recursive: true });
-  writeFileSync(registryFile, JSON.stringify({ version: 1, projects: { [p]: { name: 'alpha', path: p, id: randomUUID() } } }));
+  const gone = join(home, 'work', 'gone');
+  writeFileSync(registryFile, JSON.stringify({ version: 1, projects: { [p]: { name: 'alpha', path: p, id: randomUUID() }, [gone]: { name: 'gone', path: gone, id: randomUUID() } } }));
   return p;
 }
 
@@ -134,7 +147,7 @@ async function main(): Promise<void> {
   const api = await get(port, '/api/board');
   eq([api.status, api.headers['content-type'], api.headers['cache-control']], [200, 'application/json', 'no-store'], 'GET /api/board is JSON, no-store');
   const data = JSON.parse(api.body) as { projects: unknown[]; beads: { ref: string; stage: string }[] };
-  assert(data.projects.length === 1 && data.beads.some(b => b.ref === 'a-1' && b.stage === 'merged'), 'the board data holds the fixture (a-1 merged by real git)', api.body.slice(0, 300));
+  assert(data.projects.length === 1 && (data as unknown as { missing: unknown[] }).missing.length === 1 && (data as unknown as { older_questions: unknown[] }).older_questions.length === 1 && data.beads.some(b => b.ref === 'a-1' && b.stage === 'merged'), 'the board data holds the fixture (a-1 merged by real git)', api.body.slice(0, 300));
   assert([page, api].every(r => r.headers['x-content-type-options'] === 'nosniff'), 'every answer carries nosniff');
   const evil = await get(port, '/api/board', { headers: { Host: 'evil.example' } });
   assert(evil.status === 403 && !evil.body.includes('a-1') && !!JSON.parse(evil.body).error, 'Host evil.example: 403, short JSON error, no board data');
@@ -148,9 +161,9 @@ async function main(): Promise<void> {
   assert((await raw(port, 'GET /api/board HTTP/1.0\r\n\r\n')).split('\r\n')[0].includes(' 403 '), 'HTTP/1.0 with no Host header gets 403');
 
   console.error('E-18 no write');
-  const before = snapshot([join(home, 'work')], [registryFile]);
+  const before = snapshot([join(home, 'work')], [join(home, '.knowledge-graph')]);
   for (let i = 0; i < 100; i++) { const r = await get(port, '/api/board'); if (r.status !== 200) { assert(false, `answer ${i} is 200`); break; } }
-  const after = snapshot([join(home, 'work')], [registryFile]);
+  const after = snapshot([join(home, 'work')], [join(home, '.knowledge-graph')]);
   const diff = [...new Set([...before.keys(), ...after.keys()])].filter(k => before.get(k) !== after.get(k));
   assert(before.size > 20 && diff.length === 0, '100 answers: no file added, removed, changed or touched (.git included)', diff.slice(0, 5).join(', '));
   assert(![...after.keys()].some(k => k.endsWith('index.lock')), 'no index.lock left');

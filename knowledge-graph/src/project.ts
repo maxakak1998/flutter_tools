@@ -491,6 +491,41 @@ export function registerProject(projectId: string, name: string, path: string): 
   });
 }
 
+/**
+ * `kg projects prune`: drop the entries whose folder is gone (`classify` says `not_found`), under the registry lock.
+ * Strict where `loadRegistry` is forgiving: that one turns an unreadable list into an empty one, and saving that would
+ * delete every entry. Here a missing file is "nothing to drop"; any other read, parse or write failure throws an Error
+ * that names the file, and the file is left as it was. A folder `classify` cannot judge keeps its entry.
+ */
+export function pruneMissingProjects(classify: (folder: string) => string): string[] {
+  return withRegistryLock(() => {
+    let text: string;
+    try { text = readFileSync(REGISTRY_PATH, 'utf-8'); }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw new Error(`${REGISTRY_PATH}: ${(e as Error).message}`);
+    }
+    let parsed: { projects?: unknown };
+    try { parsed = JSON.parse(text); }
+    catch (e) { throw new Error(`${REGISTRY_PATH}: ${(e as Error).message}`); }
+    if (!parsed || typeof parsed !== 'object' || !parsed.projects || typeof parsed.projects !== 'object' || Array.isArray(parsed.projects)) {
+      throw new Error(`${REGISTRY_PATH}: "projects" is not an object`);
+    }
+    const projects = parsed.projects as Record<string, unknown>;
+    const dropped: string[] = [];
+    for (const [key, entry] of Object.entries(projects)) {
+      const folder = entry && typeof entry === 'object' && typeof (entry as { path?: unknown }).path === 'string' ? (entry as { path: string }).path : key;
+      let kind = '';
+      try { kind = classify(folder); } catch { /* cannot judge: keep it */ }
+      if (kind === 'not_found') { delete projects[key]; dropped.push(folder); }
+    }
+    if (dropped.length === 0) return dropped;
+    try { saveRegistry(parsed as Registry); }
+    catch (e) { throw new Error(`${REGISTRY_PATH}: ${(e as Error).message}`); }
+    return dropped;
+  });
+}
+
 export function updateLastAccessed(projectId: string): void {
   withRegistryLock(() => {
     const registry = loadRegistry();

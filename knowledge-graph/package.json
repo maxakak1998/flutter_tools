@@ -17,6 +17,7 @@
     "doctor": "tsx src/cli.ts doctor",
     "setup": "tsx src/cli.ts setup",
     "proof:board-server": "npm run build && tsx scripts/board-server-test.ts",
+    "proof:board-readonly": "npm run build && tsx scripts/board-server-test.ts && tsx scripts/board-git-test.ts",
     "proof:board-suite": "npm run build && test -f dist/board/board.html && bash scripts/run-suite-parallel.sh",
     "test": "npm run build && bash scripts/run-tests.sh",
     "prepublishOnly": "npm run build"
