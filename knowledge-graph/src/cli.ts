@@ -41,6 +41,7 @@ import { runLinksCli } from './links/cli.js';
 import { runPromisesCli } from './promises-cli.js';
 import { openPromises } from './promises.js';
 import { runBoardCli } from './board/cli.js';
+import { runProjectsCli } from './projects-cli.js';
 import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format.js';
 import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
@@ -280,6 +281,7 @@ COMMANDS
   links <ref>|--path P|--commit SHA  Related beads: code (git), meaning, confirmed links; links confirm (terminal only)
   promises [--json] | promises set <decision id> <bead ref>...|none  Decisions whose promised work is not done; set gives a decision its work field
   board [--port N]   Read-only local web page: every bead of every KG project on this machine and what waits for you (127.0.0.1, no daemon)
+  projects prune     Drop the project-list entries whose folder is gone (not the ones on a disk that is not attached)
   session <subcommand>  Machine-wide session dictionary: list|show|set|repair (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
   logs               View recent daemon logs (last 100 entries)
   reset-db           Delete the database (all chunks, edges, embeddings)
@@ -3285,7 +3287,7 @@ async function runImportMemoryBank(parsed: ParsedArgs): Promise<void> {
 // dispatched before parseArgs, which reads any positional holding ':' as serve:PORT
 // and exits ("kg goal get \"fix a:b\"" used to die with "Invalid port number").
 // `links` too (links spec 7.3: `kg links --text "TypeError: x"`).
-const EARLY_COMMANDS = new Set(['pr', 'change', 'settings', 'goal', 'session', 'links', 'promises', 'board']);
+const EARLY_COMMANDS = new Set(['pr', 'change', 'settings', 'goal', 'session', 'links', 'promises', 'board', 'projects']);
 const wantsHelp = rawArgs.includes('-h') || rawArgs.includes('--help');
 const parsed: ParsedArgs = EARLY_COMMANDS.has(rawArgs[0] ?? '') && !(wantsHelp && (rawArgs[0] === 'goal' || rawArgs[0] === 'session'))
   ? { command: rawArgs[0], keepData: false, force: false, dryRun: false, help: false, version: false, positionalArgs: rawArgs.slice(1) }
@@ -3458,6 +3460,10 @@ switch (parsed.command) {
       console.error('kg board failed:', e);
       process.exit(4);
     });
+    break;
+
+  case 'projects':
+    process.exit(runProjectsCli(rawArgs));
     break;
 
   case 'promises':
