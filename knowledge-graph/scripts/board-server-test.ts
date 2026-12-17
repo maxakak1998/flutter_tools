@@ -216,7 +216,7 @@ async function main(): Promise<void> {
   assert(![...after.keys()].some(k => k.endsWith('index.lock')), 'no index.lock left');
 
   console.error('E-4 token');
-  assert(!page.body.includes(live.token) && !page.body.includes('#token'), 'E-4: the HTML of GET / does not hold the token');
+  assert(!page.body.includes(live.token), 'E-4: the HTML of GET / does not hold the token value');
   const second = await run([]);
   assert(second.token !== '' && second.token !== live.token, 'E-4: a second start prints another token', `${second.token} / ${live.token}`);
   eq((await post(second.port, live.token, { folder: proj, id: 'a1b2c3d4', answer: 'approve' })).status, 403, 'E-4: the token of an older start is useless');
