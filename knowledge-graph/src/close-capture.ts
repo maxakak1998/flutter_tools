@@ -2,9 +2,8 @@
  * What a closed bead left in the KG (Epic knowle-ig3nuc4): the decisions, learnings and rules linked by an
  * edge to the bead or to one of its step beads. Information only: it stores nothing and never refuses a close.
  */
-import type { IStorage } from './storage/interface.js';
+import { ALL_ITEMS, type IStorage } from './storage/interface.js';
 import { isArchived, type StoredChunk } from './types.js';
-import { ISSUE_LIST_CAP } from './tools/issue.js';
 
 export interface CaptureCount { decisions: number; learnings: number; rules: number }
 
@@ -19,7 +18,7 @@ function classify(c: StoredChunk): keyof CaptureCount | null {
 /** Distinct chunks joined (depth 1, either direction) to `bead` or its step beads (`<ref>/...`), counted by class. */
 export async function closeCapture(storage: IStorage, bead: StoredChunk): Promise<CaptureCount> {
   const prefix = `${bead.issue_ref}/`;
-  const steps = (await storage.listChunks({ category: 'issue' }, ISSUE_LIST_CAP)).filter(c => !!c.issue_ref && c.issue_ref.startsWith(prefix));
+  const steps = (await storage.listChunks({ category: 'issue' }, ALL_ITEMS)).filter(c => !!c.issue_ref && c.issue_ref.startsWith(prefix));
   const seen = new Set<string>();
   const count: CaptureCount = { decisions: 0, learnings: 0, rules: 0 };
   for (const owner of [bead, ...steps]) {

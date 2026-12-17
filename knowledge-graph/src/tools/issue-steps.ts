@@ -4,9 +4,8 @@
  * No embedding call (placeholder vector), no dedup, no backward scan, no auto-link.
  */
 import { randomUUID } from 'crypto';
-import type { IStorage } from '../storage/interface.js';
+import { ALL_ITEMS, type IStorage } from '../storage/interface.js';
 import { log, type StoredChunk } from '../types.js';
-import { ISSUE_LIST_CAP } from './issue.js';
 import { STEP_TAG, checkStepRequest, isStepBead, placeholderEmbedding, planStepSync, type StepSpec } from './step-ref.js';
 
 export interface StepsSyncResult {
@@ -28,7 +27,7 @@ export async function handleIssueStepsSync(storage: IStorage, args: { epic_ref: 
   const steps = Array.isArray(args.steps) ? args.steps : [];
   const bad = checkStepRequest(args.epic_ref ?? '', args.packet_id ?? '', steps);
   if (bad) throw new Error(`Cannot sync step beads: ${bad}`);
-  const all = (await storage.listChunks({ category: 'issue' }, ISSUE_LIST_CAP)).filter(c => !!c.issue_ref);
+  const all = (await storage.listChunks({ category: 'issue' }, ALL_ITEMS)).filter(c => !!c.issue_ref);
   const epic = all.find(c => c.issue_ref === args.epic_ref);
   if (!epic) throw new Error(`Issue not found: ${args.epic_ref}`);
   if (isStepBead(epic)) throw new Error(`Cannot sync step beads: ${args.epic_ref} is a step bead, not an Epic`);

@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { IStorage } from '../storage/interface.js';
+import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
 import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, StepEmitter, StoredChunk, isArchived, log } from '../types.js';
@@ -29,9 +29,6 @@ import { BEAD_RELATIONS, flipRelation, formatBeadLink, isProposed, mergeBeadLink
  * of 50 would silently truncate a real 200+ issue tracker.
  */
 
-/** Enumerate-all cap for issue queries — must exceed any realistic issue count. */
-export const ISSUE_LIST_CAP = 10000;
-
 const VALID_STATUS: IssueStatus[] = ['open', 'in_progress', 'blocked', 'closed'];
 const VALID_PRIORITY: IssuePriority[] = ['p0', 'p1', 'p2', 'p3'];
 
@@ -59,7 +56,7 @@ function refPrefix(projectName: string | undefined): string {
 
 /** List every issue chunk (uncapped by the default-50 limit). */
 async function listAllIssues(storage: IStorage): Promise<StoredChunk[]> {
-  const chunks = await storage.listChunks({ category: 'issue' }, ISSUE_LIST_CAP);
+  const chunks = await storage.listChunks({ category: 'issue' }, ALL_ITEMS);
   // A real issue always has an issue_ref. Category-'issue' chunks without one (archive
   // ghosts from the old knowledge_evolve, or findings stored with the wrong category)
   // are not issues: hide them from every issue tool.
@@ -851,7 +848,7 @@ export async function handleIssueRelatedBase(
     try {
       const hits = await storage.vectorSearchUnfiltered(await embedder.embed(args.text), 50);
       meaning = beadHintsFromHits(hits, '', args.meaning_floor);
-      const ix = await loadKnowledgeIndex(storage, all.filter(c => !isArchived(c)), ISSUE_LIST_CAP * 10);
+      const ix = await loadKnowledgeIndex(storage, all.filter(c => !isArchived(c)));
       chunks = hits
         .filter(h => h.chunk.category !== 'issue' && !isArchived(h.chunk) && h.chunk.lifecycle !== 'refuted' && 1 - h.distance >= args.meaning_floor)
         .sort((a, b) => a.distance - b.distance).slice(0, 5)
@@ -862,7 +859,7 @@ export async function handleIssueRelatedBase(
     }
   }
   if (args.issue_ref) {
-    const ix = await loadKnowledgeIndex(storage, all.filter(c => !isArchived(c)), ISSUE_LIST_CAP * 10);
+    const ix = await loadKnowledgeIndex(storage, all.filter(c => !isArchived(c)));
     const byRef = new Map(all.map(c => [c.issue_ref, c]));
     knowledge = knowledgeHits(ix, args.issue_ref, { hub: args.hub_chunk_beads ?? 8, floor: args.knowledge_floor ?? 2 })
       .map(h => ({ ref: h.ref, title: byRef.get(h.ref)?.summary ?? '', status: byRef.get(h.ref)?.issue_status ?? 'unknown', kind: 'knowledge' as const, score: h.score, evidence: h.evidence }));
@@ -872,7 +869,7 @@ export async function handleIssueRelatedBase(
     const c = await storage.getChunk(args.chunk_id);
     if (!c) throw new Error(`Chunk not found: ${args.chunk_id}`);
     if (c.category === 'issue') throw new Error(`${args.chunk_id} is a bead (${c.issue_ref}): pass it as issue_ref`);
-    const ix = await loadKnowledgeIndex(storage, all.filter(x => !isArchived(x)), ISSUE_LIST_CAP * 10);
+    const ix = await loadKnowledgeIndex(storage, all.filter(x => !isArchived(x)));
     const hit = beadsOfChunk(ix, c.id);
     chunk_subject = { id: c.id.slice(0, 8), category: c.category, summary: c.summary };
     const byRef = new Map(all.map(x => [x.issue_ref, x]));
@@ -915,7 +912,7 @@ export async function handleIssueOrphans(
 
   const orphans: Array<{ id: string; category: string; summary: string; created_at: string }> = [];
   for (const category of categories) {
-    const chunks = await storage.listChunks({ category }, ISSUE_LIST_CAP);
+    const chunks = await storage.listChunks({ category }, ALL_ITEMS);
     for (const c of chunks) {
       if (args.since && c.created_at < args.since) continue;
       const neighbors = await storage.getRelatedChunks(c.id, 1);

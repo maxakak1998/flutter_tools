@@ -177,6 +177,7 @@ function byNewest<T>(rows: T[], key: (r: T) => string): T[] {
 
 /** Fetch recent decision chunks (category='decision'), newest first, capped. */
 async function fetchRecentDecisions(storage: IStorage, limit: number): Promise<ResumeDecisionEntry[]> {
+  // kept limit: the caller chooses how many decisions a checkpoint holds
   const chunks = await storage.listChunks({ category: 'decision' }, limit);
   return byNewest(chunks, (c) => c.created_at)
     .slice(0, limit)

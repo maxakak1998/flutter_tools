@@ -1,7 +1,7 @@
 import { join, dirname } from 'path';
 import { readFileSync, readdirSync, writeFileSync, existsSync, unlinkSync, mkdirSync, renameSync } from 'fs';
 import { randomUUID } from 'crypto';
-import { IStorage } from '../storage/interface.js';
+import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
 import { RELATION_TABLE_MAP, log, type StoredChunk } from '../types.js';
@@ -323,7 +323,7 @@ async function addNotedRelinks(run: Run, note: RelinkNote, storage: IStorage, re
   const have = new Set(run.relink.map((r) => r.id));
   const candidates = readable
     ? [...note.ids]
-    : (await storage.listChunks({}, Number.MAX_SAFE_INTEGER)).filter((c) => !NOT_RELINKED_LAYERS.includes(c.layer ?? '')).map((c) => c.id);
+    : (await storage.listChunks({}, ALL_ITEMS)).filter((c) => !NOT_RELINKED_LAYERS.includes(c.layer ?? '')).map((c) => c.id);
   for (const id of candidates) {
     if (have.has(id)) continue;
     const c = await storage.getChunk(id);
@@ -573,7 +573,7 @@ async function importAllRun(
       if (await storage.findChunkBySyncId(old.sync_id)) carried.push(old);
     }
   } else {
-    for (const localChunk of await storage.listChunks({}, Number.MAX_SAFE_INTEGER)) {  // every chunk: a removed one past 10,000 is judged too
+    for (const localChunk of await storage.listChunks({}, ALL_ITEMS)) {  // every chunk: a removed one past 10,000 is judged too
       // Skip chunks without sync_id (legacy or operational)
       if (!localChunk.sync_id) continue;
       // Skip operational/entity-index layers (not synced)

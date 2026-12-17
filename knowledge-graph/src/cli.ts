@@ -59,6 +59,7 @@ import { noPacketNudge } from './pr/gate.js';
 import { recordPersonPrompt, readsAsStandingRule, isSystemMessage, PERSON_RULE_LINE, PERSON_RULE_LINE_NO_GOAL } from './pr/person-prompt.js';
 import { stepViewOfRef, stepLine, blockedWarning, readStepMarker, writeStepMarker, clearStepMarker, pruneStepMarkers } from './pr/steps.js';
 import { parseStepRef } from './tools/step-ref.js';
+import { ALL_ITEMS } from './storage/interface.js';
 import { currentIssueMarker, type StateGetContextResult } from './tools/state-context.js';
 import {
   readGoal,
@@ -2783,7 +2784,7 @@ async function runList(parsed: ParsedArgs): Promise<void> {
         jsonrpc: '2.0',
         method: 'knowledge_list',
         // Ask for everything and cut here: the daemon's `total` counts the rows after its own limit.
-        params: { filters, limit: 100000, client_session_id: clientSession },
+        params: { filters, limit: ALL_ITEMS, client_session_id: clientSession },
         id: 1,
       }),
       signal: AbortSignal.timeout(5000),

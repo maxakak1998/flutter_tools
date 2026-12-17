@@ -62,6 +62,7 @@ import { KG_FORMAT } from './version.js';
 import { MISSING_CLIENT_SESSION_ID_MESSAGE } from './session-store.js';
 import { resolveChunkIdParams } from './tools/chunk-id.js';
 import { showRelated } from './links/show-related.js';
+import { ALL_ITEMS } from './storage/interface.js';
 
 // Default newest-N active_context/event rows per session protected from
 // compaction. Opportunistic compaction only triggers past 2x this window.
@@ -119,6 +120,7 @@ async function daemonMain(): Promise<void> {
   try {
     const ttlMs = config.operational.refutedTtlDays * 24 * 60 * 60 * 1000;
     const cutoff = new Date(Date.now() - ttlMs).toISOString();
+    // kept limit: the cleanup of refuted learnings looks at the first 1000 only; the rest wait for a later pass
     const candidates = await storage.listChunks({ layer: 'operational', lifecycle: 'refuted' }, 1000);
     let purged = 0;
     for (const chunk of candidates) {
@@ -260,7 +262,7 @@ async function daemonMain(): Promise<void> {
       const [stats, allChunks] = await rpcMutex.runExclusive(() =>
         Promise.all([
           storage.getStats(),
-          storage.listChunks({}, 5000),
+          storage.listChunks({}, ALL_ITEMS),
         ])
       );
       // Exclude operational/entity-index layers from domain stats cache
@@ -1274,7 +1276,7 @@ async function daemonMain(): Promise<void> {
           const isDryRun = params.dry_run === true;
           if (isDryRun) {
             // Dry run: count what would be exported without writing files
-            const allChunks = await storage.listChunks({}, 10000);
+            const allChunks = await storage.listChunks({}, ALL_ITEMS);
             const excludedLayers = ['operational', 'entity-index'];
             const syncableChunks = allChunks.filter(c =>
               !excludedLayers.includes(c.layer ?? '') && !!c.sync_id

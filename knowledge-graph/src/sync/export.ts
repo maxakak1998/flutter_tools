@@ -1,6 +1,6 @@
 import { join } from 'path';
 import { writeFileSync, mkdirSync, unlinkSync, existsSync, readFileSync, readdirSync, statSync } from 'fs';
-import { IStorage } from '../storage/interface.js';
+import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { StoredChunk, GraphEdge, log } from '../types.js';
 import { recordSelfWrites, chunkRelPath } from './self-writes.js';
 import {
@@ -206,7 +206,7 @@ export async function exportAll(
   const held = new Set([...readConflictIds(syncDir), ...deferredIds(syncDir)]);
 
   // 1. Export all syncable chunks through the one writer (R4, R5, R9)
-  const allChunks = await storage.listChunks({}, 10000);
+  const allChunks = await storage.listChunks({}, ALL_ITEMS);
   let chunkCount = 0;
   const written: string[] = [];
   const stamps = new Map<string, number>();

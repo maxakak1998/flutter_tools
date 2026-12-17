@@ -135,6 +135,7 @@ async function ensureEntityChunk(
   const domain = toKebabCase(entityName);
 
   // Search for existing entity-index chunk by domain
+  // kept limit: only the first entity-index chunk of the domain is looked up
   const existing = await storage.listChunks({ layer: 'entity-index', domain }, 1);
   if (existing.length > 0) {
     return { id: existing[0].id, created: false };
@@ -190,6 +191,7 @@ async function findEntityChunk(
 ): Promise<string | null> {
   const canonical = registry?.resolve(entityName) ?? entityName;
   const domain = toKebabCase(canonical);
+  // kept limit: only the first entity-index chunk of the domain is looked up
   const existing = await storage.listChunks({ layer: 'entity-index', domain }, 1);
   return existing.length > 0 ? existing[0].id : null;
 }

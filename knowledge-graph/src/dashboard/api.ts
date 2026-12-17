@@ -9,6 +9,7 @@ import { StorageStats, QueryFilters } from '../types.js';
  */
 export async function handleGraphData(storage: IStorage) {
   const [allChunks, allEdges] = await Promise.all([
+    // kept limit: the dashboard shows a page of 500, not the whole graph
     storage.listChunks({}, 500),
     storage.getAllEdges(),
   ]);

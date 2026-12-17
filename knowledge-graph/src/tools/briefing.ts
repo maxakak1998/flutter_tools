@@ -1,5 +1,5 @@
 import { computeDecay } from '../engine/confidence.js';
-import { IStorage } from '../storage/interface.js';
+import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { BriefingResult, DomainStatsCache } from '../types.js';
 import { isStepBead } from './step-ref.js';
 import type { CacheManager } from '../cache.js';
@@ -26,7 +26,7 @@ export async function handleBriefing(
 ): Promise<BriefingResult> {
   const [stats, allChunks] = await Promise.all([
     storage.getStats(),
-    storage.listChunks({}, 5000),
+    storage.listChunks({}, ALL_ITEMS),
   ]);
   // Exclude operational/entity-index layers from domain briefing (cross-layer isolation)
   // and step beads (hidden projection of TODO.md, decision 6c0e065f)
