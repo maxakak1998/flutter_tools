@@ -6,3 +6,8 @@
 export function hasRule(text: string, id: string): boolean {
   return new RegExp(`(^|[\\s;(,])${id}( |:|\\)|,|$)`, 'm').test(text);
 }
+
+/** True when `text` holds no rule `id` (the K2 check of change-name-test). */
+export function lacksRule(text: string, id: string): boolean {
+  return !new RegExp(id).test(text);
+}

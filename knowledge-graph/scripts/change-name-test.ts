@@ -15,6 +15,7 @@ import { readPacket } from '../src/pr/packet-store.js';
 import { writeExe } from './fixtures/exe.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
 import { WORDS, withoutAllowed } from './fixtures/change-words.js';
+import { lacksRule } from './fixtures/rule-id.js';
 import { makePrProject, writeBead, epicDescription, FIX_TITLE } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 
@@ -208,7 +209,7 @@ async function mcpErrors(): Promise<void> {
       for (const [g, name] of [[f1, 'change'], [f2, 'pr']] as const) {
         const rec = readPacket(g.dir).template.roles_hash;
         const st = kg(g, [name, 'status']);
-        assert(rec === MAIN_ROLES && st.status === 0 && !/K2/.test(st.out + st.err) && g.dir.includes(join('.knowledge-graph', 'state', 'pr')), `kg ${name} status opens a packet written with main's roles hash: no K2, same folder`, `${rec} ${st.status} ${st.out}${st.err}`);
+        assert(rec === MAIN_ROLES && st.status === 0 && lacksRule(st.out + st.err, 'K2') && g.dir.includes(join('.knowledge-graph', 'state', 'pr')), `kg ${name} status opens a packet written with main's roles hash: no K2, same folder`, `${rec} ${st.status} ${st.out}${st.err}`);
       }
     } finally { f1.cleanup(); f2.cleanup(); }
 
