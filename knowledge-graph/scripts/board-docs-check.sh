@@ -7,4 +7,8 @@ grep -q 'project-missing' docs/key-files.md
 grep -q 'projects-cli' docs/key-files.md
 grep -q 'projects-prune-test' docs/key-files.md
 grep -q 'projects-prune-test' docs/testing.md
+grep -q 'Waiting for you' docs/cli.md
+grep -q '#token=' docs/cli.md
+grep -q '/api/answer' docs/cli.md
+grep -q '/api/answer' .claude/rules/pr-flow.md
 npx tsx scripts/change-flow-words-test.ts
