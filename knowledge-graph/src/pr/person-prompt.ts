@@ -4,8 +4,8 @@
  * prompt and the agent cannot call it: it appends one record per prompt to `kg-person-<root session>` in the hook marks
  * folder. `kg pr new --urgent` and `kg pr review --person` only read it; nothing else writes it.
  */
-import { createHash } from 'crypto';
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'fs';
+import { createHash, randomBytes } from 'crypto';
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { markerDir } from '../consult-push.js';
 import { sanitizeSessionId } from '../goal-store.js';
@@ -66,27 +66,48 @@ export function personFile(rootSession: string, env: NodeJS.ProcessEnv = process
   return join(markerDir(env), `kg-person-${sanitizeSessionId(rootSession)}`);
 }
 
+/** The record folder: one file per record, so a writer never rewrites another window's record. */
+export function personDir(rootSession: string, env: NodeJS.ProcessEnv = process.env): string {
+  return join(markerDir(env), `kg-person-${sanitizeSessionId(rootSession)}.d`);
+}
+
+/** A record file name: 15 digits (save order), a dash, 8 hex letters. Plain text order equals number order. */
+const RECORD_NAME = /^\d{15}-[0-9a-f]{8}\.json$/;
+
+function parseRecord(text: string): PersonPrompt | null {
+  try {
+    const r = JSON.parse(text) as Partial<PersonPrompt>;
+    if (!r || typeof r.at !== 'string' || typeof r.words !== 'string' || typeof r.sha256 !== 'string') return null;
+    const rec: PersonPrompt = { at: r.at, words: r.words, sha256: r.sha256, urgent: r.urgent === true };
+    if (r.long === true) rec.long = true;
+    const q = r.q as Partial<ConsentQuestion> | undefined;
+    if (q && (q.kind === 'close' || q.kind === 'drop') && Array.isArray(q.words) && q.words.every(w => typeof w === 'string') && typeof q.fp === 'string') {
+      rec.q = { kind: q.kind, words: q.words, fp: q.fp };
+      if (r.reply === true) rec.reply = true;
+    }
+    return rec;
+  } catch { return null; /* a torn line or an empty file is no record */ }
+}
+
+/** The last MAX_RECORDS records, oldest first: the old single file's lines, then the folder's files in name order. */
 export function readPersonPrompts(rootSession: string, env: NodeJS.ProcessEnv = process.env): PersonPrompt[] {
-  let text: string;
-  try { text = readFileSync(personFile(rootSession, env), 'utf-8'); } catch { return []; }
   const out: PersonPrompt[] = [];
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const r = JSON.parse(line) as Partial<PersonPrompt>;
-      if (typeof r.at === 'string' && typeof r.words === 'string' && typeof r.sha256 === 'string') {
-        const rec: PersonPrompt = { at: r.at, words: r.words, sha256: r.sha256, urgent: r.urgent === true };
-        if (r.long === true) rec.long = true;
-        const q = r.q as Partial<ConsentQuestion> | undefined;
-        if (q && (q.kind === 'close' || q.kind === 'drop') && Array.isArray(q.words) && q.words.every(w => typeof w === 'string') && typeof q.fp === 'string') {
-          rec.q = { kind: q.kind, words: q.words, fp: q.fp };
-          if (r.reply === true) rec.reply = true;
-        }
-        out.push(rec);
-      }
-    } catch { /* a torn line is no record */ }
+  try {
+    for (const line of readFileSync(personFile(rootSession, env), 'utf-8').split('\n')) {
+      const rec = line.trim() ? parseRecord(line) : null;
+      if (rec) out.push(rec);
+    }
+  } catch { /* no old file */ }
+  const dir = personDir(rootSession, env);
+  let names: string[] = [];
+  try { names = readdirSync(dir).filter(n => RECORD_NAME.test(n)).sort(); } catch { /* no folder */ }
+  for (const name of names) {
+    let text: string;
+    try { text = readFileSync(join(dir, name), 'utf-8'); } catch { continue; /* removed by another writer's cleanup */ }
+    const rec = parseRecord(text);
+    if (rec) out.push(rec);
   }
-  return out;
+  return out.slice(-MAX_RECORDS);
 }
 
 /**
@@ -127,21 +148,39 @@ export function lastQuestion(transcriptPath: string | undefined): ConsentQuestio
   return null;
 }
 
-/** Append one record, keeping the last MAX_RECORDS. Never throws: a read-only folder only costs the record. */
+/**
+ * Save one record as its own file, keeping the newest MAX_RECORDS names. Never throws: a read-only folder only costs the
+ * record. The file is written as `.tmp-<name>` (flag `wx`) and renamed, so a reader never sees half a record, and no
+ * writer opens an existing record: no lock, retry or wait is needed.
+ */
 export function recordPersonPrompt(rootSession: string, prompt: string, now: Date = new Date(), env: NodeJS.ProcessEnv = process.env, transcriptPath?: string): void {
   if (!sanitizeSessionId(rootSession) || !prompt.trim() || isSystemMessage(prompt)) return;
   try {
-    mkdirSync(markerDir(env), { recursive: true, mode: 0o700 });
+    const dir = personDir(rootSession, env);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     const rec: PersonPrompt = { at: now.toISOString(), words: prompt.slice(0, MAX_WORDS), sha256: createHash('sha256').update(prompt).digest('hex'), urgent: declaresUrgent(prompt) };
-    const path = personFile(rootSession, env);
+    const existing = readdirSync(dir).filter(n => RECORD_NAME.test(n)).sort();
+    const greatest = existing.length ? Number(existing[existing.length - 1].slice(0, 15)) : 0;
+    const name = `${String(Math.max(now.getTime(), greatest + 1)).padStart(15, '0')}-${randomBytes(4).toString('hex')}.json`;
     const kept = readPersonPrompts(rootSession, env);
     if (prompt.length > MAX_WORDS) rec.long = true;
     const q = lastQuestion(transcriptPath);
     if (q) { rec.q = q; if (!kept.some(k => k.q?.fp === q.fp)) rec.reply = true; }
-    if (kept.length >= MAX_RECORDS) {
-      const keep = [...kept.slice(kept.length - MAX_RECORDS + 1), rec];
-      writeFileSync(path, `${keep.map(r => JSON.stringify(r)).join('\n')}\n`, { mode: 0o600 });
-    } else appendFileSync(path, `${JSON.stringify(rec)}\n`, { mode: 0o600 });
+    const tmp = join(dir, `.tmp-${name}`);
+    writeFileSync(tmp, `${JSON.stringify(rec)}\n`, { mode: 0o600, flag: 'wx' });
+    try { renameSync(tmp, join(dir, name)); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return; // another writer's cleanup removed it: it was older than 20 newer records
+      throw e;
+    }
+    const names = readdirSync(dir);
+    const recs = names.filter(n => RECORD_NAME.test(n)).sort();
+    if (recs.length <= MAX_RECORDS) return;
+    const cut = recs[recs.length - MAX_RECORDS];
+    for (const n of names) {
+      const final = n.startsWith('.tmp-') ? n.slice(5) : n;
+      if (!RECORD_NAME.test(final) || final >= cut) continue;
+      try { unlinkSync(join(dir, n)); } catch { /* another writer removed it first */ }
+    }
   } catch { /* fail open */ }
 }
 

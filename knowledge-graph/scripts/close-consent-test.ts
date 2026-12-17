@@ -5,13 +5,13 @@
  * are temp folders; transcripts are hand-written fixtures.
  */
 import { createHash } from 'crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { TSX, CLI } from './fixtures/pr-fixture.js';
 import { consentFor, parseQuestion, words, type ConsentRecord } from '../src/pr/consent.js';
-import { personFile, readPersonPrompts, recordPersonPrompt } from '../src/pr/person-prompt.js';
+import { personDir, personFile, readPersonPrompts, recordPersonPrompt } from '../src/pr/person-prompt.js';
 
 let passed = 0;
 let failed = 0;
@@ -139,7 +139,8 @@ const transcript = (name: string, lines: string[]): string => { const p = join(t
   // old line without the new fields still reads
   appendFileSync(personFile('qq', env), `${JSON.stringify({ at: ago(1), words: 'close cblbeck', sha256: 'a'.repeat(64), urgent: false })}\n`);
   const all = readPersonPrompts('qq', env);
-  assert(all[all.length - 1].words === 'close cblbeck' && !all[all.length - 1].reply, 'an old line reads as not long, no reply (E-34)');
+  const oldRec = all.find(r => r.words === 'close cblbeck');
+  assert(oldRec !== undefined && !oldRec.q && !oldRec.reply, 'an old line reads as not long, no reply (E-34)');
 }
 
 console.error('\n📋 Part D: `kg context` end to end (R-10)');
@@ -161,7 +162,7 @@ console.error('\n📋 Part D: `kg context` end to end (R-10)');
   assert(r.status === 0 && readPersonPrompts('hook-1', env).length === 1, 'a system message writes nothing');
   r = hook('hook-2', 'có', join(tmp, 'nope.jsonl'));
   assert(r.status === 0 && readPersonPrompts('hook-2', env)[0]?.q === undefined, 'a missing transcript: exit 0, no q (E-7)');
-  assert(readFileSync(personFile('hook-1', env), 'utf-8').trim().split('\n').length === 1, 'one line in the single person file');
+  assert(readdirSync(personDir('hook-1', env)).length === 1, 'one file in the person record folder');
 }
 
 console.error(`\nclose-consent-test: ${passed} passed, ${failed} failed`);
