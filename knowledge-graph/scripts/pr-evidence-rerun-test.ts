@@ -60,8 +60,12 @@ try {
   assert(g2.status === 0, 'setup: the file is attached again');
   r = rerun(g);
   assert(r.status === 0 && text(r).includes('nothing to re-run') && runs(g).length === before2 + 2, 'E-5: after the attach again: nothing to re-run, exit 0', text(r));
+  // the flow ends a red-first run with its retirement (the attached log is the proof); then nothing stale is left
+  assert(g.kg(['pr', 'evidence', 'retire', red.id, '--reason', 'pre-fix failing run kept as attached log', '--packet', g.id]).status === 0, 'setup: the red-first run is retired');
+  r = rerun(g);
+  assert(r.status === 0 && text(r).includes('nothing to re-run'), 'E-5: after the retirement: nothing to re-run, exit 0', text(r));
   const lint = g.kg(['pr', 'lint', '--complete', '--packet', g.id]);
-  assert(lacksRule(lint.out + lint.errOut, 'W4') && lacksRule(lint.out + lint.errOut, 'E1'), 'E-5: lint --complete has no stale-proof line', lint.out + lint.errOut);
+  assert(['W4', 'E1', 'E7'].every(id => lacksRule(lint.out + lint.errOut, id)), 'E-5: lint --complete has no stale-proof line', lint.out + lint.errOut);
 
   // a command that now fails is recorded with its exit code, exit 1
   own(g, 'void exportInvoices() { /* max 2000 */ }\n');

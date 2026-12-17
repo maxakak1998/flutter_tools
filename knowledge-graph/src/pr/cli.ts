@@ -17,6 +17,7 @@ import { diffHash, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
 import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status.js';
+import { rerunEvidence } from './rerun.js';
 import { resumeList, resumeLine, resumeHeader } from './resume.js';
 import { createInterface } from 'readline/promises';
 import { captureRun, recordManual, syncEvidence, attachFile, detachFile, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
@@ -511,6 +512,14 @@ const PR_COMMANDS: Record<string, Handler> = {
       await stepsAfter(flags);
       return EXIT.OK;
     }
+    if (sub === 'rerun') {
+      const { flags } = parseFlags(rest, { packet: 'string' });
+      const o = await openParsed(flags, ''); if (typeof o === 'number') return o;
+      const r = await rerunEvidence(o);
+      for (const l of r.lines) out(l);
+      await stepsAfter(flags);
+      return r.exit;
+    }
     if (sub === 'attach') {
       const { flags, positional } = parseFlags(rest, { row: 'string', steps: 'string', packet: 'string' });
       const usage = 'usage: kg change evidence attach --row IDS --steps "<replay steps>" [--packet ID] <file>';
@@ -550,7 +559,7 @@ const PR_COMMANDS: Record<string, Handler> = {
         return EXIT.OK;
       } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
     }
-    throw new UsageError('usage: kg change evidence run | manual | attach | detach | retire | sync');
+    throw new UsageError('usage: kg change evidence run | manual | rerun | attach | detach | retire | sync');
   },
   stamp: async (args) => {
     const { flags, positional } = parseFlags(args, { producer: 'string', model: 'string', packet: 'string' });
@@ -913,7 +922,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     bead: `usage: kg change bead refresh [--packet ID] | ${BEAD_WRITE_USAGE.replace('usage: ', '')}`,
     'diff-hash': 'usage: kg change diff-hash [--base REF] [--head REF]',
     epic: 'usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]...',
-    evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | attach --row IDS --steps "<replay steps>" [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID]',
+    evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID]',
     export: 'usage: kg change export [--url ADDRESS] [--draft]',
     feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
     gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook] [--json]',
