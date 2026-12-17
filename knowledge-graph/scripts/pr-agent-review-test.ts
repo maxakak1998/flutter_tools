@@ -17,7 +17,7 @@ import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, writeCurrentVerdict, fakeReview, fakeFileReview, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
-import { runReview, currentRecord, readRecord, textHash, normalizeText, reviewsDir, listRecords, type ReviewKind } from '../src/pr/agent-review.js';
+import { runReview, currentRecord, readRecord, textHash, normalizeText, reviewsDir, listRecords, writeRecord, type ReviewKind } from '../src/pr/agent-review.js';
 import { readBead } from '../src/pr/bead.js';
 import { epicText } from '../src/pr/render.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
@@ -336,6 +336,68 @@ async function partC(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+/** Item 10 (bead knowle-1e2pqpj): the commit gate names the earlier review and the size of the re-review it would need. */
+async function partC10(): Promise<void> {
+  console.error('\n📋 Part C10: the commit gate line after an edit (item 10)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-rev-c10-' });
+  try {
+    const userFile = userFileOf(g);
+    const decide = () => hookDecision({ command: 'git commit -m fix', cwd: g.root, sessionId: '' }, { userFile, env: {} });
+    writeFileSync(join(g.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    const set = g.set();
+    const bead = (await readBead(g.project(), g.beadRef, '')).bead;
+    if (!bead) throw new Error('fixture bead missing');
+    const epic = epicOf(set, bead.title, bead.description);
+    const outPath = join(g.dir, 'OUTPUT.md');
+    const output = readFileSync(outPath, 'utf-8');
+    const packetId = readPacket(g.dir).id;
+    mkdirSync(join(g.root, 'lib'), { recursive: true });
+    writeFileSync(join(g.root, 'lib', 'reviewed.dart'), 'void reviewed() {}\n');
+    gitc(g.root, 'add', 'lib/reviewed.dart');
+    const at = '2026-12-17T09:30:00.000Z';
+    const rec = (kind: ReviewKind, text: string, source: string, epicForOutput?: string): void => {
+      writeRecord(g.kgDir, { schema: 'kg-review/1', kind, sha256: textHash(text), status: 'pass', model_status: 'pass', findings: [], text: '', error: null, source,
+        runner: 'claude', launcher: 'claude', model: 'opus', prompt_sha256: '0'.repeat(64), kg_version: 'test', started_at: at, finished_at: at,
+        reviewed_text: normalizeText(text), ...(epicForOutput !== undefined ? { epic_sha256: textHash(epicForOutput) } : {}) });
+    };
+    const outSource = `OUTPUT.md of packet ${packetId}`;
+    const lines = (): Promise<string> => decide().then(d => d.lines.join('\n'));
+    const edit = (text: string): string => text.split('\n').map(l => (l.includes('[R-1]') ? `${l} More words.` : l)).join('\n');
+    rec('epic', epic, `bead ${g.beadRef}`);
+    rec('output', output, outSource, epic);
+    assert((await decide()).code === 0, 'E-11: a record of the exact current text: no review line');
+    // E-9: one line edited
+    writeFileSync(outPath, edit(output));
+    let l = await lines();
+    assert(l.includes('commit: the output contract changed since its review of 2026-12-17 09:30 UTC (1 changed, 1 removed line) | fix: kg change output review (re-reviews those lines and the earlier findings)'), 'E-9: an edited output contract: the line names the review time and the size of the change', l);
+    // E-10: only reordered lines: 0 and 0
+    const rows = output.split('\n');
+    const i = rows.findIndex(x => x.includes('[R-1]'));
+    const j = rows.findIndex(x => x.includes('[R-2]'));
+    [rows[i], rows[j]] = [rows[j], rows[i]];
+    writeFileSync(outPath, rows.join('\n'));
+    l = await lines();
+    assert(l.includes('(0 changed, 0 removed line)'), 'E-10: lines only reordered: 0 changed, 0 removed', l);
+    // E-10: the Epic changed since the output review: not a re-review, today's line
+    writeFileSync(outPath, edit(output));
+    rec('output', output, outSource, `${epic}\nAnother rule.`);
+    l = await lines();
+    assert(l.includes('no current agent review of the output contract') && !l.includes('changed since its review'), 'E-10: the Epic changed since the earlier output review: today\'s line', l);
+    // E-10: never reviewed: today's line
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    l = await lines();
+    assert(l.includes('no current agent review of the output contract') && l.includes('no current agent review of the Epic') && !l.includes('changed since its review'), 'E-10: never reviewed: today\'s line for both', l);
+    // E-13: the Epic with one line edited
+    writeFileSync(outPath, output);
+    rec('epic', epic, `bead ${g.beadRef}`);
+    rec('output', output, outSource, epic);
+    const lead = bead.description.split('\n').find(x => x.trim().length > 20) ?? '';
+    writeBead(g.kgDir, g.beadRef, bead.title, bead.description.replace(lead, `${lead} More words.`), 2, 'Kiet', false);
+    l = await lines();
+    assert(l.includes(`commit: the Epic changed since its review of 2026-12-17 09:30 UTC (1 changed, 1 removed line) | fix: kg change epic review ${g.beadRef} (re-reviews those lines and the earlier findings)`), 'E-13: an edited Epic: the line names the review time and the size of the change', l);
+  } finally { g.cleanup(); }
+}
+
 /** Dogfood item 56 (T-2.1): an Epic reviewed as a file counts for the bead whose description is that file's text. */
 async function partC56(): Promise<void> {
   console.error('\n📋 Part C (item 56): a reviewed Epic file counts for its bead (E-12, E-13)');
@@ -554,6 +616,7 @@ const only = process.argv[2];
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') await partC();
   if (!only || only === 'C') await partC56();
+  if (!only || only === 'C') await partC10();
   if (!only || only === 'D') await partD();
   if (!only || only === 'E') await partE();
   if (!only || only === 'F') await partF();
