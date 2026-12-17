@@ -54,7 +54,14 @@ async function main(): Promise<void> {
     const r = await d.rpc('issue_show', { issue_ref: ref }) as { issue: { title: string; description: string; status: string; priority: string; version: number } };
     return r.issue;
   };
-  const kg = (args: string[]): Promise<Run> => runKg(fx.root, env, args);
+  // A write to an existing bead names the version it is based on (BR-4): the helper reads it first, as a person would.
+  const kg = async (args: string[]): Promise<Run> => {
+    const ref = args[0] && !args[0].startsWith('--') ? args[0] : undefined;
+    if (!ref || args.includes('--version')) return runKg(fx.root, env, args);
+    let v: number | undefined;
+    try { v = (await show(ref)).version; } catch { /* an unknown ref: the command reports it */ }
+    return runKg(fx.root, env, v === undefined ? args : [...args, '--version', String(v)]);
+  };
   const refOf = (r: Run): string => /bead (\S+) created/.exec(r.out)?.[1] ?? '';
   const list = async (): Promise<number> => (await d.rpc('issue_list', { status: 'all' }) as unknown[]).length;
   try {
@@ -87,6 +94,29 @@ async function main(): Promise<void> {
 
     r = await kg([ref, '--file', put('a7.md', '# Crlf\n\nline one\nline two\n')]);
     assert(r.status === 0 && /v\d+ -> v\d+/.test(r.out), 'PB-1/8: an identical write goes through and prints what the daemon returned', JSON.stringify(r));
+
+    console.error('\n📋 Part A2: --version (E-2)');
+    const vref = refOf(await kg(['--new', '--file', put('v1.md', '# Versioned\n\nbody one\n')]));
+    await d.rpc('issue_update', { issue_ref: vref, priority: 'p1' }); await d.rpc('issue_update', { issue_ref: vref, priority: 'p2' });
+    const cur = (await show(vref)).version;
+    const vfile = put('v2.md', '# Versioned\n\nbody two\n');
+    r = await runKg(fx.root, env, [vref, '--file', vfile]);
+    assert(r.status === 2 && r.out.includes('--version N is required') && r.out.includes(`v${cur}`) && (await show(vref)).description === 'body one', 'E-2: no --version: exit 2, the line names the current version, nothing written', JSON.stringify(r));
+    r = await runKg(fx.root, env, [vref, '--file', vfile, '--version', String(cur)]);
+    assert(r.status === 0 && r.out.trim() === `bead ${vref} v${cur} -> v${cur + 1}, description 8 characters`, 'E-2: --version at the current version writes', JSON.stringify(r));
+    r = await runKg(fx.root, env, [vref, '--file', put('v3.md', '# Versioned\n\nbody three\n'), '--version', String(cur)]);
+    assert(r.status === 1 && r.out.includes(`is v${cur + 1}, your text is based on v${cur}`) && r.out.includes('fix:') && (await show(vref)).description === 'body two', 'E-2: a stale --version: exit 1, current version and fix, nothing written', JSON.stringify(r));
+    const v2 = (await show(vref)).version;
+    const pair = await Promise.all([
+      runKg(fx.root, env, [vref, '--file', put('p1.md', '# Versioned\n\npair A\n'), '--version', String(v2)]),
+      runKg(fx.root, env, [vref, '--file', put('p2.md', '# Versioned\n\npair B\n'), '--version', String(v2)]),
+    ]);
+    const codes = pair.map(x => x.status).sort();
+    assert(codes[0] === 0 && codes[1] === 1 && (await show(vref)).version === v2 + 1, 'E-2: two writes at one version: one lands, one is refused', JSON.stringify(pair));
+    r = await runKg(fx.root, env, ['--new', '--version', '2', '--file', put('nv.md', '# T\n\nb\n')]);
+    assert(r.status === 2, 'E-2: --new with --version is a usage fault', JSON.stringify(r));
+    r = await runKg(fx.root, env, [vref, '--file', vfile, '--version', '0']);
+    assert(r.status === 2, 'E-2: --version 0 is a usage fault', JSON.stringify(r));
 
     console.error('\n📋 Part B: faults and the cap');
     const before = await list();

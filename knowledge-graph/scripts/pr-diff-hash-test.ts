@@ -130,6 +130,26 @@ assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'norma
   } finally { r.cleanup(); }
 }
 
+// --- 10. the hash covers the own lines only (BR-5, E-3): a rebase that puts main's line next to ours keeps it
+{
+  const r = makeRepo();
+  try {
+    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nc\nd\n'); commitAll(r.root, 'base'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'checkout', '-q', '-b', 'own');
+    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nX\nc\nd\n'); writeFileSync(join(r.root, 'g.ts'), 'g\n'); commitAll(r.root, 'own lines');
+    const before = h(r.root);
+    gitc(r.root, 'checkout', '-q', 'main');
+    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nM\nc\nd\n'); writeFileSync(join(r.root, 'other.txt'), 'o\n'); commitAll(r.root, 'main moves'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'checkout', '-q', 'own');
+    try { gitc(r.root, 'rebase', '-q', 'origin/main'); } catch { /* the conflict is the case */ }
+    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nM\nX\nc\nd\n');
+    gitc(r.root, 'add', '-A'); gitc(r.root, '-c', 'core.editor=true', 'rebase', '--continue');
+    assert(h(r.root) === before, '10/E-3: main\'s line placed beside ours does not change the hash');
+    writeFileSync(join(r.root, 'f.txt'), 'a\nb\nM\nY\nc\nd\n'); commitAll(r.root, 'edit own line');
+    assert(h(r.root) !== before, '10/E-3: editing our own line changes the hash');
+  } finally { r.cleanup(); }
+}
+
 // --- empty diff
 {
   const r = makeRepo();

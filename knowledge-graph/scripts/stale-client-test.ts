@@ -10,7 +10,7 @@ import { tmpdir } from 'os';
 import { join, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { spawn } from 'child_process';
-import { buildId, createStaleNotice } from '../src/stale-client.js';
+import { buildId, createStaleNotice, staleCloseRefusal } from '../src/stale-client.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 
@@ -65,6 +65,38 @@ function partA(): void {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+function partC(): void {
+  console.error('\n📋 Part C: the close refusal (BR-1, BR-2)');
+  const dir = mkdtempSync(join(tmpdir(), 'kg-stale-c-'));
+  const f = join(dir, '.install-source.json');
+  try {
+    writeFileSync(f, record(A));
+    const n = createStaleNotice(f);
+    assert(n.builds() === null, 'same build: builds() is null');
+    writeFileSync(f, record(B));
+    const b = n.builds();
+    assert(!!b && b.own === A && b.installed === B, 'other build: builds() names both ids');
+    const close = staleCloseRefusal(b, 'issue_close', { issue_ref: 'x-1' });
+    assert(!!close && close.startsWith('Cannot close x-1 in this session:') && close.includes('(aaaaaaa)') && close.includes('(bbbbbbb)') && close.includes('/mcp'), 'issue_close: the BR-1 line names both builds', String(close));
+    assert(!!staleCloseRefusal(b, 'issue_update', { issue_ref: 'x-1', status: 'closed', priority: 'p1' }), 'issue_update to closed with other fields: refused');
+    assert(staleCloseRefusal(b, 'issue_update', { issue_ref: 'x-1', priority: 'p1' }) === null, 'issue_update without a close: passes');
+    assert(staleCloseRefusal(b, 'knowledge_query', {}) === null, 'another tool: passes');
+    assert(staleCloseRefusal(null, 'issue_close', { issue_ref: 'x-1' }) === null, 'no stale build: passes');
+    writeFileSync(f, record(A));
+    writeFileSync(f, record(B));
+    const roll = createStaleNotice(f);
+    writeFileSync(f, record(A));
+    const rb = roll.builds();
+    assert(!!rb && /is not the installed kg/.test(String(staleCloseRefusal(rb, 'issue_close', { issue_ref: 'x-1' }))), 'rollback: refused with the same "is not" wording');
+    writeFileSync(f, 'broken');
+    assert(roll.builds() === null, 'installed record unreadable: no refusal');
+    writeFileSync(f, 'broken');
+    const none = createStaleNotice(f);
+    writeFileSync(f, record(B));
+    assert(none.builds() === null, 'own record unreadable at start: no refusal');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 async function waitFor(cond: () => boolean, ms = 30000): Promise<boolean> {
   const end = Date.now() + ms;
   while (Date.now() < end) { if (cond()) return true; await new Promise((r) => setTimeout(r, 100)); }
@@ -111,6 +143,22 @@ async function partB(): Promise<void> {
     writeFileSync(f, 'broken');
     r = await call('session_list', {});
     assert(r?.content?.length === 1 && !r.isError, 'unreadable record: no notice, no error');
+
+    // E-1: the stale client refuses a close, the daemon is never reached
+    const made = await d.rpc('issue_create', { title: 'close me', description: 'a body for the stale close test' }) as { issue_ref: string };
+    const ref = made.issue_ref;
+    const before = (await d.rpc('issue_show', { issue_ref: ref }) as { issue: { version: number; priority: string } }).issue;
+    writeFileSync(f, record(B));
+    r = await call('issue_close', { issue_ref: ref });
+    assert(!!r?.isError && /Cannot close .* in this session/.test(r.content[0].text) && r.content[0].text.includes('aaaaaaa') && r.content[0].text.includes('bbbbbbb'), 'issue_close on a stale client: refused with the BR-1 line', JSON.stringify(r).slice(0, 400));
+    r = await call('issue_update', { issue_ref: ref, status: 'closed', priority: 'p1' });
+    assert(!!r?.isError && /Cannot close/.test(r.content[0].text), 'issue_update to closed on a stale client: refused');
+    const mid = (await d.rpc('issue_show', { issue_ref: ref }) as { issue: { version: number; priority: string; status: string } }).issue;
+    assert(mid.version === before.version && mid.priority === before.priority && mid.status !== 'closed', 'a refused close changed nothing (version, priority, status)');
+    r = await call('issue_update', { issue_ref: ref, priority: 'p1' });
+    assert(!r?.isError, 'issue_update without a close passes through a stale client', JSON.stringify(r).slice(0, 300));
+    r = await call('knowledge_list', { limit: 1 });
+    assert(r?.content?.length === 2 && !r.isError, 'knowledge_list on a stale client: its result plus the notice');
   } finally {
     child.kill('SIGTERM');
     await d.stop();
@@ -120,6 +168,7 @@ async function partB(): Promise<void> {
 }
 
 partA();
+partC();
 await partB();
 console.error(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
