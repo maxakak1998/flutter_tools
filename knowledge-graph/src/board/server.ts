@@ -1,7 +1,8 @@
 /**
  * kg board server (Epic knowle-79m9b55): `http.createServer` on 127.0.0.1 serving the page and one JSON address.
  * Reading is GET only; a foreign Host (DNS rebinding) or Origin is refused before any board data is read; the board is
- * read once per request and nothing is kept between requests. The one write is `POST /api/answer` (board-approvals-ui):
+ * read once per request and nothing is kept between requests, except the page text (read once at start, so one process
+ * serves one version of page and reader) and `board_run`, a per-process id the page uses to notice a restart. The one write is `POST /api/answer` (board-approvals-ui):
  * it needs the start's token and the board's own origin, and it changes only one approval record, through part 1's
  * `answerApproval`.
  */
@@ -78,7 +79,12 @@ async function answer(req: IncomingMessage, res: ServerResponse, port: number, t
 
 export function startBoard(opts: StartOptions): Promise<BoardServer> {
   const pagePath = join(dirname(fileURLToPath(import.meta.url)), 'board.html');
+  // Read once, before listening: a page read per request next to a reader loaded once mixed two versions after an install (dogfood item 6).
+  let page: string;
+  try { page = readFileSync(pagePath, 'utf-8'); }
+  catch (e) { return Promise.reject(new Error(`cannot read the page ${pagePath}: ${(e as NodeJS.ErrnoException).code === 'ENOENT' ? 'no such file' : (e as Error).message}`)); }
   const token = randomBytes(16).toString('hex');
+  const boardRun = randomBytes(4).toString('hex'); // not secret: it only tells a page that the process behind it changed
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     if (!hostAllowed(req.headers.host)) return refuse(res, 403, 'host not allowed');
     if (!isAllowedLocalOrigin(req.headers.origin)) return refuse(res, 403, 'origin not allowed');
@@ -89,12 +95,11 @@ export function startBoard(opts: StartOptions): Promise<BoardServer> {
     if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return refuse(res, 405, 'only GET is served'); }
     const path = (req.url ?? '/').split('?')[0];
     if (path === '/') {
-      try { return send(res, 200, 'text/html; charset=utf-8', readFileSync(pagePath, 'utf-8'), { 'Content-Security-Policy': PAGE_CSP, 'Cache-Control': 'no-store' }); }
-      catch { return refuse(res, 500, 'the page file is missing'); }
+      return send(res, 200, 'text/html; charset=utf-8', page, { 'Content-Security-Policy': PAGE_CSP, 'Cache-Control': 'no-store' });
     }
     if (path === '/api/board') {
       readBoard({ home: opts.home }).then(
-        data => send(res, 200, 'application/json', JSON.stringify(data), { 'Cache-Control': 'no-store' }),
+        data => send(res, 200, 'application/json', JSON.stringify({ ...data, board_run: boardRun }), { 'Cache-Control': 'no-store' }),
         e => refuse(res, 500, e instanceof Error ? e.message : String(e)),
       );
       return;
