@@ -126,7 +126,7 @@ async function partA(): Promise<void> {
     assert(r.record?.error?.message === 'exit 3: API Error: 429 usage limit reached\n[claude-code:unrecognized_model] {"model":"claude-nonexistent-model-x"}', 'runner_failed shows the answer-channel API error first, then the error-channel warning (AC-1)', r.record?.error?.message);
     r = await review('epic', [''], { FAKE_RUNNER_EXIT: '3', FAKE_RUNNER_STDERR: Array.from({ length: 12 }, (_, i) => `trace ${i + 1}`).join('\n') });
     assert(r.record?.error?.message === 'exit 3: trace 8\ntrace 9\ntrace 10\ntrace 11\ntrace 12', 'a long error output keeps only its last five lines (AC-2)', r.record?.error?.message);
-    const slow = loadSettings({ projectRoot: g.root, userFile: userFileOf(g), env: {}, flags: { pr: { reviewer: { timeout_seconds: 2 } } } });
+    const slow = loadSettings({ projectRoot: g.root, userFile: userFileOf(g), env: {}, flags: { pr: { epic_reviewer: { timeout_seconds: 2 } } } });
     writeFileSync(answers, JSON.stringify([reviewAnswer()]));
     const t0 = Date.now();
     r = await runReview({ kgDir: g.kgDir, settings: slow, set, kind: 'epic', text: epic, source: 'x', env: { PATH: P, FAKE_RUNNER_LOG: log, FAKE_RUNNER_ANSWERS: answers, FAKE_RUNNER_SLEEP_MS: '30000' } });
@@ -134,7 +134,7 @@ async function partA(): Promise<void> {
 
     // a project cannot point the review at another program, another start command or a launcher (R-17)
     rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
-    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { runners: { mine: { command: [process.execPath, FAKE], args: ['--mine', '{model}'], model: 'opus', prompt: 'stdin', result: 'stdout' } }, steps: { review: { runner: 'mine' } } } }));
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { runners: { mine: { command: [process.execPath, FAKE], args: ['--mine', '{model}'], model: 'opus', prompt: 'stdin', result: 'stdout' } }, epic_reviewer: { runner: 'mine' } } }));
     r = await review('epic', [reviewAnswer()]);
     assert(r.exitCode === 2 && /needs the built-in claude runner/.test(r.lines[0]) && starts().length === 0 && listRecords(g.kgDir).length === 0, 'a custom runner is refused for the review: exit 2, no start, no record (R-17)', r.lines.join('; '));
     for (const [k, v] of [['args', ['--resume', 'x']], ['review_args', ['--only-review']], ['command', ['/tmp/wrapper']]] as Array<[string, unknown]>) {
@@ -142,9 +142,37 @@ async function partA(): Promise<void> {
       r = await review('epic', [reviewAnswer()]);
       assert(r.exitCode === 2 && r.lines[0].includes(`runners.claude.${k}`) && starts().length === 0 && listRecords(g.kgDir).length === 0, `a configured ${k} of the claude runner is refused for the review, naming the key (R-17, E-27)`, r.lines.join('; '));
     }
+    // the two reviews read their own blocks (Epic knowle-8n6fcpe, BR-2, BR-3): the model reaches the start line, and a model outside opus is refused before any start
+    const modelOf = (i = 0): string | undefined => starts()[i]?.argv[starts()[i].argv.indexOf('--model') + 1];
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { epic_reviewer: { model: 'claude-opus-4-1' } } }));
+    r = await review('epic', [reviewAnswer()]);
+    assert(r.exitCode === 0 && modelOf() === 'claude-opus-4-1' && r.record?.model === 'claude-opus-4-1', 'epic_reviewer.model reaches the Epic review start line and its record', r.lines.join('; '));
+    r = await review('output', [reviewAnswer()]);
+    assert(r.exitCode === 0 && modelOf() === 'opus' && r.record?.model === 'opus', 'the output review keeps its own model (opus)', r.lines.join('; '));
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { output_reviewer: { model: 'sonnet' } } }));
+    r = await review('output', [reviewAnswer()]);
+    assert(r.exitCode === 2 && r.lines[0].includes('the output review runs on opus, so pr.output_reviewer.model sonnet (local settings) is refused') && starts().length === 0, 'E-4: a sonnet output reviewer is refused before any start', r.lines.join('; '));
+    const before = listRecords(g.kgDir).length;
+    r = await review('epic', [reviewAnswer()]);
+    assert(r.exitCode === 0 && modelOf() === 'opus' && listRecords(g.kgDir).length >= before, 'a refused output reviewer does not stop the Epic review');
+    rmSync(reviewsDir(g.kgDir), { recursive: true, force: true });
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { epic_reviewer: { model: 'sonnet' } } }));
+    r = await review('epic', [reviewAnswer()]);
+    assert(r.exitCode === 2 && r.lines[0].includes('the Epic review runs on opus, so pr.epic_reviewer.model sonnet (local settings) is refused') && starts().length === 0 && listRecords(g.kgDir).length === 0, 'E-4: a sonnet Epic reviewer is refused: exit 2, no start, no record', r.lines.join('; '));
     writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { runners: { claude: { model: 'sonnet' } } } }));
     r = await review('epic', [reviewAnswer()]);
-    assert(r.exitCode === 0 && starts()[0]?.argv[starts()[0].argv.indexOf('--model') + 1] === 'sonnet', 'a configured model reaches the review start line (AC-18)', r.lines.join('; '));
+    assert(r.exitCode === 0 && modelOf() === 'opus', 'E-6: an old runners.claude.model belongs to the validator: both reviews still start with opus', r.lines.join('; '));
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { output_reviewer: { runner: 'mine' }, runners: { mine: { command: [process.execPath, FAKE], args: [], model: 'opus', prompt: 'stdin', result: 'stdout' } } } }));
+    r = await review('epic', [reviewAnswer()]);
+    assert(r.exitCode === 0, 'a custom output_reviewer.runner leaves the Epic review alone', r.lines.join('; '));
+    r = await review('output', [reviewAnswer()]);
+    assert(r.exitCode === 2 && r.lines[0].includes('the output review needs the built-in claude runner, not "mine"') && r.lines[0].includes('pr.output_reviewer.runner'), 'E-9: the output review names pr.output_reviewer.runner', r.lines.join('; '));
+    // each review has its own time limit: the output limit does not cut the Epic review
+    writeFileSync(join(g.kgDir, 'settings.local.json'), JSON.stringify({ pr: { output_reviewer: { timeout_seconds: 2 } } }));
+    r = await review('epic', [reviewAnswer()], { FAKE_RUNNER_SLEEP_MS: '3000' });
+    assert(r.exitCode === 0, 'E-2: output_reviewer.timeout_seconds 2 does not limit the Epic review (3 s run passes)', r.lines.join('; '));
+    r = await review('output', [reviewAnswer()], { FAKE_RUNNER_SLEEP_MS: '30000' });
+    assert(r.exitCode === 4 && r.record?.error?.code === 'runner_timeout', 'E-2: the output review is cut at its own 2 s', r.lines.join('; '));
     rmSync(join(g.kgDir, 'settings.local.json'));
     writeFileSync(userFileOf(g), JSON.stringify({ agents: { launchers: { claude: [process.execPath, FAKE] } } }));
     r = await review('epic', [reviewAnswer()]);
