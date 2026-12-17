@@ -334,3 +334,10 @@ npx tsx scripts/person-records-test.ts
 ```
 
 # Close consent (Epic knowle-z2lrhvq): close-consent-test = word rules, command and yes forms, the deciding record, the person record fields, `kg context` end to end (sandboxed hook folder and sessions); close-consent-gate-test = closeParams without a packet and `kg change abandon` with no consent (raw person records, loads against the base build); close-gate-test Part F = the umbrella close at the client and the daemon; pr-steps-test Part K = abandon consent through the command; promises-test Part U = umbrella counted done: npx tsx scripts/close-consent-test.ts && npx tsx scripts/close-consent-gate-test.ts
+
+# Rule codes in output (knowle-k16elvi): a test checks a rule code (W4, P1) on command output only through `hasRule` / `lacksRule` (`scripts/fixtures/rule-id.ts`), never as a bare `/W4/.test(out)` or `out.includes('W4')`: a random temp folder name such as kg-x-W4abc can hold the same letters. rule-id-scan-test runs `findBareRuleMatches` (`scripts/fixtures/rule-id-scan.ts`) on the `*-test.ts` files of scripts/ and fails with file and line for each bare match; a search on a list of codes is not flagged, and a new name for output text goes into `OUTPUT_NAMES`.
+
+```bash
+npx tsx scripts/rule-id-scan-test.ts
+npx tsx scripts/rule-id-test.ts
+```

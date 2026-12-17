@@ -11,6 +11,7 @@ import { readBeadFromSync } from '../src/pr/bead.js';
 import { parseFile } from '../src/pr/roles-parse.js';
 import { epicText } from '../src/pr/render.js';
 import { findPacket, listPackets, PacketLookupError, packetsDir, openPacket } from '../src/pr/packet-store.js';
+import { hasRule } from './fixtures/rule-id.js';
 
 let passed = 0;
 let failed = 0;
@@ -71,9 +72,9 @@ try {
   // structure and id rules stay silent; P3 forces the agent to fill the placeholders (C/E/X are the unfinished work)
   assert(shortLint.status === 1 && shortRules.includes('P3') && !shortRules.some(r => /^(K2|P1|P2|I\d)$/.test(r)), 'a short packet: P3 on the placeholders, no structure or id violation', shortRules.join() + '\n' + shortLint.out);
   const tick11 = fx.kg(['pr', 'tick', 'T-1.1', '--packet', 'quick']);
-  assert(tick11.status !== 0 && /W4/.test(tick11.out + tick11.errOut), 'W4 refuses T-1.1 (serves EV-1) with no passing proof', tick11.out + tick11.errOut);
+  assert(tick11.status !== 0 && hasRule(tick11.out + tick11.errOut, 'W4'), 'W4 refuses T-1.1 (serves EV-1) with no passing proof', tick11.out + tick11.errOut);
   const tick13 = fx.kg(['pr', 'tick', 'T-1.3', '--packet', 'quick']);
-  assert(tick13.status !== 0 && /W4/.test(tick13.out + tick13.errOut), 'W4 refuses T-1.3 (serves EV-1) with no passing proof', tick13.out + tick13.errOut);
+  assert(tick13.status !== 0 && hasRule(tick13.out + tick13.errOut, 'W4'), 'W4 refuses T-1.3 (serves EV-1) with no passing proof', tick13.out + tick13.errOut);
   const shw = fx.kg(['pr', 'templates', 'show', '--short']);
   assert(shw.status === 0 && shw.out.startsWith('# In short') && !shw.out.includes('{name}') && shw.out.includes('# Acceptance criteria'), 'templates show --short prints the short EPIC text without the title line', shw.out + shw.errOut);
   // a title with replace patterns (`$&`, `$'`) lands verbatim

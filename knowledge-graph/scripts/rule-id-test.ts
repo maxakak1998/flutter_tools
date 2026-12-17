@@ -16,6 +16,8 @@ assert(!hasRule('E50 x', 'E5') && !hasRule('E5x', 'E5'), 'E50 is not E5');
 // knowle-sjc6cup: change-name-test failed once because its output held the random folder kg-change-d-VK2L6n and the check looked for the text K2
 assert(lacksRule('Discovered project "fixture" at /tmp/kg-change-d-VK2L6n/work', 'K2'), 'a temp folder name holding K2 is not rule K2 (lacksRule)');
 assert(!lacksRule('K2 EVIDENCE.md: roles changed', 'K2') && !lacksRule('ok\nK2 EVIDENCE.md: x', 'K2'), 'a real K2 line is still found (lacksRule)');
+assert(!hasRule('Discovered project "fixture" at /tmp/kg-x-W4abc/work', 'W4') && lacksRule('Discovered project "fixture" at /tmp/kg-x-W4abc/work', 'W4'), 'a folder named kg-x-W4abc holds no W4 rule');
+assert(hasRule('W4 TODO.md: not done', 'W4') && !hasRule('W41 TODO.md: not done', 'W4') && hasRule('W41 TODO.md: not done', 'W41'), 'a rule line W4 is found and W41 is not W4');
 const cn = readFileSync(new URL('./change-name-test.ts', import.meta.url), 'utf-8');
 assert(cn.includes("lacksRule(st.out + st.err, 'K2')") && !/\/K2\/\.test\(/.test(cn), 'change-name-test checks K2 through lacksRule and holds no bare /K2/ match');
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
