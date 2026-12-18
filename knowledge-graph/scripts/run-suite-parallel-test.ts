@@ -9,6 +9,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
+import { writeExe } from './fixtures/exe.js';
 
 
 // R-2: a test file must not start `npm run build` itself (it deletes dist/ under the other files of the pool).
@@ -120,7 +121,7 @@ try {
   // R-6: with a pool that starts nothing (a stand-in xargs first on PATH), each given file gets NOT RUN in the given order, exit 2
   const fakeBin = join(dir, 'fakebin');
   mkdirSync(fakeBin);
-  writeFileSync(join(fakeBin, 'xargs'), '#!/bin/sh\ncat >/dev/null\nexit 1\n', { mode: 0o755 });
+  writeExe(join(fakeBin, 'xargs'), '#!/bin/sh\ncat >/dev/null\nexit 1\n');
   const nr = run([pass, real], { PATH: `${fakeBin}:${process.env.PATH}` });
   const iNr1 = nr.out.split('\n').indexOf(`NOT RUN ${pass}`);
   const iNr2 = nr.out.split('\n').indexOf(`NOT RUN ${real}`);
