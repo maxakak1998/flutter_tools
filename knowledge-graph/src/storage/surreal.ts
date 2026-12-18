@@ -873,10 +873,7 @@ export class SurrealStorage implements IStorage {
     ];
 
     for (const [key, paramName] of fields) {
-      if (updates[key] === null && (key === 'source' || key === 'layer')) {
-        // The optional fields hold NONE when absent; SurrealDB 3.x rejects NULL for option<string>.
-        setClauses.push(`${paramName} = NONE`);
-      } else if (updates[key] !== undefined) {
+      if (updates[key] !== undefined) {
         setClauses.push(`${paramName} = $${paramName}`);
         params[paramName] = updates[key];
       }
