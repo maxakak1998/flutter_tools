@@ -122,9 +122,17 @@ export interface NewApproval {
   bead?: string; packet?: string; askedBy: string;
 }
 
+/** The channel of a release work (`dev:<sha>` gives `dev:`): the text up to and with its first colon; '' when there is none or nothing before it. */
+function channelOf(work: string): string {
+  const i = work.indexOf(':');
+  return i > 0 ? work.slice(0, i + 1) : '';
+}
+
 /**
- * Write a pending record, then mark every earlier pending, approved or rejected record of the same point and work stale with
- * `replaced_by` (BR-8). The id is 8 random hex characters, drawn again on a clash.
+ * Write a pending record, then mark stale, with `replaced_by`, every earlier record of the same point and work whatever its
+ * status (BR-8), and, for a release, every earlier PENDING release record of the same channel (a newer ask for a channel
+ * replaces the older open ones; an answered record is a decision about its commit and stays). The id is 8 random hex
+ * characters, drawn again on a clash.
  */
 export function createApproval(kgDir: string, n: NewApproval, now: Date = new Date()): ApprovalRecord {
   mkdirSync(approvalsDir(kgDir), { recursive: true });
@@ -136,8 +144,11 @@ export function createApproval(kgDir: string, n: NewApproval, now: Date = new Da
     asked_by: n.askedBy, asked_at: now.toISOString(), status: 'pending', reason: '', via: '', answered_at: '', replaced_by: '',
   };
   write(kgDir, rec);
+  const channel = n.kind === 'release' ? channelOf(n.work) : '';
   for (const old of listApprovals(kgDir)) {
-    if (old.id === id || old.kind !== n.kind || old.work !== n.work || old.status === 'stale') continue;
+    if (old.id === id || old.kind !== n.kind || old.status === 'stale') continue;
+    const sameWork = old.work === n.work;
+    if (!sameWork && !(channel !== '' && old.status === 'pending' && old.work.startsWith(channel))) continue;
     withLock(kgDir, old.id, () => {
       const cur = readApproval(kgDir, old.id);
       if (cur && cur.status !== 'stale') write(kgDir, { ...cur, status: 'stale', replaced_by: id });

@@ -21,7 +21,7 @@ import { remoteUrlOf } from './pr/pr-body.js';
 import { repoPath } from './pr/gate-target.js';
 import { realpathSync } from 'fs';
 import { join, relative } from 'path';
-import { consentFor } from './pr/consent.js';
+import { consentFor, consentRefusal } from './pr/consent.js';
 import { readPersonPrompts } from './pr/person-prompt.js';
 import { resolveRoot } from './session-store.js';
 import { beadDoneState, readJsonDir, brokenItemFiles, brokenFilesNote } from './promises.js';
@@ -58,8 +58,6 @@ export interface CloseGateOptions { userFile?: string; env?: NodeJS.ProcessEnv; 
 
 const INTERNAL = ['packet_lint_passed', 'packet_id', 'closed_by', 'person_asked_at', 'umbrella_children'] as const;
 
-const shortOf = (ref: string): string => ref.slice(ref.lastIndexOf('-') + 1);
-
 /** The close consent of the person (BR-3, BR-9): the time of the deciding record, or the refusal line. A drop consent also covers a close. */
 function consentOrThrow(project: ProjectInfo, ref: string, o: CloseGateOptions): string {
   const sid = (o.sessionId ?? '').trim();
@@ -71,7 +69,7 @@ function consentOrThrow(project: ProjectInfo, ref: string, o: CloseGateOptions):
   const names = briefsFromSync(project.kgDir).map(b => b.ref);
   const c = consentFor(readPersonPrompts(root, o.env ?? process.env), ref, names, new Date());
   if (!c.kind) {
-    throw new Error(`Cannot close ${ref} without proof: the person has not asked for it in this session | fix: end your message to the person with the line 'Close without proof: ${ref}?' and close again after they answer yes, or after they write 'close ${shortOf(ref)}'`);
+    throw new Error(consentRefusal('close', ref, c));
   }
   return c.at;
 }
