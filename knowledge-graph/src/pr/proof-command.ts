@@ -17,6 +17,9 @@ export interface ProofCheck { mode: 'lint' | 'record'; root: string; head: strin
 
 export const PROOF_FIX = 'commit the script and run it by its path relative to the project, or make it a Makefile target or package script';
 
+/** The only absolute paths a proof command may name: the shared temporary folder and the null device exist on every machine. */
+const SHARED_PATHS = new Set(['/tmp', '/tmp/', '/dev/null']);
+
 const SHELL_CODE = /[$`;|&<>\n]/;
 const OPTION_VALUE = /^(?:--?[A-Za-z][\w.-]*=|[A-Za-z_][A-Za-z0-9_]*=)(.*)$/s;
 const SHORT_OPTION_VALUE = /^-[A-Za-z](.+)$/s;
@@ -136,7 +139,7 @@ export function checkProofCommand(o: ProofCheck): ProofProblem[] {
   if (startsShellWithC(o.words)) add(o.words[0], 'shell code');
 
   const judgePiece = (p: string, isValue: boolean): void => {
-    if (!p || p.startsWith('-')) return;
+    if (!p || p.startsWith('-') || SHARED_PATHS.has(p)) return;
     if (p.startsWith('/') || p.startsWith('~')) { add(p, 'machine path'); return; }
     const rel = posix.normalize(posix.join(prefix, p)).replace(/\/$/, '');
     if (rel === '..' || rel.startsWith('../')) { add(p, 'machine path'); return; }

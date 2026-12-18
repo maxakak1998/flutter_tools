@@ -39,6 +39,19 @@ try {
   assert(new RegExp(`^FAIL ${real} \\d+s 0/1$`, 'm').test(a.out) && new RegExp(`^REAL ${real}$`, 'm').test(a.out), 'the always-failing file is FAIL, then REAL', a.out);
   assert(!new RegExp(`^(FLAKY|REAL) ${pass}$`, 'm').test(a.out), 'the passing file is never re-run');
 
+  // R-6 / E-7 / E-8 (evidence-flow): after a REAL line the last 80 lines of that file's re-run log, each indented by 4 spaces; none after FLAKY
+  const long = file('long-real-test.ts', "for (let i = 1; i <= 100; i++) console.error(`long-line-${i}`);\nconsole.error('📊 Results: 0 passed, 1 failed');\nprocess.exit(1);\n");
+  rmSync(marker, { force: true });
+  const f2 = run([pass, flaky, real, long]);
+  const lines2 = f2.out.split('\n');
+  const iReal = lines2.findIndex(l => l === `REAL ${real}`);
+  const iLongReal = lines2.findIndex(l => l === `REAL ${long}`);
+  const iFlaky = lines2.findIndex(l => l === `FLAKY ${flaky}`);
+  assert(iReal >= 0 && lines2[iReal + 1] === '    📊 Results: 0 passed, 1 failed', 'R-6: the REAL line is followed by the file\'s own re-run log, indented by 4 spaces', lines2.slice(iReal, iReal + 3).join(' | '));
+  const block = lines2.slice(iLongReal + 1).filter(l => l.startsWith('    '));
+  assert(iLongReal >= 0 && block[0] === '    long-line-22' && block.length === 80 && block[78] === '    long-line-100', 'R-6: only the last 80 lines follow a REAL line (E-7)', `${block.length} ${block[0]} ${block[block.length - 1]}`);
+  assert(iFlaky >= 0 && !lines2[iFlaky + 1].startsWith('    '), 'E-8: a FLAKY file prints only its line', lines2.slice(iFlaky, iFlaky + 2).join(' | '));
+
   // the flaky file must fail its first run again
   rmSync(marker, { force: true });
   assert(!existsSync(marker), 'the flaky marker is reset between the runs');

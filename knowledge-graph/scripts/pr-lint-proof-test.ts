@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync, unlinkSync, mkdirSync, mkdtempSync, rmSync, realpathSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { attachFile } from '../src/pr/evidence.js';
+import { attachFile, loadLedger } from '../src/pr/evidence.js';
 import { readPacket, packetsDir } from '../src/pr/packet-store.js';
 import { makeGoodPacketCopy, makePrProject, writeBead, withRefs, injectRun, type GoodPacket } from './fixtures/pr-fixture.js';
 import { shippedTemplatesDir } from '../src/pr/templates.js';
@@ -304,6 +304,27 @@ import { hasRule } from './fixtures/rule-id.js';
   for (const cmd of ['bash -- -c', 'bash scripts/x.sh -c ci', `python3 -c 'print(1)'`, `node -e 'x'`, 'sh scripts/x.sh', 'env FOO=1 make gate']) {
     assert(!judge(cmd).some(p => p.reason === 'shell code'), `E-6: the shared check does not refuse ${cmd} as shell code`, JSON.stringify(judge(cmd)));
   }
+  // R-8 / R-9 (evidence-flow): the shared temporary folder and the null device are not machine paths; every other path still is
+  for (const cmd of ['env TMPDIR=/tmp make gate', 'make gate --out=/tmp/', 'cp Makefile /dev/null', 'make gate OUT=/tmp', 'ls /tmp', 'ls /tmp/']) {
+    const r = judge(cmd);
+    assert(r.length === 0, `R-8: lint mode accepts ${cmd}`, JSON.stringify(r));
+  }
+  for (const cmd of ['node /tmp/x.js', 'cat /Users/a/x', 'cat ~/x', 'cat /tmp/x', 'cat /tmpfoo', 'make gate OUT=/tmp/x']) {
+    assert(judge(cmd).some(p => p.reason === 'machine path'), `R-9: lint mode still refuses ${cmd} as a machine path`, JSON.stringify(judge(cmd)));
+  }
+  assert(judge('npx tsx scripts/x-test.ts 2>/dev/null').some(p => p.reason === 'shell code'), 'E-9: 2>/dev/null is still shell code in lint mode');
+  const gr = await makeGoodPacketCopy();
+  try {
+    const recorded = (extra: string[]) => loadLedger(gr.dir).records.filter(r => extra.every(w => (r.command ?? '').includes(w)));
+    const okTmp = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'env', 'TMPDIR=/tmp', 'true']);
+    assert(okTmp.status === 0 && recorded(['TMPDIR=/tmp']).length === 1, 'R-8: evidence run -- env TMPDIR=/tmp true is recorded', `${okTmp.status} ${okTmp.out}${okTmp.errOut}`);
+    const okNull = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'cp', 'Makefile', '/dev/null']);
+    assert(okNull.status === 0 && recorded(['/dev/null']).length === 1, 'R-8: evidence run -- cp Makefile /dev/null is recorded', `${okNull.status} ${okNull.out}${okNull.errOut}`);
+    const badTmp = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'node', '/tmp/x.js']);
+    assert(badTmp.status === 2 && (badTmp.out + badTmp.errOut).includes('machine path') && recorded(['/tmp/x.js']).length === 0, 'R-9: evidence run -- node /tmp/x.js is refused as a machine path', `${badTmp.status} ${badTmp.out}${badTmp.errOut}`);
+    const badNull = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'npx', 'tsx', 'scripts/x-test.ts', '2>/dev/null']);
+    assert(badNull.status === 2 && (badNull.out + badNull.errOut).includes('shell code'), 'E-9: evidence run with 2>/dev/null is refused as shell code', `${badNull.status} ${badNull.out}${badNull.errOut}`);
+  } finally { gr.cleanup(); }
   const g = await makeGoodPacketCopy();
   try {
     const ev2 = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8').split('\n').find(l => l.includes('[EV-2]'))!;

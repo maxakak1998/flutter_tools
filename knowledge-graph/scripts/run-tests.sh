@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run test files one after another with `npx tsx`: scripts/run-tests.sh [FILE...]
 # No argument: every scripts/*-test.ts, sorted. Prints `PASS <file> <seconds>s` or `FAIL <file> <seconds>s` per
-# file, never stops at a failure, exits 1 when any file failed. Each file's output goes to a log under one
+# file (a FAIL line is followed by the last 80 lines of that file's log, indented by 4 spaces), never stops at a failure, exits 1 when any file failed. Each file's output goes to a log under one
 # temporary folder (its path is printed once). Works with bash 3.2 (no mapfile, no globstar).
 files=()      # names printed
 paths=()      # absolute paths run: an argument is relative to where the runner was started, not to the repository
@@ -24,6 +24,7 @@ for i in "${!files[@]}"; do
     echo "PASS $f $((SECONDS - start))s"
   else
     echo "FAIL $f $((SECONDS - start))s"
+    tail -n 80 "$logs/$(basename "$f").log" | sed 's/^/    /'
     failed=1
   fi
 done

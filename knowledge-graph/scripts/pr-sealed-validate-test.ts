@@ -6,11 +6,13 @@
  *   Part C: endings and faults: the copy is removed after every ending, a failed copy writes no verdict.
  *   Part D: signals and concurrent runs, with a real child process.
  *   Part E: the docs phrases and the seam grep.
- * Usage: npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D|E]
+ *   Part F (evidence-flow): the proof logs and attached files in the copy, and their lines in the question.
+ * Usage: npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D|E|F]
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, relative } from 'path';
+import { basename, join, relative } from 'path';
+import { createHash } from 'crypto';
 import { pathToFileURL } from 'url';
 import { spawn, spawnSync } from 'child_process';
 import { commitAll, gitc, makeRepo } from './fixtures/pr-git.js';
@@ -21,6 +23,8 @@ import { runGate } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
 import { writeExe } from './fixtures/exe.js';
+import { attachFile, loadLedger, retireRecord, type RunRecord } from '../src/pr/evidence.js';
+import { readPacket } from '../src/pr/packet-store.js';
 
 let passed = 0;
 let failed = 0;
@@ -273,7 +277,7 @@ async function partB(): Promise<void> {
     let r = await x.run();
     let st = x.starts();
     assert(r.exitCode === 0 && st.length === 1 && st[0].cwd.startsWith(join(priv, 'kg-validate-')) && st[0].cwd !== g.root, 'the runner works in a kg-validate-* folder of the temporary folder, not the project folder (R-1)', `${r.lines.join('; ')} ${st[0]?.cwd}`);
-    assert(!st[0].files.includes('.knowledge-graph') && !st[0].files.includes('EPIC.md') && st[0].files.includes('lib') && st[0].files.includes('Makefile'), 'the copy holds the committed files and neither the packet files nor .knowledge-graph (R-1)', st[0].files.join(','));
+    assert(!st[0].files.includes('EPIC.md') && st[0].files.includes('lib') && st[0].files.includes('Makefile'), 'the copy holds the committed files and no packet file at its top (R-1; the proof files sit under .knowledge-graph/packet, part F)', st[0].files.join(','));
     assert(x.folders().length === 0 && x.hasVerdict() && existsSync(join(g.dir, 'VALIDATION.md')), 'the copy is gone after the run; verdict.json and VALIDATION.md are in the packet folder (R-1, R-9)');
     assert(JSON.stringify(st[0].argv) === JSON.stringify(SEALED_ARGV), 'the program got exactly the built-in sealed argument list (R-17)', JSON.stringify(st[0].argv));
     const sha = gitc(g.root, 'rev-parse', 'HEAD');
@@ -726,6 +730,68 @@ async function partD(): Promise<void> {
   }
 }
 
+/** Part F (evidence-flow): the proof logs and attached files reach the working folder of the runner, checked by hash. */
+async function partF(): Promise<void> {
+  console.error('\n📋 Part F: the proof files in the copy (evidence-flow)');
+  const priv = realpathSync(mkdtempSync(join(tmpdir(), 'kg-sealed-f-')));
+  const prevTmp = process.env.TMPDIR;
+  process.env.TMPDIR = priv;
+  const x = await setup('kg-sealed-f-');
+  const { g } = x;
+  const sha = (p: string): string => createHash('sha256').update(readFileSync(p)).digest('hex');
+  const packetOf = (): string => join(g.repo.tmp, `packet-seen-${Math.random().toString(36).slice(2)}`);
+  const attach = (name: string, bytes: Buffer, steps: string): RunRecord => {
+    const dir = mkdtempSync(join(g.repo.tmp, 'src-'));
+    writeFileSync(join(dir, name), bytes);
+    return attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-2'], source: join(dir, name), steps, by: 'Kiet' });
+  };
+  try {
+    // E-1: a red run and a green run of the same command; E-5: two screen.png with different bytes; the first is binary
+    await g.capture(['EV-1'], ['false'], true);
+    await g.capture(['EV-1'], ['true'], true);
+    const pngA = attach('screen.png', Buffer.from(Array.from({ length: 256 }, (_, i) => i)), 'Open page A');
+    const pngB = attach('screen.png', Buffer.from('second screen, other bytes'), 'Open page B');
+    const retired = loadLedger(g.dir).records.find(r => r.kind === 'run')!;
+    retireRecord(g.dir, retired.id, 'ran on the old tree', 'Kiet');
+    const live = loadLedger(g.dir).records;
+    const runs = live.filter(r => r.kind === 'run');
+    let out = packetOf(); let promptOut = `${out}.md`;
+    let r = await x.run([answer()], { FAKE_RUNNER_PACKET_OUT: out, FAKE_RUNNER_PROMPT_OUT: promptOut });
+    let prompt = existsSync(promptOut) ? readFileSync(promptOut, 'utf-8') : '';
+    assert(r.exitCode === 0 && existsSync(join(out, 'runs')), 'R-1: the runner finds .knowledge-graph/packet/runs in its working folder', r.lines.join('; '));
+    const copiedLogs = existsSync(join(out, 'runs')) ? readdirSync(join(out, 'runs')).sort() : [];
+    assert(JSON.stringify(copiedLogs) === JSON.stringify(runs.map(x2 => `${x2.id}.log`).sort()), 'R-1, E-2: every live run log is copied under its own name; the retired run is not', copiedLogs.join(','));
+    assert(runs.every(x2 => existsSync(join(out, 'runs', `${x2.id}.log`)) && sha(join(out, 'runs', `${x2.id}.log`)) === x2.output_sha256), 'R-1: each copied log has the sha256 of its record (E-1: the red run and the green run both)');
+    assert(!prompt.split('\n').some(l => l.startsWith(`  - ${retired.id} `)), 'E-2: a retired run has no line in the question');
+    assert(JSON.stringify(readdirSync(out).sort()) === JSON.stringify(['evidence', 'runs']), 'R-1: the packet folder of the copy holds only runs and evidence', readdirSync(out).join(','));
+    const evNames = existsSync(join(out, 'evidence')) ? readdirSync(join(out, 'evidence')).sort() : [];
+    assert(evNames.length === 2 && pngA.file_name !== pngB.file_name && [pngA, pngB].every(p => sha(join(out, p.file_name!)) === p.file_sha256), 'R-1, E-5: two screen.png files with different bytes are two copies, byte for byte, binary included', evNames.join(','));
+    for (const rec of runs) assert(prompt.split('\n').some(l => l.startsWith(`  - ${rec.id} `) && l.endsWith(`, log: .knowledge-graph/packet/runs/${rec.id}.log`)), `R-2: the question names the copy of run ${rec.id}`);
+    for (const rec of [pngA, pngB]) assert(prompt.split('\n').some(l => l.startsWith(`  - ${rec.id} `) && l.endsWith(`, file: .knowledge-graph/packet/${rec.file_name}`)), `R-2: the question names the copy of ${rec.file_name}`);
+    assert(x.folders().length === 0, 'the copy, proof files included, is removed after the run');
+
+    // E-3: a file edited by hand after it was attached; E-4: a log deleted; the validation still runs on
+    const gone = runs[0];
+    rmSync(join(g.dir, 'runs', `${gone.id}.log`));
+    writeFileSync(join(g.dir, pngB.file_name!), 'edited by hand');
+    out = packetOf(); promptOut = `${out}.md`;
+    r = await x.run([answer()], { FAKE_RUNNER_PACKET_OUT: out, FAKE_RUNNER_PROMPT_OUT: promptOut });
+    prompt = readFileSync(promptOut, 'utf-8');
+    assert(r.exitCode === 0 && x.hasVerdict(), 'R-4, E-4: a missing log does not stop the validation; the verdict is written', r.lines.join('; '));
+    assert(!existsSync(join(out, 'runs', `${gone.id}.log`)) && prompt.split('\n').some(l => l.startsWith(`  - ${gone.id} `) && l.endsWith(', not copied: missing')), 'R-4, E-4: the missing log has no copy and its line ends not copied: missing');
+    assert(!existsSync(join(out, pngB.file_name!)) && prompt.split('\n').some(l => l.startsWith(`  - ${pngB.id} `) && l.endsWith(', not copied: changed after it was recorded')), 'R-3, E-3: the edited file has no copy and its line ends not copied: changed after it was recorded');
+    assert(existsSync(join(out, pngA.file_name!)), 'R-1: the untouched file is still copied');
+
+    // E-6: a file that changes while the copy step runs
+    writeFileSync(join(g.dir, pngB.file_name!), Buffer.from('second screen, other bytes')); // restore: its hash matches the record again
+    out = packetOf(); promptOut = `${out}.md`;
+    r = await x.run([answer()], { FAKE_RUNNER_PACKET_OUT: out, FAKE_RUNNER_PROMPT_OUT: promptOut }, { copyHooks: { beforeFile: (p: string) => { if (p.endsWith(basename(pngA.file_name!))) writeFileSync(join(g.dir, pngA.file_name!), 'changed during the copy'); } } });
+    prompt = readFileSync(promptOut, 'utf-8');
+    assert(r.exitCode === 0 && !existsSync(join(out, pngA.file_name!)) && prompt.split('\n').some(l => l.startsWith(`  - ${pngA.id} `) && l.endsWith(', not copied: changed after it was recorded')), 'R-3, E-6: a file changed during the copy step has its copy removed and its line says changed after it was recorded', r.lines.join('; '));
+    assert(existsSync(join(out, pngB.file_name!)), 'R-1: the file restored to its recorded bytes is copied');
+  } finally { process.env.TMPDIR = prevTmp === undefined ? '' : prevTmp; if (prevTmp === undefined) delete process.env.TMPDIR; g.cleanup(); rmSync(priv, { recursive: true, force: true }); }
+}
+
 function partE(): void {
   console.error('\n📋 Part E: the docs and the test seams (T-5.1)');
   const rule = readFileSync(join(REPO, '.claude', 'rules', 'pr-flow.md'), 'utf-8');
@@ -754,6 +820,7 @@ const only = process.argv[2];
   if (!only || only === 'C') await partC();
   if (!only || only === 'D') await partD();
   if (!only || only === 'E') partE();
+  if (!only || only === 'F') await partF();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

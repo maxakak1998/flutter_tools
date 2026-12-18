@@ -4,7 +4,8 @@
  *   Part A (task C2): the prompt: order, slots, a diff above max_diff_bytes; --print-prompt needs no runner.
  *   Part B (task C3): the run: verdicts, retries, timeout, setup errors, provenance, the status line.
  *   Part C (T-2.1): the sealed start lines, pinned flag by flag.
- * Usage: npx tsx scripts/pr-validate-test.ts [A|B|C]
+ *   Part E (evidence-flow): the proof lines of the question: log, file, manual, missing and changed.
+ * Usage: npx tsx scripts/pr-validate-test.ts [A|B|C|D|E]
  */
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, mkdtempSync, symlinkSync } from 'fs';
 import { tmpdir } from 'os';
@@ -17,6 +18,8 @@ import { commitAll, gitc } from './fixtures/pr-git.js';
 import { spawnSync } from 'child_process';
 import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
 import { runGate } from '../src/pr/gate.js';
+import { attachFile, loadLedger, recordManual } from '../src/pr/evidence.js';
+import { readPacket } from '../src/pr/packet-store.js';
 import { writeExe } from './fixtures/exe.js';
 
 let passed = 0;
@@ -196,6 +199,11 @@ async function questionOf(c: { max: number; all: boolean }): Promise<{ text: str
   return { text: normalizeQuestion(readFileSync(file, 'utf-8'), g), g };
 }
 
+// R-2 (evidence-flow): the saved copies predate the proof files: each run line gains its log path, and the facts gain one line
+const PROOF_FACT = '- proof files: the .knowledge-graph/packet/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit';
+const withProofLines = (text: string): string => text
+  .replace(/^(  - <run> .*for the current diff: (?:yes|no))$/gm, '$1, log: .knowledge-graph/packet/runs/<run>.log')
+  .replace('- scope: ', `${PROOF_FACT}\n- scope: `);
 const KG_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
 const NOT_VIEWABLE = ['Not viewable in your working folder:', '- .claude/settings.json (left out of your working folder)', '- CLAUDE.md (left out of your working folder)', '- test/export_test.dart (deleted by this change)'].join('\n');
 const OLD_HINT = /The diff is (\d+) bytes, above (\d+); read each changed file listed above with: git diff <sha> <sha> -- <file>/;
@@ -214,7 +222,7 @@ async function partD(): Promise<void> {
     try {
       const path = join(GOLDEN, `question-${c.name}.txt`);
       if (process.env.KG_WRITE_GOLDEN === '1') writeFileSync(path, text);
-      const golden = readFileSync(path, 'utf-8');
+      const golden = withProofLines(readFileSync(path, 'utf-8'));
       // the saved copies are today's question; the new hint of a cut diff (R-20) is the only difference of the plain fixtures,
       // and the .knowledge-graph line and the not-viewable list (R-24, R-23) appear only where such a file is in the change
       let expected = golden;
@@ -244,12 +252,44 @@ async function partD(): Promise<void> {
   }
 }
 
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: the proof lines of the question (R-2)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-e-' });
+  try {
+    const shot = join(g.repo.tmp, 'screen.png');
+    writeFileSync(shot, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]));
+    const att = attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-2'], source: shot, steps: 'Open the export page', by: 'Kiet' });
+    const man = recordManual({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-2'], steps: 'Open the page as a viewer', observed: 'The button is hidden', held: true, by: 'Kiet' });
+    const out = join(g.repo.tmp, 'question.md');
+    const question = async (): Promise<string[]> => {
+      const r = await runValidate({ root: g.root, printPrompt: out, sessionId: '', userFile: userFileOf(g), env: {} });
+      if (r.exitCode !== 0) throw new Error(r.lines.join('; '));
+      return readFileSync(out, 'utf-8').split('\n');
+    };
+    const live = loadLedger(g.dir).records;
+    const run = live.find(r => r.kind === 'run')!;
+    const lineOf = (lines: string[], id: string): string => lines.find(l => l.startsWith(`  - ${id} `)) ?? '';
+    let lines = await question();
+    assert(lineOf(lines, run.id).endsWith(`, log: .knowledge-graph/packet/runs/${run.id}.log`), 'R-2: a run line ends with log: <path in the copy>', lineOf(lines, run.id));
+    assert(lineOf(lines, att.id).endsWith(`, file: .knowledge-graph/packet/${att.file_name}`), 'R-2: an attached file line ends with file: <path in the copy>', lineOf(lines, att.id));
+    assert(lineOf(lines, man.id).includes('manual check') && lineOf(lines, man.id).includes('Open the page as a viewer') && lineOf(lines, man.id).includes('The button is hidden') && !/log:|file:|not copied/.test(lineOf(lines, man.id)), 'R-2: a manual check line gives its steps and what the person saw, and no path', lineOf(lines, man.id));
+    assert(lines.some(l => l.startsWith('- proof files: ') && l.includes('.knowledge-graph/packet/') && l.includes('not part of the commit')), 'R-2: the facts name the folder that holds the proof files');
+    // R-4: a deleted log; R-3: an attached file edited by hand after it was recorded
+    rmSync(join(g.dir, 'runs', `${run.id}.log`));
+    writeFileSync(join(g.dir, att.file_name!), 'edited by hand');
+    lines = await question();
+    assert(lineOf(lines, run.id).endsWith(', not copied: missing'), 'R-4: a run whose log is gone ends with not copied: missing', lineOf(lines, run.id));
+    assert(lineOf(lines, att.id).endsWith(', not copied: changed after it was recorded'), 'R-3: an attached file edited after it was recorded ends with not copied: changed after it was recorded', lineOf(lines, att.id));
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
   if (!only || only === 'C') await partC();
   if (!only || only === 'D') await partD();
+  if (!only || only === 'E') await partE();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

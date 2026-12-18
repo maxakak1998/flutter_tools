@@ -3,7 +3,7 @@
 # Runs `npm run build` once (exit 2 when it fails; KG_SUITE_SKIP_BUILD=1 skips it), then every scripts/*-test.ts (or the files given) through a
 # continuous 4-wide pool (a free slot takes the next file at once; no batches, no ordering, no per-file timeout).
 # Prints `logs: <dir>`, then per file `PASS|FAIL <file> <seconds>s <passed>/<failed>` (`-` when the file prints no
-# Results line). Each failed file is then re-run once, alone: `FLAKY <file>` when it passes, `REAL <file>` when it
+# Results line). Each failed file is then re-run once, alone: `FLAKY <file>` when it passes, `REAL <file>` (followed by the last 80 lines of its re-run log, indented by 4 spaces) when it
 # fails again. Ends with `WALL <seconds>s` (build and re-runs included). Exits 1 when any failure is real, or when
 # KG_SUITE_MAX_WALL=<seconds> is set and the wall time reached it (`OVER <seconds>s >= <limit>s`), 0 otherwise.
 # KG_SUITE_SKIP=<list> (no file arguments only) leaves out the files of a skip list and prints `SKIP <file> <reason>` for each first;
@@ -72,7 +72,7 @@ real=0
 if [ -s "$logs/failed.list" ]; then
   while IFS= read -r entry; do
     name="${entry%%$SEP*}"; path="${entry#*$SEP}"
-    if npx tsx "$path" >"$logs/$(basename "$name").rerun.log" 2>&1; then echo "FLAKY $name"; else echo "REAL $name"; real=1; fi
+    if npx tsx "$path" >"$logs/$(basename "$name").rerun.log" 2>&1; then echo "FLAKY $name"; else echo "REAL $name"; tail -n 80 "$logs/$(basename "$name").rerun.log" | sed 's/^/    /'; real=1; fi
   done <"$logs/failed.list"
 fi
 wall=$((SECONDS - wall_start))
