@@ -108,8 +108,8 @@ export function parseFile(name: string, text: string, roles: RolesFile): ParsedF
   const parts: ParsedPart[] = [];
   const tables: ParsedTable[] = [];
   const repeatCount = new Map<RoleSection, number>();
-  /** The section opened at `from` ends at the next declared start, or earlier at an undeclared heading with as many or fewer `#` marks (a deeper heading stays inside). */
-  const marks = (l: string) => /^(#{1,6})\s/.exec(l.trim())?.[1].length ?? 0;
+  /** The section opened at `from` ends at the next declared start, or earlier at an undeclared heading (up to 3 leading spaces) with as many or fewer `#` marks (a deeper heading stays inside). */
+  const marks = (l: string) => /^ {0,3}(#{1,6})\s/.exec(l)?.[1].length ?? 0; // 4 or more leading spaces is code (captured run output), as in Markdown
   const sectionEnd = (from: number, next: number): number => {
     const own = marks(lines[from]);
     if (own === 0) return next;

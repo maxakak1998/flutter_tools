@@ -118,6 +118,10 @@ assert(et === 'EPIC: Bulk export\n\n# Problem\nText.\n', 'epicText: title line, 
   assert(typo.some(x => x.rule === 'P2' && x.reason.includes('is missing')), 'E-5: a misspelled required heading is still P2 missing', JSON.stringify(typo));
   const ep = set.texts.EPIC;
   assert(P('EPIC', `${ep.trimEnd()}\n# Choices\n- 1. keep it\n`).badItems.length === 0 && P('EPIC', ep).items.length === 5, 'E-5: an Epic with # Choices after Acceptance criteria: no bad item');
+  // a line indented by 4 or more is code, as in Markdown: TAP output captured into Test Result must not end its section
+  const ev = set.texts.EVIDENCE.replace('## 3. Test Result', '## 3. Test Result\n    # tests 12\n    # pass 12\n  # note');
+  const evSec = P('EVIDENCE', ev).sections.find(x => x.decl.role === 'test_result');
+  assert(!!evSec && evSec.body.some(b => b.text.trim() === '# pass 12') && evSec.body.some(b => b.text.trim() === '# note') === false, 'E-5: lines indented by 4 spaces stay in their section; one indented by 2 is a heading and ends it', JSON.stringify(evSec?.body.map(b => b.text)));
   const fencedHash = o(out.replace('- [ ] [EV-1]', '```\n# comment\n```\n- [ ] [EV-1]'));
   assert(noBad(out.replace('- [ ] [EV-1]', '```\n# comment\n```\n- [ ] [EV-1]')) && fencedHash.items.some(i => i.id === 'EV-1') && checkStructure(fencedHash, set.roles.OUTPUT).every(x => x.rule !== 'P2'), 'E-5: a # line inside a fenced block ends nothing');
 }
