@@ -124,7 +124,9 @@ try {
     askWork('release', 'dev:' + '3'.repeat(40));
     assert(st(first) === 'stale' && rb(first) === second, 'E-7: an already stale record keeps its first replaced_by', rb(first));
     // wait and the Stop reminder
-    r = kg(['change', 'wait', pend]);
+    // a record that is still pending makes `wait` block with no timer: bound this call so a red run fails by its own deadline
+    const w1 = spawnSync(TSX, [CLI, 'change', 'wait', pend], { cwd: fx.root, env, encoding: 'utf-8', timeout: 30000 });
+    r = { status: w1.status, out: w1.stdout ?? '', errOut: w1.stderr ?? '' };
     assert(r.status === 1 && r.out.includes(`stale ${pend}: replaced by ${nid}`), 'R-1: wait on the superseded record prints stale and exits 1', text(r));
     const { stopAnswer } = await import('../src/approvals/hooks.js');
     // a folder of its own, so the reminder's cap of 3 records cannot hide the old one
