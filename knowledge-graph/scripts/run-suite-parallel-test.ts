@@ -38,10 +38,13 @@ function buildCalls(folder: string): string[] {
   return hits.map(([f, n]) => `${f}:${n}`).sort();
 }
 
-// R-3 / R-4: the indented lines of the output that belong to one REAL line (the runner prints them right after it).
+// R-3 / R-4: the indented lines right after one REAL line, up to the first line that is not indented.
 function realBlock(lines: string[], realLine: string): string[] {
   const i = lines.findIndex(l => l === realLine);
-  return i < 0 ? [] : lines.slice(i + 1).filter(l => l.startsWith('    '));
+  if (i < 0) return [];
+  const rest = lines.slice(i + 1);
+  const end = rest.findIndex(l => !l.startsWith('    '));
+  return end < 0 ? rest : rest.slice(0, end);
 }
 
 let passed = 0;
@@ -82,7 +85,7 @@ try {
   const iLongReal = lines2.findIndex(l => l === `REAL ${long}`);
   const iFlaky = lines2.findIndex(l => l === `FLAKY ${flaky}`);
   assert(iReal >= 0 && lines2[iReal + 1] === '    📊 Results: 0 passed, 1 failed', 'R-6: the REAL line is followed by the file\'s own re-run log, indented by 4 spaces', lines2.slice(iReal, iReal + 3).join(' | '));
-  const block = lines2.slice(iLongReal + 1).filter(l => l.startsWith('    '));
+  const block = realBlock(lines2, `REAL ${long}`);
   assert(iLongReal >= 0 && block[0] === '    long-line-22' && block.length === 80 && block[78] === '    long-line-100', 'R-6: only the last 80 lines follow a REAL line (E-7)', `${block.length} ${block[0]} ${block[block.length - 1]}`);
   assert(iFlaky >= 0 && !lines2[iFlaky + 1].startsWith('    '), 'E-8: a FLAKY file prints only its line', lines2.slice(iFlaky, iFlaky + 2).join(' | '));
 
