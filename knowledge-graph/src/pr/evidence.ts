@@ -238,7 +238,9 @@ export function hashFile(path: string): string {
  * credentials headers. Three kinds of match, judged differently (dogfood item 59):
  *  - a key match (token, password, secret, api key, bearer; authorization; cookie) is judged per line, and does not count
  *    when the rest of the line after its colon or equals sign is only a mask: blank space, at most one word of letters, `***`
- *    (what GitHub prints for a secret it masks, e.g. `token: ***`, `AUTHORIZATION: basic ***`);
+ *    (what GitHub prints for a secret it masks, e.g. `token: ***`, `AUTHORIZATION: basic ***`), nor when it is prose or a
+ *    placeholder (`keyMatchIsQuiet`: a passing test line with a colon, or an equals sign and a space, after the word; an
+ *    equals sign followed by nothing, `...`, `…` or `<word>`);
  *  - a long value (`=` then 32 or more of letters, digits, `+/_-`) is judged per match, and does not count when it sits
  *    inside a pair of the same quotes on one line and starts with `/` right after the opening quote (a quoted folder path);
  *  - a private-key header (`-----BEGIN ... PRIVATE KEY-----`) judges the whole text.
@@ -253,12 +255,25 @@ const KEY_MATCHES = [
 const PRIVATE_KEY_HEADER = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----/;
 const MASKED_REST = /^\s*(?:[A-Za-z]+\s+)?\*\*\*\s*$/;
 const LONG_VALUE = /=(\s*)(["']?)([A-Za-z0-9+/_-]{32,})/g;
+/** A line a test runner prints for a passed test: a leading check mark, or the TAP form `ok <n>` (`not ok` and `okay` are not). */
+const PASSING_LINE = /^\s*(?:✅|✓|✔|ok [0-9]+(?=\s|$))/u;
+/** What people write in replay steps in place of a value: `...`, `…` or `<word>`, not the start of a longer value. */
+const PLACEHOLDER_REST = /^(?:\.\.\.|…|<[A-Za-z0-9_-]+>)(?![A-Za-z0-9+/_-])/u;
+
+/** A key match is not a secret when its line is a passing test line and a colon (or an equals sign and a space) follows it, or when an equals sign is followed by nothing or a placeholder. */
+function keyMatchIsQuiet(line: string, sign: string, rest: string): boolean {
+  if (PASSING_LINE.test(line) && (sign === ':' || (sign === '=' && /^\s/.test(rest)))) return true;
+  return sign === '=' && (rest === '' || PLACEHOLDER_REST.test(rest));
+}
 
 export function looksLikeSecret(text: string): boolean {
   if (PRIVATE_KEY_HEADER.test(text)) return true;
   for (const line of text.split(/\r?\n/)) {
     for (const re of KEY_MATCHES) {
-      for (const m of line.matchAll(re)) if (!MASKED_REST.test(line.slice((m.index ?? 0) + m[0].length))) return true;
+      for (const m of line.matchAll(re)) {
+        const rest = line.slice((m.index ?? 0) + m[0].length);
+        if (!keyMatchIsQuiet(line, m[0].slice(-1), rest) && !MASKED_REST.test(rest)) return true;
+      }
     }
   }
   for (const m of text.matchAll(LONG_VALUE)) {
@@ -361,6 +376,23 @@ export function fileProofs(records: RunRecord[]): FileProof[] {
   const byKey = new Map<string, FileProof>();
   for (const r of files) for (const row of r.rows) if (newest.get(row) === r.diff_hash) byKey.set(`${row}|${r.file_sha256}`, { row, rec: r });
   return [...byKey.values()];
+}
+
+/**
+ * One line per attached file whose content stopped counting for some rows between two readings of the ledger (`before`,
+ * `after` of `fileProofs`): a new capture of a changed tree hides the rows' older captures. A record hidden for several rows
+ * gives one line naming them all.
+ */
+export function hiddenCaptureLines(before: FileProof[], after: FileProof[]): string[] {
+  const kept = new Set(after.map(p => `${p.row}|${p.rec.file_sha256}`)); // fileProofs keeps one record per row and content: the same content again hides nothing
+  const hidden = new Map<string, { rec: RunRecord; rows: string[] }>();
+  for (const p of before) {
+    if (kept.has(`${p.row}|${p.rec.file_sha256}`)) continue;
+    const h = hidden.get(p.rec.id) ?? { rec: p.rec, rows: [] };
+    h.rows.push(p.row);
+    hidden.set(p.rec.id, h);
+  }
+  return [...hidden.values()].map(h => `replaces attached:${h.rec.id} ${h.rec.file_name} for ${h.rows.join(', ')} (an earlier code state); attach it again to keep it`);
 }
 
 export function fileCells(table: TableDecl, p: FileProof): string[] {

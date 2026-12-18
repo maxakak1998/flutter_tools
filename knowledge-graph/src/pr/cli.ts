@@ -20,7 +20,7 @@ import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status
 import { rerunEvidence } from './rerun.js';
 import { resumeList, resumeLine, resumeHeader } from './resume.js';
 import { createInterface } from 'readline/promises';
-import { captureRun, recordManual, syncEvidence, attachFile, detachFile, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
+import { captureRun, recordManual, syncEvidence, attachFile, detachFile, hiddenCaptureLines, fileProofs, loadLedger, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
@@ -526,12 +526,14 @@ const PR_COMMANDS: Record<string, Handler> = {
       if (positional.length !== 1 || typeof flags.row !== 'string' || typeof flags.steps !== 'string') throw new UsageError(usage);
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
+        const proofsBefore = fileProofs(loadLedger(o.dir).records);
         const rec = attachFile({
           root: o.project.workDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
           rows: flags.row.split(',').map(s => s.trim()).filter(Boolean), source: resolve(positional[0]), steps: flags.steps,
           by: cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.workDir, ['config', 'user.name']).stdout.trim() || 'unknown',
         });
         out(`attached:${rec.id} ${rec.file_name} (${rec.file_kind}, ${(rec.file_sha256 ?? '').slice(0, 12)}, ${rec.file_bytes} bytes) for ${rec.rows.join(', ')}`);
+        for (const l of hiddenCaptureLines(proofsBefore, fileProofs(loadLedger(o.dir).records))) err(l);
         if (rec.dirty) {
           const paths = dirtyPaths(o.project.workDir);
           err(`kg change evidence: the working tree is dirty (${paths.slice(0, 5).join(', ')}${paths.length > 5 ? `, +${paths.length - 5} more` : ''}), so this file proves no row until it is attached again on a clean tree; capture files outside the work tree (/tmp), or commit or remove these paths first`);

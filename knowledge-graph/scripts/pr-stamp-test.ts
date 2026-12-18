@@ -7,6 +7,7 @@ import { createHash } from 'crypto';
 import { makeGoodPacketCopy } from './fixtures/pr-fixture.js';
 import { TSX, CLI } from './fixtures/pr-fixture.js';
 import { readPacket, openPacket } from '../src/pr/packet-store.js';
+import { runLint } from '../src/pr/lint.js';
 import { stampDrift, transcriptModel } from '../src/pr/stamp.js';
 
 let passed = 0;
@@ -33,6 +34,10 @@ try {
   ].join('\n') + '\n');
   assert(transcriptModel(g.home, 'sess-9') === 'claude-test-2', 'transcriptModel: the last assistant row wins');
   assert(transcriptModel(g.home, 'sess-none') === null && transcriptModel(g.home, '') === null, 'no transcript, or no session: null');
+
+  // knowle-1csz67m E-6: a packet never stamped prints no "nobody is recorded as its writer" line
+  const before = await runLint({ root: g.root, complete: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+  assert(!before.info.some(l => l.includes('nobody is recorded as its writer')), 'E-6: lint --complete of a never-stamped packet has no "nobody is recorded" line', before.info.join('\n'));
 
   let r = kg(['pr', 'stamp', 'OUTPUT'], 'sess-9');
   let e = (readPacket(g.dir).provenance as any).OUTPUT;
@@ -63,6 +68,8 @@ try {
   writeFileSync(join(g.dir, 'OUTPUT.md'), readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8') + '\nEdited.\n');
   const o2 = await openPacket({ root: g.root, sessionId: '', userFile: uf, env: {} });
   assert(JSON.stringify(stampDrift(o2, sha(beadFile.content))) === JSON.stringify(['info: P4 OUTPUT.md: edited since stamped']), 'an edit after the stamp: one info line');
+  const after = await runLint({ root: g.root, complete: true, sessionId: '', userFile: uf, env: {} });
+  assert(after.info.filter(l => l.includes('P4 OUTPUT.md: edited since stamped')).length === 1 && !after.info.some(l => l.includes('nobody is recorded')), 'E-6: lint --complete still prints the drift line for a stamped file edited later', after.info.join('\n'));
 } finally { g.cleanup(); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

@@ -158,4 +158,38 @@ assert(/plain|everyday/i.test(vp), 'the validation prompt tells the reviewer to 
   assert(p5(withText('Read .knowledge-graph/state/pr/<id>/uploads.json now.')).includes('.knowledge-graph/state/pr/<id>/uploads.json'), 'E-2: an unbacked path with an angle-bracket part is judged whole, not cut at the bracket', p5(withText('Read .knowledge-graph/state/pr/<id>/uploads.json now.')));
 }
 
+// ---------- knowle-1csz67m: file locations, item ids, grouped Terms items ----------
+{
+  const p5 = (epic: string, st: TemplateSet = set) => checkEpic(st, epic, 'draft').filter(x => x.rule === 'P5').map(x => x.reason).join(' | ');
+  const p6 = (epic: string) => checkEpic(set, epic, 'draft').filter(x => x.rule === 'P6').length;
+  const terms = (line: string) => goodEpic.replace(`${termsH}\n${noneText}`, `${termsH}\n${line}`);
+  const lintTerm = terms('- src/pr/lint.ts: the lint rules');
+  const goal = (epic: string, text: string) => epic.replace('Text for goal.', text);
+  const prob = (epic: string, text: string) => epic.replace('Text for problem.', text);
+  // E-2: a file location is its file reference for P5 and no claim for P6
+  for (const loc of ['src/pr/lint.ts:721', '`src/pr/lint.ts:721`', 'src/pr/lint.ts:721:5', '`src/pr/lint.ts:721:5`', 'src/pr/lint.ts:721-730', '`src/pr/lint.ts:721-730`']) {
+    assert(p5(goal(lintTerm, `See ${loc} now.`)) === '', `E-2: ${loc} is explained by the Terms item of its file`, p5(goal(lintTerm, `See ${loc} now.`)));
+    assert(p6(prob(lintTerm, `It is in ${loc}.`)) === 0, `E-2: ${loc} is not a claimed number`, String(p6(prob(lintTerm, `It is in ${loc}.`))));
+  }
+  assert(p5(goal(goodEpic, 'See `src/pr/lint.ts:721` now.')).includes('src/pr/lint.ts') && !p5(goal(goodEpic, 'See `src/pr/lint.ts:721` now.')).includes('lint.ts:721'), 'E-2: with no Terms item, P5 names the file, not the line', p5(goal(goodEpic, 'See `src/pr/lint.ts:721` now.')));
+  assert(p5(goal(goodEpic, 'See `lint.ts:74` now.')).includes('"lint.ts"'), 'E-2: a bare file name with a line is judged as the file name', p5(goal(goodEpic, 'See `lint.ts:74` now.')));
+  assert(p6(prob(lintTerm, 'It is in src/pr/lint.ts:721 and touches 12 files.')) === 1, 'E-2: the claim next to a location still gives P6');
+  // E-3: item ids of the set's id kinds are not names
+  const idLine = (id: string) => goal(goodEpic, `Serves \`${id}\` here.`);
+  for (const id of ['BR-1', 'AC-2', 'R-3', 'E-1', 'EV-2', 'T-1.2', 'PB-4']) assert(p5(idLine(id)) === '', `E-3: backticked ${id} needs no Terms item`, p5(idLine(id)));
+  for (const n of ['X6', 'KG_FORMAT']) assert(p5(idLine(n)).includes(n), `E-3: backticked ${n} still needs a Terms item`);
+  const other = structuredClone(set) as TemplateSet;
+  for (const r of Object.values(other.roles)) for (const sec of r.sections ?? []) {
+    if (sec.list?.id_prefix === 'R') sec.list.id_prefix = 'REQ';
+    for (const part of sec.parts ?? []) if (part.list?.id_prefix === 'R') part.list.id_prefix = 'REQ';
+  }
+  assert(p5(idLine('REQ-1'), other) === '' && p5(idLine('R-3'), other).includes('R-3'), 'E-3: the id kinds come from the set: REQ passes and R needs a Terms item in a set that renames it', p5(idLine('R-3'), other));
+  // E-4: a grouped Terms item explains each name
+  const grouped = (line: string, text: string) => p5(goal(terms(line), text));
+  assert(grouped('- `--packet ID`, `--packet`: the option', 'Use `--packet ID` or `--packet`.') === '', 'E-4: comma-joined names are both explained', grouped('- `--packet ID`, `--packet`: the option', 'Use `--packet` here.'));
+  for (const j of ['/', 'and', 'or']) assert(grouped(`- \`aa\` ${j} \`bb\`: x`, 'Use `aa` and `bb`.') === '', `E-4: names joined by ${j} are both explained`, grouped(`- \`aa\` ${j} \`bb\`: x`, 'Use `aa` and `bb`.'));
+  assert(grouped('- sync folder, sync id: x', 'Use `sync` here.').includes('sync') && grouped('- `aa`, plain: x', 'Use `aa`.').includes('aa'), 'E-4: plain words and a mixed list keep today\'s reading');
+  assert(rules(terms('- `aa`, `bb`: x')) === '', 'E-4: a grouped line is accepted as an item by the Terms line-shape check', rules(terms('- `aa`, `bb`: x')));
+}
+
 finish();
