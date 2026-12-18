@@ -35,6 +35,7 @@ check(storage.includes('type::record'), 'type::record');
 check(/NONE/.test(storage), 'NONE for an absent optional field');
 check(storage.includes("RELATE (type::record('chunk', $fromId)) -> <table> -> (type::record('chunk', $toId))"), 'bracketed RELATE records');
 check(storage.includes('<|k,COSINE|>'), '<|k,COSINE|>');
+check(storage.includes('@surrealdb/node` 3.2.0') && storage.includes('@surrealdb/node-native'), 'the engine versions and why');
 check(!storage.includes('type::thing('), 'no doc line still shows a type::thing call');
 
 console.error('docs/key-files.md');
