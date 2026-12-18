@@ -75,7 +75,8 @@ try {
   r = stop('sess-x');
   assert(r.status === 0 && r.out.trim() === '', 'an unreadable approvals folder: silent, exit 0', r.out + r.err);
   rmSync(dir);
-  const many = [1, 2, 3, 4].map(i => createApproval(g.kgDir, { kind: 'release', work: `dev:${i}`, subject: { hash: `sha256:${i}` }, askedBy: 'sess-y' }));
+  // four channels: a newer ask of one channel now makes the older pending ones of it stale, so one channel would list only one
+  const many = [1, 2, 3, 4].map(i => createApproval(g.kgDir, { kind: 'release', work: `ch${i}:${i}`, subject: { hash: `sha256:${i}` }, askedBy: 'sess-y' }));
   r = stop('sess-y');
   assert((JSON.parse(r.out.trim()).reason as string).split('\n').filter(l => l.startsWith('Approval:') || l.startsWith('  ')).length === 3 && many.length === 4, 'at most 3 records are listed');
 
