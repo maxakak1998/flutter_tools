@@ -383,7 +383,7 @@ async function partK(): Promise<void> {
     recordPersonPrompt('k-31', `drop ${short(g.beadRef)}`, new Date(now - 31 * 60_000), { TMPDIR: consentTmp } as NodeJS.ProcessEnv);
     assert(!!(await closeParams(project, { issue_ref: g.beadRef, no_packet_reason: 'x' }, o('k-26'))).person_asked_at, 'E-31: a close 26 minutes after the drop message goes through');
     const m = await closeParams(project, { issue_ref: g.beadRef, no_packet_reason: 'x' }, o('k-31')).then(() => '', e => (e as Error).message);
-    assert(m.startsWith(`Cannot close ${g.beadRef} without proof: the person has not asked`), 'E-31: 31 minutes after it, the close is refused', m);
+    assert(m.startsWith(`Cannot close ${g.beadRef} without proof: none of the person's last 20 messages (30 minutes) names it`), 'E-31: 31 minutes after it, the close is refused', m);
   } finally { g.cleanup(); }
 
   // --epic form: neither folder, one open step

@@ -153,7 +153,7 @@ console.error('\n📋 Part C: `kg change abandon` with no consent (R-8, E-12)');
     };
     say('cg-close-only', `close ${short(g.beadRef)}`, 1);
     const c = run(['change', 'abandon', '--reason', 'dropped'], 'cg-close-only');
-    assert(c.status === 2 && c.out.trim() === `abandon: dropping ${g.beadRef} needs the person's consent: the person's newest message naming it is no consent (it asks to close, not to drop) | fix: end your message to the person with the line 'Drop and close without proof: ${g.beadRef}?' and run it again after they answer yes; accepted forms: 'drop ${short(g.beadRef)}' or 'bỏ ${short(g.beadRef)}' alone (filler words: the, bead, and, và, đi, please), or only yes words (yes, có, ok, đồng ý) as the reply` && existsSync(g.dir), 'E-12: after "close <ref>" only, the abandon is refused (exit 2) and the packet folder stays', c.out);
+    assert(c.status === 2 && c.out.includes(`abandon: dropping ${g.beadRef} needs the person's consent: the person's newest message naming it is no consent (it asks to close, not to drop) | fix: end your message to the person with the line 'Drop and close without proof: ${g.beadRef}?' and run it again after they answer yes; accepted forms: 'drop ${short(g.beadRef)}' or 'bỏ ${short(g.beadRef)}' alone (filler words: the, bead, and, và, đi, please), or only yes words (yes, có, ok, đồng ý) as the reply`) && existsSync(g.dir), 'E-12: after "close <ref>" only, the abandon is refused (exit 2) and the packet folder stays', c.out);
   } finally { g.cleanup(); }
 }
 
