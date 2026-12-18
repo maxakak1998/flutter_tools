@@ -151,7 +151,8 @@ export function createApproval(kgDir: string, n: NewApproval, now: Date = new Da
     if (!sameWork && !(channel !== '' && old.status === 'pending' && old.work.startsWith(channel))) continue;
     withLock(kgDir, old.id, () => {
       const cur = readApproval(kgDir, old.id);
-      if (cur && cur.status !== 'stale') write(kgDir, { ...cur, status: 'stale', replaced_by: id });
+      // a record matched by channel only is replaced while it is still pending: the owner may have answered it since the listing
+      if (cur && cur.status !== 'stale' && (sameWork || cur.status === 'pending')) write(kgDir, { ...cur, status: 'stale', replaced_by: id });
     });
   }
   return rec;

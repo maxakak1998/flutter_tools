@@ -91,6 +91,7 @@ console.error('\n📋 Part A3: why a message is no consent, and the refusal line
   assert(why([rec('close cblbeck a1 b2 c3 d4 e5')]) === 'words not accepted: a1, b2, c3, d4, e5', 'exactly five: no "..."');
   assert(why([rec('please cblbeck')]) === 'it holds no close or drop word' && why([rec('cblbeck')]) === 'it holds no close or drop word', 'E-5: no close or drop word');
   assert(why([rec('Không có', 1, { ...Q, reply: true })]) === 'words not accepted: không', 'a reply: the words that are no yes word');
+  assert(why([rec('có đi', 1, { ...Q, reply: true })]) === 'words not accepted: đi' && kindOf([rec('có đi', 1, { ...Q, reply: true })]) === null, 'AC-11: "có đi" to the question is no consent and the why names "đi"');
   assert(why([rec('có?', 1, { ...Q, reply: true })]) === 'it holds a question mark', 'a reply with a question mark');
   assert(why([rec('có', 1, Q)]) === '' && consentFor([rec('có', 1, Q)], CB, LIST, NOW).kind === null, 'a "có" that is no reply names no bead: no record, why is empty');
   assert(why([rec('close cblbeck', 2), rec('đừng đóng cblbeck', 1)]) === 'words not accepted: đừng', 'the newest record that names the bead gives the why');
