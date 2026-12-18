@@ -111,7 +111,7 @@ assert(et === 'EPIC: Bulk export\n\n# Problem\nText.\n', 'epicText: title line, 
   const tail = o(`${out.trimEnd()}\n## Choices\n- 1. keep it\n`);
   assert(tail.badItems.length === 0 && tail.items.some(i => i.id === 'EV-1'), 'E-5: ## Choices after the last section: no bad item for its lines', JSON.stringify(tail.badItems));
   const mid = o(out.replace('## Edge Cases / Failure Cases', '## Choices\n- 1. keep it\n## Edge Cases / Failure Cases'));
-  assert(mid.badItems.length === 0 && mid.items.filter(i => i.role === 'requirements').length === 3 && mid.items.filter(i => i.role === 'edge_cases').length === 3, 'E-5: ## Choices between two sections: the items around it still parse', JSON.stringify(mid.badItems));
+  assert(mid.badItems.length === 0 && mid.items.filter(i => i.role === 'requirements').length === o(out).items.filter(i => i.role === 'requirements').length && mid.items.filter(i => i.role === 'edge_cases').length === 3, 'E-5: ## Choices between two sections: the items around it still parse', JSON.stringify(mid.badItems));
   const deeper = o(out.replace('## Evidence Required', '## Evidence Required\n### Notes\n- note'));
   assert(deeper.badItems.some(b => b.line > 0 && b.reason.length > 0), 'E-5: a deeper ### heading stays in the section, its bullet is still a bad item');
   const typo = checkStructure(o(out.replace('## Evidence Required', '## Evidence Requird')), set.roles.OUTPUT);

@@ -108,8 +108,16 @@ export function parseFile(name: string, text: string, roles: RolesFile): ParsedF
   const parts: ParsedPart[] = [];
   const tables: ParsedTable[] = [];
   const repeatCount = new Map<RoleSection, number>();
+  /** The section opened at `from` ends at the next declared start, or earlier at an undeclared heading with as many or fewer `#` marks (a deeper heading stays inside). */
+  const marks = (l: string) => /^(#{1,6})\s/.exec(l.trim())?.[1].length ?? 0;
+  const sectionEnd = (from: number, next: number): number => {
+    const own = marks(lines[from]);
+    if (own === 0) return next;
+    for (let i = from + 1; i < next; i++) if (!fenced[i] && marks(lines[i]) > 0 && marks(lines[i]) <= own) return i;
+    return next;
+  };
   starts.forEach((s, k) => {
-    const end = k + 1 < starts.length ? starts[k + 1].idx : lines.length;
+    const end = sectionEnd(s.idx, k + 1 < starts.length ? starts[k + 1].idx : lines.length);
     const body: BodyLine[] = [];
     for (let i = s.idx + 1; i < end; i++) body.push({ line: i + 1, text: lines[i], fenced: fenced[i] });
     const repeatIndex = repeatCount.get(s.decl) ?? 0;
