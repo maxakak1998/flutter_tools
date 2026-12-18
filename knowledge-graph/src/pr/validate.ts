@@ -5,15 +5,15 @@
  * (verdict.ts), VALIDATION.md and verdict.json. No host, no scheduling (D12, D17). Prints nothing.
  * The runner works in a sealed copy of the checked commit (Epic knowle-um4mc6z, sealed-copy.ts), never in the developer's folder.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { basename, join } from 'path';
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { basename, dirname, join } from 'path';
 import { diffHash, git, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
 import { fullTemplateCheck, runLint } from './lint.js';
 import { openPacket, OpenError, writePacket, type Opened } from './packet-store.js';
 import { getSetting, loadSettings, projectSettingsRoots } from './settings.js';
 import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
-import { loadLedger } from './evidence.js';
+import { evidenceFilePath, hashFile, loadLedger, RUNS_DIR, type RunRecord } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
@@ -22,7 +22,53 @@ import { getRuntimeVersion } from '../version.js';
 
 const KG_DIFF_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
 
-export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string }
+/** Where the proof logs and attached files sit in the validator's working folder; the folder is not part of the commit. */
+export const PROOF_DIR = '.knowledge-graph/packet';
+const NOT_MISSING = 'not copied: missing';
+const NOT_CHANGED = 'not copied: changed after it was recorded';
+
+/** One live proof record that has a file in the packet folder: a run's log or an attached file. `state` is the hash check's answer. */
+export interface ProofFile { id: string; kind: 'run' | 'file'; src: string; rel: string; sha: string | undefined; state: 'ok' | 'missing' | 'changed' }
+
+/** Judge every live run log and attached file by its sha256 against its record (R-1, R-3, R-4); retired records are not in the ledger. */
+export function planProofFiles(packetDir: string): ProofFile[] {
+  const plan: ProofFile[] = [];
+  for (const r of loadLedger(packetDir).records) {
+    if (r.kind === 'manual') continue;
+    const file = r.kind === 'file';
+    const src = file ? evidenceFilePath(packetDir, r) : join(packetDir, RUNS_DIR, `${r.id}.log`);
+    const rel = file ? (r.file_name as string) : `${RUNS_DIR}/${r.id}.log`;
+    const sha = file ? r.file_sha256 : r.output_sha256;
+    const state = !src || !existsSync(src) ? 'missing' : hashFile(src) === sha ? 'ok' : 'changed';
+    plan.push({ id: r.id, kind: file ? 'file' : 'run', src: src ?? '', rel, sha, state });
+  }
+  return plan;
+}
+
+/** Copy each file that passed the check into `<copy>/.knowledge-graph/packet/`, hash the copy, and drop one that differs (E-6). */
+export async function copyProofFiles(copyDir: string, plan: ProofFile[], o: { beforeFile?: (path: string) => Promise<void> | void; signal?: AbortSignal }): Promise<void> {
+  for (const f of plan) {
+    if (f.state !== 'ok') continue;
+    if (o.signal?.aborted) throw new InterruptedError();
+    const dst = join(copyDir, PROOF_DIR, f.rel);
+    mkdirSync(dirname(dst), { recursive: true });
+    if (o.beforeFile) await o.beforeFile(`${PROOF_DIR}/${f.rel}`);
+    copyFileSync(f.src, dst, constants.COPYFILE_FICLONE); // copy-on-write where the file system has it; a plain copy elsewhere
+    if (hashFile(dst) !== f.sha) { rmSync(dst, { force: true }); f.state = 'changed'; }
+  }
+}
+
+/** The end of each proof record's line in the question: the copy's path, or why there is none (R-2). */
+function proofNotes(plan: ProofFile[]): Map<string, string> {
+  return new Map(plan.map(f => [f.id, f.state === 'ok' ? `${f.kind === 'file' ? 'file' : 'log'}: ${PROOF_DIR}/${f.rel}` : f.state === 'missing' ? NOT_MISSING : NOT_CHANGED]));
+}
+
+export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string; proof: ProofFile[] }
+
+function runLine(r: RunRecord, hash: string, note: string | undefined): string {
+  const what = r.kind === 'manual' ? `manual check (steps: ${r.steps}; saw: ${r.observed})` : r.kind === 'file' ? `attached file ${r.file_name} (sha256 ${(r.file_sha256 ?? '').slice(0, 12)}; replay: ${r.steps})` : `\`${r.command}\``;
+  return `  - ${r.id} ${what}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, for the current diff: ${r.diff_hash === hash ? 'yes' : 'no'}${note ? `, ${note}` : ''}`;
+}
 
 /** Spec 10 step 3: (a) facts and the answer's form, (b) the step prompt, slots filled, (c) the Epic and the files, (d) the diff. */
 export function buildPrompt(i: PromptInput): string {
@@ -33,7 +79,8 @@ export function buildPrompt(i: PromptInput): string {
   const range = [diff.range.base, diff.range.head, '--', '.', ...KG_DATA_EXCLUDES];
   const files = git(root, ['-c', 'core.quotepath=off', 'diff', '--numstat', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
     .map(l => { const [a, d, f] = l.split('\t'); return `  - ${f} (+${a} -${d})`; });
-  const runs = loadLedger(o.dir).records.map(r => `  - ${r.id} ${r.kind === 'manual' ? 'manual check' : r.kind === 'file' ? `attached file ${r.file_name} (sha256 ${(r.file_sha256 ?? '').slice(0, 12)}; replay: ${r.steps})` : `\`${r.command}\``}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, for the current diff: ${r.diff_hash === diff.hash ? 'yes' : 'no'}`);
+  const notes = proofNotes(i.proof);
+  const runs = loadLedger(o.dir).records.map(r => runLine(r, diff.hash, notes.get(r.id)));
   const facts = [
     'Facts about this change, from kg change validate (the knowledge graph tool):',
     `- repository: ${i.repo}`,
@@ -45,6 +92,7 @@ export function buildPrompt(i: PromptInput): string {
     '- changed files:', ...(files.length ? files : ['  - none']),
     `- lint (kg change lint --complete): ${i.lintLines.length ? `${i.lintLines.length} problem(s)` : 'clean'}`, ...i.lintLines.map(l => `  - ${l}`),
     '- captured runs:', ...(runs.length ? runs : ['  - none']),
+    `- proof files: the ${PROOF_DIR}/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit`,
     `- scope: ${p.scope.length ? p.scope.join(', ') : 'every item of the bead'}`,
     ...p.related.filter(r => r.carries.length).map(r => `- related change ${r.ref} (${r.relation}) carries ${r.carries.join(', ')}`),
     'Answer form:',
@@ -116,8 +164,9 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   catch (e) { return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info }; }
   const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);
-  const prompt = buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.code_validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir) });
-  if (v.printPrompt) { writeFileSync(v.printPrompt, prompt); return { exitCode: 0, lines: [`wrote the prompt to ${v.printPrompt}`], info }; }
+  const proof = planProofFiles(o.dir);
+  const question = (): string => buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.code_validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir), proof });
+  if (v.printPrompt) { writeFileSync(v.printPrompt, question()); return { exitCode: 0, lines: [`wrote the prompt to ${v.printPrompt}`], info }; }
   const timeoutMs = Number(getSetting(settings, 'pr.code_validator.timeout_seconds') ?? 1500) * 1000;
   const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
   const startedAt = (v.now?.() ?? new Date()).toISOString();
@@ -131,10 +180,15 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
     let run!: StepRun;
     let parsed: ParsedValidation | null = null;
     let error: { code: string; message: string } | null = null;
-    let ask = prompt;
+    let prompt = '';
+    let ask = '';
     let copy: SealedCopy;
-    try { copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal }); }
-    catch (e) {
+    try {
+      copy = await makeSealedCopy(o.project.workDir, headSha as string, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal });
+      // the question is built after the copy, from what the copy step found, so every path it names exists and matches its record
+      try { await copyProofFiles(copy.dir, proof, { beforeFile: v.copyHooks?.beforeFile, signal: ac.signal }); prompt = question(); ask = prompt; }
+      catch (e) { removeSealedCopy(copy.dir); throw e; }
+    } catch (e) {
       if (e instanceof InterruptedError) return { exitCode: 130, lines: ['interrupted'], info };
       return { exitCode: 2, lines: [`could not write the sealed copy: ${(e as Error).message}`], info };
     }

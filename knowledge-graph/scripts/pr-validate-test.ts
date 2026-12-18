@@ -202,7 +202,7 @@ async function questionOf(c: { max: number; all: boolean }): Promise<{ text: str
 // R-2 (evidence-flow): the saved copies predate the proof files: each run line gains its log path, and the facts gain one line
 const PROOF_FACT = '- proof files: the .knowledge-graph/packet/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit';
 const withProofLines = (text: string): string => text
-  .replace(/^(  - <run> .*for the current diff: yes)$/gm, '$1, log: .knowledge-graph/packet/runs/<run>.log')
+  .replace(/^(  - <run> .*for the current diff: (?:yes|no))$/gm, '$1, log: .knowledge-graph/packet/runs/<run>.log')
   .replace('- scope: ', `${PROOF_FACT}\n- scope: `);
 const KG_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
 const NOT_VIEWABLE = ['Not viewable in your working folder:', '- .claude/settings.json (left out of your working folder)', '- CLAUDE.md (left out of your working folder)', '- test/export_test.dart (deleted by this change)'].join('\n');

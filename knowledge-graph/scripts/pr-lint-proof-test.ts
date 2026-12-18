@@ -315,17 +315,16 @@ import { hasRule } from './fixtures/rule-id.js';
   assert(judge('npx tsx scripts/x-test.ts 2>/dev/null').some(p => p.reason === 'shell code'), 'E-9: 2>/dev/null is still shell code in lint mode');
   const gr = await makeGoodPacketCopy();
   try {
-    const g = gr;
-    const recorded = (extra: string[]) => loadLedger(g.dir).records.filter(r => extra.every(w => (r.command ?? '').includes(w)));
-    const okTmp = g.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'env', 'TMPDIR=/tmp', 'true']);
+    const recorded = (extra: string[]) => loadLedger(gr.dir).records.filter(r => extra.every(w => (r.command ?? '').includes(w)));
+    const okTmp = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'env', 'TMPDIR=/tmp', 'true']);
     assert(okTmp.status === 0 && recorded(['TMPDIR=/tmp']).length === 1, 'R-8: evidence run -- env TMPDIR=/tmp true is recorded', `${okTmp.status} ${okTmp.out}${okTmp.errOut}`);
-    const okNull = g.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'cp', 'Makefile', '/dev/null']);
+    const okNull = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'cp', 'Makefile', '/dev/null']);
     assert(okNull.status === 0 && recorded(['/dev/null']).length === 1, 'R-8: evidence run -- cp Makefile /dev/null is recorded', `${okNull.status} ${okNull.out}${okNull.errOut}`);
-    const badTmp = g.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'node', '/tmp/x.js']);
+    const badTmp = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'node', '/tmp/x.js']);
     assert(badTmp.status === 2 && (badTmp.out + badTmp.errOut).includes('machine path') && recorded(['/tmp/x.js']).length === 0, 'R-9: evidence run -- node /tmp/x.js is refused as a machine path', `${badTmp.status} ${badTmp.out}${badTmp.errOut}`);
-    const badNull = g.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'npx', 'tsx', 'scripts/x-test.ts', '2>/dev/null']);
+    const badNull = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'npx', 'tsx', 'scripts/x-test.ts', '2>/dev/null']);
     assert(badNull.status === 2 && (badNull.out + badNull.errOut).includes('shell code'), 'E-9: evidence run with 2>/dev/null is refused as shell code', `${badNull.status} ${badNull.out}${badNull.errOut}`);
-  } finally { g.cleanup(); }
+  } finally { gr.cleanup(); }
   const g = await makeGoodPacketCopy();
   try {
     const ev2 = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8').split('\n').find(l => l.includes('[EV-2]'))!;

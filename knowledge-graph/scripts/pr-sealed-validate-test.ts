@@ -277,7 +277,7 @@ async function partB(): Promise<void> {
     let r = await x.run();
     let st = x.starts();
     assert(r.exitCode === 0 && st.length === 1 && st[0].cwd.startsWith(join(priv, 'kg-validate-')) && st[0].cwd !== g.root, 'the runner works in a kg-validate-* folder of the temporary folder, not the project folder (R-1)', `${r.lines.join('; ')} ${st[0]?.cwd}`);
-    assert(!st[0].files.includes('.knowledge-graph') && !st[0].files.includes('EPIC.md') && st[0].files.includes('lib') && st[0].files.includes('Makefile'), 'the copy holds the committed files and neither the packet files nor .knowledge-graph (R-1)', st[0].files.join(','));
+    assert(!st[0].files.includes('EPIC.md') && st[0].files.includes('lib') && st[0].files.includes('Makefile'), 'the copy holds the committed files and no packet file at its top (R-1; the proof files sit under .knowledge-graph/packet, part F)', st[0].files.join(','));
     assert(x.folders().length === 0 && x.hasVerdict() && existsSync(join(g.dir, 'VALIDATION.md')), 'the copy is gone after the run; verdict.json and VALIDATION.md are in the packet folder (R-1, R-9)');
     assert(JSON.stringify(st[0].argv) === JSON.stringify(SEALED_ARGV), 'the program got exactly the built-in sealed argument list (R-17)', JSON.stringify(st[0].argv));
     const sha = gitc(g.root, 'rev-parse', 'HEAD');
@@ -762,7 +762,8 @@ async function partF(): Promise<void> {
     const copiedLogs = existsSync(join(out, 'runs')) ? readdirSync(join(out, 'runs')).sort() : [];
     assert(JSON.stringify(copiedLogs) === JSON.stringify(runs.map(x2 => `${x2.id}.log`).sort()), 'R-1, E-2: every live run log is copied under its own name; the retired run is not', copiedLogs.join(','));
     assert(runs.every(x2 => existsSync(join(out, 'runs', `${x2.id}.log`)) && sha(join(out, 'runs', `${x2.id}.log`)) === x2.output_sha256), 'R-1: each copied log has the sha256 of its record (E-1: the red run and the green run both)');
-    assert(!prompt.includes(retired.id), 'E-2: a retired run has no line in the question');
+    assert(!prompt.split('\n').some(l => l.startsWith(`  - ${retired.id} `)), 'E-2: a retired run has no line in the question');
+    assert(JSON.stringify(readdirSync(out).sort()) === JSON.stringify(['evidence', 'runs']), 'R-1: the packet folder of the copy holds only runs and evidence', readdirSync(out).join(','));
     const evNames = existsSync(join(out, 'evidence')) ? readdirSync(join(out, 'evidence')).sort() : [];
     assert(evNames.length === 2 && pngA.file_name !== pngB.file_name && [pngA, pngB].every(p => sha(join(out, p.file_name!)) === p.file_sha256), 'R-1, E-5: two screen.png files with different bytes are two copies, byte for byte, binary included', evNames.join(','));
     for (const rec of runs) assert(prompt.split('\n').some(l => l.startsWith(`  - ${rec.id} `) && l.endsWith(`, log: .knowledge-graph/packet/runs/${rec.id}.log`)), `R-2: the question names the copy of run ${rec.id}`);
