@@ -38,6 +38,12 @@ function buildCalls(folder: string): string[] {
   return hits.map(([f, n]) => `${f}:${n}`).sort();
 }
 
+// R-3 / R-4: the indented lines of the output that belong to one REAL line (the runner prints them right after it).
+function realBlock(lines: string[], realLine: string): string[] {
+  const i = lines.findIndex(l => l === realLine);
+  return i < 0 ? [] : lines.slice(i + 1).filter(l => l.startsWith('    '));
+}
+
 let passed = 0;
 let failed = 0;
 function assert(condition: boolean, name: string, detail?: string): void {
@@ -79,6 +85,18 @@ try {
   const block = lines2.slice(iLongReal + 1).filter(l => l.startsWith('    '));
   assert(iLongReal >= 0 && block[0] === '    long-line-22' && block.length === 80 && block[78] === '    long-line-100', 'R-6: only the last 80 lines follow a REAL line (E-7)', `${block.length} ${block[0]} ${block[block.length - 1]}`);
   assert(iFlaky >= 0 && !lines2[iFlaky + 1].startsWith('    '), 'E-8: a FLAKY file prints only its line', lines2.slice(iFlaky, iFlaky + 2).join(' | '));
+
+
+  // R-4: two REAL blocks written out in both orders; the runner's re-run order is the order the first runs finished
+  const blockOf = (n: number, from: number) => Array.from({ length: n }, (_, k) => `    line-${from + k}`);
+  const longBlock = blockOf(80, 21);
+  const oneBlock = ['    only-line'];
+  const longFirst = ['PASS a', 'REAL long', ...longBlock, 'REAL real', ...oneBlock, 'WALL 3s'];
+  const realFirst = ['PASS a', 'REAL real', ...oneBlock, 'REAL long', ...longBlock, 'WALL 3s'];
+  for (const [name, out] of [['long first', longFirst], ['short first', realFirst]] as const) {
+    assert(JSON.stringify(realBlock(out, 'REAL long')) === JSON.stringify(longBlock), `R-4: realBlock of the long file, ${name}`, String(realBlock(out, 'REAL long').length));
+    assert(JSON.stringify(realBlock(out, 'REAL real')) === JSON.stringify(oneBlock), `R-4: realBlock of the short file, ${name}`, String(realBlock(out, 'REAL real').length));
+  }
 
   // the flaky file must fail its first run again
   rmSync(marker, { force: true });
