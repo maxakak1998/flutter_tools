@@ -305,7 +305,6 @@ function rulesK2P(ctx: Ctx): void {
     if (risk && pFile && rFile) ctx.v.push(...checkRisks(text, label(account), { heading: risk.heading, none: risk.none_text ?? '', problemsFile: label(pFile), requirementsFile: label(rFile) }, ids(model.byRole.problems), ids(model.byRole.requirements)));
   }
   if (ctx.complete) {
-    for (const name of o.modeFiles) if (!(name in o.packet.provenance)) ctx.info.push(`info: P4 ${label(name)}: nobody is recorded as its writer | fix: kg change stamp ${name}`);
     ctx.info.push(...stampDrift(o, model.bead?.contentSha256 ?? null));
   }
 }

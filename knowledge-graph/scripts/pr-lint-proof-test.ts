@@ -202,7 +202,7 @@ import { hasRule } from './fixtures/rule-id.js';
     assert(['T-1.1', 'T-1.2', 'T-1.3'].every(t => fx.kg(['pr', 'tick', t]).status === 0), 'short packet: every task ticks once the proof passes');
     const after = fx.kg(['pr', 'lint', '--complete']);
     assert(after.status === 0 && !/^[A-Z]\d+ /m.test(after.out), 'a filled short packet: lint --complete has no violation (no C, E3, P3, X)', after.out);
-    // what remains is info only: P4 (nobody stamped the files), "step beads not synced" (the fixture has no session id),
+    // what remains is info only: P4 (a stamped file edited since), "step beads not synced" (the fixture has no session id),
     // the bead read from the sync folder, and the bead edited after the packet was written (this test filled it in)
     const infos = after.errOut.split('\n').filter(l => l.startsWith('info:')).filter(l => !/^info: (P4 |step beads not synced|bead read from the sync folder|bead content changed)/.test(l));
     assert(infos.length === 0, 'a filled short packet: only the P4, step-sync, bead-read and bead-changed info lines remain', infos.join('; '));

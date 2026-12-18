@@ -59,7 +59,7 @@ try {
   const r = await lint(good);
   assert(r.exitCode === 0 && r.violations.length === 0, 'the good packet lints clean with --complete', r.violations.map(v => v.rule + ' ' + v.reason).join('; '));
   assert(r.info.some(l => l.startsWith('info: bead read from the sync folder')), 'info: the bead came from the sync folder');
-  assert(r.info.some(l => l.startsWith('info: P4 ')), 'info only: P4 for unstamped slots under --complete');
+  assert(!r.info.some(l => l.startsWith('info: P4 ')), 'knowle-1csz67m: no P4 info line for an unstamped good packet under --complete (only drift prints one)', r.info.join('\n'));
 } finally { good.cleanup(); }
 
 await runCases(CASES);
