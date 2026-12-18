@@ -297,6 +297,9 @@ npm run build && npx tsx scripts/bead-write-test.ts
 # The docs name the command and the 30,000 cap, and no doc or skill tells anyone to POST a bead change to the daemon.
 npx tsx scripts/bead-write-docs-test.ts
 
+# A close note does not change the bead hash of the change flow (knowle-zgymje5): the stripping function, real closes through a temp daemon, the gate and the hook across a close; needs `npm run build`.
+npm run build && npx tsx scripts/close-note-hash-test.ts
+
 # Vector hits nearest first, also after updateChunk re-embeds a chunk and after reopen (knowle-plz7771):
 # KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.
 # Temp KuzuDB, no Ollama; argument `surreal` runs the SurrealDB backend.

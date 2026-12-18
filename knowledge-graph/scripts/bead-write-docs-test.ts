@@ -23,6 +23,18 @@ for (const f of ['skills/kg-work/SKILL.md', 'docs/cli.md', 'docs/tools.md', 'doc
   assert(!t.includes('20,000'), `${f} holds no 20,000 cap`);
 }
 
+// Epic knowle-zgymje5 R-9: the bare-title refusal and the close-note read are named where they are explained
+for (const [f, needles] of [
+  ['docs/tools.md', ['withoutCloseNotes', 'trailing close notes']],
+  ['.claude/rules/pr-flow.md', ['withoutCloseNotes', "starts with the bead's title"]],
+  ['docs/cli.md', ['bare title']],
+  ['docs/testing.md', ['close-note-hash-test.ts']],
+  ['docs/key-files.md', ['close-note-hash-test.ts', 'bare-title']],
+] as Array<[string, string[]]>) {
+  const t = read(f);
+  for (const n of needles) assert(t.includes(n), `${f} names "${n}"`);
+}
+
 const files = (dir: string): string[] => {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).flatMap(n => {

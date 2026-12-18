@@ -15,10 +15,10 @@ export interface BeadRead {
   ref: string;
   title: string;
   description: string;
-  /** The stored content: title, a blank line, the description (or the title alone). */
+  /** The stored content without its trailing close notes (`withoutCloseNotes`): title, a blank line, the description (or the title alone). */
   content: string;
   version: number;
-  /** Lower-case hex SHA-256 of `content` (UTF-8). */
+  /** Lower-case hex SHA-256 of `content` (UTF-8): a close never changes it. */
   contentSha256: string;
   /** The chunk's `source` (known from the sync file; '' through the daemon). */
   source: string;
@@ -34,7 +34,26 @@ export function splitBeadContent(content: string): { title: string; description:
   return sep === -1 ? { title: content, description: '' } : { title: content.slice(0, sep), description: content.slice(sep + 2) };
 }
 
-function make(ref: string, content: string, version: number, source: string, via: 'daemon' | 'sync'): BeadRead {
+/**
+ * `issue_close` appends one line to the bead text (`handleIssueUpdate` in src/tools/issue.ts). This is its shape in full, the
+ * six endings it writes: a looser "Closed by ..." prefix would also cut an author's own paragraph (Epic knowle-zgymje5).
+ */
+const CLOSE_NOTE_AT_END = new RegExp(String.raw`\n\nClosed by [^\n]+? on \d{4}-\d{2}-\d{2}(?:`
+  + String.raw`: packet [^\n]+ passed the complete lint`
+  + String.raw`|: work merged in another repository: \S+`
+  + String.raw`| without a packet(?: \(the person asked at [^)\n]+\))?: [^\n]*`
+  + String.raw`| as an umbrella(?: \(the person asked at [^)\n]+\))?: children done: [^\n]+`
+  + String.raw`)$`);
+
+/** The text without the close notes at its end (closed, reopened, closed again leaves several); everything before the first one, byte for byte. */
+export function withoutCloseNotes(content: string): string {
+  let text = content;
+  for (let m = CLOSE_NOTE_AT_END.exec(text); m; m = CLOSE_NOTE_AT_END.exec(text)) text = text.slice(0, m.index);
+  return text;
+}
+
+function make(ref: string, stored: string, version: number, source: string, via: 'daemon' | 'sync'): BeadRead {
+  const content = withoutCloseNotes(stored);
   const { title, description } = splitBeadContent(content);
   return { ref, title, description, content, version, contentSha256: sha256Hex(content), source, via };
 }

@@ -88,6 +88,15 @@ export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult
     if (expected === undefined) {
       return fault(`--version N is required for an existing bead: bead ${o.ref} is v${shown.issue.version}; name the version your text is based on (issue_show, or the "vN -> vM" line of your last write) | fix: kg change bead write ${o.ref} --file ${o.file} --version <the version you read>`);
     }
+    // R-7: a file whose first line is this bead's bare title would be stored as body text and the daemon would refuse it as a repeated title
+    if (!title) {
+      const lines = text.split(/\r?\n/);
+      const first = lines.findIndex(l => l.trim() !== '');
+      if (first !== -1 && lines[first].trim() === shown.issue.title && (lines[first + 1] === undefined || lines[first + 1].trim() === '')) {
+        const form = titleForm(o.roles).replace('<title>', shown.issue.title);
+        return fault(`${o.file} starts with the bead's title "${shown.issue.title}" as a plain line | fix: write that line as "${form}" (the title line the Epic template asks for), or remove it`);
+      }
+    }
     const r = await rpc<{ version: number }>('issue_update', { issue_ref: o.ref, ...(title ? { title } : {}), description: body, expected_version: expected });
     return {
       lines: [`bead ${o.ref} v${shown.issue.version} -> v${r.version}, description ${n} characters`],

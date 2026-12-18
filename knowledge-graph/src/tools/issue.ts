@@ -494,7 +494,7 @@ export async function handleIssueUpdate(
     closeLine = umbrella.length
       ? `Closed by ${who} on ${on} as an umbrella${asked}: children done: ${umbrella.join(', ')}`
       : args.packet_lint_passed
-      ? `Closed by ${who} on ${on}: packet ${(args.packet_id ?? '').trim() || 'unknown'} passed the complete lint`
+      ? `Closed by ${who} on ${on}: packet ${(args.packet_id ?? '').replace(/\s+/g, ' ').trim() || 'unknown'} passed the complete lint`
       : merged
         ? `Closed by ${who} on ${on}: work merged in another repository: ${merged.address}`
         : `Closed by ${who} on ${on} without a packet${asked}: ${reason.replace(/\s+/g, ' ')}`;
