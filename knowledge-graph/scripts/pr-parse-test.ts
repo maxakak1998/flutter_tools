@@ -2,6 +2,7 @@
 /** roles-parse over the shipped template texts and hand-made texts (spec 6.3, 7.2). Pure. */
 import { loadTemplateSet, shippedTemplatesDir, type TemplateSet } from '../src/pr/templates.js';
 import { parseFile, parseItemLine, sectionName, splitRow } from '../src/pr/roles-parse.js';
+import { checkStructure } from '../src/pr/lint.js';
 import { renderSkeleton, renderDocument, formatItem, epicText, tableRow } from '../src/pr/render.js';
 
 let passed = 0;
@@ -100,6 +101,26 @@ const back3 = P('TODO', todo2);
 assert(back3.items.map(i => i.id).join() === 'T-1.1,T-2.1' && back3.parts.filter(p => p.role === 'phase_goal').map(p => p.value).join() === 'G1,G2', 'repeating sections render with their parts');
 const et = epicText(set.roles.EPIC, 'Bulk export', '# Problem\nText.');
 assert(et === 'EPIC: Bulk export\n\n# Problem\nText.\n', 'epicText: title line, blank line, description', JSON.stringify(et));
+
+
+// knowle-1csz67m E-5: an undeclared heading of the same or a smaller level ends the open section
+{
+  const out = set.texts.OUTPUT;
+  const o = (text: string) => P('OUTPUT', text);
+  const noBad = (text: string) => o(text).badItems.length === 0;
+  const tail = o(`${out.trimEnd()}\n## Choices\n- 1. keep it\n`);
+  assert(tail.badItems.length === 0 && tail.items.some(i => i.id === 'EV-1'), 'E-5: ## Choices after the last section: no bad item for its lines', JSON.stringify(tail.badItems));
+  const mid = o(out.replace('## Edge Cases / Failure Cases', '## Choices\n- 1. keep it\n## Edge Cases / Failure Cases'));
+  assert(mid.badItems.length === 0 && mid.items.filter(i => i.role === 'requirements').length === 3 && mid.items.filter(i => i.role === 'edge_cases').length === 3, 'E-5: ## Choices between two sections: the items around it still parse', JSON.stringify(mid.badItems));
+  const deeper = o(out.replace('## Evidence Required', '## Evidence Required\n### Notes\n- note'));
+  assert(deeper.badItems.some(b => b.line > 0 && b.reason.length > 0), 'E-5: a deeper ### heading stays in the section, its bullet is still a bad item');
+  const typo = checkStructure(o(out.replace('## Evidence Required', '## Evidence Requird')), set.roles.OUTPUT);
+  assert(typo.some(x => x.rule === 'P2' && x.reason.includes('is missing')), 'E-5: a misspelled required heading is still P2 missing', JSON.stringify(typo));
+  const ep = set.texts.EPIC;
+  assert(P('EPIC', `${ep.trimEnd()}\n# Choices\n- 1. keep it\n`).badItems.length === 0 && P('EPIC', ep).items.length === 5, 'E-5: an Epic with # Choices after Acceptance criteria: no bad item');
+  const fencedHash = o(out.replace('- [ ] [EV-1]', '```\n# comment\n```\n- [ ] [EV-1]'));
+  assert(noBad(out.replace('- [ ] [EV-1]', '```\n# comment\n```\n- [ ] [EV-1]')) && fencedHash.items.some(i => i.id === 'EV-1') && checkStructure(fencedHash, set.roles.OUTPUT).every(x => x.rule !== 'P2'), 'E-5: a # line inside a fenced block ends nothing');
+}
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

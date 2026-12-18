@@ -8,7 +8,7 @@ import { join } from 'path';
 import { homedir, tmpdir } from 'os';
 import { commitAll, gitc } from './fixtures/pr-git.js';
 import { writeExe } from './fixtures/exe.js';
-import { attachFile } from '../src/pr/evidence.js';
+import { attachFile, looksLikeSecret } from '../src/pr/evidence.js';
 import { bodyFiles, cutRequirement, detectHost, hostCommand, hostOf, pathCleaner, type BodyFile } from '../src/pr/pr-body.js';
 import { spawnSync } from 'child_process';
 import { makeGoodPacketCopy, writeBead, injectRun, withRefs, TSX, CLI, FIX_TITLE, type GoodPacket } from './fixtures/pr-fixture.js';
@@ -431,6 +431,11 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
         ].join('\n') + '\n',
         // E-4: the rule sentence and a certificate are not secrets
         'q9.log': 'the -----BEGIN rule\n', 'q10.log': '-----BEGIN CERTIFICATE-----\n',
+        // knowle-1csz67m E-1: passing test lines, and placeholders
+        'q11.log': '  ✅ E-3: with a token: Accept and Reject buttons\n',
+        'q12.log': '  ✅ E-4: first stdout line is the address with #token= of 32 hex characters\n',
+        'q13.log': '  ✅ E-3: got token: ghp_abc123\n', 'q14.log': '✓ password: in a header\n', 'q15.log': 'ok 7 - secret: masked\n',
+        'q16.log': 'token=…\n', 'q17.log': 'token=<value>\n', 'q18.log': 'token=\n',
       };
       const loud: Record<string, string> = {
         'w1.log': 'password: hunter2 ***\n', 'w2.log': 'token: *** abc123\n', 'w3.log': 'token=*** abc123\n', 'w4.log': 'token: two words ***\n',
@@ -440,6 +445,10 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
         'w13.log': '-----BEGIN RSA PRIVATE KEY-----\n', 'w14.log': '    -----BEGIN OPENSSH PRIVATE KEY-----\n',
         'w15.log': '-----BEGIN PGP PRIVATE KEY BLOCK-----\n',
         'w11.log': `HOME='${HOME}\n`, 'w12.log': `HOME='${HOME}"\n`,
+        'w16.log': '  ✅ E-3: token=ghp_abc123\n', 'w17.log': '  ❌ E-1: got token: ghp_abc123\n', 'w18.log': 'not ok 7 - token: ghp_abc123\n',
+        'w19.log': 'okay token: ghp_abc123\n', 'w20.log': 'token= abc123\n', 'w21.log': 'token=...abc\n', 'w22.log': 'token=<v>x\n',
+        'w23.log': '  ✅ E-2: build HASH=AbCdEfGhIjKlMnOpQrStUvWxYz012345\n', 'w24.log': '  ✅ -----BEGIN PRIVATE KEY-----\n',
+        'w25.log': '  ✅ E-3: got token: ghp_0123456789abcdefghij\n  ✅ E-9: x=AbCdEfGhIjKlMnOpQrStUvWxYz0123456\n',
       };
       const names: Record<string, string> = {};
       for (const [n, c] of [...Object.entries(quiet), ...Object.entries(loud)]) names[n] = attachText(n, c);
@@ -449,6 +458,18 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
       for (const n of Object.keys(loud)) assert(warned(n), `still warns: ${n} (${JSON.stringify(loud[n].slice(0, 60))})`);
     } finally { g.cleanup(); rmSync(scratch2, { recursive: true, force: true }); }
   }
+}
+
+// ---------- knowle-1csz67m E-1: the one scanner function, direct (export warning and lint X6 call it) ----------
+console.error('\n📋 looksLikeSecret: passing test lines and placeholders (1csz67m)');
+{
+  const quietLines = [
+    '  ✅ E-3: got token: ghp_0123456789abcdefghij0123456789abcd', 'open the printed address (with #token=...), press Reject',
+    'ok 12 - password: masked', '✔ secret: shown', 'token=<value>', 'token=<a-b_1>',
+  ];
+  const loudLines = ['token=<v>x', 'token=<v>1', 'token=<v>+', 'token=<v>-', 'token=<>', 'token=<a b>', 'not ok 7 - token: ghp_abc123', 'ok7 token: ghp_abc123', 'ok 7x token: ghp_abc123', 'token=...abc'];
+  for (const l of quietLines) assert(!looksLikeSecret(l), `scanner quiet: ${JSON.stringify(l)}`);
+  for (const l of loudLines) assert(looksLikeSecret(l), `scanner loud: ${JSON.stringify(l)}`);
 }
 
 // ---------- dogfood-5 (knowle-og86vs4): GitLab uploads and the read-back (R-3 to R-6, E-3 to E-6) ----------

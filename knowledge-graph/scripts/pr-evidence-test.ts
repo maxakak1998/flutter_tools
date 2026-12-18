@@ -286,6 +286,32 @@ try {
   } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
 }
 
+// --- knowle-1csz67m E-7: attach names the captures the new capture hides
+{
+  const g = await makeGoodPacketCopy();
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-hidden-ev-')));
+  try {
+    const mk = (n: string, c: string) => { const f = join(scratch, n); writeFileSync(f, c); return f; };
+    const attach = (rows: string, f: string) => g.kg(['pr', 'evidence', 'attach', '--row', rows, '--steps', 'look', f]);
+    const idOf = (out: string) => /^attached:(r-[0-9a-f]{8}) (\S+)/m.exec(out) ?? [];
+    const a = attach('EV-3,EV-4', mk('a.png', 'capture-a'));
+    const [, aId, aFile] = idOf(a.out);
+    assert(a.status === 0 && !a.errOut.includes('replaces'), 'E-7: the first attach of a row prints no replaces line', a.errOut);
+    const a2 = attach('EV-3', mk('a2.png', 'capture-a2'));
+    const [, a2Id, a2File] = idOf(a2.out);
+    assert(a2.status === 0 && !a2.errOut.includes('replaces'), 'E-7: a second file for the same code state hides nothing', a2.errOut);
+    writeFileSync(join(g.root, 'lib', 'export.dart'), 'void changed() {}\n'); commitAll(g.root, 'later');
+    const b = attach('EV-3,EV-4', mk('b.png', 'capture-b'));
+    const lines = b.errOut.split('\n').filter(l => l.includes('replaces'));
+    const lineA = lines.find(l => l.includes(`attached:${aId} `)) ?? '';
+    const lineA2 = lines.find(l => l.includes(`attached:${a2Id} `)) ?? '';
+    assert(b.status === 0 && lines.length === 2, 'E-7: one line per hidden record after a new capture on a changed tree', b.errOut);
+    assert(lineA === `replaces attached:${aId} ${aFile} for EV-3, EV-4 (an earlier code state); attach it again to keep it`, 'E-7: a record hidden for two rows gives one line naming both', lineA);
+    assert(lineA2 === `replaces attached:${a2Id} ${a2File} for EV-3 (an earlier code state); attach it again to keep it`, 'E-7: the other hidden record names its own row', lineA2);
+    assert(/^attached:r-[0-9a-f]{8} /m.test(b.out) && !b.out.includes('replaces'), 'E-7: the attached line stays on stdout and the replaces lines go to stderr', b.out);
+  } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
+}
+
 // --- knowle-jt539zw R-4: kg pr evidence retire
 {
   const g = await makeGoodPacketCopy();
