@@ -3,6 +3,9 @@
  * scripts/run-suite-parallel.sh marks failures: three scratch test files (one passes, one fails only on its first
  * run, one always fails) must come out PASS, FLAKY and REAL with exit 1; a second run with only the passing and the
  * flaky file exits 0. KG_SUITE_SKIP cases (a listed file is skipped with a SKIP line, bad lines exit 2) run on a scratch copy of the runner.
+ * Also: a path of 300+ characters and a folder with a space run (BSD xargs -I stops at 255 bytes); a pool that starts nothing gives
+ * `NOT RUN <name>` per given file and exit 2; `realBlock` reads only the block of one REAL line, in both orders; `buildCalls` scans
+ * every scripts/*-test.ts for a call that starts `npm run build`; CLAUDE.md and docs/testing.md name NOT RUN and exit 2.
  * It sets KG_SUITE_SKIP_BUILD=1: the runner's build would delete dist/ under other test files of a parallel run.
  */
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync, readdirSync, readFileSync } from 'fs';
