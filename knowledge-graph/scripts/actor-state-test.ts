@@ -56,18 +56,7 @@ async function partA(): Promise<void> {
     let s: IStorage = await open();
     const set = (actor: string, root: string, issue?: string) =>
       handleStateSetContext(s, actor, 'p1', `focus ${actor}`, undefined, [], undefined, issue, root);
-    try {
-      await set('L', 'L', 'b1');
-    } catch (e) {
-      // Pre-existing: the installed surrealdb engine rejects `type::thing` in every SessionState statement
-      // (not F3's doing). The schema step (DEFINE FIELD root_id) already ran in initialize() without error.
-      if (BACKEND === 'surreal' && /type::record/.test(String(e))) {
-        console.error('  ⚠️  SKIP row-level checks: SurrealStorage session_state CRUD is broken in this environment (type::thing), pre-existing');
-        await s.close();
-        return;
-      }
-      throw e;
-    }
+    await set('L', 'L', 'b1');
     await new Promise((r) => setTimeout(r, 5));
     const subRow = await set('L/A', 'L'); // a subagent that never anchored
     const rows = await s.listSessionState({ project_id: 'p1', artifact_type: 'active_context', active: true, session_id: 'L/A' });
