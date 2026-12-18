@@ -5,10 +5,38 @@
  * flaky file exits 0. KG_SUITE_SKIP cases (a listed file is skipped with a SKIP line, bad lines exit 2) run on a scratch copy of the runner.
  * It sets KG_SUITE_SKIP_BUILD=1: the runner's build would delete dist/ under other test files of a parallel run.
  */
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync } from 'fs';
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
+
+
+// R-2: a test file must not start `npm run build` itself (it deletes dist/ under the other files of the pool).
+// buildCalls(folder) returns "<file>:<line>" for each process call that runs the build in a `*-test.ts` file of the folder.
+// Comments are blanked first, keeping line breaks: each `/* ... */` block that starts as the first text of a line (through the
+// line holding `*/`; a `/*` inside a string such as 'scripts/*-test.ts' is not a comment) and each line starting with `//`.
+const CALLERS = '(?:spawn|spawnSync|exec|execSync|execFile|execFileSync)';
+const BUILD_CALLS = [
+  new RegExp(`\\b${CALLERS}\\(\\s*['"\`][^'"\`]*npm run build`, 'g'),
+  new RegExp(`\\b${CALLERS}\\(\\s*['"]npm['"]\\s*,\\s*\\[\\s*['"]run['"]\\s*,\\s*['"]build['"]`, 'g'),
+];
+function blankComments(text: string): string {
+  let inBlock = false;
+  return text.split('\n').map(l => {
+    const t = l.trimStart();
+    if (inBlock) { if (t.includes('*/')) inBlock = false; return ''; }
+    if (t.startsWith('/*')) { inBlock = !t.includes('*/'); return ''; }
+    return t.startsWith('//') ? '' : l;
+  }).join('\n');
+}
+function buildCalls(folder: string): string[] {
+  const hits: Array<[string, number]> = [];
+  for (const f of readdirSync(folder).filter(n => n.endsWith('-test.ts')).sort()) {
+    const text = blankComments(readFileSync(join(folder, f), 'utf-8'));
+    for (const re of BUILD_CALLS) for (const m of text.matchAll(re)) hits.push([f, text.slice(0, m.index).split('\n').length]);
+  }
+  return hits.map(([f, n]) => `${f}:${n}`).sort();
+}
 
 let passed = 0;
 let failed = 0;
@@ -100,6 +128,21 @@ try {
   reset();
   const i = runPkg({ KG_SUITE_SKIP: list('scripts/alpha-test.ts skipped\n') }, [join(pkg, 'scripts', 'beta-test.ts')]);
   assert(i.status === 0 && existsSync(mark('beta')) && !/^SKIP /m.test(i.out), 'with file arguments the skip list is ignored', `${i.status}\n${i.out}`);
+
+  // R-2 / E-4: the build-call scan, on samples written from pieces so this file holds no matching call itself
+  const NPM = 'np' + 'm';
+  const BUILD = 'bui' + 'ld';
+  const scanDir = join(dir, 'scan');
+  mkdirSync(scanDir);
+  const sample = (n: string, body: string) => writeFileSync(join(scanDir, n), body);
+  sample('split-test.ts', `import { spawnSync } from 'child_process';\nspawnSync('${NPM}',\n  ['run', '${BUILD}'], { cwd: '.' });\n`);
+  sample('exec-test.ts', `import { execSync } from 'child_process';\n\nexecSync('${NPM} run ${BUILD}');\n`);
+  sample('message-test.ts', `console.error('dist/cli.js is missing: run ${NPM} run ${BUILD}');\n`);
+  sample('comments-test.ts', `// execSync('${NPM} run ${BUILD}')\n/* spawnSync('${NPM}', ['run', '${BUILD}']) */\n/*\n * execSync('${NPM} run ${BUILD}');\n */\nconst x = 1;\n`);
+  sample('string-test.ts', `const g = 'scripts/*-test.ts';\nexecSync('${NPM} run ${BUILD}');\n`);
+  assert(JSON.stringify(buildCalls(scanDir)) === JSON.stringify(['exec-test.ts:3', 'split-test.ts:2', 'string-test.ts:2']),
+    'R-2: the scan names the split call, the one-line call and the call after a /* in a string; not the message or the comments', JSON.stringify(buildCalls(scanDir)));
+  assert(buildCalls(import.meta.dirname).length === 0, 'R-2 / E-4: no test file of scripts/ starts a build', JSON.stringify(buildCalls(import.meta.dirname)));
 } finally { rmSync(dir, { recursive: true, force: true }); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
