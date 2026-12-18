@@ -38,6 +38,18 @@ check(storage.includes('<|k,COSINE|>'), '<|k,COSINE|>');
 check(storage.includes('@surrealdb/node` 3.2.0') && storage.includes('@surrealdb/node-native'), 'the engine versions and why');
 check(!storage.includes('type::thing('), 'no doc line still shows a type::thing call');
 
+console.error('package.json and package-lock.json (R-19)');
+const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
+const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version?: string }> };
+check(pkg.dependencies['@surrealdb/node'] === '^3.2.0', '@surrealdb/node ^3.2.0', pkg.dependencies['@surrealdb/node']);
+check(pkg.dependencies['surrealdb'] === '^2.2.2', 'surrealdb ^2.2.2', pkg.dependencies['surrealdb']);
+check(pkg.dependencies['@surrealdb/node-native'] === '^4.1.1', '@surrealdb/node-native ^4.1.1', pkg.dependencies['@surrealdb/node-native']);
+check(/^3\.2\./.test(lock.packages['node_modules/@surrealdb/node']?.version ?? ''), 'the lock pins @surrealdb/node 3.2.x', lock.packages['node_modules/@surrealdb/node']?.version);
+check(/^2\.2\./.test(lock.packages['node_modules/surrealdb']?.version ?? ''), 'the lock pins surrealdb 2.2.x', lock.packages['node_modules/surrealdb']?.version);
+for (const plat of ['linux-x64-gnu', 'darwin-arm64']) {
+  check(!!lock.packages[`node_modules/@surrealdb/node-native-${plat}`], `the lock lists @surrealdb/node-native-${plat}`);
+}
+
 console.error('docs/key-files.md');
 for (const f of ['scripts/surreal-storage-test.ts', 'scripts/suite-load-run-test.ts', 'scripts/fixtures/suite-load-wait.ts', 'scripts/backend-fixes-docs-test.ts']) {
   check(keyFiles.includes(f), `a row names ${f}`);

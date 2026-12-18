@@ -6,7 +6,7 @@
  *   (a) SIGTERM, SIGINT and SIGHUP: the helper exits 128 + the signal and every recorded pid is gone;
  *   (b) SIGKILL: every burner ends by itself; the runner ends by itself once the stand-in ends;
  *   (c) a run that ends on its own: exit 0, the pid line first, the closing line last, no burner left;
- *   (d) a decoy process started outside the helper is alive after every stop;
+ *   (d) a decoy, a second run of the same helper started beside it (same command line, same burners), is alive with its whole tree after every stop;
  *   (e) no shell script under scripts/ (and neither file of this test) runs a machine-wide kill by name.
  * Processes are found only through the helper's pid, never by name. Each wait has a fixed bound of 30 s owned by this test;
  * passing it fails the check, and the test then stops what is left by recorded pid.
@@ -110,9 +110,18 @@ const SIGNALS: Array<[NodeJS.Signals, number]> = [['SIGTERM', 143], ['SIGINT', 1
 
 async function main(): Promise<void> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kg-suite-load-test-')));
-  const decoy = spawn('sleep', ['600'], { stdio: 'ignore' });
-  const left: number[] = [decoy.pid!];
+  // The decoy is a second helper with its own wait file that this test never creates: a kill by name or pattern would hit it.
+  const decoyWait = join(dir, 'decoy-wait');
+  const decoy = startHelper(decoyWait);
+  let decoyTree: number[] = [decoy.pid];
+  const left: number[] = [decoy.pid];
+  const decoyIntact = () => decoyTree.every((p) => alive(p));
   try {
+    await check('the decoy helper is running with its burners', async () => {
+      const run = await waitRunning(decoy, decoyWait);
+      decoyTree = [decoy.pid, ...run.all];
+      left.push(...run.all);
+    });
     console.error('(a) a signal stops the tree by pid');
     for (const [sig, code] of SIGNALS) {
       const wf = join(dir, `a-${sig}`);
@@ -128,7 +137,7 @@ async function main(): Promise<void> {
       });
       stopAll(h, rec);
       await check(`${sig}: the decoy outside the helper is alive (d)`, async () => {
-        if (!alive(decoy.pid!)) throw new Error('decoy is gone');
+        if (!decoyIntact()) throw new Error(`decoy tree is not intact: ${decoyTree.filter((p) => !alive(p)).join(' ')} gone`);
       });
     }
 
@@ -149,7 +158,7 @@ async function main(): Promise<void> {
       });
       stopAll(h, rec);
       await check('SIGKILL: the decoy outside the helper is alive (d)', async () => {
-        if (!alive(decoy.pid!)) throw new Error('decoy is gone');
+        if (!decoyIntact()) throw new Error(`decoy tree is not intact: ${decoyTree.filter((p) => !alive(p)).join(' ')} gone`);
       });
     }
 
@@ -180,7 +189,7 @@ async function main(): Promise<void> {
       });
       stopAll(h, [...seen]);
       await check('the decoy outside the helper is alive after a run that ends on its own (d)', async () => {
-        if (!alive(decoy.pid!)) throw new Error('decoy is gone');
+        if (!decoyIntact()) throw new Error(`decoy tree is not intact: ${decoyTree.filter((p) => !alive(p)).join(' ')} gone`);
       });
     }
 
@@ -194,7 +203,7 @@ async function main(): Promise<void> {
       if (bad.length > 0) throw new Error(bad.join('; '));
     });
   } finally {
-    stopPids(left);
+    stopAll(decoy, left);
     rmSync(dir, { recursive: true, force: true });
   }
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

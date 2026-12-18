@@ -54,7 +54,8 @@ async function main(): Promise<void> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kg-surreal-storage-')));
   let storage: IStorage | undefined;
   try {
-    storage = await createStorage('surreal', join(dir, 'db'));
+    const dbPath = join(dir, 'db');
+    storage = await createStorage('surreal', dbPath);
     const s = storage;
 
     console.error('Chunk CRUD');
@@ -205,6 +206,24 @@ async function main(): Promise<void> {
       eq(await s.countAttachmentRefs('abc123'), 1, 'refs');
       await s.deleteAttachment('abc123');
       eq(await s.getAttachment('abc123'), null, 'deleted');
+    });
+
+    console.error('Reopen');
+    await check('close and open again: the open returns within 30 s and the chunk reads back (R-18)', async () => {
+      await s.close();
+      storage = undefined;
+      // The deadline is owned by this test: on an engine that never returns from the open call (3.0.1 with the HNSW
+      // index and a committed write) the check fails here instead of hanging.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('the open call did not return within 30 s')), 30_000);
+      });
+      try {
+        storage = await Promise.race([createStorage('surreal', dbPath), deadline]);
+      } finally {
+        clearTimeout(timer);
+      }
+      eq((await storage.getChunk('c-a'))?.id, 'c-a', 'chunk after reopen');
     });
   } finally {
     if (storage) await storage.close().catch(() => undefined);
