@@ -58,6 +58,11 @@ try {
   fx.kg(['pr', 'evidence', 'run', '--', 'node', 'emit.js', '1', 'l0', '  ❌ near the end', 'l9']);
   const rNear = loadLedger(dir).records.find(r => r.command.includes('emit.js 1') && r.command.includes('l9'));
   assert(rNear?.tail === '  ❌ near the end\nl9', 'a failed run whose last lines already hold the failing line: no duplicate', JSON.stringify(rNear));
+  // R-7 (evidence-flow): the failing line sits 30 lines before the end of a long output and is still kept (pins the behaviour a suite log relies on)
+  const long = ['  ❌ failing check far from the end — detail', ...Array.from({ length: 30 }, (_, i) => `far${i}`)];
+  fx.kg(['pr', 'evidence', 'run', '--', 'node', 'emit.js', '1', ...long]);
+  const rFar = loadLedger(dir).records.find(r => r.command.includes('emit.js 1') && r.command.includes('far29'));
+  assert(rFar?.exit_code === 1 && rFar.tail === '  ❌ failing check far from the end — detail\nfar28\nfar29', 'R-7: a failed run keeps an indented ❌ line that is 30 lines before the end', JSON.stringify(rFar));
   fx.kg(['pr', 'evidence', 'run', '--', 'node', 'emit.js', '0', '  ❌ printed by a passing run', 'p1', 'p2', 'p3']);
   const rPass = loadLedger(dir).records.find(r => r.command.includes('emit.js 0') && r.command.includes('p3'));
   assert(rPass?.exit_code === 0 && rPass.tail === 'p2\np3', 'a passing run keeps the last tail_lines lines only', JSON.stringify(rPass));

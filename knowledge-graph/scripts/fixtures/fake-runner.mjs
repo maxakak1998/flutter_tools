@@ -4,6 +4,7 @@
 //   FAKE_RUNNER_ANSWERS  JSON file holding an array of answers; start n prints answer n (the last one repeats)
 //   FAKE_RUNNER_LOG      appends {argv, prompt_bytes, cwd, files} per start (files = the names in its working folder), and {done} when it answered
 //   FAKE_RUNNER_COPY_DIR  copies every file of its working folder into this folder (made if missing) before answering
+//   FAKE_RUNNER_PACKET_OUT  copies the .knowledge-graph/packet folder of its working folder (the proof files, recursively) into this folder
 //   FAKE_RUNNER_PROMPT_OUT  writes the prompt it received
 //   FAKE_RUNNER_ENV_OUT  writes its environment as JSON
 //   FAKE_RUNNER_NOISE    a line printed before the answer (a launcher's notice, spec 14.8)
@@ -12,7 +13,7 @@
 //   FAKE_RUNNER_GATE     hold (after logging its start, with its pid) until this file exists, then answer
 //   FAKE_RUNNER_SIGNAL_PARENT  a signal name sent to the program that started it, right after the answer is printed (before it exits)
 //   FAKE_RUNNER_IGNORE_TERM  ignore SIGTERM and hold until SIGKILL; log {tick, folder_exists} for its working folder every 100 ms
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 
 if (process.env.FAKE_RUNNER_IGNORE_TERM) process.on('SIGTERM', () => {});
 
@@ -26,6 +27,7 @@ if (process.env.FAKE_RUNNER_COPY_DIR) {
   mkdirSync(process.env.FAKE_RUNNER_COPY_DIR, { recursive: true });
   for (const f of readdirSync(process.cwd())) copyFileSync(f, `${process.env.FAKE_RUNNER_COPY_DIR}/${f}`);
 }
+if (process.env.FAKE_RUNNER_PACKET_OUT && existsSync('.knowledge-graph/packet')) cpSync('.knowledge-graph/packet', process.env.FAKE_RUNNER_PACKET_OUT, { recursive: true });
 if (process.env.FAKE_RUNNER_PROMPT_OUT) writeFileSync(process.env.FAKE_RUNNER_PROMPT_OUT, prompt);
 if (process.env.FAKE_RUNNER_ENV_OUT) writeFileSync(process.env.FAKE_RUNNER_ENV_OUT, JSON.stringify(process.env));
 if (process.env.FAKE_RUNNER_IGNORE_TERM) {
