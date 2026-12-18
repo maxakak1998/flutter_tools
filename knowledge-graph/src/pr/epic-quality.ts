@@ -14,6 +14,11 @@ const BACKTICKED_CITE = new RegExp(`\`(?:${TEST_CITE.source}|${FILE_CITE.source}
 const SEGMENT = String.raw`(?:[\w@.-]|<[\w@.-]+>)+`; // a placeholder part such as <id> is part of the path, not a cut
 const PATH_CANDIDATE = new RegExp(String.raw`(?<![\w./:@-])\.?${SEGMENT}(?:\/${SEGMENT})+\/?`, 'g');
 const PLACEHOLDER = /^<[^<>]+>$/;
+/** A file reference (a path candidate, or a file name with an extension) followed by `:<line>` and then `:<column>` or `-<end line>`: a place in a file, never a name or a number to source. */
+const FILE_REF = String.raw`(?:\.?${SEGMENT}(?:\/${SEGMENT})+\/?|[\w@-][\w@.-]*\.[A-Za-z][A-Za-z0-9]*)`;
+const LOCATION_TAIL = String.raw`:\d+(?::\d+|-\d+)?`;
+const FILE_LOCATION = new RegExp(String.raw`(?<![\w./:@-])(${FILE_REF})${LOCATION_TAIL}(?![\w])`, 'g');
+const FILE_LOCATION_WHOLE = new RegExp(String.raw`^(${FILE_REF})${LOCATION_TAIL}$`);
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 const ID = /\b[A-Z]+-\d+(?:\.\d+)?\b/g;
 const MIXED_WORD = /\b(?=\w*\d)(?=\w*[A-Za-z_])\w+\b/g;
@@ -32,11 +37,16 @@ function withoutSources(text: string, src: SourcesDecl | undefined): string {
   return text.replace(new RegExp(`${esc(src.prefix)}.*?${esc(src.suffix)}`, 'g'), '');
 }
 
-/** Name of a terms item ("- name: explanation", the name backticked or not), or null when the item explains nothing. */
-function termName(line: string): string | null {
+/** One or more backticked names joined by `,`, `/`, `and` or `or`, then the colon and an explanation. */
+const GROUPED_TERMS = /^((?:`[^`]+`)(?:(?:\s*[,/]\s*|\s+(?:and|or)\s+)`[^`]+`)*)\s*:\s*\S/;
+
+/** Names of a terms item ("- name: explanation", the name backticked or not; several backticked names joined by `,`, `/`, `and` or `or` are each a name), or [] when the item explains nothing. */
+function termNames(line: string): string[] {
   const rest = line.slice(2).trim();
-  const m = /^`([^`]+)`\s*:\s*\S/.exec(rest) ?? /^([^`:][^:]*?)\s*:\s+\S/.exec(rest);
-  return m ? m[1].trim() : null;
+  const grouped = GROUPED_TERMS.exec(rest);
+  if (grouped) return [...grouped[1].matchAll(/`([^`]+)`/g)].map(m => m[1].trim());
+  const m = /^([^`:][^:]*?)\s*:\s+\S/.exec(rest);
+  return m ? [m[1].trim()] : [];
 }
 
 /**
@@ -54,15 +64,25 @@ function isExample(text: string): boolean {
   return /\s/.test(text) || (text.length >= 2 && (text[0] === '"' || text[0] === "'") && text[text.length - 1] === text[0]);
 }
 
-/** Names the text uses as internal names: backticked words (examples are not names), then file paths in the rest of the line. */
-function namesIn(line: string): string[] {
+/** Names the text uses as internal names: backticked words (examples and item ids are not names; a file location is its file), then file paths in the rest of the line. */
+function namesIn(line: string, idKind: RegExp | null): string[] {
   const found: string[] = [];
-  const rest = line.replace(BACKTICKED, (_m, inner: string) => { const t = inner.trim(); if (!isExample(t)) found.push(t); return ' '; });
+  const rest = line.replace(BACKTICKED, (_m, inner: string) => {
+    const t = inner.trim();
+    if (isExample(t) || (idKind && idKind.test(t))) return ' ';
+    found.push(FILE_LOCATION_WHOLE.exec(t)?.[1] ?? t);
+    return ' ';
+  });
   for (const m of rest.matchAll(PATH_CANDIDATE)) {
     const tok = m[0].replace(/[.,;:]+$/, '');
     if (isPath(tok)) found.push(tok);
   }
   return found;
+}
+
+/** `^(?:R|E|EV)-\d+(?:\.\d+)?$` over the item id prefixes the template set declares, or null when none are given (the old reading). */
+function idKindPattern(idKinds: readonly string[] | undefined): RegExp | null {
+  return idKinds?.length ? new RegExp(`^(?:${idKinds.map(esc).join('|')})-\\d+(?:\\.\\d+)?$`) : null;
 }
 
 /** A name is explained by a Terms item of the same name, or (a path) by a Terms folder holding it by whole path parts; a `<...>` part of the folder matches any one part. */
@@ -78,7 +98,7 @@ function isExplained(name: string, explained: Set<string>): boolean {
   return false;
 }
 
-function checkTerms(pf: ParsedFile, roles: RolesFile): Violation[] {
+function checkTerms(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[]): Violation[] {
   const terms = pf.sections.filter(s => s.decl.role === 'terms');
   if (terms.length === 0) return [];
   const inTerms = new Set<number>();
@@ -87,8 +107,7 @@ function checkTerms(pf: ParsedFile, roles: RolesFile): Violation[] {
     inTerms.add(s.headingLine);
     for (const b of s.body) {
       inTerms.add(b.line);
-      const n = !b.fenced && b.text.startsWith('- ') ? termName(b.text) : null;
-      if (n) explained.add(n.replace(/`/g, '').trim());
+      if (!b.fenced && b.text.startsWith('- ')) for (const n of termNames(b.text)) explained.add(n.replace(/`/g, '').trim());
     }
   }
   const v: Violation[] = [];
@@ -98,12 +117,13 @@ function checkTerms(pf: ParsedFile, roles: RolesFile): Violation[] {
     const isNone = (t: string) => none !== undefined && t.trim() === none;
     const mixed = lines.length > 1 && lines.some(b => isNone(b.text));
     for (const b of lines) {
-      if (b.text.startsWith('- ') && termName(b.text) && !isNone(b.text)) continue;
+      if (b.text.startsWith('- ') && termNames(b.text).length > 0 && !isNone(b.text)) continue;
       if (isNone(b.text) && !mixed) continue;
       const why = isNone(b.text) ? 'says it explains nothing and also holds other lines' : 'is neither an item (a dash, the name, a colon, the explanation) nor the none-text';
       v.push({ rule: 'P5', file: pf.label, line: b.line, reason: `the terms section line "${b.text.trim().slice(0, 60)}" ${why}`, fix: 'keep one item per name, or only the none-text when the Epic uses no name or path' });
     }
   }
+  const idKind = idKindPattern(idKinds);
   const reported = new Set<string>();
   let fenced = false;
   pf.lines.forEach((raw, i) => {
@@ -111,7 +131,7 @@ function checkTerms(pf: ParsedFile, roles: RolesFile): Violation[] {
     const skip = fenced || isFence || inTerms.has(i + 1);
     if (isFence) fenced = !fenced;
     if (skip) return;
-    for (const name of namesIn(withoutCitations(withoutSources(raw, roles.sources)))) {
+    for (const name of namesIn(withoutCitations(withoutSources(raw, roles.sources)), idKind)) {
       if (isExplained(name, explained) || reported.has(name)) continue;
       reported.add(name);
       v.push({ rule: 'P5', file: pf.label, line: i + 1, reason: `"${name}" is used but the terms section does not explain it`, fix: `add the item "- ${name}: <what it means in everyday words>" to the terms section, or write it in plain words` });
@@ -137,7 +157,7 @@ export function sentencesOf(line: string): string[] {
 
 /** True when the sentence states a number: digits left once dates, ids, mixed words, backticked text and sources are taken out. */
 function holdsNumber(sentence: string, src: SourcesDecl): boolean {
-  const plain = withoutSources(sentence, src).replace(BACKTICKED, ' ').replace(DATE, ' ').replace(ID, ' ').replace(MIXED_WORD, ' ');
+  const plain = withoutSources(sentence, src).replace(BACKTICKED, ' ').replace(FILE_LOCATION, ' ').replace(DATE, ' ').replace(ID, ' ').replace(MIXED_WORD, ' ');
   return /\d/.test(plain);
 }
 
@@ -171,6 +191,6 @@ function checkSources(pf: ParsedFile, roles: RolesFile): Violation[] {
 }
 
 /** P5 (a name the terms section does not explain) and P6 (a claimed number with no source), over one parsed file. */
-export function checkEpicQuality(pf: ParsedFile, roles: RolesFile): Violation[] {
-  return [...checkTerms(pf, roles), ...checkSources(pf, roles)];
+export function checkEpicQuality(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[]): Violation[] {
+  return [...checkTerms(pf, roles, idKinds), ...checkSources(pf, roles)];
 }
