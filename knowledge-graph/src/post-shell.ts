@@ -43,7 +43,11 @@ export function startMarkPath(sessionId: unknown, toolUseId: unknown, env: NodeJ
 }
 
 /** The record of what one agent was shown after a shell command: per heading, a hash of the bead lines (not the edit hook's `kg-pushed-*`). */
-const shellPushedFile = (sessionId: string, agentId?: string): string => join(markerDir(), `kg-shell-pushed-${sessionId}${agentId ? `-${agentId}` : ''}`);
+const shellPushedFile = (sessionId: string, agentId?: string): string => {
+  // cleaned like the start mark: a slash or a line break in an id can never put the record outside the marks folder
+  const agent = cleanId(agentId);
+  return join(markerDir(), `kg-shell-pushed-${cleanId(sessionId)}${agent ? `-${agent}` : ''}`);
+};
 
 function readShellPushed(path: string): Record<string, string> {
   try {

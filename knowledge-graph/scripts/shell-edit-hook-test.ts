@@ -193,6 +193,13 @@ async function main(): Promise<void> {
   r = await shellRun({ sid: 'PSNL\nX', write: () => bump('lib/a.dart') });
   assert(r.markBefore && r.text.includes('Push: lib/a.dart') && !r.markAfter, 'the mark exists under the cleaned name, the note shows and the mark is deleted', JSON.stringify({ t: r.text, before: r.markBefore }));
 
+  {
+    const odd = 'PS/..\nY';
+    r = await shellRun({ sid: odd, agent: 'ag/../2', write: () => bump('lib/a.dart') });
+    const recs = readdirSync(marksOf(tmp)).filter(n => n.startsWith('kg-shell-pushed-PS'));
+    assert(r.text.includes('Push: lib/a.dart') && recs.includes('kg-shell-pushed-PSY-ag2') && existsSync(marksOf(tmp)) && !existsSync(join(tmp, 'kg-shell-pushed-PS')), 'E-2: the record name is cleaned too (a slash or a line break cannot leave the marks folder)', JSON.stringify(recs));
+  }
+
   console.error('\n📋 R-8, E-2: no start mark, no note; an odd tool_use_id');
   reset();
   r = await shellRun({ tid: null, write: () => bump('lib/a.dart') });
@@ -287,10 +294,13 @@ async function main(): Promise<void> {
     const log = join(tmp, 'slowgit-status.log');
     writeExe(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"status --porcelain"*) echo start >> ${log}; sleep 20; echo end >> ${log};; esac\nexec "${realGit}" "$@"\n`);
     reset();
-    const cut = await shellRun({ real: true, path: `${bin}:${process.env.PATH}`, write: () => bump('lib/a.dart') });
+    const cut = await shellRun({ real: true, delayMs: 0, path: `${bin}:${process.env.PATH}`, write: () => bump('lib/a.dart') });
+    const cutClock = readClock(cut.clock!);
     const logged = existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];
     assert(cut.code === 0 && cut.stdout.trim() === '', 'exit 0 and an empty block', JSON.stringify({ status: cut.code, out: cut.stdout, err: cut.stderr?.slice(-200) }));
     assert(logged.join(',') === 'start', 'the slow git was started and cut before it ended (only a cut gives start without end)', logged.join(','));
+    // the listing ends with the budget, not with runGit's 30 s limit: the hook's own clock at exit stays far below the 20 s the git would hang
+    assert(cutClock !== null && cutClock.clockMs < 5000, 'the hook exited within the budget plus slack by its own clock (2,000 ms budget, hang of 20 s)', String(cutClock?.clockMs));
   }
 
   console.error('\n📋 E-8 of the shell hook: no error outside a repository');
