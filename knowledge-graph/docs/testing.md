@@ -84,6 +84,8 @@ npx tsx scripts/session-pointer-test.ts
 npx tsx scripts/hook-block-test.ts
 npx tsx scripts/hook-robust-test.ts
 npx tsx scripts/hook-size-test.ts
+# The shell note (knowle-qvvk5bf): the real kg-shell-start.sh then `kg goal post-shell` over a scratch repository; the time promise uses the hook clock and a logging git. Needs npm run build, bash, jq and perl.
+npx tsx scripts/shell-edit-hook-test.ts
 
 # W1 hooks: nudges reach the model (additionalContext), subagent nudge completed vs async_launched,
 # SubagentStop once, Stop guard, the retired consult scripts and a silent tool-failure hook, actor-keyed markers (partActor), registrations once, removal, doctor
