@@ -7,7 +7,7 @@
  *   Part C: `runGate` and `hookDecision` on an autonomy packet and an urgent packet before and after a close
  * Needs `npm run build` (Part B). Fixture packets and a temp daemon; no model is ever started.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { makePrProject, makeGoodPacketCopy, writeCurrentVerdict, fakeReview, fakeReviews, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
@@ -18,6 +18,7 @@ import { hookDecision, runGate } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { packetHash } from '../src/pr/validation-rules.js';
 import { openPacket, readPacket, writePacket } from '../src/pr/packet-store.js';
+import { reviewsDir } from '../src/pr/agent-review.js';
 import { getSetting } from '../src/pr/settings.js';
 import { gitc } from './fixtures/pr-git.js';
 import { beadDoneState } from '../src/promises.js';
@@ -131,10 +132,10 @@ async function partB(): Promise<void> {
     };
     assert(closed.every(c => /Closed by Ann Lee on/.test(fileOf(c.ref).content)), 'R-4: the sync files still hold the close note');
     // kg promises reads the note (R-4); the board reader has its own test (scripts/board-reader-test.ts, EV-6)
-    const state = beadDoneState(fx.kgDir, closed[0].ref);
-    assert(state.done === true, 'R-4: kg promises still counts a bead closed with a passing packet as done', JSON.stringify(state));
+    const state = beadDoneState(fx.kgDir, closed[1].ref);
+    assert(state.done === true && state.text.includes('merged elsewhere'), 'R-4: kg promises still counts a bead closed as merged elsewhere as done', JSON.stringify(state));
     const stateNone = beadDoneState(fx.kgDir, closed[2].ref);
-    assert(stateNone.done === false, 'R-4: a bead closed without a packet still does not count as done for kg promises', JSON.stringify(stateNone));
+    assert(stateNone.done === false && stateNone.text.includes('closed without a packet (the developer left)'), 'R-4: kg promises still reads the reason of a bead closed without a packet', JSON.stringify(stateNone));
   } finally {
     await d.stop().catch(() => undefined);
     fx.cleanup();
@@ -175,6 +176,7 @@ async function partC(): Promise<void> {
     await recordCurrent(g);
     // the hook finds change #1 by its address: the remote names the repository, the packet and its evidence file hold the address
     const url = 'https://github.com/acme/app/pull/1';
+    gitc(g.root, 'push', '-q', '-u', 'origin', g.branch); // the hook judges a pushed branch (S2)
     gitc(g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
     const rec = readPacket(g.dir); rec.change.url = url; rec.change.opened_at = new Date().toISOString(); writePacket(g.dir, rec);
     const ev = join(g.dir, 'EVIDENCE.md');
@@ -213,6 +215,7 @@ async function partC(): Promise<void> {
     const oldSha = sha256Hex(raw);
     const oldBead = splitBeadContent(raw);
     await writeCurrentVerdict(o, { model: 'opus', packet_hash: packetHash(opened, oldSha) });
+    rmSync(reviewsDir(o.kgDir), { recursive: true, force: true }); // the fixture's own review of the clean text would match the note-free reading
     fakeReview(o.kgDir, 'epic', epicOf(o.set(), oldBead.title, oldBead.description));
     const out = readFileSync(join(o.dir, 'OUTPUT.md'), 'utf-8');
     fakeReview(o.kgDir, 'output', out);
