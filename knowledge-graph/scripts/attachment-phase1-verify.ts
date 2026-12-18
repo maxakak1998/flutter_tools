@@ -69,35 +69,14 @@ function makeChunk(id: string, content: string, embedding: number[]): Omit<Store
   };
 }
 
-/**
- * The surreal backend in this repo has a PRE-EXISTING incompatibility between the
- * surrealdb JS client (2.x, uses `type::thing`) and the @surrealdb/node embedded
- * engine (3.x, renamed it to `type::record`). It breaks the original unmodified
- * createChunk/CRUD too — NOT attachment code. When `required` is false we treat that
- * specific parse error as a SKIP so the gate stays meaningful for the code we own.
- */
-function isPreExistingSurrealParseError(e: unknown): boolean {
-  const msg = e instanceof Error ? e.message : String(e);
-  return /type::thing|type::record|Invalid function\/constant path/i.test(msg);
-}
-
-async function runBackend(backend: StorageBackend, required: boolean) {
+async function runBackend(backend: StorageBackend) {
   console.error(`\n${'═'.repeat(56)}`);
-  console.error(`🧪 Backend: ${backend}${required ? '' : ' (best-effort)'}`);
+  console.error(`🧪 Backend: ${backend}`);
   console.error('═'.repeat(56));
 
   const dir = mkdtempSync(join(tmpdir(), `kg-attach-p1-${backend}-`));
   let storage;
-  try {
-    storage = await createStorage(backend, join(dir, 'db'));
-  } catch (e) {
-    if (!required && isPreExistingSurrealParseError(e)) {
-      console.error(`  ⏭️  SKIP ${backend}: pre-existing backend incompatibility (not attachment code) — ${String(e).split('\n')[0]}`);
-      try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
-      return;
-    }
-    throw e;
-  }
+  storage = await createStorage(backend, join(dir, 'db'));
 
   try {
     // ── Test 1: Attachment CRUD ────────────────────────────────
@@ -182,13 +161,9 @@ async function runBackend(backend: StorageBackend, required: boolean) {
     assert((await storage.countAttachmentRefs(shaD)) === 0, 'sha D count drops to 0 after ref removed from chunk 1');
     assert((await storage.countAttachmentRefs(shaC)) === 2, 'sha C count still 2 (both chunks reference it)');
   } catch (e) {
-    if (!required && isPreExistingSurrealParseError(e)) {
-      console.error(`  ⏭️  SKIP ${backend}: pre-existing backend incompatibility (not attachment code) — ${String(e).split('\n')[0]}`);
-    } else {
-      console.error(`\n💥 FATAL (${backend}): ${e}`);
-      if (e instanceof Error) console.error(e.stack);
-      failed++;
-    }
+    console.error(`\n💥 FATAL (${backend}): ${e}`);
+    if (e instanceof Error) console.error(e.stack);
+    failed++;
   } finally {
     try { await storage.close(); } catch { /* ignore */ }
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -197,8 +172,7 @@ async function runBackend(backend: StorageBackend, required: boolean) {
 
 /** Child mode — run exactly one backend in this process (native addon isolation). */
 async function childMain(backend: StorageBackend) {
-  const required = backend === 'kuzu';
-  await runBackend(backend, required);
+  await runBackend(backend);
   console.error(`\n📊 [${backend}] ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
 }
@@ -207,34 +181,24 @@ async function childMain(backend: StorageBackend) {
 function parentMain() {
   console.error('🧪 Attachment Phase 1 Verify — schema + storage (both backends)');
   const self = fileURLToPath(import.meta.url);
-  // kuzu is required (hard gate); surreal is best-effort (pre-existing engine mismatch).
-  const backends: Array<{ name: StorageBackend; required: boolean }> = [
-    { name: 'kuzu', required: true },
-    { name: 'surreal', required: false },
-  ];
+  const backends: StorageBackend[] = ['kuzu', 'surreal'];
 
-  let anyRequiredFailed = false;
-  for (const { name, required } of backends) {
+  let anyFailed = false;
+  for (const name of backends) {
     const res = spawnSync('npx', ['tsx', self], {
       stdio: 'inherit',
       env: { ...process.env, KG_ATTACH_BACKEND: name },
     });
     // signal (segfault) → res.status is null and res.signal is set
-    const crashed = res.status === null;
-    const ok = res.status === 0;
-    if (!ok) {
-      if (required) {
-        console.error(`\n💥 Required backend ${name} FAILED (status=${res.status}, signal=${res.signal ?? 'none'})`);
-        anyRequiredFailed = true;
-      } else {
-        console.error(`\n⏭️  Best-effort backend ${name} did not pass (status=${res.status}, signal=${res.signal ?? 'none'})${crashed ? ' — native crash; pre-existing engine mismatch, not attachment code' : ''}`);
-      }
+    if (res.status !== 0) {
+      console.error(`\n💥 Backend ${name} FAILED (status=${res.status}, signal=${res.signal ?? 'none'})`);
+      anyFailed = true;
     }
   }
 
   console.error(`\n${'═'.repeat(56)}`);
-  console.error(anyRequiredFailed ? '❌ Phase 1 verify FAILED (required backend)' : '✅ Phase 1 verify PASSED (kuzu required; surreal best-effort)');
-  process.exit(anyRequiredFailed ? 1 : 0);
+  console.error(anyFailed ? '❌ Phase 1 verify FAILED' : '✅ Phase 1 verify PASSED (kuzu and surreal)');
+  process.exit(anyFailed ? 1 : 0);
 }
 
 const childBackend = process.env.KG_ATTACH_BACKEND as StorageBackend | undefined;
