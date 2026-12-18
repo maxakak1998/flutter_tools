@@ -96,7 +96,7 @@ async function partB(): Promise<void> {
       states.push([name, ref]);
       assert(before.sha !== undefined && JSON.stringify(before) === JSON.stringify(after), `R-3: ${name}: title, description and hash read through the daemon are the same after the close`, JSON.stringify({ before, after }));
       const shown = await d.rpc('issue_show', { issue_ref: ref }) as { issue: { description: string } };
-      assert(/\n\nClosed by Ann Lee on \d{4}-\d{2}-\d{2}/.test(shown.issue.description) || /Closed by Ann Lee on \d{4}-\d{2}-\d{2}/.test(shown.issue.description), `R-4: ${name}: issue_show still ends with the close note`, shown.issue.description.slice(-160));
+      assert(/\n\nClosed by Ann Lee on \d{4}-\d{2}-\d{2}[^\n]*$/.test(shown.issue.description), `R-4: ${name}: issue_show still ends with the close note`, shown.issue.description.slice(-160));
     }
     // title only bead (E-4)
     const bare = await mk('Title only bead');
@@ -124,6 +124,9 @@ async function partB(): Promise<void> {
     await d.stop();
     for (const c of closed) {
       assert(JSON.stringify(c.before) === JSON.stringify(snap(readBeadFromSync(fx.kgDir, c.ref))), `R-3: the sync folder gives the pre-close hash for ${c.ref}`, JSON.stringify(snap(readBeadFromSync(fx.kgDir, c.ref))));
+    }
+    for (const [name, ref, before] of [['title only', bare, bareBefore], ['closed, reopened, closed again', again, againBefore], ['raw packet id', raw, rawBefore]] as Array<[string, string, ReturnType<typeof snap>]>) {
+      assert(JSON.stringify(before) === JSON.stringify(snap(readBeadFromSync(fx.kgDir, ref))), `R-3, E-1, E-4, E-8: the sync folder gives the pre-close hash for the ${name} bead`, JSON.stringify(snap(readBeadFromSync(fx.kgDir, ref))));
     }
     const dir = join(fx.kgDir, 'sync', 'chunks');
     const fileOf = (ref: string): { content: string } => {
