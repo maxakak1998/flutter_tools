@@ -1189,7 +1189,7 @@ HOOKEOF
 # Leaves the empty file kg-shell-start-<session_id>-<tool_use_id> in the marks folder; `kg goal post-shell` compares the time of each
 # dirty tracked file with it, so only a file the command wrote gets a note, and deletes it. Pure bash plus one jq call (no Node: it runs
 # before every command). Prints nothing and exits 0 in every case: no jq, no session id, no tool_use_id or an unwritable folder means no mark.
-# Both ids keep only [A-Za-z0-9_-] (src/post-shell.ts cleans them the same way, so the two hooks build the same name).
+# Both ids keep only [A-Za-z0-9_-], cleaned inside jq so a line break in an id cannot split the two reads (src/post-shell.ts cleans them the same way, so the two hooks build the same name).
 # --------------------------------------------------------------------------
 cat > "$HOOKS_DIR/kg-shell-start.sh" <<'HOOKEOF'
 #!/bin/bash
@@ -1197,10 +1197,8 @@ cat > "$HOOKS_DIR/kg-shell-start.sh" <<'HOOKEOF'
 command -v jq >/dev/null 2>&1 || exit 0
 INPUT=$(cat)
 { read -r SID; read -r TID; } <<EOF
-$(printf '%s' "$INPUT" | jq -r '(.session_id // ""), (.tool_use_id // "")' 2>/dev/null)
+$(printf '%s' "$INPUT" | jq -r '((.session_id // ""), (.tool_use_id // "")) | tostring | gsub("[^A-Za-z0-9_-]"; "")' 2>/dev/null)
 EOF
-SID=$(printf '%s' "$SID" | tr -cd 'A-Za-z0-9_-')
-TID=$(printf '%s' "$TID" | tr -cd 'A-Za-z0-9_-')
 [ -n "$SID" ] && [ -n "$TID" ] || exit 0
 MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null

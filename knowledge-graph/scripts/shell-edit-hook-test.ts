@@ -62,6 +62,16 @@ async function main(): Promise<void> {
   writeFileSync(join(root, LONG_DIR, 'long.dart'), 'l0\n');
   commitAll(root, `feat: long path\n\nRefs: ${LONG_REF}`);
   const LONG_FILE = `${LONG_DIR}/long.dart`;
+  // the worst-case block: five long-path files, each with three beads that have long refs and 100-byte titles
+  const WORST_DIR = `lib/${'p'.repeat(30)}/${'q'.repeat(30)}/${'r'.repeat(30)}`;
+  const WORST_FILES = [1, 2, 3, 4, 5].map(i => `${WORST_DIR}/w${i}.dart`);
+  mkdirSync(join(root, WORST_DIR), { recursive: true });
+  for (const f of WORST_FILES) writeFileSync(join(root, f), 'w0\n');
+  for (const i of [1, 2, 3]) {
+    bead(`kg-worstcasebeadreference-000${i}`, 'ü'.repeat(50));
+    for (const f of WORST_FILES) appendFileSync(join(root, f), `bead ${i}\n`);
+    commitAll(root, `feat: worst case ${i}\n\nRefs: kg-worstcasebeadreference-000${i}`);
+  }
 
   // The real generated start hook, from setup-hooks.sh run in a separate project folder (never in the scratch repository).
   const hooksProj = join(tmp, 'hooks-proj');
@@ -141,7 +151,7 @@ async function main(): Promise<void> {
   const sidF = 'PS-F';
   r = await shellRun({ sid: sidF, write: five });
   assert(noteHeads(r.text).filter(l => l.endsWith('.dart') && !l.includes(' ')).slice(0, 3).join(',') === 'lib/a.dart,lib/b.dart,lib/c.dart', 'the 3 newest files get a note, newest first', JSON.stringify(r.text));
-  assert(/\n {2}skipped \(over 3 files\): lib\/d\.dart, lib\/e\.dart\n<\/kg>$/.test(r.text) || /Push: skipped/.test(r.text), 'the 2 others are named in one skipped line, the last Push item', JSON.stringify(r.text));
+  assert(/\n {2}skipped \(over 3 files\): lib\/d\.dart, lib\/e\.dart\n<\/kg>$/.test(r.text), 'the 2 others are named in one skipped line, the last Push item', JSON.stringify(r.text));
   assert(Buffer.byteLength(r.text) <= 1500, 'the block is at most 1,500 bytes', String(Buffer.byteLength(r.text)));
   r = await shellRun({ sid: sidF, write: five });
   assert(noteHeads(r.text).join(',') === 'lib/d.dart,lib/e.dart' && !/skipped/.test(r.text), 'the same 5 files again: the other 2 get their notes, no skipped line', JSON.stringify(r.text));
@@ -157,6 +167,31 @@ async function main(): Promise<void> {
   r = await shellRun({ write: () => bump('lib/a.dart') });
   assert(r.text.includes('Push: lib/a.dart') && !/no KG daemon running|lookup timed out|git timed out|KG daemon failed/.test(r.text), 'no daemon: the note still shows, with no bare reason line', JSON.stringify(r.text));
   writeFileSync(portFile, String(port));
+
+  console.error('\n📋 R-6: a reason from one command never shows again on a later, read-only command');
+  reset();
+  const sidR = 'PS-R';
+  rmSync(portFile);
+  await shellRun({ sid: sidR, write: () => bump('lib/a.dart') });
+  writeFileSync(portFile, String(port));
+  await shellRun({ sid: sidR, write: () => bump('lib/b.dart') });
+  rmSync(portFile);
+  r = await shellRun({ sid: sidR });
+  writeFileSync(portFile, String(port));
+  assert(r.stdout.trim() === '' && !/no KG daemon running|timed out/.test(r.stdout), 'daemon down, then up, then down again: the read-only command prints nothing, no reason line', JSON.stringify(r.stdout));
+
+  console.error('\n📋 R-4: the worst block (5 long-path files, 3 long beads each) stays within 1,500 bytes');
+  reset();
+  r = await shellRun({ write: () => WORST_FILES.forEach((f, i) => bump(f, (5 - i) * 1000)) });
+  const worstBeadLines = r.text.split('\n').filter(l => /^ +kg-worstcasebeadreference-/.test(l));
+  assert(worstBeadLines.length === 9 && /\n {2}skipped \(over 3 files\): /.test(r.text), '3 notes of 3 bead lines each and the skipped line', JSON.stringify(r.text));
+  assert(Buffer.byteLength(r.text) <= 1500 && Buffer.byteLength(r.text) >= 1300, 'about the worst case, and at most 1,500 bytes', String(Buffer.byteLength(r.text)));
+  assert(!r.text.includes('\uFFFD'), 'every cut is on a character boundary');
+
+  console.error('\n📋 E-2: a session id with a line break: both hooks build the same mark name');
+  reset();
+  r = await shellRun({ sid: 'PSNL\nX', write: () => bump('lib/a.dart') });
+  assert(r.markBefore && r.text.includes('Push: lib/a.dart') && !r.markAfter, 'the mark exists under the cleaned name, the note shows and the mark is deleted', JSON.stringify({ t: r.text, before: r.markBefore }));
 
   console.error('\n📋 R-8, E-2: no start mark, no note; an odd tool_use_id');
   reset();
