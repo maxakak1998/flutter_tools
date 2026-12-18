@@ -149,7 +149,7 @@ async function kgListRow(): Promise<void> {
 }
 
 await backendRows('kuzu');
-// SurrealDB: not run here. Its createChunk fails on this install (type::thing is refused by @surrealdb/node 3.0.1), before any read; see PB-1 of packet dogfood6b.
+// SurrealDB: not run here, because the KuzuDB and SurrealDB native addons must not share a process; scripts/surreal-storage-test.ts runs every storage method on SurrealDB in a process of its own.
 await kgListRow();
 console.error(`\n${failed ? '❌' : '✅'} all-items-read-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -28,19 +28,14 @@ function empty(): SyncStatus {
   return { updated_at: '', export_failed: [], git_conflict: [], import_deferred: [], export_refused: null, import_failed: null };
 }
 
-function hasConflictMarkers(syncDir: string, rel: string): boolean {
-  const p = join(syncDir, rel);
-  if (!existsSync(p)) return false;
-  try { return /^<{7}( |$)/m.test(readFileSync(p, 'utf-8')); } catch { return true; }
-}
-
 export function readStatus(syncDir: string): SyncStatus {
   const p = join(syncDir, STATUS_FILE);
   if (!existsSync(p)) return empty();
   try {
     const s = { ...empty(), ...(JSON.parse(readFileSync(p, 'utf-8')) as Partial<SyncStatus>) };
-    // TR6 P5: judged on read, so a conflict a person resolved stops showing without waiting for an import.
-    s.git_conflict = s.git_conflict.filter((rel) => hasConflictMarkers(syncDir, rel));
+    // TR6 P5: judged on read, with the same rule refreshStatus writes by, so a file a person fixed (or deleted)
+    // stops showing without waiting for an import, and a cut-off file keeps showing until it parses.
+    s.git_conflict = s.git_conflict.filter((rel) => stillUnparseable(syncDir, rel));
     return s;
   } catch {
     return empty();
@@ -110,7 +105,7 @@ export function formatStatusLines(s: SyncStatus): string[] {
     for (const d of s.import_deferred) out.push(`  ${d.sync_id.slice(0, 8)}  ${d.reason}`);
   }
   if (s.git_conflict.length > 0) {
-    out.push(`Git conflict markers: ${s.git_conflict.length} file(s); resolve them in git and commit`);
+    out.push(`Unreadable sync files: ${s.git_conflict.length} file(s) (git conflict lines or broken JSON); fix them in git and commit`);
     for (const f of s.git_conflict) out.push(`  ${f}`);
   }
   if (s.export_refused) out.push(`Export refused: ${s.export_refused}`);

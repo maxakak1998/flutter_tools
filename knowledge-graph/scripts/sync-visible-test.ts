@@ -88,7 +88,21 @@ async function partA(): Promise<void> {
     assert(status.readStatus(sync).git_conflict.join(',') === 'chunks/conf-1.json', 'P5: a file with markers is listed');
     writeFileSync(cf, '{"a":2}\n');   // the person resolved the markers; no import has run
     assert(status.readStatus(sync).git_conflict.length === 0, 'P5: after the markers are resolved readStatus drops the file without an import');
-    assert(!status.formatStatusLines(status.readStatus(sync)).some((l) => l.startsWith('Git conflict markers')), 'P5: kg sync status prints no git conflict line');
+    assert(!status.formatStatusLines(status.readStatus(sync)).some((l) => l.startsWith('Unreadable sync files')), 'P5: kg sync status prints no unreadable-files line');
+
+    // One rule for write and read: a listed file that exists and does not parse is listed, with or without conflict lines (R-8, R-9).
+    const bf = join(sync, 'chunks', 'broken-1.json');
+    writeFileSync(bf, '{"a":');   // cut off, no conflict lines
+    status.refreshStatus(sync, { gitConflictAdd: ['chunks/broken-1.json'] });
+    assert(status.readStatus(sync).git_conflict.join(',') === 'chunks/broken-1.json', 'R-8: a broken file without conflict lines is listed on read', JSON.stringify(status.readStatus(sync).git_conflict));
+    const brokenLines = status.formatStatusLines(status.readStatus(sync));
+    assert(brokenLines[0] === 'Unreadable sync files: 1 file(s) (git conflict lines or broken JSON); fix them in git and commit' && brokenLines[1] === '  chunks/broken-1.json', 'R-9: the heading names both causes, then one indented line per file', brokenLines.join(' | '));
+    writeFileSync(bf, '{"a":1}\n');   // parses again
+    assert(status.readStatus(sync).git_conflict.length === 0, 'R-8: a file that parses again drops out on read');
+    writeFileSync(bf, '{"a":');
+    status.refreshStatus(sync, { gitConflictAdd: ['chunks/broken-1.json'] });
+    rmSync(bf);
+    assert(status.readStatus(sync).git_conflict.length === 0, 'E-3: a listed file that was deleted is not listed');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -225,6 +239,9 @@ async function partE(): Promise<void> {
     const raw = (existsSync(statusPath) ? JSON.parse(readFileSync(statusPath, 'utf-8')) : { git_conflict: [] }) as { git_conflict: string[] };
     assert(raw.git_conflict.includes('edges/cut-edge.json'), 'the cut-off edge file is in the conflict list', JSON.stringify(raw.git_conflict));
     assert(status.readStatus(syncDir).git_conflict.includes('edges/marker-edge.json'), 'an edge file with merge markers shows in kg sync status', JSON.stringify(status.readStatus(syncDir).git_conflict));
+    assert(status.readStatus(syncDir).git_conflict.includes('edges/cut-edge.json'), 'the cut-off edge file shows in kg sync status through readStatus', JSON.stringify(status.readStatus(syncDir).git_conflict));
+    const heading = status.formatStatusLines(status.readStatus(syncDir))[0];
+    assert(heading === 'Unreadable sync files: 2 file(s) (git conflict lines or broken JSON); fix them in git and commit', 'kg sync status names both the cut-off and the marker file under one heading', heading);
     assert(!raw.git_conflict.some((f) => f.includes('DS_Store')) && !raw.git_conflict.includes('edges/good-edge.json'), 'a .DS_Store and the good edge are not in the conflict list', JSON.stringify(raw.git_conflict));
     assert(r.new_edges === 1, 'the good edge is imported as today', String(r.new_edges));
   });

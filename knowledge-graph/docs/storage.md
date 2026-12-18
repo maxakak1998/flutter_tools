@@ -419,5 +419,7 @@ Both backends implement the `IStorage` interface (`storage/interface.ts`). Backe
 - **Record IDs**: SurrealDB returns `RecordId` objects (`chunk:uuid`). `extractId()` helper strips the table prefix.
 - **Reserved words**: `REQUIRES` is reserved in SurrealDB — mapped to `requires_rel` table internally.
 - **Relation tables**: 15 TYPE RELATION tables (FROM chunk TO chunk), mapped via `SURREAL_REL_TABLE`.
-- **KNN syntax**: `embedding <|K, COSINE|> $vec` with `vector::distance::knn()` for distance.
+- **Engine versions**: `@surrealdb/node` 3.2.0 with `@surrealdb/node-native` 4.x (a direct dependency, since 3.2.0 takes it as a peer) and `surrealdb` 2.2.2. With `@surrealdb/node` 3.0.1 a database that holds the HNSW index and any committed write never finishes `connect()` when opened again, so the backend could not restart.
+- **KNN syntax**: `embedding <|k,COSINE|> $vec` with `vector::distance::knn()` for distance (the index form `<|k,ef|>` returns every row on 3.0.1).
+- **SurrealDB 3.x syntax** (run on 3.0.1 and 3.2.0) the backend relies on (`scripts/surreal-storage-test.ts` runs every method): `type::record('chunk', $id)` (not `type::thing`); an absent optional field (`source`, `layer`) is NONE, never NULL (`$source ?? NONE` on create, `source = NONE` on update); `RELATE` takes each record in brackets: `RELATE (type::record('chunk', $fromId)) -> <table> -> (type::record('chunk', $toId))`; `getRelatedChunks` selects edges without renaming `in` or `out` before `FETCH`.
 - **SessionState table**: SCHEMAFULL `session_state` table for volatile working memory — no embedding, no vector index, direct `UPDATE`. Defined with `DEFINE ... IF NOT EXISTS`. Not synced.

@@ -192,12 +192,12 @@ export class SurrealStorage implements IStorage {
     const updatedAt = chunk.updated_at ?? now;
 
     await db.query(
-      `CREATE type::thing('chunk', $id) CONTENT {
+      `CREATE type::record('chunk', $id) CONTENT {
         sync_id: $sync_id,
         content: $content,
         summary: $summary,
         embedding: $embedding,
-        source: $source,
+        source: $source ?? NONE,
         category: $category,
         domain: $domain,
         importance: $importance,
@@ -262,7 +262,7 @@ export class SurrealStorage implements IStorage {
   async getChunk(id: string): Promise<StoredChunk | null> {
     const db = this.getDb();
     const [rows] = await db.query<[unknown[]]>(
-      `SELECT * FROM type::thing('chunk', $id)`,
+      `SELECT * FROM type::record('chunk', $id)`,
       { id },
     );
     if (!rows || rows.length === 0) return null;
@@ -295,14 +295,17 @@ export class SurrealStorage implements IStorage {
     ];
 
     for (const [key, paramName] of fields) {
-      if (updates[key] !== undefined) {
+      if (updates[key] === null && (key === 'source' || key === 'layer')) {
+        // The optional fields hold NONE when absent; SurrealDB 3.x rejects NULL for option<string>.
+        setClauses.push(`${paramName} = NONE`);
+      } else if (updates[key] !== undefined) {
         setClauses.push(`${paramName} = $${paramName}`);
         params[paramName] = updates[key];
       }
     }
 
     await db.query(
-      `UPDATE type::thing('chunk', $id) SET ${setClauses.join(', ')}`,
+      `UPDATE type::record('chunk', $id) SET ${setClauses.join(', ')}`,
       params,
     );
   }
@@ -313,13 +316,13 @@ export class SurrealStorage implements IStorage {
     // Delete edges from all relation tables
     for (const table of ALL_REL_TABLES) {
       await db.query(
-        `DELETE ${table} WHERE in = type::thing('chunk', $id) OR out = type::thing('chunk', $id)`,
+        `DELETE ${table} WHERE in = type::record('chunk', $id) OR out = type::record('chunk', $id)`,
         { id },
       );
     }
 
     // Delete the chunk itself
-    await db.query(`DELETE type::thing('chunk', $id)`, { id });
+    await db.query(`DELETE type::record('chunk', $id)`, { id });
   }
 
   async listChunks(filters: ListFilters, limit = 50): Promise<StoredChunk[]> {
@@ -402,7 +405,7 @@ export class SurrealStorage implements IStorage {
       : '';
 
     await db.query(
-      `RELATE type::thing('chunk', $fromId) -> ${table} -> type::thing('chunk', $toId)${setClause}`,
+      `RELATE (type::record('chunk', $fromId)) -> ${table} -> (type::record('chunk', $toId))${setClause}`,
       params,
     );
   }
@@ -411,7 +414,7 @@ export class SurrealStorage implements IStorage {
     const db = this.getDb();
     try {
       await db.query(
-        `DELETE relates_to WHERE (in = type::thing('chunk', $id) OR out = type::thing('chunk', $id)) AND auto_created = 'true'`,
+        `DELETE relates_to WHERE (in = type::record('chunk', $id) OR out = type::record('chunk', $id)) AND auto_created = 'true'`,
         { id: chunkId },
       );
     } catch (e) {
@@ -454,7 +457,7 @@ export class SurrealStorage implements IStorage {
     const db = this.getDb();
 
     const [rows] = await db.query<[unknown[]]>(
-      `SELECT *, vector::distance::knn() AS distance FROM chunk WHERE embedding <|${k}|> $vec ORDER BY distance`,
+      `SELECT *, vector::distance::knn() AS distance FROM chunk WHERE embedding <|${k},COSINE|> $vec ORDER BY distance`,
       { vec: embedding },
     );
 
@@ -504,7 +507,7 @@ export class SurrealStorage implements IStorage {
     const db = this.getDb();
 
     const [rows] = await db.query<[unknown[]]>(
-      `SELECT *, vector::distance::knn() AS distance FROM chunk WHERE embedding <|${k}|> $vec ORDER BY distance`,
+      `SELECT *, vector::distance::knn() AS distance FROM chunk WHERE embedding <|${k},COSINE|> $vec ORDER BY distance`,
       { vec: embedding },
     );
 
@@ -534,7 +537,7 @@ export class SurrealStorage implements IStorage {
         for (const table of ALL_REL_TABLES) {
           // Outgoing
           const [outRows] = await db.query<[unknown[]]>(
-            `SELECT *, out AS _dir_out FROM ${table} WHERE in = type::thing('chunk', $id) FETCH out`,
+            `SELECT * FROM ${table} WHERE in = type::record('chunk', $id) FETCH out`,
             { id: cid },
           );
           if (outRows) {
@@ -554,7 +557,7 @@ export class SurrealStorage implements IStorage {
 
           // Incoming
           const [inRows] = await db.query<[unknown[]]>(
-            `SELECT *, in AS _dir_in FROM ${table} WHERE out = type::thing('chunk', $id) FETCH in`,
+            `SELECT * FROM ${table} WHERE out = type::record('chunk', $id) FETCH in`,
             { id: cid },
           );
           if (inRows) {
@@ -587,11 +590,11 @@ export class SurrealStorage implements IStorage {
     const result: StoredChunk[] = [];
     for (const table of [SURREAL_REL_TABLE.CONSTRAINS, SURREAL_REL_TABLE.GOVERNED_BY]) {
       const [outRows] = await db.query<[unknown[]]>(
-        `SELECT * FROM ${table} WHERE in = type::thing('chunk', $id) FETCH out`,
+        `SELECT * FROM ${table} WHERE in = type::record('chunk', $id) FETCH out`,
         { id: chunkId },
       );
       const [inRows] = await db.query<[unknown[]]>(
-        `SELECT * FROM ${table} WHERE out = type::thing('chunk', $id) FETCH in`,
+        `SELECT * FROM ${table} WHERE out = type::record('chunk', $id) FETCH in`,
         { id: chunkId },
       );
       const records = [
@@ -736,7 +739,7 @@ export class SurrealStorage implements IStorage {
     const db = this.getDb();
     for (const id of ids) {
       await db.query(
-        `UPDATE type::thing('chunk', $id) SET access_count += 1`,
+        `UPDATE type::record('chunk', $id) SET access_count += 1`,
         { id },
       );
     }
@@ -806,7 +809,7 @@ export class SurrealStorage implements IStorage {
     const updatedAt = row.updated_at ?? now;
 
     await db.query(
-      `CREATE type::thing('session_state', $id) CONTENT {
+      `CREATE type::record('session_state', $id) CONTENT {
         session_id: $session_id,
         root_id: $root_id,
         project_id: $project_id,
@@ -846,7 +849,7 @@ export class SurrealStorage implements IStorage {
   async getSessionState(id: string): Promise<SessionStateRow | null> {
     const db = this.getDb();
     const [rows] = await db.query<[unknown[]]>(
-      `SELECT * FROM type::thing('session_state', $id)`,
+      `SELECT * FROM type::record('session_state', $id)`,
       { id },
     );
     if (!rows || rows.length === 0) return null;
@@ -881,7 +884,7 @@ export class SurrealStorage implements IStorage {
     // backend for the rationale kept in sync.
 
     await db.query(
-      `UPDATE type::thing('session_state', $id) SET ${setClauses.join(', ')}`,
+      `UPDATE type::record('session_state', $id) SET ${setClauses.join(', ')}`,
       params,
     );
   }
@@ -923,7 +926,7 @@ export class SurrealStorage implements IStorage {
 
   async deleteSessionState(id: string): Promise<void> {
     const db = this.getDb();
-    await db.query(`DELETE type::thing('session_state', $id)`, { id });
+    await db.query(`DELETE type::record('session_state', $id)`, { id });
   }
 
   private rowToSessionState(row: Record<string, unknown>): SessionStateRow {
@@ -959,7 +962,7 @@ export class SurrealStorage implements IStorage {
     const updatedAt = row.updated_at ?? now;
 
     await db.query(
-      `CREATE type::thing('attachment', $sha256) CONTENT {
+      `CREATE type::record('attachment', $sha256) CONTENT {
         sha256: $sha256,
         filename: $filename,
         mime: $mime,
@@ -982,7 +985,7 @@ export class SurrealStorage implements IStorage {
   async getAttachment(sha256: string): Promise<AttachmentRow | null> {
     const db = this.getDb();
     const [rows] = await db.query<[unknown[]]>(
-      `SELECT * FROM type::thing('attachment', $sha256)`,
+      `SELECT * FROM type::record('attachment', $sha256)`,
       { sha256 },
     );
     if (!rows || rows.length === 0) return null;
@@ -1008,7 +1011,7 @@ export class SurrealStorage implements IStorage {
 
   async deleteAttachment(sha256: string): Promise<void> {
     const db = this.getDb();
-    await db.query(`DELETE type::thing('attachment', $sha256)`, { sha256 });
+    await db.query(`DELETE type::record('attachment', $sha256)`, { sha256 });
   }
 
   /** Count how many chunks reference this sha256 via their attachment_refs ("<sha>|<caption>"). */
