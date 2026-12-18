@@ -192,6 +192,12 @@ try {
   assert(JSON.stringify(buildCalls(scanDir)) === JSON.stringify(['exec-test.ts:3', 'split-test.ts:2', 'string-test.ts:2']),
     'R-2: the scan names the split call, the one-line call and the call after a /* in a string; not the message or the comments', JSON.stringify(buildCalls(scanDir)));
   assert(buildCalls(import.meta.dirname).length === 0, 'R-2 / E-4: no test file of scripts/ starts a build', JSON.stringify(buildCalls(import.meta.dirname)));
+
+  // R-8: the docs name the NOT RUN line, exit 2 and the re-run order of the parallel runner
+  for (const doc of ['CLAUDE.md', 'docs/testing.md']) {
+    const text = readFileSync(join(import.meta.dirname, '..', doc), 'utf-8');
+    assert(text.includes('`NOT RUN <name>`') && /exits 2/.test(text) && /order (their|the) first runs finished/.test(text), `R-8: ${doc} names NOT RUN, exit 2 and the re-run order`);
+  }
 } finally { rmSync(dir, { recursive: true, force: true }); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
