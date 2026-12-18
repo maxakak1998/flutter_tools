@@ -134,6 +134,16 @@ try {
   assert(iNr1 >= 0 && iNr2 > iNr1, 'R-6: a NOT RUN line per given file, in the given order', nr.out);
   assert(!/^(PASS|FAIL) /m.test(nr.out) && /^WALL \d+s$/m.test(nr.out), 'R-6: no PASS or FAIL line, and the WALL line still prints', nr.out);
 
+  // R-6: NOT RUN lines come before any FLAKY or REAL line: a pool that starts only the first entry (the stand-in passes one entry to the real xargs),
+  // the first file fails twice (FAIL, REAL) and the second never runs
+  writeExe(join(fakeBin, 'xargs'), '#!/bin/sh\ntr "\\0" "\\n" | head -n 1 | tr "\\n" "\\0" | /usr/bin/xargs "$@"\n');
+  const mixed = run([real, pass], { PATH: `${fakeBin}:${process.env.PATH}` });
+  const mixedLines = mixed.out.split('\n');
+  const iMixNr = mixedLines.indexOf(`NOT RUN ${pass}`);
+  const iMixReal = mixedLines.indexOf(`REAL ${real}`);
+  assert(mixed.status === 2 && /^FAIL /m.test(mixed.out), 'R-6: one file failed, one did not run: exit 2 (wins over 1)', `${mixed.status}\n${mixed.out}`);
+  assert(iMixNr >= 0 && iMixReal > iMixNr && !mixedLines.includes(`NOT RUN ${real}`), 'R-6: the NOT RUN line comes before the REAL line, and only the file that did not run is named', mixed.out);
+
   // the flaky file must fail its first run again
   rmSync(marker, { force: true });
   assert(!existsSync(marker), 'the flaky marker is reset between the runs');
@@ -202,7 +212,7 @@ try {
   // R-8: the docs name the NOT RUN line, exit 2 and the re-run order of the parallel runner
   for (const doc of ['CLAUDE.md', 'docs/testing.md']) {
     const text = readFileSync(join(import.meta.dirname, '..', doc), 'utf-8');
-    assert(text.includes('`NOT RUN <name>`') && /exits 2/.test(text) && /order (their|the) first runs finished/.test(text), `R-8: ${doc} names NOT RUN, exit 2 and the re-run order`);
+    assert(text.includes('`NOT RUN <name>`') && /`NOT RUN <name>`[^.]*exits 2/.test(text) && /order (their|the) first runs finished/.test(text), `R-8: ${doc} names NOT RUN, exit 2 and the re-run order`);
   }
 } finally { rmSync(dir, { recursive: true, force: true }); }
 
