@@ -2,7 +2,7 @@
 /**
  * The docs of packet backend-fixes name what the code now does (R-16, EV-12):
  *   docs/testing.md   the stop line of the load helper (`kill <pid>`) and the two new tests, no stop by a kill by name;
- *   docs/storage.md   the SurrealDB 3.0.1 syntax the backend relies on;
+ *   docs/storage.md   the SurrealDB 3.x syntax the backend relies on;
  *   docs/key-files.md rows for the four new files.
  * Run: npx tsx scripts/backend-fixes-docs-test.ts
  */

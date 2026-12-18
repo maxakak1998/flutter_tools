@@ -189,7 +189,7 @@ npx tsx scripts/slow-machine-test.ts
 # SIGTERM/SIGINT/SIGHUP, SIGKILL, a run that ends on its own, a decoy outside the helper stays alive, and no shell script under scripts/ holds a machine-wide kill by name.
 npx tsx scripts/suite-load-run-test.ts
 
-# The docs of packet backend-fixes name the stop line, the SurrealDB 3.0.1 syntax and the new files.
+# The docs of packet backend-fixes name the stop line, the SurrealDB 3.x syntax and the new files.
 npx tsx scripts/backend-fixes-docs-test.ts
 
 # Module awareness EV-1: `issue_create` / `issue_update` `modules` as tags module:<ID>, `issue_show`, the `issue_list` filter, widening
