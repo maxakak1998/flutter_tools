@@ -5,11 +5,12 @@
  * are temp folders; transcripts are hand-written fixtures.
  */
 import { createHash } from 'crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { TSX, CLI } from './fixtures/pr-fixture.js';
+import * as consent from '../src/pr/consent.js';
 import { consentFor, parseQuestion, words, type ConsentRecord } from '../src/pr/consent.js';
 import { personDir, personFile, readPersonPrompts, recordPersonPrompt } from '../src/pr/person-prompt.js';
 
@@ -71,6 +72,47 @@ console.error('\n📋 Part A2: the question and the yes form (R-3)');
   assert(consentFor([rec('có', 1, { ...ask('drop', ['z2lrhvq']), reply: true })], Z2, LIST, NOW).kind === 'drop', 'yes to the drop question: drop consent');
   assert(kindOf([rec('close cblbeck', 3), rec('close cblbeck', 2, { ...ask('close', ['cblbeck', 'without']) }), rec('có', 1, { ...ask('close', ['cblbeck', 'without']), reply: true })]) === 'close', 'a "có" to a bad question names nothing: the earlier command decides (E-35)');
   assert(kindOf([yes('close cblbeck', 1, 'close', ['cblbeck', 'x8jj4wv'])], CB) === 'close' && kindOf([yes('close cblbeck', 1, 'close', ['cblbeck', 'x8jj4wv'])], X8) === null, 'a reply "close cblbeck" to a two-bead question consents to cblbeck only (E-32)');
+}
+
+console.error('\n📋 Part A3: why a message is no consent, and the refusal lines (R-5 to R-8, E-3 to E-6)');
+{
+  const why = (records: ConsentRecord[], ref = CB): string | undefined => (consentFor(records, ref, LIST, NOW) as { why?: string }).why;
+  const Q = ask('close', ['cblbeck']);
+  assert(why([rec('close cblbeck')]) === '', 'a consenting record: why is empty');
+  assert(why([]) === '' && consentFor([], CB, LIST, NOW).at === '', 'no record names the bead: why is empty and at is empty');
+  assert(why([rec('x'.repeat(600), 1, { long: true })]) === 'it is longer than 500 characters', 'E-6: a long record names it, longer than 500 characters');
+  assert(why([rec('ko đóng cblbeck?')]) === 'it holds a question mark', 'E-4: a question mark, not the words');
+  assert(why([rec('close and drop cblbeck')]) === 'it holds both a close and a drop word', 'both a close and a drop word');
+  assert(why([rec('ko close drop cblbeck?')]) === 'it holds a question mark', 'order: the question mark comes before both words');
+  assert(why([rec('close drop already cblbeck')]) === 'it holds both a close and a drop word', 'order: both words come before the unaccepted words');
+  assert(why([rec('close already cblbeck')]) === 'words not accepted: already', 'one unaccepted word');
+  assert(why([rec('Ko cần mở bead, đóng knowle-cblbeck')]) === 'words not accepted: ko, cần, mở', 'the unaccepted words in lower case, in the order written; "bead" is a filler word');
+  assert(why([rec('close cblbeck a1 b2 c3 d4 e5 f6 g7')]) === 'words not accepted: a1, b2, c3, d4, e5...', 'E-3: seven unaccepted words: the first five and "..."');
+  assert(why([rec('close cblbeck a1 b2 c3 d4 e5')]) === 'words not accepted: a1, b2, c3, d4, e5', 'exactly five: no "..."');
+  assert(why([rec('please cblbeck')]) === 'it holds no close or drop word' && why([rec('cblbeck')]) === 'it holds no close or drop word', 'E-5: no close or drop word');
+  assert(why([rec('Không có', 1, { ...Q, reply: true })]) === 'words not accepted: không', 'a reply: the words that are no yes word');
+  assert(why([rec('có đi', 1, { ...Q, reply: true })]) === 'words not accepted: đi' && kindOf([rec('có đi', 1, { ...Q, reply: true })]) === null, 'AC-11: "có đi" to the question is no consent and the why names "đi"');
+  assert(why([rec('có?', 1, { ...Q, reply: true })]) === 'it holds a question mark', 'a reply with a question mark');
+  assert(why([rec('có', 1, Q)]) === '' && consentFor([rec('có', 1, Q)], CB, LIST, NOW).kind === null, 'a "có" that is no reply names no bead: no record, why is empty');
+  assert(why([rec('close cblbeck', 2), rec('đừng đóng cblbeck', 1)]) === 'words not accepted: đừng', 'the newest record that names the bead gives the why');
+
+  const refusal = (action: 'close' | 'drop', ref: string, c: unknown): string => String((consent as unknown as { consentRefusal: (a: string, r: string, c: unknown) => string }).consentRefusal(action, ref, c));
+  const none = consentFor([], CB, LIST, NOW);
+  const closeLine = (reason: string): string => `Cannot close ${CB} without proof: ${reason} | fix: end your message to the person with the line 'Close without proof: ${CB}?' and close again after they answer yes; accepted forms: 'close cblbeck' or 'đóng cblbeck' alone (filler words: the, bead, and, và, đi, please), or only yes words (yes, có, ok, đồng ý) as the reply`;
+  const dropLine = (reason: string): string => `abandon: dropping ${CB} needs the person's consent: ${reason} | fix: end your message to the person with the line 'Drop and close without proof: ${CB}?' and run it again after they answer yes; accepted forms: 'drop cblbeck' or 'bỏ cblbeck' alone (filler words: the, bead, and, và, đi, please), or only yes words (yes, có, ok, đồng ý) as the reply`;
+  assert(refusal('close', CB, none) === closeLine("none of the person's last 20 messages (30 minutes) names it"), 'R-6: the close line with the no-record reason');
+  assert(refusal('drop', CB, none) === dropLine("none of the person's last 20 messages (30 minutes) names it"), 'R-7: the drop line with the no-record reason');
+  const bad = consentFor([rec('Ko cần mở bead, đóng knowle-cblbeck')], CB, LIST, NOW);
+  assert(bad.kind === null, 'R-8: "Ko cần mở bead, đóng knowle-cblbeck" is still no consent');
+  assert(refusal('close', CB, bad) === closeLine("the person's newest message naming it is no consent (words not accepted: ko, cần, mở)"), 'R-6: the close line names the unaccepted words');
+  assert(refusal('drop', CB, bad) === dropLine("the person's newest message naming it is no consent (words not accepted: ko, cần, mở)"), 'R-7: the drop line names the unaccepted words');
+  const closeOnly = consentFor([rec('close cblbeck')], CB, LIST, NOW);
+  assert(closeOnly.kind === 'close' && refusal('drop', CB, closeOnly) === dropLine("the person's newest message naming it is no consent (it asks to close, not to drop)"), 'R-7: after a close command the drop reason is "it asks to close, not to drop"');
+  assert(kindOf([rec('đóng cblbeck')]) === 'close' && kindOf([rec('bỏ cblbeck')]) === 'drop' && kindOf([yes('có', 1, 'close', ['cblbeck'])]) === 'close', 'R-8: the consent results are unchanged');
+
+  const rule = readFileSync(new URL('../.claude/rules/links-push.md', import.meta.url).pathname, 'utf-8');
+  const para = rule.split('\n').find(l => l.startsWith('**Close consent')) ?? '';
+  assert(para.includes('accepted forms') && para.includes('words not accepted') && para.includes('longer than 500 characters'), 'R-9: the Close consent paragraph names the refusal reasons and the accepted forms');
 }
 
 console.error('\n📋 Part B: the deciding record (R-4)');

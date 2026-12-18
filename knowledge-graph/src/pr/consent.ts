@@ -25,7 +25,8 @@ export type ConsentKind = 'close' | 'drop';
 export interface ConsentQuestion { kind: ConsentKind; words: string[]; fp: string }
 /** The fields of a person record the judgment reads. */
 export interface ConsentRecord { at: string; words: string; long?: boolean; q?: ConsentQuestion; reply?: boolean }
-export interface Consent { kind: ConsentKind | null; at: string; reason: string }
+/** `why` is the fault of the newest record that names the bead when it is no consent; '' when it consents or no record names the bead. */
+export interface Consent { kind: ConsentKind | null; at: string; reason: string; why: string }
 
 /** NFC, lower case, ’ to ', then runs of letters, digits, apostrophes and hyphens. */
 export function words(text: string): string[] {
@@ -62,25 +63,33 @@ function names(word: string, ref: string): boolean {
   return word === r || word === shortOf(r);
 }
 
-/** `consentFor`'s verdict on one record for `ref`. */
-function judge(rec: ConsentRecord, ref: string, known: (w: string) => boolean): { names: boolean; kind: ConsentKind | null } {
-  if (rec.long) return { names: true, kind: null };
+/** The most unaccepted words one `why` names. */
+const MAX_WHY_WORDS = 5;
+
+/** `consentFor`'s verdict on one record for `ref`: whether it names the bead, the kind it consents to, and why it does not. */
+function judge(rec: ConsentRecord, ref: string, known: (w: string) => boolean): { names: boolean; kind: ConsentKind | null; why: string } {
+  if (rec.long) return { names: true, kind: null, why: 'it is longer than 500 characters' };
   const w = words(rec.words);
   const q = rec.reply && rec.q && rec.q.words.length > 0 && rec.q.words.every(known) ? rec.q : null;
   const ownNames = w.some(x => names(x, ref));
   const questionNames = !!q && q.words.some(x => names(x, ref));
-  if (!ownNames && !questionNames) return { names: false, kind: null };
-  if (rec.words.includes('?')) return { names: true, kind: null };
+  if (!ownNames && !questionNames) return { names: false, kind: null, why: '' };
+  if (rec.words.includes('?')) return { names: true, kind: null, why: 'it holds a question mark' };
   // (a) command
   const close = w.some(x => CLOSE_WORDS.includes(x));
   const drop = w.some(x => DROP_WORDS.includes(x));
   const named = w.some(known);
-  if (ownNames && (close !== drop) && named && w.every(x => CLOSE_WORDS.includes(x) || DROP_WORDS.includes(x) || FILLER_WORDS.includes(x) || known(x))) {
-    return { names: true, kind: drop ? 'drop' : 'close' };
+  const accepted = (x: string): boolean => CLOSE_WORDS.includes(x) || DROP_WORDS.includes(x) || FILLER_WORDS.includes(x) || known(x);
+  if (ownNames && (close !== drop) && named && w.every(accepted)) {
+    return { names: true, kind: drop ? 'drop' : 'close', why: '' };
   }
   // (b) yes
-  if (q && questionNames && w.length > 0 && w.every(x => YES_WORDS.includes(x))) return { names: true, kind: q.kind };
-  return { names: true, kind: null };
+  if (q && questionNames && w.length > 0 && w.every(x => YES_WORDS.includes(x))) return { names: true, kind: q.kind, why: '' };
+  // no consent: the first fault, in a fixed order
+  if (close && drop) return { names: true, kind: null, why: 'it holds both a close and a drop word' };
+  const bad = w.filter(x => (ownNames ? !accepted(x) : !YES_WORDS.includes(x)));
+  if (bad.length > 0) return { names: true, kind: null, why: `words not accepted: ${bad.slice(0, MAX_WHY_WORDS).join(', ')}${bad.length > MAX_WHY_WORDS ? '...' : ''}` };
+  return { names: true, kind: null, why: 'it holds no close or drop word' };
 }
 
 /**
@@ -99,10 +108,27 @@ export function consentFor(records: ConsentRecord[], ref: string, beadNames: str
     const j = judge(recent[i], ref, known);
     if (!j.names) continue;
     return j.kind
-      ? { kind: j.kind, at: recent[i].at, reason: `consent: ${j.kind}` }
-      : { kind: null, at: recent[i].at, reason: 'the newest message that names the bead is no consent' };
+      ? { kind: j.kind, at: recent[i].at, reason: `consent: ${j.kind}`, why: '' }
+      : { kind: null, at: recent[i].at, reason: 'the newest message that names the bead is no consent', why: j.why };
   }
-  return { kind: null, at: '', reason: 'no message of the person names the bead in the last 30 minutes' };
+  return { kind: null, at: '', reason: 'no message of the person names the bead in the last 30 minutes', why: '' };
+}
+
+const FORMS_TAIL = '(filler words: the, bead, and, và, đi, please), or only yes words (yes, có, ok, đồng ý) as the reply';
+
+/**
+ * The refusal line of a close without proof (`close`) or a packet drop (`drop`) for `ref`: the reason, the question to end the
+ * message with and the accepted forms. Pure; the two callers print it, so the two lines share one wording.
+ */
+export function consentRefusal(action: ConsentKind, ref: string, consent: Consent): string {
+  const short = shortOf(ref);
+  const why = action === 'drop' && consent.kind === 'close' ? 'it asks to close, not to drop' : consent.why;
+  const reason = consent.at === ''
+    ? "none of the person's last 20 messages (30 minutes) names it"
+    : `the person's newest message naming it is no consent (${why})`;
+  return action === 'close'
+    ? `Cannot close ${ref} without proof: ${reason} | fix: end your message to the person with the line 'Close without proof: ${ref}?' and close again after they answer yes; accepted forms: 'close ${short}' or 'đóng ${short}' alone ${FORMS_TAIL}`
+    : `abandon: dropping ${ref} needs the person's consent: ${reason} | fix: end your message to the person with the line 'Drop and close without proof: ${ref}?' and run it again after they answer yes; accepted forms: 'drop ${short}' or 'bỏ ${short}' alone ${FORMS_TAIL}`;
 }
 
 /** BR-8: the time shape the daemon accepts as `person_asked_at`. */

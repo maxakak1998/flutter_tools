@@ -26,7 +26,7 @@ import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
 import { cliSessionId, resolveRoot } from '../session-store.js';
 import { latestUrgent, readPersonPrompts } from './person-prompt.js';
-import { consentFor } from './consent.js';
+import { consentFor, consentRefusal } from './consent.js';
 import { briefsFromSync } from '../links/bead-links.js';
 import { recordReview, ReviewRefusal } from './review.js';
 import { runExport } from './export.js';
@@ -58,7 +58,7 @@ function dropRefusal(kgDir: string, ref: string, sessionFlag: unknown): string |
   if (!sid) return `abandon: dropping ${ref} needs the person's consent, but no session id, so no words of the person can be read | fix: run it inside the Claude Code session where the person asked`;
   const c = consentFor(readPersonPrompts(rootSessionOf(sid)), ref, briefsFromSync(kgDir).map(b => b.ref), new Date());
   if (c.kind === 'drop') return null;
-  return `abandon: dropping ${ref} needs the person's consent in this session | fix: end your message to the person with the line 'Drop and close without proof: ${ref}?' and run it again after they answer yes, or after they write 'drop ${ref.slice(ref.lastIndexOf('-') + 1)}'`;
+  return consentRefusal('drop', ref, c);
 }
 
 export const EXIT ={ OK: 0, NEGATIVE: 1, USAGE: 2, NEEDS_REVIEW: 3, TOOL: 4 } as const;

@@ -310,7 +310,7 @@ async function partF(): Promise<void> {
     put(`${U}/pkt/T-1.1`, 'closed', ['pr-step']);
     const project = fx.project();
     const o = (sessionId: string) => ({ env: consentEnv, sessionId, userFile: join(fx.home, '.knowledge-graph', 'knowledge.json') });
-    const noConsent = `Cannot close ${U} without proof: the person has not asked for it in this session | fix: end your message to the person with the line 'Close without proof: ${U}?' and close again after they answer yes, or after they write 'close umbrell'`;
+    const noConsent = `Cannot close ${U} without proof: none of the person's last 20 messages (30 minutes) names it | fix: end your message to the person with the line 'Close without proof: ${U}?' and close again after they answer yes; accepted forms: 'close umbrell' or 'đóng umbrell' alone (filler words: the, bead, and, và, đi, please), or only yes words (yes, có, ok, đồng ý) as the reply`;
     const say = (sid: string, text: string, minAgo = 1, more: Record<string, unknown> = {}) => {
       const at = new Date(Date.now() - minAgo * 60_000).toISOString();
       const f = personFile(sid, consentEnv);
