@@ -72,11 +72,67 @@ try {
   assert(readApproval(fx.kgDir, id2)?.status === 'pending', 'the second stays pending');
   r = kg(['change', 'ask', 'release', '--subject', 'dev:2222222222222222222222222222222222222222']);
   const idOther = /^asked ([0-9a-f]{8}):/.exec(r.out)?.[1] ?? '';
-  assert(readApproval(fx.kgDir, id2)?.status === 'pending' && readApproval(fx.kgDir, idOther)?.status === 'pending', 'another subject leaves the first alone');
+  assert(readApproval(fx.kgDir, id2)?.status === 'stale' && readApproval(fx.kgDir, id2)?.replaced_by === idOther && readApproval(fx.kgDir, idOther)?.status === 'pending', 'R-1: another commit of the same channel turns the pending one stale, replaced_by the new id');
   r = kg(['change', 'ask', 'release']);
   assert(r.status === 2 && /--subject/.test(text(r)), 'release without --subject is a usage error', text(r));
   r = kg(['change', 'wait', id1]);
   assert(r.status === 1 && r.out.includes(`stale ${id1}: replaced by ${id2}`), 'E-4: wait on the stale one prints stale and replaced by, exit 1', text(r));
+
+  console.error('\n📋 release supersede by channel (R-1 to R-4, E-1, E-2, E-7)');
+  {
+    const askWork = (point: string, subject: string, extra: string[] = []): string => {
+      const x = kg(['change', 'ask', point, ...(point === 'release' ? ['--subject', subject] : []), ...extra]);
+      const m = /^asked ([0-9a-f]{8}):/.exec(x.out);
+      if (!m) throw new Error(`ask failed: ${x.out}${x.errOut}`);
+      return m[1];
+    };
+    const st = (i: string): string => readApproval(fx.kgDir, i)?.status ?? 'missing';
+    const rb = (i: string): string => readApproval(fx.kgDir, i)?.replaced_by ?? 'missing';
+    const A = 'dev:' + 'a'.repeat(40), B = 'dev:' + 'b'.repeat(40), C = 'dev:' + 'c'.repeat(40), D = 'dev:' + 'd'.repeat(40);
+    // R-2: answered records of another commit are kept
+    const apr = askWork('release', A);
+    answerApproval(fx.kgDir, apr, { status: 'approved', via: 'terminal' });
+    const rej = askWork('release', B);
+    answerApproval(fx.kgDir, rej, { status: 'rejected', via: 'board', reason: 'no' });
+    // E-1, R-4: another channel, and other points
+    const live = askWork('release', 'live:' + 'a'.repeat(40));
+    writeBead(fx.kgDir, 'knowle-ep9', 'Other', 'Body of another epic.');
+    const epic = askWork('epic', '', ['--bead', 'knowle-ep9']);
+    // E-2: a no-colon work
+    const nocolon = askWork('release', 'test');
+    const pend = askWork('release', C);
+    const nid = askWork('release', D);
+    assert(st(pend) === 'stale' && rb(pend) === nid, 'R-1: the pending dev record of another commit is stale with replaced_by the new id', `${st(pend)} ${rb(pend)}`);
+    assert(st(apr) === 'approved' && rb(apr) === '' && st(rej) === 'rejected' && rb(rej) === '', 'R-2: approved and rejected records of another commit keep status and an empty replaced_by');
+    assert(st(live) === 'pending', 'E-1/R-4: a pending live: record stays pending after a dev: ask', st(live));
+    assert(st(epic) === 'pending', 'R-4: an epic record is not touched by a release ask', st(epic));
+    assert(st(nocolon) === 'pending', 'R-4: a record with no colon in its work is not touched', st(nocolon));
+    const nc2 = askWork('release', 'test:abc');
+    assert(st(nocolon) === 'pending' && st(nc2) === 'pending', 'E-2: a "test" record stays pending after a "test:abc" ask');
+    const nc3 = askWork('release', 'test');
+    assert(st(nocolon) === 'stale' && rb(nocolon) === nc3, 'R-3/R-4: a no-colon work replaces only the same work', `${st(nocolon)} ${rb(nocolon)}`);
+    const dev2 = askWork('release', 'dev2:' + 'a'.repeat(40));
+    askWork('release', 'dev:' + 'e'.repeat(40));
+    assert(st(dev2) === 'pending', 'E-1: a channel named dev2 is not matched by dev:', st(dev2));
+    const same = askWork('release', 'dev:' + 'f'.repeat(40));
+    answerApproval(fx.kgDir, same, { status: 'approved', via: 'terminal' });
+    const again = askWork('release', 'dev:' + 'f'.repeat(40));
+    assert(st(same) === 'stale' && rb(same) === again, 'R-3: the same point and work turns stale whatever its status', `${st(same)} ${rb(same)}`);
+    // E-7: an already stale record is not rewritten
+    const first = askWork('release', 'dev:' + '1'.repeat(40));
+    const second = askWork('release', 'dev:' + '2'.repeat(40));
+    askWork('release', 'dev:' + '3'.repeat(40));
+    assert(st(first) === 'stale' && rb(first) === second, 'E-7: an already stale record keeps its first replaced_by', rb(first));
+    // wait and the Stop reminder
+    r = kg(['change', 'wait', pend]);
+    assert(r.status === 1 && r.out.includes(`stale ${pend}: replaced by ${nid}`), 'R-1: wait on the superseded record prints stale and exits 1', text(r));
+    const { stopAnswer } = await import('../src/approvals/hooks.js');
+    const ans = stopAnswer(fx.kgDir, 'sess-A', {}, () => false) ?? '';
+    assert(!ans.includes(pend) && !ans.includes(first), 'R-1: the Stop reminder no longer names the superseded record');
+    const cli = (await import('fs')).readFileSync(new URL('../docs/cli.md', import.meta.url).pathname, 'utf-8');
+    const row = cli.split('\n').find(l => l.startsWith('| `change ask')) ?? '';
+    assert(/same channel/.test(row) && /pending release/.test(row), 'R-9: the docs/cli.md change ask row names the channel rule');
+  }
 
   console.error('\n📋 R-3: an epic subject is the bead text and its key');
   writeBead(fx.kgDir, 'knowle-ep1', 'Add export', 'Users can export invoices.');

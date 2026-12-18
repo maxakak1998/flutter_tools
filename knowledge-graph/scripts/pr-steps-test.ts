@@ -349,7 +349,7 @@ async function partK(): Promise<void> {
   const stepOpen = (g: GoodPacket) => JSON.parse(readFileSync(stepFile(g), 'utf-8')).issue_status === 'open';
   const short = (r: string) => r.slice(r.lastIndexOf('-') + 1);
   const ab = ['pr', 'abandon', '--reason', 'dropped'];
-  const noConsent = (r: string) => `abandon: dropping ${r} needs the person's consent in this session | fix: end your message to the person with the line 'Drop and close without proof: ${r}?' and run it again after they answer yes, or after they write 'drop ${short(r)}'`;
+  const noConsent = (r: string, closeOnly = false) => `abandon: dropping ${r} needs the person's consent: ${closeOnly ? "the person's newest message naming it is no consent (it asks to close, not to drop)" : "none of the person's last 20 messages (30 minutes) names it"} | fix: end your message to the person with the line 'Drop and close without proof: ${r}?' and run it again after they answer yes; accepted forms: 'drop ${short(r)}' or 'bỏ ${short(r)}' alone (filler words: the, bead, and, và, đi, please), or only yes words (yes, có, ok, đồng ý) as the reply`;
   const noSession = (r: string) => `abandon: dropping ${r} needs the person's consent, but no session id, so no words of the person can be read | fix: run it inside the Claude Code session where the person asked`;
   const now = Date.now();
   const g = await makeGoodPacketCopy();
@@ -360,7 +360,7 @@ async function partK(): Promise<void> {
     c = asPerson(g, ab, [], '');
     assert(c.status === 2 && c.out.trim() === noSession(g.beadRef) && existsSync(g.dir), 'E-16: no session id: the no-session line, exit 2, the folder stays', c.out + c.errOut);
     c = asPerson(g, ab, [`close ${short(g.beadRef)}`], 'k-close');
-    assert(c.status === 2 && c.out.trim() === noConsent(g.beadRef) && existsSync(g.dir) && stepOpen(g), 'E-12: "close <ref>" only: a close word never allows a drop', c.out + c.errOut);
+    assert(c.status === 2 && c.out.trim() === noConsent(g.beadRef, true) && existsSync(g.dir) && stepOpen(g), 'E-12: "close <ref>" only: a close word never allows a drop', c.out + c.errOut);
     c = asPerson(g, ab, [`drop ${short(g.beadRef)}`], 'k-old', new Date(now - 31 * 60_000));
     assert(c.status === 2 && existsSync(g.dir), 'E-31: a drop message 31 minutes old: refused', c.out + c.errOut);
     // E-22: the environment session decides, `--session` cannot point the check at another root
@@ -393,7 +393,7 @@ async function partK(): Promise<void> {
     openStep(h);
     const ep = ['pr', 'abandon', '--epic', short(h.beadRef), '--reason', 'gone'];
     let c = asPerson(h, ep, [`close ${short(h.beadRef)}`], 'k-e1');
-    assert(c.status === 2 && c.out.trim() === noConsent(h.beadRef) && stepOpen(h), 'E-22: --epic with a short ref: the line names the full ref; the step stays open', c.out + c.errOut);
+    assert(c.status === 2 && c.out.trim() === noConsent(h.beadRef, true) && stepOpen(h), 'E-22: --epic with a short ref: the line names the full ref; the step stays open', c.out + c.errOut);
     c = asPerson(h, ep, [], '');
     assert(c.status === 2 && c.out.trim() === noSession(h.beadRef) && stepOpen(h), 'E-16/E-22: --epic with no session id: the no-session line', c.out + c.errOut);
     c = asPerson(h, ['pr', 'abandon', '--epic', h.beadRef, '--reason', 'gone'], [`drop ${short(h.beadRef)}`], 'k-e2');
