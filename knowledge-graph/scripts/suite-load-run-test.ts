@@ -1,0 +1,228 @@
+#!/usr/bin/env npx tsx
+/**
+ * The load helper scripts/fixtures/suite-load-run.sh stops only what it started (packet backend-fixes, R-11 to R-15, R-17).
+ * It starts the helper with KG_SUITE_SKIP_BUILD=1 on a stand-in test file (scripts/fixtures/suite-load-wait.ts) that waits for a file,
+ * records the helper's tree by walking `pgrep -P` from the helper's pid, and checks:
+ *   (a) SIGTERM, SIGINT and SIGHUP: the helper exits 128 + the signal and every recorded pid is gone;
+ *   (b) SIGKILL: every burner ends by itself; the runner ends by itself once the stand-in ends;
+ *   (c) a run that ends on its own: exit 0, the pid line first, the closing line last, no burner left;
+ *   (d) a decoy process started outside the helper is alive after every stop;
+ *   (e) no shell script under scripts/ (and neither file of this test) runs a machine-wide kill by name.
+ * Processes are found only through the helper's pid, never by name. Each wait has a fixed bound of 30 s owned by this test;
+ * passing it fails the check, and the test then stops what is left by recorded pid.
+ * Run: npx tsx scripts/suite-load-run-test.ts
+ */
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const HELPER = join(ROOT, 'scripts/fixtures/suite-load-run.sh');
+const STAND_IN_REL = 'scripts/fixtures/suite-load-wait.ts';   // relative: the runner's xargs -I refuses a long absolute path (255 bytes)
+const STAND_IN = join(ROOT, STAND_IN_REL);
+const BOUND_MS = 30_000;
+const BURNERS = 12;
+
+let passed = 0;
+let failed = 0;
+
+async function check(name: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+    console.error(`  ✅ ${name}`);
+    passed++;
+  } catch (e) {
+    console.error(`  ❌ ${name} — ${(e instanceof Error ? e.message : String(e)).split('\n')[0]}`);
+    failed++;
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+function children(pid: number): number[] {
+  const r = spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' });
+  return r.stdout.split('\n').filter(Boolean).map(Number);
+}
+
+/** The pids below `pid` (not `pid` itself), found by walking `pgrep -P`. */
+function tree(pid: number): number[] {
+  const out: number[] = [];
+  for (const c of children(pid)) out.push(c, ...tree(c));
+  return out;
+}
+
+/** Wait for a condition with the fixed bound; a pass over the bound fails the check. */
+async function until(cond: () => boolean, what: string): Promise<void> {
+  const end = Date.now() + BOUND_MS;
+  while (!cond()) {
+    if (Date.now() >= end) throw new Error(`${what}: not reached within ${BOUND_MS / 1000} s`);
+    await sleep(50);
+  }
+}
+
+interface Helper {
+  child: ChildProcess;
+  pid: number;
+  stderr: () => string;
+  exit: () => { code: number | null; signal: string | null } | undefined;
+}
+
+function startHelper(waitFile: string): Helper {
+  const child = spawn('bash', [HELPER, STAND_IN_REL], {
+    cwd: ROOT,
+    env: { ...process.env, KG_SUITE_SKIP_BUILD: '1', KG_SUITE_LOAD_WAIT_FILE: waitFile },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let err = '';
+  let ended: { code: number | null; signal: string | null } | undefined;
+  child.stderr!.on('data', (d) => { err += String(d); });
+  child.on('exit', (code, signal) => { ended = { code, signal }; });
+  return { child, pid: child.pid!, stderr: () => err, exit: () => ended };
+}
+
+/** Wait until the stand-in runs under the helper and the twelve burners run beside the runner; return the recorded tree. */
+async function waitRunning(h: Helper, waitFile: string): Promise<{ all: number[]; burners: number[]; runner: number }> {
+  await until(() => existsSync(`${waitFile}.ready`), 'the stand-in is waiting');
+  await until(() => children(h.pid).length >= BURNERS + 1, `${BURNERS} burners and the runner run`);
+  const direct = children(h.pid);
+  const withKids = direct.filter((p) => children(p).length > 0);
+  if (withKids.length !== 1) throw new Error(`expected one runner below the helper, found ${withKids.length}`);
+  return { all: tree(h.pid), burners: direct.filter((p) => p !== withKids[0]), runner: withKids[0] };
+}
+
+/** Clean-up by recorded pid only. */
+function stopPids(pids: number[]): void {
+  for (const p of pids) { try { process.kill(p, 'SIGKILL'); } catch { /* already gone */ } }
+}
+
+/** Clean-up after a case: the recorded pids, plus whatever still hangs below a helper that is still alive. */
+function stopAll(h: Helper, recorded: number[]): void {
+  stopPids([...(alive(h.pid) ? tree(h.pid) : []), ...recorded, h.pid]);
+}
+
+const SIGNALS: Array<[NodeJS.Signals, number]> = [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]];
+
+async function main(): Promise<void> {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kg-suite-load-test-')));
+  const decoy = spawn('sleep', ['600'], { stdio: 'ignore' });
+  const left: number[] = [decoy.pid!];
+  try {
+    console.error('(a) a signal stops the tree by pid');
+    for (const [sig, code] of SIGNALS) {
+      const wf = join(dir, `a-${sig}`);
+      const h = startHelper(wf);
+      let rec: number[] = [h.pid];
+      await check(`${sig}: the helper exits ${code} and every recorded pid is gone (E-5 for SIGINT)`, async () => {
+        const run = await waitRunning(h, wf);
+        rec = [h.pid, ...run.all];
+        process.kill(h.pid, sig);
+        await until(() => h.exit() !== undefined, 'the helper exits');
+        if (h.exit()!.code !== code) throw new Error(`exit ${JSON.stringify(h.exit())}, expected ${code}`);
+        await until(() => rec.every((p) => !alive(p)), 'every recorded pid ends');
+      });
+      stopAll(h, rec);
+      await check(`${sig}: the decoy outside the helper is alive (d)`, async () => {
+        if (!alive(decoy.pid!)) throw new Error('decoy is gone');
+      });
+    }
+
+    console.error('(b) SIGKILL: the burners end by themselves, the runner ends once the stand-in ends');
+    {
+      const wf = join(dir, 'b-kill');
+      const h = startHelper(wf);
+      let rec: number[] = [h.pid];
+      await check('SIGKILL: every burner ends; then the stand-in ends and the runner ends by itself', async () => {
+        const run = await waitRunning(h, wf);
+        rec = [h.pid, ...run.all];
+        process.kill(h.pid, 'SIGKILL');
+        await until(() => h.exit() !== undefined, 'the helper is killed');
+        await until(() => run.burners.every((p) => !alive(p)), 'every burner ends');
+        if (!alive(run.runner)) throw new Error('the runner ended before the stand-in did');
+        writeFileSync(wf, 'go');
+        await until(() => !alive(run.runner), 'the runner ends by itself');
+      });
+      stopAll(h, rec);
+      await check('SIGKILL: the decoy outside the helper is alive (d)', async () => {
+        if (!alive(decoy.pid!)) throw new Error('decoy is gone');
+      });
+    }
+
+    console.error('(c) a run that ends on its own');
+    {
+      const wf = join(dir, 'c-own');
+      writeFileSync(wf, 'go');
+      const h = startHelper(wf);
+      const seen = new Set<number>([h.pid]);
+      let sampleError: string | undefined;
+      const sampler = (async () => {
+        while (h.exit() === undefined) {
+          for (const p of tree(h.pid)) seen.add(p);
+          await sleep(50);
+        }
+      })().catch((e) => { sampleError = String(e); });
+      await check('exit 0, the pid line first, the closing line last, no recorded pid alive after it ends', async () => {
+        await until(() => h.exit() !== undefined, 'the helper ends on its own');
+        await sampler;
+        if (sampleError) throw new Error(sampleError);
+        if (h.exit()!.code !== 0) throw new Error(`exit ${JSON.stringify(h.exit())}\n${h.stderr()}`);
+        const lines = h.stderr().split('\n').filter(Boolean);
+        const pidLine = `suite-load-run: pid ${h.pid}; stop it with: kill ${h.pid}`;
+        if (lines[0] !== pidLine) throw new Error(`first line is ${JSON.stringify(lines[0])}, expected ${JSON.stringify(pidLine)}`);
+        if (lines[lines.length - 1] !== 'suite-load-run: three runs, no FLAKY or REAL line') throw new Error(`last line is ${JSON.stringify(lines[lines.length - 1])}`);
+        const stillThere = [...seen].filter((p) => alive(p));
+        if (stillThere.length > 0) throw new Error(`pids alive after the end: ${stillThere.join(' ')}`);
+      });
+      stopAll(h, [...seen]);
+      await check('the decoy outside the helper is alive after a run that ends on its own (d)', async () => {
+        if (!alive(decoy.pid!)) throw new Error('decoy is gone');
+      });
+    }
+
+    console.error('(e) no machine-wide kill by name');
+    await check('no shell script under scripts/ has a non-comment line with a machine-wide kill by name (R-17)', async () => {
+      const bad = scanShellScripts(join(ROOT, 'scripts'));
+      if (bad.length > 0) throw new Error(bad.join('; '));
+    });
+    await check('this test and the stand-in hold no machine-wide kill by name either', async () => {
+      const bad = [fileURLToPath(import.meta.url), STAND_IN].flatMap((f) => scanLines(f, /^\s*(\/\/|\*|\/\*)/));
+      if (bad.length > 0) throw new Error(bad.join('; '));
+    });
+  } finally {
+    stopPids(left);
+    rmSync(dir, { recursive: true, force: true });
+  }
+  console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+// The two words are built from parts, so this file does not match its own scan.
+const KILL_WORDS = new RegExp(`\\b(${'pk' + 'ill'}|${'kill' + 'all'})\\b`);
+
+function scanLines(file: string, comment: RegExp): string[] {
+  const out: string[] = [];
+  readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+    if (!comment.test(line) && KILL_WORDS.test(line)) out.push(`${file}:${i + 1}`);
+  });
+  return out;
+}
+
+function scanShellScripts(folder: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(folder)) {
+    const p = join(folder, name);
+    if (statSync(p).isDirectory()) out.push(...scanShellScripts(p));
+    else if (name.endsWith('.sh')) out.push(...scanLines(p, /^\s*#/));
+  }
+  return out;
+}
+
+main().catch((e) => {
+  console.error('FATAL', e);
+  process.exit(1);
+});
