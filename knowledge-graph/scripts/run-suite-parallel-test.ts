@@ -98,13 +98,15 @@ try {
   const oneBlock = ['    only-line'];
   const longFirst = ['PASS a', 'REAL long', ...longBlock, 'REAL real', ...oneBlock, 'WALL 3s'];
   const realFirst = ['PASS a', 'REAL real', ...oneBlock, 'REAL long', ...longBlock, 'WALL 3s'];
+  const oldSlice = (lines: string[], realLine: string) => lines.slice(lines.findIndex(l => l === realLine) + 1).filter(l => l.startsWith('    '));   // the check before this change
+  assert(oldSlice(longFirst, 'REAL long').length === 81, 'R-4: the old slice returns 81 lines on the long-first output (the fault realBlock fixes)', String(oldSlice(longFirst, 'REAL long').length));
   for (const [name, out] of [['long first', longFirst], ['short first', realFirst]] as const) {
     assert(JSON.stringify(realBlock(out, 'REAL long')) === JSON.stringify(longBlock), `R-4: realBlock of the long file, ${name}`, String(realBlock(out, 'REAL long').length));
     assert(JSON.stringify(realBlock(out, 'REAL real')) === JSON.stringify(oneBlock), `R-4: realBlock of the short file, ${name}`, String(realBlock(out, 'REAL real').length));
   }
 
   // R-5 / E-1: an absolute path of 300+ characters and a folder with a space both run (BSD xargs -I stops at 255 bytes per argument)
-  const deep = join(dir, 'a'.repeat(120), 'b'.repeat(120));
+  const deep = join(dir, 'a'.repeat(200), 'b'.repeat(200));
   mkdirSync(deep, { recursive: true });
   const deepTest = join(deep, 'deep-test.ts');
   writeFileSync(deepTest, "console.error('📊 Results: 3 passed, 0 failed');\n");
