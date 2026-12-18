@@ -660,6 +660,8 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg session audit' },
         // PR-flow gate (PR spec 9.4)
         { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-pr-gate.sh' },
+        // Shell note (knowle-qvvk5bf): the start mark `kg goal post-shell` compares file times with
+        { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-shell-start.sh' },
       ];
       // Match by suffix so a command resolves whether it is bare
       // (".claude/hooks/x.sh") or CWD-anchored ("\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/x.sh").
@@ -2407,7 +2409,8 @@ async function runGoal(): Promise<void> {
         const agent = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
         // Epic knowle-rh8cloq: the KG is the session's, the changed files are the command folder's (a worktree)
         const edit = editFolder(project, { cwd: typeof hook.cwd === 'string' ? hook.cwd : undefined });
-        const pushes = await shellEditBlocks({ project: edit.project, sessionId, agentId: agent, exempt: isExemptEditPath });
+        // knowle-qvvk5bf: only the files this command wrote (the start mark of its tool_use_id), one 2000 ms budget from the hook's start
+        const pushes = shellEditBlocks({ project: edit.project, sessionId, agentId: agent, toolUseId: hook.tool_use_id, spentMs: performance.now(), exempt: isExemptEditPath });
         const checks = localTrailerChecks({ project, command: String(hook.tool_input?.command ?? ''), cwd: typeof hook.cwd === 'string' && hook.cwd ? hook.cwd : cliStartDir() });
         emitBlock('PostToolUse', 'shell', [...pushes.map((t): HookItem => ['Push', t]), ...checks.map((t): HookItem => ['Check', t])]);
       }

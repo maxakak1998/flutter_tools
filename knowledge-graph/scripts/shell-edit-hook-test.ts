@@ -144,12 +144,12 @@ async function main(): Promise<void> {
   assert(/\n {2}skipped \(over 3 files\): lib\/d\.dart, lib\/e\.dart\n<\/kg>$/.test(r.text) || /Push: skipped/.test(r.text), 'the 2 others are named in one skipped line, the last Push item', JSON.stringify(r.text));
   assert(Buffer.byteLength(r.text) <= 1500, 'the block is at most 1,500 bytes', String(Buffer.byteLength(r.text)));
   r = await shellRun({ sid: sidF, write: five });
-  assert(noteHeads(r.text).includes('lib/d.dart') && noteHeads(r.text).includes('lib/e.dart') && !/lib\/[abc]\.dart/.test(r.text) && !/skipped/.test(r.text), 'the same 5 files again: the other 2 get their notes, no skipped line', JSON.stringify(r.text));
+  assert(noteHeads(r.text).join(',') === 'lib/d.dart,lib/e.dart' && !/skipped/.test(r.text), 'the same 5 files again: the other 2 get their notes, no skipped line', JSON.stringify(r.text));
   r = await shellRun({ sid: sidF });
   assert(r.stdout.trim() === '', 'a read-only command next: no reason from an earlier command shows again', JSON.stringify(r.stdout));
   reset();
   r = await shellRun({ write: () => { bump('lib/b.dart', 1000); bump('lib/a.dart', 2000); bump('lib/z.dart', 3000); bump('lib/y.dart', 4000); bump('lib/x.dart', 5000); } });
-  assert(noteHeads(r.text).includes('lib/a.dart') && noteHeads(r.text).includes('lib/b.dart') && !/lib\/[xyz]\.dart/.test(r.text) && !/skipped/.test(r.text), 'three newest files with no bead use no slot: the 4th and 5th get notes', JSON.stringify(r.text));
+  assert(noteHeads(r.text).join(',') === 'lib/a.dart,lib/b.dart' && !/skipped/.test(r.text), 'three newest files with no bead use no slot: the 4th and 5th get notes', JSON.stringify(r.text));
 
   console.error('\n📋 R-6: no reason text from a lookup, even with no KG daemon');
   reset();

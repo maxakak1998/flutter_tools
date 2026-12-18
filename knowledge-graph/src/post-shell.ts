@@ -1,48 +1,151 @@
 /**
- * The KG block after a shell edit (Epic knowle-p4knd8w, AC-5, dogfood item 6): `kg goal pre-edit` watches Edit and Write only, so a
- * `sed -i`, a formatter or a generator that rewrites a tracked file got no block. `kg goal post-shell` (PostToolUse on Bash) lists the
- * tracked files that differ from HEAD and runs the same consult-push block for each one, once per agent and file (the pushed record of
- * consult-push dedupes). Non-blocking and silent on every error (BR-4); at most MAX_FILES files per command.
+ * The KG note after a shell command (Epic knowle-qvvk5bf; first made by knowle-p4knd8w, dogfood item 6): `kg goal pre-edit`
+ * watches Edit and Write only, so a `sed -i`, a formatter or a generator that rewrites a tracked file got no block. `kg goal
+ * post-shell` (PostToolUse on Bash) names the beads of the tracked files THIS command wrote:
+ *   - the pre hook `kg-shell-start.sh` leaves a start mark per call; only a dirty tracked file whose time is at or after the mark
+ *     (rounded down to an even second, the coarsest disk clock: FAT and exFAT keep 2 s) is a candidate; with no mark there is no note;
+ *   - a note is the file's path and its first 3 beads (the edit hook's ranking and cache) with their sync-folder titles: no request
+ *     to the KG server, no decision line, no hit line;
+ *   - at most MAX_NOTES notes per command (a file with no bead, or already shown, uses no slot), newest change first;
+ *   - one budget (the push's 2,000 ms) from the hook process's start covers the file listing and every lookup;
+ *   - the files that got no lookup go to one `skipped (<reason>): paths` line that holds only this call's files.
+ * Non-blocking and silent on every error.
  */
-import { statSync } from 'fs';
+import { createHash } from 'crypto';
+import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { consultPush } from './consult-push.js';
-import { runGit } from './links/git-history.js';
+import { briefsFromSync } from './links/bead-links.js';
+import { linksSettings } from './links/config.js';
+import { runGitBefore } from './links/git-history.js';
+import { relToRoot } from './links/path-rank.js';
+import { projectSettingsRoots } from './pr/settings.js';
+import { budgetFromEnv, cachedRank, markerDir, noDeadlineFromEnv } from './consult-push.js';
+import { cutBytes, oneLine } from './hook-block.js';
 import type { ProjectInfo } from './project.js';
 
-const MAX_FILES = 5;
+const MAX_NOTES = 3;
+const MAX_BEADS = 3;
+const PATH_BYTES = 100;
+const TITLE_BYTES = 80;
+const BEAD_LINE_BYTES = 100;
+const SKIPPED_BYTES = 200;
+const SKIP_ORDER = ['git timed out', 'git failed', 'no time left', 'over 3 files'] as const;
+type SkipReason = (typeof SKIP_ORDER)[number];
+
+/** The one cleaning rule of both hooks: only letters, digits, `_` and `-` stay, so the pre and the post hook build the same name. */
+export const cleanId = (s: unknown): string => (typeof s === 'string' ? s.replace(/[^A-Za-z0-9_-]/g, '') : '');
+
+/** `kg-shell-start-<session_id>-<tool_use_id>` in the hook marks folder; null when either id is empty after cleaning. */
+export function startMarkPath(sessionId: unknown, toolUseId: unknown, env: NodeJS.ProcessEnv = process.env): string | null {
+  const sid = cleanId(sessionId);
+  const tid = cleanId(toolUseId);
+  return sid && tid ? join(markerDir(env), `kg-shell-start-${sid}-${tid}`) : null;
+}
+
+/** The record of what one agent was shown after a shell command: per heading, a hash of the bead lines (not the edit hook's `kg-pushed-*`). */
+const shellPushedFile = (sessionId: string, agentId?: string): string => join(markerDir(), `kg-shell-pushed-${sessionId}${agentId ? `-${agentId}` : ''}`);
+
+function readShellPushed(path: string): Record<string, string> {
+  try {
+    const r = JSON.parse(readFileSync(path, 'utf-8')) as unknown;
+    return r && typeof r === 'object' && !Array.isArray(r) ? r as Record<string, string> : {};
+  } catch { return {}; }
+}
+
+interface Changed { rel: string; abs: string; mtime: number }
 
 /**
- * Tracked files with a change against HEAD (modified, added, renamed, copied), newest first, as absolute paths inside `workDir`.
- * Each git call is cut after 5 s, except under the test-only `KG_PUSH_NO_DEADLINE=1` (the same switch as the KG push, consult-push.ts):
- * there it keeps only runGit's own 30 s safety limit, as the push's git calls do, so a test of what the block says cannot fail on speed.
+ * Tracked files with a change against HEAD (modified, added, renamed, copied; deleted ones left out), newest first, and the repository
+ * prefix of `workDir`. Both git calls get the time left of `deadline` (runGitBefore; undefined keeps runGit's 30 s safety limit).
+ * null when the listing fails or runs out of time.
  */
-export function changedTrackedFiles(workDir: string): string[] {
-  const limit = process.env.KG_PUSH_NO_DEADLINE === '1' ? undefined : 5000;
-  const r = runGit(workDir, ['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames'], limit);
-  if (!r.ok) return [];
-  const top = runGit(workDir, ['rev-parse', '--show-toplevel'], limit);
-  if (!top.ok) return [];
-  const files: Array<{ path: string; mtime: number }> = [];
-  for (const entry of r.stdout.split('\0')) {
+function changedTracked(workDir: string, deadline?: number): { prefix: string; files: Changed[] } | null {
+  const st = runGitBefore(workDir, ['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames'], deadline);
+  if (!st.ok) return null;
+  const top = runGitBefore(workDir, ['rev-parse', '--show-toplevel', '--show-prefix'], deadline);
+  if (!top.ok) return null;
+  const [topDir, prefix = ''] = top.stdout.split('\n');
+  const files: Changed[] = [];
+  for (const entry of st.stdout.split('\0')) {
     if (entry.length < 4) continue;
-    const [x, y] = [entry[0], entry[1]];
-    if (x === 'D' || y === 'D') continue; // a deleted file has no block to show
-    const abs = join(top.stdout.trim(), entry.slice(3));
-    try { files.push({ path: abs, mtime: statSync(abs).mtimeMs }); } catch { /* gone */ }
+    if (entry[0] === 'D' || entry[1] === 'D') continue; // a deleted file has no note to show
+    const abs = join(topDir.trim(), entry.slice(3));
+    const rel = relToRoot(workDir, workDir, abs);
+    if (!rel || rel.startsWith('..')) continue; // outside the project folder
+    try { files.push({ rel, abs, mtime: statSync(abs).mtimeMs }); } catch { /* gone */ }
   }
-  return files.sort((a, b) => b.mtime - a.mtime).map(f => f.path);
+  return { prefix: prefix.trim(), files: files.sort((a, b) => b.mtime - a.mtime) };
 }
 
-export async function shellEditBlocks(o: {
-  project: ProjectInfo; sessionId: string; agentId?: string; exempt: (path: string) => boolean;
-}): Promise<string[]> {
+/** `skipped (<reason>): <path>, <path>; (<reason>): <path>`: reasons in SKIP_ORDER, at most 3 paths each then `and N more`, cut to 200 bytes. */
+function skippedLine(by: Map<SkipReason, string[]>): string {
+  const parts: string[] = [];
+  for (const reason of SKIP_ORDER) {
+    const paths = by.get(reason) ?? [];
+    if (!paths.length) continue;
+    parts.push(`(${reason}): ${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` and ${paths.length - 3} more` : ''}`);
+  }
+  return parts.length ? cutBytes(`skipped ${parts.join('; ')}`, SKIPPED_BYTES) : '';
+}
+
+/**
+ * The `Push` items of one Bash call: a note per file this command wrote (at most MAX_NOTES), then the skipped line. `spentMs` is the
+ * time the hook process already spent (`performance.now()`): the single budget counts from the process start, as the edit hook's does.
+ * Reads and deletes the start mark of the call; no mark, no item. Never throws.
+ */
+export function shellEditBlocks(o: {
+  project: ProjectInfo; sessionId: string; agentId?: string; toolUseId?: unknown; spentMs?: number; exempt: (path: string) => boolean;
+}): string[] {
+  let markMs: number | null = null;
+  const mark = startMarkPath(o.sessionId, o.toolUseId);
+  if (mark) {
+    try { markMs = statSync(mark).mtimeMs; } catch { /* no mark: no note */ }
+    try { unlinkSync(mark); } catch { /* already gone */ }
+  }
+  if (markMs === null) return [];
   try {
-    const blocks: string[] = [];
-    for (const file of changedTrackedFiles(o.project.workDir).filter(f => !o.exempt(f)).slice(0, MAX_FILES)) {
-      const text = await consultPush({ project: o.project, filePath: file, sessionId: o.sessionId, agentId: o.agentId });
-      if (text) blocks.push(text);
+    const { project } = o;
+    const deadline = noDeadlineFromEnv() ? undefined : Date.now() + budgetFromEnv() - Math.ceil(o.spentMs ?? 0);
+    const left = (): number => (deadline === undefined ? Infinity : deadline - Date.now());
+    const listing = changedTracked(project.workDir, deadline);
+    if (!listing) return [];
+    const floor = Math.floor(markMs / 2000) * 2000; // an even second: FAT and exFAT keep a 2 s clock
+    const kept = listing.files.filter(f => f.mtime >= floor && !o.exempt(f.abs));
+    if (!kept.length) return [];
+
+    const settings = linksSettings(projectSettingsRoots(project));
+    const beads = briefsFromSync(project.kgDir);
+    const titleOf = new Map(beads.map(b => [b.ref, b.title]));
+    const recordPath = shellPushedFile(o.sessionId, o.agentId);
+    const record = readShellPushed(recordPath);
+    let recordChanged = false;
+    const items: string[] = [];
+    const skipped = new Map<SkipReason, string[]>();
+    const skip = (reason: SkipReason, path: string): void => { skipped.set(reason, [...(skipped.get(reason) ?? []), path]); };
+
+    for (const f of kept) {
+      const heading = `${listing.prefix}${f.rel}`;
+      if (items.length >= MAX_NOTES) { skip('over 3 files', heading); continue; }
+      if (left() <= 0) { skip('no time left', heading); continue; }
+      const rank = cachedRank({ project, file: f.rel, beads, settings, deadline });
+      if (rank.missing.includes('code: git timed out')) skip('git timed out', heading);
+      else if (rank.missing.includes('code: not a git repository')) skip('git failed', heading);
+      const lines = rank.beads.slice(0, MAX_BEADS).map(b => {
+        const title = cutBytes(oneLine(titleOf.get(b.ref) ?? ''), TITLE_BYTES);
+        return cutBytes(`${b.ref} ${title}`.trimEnd(), BEAD_LINE_BYTES);
+      });
+      if (!lines.length) continue; // no bead: no note, no slot used
+      const hash = createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16);
+      if (record[heading] === hash) continue; // this agent already has these bead lines: no slot used
+      record[heading] = hash;
+      recordChanged = true;
+      items.push(`${cutBytes(heading, PATH_BYTES)}\n${lines.join('\n')}`);
     }
-    return blocks;
+    if (recordChanged) {
+      try { mkdirSync(markerDir(), { recursive: true, mode: 0o700 }); writeFileSync(recordPath, JSON.stringify(record)); } catch { /* a read-only folder only costs the dedupe */ }
+    }
+    const line = skippedLine(skipped);
+    return line ? [...items, line] : items;
   } catch { return []; }
 }
+
