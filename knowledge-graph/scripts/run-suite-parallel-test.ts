@@ -3,12 +3,53 @@
  * scripts/run-suite-parallel.sh marks failures: three scratch test files (one passes, one fails only on its first
  * run, one always fails) must come out PASS, FLAKY and REAL with exit 1; a second run with only the passing and the
  * flaky file exits 0. KG_SUITE_SKIP cases (a listed file is skipped with a SKIP line, bad lines exit 2) run on a scratch copy of the runner.
+ * Also: a path of 300+ characters and a folder with a space run (BSD xargs -I stops at 255 bytes); a pool that starts nothing gives
+ * `NOT RUN <name>` per given file and exit 2; `realBlock` reads only the block of one REAL line, in both orders; `buildCalls` scans
+ * every scripts/*-test.ts for a call that starts `npm run build`; CLAUDE.md and docs/testing.md name NOT RUN and exit 2.
  * It sets KG_SUITE_SKIP_BUILD=1: the runner's build would delete dist/ under other test files of a parallel run.
  */
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync } from 'fs';
+import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
+import { writeExe } from './fixtures/exe.js';
+
+
+// R-2: a test file must not start `npm run build` itself (it deletes dist/ under the other files of the pool).
+// buildCalls(folder) returns "<file>:<line>" for each process call that runs the build in a `*-test.ts` file of the folder.
+// Comments are blanked first, keeping line breaks: each `/* ... */` block that starts as the first text of a line (through the
+// line holding `*/`; a `/*` inside a string such as 'scripts/*-test.ts' is not a comment) and each line starting with `//`.
+const CALLERS = '(?:spawn|spawnSync|exec|execSync|execFile|execFileSync)';
+const BUILD_CALLS = [
+  new RegExp(`\\b${CALLERS}\\(\\s*['"\`][^'"\`]*npm run build`, 'g'),
+  new RegExp(`\\b${CALLERS}\\(\\s*['"]npm['"]\\s*,\\s*\\[\\s*['"]run['"]\\s*,\\s*['"]build['"]`, 'g'),
+];
+function blankComments(text: string): string {
+  let inBlock = false;
+  return text.split('\n').map(l => {
+    const t = l.trimStart();
+    if (inBlock) { if (t.includes('*/')) inBlock = false; return ''; }
+    if (t.startsWith('/*')) { inBlock = !t.includes('*/'); return ''; }
+    return t.startsWith('//') ? '' : l;
+  }).join('\n');
+}
+function buildCalls(folder: string): string[] {
+  const hits: Array<[string, number]> = [];
+  for (const f of readdirSync(folder).filter(n => n.endsWith('-test.ts')).sort()) {
+    const text = blankComments(readFileSync(join(folder, f), 'utf-8'));
+    for (const re of BUILD_CALLS) for (const m of text.matchAll(re)) hits.push([f, text.slice(0, m.index).split('\n').length]);
+  }
+  return hits.map(([f, n]) => `${f}:${n}`).sort();
+}
+
+// R-3 / R-4: the indented lines right after one REAL line, up to the first line that is not indented.
+function realBlock(lines: string[], realLine: string): string[] {
+  const i = lines.findIndex(l => l === realLine);
+  if (i < 0) return [];
+  const rest = lines.slice(i + 1);
+  const end = rest.findIndex(l => !l.startsWith('    '));
+  return end < 0 ? rest : rest.slice(0, end);
+}
 
 let passed = 0;
 let failed = 0;
@@ -33,6 +74,7 @@ const run = (files: string[], extra: Record<string, string> = {}) => { const r =
 try {
   const a = run([pass, flaky, real]);
   assert(a.status === 1, 'three files, one real failure: exit 1', `${a.status}\n${a.out}`);
+  assert(!/^NOT RUN /m.test(a.out), 'R-7 / E-2: every file ran, so no NOT RUN line (a real failure exits 1, not 2)', a.out);
   assert(/^logs: \S+/m.test(a.out), 'the log folder is printed');
   assert(new RegExp(`^PASS ${pass} \\d+s 3/0$`, 'm').test(a.out), 'the passing file is PASS with its counts', a.out);
   assert(new RegExp(`^FAIL ${flaky} \\d+s 1/1$`, 'm').test(a.out) && new RegExp(`^FLAKY ${flaky}$`, 'm').test(a.out), 'the first-run failure is FAIL, then FLAKY', a.out);
@@ -48,9 +90,60 @@ try {
   const iLongReal = lines2.findIndex(l => l === `REAL ${long}`);
   const iFlaky = lines2.findIndex(l => l === `FLAKY ${flaky}`);
   assert(iReal >= 0 && lines2[iReal + 1] === '    📊 Results: 0 passed, 1 failed', 'R-6: the REAL line is followed by the file\'s own re-run log, indented by 4 spaces', lines2.slice(iReal, iReal + 3).join(' | '));
-  const block = lines2.slice(iLongReal + 1).filter(l => l.startsWith('    '));
+  const block = realBlock(lines2, `REAL ${long}`);
   assert(iLongReal >= 0 && block[0] === '    long-line-22' && block.length === 80 && block[78] === '    long-line-100', 'R-6: only the last 80 lines follow a REAL line (E-7)', `${block.length} ${block[0]} ${block[block.length - 1]}`);
   assert(iFlaky >= 0 && !lines2[iFlaky + 1].startsWith('    '), 'E-8: a FLAKY file prints only its line', lines2.slice(iFlaky, iFlaky + 2).join(' | '));
+
+
+  // R-4: two REAL blocks written out in both orders; the runner's re-run order is the order the first runs finished
+  const blockOf = (n: number, from: number) => Array.from({ length: n }, (_, k) => `    line-${from + k}`);
+  const longBlock = blockOf(80, 21);
+  const oneBlock = ['    only-line'];
+  const longFirst = ['PASS a', 'REAL long', ...longBlock, 'REAL real', ...oneBlock, 'WALL 3s'];
+  const realFirst = ['PASS a', 'REAL real', ...oneBlock, 'REAL long', ...longBlock, 'WALL 3s'];
+  const oldSlice = (lines: string[], realLine: string) => lines.slice(lines.findIndex(l => l === realLine) + 1).filter(l => l.startsWith('    '));   // the check before this change
+  assert(oldSlice(longFirst, 'REAL long').length === 81, 'R-4: the old slice returns 81 lines on the long-first output (the fault realBlock fixes)', String(oldSlice(longFirst, 'REAL long').length));
+  for (const [name, out] of [['long first', longFirst], ['short first', realFirst]] as const) {
+    assert(JSON.stringify(realBlock(out, 'REAL long')) === JSON.stringify(longBlock), `R-4: realBlock of the long file, ${name}`, String(realBlock(out, 'REAL long').length));
+    assert(JSON.stringify(realBlock(out, 'REAL real')) === JSON.stringify(oneBlock), `R-4: realBlock of the short file, ${name}`, String(realBlock(out, 'REAL real').length));
+  }
+
+  // R-5 / E-1: an absolute path of 300+ characters and a folder with a space both run (BSD xargs -I stops at 255 bytes per argument)
+  const deep = join(dir, 'a'.repeat(200), 'b'.repeat(200));
+  mkdirSync(deep, { recursive: true });
+  const deepTest = join(deep, 'deep-test.ts');
+  writeFileSync(deepTest, "console.error('📊 Results: 3 passed, 0 failed');\n");
+  const spaced = join(dir, 'with space');
+  mkdirSync(spaced);
+  const spacedTest = join(spaced, 'spaced-test.ts');
+  writeFileSync(spacedTest, "console.error('📊 Results: 2 passed, 0 failed');\n");
+  assert(deepTest.length >= 300, 'R-5: the long path is at least 300 characters', String(deepTest.length));
+  const lp = run([deepTest, spacedTest]);
+  assert(lp.status === 0 && new RegExp(`^PASS ${deepTest} \\d+s 3/0$`, 'm').test(lp.out), 'R-5: a 300-character path runs and is PASS', `${lp.status}\n${lp.out}`);
+  assert(new RegExp(`^PASS ${spacedTest} \\d+s 2/0$`, 'm').test(lp.out), 'E-1: a folder with a space runs and its PASS line shows the path whole', lp.out);
+  assert(!/^NOT RUN /m.test(lp.out), 'R-7: both ran, no NOT RUN line', lp.out);
+
+  // R-6: with a pool that starts nothing (a stand-in xargs first on PATH), each given file gets NOT RUN in the given order, exit 2
+  const fakeBin = join(dir, 'fakebin');
+  mkdirSync(fakeBin);
+  writeExe(join(fakeBin, 'xargs'), '#!/bin/sh\ncat >/dev/null\nexit 1\n');
+  const nr = run([pass, real], { PATH: `${fakeBin}:${process.env.PATH}` });
+  const iNr1 = nr.out.split('\n').indexOf(`NOT RUN ${pass}`);
+  const iNr2 = nr.out.split('\n').indexOf(`NOT RUN ${real}`);
+  assert(nr.status === 2, 'R-6: a pool that ran nothing exits 2', `${nr.status}\n${nr.out}`);
+  assert(iNr1 >= 0 && iNr2 > iNr1, 'R-6: a NOT RUN line per given file, in the given order', nr.out);
+  assert(!/^(PASS|FAIL) /m.test(nr.out) && /^WALL \d+s$/m.test(nr.out), 'R-6: no PASS or FAIL line, and the WALL line still prints', nr.out);
+
+  // R-6: NOT RUN lines come before any FLAKY or REAL line: a pool that starts only the first entry (the stand-in passes one entry to the real xargs),
+  // the first file fails twice (FAIL, REAL) and the second never runs. The stand-in is a bash script: dash drops the exported function run_one
+  // (its name BASH_FUNC_run_one%% is not a valid identifier), so a #!/bin/sh stand-in would run nothing on Ubuntu.
+  writeExe(join(fakeBin, 'xargs'), '#!/bin/bash\ntr "\\0" "\\n" | head -n 1 | tr "\\n" "\\0" | /usr/bin/xargs "$@"\n');
+  const mixed = run([real, pass], { PATH: `${fakeBin}:${process.env.PATH}` });
+  const mixedLines = mixed.out.split('\n');
+  const iMixNr = mixedLines.indexOf(`NOT RUN ${pass}`);
+  const iMixReal = mixedLines.indexOf(`REAL ${real}`);
+  assert(mixed.status === 2 && /^FAIL /m.test(mixed.out), 'R-6: one file failed, one did not run: exit 2 (wins over 1)', `${mixed.status}\n${mixed.out}`);
+  assert(iMixNr >= 0 && iMixReal > iMixNr && !mixedLines.includes(`NOT RUN ${real}`), 'R-6: the NOT RUN line comes before the REAL line, and only the file that did not run is named', mixed.out);
 
   // the flaky file must fail its first run again
   rmSync(marker, { force: true });
@@ -86,6 +179,7 @@ try {
   const f = runPkg({ KG_SUITE_SKIP: list('# header\n\nscripts/beta-test.ts needs a real Ollama with bge-m3\n') });
   assert(f.status === 0 && /^SKIP scripts\/beta-test\.ts needs a real Ollama with bge-m3$/m.test(f.out), 'a listed file gets a SKIP line with its reason', `${f.status}\n${f.out}`);
   assert(!existsSync(mark('beta')) && existsSync(mark('alpha')) && existsSync(mark('gamma')), 'the listed file is not run, the unlisted files are', f.out);
+  assert(!/^NOT RUN /m.test(f.out), 'R-7 / E-3: a skipped file gets no NOT RUN line', f.out);
   assert(f.out.indexOf('SKIP ') < f.out.indexOf('PASS '), 'the SKIP lines come before any test result', f.out);
   assert(!/^(PASS|FAIL) scripts\/beta-test\.ts/m.test(f.out), 'no PASS or FAIL line for the skipped file', f.out);
 
@@ -100,6 +194,27 @@ try {
   reset();
   const i = runPkg({ KG_SUITE_SKIP: list('scripts/alpha-test.ts skipped\n') }, [join(pkg, 'scripts', 'beta-test.ts')]);
   assert(i.status === 0 && existsSync(mark('beta')) && !/^SKIP /m.test(i.out), 'with file arguments the skip list is ignored', `${i.status}\n${i.out}`);
+
+  // R-2 / E-4: the build-call scan, on samples written from pieces so this file holds no matching call itself
+  const NPM = 'np' + 'm';
+  const BUILD = 'bui' + 'ld';
+  const scanDir = join(dir, 'scan');
+  mkdirSync(scanDir);
+  const sample = (n: string, body: string) => writeFileSync(join(scanDir, n), body);
+  sample('split-test.ts', `import { spawnSync } from 'child_process';\nspawnSync('${NPM}',\n  ['run', '${BUILD}'], { cwd: '.' });\n`);
+  sample('exec-test.ts', `import { execSync } from 'child_process';\n\nexecSync('${NPM} run ${BUILD}');\n`);
+  sample('message-test.ts', `console.error('dist/cli.js is missing: run ${NPM} run ${BUILD}');\n`);
+  sample('comments-test.ts', `// execSync('${NPM} run ${BUILD}')\n/* spawnSync('${NPM}', ['run', '${BUILD}']) */\n/*\n * execSync('${NPM} run ${BUILD}');\n */\nconst x = 1;\n`);
+  sample('string-test.ts', `const g = 'scripts/*-test.ts';\nexecSync('${NPM} run ${BUILD}');\n`);
+  assert(JSON.stringify(buildCalls(scanDir)) === JSON.stringify(['exec-test.ts:3', 'split-test.ts:2', 'string-test.ts:2']),
+    'R-2: the scan names the split call, the one-line call and the call after a /* in a string; not the message or the comments', JSON.stringify(buildCalls(scanDir)));
+  assert(buildCalls(import.meta.dirname).length === 0, 'R-2 / E-4: no test file of scripts/ starts a build', JSON.stringify(buildCalls(import.meta.dirname)));
+
+  // R-8: the docs name the NOT RUN line, exit 2 and the re-run order of the parallel runner
+  for (const doc of ['CLAUDE.md', 'docs/testing.md']) {
+    const text = readFileSync(join(import.meta.dirname, '..', doc), 'utf-8');
+    assert(text.includes('`NOT RUN <name>`') && /`NOT RUN <name>`[^.]*exits 2/.test(text) && /order (their|the) first runs finished/.test(text), `R-8: ${doc} names NOT RUN, exit 2 and the re-run order`);
+  }
 } finally { rmSync(dir, { recursive: true, force: true }); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

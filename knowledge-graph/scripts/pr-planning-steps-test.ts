@@ -2,11 +2,12 @@
 /**
  * Step beads and the plan lint (Epic knowle-hx04pu1, E-5): a failing `lint --planning` syncs no step beads and says so;
  * a passing one syncs; a task removed from the plan is named in the sync line after planning, plain and complete lint.
- * Needs a build: a temp daemon runs from dist/, so this file runs `npm run build` first.
+ * Needs a build: a temp daemon runs from dist/. This file never builds (a build deletes dist/ under the other files of a
+ * parallel suite run): `npm run build` first, or let a suite runner do it once.
  */
-import { readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { spawn, spawnSync } from 'child_process';
+import { spawn } from 'child_process';
 import { makeGoodPacketCopy, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 
@@ -28,8 +29,7 @@ function runCli(args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ 
 }
 
 async function main(): Promise<void> {
-  const b = spawnSync('npm', ['run', 'build'], { cwd: REPO, encoding: 'utf-8' });
-  assert(b.status === 0, 'npm run build', b.stderr);
+  if (!existsSync(join(REPO, 'dist', 'cli.js'))) { console.error('dist/cli.js is missing: run npm run build'); process.exit(1); }
   const g: GoodPacket = await makeGoodPacketCopy();
   const d = await startTempDaemon(g.root);
   const env = { ...g.env, CLAUDE_CODE_SESSION_ID: d.sessionId };
