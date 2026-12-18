@@ -204,6 +204,8 @@ const W1_REGS: Array<{ event: string; matcher: string; cmd: string }> = [
   { event: 'SessionEnd', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
   { event: 'SubagentStop', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
   { event: 'SessionStart', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
+  // knowle-qvvk5bf: the start mark of each Bash call, read by `kg goal post-shell`
+  { event: 'PreToolUse', matcher: 'Bash', cmd: '.claude/hooks/kg-shell-start.sh' },
 ];
 
 function countReg(settings: any, event: string, matcher: string, cmd: string): number {
@@ -233,6 +235,51 @@ function partRegistrations(proj: string): void {
   }
 }
 
+
+// ---------------------------------------------------------------- the shell start mark (knowle-qvvk5bf)
+function partShellStart(proj: string, tmp: string): void {
+  console.error('\n[shell start] kg-shell-start.sh leaves one mark per call, silent, exit 0 in every case');
+  const marks = markerDir(tmp);
+  const listed = (): string[] => (existsSync(marks) ? readdirSync(marks) : []);
+  assert(existsSync(join(proj, '.claude', 'hooks', 'kg-shell-start.sh')), 'setup-hooks.sh writes kg-shell-start.sh');
+  let r = runHook(proj, 'kg-shell-start.sh', { session_id: 'SS1', tool_use_id: 'toolu_abc' }, tmp);
+  assert(r.code === 0 && r.out === '' && r.err === '' && listed().includes('kg-shell-start-SS1-toolu_abc'), 'one empty mark kg-shell-start-<session>-<tool_use_id>, no output', JSON.stringify({ r, files: listed() }));
+  r = runHook(proj, 'kg-shell-start.sh', { session_id: 'SS2', tool_use_id: 'a/b"c' }, tmp);
+  assert(r.code === 0 && r.out === '' && listed().includes('kg-shell-start-SS2-abc'), 'a slash and a quote are cleaned out of the name', JSON.stringify(listed()));
+  const before = listed().length;
+  for (const payload of [{ session_id: 'SS3' }, { tool_use_id: 'toolu_x' }, { session_id: 'SS3', tool_use_id: '///' }, 'not json']) {
+    r = runHook(proj, 'kg-shell-start.sh', payload, tmp);
+    assert(r.code === 0 && r.out === '' && r.err === '', `no usable id (${typeof payload === 'string' ? payload : JSON.stringify(payload)}): exit 0, silent`);
+  }
+  assert(listed().length === before, 'and no mark is written for them', JSON.stringify(listed()));
+  const emptyBin = join(tmp, 'emptybin');
+  mkdirSync(emptyBin, { recursive: true });
+  const nj = spawnSync('/bin/bash', [join(proj, '.claude', 'hooks', 'kg-shell-start.sh')], { cwd: proj, input: JSON.stringify({ session_id: 'SS4', tool_use_id: 'toolu_nojq' }), encoding: 'utf-8', env: { ...process.env, PATH: emptyBin, TMPDIR: tmp } });
+  assert(nj.status === 0 && nj.stdout === '' && nj.stderr === '' && !listed().some((n) => n.includes('SS4')), 'no jq on PATH: exit 0, silent, no mark');
+}
+
+// ---------------------------------------------------------------- kg init installs it (a project still at kg_format 29)
+function partInit(): void {
+  console.error('\n[init] kg init on a kg_format 29 project installs and registers kg-shell-start.sh');
+  const cliJs = join(ROOT, 'dist', 'cli.js');
+  if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
+  const proj = mkdtempSync(join(tmpdir(), 'kg-wf-init-'));
+  const home = mkdtempSync(join(tmpdir(), 'kg-wf-init-home-'));
+  try {
+    spawnSync('git', ['init', '-q'], { cwd: proj });
+    mkdirSync(join(proj, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 1, kg_format: 29, project_id: 'wf-init', project_name: 'wf-init' }) + '\n');
+    const r = spawnSync(process.execPath, [cliJs, 'init'], { cwd: proj, encoding: 'utf-8', env: { ...process.env, HOME: home, OLLAMA_URL: 'http://127.0.0.1:9', CLAUDE_PROJECT_DIR: proj } });
+    assert(r.status === 0, 'kg init succeeds', (r.stderr + r.stdout).slice(-300));
+    assert(existsSync(join(proj, '.claude', 'hooks', 'kg-shell-start.sh')), 'the script is installed');
+    const shared = JSON.parse(readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8'));
+    assert(countReg(shared, 'PreToolUse', 'Bash', '.claude/hooks/kg-shell-start.sh') === 1, 'and registered once under PreToolUse Bash');
+  } finally {
+    rmSync(proj, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
 // ---------------------------------------------------------------- doctor (A6)
 function partDoctor(): void {
   console.error('\n[doctor] lists the W1 registrations, flags an invisible nudge');
@@ -252,6 +299,12 @@ function partDoctor(): void {
     writeFileSync(join(proj, '.claude', 'hooks', 'kg-nudge-plan-capture.sh'), '#!/bin/bash\necho "[Session-State] save the plan" >&2\nexit 0\n');
     const out2 = doctor().replace(/\x1b\[[0-9;]*m/g, '');
     assert(out2.includes('nudge invisible: kg-nudge-plan-capture.sh'), 'doctor flags a nudge without additionalContext');
+    // knowle-qvvk5bf: the start mark hook is an expected gate hook
+    const localFile = join(proj, '.claude', 'settings.local.json');
+    const local = JSON.parse(readFileSync(localFile, 'utf-8'));
+    for (const e of local.hooks.PreToolUse) e.hooks = e.hooks.filter((h: { command: string }) => !String(h.command).endsWith('kg-shell-start.sh'));
+    writeFileSync(localFile, JSON.stringify(local));
+    assert(doctor().replace(/\x1b\[[0-9;]*m/g, '').includes('kg-shell-start.sh'), 'doctor names the missing kg-shell-start.sh registration');
   } finally {
     rmSync(proj, { recursive: true, force: true });
   }
@@ -269,6 +322,7 @@ function main(): void {
       partStop(proj, tmp);
       partRetired(proj, tmp);
       partActor(proj, tmp);
+      partShellStart(proj, tmp);
       partRegistrations(proj);
     } catch (e) {
       console.error(`  CRASH ${e instanceof Error ? e.stack : e}`);
@@ -278,6 +332,7 @@ function main(): void {
       rmSync(tmp, { recursive: true, force: true });
     }
   }
+  partInit();
   partDoctor();
   console.error('='.repeat(50));
   console.error(`\nResults: ${passed} passed, ${failed} failed\n`);

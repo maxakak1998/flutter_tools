@@ -47,6 +47,7 @@ NEW_HOOKS=(
   "kg-mark-state-used.sh"
   "kg-tag-actor.sh"
   "kg-pr-gate.sh"
+  "kg-shell-start.sh"
   "kg-lib.sh"
   "kg-run.sh"
 )
@@ -190,6 +191,8 @@ echo "  Removed kg-require-consult-before-edit.sh from PreToolUse"
 # Remove the PR-flow gate hook (PR spec 9.4)
 remove_hook_command "PreToolUse" ".claude/hooks/kg-pr-gate.sh"
 echo "  Removed kg-pr-gate.sh from PreToolUse"
+remove_hook_command "PreToolUse" ".claude/hooks/kg-shell-start.sh"
+echo "  Removed kg-shell-start.sh from PreToolUse"
 
 # Remove goal hooks (per-session north star)
 remove_hook_command "PreToolUse" "kg goal pre-edit"

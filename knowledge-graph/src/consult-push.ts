@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { join, relative, resolve } from 'path';
 import type { ProjectInfo } from './project.js';
 import { isArchived } from './types.js';
-import { briefsFromSync } from './links/bead-links.js';
+import { briefsFromSync, type BeadBrief } from './links/bead-links.js';
 import { linksSettings, type LinksSettings } from './links/config.js';
 import { runGitBefore } from './links/git-history.js';
 import { rankBeadsForFile, relToRoot, type FileRank } from './links/path-rank.js';
@@ -19,9 +19,9 @@ import { projectSettingsRoots } from './pr/settings.js';
 
 /** Total time of the lookup (git, daemon, search), in ms. `KG_PUSH_BUDGET_MS` overrides it (tests on a loaded machine). */
 export const PUSH_BUDGET_MS = 2000;
-const budgetFromEnv = (): number => { const n = Number(process.env.KG_PUSH_BUDGET_MS); return n > 0 ? n : PUSH_BUDGET_MS; };
+export const budgetFromEnv = (): number => { const n = Number(process.env.KG_PUSH_BUDGET_MS); return n > 0 ? n : PUSH_BUDGET_MS; };
 /** Test-only: `KG_PUSH_NO_DEADLINE=1` runs the lookup with no deadline at all, so a check of what the push says cannot fail on speed. The default is unchanged. */
-const noDeadlineFromEnv = (): boolean => process.env.KG_PUSH_NO_DEADLINE === '1';
+export const noDeadlineFromEnv = (): boolean => process.env.KG_PUSH_NO_DEADLINE === '1';
 const MAX_BEADS = 3;
 const MAX_CHUNKS = 3;
 const MAX_HITS = 3;
@@ -58,6 +58,34 @@ function readRankCache(path: string, key: string): RankCache {
 function ensureMarkerDir(): void { mkdirSync(markerDir(), { recursive: true, mode: 0o700 }); }
 
 /**
+ * The ranking of one file's beads through the per-file cache (M6), shared by the edit hook's push and the shell hook's note:
+ * under (ref tips, ranking settings, bead refs) the ranking only changes when a ref moves. Every git call gets the time left
+ * to `deadline` (epoch ms) and none starts once it has passed. Never throws; a cut-short ranking says so in `missing`.
+ */
+export function cachedRank(i: { project: ProjectInfo; file: string; beads: BeadBrief[]; settings: LinksSettings; deadline?: number }): FileRank {
+  const { project, file, beads, settings, deadline } = i;
+  // The ranking is cached per file under (ref tips, ranking settings, bead refs): it only changes when a ref moves.
+  const tips = runGitBefore(project.workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], deadline);
+  const cacheKey = tips.ok ? createHash('sha256').update(JSON.stringify([tips.stdout, settings.refs_only_since, settings.sweep_files, settings.ignore_paths, beads.map(b => b.ref).sort()])).digest('hex') : '';
+  const cachePath = rankCachePath(project.workDir);
+  const cache = cacheKey ? readRankCache(cachePath, cacheKey) : null;
+  const rank: FileRank = cache?.files[file] ?? rankBeadsForFile({ root: project.workDir, file, beads, settings, deadline });
+  // Never cache a cut-short ranking, nor one made on a shallow clone (`git fetch --unshallow` would not change the ref tips).
+  if (cache && !cache.files[file] && !rank.missing.some(m => /timed out|not a git repository|\(shallow\)/.test(m))) {
+    cache.files[file] = rank;
+    const names = Object.keys(cache.files);
+    for (const n of names.slice(0, Math.max(0, names.length - RANK_CACHE_FILES))) delete cache.files[n];
+    try {
+      ensureMarkerDir();
+      const tmp = `${cachePath}.${process.pid}.tmp`; // temp file + rename: a parallel hook never reads half a file
+      writeFileSync(tmp, JSON.stringify(cache));
+      renameSync(tmp, cachePath);
+    } catch { /* a read-only folder only costs speed */ }
+  }
+  return rank;
+}
+
+/**
  * The time budget counts from the start of the hook process: `spentMs` is what the hook already spent before the push
  * (`performance.now()`), taken out of the budget, so `deadline = now + budget - spentMs`. A caller that passes none keeps
  * the budget's start at this call. The lookup is the git calls and the daemon calls (`/health`, each `/rpc`); a call is
@@ -91,24 +119,7 @@ export async function buildPush(i: {
 
   const settings: LinksSettings = linksSettings(projectSettingsRoots(project), { userFile: i.userFile, env: i.env });
   const beads = briefsFromSync(project.kgDir);
-  // The ranking is cached per file under (ref tips, ranking settings, bead refs): it only changes when a ref moves.
-  const tips = runGitBefore(project.workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], deadline);
-  const cacheKey = tips.ok ? createHash('sha256').update(JSON.stringify([tips.stdout, settings.refs_only_since, settings.sweep_files, settings.ignore_paths, beads.map(b => b.ref).sort()])).digest('hex') : '';
-  const cachePath = rankCachePath(project.workDir);
-  const cache = cacheKey ? readRankCache(cachePath, cacheKey) : null;
-  const rank: FileRank = cache?.files[file] ?? rankBeadsForFile({ root: project.workDir, file, beads, settings, deadline });
-  // Never cache a cut-short ranking, nor one made on a shallow clone (`git fetch --unshallow` would not change the ref tips).
-  if (cache && !cache.files[file] && !rank.missing.some(m => /timed out|not a git repository|\(shallow\)/.test(m))) {
-    cache.files[file] = rank;
-    const names = Object.keys(cache.files);
-    for (const n of names.slice(0, Math.max(0, names.length - RANK_CACHE_FILES))) delete cache.files[n];
-    try {
-      ensureMarkerDir();
-      const tmp = `${cachePath}.${process.pid}.tmp`; // temp file + rename: a parallel hook never reads half a file
-      writeFileSync(tmp, JSON.stringify(cache));
-      renameSync(tmp, cachePath);
-    } catch { /* a read-only folder only costs speed */ }
-  }
+  const rank = cachedRank({ project, file, beads, settings, deadline });
   if (rank.missing.some(m => m === 'code: git timed out')) fail('git timed out');
   else if (rank.missing.some(m => m === 'code: not a git repository')) fail('git failed');
   const top = rank.beads.slice(0, MAX_BEADS);

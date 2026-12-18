@@ -13,8 +13,8 @@
  */
 
 import { createServer, type Server } from 'http';
-import { spawn } from 'child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { spawn, spawnSync } from 'child_process';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -66,10 +66,14 @@ writeFileSync(join(root, '.gitignore'), '.knowledge-graph/\n');
 mkdirSync(join(root, 'lib'), { recursive: true });
 writeFileSync(join(root, 'lib', 'a.dart'), 'a0\n');
 writeFileSync(join(root, 'lib', 'b.dart'), 'b0\n');
+for (const f of ['c', 'd', 'e', 'f']) writeFileSync(join(root, 'lib', `${f}.dart`), `${f}0\n`);
 for (const [r] of EDIT_BEADS) { writeFileSync(join(root, 'lib', 'a.dart'), `${readFileSync(join(root, 'lib', 'a.dart'), 'utf-8')}${r}\n`); commitAll(root, `feat: change a\n\nRefs: ${r}`); }
 writeFileSync(join(root, 'lib', 'b.dart'), 'b0\nb1\n'); // the shell row: one tracked file changed
 commitAll(root, 'chore: b');
 writeFileSync(join(root, 'lib', 'b.dart'), 'b0\nb1\nb2\n');
+for (const f of ['c', 'd', 'e', 'f']) writeFileSync(join(root, 'lib', `${f}.dart`), `${f}0\n${f}1\n`); // the shell rows: five tracked files changed since HEAD
+const SHELL_FILES = ['b', 'c', 'd', 'e', 'f'].map((f) => `lib/${f}.dart`);
+const START_HOOK = join(home, 'hooks-proj', '.claude', 'hooks', 'kg-shell-start.sh'); // the real generated pre hook (made in main)
 const hasBeadOnB = (): void => { /* lib/b.dart is changed since HEAD; its bead is the third one (the last commit touching b names none) */ };
 void hasBeadOnB;
 
@@ -113,7 +117,7 @@ const server: Server = createServer((req, res) => {
 // ---- running the hooks -------------------------------------------------------------------------------------------
 let rowNo = 0;
 /** A fresh session id, goal file and marker folder per row; returns the additionalContext of the hook. */
-async function hook(args: string[], payload: Record<string, unknown>, o: { sid: string; goal?: boolean; env?: Record<string, string>; closed?: number; before?: string[][]; sessions?: string }): Promise<string> {
+async function hook(args: string[], payload: Record<string, unknown>, o: { sid: string; goal?: boolean; env?: Record<string, string>; closed?: number; before?: string[][]; sessions?: string; shell?: { tid: string; write: string[] } }): Promise<string> {
   const tmp = join(home, `row-${++rowNo}`);
   mkdirSync(tmp, { recursive: true });
   const sessions = o.sessions ?? join(tmp, 'sessions');
@@ -137,6 +141,12 @@ async function hook(args: string[], payload: Record<string, unknown>, o: { sid: 
     child.on('close', () => resolve(out));
     child.stdin.end(JSON.stringify({ session_id: o.sid, transcript_path: transcript, cwd: root, ...p }));
   });
+  if (o.shell) {
+    // one Bash call: the files are old (backdated), the real start hook leaves its mark, then the command writes `write`
+    for (const f of SHELL_FILES) { const old = new Date(Date.now() - 120_000); utimesSync(join(root, f), old, old); }
+    await new Promise<void>((res) => { const c = spawn('bash', [START_HOOK], { env }); c.on('close', () => res()); c.stdin.end(JSON.stringify({ session_id: o.sid, tool_use_id: o.shell!.tid })); });
+    for (const f of o.shell.write) appendFileSync(join(root, f), 'written by the command\n');
+  }
   for (const pre of o.before ?? []) await run(pre.slice(0, -1), JSON.parse(pre[pre.length - 1]));
   const out = await run(args, payload);
   try { return JSON.parse(out.trim().split('\n').pop() ?? '').hookSpecificOutput.additionalContext ?? ''; } catch { return ''; }
@@ -178,7 +188,9 @@ const ROWS: Row[] = [
   { name: 'Prompt with a person rule, goal not due', name_hook: 'prompt', budget: 600, /* old 594: the recorded answer holds no hit at the old 0.45 gate, so the old code prints 0 */ has: ['standing rule'], run: () => promptNotDue('SZ-PR', PERSON_RULE) },
   { name: 'Edit, first edit of a file', name_hook: 'edit', budget: 1100, old: 1994, tol: 100, cut: true, has: ['Goal:', 'Packet:', 'Module:', 'Push:'], run: () => edit('SZ-E1') },
   { name: 'Edit, same file again', name_hook: 'edit', budget: 400, old: 1755, /* no tol: the recorded inputs do not explain the 1755 figure (see the report) */ cut: true, has: ['Goal:'], run: () => edit('SZ-E2', EDIT_FILE, [['goal', 'pre-edit', JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: EDIT_FILE } })]]) },
-  { name: 'Shell, one changed file with one bead', name_hook: 'shell', budget: 250, old: 210, tol: 100, run: () => hook(['goal', 'post-shell'], { tool_name: 'Bash', tool_input: { command: 'sed -i s/b1/b2/ lib/b.dart' } }, { sid: 'SZ-SH' }) },
+  { name: 'Shell, one changed file with one bead', name_hook: 'shell', budget: 250, old: 210, tol: 100, has: ['Push: lib/b.dart'], run: () => hook(['goal', 'post-shell'], { tool_name: 'Bash', tool_use_id: 'toolu_sz1', tool_input: { command: 'sed -i s/b1/b2/ lib/b.dart' } }, { sid: 'SZ-SH', shell: { tid: 'toolu_sz1', write: ['lib/b.dart'] } }) },
+  { name: 'Shell, read-only command on a dirty tree', name_hook: 'shell', budget: 0, run: () => hook(['goal', 'post-shell'], { tool_name: 'Bash', tool_use_id: 'toolu_sz2', tool_input: { command: 'git status' } }, { sid: 'SZ-SH0', shell: { tid: 'toolu_sz2', write: [] } }) },
+  { name: 'Shell, five changed files', name_hook: 'shell', budget: 1500, has: ['Push: lib/', 'skipped (over 3 files)'], run: () => hook(['goal', 'post-shell'], { tool_name: 'Bash', tool_use_id: 'toolu_sz3', tool_input: { command: 'dart format lib' } }, { sid: 'SZ-SH5', shell: { tid: 'toolu_sz3', write: SHELL_FILES } }) },
   { name: 'Anchor with no goal', name_hook: 'anchor', budget: 400, old: 244, tol: 100, has: ['Check: no session goal'], run: () => hook(['goal', 'on-anchor'], { tool_input: { current_issue: 'knowle-x8jj4wv' }, tool_response: envelopeResp }, { sid: 'SZ-AN', goal: false }) },
   { name: 'Anchor drift, umbrella goal', name_hook: 'anchor', budget: 250, has: ['the goal does not name knowle-uykhm7y'], run: () => hook(['goal', 'on-anchor'], { tool_input: { current_issue: 'knowle-uykhm7y' }, tool_response: envelopeResp }, { sid: 'SZ-AD' }) },
   { name: 'Close of a named bead', name_hook: 'close', budget: 250, has: ['Check: 5 of 8 named beads closed: goal_set to refresh, or goal_clear'], run: () => hook(['goal', 'on-close'], { tool_input: { issue_ref: 'knowle-79m9b55' }, tool_response: envelopeResp }, { sid: 'SZ-CL', closed: 4 }) },
@@ -223,6 +235,9 @@ async function main(): Promise<void> {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
   writeFileSync(join(kgDir, 'daemon.port'), String(port));
+  mkdirSync(join(home, 'hooks-proj', '.knowledge-graph'), { recursive: true });
+  writeFileSync(join(home, 'hooks-proj', '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'size-hooks', project_name: 'size-hooks' }));
+  spawnSync('bash', [join(HERE, 'setup-hooks.sh')], { cwd: join(home, 'hooks-proj') });
   console.error('Hook injection sizes (bytes/budget)');
   for (const row of ROWS) {
     let text = '';

@@ -333,6 +333,21 @@ async function partDaemon(): Promise<void> {
     cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'clear' });
     assert(has('kg-pushed-X'), 'EV-3: a clear start leaves it (a new session id starts with an empty record anyway)');
 
+    // knowle-qvvk5bf R-9, E-8: the shell hook's own record and its leftover start marks
+    mk('kg-shell-pushed-X'); mk('kg-shell-pushed-X-ag1'); mk('kg-shell-pushed-Y'); mk('kg-shell-start-X-t1'); mk('kg-shell-start-Y-t1'); mk('kg-tool-used-X');
+    cleanup({ hook_event_name: 'SubagentStop', session_id: 'X', agent_id: 'ag1' });
+    assert(!has('kg-shell-pushed-X-ag1') && has('kg-shell-pushed-X') && has('kg-shell-pushed-Y') && has('kg-shell-start-X-t1'), 'E-8: SubagentStop of ag1 removes kg-shell-pushed-X-ag1 only');
+    mk('kg-shell-pushed-X-ag1');
+    cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'compact' });
+    assert(!has('kg-shell-pushed-X') && !has('kg-shell-pushed-X-ag1') && has('kg-shell-pushed-Y') && has('kg-tool-used-X'), 'R-9: a compact start removes the session\'s shell records (lead and agents) and keeps the other marks');
+    mk('kg-shell-pushed-X'); mk('kg-shell-pushed-X-ag1');
+    cleanup({ hook_event_name: 'SessionEnd', session_id: 'X' });
+    assert(!has('kg-shell-pushed-X') && !has('kg-shell-pushed-X-ag1') && !has('kg-shell-start-X-t1'), 'E-8: SessionEnd of X removes its shell records and a leftover start mark');
+    assert(has('kg-shell-start-Y-t1') && has('kg-shell-pushed-Y'), 'E-8: and keeps the start mark and the record of another session');
+    mk('kg-shell-pushed-X'); mk('kg-shell-start-X-t2');
+    cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'startup' });
+    assert(!has('kg-shell-pushed-X') && !has('kg-shell-start-X-t2') && has('kg-shell-pushed-Y'), 'R-9: a startup start removes the session\'s shell record and leftover marks');
+
     // ---- Part C with the real daemon: keyword-only fallback, then the daemon slower than the budget
     console.error('\n📋 Part C (real daemon): keyword-only fallback and a daemon slower than 2000 ms');
     // new files, so their search texts are not in the daemon's embedding cache
