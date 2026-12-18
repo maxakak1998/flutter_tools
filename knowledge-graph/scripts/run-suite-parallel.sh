@@ -6,10 +6,13 @@
 # Results line). Each failed file is then re-run once, alone: `FLAKY <file>` when it passes, `REAL <file>` (followed by the last 80 lines of its re-run log, indented by 4 spaces) when it
 # fails again. Ends with `WALL <seconds>s` (build and re-runs included). Exits 1 when any failure is real, or when
 # KG_SUITE_MAX_WALL=<seconds> is set and the wall time reached it (`OVER <seconds>s >= <limit>s`), 0 otherwise.
+# The re-runs go in the order the first runs finished (the order of failed.list), not the given order.
+# A given file that got no PASS or FAIL line (the pool never started it) is reported `NOT RUN <name>` in the given order, before the
+# re-runs, and the runner then exits 2, which wins over 1: an incomplete suite is not a verdict.
 # KG_SUITE_SKIP=<list> (no file arguments only) leaves out the files of a skip list and prints `SKIP <file> <reason>` for each first;
 # a line without a reason or naming a missing file exits 2 before anything runs (see scripts/ci-skip.txt).
 # Works with bash 3.2 (no mapfile, no wait -n).
-SEP='|'   # xargs turns a tab into a space, so the name and the path are joined by a bar
+SEP='|'   # the name and the path are joined by a bar in one entry
 lines=()      # "<name printed><SEP><absolute path>": an argument is relative to where the runner was started
 for a in "$@"; do
   case "$a" in /*) lines+=("$a$SEP$a") ;; *) lines+=("$a$SEP$PWD/$a") ;; esac
@@ -60,13 +63,21 @@ run_one() {
     echo "FAIL $name $((SECONDS - start))s $counts"
     echo "$1" >>"$LOGS/failed.list"
   fi
+  echo "$1" >>"$LOGS/ran.list"
   return 0
 }
 export -f run_one
 export SEP
 export LOGS="$logs"
 
-printf '%s\n' "${lines[@]}" | xargs -P 4 -I{} bash -c 'run_one "$1"' _ {}
+# NUL-separated, one entry per call: no replace-mode 255-byte limit (BSD xargs -I) and a space stays inside its entry
+: >"$logs/ran.list"
+printf '%s\0' "${lines[@]}" | xargs -0 -n 1 -P 4 bash -c 'run_one "$1"' _
+
+notrun=0
+for entry in "${lines[@]}"; do
+  grep -Fxq -- "$entry" "$logs/ran.list" || { echo "NOT RUN ${entry%%$SEP*}"; notrun=1; }
+done
 
 real=0
 if [ -s "$logs/failed.list" ]; then
@@ -78,4 +89,5 @@ fi
 wall=$((SECONDS - wall_start))
 echo "WALL ${wall}s"
 if [ -n "$KG_SUITE_MAX_WALL" ] && [ "$wall" -ge "$KG_SUITE_MAX_WALL" ]; then echo "OVER ${wall}s >= ${KG_SUITE_MAX_WALL}s"; real=1; fi
+[ "$notrun" -eq 1 ] && exit 2
 exit "$real"
