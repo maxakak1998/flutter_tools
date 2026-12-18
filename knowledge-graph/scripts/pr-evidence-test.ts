@@ -308,6 +308,8 @@ try {
     assert(b.status === 0 && lines.length === 2, 'E-7: one line per hidden record after a new capture on a changed tree', b.errOut);
     assert(lineA === `replaces attached:${aId} ${aFile} for EV-3, EV-4 (an earlier code state); attach it again to keep it`, 'E-7: a record hidden for two rows gives one line naming both', lineA);
     assert(lineA2 === `replaces attached:${a2Id} ${a2File} for EV-3 (an earlier code state); attach it again to keep it`, 'E-7: the other hidden record names its own row', lineA2);
+    const again = attach('EV-3,EV-4', mk('b-again.png', 'capture-b'));
+    assert(again.status === 0 && !again.errOut.includes('replaces'), 'E-7: the same content attached again at the same code state hides nothing', again.errOut);
     assert(/^attached:r-[0-9a-f]{8} /m.test(b.out) && !b.out.includes('replaces'), 'E-7: the attached line stays on stdout and the replaces lines go to stderr', b.out);
   } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
 }

@@ -379,15 +379,15 @@ export function fileProofs(records: RunRecord[]): FileProof[] {
 }
 
 /**
- * One line per attached file that stopped counting for some rows between two readings of the ledger (`before`, `after`
- * of `fileProofs`): a new capture of a changed tree hides the rows' older captures. A record hidden for several rows
+ * One line per attached file whose content stopped counting for some rows between two readings of the ledger (`before`,
+ * `after` of `fileProofs`): a new capture of a changed tree hides the rows' older captures. A record hidden for several rows
  * gives one line naming them all.
  */
 export function hiddenCaptureLines(before: FileProof[], after: FileProof[]): string[] {
-  const kept = new Set(after.map(p => `${p.rec.id}|${p.row}`));
+  const kept = new Set(after.map(p => `${p.row}|${p.rec.file_sha256}`)); // fileProofs keeps one record per row and content: the same content again hides nothing
   const hidden = new Map<string, { rec: RunRecord; rows: string[] }>();
   for (const p of before) {
-    if (kept.has(`${p.rec.id}|${p.row}`)) continue;
+    if (kept.has(`${p.row}|${p.rec.file_sha256}`)) continue;
     const h = hidden.get(p.rec.id) ?? { rec: p.rec, rows: [] };
     h.rows.push(p.row);
     hidden.set(p.rec.id, h);
