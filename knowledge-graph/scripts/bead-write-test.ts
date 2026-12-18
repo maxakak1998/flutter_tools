@@ -189,6 +189,39 @@ async function main(): Promise<void> {
       } finally { story.cleanup(); }
     }
 
+    console.error('\n📋 Part C0: a bare title line (Epic knowle-zgymje5, R-7)');
+    {
+      const bt = refOf(await kg(['--new', '--file', put('bt0.md', 'EPIC: Bare title bead\n\nOriginal body.\n')]));
+      const was = await show(bt);
+      const unchanged = async (): Promise<boolean> => JSON.stringify(await show(bt)) === JSON.stringify(was);
+      const form = 'starts with the bead\'s title "Bare title bead" as a plain line | fix: write that line as "EPIC: Bare title bead"';
+      let f = await kg([bt, '--file', put('bt1.md', 'Bare title bead\n\nA new body.\n')]);
+      assert(f.status === 2 && f.out.includes(form) && f.out.trim().split('\n').length === 1 && await unchanged(), 'R-7: the first line is the bead\'s bare title: exit 2, the line names "EPIC: <T>", the bead is unchanged', JSON.stringify(f));
+      f = await kg([bt, '--file', put('bt2.md', '\n\n  Bare title bead  \n\nA new body.\n')]);
+      assert(f.status === 2 && f.out.includes(form) && await unchanged(), 'E-9: blank lines before the bare title: refused the same way', JSON.stringify(f));
+      f = await kg([bt, '--file', put('bt3.md', 'Bare title bead\n')]);
+      assert(f.status === 2 && f.out.includes(form) && await unchanged(), 'E-9: a file that holds only the bare title: refused the same way', JSON.stringify(f));
+      f = await kg([bt, '--file', put('bt4.md', 'Bare title bead\nBody straight after it, no blank line.\n')]);
+      assert(f.status === 0 && (await show(bt)).description.startsWith('Bare title bead\nBody straight'), 'E-5: a title line followed directly by body text is not refused by the new check', JSON.stringify(f));
+      f = await kg([bt, '--file', put('bt5.md', 'Another plain paragraph.\n')]);
+      assert(f.status === 0 && f.errOut.includes('the file has no title line'), 'R-8: a file with no title line is still stored with the info line', JSON.stringify(f));
+      f = await kg([bt, '--file', put('bt6.md', 'EPIC: Bare title bead\n\nWith its title line.\n')]);
+      assert(f.status === 0, 'R-8: a file with "EPIC: T" is stored', JSON.stringify(f));
+      f = await kg([bt, '--file', put('bt7.md', '# Bare title bead\n\nWith a hash title line.\n')]);
+      assert(f.status === 0, 'R-8: a file with "# T" is stored', JSON.stringify(f));
+      const story = makePrProject({ prefix: 'kg-bead-write-story2-', editTemplates: dir => {
+        const rf = join(dir, 'EPIC.roles.json');
+        writeFileSync(rf, readFileSync(rf, 'utf-8').replace('"EPIC: {name}"', '"STORY: {name}"'));
+      } });
+      const sd = await startTempDaemon(story.root);
+      try {
+        const senv = { ...story.env, CLAUDE_CODE_SESSION_ID: 'bead-write-test-session' }; delete senv.CLAUDE_PROJECT_DIR;
+        const sref = (await sd.rpc('issue_create', { title: 'Story bead', description: 'A body.' }) as { issue_ref: string }).issue_ref;
+        const sr = await runKg(story.root, senv, [sref, '--version', '1', '--file', put('bt8.md', 'Story bead\n\nNew.\n')]);
+        assert(sr.status === 2 && sr.out.includes('as "STORY: Story bead"'), 'E-6: a project template set with another title line shows that form', JSON.stringify(sr));
+      } finally { await sd.stop(); story.cleanup(); }
+    }
+
     console.error('\n📋 Part C: daemon refusals and an unreachable daemon');
     r = await kg(['kg-zzzzzzz', '--file', put('c1.md', '# T\n\nbody\n')]);
     assert(r.status === 1 && /not found/i.test(r.out), 'E-5: an unknown ref prints the daemon refusal, exit 1', JSON.stringify(r));
