@@ -101,8 +101,7 @@ npx tsx scripts/links-anchor-test.ts
 npx tsx scripts/links-format-test.ts
 
 # F3 + F4 (concurrency C2, C5): anchor and focus trail per actor, board per actor grouped by root. Part A source (temp
-# database, temp KG_SESSIONS_DIR; argument `surreal` runs SurrealDB, row checks skip there while its session_state CRUD
-# fails on `type::thing`); B, C, D (kuzu only) temp dist daemon + fake Ollama, the generated kg-tag-actor.sh and an MCP
+# database, temp KG_SESSIONS_DIR; argument `surreal` runs SurrealDB with the same row checks); B, C, D (kuzu only) temp dist daemon + fake Ollama, the generated kg-tag-actor.sh and an MCP
 # stdio client. Run `npm run build` first.
 npx tsx scripts/actor-state-test.ts [kuzu|surreal]
 
@@ -181,8 +180,17 @@ npx tsx scripts/hook-clock-test.ts
 # `KG_TEST_RUNNER_DELAY_MS`, which pr-sealed-validate-test reads when it writes its fake `claude`. It prints `slow-machine: ...` lines on stderr and exits with the command's code. Test-only: nothing under src/ or dist/ loads it.
 # The tests of timed-tests-2 keep no deadline of their own: links-path-test freezes `Date.now` until the call before the hang has answered, module-awareness-test and shell-edit-hook-test run under `KG_PUSH_NO_DEADLINE=1`,
 # pr-sealed-validate-test and worktree-kg-test wait for an event or the end of its process (printing `waiting for <event>` first), worktree-kg-test registers as a client of its temporary daemon.
-# `bash scripts/fixtures/suite-load-run.sh FILE...` runs the suite runner on those files three times in a row under twelve `yes` processes and fails on any run that is not clean (no `FLAKY` or `REAL` line).
+# `bash scripts/fixtures/suite-load-run.sh FILE...` runs the suite runner on those files three times in a row under twelve busy processes and fails on any run that is not clean (no `FLAKY` or `REAL` line).
+# Its first stderr line is `suite-load-run: pid <pid>; stop it with: kill <pid>`: that kill (or SIGINT, SIGHUP) stops the processes below the runner, the runner and the burners by pid and exits with 128 plus the signal;
+# the burners end by themselves when the helper is gone (also after SIGKILL); `KG_SUITE_SKIP_BUILD=1` skips its own build. Nothing needs a machine-wide kill by name.
 npx tsx scripts/slow-machine-test.ts
+
+# Load helper (packet backend-fixes): scripts/fixtures/suite-load-run.sh on the stand-in scripts/fixtures/suite-load-wait.ts (it waits for a file): the pid line,
+# SIGTERM/SIGINT/SIGHUP, SIGKILL, a run that ends on its own, a decoy outside the helper stays alive, and no shell script under scripts/ holds a machine-wide kill by name.
+npx tsx scripts/suite-load-run-test.ts
+
+# The docs of packet backend-fixes name the stop line, the SurrealDB 3.0.1 syntax and the new files.
+npx tsx scripts/backend-fixes-docs-test.ts
 
 # Module awareness EV-1: `issue_create` / `issue_update` `modules` as tags module:<ID>, `issue_show`, the `issue_list` filter, widening
 # refused without `modules_reason` and the dated line with one, bad ids. Temp KuzuDB, fake embedder, no daemon.
@@ -306,6 +314,11 @@ npm run build && npx tsx scripts/close-note-hash-test.ts
 # KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.
 # Temp KuzuDB, no Ollama; argument `surreal` runs the SurrealDB backend.
 npx tsx scripts/vector-reembed-test.ts
+
+# SurrealDB backend on the installed engine (packet backend-fixes): every `IStorage` method on a temporary database
+# with fixed 1024-number vectors, no Ollama, no daemon; imports only the SurrealDB backend (the KuzuDB and SurrealDB native
+# addons must not share a process); runs in the CI suite.
+npx tsx scripts/surreal-storage-test.ts
 
 # Archived versions hidden everywhere (A), governing_rules in knowledge_query (B), the no-anchor warning on
 # knowledge_store / life_store / decision_record (D, temp dist daemon + fake Ollama; run `npm run build` first).
