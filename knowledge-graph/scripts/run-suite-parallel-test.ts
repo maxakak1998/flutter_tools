@@ -70,6 +70,7 @@ const run = (files: string[], extra: Record<string, string> = {}) => { const r =
 try {
   const a = run([pass, flaky, real]);
   assert(a.status === 1, 'three files, one real failure: exit 1', `${a.status}\n${a.out}`);
+  assert(!/^NOT RUN /m.test(a.out), 'R-7 / E-2: every file ran, so no NOT RUN line (a real failure exits 1, not 2)', a.out);
   assert(/^logs: \S+/m.test(a.out), 'the log folder is printed');
   assert(new RegExp(`^PASS ${pass} \\d+s 3/0$`, 'm').test(a.out), 'the passing file is PASS with its counts', a.out);
   assert(new RegExp(`^FAIL ${flaky} \\d+s 1/1$`, 'm').test(a.out) && new RegExp(`^FLAKY ${flaky}$`, 'm').test(a.out), 'the first-run failure is FAIL, then FLAKY', a.out);
@@ -100,6 +101,32 @@ try {
     assert(JSON.stringify(realBlock(out, 'REAL long')) === JSON.stringify(longBlock), `R-4: realBlock of the long file, ${name}`, String(realBlock(out, 'REAL long').length));
     assert(JSON.stringify(realBlock(out, 'REAL real')) === JSON.stringify(oneBlock), `R-4: realBlock of the short file, ${name}`, String(realBlock(out, 'REAL real').length));
   }
+
+  // R-5 / E-1: an absolute path of 300+ characters and a folder with a space both run (BSD xargs -I stops at 255 bytes per argument)
+  const deep = join(dir, 'a'.repeat(120), 'b'.repeat(120));
+  mkdirSync(deep, { recursive: true });
+  const deepTest = join(deep, 'deep-test.ts');
+  writeFileSync(deepTest, "console.error('📊 Results: 3 passed, 0 failed');\n");
+  const spaced = join(dir, 'with space');
+  mkdirSync(spaced);
+  const spacedTest = join(spaced, 'spaced-test.ts');
+  writeFileSync(spacedTest, "console.error('📊 Results: 2 passed, 0 failed');\n");
+  assert(deepTest.length >= 300, 'R-5: the long path is at least 300 characters', String(deepTest.length));
+  const lp = run([deepTest, spacedTest]);
+  assert(lp.status === 0 && new RegExp(`^PASS ${deepTest} \\d+s 3/0$`, 'm').test(lp.out), 'R-5: a 300-character path runs and is PASS', `${lp.status}\n${lp.out}`);
+  assert(new RegExp(`^PASS ${spacedTest} \\d+s 2/0$`, 'm').test(lp.out), 'E-1: a folder with a space runs and its PASS line shows the path whole', lp.out);
+  assert(!/^NOT RUN /m.test(lp.out), 'R-7: both ran, no NOT RUN line', lp.out);
+
+  // R-6: with a pool that starts nothing (a stand-in xargs first on PATH), each given file gets NOT RUN in the given order, exit 2
+  const fakeBin = join(dir, 'fakebin');
+  mkdirSync(fakeBin);
+  writeFileSync(join(fakeBin, 'xargs'), '#!/bin/sh\ncat >/dev/null\nexit 1\n', { mode: 0o755 });
+  const nr = run([pass, real], { PATH: `${fakeBin}:${process.env.PATH}` });
+  const iNr1 = nr.out.split('\n').indexOf(`NOT RUN ${pass}`);
+  const iNr2 = nr.out.split('\n').indexOf(`NOT RUN ${real}`);
+  assert(nr.status === 2, 'R-6: a pool that ran nothing exits 2', `${nr.status}\n${nr.out}`);
+  assert(iNr1 >= 0 && iNr2 > iNr1, 'R-6: a NOT RUN line per given file, in the given order', nr.out);
+  assert(!/^(PASS|FAIL) /m.test(nr.out) && /^WALL \d+s$/m.test(nr.out), 'R-6: no PASS or FAIL line, and the WALL line still prints', nr.out);
 
   // the flaky file must fail its first run again
   rmSync(marker, { force: true });
@@ -135,6 +162,7 @@ try {
   const f = runPkg({ KG_SUITE_SKIP: list('# header\n\nscripts/beta-test.ts needs a real Ollama with bge-m3\n') });
   assert(f.status === 0 && /^SKIP scripts\/beta-test\.ts needs a real Ollama with bge-m3$/m.test(f.out), 'a listed file gets a SKIP line with its reason', `${f.status}\n${f.out}`);
   assert(!existsSync(mark('beta')) && existsSync(mark('alpha')) && existsSync(mark('gamma')), 'the listed file is not run, the unlisted files are', f.out);
+  assert(!/^NOT RUN /m.test(f.out), 'R-7 / E-3: a skipped file gets no NOT RUN line', f.out);
   assert(f.out.indexOf('SKIP ') < f.out.indexOf('PASS '), 'the SKIP lines come before any test result', f.out);
   assert(!/^(PASS|FAIL) scripts\/beta-test\.ts/m.test(f.out), 'no PASS or FAIL line for the skipped file', f.out);
 
