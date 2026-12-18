@@ -135,8 +135,9 @@ try {
   assert(!/^(PASS|FAIL) /m.test(nr.out) && /^WALL \d+s$/m.test(nr.out), 'R-6: no PASS or FAIL line, and the WALL line still prints', nr.out);
 
   // R-6: NOT RUN lines come before any FLAKY or REAL line: a pool that starts only the first entry (the stand-in passes one entry to the real xargs),
-  // the first file fails twice (FAIL, REAL) and the second never runs
-  writeExe(join(fakeBin, 'xargs'), '#!/bin/sh\ntr "\\0" "\\n" | head -n 1 | tr "\\n" "\\0" | /usr/bin/xargs "$@"\n');
+  // the first file fails twice (FAIL, REAL) and the second never runs. The stand-in is a bash script: dash drops the exported function run_one
+  // (its name BASH_FUNC_run_one%% is not a valid identifier), so a #!/bin/sh stand-in would run nothing on Ubuntu.
+  writeExe(join(fakeBin, 'xargs'), '#!/bin/bash\ntr "\\0" "\\n" | head -n 1 | tr "\\n" "\\0" | /usr/bin/xargs "$@"\n');
   const mixed = run([real, pass], { PATH: `${fakeBin}:${process.env.PATH}` });
   const mixedLines = mixed.out.split('\n');
   const iMixNr = mixedLines.indexOf(`NOT RUN ${pass}`);
