@@ -8,7 +8,7 @@ import { join } from 'path';
 import { spawn, spawnSync } from 'child_process';
 import { TSX, CLI, makePrProject, writeBead } from './fixtures/pr-fixture.js';
 import { recordPersonPrompt } from '../src/pr/person-prompt.js';
-import { listApprovals, readApproval, approvalsDir, answerApproval } from '../src/approvals/store.js';
+import { listApprovals, readApproval, approvalsDir, answerApproval, createApproval } from '../src/approvals/store.js';
 
 let passed = 0;
 let failed = 0;
@@ -127,8 +127,12 @@ try {
     r = kg(['change', 'wait', pend]);
     assert(r.status === 1 && r.out.includes(`stale ${pend}: replaced by ${nid}`), 'R-1: wait on the superseded record prints stale and exits 1', text(r));
     const { stopAnswer } = await import('../src/approvals/hooks.js');
-    const ans = stopAnswer(fx.kgDir, 'sess-A', {}, () => false) ?? '';
-    assert(!ans.includes(pend) && !ans.includes(first), 'R-1: the Stop reminder no longer names the superseded record');
+    // a folder of its own, so the reminder's cap of 3 records cannot hide the old one
+    const own = mkdtempSync(join(marks, 'own-'));
+    const oldOne = createApproval(own, { kind: 'release', work: 'dev:old', subject: { hash: 'sha256:1' }, askedBy: 'sess-S' });
+    const newOne = createApproval(own, { kind: 'release', work: 'dev:new', subject: { hash: 'sha256:2' }, askedBy: 'sess-S' });
+    const ans = stopAnswer(own, 'sess-S', {}, () => false) ?? '';
+    assert(ans.includes(newOne.id) && !ans.includes(oldOne.id), 'R-1: the Stop reminder names the newest request and no longer the superseded one');
     const cli = (await import('fs')).readFileSync(new URL('../docs/cli.md', import.meta.url).pathname, 'utf-8');
     const row = cli.split('\n').find(l => l.startsWith('| `change ask')) ?? '';
     assert(/same channel/.test(row) && /pending release/.test(row), 'R-9: the docs/cli.md change ask row names the channel rule');
