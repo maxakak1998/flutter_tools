@@ -36,7 +36,7 @@ below() {
 # Stop the tree below the runner, the runner and the burners, each by pid. A pass repeats while the runner still has
 # children, so a process the runner's pool started while the first pass ran is caught by the next one.
 stop_all() {
-  local p pass
+  local p pass kids
   if [ -n "$runner" ]; then
     for pass in 1 2 3 4 5; do
       kids=$(below "$runner")

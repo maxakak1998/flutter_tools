@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * SurrealDB backend on the installed engine (SurrealDB 3.0.1 through @surrealdb/node).
+ * SurrealDB backend on the installed engine (SurrealDB 3.x through @surrealdb/node).
  * Runs every method of IStorage on a temporary database. Fixed 1024-number vectors, no Ollama, no daemon.
  * Imports only the SurrealDB backend: the KuzuDB and SurrealDB native addons must not share a process.
  * Each check runs on its own, so one broken method does not hide the others.
@@ -73,9 +73,9 @@ async function main(): Promise<void> {
       await s.updateChunk('c-b', { source: null });
       eq((await s.getChunk('c-b'))?.source, null, 'source');
     });
-    await check('updateChunk layer null does not fail', async () => {
+    await check('updateChunk layer null reads back null (R-2)', async () => {
       await s.updateChunk('c-b', { layer: null });
-      await s.getChunk('c-b');
+      eq((await s.getChunk('c-b'))?.layer, null, 'layer');
     });
     await check('updateChunk changes content and version', async () => {
       await s.updateChunk('c-b', { content: 'changed beta', version: 2 });
