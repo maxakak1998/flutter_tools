@@ -122,6 +122,9 @@ export async function buildPush(i: {
   const rank = cachedRank({ project, file, beads, settings, deadline });
   if (rank.missing.some(m => m === 'code: git timed out')) fail('git timed out');
   else if (rank.missing.some(m => m === 'code: not a git repository')) fail('git failed');
+  // A ranking cut short shows its reason alone (hook-noise R-2): a half list of beads would change with the timing and be pushed
+  // again, and the time that is left is not spent on a daemon call for it.
+  if (reasons.includes('git timed out')) return { block: '', heading, reason: 'git timed out' };
   const top = rank.beads.slice(0, MAX_BEADS);
 
   const syncTitle = new Map(beads.map(b => [b.ref, b.title]));
@@ -168,7 +171,10 @@ export async function buildPush(i: {
           .sort((a, c) => (a.created_at ?? '') < (c.created_at ?? '') ? 1 : (a.created_at ?? '') > (c.created_at ?? '') ? -1 : 0)
           .slice(0, MAX_CHUNKS));
       } catch (e) {
-        if (isTimeout(e)) { fail('lookup timed out'); break; }
+        if (isTimeout(e)) {
+          // The text must not depend on how far the loop got (hook-noise R-3): drop every decision and daemon title.
+          fail('lookup timed out'); chunksOf.clear(); for (const t of top) titles.set(t.ref, syncTitle.get(t.ref) ?? ''); break;
+        }
         if (!/not.?found/i.test((e as Error)?.message ?? '')) fail('KG daemon failed');
       }
     }
