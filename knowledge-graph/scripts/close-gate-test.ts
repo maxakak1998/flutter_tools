@@ -519,9 +519,12 @@ async function partFCoverage(): Promise<void> {
     const v2 = await view(u2);
     assert(v2.includes(`as an umbrella: children done: ${a}`) && !v2.includes('coverage review'), 'R-8: a coverage_review not in the shape of 12 lowercase hex characters is left out of the line', v2.slice(0, 500));
     // the last child's close leaves the umbrella open (BR-10): the umbrella lists one child and nothing closes it
-    await d.rpc('issue_update', { issue_ref: u3, blocked_by: [a] });
+    const last = await mk('Last child');
+    await d.rpc('issue_update', { issue_ref: u3, blocked_by: [last] });
+    await d.rpc('issue_close', { issue_ref: last, no_packet_reason: 'the last child is done elsewhere' });
+    const closedLast = await d.rpc('issue_show', { issue_ref: last }) as { issue?: { status?: string }; status?: string };
     const shown = await d.rpc('issue_show', { issue_ref: u3 }) as { issue?: { status?: string }; status?: string };
-    assert((shown.issue?.status ?? shown.status) === 'open', 'R-11: the umbrella is open after its last child closed (a was closed above)', JSON.stringify(shown).slice(0, 300));
+    assert((closedLast.issue?.status ?? closedLast.status) === 'closed' && (shown.issue?.status ?? shown.status) === 'open', 'R-11: the umbrella is still open after its last child closed', JSON.stringify({ closedLast, shown }).slice(0, 400));
     const schema = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf-8');
     assert(!/coverage_review['"]?\s*:\s*\{\s*type/.test(schema), 'R-8: coverage_review is in no tool schema of the client');
   } finally { await d.stop(); dx.cleanup(); }
