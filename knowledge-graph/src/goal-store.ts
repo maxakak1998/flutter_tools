@@ -355,9 +355,10 @@ export type EpicGoalDecision = { action: 'write' } | { action: 'same' } | { acti
 export function decideEpicGoal(
   current: GoalRecord | null,
   epic: { issue_ref: string; content_sha256: string; packet?: string },
+  teammateId?: string,
 ): EpicGoalDecision {
   if (!current) return { action: 'write' };
-  if (beadFamily(current.issue_ref ?? '') !== beadFamily(epic.issue_ref)) return { action: 'keep', line: epicGoalKeptLine(current, epic.issue_ref) };
+  if (beadFamily(current.issue_ref ?? '') !== beadFamily(epic.issue_ref)) return { action: 'keep', line: epicGoalKeptLine(current, epic.issue_ref, teammateId) };
   const o = current.origin;
   if (o?.kind === 'epic' && o.content_sha256 === epic.content_sha256 && (epic.packet === undefined || epic.packet === o.packet)) {
     return { action: 'same' };
@@ -365,10 +366,15 @@ export function decideEpicGoal(
   return { action: 'write' };
 }
 
-/** The line printed when the root's goal is kept (mech 2: names the ready calls). */
-export function epicGoalKeptLine(current: GoalRecord, ref: string): string {
+/** Whose goal a line talks about: a teammate's own goal says so (it is not the lead's session goal), any other session keeps `the session goal`. */
+export function goalOwnerWords(teammateId?: string): string {
+  return teammateId ? `your own goal (teammate session ${teammateId.slice(0, 8)})` : 'the session goal';
+}
+
+/** The line printed when the session's goal is kept (mech 2: names the ready calls). */
+export function epicGoalKeptLine(current: GoalRecord, ref: string, teammateId?: string): string {
   const owner = current.issue_ref ? `belongs to bead ${current.issue_ref}` : 'is not tied to a bead';
-  return `Goal kept: the session goal ${owner}. To make the Epic ${ref} the goal: ` +
+  return `Goal kept: ${goalOwnerWords(teammateId)} ${owner}. To make the Epic ${ref} the goal: ` +
     `goal_clear {reason: "switching to ${ref}"}, then kg change new again.`;
 }
 

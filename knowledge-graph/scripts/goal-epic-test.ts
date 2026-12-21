@@ -129,9 +129,25 @@ console.error('\n📋 Part B: the Epic goal text and applyEpicGoal (task T2)');
     const leadFile = readFileSync(join(fx.kgDir, 'state', 'goals', 'W3-LEAD.json'), 'utf-8');
     lines = applyEpicGoal({ ...base, sessionId: 'W3-TM', packet: 'tm-pkt' });
     g = readGoal(fx.kgDir, 'W3-TM');
-    assert(g?.origin?.kind === 'epic' && g.origin.packet === 'tm-pkt' && g.issue_ref === BEAD_REF && lines.includes(`goal: the session goal is now the Epic ${BEAD_REF} v3`), 'BR-4: kg pr new from a teammate session writes the Epic goal under the teammate\'s own id', lines.join('\n'));
+    assert(g?.origin?.kind === 'epic' && g.origin.packet === 'tm-pkt' && g.issue_ref === BEAD_REF && lines.includes(`goal: your own goal (teammate session W3-TM) is now the Epic ${BEAD_REF} v3; the lead's goal is unchanged`), 'BR-4: kg pr new from a teammate session writes the Epic goal under the teammate\'s own id and says it is its own goal (R-6)', lines.join('\n'));
     assert(readFileSync(join(fx.kgDir, 'state', 'goals', 'W3-LEAD.json'), 'utf-8') === leadFile, 'BR-4: the lead\'s goal file is byte for byte unchanged');
     assert(goalKeyFor(fx.kgDir, 'W3-TM', 'W3-LEAD') === 'W3-TM' && goalKeyFor(fx.kgDir, 'W3-LEAD', 'W3-LEAD') === 'W3-LEAD' && goalKeyFor(fx.kgDir, 'W3-NOGOAL', 'W3-LEAD') === 'W3-LEAD', 'goalKeyFor: own goal first, else the root\'s');
+
+    // hook-noise R-6: a teammate's kept line names its own goal; a lead and a session with no dictionary record keep today's text.
+    writeSession({ id: 'W3-TM-LONG-ID-0123456789', parent_id: 'W3-LEAD' });
+    writeGoal(fx.kgDir, 'W3-TM-LONG-ID-0123456789', { goal: 'teammate other work', issue_ref: 'upcozm-other01' });
+    lines = applyEpicGoal({ ...base, sessionId: 'W3-TM-LONG-ID-0123456789' });
+    assert(lines.some(l => l.startsWith('Goal kept: your own goal (teammate session W3-TM-LO) belongs to bead upcozm-other01. To make the Epic')), 'R-6: a teammate\'s kept line starts with its own goal and the first 8 characters of its id', lines.join('\n'));
+    lines = applyEpicGoal({ ...base, sessionId: 'W3-TM-LONG-ID-0123456789', packet: 'tm-own' }); // same bead family kept again: still the teammate's line
+    assert(!lines.some(l => l.includes('the session goal')), 'R-6: no line of a teammate says "the session goal"', lines.join('\n'));
+    writeGoal(fx.kgDir, 'W3-LEAD', { goal: 'lead goal', issue_ref: 'upcozm-lead01' });
+    lines = applyEpicGoal({ ...base, sessionId: 'W3-LEAD' });
+    assert(lines.some(l => l.startsWith('Goal kept: the session goal belongs to bead upcozm-lead01. To make the Epic ')), 'R-6: a lead\'s kept line is today\'s', lines.join('\n'));
+    writeSession({ id: 'W3-LEAD3' });
+    lines = applyEpicGoal({ ...base, sessionId: 'W3-LEAD3' });
+    assert(lines.includes(`goal: the session goal is now the Epic ${BEAD_REF} v3`), 'R-6: a lead\'s write line is today\'s (no "; the lead\'s goal is unchanged")', lines.join('\n'));
+    lines = applyEpicGoal({ ...base, sessionId: 'W3-NOREC' });
+    assert(lines.includes(`goal: the session goal is now the Epic ${BEAD_REF} v3`), 'R-6: a session with no dictionary record keeps today\'s write line', lines.join('\n'));
 
     // abandon: a teammate ends only its own goal; the lead ends every goal made for the packet (E-5)
     writeSession({ id: 'W3-LEAD2' });

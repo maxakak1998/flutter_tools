@@ -7,7 +7,7 @@
  */
 import { healthyDaemonUrl, type BeadProject, type BeadRead } from './bead.js';
 import { withGitCache } from '../git-cache.js';
-import { cliSessionId, resolveRoot } from '../session-store.js';
+import { actorBase, cliSessionId, resolveRoot } from '../session-store.js';
 import { syncEvidence } from './evidence.js';
 import { fullTemplateCheck } from './lint.js';
 import { getSetting } from './settings.js';
@@ -71,7 +71,8 @@ export function handOverCallLine(row: HandOverRow): string {
 
 /**
  * mech 1: append the row through a healthy daemon of THIS project (never starts one), keyed by the
- * root of `sessionId` like every MCP call (the row carries no current_issue, so the anchor stays).
+ * root of `sessionId` like every MCP call, under the actor of the session (a teammate's own trail, a lead's root; the row carries
+ * no current_issue, so the anchor stays).
  * False when there is no session id, no healthy daemon, or the daemon refused.
  */
 export async function recordHandOver(project: BeadProject, sessionId: string, row: HandOverRow): Promise<boolean> {
@@ -83,7 +84,7 @@ export async function recordHandOver(project: BeadProject, sessionId: string, ro
   try {
     const res = await fetch(`${url}/rpc`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'state_set_context', params: { ...row, session_id: root, client_session_id: sessionId }, id: 1 }),
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'state_set_context', params: { ...row, session_id: root, actor_id: actorBase(sessionId), client_session_id: sessionId }, id: 1 }),
       signal: AbortSignal.timeout(5000),
     });
     const body = await res.json() as { result?: unknown; error?: unknown };

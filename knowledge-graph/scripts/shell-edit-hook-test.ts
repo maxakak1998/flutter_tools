@@ -97,7 +97,7 @@ async function main(): Promise<void> {
   const bump = (rel: string, offsetMs = 0, base = root): void => { appendFileSync(join(base, rel), `w${seq}\n`); const t = new Date(Date.now() + offsetMs); utimesSync(join(base, rel), t, t); };
   const dirty = (rel: string, ageMs = 120_000, base = root): void => { appendFileSync(join(base, rel), `dirty${seq}\n`); const t = new Date(Date.now() - ageMs); utimesSync(join(base, rel), t, t); };
 
-  interface RunOpts { sid?: string; tid?: string | null; cwd?: string; agent?: string; write?: () => void; markAt?: number; real?: boolean; path?: string; delayMs?: number; tmpdir?: string; command?: string }
+  interface RunOpts { sid?: string; tid?: string | null; cwd?: string; agent?: string; write?: () => void; markAt?: number; real?: boolean; budgetMs?: number; path?: string; delayMs?: number; tmpdir?: string; command?: string }
   interface RunResult { text: string; code: number; stdout: string; stderr: string; markPath: string; markBefore: boolean; markAfter: boolean; sid: string; clock?: string }
   /** The start hook, the command's writes, then the post hook: the three steps of one Bash call, with one tool_use_id. */
   async function shellRun(o: RunOpts = {}): Promise<RunResult> {
@@ -105,7 +105,7 @@ async function main(): Promise<void> {
     const sid = o.sid ?? `PS${seq++}`;
     const tid = o.tid === undefined ? `toolu_${seq++}` : o.tid;
     const cwd = o.cwd ?? root;
-    const env = { ...baseEnv(t), ...(o.real ? { KG_PUSH_NO_DEADLINE: '', KG_PUSH_BUDGET_MS: '' } : { KG_PUSH_NO_DEADLINE: '1' }), ...(o.path ? { PATH: o.path } : {}) };
+    const env = { ...baseEnv(t), ...(o.real ? { KG_PUSH_NO_DEADLINE: '', KG_PUSH_BUDGET_MS: o.budgetMs ? String(o.budgetMs) : '' } : { KG_PUSH_NO_DEADLINE: '1' }), ...(o.path ? { PATH: o.path } : {}) };
     const input = JSON.stringify({ session_id: sid, cwd, ...(o.agent ? { agent_id: o.agent } : {}), ...(tid === null ? {} : { tool_use_id: tid }), tool_name: 'Bash', tool_input: { command: o.command ?? 'a command' } });
     const markPath = join(marksOf(t), `kg-shell-start-${clean(sid)}-${clean(tid ?? '')}`);
     if (existsSync(START)) await run('bash', [START], { cwd, env: baseEnv(t), input });
@@ -275,7 +275,7 @@ async function main(): Promise<void> {
     r = await shellRun({ tmpdir: t2, real: true, delayMs: 0, path: `${g.bin}:${process.env.PATH}`, write: () => { bump('lib/c.dart', 1000); bump('lib/b.dart', 2000); bump('lib/a.dart', 3000); } });
     const clock = readClock(r.clock!);
     const origin = clock ? clock.exitAt - clock.clockMs : clockBefore;
-    assert(/skipped \(git timed out\): lib\/a\.dart; \(no time left\): lib\/b\.dart, lib\/c\.dart/.test(r.text), 'a hung ranking: the first file is "git timed out", the later ones "no time left", in one line', JSON.stringify(r.text));
+    assert(/skipped \(git timed out\): lib\/a\.dart; \(no time left\): lib\/b\.dart, lib\/c\.dart/.test(r.text), 'a hung ranking: the first file is "git timed out", the later ones "no time left", in one line', `${JSON.stringify(r.text)} (hook clock at exit: ${clock?.clockMs} ms, ${r.code}, ${JSON.stringify(r.stderr.slice(-200))})`);
     assert(starts(g.log).every(s => s <= origin + 2000 + 300), 'no git call started after 2,000 ms from the hook start (300 ms for the process to spawn)', JSON.stringify(starts(g.log).map(s => s - origin)));
     assert(!/Push: lib\/[abc]\.dart\n/.test(r.text), 'no note for the cut files', r.text);
   }
@@ -303,6 +303,74 @@ async function main(): Promise<void> {
     assert(logged.join(',') === 'start', 'the slow git was started and cut before it ended (only a cut gives start without end)', logged.join(','));
     // the listing ends with the budget, not with runGit's 30 s limit: the hook's own clock at exit stays far below the 20 s the git would hang
     assert(cutClock !== null && cutClock.clockMs < 5000, 'the hook exited within the budget plus slack by its own clock (2,000 ms budget, hang of 20 s)', String(cutClock?.clockMs));
+  }
+
+  console.error('\n📋 hook-noise R-4: a failure reason is printed once per agent; a cut ranking gives no note; over 3 files always prints');
+  {
+    // lib/slow.dart has a bead, and every git call naming it hangs: its ranking is cut at the 2,000 ms budget (the same cut as the case above).
+    writeFileSync(join(root, 'lib', 'slow.dart'), 's0\n');
+    commitAll(root, 'feat: slow file\n\nRefs: kg-ps1');
+    const slowBin = join(tmp, 'slowfile-git');
+    writeExe(join(slowBin, 'git'), `#!/bin/sh\ncase "$*" in *slow.dart*) sleep 20;; esac\nexec "${realGit}" "$@"\n`);
+    const slowPath = `${slowBin}:${process.env.PATH}`;
+    const recordOf = (t: string, sid: string): string => { try { return readFileSync(join(marksOf(t), `kg-shell-pushed-${sid}`), 'utf-8'); } catch { return ''; } };
+    const recJson = (t: string, sid: string): { notes?: Record<string, string>; reasons?: string[] } => { try { return JSON.parse(recordOf(t, sid)); } catch { return {}; } };
+    const skippedCount = (text: string): number => text.split('\n').filter(l => /skipped \(/.test(l)).length;
+    // a 6 s budget: the quick files must finish under any load; only the slow file's hang is cut (at the budget)
+    const go = (t: string, sid: string, write?: () => void): Promise<RunResult> => shellRun({ tmpdir: t, sid, real: true, budgetMs: 6000, path: slowPath, write });
+
+    // AC-5: three slow commands with a write-nothing command between them: one skipped line in total.
+    {
+      const t = fresh('hn-1'); reset();
+      const c1 = await go(t, 'HN1', () => bump('lib/slow.dart'));
+      const rec = recordOf(t, 'HN1');
+      const c2 = await go(t, 'HN1');
+      const c3 = await go(t, 'HN1', () => bump('lib/slow.dart'));
+      const c4 = await go(t, 'HN1');
+      const c5 = await go(t, 'HN1', () => bump('lib/slow.dart'));
+      assert(/skipped \(git timed out\): lib\/slow\.dart/.test(c1.text) && !c1.text.includes('Push: lib/slow.dart\n'), 'R-4: the first slow command prints the skipped line and no note for the cut file', JSON.stringify(c1.text));
+      assert(c2.text === '' && recordOf(t, 'HN1') === rec, 'E-6: a command that writes nothing prints nothing and leaves the record as it was', recordOf(t, 'HN1'));
+      assert(skippedCount(c1.text) + skippedCount(c2.text) + skippedCount(c3.text) + skippedCount(c4.text) + skippedCount(c5.text) === 1, 'R-4: three slow commands with a write-nothing command between print one skipped line in total', JSON.stringify([c1.text, c2.text, c3.text, c4.text, c5.text]));
+      assert((recJson(t, 'HN1').reasons ?? []).join() === 'git timed out', 'R-4: the record keeps the reason', recordOf(t, 'HN1'));
+    }
+    // AC-6: a command that writes and looks up a quick file with no failure clears the record: the next slow command prints again.
+    {
+      const t = fresh('hn-2'); reset();
+      const c1 = await go(t, 'HN2', () => bump('lib/slow.dart'));
+      const c2 = await go(t, 'HN2', () => bump('lib/b.dart'));
+      const cleared = recJson(t, 'HN2');
+      const c3 = await go(t, 'HN2', () => bump('lib/slow.dart'));
+      assert(skippedCount(c1.text) === 1 && skippedCount(c3.text) === 1 && skippedCount(c2.text) === 0, 'R-4: a quick lookup with no failure clears the record, so the next slow command prints the skipped line again', JSON.stringify([c1.text, c2.text, c3.text]));
+      assert(Array.isArray(cleared.reasons) && cleared.reasons.length === 0 && typeof cleared.notes === 'object', 'R-4: the record is { notes, reasons } and reasons is empty after the quick command', JSON.stringify(cleared));
+    }
+    // AC-7: with the reason recorded, a command writing a quick file and a slow file prints the quick note and no skipped line.
+    {
+      const t = fresh('hn-3'); reset();
+      await go(t, 'HN3', () => bump('lib/slow.dart'));
+      const c2 = await go(t, 'HN3', () => { bump('lib/slow.dart', 1000); bump('lib/c.dart', 3000); });
+      assert(c2.text.includes('Push: lib/c.dart') && skippedCount(c2.text) === 0, 'R-4: the quick file keeps its note and the recorded reason is not printed again', JSON.stringify(c2.text));
+      assert((recJson(t, 'HN3').reasons ?? []).join() === 'git timed out', 'R-4: and the record still holds the reason', recordOf(t, 'HN3'));
+      const c3 = await go(t, 'HN3', () => bump('lib/slow.dart'));
+      assert(skippedCount(c3.text) === 0, 'R-4: so the next slow command prints no skipped line', JSON.stringify(c3.text));
+    }
+    // AC-12: `over 3 files` is not a failure reason: two commands that each write 5 files both print it.
+    {
+      const t = fresh('hn-4'); reset();
+      const c1 = await shellRun({ tmpdir: t, sid: 'HN4', write: five });
+      reset();
+      const c2 = await shellRun({ tmpdir: t, sid: 'HN4', write: () => WORST_FILES.forEach((f, i) => bump(f, (5 - i) * 1000)) });
+      assert(/skipped \(over 3 files\)/.test(c1.text) && /skipped \(over 3 files\)/.test(c2.text), 'R-4: two commands writing 5 files each both print `over 3 files`', JSON.stringify([c1.text, c2.text]));
+    }
+    // E-7: an old flat record is read as notes, and rewritten in the new shape.
+    {
+      const t = fresh('hn-5'); reset();
+      mkdirSync(marksOf(t), { recursive: true });
+      writeFileSync(join(marksOf(t), 'kg-shell-pushed-HN5'), JSON.stringify({ 'lib/old.dart': 'abcdabcdabcdabcd' }));
+      const c1 = await go(t, 'HN5', () => bump('lib/a.dart'));
+      const rec = recJson(t, 'HN5');
+      assert(c1.code === 0 && c1.text.includes('Push: lib/a.dart') && rec.notes?.['lib/old.dart'] === 'abcdabcdabcdabcd' && typeof rec.notes?.['lib/a.dart'] === 'string' && Array.isArray(rec.reasons), 'E-7: an old flat record is read as notes and rewritten as { notes, reasons }', recordOf(t, 'HN5'));
+    }
+    reset();
   }
 
   console.error('\n📋 E-8 of the shell hook: no error outside a repository');

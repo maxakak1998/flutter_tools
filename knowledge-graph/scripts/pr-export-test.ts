@@ -193,6 +193,21 @@ console.error('\n📋 W4: the hand-over row (workflow-tools design 7; task T4)')
       assert(ctx.latest?.focus === row.focus && ctx.latest?.next_step === row.next_step && (ctx.latest?.refs ?? []).includes(URL), 'state_get_context returns the hand-over row', JSON.stringify(ctx.latest));
       assert(JSON.stringify(await d.rpc('state_resume', {})).includes(row.focus), 'state_resume (what the next session reads) returns it');
       assert(!(await recordHandOver(fx.project(), '', row)), 'no session id: nothing recorded (the call is printed instead)');
+      // hook-noise R-5 / E-8: a teammate's row goes under the teammate's own actor, a lead's under the root.
+      const { writeSession } = await import('../src/session-store.js');
+      const TM = 'pr-hn-teammate';
+      writeSession({ id: d.sessionId });
+      writeSession({ id: TM, parent_id: d.sessionId });
+      const tmRow = handOverRow('hook-noise', 'upcozm-tm00001', URL);
+      assert(await recordHandOver(fx.project(), TM, tmRow), 'R-5: a teammate session: the row is recorded');
+      const own = await d.rpc('state_get_context', { session_id: TM, actor_id: TM, root_session_id: d.sessionId }) as { latest: { focus: string } | null };
+      const lead = await d.rpc('state_get_context', { session_id: d.sessionId }) as { latest: { focus: string } | null };
+      assert(own.latest?.focus === tmRow.focus, 'R-5: the row is in the teammate\'s own state_get_context trail', JSON.stringify(own.latest));
+      assert(lead.latest?.focus === row.focus && !JSON.stringify(lead).includes(tmRow.focus), 'R-5: and none in the lead\'s root trail (its latest row is still the lead\'s own)', JSON.stringify(lead.latest));
+      const leadRow = handOverRow('hook-noise', 'upcozm-ld00001', URL);
+      assert(await recordHandOver(fx.project(), d.sessionId, leadRow), 'R-5: a lead session: the row is recorded');
+      const lead2 = await d.rpc('state_get_context', { session_id: d.sessionId }) as { latest: { focus: string } | null };
+      assert(lead2.latest?.focus === leadRow.focus, 'R-5: a lead\'s row lands in the root trail', JSON.stringify(lead2.latest));
     } finally { await d.stop(); fx.cleanup(); }
   }
 }

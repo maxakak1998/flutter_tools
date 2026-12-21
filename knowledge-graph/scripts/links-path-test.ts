@@ -6,7 +6,7 @@
  * to the current folder and absolute). Also: the two empty lines, a sweep commit ignored, a focused bead above
  * a broad one, a tie broken by the committer timestamp, 3-decimal scores, links.ignore_paths kept, a time budget.
  */
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
@@ -14,7 +14,8 @@ import { runPathLinks, parseLinksArgs } from '../src/links/cli.js';
 import { formatPathLinks } from '../src/links/format.js';
 import { rankBeadsForFile, relToRoot } from '../src/links/path-rank.js';
 import { LINKS_DEFAULTS } from '../src/links/config.js';
-import { filesOfCommits, readCommits } from '../src/links/git-history.js';
+import { commitNamesRef, commitsNaming, filesOfCommits, followLog, readCommits } from '../src/links/git-history.js';
+import { isIgnored } from '../src/links/related.js';
 import { writeExe } from './fixtures/exe.js';
 
 let passed = 0;
@@ -131,7 +132,8 @@ async function scenario(sub: string): Promise<void> {
     const slow = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-focus')], settings: LINKS_DEFAULTS, deadline: Date.now() + 1 });
     assert(slow.missing.includes('code: git timed out') && slow.beads.length === 0, 'a deadline already past ends with a reason and nothing found yet', JSON.stringify(slow));
 
-    // A git that hangs on one call: the beads found before it are kept, sorted (R-4); a hung `--show-prefix` is a timeout, never "no ignore_paths".
+    // A git that hangs on one call. A hang in the commits or files of the candidate beads ends with the reason and no
+    // beads (the ranking asks git once for all of them); a hung `--show-prefix` is a timeout, never "no ignore_paths".
     const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
     const bin = join(repo.tmp, 'fakegit');
     mkdirSync(bin, { recursive: true });
@@ -142,19 +144,42 @@ async function scenario(sub: string): Promise<void> {
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}:${oldPath}`;
     try {
-      // The beads run in the order given: kg-broad, kg-focus, kg-ign. kg-focus is the second, so its file list is the
-      // second `--name-only` call and the last call before kg-ign's history search, which hangs.
+      // hook-noise R-1: four candidate beads cost one commit search (--grep) and one file list (--name-only), not two each.
+      const calls = join(repo.tmp, 'calls');
+      rmSync(calls, { force: true });
       writeFakeGit(bin, real, flag, done, counter, [
         'case "$*" in',
-        '  *--name-only*) count; "$REAL" "$@"; s=$?; [ "$(cat ' + counter + ')" -ge 2 ] && : > ' + flag + '; exit $s;;',
-        '  *kg-ign*) sleep 20; echo done > ' + done + '; exit 0;;',
+        '  *--grep*) echo naming >> ' + calls + ';;',
+        '  *--name-only*) echo files >> ' + calls + ';;',
         'esac',
       ].join('\n'));
-      const partial = withClock(flag, deadline => rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-broad'), brief('kg-focus'), brief('kg-ign')], settings: LINKS_DEFAULTS, deadline }));
-      assert(existsSync(flag), 'R-4: the lookup reached the file list of the second bead before the hang', JSON.stringify(partial));
-      assert(partial.missing.includes('code: git timed out'), 'a timeout after the first candidates ends with the reason', JSON.stringify(partial.missing));
-      assert(partial.beads.map(b => b.ref).join(',') === 'kg-focus,kg-broad', 'R-4: the beads found before the timeout are kept, best first (sorted on the failure path)', partial.beads.map(b => b.ref).join(','));
-      assert(!existsSync(done), 'the hanging call was cut: it never wrote its done line');
+      const four = rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-broad'), brief('kg-focus'), brief('kg-ign'), brief('kg-newer')], settings: LINKS_DEFAULTS });
+      const log = existsSync(calls) ? readFileSync(calls, 'utf-8').trim().split('\n') : [];
+      assert(four.beads.length === 4, 'R-1: the four candidates are all ranked', JSON.stringify(four));
+      assert(log.filter(l => l === 'naming').length === 1 && log.filter(l => l === 'files').length === 1, 'R-1: one commit search and one file list for four candidate beads', log.join(','));
+
+      // The commit search for the candidates hangs (the call before it, the message read, answered and wrote the flag).
+      writeFakeGit(bin, real, flag, done, counter, [
+        'case "$*" in',
+        '  *--grep*) sleep 20; echo done > ' + done + '; exit 0;;',
+        '  *--no-walk*) "$REAL" "$@"; s=$?; : > ' + flag + '; exit $s;;',
+        'esac',
+      ].join('\n'));
+      const naming = withClock(flag, deadline => rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-broad'), brief('kg-focus'), brief('kg-ign')], settings: LINKS_DEFAULTS, deadline }));
+      assert(existsSync(flag), 'R-1: the lookup reached the commit search before the hang', JSON.stringify(naming));
+      assert(naming.missing.includes('code: git timed out') && naming.beads.length === 0, 'R-1: a hang in the commit search is a timeout with no beads', JSON.stringify(naming));
+      assert(!existsSync(done), 'R-1: the hanging commit search was cut: it never wrote its done line');
+      // The file list hangs after the commit search answered.
+      writeFakeGit(bin, real, flag, done, counter, [
+        'case "$*" in',
+        '  *--name-only*) sleep 20; echo done > ' + done + '; exit 0;;',
+        '  *--grep*) "$REAL" "$@"; s=$?; : > ' + flag + '; exit $s;;',
+        'esac',
+      ].join('\n'));
+      const filesHang = withClock(flag, deadline => rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-broad'), brief('kg-focus'), brief('kg-ign')], settings: LINKS_DEFAULTS, deadline }));
+      assert(existsSync(flag), 'R-1: the lookup reached the file list before the hang', JSON.stringify(filesHang));
+      assert(filesHang.missing.includes('code: git timed out') && filesHang.beads.length === 0, 'R-1: a hang in the file list is a timeout with no beads', JSON.stringify(filesHang));
+      assert(!existsSync(done), 'R-1: the hanging file list was cut: it never wrote its done line');
       // The hanging call of M1 is `--show-prefix`; the call before it is the shallow-repository question.
       writeFakeGit(bin, real, flag, done, counter, [
         'case "$*" in',
@@ -243,9 +268,60 @@ async function worktreeScenario(): Promise<void> {
   }
 }
 
+/**
+ * hook-noise R-1 / E-1 / E-2 / E-3: the one-call ranking equals the old per-bead algorithm (one naming call and one file
+ * call per candidate) on a commit naming two beads and on a bead ref that is a prefix of another.
+ */
+async function batchScenario(): Promise<void> {
+  console.error('\n📋 one combined git call equals the per-bead calls');
+  const repo = makeRepo('kg-links-batch-eq-');
+  try {
+    const root = repo.root;
+    const refs = ['kg-ab1', 'kg-ab12', 'kg-x', 'kg-y', 'kg-solo'];
+    put(root, 'lib/a.dart', 'a0\n');
+    commitAt(root, '2026-12-11T09:00:00+00:00', 'chore: scaffold');
+    put(root, 'lib/a.dart', 'a1\n'); put(root, 'lib/b.dart', 'b1\n');
+    commitAt(root, '2026-12-11T10:00:00+00:00', 'feat: longer ref only\n\nRefs: kg-ab12');
+    put(root, 'lib/a.dart', 'a2\n');
+    commitAt(root, '2026-12-11T11:00:00+00:00', 'feat: shorter ref\n\nRefs: kg-ab1');
+    put(root, 'lib/a.dart', 'a3\n'); put(root, 'lib/c.dart', 'c1\n');
+    commitAt(root, '2026-12-11T12:00:00+00:00', 'feat: two beads in one commit\n\nRefs: kg-x kg-y');
+    put(root, 'lib/a.dart', 'a4\n');
+    commitAt(root, '2026-12-11T13:00:00+00:00', 'feat: solo\n\nRefs: kg-solo');
+    const brief = (ref: string) => ({ ref, title: '', status: 'open', source: '', bead_links: [] });
+    const s = LINKS_DEFAULTS;
+    // The old algorithm, kept here as the reference: per candidate, one naming call and one file call.
+    const hist = followLog(root, 'lib/a.dart');
+    const touching = new Set(hist.shas);
+    const old = refs.map(ref => {
+      const named = commitsNaming(root, [ref], [], s.refs_only_since);
+      const filesOf = filesOfCommits(root, named.commits.map(c => c.sha));
+      const distinct = new Set<string>(); let commits = 0; let newest = 0;
+      for (const c of named.commits) {
+        const fs = filesOf.get(c.sha) ?? [];
+        if (fs.length > s.sweep_files) continue;
+        for (const f of fs) if (!isIgnored(f, s.ignore_paths)) distinct.add(f);
+        if (touching.has(c.sha)) { commits++; if (c.time > newest) newest = c.time; }
+      }
+      return { ref, score: commits / Math.max(distinct.size, 1), newest, commits, files: distinct.size };
+    }).filter(b => b.commits > 0).sort((a, b) => b.score - a.score || b.newest - a.newest || (a.ref < b.ref ? -1 : 1));
+    assert(commitNamesRef({ sha: '', date: '2026-12-11', time: 0, subject: '', body: '', refs: ['kg-ab12'] }, 'kg-ab1', s.refs_only_since) === false, 'fixture: a commit naming kg-ab12 does not name kg-ab1');
+    const now = rankBeadsForFile({ root, file: 'lib/a.dart', beads: refs.map(brief), settings: s });
+    assert(old.length === 5, 'fixture: the reference finds all five beads', JSON.stringify(old));
+    assert(JSON.stringify(now.beads) === JSON.stringify(old), 'E-1 E-2: the same beads, scores, newest, commits and files as the per-bead calls', JSON.stringify(now.beads) + ' vs ' + JSON.stringify(old));
+    assert(now.beads.find(b => b.ref === 'kg-ab1')?.commits === 1 && now.beads.find(b => b.ref === 'kg-ab12')?.commits === 1, 'E-2: the longer ref does not count for the shorter one');
+    assert(now.beads.find(b => b.ref === 'kg-x')?.commits === 1 && now.beads.find(b => b.ref === 'kg-y')?.commits === 1, 'E-1: a commit naming two beads counts for both');
+    const one = rankBeadsForFile({ root, file: 'lib/a.dart', beads: [brief('kg-solo')], settings: s });
+    assert(one.beads.map(b => b.ref).join(',') === 'kg-solo' && one.missing.length === 0, 'E-3: one candidate bead', JSON.stringify(one));
+  } finally {
+    repo.cleanup();
+  }
+}
+
 await scenario('');
 await scenario('app/mobile');
 await worktreeScenario();
+await batchScenario();
 assert(relToRoot('/p', '/p/lib', 'a.dart') === 'lib/a.dart' && relToRoot('/p', '/', '/p/lib/a.dart') === 'lib/a.dart', 'relToRoot: relative and absolute');
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

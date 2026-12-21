@@ -8,7 +8,9 @@
  *     to the KG server, no decision line, no hit line;
  *   - at most MAX_NOTES notes per command (a file with no bead, or already shown, uses no slot), newest change first;
  *   - one budget (the push's 2,000 ms) from the hook process's start covers the file listing and every lookup;
- *   - the files that got no lookup go to one `skipped (<reason>): paths` line that holds only this call's files.
+ *   - the files that got no lookup go to one `skipped (<reason>): paths` line that holds only this call's files; a failure reason
+ *     (git timed out, git failed, no time left) is printed once per agent: the record keeps the reasons of the last command that wrote
+ *     a tracked file, and a reason already there is left out (hook-noise R-4); a file whose ranking was cut or failed gets no note.
  * Non-blocking and silent on every error.
  */
 import { createHash } from 'crypto';
@@ -31,6 +33,8 @@ const BEAD_LINE_BYTES = 100;
 const SKIPPED_BYTES = 200;
 const SKIP_ORDER = ['git timed out', 'git failed', 'no time left', 'over 3 files'] as const;
 type SkipReason = (typeof SKIP_ORDER)[number];
+/** The reasons that say the lookup failed (the machine, not the command): printed once per agent. `over 3 files` is about the command. */
+const FAILURES: readonly SkipReason[] = ['git timed out', 'git failed', 'no time left'];
 
 /** The one cleaning rule of both hooks: only letters, digits, `_` and `-` stay, so the pre and the post hook build the same name. */
 export const cleanId = (s: unknown): string => (typeof s === 'string' ? s.replace(/[^A-Za-z0-9_-]/g, '') : '');
@@ -42,18 +46,26 @@ export function startMarkPath(sessionId: unknown, toolUseId: unknown, env: NodeJ
   return sid && tid ? join(markerDir(env), `kg-shell-start-${sid}-${tid}`) : null;
 }
 
-/** The record of what one agent was shown after a shell command: per heading, a hash of the bead lines (not the edit hook's `kg-pushed-*`). */
+/** The record of what one agent was shown after a shell command: per heading a hash of the bead lines, and the failure reasons of its last writing command (not the edit hook's `kg-pushed-*`). */
 const shellPushedFile = (sessionId: string, agentId?: string): string => {
   // cleaned like the start mark: a slash or a line break in an id can never put the record outside the marks folder
   const agent = cleanId(agentId);
   return join(markerDir(), `kg-shell-pushed-${cleanId(sessionId)}${agent ? `-${agent}` : ''}`);
 };
 
-function readShellPushed(path: string): Record<string, string> {
+interface ShellRecord { notes: Record<string, string>; reasons: string[] }
+
+/** `{ notes, reasons }`; an old record (a flat map of heading to hash) is read as `notes`. */
+function readShellPushed(path: string): ShellRecord {
   try {
     const r = JSON.parse(readFileSync(path, 'utf-8')) as unknown;
-    return r && typeof r === 'object' && !Array.isArray(r) ? r as Record<string, string> : {};
-  } catch { return {}; }
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return { notes: {}, reasons: [] };
+    const o = r as { notes?: unknown; reasons?: unknown };
+    if (o.notes && typeof o.notes === 'object' && !Array.isArray(o.notes)) {
+      return { notes: o.notes as Record<string, string>, reasons: Array.isArray(o.reasons) ? o.reasons.filter((x): x is string => typeof x === 'string') : [] };
+    }
+    return { notes: r as Record<string, string>, reasons: [] };
+  } catch { return { notes: {}, reasons: [] }; }
 }
 
 interface Changed { rel: string; abs: string; mtime: number }
@@ -122,7 +134,7 @@ export function shellEditBlocks(o: {
     const titleOf = new Map(beads.map(b => [b.ref, b.title]));
     const recordPath = shellPushedFile(o.sessionId, o.agentId);
     const record = readShellPushed(recordPath);
-    let recordChanged = false;
+    const before = JSON.stringify(record);
     const items: string[] = [];
     const skipped = new Map<SkipReason, string[]>();
     const skip = (reason: SkipReason, path: string): void => { skipped.set(reason, [...(skipped.get(reason) ?? []), path]); };
@@ -132,23 +144,28 @@ export function shellEditBlocks(o: {
       if (items.length >= MAX_NOTES) { skip('over 3 files', heading); continue; }
       if (left() <= 0) { skip('no time left', heading); continue; }
       const rank = cachedRank({ project, file: f.rel, beads, settings, deadline });
-      if (rank.missing.includes('code: git timed out')) skip('git timed out', heading);
-      else if (rank.missing.includes('code: not a git repository')) skip('git failed', heading);
+      // A cut or failed ranking gives no note: only its skipped entry (a half list of beads would change with the timing).
+      if (rank.missing.includes('code: git timed out')) { skip('git timed out', heading); continue; }
+      if (rank.missing.includes('code: not a git repository')) { skip('git failed', heading); continue; }
       const lines = rank.beads.slice(0, MAX_BEADS).map(b => {
         const title = cutBytes(oneLine(titleOf.get(b.ref) ?? ''), TITLE_BYTES);
         return cutBytes(`${b.ref} ${title}`.trimEnd(), BEAD_LINE_BYTES);
       });
       if (!lines.length) continue; // no bead: no note, no slot used
       const hash = createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16);
-      if (record[heading] === hash) continue; // this agent already has these bead lines: no slot used
-      record[heading] = hash;
-      recordChanged = true;
+      if (record.notes[heading] === hash) continue; // this agent already has these bead lines: no slot used
+      record.notes[heading] = hash;
       items.push(`${cutBytes(heading, PATH_BYTES)}\n${lines.join('\n')}`);
     }
-    if (recordChanged) {
+    // A command that wrote a tracked file replaces the recorded reasons by its own failures; a reason this agent already got is not printed again.
+    const failed = FAILURES.filter(r => skipped.has(r));
+    const printed = new Map(skipped);
+    for (const r of record.reasons) if (FAILURES.includes(r as SkipReason)) printed.delete(r as SkipReason);
+    record.reasons = [...failed];
+    if (JSON.stringify(record) !== before) {
       try { mkdirSync(markerDir(), { recursive: true, mode: 0o700 }); writeFileSync(recordPath, JSON.stringify(record)); } catch { /* a read-only folder only costs the dedupe */ }
     }
-    const line = skippedLine(skipped);
+    const line = skippedLine(printed);
     return line ? [...items, line] : items;
   } catch { return []; }
 }

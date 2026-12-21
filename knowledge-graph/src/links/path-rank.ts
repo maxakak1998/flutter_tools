@@ -50,7 +50,7 @@ export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBri
   const timedOut = (): boolean => !!deadline && Date.now() >= deadline;
   const res: FileRank = { beads: [], history: false, missing: [] };
   const sortBeads = (): void => { res.beads.sort((a, b) => b.score - a.score || b.newest - a.newest || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0)); };
-  // A timeout keeps the beads found so far (R-4), best first.
+  // A timeout keeps the beads found so far (none once the combined calls are made), best first.
   const fail = (): FileRank => { res.missing.push('code: git timed out'); sortBeads(); return res; };
 
   const st = gitState(root, deadline);
@@ -74,16 +74,20 @@ export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBri
   const epics = [...new Set(i.beads.map(b => epicOfStep(b.ref) ?? b.ref))];
   const candidates = epics.filter(e => [...info.values()].some(c => commitNamesRef(c, e, s.refs_only_since)));
 
+  if (!candidates.length) return res;
+  // One commit search for every candidate and one file list for the union of the commits they name (hook-noise R-1): two
+  // git processes however many beads, not two per bead. Each commit counts for every candidate whose ref it names.
+  const named = commitsNaming(root, candidates, [], s.refs_only_since, deadline);
+  if (!named.ok || timedOut()) return fail();
+  const filesOf = filesOfCommits(root, named.commits.map(c => c.sha), deadline);
+  // A file list cut at the deadline leaves commits out of the map (an empty commit still has its entry): no half ranking.
+  if (timedOut() || named.commits.some(c => !filesOf.has(c.sha))) return fail();
   for (const ref of candidates) {
-    const named = commitsNaming(root, [ref], [], s.refs_only_since, deadline);
-    if (!named.ok || timedOut()) return fail();
-    const shas = named.commits.map(c => c.sha);
-    const filesOf = filesOfCommits(root, shas, deadline);
-    if (timedOut()) return fail();
     const distinct = new Set<string>();
     let commits = 0;
     let newest = 0;
     for (const c of named.commits) {
+      if (!commitNamesRef(c, ref, s.refs_only_since)) continue;
       const fs = filesOf.get(c.sha) ?? [];
       if (fs.length > s.sweep_files) continue;
       for (const f of fs) if (!ignored(f)) distinct.add(f);
