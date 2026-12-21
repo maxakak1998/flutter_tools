@@ -133,7 +133,7 @@ export async function runRelay(): Promise<void> {
     if (!m) { if (part) toPart(part, line); return; }
     if (isRequest(m)) {
       if (m.method === 'initialize') {
-        if (!part) { part = spawnPart(buildId()); }
+        if (!part) { part = spawnPart(lastBuild === null ? null : buildId()); }   // no id at relay start: never restart (E-1)
         storedInit = line;
         toPart(part, line);
         inflight.set(m.id, { method: m.method, part });
