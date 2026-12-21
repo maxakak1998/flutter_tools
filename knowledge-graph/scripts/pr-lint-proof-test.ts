@@ -313,6 +313,16 @@ import { hasRule } from './fixtures/rule-id.js';
     assert(judge(cmd).some(p => p.reason === 'machine path'), `R-9: lint mode still refuses ${cmd} as a machine path`, JSON.stringify(judge(cmd)));
   }
   assert(judge('npx tsx scripts/x-test.ts 2>/dev/null').some(p => p.reason === 'shell code'), 'E-9: 2>/dev/null is still shell code in lint mode');
+  // handover-flow R-7 (A3): a row that runs the KG's own validate or gate would record what the verdict is made for
+  const OWN = `runs the KG's own validate or gate: the gate checks that result itself, and recording it changes the packet the verdict is made for`;
+  const OWN_FIX = 'drop the row; verdict.json and the gate carry this result';
+  for (const cmd of ['kg change gate', 'npx kg pr validate', 'node dist/cli.js change validate', 'kg change validate --force', 'npx tsx src/cli.ts pr gate']) {
+    const r = judge(cmd);
+    assert(r.some(p => p.reason === OWN && p.fix === OWN_FIX), `R-7: the shared check refuses ${cmd}`, JSON.stringify(r));
+  }
+  for (const cmd of ['npx tsx scripts/pr-gate-test.ts', 'kg change lint', 'kg change lint --complete', 'node dist/cli.js change status', 'make gate']) {
+    assert(!judge(cmd).some(p => p.reason === OWN), `R-7/E-6: the shared check does not refuse ${cmd}`, JSON.stringify(judge(cmd)));
+  }
   const gr = await makeGoodPacketCopy();
   try {
     const recorded = (extra: string[]) => loadLedger(gr.dir).records.filter(r => extra.every(w => (r.command ?? '').includes(w)));
@@ -322,6 +332,8 @@ import { hasRule } from './fixtures/rule-id.js';
     assert(okNull.status === 0 && recorded(['/dev/null']).length === 1, 'R-8: evidence run -- cp Makefile /dev/null is recorded', `${okNull.status} ${okNull.out}${okNull.errOut}`);
     const badTmp = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'node', '/tmp/x.js']);
     assert(badTmp.status === 2 && (badTmp.out + badTmp.errOut).includes('machine path') && recorded(['/tmp/x.js']).length === 0, 'R-9: evidence run -- node /tmp/x.js is refused as a machine path', `${badTmp.status} ${badTmp.out}${badTmp.errOut}`);
+    const ownGate = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'kg', 'change', 'gate']);
+    assert(ownGate.status === 2 && (ownGate.out + ownGate.errOut).includes("runs the KG's own validate or gate") && (ownGate.out + ownGate.errOut).includes('drop the row; verdict.json and the gate carry this result'), 'R-7: evidence run -- kg change gate is refused with its own fix', `${ownGate.status} ${ownGate.out}${ownGate.errOut}`);
     const badNull = gr.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'npx', 'tsx', 'scripts/x-test.ts', '2>/dev/null']);
     assert(badNull.status === 2 && (badNull.out + badNull.errOut).includes('shell code'), 'E-9: evidence run with 2>/dev/null is refused as shell code', `${badNull.status} ${badNull.out}${badNull.errOut}`);
   } finally { gr.cleanup(); }
@@ -331,7 +343,7 @@ import { hasRule } from './fixtures/rule-id.js';
     const withSpan = (span: string) => ev2.replace('Authorization test', `Authorization test ${span}`);
     const planning = () => runLint({ root: g.root, complete: false, planning: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
     const x4ev = (r: { violations: Array<{ rule: string; file: string; item?: string; reason: string }> }) => r.violations.filter(v => v.rule === 'X4' && v.file === 'OUTPUT.md' && v.item === 'EV-2');
-    const planned = ['make a && make b', `bash -c 'make a'`, 'sh -lc x', '/usr/bin/env node x.js', '~/x.sh', 'bash -o pipefail -c x', 'bash --norc -c x', 'env FOO=1 sh -c x', 'env -u FOO sh -c x', 'env -- sh -c x', 'env -i sh -c x', 'env sh -c x', `env -S 'sh -c x'`, `env --split-string='sh -c x'`, '"bash" -c x'];
+    const planned = ['make a && make b', `bash -c 'make a'`, 'sh -lc x', '/usr/bin/env node x.js', '~/x.sh', 'bash -o pipefail -c x', 'bash --norc -c x', 'env FOO=1 sh -c x', 'env -u FOO sh -c x', 'env -- sh -c x', 'env -i sh -c x', 'env sh -c x', `env -S 'sh -c x'`, `env --split-string='sh -c x'`, '"bash" -c x', 'kg change gate', 'node dist/cli.js change validate'];
     for (const cmd of planned) {
       edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpan(`\`${cmd}\``)));
       const rp = await planning();

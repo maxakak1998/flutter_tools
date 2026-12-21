@@ -124,6 +124,19 @@ export function startsShellWithC(words: string[]): boolean {
   return false;
 }
 
+export const OWN_RESULT_REASON = "runs the KG's own validate or gate: the gate checks that result itself, and recording it changes the packet the verdict is made for";
+export const OWN_RESULT_FIX = 'drop the row; verdict.json and the gate carry this result';
+
+/** True when a word is the KG program (`kg`, or a path ending in cli.js / cli.ts) and a later pair is `change` or `pr` followed by `validate` or `gate`. */
+function runsOwnValidateOrGate(words: string[]): boolean {
+  const at = words.findIndex(w => w === 'kg' || w.endsWith('cli.js') || w.endsWith('cli.ts'));
+  if (at === -1) return false;
+  for (let j = at + 1; j + 1 < words.length; j++) {
+    if (/^(?:change|pr)$/.test(words[j]) && /^(?:validate|gate)$/.test(words[j + 1])) return true;
+  }
+  return false;
+}
+
 const lstatOk = (p: string): boolean => { try { lstatSync(p); return true; } catch { return false; } };
 const isDir = (p: string): boolean => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
 
@@ -140,6 +153,7 @@ export function checkProofCommand(o: ProofCheck): ProofProblem[] {
   const sha7 = (ctx.sha ?? o.head).slice(0, 7);
 
   if (startsShellWithC(o.words)) add(o.words[0], 'shell code');
+  if (runsOwnValidateOrGate(o.words)) problems.push({ piece: '', reason: OWN_RESULT_REASON, fix: OWN_RESULT_FIX });
 
   const judgePiece = (p: string, isValue: boolean): void => {
     if (!p || p.startsWith('-') || SHARED_PATHS.has(p)) return;
@@ -189,4 +203,4 @@ export function checkProofCommand(o: ProofCheck): ProofProblem[] {
   return problems;
 }
 
-export const formatProofProblems = (ps: ProofProblem[]): string => `${ps.map(formatProofProblem).join('; ')} | fix: ${PROOF_FIX}`;
+export const formatProofProblems = (ps: ProofProblem[]): string => `${ps.map(formatProofProblem).join('; ')} | fix: ${[...new Set(ps.map(p => p.fix))].join('; or ')}`;
