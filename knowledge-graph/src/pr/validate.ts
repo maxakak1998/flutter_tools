@@ -67,7 +67,7 @@ export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; m
 
 function runLine(r: RunRecord, hash: string, note: string | undefined): string {
   const what = r.kind === 'manual' ? `manual check (steps: ${r.steps}; saw: ${r.observed})` : r.kind === 'file' ? `attached file ${r.file_name} (sha256 ${(r.file_sha256 ?? '').slice(0, 12)}; replay: ${r.steps})` : `\`${r.command}\``;
-  return `  - ${r.id} ${what}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, for the current diff: ${r.diff_hash === hash ? 'yes' : 'no'}${note ? `, ${note}` : ''}`;
+  return `  - ${r.id} ${what}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, for the current diff: ${r.old_code ? `old code at ${(r.head_sha ?? '').slice(0, 7)}, counts at later commits` : r.diff_hash === hash ? 'yes' : 'no'}${note ? `, ${note}` : ''}`;
 }
 
 /** Spec 10 step 3: (a) facts and the answer's form, (b) the step prompt, slots filled, (c) the Epic and the files, (d) the diff. */

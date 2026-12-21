@@ -3,10 +3,13 @@
  * out-of-date recorded test command once, and list what only a person can redo (a manual check, an attached file).
  * A red-first run (a failing run a problem line of the task file names, kept on purpose) is left alone.
  */
-import { captureRun, loadLedger, latestProofs, splitCommand, syncEvidence, fileLabel, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
+import { captureRun, loadLedger, latestProofs, proofState, splitCommand, syncEvidence, fileLabel, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
 import { diffHash, isDirty } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import type { Opened } from './packet-store.js';
+
+/** One POSIX single-quoted word: no character but `'` is special inside it, and `'` is written `'\\''`. */
+function shellQuote(s: string): string { return `'${s.replace(/'/g, `'\\''`)}'`; }
 
 export interface RerunResult { lines: string[]; exit: 0 | 1 }
 
@@ -21,7 +24,8 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   const records = loadLedger(o.dir).records;
   const named = (model.byRole.problems ?? []).map(p => p.text).join('\n');
   const redFirst = (r: RunRecord): boolean => r.kind === 'run' && r.exit_code !== 0 && named.includes(r.id);
-  const current = (r: RunRecord): boolean => r.diff_hash === hash && !r.dirty;
+  // out of date = the shared judge says stale or dirty; a proof of the old code is never re-run or listed: no run of today can show it again
+  const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash).state);
 
   const lines: string[] = [];
   let left = 0;
@@ -33,7 +37,7 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
     const proofs = latestProofs(ev.id, records);
     if (proofs.length === 0) { lines.push(`${ev.id} has no proof yet`); left++; continue; }
     for (const p of proofs) {
-      if (current(p) || redFirst(p)) continue;
+      if (!outOfDate(p) || redFirst(p)) continue;
       if (p.kind === 'run') {
         const key = p.command ?? '';
         (commands.get(key) ?? commands.set(key, new Set()).get(key) as Set<string>).add(ev.id);
@@ -61,7 +65,7 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   }
   for (const { row } of manual.values()) { lines.push(`${row} manual check: kg change evidence manual --row ${row} (a person records it)`); left++; }
   for (const { row, rec } of files.values()) {
-    lines.push(`${row} attached file ${fileLabel(rec.file_name ?? '')}: kg change evidence attach --row ${row} --steps "${rec.steps ?? ''}" <file>`);
+    lines.push(`${row} attached file ${fileLabel(rec.file_name ?? '')}: kg change evidence attach --row ${row} --steps ${shellQuote(rec.steps ?? '')} <file>`);
     left++;
   }
   await syncEvidence(o, '');

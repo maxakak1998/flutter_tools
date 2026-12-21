@@ -54,7 +54,7 @@ try {
   assert(added.find(x => x.command === 'make gate TEST=test/export_test.dart')?.rows.join() === 'EV-1,EV-3', 'E-5: a command that proved two rows ran once and keeps both rows');
   assert(!cmds.includes('false'), 'E-5: the red-first run is left alone');
   assert(/rerun EV-1,EV-3: make gate TEST=test\/export_test\.dart -> exit 0 \(r-[0-9a-f]{8}\)/.test(text(r)), 'E-5: one line per run with rows, command, exit and id', text(r));
-  assert(/EV-4 attached file capture\.txt: kg change evidence attach --row EV-4 --steps "open the capture"/.test(text(r)), 'E-5: the attached file is listed with its attach command', text(r));
+  assert(/EV-4 attached file capture\.txt: kg change evidence attach --row EV-4 --steps 'open the capture'/.test(text(r)), 'E-5: the attached file is listed with its attach command', text(r));
   assert(r.status === 1, 'E-5: exit 1 while an attached file is left to redo', text(r));
 
   const g2 = g.kg(['pr', 'evidence', 'attach', '--row', 'EV-4', '--steps', 'open the capture', '--packet', g.id, f]);

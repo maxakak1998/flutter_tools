@@ -131,6 +131,7 @@ async function partB(): Promise<void> {
     ['done when `--planning` exits 0 and the person said yes', 'R-7: block 4 is done at a clean planning lint'],
     ['a proof run fails | write a `- [PB-n]` item in the task file\'s problem list', 'R-9: a failed run is explained in the problem list'],
     ['names the run id (`r-xxxxxxxx`)', 'R-9: the Problems item names the run'],
+    ['`kg change evidence run --old-code --row <ids> -- <test command>`', 'R-9: a test that must fail on the old code is recorded with --old-code'],
     ['`kg change status --resume`, then `kg change evidence rerun`; untick only the tasks it marks `--undo`', 'R-9: after a restart, resume and redo what is listed'],
     ['## Urgent', 'knowle-0579qjm: the urgent block'],
     ['Only the person declares urgent', 'knowle-0579qjm BR-1: an agent never marks a task urgent'],

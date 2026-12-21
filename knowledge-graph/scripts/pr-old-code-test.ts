@@ -10,6 +10,7 @@ import { writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { makeGoodPacketCopy, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
 import { commitAll } from './fixtures/pr-git.js';
+import { hasRule } from './fixtures/rule-id.js';
 import { directStatus, latestProofs, fileProofs, hiddenCaptureLines, loadLedger, recordId, renderTestResultBody, type RunRecord } from '../src/pr/evidence.js';
 
 let passed = 0;
@@ -90,7 +91,8 @@ const runs = (g: GoodPacket) => loadLedger(g.dir).records;
 const own = (g: GoodPacket, body: string) => { writeFileSync(join(g.root, 'lib', 'export.dart'), body); commitAll(g.root, withRefs('own line', g.beadRef)); };
 const put = (g: GoodPacket, r: RunRecord) => writeFileSync(join(g.dir, 'runs', `${r.id}.json`), `${JSON.stringify(r, null, 2)}\n`);
 const lint = (g: GoodPacket) => { const r = g.kg(['pr', 'lint', '--complete', '--packet', g.id]); return `${r.out}\n${r.errOut}`; };
-const linesOf = (text: string, rule: string) => text.split('\n').filter(l => new RegExp(`^(error: )?${rule}[ :]`).test(l.trim()) || l.includes(`${rule} `) && l.includes('|'));
+/** The output lines of one rule: the rule id after a word boundary, never a bare match on the text. */
+const linesOf = (text: string, rule: string) => text.split('\n').filter(l => hasRule(l, rule));
 
 {
   const g = await makeGoodPacketCopy();
@@ -107,7 +109,7 @@ const linesOf = (text: string, rule: string) => text.split('\n').filter(l => new
     const a1 = g.kg(['pr', 'evidence', 'attach', '--old-code', '--row', 'EV-5', '--steps', 'open the log', '--packet', g.id, cap]);
     const fileRec = runs(g).find(r => r.kind === 'file');
     assert(a1.status === 0 && (fileRec as unknown as { old_code?: boolean } | undefined)?.old_code === true, 'R-1: evidence attach --old-code records "old_code": true', `${a1.out}${a1.errOut}`);
-    const usage = g.kg(['pr', 'evidence']);
+    const usage = g.kg(['pr', 'evidence', '--help']);
     assert(/run[^\n]*--old-code/.test(`${usage.out}${usage.errOut}`) && /attach[^\n]*--old-code/.test(`${usage.out}${usage.errOut}`), 'R-1: the usage lines name --old-code for run and attach', `${usage.out}${usage.errOut}`);
     assert(head.id.length > 0, 'setup: the fixture holds a make gate run');
   } finally { g.cleanup(); }
@@ -127,7 +129,7 @@ const linesOf = (text: string, rule: string) => text.split('\n').filter(l => new
     put(g, red1);
     await g.resync();
     let out = lint(g);
-    assert(!/W4[^\n]*EV-4/.test(out) && !/E2[^\n]*EV-4/.test(out) && !linesOf(out, 'E8').some(l => l.includes(red1.id)), 'E-1: an old-code run with exit 1 made two commits ago: no W4, E2 or E8 line for it', out);
+    assert(!linesOf(out, 'W4').some(l => l.includes('EV-4')) && !linesOf(out, 'E2').some(l => l.includes('EV-4')) && !linesOf(out, 'E8').some(l => l.includes(red1.id)), 'E-1: an old-code run with exit 1 made two commits ago: no W4, E2 or E8 line for it', out);
     const evText = readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8');
     assert(/old code at 954a896/.test(evText), 'R-6: the evidence file marks the proof "old code at <head7>"', evText);
     put(g, red0);
@@ -135,7 +137,7 @@ const linesOf = (text: string, rule: string) => text.split('\n').filter(l => new
     const e8 = linesOf(out, 'E8').filter(l => l.includes(red0.id));
     assert(e8.length > 0 && e8.every(l => l.includes('change the test until it fails on the old code')) && !e8.some(l => l.includes('--old-code')), 'E-12: E8 lists an old-code run with exit 0, with the old-code fix text', out);
     assert(!linesOf(out, 'E8').some(l => l.includes(red1.id)), 'E-12: E8 does not list the old-code run with exit 1', out);
-    const w4 = out.split('\n').filter(l => /W4/.test(l) && /exit 0: the test passed on the old code/.test(l));
+    const w4 = linesOf(out, 'W4').filter(l => /exit 0: the test passed on the old code/.test(l));
     assert(w4.length > 0 && !w4.some(l => l.includes('--old-code')), 'E-2: W4 refuses an old-code run with exit 0 with its reason and no --old-code fix', out);
   } finally { g.cleanup(); }
 }
@@ -151,7 +153,7 @@ const linesOf = (text: string, rule: string) => text.split('\n').filter(l => new
     const out = lint(g);
     assert(/exit 127: the command did not start/.test(out), 'E-2: the 127 reason is printed', out);
     assert(/exit 137: the run was stopped or did not end normally/.test(out), 'E-2: the 137 reason is printed', out);
-    assert(!out.split('\n').filter(l => /W4|E2|E8/.test(l) && /exit 127|exit 137/.test(l)).some(l => l.includes('--old-code')), 'E-2: no fix text names --old-code', out);
+    assert(!['W4', 'E2', 'E8'].flatMap(r => linesOf(out, r)).filter(l => /exit 127|exit 137/.test(l)).some(l => l.includes('--old-code')), 'E-2: no fix text names --old-code', out);
   } finally { g.cleanup(); }
   const g2 = await makeGoodPacketCopy();
   try {
@@ -172,7 +174,7 @@ const linesOf = (text: string, rule: string) => text.split('\n').filter(l => new
     const bad = rec({ rows: ['EV-5'], command: 'make fail', exit_code: 1, diff_hash: h.diff_hash, head_sha: h.head_sha });
     put(g, bad); // no resync: the file still says EV-5 passes, so E2 judges it too
     const out = lint(g);
-    const of = (rule: string) => out.split('\n').filter(l => new RegExp(`\\b${rule}\\b`).test(l) && l.includes(bad.id) || new RegExp(`\\b${rule}\\b`).test(l) && /EV-5/.test(l) && /exited 1/.test(l));
+    const of = (rule: string) => linesOf(out, rule).filter(l => l.includes(bad.id) || (l.includes('EV-5') && l.includes('exited 1')));
     for (const rule of ['W4', 'E2', 'E8']) {
       const ls = of(rule);
       assert(ls.length > 0, `E-7: ${rule} still refuses a current-code run with exit 1`, out);

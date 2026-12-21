@@ -8,7 +8,7 @@ import { dropGitCache, withGitCache } from '../git-cache.js';
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { basename, extname, join } from 'path';
-import { canonicalJson, diffHash, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex } from './diff-hash.js';
+import { canonicalJson, diffHash, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex, shortHash } from './diff-hash.js';
 import { getRuntimeVersion } from '../version.js';
 import { firstSymlink, writePacket, type PacketJson } from './packet-store.js';
 import { checkProofCommand, formatProofProblems } from './proof-command.js';
@@ -37,6 +37,8 @@ export interface RunRecord {
   head_sha: string;
   dirty: boolean;
   kg_version: string;
+  /** A proof of the OLD code (`--old-code`): a run that fails, or a file that shows the bug, on the code before the fix. Written only when true (an absent field keeps the id of older records, X3). */
+  old_code?: boolean;
 }
 
 export const RUNS_DIR = 'runs';
@@ -119,7 +121,7 @@ export class AttachError extends Error {}
 
 export interface CaptureOptions {
   root: string; packetDir: string; packet: PacketJson; remote: string;
-  rows: string[]; argv: string[]; allowDirty: boolean; tailLines: number;
+  rows: string[]; argv: string[]; allowDirty: boolean; tailLines: number; oldCode?: boolean;
   onOutput?: (chunk: Buffer, stream: 'out' | 'err') => void;
 }
 
@@ -173,7 +175,7 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
     schema: 'kg-pr-run/1', kind: 'run', rows: o.rows, command: o.argv.map(quoteArg).join(' '),
     exit_code: exitCode, started_at: started.toISOString(), duration_ms: Math.round(Date.now() - started.getTime()),
     output_sha256: sha256Hex(output), output_bytes: output.length, tail,
-    diff_hash: d.hash, head_sha: d.range.head, dirty, kg_version: getRuntimeVersion(),
+    diff_hash: d.hash, head_sha: d.range.head, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}),
   }, output);
   noteOriginHash(o.packetDir, o.packet, d.hash);
   return { record, exitCode };
@@ -297,7 +299,7 @@ export function dirtyPaths(root: string): string[] {
     .split('\n').filter(Boolean).map(l => l.slice(3));
 }
 
-export interface AttachOptions { root: string; packetDir: string; packet: PacketJson; remote: string; rows: string[]; source: string; steps: string; by: string }
+export interface AttachOptions { root: string; packetDir: string; packet: PacketJson; remote: string; rows: string[]; source: string; steps: string; by: string; oldCode?: boolean }
 
 /**
  * `kg pr evidence attach`: copy any file into the packet's gitignored `evidence/` folder and record it in the ledger
@@ -328,7 +330,7 @@ export function attachFile(o: AttachOptions): RunRecord {
     schema: 'kg-pr-run/1', kind: 'file', rows: o.rows, steps, by: o.by,
     file_name: `${EVIDENCE_DIR}/${stored}`, file_kind: fileKindOf(safe), file_sha256: sha, file_bytes: st.size,
     exit_code: 0, started_at: new Date().toISOString(), duration_ms: 0,
-    diff_hash: d.hash, head_sha: d.range.head, dirty: isDirty(o.root), kg_version: getRuntimeVersion(),
+    diff_hash: d.hash, head_sha: d.range.head, dirty: isDirty(o.root), kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}),
   });
   noteOriginHash(o.packetDir, o.packet, d.hash);
   return record;
@@ -366,15 +368,20 @@ export function retireRecord(packetDir: string, id: string, reason: string, by: 
 export interface FileProof { row: string; rec: RunRecord }
 
 /**
- * The attached files that count: per row, the records captured for the same diff as that row's newest file record (a
- * new attach after a change replaces the old capture; several files for one diff add up), the latest per (row, sha256).
+ * The attached files that count: per row, the records captured for the same diff as that row's newest current-code file
+ * record (a new attach after a change replaces the old capture; several files for one diff add up), the latest per (row,
+ * sha256), plus every old-code file (latest per row and sha256), which no newer file replaces.
  */
 export function fileProofs(records: RunRecord[]): FileProof[] {
   const files = records.filter(r => r.kind === 'file');
   const newest = new Map<string, string>();
-  for (const r of files) for (const row of r.rows) newest.set(row, r.diff_hash);
+  for (const r of files) if (!r.old_code) for (const row of r.rows) newest.set(row, r.diff_hash);
   const byKey = new Map<string, FileProof>();
-  for (const r of files) for (const row of r.rows) if (newest.get(row) === r.diff_hash) byKey.set(`${row}|${r.file_sha256}`, { row, rec: r });
+  // an old-code file stays whatever newer files the row gets: it shows the code before the fix, whose hash never comes back
+  for (const r of files) for (const row of r.rows) {
+    if (r.old_code) byKey.set(`old|${row}|${r.file_sha256}`, { row, rec: r });
+    else if (newest.get(row) === r.diff_hash) byKey.set(`${row}|${r.file_sha256}`, { row, rec: r });
+  }
   return [...byKey.values()];
 }
 
@@ -387,6 +394,7 @@ export function hiddenCaptureLines(before: FileProof[], after: FileProof[]): str
   const kept = new Set(after.map(p => `${p.row}|${p.rec.file_sha256}`)); // fileProofs keeps one record per row and content: the same content again hides nothing
   const hidden = new Map<string, { rec: RunRecord; rows: string[] }>();
   for (const p of before) {
+    if (p.rec.old_code) continue; // an old-code file is never hidden
     if (kept.has(`${p.row}|${p.rec.file_sha256}`)) continue;
     const h = hidden.get(p.rec.id) ?? { rec: p.rec, rows: [] };
     h.rows.push(p.row);
@@ -422,14 +430,43 @@ export function latestProofs(id: string, records: RunRecord[]): RunRecord[] {
   const byKey = new Map<string, RunRecord>();
   for (const r of records) {
     if (!r.rows.includes(id) || r.kind === 'file') continue;
-    byKey.set(r.kind === 'run' ? `run:${r.command}` : `manual:${r.steps}`, r); // records are oldest first
+    // an old-code run and a current-code run of the same command are two proofs: the red run and the green one
+    byKey.set(r.kind === 'run' ? `${r.old_code ? 'old' : ''}run:${r.command}` : `manual:${r.steps}`, r); // records are oldest first
   }
   return [...byKey.values(), ...fileProofs(records).filter(p => p.row === id).map(p => p.rec)];
 }
 
+export type ProofState = 'ok' | 'failed' | 'dirty' | 'stale';
+export interface ProofJudgement { state: ProofState; /** why the proof does not count; empty when `ok` */ reason: string }
+
+/**
+ * The one judge of a proof record, shared by the row status, W4, E2, E8 and rerun. `hash` is the diff hash the proof must
+ * match; null skips the staleness check (a tick judges the proof of the moment).
+ * A current-code proof: failed on a non-zero exit at this diff, dirty when it ran in a dirty tree, stale when captured for
+ * another diff. An old-code proof (`old_code`) is never stale: a run counts for exit 1 to 125 and fails for 0 (the test
+ * passed on the old code), 126 or 127 (the command did not start) and 128 or more (stopped); an attached file counts.
+ * A dirty proof of either kind never proves. `reason` names the first fault in the order exit, dirty, stale.
+ */
+export function proofState(p: RunRecord, hash: string | null): ProofJudgement {
+  const what = `${p.kind} ${p.id}`;
+  if (p.old_code && p.kind === 'run') {
+    const e = p.exit_code;
+    if (e === 0) return { state: 'failed', reason: `old-code run ${p.id} exit 0: the test passed on the old code` };
+    if (e === 126 || e === 127) return { state: 'failed', reason: `old-code run ${p.id} exit ${e}: the command did not start` };
+    if (e >= 128) return { state: 'failed', reason: `old-code run ${p.id} exit ${e}: the run was stopped or did not end normally` };
+    if (e < 0) return { state: 'failed', reason: `old-code run ${p.id} exit ${e}: the run was stopped or did not end normally` };
+  }
+  const fresh = hash === null || p.diff_hash === hash || !!p.old_code;
+  if (!p.old_code && p.exit_code !== 0) return { state: fresh ? 'failed' : 'stale', reason: `${what} exited ${p.exit_code}` };
+  if (p.dirty) return { state: 'dirty', reason: `${what} ran in a dirty tree` };
+  if (!fresh) return { state: 'stale', reason: `${what} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(hash as string)}` };
+  return { state: 'ok', reason: '' };
+}
+
 export function directStatus(proofs: RunRecord[], hash: string): RowStatus {
-  if (proofs.some(p => p.diff_hash === hash && p.exit_code !== 0)) return 'fail';
-  if (proofs.length > 0 && proofs.every(p => p.exit_code === 0 && !p.dirty && p.diff_hash === hash)) return 'pass';
+  const st = proofs.map(p => proofState(p, hash).state);
+  if (st.includes('failed')) return 'fail';
+  if (proofs.length > 0 && st.every(s => s === 'ok')) return 'pass';
   return 'not_proven';
 }
 
@@ -439,10 +476,13 @@ export function evidenceFor(rid: string, model: PacketModel): Item[] {
   return (model.byRole.evidence_required ?? []).filter(ev => ev.refs.includes(rid) || ev.refs.some(r => edges.includes(r)));
 }
 
+const OLD_MARK = (p: RunRecord): string => `old code at ${(p.head_sha ?? '').slice(0, 7)}`;
+
 function proofCell(p: RunRecord): string {
-  return p.kind === 'run' ? `run:${p.id} ${p.command}, exit ${p.exit_code}`
+  const cell = p.kind === 'run' ? `run:${p.id} ${p.command}, exit ${p.exit_code}`
     : p.kind === 'file' ? `attached:${p.id} ${p.file_name}, exit ${p.exit_code}` // not `file:`, which is the citation syntax (X1)
     : `manual:${p.id} ${p.by}, exit ${p.exit_code}`;
+  return p.old_code ? `${cell}, ${OLD_MARK(p)}` : cell;
 }
 
 export function evidenceTable(o: Pick<Opened, 'set'>, model: PacketModel): TableDecl | null {
@@ -488,13 +528,15 @@ export function rowCells(table: TableDecl, row: ExpectedRow, textCells: Record<s
 export function renderTestResultBody(o: { hash: string; targetRef: string; base: string; head: string; records: RunRecord[]; retired?: Retirement[] }): string[] {
   const lines = [`Diff hash: ${o.hash} (base ${o.targetRef} ${o.base}, head ${o.head})`];
   // AC-4: only the records made at this diff hash; the ledger keeps the older ones, one line counts them
-  const shown = o.records.filter(r => r.diff_hash === o.hash);
+  // an old-code record is shown whatever its diff hash: it was made on the code before the fix and still counts
+  const mark = (r: RunRecord): string => r.old_code ? ` (${OLD_MARK(r)})` : '';
+  const shown = o.records.filter(r => r.diff_hash === o.hash || r.old_code);
   for (const r of shown) {
     if (r.kind === 'run') {
-      lines.push(`- run:${r.id} exit ${r.exit_code} at ${r.started_at}: ${r.command}`);
+      lines.push(`- run:${r.id} exit ${r.exit_code} at ${r.started_at}${mark(r)}: ${r.command}`);
       for (const t of (r.tail ?? '').split('\n').filter(x => x.length > 0)) lines.push(`    ${t}`);
     } else if (r.kind === 'file') {
-      lines.push(`- attached:${r.id} exit ${r.exit_code} at ${r.started_at}: ${r.file_name} (${r.file_kind}, ${(r.file_sha256 ?? '').slice(0, 12)})`);
+      lines.push(`- attached:${r.id} exit ${r.exit_code} at ${r.started_at}${mark(r)}: ${r.file_name} (${r.file_kind}, ${(r.file_sha256 ?? '').slice(0, 12)})`);
       lines.push(`    steps: ${r.steps}`);
     } else {
       lines.push(`- manual:${r.id} exit ${r.exit_code} at ${r.started_at} by ${r.by}`);

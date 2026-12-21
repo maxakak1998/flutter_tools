@@ -508,14 +508,14 @@ const PR_COMMANDS: Record<string, Handler> = {
   evidence: async (args) => {
     const [sub, ...rest] = args;
     if (sub === 'run') {
-      const { flags, rest: argv } = parseFlags(rest, { row: 'string', 'allow-dirty': 'bool', packet: 'string' });
-      if (argv.length === 0) throw new UsageError('usage: kg change evidence run [--row IDS] [--allow-dirty] -- CMD...');
+      const { flags, rest: argv } = parseFlags(rest, { row: 'string', 'allow-dirty': 'bool', 'old-code': 'bool', packet: 'string' });
+      if (argv.length === 0) throw new UsageError('usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] -- CMD...');
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
         const r = await captureRun({
           root: o.project.workDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
           rows: typeof flags.row === 'string' ? flags.row.split(',').map(s => s.trim()).filter(Boolean) : [],
-          argv, allowDirty: !!flags['allow-dirty'], tailLines: Number(getSetting(o.settings, 'pr.evidence.tail_lines') ?? 20),
+          argv, allowDirty: !!flags['allow-dirty'], oldCode: !!flags['old-code'], tailLines: Number(getSetting(o.settings, 'pr.evidence.tail_lines') ?? 20),
           onOutput: (c, s) => (s === 'out' ? process.stdout : process.stderr).write(c),
         });
         err(`kg change evidence: recorded ${r.record.id} (exit ${r.exitCode})`);
@@ -555,15 +555,15 @@ const PR_COMMANDS: Record<string, Handler> = {
       return r.exit;
     }
     if (sub === 'attach') {
-      const { flags, positional } = parseFlags(rest, { row: 'string', steps: 'string', packet: 'string' });
-      const usage = 'usage: kg change evidence attach --row IDS --steps "<replay steps>" [--packet ID] <file>';
+      const { flags, positional } = parseFlags(rest, { row: 'string', steps: 'string', 'old-code': 'bool', packet: 'string' });
+      const usage = 'usage: kg change evidence attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file>';
       if (positional.length !== 1 || typeof flags.row !== 'string' || typeof flags.steps !== 'string') throw new UsageError(usage);
       const o = await open(flags); if (typeof o === 'number') return o;
       try {
         const proofsBefore = fileProofs(loadLedger(o.dir).records);
         const rec = attachFile({
           root: o.project.workDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
-          rows: flags.row.split(',').map(s => s.trim()).filter(Boolean), source: resolve(positional[0]), steps: flags.steps,
+          rows: flags.row.split(',').map(s => s.trim()).filter(Boolean), source: resolve(positional[0]), steps: flags.steps, oldCode: !!flags['old-code'],
           by: cliSessionId(undefined, process.env) ? `session:${cliSessionId(undefined, process.env)}` : git(o.project.workDir, ['config', 'user.name']).stdout.trim() || 'unknown',
         });
         out(`attached:${rec.id} ${rec.file_name} (${rec.file_kind}, ${(rec.file_sha256 ?? '').slice(0, 12)}, ${rec.file_bytes} bytes) for ${rec.rows.join(', ')}`);
@@ -964,7 +964,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     coverage: COVERAGE_USAGE,
     'diff-hash': 'usage: kg change diff-hash [--base REF] [--head REF]',
     epic: 'usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]...',
-    evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID]',
+    evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID]',
     export: 'usage: kg change export [--url ADDRESS] [--draft]',
     feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
     gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook] [--json]',
