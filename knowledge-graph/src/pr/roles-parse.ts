@@ -73,13 +73,22 @@ export function parseItemLine(raw: string, list: ListDecl, role: string, file: s
     if (!/^\d+\.\d+$/.test(num)) return numberFault(num);
     if (phase !== null && Number(num.split('.')[0]) !== phase) return bad(`id ${prefix}-${num} must be ${prefix}-${phase}.<n> in this phase`);
   } else if (!/^\d+$/.test(num)) return numberFault(num);
-  const afterm = AFTER_AT_END.exec(after);
-  const afterIds = afterm ? afterm[1].split(',').map(s => s.trim()) : [];
-  const body = afterm ? after.slice(0, afterm.index) : after;
-  const refm = REFS_AT_END.exec(body);
-  const refs = refm ? refm[1].split(',').map(s => s.trim()) : [];
-  const text = refm ? body.slice(0, refm.index).trim() : body.trim();
-  return { id: `${prefix}-${num}`, prefix, role, file, line, text, refs, checked, phase, after: afterIds };
+  // Trailing groups come off the end in any order: any number of (after ...) groups and one refs group.
+  let body = after;
+  let refs: string[] = [];
+  let refsTaken = false;
+  const afterIds: string[] = [];
+  for (;;) {
+    const afterm = AFTER_AT_END.exec(body);
+    if (afterm) { afterIds.unshift(...afterm[1].split(',').map(s => s.trim())); body = body.slice(0, afterm.index); continue; }
+    const refm = refsTaken ? null : REFS_AT_END.exec(body);
+    if (!refm) break;
+    refs = refm[1].split(',').map(s => s.trim());
+    refsTaken = true;
+    body = body.slice(0, refm.index);
+  }
+  const text = body.trim();
+  return { id: `${prefix}-${num}`, prefix, role, file, line, text, refs, checked, phase, after: [...new Set(afterIds)] };
 }
 
 export function parseFile(name: string, text: string, roles: RolesFile): ParsedFile {
