@@ -6,7 +6,8 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { spawnSync } from 'child_process';
-import { join } from 'path';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
 import { tmpdir } from 'os';
 import { gitc } from './fixtures/pr-git.js';
 import { makePrProject, writeBead, epicDescription, FIX_TITLE, TSX, CLI } from './fixtures/pr-fixture.js';
@@ -63,6 +64,7 @@ try {
   writeBead(fx.kgDir, B, FIX_TITLE, D2, 2);
   const lintBefore = kg(['change', 'lint', '--packet', 'px']);
   assert((lintBefore.out + lintBefore.errOut).includes('the packet was written against v1'), 'lint prints the older-version note before refresh', lintBefore.errOut);
+  assert((lintBefore.out + lintBefore.errOut).includes('info: bead is v2, the packet was written against v1 | fix: kg change bead refresh'), 'R-3: the version note ends with | fix: kg change bead refresh', lintBefore.errOut);
   const r1 = refresh('px');
   assert(r1.status === 0, 'refresh exits 0', r1.out + r1.errOut);
   assert(JSON.stringify(lines(r1.out)) === JSON.stringify([
@@ -88,6 +90,8 @@ try {
 
   console.error('\n📋 R-4: same version, another text hash');
   writeBead(fx.kgDir, B, FIX_TITLE, D2.replace('A refund note is shown.', 'A refund note is shown to the customer.'), 2);
+  const lintHash = kg(['change', 'lint', '--packet', 'px']);
+  assert((lintHash.out + lintHash.errOut).includes('info: bead content changed since the packet was written | fix: kg change bead refresh'), 'R-3, E-1: the same version with other text gets the hash note, ending with | fix: kg change bead refresh', lintHash.errOut);
   const r3 = refresh('px');
   assert(r3.status === 0 && JSON.stringify(lines(r3.out)) === JSON.stringify([`packet px: bead ${B} v2, text changed`, 'changed: AC-5 (not cited)']), 'BR-6: "v2, text changed" and the changed criterion', r3.out);
   assert(refresh('px').out.trim() === `packet px: bead ${B} already at v2`, 'the new hash is stored');
@@ -165,6 +169,7 @@ try {
   const g5 = refresh('px', sid);
   assert(lines(g5.out).at(-1) === `Goal kept: the session goal belongs to bead upcozm-umbr001. To make the Epic ${B} the goal: goal_clear {reason: "switching to ${B}"}, then kg change new again.`, 'another bead\'s goal is kept with the Goal kept line', g5.out);
   assert(JSON.stringify(readGoal(fx.kgDir, sid)) === keptBefore, 'E-7: the kept goal file is unchanged');
+  assert(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '.claude', 'rules', 'pr-flow.md'), 'utf-8').includes('| fix: kg change bead refresh'), 'R-6: pr-flow.md names the | fix: kg change bead refresh part of the two notes');
 } finally {
   fx.cleanup();
   rmSync(TMP, { recursive: true, force: true });
