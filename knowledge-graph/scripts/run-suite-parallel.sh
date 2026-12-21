@@ -11,6 +11,7 @@
 # re-runs, and the runner then exits 2, which wins over 1: an incomplete suite is not a verdict.
 # KG_SUITE_SKIP=<list> (no file arguments only) leaves out the files of a skip list and prints `SKIP <file> <reason>` for each first;
 # a line without a reason or naming a missing file exits 2 before anything runs (see scripts/ci-skip.txt).
+# When no test file is left to run (the skip list names them all) it prints `no test files to run` and exits 2, before `logs:` and the build.
 # Works with bash 3.2 (no mapfile, no wait -n).
 SEP='|'   # the name and the path are joined by a bar in one entry
 lines=()      # "<name printed><SEP><absolute path>": an argument is relative to where the runner was started
@@ -41,6 +42,9 @@ if [ "$#" -eq 0 ]; then
     [ "$skip" -eq 1 ] || lines+=("$f$SEP$PWD/$f")
   done
 fi
+
+# An empty list (every file skipped) is no verdict: without this check printf feeds xargs one empty item and the run ends 0 with zero tests.
+[ "${#lines[@]}" -gt 0 ] || { echo "no test files to run"; exit 2; }
 
 wall_start=$SECONDS
 logs=$(mktemp -d "${TMPDIR:-/tmp}/kg-suite.XXXXXX")
