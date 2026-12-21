@@ -41,6 +41,15 @@ assert(todo.parts.filter(p => p.role === 'phase_goal').length === 4 && todo.part
   assert(only.refs.length === 0 && only.after.join() === 'T-1.1' && only.text === 'Do it', '(after T-x) alone', JSON.stringify(only));
   const none = at('- [ ] [T-1.2] Do it (R-1)');
   assert(none.after.length === 0 && none.refs.join() === 'R-1', 'an item without it has after = []');
+  // lint-agree-c6 R-5: any number of trailing (after ...) groups and one refs group, in any order
+  const two = at('- [ ] [T-1.3] Do it (R-1) (after T-1.1) (after T-1.2)');
+  assert(two.refs.join() === 'R-1' && two.after.join() === 'T-1.1,T-1.2' && two.text === 'Do it', 'R-5: two after groups give the union in written order and keep the refs', JSON.stringify(two));
+  const refsLast = at('- [ ] [T-1.3] Do it (after T-1.1) (EV-1)');
+  assert(refsLast.refs.join() === 'EV-1' && refsLast.after.join() === 'T-1.1' && refsLast.text === 'Do it', 'E-4: the refs group last still links and the wait holds', JSON.stringify(refsLast));
+  const sandwiched = at('- [ ] [T-1.4] Do it (after T-1.1) (R-2) (after T-1.3)');
+  assert(sandwiched.refs.join() === 'R-2' && sandwiched.after.join() === 'T-1.1,T-1.3' && sandwiched.text === 'Do it', 'R-5: a refs group between two after groups is read', JSON.stringify(sandwiched));
+  const dup = at('- [ ] [T-1.4] Do it (R-2) (after T-1.1) (after T-1.1, T-1.2)');
+  assert(dup.after.join() === 'T-1.1,T-1.2', 'E-5: a task named by two after groups is one wait', JSON.stringify(dup));
 }
 const t13 = todo.items.find(i => i.id === 'T-1.1');
 assert(t13?.text.includes('(invoice IDs, requester, scope)') === true && t13.refs.join() === 'R-3', 'parentheses inside the text are text; only the trailing id list is refs');
