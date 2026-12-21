@@ -201,9 +201,12 @@ async function questionOf(c: { max: number; all: boolean }): Promise<{ text: str
 
 // R-2 (evidence-flow): the saved copies predate the proof files: each run line gains its log path, and the facts gain one line
 const PROOF_FACT = '- proof files: the .knowledge-graph/packet/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit';
+const PATHS_FACT = '- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is .knowledge-graph/packet/<same path> in your working folder; a path that already starts with .knowledge-graph/packet/ is complete as it is';
+const READ_RULE = '4. Before listing a proof file under missing evidence, Read it at .knowledge-graph/packet/<path>; list it only if that Read fails, quoting the error.';
 const withProofLines = (text: string): string => text
   .replace(/^(  - <run> .*for the current diff: (?:yes|no))$/gm, '$1, log: .knowledge-graph/packet/runs/<run>.log')
-  .replace('- scope: ', `${PROOF_FACT}\n- scope: `);
+  .replace('- scope: ', `${PROOF_FACT}\n${PATHS_FACT}\n- scope: `)
+  .replace('3. Answer in the required format below and write nothing after it.\n', `3. Answer in the required format below and write nothing after it.\n${READ_RULE}\n`);
 const KG_LINE = 'The differences of files inside a .knowledge-graph folder are left out of this question.';
 const NOT_VIEWABLE = ['Not viewable in your working folder:', '- .claude/settings.json (left out of your working folder)', '- CLAUDE.md (left out of your working folder)', '- test/export_test.dart (deleted by this change)'].join('\n');
 const OLD_HINT = /The diff is (\d+) bytes, above (\d+); read each changed file listed above with: git diff <sha> <sha> -- <file>/;
@@ -274,6 +277,9 @@ async function partE(): Promise<void> {
     assert(lineOf(lines, att.id).endsWith(`, file: .knowledge-graph/packet/${att.file_name}`), 'R-2: an attached file line ends with file: <path in the copy>', lineOf(lines, att.id));
     assert(lineOf(lines, man.id).includes('manual check') && lineOf(lines, man.id).includes('Open the page as a viewer') && lineOf(lines, man.id).includes('The button is hidden') && !/log:|file:|not copied/.test(lineOf(lines, man.id)), 'R-2: a manual check line gives its steps and what the person saw, and no path', lineOf(lines, man.id));
     assert(lines.some(l => l.startsWith('- proof files: ') && l.includes('.knowledge-graph/packet/') && l.includes('not part of the commit')), 'R-2: the facts name the folder that holds the proof files');
+    // a proof path in the packet files (EVIDENCE.md says evidence/<name>, runs/<id>.log) is the same path under .knowledge-graph/packet/ in the copy; a file is "missing" only after a failed Read
+    assert(lines.includes('- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is .knowledge-graph/packet/<same path> in your working folder; a path that already starts with .knowledge-graph/packet/ is complete as it is'), 'the facts map a packet-file proof path to its place in the copy');
+    assert(lines.includes('4. Before listing a proof file under missing evidence, Read it at .knowledge-graph/packet/<path>; list it only if that Read fails, quoting the error.'), 'the answer form tells the validator to Read a proof file before calling it missing');
     // R-4: a deleted log; R-3: an attached file edited by hand after it was recorded
     rmSync(join(g.dir, 'runs', `${run.id}.log`));
     writeFileSync(join(g.dir, att.file_name!), 'edited by hand');
