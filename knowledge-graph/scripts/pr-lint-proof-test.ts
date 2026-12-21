@@ -352,4 +352,57 @@ import { hasRule } from './fixtures/rule-id.js';
   } finally { g.cleanup(); }
 }
 
+// lint-agree-c6: R-6 (an uncommitted file is named as such), R-7 (the planned command is the spaced span), R-8 (a placeholder word in a plan)
+{
+  const { checkProofCommand } = await import('../src/pr/proof-command.js');
+  const { splitCommand } = await import('../src/pr/evidence.js');
+  const { runLint } = await import('../src/pr/lint.js');
+  const g = await makeGoodPacketCopy();
+  try {
+    const planning = () => runLint({ root: g.root, complete: false, planning: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+    const x1 = (r: { violations: Array<{ rule: string; file: string; item?: string; reason: string; fix?: string }> }) => r.violations.filter(v => v.rule === 'X1');
+    const content: string = JSON.parse(readFileSync(join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`), 'utf-8')).content;
+    const epicCite = (cite: string) => writeBead(g.kgDir, g.beadRef, 'Bulk invoice export', content.split('\n').slice(2).join('\n').replace('Only accessible invoices can be exported.', `Only accessible invoices can be exported. \`${cite}\``), 1, 'Kiet');
+    // R-6 / E-6
+    mkdirSync(join(g.root, 'docs'), { recursive: true });
+    writeFileSync(join(g.root, 'docs', 'draft.md'), 'not committed\n');
+    epicCite('file:docs/draft.md');
+    const viaCheck = g.kg(['pr', 'epic', 'check', g.beadRef]);
+    assert(/is on this machine but not committed at HEAD/.test(viaCheck.out) && viaCheck.out.includes('docs/draft.md') && viaCheck.out.includes('cite the bead instead (source: bead:<ref>), or commit the file'), 'R-6: the Epic check names an uncommitted file present on disk', viaCheck.out + viaCheck.errOut);
+    const viaPlan = x1(await planning());
+    assert(viaPlan.length >= 1 && viaPlan.every(v => /^docs\/draft\.md is on this machine but not committed at /.test(v.reason) && (v.fix ?? '').includes('cite the bead instead (source: bead:<ref>), or commit the file')), 'R-6: the plan check says the same, with the fix', JSON.stringify(viaPlan));
+    epicCite('file:docs/nowhere.md');
+    const nowhere = x1(await planning());
+    const nowhereCheck = g.kg(['pr', 'epic', 'check', g.beadRef]);
+    assert(nowhere.length >= 1 && nowhere.every(v => /^docs\/nowhere\.md does not exist at /.test(v.reason)) && nowhereCheck.out.includes('does not exist at HEAD'), 'E-6: a path present nowhere keeps "does not exist"', JSON.stringify(nowhere) + nowhereCheck.out);
+    epicCite('file:Makefile'); // back to a citation that holds: the rows below judge proof commands only
+    // R-7 / E-7
+    const ev2 = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8').split('\n').find(l => l.includes('[EV-2]'))!;
+    const withSpans = (spans: string) => ev2.replace('Authorization test', `Authorization test ${spans}`);
+    const x4ev = (r: { violations: Array<{ rule: string; file: string; item?: string; reason: string }> }) => r.violations.filter(v => v.rule === 'X4' && v.file === 'OUTPUT.md' && v.item === 'EV-2');
+    const spans: Array<[string, boolean, string]> = [
+      ['`scripts/x.ts` run as `bash -c x`', true, 'R-7: a file name span first, the spaced command second: the command is judged'],
+      ['`scripts/new-test.ts` run as `npx tsx scripts/new-test.ts`', false, 'R-7: a file name span first and a clean command second passes'],
+      ['`~/x.sh`', true, 'E-7: a row whose only span is one word keeps today\'s judgment'],
+      ['`scripts/x.ts` and `~/y.sh`', true, 'R-7: no span holds white space: the first span is judged'],
+    ];
+    for (const [text, bad, name] of spans) {
+      edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpans(text)));
+      const r = await planning();
+      assert(bad ? x4ev(r).length >= 1 : x4ev(r).length === 0, name, r.lines.join('; '));
+      edit(g, 'OUTPUT.md', s => s.replace(withSpans(text), ev2));
+    }
+    // R-8 / E-8
+    const planWith = async (cmd: string) => { edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpans(`\`${cmd}\``))); const r = await planning(); edit(g, 'OUTPUT.md', s => s.replace(withSpans(`\`${cmd}\``), ev2)); return x4ev(r); };
+    assert((await planWith('kg change evidence attach --row EV-1 --id <id> /tmp/x.log')).length === 0, 'R-8: a separate <id> word is no shell code in a plan');
+    for (const cmd of ['kg change evidence run --row EV-1 -- cat <id>.log', 'kg change evidence run --row EV-1 -- tool --id=<id>']) {
+      assert((await planWith(cmd)).length >= 1, `E-8: ${cmd} stays shell code in a plan`);
+    }
+    const lintJudge = (cmd: string, mode: 'lint' | 'record') => checkProofCommand({ mode, root: g.root, head: 'HEAD', words: splitCommand(cmd) });
+    assert(lintJudge('tool --id <id>', 'lint').some(p => p.reason === 'shell code') && lintJudge('tool --id <id>', 'record').some(p => p.reason === 'shell code'), 'E-8: without the plan flag, <id> is shell code in lint and record mode');
+    const rec = g.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'true', '<id>']);
+    assert(rec.status === 2 && (rec.out + rec.errOut).includes('shell code'), 'E-8: a recorded run with <id> is refused as shell code', `${rec.status} ${rec.out}${rec.errOut}`);
+  } finally { g.cleanup(); }
+}
+
 finish();
