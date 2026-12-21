@@ -6,7 +6,7 @@
  *   Part C: the deadlock run end to end (ready export, one more commit, back to draft with the push, ready export again).
  * Every case reports its own line; a missing kind or field fails its assertion and never stops the file.
  */
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'fs';
+import { cpSync, rmSync, existsSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { analyzeCommand, type HookAction } from '../src/pr/hook-commands.js';
 import { splitSegments } from '../src/pr/gate-hook.js';
@@ -16,6 +16,8 @@ import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { makeGoodPacketCopy, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
+
+const KG_WORK = JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } });
 
 let passed = 0;
 let failed = 0;
@@ -92,7 +94,7 @@ async function partB(): Promise<void> {
     p0.change.url = 'https://github.com/acme/app/pull/84'; writePacket(g.dir, p0);
 
     // R-3: the pushes that stay judged
-    for (const c of ['gh pr ready --undo 84 ; git push', 'gh pr ready --undo 84 || git push', 'gh pr ready --undo 84 | git push', 'gh pr ready --undo 84 & git push', 'gh pr ready --undo 84 && (git push)', 'git push && gh pr ready --undo 84', 'gh pr ready --undo 84\ngit push']) {
+    for (const c of ['gh pr ready --undo 84 ; git push', 'gh pr ready --undo 84 || git push', 'gh pr ready --undo 84 | git push', 'gh pr ready --undo 84 & git push', 'gh pr ready --undo 84 && (git push)', 'git push && gh pr ready --undo 84', 'true || gh pr ready --undo 84 && git push', 'true | gh pr ready --undo 84 && git push', 'gh pr ready --undo 84 -R other/repo && git push', 'gh pr ready --undo 84\ngit push']) {
       r = await decide(c);
       assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push:')), `R-3: ${JSON.stringify(c)} is judged by S3`, `${r.code} ${r.lines.join('\n')}`);
       assert(ready().at !== '' && ready().diff_hash === before, `R-4: ${JSON.stringify(c)} left the ready record as it was`);
@@ -106,7 +108,9 @@ async function partB(): Promise<void> {
     assert(log.length === 1 && log[0].includes('bulk-export') && log[0].includes('gh pr ready --undo 84 && git push'.split(' && ')[0]), 'R-2: one pr_ready_withdrawn activity line with the packet id and the command', log.join('\n'));
     r = await decide('gh pr ready --undo 84');
     assert(r.code === 0 && r.lines.length === 0, 'R-4: a packet with no ready record: nothing printed', r.lines.join('\n'));
-    assert(readPacket(g.dir).handed_over.draft === true && activity().split('\n').filter(l => l.includes('pr_ready_withdrawn')).length === 1, 'R-4: and nothing changed');
+    const packetBefore = JSON.stringify(readPacket(g.dir).handed_over); const logBefore = activity();
+    await decide('gh pr ready --undo 84');
+    assert(JSON.stringify(readPacket(g.dir).handed_over) === packetBefore && activity() === logBefore, 'R-4: and nothing changed (packet and activity log as before)');
 
     // R-2 with no number named, from a subfolder (E-1: the folder the command acts on)
     handOverReady(); newCommit('fix_two');
@@ -121,6 +125,37 @@ async function partB(): Promise<void> {
     gitc(g.root, 'branch', 'other');
     r = await decide('gh pr ready --undo 84 && git push origin HEAD:feat/other-branch');
     assert(r.code === 0, 'R-3: a push of a branch with no packet passes as before', `${r.code} ${r.lines.join('\n')}`);
+
+    // R-3: a mark-draft after `;` still frees the push (it runs whatever the earlier command did)
+    handOverReady();
+    r = await decide('true ; gh pr ready --undo 84 && git push');
+    assert(r.code === 0 && ready().at === '', 'R-3: a mark-draft after ; frees the && push', `${r.code} ${r.lines.join('\n')}`);
+    // R-3: a push of another branch that has its own ready record stays judged
+    handOverReady(); newCommit('fix_four');
+    const otherDir = join(dirname(g.dir), 'other');
+    cpSync(g.dir, otherDir, { recursive: true });
+    const other = readPacket(otherDir); other.id = 'other'; other.branch = 'feat/other'; other.change.url = 'https://github.com/acme/app/pull/85';
+    other.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:stale', packet_hash: 'sha256:x' }; writePacket(otherDir, other);
+    r = await decide('gh pr ready --undo 84 && git push origin HEAD:feat/other');
+    assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push: feat/other')), 'R-3: a push of another branch with its own ready record is judged by S3', `${r.code} ${r.lines.join('\n')}`);
+    assert(readPacket(g.dir).handed_over.ready.at !== '', 'R-4: and the blocked line left the first packet ready');
+    rmSync(otherDir, { recursive: true, force: true });
+
+    // E-3: a mark-draft here and a push into another KG project in one line: nothing is dropped while that project blocks
+    const b = await makeGoodPacketCopy();
+    try {
+      writeFileSync(join(g.kgDir, 'installed.json'), KG_WORK); writeFileSync(join(b.kgDir, 'installed.json'), KG_WORK);
+      gitc(b.root, 'push', '-q', '-u', 'origin', b.branch);
+      const hb = diffHash(b.root, 'origin', 'main').hash;
+      const pb = readPacket(b.dir); pb.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: hb, packet_hash: 'sha256:x' }; writePacket(b.dir, pb);
+      writeFileSync(join(b.root, 'lib', 'b_more.dart'), 'void bm() {}\n'); commitAll(b.root, withRefs('b more', b.beadRef));
+      handOverReady();
+      r = await decide(`gh pr ready --undo 84 && git -C ${b.root} push`);
+      assert(r.code === 2 && r.lines.some(l => l.startsWith('S3 push:')) && ready().at !== '', 'E-3: the other project blocks: this project keeps its ready record', `${r.code} ${r.lines.join('\n')}`);
+      const pb2 = readPacket(b.dir); pb2.handed_over.ready.diff_hash = diffHash(b.root, 'origin', 'main').hash; writePacket(b.dir, pb2);
+      r = await decide(`gh pr ready --undo 84 && git -C ${b.root} push`);
+      assert(r.code === 0 && ready().at === '', 'E-3: nothing blocks: this project drops its ready record', `${r.code} ${r.lines.join('\n')}`);
+    } finally { b.cleanup(); }
 
     // E-4: the bypass records the skip and does not drop the record
     handOverReady();

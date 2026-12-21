@@ -365,7 +365,8 @@ export function analyzeCommand(cmd: string, depth = 0): Analysis {
         else mut.specs.push(...specs);
       }
     }
-    if (a) { a.afterDraft = [...chain]; if (a.kind === 'mark-draft' && !subshell) chain.push(index); }
+    // after `||`, `|` or `&` a mark-draft command may never run while the push does: it starts no chain
+    if (a) { a.afterDraft = [...chain]; if (a.kind === 'mark-draft' && !subshell && ['', '&&', ';'].includes(seg.sep)) chain.push(index); }
     if (a) { a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' ')); actions.push(a); }
   });
   return { actions, skipReason };

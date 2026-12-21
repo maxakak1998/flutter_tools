@@ -481,6 +481,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     let m = marks.get(x);
     if (m) return m;
     m = { kind: 'none' };
+    if (x.repo && thisRepo && repoPath(x.repo) !== thisRepo) { marks.set(x, m); return m; } // it acts on another repository: not on this change
     if (x.changeRef) {
       const ref = parseChangeRef(x.changeRef);
       if (ref && !(ref.repo && thisRepo && ref.repo !== thisRepo)) {
