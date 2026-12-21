@@ -34,7 +34,7 @@ export interface CommitInfo {
 }
 
 export interface HookAction {
-  kind: 'open' | 'ready' | 'merge' | 'push' | 'commit';
+  kind: 'open' | 'ready' | 'mark-draft' | 'merge' | 'push' | 'commit';
   /** Only for kind 'commit'. */
   commit: CommitInfo | null;
   /** e.g. `glab mr create`, `gh pr ready`, `git push`, `gh api`. */
@@ -56,6 +56,8 @@ export interface HookAction {
   dir: string | null;
   /** Position in the line (segment index). */
   index: number;
+  /** The segment indexes of the `mark-draft` actions this one follows through an unbroken `&&` chain (no subshell word in between). */
+  afterDraft: number[];
   /** What a bypass records: this segment's words (KG_PR_GATE_SKIP kept, other env words dropped), one line, at most 300 chars. */
   text: string;
 }
@@ -113,7 +115,7 @@ function fieldsOf(words: string[]): Record<string, string> {
 }
 
 const base = (o: Partial<HookAction> & Pick<HookAction, 'kind' | 'tool' | 'index'>): HookAction => ({
-  draft: false, branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o,
+  draft: false, afterDraft: [], branch: null, changeRef: null, repo: null, pushes: false, refspecs: [], remote: null, unjudged: null, dir: null, text: '', commit: null, ...o,
 });
 
 /** `git commit` flags that take a value (a bundle letter takes the rest of the word, else the next word). */
@@ -205,10 +207,11 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
     // marks ready: `--ready`, or a new title without a draft prefix (the gate sees only the new title); `--draft` and a draft title put it back
     const retitled = flagValue(words, ['--title', '-t']);
     const marksReady = has(words, ['--ready', '-r']) || (retitled !== null && !isDraftTitle(retitled) && !has(words, ['--draft', '--wip']) && !words.includes('--draft=true'));
-    if (!marksReady || helpCall(words, 3, GLAB_UPDATE_VALUE_FLAGS)) return null;
+    const marksDraft = !marksReady && boolOn(words, '--draft');
+    if ((!marksReady && !marksDraft) || helpCall(words, 3, GLAB_UPDATE_VALUE_FLAGS)) return null;
     const id = positionals(words, 3, GLAB_UPDATE_VALUE_FLAGS)[0] ?? null;
     const isRef = id !== null && (/^!?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: 'ready', tool: 'glab mr update', index, dir, repo: flagValue(words, ['--repo', '-R']),
+    return base({ kind: marksDraft ? 'mark-draft' : 'ready', tool: 'glab mr update', index, dir, repo: flagValue(words, ['--repo', '-R']),
       changeRef: isRef ? (id as string).replace(/^!/, '') : null, branch: isRef ? null : id });
   }
   if (w0 === 'gh' && w1 === 'pr' && (w2 === 'create' || w2 === 'new')) {
@@ -219,10 +222,10 @@ function classify(rawWords: string[], env: Record<string, string>, index: number
       repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null });
   }
   if (w0 === 'gh' && w1 === 'pr' && w2 === 'ready') {
-    if (boolOn(words, '--undo') || helpCall(words, 3, ['-R', '--repo'])) return null;
+    if (helpCall(words, 3, ['-R', '--repo'])) return null;
     const id = positionals(words, 3, ['-R', '--repo'])[0] ?? null;
     const isRef = id !== null && (/^#?\d+$/.test(id) || /^https?:\/\//.test(id));
-    return base({ kind: 'ready', tool: 'gh pr ready', index, dir, repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null,
+    return base({ kind: boolOn(words, '--undo') ? 'mark-draft' : 'ready', tool: 'gh pr ready', index, dir, repo: flagValue(words, ['--repo', '-R']) ?? env.GH_REPO ?? null,
       changeRef: isRef ? (id as string).replace(/^#/, '') : null, branch: isRef ? null : id });
   }
   if (w0 === 'gh' && w1 === 'pr' && w2 === 'merge') {
@@ -316,7 +319,10 @@ export function analyzeCommand(cmd: string, depth = 0): Analysis {
   let dir = null as string | null;
   const exported: Record<string, string> = {};
   const mut = { seen: false, specs: [] as string[], whole: false };
+  let chain: number[] = []; // the mark-draft segments still joined to the current one by `&&` alone
   splitSegments(cmd).forEach((seg: Segment, index) => {
+    const subshell = seg.words.some(w => w.startsWith('(') || w.startsWith('$(') || w.endsWith(')')); // the parser keeps these as plain words
+    if (seg.sep !== '&&' || subshell) chain = [];
     const env = { ...exported, ...seg.env };
     let words = seg.words;
     let opened = false;
@@ -359,6 +365,7 @@ export function analyzeCommand(cmd: string, depth = 0): Analysis {
         else mut.specs.push(...specs);
       }
     }
+    if (a) { a.afterDraft = [...chain]; if (a.kind === 'mark-draft' && !subshell) chain.push(index); }
     if (a) { a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' ')); actions.push(a); }
   });
   return { actions, skipReason };

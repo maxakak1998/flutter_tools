@@ -8,6 +8,8 @@ export interface Segment {
   /** Words after quote removal; leading NAME=value words are moved to `env`. */
   words: string[];
   env: Record<string, string>;
+  /** What joins this segment to the one before it: `&&`, `||`, `;`, `|`, `&`; '' for the first segment and after a line end. */
+  sep: string;
 }
 
 /**
@@ -21,6 +23,7 @@ export function splitSegments(cmd: string): Segment[] {
   let cur = '';
   let inWord = false;
   let dropNext = false;
+  let nextSep = '';
   const heredocs: { tag: string; strip: boolean }[] = [];
   let i = 0;
   const flushWord = (): void => {
@@ -36,7 +39,7 @@ export function splitSegments(cmd: string): Segment[] {
       const eq = w.indexOf('=');
       env[w.slice(0, eq)] = w.slice(eq + 1);
     }
-    if (words.length || Object.keys(env).length) segs.push({ words, env });
+    if (words.length || Object.keys(env).length) { segs.push({ words, env, sep: nextSep }); nextSep = ''; }
     words = [];
   };
   const skipHeredocBodies = (): void => {
@@ -71,7 +74,7 @@ export function splitSegments(cmd: string): Segment[] {
     }
     // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
     if (c === '#' && !inWord) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
-    if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; }
+    if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; } // a line end keeps a pending `&&` (the shell continues the line)
     if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {
       flushWord();
       let j = i + 2;
@@ -92,7 +95,7 @@ export function splitSegments(cmd: string): Segment[] {
       if (cmd[i] === '&') { i++; while (/[0-9-]/.test(cmd[i] ?? '')) i++; continue; }
       dropNext = true; continue;
     }
-    if (c === ';' || c === '&' || c === '|') { flushSeg(); i += cmd[i + 1] === c ? 2 : 1; continue; }
+    if (c === ';' || c === '&' || c === '|') { flushSeg(); const n = cmd[i + 1] === c ? 2 : 1; nextSep = cmd.slice(i, i + n); i += n; continue; }
     if (c === ' ' || c === '\t') { flushWord(); i++; continue; }
     cur += c; inWord = true; i++;
   }

@@ -71,7 +71,7 @@ function partA(): void {
   assert(mg('glab mr merge 36')?.kind === 'merge' && mg('glab mr merge 36')?.changeRef === '36' && mg('glab mr merge !36 -m "msg"')?.changeRef === '36' && mg('glab mr merge fix/x')?.branch === 'fix/x', 'R-4: glab mr merge N, !N and a branch');
   for (const t of ['Fix x', 'Drafty', 'x Draft: y']) assert(mg(`glab mr update 36 --title "${t}"`)?.kind === 'ready' && mg(`glab mr update 36 --title "${t}"`)?.changeRef === '36', `R-14: a new title "${t}" without a draft prefix marks ready`);
   for (const t of ['Draft: x', '[Draft] x', '(Draft) x', 'WIP: x', 'wip: x', 'DRAFT: x', '[draft] x']) assert(mg(`glab mr update 36 --title "${t}"`) === undefined, `R-14: a title starting "${t.slice(0, 8)}" is a draft: not judged`);
-  assert(mg('glab mr update 36 --draft') === undefined && mg('glab mr update 36 --description-file f') === undefined && mg('glab mr update 36 --title x --draft') === undefined, 'R-14: --draft and a description edit are not judged');
+  assert(mg('glab mr update 36 --draft')?.kind === 'mark-draft' && mg('glab mr update 36 --description-file f') === undefined && mg('glab mr update 36 --title x --draft')?.kind === 'mark-draft', 'R-14: --draft puts it back to draft (mark-draft, never ready); a description edit is not judged');
   assert(mg('glab mr update 36 --ready')?.kind === 'ready' && mg('glab mr update 36 --ready --title "Draft: x"')?.kind === 'ready', 'R-14: --ready wins over a draft title in the same command');
   // [PB-1] shell comments: an unquoted word starting with # ends the line's text; quoted or inside a word it stays
   assert(mg('gh pr ready #36')?.changeRef === null && mg('gh pr ready #36')?.branch === null, 'PB-1: gh pr ready #36 runs with no argument (the shell reads #36 as a comment)', show('gh pr ready #36'));
@@ -87,7 +87,7 @@ function partA(): void {
   assert(g2('gh -R o/r pr create')?.kind === 'open' && g2('gh --hostname h pr ready 5')?.changeRef === '5', 'PB-3: also for create and --hostname');
   assert(g2('glab mr accept 36')?.kind === 'merge' && g2('glab mr accept 36')?.changeRef === '36' && g2('glab mr accept')?.changeRef === null, 'PB-3: glab mr accept is merge');
   assert(g2('glab mr merge -s 36')?.changeRef === '36' && g2('glab mr merge 36 --squash')?.changeRef === '36' && g2('glab mr merge fix/x --sha abc -m "a b"')?.branch === 'fix/x' && g2('glab mr merge --squash-message "x y" 36')?.changeRef === '36', 'PB-3: glab -s is --squash (no value); --sha, -m and --squash-message take one');
-  assert(g2('gh pr merge 36 --disable-auto=false')?.kind === 'merge' && g2('gh pr merge 36 --disable-auto=true') === undefined && g2('gh pr ready 36 --undo=false')?.kind === 'ready' && g2('gh pr ready 36 --undo=true') === undefined, 'PB-3: --disable-auto=false and --undo=false cancel nothing');
+  assert(g2('gh pr merge 36 --disable-auto=false')?.kind === 'merge' && g2('gh pr merge 36 --disable-auto=true') === undefined && g2('gh pr ready 36 --undo=false')?.kind === 'ready' && g2('gh pr ready 36 --undo=true')?.kind === 'mark-draft', 'PB-3: --disable-auto=false and --undo=false cancel nothing');
   assert(g2('glab mr update 36 --wip --title x') === undefined && g2('glab mr update 36 --title x --description-file d')?.kind === 'ready', 'PB-3: glab mr update --wip is a draft; a value flag is not a number');
   for (const c of ['gh pr ready --help', 'gh pr merge -h', 'glab mr merge --help', 'glab mr accept -h', 'glab mr update --help --ready']) assert(g2(c) === undefined, `PB-3: ${c} only prints usage: not judged`);
   assert(g2('gh pr ready -R=o/r 36')?.repo === 'o/r' && g2('gh pr ready -Ro/r 36')?.repo === 'o/r' && g2('gh pr ready --repo=o/r 36')?.repo === 'o/r' && g2('glab mr merge 36 -R=g/s/p')?.repo === 'g/s/p', 'PB-4: -R=o/r, -Ro/r and --repo=o/r all give o/r');
@@ -138,7 +138,7 @@ function partA(): void {
   assert(one('gh pr ready')?.kind === 'ready' && one('gh pr ready 12')?.changeRef === '12', 'gh pr ready [number]');
   assert(one('gh pr ready https://github.com/acme/app/pull/12')?.changeRef === 'https://github.com/acme/app/pull/12', 'gh pr ready <url>');
   assert(one('gh pr ready feat/b')?.branch === 'feat/b' && one('gh pr ready feat/b')?.changeRef === null, 'gh pr ready <branch>');
-  assert(analyzeCommand('gh pr ready --undo').actions.length === 0, 'gh pr ready --undo converts to draft: not gated');
+  assert(analyzeCommand('gh pr ready --undo').actions.length === 1 && analyzeCommand('gh pr ready --undo').actions[0].kind === 'mark-draft', 'gh pr ready --undo converts to draft: a mark-draft action, never a ready one');
 
   a = one('git push');
   assert(a?.kind === 'push' && a.refspecs.length === 0 && a.remote === null && a.unjudged === null, 'a bare git push');
