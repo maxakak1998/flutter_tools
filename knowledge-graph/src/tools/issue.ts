@@ -419,7 +419,12 @@ export interface CloseProof {
   packet_lint_passed?: boolean; packet_id?: string; closed_by?: string; no_packet_reason?: string; merged_change?: string;
   /** Internal, set by the MCP client (never in a tool schema): when the person asked (BR-8) and the umbrella's done children (BR-7). */
   person_asked_at?: string; umbrella_children?: string[];
+  /** Internal (Epic knowle-quswalr): the first 12 hex characters of the coverage review that stands in for the person's consent on an umbrella close. */
+  coverage_review?: string;
 }
+
+/** The shape the daemon accepts as `coverage_review`: 12 lowercase hex characters. */
+const COVERAGE_REVIEW_SHAPE = /^[0-9a-f]{12}$/;
 
 export const CLOSED_NO_PACKET_TAG = 'closed-no-packet';
 export const CLOSED_ELSEWHERE_TAG = 'closed-elsewhere';
@@ -490,7 +495,8 @@ export async function handleIssueUpdate(
     }
     const who = (args.closed_by ?? '').replace(/\s+/g, ' ').trim() || 'unknown';
     const on = new Date().toISOString().slice(0, 10);
-    const asked = typeof args.person_asked_at === 'string' && PERSON_ASKED_AT_SHAPE.test(args.person_asked_at) ? ` (the person asked at ${args.person_asked_at})` : '';
+    const asked = typeof args.coverage_review === 'string' && COVERAGE_REVIEW_SHAPE.test(args.coverage_review) ? ` (coverage review ${args.coverage_review} passed)`
+      : typeof args.person_asked_at === 'string' && PERSON_ASKED_AT_SHAPE.test(args.person_asked_at) ? ` (the person asked at ${args.person_asked_at})` : '';
     closeLine = umbrella.length
       ? `Closed by ${who} on ${on} as an umbrella${asked}: children done: ${umbrella.join(', ')}`
       : args.packet_lint_passed
@@ -590,7 +596,7 @@ export async function handleIssueClose(
     status: 'closed',
     expected_version: args.expected_version,
     packet_lint_passed: args.packet_lint_passed, packet_id: args.packet_id, closed_by: args.closed_by, no_packet_reason: args.no_packet_reason, merged_change: args.merged_change,
-    person_asked_at: args.person_asked_at, umbrella_children: args.umbrella_children,
+    person_asked_at: args.person_asked_at, coverage_review: args.coverage_review, umbrella_children: args.umbrella_children,
   });
   log('Closed issue:', args.issue_ref);
   return { issue_ref: args.issue_ref, status: updated.status, version: updated.version, already_closed: false };

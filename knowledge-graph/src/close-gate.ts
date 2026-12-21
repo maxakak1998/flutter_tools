@@ -25,6 +25,7 @@ import { consentFor, consentRefusal } from './pr/consent.js';
 import { readPersonPrompts } from './pr/person-prompt.js';
 import { resolveRoot } from './session-store.js';
 import { beadDoneState, readJsonDir, brokenItemFiles, brokenFilesNote } from './promises.js';
+import { coverageCloseProof } from './pr/coverage.js';
 
 /**
  * BR-6: the folder (the project's folder inside a checkout) whose checked-out branch is `branch`: a linked worktree from
@@ -56,7 +57,7 @@ function mergedHere(projectDir: string, packet: Parameters<typeof packetHead>[1]
 
 export interface CloseGateOptions { userFile?: string; env?: NodeJS.ProcessEnv; sessionId?: string }
 
-const INTERNAL = ['packet_lint_passed', 'packet_id', 'closed_by', 'person_asked_at', 'umbrella_children'] as const;
+const INTERNAL = ['packet_lint_passed', 'packet_id', 'closed_by', 'person_asked_at', 'umbrella_children', 'coverage_review'] as const;
 
 /** The close consent of the person (BR-3, BR-9): the time of the deciding record, or the refusal line. A drop consent also covers a close. */
 function consentOrThrow(project: ProjectInfo, ref: string, o: CloseGateOptions): string {
@@ -147,7 +148,14 @@ async function closeParamsChecked(
         const st = beadDoneState(project.kgDir, c);
         if (!st.done) throw new Error(`Cannot close ${ref} as an umbrella: ${c} is not done (${st.text}) | fix: finish and close ${c} with proof, or close ${ref} with no_packet_reason (it then never counts as done)`);
       }
-      out.person_asked_at = consentOrThrow(project, ref, o);
+      // a current passing coverage review stands in for the consent (Epic knowle-quswalr); a call that sets blocked_by never uses it
+      const proof = Array.isArray(params.blocked_by) ? { why: 'the close call sets blocked_by' } : coverageCloseProof(project.kgDir, ref, children);
+      if (proof.id12) {
+        out.coverage_review = proof.id12;
+      } else {
+        try { out.person_asked_at = consentOrThrow(project, ref, o); }
+        catch (e) { throw new Error(`${(e as Error).message}\ncoverage path not used: ${proof.why} | fix: kg change coverage review --umbrella ${ref} --file <table> --commit <sha> --ci <capture>`); }
+      }
       out.umbrella_children = children;
       out.closed_by = who;
       return out;

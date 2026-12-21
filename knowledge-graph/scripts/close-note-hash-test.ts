@@ -40,6 +40,7 @@ const NOTES = {
   noneAsked: 'Closed by Ann Lee on 2026-12-18 without a packet (the person asked at 2026-12-18T01:02:03.000Z): the developer left',
   umbrella: 'Closed by Ann Lee on 2026-12-18 as an umbrella: children done: upcozm-aaa1111, upcozm-bbb2222',
   umbrellaAsked: 'Closed by Ann Lee on 2026-12-18 as an umbrella (the person asked at 2026-12-18T01:02:03Z): children done: upcozm-aaa1111',
+  umbrellaCoverage: 'Closed by Ann Lee on 2026-12-18 as an umbrella (coverage review 0123456789ab passed): children done: upcozm-aaa1111, upcozm-bbb2222',
 };
 const BODY = 'Epic title\n\n# Problem\nOne by one today.\n\nA second paragraph.';
 
@@ -84,6 +85,7 @@ async function partB(): Promise<void> {
       ['merged elsewhere', 'bead two', { merged_change: 'https://github.com/acme/app/pull/12' }],
       ['without a packet', 'bead three', { no_packet_reason: 'the developer left' }],
       ['as an umbrella', 'bead four', { umbrella_children: kids }],
+      ['as an umbrella (coverage review)', 'bead five', { umbrella_children: kids, coverage_review: '0123456789ab' }],
     ];
     const closed: Closed[] = [];
     const states: Array<[string, string]> = [];

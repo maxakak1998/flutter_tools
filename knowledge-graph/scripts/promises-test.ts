@@ -252,6 +252,13 @@ function partU(): void {
     fx.bead('kg-np', 'closed', ['closed-no-packet'], 'T\n\nClosed by Ann on 2026-12-16 without a packet (the person asked at 2026-12-16T14:20:05.123Z): lost');
     assert(beadDoneState(fx.kgDir, 'kg-np').text === 'kg-np: closed without a packet (lost)', 'E-37: the reason shows through the (the person asked at) part', beadDoneState(fx.kgDir, 'kg-np').text);
     umbrella('kg-up', ['kg-np']);
+    // a coverage-closed umbrella (Epic knowle-quswalr, R-10, E-9): the same tags, the same rule; a consent-closed one keeps today's count
+    fx.done('kg-c1'); fx.done('kg-c2');
+    fx.bead('kg-cov', 'closed', ['closed-umbrella', 'umbrella-of:kg-c1', 'umbrella-of:kg-c2'], 'T\n\nClosed by Ann on 2026-12-21 as an umbrella (coverage review 0123456789ab passed): children done: kg-c1, kg-c2');
+    fx.bead('kg-con', 'closed', ['closed-umbrella', 'umbrella-of:kg-c1', 'umbrella-of:kg-c2'], 'T\n\nClosed by Ann on 2026-12-21 as an umbrella (the person asked at 2026-12-21T01:02:03Z): children done: kg-c1, kg-c2');
+    assert(beadDoneState(fx.kgDir, 'kg-cov').done && beadDoneState(fx.kgDir, 'kg-con').done, 'R-10: a coverage-closed umbrella and a consent-closed one both count done while every child is done');
+    fx.bead('kg-c2', 'open');
+    assert(!beadDoneState(fx.kgDir, 'kg-cov').done && beadDoneState(fx.kgDir, 'kg-cov').text.includes('kg-c2') && !beadDoneState(fx.kgDir, 'kg-con').done, 'E-9: a child of a coverage-closed umbrella is reopened: not done, the text names the child');
     assert(!beadDoneState(fx.kgDir, 'kg-up').done, 'an umbrella over a child closed without a packet is not done');
   } finally { fx.cleanup(); }
 }
