@@ -61,8 +61,9 @@ export async function runRelay(): Promise<void> {
     });
     const p: Part = { proc, build, exited: false, ended: false };
     let buf = '';
-    proc.stdout!.on('data', (d: Buffer) => {
-      buf += d.toString();
+    proc.stdout!.setEncoding('utf8');   // a multi-byte character split across two chunks must not turn into U+FFFD
+    proc.stdout!.on('data', (d: string) => {
+      buf += d;
       let i: number;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i);
@@ -175,8 +176,9 @@ export async function runRelay(): Promise<void> {
 
   part = spawnPart(buildId(), true);
   let inBuf = '';
-  process.stdin.on('data', (d: Buffer) => {
-    inBuf += d.toString();
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (d: string) => {
+    inBuf += d;
     let i: number;
     while ((i = inBuf.indexOf('\n')) >= 0) {
       const line = inBuf.slice(0, i);

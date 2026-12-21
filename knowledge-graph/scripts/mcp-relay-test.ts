@@ -34,8 +34,9 @@ if (!process.env.KG_MCP_RELAY_PROTOCOL) {
   log({ hello: true, protocol: process.env.KG_MCP_RELAY_PROTOCOL, host: process.env.KG_MCP_HOST_PID, ppid: process.ppid });
   const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n');
   let buf = '';
+  process.stdin.setEncoding('utf8');
   process.stdin.on('data', (d) => {
-    buf += d.toString();
+    buf += d;
     let i;
     while ((i = buf.indexOf('\\n')) >= 0) {
       const line = buf.slice(0, i); buf = buf.slice(i + 1);
@@ -49,6 +50,7 @@ if (!process.env.KG_MCP_RELAY_PROTOCOL) {
         out({ id: m.id, result: { tools: JSON.parse(readFileSync(dir + '/tools.json', 'utf-8')) } });
       } else if (m.method === 'tools/call') {
         const n = m.params.name;
+        if (n === 'big') { out({ id: m.id, result: { content: [{ type: 'text', text: m.params.arguments.text }] } }); continue; }
         if (n === 'hang') continue;
         if (n === 'die') process.exit(3);
         out({ id: m.id, result: { content: [{ type: 'text', text: 'pid ' + process.pid }] } });
@@ -69,7 +71,8 @@ function start(dir: string, rec: string | null, extraEnv: Record<string, string>
   delete env.KG_MCP_RELAY_PROTOCOL;
   const child = spawn(process.execPath, [script, 'serve'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   let out = ''; let err = '';
-  child.stdout.on('data', (x) => { out += x.toString(); });
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (x: string) => { out += x; });
   child.stderr.on('data', (x) => { err += x.toString(); });
   const code = new Promise<number | null>((r) => child.on('exit', (c) => r(c)));
   return {
@@ -252,6 +255,30 @@ async function failures(): Promise<void> {
   } finally { stop(r); rmSync(dir, { recursive: true, force: true }); }
 }
 
+async function passThrough(): Promise<void> {
+  console.error('\nR-1: large non-ASCII lines pass unchanged both ways; R-3: waiting requests keep their order');
+  const dir = newDir();
+  const r = start(dir, record(A));
+  try {
+    await handshake(r);
+    const text = '\u20ac\u{1F600}'.repeat(60000);   // ~300 KB of multi-byte characters: several pipe chunks, boundaries inside characters
+    const answer = await req(r, 'tools/call', { name: 'big', arguments: { text } });
+    assert(answer?.result?.content?.[0]?.text === text, 'a 300 KB non-ASCII request and answer arrive unchanged');
+    writeFileSync(r.rec, record(B));
+    const i1 = ++nextId; const i2 = ++nextId; const i3 = ++nextId;
+    r.child.stdin.write([
+      { jsonrpc: '2.0', id: i1, method: 'tools/call', params: { name: 'echo', arguments: {} } },
+      { jsonrpc: '2.0', id: i2, method: 'tools/call', params: { name: 'echo', arguments: {} } },
+      { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: i2 } },
+      { jsonrpc: '2.0', id: i3, method: 'tools/call', params: { name: 'echo', arguments: {} } },
+    ].map((o) => JSON.stringify(o)).join('\n') + '\n');
+    await waitFor(() => r.msgs().some((m) => m.id === i3));
+    const seen = r.partLog().filter((l) => l.line).map((l) => JSON.parse(l.line)).filter((m) => m.id === i1 || m.id === i2 || m.id === i3 || m.method === 'notifications/cancelled');
+    const order = seen.map((m) => (m.method === 'notifications/cancelled' ? 'cancel' : m.id === i1 ? 'r1' : m.id === i2 ? 'r2' : 'r3'));
+    assert(order.slice(-4).join(',') === 'r1,r2,cancel,r3', 'waiting requests and the waiting cancel reach the new server part in arrival order', order.join(','));
+  } finally { stop(r); rmSync(dir, { recursive: true, force: true }); }
+}
+
 async function shutdown(): Promise<void> {
   console.error('\nR-6: the four ways a session ends');
   for (const how of ['stdin', 'SIGINT', 'SIGTERM', 'SIGHUP']) {
@@ -273,6 +300,7 @@ await unit();
 await restartFlow();
 await recordEdges();
 await failures();
+await passThrough();
 await shutdown();
 console.error(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
