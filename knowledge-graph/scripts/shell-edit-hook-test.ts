@@ -275,7 +275,7 @@ async function main(): Promise<void> {
     r = await shellRun({ tmpdir: t2, real: true, delayMs: 0, path: `${g.bin}:${process.env.PATH}`, write: () => { bump('lib/c.dart', 1000); bump('lib/b.dart', 2000); bump('lib/a.dart', 3000); } });
     const clock = readClock(r.clock!);
     const origin = clock ? clock.exitAt - clock.clockMs : clockBefore;
-    assert(/skipped \(git timed out\): lib\/a\.dart; \(no time left\): lib\/b\.dart, lib\/c\.dart/.test(r.text), 'a hung ranking: the first file is "git timed out", the later ones "no time left", in one line', JSON.stringify(r.text));
+    assert(/skipped \(git timed out\): lib\/a\.dart; \(no time left\): lib\/b\.dart, lib\/c\.dart/.test(r.text), 'a hung ranking: the first file is "git timed out", the later ones "no time left", in one line', `${JSON.stringify(r.text)} (hook clock at exit: ${clock?.clockMs} ms, ${r.code}, ${JSON.stringify(r.stderr.slice(-200))})`);
     assert(starts(g.log).every(s => s <= origin + 2000 + 300), 'no git call started after 2,000 ms from the hook start (300 ms for the process to spawn)', JSON.stringify(starts(g.log).map(s => s - origin)));
     assert(!/Push: lib\/[abc]\.dart\n/.test(r.text), 'no note for the cut files', r.text);
   }
