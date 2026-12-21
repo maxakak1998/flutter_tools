@@ -180,6 +180,10 @@ async function recordEdges(): Promise<void> {
     writeFileSync(r.rec, record(A));
     writeFileSync(r.rec, record(B));
     assert(pidOf(await call(r, 'echo')) === p, 'a record that appears later never restarts');
+    await call(r, 'die');
+    const q = pidOf(await call(r, 'echo'));
+    writeFileSync(r.rec, record(C));
+    assert(q !== '' && pidOf(await call(r, 'echo')) === q, 'a server part restarted after it died still never restarts on a build change');
   } finally { stop(r); rmSync(dir, { recursive: true, force: true }); }
 
   console.error('\nE-2: unreadable record for one request');

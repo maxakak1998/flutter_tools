@@ -50,10 +50,11 @@ export async function runRelay(): Promise<void> {
     `kg server part exited (${code !== null ? `code ${code}` : `signal ${signal}`}); the next KG call starts it again`;
   const errorAnswer = (id: string | number, text: string): void => write({ jsonrpc: '2.0', id, error: { code: -32603, message: text } });
 
+  /** `firstStart`: the first part gets the relay's own arguments (`serve:PORT` kills the process on that port once); later ones are plain `serve` and reuse the daemon. */
   /** `build`: the id read before this spawn (R-2); a newer install that lands after the read only causes one more restart. */
-  function spawnPart(build: string | null): Part {
+  function spawnPart(build: string | null, firstStart = false): Part {
     if (build !== null) lastBuild = build;
-    const proc = spawn(process.execPath, [process.argv[1], 'serve'], {
+    const proc = spawn(process.execPath, [process.argv[1], ...(firstStart ? process.argv.slice(2) : ['serve'])], {
       cwd: process.cwd(),
       env: { ...process.env, [ENV_PROTOCOL]: String(RELAY_PROTOCOL), [ENV_HOST_PID]: String(process.ppid) },
       stdio: ['pipe', 'pipe', 'inherit'],
@@ -107,7 +108,7 @@ export async function runRelay(): Promise<void> {
 
   /** Start a server part and replay the handshake; true when it is ready. A tools/list difference tells the client. */
   async function startWithReplay(build: string | null): Promise<boolean> {
-    const p = spawnPart(build ?? lastBuild);
+    const p = spawnPart(lastBuild === null ? null : build ?? lastBuild);   // no id at relay start: never restart (E-1)
     part = p;
     if (storedInit === null) return true;
     const init = parse(storedInit);
@@ -172,7 +173,7 @@ export async function runRelay(): Promise<void> {
     endPart(part);
   }
 
-  part = spawnPart(buildId());
+  part = spawnPart(buildId(), true);
   let inBuf = '';
   process.stdin.on('data', (d: Buffer) => {
     inBuf += d.toString();
