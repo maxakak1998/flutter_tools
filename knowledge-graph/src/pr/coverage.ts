@@ -208,7 +208,7 @@ function childrenFile(project: CoverageProject, children: string[]): string {
     const b = beads.get(c);
     const read = readBeadFromSync(project.kgDir, c);
     const urls = packets.filter(e => e.packet?.bead?.ref === c).map(e => e.packet?.change?.url ?? '').filter(Boolean);
-    return [`## ${c}`, `Title: ${read?.title ?? ''}`, `Status: ${b?.status ?? 'missing'}`, `Close line: ${closeLineOf(b?.content ?? '')}`,
+    return [`## ${c}`, `Title: ${read?.title ?? ''}`, `State: ${b?.status ?? 'missing'}`, `Close line: ${closeLineOf(b?.content ?? '')}`,
       ...(urls.length ? [`Change: ${urls.join(', ')}`] : []), '', 'Epic:', read?.content ?? '', ''].join('\n');
   }).join('\n');
 }
@@ -223,7 +223,7 @@ function decisionsFile(rows: CoverageRow[], decisions: Decision[], fromSync: Dec
     const d = id ? decisions.find(x => x.sync_id.toLowerCase().startsWith(id) || (x.id ?? '').toLowerCase().startsWith(id)) : undefined;
     if (!d || seen.has(d.sync_id)) continue;
     seen.add(d.sync_id);
-    blocks.push([`## decision ${d.sync_id}`, `Printed id: ${d.id ?? '(not known: the KG service was not running)'}`, `Summary: ${d.summary}`, '', d.content || text.get(d.sync_id) || '', ''].join('\n'));
+    blocks.push([`## decision ${d.sync_id}`, `Printed id: ${d.id ?? '(not known: the KG service was not running)'}`, `Ruling: ${d.summary}`, '', d.content || text.get(d.sync_id) || '', ''].join('\n'));
   }
   return blocks.length ? blocks.join('\n') : 'No ruled row names a decision.\n';
 }

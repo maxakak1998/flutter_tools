@@ -316,6 +316,9 @@ npx tsx scripts/bead-write-docs-test.ts
 # A close note does not change the bead hash of the change flow (knowle-zgymje5): the stripping function, real closes through a temp daemon, the gate and the hook across a close; needs `npm run build`.
 npm run build && npx tsx scripts/close-note-hash-test.ts
 
+# The umbrella close through a coverage review (knowle-quswalr): A the table parser and checks U1 to U8, B coverage review with the fake claude runner, C no close call in the coverage sources and the skill, its copy and the issue_close description; scripts/close-gate-test.ts Part F holds the close-gate cases (needs `npm run build` for the daemon part).
+npx tsx scripts/coverage-close-test.ts
+
 # Vector hits nearest first, also after updateChunk re-embeds a chunk and after reopen (knowle-plz7771):
 # KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.
 # Temp KuzuDB, no Ollama; argument `surreal` runs the SurrealDB backend.

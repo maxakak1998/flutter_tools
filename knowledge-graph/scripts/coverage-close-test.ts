@@ -3,7 +3,8 @@
  * The umbrella close through a reviewed coverage table (Epic knowle-quswalr).
  *   Part A (T-1.1): the table parser and the checks U1 to U8 (no daemon, no reviewer).
  *   Part B (T-2.1): kg change coverage review with the fake claude runner (no model is ever started).
- * Usage: npx tsx scripts/coverage-close-test.ts [A|B]
+ *   Part C (T-4.1): no coverage source closes a bead; the skill, its copy and the issue_close description name the coverage path first.
+ * Usage: npx tsx scripts/coverage-close-test.ts [A|B|C]
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -182,9 +183,9 @@ async function partB(): Promise<void> {
     const coverageMd = readFileSync(join(copy, 'COVERAGE.md'), 'utf-8');
     assert(coverageMd.startsWith(HEAD) && coverageMd.includes(`## Integration\nCommit: ${sha}\nCI capture sha256: `), 'COVERAGE.md is the table plus the Integration block with the full commit and the capture hash', coverageMd);
     const children = readFileSync(join(copy, 'CHILDREN.md'), 'utf-8');
-    assert(children.includes('knowle-aaaaaaa') && children.includes('Fix A') && children.includes('closed') && children.includes('Closed by Ann on 2026-12-16') && children.includes('Epic text of A') && children.includes('knowle-bbbbbbb'), 'CHILDREN.md: ref, title, status, close line and Epic of each child', children);
+    assert(children.includes('knowle-aaaaaaa') && children.includes('Fix A') && children.includes('State: closed') && children.includes('Closed by Ann on 2026-12-16') && children.includes('Epic text of A') && children.includes('knowle-bbbbbbb'), 'CHILDREN.md: ref, title, status, close line and Epic of each child', children);
     const decisionsMd = readFileSync(join(copy, 'DECISIONS.md'), 'utf-8');
-    assert(decisionsMd.includes(dec) && decisionsMd.includes('a ruling') && decisionsMd.includes('The ruling text.'), 'DECISIONS.md: the ids, summary and text of the decision a ruled row names', decisionsMd);
+    assert(decisionsMd.includes(dec) && decisionsMd.includes('Ruling: a ruling') && decisionsMd.includes('The ruling text.'), 'DECISIONS.md: the ids, summary and text of the decision a ruled row names', decisionsMd);
     assert(readFileSync(join(copy, 'EPIC.md'), 'utf-8').includes('1. item one') && readFileSync(join(copy, 'CI.txt'), 'utf-8').includes(sha.slice(0, 7)), 'EPIC.md is the umbrella text, CI.txt the capture');
     const prompt = readFileSync(promptOut, 'utf-8');
     assert(['rule 1: every numbered item of the umbrella text', "rule 2: each verdict is believable from the child's or the decision's text", 'rule 3: the CI capture (CI.txt) shows a pass for the commit', 'rule 4: you judge no code'].every(x => prompt.includes(`coverage ${x}`)), 'the prompt holds the four coverage rule lines', prompt.slice(0, 600));
@@ -216,10 +217,35 @@ async function partB(): Promise<void> {
   } finally { w.fx.cleanup(); }
 }
 
+/** Part C (T-4.1, R-11, R-12): no coverage source closes a bead; the skill, its copy and the tool description send an umbrella to the coverage path first. */
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: no close call, and the three texts (T-4.1, R-11, R-12)');
+  const read = (rel: string): string => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf-8');
+  const CALL = /method:\s*['"](issue_close|issue_update)['"]/;
+  const IMPORT = /from\s+['"][^'"]*(close-gate|tools\/issue)(\.js)?['"]/;
+  const coverage = read('src/pr/coverage.ts');
+  const cli = read('src/pr/cli.ts');
+  const handler = cli.slice(cli.indexOf('async function coverageCommand'), cli.indexOf('type Handler ='));
+  assert(handler.length > 200 && !CALL.test(coverage) && !IMPORT.test(coverage) && !CALL.test(handler) && !IMPORT.test(handler), 'R-11: src/pr/coverage.ts and the coverage command call no issue_close or issue_update and import neither close-gate nor tools/issue');
+  assert(coverage.includes('next: issue_close on') && !CALL.test(coverage), 'R-11: the next: message string is no call (the pattern looks for a daemon request, not the bare word)');
+  assert(CALL.test("body: { method: 'issue_close', params }") && IMPORT.test("import { handleIssueClose } from '../tools/issue.js';"), 'R-11: the pattern does match a request naming the method and an import of tools/issue');
+
+  const before = (text: string, a: string, b: string): boolean => text.includes(a) && text.includes(b) && text.indexOf(a) < text.indexOf(b);
+  for (const rel of ['skills/kg-work/SKILL.md', '.claude/skills/kg-work/SKILL.md']) {
+    const row = read(rel).split('\n').find(l => l.includes('umbrella bead')) ?? '';
+    assert(before(row, 'kg change coverage review', 'Close without proof: <ref>?'), `R-12: ${rel}: the umbrella row names kg change coverage review before the consent line`, row.slice(0, 300));
+  }
+  const client = read('src/client.ts');
+  const desc = client.split('\n').find(l => l.includes("'Close an issue when its work is done.")) ?? '';
+  const umb = desc.slice(desc.indexOf('umbrella bead'));
+  assert(umb.includes('kg change coverage review') && umb.indexOf('kg change coverage review') < umb.indexOf('consent'), 'R-12: the issue_close description sends an umbrella to kg change coverage review before the consent', umb.slice(0, 300));
+}
+
 async function main(): Promise<void> {
   const only = process.argv[2];
   if (!only || only === 'A') await partA();
   if (!only || only === 'B') await partB();
+  if (!only || only === 'C') await partC();
   console.error(`\n${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);
 }

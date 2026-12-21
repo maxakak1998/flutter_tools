@@ -263,8 +263,8 @@ export function staleReviewLine(kgDir: string, set: TemplateSet, kind: ReviewKin
 }
 
 /** The four rules of a coverage review; they sit in the facts block so a project with copied templates gets them too. */
-export const COVERAGE_RULES = [
-  '- coverage rule 1: every numbered item of the umbrella text (EPIC.md) has a row in COVERAGE.md',
+export const coverageRules = (epicFile: string): string[] => [
+  `- coverage rule 1: every numbered item of the umbrella text (${epicFile}) has a row in COVERAGE.md`,
   "- coverage rule 2: each verdict is believable from the child's or the decision's text (CHILDREN.md, DECISIONS.md)",
   '- coverage rule 3: the CI capture (CI.txt) shows a pass for the commit named in the Integration block of COVERAGE.md',
   '- coverage rule 4: you judge no code, only whether the table accounts for the umbrella',
@@ -275,7 +275,7 @@ export function buildReviewPrompt(set: TemplateSet, kind: ReviewKind, files: str
   const facts = [
     'Facts from kg change (the knowledge graph tool):',
     `- you review: ${kind === 'epic' ? 'an Epic' : kind === 'output' ? 'an output contract, against its Epic' : 'the coverage table of an umbrella bead, against the umbrella text'}`,
-    ...(kind === 'coverage' ? COVERAGE_RULES : []),
+    ...(kind === 'coverage' ? coverageRules(`${set.set.bead}.md`) : []),
     `- files in your current folder: ${files.join(', ')}`,
     ...(files.includes(PREVIOUS_FILE) ? [`- this is a re-review: ${PREVIOUS_FILE} lists the earlier findings and ${CHANGES_FILE} the lines changed and removed since`] : []),
     '',
