@@ -14,6 +14,7 @@ import { execFileSync } from 'child_process';
 import * as reader from '../src/board/reader.js';
 import { readBoard, type BoardData, type BoardBead } from '../src/board/reader.js';
 import { writeExe } from './fixtures/exe.js';
+import { diffHash } from '../src/pr/diff-hash.js';
 
 let passed = 0;
 let failed = 0;
@@ -53,10 +54,18 @@ function project(name: string, remote: string | null): string {
   writeFileSync(join(home, '.knowledge-graph', 'registry.json'), JSON.stringify({ version: 1, projects }));
   return path;
 }
-function bead(p: string, ref: string, o: { url?: string; branch?: string; closed?: boolean } = {}): void {
+/** A ready hand-over as `kg change export` records it (Epic knowle-g6sa315); `legacy` leaves out `head` and `draft` (an older packet). */
+interface Ready { diff: string; head?: string; draft?: boolean; legacy?: boolean }
+/** The diff hash the push gate computes for `branch`, made with the real git (not the logging wrapper). */
+const hashOf = (p: string, branch: string): string => {
+  const saved = process.env.KG_GIT; delete process.env.KG_GIT;
+  try { return diffHash(p, 'origin', 'main', { head: branch }).hash; } finally { if (saved !== undefined) process.env.KG_GIT = saved; }
+};
+const tip = (p: string, branch: string): string => git(p, 'rev-parse', branch).trim();
+function bead(p: string, ref: string, o: { url?: string; branch?: string; closed?: boolean; ready?: Ready; blocked_by?: string[] } = {}): void {
   const id = randomUUID();
   writeFileSync(join(p, '.knowledge-graph', 'sync', 'chunks', `${id}.json`), JSON.stringify({
-    sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.closed ? 'closed' : 'open', issue_priority: 'p2', blocked_by: [], summary: `T ${ref}`,
+    sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.closed ? 'closed' : 'open', issue_priority: 'p2', blocked_by: o.blocked_by ?? [], summary: `T ${ref}`,
     content: `T ${ref}\n\nbody`, tags: [], lifecycle: 'active', created_at: ago(9 * DAY), updated_at: ago(DAY), version: 1,
   }));
   if (o.url === undefined) return;
@@ -64,7 +73,10 @@ function bead(p: string, ref: string, o: { url?: string; branch?: string; closed
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'packet.json'), JSON.stringify({
     schema: 'kg-pr-packet/1', id: `k-${ref}`, title: `P ${ref}`, branch: o.branch ?? 'feat/merged', target: 'main', bead: { ref, version: 1, content_sha256: 'x' },
-    change: { url: o.url, opened_at: ago(2 * DAY) }, handed_over: { at: '', diff_hash: '', packet_hash: '' }, updated_at: ago(DAY),
+    change: { url: o.url, opened_at: ago(2 * DAY) }, updated_at: ago(DAY),
+    handed_over: o.ready
+      ? { ...(o.ready.legacy ? {} : { head: o.ready.head ?? '', draft: o.ready.draft ?? false }), at: ago(DAY), diff_hash: o.ready.diff, packet_hash: '', ready: { at: ago(DAY), diff_hash: o.ready.diff, packet_hash: '' } }
+      : { at: '', diff_hash: '', packet_hash: '', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } },
   }));
   writeFileSync(join(dir, 'OUTPUT.md'), '# Output\n');
 }
@@ -73,6 +85,7 @@ const find = (d: BoardData, folder: string, ref: string): BoardBead => {
   if (!b) throw new Error(`bead ${ref} missing`);
   return b;
 };
+const ALLOWED = /\|-c gc\.auto=0 (config --get |merge-base --is-ancestor |merge-base [0-9a-f]{40} |rev-parse --verify (-q )?|-c core\.quotepath=off diff --no-color --no-ext-diff --no-textconv --no-renames --diff-algorithm=myers --unified=0 --full-index )/;
 const OWN = 'https://github.com/acme/kg/pull/7';
 const OTHER = 'https://github.com/other/app/pull/3';
 
@@ -86,6 +99,7 @@ async function main(): Promise<void> {
   const main1 = project('main-proj', 'git@github.com:Acme/KG.git');
   bead(main1, 'm-merged', { url: OWN, branch: 'feat/merged' });
   bead(main1, 'm-unmerged', { url: OWN, branch: 'feat/unmerged' });
+  bead(main1, 'm-ready-fresh', { url: OWN, branch: 'feat/unmerged', ready: { diff: hashOf(main1, 'feat/unmerged'), head: tip(main1, 'feat/unmerged') } });
   bead(main1, 'm-unknown-branch', { url: OWN, branch: 'feat/nope' });
   bead(main1, 'm-other-repo', { url: OTHER, branch: 'feat/merged' });
   bead(main1, 'm-closed', { url: OWN, branch: 'feat/merged', closed: true });
@@ -95,7 +109,7 @@ async function main(): Promise<void> {
   const fast = project('fast-proj', 'git@github.com:Acme/KG.git');
   bead(fast, 'f-merged', { url: OWN, branch: 'feat/merged' });
   const slow1 = project('slow-one', 'git@github.com:Acme/KG.git');
-  bead(slow1, 's1-merged', { url: OWN, branch: 'feat/merged' }); bead(slow1, 's1-other', { url: OTHER, branch: 'feat/merged' }); bead(slow1, 's1-plain');
+  bead(slow1, 's1-merged', { url: OWN, branch: 'feat/merged', ready: { diff: 'sha256:x', head: tip(slow1, 'feat/merged') } }); bead(slow1, 's1-other', { url: OTHER, branch: 'feat/merged' }); bead(slow1, 's1-plain');
   const slow2 = project('slow-two', 'git@github.com:Acme/KG.git');
   bead(slow2, 's2-merged', { url: OWN, branch: 'feat/merged' }); bead(slow2, 's2-other', { url: OTHER, branch: 'feat/merged' });
 
@@ -110,8 +124,8 @@ async function main(): Promise<void> {
   process.env.KB_SLOW = '';
   useProjects([main1, norem]);
   const d = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000 });
-  eq(['m-merged', 'm-unmerged', 'm-unknown-branch', 'm-other-repo', 'm-closed', 'm-plain'].map(r => find(d, main1, r).stage),
-    ['merged', 'change_open', 'change_open', 'change_open', 'closed', 'open'], 'merged, not merged, unknown branch, other repository never merged, closed, plain');
+  eq(['m-merged', 'm-unmerged', 'm-unknown-branch', 'm-other-repo', 'm-closed', 'm-plain', 'm-ready-fresh'].map(r => find(d, main1, r).stage),
+    ['merged', 'planned', 'planned', 'planned', 'closed', 'open', 'change_open'], 'R-5 merged; no ready hand-over: Planned (not Change open); closed; plain; a ready hand-over at the branch tip: Change open');
   eq(find(d, norem, 'n-merged').stage, 'merged', 'no remote: the address counts as own, merge checked');
   assert(d.faults.length === 0, 'an unknown branch is not a fault', d.faults.join('|'));
   eq(d.waiting.filter(r => r.folder === main1 && r.kind === 'merge').map(r => r.label), ['Merge in other/app'], 'Merge-in row for the other repository only');
@@ -163,10 +177,129 @@ async function main(): Promise<void> {
   assert(lines.some(l => /\|-c gc\.auto=0 config --get remote\.origin\.url$/.test(l)), 'a `config --get remote.origin.url` call');
   assert(lines.some(l => / merge-base --is-ancestor feat\/merged main$/.test(l)), 'a `merge-base --is-ancestor` call');
   assert(lines.every(l => l.startsWith('0|')), 'every call has GIT_OPTIONAL_LOCKS=0');
-  assert(lines.every(l => /\|-c gc\.auto=0 (config --get |merge-base --is-ancestor )/.test(l)), 'every call starts with -c gc.auto=0 and is config --get or merge-base --is-ancestor', lines.find(l => !/\|-c gc\.auto=0 (config --get |merge-base --is-ancestor )/.test(l)));
-  assert(!lines.some(l => /\b(fetch|status|rev-parse|ls-files)\b/.test(l)), 'no fetch, status, rev-parse or ls-files');
+  assert(lines.every(l => ALLOWED.test(l)), 'R-7: every call starts with -c gc.auto=0 and is one of the read-only commands (config --get, merge-base, rev-parse --verify, the shared diff)', lines.find(l => !ALLOWED.test(l)));
+  assert(!lines.some(l => /\b(fetch|status|ls-files)\b/.test(l)), 'no fetch, status or ls-files');
   const mergeChecks = lines.filter(l => l.startsWith(`0|${main1}|`) && l.includes('merge-base'));
-  eq(mergeChecks.length, 3, 'main-proj: merge checks for the three open own-repository changes only (not the closed bead, not the other repository)');
+  eq(mergeChecks.length, 4, 'main-proj: merge checks for the four open own-repository changes only (not the closed bead, not the other repository)');
+
+  // Epic knowle-g6sa315 D9: a ready hand-over is Change open only while the branch still carries the handed-over difference.
+  console.error('R-5 R-6 freshness of a ready hand-over');
+  {
+    process.env.KG_GIT = wrapper; // E-24 left its own fake in place
+    process.env.KB_SLOW = '';
+    const OWN2 = OWN;
+    const branchOff = (p: string, name: string, file: string): void => {
+      git(p, 'checkout', '-q', '-b', name, 'main'); writeFileSync(join(p, file), name); git(p, 'add', file); git(p, 'commit', '-q', '-m', name); git(p, 'checkout', '-q', 'main');
+    };
+    const onBranch = (p: string, name: string, fn: () => void): void => { git(p, 'checkout', '-q', name); fn(); git(p, 'checkout', '-q', 'main'); };
+    const commit = (p: string, file: string, msg: string): void => { writeFileSync(join(p, file), msg); git(p, 'add', file); git(p, 'commit', '-q', '-m', msg); };
+    const R = (p: string, b: string, o: Partial<Ready> = {}): Ready => ({ diff: hashOf(p, b), head: tip(p, b), ...o });
+    const freshCalls: string[] = [];
+    let lastCalls: string[] = [];
+    const run = async (paths: string[], extra: { gitTimeoutMs?: number } = {}): Promise<BoardData> => {
+      useProjects(paths); writeFileSync(log, '');
+      const data = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000, ...extra });
+      lastCalls = readFileSync(log, 'utf-8').split('\n').filter(Boolean); freshCalls.push(...lastCalls);
+      return data;
+    };
+
+    // fresh tip: the fast path, one rev-parse and no diff
+    const fr = project('fresh-tip', 'git@github.com:Acme/KG.git');
+    bead(fr, 'fr', { url: OWN2, branch: 'feat/unmerged', ready: R(fr, 'feat/unmerged') });
+    const dfr = await run([fr]);
+    eq(find(dfr, fr, 'fr').stage, 'change_open', 'R-5: the branch tip equals the recorded head: Change open');
+    const frLines = lastCalls;
+    eq([frLines.filter(l => / rev-parse --verify -q refs\/heads\/feat\/unmerged\^\{commit\}$/.test(l)).length, frLines.some(l => / diff /.test(l))], [1, false], 'R-5: one rev-parse for the change and no diff call');
+
+    // rebased onto a newer target with the same difference
+    const rb = project('rebased', 'git@github.com:Acme/KG.git');
+    branchOff(rb, 'feat/reb', 'r.txt');
+    const rbReady = R(rb, 'feat/reb');
+    commit(rb, 'h.txt', 'main moved');
+    onBranch(rb, 'feat/reb', () => git(rb, 'rebase', '-q', 'main'));
+    assert(tip(rb, 'feat/reb') !== rbReady.head, 'the rebase changed the branch tip');
+    bead(rb, 'rb', { url: OWN2, branch: 'feat/reb', ready: rbReady });
+    const drb = await run([rb]);
+    eq(find(drb, rb, 'rb').stage, 'change_open', 'R-5: a branch rebased onto a newer target with the same difference: Change open');
+    assert(lastCalls.some(l => / diff /.test(l)), 'R-5: the full diff hash decided (a diff call)');
+
+    // a commit after the hand-over; ready then draft (same difference / more difference); older format
+    const st = project('stale', 'git@github.com:Acme/KG.git');
+    branchOff(st, 'feat/late', 'l.txt');
+    const late = R(st, 'feat/late');
+    onBranch(st, 'feat/late', () => commit(st, 'l2.txt', 'late commit'));
+    bead(st, 'late', { url: OWN2, branch: 'feat/late', ready: late });
+    branchOff(st, 'feat/dsame', 'd.txt');
+    const dsame = R(st, 'feat/dsame');
+    onBranch(st, 'feat/dsame', () => git(st, 'commit', '-q', '--allow-empty', '-m', 'empty'));
+    bead(st, 'dsame', { url: OWN2, branch: 'feat/dsame', ready: { diff: dsame.diff, head: tip(st, 'feat/dsame'), draft: true } });
+    branchOff(st, 'feat/dmore', 'm.txt');
+    const dmore = R(st, 'feat/dmore');
+    onBranch(st, 'feat/dmore', () => commit(st, 'm2.txt', 'more'));
+    bead(st, 'dmore', { url: OWN2, branch: 'feat/dmore', ready: { diff: dmore.diff, head: tip(st, 'feat/dmore'), draft: true } });
+    branchOff(st, 'feat/old', 'o.txt');
+    bead(st, 'old-same', { url: OWN2, branch: 'feat/old', ready: { diff: hashOf(st, 'feat/old'), legacy: true } });
+    branchOff(st, 'feat/old2', 'o2.txt');
+    bead(st, 'old-diff', { url: OWN2, branch: 'feat/old2', ready: { diff: hashOf(st, 'feat/old'), legacy: true } });
+    // an umbrella whose only part past To do has a stale ready hand-over, and no sign of work
+    bead(st, 'um-stale', { blocked_by: ['late'] });
+    // and one whose part is found merged (feat/merged is an ancestor of main)
+    bead(st, 'merged-part', { url: OWN2, branch: 'feat/merged' });
+    bead(st, 'um-merged', { blocked_by: ['merged-part'] });
+    const dst = await run([st]);
+    eq(['late', 'dsame', 'dmore', 'old-same', 'old-diff'].map(r => find(dst, st, r).stage), ['planned', 'change_open', 'planned', 'change_open', 'planned'],
+      'R-5 E-3: a commit after the hand-over: Planned; ready then a draft of the same difference: Change open; of another difference: Planned; no head or draft recorded: the full hash decides');
+    eq(find(dst, st, 'um-stale').stage, 'planned', 'R-5: an umbrella whose only part past To do is stale (Planned): Planned');
+    eq([find(dst, st, 'merged-part').stage, find(dst, st, 'um-merged').stage], ['merged', 'building'], 'R-5: an umbrella whose part is found merged: Building (the merge check runs before the stages are set)');
+
+    // stacked branch whose lower change was merged with a merge commit, tip unchanged
+    const sk = project('stacked', 'git@github.com:Acme/KG.git');
+    branchOff(sk, 'feat/a', 'a.txt');
+    git(sk, 'checkout', '-q', '-b', 'feat/b', 'feat/a'); commit(sk, 'b.txt', 'b'); git(sk, 'checkout', '-q', 'main');
+    const stacked = R(sk, 'feat/b');
+    git(sk, 'merge', '-q', '--no-ff', '-m', 'merge a', 'feat/a');
+    assert(hashOf(sk, 'feat/b') !== stacked.diff, 'after the merge commit the diff of the stacked branch differs (the gate refuses its push)');
+    bead(sk, 'stacked', { url: OWN2, branch: 'feat/b', ready: stacked });
+    const dsk = await run([sk]);
+    eq(find(dsk, sk, 'stacked').stage, 'change_open', 'E-6: a stacked branch, tip unchanged after its lower change was merged with a merge commit: Change open');
+
+    // another repository and a missing branch need no git for the freshness
+    const oth = project('other-repo', 'git@github.com:Acme/KG.git');
+    bead(oth, 'other', { url: OTHER, branch: 'feat/unmerged', ready: { diff: 'sha256:stale', head: 'deadbeef' } });
+    bead(oth, 'nobranch', { url: OWN2, branch: 'feat/nope', ready: { diff: 'sha256:stale', head: 'deadbeef' } });
+    const doth = await run([oth]);
+    eq(['other', 'nobranch'].map(r => find(doth, oth, r).stage), ['change_open', 'change_open'], 'R-6: a change in another repository and a missing branch stay Change open');
+
+    // a merged change next to an unchecked one; the budget runs out in the freshness checks (a diff takes 10 s)
+    const to = project('fresh-timeout', 'git@github.com:Acme/KG.git');
+    branchOff(to, 'feat/slow', 's.txt');
+    const slowReady = R(to, 'feat/slow');
+    onBranch(to, 'feat/slow', () => commit(to, 's2.txt', 'after hand-over'));
+    bead(to, 'tm-merged', { url: OWN2, branch: 'feat/merged', ready: { diff: 'sha256:x', head: tip(to, 'feat/merged') } });
+    bead(to, 'tm-slow', { url: OWN2, branch: 'feat/slow', ready: slowReady });
+    const slowDiff = join(home, 'slow-diff-git.sh');
+    writeExe(slowDiff, `#!/bin/bash\necho "$GIT_OPTIONAL_LOCKS|$PWD|$*" >> "${log}"\ncase " $* " in *" diff "*) sleep 10;; esac\nexec "${REAL_GIT}" "$@"\n`);
+    process.env.KG_GIT = slowDiff;
+    const t1 = Date.now();
+    const dto = await run([to], { gitTimeoutMs: 3000 });
+    const tookTo = Date.now() - t1;
+    process.env.KG_GIT = wrapper;
+    eq([find(dto, to, 'tm-merged').stage, find(dto, to, 'tm-slow').stage], ['merged', 'change_open'], 'R-6: the budget ran out in the freshness checks: a merged change stays Merged, an unchecked ready hand-over stays Change open');
+    eq([find(dto, to, 'tm-slow').merge_unknown, dto.projects.find(p => p.folder === to)?.git_timed_out], [false, false], 'R-6: merge state is known: merge_unknown and git_timed_out stay false');
+    eq(dto.faults, ['fresh-timeout: git timed out after 3 s; Change open not checked'], 'R-6: one fault line: Change open not checked');
+    assert(tookTo < 8000, 'the slow diff was cut at the budget', `took ${tookTo} ms`);
+
+    // the budget runs out in the merge checks: as before, merge state unknown, Change open kept
+    const tm = project('merge-timeout', 'git@github.com:Acme/KG.git');
+    bead(tm, 'mt', { url: OWN2, branch: 'feat/merged', ready: { diff: 'sha256:x', head: tip(tm, 'feat/merged') } });
+    process.env.KB_SLOW = tm;
+    const dtm = await run([tm], { gitTimeoutMs: 1500 });
+    process.env.KB_SLOW = '';
+    eq([find(dtm, tm, 'mt').stage, find(dtm, tm, 'mt').merge_unknown, dtm.faults], ['change_open', true, ['merge-timeout: git timed out after 1.5 s; merge state and "Merge in" rows unknown']], 'R-6: the budget ran out in the merge checks: Change open, merge_unknown, the old fault line');
+    const bad = freshCalls.filter(l => !l.startsWith('0|') || !ALLOWED.test(l));
+    assert(freshCalls.length > 0 && bad.length === 0, 'R-7: every git call of these cases is read-only, has GIT_OPTIONAL_LOCKS=0 and -c gc.auto=0, and is one of the listed commands', bad[0]);
+    assert(!freshCalls.some(l => /\b(fetch|status|ls-files)\b/.test(l)), 'R-7: no fetch, status or ls-files');
+  }
 }
 
 main().catch(e => { console.error(e); failed++; }).finally(() => {

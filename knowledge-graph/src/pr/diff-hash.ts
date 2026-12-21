@@ -70,27 +70,68 @@ export function normalizeDiff(raw: string): string {
 export interface DiffRange { targetRef: string; base: string; head: string }
 
 /**
+ * The git steps of the diff hash, written once for two drivers (Epic knowle-g6sa315): a generator yields each git argument
+ * list and receives its result. `diffHash` drives it with the synchronous `git()`; `diffHashAsync` with a caller's own
+ * asynchronous runner (the board's budgeted, killable git). Same steps, same order, same errors.
+ */
+type Steps<T> = Generator<string[], T, GitResult>;
+
+function* mustSteps(args: string[]): Steps<string> {
+  const r: GitResult = yield args;
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
+/**
  * The ref a change is measured against when `--base` is not given (stacked target, BR-7). The local `<target>` when it
  * exists and `<remote>/<target>` is its proper ancestor or does not exist (a branch stacked on an unpushed local branch);
  * otherwise `<remote>/<target>`: no local branch, a stale local branch, or local and remote diverged.
  */
-function defaultTargetRef(root: string, remote: string, target: string): string {
+function* defaultTargetSteps(remote: string, target: string): Steps<string> {
   const remoteRef = `${remote}/${target}`;
-  const has = (ref: string): boolean => git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).status === 0;
-  if (!has(`refs/heads/${target}`)) return remoteRef;
-  if (!has(`refs/remotes/${remoteRef}`)) return target;
+  const verify = (ref: string): string[] => ['rev-parse', '--verify', '-q', `${ref}^{commit}`];
+  const has = function* (ref: string): Steps<boolean> { const r: GitResult = yield verify(ref); return r.status === 0; };
+  const sha = function* (ref: string): Steps<string> { const r: GitResult = yield verify(ref); return r.stdout.trim(); };
+  if (!(yield* has(`refs/heads/${target}`))) return remoteRef;
+  if (!(yield* has(`refs/remotes/${remoteRef}`))) return target;
   // The same commit: keep the remote ref, as today. Strictly ahead (the remote is a proper ancestor): the local branch.
-  const sha = (ref: string): string => git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]).stdout.trim();
-  if (sha(`refs/heads/${target}`) === sha(`refs/remotes/${remoteRef}`)) return remoteRef;
-  return git(root, ['merge-base', '--is-ancestor', `refs/remotes/${remoteRef}`, `refs/heads/${target}`]).status === 0 ? target : remoteRef;
+  if ((yield* sha(`refs/heads/${target}`)) === (yield* sha(`refs/remotes/${remoteRef}`))) return remoteRef;
+  const r: GitResult = yield ['merge-base', '--is-ancestor', `refs/remotes/${remoteRef}`, `refs/heads/${target}`];
+  return r.status === 0 ? target : remoteRef;
 }
 
-/** T = `opts.base`, else the target ref (see defaultTargetRef); H = `opts.head` or HEAD; B = merge-base(H, T). */
-export function diffRange(root: string, remote: string, target: string, opts: { base?: string; head?: string } = {}): DiffRange {
-  const targetRef = opts.base ?? defaultTargetRef(root, remote, target);
-  const head = gitOk(root, ['rev-parse', '--verify', `${opts.head ?? 'HEAD'}^{commit}`]).trim();
-  const base = gitOk(root, ['merge-base', head, targetRef]).trim();
+/** T = `opts.base`, else the target ref (see defaultTargetSteps); H = `opts.head` or HEAD; B = merge-base(H, T). */
+function* rangeSteps(remote: string, target: string, opts: { base?: string; head?: string }): Steps<DiffRange> {
+  const targetRef = opts.base ?? (yield* defaultTargetSteps(remote, target));
+  const head = (yield* mustSteps(['rev-parse', '--verify', `${opts.head ?? 'HEAD'}^{commit}`])).trim();
+  const base = (yield* mustSteps(['merge-base', head, targetRef])).trim();
   return { targetRef, base, head };
+}
+
+const rawDiffArgs = (base: string, head: string): string[] => ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
+  '--diff-algorithm=myers', '--unified=0', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', '--inter-hunk-context=0', '-O/dev/null', base, head, '--', '.', ...KG_DATA_EXCLUDES];
+
+function* diffHashSteps(remote: string, target: string, opts: { base?: string; head?: string }): Steps<DiffHash> {
+  const range = yield* rangeSteps(remote, target, opts);
+  const text = normalizeDiff(yield* mustSteps(rawDiffArgs(range.base, range.head)));
+  const hash = `sha256:${sha256Hex(text)}`;
+  return { hash, short: shortHash(hash), empty: text.length === 0, range };
+}
+
+function driveSync<T>(root: string, steps: Steps<T>): T {
+  let r = steps.next();
+  while (!r.done) r = steps.next(git(root, r.value));
+  return r.value;
+}
+
+async function driveAsync<T>(run: (args: string[]) => Promise<GitResult>, steps: Steps<T>): Promise<T> {
+  let r = steps.next();
+  while (!r.done) r = steps.next(await run(r.value));
+  return r.value;
+}
+
+export function diffRange(root: string, remote: string, target: string, opts: { base?: string; head?: string } = {}): DiffRange {
+  return driveSync(root, rangeSteps(remote, target, opts));
 }
 
 /**
@@ -111,17 +152,18 @@ export function packetHead(root: string, packet: { branch: string; handed_over?:
 }
 
 export function rawDiff(root: string, base: string, head: string): string {
-  return gitOk(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
-    '--diff-algorithm=myers', '--unified=0', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-relative', '--inter-hunk-context=0', '-O/dev/null', base, head, '--', '.', ...KG_DATA_EXCLUDES]);
+  return gitOk(root, rawDiffArgs(base, head));
 }
 
 export interface DiffHash { hash: string; short: string; empty: boolean; range: DiffRange }
 
 export function diffHash(root: string, remote: string, target: string, opts: { base?: string; head?: string } = {}): DiffHash {
-  const range = diffRange(root, remote, target, opts);
-  const text = normalizeDiff(rawDiff(root, range.base, range.head));
-  const hash = `sha256:${sha256Hex(text)}`;
-  return { hash, short: shortHash(hash), empty: text.length === 0, range };
+  return driveSync(root, diffHashSteps(remote, target, opts));
+}
+
+/** The same hash with the caller's own asynchronous git (`run` gets each argument list, in the project folder); throws as `diffHash` does. */
+export function diffHashAsync(run: (args: string[]) => Promise<GitResult>, remote: string, target: string, opts: { base?: string; head?: string } = {}): Promise<DiffHash> {
+  return driveAsync(run, diffHashSteps(remote, target, opts));
 }
 
 /** Files the KG itself rewrites while it runs (kg_format raise, artifact versions); never a reason for a dirty tree. */

@@ -3,7 +3,7 @@
 import { writeFileSync, mkdirSync, chmodSync, renameSync } from 'fs';
 import { join } from 'path';
 import { makeRepo, gitc, commitAll, numbered } from './fixtures/pr-git.js';
-import { canonicalJson, diffHash, normalizeDiff, isDirty, changedPaths, shortHash, sha256Hex } from '../src/pr/diff-hash.js';
+import { canonicalJson, diffHash, diffHashAsync, git, normalizeDiff, isDirty, changedPaths, shortHash, sha256Hex } from '../src/pr/diff-hash.js';
 import { discoverProject } from '../src/project.js';
 
 let passed = 0;
@@ -234,6 +234,42 @@ assert(norm.includes('binary 4444444') && !norm.includes('Binary files'), 'norma
     assert(range('main').range.targetRef === 'origin/main', 'E-8: local and remote diverged: origin/main as today');
   } finally { r.cleanup(); }
 }
+
+// --- 12. R-8 (Epic knowle-g6sa315): diffHashAsync with a runner over git() gives what diffHash gives, in each target-ref case
+async function parity(): Promise<void> {
+  const r = makeRepo();
+  try {
+    const calls: string[][] = [];
+    const run = async (args: string[]) => git(r.root, args);
+    const same = async (name: string, opts: { base?: string; head?: string } = {}, target = 'main'): Promise<void> => {
+      const a = diffHash(r.root, 'origin', target, opts);
+      const b = await diffHashAsync(async args => { calls.push(args); return run(args); }, 'origin', target, opts);
+      assert(JSON.stringify([a.hash, a.short, a.empty, a.range]) === JSON.stringify([b.hash, b.short, b.empty, b.range]), `12: ${name}: the same hash, short, empty and range`, `${a.hash} ${b.hash}`);
+    };
+    gitc(r.root, 'checkout', '-q', '-b', 'feat');
+    writeFileSync(join(r.root, 'x.txt'), 'x\n'); commitAll(r.root, 'feat');
+    await same('remote-only target (no local main ahead)');
+    assert(calls.some(c => c[0] === 'rev-parse') && calls.some(c => c.includes('diff')), '12: the runner saw the rev-parse and diff steps');
+    await same('an explicit base', { base: 'origin/main' });
+    await same('an explicit head', { head: 'feat' });
+    gitc(r.root, 'checkout', '-q', 'main');
+    writeFileSync(join(r.root, 'ahead.txt'), 'a\n'); commitAll(r.root, 'local main ahead');
+    gitc(r.root, 'checkout', '-q', '-b', 'on-ahead');
+    writeFileSync(join(r.root, 'own.txt'), 'o\n'); commitAll(r.root, 'own');
+    await same('a local target ahead of the remote');
+    gitc(r.root, 'checkout', '-q', 'main'); gitc(r.root, 'reset', '-q', '--hard', 'origin/main');
+    writeFileSync(join(r.root, 'remote-side.txt'), 'r\n'); commitAll(r.root, 'remote side'); gitc(r.root, 'push', '-q', 'origin', 'main');
+    gitc(r.root, 'reset', '-q', '--hard', 'HEAD~1');
+    writeFileSync(join(r.root, 'local-side.txt'), 'l\n'); commitAll(r.root, 'local side');
+    gitc(r.root, 'checkout', '-q', 'feat');
+    await same('local and remote diverged');
+    let syncErr = ''; let asyncErr = '';
+    try { diffHash(r.root, 'origin', 'main', { head: 'no-such-branch' }); } catch (e) { syncErr = (e as Error).message; }
+    try { await diffHashAsync(run, 'origin', 'main', { head: 'no-such-branch' }); } catch (e) { asyncErr = (e as Error).message; }
+    assert(syncErr !== '' && syncErr === asyncErr, '12: a head that does not exist: both throw the same error', `${syncErr} | ${asyncErr}`);
+  } finally { r.cleanup(); }
+}
+await parity();
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

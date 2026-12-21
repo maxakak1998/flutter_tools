@@ -41,6 +41,8 @@ interface PacketOpts {
   urgent?: boolean; handed_at?: string; handed_packet?: string; handed_diff?: string;
   review?: { packet_hash: string; diff_hash: string } | null; output?: string; raw?: string; abandoned?: boolean;
   ticks?: Record<string, { at: string }>;
+  /** A ready hand-over (`handed_over.ready.at`): with an address it makes the change open (Epic knowle-g6sa315). */
+  ready_at?: string; ready_diff?: string; head?: string; draft?: boolean;
 }
 interface BeadOpts {
   title?: string; desc?: string; status?: string; prio?: string; blocked_by?: string[]; tags?: string[]; lifecycle?: string;
@@ -111,7 +113,7 @@ class World {
       const body: Record<string, unknown> = {
         schema: 'kg-pr-packet/1', id, title: o.title ?? `Packet ${id}`, mode: 'full', branch: o.branch ?? `feat/${id}`, target: o.target ?? 'main',
         bead: { ref: o.bead, version: 1, content_sha256: 'x' }, change: { url: o.url ?? '', opened_at: o.opened_at ?? (o.url ? ago(2 * DAY) : '') },
-        handed_over: { at: o.handed_at ?? '', diff_hash: o.handed_diff ?? '', packet_hash: o.handed_packet ?? '', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } },
+        handed_over: { at: o.handed_at ?? '', diff_hash: o.handed_diff ?? '', packet_hash: o.handed_packet ?? '', ...(o.head !== undefined ? { head: o.head } : {}), draft: o.draft ?? false, ready: { at: o.ready_at ?? '', diff_hash: o.ready_diff ?? '', packet_hash: '' } },
         created_at: ago(5 * DAY),
       };
       if (o.updated_at !== null) body.updated_at = o.updated_at ?? ago(DAY);
@@ -203,7 +205,11 @@ async function main(): Promise<void> {
     w.remote(p, 'git@github.com:acme/kg.git');
     w.bead(p, 'b-closed', { status: 'closed', desc: 'text\nClosed by Kiet on 2026-12-01\nmore' });
     w.packet(p, 'k-closed', { bead: 'b-closed', url: 'https://github.com/acme/kg/pull/1' });
-    w.bead(p, 'b-change'); w.packet(p, 'k-change', { bead: 'b-change', url: 'https://github.com/acme/kg/pull/2' });
+    w.bead(p, 'b-change'); w.packet(p, 'k-change', { bead: 'b-change', url: 'https://github.com/acme/kg/pull/2', ready_at: ago(DAY) });
+    w.bead(p, 'b-draft'); w.packet(p, 'k-draft', { bead: 'b-draft', url: 'https://github.com/acme/kg/pull/8', draft: true });
+    w.bead(p, 'b-draft-work'); w.step(p, 'b-draft-work', 'T-1', { closed: true }); w.packet(p, 'k-draft-work', { bead: 'b-draft-work', url: 'https://github.com/acme/kg/pull/9' });
+    w.bead(p, 'b-ready-noaddr'); w.packet(p, 'k-rna', { bead: 'b-ready-noaddr', ready_at: ago(DAY) });
+    w.bead(p, 'b-ready-nobranch'); w.packet(p, 'k-rnb', { bead: 'b-ready-nobranch', url: 'https://github.com/acme/kg/pull/10', ready_at: ago(DAY), branch: 'feat/missing' });
     w.bead(p, 'b-prog'); for (const [t, c] of [['T-1', 1], ['T-2', 1], ['T-3', 1], ['T-4', 0], ['T-5', 0]] as const) w.step(p, 'b-prog', t, { closed: !!c });
     w.packet(p, 'k-prog', { bead: 'b-prog' });
     w.bead(p, 'b-dropped'); w.step(p, 'b-dropped', 'T-1', { closed: true, dropped: true }); w.step(p, 'b-dropped', 'T-2'); w.step(p, 'b-dropped', 'T-3');
@@ -214,7 +220,11 @@ async function main(): Promise<void> {
     const d = await read(w);
     const st = (ref: string): string => `${bead(d, ref).stage}${bead(d, ref).k !== null ? ` ${bead(d, ref).k}/${bead(d, ref).n}` : ''}`;
     eq(st('b-closed'), 'closed', 'closed bead with a packet and an address is Closed');
-    eq(st('b-change'), 'change_open', 'an address, no merge known: Change open');
+    eq(st('b-change'), 'change_open', 'an address and a ready hand-over, no merge known: Change open');
+    eq([st('b-draft'), bead(d, 'b-draft').change?.url], ['planned', 'https://github.com/acme/kg/pull/8'], 'R-4: an address and no ready hand-over (a draft export): Planned, the card keeps its change link');
+    eq(st('b-draft-work'), 'building 1/1', 'R-4: an address, no ready hand-over, a sign of work: Building');
+    eq(st('b-ready-noaddr'), 'planned', 'E-5: a ready hand-over without an address is not Change open');
+    eq(st('b-ready-nobranch'), 'change_open', 'R-6: a ready hand-over whose branch is missing stays Change open');
     eq(st('b-prog'), 'building 3/5', '3 of 5 steps closed: Building 3/5');
     eq(st('b-dropped'), 'planned', 'only closed step is dropped: Planned, no k/n');
     eq(st('b-steps-only'), 'planned', 'step bead, no packet: Planned');
@@ -290,7 +300,7 @@ async function main(): Promise<void> {
     const w = world();
     const p = w.project('alpha');
     const q = w.project('norem');
-    const mk = (pp: string, ref: string, url: string, b: BeadOpts = {}): void => { w.bead(pp, ref, b); w.packet(pp, `k-${ref}`, { bead: ref, url }); };
+    const mk = (pp: string, ref: string, url: string, b: BeadOpts = {}): void => { w.bead(pp, ref, b); w.packet(pp, `k-${ref}`, { bead: ref, url, ready_at: ago(DAY) }); };
     mk(p, 'own', 'https://github.com/acme/kg/pull/12');
     mk(p, 'other', 'https://github.com/other/app/pull/3');
     mk(p, 'gitlab', 'https://gitlab.com/grp/sub/app/-/merge_requests/166');
@@ -313,7 +323,7 @@ async function main(): Promise<void> {
     // The budget itself: a git that never answers (it sleeps 30 s) is cut at the caller's `gitTimeoutMs`, whatever the machine's speed.
     const w = world();
     const p = w.project('alpha');
-    w.bead(p, 'hung'); w.packet(p, 'k-hung', { bead: 'hung', url: 'https://github.com/other/app/pull/9' });
+    w.bead(p, 'hung'); w.packet(p, 'k-hung', { bead: 'hung', url: 'https://github.com/other/app/pull/9', ready_at: ago(DAY) });
     w.remote(p, 'git@github.com:acme/kg.git');
     const fake = join(w.home, 'fakegit'); mkdirSync(fake, { recursive: true });
     writeExe(join(fake, 'git'), '#!/bin/sh\n[ "$1" = --version ] && exit 0\nexec sleep 30\n'); // --version is the warm-up run of writeExe: it never reaches the sleep
@@ -405,11 +415,18 @@ async function main(): Promise<void> {
       rec(kg, 'epic', fileOf('v-keyfail', '# '), 'pass', { key: keyOf(fileOf('v-keyfail', '# ')), at: ago(2 * HOUR) });
       rec(kg, 'epic', fileOf('v-keyfail', 'EPIC: '), 'fail', { key: keyOf(fileOf('v-keyfail', 'EPIC: ')), at: ago(HOUR) });
       w.packet(proj, 'k-v-edited', { bead: 'v-edited', output: '# edited output\n' }); rec(kg, 'output', '# original output\n', 'pass');
+      // Epic knowle-g6sa315 D10: a reopened bead keeps its close note in the stored text; the review was made for the text without it
+      w.bead(proj, 'v-reopen', { desc: 'Body of v-reopen\n\nClosed by Kiet on 2026-12-01: packet kg-x passed the complete lint' });
+      { const { title, description } = splitBeadContent('Title of v-reopen\n\nBody of v-reopen'); rec(kg, 'epic', epicText(set.roles[set.set.bead], title, description), 'pass'); }
+      // an author paragraph that only starts with "Closed by" is not a close note: it stays in the text the review hashes
+      w.bead(proj, 'v-author', { desc: 'Body of v-author\n\nClosed by hand in the old flow' });
+      { const { title, description } = splitBeadContent('Title of v-author\n\nBody of v-author\n\nClosed by hand in the old flow'); rec(kg, 'epic', epicText(set.roles[set.set.bead], title, description), 'pass'); }
       const d = await read(w);
       const v = (r: string): string => { const b = bead(d, r, proj); return `${b.verdicts.epic}/${b.verdicts.output}`; };
       eq([v('v-pass'), v('v-nr'), v('v-err'), v('v-none')], ['pass/pass', 'needs_review/fail', 'none/none', 'none/none'], `${label}: verdict values`);
       eq([v('v-closed'), v('v-nopkt'), v('v-edited')], ['none/none', 'pass/none', 'none/none'], `${label}: closed none, no packet only Epic, edited text none`);
       eq([v('v-key').split('/')[0], v('v-keyfail').split('/')[0]], ['pass', 'fail'], `${label}: a key-matched pass shows pass; an older pass under a newer fail shows fail`);
+      eq([v('v-reopen').split('/')[0], v('v-author').split('/')[0]], ['pass', 'pass'], `${label}: R-9 a reopened bead's verdict is read on the text without its close note; an author paragraph starting "Closed by" stays in the text`);
       assert(!d.waiting.some(r => r.folder === proj && /^v-/.test(r.ref ?? '')), `${label}: verdicts make no waiting rows`);
     }
   }
@@ -556,10 +573,41 @@ async function main(): Promise<void> {
     w.bead(p, 'top3', { blocked_by: ['top3/pk-top3/T-1'] });
     const d = await read(w);
     const t1 = bead(d, 'top1') as BoardBead & { parts: { n: number; k: number; m: number } | null; part_list: { ref: string; stage: string }[] };
-    eq([t1.parts, t1.stage, t1.blocked], [{ n: 3, k: 1, m: 1 }, 'open', true], 'E-7: parts n 3, k 1, m 1; own stage open; blocked');
+    eq([t1.parts, t1.stage, t1.blocked], [{ n: 3, k: 1, m: 1 }, 'building', true], 'R-3: parts n 3, k 1, m 1; no packet and parts Done, Building, To do: the umbrella is Building; blocked');
     const t2 = bead(d, 'top2') as typeof t1;
     eq([t2.parts, (t2.part_list ?? []).map(x => `${x.ref}:${x.stage}`)], [{ n: 1, k: 0, m: 0 }, ['do:open', 'ghost-9:unknown']], 'E-7: unknown ref listed as unknown, never counted');
     eq([(bead(d, 'top3') as typeof t1).parts, (bead(d, 'top3') as typeof t1).part_list], [null, []], 'E-7: only its own step ref: no parts, no part list');
+  }
+
+  console.error('R-1 R-2 umbrella stage (Epic knowle-g6sa315, D8)');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.bead(p, 'pd', { status: 'closed' }); w.bead(p, 'pd2', { status: 'closed' });
+    w.bead(p, 'pb'); w.step(p, 'pb', 'T-1', { closed: true });
+    w.bead(p, 'pp'); w.step(p, 'pp', 'T-1');
+    w.bead(p, 'pt'); w.bead(p, 'pt2');
+    w.bead(p, 'pc'); w.packet(p, 'k-pc', { bead: 'pc', url: 'https://github.com/acme/kg/pull/21', ready_at: ago(DAY) });
+    const um = (ref: string, parts: string[], o: BeadOpts = {}): void => { w.bead(p, ref, { blocked_by: parts, ...o }); };
+    um('u-mixed', ['pd', 'pb', 'pt']); um('u-alldone', ['pd', 'pd2']); um('u-done-todo', ['pd', 'pt']); um('u-change-todo', ['pc', 'pt']);
+    um('u-planned-todo', ['pp', 'pt']); um('u-todo', ['pt', 'pt2']); um('u-unknown', ['ghost-1', 'other/pk/T-1']);
+    um('u-packet', ['pb']); w.packet(p, 'k-u-packet', { bead: 'u-packet' });
+    um('u-steps', ['pb']); w.step(p, 'u-steps', 'T-1');
+    um('u-dropped', ['pb']); w.step(p, 'u-dropped', 'T-1', { dropped: true });
+    um('u-closed', ['pb'], { status: 'closed' });
+    um('u-nested', ['u-mixed']);
+    um('u-cyc-a', ['u-cyc-b']); um('u-cyc-b', ['u-cyc-a']);
+    const d = await read(w);
+    const st = (r: string): string => `${bead(d, r).stage}${bead(d, r).blocked ? ' blocked' : ''}`;
+    eq(['u-mixed', 'u-done-todo', 'u-change-todo'].map(st), ['building blocked', 'building blocked', 'building blocked'], 'R-1: parts Done, Building or To do; Done and To do; Change open and To do: Building');
+    eq(st('u-alldone'), 'open', 'R-1: all counted parts Done: To do, not blocked');
+    eq([st('u-planned-todo'), st('u-todo'), st('u-unknown')], ['planned blocked', 'open blocked', 'open'], 'R-1: Planned and To do: Planned; To do only: To do; unknown or cross-project refs only: To do');
+    eq(['u-packet', 'u-steps', 'u-dropped'].map(r => bead(d, r).stage), ['planned', 'planned', 'planned'], 'R-2: an own packet, own steps or a dropped step keep the packet rule');
+    eq(st('u-closed'), 'closed', 'R-2: a closed umbrella is Closed');
+    const um1 = bead(d, 'u-mixed');
+    eq([um1.k, um1.n, um1.last_activity], [null, null, null], 'R-2: k, n and last_activity of an umbrella stay null');
+    eq([bead(d, 'u-nested').stage, bead(d, 'u-nested').parts, bead(d, 'u-nested').part_list], ['open', { n: 1, k: 0, m: 0 }, [{ ref: 'u-mixed', stage: 'open' }]], 'R-2: a part that is itself an umbrella counts with its first-pass stage (To do): the nested umbrella is To do; its parts line reads that stage');
+    eq([bead(d, 'u-cyc-a').stage, bead(d, 'u-cyc-b').stage], ['open', 'open'], 'E-1: a blocked_by cycle reads first-pass stages, no loop');
   }
 
   console.error('E-8 bead links from both sides');
