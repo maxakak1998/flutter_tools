@@ -13,7 +13,8 @@ import { join } from 'path';
 import { createHash } from 'crypto';
 import { spawn } from 'child_process';
 import { readJsonDir, isLiveItem, supersededIds } from '../promises.js';
-import { splitBeadContent } from '../pr/bead.js';
+import { splitBeadContent, withoutCloseNotes } from '../pr/bead.js';
+import { diffHashAsync, type GitResult } from '../pr/diff-hash.js';
 import { epicText } from '../pr/render.js';
 import { loadTemplateSet, checkTemplateSet, effectiveModes, fileDeclaring, shippedTemplatesDir, PROJECT_TEMPLATES_REL, type TemplateSet } from '../pr/templates.js';
 import { currentEpicRecord, currentRecord } from '../pr/agent-review.js';
@@ -119,13 +120,16 @@ interface Item { bead_links: string[]; sync_id: string; category: string; ref: s
 interface Pkt {
   id: string; dir: string; bead_ref: string; title: string; branch: string; target: string; updated_ms: number | null;
   change_url: string; opened_at: string; urgent: boolean; handed_at: string; handed_packet: string; handed_diff: string;
+  /** The last ready hand-over (`handed_over.ready`): its time and diff hash; with the head and draft flag of the last recorded export (null when an older packet lacks them). */
+  ready_at: string; ready_diff: string; handed_head: string; handed_draft: boolean | null;
   review: { packet_hash: string; diff_hash: string } | null;
   /** Task id -> tick time in ms (null when unreadable), from `packet.json` `ticks`. */
   ticks: Map<string, number | null>;
 }
 interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; approvals: ApprovalRow[]; approvalFaults: string[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
 interface ApprovalRow { id: string; point: string; work: string; bead: string; packet: string; asked_at: string; text: string; url: string }
-interface GitInfo { remote: string | null; merged: Set<string>; timedOut: boolean }
+/** `stale`: refs whose ready hand-over no longer matches the branch. `freshTimedOut`: the budget ran out in the freshness checks (merge state is then known). */
+interface GitInfo { remote: string | null; merged: Set<string>; stale: Set<string>; timedOut: boolean; freshTimedOut: boolean }
 
 function toItem(f: Obj): Item {
   return {
@@ -146,11 +150,13 @@ function toPacket(id: string, dir: string, raw: unknown): Pkt | null {
   if (!isObj(raw) || !isObj(raw.bead) || !str(raw.bead.ref)) return null;
   const change = isObj(raw.change) ? raw.change : {};
   const handed = isObj(raw.handed_over) ? raw.handed_over : {};
+  const ready = isObj(handed.ready) ? handed.ready : {};
   const review = isObj(raw.review) ? { packet_hash: str(raw.review.packet_hash), diff_hash: str(raw.review.diff_hash) } : null;
   return {
     id, dir, bead_ref: str(raw.bead.ref), title: str(raw.title), branch: str(raw.branch), target: str(raw.target), updated_ms: timeMs(raw.updated_at),
     change_url: str(change.url), opened_at: str(change.opened_at), urgent: isObj(raw.urgent), handed_at: str(handed.at),
     handed_packet: str(handed.packet_hash), handed_diff: str(handed.diff_hash), review,
+    ready_at: str(ready.at), ready_diff: str(ready.diff_hash), handed_head: str(handed.head), handed_draft: typeof handed.draft === 'boolean' ? handed.draft : null,
     ticks: new Map(isObj(raw.ticks) ? Object.entries(raw.ticks).map(([t, v]): [string, number | null] => [t, isObj(v) ? timeMs(v.at) : null]) : []),
   };
 }
@@ -255,12 +261,19 @@ function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun>
   });
 }
 
-/** Merge state of one project: its remote address, then `merge-base --is-ancestor` for each open change in its own repository, one call after another. */
+/**
+ * Git of one project, in two steps inside one budget: its remote address and `merge-base --is-ancestor` for each open change in
+ * its own repository, one call after another; then, for each open change with a ready hand-over that is not merged, whether the
+ * branch still carries the handed-over difference (Epic knowle-g6sa315). The freshness checks come second, so a budget that runs
+ * out costs them first and keeps the merge state.
+ */
 async function gitProject(s: ProjectState, budgetMs: number | undefined): Promise<GitInfo> {
-  const info: GitInfo = { remote: null, merged: new Set(), timedOut: false };
+  const info: GitInfo = { remote: null, merged: new Set(), stale: new Set(), timedOut: false, freshTimedOut: false };
   const budget: Budget = { aborted: false, stop: new Set(), ...(budgetMs === undefined ? { callMs: GIT_CALL_SAFETY_MS } : {}) };
+  let expired = false;
+  let mergeChecksDone = false;
   // The budget starts here, when the project gets its place in the pool, not while it waits for one. No budget: no timer (test-only switch).
-  const timer = budgetMs === undefined ? undefined : setTimeout(() => { budget.aborted = true; info.timedOut = true; for (const stop of [...budget.stop]) stop(); }, budgetMs);
+  const timer = budgetMs === undefined ? undefined : setTimeout(() => { budget.aborted = true; expired = true; for (const stop of [...budget.stop]) stop(); }, budgetMs);
   try {
     let remoteName = 'origin';
     try { const v = getSetting(loadSettings({ projectRoot: s.project.folder }), 'pr.remote'); if (typeof v === 'string' && v) remoteName = v; } catch { /* default */ }
@@ -272,8 +285,20 @@ async function gitProject(s: ProjectState, budgetMs: number | undefined): Promis
       const r = await runGit(s.project.folder, ['merge-base', '--is-ancestor', pkt.branch, pkt.target], budget);
       if (r.code === 0) info.merged.add(ref);
     }
+    mergeChecksDone = !expired;
+    const asGit = async (args: string[]): Promise<GitResult> => { const r = await runGit(s.project.folder, args, budget); return { status: r.code ?? 1, stdout: r.stdout, stderr: '' }; };
+    for (const [ref, pkt] of s.packets) {
+      if (budget.aborted) break;
+      const bead = s.beads.get(ref);
+      if (bead?.status === 'closed' || !pkt.change_url || !pkt.ready_at || !pkt.ready_diff || !pkt.branch || !pkt.target || otherRepo(pkt.change_url, info.remote) || info.merged.has(ref)) continue;
+      const tip = await runGit(s.project.folder, ['rev-parse', '--verify', '-q', `refs/heads/${pkt.branch}^{commit}`], budget);
+      if (tip.code !== 0) continue; // no such branch, or the budget ran out: not marked
+      if (pkt.handed_draft === false && pkt.handed_head && tip.stdout.trim() === pkt.handed_head) continue; // the last export was the ready one and the tip is its head
+      try { if ((await diffHashAsync(asGit, remoteName, pkt.target, { head: pkt.branch })).hash !== pkt.ready_diff) info.stale.add(ref); } catch { /* a git call failed: not marked */ }
+    }
   } finally { clearTimeout(timer); }
-  if (info.timedOut) { info.remote = null; info.merged.clear(); }
+  if (expired && !mergeChecksDone) { info.timedOut = true; info.remote = null; info.merged.clear(); }
+  else if (expired) { info.freshTimedOut = true; info.stale.clear(); }
   return info;
 }
 
@@ -359,7 +384,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const item = s.beads.get(ref) ?? null;
     const pkt = s.packets.get(ref) ?? null;
     const closed = item?.status === 'closed';
-    const split = item ? splitBeadContent(item.content) : null;
+    const split = item ? splitBeadContent(withoutCloseNotes(item.content)) : null;
     const title = (split?.title || item?.summary || pkt?.title || '').trim() || ref;
     const allSteps = s.steps.get(ref) ?? [];
     const live = allSteps.filter(x => !x.tags.includes('pr-step-dropped'));
@@ -372,7 +397,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     let stage: Stage;
     if (closed) stage = 'closed';
     else if (merged) stage = 'merged';
-    else if (pkt && pkt.change_url) stage = 'change_open';
+    else if (pkt && pkt.change_url && pkt.ready_at && !git.stale.has(ref)) stage = 'change_open';
     else if (building) stage = 'building';
     else if (pkt || allSteps.length > 0) stage = 'planned';
     else stage = 'open';
@@ -458,6 +483,12 @@ function addPartsAndLinks(s: ProjectState, mine: BoardBead[]): void {
     const counted = list.filter(x => x.stage !== 'unknown');
     b.parts = counted.length ? { n: counted.length, k: counted.filter(x => x.stage === 'closed').length, m: counted.filter(x => x.stage === 'building').length } : null;
     b.links = (links.get(b.ref) ?? []).sort((x, y) => x.ref.localeCompare(y.ref, 'en', { numeric: true }));
+    // Epic knowle-g6sa315 D8: no packet and no step bead (dropped ones count) but counted parts: the stage of the parts, read from their first-pass stages
+    if (b.stage !== 'open' || b.packet || (s.steps.get(b.ref)?.length ?? 0) > 0 || counted.length === 0) continue;
+    const stages = counted.map(x => x.stage);
+    if (stages.every(x => x === 'closed')) continue;
+    if (stages.some(x => x === 'building' || x === 'change_open' || x === 'merged' || x === 'closed')) b.stage = 'building';
+    else if (stages.some(x => x === 'planned')) b.stage = 'planned';
   }
 }
 
@@ -510,6 +541,7 @@ export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
     s.project.git_timed_out = true;
     faults.push(`${s.project.name}: git timed out after ${budgetMs / 1000} s; merge state and "Merge in" rows unknown`);
   }
+  for (const s of states) if (git.get(s.project.folder)!.freshTimedOut) faults.push(`${s.project.name}: git timed out after ${budgetMs / 1000} s; Change open not checked`);
   const beads: BoardBead[] = [];
   const waiting: WaitingRow[] = [];
   const older: WaitingRow[] = [];

@@ -185,6 +185,7 @@ async function main(): Promise<void> {
   // Epic knowle-g6sa315 D9: a ready hand-over is Change open only while the branch still carries the handed-over difference.
   console.error('R-5 R-6 freshness of a ready hand-over');
   {
+    process.env.KG_GIT = wrapper; // E-24 left its own fake in place
     process.env.KB_SLOW = '';
     const OWN2 = OWN;
     const branchOff = (p: string, name: string, file: string): void => {
