@@ -1030,6 +1030,15 @@ function killExistingServers(dbPath: string): void {
 // ============================================================
 
 async function runServe(parsed: ParsedArgs): Promise<void> {
+  // Knowle-8w8nntq: Claude Code's `kg serve` is a relay that runs the server part below as a child it can restart after an
+  // install; the relay variables mark the child. readRelayEnv also removes them, so the daemon and git children never see them.
+  const { readRelayEnv, runRelay } = await import('./mcp-relay.js');
+  const relay = readRelayEnv(process.env);
+  if (relay.protocol === null) {
+    await runRelay();
+    return;
+  }
+
   const project = discoverProject(cliStartDir());
 
   if (!project) {
@@ -1056,7 +1065,7 @@ async function runServe(parsed: ParsedArgs): Promise<void> {
   const daemonUrl = await ensureDaemon(project, config, parsed.port);
 
   const { clientMain } = await import('./client.js');
-  await clientMain(daemonUrl, project, config);
+  await clientMain(daemonUrl, project, config, relay);
 }
 
 // ============================================================

@@ -78,7 +78,7 @@ function partC(): void {
     const b = n.builds();
     assert(!!b && b.own === A && b.installed === B, 'other build: builds() names both ids');
     const close = staleCloseRefusal(b, 'issue_close', { issue_ref: 'x-1' });
-    assert(!!close && close.startsWith('Cannot close x-1 in this session:') && close.includes('(aaaaaaa)') && close.includes('(bbbbbbb)') && close.includes('/mcp'), 'issue_close: the BR-1 line names both builds', String(close));
+    assert(!!close && close.startsWith('Cannot close x-1 in this session:') && close.includes('(aaaaaaa)') && close.includes('(bbbbbbb)') && close.includes('call again'), 'issue_close: the BR-1 line names both builds', String(close));
     assert(!!staleCloseRefusal(b, 'issue_update', { issue_ref: 'x-1', status: 'closed', priority: 'p1' }), 'issue_update to closed with other fields: refused');
     assert(staleCloseRefusal(b, 'issue_update', { issue_ref: 'x-1', priority: 'p1' }) === null, 'issue_update without a close: passes');
     assert(staleCloseRefusal(b, 'knowledge_query', {}) === null, 'another tool: passes');
@@ -169,7 +169,8 @@ async function partB(): Promise<void> {
     const code = await new Promise<number | null>((res) => { s.child.on('exit', (c) => res(c)); setTimeout(() => res(-1), 15000); });
     assert(code === 0, 'closing stdin: the relay exits 0', String(code));
     assert(!isAlive(part), 'its server part is gone');
-    assert(Array.isArray(((await d.rpc('issue_list', {})) as { issues?: unknown[] }).issues), 'the temp daemon still answers an issue_list RPC');
+    const listed = await d.rpc('issue_list', {});
+    assert(Array.isArray(listed), 'the temp daemon still answers an issue_list RPC', JSON.stringify(listed).slice(0, 200));
   } finally {
     s.stop();
     await d.stop();

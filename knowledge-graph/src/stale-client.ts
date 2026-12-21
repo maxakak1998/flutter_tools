@@ -5,6 +5,7 @@
  * telling the person to restart. Nothing here throws.
  */
 import { installSourcePath, readInstallSource } from './install-source.js';
+import { RELAY_PROTOCOL } from './mcp-relay.js';
 
 /** The id of the build the record at `path` describes, or null when it is missing, unreadable or holds no commit. */
 export function buildId(path: string = installSourcePath()): string | null {
@@ -33,7 +34,7 @@ export function createStaleNotice(path?: string): StaleNotice {
       const installed = buildId(path);
       if (!installed || installed === own || installed === shown) return null;
       shown = installed;
-      return `kg client is older than the installed kg (client ${short(own)}, installed ${short(installed)}): restart Claude Code to use the installed kg.`;
+      return `kg client is older than the installed kg (client ${short(own)}, installed ${short(installed)}): call again; the next KG call starts the installed kg`;
     },
     builds() {
       if (!own) return null;
@@ -52,10 +53,16 @@ export function staleCloseRefusal(builds: { own: string; installed: string } | n
   if (!builds) return null;
   const closes = tool === 'issue_close' || (tool === 'issue_update' && params.status === 'closed');
   if (!closes) return null;
-  return `Cannot close ${String(params.issue_ref)} in this session: its kg client (${short(builds.own)}) is not the installed kg (${short(builds.installed)}), so the close check would mix its code with the installed files | fix: run /mcp and reconnect knowledge-graph (or restart Claude Code), then close again`;
+  return `Cannot close ${String(params.issue_ref)} in this session: its kg client (${short(builds.own)}) is not the installed kg (${short(builds.installed)}), so the close check would mix its code with the installed files | fix: call again; the next KG call starts the installed kg`;
 }
 
 /** The result with the notice line added as one more text block; the result itself is untouched. */
 export function withNotice<R extends { content: Array<{ type: 'text'; text: string }> }>(result: R, line: string | null): R {
   return line ? { ...result, content: [...result.content, { type: 'text' as const, text: line }] } : result;
+}
+
+/** Knowle-8w8nntq: the line for a server part whose relay (`protocol`) is older than this build's; null when current or unknown. */
+export function relayProtocolLine(protocol: number | null): string | null {
+  if (protocol === null || protocol >= RELAY_PROTOCOL) return null;
+  return `this session's kg relay (protocol ${protocol}) is older than the installed kg (protocol ${RELAY_PROTOCOL}): run /mcp and reconnect knowledge-graph`;
 }
