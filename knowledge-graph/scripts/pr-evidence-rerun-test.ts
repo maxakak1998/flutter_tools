@@ -86,9 +86,9 @@ try {
   delete oldRec.id; oldRec.id = recordId(oldRec);
   writeFileSync(join(g3.dir, 'runs', `${oldRec.id}.json`), `${JSON.stringify(oldRec, null, 2)}\n`);
   own(g3, 'void exportInvoices() { /* max 3000 */ }\n');
-  const n = runs(g3).length;
+  const known = new Set(runs(g3).map(x => x.id)); // the ledger is sorted by start time, so new records are found by id, not by position
   const r4 = rerun(g3);
-  const cmds4 = runs(g3).slice(n).map(x => x.command);
+  const cmds4 = runs(g3).filter(x => !known.has(x.id)).map(x => x.command);
   assert(cmds4.length > 0 && !cmds4.some(c => c?.includes('TEST=old')) && !/TEST=old/.test(r4.out), 'E-4: rerun runs the current-code commands only, never an old-code one, and does not list it', `${cmds4.join(' | ')}\n${text(r4)}`);
 
   const steps = `list "$f" with \`ls\` in "$CLAUDE_PROJECT_DIR" and see it's red`;
