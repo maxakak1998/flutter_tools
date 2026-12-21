@@ -30,7 +30,7 @@ const CHECKBOX = /^\[( |x|X)\]\s+(.*)$/;
 const REFS_AT_END = /\s*\(([A-Z]+-\d+(?:\.\d+)?(?:\s*,\s*[A-Z]+-\d+(?:\.\d+)?)*)\)\s*$/;
 const AFTER_AT_END = /\s*\(after\s+([A-Z]+-\d+(?:\.\d+)?(?:\s*,\s*[A-Z]+-\d+(?:\.\d+)?)*)\)\s*$/;
 const ROW_ID =/^\[([A-Z]+-\d+(?:\.\d+)?)\]/;
-const FENCE = /^\s*```/;
+const FENCE = /^ {0,3}```/; // at most three spaces, as the heading rule: run output is written four spaces in
 export const TEST_CITE = /\btest:([^\s`|,)]+?)::([^`|,)\n]+)/g;
 export const FILE_CITE = /\bfile:(?!\/\/)([^\s`|,);:]+)(?::(\d+))?/g; // `file://` is a URL, not a citation
 
