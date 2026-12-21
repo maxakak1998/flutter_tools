@@ -26,9 +26,14 @@ const env: NodeJS.ProcessEnv = { ...fx.env, TMPDIR: marks, KG_SESSIONS_DIR: sess
 const dir = approvalsDir(fx.kgDir);
 const KGENV = { TMPDIR: marks } as NodeJS.ProcessEnv;
 
-function kg(args: string[], extra: NodeJS.ProcessEnv = {}): { status: number | null; out: string; errOut: string } {
-  const r = spawnSync(TSX, [CLI, ...args], { cwd: fx.root, env: { ...env, ...extra }, encoding: 'utf-8' });
-  return { status: r.status, out: r.stdout ?? '', errOut: r.stderr ?? '' };
+// The test's own hang guard: `kg change wait` has no timer by design (src/approvals/wait.ts), so a wait that never ends
+// would hold this file forever. A correct run ends every child in a few seconds and never nears it; a stopped child fails its check by name.
+const DEADLINE_MS = 30000;
+const deadlineLine = (ms: number): string => `deadline ${ms} ms reached\n`;
+function kg(args: string[], extra: NodeJS.ProcessEnv = {}, deadlineMs = DEADLINE_MS): { status: number | null; out: string; errOut: string; errCode?: string } {
+  const r = spawnSync(TSX, [CLI, ...args], { cwd: fx.root, env: { ...env, ...extra }, encoding: 'utf-8', timeout: deadlineMs });
+  const errCode = (r.error as NodeJS.ErrnoException | undefined)?.code;
+  return { status: r.status, out: r.stdout ?? '', errOut: (errCode === 'ETIMEDOUT' ? deadlineLine(deadlineMs) : '') + (r.stderr ?? ''), errCode };
 }
 let n = 0;
 /** A fresh pending release question; returns its id. */
@@ -48,7 +53,8 @@ function startWait(id: string): { done: Promise<{ code: number | null; out: stri
   let out = '';
   c.stdout.on('data', d => { out += d; });
   c.stderr.on('data', d => { out += d; });
-  const done = new Promise<{ code: number | null; out: string; ms: number }>(res => c.on('close', code => res({ code, out, ms: Date.now() - t0 })));
+  const timer = setTimeout(() => { out = deadlineLine(DEADLINE_MS) + out; c.kill('SIGTERM'); }, DEADLINE_MS);
+  const done = new Promise<{ code: number | null; out: string; ms: number }>(res => c.on('close', code => { clearTimeout(timer); res({ code, out, ms: Date.now() - t0 }); }));
   return { done, kill: s => c.kill(s) };
 }
 const markers = (id: string): string[] => (existsSync(dir) ? readdirSync(dir).filter(f => f.startsWith(`${id}.wait-`)) : []);
@@ -124,9 +130,7 @@ try {
     askWork('release', 'dev:' + '3'.repeat(40));
     assert(st(first) === 'stale' && rb(first) === second, 'E-7: an already stale record keeps its first replaced_by', rb(first));
     // wait and the Stop reminder
-    // a record that is still pending makes `wait` block with no timer: bound this call so a red run fails by its own deadline
-    const w1 = spawnSync(TSX, [CLI, 'change', 'wait', pend], { cwd: fx.root, env, encoding: 'utf-8', timeout: 30000 });
-    r = { status: w1.status, out: w1.stdout ?? '', errOut: w1.stderr ?? '' };
+    r = kg(['change', 'wait', pend]);
     assert(r.status === 1 && r.out.includes(`stale ${pend}: replaced by ${nid}`), 'R-1: wait on the superseded record prints stale and exits 1', text(r));
     const { stopAnswer } = await import('../src/approvals/hooks.js');
     // a folder of its own, so the reminder's cap of 3 records cannot hide the old one
@@ -192,6 +196,12 @@ try {
   await w.done;
   assert(markers(idT).length === 0, 'SIGTERM removes the marker');
   assert(readApproval(fx.kgDir, idT)?.status === 'pending', 'and leaves the record pending');
+
+  // R-4 (test-faults): a wait on a pending record nobody answers is the one hang correct code produces on purpose, so the deadline is exercised on every run
+  const idH = ask();
+  r = kg(['change', 'wait', idH], {}, 3000);
+  assert(r.errCode === 'ETIMEDOUT' && r.errOut.startsWith('deadline 3000 ms reached\n'), 'a wait nobody answers is stopped at the 3000 ms deadline and says so first', `${r.errCode} ${text(r)}`);
+  assert(markers(idH).length === 0 && readApproval(fx.kgDir, idH)?.status === 'pending', 'and the stopped wait leaves no marker and the record pending', markers(idH).join(','));
 
   console.error('\n📋 R-2: two answers race, one wins (E-6)');
   const idX = ask();

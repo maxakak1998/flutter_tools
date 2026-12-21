@@ -274,7 +274,7 @@ npx tsx scripts/review-root-cause-test.ts
 
 # Owner approval points (Epic knowle-o8tud2r part 1; temp projects, real child processes; release-test and hooks need `npm run build`):
 npx tsx scripts/approvals-settings-test.ts   # pr.approvals, owner_only policy, F6, this repository's release owner
-npx tsx scripts/approvals-store-test.ts      # records, ask, wait, race, terminal words
+npx tsx scripts/approvals-store-test.ts      # records, ask, wait, race, terminal words (every child it starts is stopped at a 30 s deadline, so a hung wait fails by name)
 npx tsx scripts/approvals-gate-test.ts       # commit gate, A1-A3, urgent, rebase
 npx tsx scripts/approvals-hooks-test.ts      # start line, Stop hook, repository registration
 
