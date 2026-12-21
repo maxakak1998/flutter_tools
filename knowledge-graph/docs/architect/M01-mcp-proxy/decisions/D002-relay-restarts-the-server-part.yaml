@@ -1,0 +1,15 @@
+id: D002
+title: "Relay restarts the server part after an install"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "Claude Code starts kg serve once and install.sh replaces the installed code under it, so a session kept the code it started with until a manual reconnect."
+options:
+  - {id: A, summary: "Move the close gate, links, evidence view and tool list into the daemon so the client needs no new code", pros: ["no extra process"], cons: ["large rewrite", "git work under the daemon's single RPC lock"]}
+  - {id: B, summary: "kg serve is a relay that runs today's client as a child and restarts it after a build change", pros: ["client.ts stays as it is", "no reconnect"], cons: ["one more process per session", "an old relay cannot be replaced without a reconnect"]}
+chosen: B
+consequences: ["The relay restarts only when no request is in flight and replays initialize, initialized and tools/list","tools/list_changed is sent only when the list differs","A relay older than the server part is named once per server part (protocol line)"]
+evidence: ["scripts/mcp-relay-test.ts","scripts/stale-client-test.ts"]
+supersedes: null
+superseded_by: null

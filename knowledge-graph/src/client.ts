@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { makeRpcRequest } from './rpc.js';
 import { log, DAEMON_SHUTTING_DOWN_MESSAGE, DAEMON_STARTUP_TIMEOUT_MESSAGE } from './types.js';
 import { getRuntimeVersion } from './version.js';
-import { createStaleNotice, staleCloseRefusal, withNotice } from './stale-client.js';
+import { createStaleNotice, relayProtocolLine, staleCloseRefusal, withNotice } from './stale-client.js';
 import { ensureDaemon } from './daemon-manager.js';
 import type { ProjectInfo } from './project.js';
 import type { KnowledgeConfig } from './config.js';
@@ -353,6 +353,7 @@ export async function clientMain(
   initialDaemonUrl: string,
   project: ProjectInfo,
   config: KnowledgeConfig,
+  relay: { protocol: number | null; hostPid: number | null } = { protocol: null, hostPid: null },
 ): Promise<void> {
   const projectId = project.projectId;
   // Mutable so a self-heal can repoint every subsequent RPC at a freshly
@@ -378,7 +379,7 @@ export async function clientMain(
   // never overwrites a value already present, so manual `kg session set` edits stick.
   if (sessionId) try {
     // Teammate iff our parent Claude process was launched with --agent-id <name>@<team>.
-    const mate = detectTeammate(readProcessArgv(process.ppid));
+    const mate = detectTeammate(readProcessArgv(relay.hostPid ?? process.ppid));
     const lead = mate?.lead ?? '';
     fillSession(sessionId, {
       started_at: new Date().toISOString(),
@@ -486,7 +487,13 @@ export async function clientMain(
     if (line) throw new Error(line);
     return params;
   };
-  const noticed = <R extends { content: Array<{ type: 'text'; text: string }> }>(r: R): R => withNotice(r, stale.next());
+  // Knowle-8w8nntq: a relay older than this server part cannot restart it for the next install: say so once per server part.
+  let relayLine = relayProtocolLine(relay.protocol);
+  const noticed = <R extends { content: Array<{ type: 'text'; text: string }> }>(r: R): R => {
+    const lines = [stale.next(), relayLine].filter((l): l is string => !!l);
+    relayLine = null;
+    return withNotice(r, lines.length ? lines.join('\n') : null);
+  };
 
   // Helper: proxy tool call to daemon
   function proxyTool(

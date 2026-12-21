@@ -2,14 +2,15 @@
  * Stale client notice (bead knowle-jaeb8hr): a `kg serve` process that started on one build tells its next tool
  * result, once per installed build, that the installed KG is newer.
  *   Part A: the notice state (src/stale-client.ts): build id, once per build, unreadable records.
- *   Part B: a real client process (needs `npm run build`): a build change, a repeat, a second change, an error result.
+ *   Part B: a real relay (`kg serve`, needs `npm run build`): a build change restarts the server part, no notice or refusal,
+ *           a teammate parent, a closed stdin. Part C: the close refusal. Part D: the server part run directly.
  * Run: npx tsx scripts/stale-client-test.ts
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { spawn } from 'child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
 import { buildId, createStaleNotice, staleCloseRefusal } from '../src/stale-client.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
@@ -47,7 +48,7 @@ function partA(): void {
     assert(n.next() === null, 'same build: no notice');
     writeFileSync(f, record(B));
     const line = n.next();
-    assert(!!line && line.includes('aaaaaaa') && line.includes('bbbbbbb') && /restart/i.test(line), 'new build: one line naming both builds and the restart', String(line));
+    assert(!!line && line.includes('aaaaaaa') && line.includes('bbbbbbb') && /call again/.test(line), 'new build: one line naming both builds and the call-again advice', String(line));
     assert(n.next() === null, 'same installed build again: nothing (once per build)');
     writeFileSync(f, record(C));
     assert(!!n.next() && n.next() === null, 'a third build: once more, then nothing');
@@ -77,7 +78,7 @@ function partC(): void {
     const b = n.builds();
     assert(!!b && b.own === A && b.installed === B, 'other build: builds() names both ids');
     const close = staleCloseRefusal(b, 'issue_close', { issue_ref: 'x-1' });
-    assert(!!close && close.startsWith('Cannot close x-1 in this session:') && close.includes('(aaaaaaa)') && close.includes('(bbbbbbb)') && close.includes('/mcp'), 'issue_close: the BR-1 line names both builds', String(close));
+    assert(!!close && close.startsWith('Cannot close x-1 in this session:') && close.includes('(aaaaaaa)') && close.includes('(bbbbbbb)') && close.includes('call again'), 'issue_close: the BR-1 line names both builds', String(close));
     assert(!!staleCloseRefusal(b, 'issue_update', { issue_ref: 'x-1', status: 'closed', priority: 'p1' }), 'issue_update to closed with other fields: refused');
     assert(staleCloseRefusal(b, 'issue_update', { issue_ref: 'x-1', priority: 'p1' }) === null, 'issue_update without a close: passes');
     assert(staleCloseRefusal(b, 'knowledge_query', {}) === null, 'another tool: passes');
@@ -103,73 +104,149 @@ async function waitFor(cond: () => boolean, ms = 30000): Promise<boolean> {
   return cond();
 }
 
-async function partB(): Promise<void> {
-  console.error('\n📋 Part B: a real client process');
-  const fx = makePrProject({ prefix: 'kg-stale-client-' });
-  const d = await startTempDaemon(fx.root);
-  const dir = mkdtempSync(join(tmpdir(), 'kg-stale-b-'));
-  const f = join(dir, '.install-source.json');
-  writeFileSync(f, record(A));
-  const env = { ...process.env, HOME: fx.home, KG_SESSIONS_DIR: join(fx.root, '..', 'sessions'), CLAUDE_CODE_SESSION_ID: 'S', CLAUDE_PROJECT_DIR: '', KG_INSTALL_SOURCE_FILE: f } as NodeJS.ProcessEnv;
-  const child = spawn(process.execPath, [join(REPO, 'dist', 'cli.js'), 'serve'], { cwd: fx.root, env, stdio: ['pipe', 'pipe', 'pipe'] });
+interface Session { child: ChildProcessWithoutNullStreams; call(name: string, args: Record<string, unknown>): Promise<any>; stop(): void }
+/** A client process on a temp daemon. `wrapped`: started through a parent whose command line names a teammate (the relay reads its parent's). */
+function openSession(root: string, home: string, f: string, extra: Record<string, string>, wrapped: boolean): Session {
+  const env = { ...process.env, HOME: home, KG_SESSIONS_DIR: join(root, '..', 'sessions'), CLAUDE_CODE_SESSION_ID: 'S', CLAUDE_PROJECT_DIR: '', KG_INSTALL_SOURCE_FILE: f, ...extra } as NodeJS.ProcessEnv;
+  if (!('KG_MCP_RELAY_PROTOCOL' in extra)) delete env.KG_MCP_RELAY_PROTOCOL;
+  const cli = join(REPO, 'dist', 'cli.js');
+  const child = wrapped
+    ? spawn(process.execPath, ['-e', `const c=require('child_process').spawn(process.execPath,[${JSON.stringify(cli)},'serve'],{stdio:'inherit'});c.on('exit',(x)=>process.exit(x||0))`, '--', '--agent-id', 'mate@team1'], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] })
+    : spawn(process.execPath, [cli, 'serve'], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '';
   child.stdout.on('data', (x) => { buf += x.toString(); });
   const lines = () => buf.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   const send = (o: unknown) => child.stdin.write(JSON.stringify(o) + '\n');
   let id = 1;
-  const call = async (name: string, args: Record<string, unknown>): Promise<any> => {
-    const mine = ++id;
-    send({ jsonrpc: '2.0', id: mine, method: 'tools/call', params: { name, arguments: args } });
-    await waitFor(() => lines().some((m) => m.id === mine));
-    return lines().find((m) => m.id === mine)?.result;
+  return {
+    child,
+    stop: () => child.kill('SIGTERM'),
+    async call(name, args) {
+      if (id === 1) {
+        send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } } });
+        await waitFor(() => lines().some((m) => m.id === 1));
+        send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+      }
+      const mine = ++id;
+      send({ jsonrpc: '2.0', id: mine, method: 'tools/call', params: { name, arguments: args } });
+      await waitFor(() => lines().some((m) => m.id === mine));
+      return lines().find((m) => m.id === mine)?.result;
+    },
   };
+}
+const pgrepChildren = (pid: number): number[] => spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf-8' }).stdout.split('\n').filter(Boolean).map(Number);
+const isAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: a real relay process (kg serve), a build change, a teammate parent, a closed stdin');
+  const fx = makePrProject({ prefix: 'kg-stale-relay-' });
+  const d = await startTempDaemon(fx.root);
+  const dir = mkdtempSync(join(tmpdir(), 'kg-stale-b-'));
+  const f = join(dir, '.install-source.json');
+  writeFileSync(f, record(A));
+  mkdirSync(join(fx.home, '.claude', 'teams', 'team1'), { recursive: true });
+  writeFileSync(join(fx.home, '.claude', 'teams', 'team1', 'config.json'), JSON.stringify({ leadSessionId: 'L' }));
+  const s = openSession(fx.root, fx.home, f, {}, true);
   try {
-    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } } });
-    await waitFor(() => lines().some((m) => m.id === 1));
-    send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-
-    let r = await call('session_list', {});
+    let r = await s.call('session_list', {});
     assert(r?.content?.length === 1, 'on its own build: one block, no notice', JSON.stringify(r).slice(0, 200));
-    const plain = JSON.parse(r.content[0].text);
+    const relayPid = pgrepChildren(s.child.pid!)[0];
+    const partBefore = pgrepChildren(relayPid)[0];
+    assert(!!relayPid && !!partBefore, 'a relay with one server part under it');
+    const rec = JSON.parse(readFileSync(join(fx.root, '..', 'sessions', 'S.json'), 'utf-8'));
+    assert(rec.parent_id === 'L', 'the session record has the teammate\'s lead as parent_id (the relay passes its parent\'s pid)', JSON.stringify(rec).slice(0, 300));
     writeFileSync(f, record(B));
-    r = await call('session_list', {});
-    assert(r?.content?.length === 2 && /restart/i.test(r.content[1].text) && r.content[1].text.includes('aaaaaaa') && r.content[1].text.includes('bbbbbbb'), 'after a build change: a second block names both builds', JSON.stringify(r).slice(0, 300));
-    assert(JSON.parse(r.content[0].text).ok === true && plain.ok === true && !r.isError, 'the first block is still the untouched result');
-    r = await call('session_list', {});
-    assert(r?.content?.length === 1, 'same installed build again: no notice');
+    r = await s.call('session_list', {});
+    assert(r?.content?.length === 1 && !r.isError, 'after a build change: no stale notice', JSON.stringify(r).slice(0, 300));
+    const partAfter = pgrepChildren(relayPid)[0];
+    assert(!!partAfter && partAfter !== partBefore && !isAlive(partBefore), 'a new server part replaced the old one');
+    const made = await d.rpc('issue_create', { title: 'close me', description: 'a body for the relay close test' }) as { issue_ref: string };
     writeFileSync(f, record(C));
-    r = await call('knowledge_list', { limit: 1 });
-    assert(r?.content?.length === 2 && r.content[1].text.includes('ccccccc'), 'a proxied tool carries the notice for the next build', JSON.stringify(r).slice(0, 300));
-    writeFileSync(f, 'broken');
-    r = await call('session_list', {});
-    assert(r?.content?.length === 1 && !r.isError, 'unreadable record: no notice, no error');
-
-    // E-1: the stale client refuses a close, the daemon is never reached
-    const made = await d.rpc('issue_create', { title: 'close me', description: 'a body for the stale close test' }) as { issue_ref: string };
-    const ref = made.issue_ref;
-    const before = (await d.rpc('issue_show', { issue_ref: ref }) as { issue: { version: number; priority: string } }).issue;
-    writeFileSync(f, record(B));
-    r = await call('issue_close', { issue_ref: ref });
-    assert(!!r?.isError && /Cannot close .* in this session/.test(r.content[0].text) && r.content[0].text.includes('aaaaaaa') && r.content[0].text.includes('bbbbbbb'), 'issue_close on a stale client: refused with the BR-1 line', JSON.stringify(r).slice(0, 400));
-    r = await call('issue_update', { issue_ref: ref, status: 'closed', priority: 'p1' });
-    assert(!!r?.isError && /Cannot close/.test(r.content[0].text), 'issue_update to closed on a stale client: refused');
-    const mid = (await d.rpc('issue_show', { issue_ref: ref }) as { issue: { version: number; priority: string; status: string } }).issue;
-    assert(mid.version === before.version && mid.priority === before.priority && mid.status !== 'closed', 'a refused close changed nothing (version, priority, status)');
-    r = await call('issue_update', { issue_ref: ref, priority: 'p1' });
-    assert(!r?.isError, 'issue_update without a close passes through a stale client', JSON.stringify(r).slice(0, 300));
-    writeFileSync(f, record(C));
-    r = await call('knowledge_list', { limit: 1 });
-    assert(r?.content?.length === 2 && !r.isError, 'knowledge_list on a stale client: its result plus the notice');
+    r = await s.call('issue_close', { issue_ref: made.issue_ref });
+    assert(!/not the installed kg|Cannot close .* in this session/.test(JSON.stringify(r)), 'issue_close after a build change: no stale refusal', JSON.stringify(r).slice(0, 300));
+    const part = pgrepChildren(relayPid)[0];
+    s.child.stdin.end();
+    const code = await new Promise<number | null>((res) => { s.child.on('exit', (c) => res(c)); setTimeout(() => res(-1), 15000); });
+    assert(code === 0, 'closing stdin: the relay exits 0', String(code));
+    assert(!isAlive(part), 'its server part is gone');
+    const listed = await d.rpc('issue_list', {});
+    assert(Array.isArray(listed), 'the temp daemon still answers an issue_list RPC', JSON.stringify(listed).slice(0, 200));
   } finally {
-    child.kill('SIGTERM');
+    s.stop();
     await d.stop();
     rmSync(dir, { recursive: true, force: true });
     fx.cleanup();
   }
 }
 
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: the server part run directly (KG_MCP_RELAY_PROTOCOL set): notice, close refusal, protocol line');
+  const fx = makePrProject({ prefix: 'kg-stale-client-' });
+  const d = await startTempDaemon(fx.root);
+  const dir = mkdtempSync(join(tmpdir(), 'kg-stale-d-'));
+  const f = join(dir, '.install-source.json');
+  writeFileSync(f, record(A));
+  const s = openSession(fx.root, fx.home, f, { KG_MCP_RELAY_PROTOCOL: '1', KG_MCP_HOST_PID: String(process.pid) }, false);
+  try {
+    let r = await s.call('session_list', {});
+    assert(r?.content?.length === 1, 'on its own build: one block, no notice, no protocol line', JSON.stringify(r).slice(0, 200));
+    const plain = JSON.parse(r.content[0].text);
+    writeFileSync(f, record(B));
+    r = await s.call('session_list', {});
+    assert(r?.content?.length === 2 && /call again; the next KG call starts the installed kg/.test(r.content[1].text) && r.content[1].text.includes('aaaaaaa') && r.content[1].text.includes('bbbbbbb'), 'after a build change: a second block names both builds and says call again', JSON.stringify(r).slice(0, 300));
+    assert(JSON.parse(r.content[0].text).ok === true && plain.ok === true && !r.isError, 'the first block is still the untouched result');
+    r = await s.call('session_list', {});
+    assert(r?.content?.length === 1, 'same installed build again: no notice');
+    writeFileSync(f, record(C));
+    r = await s.call('knowledge_list', { limit: 1 });
+    assert(r?.content?.length === 2 && r.content[1].text.includes('ccccccc'), 'a proxied tool carries the notice for the next build', JSON.stringify(r).slice(0, 300));
+    writeFileSync(f, 'broken');
+    r = await s.call('session_list', {});
+    assert(r?.content?.length === 1 && !r.isError, 'unreadable record: no notice, no error');
+
+    const made = await d.rpc('issue_create', { title: 'close me', description: 'a body for the stale close test' }) as { issue_ref: string };
+    const ref = made.issue_ref;
+    const before = (await d.rpc('issue_show', { issue_ref: ref }) as { issue: { version: number; priority: string } }).issue;
+    writeFileSync(f, record(B));
+    r = await s.call('issue_close', { issue_ref: ref });
+    assert(!!r?.isError && /Cannot close .* in this session/.test(r.content[0].text) && r.content[0].text.includes('aaaaaaa') && r.content[0].text.includes('bbbbbbb') && r.content[0].text.includes('call again; the next KG call starts the installed kg'), 'issue_close on a stale server part: refused, with the call-again fix', JSON.stringify(r).slice(0, 400));
+    r = await s.call('issue_update', { issue_ref: ref, status: 'closed', priority: 'p1' });
+    assert(!!r?.isError && /Cannot close/.test(r.content[0].text), 'issue_update to closed on a stale server part: refused');
+    const mid = (await d.rpc('issue_show', { issue_ref: ref }) as { issue: { version: number; priority: string; status: string } }).issue;
+    assert(mid.version === before.version && mid.priority === before.priority && mid.status !== 'closed', 'a refused close changed nothing (version, priority, status)');
+    r = await s.call('issue_update', { issue_ref: ref, priority: 'p1' });
+    assert(!r?.isError, 'issue_update without a close passes through', JSON.stringify(r).slice(0, 300));
+  } finally {
+    s.stop();
+    await d.stop();
+    rmSync(dir, { recursive: true, force: true });
+    fx.cleanup();
+  }
+
+  console.error('\n📋 Part D2: an older relay (protocol 0) gets one reconnect line per server part');
+  const fx2 = makePrProject({ prefix: 'kg-stale-proto-' });
+  const d2 = await startTempDaemon(fx2.root);
+  const dir2 = mkdtempSync(join(tmpdir(), 'kg-stale-d2-'));
+  const f2 = join(dir2, '.install-source.json');
+  writeFileSync(f2, record(A));
+  const s2 = openSession(fx2.root, fx2.home, f2, { KG_MCP_RELAY_PROTOCOL: '0', KG_MCP_HOST_PID: String(process.pid) }, false);
+  try {
+    let r = await s2.call('session_list', {});
+    const proto = /this session's kg relay \(protocol 0\) is older than the installed kg \(protocol 1\): run \/mcp and reconnect knowledge-graph/;
+    assert(r?.content?.length === 2 && proto.test(r.content[1].text), 'older relay: the next result carries the reconnect line', JSON.stringify(r).slice(0, 300));
+    r = await s2.call('session_list', {});
+    assert(r?.content?.length === 1, 'the line comes once per server part');
+  } finally {
+    s2.stop();
+    await d2.stop();
+    rmSync(dir2, { recursive: true, force: true });
+    fx2.cleanup();
+  }
+}
+
 partA();
 partC();
 await partB();
+await partD();
 console.error(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
