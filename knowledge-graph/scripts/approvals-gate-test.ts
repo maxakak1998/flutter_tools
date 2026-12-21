@@ -47,6 +47,16 @@ try {
   assert(kg(['change', 'gate']).status === 0, 'baseline: the good packet passes the gate with no record');
   assert(kg(['change', 'approved', 'handover']).out.includes('the agent decides'), '`approved handover` says the agent decides');
 
+  console.error('\n📋 R-10: every point agent: a pending or rejected record blocks nothing');
+  for (const point of ['epic', 'output', 'handover']) {
+    const idP = ask(point);
+    assert(kg(['change', 'gate']).status === 0, `agent ${point}: a pending record does not make the gate refuse`, kg(['change', 'gate']).all);
+    answer(idP, 'rejected', 'split it');
+    const rr = kg(['change', 'gate']);
+    assert(rr.status === 0 && !/^A[123]/m.test(rr.out), `agent ${point}: a rejected record does not make the gate refuse`, rr.all);
+  }
+  rmSync(join(g.kgDir, 'state', 'approvals'), { recursive: true, force: true }); // the later cases start with no record
+
   console.error('\n📋 E-8: handover owner');
   setWho({ handover: 'owner' });
   let r = kg(['change', 'gate']);
@@ -148,6 +158,16 @@ try {
   assert(kg(['change', 'gate']).out.includes('U2 packet:'), 'a person review bound to other hashes: U2');
   assert(kg(['change', 'approved', 'handover']).out.includes('rejected'), 'an urgent packet counts as owner for `approved handover` whatever the settings say');
   assert(listApprovals(g.kgDir).length >= 6 && approvalLine('epic', approvalCheck(g.kgDir, 'epic', 'none', 'sha256:0')) !== null, 'the check function reports missing for unknown work');
+  console.error('\n📋 R-10: every point agent at the commit gate: pending and rejected epic and output records');
+  setWho({});
+  const pe = ask('epic');
+  const po = ask('output');
+  d = await decide();
+  assert(!d.lines.join('\n').includes('commit: epic') && !d.lines.join('\n').includes('commit: output'), 'agent: pending epic and output records do not refuse the commit', d.lines.join('\n'));
+  answer(pe, 'rejected', 'x');
+  answer(po, 'rejected', 'x');
+  d = await decide();
+  assert(!d.lines.join('\n').includes('commit: epic') && !d.lines.join('\n').includes('commit: output'), 'agent: rejected epic and output records do not refuse the commit', d.lines.join('\n'));
 } finally {
   g.cleanup();
   rmSync(marks, { recursive: true, force: true });
