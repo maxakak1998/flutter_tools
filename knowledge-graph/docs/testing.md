@@ -265,6 +265,7 @@ for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-mo
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
 # Root-cause rule in the reviewer prompts (Epic knowle-41xyrsa): rule 9 of VALIDATION_PROMPT, rule 3 of REVIEW_PROMPT (symptom patches, old-code proof, bug-fix definition, exceptions, no never/always), the set loaded without a project copy, `pr.code_validator.required` in this repository's shared settings, the docs lines. No daemon, no model.
 npx tsx scripts/review-root-cause-test.ts
+npx tsx scripts/finding-cause-test.ts
 
 # Sealed validation (Epic knowle-um4mc6z; A the copy, B the command, C endings and faults, D signals with a real child process, E docs phrases and seam grep; fake `claude` on PATH, TMPDIR private; the real-claude probes are `npx tsx scripts/probes/sealed-probe.ts <1|2|3> <file outside the tree>` and cost a few cents): npx tsx scripts/pr-sealed-validate-test.ts [A|B|C|D|E]
 # Epic key (Epic knowle-n1z37og): the title-line split, `epic_key` and the lookup: npx tsx scripts/epic-key-test.ts; a "# T" file review then `kg change new` (fake runner): npx tsx scripts/epic-file-review-test.ts; the daemon's refusal of a copied title and `issue_show` `description`: npx tsx scripts/issue-title-copy-test.ts

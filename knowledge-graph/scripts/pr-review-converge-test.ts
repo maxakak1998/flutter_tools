@@ -145,7 +145,7 @@ const C = 'Gamma rule: the export file is deleted after one day.';
 const D = 'Delta rule: every export is written to the audit log.';
 const E = 'Epsilon rule: audit entries are kept for a year.';
 const recOf = (g: GoodPacket, kind: ReviewKind, text: string): ReviewRecord | null => readRecord(g.kgDir, kind, text);
-type Rec = ReviewRecord & { reviewed_text?: string; epic_sha256?: string; converged?: boolean; first_review_reason?: string | null; answers?: Record<string, string>; earlier?: { sha256: string; finished_at: string; judgements: { id: string; verdict: string; reason: string }[] } | null; findings: Array<ReviewRecord['findings'][number] & { counted?: boolean; carried?: boolean }> };
+type Rec = ReviewRecord & { reviewed_text?: string; epic_sha256?: string; converged?: boolean; first_review_reason?: string | null; answers?: Record<string, string>; earlier?: { sha256: string; finished_at: string; changed_lines?: number; removed_lines?: number; judgements: { id: string; verdict: string; reason: string }[] } | null; findings: Array<ReviewRecord['findings'][number] & { counted?: boolean; carried?: boolean }> };
 const rec = (g: GoodPacket, kind: ReviewKind, text: string): Rec | null => recOf(g, kind, text) as Rec | null;
 
 async function partB(): Promise<void> {
@@ -180,6 +180,8 @@ async function partB(): Promise<void> {
     assert(!!x && x.findings.map(f => f.title).join('|') === 'Second medium|Third medium|Fourth medium|Fifth low' && x.findings[0].carried === true && x.findings[1].counted === true && x.findings[2].counted === false && x.converged === false, 'R-9, BR-13: stored: the carried finding first, then the new ones with their marks', JSON.stringify(x?.findings.map(f => [f.title, f.carried, f.counted])));
     assert(JSON.stringify(x?.answers) === '{"P2":"gamma is intended"}' && x?.earlier?.judgements.map(j => `${j.id}:${j.verdict}`).join() === 'P1:fixed,P2:open' && x.first_review_reason === null, 'R-9: the answer, the judgements and no first-review reason are kept', JSON.stringify(x?.earlier));
 
+    assert(x?.earlier?.changed_lines === 2 && x.earlier.removed_lines === 1, 'R-5: a re-review stores earlier.changed_lines and earlier.removed_lines (two lines changed, one removed)', JSON.stringify(x?.earlier));
+
     // run 3: P1 = the carried one, P2 = the counted one, nothing else (E-17); all fixed: converged (AC-2)
     const t3 = [A, B2, C, D, E].join('\n');
     r = await h.run('epic', [reviewAnswer({ earlier: ['P1 FIXED', '- [P2] WITHDRAWN: the term is defined'] })], { text: t3, source: 'a.md', answers: { P1: 'gamma changed its reason' } }); // a changed answer: the answered dispute is listed again (item 9)
@@ -187,11 +189,13 @@ async function partB(): Promise<void> {
     assert(prev3.indexOf('Second medium') > -1 && prev3.indexOf('Second medium') < prev3.indexOf('Third medium') && !prev3.includes('Fourth medium') && !prev3.includes('Fifth low') && lacksRule(prev3, 'P3'), 'E-17: run 3 lists the carried finding as P1, the counted one as P2, and nothing else', prev3);
     assert(r.exitCode === 0 && /^Converged: yes \(earlier review: 1 fixed, 1 withdrawn;/.test(r.lines[1] ?? '') && rec(g, 'epic', t3)?.converged === true, 'AC-2: every P-number fixed or withdrawn: Converged: yes, the record says so', r.lines[1]);
     assert(rec(g, 'epic', t3)?.findings.length === 0, 'nothing carried when everything is fixed or withdrawn');
+    assert(rec(g, 'epic', t3)?.earlier?.changed_lines === 1 && rec(g, 'epic', t3)?.earlier?.removed_lines === 0, 'R-5: run 3 stores one changed and no removed line', JSON.stringify(rec(g, 'epic', t3)?.earlier));
 
     // E-12, E-4: an unchanged re-run
     r = await h.run('epic', [reviewAnswer({ issues: finding('MEDIUM', 'Quotes the text', E) })], { text: t3, source: 'a.md' });
     const f4 = h.files();
     assert((f4['CHANGES.md'] ?? '').includes('No lines changed.') && (f4['PREVIOUS_REVIEW.md'] ?? '').includes('None.'), 'E-12, E-4: unchanged text: CHANGES.md says no lines changed, PREVIOUS_REVIEW.md says None.', JSON.stringify(f4));
+    assert(rec(g, 'epic', t3)?.earlier?.changed_lines === 0 && rec(g, 'epic', t3)?.earlier?.removed_lines === 0, 'E-2: a re-review with no changed line stores 0 and 0, not absent fields', JSON.stringify(rec(g, 'epic', t3)?.earlier));
     assert(r.exitCode === 0 && /^Converged: yes/.test(r.lines[1] ?? '') && r.lines.some(l => l.includes('outside the changes, not counted')), 'E-12: a MEDIUM quoting the unchanged text is not counted; E-4: Converged: yes with nothing to judge', r.lines.join('; '));
     r = await h.run('epic', [reviewAnswer({ issues: finding('MEDIUM', 'Quotes nothing') })], { text: t3, source: 'a.md' });
     assert(/^Converged: no/.test(r.lines[1] ?? ''), 'E-12: a MEDIUM that quotes nothing counts', r.lines[1]);
@@ -477,6 +481,7 @@ function partE(): void {
   const roles = read('assets/pr/templates/REVIEW_PROMPT.roles.json');
   const stop = (t: string) => /until it prints `?Converged: yes`?/.test(t) && /always fix a blocker or high/i.test(t);
   assert(stop(flow) && /Converged: no/.test(flow), 'pr-flow.md: the stop rule and the meaning of the Converged line (R-12, AC-10)');
+  assert(flow.split('\n').some(l => l.startsWith('- Convergence') && l.includes('changed_lines') && l.includes('removed_lines')), 'R-6: the pr-flow.md convergence line names earlier.changed_lines and removed_lines');
   assert(stop(skill) && stop(installed), 'both kg-work skill copies: the stop rule (R-12, AC-10)');
   const block4 = (t: string) => t.split('\n').filter(l => l.startsWith('4. **Plan**')).join('\n');
   assert(block4(skill) !== '' && block4(skill) === block4(installed), 'the installed kg-work copy holds the same block 4 as the shipped source (R-12)');
