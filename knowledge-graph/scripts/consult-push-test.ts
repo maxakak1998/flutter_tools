@@ -22,7 +22,7 @@ import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
 import { artifactsDir, artifactsHash, contentVersion, RETIRED_GATE_SCRIPTS } from '../src/artifacts.js';
-import { buildPush, PUSH_BUDGET_MS } from '../src/consult-push.js';
+import { buildPush, consultPush, PUSH_BUDGET_MS } from '../src/consult-push.js';
 import { HOOK_KILL_MS, clockPath, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
 import { discoverProject } from '../src/project.js';
 import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
@@ -839,11 +839,107 @@ async function partWorktree(): Promise<void> {
   p.cleanup();
 }
 
+// ---------------------------------------------------------------- Part G: a cut lookup shows its reason once and no half block (hook-noise R-2, R-3)
+/**
+ * In-process `consultPush` against a stub daemon. No check reads a duration: the clock is a stand-in that reads one hour
+ * before the deadline (every call has an hour's limit) until `flag` exists and 100 ms before it from then on, so the one
+ * call the test wants cut is cut after 100 ms by the real timer, however fast the machine. The stub never answers that call.
+ */
+async function partNoise(): Promise<void> {
+  console.error('\n📋 Part G: a cut ranking and a cut daemon part (hook-noise R-2, R-3)');
+  const p = makeProject('hn');
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+  const proj0 = p.root;
+  put(proj0, 'lib/a.dart', 'a0\n');
+  await commitAt(proj0, '2026-12-11T08:00:00+00:00', 'chore: scaffold');
+  for (const [i, ref] of ['kg-one', 'kg-one', 'kg-two'].entries()) {
+    put(proj0, 'lib/a.dart', `a${i + 1}\n`);
+    await commitAt(proj0, `2026-12-11T${String(9 + i).padStart(2, '0')}:00:00+00:00`, `feat: ${ref} ${i}\n\nRefs: ${ref}`);
+  }
+  put(p.kgDir, 'sync/chunks/kg-one.json', JSON.stringify({ issue_ref: 'kg-one', summary: 'Sync title one', issue_status: 'open' }));
+  put(p.kgDir, 'sync/chunks/kg-two.json', JSON.stringify({ issue_ref: 'kg-two', summary: 'Sync title two', issue_status: 'open' }));
+  const file = join(proj0, 'lib', 'a.dart');
+  const HOUR_MS = 3_600_000;
+  const flag = join(TMP, 'noise.flag');
+  let requests = 0;
+  let mode: 'normal' | 'show' | 'search' = 'normal';
+  const shown = (ref: string) => ({ jsonrpc: '2.0', id: 1, result: { issue: { title: `Daemon title ${ref}` }, linked: [{ id: `dec${ref.slice(-3)}0000`, category: 'decision', summary: `Decision of ${ref}`, lifecycle: 'active', created_at: '2026-12-11' }] } });
+  const stub = createServer((req, res) => {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      if (req.url === '/health') { res.end(JSON.stringify({ status: 'ok', project_id: 'cp-hn' })); return; }
+      requests++;
+      const m = JSON.parse(body || '{}') as { method?: string; params?: { issue_ref?: string } };
+      const reply = (o: unknown): void => { res.end(JSON.stringify(o)); };
+      if (m.method === 'issue_show') {
+        const ref = m.params?.issue_ref ?? '';
+        if (mode === 'show' && ref === 'kg-two') return; // never answered: the client cuts it
+        reply(shown(ref));
+        if ((mode === 'show' && ref === 'kg-one') || (mode === 'search' && ref === 'kg-two')) writeFileSync(flag, '1'); // from now the clock leaves 100 ms
+        return;
+      }
+      if (mode === 'search') return; // the search is never answered
+      reply({ jsonrpc: '2.0', id: 1, result: { chunks: [{ id: 'hit00000aaaa', metadata: { category: 'fact', summary: 'A strong hit' }, similarity: 0.9 }] } });
+    });
+  });
+  await new Promise<void>(r => stub.listen(0, '127.0.0.1', () => r()));
+  writeFileSync(join(p.kgDir, 'daemon.port'), String((stub.address() as { port: number }).port));
+  const oldTmp = process.env.TMPDIR;
+  const oldPath = process.env.PATH;
+  const realNow = Date.now;
+  process.env.TMPDIR = HOOK_TMP;
+  const push = (session: string): Promise<string> => consultPush({ project: discoverProject(p.root)!, filePath: file, sessionId: session, budgetMs: HOUR_MS, env: { ...process.env } });
+  const withClock = async <T>(fn: () => Promise<T>): Promise<T> => {
+    rmSync(flag, { force: true });
+    const base = realNow() - HOUR_MS;
+    Date.now = () => (existsSync(flag) ? base + HOUR_MS - 100 : base); // deadline = base + HOUR_MS
+    try { return await fn(); } finally { Date.now = realNow; }
+  };
+  try {
+    // R-2: the ranking is cut (the commit search of the candidate beads hangs): the reason alone, once, no daemon request.
+    const dir = join(TMP, 'noise-git');
+    mkdirSync(dir, { recursive: true });
+    writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$*" in\n  *--grep*) sleep 20; exit 0;;\n  *--no-walk*) "${realGit}" "$@"; r=$?; : > "${flag}"; exit $r;;\nesac\nexec "${realGit}" "$@"\n`);
+    process.env.PATH = `${dir}:${oldPath}`;
+    const edits: string[] = [];
+    for (let k = 0; k < 4; k++) edits.push(await withClock(() => push('HN1')));
+    process.env.PATH = oldPath;
+    assert(edits[0] === 'lib/a.dart\ngit timed out', 'R-2: a cut ranking prints the path and `git timed out`, no bead, no hit', JSON.stringify(edits[0]));
+    assert(edits.slice(1).every(t => t === ''), 'R-2: edits 2 to 4 under the same cut print nothing', JSON.stringify(edits));
+    assert(requests === 0, 'R-2: a cut ranking makes no daemon request', `${requests} requests`);
+    const back = await push('HN1');
+    assert(back.startsWith('lib/a.dart\nkg-one ') && back.includes('kg-two ') && !back.includes('git timed out'), 'R-2: when git answers again the next edit prints the full block', back);
+    assert(await push('HN1') === '', 'R-2: and the block is printed once');
+
+    // R-3: the second issue_show is cut: no decision line, sync titles, nothing repeated.
+    mode = 'show';
+    const first = await withClock(() => push('HN2'));
+    assert(first.includes('kg-one Sync title one') && first.includes('kg-two Sync title two') && !first.includes('decision') && !first.includes('Daemon title') && !first.includes('strong hit'),
+      'R-3: a cut issue_show drops every decision line and daemon title (sync titles), and the search is skipped', first);
+    assert(first.endsWith('\nlookup timed out'), 'R-3: the reason ends the item', first);
+    assert(await withClock(() => push('HN2')) === '', 'R-3: a second edit under the same cut prints nothing');
+    // R-3: the search is cut: the beads and decisions stay, no hit line.
+    mode = 'search';
+    const srch = await withClock(() => push('HN3'));
+    assert(srch.includes('kg-one Daemon title kg-one') && srch.includes('decision') && !srch.includes('strong hit') && srch.endsWith('\nlookup timed out'), 'R-3: a cut search leaves the bead and decision lines and no hit line', srch);
+    assert(await withClock(() => push('HN3')) === '', 'R-3: a second edit under the same cut prints nothing');
+  } finally {
+    Date.now = realNow;
+    process.env.PATH = oldPath;
+    if (oldTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = oldTmp;
+    stub.closeAllConnections?.();
+    await new Promise<void>(r => stub.close(() => r()));
+    p.cleanup();
+  }
+}
+
 if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build'); process.exit(1); }
 try {
   await partDaemon();
   await partFailures();
   await partWorktree();
+  await partNoise();
   partRetire();
   partRetireForms();
 } finally {
