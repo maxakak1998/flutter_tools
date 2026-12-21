@@ -8,7 +8,8 @@ import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { makeGoodPacketCopy, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
 import { commitAll } from './fixtures/pr-git.js';
-import { loadLedger } from '../src/pr/evidence.js';
+import { loadLedger, recordId } from '../src/pr/evidence.js';
+import { spawnSync } from 'child_process';
 import { lacksRule } from './fixtures/rule-id.js';
 
 let passed = 0;
@@ -76,6 +77,34 @@ try {
   const failedRuns = runs(g).slice(before3).filter(x => x.exit_code !== 0);
   assert(r.status === 1 && failedRuns.length >= 1 && /-> exit [1-9]/.test(text(r)), 'E-5: a command that now fails is recorded with its exit code, exit 1', text(r));
 } finally { g.cleanup(); }
+
+// Epic knowle-jpcdd00: an old-code proof is never re-run, and the attach line keeps its steps whole
+const g3 = await makeGoodPacketCopy();
+try {
+  const gate = runs(g3).find(x => x.command === 'make gate')!;
+  const oldRec: Record<string, unknown> = { ...gate, old_code: true, rows: ['EV-4'], command: 'make gate TEST=old', exit_code: 1, diff_hash: 'sha256:' + 'a'.repeat(64), started_at: new Date(Date.now() + 1000).toISOString() };
+  delete oldRec.id; oldRec.id = recordId(oldRec);
+  writeFileSync(join(g3.dir, 'runs', `${oldRec.id}.json`), `${JSON.stringify(oldRec, null, 2)}\n`);
+  own(g3, 'void exportInvoices() { /* max 3000 */ }\n');
+  const n = runs(g3).length;
+  const r4 = rerun(g3);
+  const cmds4 = runs(g3).slice(n).map(x => x.command);
+  assert(cmds4.length > 0 && !cmds4.some(c => c?.includes('TEST=old')) && !/TEST=old/.test(r4.out), 'E-4: rerun runs the current-code commands only, never an old-code one, and does not list it', `${cmds4.join(' | ')}\n${text(r4)}`);
+
+  const steps = `list "$f" with \`ls\` in "$CLAUDE_PROJECT_DIR" and see it's red`;
+  const cap = join(g3.repo.tmp, 'capture.txt'); writeFileSync(cap, 'a capture\n');
+  const att = g3.kg(['pr', 'evidence', 'attach', '--row', 'EV-5', '--steps', steps, '--packet', g3.id, cap]);
+  assert(att.status === 0, 'setup: a file with awkward steps is attached', text(att));
+  own(g3, 'void exportInvoices() { /* max 4000 */ }\n');
+  const r8 = rerun(g3);
+  const line = r8.out.split('\n').find(l => l.includes('attached file capture.txt')) ?? '';
+  const m = line.match(/--steps (.*) <file>$/);
+  assert(!!m, 'E-8: the rerun line has --steps <steps> <file>', r8.out);
+  if (m) {
+    const shown = spawnSync('bash', ['-c', `printf %s ${m[1]}`], { encoding: 'utf-8', env: { ...process.env, f: 'EXPANDED', CLAUDE_PROJECT_DIR: '/expanded' } }).stdout;
+    assert(shown === steps, 'E-8: the printed steps, run through bash, are the stored steps byte for byte', `${JSON.stringify(shown)} vs ${JSON.stringify(steps)}`);
+  }
+} finally { g3.cleanup(); }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
