@@ -54,7 +54,7 @@ export interface ReviewRecord {
   /** An output review: the hash of the Epic it was read against. */
   epic_sha256?: string;
   /** The earlier record this run judged (null on a first review) and each P-number's judgement. */
-  earlier?: { sha256: string; finished_at: string; judgements: Judgement[] } | null;
+  earlier?: { sha256: string; finished_at: string; changed_lines?: number; removed_lines?: number; judgements: Judgement[] } | null;
   /** The author's `--answer` texts by P-number. */
   answers?: Record<string, string>;
   converged?: boolean;
@@ -357,7 +357,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
       prompt_sha256: sha256Hex(prompt), kg_version: getRuntimeVersion(), started_at: startedAt, finished_at: (o.now?.() ?? new Date()).toISOString(),
       ...(parsed ? {
         reviewed_text: newText, ...(o.kind === 'output' ? { epic_sha256: textHash(o.epic ?? '') } : {}),
-        earlier: before ? { sha256: before.sha256, finished_at: before.finished_at, judgements } : null,
+        earlier: before ? { sha256: before.sha256, finished_at: before.finished_at, changed_lines: changes?.changed.length ?? 0, removed_lines: changes?.removed.length ?? 0, judgements } : null,
         answers, converged: conv?.converged ?? false, first_review_reason: firstReason,
       } : {}),
     };
