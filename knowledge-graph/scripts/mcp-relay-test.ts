@@ -208,6 +208,8 @@ async function recordEdges(): Promise<void> {
     await waitFor(() => r.partLog().some((l) => l.line?.includes('notifications/cancelled')));
     const c = r.partLog().find((l) => l.line?.includes('notifications/cancelled'));
     assert(c?.pid === Number(p.replace('pid ', '')), 'cancel reached the old server part');
+    const afterCancel = pidOf(await call(r, 'echo'));
+    assert(afterCancel !== '' && afterCancel !== p, 'once the hanging call is cancelled, the restart goes ahead');
   } finally { stop(r); rmSync(dir, { recursive: true, force: true }); }
 }
 

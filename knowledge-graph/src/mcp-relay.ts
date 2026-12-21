@@ -50,8 +50,9 @@ export async function runRelay(): Promise<void> {
     `kg server part exited (${code !== null ? `code ${code}` : `signal ${signal}`}); the next KG call starts it again`;
   const errorAnswer = (id: string | number, text: string): void => write({ jsonrpc: '2.0', id, error: { code: -32603, message: text } });
 
-  function spawnPart(): Part {
-    const build = buildId();
+  /** `build`: the id read before this spawn (R-2); a newer install that lands after the read only causes one more restart. */
+  function spawnPart(build: string | null): Part {
+    if (build !== null) lastBuild = build;
     const proc = spawn(process.execPath, [process.argv[1], 'serve'], {
       cwd: process.cwd(),
       env: { ...process.env, [ENV_PROTOCOL]: String(RELAY_PROTOCOL), [ENV_HOST_PID]: String(process.ppid) },
@@ -80,6 +81,7 @@ export async function runRelay(): Promise<void> {
     return p;
   }
   let lastExitText = '';
+  let lastBuild: string | null = null;   // the last id read; a failed read must not switch restarts off for a part
 
   function fromPart(p: Part, line: string): void {
     const m = parse(line);
@@ -104,8 +106,8 @@ export async function runRelay(): Promise<void> {
   function endPart(p: Part): void { p.ended = true; try { p.proc.stdin!.end(); } catch { /* gone */ } }
 
   /** Start a server part and replay the handshake; true when it is ready. A tools/list difference tells the client. */
-  async function startWithReplay(): Promise<boolean> {
-    const p = spawnPart();
+  async function startWithReplay(build: string | null): Promise<boolean> {
+    const p = spawnPart(build ?? lastBuild);
     part = p;
     if (storedInit === null) return true;
     const init = parse(storedInit);
@@ -130,7 +132,7 @@ export async function runRelay(): Promise<void> {
     if (!m) { if (part) toPart(part, line); return; }
     if (isRequest(m)) {
       if (m.method === 'initialize') {
-        if (!part) { part = spawnPart(); }
+        if (!part) { part = spawnPart(buildId()); }
         storedInit = line;
         toPart(part, line);
         inflight.set(m.id, { method: m.method, part });
@@ -142,7 +144,7 @@ export async function runRelay(): Promise<void> {
       else if (cur !== null && part.build !== null && cur !== part.build && inflight.size === 0) restart = true;
       if (restart) {
         if (part) { endPart(part); part = null; }
-        const ok = await startWithReplay();
+        const ok = await startWithReplay(cur);
         if (!ok) { failQueue(m); return; }
       }
       inflight.set(m.id, { method: m.method, part: part! });
@@ -151,6 +153,8 @@ export async function runRelay(): Promise<void> {
     }
     // notification or a response of the client
     if (part) toPart(part, line);
+    // A cancelled request is over for the relay: the server part may never answer it, and it must not block restarts for good.
+    if (m.method === 'notifications/cancelled' && m.params && (typeof m.params.requestId === 'string' || typeof m.params.requestId === 'number')) inflight.delete(m.params.requestId);
   }
 
   async function drain(): Promise<void> {
@@ -168,7 +172,7 @@ export async function runRelay(): Promise<void> {
     endPart(part);
   }
 
-  part = spawnPart();
+  part = spawnPart(buildId());
   let inBuf = '';
   process.stdin.on('data', (d: Buffer) => {
     inBuf += d.toString();
