@@ -247,6 +247,13 @@ try {
     const sj = JSON.parse(show.out);
     assert(show.status === 0 && sj.source === 'shipped' && sj.name === 'company-2026-12', 'show --json: the shipped set is active', show.errOut);
     assert(/^sha256:[0-9a-f]{64}$/.test(sj.packet_template.full.roles_hash) && Object.keys(sj.packet_template).join() === 'full', 'show --json prints the template value of the one mode');
+    // lint-agree-c6 R-10 / E-10: one template's full text
+    const showEpic = kgc(['pr', 'templates', 'show', 'EPIC']);
+    assert(showEpic.status === 0 && showEpic.out.trimEnd() === readFileSync(join(shippedTemplatesDir(), 'EPIC.md'), 'utf-8').trimEnd(), 'R-10: show EPIC prints the full EPIC template of the active set', `${showEpic.status} ${showEpic.out.slice(0, 80)}${showEpic.errOut.slice(0, 200)}`);
+    const showNope = kgc(['pr', 'templates', 'show', 'NOPE']);
+    assert(showNope.status === 2 && ['EPIC', 'OUTPUT', 'TODO', 'EVIDENCE'].every(n => (showNope.out + showNope.errOut).includes(n)), 'E-10: show NOPE exits 2 and lists the set\'s files', `${showNope.status} ${showNope.out}${showNope.errOut}`);
+    assert(readFileSync(new URL('../docs/cli.md', import.meta.url), 'utf-8').includes('templates show <FILE>'), 'R-10: docs/cli.md names templates show <FILE>');
+    assert(kgc(['pr', 'templates', 'show', '--json']).status === 0 && kgc(['pr', 'templates', 'show', '--short']).status === 0, 'R-10: --json and --short are unchanged');
     assert(kgc(['pr', 'templates', 'check']).status === 0, 'check: the shipped set passes');
     const init = kgc(['pr', 'templates', 'init']);
     assert(init.status === 0 && readdirSync(join(r.root, '.knowledge-graph', 'pr-templates')).length === 18, 'init copies the 17 files and the short folder');

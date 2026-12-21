@@ -242,7 +242,7 @@ export function hashFile(path: string): string {
  *    placeholder (`keyMatchIsQuiet`: a passing test line with a colon, or an equals sign and a space, after the word; an
  *    equals sign followed by nothing, `...`, `…` or `<word>`);
  *  - a long value (`=` then 32 or more of letters, digits, `+/_-`) is judged per match, and does not count when it sits
- *    inside a pair of the same quotes on one line and starts with `/` right after the opening quote (a quoted folder path);
+ *    starts with `/` (a folder path) and, when it opened with a quote, the quote closes again on the same line;
  *  - a private-key header (`-----BEGIN ... PRIVATE KEY-----`) judges the whole text.
  * Any other match counts, so a real secret still warns.
  */
@@ -278,7 +278,7 @@ export function looksLikeSecret(text: string): boolean {
   }
   for (const m of text.matchAll(LONG_VALUE)) {
     const [, blank, quote, value] = m;
-    if (quote && value.startsWith('/') && closedOnLine(text, (m.index ?? 0) + 1 + blank.length, quote)) continue;
+    if (value.startsWith('/') && (!quote || closedOnLine(text, (m.index ?? 0) + 1 + blank.length, quote))) continue;
     return true;
   }
   return false;

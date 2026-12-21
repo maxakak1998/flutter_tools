@@ -435,11 +435,13 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
         'q11.log': '  ✅ E-3: with a token: Accept and Reject buttons\n',
         'q12.log': '  ✅ E-4: first stdout line is the address with #token= of 32 hex characters\n',
         'q13.log': '  ✅ E-3: got token: ghp_abc123\n', 'q14.log': '✓ password: in a header\n', 'q15.log': 'ok 7 - secret: masked\n',
+        // lint-agree-c6 R-9: an unquoted folder path after = is no secret (item 59 had kept it loud: HOME=/home/runner/...)
+        'q19.log': `HOME=${HOME}\n`,
         'q16.log': 'token=…\n', 'q17.log': 'token=<value>\n', 'q18.log': 'token=\n',
       };
       const loud: Record<string, string> = {
         'w1.log': 'password: hunter2 ***\n', 'w2.log': 'token: *** abc123\n', 'w3.log': 'token=*** abc123\n', 'w4.log': 'token: two words ***\n',
-        'w5.log': 'token: ghp_0123456789abcdefghij\n', 'w6.log': `HOME=${HOME}\n`, 'w7.log': 'KEY="AbCdEfGhIjKlMnOpQrStUvWxYz012345"\n',
+        'w5.log': 'token: ghp_0123456789abcdefghij\n', 'w7.log': 'KEY="AbCdEfGhIjKlMnOpQrStUvWxYz012345"\n',
         'w8.log': 'token: *** password: x\n', 'w9.log': '-----BEGIN PRIVATE KEY-----\n',
         'w10.log': `  token: ***\nrequest header: Authorization: Bearer abc.def\n`,
         'w13.log': '-----BEGIN RSA PRIVATE KEY-----\n', 'w14.log': '    -----BEGIN OPENSSH PRIVATE KEY-----\n',
@@ -470,6 +472,11 @@ console.error('\n📋 looksLikeSecret: passing test lines and placeholders (1csz
   const loudLines = ['token=<v>x', 'token=<v>1', 'token=<v>+', 'token=<v>-', 'token=<>', 'token=<a b>', 'not ok 7 - token: ghp_abc123', 'ok7 token: ghp_abc123', 'ok 7x token: ghp_abc123', 'token=...abc'];
   for (const l of quietLines) assert(!looksLikeSecret(l), `scanner quiet: ${JSON.stringify(l)}`);
   for (const l of loudLines) assert(looksLikeSecret(l), `scanner loud: ${JSON.stringify(l)}`);
+  // lint-agree-c6 R-9 / E-9: a folder path after an equals sign is not a secret, quoted or not; every other long value is
+  const path = '/var/folders/zz/abcdefghijklmnopqrstuvwxyz0123456789/T';
+  for (const l of [`TMPDIR=${path}`, `OUT = ${path}`, `OUT="${path}"`, `OUT='${path}'`]) assert(!looksLikeSecret(l), `R-9: a folder path value is quiet: ${l}`);
+  const hex = '0123456789abcdef0123456789abcdef01';
+  for (const l of ['token=abc123', `ID=${hex}`, `ID="${hex}"`, `OUT="${path}`, `OUT='${path}`]) assert(looksLikeSecret(l), `E-9: still loud: ${l}`);
 }
 
 // ---------- dogfood-5 (knowle-og86vs4): GitLab uploads and the read-back (R-3 to R-6, E-3 to E-6) ----------

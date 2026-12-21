@@ -22,6 +22,11 @@ const FILE_LOCATION_WHOLE = new RegExp(String.raw`^(${FILE_REF})${LOCATION_TAIL}
 const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 const ID = /\b[A-Z]+-\d+(?:\.\d+)?\b/g;
 const MIXED_WORD = /\b(?=\w*\d)(?=\w*[A-Za-z_])\w+\b/g;
+/** A time of day (`9:05`, `10:30`, `9:05:07`), a number after `#` and a number right after a label word are names of places, not counts. */
+const CLOCK = /\b\d{1,2}:\d{2}(?::\d{2})?\b/g;
+const HASH_NUMBER = /#\d+/g;
+const LABEL_WORDS = ['item', 'step', 'phase', 'line', 'section', 'row', 'round', 'version', 'rule', 'task', 'part'];
+const LABEL_NUMBER = new RegExp(String.raw`\b(?:${LABEL_WORDS.join('|')})\s+\d+\b`, 'gi');
 const LIST_LEAD = /^(?:[-*]\s+|\d+[.)]\s+)/;
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -40,13 +45,13 @@ function withoutSources(text: string, src: SourcesDecl | undefined): string {
 /** One or more backticked names joined by `,`, `/`, `and` or `or`, then the colon and an explanation. */
 const GROUPED_TERMS = /^((?:`[^`]+`)(?:(?:\s*[,/]\s*|\s+(?:and|or)\s+)`[^`]+`)*)\s*:\s*\S/;
 
-/** Names of a terms item ("- name: explanation", the name backticked or not; several backticked names joined by `,`, `/`, `and` or `or` are each a name), or [] when the item explains nothing. */
+/** Names of a terms item ("- name: explanation", the name backticked or not; several backticked names joined by `,`, `/`, `and` or `or`, or plain names joined by `,`, are each a name), or [] when the item explains nothing. */
 function termNames(line: string): string[] {
   const rest = line.slice(2).trim();
   const grouped = GROUPED_TERMS.exec(rest);
   if (grouped) return [...grouped[1].matchAll(/`([^`]+)`/g)].map(m => m[1].trim());
   const m = /^([^`:][^:]*?)\s*:\s+\S/.exec(rest);
-  return m ? [m[1].trim()] : [];
+  return m ? m[1].split(',').map(x => x.trim()).filter(Boolean) : [];
 }
 
 /**
@@ -98,6 +103,15 @@ function isExplained(name: string, explained: Set<string>): boolean {
   return false;
 }
 
+/** The fix text of P5: the backticked item form (the form every parser reads, also for a name ending in a colon); a path also gets its folder and the citation way out. */
+function termsFix(name: string): string {
+  const item = (n: string) => `"- \`${n}\`: <what it means in everyday words>"`;
+  const base = `add the item ${item(name)} to the terms section`;
+  if (!name.includes('/')) return `${base}, or write it in plain words`;
+  const folder = name.replace(/\/[^/]*\/?$/, '/');
+  return `${base}, or one item ${item(folder)} for its folder (it explains every file in it); a file: citation (source: file:<path>) needs no item; or write it in plain words`;
+}
+
 function checkTerms(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[]): Violation[] {
   const terms = pf.sections.filter(s => s.decl.role === 'terms');
   if (terms.length === 0) return [];
@@ -134,7 +148,7 @@ function checkTerms(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[
     for (const name of namesIn(withoutCitations(withoutSources(raw, roles.sources)), idKind)) {
       if (isExplained(name, explained) || reported.has(name)) continue;
       reported.add(name);
-      v.push({ rule: 'P5', file: pf.label, line: i + 1, reason: `"${name}" is used but the terms section does not explain it`, fix: `add the item "- ${name}: <what it means in everyday words>" to the terms section, or write it in plain words` });
+      v.push({ rule: 'P5', file: pf.label, line: i + 1, reason: `"${name}" is used but the terms section does not explain it`, fix: termsFix(name) });
     }
   });
   return v;
@@ -155,9 +169,9 @@ export function sentencesOf(line: string): string[] {
   return out.map(s => s.trim()).filter(Boolean);
 }
 
-/** True when the sentence states a number: digits left once dates, ids, mixed words, backticked text and sources are taken out. */
+/** True when the sentence states a number: digits left once dates, ids, mixed words, times, `#` numbers, label numbers, backticked text and sources are taken out. */
 function holdsNumber(sentence: string, src: SourcesDecl): boolean {
-  const plain = withoutSources(sentence, src).replace(BACKTICKED, ' ').replace(FILE_LOCATION, ' ').replace(DATE, ' ').replace(ID, ' ').replace(MIXED_WORD, ' ');
+  const plain = withoutSources(sentence, src).replace(BACKTICKED, ' ').replace(FILE_LOCATION, ' ').replace(DATE, ' ').replace(ID, ' ').replace(MIXED_WORD, ' ').replace(CLOCK, ' ').replace(HASH_NUMBER, ' ').replace(LABEL_NUMBER, ' ');
   return /\d/.test(plain);
 }
 

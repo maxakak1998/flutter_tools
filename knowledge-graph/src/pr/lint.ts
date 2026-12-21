@@ -6,7 +6,7 @@ import { diffHash, git, shortHash, commitMergedInto, packetHead, KG_DATA_PATHS, 
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
-import { join } from 'path';
+import { join, isAbsolute } from 'path';
 import { getSetting } from './settings.js';
 import { LOG_FORMAT, parseLog, refsCase, describeCase } from './trailer-check.js';
 import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, type RunRecord } from './evidence.js';
@@ -14,6 +14,7 @@ import { checkProofCommand, formatProofProblem, makeProofContext } from './proof
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Citation, type Item, type ParsedFile } from './roles-parse.js';
 import { checkEpicQuality } from './epic-quality.js';
+import { splitEpicTitle, missingTitle } from './agent-review.js';
 import { openStepsInSync } from './steps.js';
 import { rulesV, rulesAgentReview } from './validation-rules.js';
 import { bodyFiles, secretPlaces } from './pr-body.js';
@@ -86,15 +87,18 @@ const stripFence = (lines: string[]): string => {
  * The template-role check of an Epic text (spec 8.3): P2, P3 and I1, every violation labelled
  * `label` (a bead's `bead <ref>`, or a draft file's name). Used by `kg pr epic check`.
  */
-export function checkEpic(set: TemplateSet, text: string, label: string, root?: string): Violation[] {
+export function checkEpic(set: TemplateSet, text: string, label: string, root?: string, opts: { requireTitle?: boolean } = {}): Violation[] {
   const name = set.set.bead;
   const roles = set.roles[name];
   const pf = parseFile(name, text, roles);
-  const v = [...checkStructure(pf, roles, idKindsOf(set)), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true)];
+  const v: Violation[] = [];
+  // A file (not a bead's text) must open with the title line, as the bead write requires.
+  if (opts.requireTitle && !splitEpicTitle(text, roles).title) v.push({ rule: 'P2', file: pf.label, line: 1, ...missingTitle(roles) });
+  v.push(...checkStructure(pf, roles, idKindsOf(set)), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true));
   // With a folder, the citations are read at HEAD, as the planning check reads the Epic when it has no diff (the same `citationIssue`).
   if (root !== undefined) for (const c of pf.citations) {
-    const issue = citationIssue(c, headFile(root, c.path, 'HEAD'), 'HEAD');
-    if (issue) v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason });
+    const issue = citationIssue(c, headFile(root, c.path, 'HEAD'), 'HEAD', root);
+    if (issue) v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason, fix: issue.fix });
   }
   return v.map(x => ({ ...x, file: label }));
 }
@@ -467,29 +471,36 @@ export function makefileAtRev(root: string, rev: string): { name: string; text: 
   return null;
 }
 
-/** X1 (file missing, or a line past its end) or X2 (test name not in the file) for one citation, given the cited file's text at `where`; null when it holds. */
-function citationIssue(c: Citation, text: string | null, where: string): { rule: 'X1' | 'X2'; reason: string } | null {
+/**
+ * X1 (file missing, or a line past its end) or X2 (test name not in the file) for one citation, given the cited file's text at `where`; null when it holds.
+ * A file missing from the commit but present in the working folder `root` is named as such (not committed), not as missing.
+ */
+function citationIssue(c: Citation, text: string | null, where: string, root: string): { rule: 'X1' | 'X2'; reason: string; fix?: string } | null {
   if (c.kind === 'file') {
-    if (text === null) return { rule: 'X1', reason: `${c.path} does not exist at ${where}` };
+    if (text === null) {
+      if (!isAbsolute(c.path) && !c.path.split('/').includes('..') && existsSync(join(root, c.path))) return { rule: 'X1', reason: `${c.path} is on this machine but not committed at ${where}`, fix: 'cite the bead instead (source: bead:<ref>), or commit the file' };
+      return { rule: 'X1', reason: `${c.path} does not exist at ${where}` };
+    }
     if (c.line && text.split('\n').length - (text.endsWith('\n') ? 1 : 0) < c.line) return { rule: 'X1', reason: `${c.path} has no line ${c.line} at ${where}` };
     return null;
   }
   return text === null || !text.includes(c.name ?? '') ? { rule: 'X2', reason: `no test named "${c.name}" in ${c.path} at ${where}` } : null;
 }
 
-const FIRST_SPAN = /`([^`\n]+)`/;
+const SPAN = /`([^`\n]+)`/g;
 
-/** X4 over the plan: the first backticked text of each proof line is the command it promises, judged by the shared check (its text only, never whether its files exist yet). */
+/** X4 over the plan: the first backticked text of each proof line that holds white space (else the first one) is the command it promises, judged by the shared check (its text only, never whether its files exist yet). */
 function plannedProofCommands(ctx: Ctx, root: string): void {
   let proofCtx: ReturnType<typeof makeProofContext> | undefined;
   for (const it of ctx.model.byRole.evidence_required ?? []) {
-    const span = FIRST_SPAN.exec(it.text)?.[1];
+    const spans = [...it.text.matchAll(SPAN)].map(m => m[1]);
+    const span = spans.find(x => /\s/.test(x)) ?? spans[0];
     if (span === undefined) continue;
     let words: string[];
     try { words = splitCommand(span.trim()); }
     catch { ctx.v.push({ rule: 'X4', file: it.file, line: it.line, item: it.id, reason: 'command cannot be split', fix: 'write the command with plain spaces and double quotes only' }); continue; }
     proofCtx ??= makeProofContext(root, ctx.diff?.range.head ?? 'HEAD');
-    for (const p of checkProofCommand({ mode: 'lint', root, head: ctx.diff?.range.head ?? 'HEAD', words, ctx: proofCtx })) {
+    for (const p of checkProofCommand({ mode: 'lint', root, head: ctx.diff?.range.head ?? 'HEAD', words, ctx: proofCtx, planned: true })) {
       ctx.v.push({ rule: 'X4', file: it.file, line: it.line, item: it.id, reason: formatProofProblem(p), fix: p.fix });
     }
   }
@@ -523,11 +534,11 @@ function rulesX(ctx: Ctx): void {
         text = headFile(root, c.path, head);
         where = diff ? `the head ${h7}` : 'HEAD';
       }
-      const issue = citationIssue(c, text, where);
+      const issue = citationIssue(c, text, where, root);
       if (!issue) continue;
       // BR-5: the plan cites tests its tasks will add; only the complete lint, which judges the finished change, fails them (the Epic describes the merge base, so it keeps the violation)
       if (issue.rule === 'X2' && !ctx.complete && !isEpic) ctx.info.push(`info: X2 ${pf.label}${c.item ? ` ${c.item}` : ''}: ${issue.reason}; accepted until --complete: a task will add it`);
-      else ctx.v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason });
+      else ctx.v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason, fix: issue.fix });
     }
   }
   plannedProofCommands(ctx, root);

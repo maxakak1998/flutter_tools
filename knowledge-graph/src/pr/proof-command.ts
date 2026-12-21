@@ -13,13 +13,16 @@ import { join, posix, sep } from 'path';
 import { git } from './diff-hash.js';
 
 export interface ProofProblem { piece: string; reason: string; fix: string }
-export interface ProofCheck { mode: 'lint' | 'record'; root: string; head: string; words: string[]; ctx?: ProofContext }
+/** `planned`: the command is a promise in a plan (an evidence line), where a whole word such as `<id>` stands for a value filled in later. */
+export interface ProofCheck { mode: 'lint' | 'record'; root: string; head: string; words: string[]; ctx?: ProofContext; planned?: boolean }
 
 export const PROOF_FIX = 'commit the script and run it by its path relative to the project, or make it a Makefile target or package script';
 
 /** The only absolute paths a proof command may name: the shared temporary folder and the null device exist on every machine. */
 const SHARED_PATHS = new Set(['/tmp', '/tmp/', '/dev/null']);
 
+/** A whole word that is only a placeholder: `<`, letters, digits, `_` or `-`, `>`. */
+const PLACEHOLDER_WORD = /^<[A-Za-z0-9_-]+>$/;
 const SHELL_CODE = /[$`;|&<>\n]/;
 const OPTION_VALUE = /^(?:--?[A-Za-z][\w.-]*=|[A-Za-z_][A-Za-z0-9_]*=)(.*)$/s;
 const SHORT_OPTION_VALUE = /^-[A-Za-z](.+)$/s;
@@ -172,6 +175,7 @@ export function checkProofCommand(o: ProofCheck): ProofProblem[] {
   };
 
   const judgeWord = (w: string): void => {
+    if (o.planned && PLACEHOLDER_WORD.test(w)) return;
     if (SHELL_CODE.test(w)) { add(w, 'shell code'); return; }
     if (w.includes('file://')) { add(w, 'machine path'); return; }
     if (w.includes('://')) return;

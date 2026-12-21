@@ -122,6 +122,14 @@ function titleWords(line: string, roles: RolesFile | undefined): string | null {
 /** A body without leading blank lines, CRLF and trailing blank space. */
 const bodyOf = (t: string): string => normalizeText(t).replace(/^(\s*\n)+/, '');
 
+/** The title line the active Epic roles ask for, with `{name}` shown as `<title>`. */
+export const titleForm = (roles: RolesFile | undefined): string => (roles?.title?.line ?? '# {name}').replace('{name}', '<title>');
+
+/** The fault of an Epic file with no title line: one text for the Epic check (P2) and the bead write. */
+export function missingTitle(roles: RolesFile | undefined): { reason: string; fix: string } {
+  return { reason: `has no title line (expected "${titleForm(roles)}")`, fix: 'start the file with its title line, as the Epic template says' };
+}
+
 /** An Epic text split into its title line's words (empty when the first line is not a title line) and the body without leading blank lines. */
 export function splitEpicTitle(text: string, roles: RolesFile | undefined): { title: string; body: string } {
   const lines = normalizeText(text).split('\n');

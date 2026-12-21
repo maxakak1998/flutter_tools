@@ -356,10 +356,16 @@ const PR_COMMANDS: Record<string, Handler> = {
       return EXIT.OK;
     }
     if (sub === 'show') {
-      const { flags } = parseFlags(rest, { json: 'bool', short: 'bool' });
+      const { flags, positional } = parseFlags(rest, { json: 'bool', short: 'bool' });
       const a = activeTemplateSet(project.projectDir, modesSetting, fullTemplateCheck);
       if (!a.set) { for (const l of a.k1) out(l); return EXIT.TOOL; }
       const s = a.set;
+      if (positional[0] !== undefined) {
+        const text = s.texts[positional[0]];
+        if (text === undefined) throw new UsageError(`${positional[0]} is not a file of the template set ${s.set.name} | fix: pick one of ${s.set.files.join(', ')}`);
+        out(text.replace(/\n$/, ''));
+        return EXIT.OK;
+      }
       if (flags.short) {
         const text = s.shortTexts?.[s.set.bead];
         if (text === undefined) throw new UsageError(`--short needs short_dir in the active template set (${a.dir})`);
@@ -378,7 +384,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       for (const [m, files] of Object.entries(modes)) out(`mode ${m}: ${files.join(', ')}`);
       return EXIT.OK;
     }
-    throw new UsageError('usage: kg change templates init | check [--dir D] | show [--json | --short]');
+    throw new UsageError('usage: kg change templates init | check [--dir D] | show [<FILE> | --json | --short]');
   },
   new: async (args) => {
     const { flags, positional } = parseFlags(args, { bead: 'string', branch: 'string', target: 'string', scope: 'string', grounding: 'string', short: 'bool', urgent: 'bool', review: 'string', 'author-model': 'string' });
@@ -757,7 +763,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       if (!bead) { out(`B1 ${label}: not found | fix: create it with issue_create`); return EXIT.NEGATIVE; }
       text = epicText(set.roles[set.set.bead], bead.title, bead.description);
     }
-    const v = checkEpic(set, text, label, project.workDir);
+    const v = checkEpic(set, text, label, project.workDir, { requireTitle: typeof flags.file === 'string' });
     for (const x of v) out(formatViolation(x));
     if (v.length) return EXIT.NEGATIVE;
     out(`ok: ${label} passes the Epic roles of ${set.set.name} v${set.set.version}`);
@@ -938,7 +944,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     setup: 'usage: kg change setup [--check]',
     stamp: 'usage: kg change stamp <SLOT> [--producer person] [--model M] [--packet ID]',
     status: 'usage: kg change status [--packet ID] [--json] [--resume]',
-    templates: 'usage: kg change templates init [--force] | check [--dir D] | show [--json | --short]',
+    templates: 'usage: kg change templates init [--force] | check [--dir D] | show [<FILE> | --json | --short]',
     tick: 'usage: kg change tick <T-id> [--undo] [--packet ID] [--session ID]',
     todo: 'usage: kg change todo sync [--packet ID] [--session ID]',
     validate: 'usage: kg change validate [--packet ID] [--runner NAME] [--base REF] [--print-prompt FILE]',
