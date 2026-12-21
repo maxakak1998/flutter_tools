@@ -93,12 +93,14 @@ export function buildPrompt(i: PromptInput): string {
     `- lint (kg change lint --complete): ${i.lintLines.length ? `${i.lintLines.length} problem(s)` : 'clean'}`, ...i.lintLines.map(l => `  - ${l}`),
     '- captured runs:', ...(runs.length ? runs : ['  - none']),
     `- proof files: the ${PROOF_DIR}/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit`,
+    `- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is ${PROOF_DIR}/<same path> in your working folder; a path that already starts with ${PROOF_DIR}/ is complete as it is`,
     `- scope: ${p.scope.length ? p.scope.join(', ') : 'every item of the bead'}`,
     ...p.related.filter(r => r.carries.length).map(r => `- related change ${r.ref} (${r.relation}) carries ${r.carries.join(', ')}`),
     'Answer form:',
     '1. Start each row of the requirement table with the item id in brackets, for example [R-1].',
     '2. Read only; change nothing in the checkout.',
     '3. Answer in the required format below and write nothing after it.',
+    `4. Before listing a proof file under missing evidence, Read it at ${PROOF_DIR}/<path>; list it only if that Read fails, quoting the error.`,
   ];
   const name = set.set.step_prompts.validate;
   let prompt = set.texts[name] ?? '';
