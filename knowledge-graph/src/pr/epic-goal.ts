@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { archiveGoal, decideEpicGoal, EPIC_REPLACED_REASON, listGoalSessions, readGoal, sanitizeSessionId, writeGoal, type GoalInput, type GoalOrigin, type GoalRecord } from '../goal-store.js';
+import { archiveGoal, decideEpicGoal, EPIC_REPLACED_REASON, goalOwnerWords, listGoalSessions, readGoal, sanitizeSessionId, writeGoal, type GoalInput, type GoalOrigin, type GoalRecord } from '../goal-store.js';
 import { readSession, resolveRoot } from '../session-store.js';
 import { cutAtWord } from '../hook-block.js';
 import { readBeadFromSync, type BeadRead } from './bead.js';
@@ -78,7 +78,8 @@ export function applyEpicGoal(o: EpicGoalOptions): string[] {
   if (!o.sessionId || !sanitizeSessionId(o.sessionId)) return ['info: no session id; no goal written (kg change new reads CLAUDE_CODE_SESSION_ID)'];
   const root = goalKey(o.sessionId);
   const current = readGoal(o.kgDir, root);
-  const d = decideEpicGoal(current, { issue_ref: o.bead.ref, content_sha256: o.bead.contentSha256, packet: o.packet });
+  const teammate = isTeammate(o.sessionId) ? sanitizeSessionId(o.sessionId) : undefined; // names whose goal a line talks about (hook-noise R-6)
+  const d = decideEpicGoal(current, { issue_ref: o.bead.ref, content_sha256: o.bead.contentSha256, packet: o.packet }, teammate);
   if (d.action === 'keep') return [d.line];
   if (d.action === 'same') return [`goal: unchanged, already the Epic ${o.bead.ref}`];
   const { input, info } = epicGoalInput(o.set, o.bead, o.scope);
@@ -92,7 +93,8 @@ export function applyEpicGoal(o: EpicGoalOptions): string[] {
     return [`info: goal not written: ${e instanceof Error ? e.message : String(e)}`];
   }
   const replaced = current ? ` (replaced "${current.goal}")` : '';
-  return [...info, `goal: the session goal is now the Epic ${o.bead.ref} v${o.bead.version}${replaced}`];
+  const now = `goal: ${goalOwnerWords(teammate)} is now the Epic ${o.bead.ref} v${o.bead.version}${replaced}`;
+  return [...info, teammate ? `${now}; the lead's goal is unchanged` : now];
 }
 
 /**
