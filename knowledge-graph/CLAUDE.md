@@ -71,6 +71,7 @@ CLI (cli.ts) → discover project → ensureDaemon() → clientMain()
                                         ↓
   daemon-manager.ts  → ensures daemon is running, spawns if needed
   daemon.ts          → HTTP server, owns DB lock, hosts dashboard
+  mcp-relay.ts       → what `kg serve` runs for Claude Code: owns stdio, restarts the client (server part) after an install
   client.ts          → stdio MCP proxy, forwards tool calls to daemon; self-heals (respawn+retry) on daemon death
   http-utils.ts      → shared localhost CORS/origin checks, body reading, HTTP request errors
   version.ts         → reads runtime version from package.json

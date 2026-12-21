@@ -251,8 +251,11 @@ npx tsx scripts/install-test.ts
 npx tsx scripts/install-source-test.ts
 npx tsx scripts/release-test.ts
 npx tsx scripts/serve-noproject-test.ts
-# Stale client notice: stale-client-test (A the notice state, B a real kg serve process on a temp daemon, KG_INSTALL_SOURCE_FILE in a temp folder; needs `npm run build`).
+# Stale client notice: stale-client-test (A the notice state, B a real kg serve relay on a temp daemon, D the server part run directly, KG_INSTALL_SOURCE_FILE in a temp folder; needs `npm run build`).
 npx tsx scripts/stale-client-test.ts
+# Relay: mcp-relay-test (fake server part, restart rule, replay, list_changed, exits; needs `npm run build`); mcp-relay-docs-test (docs name the relay).
+npx tsx scripts/mcp-relay-test.ts
+npx tsx scripts/mcp-relay-docs-test.ts
 
 # change flow (src/pr, module M10): settings, templates, parser, packets, evidence, linter. Source via tsx,
 # scratch git repos in temp folders, no daemon, no Ollama. pr-lint (split in three files, helpers in `scripts/fixtures/pr-lint-helpers.ts`), pr-evidence, pr-change-table take minutes. The sample packet is built once per test file and options key (`makeGoodPacketCopy`, golden copy in its own temp folder, removed at exit) and every check takes its own copy, so a check may break its packet freely; `makeGoodPacket` stays the fresh build. `npx tsx scripts/pr-fixture-copy-test.ts` covers the copy isolation.

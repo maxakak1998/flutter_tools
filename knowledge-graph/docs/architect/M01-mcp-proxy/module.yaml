@@ -13,6 +13,7 @@ responsibilities:
     - "Stamp every call with the real session id"
     - "Wrap every answer in one ok-or-error envelope"
     - "Respawn the daemon and retry once on transport failure"
+    - "Relay stdio to a server part it restarts at the next request after an install"
     - "Answer issue_related and issue_show's files from daemon data plus local git"
   does_not:
     - "Hold any data; the daemon owns the database"
@@ -26,6 +27,7 @@ icon: null
 owns:
   - "src/client.ts"
   - "src/rpc.ts"
+  - "src/mcp-relay.ts"
 diagrams:
   - dir: sequence/01-system-steps
     title: "system steps"
