@@ -243,10 +243,14 @@ async function main(): Promise<void> {
     bead(st, 'old-diff', { url: OWN2, branch: 'feat/old2', ready: { diff: hashOf(st, 'feat/old'), legacy: true } });
     // an umbrella whose only part past To do has a stale ready hand-over, and no sign of work
     bead(st, 'um-stale', { blocked_by: ['late'] });
+    // and one whose part is found merged (feat/merged is an ancestor of main)
+    bead(st, 'merged-part', { url: OWN2, branch: 'feat/merged' });
+    bead(st, 'um-merged', { blocked_by: ['merged-part'] });
     const dst = await run([st]);
     eq(['late', 'dsame', 'dmore', 'old-same', 'old-diff'].map(r => find(dst, st, r).stage), ['planned', 'change_open', 'planned', 'change_open', 'planned'],
       'R-5 E-3: a commit after the hand-over: Planned; ready then a draft of the same difference: Change open; of another difference: Planned; no head or draft recorded: the full hash decides');
     eq(find(dst, st, 'um-stale').stage, 'planned', 'R-5: an umbrella whose only part past To do is stale (Planned): Planned');
+    eq([find(dst, st, 'merged-part').stage, find(dst, st, 'um-merged').stage], ['merged', 'building'], 'R-5: an umbrella whose part is found merged: Building (the merge check runs before the stages are set)');
 
     // stacked branch whose lower change was merged with a merge commit, tip unchanged
     const sk = project('stacked', 'git@github.com:Acme/KG.git');
