@@ -33,6 +33,8 @@ const run = (cmd: string, args: string[], o: { cwd: string; env: NodeJS.ProcessE
   c.stdout.on('data', d => { stdout += d; });
   c.stderr.on('data', d => { stderr += d; });
   c.on('close', code => done({ code: code ?? -1, stdout, stderr }));
+  // a child may end without reading its input (the no-jq hook does): EPIPE is then a legal outcome, `close` still gives its exit code
+  c.stdin.on('error', (e: NodeJS.ErrnoException) => { if (e.code !== 'EPIPE') stderr += `stdin error: ${e.code}\n`; });
   c.stdin.end(o.input);
 });
 const ctxOf = (stdout: string): string => { try { return JSON.parse(stdout.trim().split('\n').pop() ?? '').hookSpecificOutput.additionalContext; } catch { return ''; } };
@@ -308,6 +310,12 @@ async function main(): Promise<void> {
   mkdirSync(plain);
   const pr = await run(process.execPath, [CLI, 'goal', 'post-shell'], { cwd: plain, env: { ...baseEnv(tmp), CLAUDE_PROJECT_DIR: plain }, input: JSON.stringify({ session_id: 'PS2', cwd: plain, tool_input: { command: 'ls' } }) });
   assert(pr.code === 0 && pr.stdout.trim() === '', 'a folder with no KG project: exit 0, silent', `${pr.code} ${pr.stdout}${pr.stderr}`);
+
+  // R-7: a child that ends without reading its input (the no-jq hook is one) must not crash the helper, however large the input:
+  // 1 MiB is more than the pipe buffer of macOS or Linux holds, so the write is still open when the child has gone (EPIPE)
+  console.error('\n📋 R-7: a child that does not read its input, 1 MiB written to it');
+  const big = await run('/bin/bash', ['-c', 'exit 0'], { cwd: tmp, env: baseEnv(tmp), input: 'x'.repeat(1024 * 1024) });
+  assert(big.code === 0 && big.stdout === '' && big.stderr === '', 'exit 0 and no output for a child that never reads 1 MiB of input', JSON.stringify(big));
   server.close();
 }
 

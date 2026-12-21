@@ -5,7 +5,8 @@
  * flaky file exits 0. KG_SUITE_SKIP cases (a listed file is skipped with a SKIP line, bad lines exit 2) run on a scratch copy of the runner.
  * Also: a path of 300+ characters and a folder with a space run (BSD xargs -I stops at 255 bytes); a pool that starts nothing gives
  * `NOT RUN <name>` per given file and exit 2; `realBlock` reads only the block of one REAL line, in both orders; `buildCalls` scans
- * every scripts/*-test.ts for a call that starts `npm run build`; CLAUDE.md and docs/testing.md name NOT RUN and exit 2.
+ * every scripts/*-test.ts for a call that starts `npm run build`; CLAUDE.md and docs/testing.md name NOT RUN and exit 2;
+ * an all-skipped list prints `no test files to run` and exits 2 (also named in both docs).
  * It sets KG_SUITE_SKIP_BUILD=1: the runner's build would delete dist/ under other test files of a parallel run.
  */
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync, readdirSync, readFileSync } from 'fs';
@@ -195,6 +196,16 @@ try {
   const i = runPkg({ KG_SUITE_SKIP: list('scripts/alpha-test.ts skipped\n') }, [join(pkg, 'scripts', 'beta-test.ts')]);
   assert(i.status === 0 && existsSync(mark('beta')) && !/^SKIP /m.test(i.out), 'with file arguments the skip list is ignored', `${i.status}\n${i.out}`);
 
+  // R-1 / E-2: a skip list that leaves no file: `no test files to run`, no build, no logs line, exit 2; one file left runs as usual
+  reset();
+  const allSkipped = runPkg({ KG_SUITE_SKIP: list('scripts/alpha-test.ts s\nscripts/beta-test.ts s\nscripts/gamma-test.ts s\n') });
+  assert(allSkipped.status === 2 && /^no test files to run$/m.test(allSkipped.out), 'R-1: every file skipped: `no test files to run` and exit 2', `${allSkipped.status}\n${allSkipped.out}`);
+  assert(!/^(logs: |PASS |FAIL |WALL )/m.test(allSkipped.out) && !existsSync(mark('alpha')), 'R-1: no logs, PASS, FAIL or WALL line, nothing ran', allSkipped.out);
+  reset();
+  const oneLeft = runPkg({ KG_SUITE_SKIP: list('scripts/alpha-test.ts s\nscripts/beta-test.ts s\n') });
+  assert(oneLeft.status === 0 && existsSync(mark('gamma')) && !/no test files to run/.test(oneLeft.out), 'E-2: one file left runs as today, no `no test files to run` line', `${oneLeft.status}\n${oneLeft.out}`);
+  assert(!/no test files to run/.test(e.out), 'E-1: without a skip list the line never prints', e.out);
+
   // R-2 / E-4: the build-call scan, on samples written from pieces so this file holds no matching call itself
   const NPM = 'np' + 'm';
   const BUILD = 'bui' + 'ld';
@@ -214,6 +225,7 @@ try {
   for (const doc of ['CLAUDE.md', 'docs/testing.md']) {
     const text = readFileSync(join(import.meta.dirname, '..', doc), 'utf-8');
     assert(text.includes('`NOT RUN <name>`') && /`NOT RUN <name>`[^.]*exits 2/.test(text) && /order (their|the) first runs finished/.test(text), `R-8: ${doc} names NOT RUN, exit 2 and the re-run order`);
+    assert(/`no test files to run`[^.]*exit(s)? 2/.test(text), `R-2: ${doc} names \`no test files to run\` with exit 2`);
   }
 } finally { rmSync(dir, { recursive: true, force: true }); }
 
