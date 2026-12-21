@@ -379,7 +379,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
     } finally { g.cleanup(); }
   }
 
-  // the body size is an info line, never a refusal (item 58): the host command is always printed
+  // the body size is a warning line, never a refusal (item 58, handover-flow R-9): the host command is always printed
   {
     const g = await makeGoodPacketCopy();
     try {
@@ -387,20 +387,20 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
       const original = readFileSync(out, 'utf-8');
       remote(g, 'git@github.com:o/r.git');
       const sizeOf = () => readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8').length;
-      const INFO = /^info: body: (\d+) characters, over 65536; largest part: OUTPUT\.md: the output contract \((\d+) characters\)$/m;
+      const WARN = /^warning: body: (\d+) characters, over 65536; largest part: OUTPUT\.md: the output contract \((\d+) characters\)$/m;
       writeFileSync(out, `${original}\n${'padding line of the output contract\n'.repeat(2000)}`);
       const r = await draft(g);
       const size = sizeOf();
-      const m = INFO.exec(r.info.join('\n'));
-      assert(r.exitCode === 0 && m !== null && Number(m[1]) === size && Number(m[2]) > 65000 && r.info.filter(l => l.startsWith('info: body:')).length === 1, 'GitHub: a body over the limit exits 0 and gives one info line with the size and the largest part', r.info.join('\n') + r.lines.join('\n'));
+      const m = WARN.exec(r.lines.join('\n'));
+      assert(r.exitCode === 0 && m !== null && Number(m[1]) === size && Number(m[2]) > 65000 && r.lines.filter(l => l.startsWith('warning: body:')).length === 1, 'GitHub: a body over the limit exits 0 and gives one warning line with the size and the largest part', r.lines.join('\n'));
       assert(r.lines.some(l => l.startsWith('next: gh pr create')) && !r.lines.some(l => l.startsWith('fix: ') || l.startsWith('body: ')), 'GitHub: the gh command is printed, no refusal lines', r.lines.join('\n'));
       assert(existsSync(join(g.dir, 'PR_BODY.md')) && copyOf(g, 'OUTPUT').includes('padding line'), 'the body file and the unshortened copies are written');
       remote(g, '/nowhere/bare.git');
       const un = await draft(g);
-      assert(un.exitCode === 0 && un.lines.some(l => l.startsWith('next (GitHub): gh pr create')) && un.info.some(l => l.startsWith('info: body:')), 'an unknown host: both commands, the info line, exit 0', un.lines.join('\n'));
+      assert(un.exitCode === 0 && un.lines.some(l => l.startsWith('next (GitHub): gh pr create')) && un.lines.some(l => l.startsWith('warning: body:')), 'an unknown host: both commands, the warning line, exit 0', un.lines.join('\n'));
       remote(g, 'git@gitlab.com:o/r.git');
       const gl = await draft(g);
-      assert(gl.exitCode === 0 && gl.lines.some(l => l.startsWith('next: glab mr create')) && !gl.info.some(l => l.startsWith('info: body:')), 'GitLab: the glab command, no size line (no threshold there)', gl.lines.join('\n') + gl.info.join('\n'));
+      assert(gl.exitCode === 0 && gl.lines.some(l => l.startsWith('next: glab mr create')) && !gl.lines.some(l => l.startsWith('warning: body:')), 'GitLab: the glab command, no size line (no threshold there)', gl.lines.join('\n'));
       // the threshold: 65536 gives no line, 65537 gives one
       remote(g, 'git@github.com:o/r.git');
       let k = 40000;
@@ -412,10 +412,51 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
         k += d;
       }
       let t = await draft(g);
-      assert(sizeOf() === 65536 && !t.info.some(l => l.startsWith('info: body:')) && t.exitCode === 0, 'a body of exactly 65536 characters gets no info line', `size ${sizeOf()}`);
+      assert(sizeOf() === 65536 && !t.lines.some(l => l.startsWith('warning: body:')) && t.exitCode === 0, 'a body of exactly 65536 characters gets no warning line', `size ${sizeOf()}`);
       writeFileSync(out, `${original}\n${'a'.repeat(k + 1)}\n`);
       t = await draft(g);
-      assert(sizeOf() === 65537 && t.info.some(l => l.startsWith('info: body: 65537 characters, over 65536; largest part: ')) && t.exitCode === 0, 'a body of 65537 characters gets the info line', `size ${sizeOf()} ${t.info.join('|')}`);
+      assert(sizeOf() === 65537 && t.lines.some(l => l.startsWith('warning: body: 65537 characters, over 65536; largest part: ')) && t.exitCode === 0, 'a body of 65537 characters gets the warning line', `size ${sizeOf()} ${t.lines.join('|')}`);
+      // handover-flow R-8: run outputs share the room the other text leaves under the limit (water-filling)
+      {
+        const h = await makeGoodPacketCopy();
+        const scratch3 = realpathSync(mkdtempSync(join(tmpdir(), 'kg-f15-exp-')));
+        try {
+          remote(h, 'git@github.com:o/r.git');
+          const mk3 = (name: string, content: string) => { const p = join(scratch3, name); writeFileSync(p, content); return p; };
+          const att = (name: string, text: string, row: string) => attachFile({ root: h.root, packetDir: h.dir, packet: readPacket(h.dir), remote: 'origin', rows: [row], source: mk3(name, text), steps: `Read ${name}`, by: 'test' });
+          const longA = att('long-a.log', Array.from({ length: 5000 }, (_, i) => `a line ${String(i).padStart(5, '0')}`).join('\n').slice(0, 50000), 'EV-1');
+          const longB = att('long-b.log', Array.from({ length: 5000 }, (_, i) => `b line ${String(i).padStart(5, '0')}`).join('\n').slice(0, 50000), 'EV-2');
+          const shortC = att('short-c.log', 'c'.repeat(1000), 'EV-3');
+          await h.resync();
+          const hout = join(h.dir, 'OUTPUT.md');
+          const horig = readFileSync(hout, 'utf-8');
+          const sizeH = () => readFileSync(join(h.dir, 'PR_BODY.md'), 'utf-8').length;
+          const bodyH = () => readFileSync(join(h.dir, 'PR_BODY.md'), 'utf-8');
+          await draft(h);
+          // the other text (everything but the three outputs) is brought to leave about 5,500 characters
+          const other0 = sizeH() - (4000 + 4000 + 1000);
+          writeFileSync(hout, `${horig}\n${'p'.repeat(Math.max(0, 65536 - 5500 - other0))}\n`);
+          const w8 = await draft(h);
+          const b8 = bodyH();
+          const cuts = [...b8.matchAll(/first (\d+) of (\d+) characters/g)].map(m => ({ n: Number(m[1]), of: Number(m[2]) }));
+          const cutA = cuts.find(c => c.of === 50000 && c.n > 0);
+          const cutsLong = cuts.filter(c => c.of >= 49000);
+          assert(w8.exitCode === 0 && sizeH() <= 65536 && !w8.lines.some(l => l.startsWith('warning: body:')), 'R-8: GitHub: the written body is at most github_limit and gives no size warning', `${sizeH()} ${w8.lines.join('\n')}`);
+          assert(cutsLong.length === 2 && Math.abs(cutsLong[0].n - cutsLong[1].n) <= 1 && cutA !== undefined && cutA.n < 4000 && !cuts.some(c => c.of === 1000) && b8.includes('c'.repeat(1000)), 'R-8: the short output is whole, the two long ones share the rest and differ by at most one character', JSON.stringify(cuts));
+          assert([longA, longB, shortC].every(r => b8.includes(r.file_sha256 ?? '?')), 'R-8: every output keeps its fingerprint');
+          // R-9: the other text alone is over the limit: every output is empty, one warning, exit 0
+          writeFileSync(hout, `${horig}\n${'q'.repeat(70000)}\n`);
+          const w9 = await draft(h);
+          const b9 = bodyH();
+          assert(w9.exitCode === 0 && (b9.match(/first 0 of \d+ characters/g) ?? []).length === 3 && b9.includes('first 0 of 50000 characters') && b9.includes('first 0 of 1000 characters'), 'R-9: every output says first 0 of M characters', b9.slice(0, 300));
+          const warn = w9.lines.filter(l => l.startsWith('warning: body: '));
+          assert(warn.length === 1 && /^warning: body: \d+ characters, over 65536; largest part: .+ \(\d+ characters\)$/.test(warn[0]) && !w9.info.some(l => l.startsWith('info: body:')) && w9.lines.some(l => l.startsWith('next: gh pr create')), 'R-9: one warning line among the lines, no info line, the host command printed', w9.lines.join('\n'));
+          // GitLab: nothing changes (no limit)
+          remote(h, 'git@gitlab.com:o/r.git');
+          await draft(h);
+          assert(!/first 0 of/.test(bodyH()), 'R-8: on GitLab the outputs keep their 4,000-character cut', '');
+        } finally { h.cleanup(); rmSync(scratch3, { recursive: true, force: true }); }
+      }
     } finally { g.cleanup(); }
   }
 

@@ -46,6 +46,25 @@ function tableText(pf: ParsedFile, role: string): string {
   return t ? pf.lines.slice(t.headerLine - 1, t.endLine).join('\n') : '';
 }
 
+/**
+ * Share `budget` characters among outputs of the given sizes, shortest first: an output under its share is kept whole and frees
+ * room for the others; the ones left share the rest, differing by at most one character. The result is in the order of `sizes`.
+ */
+export function waterFill(sizes: number[], budget: number): number[] {
+  const order = sizes.map((_, i) => i).sort((a, b) => sizes[a] - sizes[b]);
+  const out = sizes.map(() => 0);
+  let left = Math.max(0, budget);
+  for (let k = 0; k < order.length; k++) {
+    const n = order.length - k;
+    const share = Math.floor(left / n);
+    if (sizes[order[k]] <= share) { out[order[k]] = sizes[order[k]]; left -= sizes[order[k]]; continue; }
+    const extra = left - share * n;
+    for (let j = 0; j < n; j++) out[order[k + j]] = share + (j < extra ? 1 : 0);
+    break;
+  }
+  return out;
+}
+
 function embedOf(f: BodyFile, embeds: EmbedsDecl, limit: number, host: HostKind, info: string[], kept: UploadRecord[] | undefined): string {
   const rec = f.rec;
   const name = rec.file_name ?? '';
@@ -190,32 +209,51 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   const clean = pathCleaner(o.project.workDir);
   const parts: { label: string; chars: number }[] = [];
   const copies = writeBodyCopies(o, epic, clean);
-  const packetFiles = (): string => {
-    const fmt = host === 'glab' ? roles.packet_line : roles.packet_block;
-    return fmt ? copies.map(c => {
-      const text = host === 'glab' ? fill(fmt, { label: c.label, file: `${c.name}.md` }) : fill(fmt, { label: c.label, fence: fenceFor(c.text), content: c.text.replace(/\n$/, '') });
-      parts.push({ label: c.label, chars: text.length });
-      return text;
-    }).join('\n\n') : '';
+  const caps = new Map<BodyFile, number>(); // each inlined output's own cut; the default is `limit`
+  const capOf = (f: BodyFile): number => caps.get(f) ?? limit;
+  /** The whole text with the current cuts; every call starts the parts and the info lines again. */
+  const build = (): string => {
+    parts.length = 0; info.length = 0;
+    const packetFiles = (): string => {
+      const fmt = host === 'glab' ? roles.packet_line : roles.packet_block;
+      return fmt ? copies.map(c => {
+        const text = host === 'glab' ? fill(fmt, { label: c.label, file: `${c.name}.md` }) : fill(fmt, { label: c.label, fence: fenceFor(c.text), content: c.text.replace(/\n$/, '') });
+        parts.push({ label: c.label, chars: text.length });
+        return text;
+      }).join('\n\n') : '';
+    };
+    const values: Record<string, string> = {
+      account: accountBody(o),
+      packet_files: packetFiles(),
+      bead: `${o.model?.bead?.title ?? o.packet.title} (${o.packet.bead.ref})`,
+      table: pf ? tableText(pf, 'evidence_table') : '',
+      files_table: pf ? tableText(pf, 'evidence_files') : '',
+      files: roles.embeds ? files.map(f => { const t = embedOf(f, roles.embeds as EmbedsDecl, capOf(f), host, info, o.packet.uploads); parts.push({ label: fileLabel(f.rec.file_name ?? ''), chars: t.length }); return t; }).join('\n\n') : '',
+      test_result: testResult.join('\n'),
+    };
+    // one pass over the template text: a value that holds a slot token (a log naming one) is never substituted again
+    const byToken = new Map(Object.entries(roles.slots ?? {}).map(([slot, token]) => [token, values[slot] ?? '']));
+    const text = o.set.texts[name].replace(/\{\{[^{}]*\}\}/g, m => (byToken.has(m) ? byToken.get(m) as string : m));
+    parts.push({ label: 'account', chars: values.account.length });
+    return `${clean(text).trimEnd()}\n`; // the embedded text keeps its blank lines (a collapse would change a log); only machine paths are cleaned
   };
-  const values: Record<string, string> = {
-    account: accountBody(o),
-    packet_files: packetFiles(),
-    bead: `${o.model?.bead?.title ?? o.packet.title} (${o.packet.bead.ref})`,
-    table: pf ? tableText(pf, 'evidence_table') : '',
-    files_table: pf ? tableText(pf, 'evidence_files') : '',
-    files: roles.embeds ? files.map(f => { const t = embedOf(f, roles.embeds as EmbedsDecl, limit, host, info, o.packet.uploads); parts.push({ label: fileLabel(f.rec.file_name ?? ''), chars: t.length }); return t; }).join('\n\n') : '',
-    test_result: testResult.join('\n'),
-  };
-  // one pass over the template text: a value that holds a slot token (a log naming one) is never substituted again
-  const byToken = new Map(Object.entries(roles.slots ?? {}).map(([slot, token]) => [token, values[slot] ?? '']));
-  const text = o.set.texts[name].replace(/\{\{[^{}]*\}\}/g, m => (byToken.has(m) ? byToken.get(m) as string : m));
-  const path = join(o.dir, `${name}.md`);
-  const body = `${clean(text).trimEnd()}\n`; // the embedded text keeps its blank lines (a collapse would change a log); only machine paths are cleaned
-  writeFileSync(path, body);
-  parts.push({ label: 'account', chars: values.account.length });
-  const largest = parts.reduce((a, b) => (b.chars > a.chars ? b : a), { label: '', chars: 0 });
   const hostLimit = host !== 'glab' && typeof roles.github_limit === 'number' ? roles.github_limit : undefined;
+  let body = build();
+  if (hostLimit !== undefined && body.length > hostLimit && roles.embeds) {
+    // F15: the cut per output is only an upper bound; the outputs share what the rest of the text leaves under the host limit
+    const shown = files.filter(f => isInlined(f) && !(isMedia(f) && host !== 'glab'));
+    const sizes = shown.map(f => Math.min(readFileSync(f.abs, 'utf-8').length, limit));
+    let budget = hostLimit - (body.length - sizes.reduce((a, b) => a + b, 0));
+    for (let k = 0; k < 12 && shown.length; k++) {
+      waterFill(sizes, budget).forEach((c, i) => caps.set(shown[i], c));
+      body = build();
+      if (body.length <= hostLimit || budget <= 0) break;
+      budget -= body.length - hostLimit; // the notes and fences the cuts add are part of the body
+    }
+  }
+  const path = join(o.dir, `${name}.md`);
+  writeFileSync(path, body);
+  const largest = parts.reduce((a, b) => (b.chars > a.chars ? b : a), { label: '', chars: 0 });
   return { path, files, info, copies: copies.map(c => c.path), chars: body.length, limit: hostLimit, largest };
 }
 
