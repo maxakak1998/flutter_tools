@@ -384,7 +384,7 @@ import { hasRule } from './fixtures/rule-id.js';
       ['`scripts/x.ts` run as `bash -c x`', true, 'R-7: a file name span first, the spaced command second: the command is judged'],
       ['`scripts/new-test.ts` run as `npx tsx scripts/new-test.ts`', false, 'R-7: a file name span first and a clean command second passes'],
       ['`~/x.sh`', true, 'E-7: a row whose only span is one word keeps today\'s judgment'],
-      ['`scripts/x.ts` and `~/y.sh`', true, 'R-7: no span holds white space: the first span is judged'],
+      ['`~/x.sh` and `y.sh`', true, 'R-7: no span holds white space: the first span is judged'],
     ];
     for (const [text, bad, name] of spans) {
       edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpans(text)));
@@ -394,7 +394,7 @@ import { hasRule } from './fixtures/rule-id.js';
     }
     // R-8 / E-8
     const planWith = async (cmd: string) => { edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpans(`\`${cmd}\``))); const r = await planning(); edit(g, 'OUTPUT.md', s => s.replace(withSpans(`\`${cmd}\``), ev2)); return x4ev(r); };
-    assert((await planWith('kg change evidence attach --row EV-1 --id <id> /tmp/x.log')).length === 0, 'R-8: a separate <id> word is no shell code in a plan');
+    assert((await planWith('kg change evidence attach --row EV-1 --id <id> scripts/x.log')).length === 0, 'R-8: a separate <id> word is no shell code in a plan');
     for (const cmd of ['kg change evidence run --row EV-1 -- cat <id>.log', 'kg change evidence run --row EV-1 -- tool --id=<id>']) {
       assert((await planWith(cmd)).length >= 1, `E-8: ${cmd} stays shell code in a plan`);
     }

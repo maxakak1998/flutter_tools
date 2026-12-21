@@ -435,11 +435,13 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
         'q11.log': '  ✅ E-3: with a token: Accept and Reject buttons\n',
         'q12.log': '  ✅ E-4: first stdout line is the address with #token= of 32 hex characters\n',
         'q13.log': '  ✅ E-3: got token: ghp_abc123\n', 'q14.log': '✓ password: in a header\n', 'q15.log': 'ok 7 - secret: masked\n',
+        // lint-agree-c6 R-9: an unquoted folder path after = is no secret (item 59 had kept it loud: HOME=/home/runner/...)
+        'q19.log': `HOME=${HOME}\n`,
         'q16.log': 'token=…\n', 'q17.log': 'token=<value>\n', 'q18.log': 'token=\n',
       };
       const loud: Record<string, string> = {
         'w1.log': 'password: hunter2 ***\n', 'w2.log': 'token: *** abc123\n', 'w3.log': 'token=*** abc123\n', 'w4.log': 'token: two words ***\n',
-        'w5.log': 'token: ghp_0123456789abcdefghij\n', 'w6.log': `HOME=${HOME}\n`, 'w7.log': 'KEY="AbCdEfGhIjKlMnOpQrStUvWxYz012345"\n',
+        'w5.log': 'token: ghp_0123456789abcdefghij\n', 'w7.log': 'KEY="AbCdEfGhIjKlMnOpQrStUvWxYz012345"\n',
         'w8.log': 'token: *** password: x\n', 'w9.log': '-----BEGIN PRIVATE KEY-----\n',
         'w10.log': `  token: ***\nrequest header: Authorization: Bearer abc.def\n`,
         'w13.log': '-----BEGIN RSA PRIVATE KEY-----\n', 'w14.log': '    -----BEGIN OPENSSH PRIVATE KEY-----\n',
