@@ -9,6 +9,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { checkEpic, fullTemplateCheck, shortCheckProblems } from '../src/pr/lint.js';
 import { sentencesOf } from '../src/pr/epic-quality.js';
+import * as agentReview from '../src/pr/agent-review.js';
 import { shippedTemplatesDir, loadTemplateSet, type TemplateSet } from '../src/pr/templates.js';
 import { makePrProject, epicDescription, FIX_TITLE } from './fixtures/pr-fixture.js';
 import { makeGoodPacketCopy } from './fixtures/pr-fixture.js';
@@ -190,6 +191,53 @@ assert(/plain|everyday/i.test(vp), 'the validation prompt tells the reviewer to 
   for (const j of ['/', 'and', 'or']) assert(grouped(`- \`aa\` ${j} \`bb\`: x`, 'Use `aa` and `bb`.') === '', `E-4: names joined by ${j} are both explained`, grouped(`- \`aa\` ${j} \`bb\`: x`, 'Use `aa` and `bb`.'));
   assert(grouped('- sync folder, sync id: x', 'Use `sync` here.').includes('sync') && grouped('- `aa`, plain: x', 'Use `aa`.').includes('aa'), 'E-4: plain words and a mixed list keep today\'s reading');
   assert(rules(terms('- `aa`, `bb`: x')) === '', 'E-4: a grouped line is accepted as an item by the Terms line-shape check', rules(terms('- `aa`, `bb`: x')));
+}
+
+// ---------- lint-agree-c6: comma Terms lists, copied fixes, labels and times, the title line ----------
+{
+  const p5 = (epic: string) => checkEpic(set, epic, 'draft').filter(x => x.rule === 'P5');
+  const p6 = (epic: string) => checkEpic(set, epic, 'draft').filter(x => x.rule === 'P6').length;
+  const terms = (line: string) => goodEpic.replace(`${termsH}\n${noneText}`, `${termsH}\n${line}`);
+  const goal = (epic: string, text: string) => epic.replace('Text for goal.', text);
+  const prob = (epic: string, text: string) => epic.replace('Text for problem.', text);
+  const names = (epic: string) => p5(epic).map(x => x.reason).join(' | ');
+  // R-1, E-1
+  assert(names(goal(terms('- cat, ls, grep: commands that read files.'), 'Use `cat`, `ls` and `grep`.')) === '', 'R-1: a plain comma list explains each name', names(goal(terms('- cat, ls, grep: commands that read files.'), 'Use `cat`, `ls` and `grep`.')));
+  assert(rules(terms('- cat, ls, grep: commands that read files.')) === '', 'R-1: the Terms line-shape check accepts the comma list');
+  assert(names(goal(terms('- ExportId: the number of a request.'), 'Use `ExportId`.')) === '', 'E-1: a plain head without a comma is one name');
+  // R-2: the suggestion is copyable
+  const suggestion = (name: string) => {
+    const fix = checkEpic(set, goal(goodEpic, `Use \`${name}\` here.`), 'draft').find(x => x.rule === 'P5')?.fix ?? '';
+    return { fix, item: (/"(- `[^"]+`: <[^>]+>)"/.exec(fix)?.[1] ?? '').replace(/<[^>]+>/, 'a thing') };
+  };
+  for (const name of ['EPIC:', 'lintRules', 'src/pr/lint.ts']) {
+    const s = suggestion(name);
+    assert(s.item.startsWith(`- \`${name}\`: `), `R-2: the fix text suggests the backticked item for ${name}`, s.fix);
+    const pasted = goal(terms(s.item), `Use \`${name}\` here.`);
+    assert(rules(pasted) === '', `R-2: pasting the suggestion for ${name} into Terms makes the Epic pass`, `${rules(pasted)} | ${names(pasted)}`);
+  }
+  const pathFix = suggestion('src/pr/lint.ts').fix;
+  assert(pathFix.includes('`src/pr/`') && pathFix.includes('file:'), 'R-2: a path name also gets the folder item and the file: citation hint', pathFix);
+  assert(!suggestion('lintRules').fix.includes('file:'), 'R-2: a plain name gets no folder or citation hint', suggestion('lintRules').fix);
+  // R-3, E-2
+  assert(p6(prob(goodEpic, 'It came up in item 3 at 10:30 on PR #83.')) === 0, 'R-3: a label number, a #number and a time are not claims', String(p6(prob(goodEpic, 'It came up in item 3 at 10:30 on PR #83.'))));
+  for (const t of ['9:05', '10:30', '9:05:07']) assert(p6(prob(goodEpic, `It ran at ${t}.`)) === 0, `R-3: the time ${t} is not a claim`);
+  for (const w of ['item', 'step', 'phase', 'line', 'section', 'row', 'round', 'version', 'rule', 'task', 'part']) assert(p6(prob(goodEpic, `See ${w} 3 and ${w.toUpperCase()} 4.`)) === 0, `R-3: "${w} 3" is a label`);
+  assert(p6(prob(goodEpic, 'It took 5 minutes.')) === 1, 'R-3: a real count still gives P6');
+  assert(p6(prob(goodEpic, 'Fix task 3 of 12.')) === 1, 'E-2: a label number next to a real count still gives P6 for the count');
+  assert(p6(prob(goodEpic, 'It took items 3 times.')) === 1, 'R-3: a plural label word is not in the list (singular only), so its number is a claim', String(p6(prob(goodEpic, 'It took items 3 times.'))));
+  // R-4, E-3: the title line, only when the check is given a file
+  const titleLine = roles.title!.line.replace('{name}', FIX_TITLE);
+  const fileRules = (text: string) => checkEpic(set, text, 'draft', undefined, { requireTitle: true });
+  assert(fileRules(`${titleLine}\n\n${goodEpic}`).length === 0, 'R-4: a file with a title line passes');
+  assert(fileRules(`\n\n# ${FIX_TITLE}\n\n${goodEpic}`).length === 0, 'R-4: blank lines before the title line are skipped');
+  for (const [name, text] of [['no title line', goodEpic], ['a first line that is a section heading', `# Problem\n${goodEpic}`]] as const) {
+    const r = fileRules(text);
+    assert(r.length >= 1 && r[0].rule === 'P2' && r[0].reason.includes('no title line'), `R-4/E-3: ${name} gives P2`, JSON.stringify(r));
+  }
+  assert(checkEpic(set, goodEpic, 'bead x').length === 0, 'R-4: the bead form (no option) is unchanged');
+  const shared = (agentReview as unknown as { missingTitle?: (r: typeof roles) => { reason: string } }).missingTitle?.(roles);
+  assert(!!shared && shared.reason.includes(roles.title!.line.replace('{name}', '<title>')), 'R-4: the shared title fault names the expected form', JSON.stringify(shared));
 }
 
 finish();
