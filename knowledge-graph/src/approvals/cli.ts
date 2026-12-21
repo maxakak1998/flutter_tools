@@ -8,7 +8,7 @@ import { createApproval, answerApproval, readApproval, listApprovals, type Appro
 import { approvalCheck, approvalLine, approvalWho } from './check.js';
 import { epicSubject, packetSubject, releaseSubject, type Asked } from './subject.js';
 import { waitForApproval } from './wait.js';
-import { answersWith, namesId } from './words.js';
+import { answersWith, namesId, replyAnswer } from './words.js';
 import { readPersonPrompts } from '../pr/person-prompt.js';
 import { readBead } from '../pr/bead.js';
 import { activeTemplateSet } from '../pr/templates.js';
@@ -80,7 +80,8 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
       if (typeof a === 'number') return a;
       const { project } = d.requireAdopted();
       const rec = createApproval(project.kgDir, { kind: point, work: a.work, subject: a.subject, bead: a.bead, packet: a.packet, askedBy: d.rootSessionOf(sid) });
-      d.out(`asked ${rec.id}: ${point} for ${a.work} | next: start kg change wait ${rec.id} as a background command, then end the turn`);
+      const line = point === 'release' ? '' : ` end your message with the line "Approve ${point} ${rec.id}?",`;
+      d.out(`asked ${rec.id}: ${point} for ${a.work} | next: start kg change wait ${rec.id} as a background command,${line} then end the turn`);
       return 0;
     },
     wait: async (args) => {
@@ -128,10 +129,14 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
     if (rec.status !== 'pending') { d.out(`already answered: ${rec.status}${rec.via ? ` via ${rec.via}` : ''}`); return 1; }
     const root = d.rootSessionOf(d.cliSessionId());
     const after = Date.parse(rec.asked_at);
-    const named = (root ? readPersonPrompts(root) : []).filter(p => Date.parse(p.at) > after && namesId(p.words, id));
-    const newest = named.length ? named[named.length - 1] : null;
-    if (!newest || !answersWith(newest.words, id, kind)) {
-      d.out(`${kind}: no message of the person after the ask names ${id} with ${kind} | fix: show the person the question; after they answer, run it again`);
+    const prompts = (root ? readPersonPrompts(root) : []).filter(p => Date.parse(p.at) > after);
+    const line = `Approve ${rec.kind} ${id}?`;
+    // a message naming the id counts by its own rule; a first reply to this record's question line counts by the reply rule
+    const counted = prompts.filter(p => namesId(p.words, id) || (p.reply === true && p.q?.kind === 'approve' && p.q.words.join(' ') === `${rec.kind} ${id}`));
+    const newest = counted.length ? counted[counted.length - 1] : null;
+    const settles = !newest ? false : namesId(newest.words, id) ? answersWith(newest.words, id, kind) : replyAnswer(newest.words) === kind;
+    if (!newest || !settles) {
+      d.out(`${kind}: no message of the person after the ask names ${id} with ${kind} | fix: show the person the question, end your message with the line "${line}", then run it again after they answer`);
       return 1;
     }
     const r = answerApproval(project.kgDir, id, { status: kind === 'approve' ? 'approved' : 'rejected', via: 'terminal', reason, words: newest.words, prompt_sha256: newest.sha256 || createHash('sha256').update(newest.words).digest('hex') });

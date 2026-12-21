@@ -22,7 +22,10 @@ export const YES_WORDS = ['có', 'yes', 'y', 'ok', 'okay', 'được', 'ừ', 'g
 
 export type ConsentKind = 'close' | 'drop';
 
-export interface ConsentQuestion { kind: ConsentKind; words: string[]; fp: string }
+/** The question line a person's reply can answer: a close or drop consent, or `Approve <point> <id>?` (an approval record). */
+export type QuestionKind = ConsentKind | 'approve';
+
+export interface ConsentQuestion { kind: QuestionKind; words: string[]; fp: string }
 /** The fields of a person record the judgment reads. */
 export interface ConsentRecord { at: string; words: string; long?: boolean; q?: ConsentQuestion; reply?: boolean }
 /** `why` is the fault of the newest record that names the bead when it is no consent; '' when it consents or no record names the bead. */
@@ -40,11 +43,13 @@ const QUESTION_PREFIX: Array<[string, ConsentKind]> = [['drop and close without 
  * backticks and spaces around the line removed, ending with `?`; the words after the colon are returned (they must be
  * bead names, which `consentFor` checks). More than 20 words, or a word of more than 64 characters: null (fails closed).
  */
-export function parseQuestion(text: string): { kind: ConsentKind; words: string[] } | null {
+export function parseQuestion(text: string): { kind: QuestionKind; words: string[] } | null {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   if (lines.length === 0) return null;
   const line = lines[lines.length - 1].normalize('NFC').toLowerCase().replace(/^[\s*_"'`“”‘’]+|[\s*_"'`“”‘’]+$/g, '');
   if (!line.endsWith('?')) return null;
+  const ap = /^approve (epic|output|handover) ([0-9a-f]{8})\?$/.exec(line);
+  if (ap) return { kind: 'approve', words: [ap[1], ap[2]] };
   for (const [prefix, kind] of QUESTION_PREFIX) {
     if (!line.startsWith(prefix)) continue;
     const w = words(line.slice(prefix.length));
@@ -70,7 +75,7 @@ const MAX_WHY_WORDS = 5;
 function judge(rec: ConsentRecord, ref: string, known: (w: string) => boolean): { names: boolean; kind: ConsentKind | null; why: string } {
   if (rec.long) return { names: true, kind: null, why: 'it is longer than 500 characters' };
   const w = words(rec.words);
-  const q = rec.reply && rec.q && rec.q.words.length > 0 && rec.q.words.every(known) ? rec.q : null;
+  const q = rec.reply && rec.q && rec.q.kind !== 'approve' && rec.q.words.length > 0 && rec.q.words.every(known) ? rec.q : null;
   const ownNames = w.some(x => names(x, ref));
   const questionNames = !!q && q.words.some(x => names(x, ref));
   if (!ownNames && !questionNames) return { names: false, kind: null, why: '' };
@@ -84,7 +89,7 @@ function judge(rec: ConsentRecord, ref: string, known: (w: string) => boolean): 
     return { names: true, kind: drop ? 'drop' : 'close', why: '' };
   }
   // (b) yes
-  if (q && questionNames && w.length > 0 && w.every(x => YES_WORDS.includes(x))) return { names: true, kind: q.kind, why: '' };
+  if (q && questionNames && w.length > 0 && w.every(x => YES_WORDS.includes(x))) return { names: true, kind: q.kind as ConsentKind, why: '' };
   // no consent: the first fault, in a fixed order
   if (close && drop) return { names: true, kind: null, why: 'it holds both a close and a drop word' };
   const bad = w.filter(x => (ownNames ? !accepted(x) : !YES_WORDS.includes(x)));
