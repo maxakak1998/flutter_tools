@@ -33,6 +33,8 @@ const run = (cmd: string, args: string[], o: { cwd: string; env: NodeJS.ProcessE
   c.stdout.on('data', d => { stdout += d; });
   c.stderr.on('data', d => { stderr += d; });
   c.on('close', code => done({ code: code ?? -1, stdout, stderr }));
+  // a child may end without reading its input (the no-jq hook does): EPIPE is then a legal outcome, `close` still gives its exit code
+  c.stdin.on('error', (e: NodeJS.ErrnoException) => { if (e.code !== 'EPIPE') stderr += `stdin error: ${e.code}\n`; });
   c.stdin.end(o.input);
 });
 const ctxOf = (stdout: string): string => { try { return JSON.parse(stdout.trim().split('\n').pop() ?? '').hookSpecificOutput.additionalContext; } catch { return ''; } };

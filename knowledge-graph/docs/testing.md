@@ -84,7 +84,7 @@ npx tsx scripts/session-pointer-test.ts
 npx tsx scripts/hook-block-test.ts
 npx tsx scripts/hook-robust-test.ts
 npx tsx scripts/hook-size-test.ts
-# The shell note (knowle-qvvk5bf): the real kg-shell-start.sh then `kg goal post-shell` over a scratch repository; the time promise uses the hook clock and a logging git. Needs npm run build, bash, jq and perl.
+# The shell note (knowle-qvvk5bf): the real kg-shell-start.sh then `kg goal post-shell` over a scratch repository; the time promise uses the hook clock and a logging git. Needs npm run build, bash, jq and perl. Its run() drops EPIPE, so a child that ends without reading its input (even 1 MiB of it) does not end the test.
 npx tsx scripts/shell-edit-hook-test.ts
 
 # W1 hooks: nudges reach the model (additionalContext), subagent nudge completed vs async_launched,
