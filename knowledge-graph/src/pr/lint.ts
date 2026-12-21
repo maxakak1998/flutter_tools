@@ -14,6 +14,7 @@ import { checkProofCommand, formatProofProblem, makeProofContext } from './proof
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Citation, type Item, type ParsedFile } from './roles-parse.js';
 import { checkEpicQuality } from './epic-quality.js';
+import { splitEpicTitle, missingTitle } from './agent-review.js';
 import { openStepsInSync } from './steps.js';
 import { rulesV, rulesAgentReview } from './validation-rules.js';
 import { bodyFiles, secretPlaces } from './pr-body.js';
@@ -86,11 +87,14 @@ const stripFence = (lines: string[]): string => {
  * The template-role check of an Epic text (spec 8.3): P2, P3 and I1, every violation labelled
  * `label` (a bead's `bead <ref>`, or a draft file's name). Used by `kg pr epic check`.
  */
-export function checkEpic(set: TemplateSet, text: string, label: string, root?: string): Violation[] {
+export function checkEpic(set: TemplateSet, text: string, label: string, root?: string, opts: { requireTitle?: boolean } = {}): Violation[] {
   const name = set.set.bead;
   const roles = set.roles[name];
   const pf = parseFile(name, text, roles);
-  const v = [...checkStructure(pf, roles, idKindsOf(set)), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true)];
+  const v: Violation[] = [];
+  // A file (not a bead's text) must open with the title line, as the bead write requires.
+  if (opts.requireTitle && !splitEpicTitle(text, roles).title) v.push({ rule: 'P2', file: pf.label, line: 1, ...missingTitle(roles) });
+  v.push(...checkStructure(pf, roles, idKindsOf(set)), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true));
   // With a folder, the citations are read at HEAD, as the planning check reads the Epic when it has no diff (the same `citationIssue`).
   if (root !== undefined) for (const c of pf.citations) {
     const issue = citationIssue(c, headFile(root, c.path, 'HEAD'), 'HEAD');

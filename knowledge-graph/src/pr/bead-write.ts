@@ -9,7 +9,7 @@ import type { ProjectInfo } from '../project.js';
 import { loadConfig } from '../config.js';
 import { ensureDaemon } from '../daemon-manager.js';
 import { ISSUE_DESCRIPTION_MAX, descriptionCapLine } from '../issue-cap.js';
-import { splitEpicTitle } from './agent-review.js';
+import { splitEpicTitle, titleForm, missingTitle } from './agent-review.js';
 import type { RolesFile } from './templates.js';
 
 export const BEAD_WRITE_USAGE = 'usage: kg change bead write <ref> --file F --version N | kg change bead write --new --file F [--priority p0|p1|p2|p3] [--session ID] (the file starts with its title line, as the Epic template says; a write to an existing bead names the version its text is based on with --version N)';
@@ -30,8 +30,6 @@ export interface BeadWriteResult { lines: string[]; info: string[]; exit: 0 | 1 
 
 const fault = (line: string): BeadWriteResult => ({ lines: [line], info: [], exit: 2 });
 
-/** The title line the active Epic roles ask for, with `{name}` shown as `<title>` (a bead holds an Epic). */
-const titleForm = (roles: RolesFile | undefined): string => (roles?.title?.line ?? '# {name}').replace('{name}', '<title>');
 
 class DaemonRefusal extends Error {}
 
@@ -60,7 +58,7 @@ export async function runBeadWrite(o: BeadWriteOptions): Promise<BeadWriteResult
   if (!text.trim()) return fault(`${o.file} is empty | fix: write the Epic into it first`);
 
   const { title, body } = splitEpicTitle(text, o.roles);
-  if (o.isNew && !title) return fault(`${o.file} has no title line (expected "${titleForm(o.roles)}") | fix: start the file with its title line, as the Epic template says`);
+  if (o.isNew && !title) { const m = missingTitle(o.roles); return fault(`${o.file} ${m.reason} | fix: ${m.fix}`); }
   if (!body) return fault(`${o.file} has a title line but no body | fix: write the Epic body below the title`);
   if (body.length > ISSUE_DESCRIPTION_MAX) return fault(descriptionCapLine(body.length));
 
