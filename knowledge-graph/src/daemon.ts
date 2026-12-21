@@ -873,7 +873,7 @@ async function daemonMain(): Promise<void> {
             expected_version: params.expected_version,
             modules: params.modules, modules_reason: params.modules_reason,
             packet_lint_passed: params.packet_lint_passed === true, packet_id: params.packet_id, closed_by: params.closed_by, no_packet_reason: params.no_packet_reason, merged_change: params.merged_change,
-            person_asked_at: params.person_asked_at, umbrella_children: Array.isArray(params.umbrella_children) ? params.umbrella_children : undefined,
+            person_asked_at: params.person_asked_at, coverage_review: params.coverage_review, umbrella_children: Array.isArray(params.umbrella_children) ? params.umbrella_children : undefined,
           }, embedder);
           scheduleCacheRegen();
           // Re-export the changed issue chunk so status/priority/blocked_by sync.
@@ -901,7 +901,7 @@ async function daemonMain(): Promise<void> {
             issue_ref: params.issue_ref,
             expected_version: params.expected_version,
             packet_lint_passed: params.packet_lint_passed === true, packet_id: params.packet_id, closed_by: params.closed_by, no_packet_reason: params.no_packet_reason, merged_change: params.merged_change,
-            person_asked_at: params.person_asked_at, umbrella_children: Array.isArray(params.umbrella_children) ? params.umbrella_children : undefined,
+            person_asked_at: params.person_asked_at, coverage_review: params.coverage_review, umbrella_children: Array.isArray(params.umbrella_children) ? params.umbrella_children : undefined,
           });
           scheduleCacheRegen();
           // Re-export the closed issue so its status syncs to the team.

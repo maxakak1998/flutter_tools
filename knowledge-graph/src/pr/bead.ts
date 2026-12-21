@@ -42,7 +42,7 @@ const CLOSE_NOTE_AT_END = new RegExp(String.raw`\n\nClosed by [^\n]+? on \d{4}-\
   + String.raw`: packet [^\n]+ passed the complete lint`
   + String.raw`|: work merged in another repository: \S+`
   + String.raw`| without a packet(?: \(the person asked at [^)\n]+\))?: [^\n]*`
-  + String.raw`| as an umbrella(?: \(the person asked at [^)\n]+\))?: children done: [^\n]+`
+  + String.raw`| as an umbrella(?: \((?:the person asked at [^)\n]+|coverage review [0-9a-f]{12} passed)\))?: children done: [^\n]+`
   + String.raw`)$`);
 
 /** The text without the close notes at its end (closed, reopened, closed again leaves several); everything before the first one, byte for byte. */

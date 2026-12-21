@@ -34,6 +34,7 @@ import { architectDocFolders, readModules, mapPaths } from './modules.js';
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
+import { checkCoverage, decisionsFromDaemon, runCoverageReview } from './coverage.js';
 import { runReview, currentRecord, currentEpicRecord, missingRecordLine, REVIEW_FIX, type ReviewKind } from './agent-review.js';
 import { runFeedback } from './feedback.js';
 import { listRows, formatRow } from './pr-list.js';
@@ -281,6 +282,33 @@ async function reviewOutput(args: string[]): Promise<number> {
     epic = b.text;
   }
   return runReviewCommand(ctx, 'output', text, epic, source, typeof flags.runner === 'string' ? flags.runner : undefined, answers);
+}
+
+
+const COVERAGE_USAGE = 'usage: kg change coverage check|review --umbrella REF --file TABLE --commit SHA --ci FILE [--runner NAME] [--answer P<n>=TEXT]... (review only: --runner, --answer)';
+
+/** `kg change coverage check|review` (Epic knowle-quswalr): the checks U1 to U8 on a coverage table; `review` then asks the output reviewer. */
+async function coverageCommand(sub: 'check' | 'review', args: string[]): Promise<number> {
+  const { rest, answers } = takeAnswers(args);
+  const { flags } = parseFlags(rest, { umbrella: 'string', file: 'string', commit: 'string', ci: 'string', runner: 'string' });
+  for (const k of ['umbrella', 'file', 'commit', 'ci']) if (typeof flags[k] !== 'string') throw new UsageError(COVERAGE_USAGE);
+  if (sub === 'check' && (flags.runner !== undefined || Object.keys(answers).length)) throw new UsageError(COVERAGE_USAGE);
+  const ctx = requireAdopted();
+  const ref = String(flags.umbrella);
+  const table = readTextFile(String(flags.file));
+  const ciPath = resolve(process.cwd(), String(flags.ci));
+  const ci = existsSync(ciPath) ? readFileSync(ciPath, 'utf-8') : null;
+  const decisions = await decisionsFromDaemon(ctx.project, cliSessionId());
+  const c = checkCoverage({ project: ctx.project, umbrella: ref, table, commit: String(flags.commit), ci, decisions });
+  for (const l of c.info) out(l);
+  for (const l of c.problems) out(l);
+  if (c.problems.length) return EXIT.NEGATIVE;
+  if (sub === 'check') { out(`ok: coverage of ${ref} passes the checks (${c.rows.length} rows, ${c.children.length} children)`); return EXIT.OK; }
+  const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
+  if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
+  const r = await runCoverageReview({ project: ctx.project, settings: ctx.settings, set: active.set, umbrella: ref, table, check: c, ci: ci ?? '', runner: typeof flags.runner === 'string' ? flags.runner : undefined, answers });
+  for (const l of r.lines) out(l);
+  return r.exitCode;
 }
 
 type Handler = (args: string[]) => Promise<number>;
@@ -769,6 +797,11 @@ const PR_COMMANDS: Record<string, Handler> = {
     out(`ok: ${label} passes the Epic roles of ${set.set.name} v${set.set.version}`);
     return EXIT.OK;
   },
+  coverage: async (args) => {
+    const [sub, ...rest] = args;
+    if (sub !== 'check' && sub !== 'review') throw new UsageError(COVERAGE_USAGE);
+    return coverageCommand(sub, rest);
+  },
   output: async (args) => {
     const [sub, ...rest] = args;
     if (sub !== 'review') throw new UsageError('usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME] [--answer P<n>=TEXT]...');
@@ -928,6 +961,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
   change: {
     abandon: 'usage: kg change abandon [--packet ID | --epic REF] --reason TEXT [--session ID]',
     bead: `usage: kg change bead refresh [--packet ID] | ${BEAD_WRITE_USAGE.replace('usage: ', '')}`,
+    coverage: COVERAGE_USAGE,
     'diff-hash': 'usage: kg change diff-hash [--base REF] [--head REF]',
     epic: 'usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]...',
     evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID]',

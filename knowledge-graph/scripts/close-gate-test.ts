@@ -320,7 +320,7 @@ async function partF(): Promise<void> {
     };
 
     let m = await refused(closeParams(project, { issue_ref: U }, o('u-none')));
-    assert(m === noConsent, 'E-37: all children done and no consent: the no-consent line', m);
+    assert(m === `${noConsent}\ncoverage path not used: no coverage review of ${U} | fix: kg change coverage review --umbrella ${U} --file <table> --commit <sha> --ci <capture>`, 'E-37: all children done and no consent: the no-consent line, then the coverage line (R-9)', m);
     m = await refused(closeParams(project, { issue_ref: U }, o('')));
     assert(m.startsWith(`Cannot close ${U} without proof: no session id`), 'E-41: all children done but no session id: the no-session line', m);
     const at = say('u-yes', 'có', 1, { q: { kind: 'close', words: ['umbrell'], fp: 'a'.repeat(16) }, reply: true });
@@ -407,6 +407,129 @@ async function partF(): Promise<void> {
   } finally { await d.stop(); dx.cleanup(); }
 }
 
+
+/** Part F, coverage cases (Epic knowle-quswalr, R-8, R-9, R-11): an umbrella closes with no consent when a current coverage review passed. */
+async function partFCoverage(): Promise<void> {
+  console.error('\n📋 Part F (coverage): the umbrella close through a coverage review (R-8, R-9, R-11, E-4 to E-7, E-10)');
+  const { createHash } = await import('crypto');
+  const fx = makePrProject({ prefix: 'kg-umbrella-cov-' });
+  const rev = join(fx.kgDir, 'state', 'reviews');
+  try {
+    gitc(fx.root, 'config', 'user.name', 'Ann Lee');
+    const chunks = join(fx.kgDir, 'sync', 'chunks');
+    mkdirSync(chunks, { recursive: true });
+    const put = (ref: string, status: string, tags: string[] = [], blocked: string[] = [], content = 'T\n\nbody') =>
+      writeFileSync(join(chunks, `${ref.replace(/\//g, '_')}.json`), JSON.stringify({ sync_id: `b-${ref}`, category: 'issue', summary: ref, content, tags, issue_ref: ref, issue_status: status, blocked_by: blocked, lifecycle: 'active' }));
+    const done = (ref: string) => { put(ref, 'closed'); put(`${ref}/pkt/T-1.1`, 'closed', ['pr-step']); };
+    done('knowle-aaaaaaa'); done('knowle-bbbbbbb'); done('knowle-ccccccc');
+    const U = 'knowle-umbrell';
+    const text = 'T\n\nbody';
+    put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb']);
+    const project = fx.project();
+    const o = { env: consentEnv, sessionId: 'u-nobody', userFile: join(fx.home, '.knowledge-graph', 'knowledge.json') };
+    const hex = (t: string) => createHash('sha256').update(t).digest('hex');
+    let n = 0;
+    /** A coverage record as raw JSON (no import of the review code): `at` orders records, `over` replaces fields. */
+    const record = (status: string, at: string, over: Record<string, unknown> = {}): string => {
+      const sha = hex(`record ${++n}`);
+      mkdirSync(rev, { recursive: true });
+      writeFileSync(join(rev, `coverage-${sha.slice(0, 16)}.json`), JSON.stringify({
+        schema: 'kg-review/1', kind: 'coverage', sha256: `sha256:${sha}`, status, model_status: status, findings: [], text: '', error: null, source: `umbrella ${U}`,
+        runner: 'claude', launcher: 'claude', model: 'opus', prompt_sha256: '0'.repeat(64), kg_version: 'test', started_at: at, finished_at: at,
+        coverage: { umbrella: U, children: ['knowle-aaaaaaa', 'knowle-bbbbbbb'], commit: 'a'.repeat(40), ci_sha256: 'b'.repeat(64), bead_sha256: hex(text) }, ...over,
+      }));
+      return sha.slice(0, 12);
+    };
+    const reset = () => { rmSync(rev, { recursive: true, force: true }); put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb']); };
+    const fixLine = (extra = '') => `| fix: kg change coverage review --umbrella ${U} --file <table> --commit <sha> --ci <capture>${extra}`;
+    const why = async (params: Record<string, unknown> = {}, tool: 'issue_close' | 'issue_update' = 'issue_close') => {
+      const m = await refused(closeParams(project, { issue_ref: U, ...params }, o, tool));
+      return m.split('\n').find(l => l.startsWith('coverage path not used:')) ?? `(no coverage line) ${m}`;
+    };
+
+    // R-8: a passing, current review: no consent asked, the new field goes to the daemon
+    const id = record('pass', '2026-12-21T10:00:00.000Z');
+    let p = await closeParams(project, { issue_ref: U }, o);
+    assert(p.coverage_review === id && JSON.stringify(p.umbrella_children) === JSON.stringify(['knowle-aaaaaaa', 'knowle-bbbbbbb']) && p.closed_by === 'Ann Lee' && !('person_asked_at' in p), 'R-8: a current passing review: coverage_review (12 hex), the children and the name, no consent', JSON.stringify(p));
+    p = await closeParams(project, { issue_ref: U, coverage_review: 'ffffffffffff', person_asked_at: '2000-01-01T00:00:00Z' }, o);
+    assert(p.coverage_review === id && !('person_asked_at' in p), 'R-8: a coverage_review the caller puts into the call is replaced by the proof\'s own');
+
+    // R-9 and the edge cases: each other case asks for the consent and names why
+    rmSync(rev, { recursive: true, force: true });
+    let m = await refused(closeParams(project, { issue_ref: U, coverage_review: 'ffffffffffff' }, o));
+    assert(m.includes(`coverage path not used: no coverage review of ${U} ${fixLine()}`) && m.startsWith(`Cannot close ${U} without proof:`), 'R-8/R-9: a caller-supplied coverage_review with no record still asks for the consent', m);
+    record('pass', '2026-12-21T10:00:00.000Z'); record('fail', '2026-12-21T11:00:00.000Z');
+    assert(await why() === `coverage path not used: the newest coverage review of ${U} says fail ${fixLine()}`, 'E-4: a newer failed review after an older pass: the newest decides', await why());
+    reset(); record('pass', '2026-12-21T10:00:00.000Z');
+    assert(await why({ status: 'closed', blocked_by: ['knowle-aaaaaaa', 'knowle-bbbbbbb'] }, 'issue_update') === `coverage path not used: the close call sets blocked_by ${fixLine()}`, 'E-5: the call sets blocked_by: the consent is asked', await why({ status: 'closed', blocked_by: ['knowle-aaaaaaa', 'knowle-bbbbbbb'] }, 'issue_update'));
+    put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb'], 'T\n\nbody, edited');
+    assert(await why() === `coverage path not used: the umbrella's text changed since the coverage review ${fixLine()}`, "E-6: the umbrella's text was edited after the review", await why());
+    put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb', 'knowle-ccccccc']);
+    assert(await why() === `coverage path not used: the coverage review covered 2 children, blocked_by now lists 3 ${fixLine()}`, 'E-7: a child added after the review: both counts named', await why());
+    put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-ccccccc']);
+    assert((await why()).includes('knowle-aaaaaaa, knowle-bbbbbbb') && (await why()).includes('knowle-aaaaaaa, knowle-ccccccc'), 'E-7: the same count with other children: the refs named', await why());
+    reset(); record('error', '2026-12-21T12:00:00.000Z');
+    assert(await why() === `coverage path not used: no coverage review of ${U} ${fixLine()}`, 'E-8: an error run is no verdict', await why());
+    reset();
+    assert(await why() === `coverage path not used: no coverage review of ${U} ${fixLine()}`, 'no record at all: no coverage review');
+    m = await refused(closeParams(project, { issue_ref: U }, { ...o, sessionId: '' }));
+    assert(m.startsWith(`Cannot close ${U} without proof: no session id`) && m.includes('coverage path not used: no coverage review'), 'no session id: the no-session line carries the coverage line too', m);
+    // a child that is not done keeps today's refusal, before any coverage talk
+    put('knowle-open000', 'open'); put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-open000']); record('pass', '2026-12-21T10:00:00.000Z');
+    m = await refused(closeParams(project, { issue_ref: U }, o));
+    assert(m.startsWith(`Cannot close ${U} as an umbrella: knowle-open000 is not done`) && !m.includes('coverage path'), 'a child not done: today\'s refusal', m);
+  } finally { fx.cleanup(); }
+
+  // E-10: an umbrella that has its own packet closes through the packet's complete check; the coverage record is not consulted
+  const g = await makeGoodPacket();
+  try {
+    gitc(g.root, 'config', 'user.name', 'Ann Lee');
+    const project = g.project();
+    const dir = join(project.kgDir, 'state', 'reviews');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `coverage-${'c'.repeat(16)}.json`), JSON.stringify({ schema: 'kg-review/1', kind: 'coverage', sha256: `sha256:${'c'.repeat(64)}`, status: 'pass', source: `umbrella ${g.beadRef}`, finished_at: '2026-12-21T10:00:00.000Z', findings: [], coverage: { umbrella: g.beadRef, children: [], commit: 'a'.repeat(40), ci_sha256: 'b'.repeat(64), bead_sha256: 'c'.repeat(64) } }));
+    const p = await closeParams(project, { issue_ref: g.beadRef }, { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' });
+    assert(p.packet_lint_passed === true && !('coverage_review' in p), 'E-10: a bead with its own packet closes through the packet lint, no coverage_review', JSON.stringify(p));
+  } finally { g.cleanup(); }
+
+  // the daemon: the close line, the shape check, and the last child's close leaves the umbrella open (R-11)
+  const dx = makePrProject({ prefix: 'kg-umbrella-cov-d-' });
+  const d = await startTempDaemon(dx.root);
+  try {
+    const mk = async (t: string) => (await d.rpc('issue_create', { title: t }) as { issue_ref: string }).issue_ref;
+    const [a, b, u1, u2, u3] = [await mk('A'), await mk('B'), await mk('U1'), await mk('U2'), await mk('U3')];
+    const { readdirSync } = await import('fs');
+    const chunkDir = join(dx.kgDir, 'sync', 'chunks');
+    const view = async (r: string, wantClosed = true) => {
+      const text = JSON.stringify(await d.rpc('issue_show', { issue_ref: r }));
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        for (const f of existsSync(chunkDir) ? readdirSync(chunkDir) : []) {
+          const j = JSON.parse(readFileSync(join(chunkDir, f), 'utf-8')) as { issue_ref?: string; issue_status?: string; tags?: string[] };
+          if (j.issue_ref === r && (j.issue_status === 'closed') === wantClosed) return `${text} TAGS:${(j.tags ?? []).join(',')}`;
+        }
+        if (Date.now() > deadline) return `${text} TAGS:(chunk not exported)`;
+        await new Promise(res => setTimeout(res, 100));
+      }
+    };
+    await d.rpc('issue_close', { issue_ref: u1, umbrella_children: [a, b], coverage_review: '0123456789ab', closed_by: 'Ann Lee' });
+    const v1 = await view(u1);
+    assert(v1.includes(`as an umbrella (coverage review 0123456789ab passed): children done: ${a}, ${b}`) && v1.includes('closed-umbrella') && v1.includes(`umbrella-of:${a}`) && v1.includes(`umbrella-of:${b}`), 'R-8: the daemon writes the coverage close line and the freezing tags', v1.slice(0, 700));
+    await d.rpc('issue_close', { issue_ref: u2, umbrella_children: [a], coverage_review: 'NOT-HEX-12-OK', closed_by: 'Ann Lee' });
+    const v2 = await view(u2);
+    assert(v2.includes(`as an umbrella: children done: ${a}`) && !v2.includes('coverage review'), 'R-8: a coverage_review not in the shape of 12 lowercase hex characters is left out of the line', v2.slice(0, 500));
+    // the last child's close leaves the umbrella open (BR-10): the umbrella lists one child and nothing closes it
+    const last = await mk('Last child');
+    await d.rpc('issue_update', { issue_ref: u3, blocked_by: [last] });
+    await d.rpc('issue_close', { issue_ref: last, no_packet_reason: 'the last child is done elsewhere' });
+    const closedLast = await d.rpc('issue_show', { issue_ref: last }) as { issue?: { status?: string }; status?: string };
+    const shown = await d.rpc('issue_show', { issue_ref: u3 }) as { issue?: { status?: string }; status?: string };
+    assert((closedLast.issue?.status ?? closedLast.status) === 'closed' && (shown.issue?.status ?? shown.status) === 'open', 'R-11: the umbrella is still open after its last child closed', JSON.stringify({ closedLast, shown }).slice(0, 400));
+    const schema = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf-8');
+    assert(!/coverage_review['"]?\s*:\s*\{\s*type/.test(schema), 'R-8: coverage_review is in no tool schema of the client');
+  } finally { await d.stop(); dx.cleanup(); }
+}
+
 async function partG(): Promise<void> {
   console.error('\n📋 Part G: a refused close names the broken item files (packet dogfood6b, E-4)');
   const fx = makePrProject({ prefix: 'kg-close-broken-' });
@@ -466,6 +589,7 @@ if (!part || part === 'C') await partC();
 if (!part || part === 'D') await partD();
 if (!part || part === 'E') await partE();
 if (!part || part === 'F') await partF();
+if (!part || part === 'F') await partFCoverage();
 if (!part || part === 'G') await partG();
 console.error(`\n${failed ? '❌' : '✅'} close-gate-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
