@@ -31,7 +31,7 @@ if (!process.env.KG_MCP_RELAY_PROTOCOL) {
   await m.runRelay();
 } else {
   const log = (o) => appendFileSync(dir + '/part.log', JSON.stringify({ pid: process.pid, ...o }) + '\\n');
-  log({ hello: true, protocol: process.env.KG_MCP_RELAY_PROTOCOL, host: process.env.KG_MCP_HOST_PID, ppid: process.ppid });
+  log({ hello: true, protocol: process.env.KG_MCP_RELAY_PROTOCOL, host: process.env.KG_MCP_HOST_PID, ppid: process.ppid, args: process.argv.slice(2) });
   const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n');
   let buf = '';
   process.stdin.setEncoding('utf8');
@@ -62,14 +62,14 @@ if (!process.env.KG_MCP_RELAY_PROTOCOL) {
 `;
 
 interface Rel { child: ChildProcessWithoutNullStreams; send(o: unknown): void; msgs(): any[]; stderr(): string; exited(): Promise<number | null>; dir: string; rec: string; partLog(): any[] }
-function start(dir: string, rec: string | null, extraEnv: Record<string, string> = {}): Rel {
+function start(dir: string, rec: string | null, extraEnv: Record<string, string> = {}, args: string[] = ['serve']): Rel {
   const script = join(dir, 'launcher.mjs');
   if (!existsSync(script)) writeFileSync(script, LAUNCHER(pathToFileURL(join(REPO, 'dist', 'mcp-relay.js')).href));
   const f = join(dir, '.install-source.json');
   if (rec) writeFileSync(f, rec);
   const env: NodeJS.ProcessEnv = { ...process.env, RELAY_TEST_DIR: dir, KG_INSTALL_SOURCE_FILE: f, ...extraEnv };
   delete env.KG_MCP_RELAY_PROTOCOL;
-  const child = spawn(process.execPath, [script, 'serve'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [script, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   let out = ''; let err = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (x: string) => { out += x; });
@@ -171,6 +171,20 @@ async function restartFlow(): Promise<void> {
     await call(r2, 'echo');
     assert(!r2.msgs().some((m) => m.method === 'notifications/tools/list_changed'), 'no list_changed');
   } finally { stop(r2); rmSync(d2, { recursive: true, force: true }); }
+}
+
+async function portArgument(): Promise<void> {
+  console.error('\nR-1: serve:PORT reaches the first server part only');
+  const dir = newDir();
+  const r = start(dir, record(A), {}, ['serve:4321']);
+  try {
+    await handshake(r);
+    await call(r, 'echo');
+    writeFileSync(r.rec, record(B));
+    await call(r, 'echo');
+    const hellos = r.partLog().filter((l) => l.hello);
+    assert(hellos.length === 2 && JSON.stringify(hellos[0].args) === '["serve:4321"]' && JSON.stringify(hellos[1].args) === '["serve"]', 'first part: serve:4321, restarted part: serve', JSON.stringify(hellos.map((h) => h.args)));
+  } finally { stop(r); rmSync(dir, { recursive: true, force: true }); }
 }
 
 async function recordEdges(): Promise<void> {
@@ -298,6 +312,7 @@ async function shutdown(): Promise<void> {
 
 await unit();
 await restartFlow();
+await portArgument();
 await recordEdges();
 await failures();
 await passThrough();
