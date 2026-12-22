@@ -366,6 +366,10 @@ npx tsx scripts/capture-audit-test.ts
 npx tsx scripts/close-capture-test.ts
 # Embed retry: the Embedder retries transient Ollama failures (5xx / EOF) with backoff, fails fast on permanent ones (model not found, 4xx). Fake Ollama HTTP server.
 npx tsx scripts/embed-retry-test.ts
+# One id per new chunk (daemon-tools): every creator makes id === sync_id, import keeps the sync id (temp KuzuDB, fake embedder).
+npx tsx scripts/one-id-test.ts
+# The wordings of the daemon-tools docs (decision target 1500, runner-fault 400, one id, ended-goal rules) in docs and source.
+npx tsx scripts/tool-texts-docs-test.ts
 # Self-heal: the MCP client's callWithRevive respawns a dead daemon and retries the RPC once. Fake daemon; a well-formed JSON-RPC error does not revive.
 npx tsx scripts/self-heal-test.ts
 # `kg init` .gitignore entries when the project sits in a subfolder of a repo or under a submodule (temp folders + git).

@@ -55,6 +55,13 @@ class LRUCache<K, V> {
  */
 export const MAX_EMBED_CHARS = 5000;
 
+/** Ollama's 400 body when its model runner died during the call (EOF, refused connection): a passing fault, not a bad request. */
+const RUNNER_FAULT_BODY = /"error"\s*:\s*"do embedding request:/;
+/** The `error` text of a runner-fault body (the raw body when it is not JSON). */
+function runnerFaultText(body: string): string {
+  try { const e = (JSON.parse(body) as { error?: unknown }).error; return typeof e === 'string' ? e : body; } catch { return body; }
+}
+
 export class Embedder {
   private ollamaUrl: string;
   private model: string;
@@ -100,7 +107,8 @@ export class Embedder {
    * Ollama returns transient 5xx / EOF errors under load (e.g. during a large
    * import) and `fetch` itself rejects on connection resets. Both are retried
    * with exponential backoff. A `not found` model error and any 4xx are permanent
-   * — they throw immediately without retry, since retrying can never fix them.
+   * — they throw immediately without retry, since retrying can never fix them — except the runner-fault 400
+   * (`do embedding request:`, see RUNNER_FAULT_BODY), which is retried like a 5xx.
    *
    * Each attempt is bounded by EMBED_TIMEOUT_MS. Node's `fetch` has NO default
    * timeout: if Ollama accepts the TCP connection but never sends a response body
@@ -132,11 +140,20 @@ export class Embedder {
           if (body.includes('not found')) {
             throw new Error(`Model ${this.model} not found. Run: ollama pull ${this.model}`);
           }
-          // Permanent: 4xx is a bad request; only 5xx is worth retrying.
-          if (response.status < 500) {
+          // Passing fault: Ollama answers 400 `do embedding request: ...` (EOF, refused connection) when its own model
+          // runner dies mid-call and restarts it on the next call, so the re-send below is the product requirement.
+          // The final message is built here, with the attempt count the loop will have made.
+          if (response.status === 400 && RUNNER_FAULT_BODY.test(body)) {
+            lastErr = new Error(
+              `Ollama ${label} failed after ${maxAttempts} attempts: Ollama's model runner stopped during the call ` +
+              `(400 ${runnerFaultText(body)}); Ollama restarts it on the next call, so the call can be repeated.`,
+            );
+          } else if (response.status < 500) {
+            // Permanent: any other 4xx is a bad request; only 5xx is worth retrying.
             throw new Error(`Ollama ${label} failed: ${response.status} ${body}`);
+          } else {
+            lastErr = new Error(`Ollama ${label} failed: ${response.status} ${body}`);
           }
-          lastErr = new Error(`Ollama ${label} failed: ${response.status} ${body}`);
         } else {
           const data = (await response.json()) as { embeddings: number[][] };
           return data.embeddings;

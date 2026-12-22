@@ -144,6 +144,27 @@ export function goalKeyFor(kgDir: string, sessionId: string, root: string): stri
 }
 
 /**
+ * The rules of the session's newest ended goal, or undefined: that archive decides, with or without rules. Newest is by
+ * `ended_at`; two endings inside one millisecond tie, and `archiveGoal` then numbers the later file `...Z-<n>.json`.
+ */
+function newestEndedRules(kgDir: string, s: string): string | undefined {
+  const dir = goalArchiveDir(kgDir);
+  let newest: { rec: ArchivedGoal; seq: number } | null = null;
+  try {
+    for (const f of readdirSync(dir)) {
+      if (!f.startsWith(`${s}-`) || !f.endsWith('.json')) continue;
+      try {
+        const rec = JSON.parse(readFileSync(join(dir, f), 'utf-8')) as ArchivedGoal;
+        if (rec.session_id !== s) continue;
+        const seq = Number(/Z-(\d+)\.json$/.exec(f)?.[1] ?? 0);
+        if (!newest || rec.ended_at > newest.rec.ended_at || (rec.ended_at === newest.rec.ended_at && seq > newest.seq)) newest = { rec, seq };
+      } catch { /* unreadable archive: skip */ }
+    }
+  } catch { /* no archive folder */ }
+  return newest?.rec.rules || undefined;
+}
+
+/**
  * Write a session's goal file. Latest wins: an existing goal is archived first as `replacedReason`
  * (default `replaced`, spec 5.3). The input is validated before anything is archived. Returns the stored record.
  */
@@ -159,9 +180,10 @@ export function writeGoal(
   const normalized = normalizeGoalInput(input);
   const prior = readGoal(kgDir, s);
   if (prior) archiveGoal(kgDir, s, replacedReason);
-  // Rules: absent in the input keeps the replaced goal's rules, empty clears them, else the input's.
+  // Rules: absent in the input keeps the rules of the replaced goal, or of the session's newest ended goal when there is
+  // no live one (goal_clear and a bead close have already archived it); empty clears them, else the input's.
   const { rules: inRules, ...rest } = normalized;
-  const rules = inRules === undefined ? prior?.rules : inRules;
+  const rules = inRules === undefined ? (prior ? prior.rules : newestEndedRules(kgDir, s)) : inRules;
   const record: GoalRecord = {
     ...rest,
     ...(rules ? { rules } : {}),

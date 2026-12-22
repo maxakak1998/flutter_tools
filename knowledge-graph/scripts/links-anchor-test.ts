@@ -312,6 +312,15 @@ async function daemonW1(): Promise<void> {
     assert(linkedIds.includes(life.id), 'WT-10: life_store while anchored creates the anchor edge to the bead, as decision_record does');
     assert(linkedIds.includes(rule.id), 'control: knowledge_store while anchored is linked too');
 
+    // daemon-tools R-3: a work-linked decision from a session with no anchor says so; from the anchored session it does not.
+    const NO_ANCHOR_LINE = 'No current_issue anchor set: knowledge_store and life_store calls made now join no bead until state_set_context{current_issue: <ref>}.';
+    const wb: string = (await call('issue_create', { title: 'daemon-tools work bead', description: 'work bead of the no-anchor line case' })).issue_ref;
+    const dec = (session: string, summary: string) => call('decision_record', { client_session_id: session, session_id: session, content: `Decision text for ${summary}.`, summary, domain: 'links-test', keywords: ['links'], work: [wb] });
+    const decNoAnchor = await dec('S2', 'daemon-tools no anchor');
+    assert(decNoAnchor.anchored_issue === wb && (decNoAnchor.warnings ?? []).includes(NO_ANCHOR_LINE), 'daemon-tools R-3: decision_record with work from a session with no anchor returns the work bead and the no-anchor line', JSON.stringify(decNoAnchor).slice(0, 400));
+    const decAnchored = await dec('S1', 'daemon-tools anchored');
+    assert(decAnchored.anchored_issue === wb && !(decAnchored.warnings ?? []).includes(NO_ANCHOR_LINE), 'daemon-tools R-3: from the anchored session S1 there is no such line', JSON.stringify(decAnchored).slice(0, 400));
+
     const gs = await call('goal_set', { goal: 'g', issue_ref: ref });
     assert(gs.goal?.issue_ref === ref, 'daemon goal_set passes issue_ref through');
     const gc = await call('goal_clear', { reason: ' done ' });

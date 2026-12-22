@@ -28,7 +28,7 @@ function inferLayer(category: ChunkCategory): ChunkLayer {
 
 // Target content sizes by category — warns (does not reject) when exceeded
 const CONTENT_SIZE_TARGETS: Record<string, number> = {
-  fact: 500, rule: 800, insight: 600, question: 400, workflow: 800, decision: 800, issue: 2000,
+  fact: 500, rule: 800, insight: 600, question: 400, workflow: 800, decision: 1500, issue: 2000,
 };
 
 /**
@@ -152,7 +152,7 @@ async function ensureEntityChunk(
   const content = `Entity: ${entityName}`;
   const embedding = await embedder.embed(content);
   const id = randomUUID();
-  const sync_id = randomUUID();
+  const sync_id = id;
 
   await storage.createChunk({
     id,
@@ -306,7 +306,7 @@ export async function handleStore(
 
   // Create chunk
   const id = randomUUID();
-  const sync_id = randomUUID();
+  const sync_id = id;
   await storage.createChunk({
     id,
     sync_id,

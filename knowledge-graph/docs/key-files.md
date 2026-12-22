@@ -54,6 +54,8 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/issue-ghost-test.ts` | Ghost-issue fix: evolve refuses beads (a no-ref issue-category chunk still evolves), `issue_update` title/description edit in place + sync file, read side ignores empty `issue_ref`, cleanup script dry run/apply (Part B needs `npm run build` + Ollama) |
 | `scripts/cleanup-ghost-issues.ts` | One-off: lists (default / `--dry-run`) or deletes (`--apply`) archive ghosts through the daemon's `knowledge_delete` RPC so their sync files go too |
 | `scripts/sync-self-write-race-test.ts` | Self-write ledger race: a pull between a chunk write and the end of a flush or a full export stays visible to the import gate; the stamp rules |
+| `scripts/one-id-test.ts` | One id per new chunk: id === sync_id for every creator, import keeps the sync id, archives stay archives (temp KuzuDB, fake embedder) |
+| `scripts/tool-texts-docs-test.ts` | The daemon-tools wordings: decision target 1500, runner-fault 400, one id and import rule, ended-goal rules; fails on a missing wording or a left old phrase |
 | `scripts/sync-dataloss-test.ts` | Sync data-loss regressions: unparseable file never deletes, shutdown ordering, pre-export import, evolve archive export |
 | `scripts/sync-gate-test.ts` | Import gate vs own exports / pulled add-modify-delete; sync file without sync_id imports once |
 | `scripts/sync-rules-test.ts` | Team readiness 2 parts A-D: stable stringify, canonical file, `mergeBlockedBy`, base map and `decide`, write helper (R4/R5/R6/R9), import rules R0-R3, delete conflicts, `resolveConflict` |

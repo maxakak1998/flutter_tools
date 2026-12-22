@@ -134,6 +134,50 @@ async function main() {
     }
   }
 
+  // ── daemon-tools R-6 (item 33): a runner fault answers 400 `do embedding request: ...`; it is a passing fault ──
+  const RUNNER = (tail: string) => JSON.stringify({ error: `do embedding request: Post "http://127.0.0.1:50321/embedding": ${tail}` });
+  const send = (res: import('http').ServerResponse, status: number, body: string) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(body); };
+
+  console.error('\n📋 Test 5: runner-fault 400 then 200 → returns the vector after 2 requests');
+  {
+    const fake = await startFakeOllama((attempt, res) => (attempt === 1 ? send(res, 400, RUNNER('EOF')) : okEmbedding(res)));
+    try {
+      const vec = await new Embedder(fake.url, 'bge-m3', 10).embed('five').catch(() => [] as number[]);
+      assert(vec.length === EMBEDDING_DIMENSIONS && fake.getCount() === 2, 'R-6: 400 runner fault then 200 gives the vector after 2 requests', `len=${vec.length} requests=${fake.getCount()}`);
+    } finally { fake.server.close(); }
+  }
+
+  console.error('\n📋 Test 6: runner-fault 400 on every attempt → 3 requests, the error names the runner stop');
+  for (const tail of ['EOF', 'dial tcp 127.0.0.1:50321: connect: connection refused']) {
+    const fake = await startFakeOllama((_a, res) => send(res, 400, RUNNER(tail)));
+    try {
+      let msg = '';
+      try { await new Embedder(fake.url, 'bge-m3', 10).embed('six'); } catch (e) { msg = e instanceof Error ? e.message : String(e); }
+      assert(fake.getCount() === 3, `R-6: ${tail.slice(0, 12)}…: 3 requests`, `requests=${fake.getCount()}`);
+      const want = `Ollama embed failed after 3 attempts: Ollama's model runner stopped during the call (400 do embedding request: Post "http://127.0.0.1:50321/embedding": ${tail}); Ollama restarts it on the next call, so the call can be repeated.`;
+      assert(msg === want, `R-6: ${tail.slice(0, 12)}…: the final message names the runner stop`, msg);
+    } finally { fake.server.close(); }
+  }
+
+  console.error('\n📋 Test 7: runner fault, then 500, then 200 → the vector after 3 requests (E-6)');
+  {
+    const fake = await startFakeOllama((attempt, res) => (attempt === 1 ? send(res, 400, RUNNER('EOF')) : attempt === 2 ? send(res, 500, JSON.stringify({ error: 'busy' })) : okEmbedding(res)));
+    try {
+      const vec = await new Embedder(fake.url, 'bge-m3', 10).embed('seven').catch(() => [] as number[]);
+      assert(vec.length === EMBEDDING_DIMENSIONS && fake.getCount() === 3, 'E-6: returns the vector after 3 requests', `requests=${fake.getCount()}`);
+    } finally { fake.server.close(); }
+  }
+
+  console.error('\n📋 Test 8: any other 400 body is permanent, one request, today\'s message (E-7)');
+  for (const body of ['not json at all', JSON.stringify({ error: 'invalid input: EOF' })]) {
+    const fake = await startFakeOllama((_a, res) => send(res, 400, body));
+    try {
+      let msg = '';
+      try { await new Embedder(fake.url, 'bge-m3', 10).embed('eight'); } catch (e) { msg = e instanceof Error ? e.message : String(e); }
+      assert(fake.getCount() === 1 && msg === `Ollama embed failed: 400 ${body}`, `E-7: ${body.slice(0, 20)}: one request, today's message`, `requests=${fake.getCount()} msg=${msg}`);
+    } finally { fake.server.close(); }
+  }
+
   console.error('═'.repeat(50));
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);

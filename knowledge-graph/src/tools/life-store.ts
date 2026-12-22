@@ -112,7 +112,7 @@ export async function handleLifeStore(
 
   // --- Create chunk ---
   const id = randomUUID();
-  const sync_id = randomUUID();
+  const sync_id = id;
   await storage.createChunk({
     id,
     sync_id,
