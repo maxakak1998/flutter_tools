@@ -47,6 +47,9 @@ export interface HangResult {
   stderr: string;
   healthAt?: number;
   receivedAt?: number;
+  /** The time the test spawned the hook, and the time its run ended (both wall clock). */
+  spawnedAt: number;
+  endedAt: number;
   timeline: TimelineEvent[];
 }
 
@@ -102,7 +105,7 @@ async function runHangCheck(n: GoodPacket, name: string, opts: HangOpts = {}): P
   const waited = clock && receivedAt !== undefined ? clock.exitAt - receivedAt : Infinity;
   const timeline = readTimeline(timelineFile);
   const detail = hangLine({ spawnedAt, healthAt, receivedAt, killedAtMs: killed ? killedAt - spawnedAt : undefined, exitAt: clock?.exitAt, code, stderr, timeline, children, verdict });
-  return { pass: verdict === null && waited < 3000, detail, killed, code, stderr, healthAt, receivedAt, timeline };
+  return { pass: verdict === null && waited < 3000, detail, killed, code, stderr, healthAt, receivedAt, spawnedAt, endedAt: wall(), timeline };
 }
 
 /** Polls `ps` every 50 ms until the pid is gone or a zombie; the hang guard is HOOK_KILL_MS. */
@@ -133,6 +136,19 @@ async function main(): Promise<void> {
     const line = 'kg-pr-gate: not gated: commit: reading the packet took too long';
     assert(!h.pass && h.code === 0 && h.stderr.includes(line) && h.healthAt !== undefined && h.receivedAt === undefined, 'health control: the check fails: exit 0, the read limit line, /health received, /rpc never', `${h.detail} | code ${h.code} | ${h.stderr.trim()}`);
     assert(h.detail.includes('work never') && h.detail.includes('exit 0 at') && h.detail.includes(line), 'health control: the failure line names work never, the exit and the hook line', h.detail);
+    // the base of every time in the line: ms after the test spawned the hook. The preload holds the hook back 3,000 ms before any KG code loads,
+    // so /health cannot arrive before 3,000 ms; it cannot arrive after the run ended. A raw wall-clock or a hook-clock base is far outside this window.
+    const healthMs = Number(/health (\d+)/.exec(h.detail)?.[1]);
+    const ranMs = h.endedAt - h.spawnedAt;
+    assert(h.healthAt !== undefined && Math.abs(healthMs - (h.healthAt - h.spawnedAt)) <= 1 && healthMs >= 3000 && healthMs <= ranMs, `health control: the times in the line are ms after the spawn (health ${healthMs} is at least 3,000, the preload delay, and at most the run's ${Math.round(ranMs)})`, h.detail);
+    // the timeline uses the same zero point: its /health fetch starts before the stand-in sees the request, every event lies between the spawn and the exit,
+    // and the 2000 ms timer fired at least 2000 ms (1 ms for timer rounding) after it was set.
+    const exitMs = Number(/exit 0 at (\d+)/.exec(h.detail)?.[1]);
+    const rel = (re: RegExp): number => { const e = h.timeline.find(x => re.test(`${x.kind} ${x.rest}`)); return e ? e.at - h.spawnedAt : NaN; };
+    const fetchMs = rel(/^fetch start \/health/);
+    const setMs = rel(/^timer set 2000/);
+    const firedMs = rel(/^timer fired 2000/);
+    assert(fetchMs >= 3000 && fetchMs <= healthMs + 1 && h.timeline.every(e => e.at - h.spawnedAt >= 0 && e.at - h.spawnedAt <= exitMs + 1) && firedMs - setMs >= 1999 && exitMs >= firedMs - 1, `health control: the timeline shares the zero point (the /health fetch at ${Math.round(fetchMs)} is between 3,000 and the stand-in's ${healthMs}; the 2000 ms timer ran ${Math.round(firedMs - setMs)}; every event is before the exit at ${exitMs})`, h.detail);
     const tl = h.timeline.map(e => `${e.kind} ${e.rest}`);
     assert(tl.includes('timer set 2000') && tl.includes('timer fired 2000') && tl.some(t => t.startsWith('fetch start /health')), 'health control: the timeline holds the 2000 ms timer set and fired and the /health fetch', tl.join(' | '));
 
@@ -150,6 +166,7 @@ async function main(): Promise<void> {
     assert(new RegExp(`\\b${pid}\\b`).test(k.detail), "kill control: the failure line lists the stand-in git's pid among the hook's live children", k.detail);
     const last = k.detail.match(/last event: ([^|]*)/)?.[1] ?? '';
     assert(/^spawn start git\b/.test(last), 'kill control: the last timeline event is a git spawn with no end', k.detail);
+    assert(new RegExp(`\\b${pid} (?:\\d+-)?(?:\\d+:)?\\d+:\\d+ sleep\\b`).test(k.detail), "kill control: the listed child has its age (ps etime) and its command (the stand-in git is `sleep` after its exec)", k.detail);
     assert(gone.gone, `kill control: the stand-in git (pid ${pid}) is gone or a zombie (last state "${gone.state}")`);
 
     console.error('control: the hook stopped for 3,500 ms after the work call (a reproduction of a late exit)');
