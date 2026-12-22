@@ -6,7 +6,7 @@ import { diffHash, git, shortHash, commitMergedInto, packetHead, KG_DATA_PATHS, 
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
-import { join, isAbsolute } from 'path';
+import { join, isAbsolute, resolve, relative } from 'path';
 import { getSetting } from './settings.js';
 import { LOG_FORMAT, parseLog, refsCase, describeCase } from './trailer-check.js';
 import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, proofState, type RunRecord } from './evidence.js';
@@ -478,7 +478,10 @@ export function makefileAtRev(root: string, rev: string): { name: string; text: 
 function citationIssue(c: Citation, text: string | null, where: string, root: string): { rule: 'X1' | 'X2'; reason: string; fix?: string } | null {
   if (c.kind === 'file') {
     if (text === null) {
-      if (!isAbsolute(c.path) && !c.path.split('/').includes('..') && existsSync(join(root, c.path))) return { rule: 'X1', reason: `${c.path} is on this machine but not committed at ${where}`, fix: 'cite the bead instead (source: bead:<ref>), or commit the file' };
+      const onDisk = resolve(root, c.path);
+      if (isAbsolute(c.path) || (relative(root, onDisk) === '..' || relative(root, onDisk).startsWith('../'))) {
+        if (existsSync(onDisk)) return { rule: 'X1', reason: `${c.path} is a path on this machine, which other readers cannot open`, fix: 'write what the file shows into the bead and cite the bead (source: bead:<ref>), or commit the file and cite it by its path in the project' };
+      } else if (existsSync(onDisk)) return { rule: 'X1', reason: `${c.path} is on this machine but not committed at ${where}`, fix: 'cite the bead instead (source: bead:<ref>), or commit the file' };
       return { rule: 'X1', reason: `${c.path} does not exist at ${where}` };
     }
     if (c.line && text.split('\n').length - (text.endsWith('\n') ? 1 : 0) < c.line) return { rule: 'X1', reason: `${c.path} has no line ${c.line} at ${where}` };
@@ -488,6 +491,9 @@ function citationIssue(c: Citation, text: string | null, where: string, root: st
 }
 
 const SPAN = /`([^`\n]+)`/g;
+/** A placeholder of several words in a planned command (`<run id>`): its inner spaces are swapped for a mark so the splitter keeps it in one word. */
+const SPACED_PLACEHOLDER = /<[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)+>/g;
+const SPACE_MARK = '\uE000';
 
 /** X4 over the plan: the first backticked text of each proof line that holds white space (else the first one) is the command it promises, judged by the shared check (its text only, never whether its files exist yet). */
 function plannedProofCommands(ctx: Ctx, root: string): void {
@@ -497,7 +503,7 @@ function plannedProofCommands(ctx: Ctx, root: string): void {
     const span = spans.find(x => /\s/.test(x)) ?? spans[0];
     if (span === undefined) continue;
     let words: string[];
-    try { words = splitCommand(span.trim()); }
+    try { words = splitCommand(span.trim().replace(SPACED_PLACEHOLDER, m => m.replaceAll(' ', SPACE_MARK))).map(w => w.replaceAll(SPACE_MARK, ' ')); }
     catch { ctx.v.push({ rule: 'X4', file: it.file, line: it.line, item: it.id, reason: 'command cannot be split', fix: 'write the command with plain spaces and double quotes only' }); continue; }
     proofCtx ??= makeProofContext(root, ctx.diff?.range.head ?? 'HEAD');
     for (const p of checkProofCommand({ mode: 'lint', root, head: ctx.diff?.range.head ?? 'HEAD', words, ctx: proofCtx, planned: true })) {
