@@ -156,7 +156,7 @@ async function main(): Promise<void> {
 
   console.error('E-19 card, icons');
   const card = P.renderBoard(board([bead({ ref: 'r-1', title: 'Rich card', stage: 'building', k: 3, n: 5, priority: 'p1', blocked: true }), bead({ ref: 'plain-1', title: 'Plain card' })]), ui0());
-  const cards = card.split('<button class="card').slice(1);
+  const cards = card.split('<article class="card').slice(1);
   const rich1 = cards.find(r => r.includes('Rich card')) ?? '';
   const plain = cards.find(r => r.includes('Plain card')) ?? '';
   assert(rich1.includes('r-1') && rich1.includes('>3/5<') && rich1.includes('aria-label="Priority p1"') && rich1.includes('aria-label="Blocked"'), 'a card holds ref, title, k/n, priority bars and the blocked mark', rich1.slice(0, 400));
@@ -269,22 +269,35 @@ async function main(): Promise<void> {
     assert(!P.renderBoard(board([bead()]), ui3).includes('kg board was restarted'), 'E-5: a first answer of b shows no line');
   }
 
-  console.error('R-2 part of line');
-  const cardOf = (html: string, ref: string): string => (html.split('<button class="card').slice(1).find(c => (c.split('>')[0] ?? '').includes(`data-ref="${ref}"`)) ?? '');
+  console.error('R-2 R-13 part of line');
+  const cardOf = (html: string, ref: string): string => (html.split('<article class="card').slice(1).find(c => (c.split('>')[0] ?? '').includes(`data-ref="${ref}"`)) ?? '');
   {
     const h = P.renderBoard(board([
       mk('a', '/w/a', 'p-1', 'open', { parents: ['u-1'] }),
       mk('a', '/w/a', 'p-2', 'open', { parents: ['u-1', 'u-2', 'u-3'] }),
-      mk('a', '/w/a', 'u-1', 'open', { parts: { n: 2, k: 0, m: 1 }, part_list: [{ ref: 'p-1', stage: 'open' }, { ref: 'p-2', stage: 'open' }] }),
+      mk('a', '/w/a', 'u-1', 'open', { title: 'Umbrella <one>', parts: { n: 2, k: 0, m: 1 }, part_list: [{ ref: 'p-1', stage: 'open' }, { ref: 'p-2', stage: 'open' }] }),
+      mk('a', '/w/a', 'u-2', 'open'), mk('a', '/w/a', 'u-3', 'open'), mk('a', '/w/a', 'u-4', 'open', { title: '' }),
       mk('a', '/w/a', 'both', 'open', { parents: ['u-1'], parts: { n: 1, k: 0, m: 0 }, part_list: [{ ref: 'p-1', stage: 'open' }] }),
       mk('a', '/w/a', 'none', 'open'),
+      mk('a', '/w/a', 'lost', 'open', { parents: ['gone-1'] }),
+      mk('a', '/w/a', 'untitled', 'open', { parents: ['u-4'] }),
     ]), ui0());
-    const c1 = cardOf(h, 'p-1'); const c2 = cardOf(h, 'p-2'); const cu = cardOf(h, 'u-1'); const cb = cardOf(h, 'both'); const cn = cardOf(h, 'none');
-    assert(c1.includes('>part of u-1<') && !c1.includes('parts '), 'R-2: a part of one parent shows "part of <ref>"');
-    assert(c2.includes('>part of u-1 +2<') && /title="part of u-1, u-2, u-3"/.test(c2), 'R-2: a part of three parents shows "part of u-1 +2" with every parent in the title');
-    assert(cu.includes('parts 0/2 done, 1 building') && !cu.includes('part of'), 'R-2: a parent keeps its parts line and shows no "part of"');
-    assert(cb.includes('part of u-1') && cb.includes('parts 0/1 done, 0 building') && cb.indexOf('part of u-1') < cb.indexOf('parts 0/1'), 'R-2: a bead that is both shows both, "part of" first');
-    assert(!cn.includes('part of') && !cn.includes('parts '), 'R-2: a bead that is neither shows neither');
+    const c1 = cardOf(h, 'p-1'); const c2 = cardOf(h, 'p-2'); const cu = cardOf(h, 'u-1'); const cb = cardOf(h, 'both'); const cn = cardOf(h, 'none'); const cl = cardOf(h, 'lost'); const ct = cardOf(h, 'untitled');
+    assert(/<button class="partof" data-select data-folder="\/w\/a" data-ref="u-1"[^>]*aria-label="part of Umbrella &lt;one&gt;, u-1"[^>]*>part of <span class="ptitle">Umbrella &lt;one&gt;<\/span><\/button>/.test(c1), 'R-2: a part of one parent: a button for that parent that reads "part of <title>" (title escaped, ellipsis span, accessible name with title and ref)', c1.slice(0, 700));
+    assert(/<span class="partrow" title="part of Umbrella &lt;one&gt; \(u-1\)">/.test(c1), 'R-2: the wrapper title names the parent with its title and ref');
+    assert(!c1.includes('parts '), 'R-2: a part shows no parts line');
+    assert(/<span class="partrow" title="part of Umbrella &lt;one&gt; \(u-1\), T u-2 \(u-2\), T u-3 \(u-3\)">/.test(c2) && c2.includes('<span class="more">+2</span>') && /data-ref="u-1"/.test(c2.slice(c2.indexOf('class="partof"'))), 'R-2: three parents: the first parent as the button, "+2", every parent with title and ref in the title');
+    assert(cu.includes('parts 0/2 done, 1 building') && !cu.includes('part of') && !cu.includes('class="partof"'), 'R-2: a parent keeps its parts line and shows no "part of"');
+    assert(cb.includes('part of') && cb.includes('parts 0/1 done, 0 building'), 'R-2: a bead that is both shows both');
+    assert(!cn.includes('part of') && !cn.includes('parts ') && !cn.includes('class="partof"'), 'R-2: a bead that is neither shows neither');
+    // R-13: no button inside a button, two tab stops
+    const mainOf = (c: string): string => { const i = c.indexOf('<button class="cmain"'); return i === -1 ? '' : c.slice(i, c.indexOf('</button>', i)); };
+    assert(mainOf(c1).length > 0 && !mainOf(c1).includes('<button', 10) && !mainOf(c1).includes('partof') && count(c1, /<button/g) === 2, 'R-13: the card has its own button and the part-of button beside it, not inside it (two tab stops)', mainOf(c1).slice(0, 300));
+    assert(/<article class="card[^"]*"[^>]*data-ref="p-1"/.test(c1.length ? '<article class="card' + c1 : ''), 'R-13: the card itself is an article');
+    assert(/<button class="cmain" data-select[^>]*data-ref="p-1"/.test(c1) && count(mainOf(c1), 'p-1') >= 1, 'R-13: the card button still selects the part');
+    // E-11: a parent the board cannot name or does not have is plain text with its ref
+    assert(cl.includes('<span class="partof">part of gone-1</span>') && !/<button class="partof"/.test(cl), 'R-13: a parent not in the data: its ref as plain text, no button');
+    assert(ct.includes('<span class="partof">part of u-4</span>') && !/<button class="partof"/.test(ct), 'R-13: a parent with an empty title: its ref as plain text, no button');
   }
 
   console.error('R-3 family marks and panel entries');
@@ -296,7 +309,7 @@ async function main(): Promise<void> {
       mk('a', '/w/a', 'p-3', 'closed', { parents: ['u-1'], closed_at: iso(DAY) }),
       mk('a', '/w/a', 'other', 'open'),
     ]);
-    const marked = (html: string): string[] => html.split('<button class="card').slice(1).filter(c => /^[^"]*\bin-family\b/.test(c)).map(c => (/data-ref="([^"]+)"/.exec(c) ?? [])[1]).sort();
+    const marked = (html: string): string[] => html.split('<article class="card').slice(1).filter(c => /^[^"]*\bin-family\b/.test(c)).map(c => (/data-ref="([^"]+)"/.exec(c) ?? [])[1]).sort();
     const onPart = P.renderBoard(fam, ui0({ selected: { folder: '/w/a', ref: 'p-1' } }));
     eq(marked(onPart), ['p-2', 'p-3', 'u-1'], 'R-3: with a part open, its parent and the parent\'s other parts are marked; the open card and strangers are not');
     assert(cardOf(onPart, 'u-1').includes('in the open family') && !cardOf(onPart, 'other').includes('in the open family') && !cardOf(onPart, 'p-1').includes('in the open family'), 'R-3: a marked card holds the hidden text "in the open family", others do not');
@@ -313,7 +326,7 @@ async function main(): Promise<void> {
     // E-1: a parent closed long ago sits behind "n older"
     const old = board([mk('a', '/w/a', 'u-9', 'closed', { closed_at: iso(30 * DAY), part_list: [{ ref: 'p-9', stage: 'open' }] }), mk('a', '/w/a', 'p-9', 'open', { parents: ['u-9'] })]);
     const oh = P.renderBoard(old, ui0({ selected: { folder: '/w/a', ref: 'p-9' } }));
-    assert(oh.includes('>part of u-9<') && cardOf(oh, 'u-9') === '' && marked(oh).length === 0, 'E-1: the part still reads "part of u-9"; the hidden parent has no card, so nothing is marked and nothing breaks');
+    assert(oh.includes('part of <span class="ptitle">T u-9</span>') && cardOf(oh, 'u-9') === '' && marked(oh).length === 0, 'E-1: the part still reads "part of u-9"; the hidden parent has no card, so nothing is marked and nothing breaks');
   }
 
   console.error('R-4 Blocked once');
@@ -451,6 +464,20 @@ async function main(): Promise<void> {
     assert(hasPanel(m) && m.html().includes('<h2>T a-2</h2>') && !m.html().includes('class="panel enter"'), 'R-10: a second click on the open card keeps it, with no enter animation');
     m.escape();
     assert(!hasPanel(m), 'R-10: Escape closes the panel');
+    {
+      const pm = await mountPage('');
+      const withPart = board([mk('alpha', '/w/alpha', 'a-1', 'open', { title: 'The umbrella' }), mk('alpha', '/w/alpha', 'a-2', 'open', { title: 'The part', parents: ['a-1'] })], [], { generated_at: GEN_ISO, projects: [proj('alpha', '/w/alpha', { last_work: iso(DAY), active: true })] });
+      await pm.refresh(withPart);
+      const btn = /<button class="partof" data-select data-folder="([^"]+)" data-ref="([^"]+)"/.exec(pm.html());
+      assert(!!btn, 'R-13: the part card draws a part-of button');
+      if (btn) {
+        pm.open(btn[1], btn[2]);
+        assert(hasPanel(pm) && pm.html().includes('<h2>The umbrella</h2>') && !pm.html().includes('<h2>The part</h2>'), 'R-13: a click on the part-of button opens the parent\'s panel, not the part\'s');
+        assert(/in-family/.test(cardOf(pm.html(), 'a-2')), 'R-13: and marks the family (the part gets the mark)');
+        pm.open(btn[1], btn[2]);
+        assert(hasPanel(pm) && pm.html().includes('<h2>The umbrella</h2>') && !pm.html().includes('class="panel enter"'), 'R-13: a second click keeps the parent\'s panel');
+      }
+    }
     m.open('/w/alpha', 'a-1'); m.clickClose();
     assert(!hasPanel(m), 'R-10: the Close button closes the panel');
     m.open('/w/alpha', 'a-1');
