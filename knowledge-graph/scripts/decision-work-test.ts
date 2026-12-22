@@ -14,6 +14,7 @@ import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 import { Linker } from '../src/engine/linker.js';
 import { handleIssueCreate } from '../src/tools/issue.js';
 import { handleDecisionRecord } from '../src/tools/decision.js';
+import { handleStore } from '../src/tools/store.js';
 import { parseSetArgs, expandSyncId, setLine } from '../src/promises-cli.js';
 import { recordDecisionWithWork, handleDecisionSetWork, linkDecisionToBeads, WORK_FORMS_HINT, workOf } from '../src/tools/decision-work.js';
 
@@ -187,9 +188,40 @@ async function partC(): Promise<void> {
   });
 }
 
+/** Part D (packet daemon-tools, items 25 and 26): the no-anchor line, and the decision size target 1500. */
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: no-anchor line and decision size target (daemon-tools R-3, R-4)');
+  const LINE = 'No current_issue anchor set: knowledge_store and life_store calls made now join no bead until state_set_context{current_issue: <ref>}.';
+  const NONE = 'NO-ANCHOR-TODAY';
+  await fixture('kg-dwork-d-', async (f) => {
+    const a = await bead(f, 'Anchor bead');
+    const b = await bead(f, 'Work bead B');
+    let n = 0;
+    const run = async (work: string[], anchor: string | null) => {
+      const d = (await rec(f, { work: work.every(w => w === 'none' || w === b) ? work : ['none'], summary: `Decision D${++n}` })) as any;
+      return linkDecisionToBeads(f.storage, f.embedder, { id: d.id, content: 'We decided X.' }, work, anchor, 0.55, NONE);
+    };
+    let r = await run([b], null);
+    assert(r.anchored_issue === b && r.warnings.length === 1 && r.warnings[0] === LINE, 'R-3: work [B], no anchor: anchored_issue B and exactly the no-anchor line', JSON.stringify(r));
+    r = await run(['kgtest-nosuch1'], null);
+    assert(r.warnings.length === 3 && r.warnings[0].includes('does not exist') && r.warnings[1].includes('orphan') && r.warnings[2] === LINE, 'R-3: missing work bead, no anchor: today\'s two lines, then the no-anchor line', JSON.stringify(r.warnings));
+    r = await run([b], a);
+    assert(!r.warnings.some(w => w.includes('No current_issue anchor')), 'R-3: work [B] with an anchor set: no such line', JSON.stringify(r.warnings));
+    r = await run(['none'], null);
+    assert(r.warnings.length === 1 && r.warnings[0] === NONE, 'E-8: work none, no anchor: exactly today\'s warning, no second line', JSON.stringify(r.warnings));
+    const rd = (len: number) => handleDecisionRecord(f.storage, f.embedder, f.linker, 'x'.repeat(len), `Size ${len}`, 'kg-test', ['size']);
+    assert((await rd(1500)).warnings.every(w => !w.includes('target for')), 'E-9 / R-4: a decision of 1500 characters gives no size warning');
+    const w1501 = (await rd(1501)).warnings.find(w => w.includes('target for'));
+    assert(!!w1501 && w1501.includes('Content is 1501 chars (target for decision: 1500).'), 'R-4: 1501 characters warns with target 1500', w1501);
+    const fact = await handleStore(f.storage, f.embedder, f.linker, 'y'.repeat(501), { summary: 's', keywords: ['k'], domain: 'test', category: 'fact', importance: 'medium' } as any, undefined, 0.88, 0.3, undefined, undefined, undefined, true);
+    assert(fact.warnings.some(w => w.includes('target for fact: 500')), 'R-4: a fact of 501 characters still warns with target 500', JSON.stringify(fact.warnings));
+  });
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') await partA();
 if (!part || part === 'B') await partB();
 if (!part || part === 'C') await partC();
+if (!part || part === 'D') await partD();
 console.error(`\n${failed ? '❌' : '✅'} decision-work-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
