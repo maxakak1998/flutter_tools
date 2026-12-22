@@ -170,7 +170,7 @@ const table = (...r: string[]): string => `# Module impact\n\nOne row per module
     // J5
     writeFileSync(MODULES_MD(g), table('| M01 Export | unchanged |'));
     r = await lintOf(g);
-    assert(jIds(r) === 'J5' && jOf(r)[0].line === 6 && jOf(r)[0].fix === 'write the row as | <id> <name> | changed or unchanged | <reason> |', 'J5: two cells', JSON.stringify(jOf(r)));
+    assert(jIds(r) === 'J5' && jOf(r)[0].line === 7 && jOf(r)[0].fix === 'write the row as | <id> <name> | changed or unchanged | <reason> |', 'J5: two cells', JSON.stringify(jOf(r)));
     writeFileSync(MODULES_MD(g), table('| M01 Export | unchanged | a | b |'));
     assert(jIds(await lintOf(g)) === 'J5', 'E-6: a reason holding a | has four cells and gets J5');
     writeFileSync(MODULES_MD(g), table('| M01 Export | maybe | x |'));

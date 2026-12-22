@@ -17,6 +17,7 @@ import { parseFile, splitRow, type ParsedFile } from './roles-parse.js';
 import { tableRow } from './render.js';
 import { DIFF_LINE, looksLikeSecret, fileLabel, renderTestResultBody, fileProofs, isSafeEvidenceName, isTextFile, loadLedger, sectionOf, type RunRecord } from './evidence.js';
 import type { Opened } from './packet-store.js';
+import { impactBlock } from './module-impact.js';
 import type { EmbedsDecl } from './templates.js';
 import { keptUrl, type UploadRecord } from './uploads.js';
 
@@ -214,6 +215,9 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   const footer = typeof rawFooter === 'string' ? rawFooter.trimEnd() : '';
   const footerInfo = rawFooter !== undefined && typeof rawFooter !== 'string'
     ? `info: pr.body_footer is not a text; no footer written | fix: kg settings set pr.body_footer '"<text>"'` : '';
+  const impact = impactBlock(o); // gate 3: the module verdict table, '' when the switch is off or the record holds no row
+  const accountToken = roles.slots?.account;
+  const inAccount = !!accountToken && o.set.texts[name].includes(accountToken);
   const copies = writeBodyCopies(o, epic, clean);
   const caps = new Map<BodyFile, number>(); // each inlined output's own cut; the default is `limit`
   const capOf = (f: BodyFile): number => caps.get(f) ?? limit;
@@ -229,7 +233,7 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
       }).join('\n\n') : '';
     };
     const values: Record<string, string> = {
-      account: accountBody(o),
+      account: [accountBody(o), inAccount ? impact : ''].filter(Boolean).join('\n\n'),
       packet_files: packetFiles(),
       bead: `${o.model?.bead?.title ?? o.packet.title} (${o.packet.bead.ref})`,
       table: pf ? tableText(pf, 'evidence_table') : '',
@@ -239,7 +243,8 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
     };
     // one pass over the template text: a value that holds a slot token (a log naming one) is never substituted again
     const byToken = new Map(Object.entries(roles.slots ?? {}).map(([slot, token]) => [token, values[slot] ?? '']));
-    const text = o.set.texts[name].replace(/\{\{[^{}]*\}\}/g, m => (byToken.has(m) ? byToken.get(m) as string : m));
+    const replaced = o.set.texts[name].replace(/\{\{[^{}]*\}\}/g, m => (byToken.has(m) ? byToken.get(m) as string : m));
+    const text = !inAccount && impact ? `${replaced.trimEnd()}\n\n${impact}` : replaced; // a body text with no account slot gets the block after its text
     parts.push({ label: 'account', chars: values.account.length });
     if (footerInfo) info.push(footerInfo);
     if (footer.trim()) { parts.push({ label: 'footer', chars: footer.length }); return `${clean(text).trimEnd()}\n\n${footer}\n`; }

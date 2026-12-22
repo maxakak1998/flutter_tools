@@ -7,7 +7,8 @@
  */
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
-import { diffHash, git, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
+import { changedPaths, diffHash, git, sha256Hex, KG_DATA_EXCLUDES, type DiffHash } from './diff-hash.js';
+import { impactFacts, verdictAnswerLine } from './module-impact.js';
 import { fullTemplateCheck, runLint } from './lint.js';
 import { openPacket, OpenError, writePacket, type Opened } from './packet-store.js';
 import { getSetting, loadSettings, projectSettingsRoots } from './settings.js';
@@ -81,6 +82,7 @@ export function buildPrompt(i: PromptInput): string {
     .map(l => { const [a, d, f] = l.split('\t'); return `  - ${f} (+${a} -${d})`; });
   const notes = proofNotes(i.proof);
   const runs = loadLedger(o.dir).records.map(r => runLine(r, diff.hash, notes.get(r.id)));
+  const verdictFacts = impactFacts(o, changedPaths(root, diff.range.base, diff.range.head));
   const facts = [
     'Facts about this change, from kg change validate (the knowledge graph tool):',
     `- repository: ${i.repo}`,
@@ -96,11 +98,13 @@ export function buildPrompt(i: PromptInput): string {
     `- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is ${PROOF_DIR}/<same path> in your working folder; a path that already starts with ${PROOF_DIR}/ is complete as it is`,
     `- scope: ${p.scope.length ? p.scope.join(', ') : 'every item of the bead'}`,
     ...p.related.filter(r => r.carries.length).map(r => `- related change ${r.ref} (${r.relation}) carries ${r.carries.join(', ')}`),
+    ...verdictFacts,
     'Answer form:',
     '1. Start each row of the requirement table with the item id in brackets, for example [R-1].',
     '2. Read only; change nothing in the checkout.',
     '3. Answer in the required format below and write nothing after it.',
     `4. Before listing a proof file under missing evidence, Read it at ${PROOF_DIR}/<path>; list it only if that Read fails, quoting the error.`,
+    ...(verdictFacts.length ? [verdictAnswerLine(set.roles[set.set.step_prompts.validate]?.output)] : []),
   ];
   const name = set.set.step_prompts.validate;
   let prompt = set.texts[name] ?? '';
