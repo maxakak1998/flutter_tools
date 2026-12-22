@@ -7,7 +7,7 @@ import { existsSync, readFileSync, realpathSync } from 'fs';
 import { withGitCache } from '../git-cache.js';
 import { join, relative, resolve, isAbsolute, dirname } from 'path';
 import { artifactsDir, readArtifactList } from '../artifacts.js';
-import { diffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { diffHash, packetDiffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { formatViolation, runLint, fullTemplateCheck, checkStructure, idKindsOf, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
 import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, readPacket, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
 import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
@@ -105,7 +105,7 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
   const lint = await runLint({ root: go.root, packetId: o.packet.id, complete: true, sessionId: go.sessionId, userFile: go.userFile, env: go.env });
   if (lint.exitCode === 2 || lint.exitCode === 4) return { exitCode: lint.exitCode, violations: lint.violations, lines: lint.lines, info: lint.info, opened: o, diff: null };
   let diff: DiffHash | null = null;
-  try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
+  try { diff = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet); } catch { /* lint reported X0 */ }
   const v: Violation[] = [...lint.violations];
   const beadSha = (await readBead(o.project, o.packet.bead.ref, go.sessionId)).bead?.contentSha256 ?? null;
   // an autonomy packet's V1 to V5 come from `kg pr lint --complete` (one implementation, validation-rules.ts); the setting-driven V1 to V3 are added here
