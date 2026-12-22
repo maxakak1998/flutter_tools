@@ -649,3 +649,4 @@ Preserves confidence, validation_count, lifecycle, and other learning fields on 
 ```
 
 **Lifecycle guard**: Chunks with lifecycle `validated`, `promoted`, or `canonical` require a `reason` field. Attempting to delete without reason returns an error: "Cannot delete {lifecycle} chunk without a reason." Chunks with lifecycle `hypothesis`, `active`, or `refuted` can be deleted without reason (low blast radius). The `snapshot` field in the result captures the chunk's metadata before deletion, enabling audit trail even after the chunk is removed.
+`issue_briefs` (hook-speed) is a daemon request, not an MCP tool (the tool count is unchanged, like `decision_set_work`): `{ issue_refs: string[] }` -> `{ beads: [{ issue_ref, title, linked }], missing: string[] }`, for the edit hook's `Push:` block. It reads the bead list once, answers a repeated ref once, names unknown refs in `missing`, and builds `linked` with the function `issue_show` uses; `issue_show` is unchanged.
