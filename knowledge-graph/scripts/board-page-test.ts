@@ -317,9 +317,9 @@ async function main(): Promise<void> {
     eq(marked(onParent), ['p-1', 'p-2', 'p-3'], 'R-3: with a parent open, its parts are marked');
     eq(marked(P.renderBoard(fam, ui0())), [], 'R-3: with nothing open, nothing is marked');
     const pp = P.renderPanel(fam.beads[1], fam);
-    assert(pp.includes('<h3>Part of</h3>') && /<button class="entry"[^>]*data-select[^>]*data-ref="u-1"[^>]*>[^]*?<span>To do<\/span>/.test(pp), 'R-3: the panel of a part lists "Part of" with the parent as a data-select button and its stage word');
+    assert(pp.includes('<h3>Part of</h3>') && /<button class="entry"[^>]*data-select[^>]*data-ref="u-1"[^>]*>[^]*?<span class="esub">[^]*?To do<\/span>/.test(pp), 'R-3: the panel of a part lists "Part of" with the parent as a data-select button and its stage word');
     const pu = P.renderPanel(fam.beads[0], fam);
-    assert(pu.includes('<h3>Parts</h3>') && count(pu, /<button class="entry"/g) === 3 && /data-ref="p-2"[^>]*>[^]*?<span>Building<\/span>/.test(pu) && !pu.includes('<h3>Part of</h3>'), 'R-3: the panel of a parent lists its three parts as buttons with stage words, and no "Part of"');
+    assert(pu.includes('<h3>Parts</h3>') && count(pu, /<button class="entry"/g) === 3 && /data-ref="p-2"[^>]*>[^]*?<span class="esub">[^]*?Building<\/span>/.test(pu) && !pu.includes('<h3>Part of</h3>'), 'R-3: the panel of a parent lists its three parts as buttons with stage words, and no "Part of"');
     // items 1 and 2 of knowle-i6upzvn: two-line entries and the parts line counted from part_list
     const ent = (html: string, kind: string, ref: string): string => { const m = new RegExp('<(?:button|p) class="entry[^"]*"[^>]*data-key="entry:' + kind + ':' + ref + '"[^]*?</(?:button|p)>').exec(html); return m ? m[0] : ''; };
     const e1 = ent(pp, 'parent', 'u-1');
@@ -337,8 +337,7 @@ async function main(): Promise<void> {
     assert(/<span class="etitle">m-4<\/span>/.test(e4) && e4.includes('aria-label="m-4, To do"'), 'R-1: an empty title puts the ref on the first line and in the accessible name', e4);
     const e5 = ent(mp, 'part', 'm-5');
     assert(e5.includes('&lt;b&gt;&amp;&quot;x&quot;') && !e5.includes('<b>') && !e5.includes('"x"'), 'E-1: a title with markup is escaped in the line, the title attribute and the accessible name', e5);
-    const ex = ent(mp, 'part', 'zz-1');
-    assert(ex.startsWith('<p class="entry-x"><span class="ref">zz-1</span> <span class="meta">not on this board</span></p>') && !ex.includes('<button'), 'R-1: an unknown part is plain text "<ref> not on this board", no button', ex);
+    assert(mp.includes('<p class="entry-x"><span class="ref">zz-1</span> <span class="meta">not on this board</span></p>') && !/data-ref="zz-1"/.test(mp), 'R-1: an unknown part is plain text "<ref> not on this board", no button');
     const lineOf = (parts: any[], extra: Record<string, unknown> = {}): string => { const c = cardOf(P.renderBoard(board([mk('a', '/w/a', 'u-1', 'open', { part_list: parts, ...extra })]), ui0()), 'u-1'); return (/<span class="parts">([^<]*)<\/span>/.exec(c) ?? [])[1] ?? ''; };
     const ps = (...st: string[]): any[] => st.map((s, i) => ({ ref: `x-${i}`, stage: s }));
     eq(lineOf(ps('closed', 'closed', 'closed', 'closed', 'closed', 'closed', 'closed', 'building', 'change_open', 'change_open')), 'parts 7/10 done · 1 building · 2 change open', 'R-2: "parts 7/10 done · 1 building · 2 change open"');
