@@ -20,7 +20,7 @@ import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status
 import { rerunEvidence } from './rerun.js';
 import { resumeList, resumeLine, resumeHeader } from './resume.js';
 import { createInterface } from 'readline/promises';
-import { captureRun, recordManual, syncEvidence, attachFile, detachFile, hiddenCaptureLines, fileProofs, loadLedger, retireRecord, dirtyPaths, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
+import { captureRun, recordManual, syncEvidence, attachFile, detachFile, hiddenCaptureLines, fileProofs, loadLedger, retireRecord, dirtyPaths, rowIdProblem, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
@@ -165,6 +165,15 @@ async function open(flags: Record<string, string | boolean>): Promise<Opened | n
     if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
     throw e;
   }
+}
+
+/** `open`, and when `--row` is given the packet parsed and every id checked: a refused id is a UsageError before anything runs or is recorded. */
+async function openChecked(flags: Record<string, string | boolean>): Promise<Opened | number> {
+  if (typeof flags.row !== 'string') return open(flags);
+  const o = await openParsed(flags, ''); if (typeof o === 'number') return o;
+  const problem = rowIdProblem(o, o.model, flags.row.split(',').map(s => s.trim()).filter(Boolean));
+  if (problem) throw new UsageError(problem);
+  return o;
 }
 
 /** openPacket with the parsed model (the step beads need the tasks). */
@@ -510,7 +519,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (sub === 'run') {
       const { flags, rest: argv } = parseFlags(rest, { row: 'string', 'allow-dirty': 'bool', 'old-code': 'bool', packet: 'string' });
       if (argv.length === 0) throw new UsageError('usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] -- CMD...');
-      const o = await open(flags); if (typeof o === 'number') return o;
+      const o = await openChecked(flags); if (typeof o === 'number') return o;
       try {
         const r = await captureRun({
           root: o.project.workDir, packetDir: o.dir, packet: o.packet, remote: String(getSetting(o.settings, 'pr.remote')),
@@ -524,9 +533,9 @@ const PR_COMMANDS: Record<string, Handler> = {
     }
     if (sub === 'manual') {
       const { flags } = parseFlags(rest, { row: 'string', packet: 'string' });
-      if (!process.stdin.isTTY) throw new UsageError('kg change evidence manual needs a terminal: a person records a manual check');
       if (typeof flags.row !== 'string') throw new UsageError('usage: kg change evidence manual --row IDS');
-      const o = await open(flags); if (typeof o === 'number') return o;
+      const o = await openChecked(flags); if (typeof o === 'number') return o;
+      if (!process.stdin.isTTY) throw new UsageError('kg change evidence manual needs a terminal: a person records a manual check');
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       const steps = (await rl.question('Steps you followed: ')).trim();
       const observed = (await rl.question('What you saw: ')).trim();
@@ -558,7 +567,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       const { flags, positional } = parseFlags(rest, { row: 'string', steps: 'string', 'old-code': 'bool', packet: 'string' });
       const usage = 'usage: kg change evidence attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file>';
       if (positional.length !== 1 || typeof flags.row !== 'string' || typeof flags.steps !== 'string') throw new UsageError(usage);
-      const o = await open(flags); if (typeof o === 'number') return o;
+      const o = await openChecked(flags); if (typeof o === 'number') return o;
       try {
         const proofsBefore = fileProofs(loadLedger(o.dir).records);
         const rec = attachFile({

@@ -39,6 +39,8 @@ export interface RunRecord {
   kg_version: string;
   /** A proof of the OLD code (`--old-code`): a run that fails, or a file that shows the bug, on the code before the fix. Written only when true (an absent field keeps the id of older records, X3). */
   old_code?: boolean;
+  /** A CI proof (`gh run view <run number> ...`): the commit the CI run tested, read from `headSha` in its output. Written only when found (an absent field keeps the id of older records, X3). */
+  ci_head_sha?: string;
 }
 
 export const RUNS_DIR = 'runs';
@@ -113,6 +115,37 @@ export function splitCommand(s: string): string[] {
   return words;
 }
 
+/** The run number when the recorded command's words are `gh run view <digits> ...` (the program word is `gh` or ends in `/gh`), else null. */
+export function ciRunNumber(command: string | undefined): string | null {
+  if (!command) return null;
+  let w: string[];
+  try { w = splitCommand(command); } catch { return null; }
+  return /(^|\/)gh$/.test(w[0] ?? '') && w[1] === 'run' && w[2] === 'view' && /^\d+$/.test(w[3] ?? '') ? w[3] : null;
+}
+
+/** The command of a CI proof with its run number written `<run id>` (the key the newest proof of the same options replaces older ones by, and the text rerun prints); null for any other command. */
+export function ciCommandTemplate(command: string | undefined): string | null {
+  const n = ciRunNumber(command);
+  if (!n || !command) return null;
+  const w = splitCommand(command);
+  return w.map((x, i) => (i === 3 ? '<run id>' : quoteArg(x))).join(' ');
+}
+
+/** `evidence run|manual|attach --row`: null when every id is an evidence row of the packet, else one line naming the first fault. */
+export function rowIdProblem(o: Pick<Opened, 'set'>, model: PacketModel | null, ids: string[]): string | null {
+  const table = model ? evidenceTable(o, model) : null;
+  const ev = !model ? [] : (table?.rows_for ?? []).filter(r => r !== 'requirements').flatMap(r => (model.byRole[r] ?? []).map(it => it.id));
+  if (ev.length === 0) return 'cannot check --row: the packet has no readable evidence items | fix: kg change lint';
+  for (const id of ids) {
+    if (ev.includes(id)) continue;
+    const req = (model?.byRole.requirements ?? []).find(r => r.id === id);
+    const through = req && model ? evidenceFor(id, model).map(e => e.id) : [];
+    if (through.length > 0) return `${id} is a requirement, proven through ${through.join(', ')} | fix: --row ${through.join(',')}`;
+    return `${id} is not an evidence row of this packet | fix: one of ${ev.join(', ')}`;
+  }
+  return null;
+}
+
 export class DirtyTreeError extends Error {}
 /** A command that cannot serve as proof (a machine path, an uncommitted file): nothing is run or recorded; exit 2. */
 export class CommandRefusedError extends Error {}
@@ -171,11 +204,13 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
     const named = exitCode === 0 ? [] : lines.slice(0, Math.max(0, lines.length - last.length)).filter(l => /^\s*(❌|Error:|Fatal error:)/.test(l)).slice(0, 5);
     tail = [...named, ...last].join('\n');
   }
+  const command = o.argv.map(quoteArg).join(' ');
+  const ciSha = ciRunNumber(command) ? /"headSha"\s*:\s*"([0-9a-f]{40})"/.exec(output.toString('utf-8'))?.[1] : undefined;
   const record = saveRecord(o.packetDir, {
-    schema: 'kg-pr-run/1', kind: 'run', rows: o.rows, command: o.argv.map(quoteArg).join(' '),
+    schema: 'kg-pr-run/1', kind: 'run', rows: o.rows, command,
     exit_code: exitCode, started_at: started.toISOString(), duration_ms: Math.round(Date.now() - started.getTime()),
     output_sha256: sha256Hex(output), output_bytes: output.length, tail,
-    diff_hash: d.hash, head_sha: d.range.head, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}),
+    diff_hash: d.hash, head_sha: d.range.head, dirty, kg_version: getRuntimeVersion(), ...(o.oldCode ? { old_code: true } : {}), ...(ciSha ? { ci_head_sha: ciSha } : {}),
   }, output);
   noteOriginHash(o.packetDir, o.packet, d.hash);
   return { record, exitCode };
@@ -431,7 +466,9 @@ export function latestProofs(id: string, records: RunRecord[]): RunRecord[] {
   for (const r of records) {
     if (!r.rows.includes(id) || r.kind === 'file') continue;
     // an old-code run and a current-code run of the same command are two proofs: the red run and the green one
-    byKey.set(r.kind === 'run' ? `${r.old_code ? 'old' : ''}run:${r.command}` : `manual:${r.steps}`, r); // records are oldest first
+    // a CI proof keys on its command without the run number: the newest CI proof with the same options replaces the older ones
+    const cmd = (r.kind === 'run' ? ciCommandTemplate(r.command) : null) ?? r.command;
+    byKey.set(r.kind === 'run' ? `${r.old_code ? 'old' : ''}run:${cmd}` : `manual:${r.steps}`, r); // records are oldest first
   }
   return [...byKey.values(), ...fileProofs(records).filter(p => p.row === id).map(p => p.rec)];
 }
@@ -458,6 +495,7 @@ export function proofState(p: RunRecord, hash: string | null): ProofJudgement {
   }
   const fresh = hash === null || p.diff_hash === hash || !!p.old_code;
   if (!p.old_code && p.exit_code !== 0) return { state: fresh ? 'failed' : 'stale', reason: `${what} exited ${p.exit_code}` };
+  if (!p.old_code && p.ci_head_sha && p.ci_head_sha !== p.head_sha) return { state: 'failed', reason: `CI run ${ciRunNumber(p.command) ?? '?'} is for commit ${p.ci_head_sha.slice(0, 7)}, recorded at ${(p.head_sha ?? '').slice(0, 7)}` };
   if (p.dirty) return { state: 'dirty', reason: `${what} ran in a dirty tree` };
   if (!fresh) return { state: 'stale', reason: `${what} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(hash as string)}` };
   return { state: 'ok', reason: '' };
@@ -544,6 +582,7 @@ export function renderTestResultBody(o: { hash: string; targetRef: string; base:
       lines.push(`    seen: ${r.observed}`);
     }
   }
+  if (shown.some(r => r.old_code)) lines.push('- old-code proofs count after later commits and rebases: they show the test failing on the code before the fix');
   const older = o.records.length - shown.length;
   if (older > 0) lines.push(`- earlier: ${older} record(s) made at older diffs are not shown; the ledger keeps them`);
   for (const t of o.retired ?? []) lines.push(`- retired:${t.id} by ${t.by} at ${t.at}: ${t.reason}`);
