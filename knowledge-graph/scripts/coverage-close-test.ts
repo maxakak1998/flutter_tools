@@ -215,12 +215,13 @@ async function partB(): Promise<void> {
     const files = JSON.parse(readFileSync(log, 'utf-8').split('\n').find(l => l.includes('"argv"')) as string).files as string[];
     assert(files.includes('PREVIOUS_REVIEW.md') && files.includes('CHANGES.md') && readFileSync(join(copy, 'PREVIOUS_REVIEW.md'), 'utf-8').includes('row 2 covers item two'), 'a re-review: the earlier findings and the changes are in the folder, the answer is shown', files.join(','));
 
-    // the umbrella text changes: a first review that names the umbrella, and --answer is refused with the fix
+    // the umbrella text changes: still a re-review (Epic knowle-7m4qrap), with EPIC_CHANGES.md; the earlier review has no finding to answer
     w.put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb'], 'Umbrella title\n\n1. item one\n2. item two\n3. item three');
     ({ run } = await review(table, [reviewAnswer()], { answers: { P1: 'x' } }));
-    assert(run.exitCode === 2 && starts() === 0 && run.lines.join(' ') === '--answer: there is no earlier review to answer (first review: the umbrella text changed since the earlier coverage review) | fix: run the same command without --answer (a first review lists its findings anew)', 'R-2, R-3: --answer after the umbrella text changed: exit 2, no start, the coverage reason and the fix', run.lines.join('; '));
+    assert(run.exitCode === 2 && starts() === 0 && run.lines.join(' ') === '--answer P1: no such earlier finding | the earlier review has no finding to answer', 'R-2, R-3: --answer P1 after the umbrella text changed: exit 2, no start, no earlier finding to answer', run.lines.join('; '));
     ({ run } = await review(table, [reviewAnswer()]));
-    assert(starts() === 1 && /^Converged: (yes|no) \(first review: the umbrella text changed since the earlier coverage review[;)]/.test(run.lines[1] ?? ''), 'R-2: the run without answers is a first review naming the umbrella text change', run.lines.join('; '));
+    const files2 = JSON.parse(readFileSync(log, 'utf-8').split('\n').find(l => l.includes('"argv"')) as string).files as string[];
+    assert(starts() === 1 && files2.includes('EPIC_CHANGES.md') && files2.includes('PREVIOUS_REVIEW.md') && /^Converged: (yes|no) \(earlier review/.test(run.lines[1] ?? ''), 'R-2: the run without answers is a re-review with EPIC_CHANGES.md', run.lines.join('; '));
     w.put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb'], 'Umbrella title\n\n1. item one\n2. item two');
 
     // an error run is no verdict
