@@ -4,7 +4,7 @@
  * (R-3), and the other X1 texts keep today's wording (R-4, E-3 to E-5). Fixture and Epic helper as in pr-lint-proof-test.ts.
  */
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'fs';
-import { join } from 'path';
+import { join, relative } from 'path';
 import { tmpdir } from 'os';
 import { makeGoodPacketCopy, writeBead } from './fixtures/pr-fixture.js';
 import { assert, finish } from './fixtures/pr-lint-helpers.js';
@@ -33,7 +33,7 @@ import { assert, finish } from './fixtures/pr-lint-helpers.js';
       assert(v.length >= 1 && v.every(x => machine(x, log)), `R-3: the ${name} says the same, with the fix`, JSON.stringify(v));
     }
     // R-3: a relative path that climbs out of the project and exists
-    const rel = `../../../../..${log}`;
+    const rel = relative(g.root, log);
     epicCite(`file:${rel}`);
     const climb = x1(await lintRun(true, false)).filter(x => x.reason.includes(rel));
     assert(climb.length >= 1 && climb.every(x => machine(x, rel)), 'R-3: a path resolving outside the project gets the same fault', JSON.stringify(climb));
