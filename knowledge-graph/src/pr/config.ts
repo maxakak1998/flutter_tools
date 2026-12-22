@@ -17,6 +17,8 @@ export const PR_DEFAULTS = {
   code_validator: { runner: 'claude', model: 'opus', timeout_seconds: 1500, max_diff_bytes: 400000, required: false },
   gate: { accepted_status: ['pass'], require_bead_ref: true },
   remote: 'origin',
+  /** A closing line written at the end of the exported change body, inside the measured size; '' = none. */
+  body_footer: '',
   evidence: { tail_lines: 20 },
   /** Extra host names `kg pr export` treats as GitHub (gh) or GitLab (glab) when it prints the host command. */
   hosts: { github: [] as string[], gitlab: [] as string[] },

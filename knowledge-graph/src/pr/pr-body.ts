@@ -7,6 +7,7 @@
  * the limit, the sha256 of the full file shown). No template text lives here: every word comes from the set.
  * The KG never calls the host (D12): it only prints the command, and it only warns about secrets, it never edits a file.
  */
+import { getSetting } from './settings.js';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
@@ -208,6 +209,11 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   const limit = typeof roles.text_limit === 'number' && roles.text_limit > 0 ? roles.text_limit : 4000;
   const clean = pathCleaner(o.project.workDir);
   const parts: { label: string; chars: number }[] = [];
+  // the author's closing line: part of the measured text, so the cuts below leave room for it
+  const rawFooter = getSetting(o.settings, 'pr.body_footer');
+  const footer = typeof rawFooter === 'string' ? rawFooter.trimEnd() : '';
+  const footerInfo = rawFooter !== undefined && typeof rawFooter !== 'string'
+    ? `info: pr.body_footer is not a text; no footer written | fix: kg settings set pr.body_footer '"<text>"'` : '';
   const copies = writeBodyCopies(o, epic, clean);
   const caps = new Map<BodyFile, number>(); // each inlined output's own cut; the default is `limit`
   const capOf = (f: BodyFile): number => caps.get(f) ?? limit;
@@ -235,6 +241,8 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
     const byToken = new Map(Object.entries(roles.slots ?? {}).map(([slot, token]) => [token, values[slot] ?? '']));
     const text = o.set.texts[name].replace(/\{\{[^{}]*\}\}/g, m => (byToken.has(m) ? byToken.get(m) as string : m));
     parts.push({ label: 'account', chars: values.account.length });
+    if (footerInfo) info.push(footerInfo);
+    if (footer.trim()) { parts.push({ label: 'footer', chars: footer.length }); return `${clean(text).trimEnd()}\n\n${footer}\n`; }
     return `${clean(text).trimEnd()}\n`; // the embedded text keeps its blank lines (a collapse would change a log); only machine paths are cleaned
   };
   const hostLimit = host !== 'glab' && typeof roles.github_limit === 'number' ? roles.github_limit : undefined;
