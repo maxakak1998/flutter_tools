@@ -342,7 +342,14 @@ exec "${realGit}" "$@"
     const recordOf = (t: string, sid: string): string => { try { return readFileSync(join(marksOf(t), `kg-shell-pushed-${sid}`), 'utf-8'); } catch { return ''; } };
     const recJson = (t: string, sid: string): { notes?: Record<string, string>; reasons?: string[] } => { try { return JSON.parse(recordOf(t, sid)); } catch { return {}; } };
     const skippedCount = (text: string): number => text.split('\n').filter(l => /skipped \(/.test(l)).length;
-    const go = (t: string, sid: string, write?: () => void, freezeOn = 'for-each-ref'): Promise<RunResult> => shellRun({ tmpdir: t, sid, path: standPath, log: standLog('hn'), standin: { freezeOn, hang: 'slow.dart' }, write });
+    // A command that bumps a file into the future (the order of the notes) must not leave it inside the next command's window: commands no
+    // longer last 6 real seconds each, so after each command every file goes back 2 minutes (still dirty, older than any later start mark).
+    const age = (): void => { const past = new Date(Date.now() - 120_000); for (const n of readdirSync(join(root, 'lib'))) if (n.endsWith('.dart')) utimesSync(join(root, 'lib', n), past, past); };
+    const go = async (t: string, sid: string, write?: () => void, freezeOn = 'for-each-ref'): Promise<RunResult> => {
+      const res = await shellRun({ tmpdir: t, sid, path: standPath, log: standLog('hn'), standin: { freezeOn, hang: 'slow.dart' }, write });
+      age();
+      return res;
+    };
 
     // AC-5: three slow commands with a write-nothing command between them: one skipped line in total.
     {
@@ -365,7 +372,7 @@ exec "${realGit}" "$@"
       const c2 = await go(t, 'HN2', () => bump('lib/b.dart'), '');
       const cleared = recJson(t, 'HN2');
       const c3 = await go(t, 'HN2', () => bump('lib/slow.dart'));
-      assert(skippedCount(c1.text) === 1 && skippedCount(c3.text) === 1 && skippedCount(c2.text) === 0, 'R-4: a quick lookup with no failure clears the record, so the next slow command prints the skipped line again', JSON.stringify([c1.text, c2.text, c3.text]));
+      assert(skippedCount(c1.text) === 1 && skippedCount(c3.text) === 1 && skippedCount(c2.text) === 0, 'R-4: a quick lookup with no failure clears the record, so the next slow command prints the skipped line again', JSON.stringify([c1.text, c2.text, c3.text]) + ` c3: code ${c3.code} stderr ${JSON.stringify(c3.stderr.slice(-300))} calls ${callsOf(join(tmp, 'hn.log')).map(l => l.replace(/^-C \\S+ -c \\S+ /, '').slice(0, 50)).join(' | ')}`);
       assert(Array.isArray(cleared.reasons) && cleared.reasons.length === 0 && typeof cleared.notes === 'object', 'R-4: the record is { notes, reasons } and reasons is empty after the quick command', JSON.stringify(cleared));
     }
     // AC-7: with the reason recorded, a command writing a quick file and a slow file prints the quick note and no skipped line.
