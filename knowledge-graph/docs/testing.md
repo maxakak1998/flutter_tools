@@ -185,8 +185,24 @@ npx tsx scripts/issue-briefs-test.ts
 # `scripts/fixtures/hook-clock.ts` has HOOK_KILL_MS (20 s), `preloadEnv` and `judgeClock` (one failure line: killed, no clock file, bad clock, other pid, call never received).
 # Stand-in clock (Epic hook-speed): the preload's second mode, switched on by `KG_TEST_STANDIN_CLOCK` (a clock file) and `KG_TEST_STANDIN_SPENT_MS`, set by `standInEnv` (one-hour `KG_PUSH_BUDGET_MS`, `STANDIN_BUDGET_MS`). The hook's `Date.now` and `performance.now` read a stand-in: the real clock plus a shift (the time spent before the lookup, then `move N` lines), frozen N ms before the deadline by a `freeze N` line (the next git program gets N ms of real time), and running again from the deadline once the hook's own process starts its next child (the preload wraps `spawnSync`). A stand-in git appends the lines to the clock file; a line written before the start counts. shell-edit-hook-test decides every cut and count with it (never a real duration), so `bash scripts/fixtures/slow-machine.sh --git-delay 1 -- npx tsx scripts/shell-edit-hook-test.ts` passes.
 # The EV-4 checks of consult-push-test, goal-test Part N2 (the no-packet note against real layouts, slow and fast git wrappers that log first) and the U5c hang check of
-# pr-hook-test.ts use it; pr-hook-test.ts runs the built dist/cli.js, so run `npm run build` first. This test needs no daemon and no Ollama.
+# pr-hook-hang-test.ts use it; the hang check runs the built dist/cli.js, so run `npm run build` first. This test needs no daemon and no Ollama.
+# Timeline (Epic knowle-lfi0bfa): the preload's third mode, switched on by `KG_TEST_HOOK_TIMELINE` (a log file, set by `timelineEnv`; deleted from process.env, so a child Node process writes none). It appends one line per
+# event at once, `<wall clock ms> <kind> <rest>` (`readTimeline` reads them): `spawn start|end` (spawnSync, execFileSync, spawn; the first three words), `fetch start|end|error <path>`, `timer set|fired <ms>` (setTimeout of
+# 1000 ms or more, such as the 2000 ms read limit of the commit hook) and `stall <ms>` (the event loop did not run for over 500 ms). A killed process keeps every line it wrote. It records what happened; it proves no cause.
 npx tsx scripts/hook-clock-test.ts
+
+# U5c hang check (Epic knowle-lfi0bfa): a daemon that answers /health and hangs on /rpc must not keep the commit hook alive (exit within the 2 s read limit plus 1 s of the work call). It lives here, not in pr-hook-test.ts, and runs
+# in seconds (the load runner loops this file). On a failure `hangLine()` (fixtures/hook-clock.ts) says where the time went: `health <ms|never>, work <ms|never>, exit <code> at <ms>` (or `killed at <ms>`), the hook's last stderr
+# line, its timeline, and after a kill its live children and last event, all in ms after the test spawned the hook. Three controls inject one fault on purpose (a reproduction, not a fix) through the same `runHangCheck()`:
+# /health answered 2,500 ms late (the read limit runs out before /rpc), a hung stand-in git first on PATH (the hook is killed once it has started), and a hook stopped for 3,500 ms after the work call. Run `npm run build` first.
+npx tsx scripts/pr-hook-hang-test.ts
+
+# Daemon-call wrapper (Epic knowle-lfi0bfa): goal-test part C sends its daemon calls through `makeDaemonCaller()` (fixtures/daemon-call-diag.ts). A failed call prints one line (method, error chain, time since the previous call and
+# since the daemon started, the daemon pid and whether it runs, the last 20 lines of daemon.log) and rethrows. This test drives it against a stand-in server that resets the connection and a pid that never runs. Run `npm run build` first.
+npx tsx scripts/daemon-call-diag-test.ts
+
+# Load reproduction of the two failures seen only on a busy machine: the hang check and goal-test, three runs each under twelve busy processes (the runner is described under Slow machine above):
+bash scripts/fixtures/suite-load-run.sh scripts/pr-hook-hang-test.ts scripts/goal-test.ts
 
 # Slow machine (Epic timed-tests-2): `bash scripts/fixtures/slow-machine.sh [--git-delay SECONDS] [--start-delay MS --start-match TEXT] [--runner-delay MS] -- COMMAND` runs a command as if the
 # machine were slow, to replay a timed test's red and green runs: `--git-delay` puts a git first on PATH that sleeps and then runs the real git; `--start-delay` makes the first Node process whose command line
