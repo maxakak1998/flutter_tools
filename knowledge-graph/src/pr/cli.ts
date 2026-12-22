@@ -13,7 +13,7 @@ import { join, resolve, basename, relative } from 'path';
 import { fileDeclaring, activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket, refreshBead } from './packet-store.js';
-import { diffHash, diffRange, changedPaths, git } from './diff-hash.js';
+import { diffHash, diffRange, packetDiffHash, changedPaths, git } from './diff-hash.js';
 import { shq } from './pr-body.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation, importGraphSetting, fileAtRev } from './lint.js';
 import { runBoundaries, writeBaselines, shrinkBaselines } from './boundaries.js';
@@ -799,8 +799,8 @@ const PR_COMMANDS: Record<string, Handler> = {
       // BR-2: after a restart, list the ticked tasks that no longer hold; nothing is unticked or written
       const o = await openParsed(flags, '');
       if (typeof o === 'number') return o;
-      let rd: ReturnType<typeof diffHash> | null = null;
-      try { rd = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* W4 staleness is then skipped */ }
+      let rd: ReturnType<typeof packetDiffHash> | null = null;
+      try { rd = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet); } catch { /* W4 staleness is then skipped */ }
       const list = resumeList(o, rd);
       if (flags.json) out(JSON.stringify({ packet: o.packet.id, resume: list }, null, 2));
       else if (!list.length) out(`resume: every ticked task of ${o.packet.id} still holds`);
@@ -825,8 +825,8 @@ const PR_COMMANDS: Record<string, Handler> = {
     const width = Math.max(...slots.map(s => s.name.length)) + 2;
     for (const s of slots) out(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
     if (other) out(`  other: ${other} problems`);
-    let sd: ReturnType<typeof diffHash> | null = null;
-    try { sd = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
+    let sd: ReturnType<typeof packetDiffHash> | null = null;
+    try { sd = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet); } catch { /* lint reported X0 */ }
     const vl = verdictLine(o, sd, (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null);
     if (vl) out(vl);
     out('Next: kg change lint --complete (lists each problem with its fix).');

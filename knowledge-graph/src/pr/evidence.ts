@@ -8,7 +8,7 @@ import { dropGitCache, withGitCache } from '../git-cache.js';
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { basename, extname, join } from 'path';
-import { canonicalJson, diffHash, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex, shortHash } from './diff-hash.js';
+import { canonicalJson, packetDiffHash, git, isDirty, KG_DATA_EXCLUDES, KG_OWNED_FILES, sha256Hex, shortHash } from './diff-hash.js';
 import { getRuntimeVersion } from '../version.js';
 import { firstSymlink, writePacket, type PacketJson } from './packet-store.js';
 import { checkProofCommand, formatProofProblems } from './proof-command.js';
@@ -183,7 +183,7 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
   if (refused.length > 0) throw new CommandRefusedError(formatProofProblems(refused));
   const dirty = isDirty(o.root);
   if (dirty && !o.allowDirty) throw new DirtyTreeError('the working tree has changes outside the KG data folders; commit them, or pass --allow-dirty (such a run never proves a row)');
-  const d = diffHash(o.root, o.remote, o.packet.target);
+  const d = packetDiffHash(o.root, o.remote, o.packet);
   const started = new Date();
   const chunks: Buffer[] = [];
   const exitCode = await new Promise<number>((resolveExit) => {
@@ -217,7 +217,7 @@ async function captureRunRun(o: CaptureOptions): Promise<{ record: RunRecord; ex
 }
 
 export function recordManual(o: { root: string; packetDir: string; packet: PacketJson; remote: string; rows: string[]; steps: string; observed: string; held: boolean; by: string }): RunRecord {
-  const d = diffHash(o.root, o.remote, o.packet.target);
+  const d = packetDiffHash(o.root, o.remote, o.packet);
   const record = saveRecord(o.packetDir, {
     schema: 'kg-pr-run/1', kind: 'manual', rows: o.rows, steps: o.steps, observed: o.observed, by: o.by,
     exit_code: o.held ? 0 : 1, started_at: new Date().toISOString(), duration_ms: 0,
@@ -360,7 +360,7 @@ export function attachFile(o: AttachOptions): RunRecord {
   const stored = `${sha.slice(0, 8)}-${safe}`;
   mkdirSync(dir, { recursive: true });
   copyFileSync(o.source, join(dir, stored));
-  const d = diffHash(o.root, o.remote, o.packet.target);
+  const d = packetDiffHash(o.root, o.remote, o.packet);
   const record = saveRecord(o.packetDir, {
     schema: 'kg-pr-run/1', kind: 'file', rows: o.rows, steps, by: o.by,
     file_name: `${EVIDENCE_DIR}/${stored}`, file_kind: fileKindOf(safe), file_sha256: sha, file_bytes: st.size,
@@ -624,7 +624,7 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
   const before = readFileSync(path, 'utf-8');
   const pf = parseFile(name, before, roles);
   const lines = before.replace(/\r\n/g, '\n').split('\n');
-  const d = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target);
+  const d = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet);
   const ledger = loadLedger(o.dir);
   const records = ledger.records;
   const rows = computeRows(o, model, records, d.hash);

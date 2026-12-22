@@ -4,7 +4,7 @@
  * A red-first run (a failing run a problem line of the task file names, kept on purpose) is left alone.
  */
 import { captureRun, ciCommandTemplate, loadLedger, latestProofs, proofState, splitCommand, syncEvidence, fileLabel, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
-import { diffHash, isDirty } from './diff-hash.js';
+import { packetDiffHash, isDirty } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import type { Opened } from './packet-store.js';
 
@@ -20,7 +20,7 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   if (!model) return { lines: ['the packet has no readable evidence items | fix: kg change lint'], exit: 1 };
   if (isDirty(root)) return { lines: [`the working tree has changes outside the KG data folders; commit them first, nothing was re-run`], exit: 1 };
 
-  const d = diffHash(root, remote, o.packet.target);
+  const d = packetDiffHash(root, remote, o.packet);
   const hash = d.hash;
   const records = loadLedger(o.dir).records;
   const named = (model.byRole.problems ?? []).map(p => p.text).join('\n');

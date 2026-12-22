@@ -12,7 +12,7 @@ import { readPacket, writePacket, listPackets, type Opened } from './packet-stor
 import { checkTick, formatViolation } from './lint.js';
 import { parseFile, type ParsedFile } from './roles-parse.js';
 import { parseStepRef } from '../tools/step-ref.js';
-import { diffHash, sha256Hex, type DiffHash } from './diff-hash.js';
+import { packetDiffHash, sha256Hex, type DiffHash } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import { endPacketGoals } from './epic-goal.js';
 import type { StepSpec } from '../tools/step-ref.js';
@@ -142,7 +142,7 @@ export async function tickTask(open: () => Promise<Opened>, a: { tid: string; un
     const task = (o.model?.byRole.tasks ?? []).find(t => t.id === a.tid);
     if (!task) return { exitCode: 1, info, lines: [`tick: no task ${a.tid} in the packet's task file`] };
     let diff: DiffHash | null = null;
-    try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* W4 staleness is then skipped, with an info line */ }
+    try { diff = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet); } catch { /* W4 staleness is then skipped, with an info line */ }
     if (!a.undo) {
       const r = checkTick(o, task, diff);
       info.push(...r.info);
