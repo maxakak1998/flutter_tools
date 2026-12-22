@@ -55,8 +55,10 @@ const run = (args: string[], env: Record<string, string> = {}, input = '') => ne
   c.on('close', status => res({ status, stdout, stderr }));
   c.stdin.end(input);
 });
+// This is a check of the related block's content: git gets no deadline (KG_PUSH_NO_DEADLINE, as scripts/bead-files-test.ts) and a
+// 1 ms budget on top, so the output is the same whatever git's speed. The "not checked (git timed out)" line is checked in bead-files-test.
 const prime = async (sid: string): Promise<string> => {
-  const r = await run(['prime'], { KG_SETTINGS: JSON.stringify({ links: { git_timeout_ms: 1 } }) }, JSON.stringify({ source: 'compact', session_id: sid }));
+  const r = await run(['prime'], { KG_PUSH_NO_DEADLINE: '1', KG_SETTINGS: JSON.stringify({ links: { git_timeout_ms: 1 } }) }, JSON.stringify({ source: 'compact', session_id: sid }));
   const json = r.stdout.trim().split('\n').filter(l => l.startsWith('{')).pop() ?? '{}';
   return (JSON.parse(json).hookSpecificOutput?.additionalContext ?? '') as string;
 };
