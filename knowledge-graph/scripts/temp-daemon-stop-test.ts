@@ -29,11 +29,11 @@ const CLI_JS = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'dist', 
 const pidOf = (kgDir: string): number => { try { return Number(readFileSync(join(kgDir, 'daemon.pid'), 'utf-8').trim()); } catch { return 0; } };
 const isAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-function makeProject(name: string): { proj: string; kgDir: string } {
+function makeProject(name: string, idleMs = 60000): { proj: string; kgDir: string } {
   const proj = join(realpathSync(mkdtempSync(join(tmpdir(), `kg-stop-${name}-`))), 'proj');
   const kgDir = join(proj, '.knowledge-graph');
   mkdirSync(join(kgDir, 'sync', 'chunks'), { recursive: true });
-  writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ version: 2, project_id: `stop-test-${name}`, project_name: `stop-test-${name}`, created_at: '2026-12-17T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: 60000 }, overrides: {} }, null, 2) + '\n');
+  writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ version: 2, project_id: `stop-test-${name}`, project_name: `stop-test-${name}`, created_at: '2026-12-17T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: idleMs }, overrides: {} }, null, 2) + '\n');
   return { proj, kgDir };
 }
 
@@ -76,6 +76,32 @@ async function main(): Promise<void> {
   assert(stopError === '', 'stop() stops the replacement daemon and returns', stopError);
   assert(!isAlive(pid2), 'the replacement daemon process is gone', `pid ${pid2}, ${Date.now() - t0} ms`);
   if (isAlive(pid2)) process.kill(pid2, 'SIGKILL');
+
+  // R-2 (F1): the helper registers the test process as the daemon's client, so the idle rule does not stop the daemon under
+  // the test; { client: false } keeps the idle rule (sync-idle-daemon-test). Scratch idle limit 3 s, a measurement not a fix.
+  const c = makeProject('c', 3000);
+  const d3 = await startTempDaemon(c.proj);
+  await new Promise(r => setTimeout(r, 5000));
+  let rpcError = '';
+  try { await d3.rpc('state_get_context', {}); } catch (e) { rpcError = (e as Error).message.split('\n')[0]; }
+  assert(rpcError === '', 'a registered test daemon answers an rpc 5 s after start (idle limit 3 s)', rpcError);
+  let healthBody = '';
+  try { healthBody = await (await fetch(`${d3.url}/health`)).text(); } catch (e) { healthBody = (e as Error).message; }
+  assert(/ok/.test(healthBody), '/health answers ok', healthBody);
+  let logText = '';
+  try { logText = readFileSync(join(c.kgDir, 'logs', 'daemon.log'), 'utf-8'); } catch { /* no log: no idle line */ }
+  assert(!/idle for/.test(logText), 'daemon.log has no "idle for" line', logText.split('\n').filter(l => /idle for/.test(l)).join(' | '));
+  await d3.stop();
+
+  const e = makeProject('e', 3000);
+  const d4 = await startTempDaemon(e.proj, {}, { client: false });
+  let gone = false;
+  const tEnd = Date.now() + 20_000;
+  while (Date.now() < tEnd && !gone) {
+    try { await fetch(`${d4.url}/health`, { signal: AbortSignal.timeout(1000) }); await new Promise(r => setTimeout(r, 500)); } catch { gone = true; }
+  }
+  assert(gone, 'a { client: false } daemon stops answering /health within 20 s (idle limit 3 s)');
+  await d4.stop();
 
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed\n`);
   process.exit(failed > 0 ? 1 : 0);

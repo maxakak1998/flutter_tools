@@ -13,6 +13,7 @@ import { cacheable, linksCachePath, primeRelatedBlock, readLinksCache, writeLink
 import type { RelatedLink, RelatedResult } from '../src/links/related.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { endInput } from './fixtures/child-input.js';
 
 let passed = 0;
 let failed = 0;
@@ -53,10 +54,12 @@ const run = (args: string[], env: Record<string, string> = {}, input = '') => ne
   let stdout = ''; let stderr = '';
   c.stdout.on('data', x => { stdout += x; }); c.stderr.on('data', x => { stderr += x; });
   c.on('close', status => res({ status, stdout, stderr }));
-  c.stdin.end(input);
+  endInput(c, input);
 });
+// This is a check of the related block's content: git gets no deadline (KG_PUSH_NO_DEADLINE, as scripts/bead-files-test.ts) and a
+// 1 ms budget on top, so the output is the same whatever git's speed. The "not checked (git timed out)" line is checked in bead-files-test.
 const prime = async (sid: string): Promise<string> => {
-  const r = await run(['prime'], {}, JSON.stringify({ source: 'compact', session_id: sid }));
+  const r = await run(['prime'], { KG_PUSH_NO_DEADLINE: '1', KG_SETTINGS: JSON.stringify({ links: { git_timeout_ms: 1 } }) }, JSON.stringify({ source: 'compact', session_id: sid }));
   const json = r.stdout.trim().split('\n').filter(l => l.startsWith('{')).pop() ?? '{}';
   return (JSON.parse(json).hookSpecificOutput?.additionalContext ?? '') as string;
 };

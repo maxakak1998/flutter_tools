@@ -20,6 +20,7 @@ import { startTempDaemon, type TempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
 import { stableStringify, computeContentHash } from '../src/sync/format.js';
 import { createStorage } from '../src/storage/interface.js';
+import { endInput } from './fixtures/child-input.js';
 
 let passed = 0;
 let failed = 0;
@@ -71,7 +72,7 @@ function runCli(args: string[], proj: string, stdin = ''): Promise<{ code: numbe
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { err += d; });
     c.on('close', (code) => resolve({ code: code ?? -1, out, err }));
-    c.stdin.end(stdin);
+    endInput(c, stdin);
   });
 }
 const decision = (tag: string) => ({ content: `Import progress decision ${tag}: a note stored only when the import is over.`, summary: `progress decision ${tag}`, domain: 'progress', keywords: ['progress', tag], work: ['none'] });
@@ -171,7 +172,8 @@ async function partE(): Promise<void> {
   const FILES = 120;
   const proj = mkProject('e', FILES);
   delete process.env.KG_TEST_STARTUP_IMPORT_DELAY_MS;
-  const d1 = await startTempDaemon(proj, { delayEmbedMs: 400 });
+  // This part stops d1 WITHOUT force and expects it accepted, which holds only while no client is registered: no registration here.
+  const d1 = await startTempDaemon(proj, { delayEmbedMs: 400 }, { client: false });
   let d2: TempDaemon | null = null;
   try {
     const first = await rawRpc(d1.url, 'knowledge_list', { limit: 1 });

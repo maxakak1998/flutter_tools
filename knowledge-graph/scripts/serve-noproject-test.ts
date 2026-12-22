@@ -14,6 +14,7 @@ import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js';
+import { endInput } from './fixtures/child-input.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -93,7 +94,7 @@ async function g1(): Promise<void> {
     assert(s.junk() === 0, 'G1: stdout holds only JSON-RPC lines (a stray console.log would corrupt the stdio protocol)', String(s.junk()));
     assert(!existsSync(join(folder, '.knowledge-graph')), 'G1: no .knowledge-graph/ was created');
     assert(!existsSync(join(HOME, '.knowledge-graph', 'registry.json')), 'G1: no project was registered');
-    s.child.stdin.end();
+    endInput(s.child);
     const code = await s.exitCode(5000);
     assert(code === 0, 'G1: exits 0 when the client closes stdin', `exit ${code}`);
   } finally { if (s.child.exitCode === null) s.child.kill('SIGKILL'); }

@@ -19,6 +19,7 @@ import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { makeRepo, commitAll } from './fixtures/pr-git.js';
+import { endInput } from './fixtures/child-input.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI = join(HERE, '..', 'dist', 'cli.js');
@@ -139,12 +140,12 @@ async function hook(args: string[], payload: Record<string, unknown>, o: { sid: 
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.on('close', () => resolve(out));
-    child.stdin.end(JSON.stringify({ session_id: o.sid, transcript_path: transcript, cwd: root, ...p }));
+    endInput(child, JSON.stringify({ session_id: o.sid, transcript_path: transcript, cwd: root, ...p }));
   });
   if (o.shell) {
     // one Bash call: the files are old (backdated), the real start hook leaves its mark, then the command writes `write`
     for (const f of SHELL_FILES) { const old = new Date(Date.now() - 120_000); utimesSync(join(root, f), old, old); }
-    await new Promise<void>((res) => { const c = spawn('bash', [START_HOOK], { env }); c.on('close', () => res()); c.stdin.end(JSON.stringify({ session_id: o.sid, tool_use_id: o.shell!.tid })); });
+    await new Promise<void>((res) => { const c = spawn('bash', [START_HOOK], { env }); c.on('close', () => res()); endInput(c, JSON.stringify({ session_id: o.sid, tool_use_id: o.shell!.tid })); });
     for (const f of o.shell.write) appendFileSync(join(root, f), 'written by the command\n');
   }
   for (const pre of o.before ?? []) await run(pre.slice(0, -1), JSON.parse(pre[pre.length - 1]));

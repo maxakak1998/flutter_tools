@@ -28,6 +28,7 @@ import { discoverProject } from '../src/project.js';
 import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
 import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
 import { writeExe } from './fixtures/exe.js';
+import { endInput } from './fixtures/child-input.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -129,7 +130,7 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
       try { text = line ? JSON.parse(line).hookSpecificOutput?.additionalContext ?? '' : ''; } catch { /* no hook JSON */ }
       done({ code: code ?? -1, text, ms: Date.now() - t0, out, verdict, clockMs });
     });
-    child.stdin.end(JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: file } }));
+    endInput(child, JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: file } }));
   });
 }
 /**

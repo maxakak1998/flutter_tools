@@ -10,6 +10,7 @@ import { tmpdir } from 'os';
 import { join, resolve, dirname } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import { endInput } from './fixtures/child-input.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -301,7 +302,7 @@ async function shutdown(): Promise<void> {
     try {
       await handshake(r);
       const pid = Number(pidOf(await call(r, 'echo')).replace('pid ', ''));
-      if (how === 'stdin') r.child.stdin.end(); else r.child.kill(how as NodeJS.Signals);
+      if (how === 'stdin') endInput(r.child); else r.child.kill(how as NodeJS.Signals);
       const code = await Promise.race([r.exited(), sleep(8000).then(() => 'timeout')]);
       assert(code === 0, `${how}: relay exits 0`, String(code));
       await sleep(100);

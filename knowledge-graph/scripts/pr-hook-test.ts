@@ -29,6 +29,7 @@ import { writeExe } from './fixtures/exe.js';
 import { hasRule } from './fixtures/rule-id.js';
 import { contentVersion } from '../src/artifacts.js';
 import { HOOK_KILL_MS, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
+import { endInput } from './fixtures/child-input.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 
 let passed = 0;
@@ -635,7 +636,7 @@ async function partD(): Promise<void> {
       const child = spawn(process.execPath, [join(ROOT, 'dist', 'cli.js'), 'pr', 'gate', '--hook'], { cwd: n.root, env, stdio: ['pipe', 'ignore', 'ignore'] });
       let killed = false;
       const killer = setTimeout(() => { killed = true; child.kill('SIGKILL'); }, HOOK_KILL_MS);
-      child.stdin.end(JSON.stringify({ tool_name: 'Bash', cwd: n.root, session_id: 'sess-slow', tool_input: { command: 'git commit -m x' } }));
+      endInput(child, JSON.stringify({ tool_name: 'Bash', cwd: n.root, session_id: 'sess-slow', tool_input: { command: 'git commit -m x' } }));
       const code = await new Promise<number | null>(ok => child.on('close', ok));
       clearTimeout(killer);
       srv.closeAllConnections(); srv.close(); unlinkSync(join(n.kgDir, 'daemon.port'));

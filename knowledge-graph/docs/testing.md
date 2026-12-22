@@ -60,8 +60,10 @@ npx tsx scripts/import-progress-test.ts
 npx tsx scripts/import-progress-daemon-test.ts
 # TR6 P4: `kg list --limit N` prints "showing N of TOTAL" when it cuts the list (temp daemon, CLI from source; run `npm run build` first).
 npx tsx scripts/list-total-test.ts
-# knowle-sjc6cup: the temp daemon fixture stops the daemon on a fresh connection (not the fetch pool) and stops the daemon that serves the project NOW (a CLI child may have replaced it); run `npm run build` first.
+# knowle-sjc6cup: the temp daemon fixture stops the daemon on a fresh connection (not the fetch pool) and stops the daemon that serves the project NOW (a CLI child may have replaced it); and (dogfood 9) it registers the test process as the daemon's client, so a 3 s idle limit does not stop it, while `{ client: false }` keeps the idle rule; run `npm run build` first.
 npx tsx scripts/temp-daemon-stop-test.ts
+# Dogfood 9 item 30: `endInput` (scripts/fixtures/child-input.ts) hands input to a child and ignores EPIPE; the test runs child processes for it and scans scripts/ so no test goes back to a bare `stdin.end(`.
+npx tsx scripts/child-input-test.ts
 # Replay a test under CPU load (the stress profile: 2 x cores `yes` burners, killed on exit), one result line per run; logs in $KG_STRESS_LOGS. Use it to prove a flake red, then green (a re-run pass is no proof).
 bash scripts/stress-repeat.sh scripts/list-total-test.ts 10
 # The docs name the stop test and the helper, src/pr/evidence.ts changed by under 40 lines (BR-7 of knowle-sjc6cup), CLAUDE.md size test.
@@ -124,6 +126,7 @@ npx tsx scripts/links-cli-test.ts
 npx tsx scripts/links-chunk-test.ts
 npx tsx scripts/links-text-test.ts
 npx tsx scripts/links-show-test.ts
+# prime runs with no git deadline and a 1 ms git budget, so the related block does not depend on git's speed (the timed-out line is bead-files-test)
 npx tsx scripts/links-prime-related-test.ts
 
 # Decision promises (Epic knowle-n53hs7h): work field + decision_set_work (temp KuzuDB, fake embedder); the open-promise reader and the closed-elsewhere rule, kg promises, the prime line (Parts B, C need npm run build); the client close gate, Part E = merged_change (needs npm run build); the daemon close rules are Part G of step-beads-test
@@ -142,7 +145,7 @@ npx tsx scripts/list-limit-scan-test.ts
 # kg board (Epic knowle-79m9b55): reader, git step, server and command (needs npm run build), page logic in vm
 npx tsx scripts/board-reader-test.ts
 npx tsx scripts/board-git-test.ts
-npm run proof:board-server   # build + scripts/board-server-test.ts
+npm run proof:board-server   # build + scripts/board-server-test.ts (each `kg change wait` it starts ends by a 30 s SIGTERM deadline, named in its output)
 npx tsx scripts/board-page-test.ts
 # kg projects prune (Epic knowle-1x57bbe): needs npm run build
 npx tsx scripts/projects-prune-test.ts

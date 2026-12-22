@@ -16,6 +16,7 @@ import { parseLinksArgs, runConfirm } from '../src/links/cli.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { commitAll } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { endInput } from './fixtures/child-input.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -70,7 +71,7 @@ async function partB(): Promise<void> {
     let stdout = ''; let stderr = '';
     c.stdout.on('data', x => { stdout += x; }); c.stderr.on('data', x => { stderr += x; });
     c.on('close', status => resolveRun({ status, stdout, stderr }));
-    c.stdin.end();
+    endInput(c);
   });
   const synced = (ref: string) => {
     const dir = join(fx.kgDir, 'sync', 'chunks');

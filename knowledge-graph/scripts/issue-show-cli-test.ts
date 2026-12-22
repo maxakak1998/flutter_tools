@@ -9,6 +9,7 @@ import { spawn } from 'child_process';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { endInput } from './fixtures/child-input.js';
 
 let passed = 0;
 let failed = 0;
@@ -33,7 +34,7 @@ function kg(args: string[]): Promise<{ code: number; out: string; err: string }>
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { err += d; });
     c.on('close', (code) => resolve({ code: code ?? -1, out, err }));
-    c.stdin.end();
+    endInput(c);
   });
 }
 

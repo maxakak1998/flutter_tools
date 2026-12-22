@@ -14,6 +14,7 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_pro
 import { buildId, createStaleNotice, staleCloseRefusal } from '../src/stale-client.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { endInput } from './fixtures/child-input.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -165,7 +166,7 @@ async function partB(): Promise<void> {
     r = await s.call('issue_close', { issue_ref: made.issue_ref });
     assert(!/not the installed kg|Cannot close .* in this session/.test(JSON.stringify(r)), 'issue_close after a build change: no stale refusal', JSON.stringify(r).slice(0, 300));
     const part = pgrepChildren(relayPid)[0];
-    s.child.stdin.end();
+    endInput(s.child);
     const code = await new Promise<number | null>((res) => { s.child.on('exit', (c) => res(c)); setTimeout(() => res(-1), 15000); });
     assert(code === 0, 'closing stdin: the relay exits 0', String(code));
     assert(!isAlive(part), 'its server part is gone');
