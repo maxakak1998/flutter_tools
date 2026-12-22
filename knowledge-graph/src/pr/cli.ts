@@ -14,6 +14,7 @@ import { fileDeclaring, activeTemplateSet, checkTemplateSet, effectiveModes, ign
 import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket, refreshBead } from './packet-store.js';
 import { diffHash, changedPaths, git } from './diff-hash.js';
+import { shq } from './pr-body.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
 import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status.js';
@@ -42,6 +43,18 @@ import { runGate, hookDecision } from './gate.js';
 import { runBeadWrite, BEAD_WRITE_USAGE } from './bead-write.js';
 import { homedir } from 'os';
 import { approvalHandlers } from '../approvals/cli.js';
+
+/** The options of a refused `kg change new`, re-rendered in a fixed order for the hint's command (a value is quoted only when it needs it). */
+function newHintOptions(flags: Record<string, string | boolean>): string {
+  const q = (v: string): string => (/^[A-Za-z0-9._/,:@=-]+$/.test(v) ? v : shq(v));
+  let out = '';
+  for (const k of ['bead', 'branch', 'target', 'scope', 'grounding'] as const) if (typeof flags[k] === 'string') out += ` --${k} ${q(flags[k] as string)}`;
+  if (flags.short) out += ' --short';
+  if (flags.urgent) out += ' --urgent';
+  if (typeof flags.review === 'string') out += ` --review ${q(flags.review)}`;
+  if (typeof flags['author-model'] === 'string') out += ` --author-model ${q(flags['author-model'])}`;
+  return out;
+}
 
 /** The root of a session through the dictionary; the id itself when the dictionary cannot say. */
 function rootSessionOf(sessionId: string): string {
@@ -467,6 +480,7 @@ const PR_COMMANDS: Record<string, Handler> = {
         id, mode: 'full', branch, target, bead, set: active.set, modeFiles,
         scope, grounding, short: !!flags.short || !!flags.urgent, urgent,
         reviewMode: flags.review === 'agent' ? 'agent' : undefined, authorModel: flags.review === 'agent' ? String(flags['author-model']).trim() : undefined,
+        workDir: project.workDir, hintOptions: newHintOptions(flags),
         architectDocs: architectDocFolders(project.projectDir, (getSetting(settings, 'pr.grounding.architect_docs') as string[]) ?? []),
       });
       out(`created packet ${id} for ${branch} -> ${remote}/${target}, bead ${bead.ref} v${bead.version}`);
@@ -759,7 +773,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       out(JSON.stringify({ packet: o.packet.id, mode: o.packet.mode, branch: o.packet.branch, target: o.packet.target, bead: o.packet.bead, slots, other, info: r.info }, null, 2));
       return r.exitCode;
     }
-    out(`Branch ${o.packet.branch} -> packet ${o.packet.id} (${o.packet.mode}), bead ${o.packet.bead.ref}`);
+    out(`Branch ${o.packet.branch} -> packet ${o.packet.id}, bead ${o.packet.bead.ref}`);
     const urgent = urgentLine(o.packet);
     if (urgent) out(urgent);
     const rl = reviewLine(o.packet);

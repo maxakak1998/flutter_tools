@@ -82,10 +82,12 @@ async function check(name: string, mainS: string | null, wtS: string | null, exp
 if (!existsSync(CLI)) { console.error(`dist/cli.js missing: run npm run build first`); process.exit(2); }
 const LOCAL = (m: string) => `local from ${join(m, '.knowledge-graph', 'settings.local.json')}`;
 const GONE = "this worktree's copy is not read";
-await check('worktree with its own settings file (equal to main)', SAME, SAME, (m, ls) => ls[0].includes(`shared from ${join(l0(m), '.knowledge-graph', 'settings.json')}`) && ls[0].includes(LOCAL(m)) && !ls[0].includes(GONE));
+await check('worktree with its own settings file (equal to main): nothing to say', SAME, SAME, () => true, true);
+await check('both settings files missing: nothing to say', null, null, () => true, true);
+await check('only the worktree has a settings file', null, SAME, (m, ls) => ls[0].includes(`shared from ${join(l0(m), '.knowledge-graph', 'settings.json')}`) && ls[0].includes(LOCAL(m)) && !ls[0].includes(GONE));
+await check('the two files differ only in spaces (E-8)', SAME, SAME.replace('{', '{ '), (m, ls) => ls[0].includes(`shared from ${join(l0(m), '.knowledge-graph', 'settings.json')}`) && ls[0].includes(LOCAL(m)));
 await check('worktree with a differing settings file', SAME, OTHER, (m, ls) => ls[0].includes(`shared from ${join(l0(m), '.knowledge-graph', 'settings.json')}`) && ls[0].includes(LOCAL(m)) && !ls[0].includes(GONE));
 await check('main has a settings file, the worktree has none', SAME, null, (m, ls) => ls[0].includes(`no shared file in ${join(l0(m), '.knowledge-graph')} (defaults used)`) && ls[0].includes(LOCAL(m)));
-await check('neither checkout has a settings file', null, null, (m, ls) => ls[0].includes(`no shared file in ${join(l0(m), '.knowledge-graph')} (defaults used)`) && ls[0].includes(LOCAL(m)));
 await check('the main checkout with a settings file prints nothing new', SAME, null, () => true, true, l => l.main);
 await check('the main checkout without one prints nothing new', null, null, () => true, true, l => l.main);
 console.error(`\n${failed ? '❌' : '✅'} settings-source-line-test: ${passed} passed, ${failed} failed`);

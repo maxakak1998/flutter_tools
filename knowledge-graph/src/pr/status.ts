@@ -1,5 +1,5 @@
 /** `kg pr status` (spec 4.1, 4.3): the packet's state slot by slot, folded from lint --complete. */
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import type { Opened, PacketJson } from './packet-store.js';
 import { currentBranch, findPacket, openPacket, PacketLookupError } from './packet-store.js';
@@ -27,13 +27,18 @@ export function slotStates(o: Pick<Opened, 'set' | 'modeFiles'>, violations: Vio
 
 /**
  * The one line `kg change status` and `kg doctor` print in a linked worktree: the shared settings file is the worktree's own
- * (a branch's), the local one is the main checkout's (a machine's). Null in the main checkout. Reads file paths only.
+ * (a branch's), the local one is the main checkout's (a machine's). Null in the main checkout, and when the worktree's and the main checkout's shared files are both missing or byte-equal.
  */
 export function settingsSourceLine(project: Pick<ProjectInfo, 'projectDir' | 'workDir'>): string | null {
   if (project.workDir === project.projectDir) return null;
   const sharedDir = join(project.workDir, '.knowledge-graph');
   const shared = join(sharedDir, 'settings.json');
   const local = join(project.projectDir, '.knowledge-graph', 'settings.local.json');
+  // a line only when the worktree reads something other than the main checkout would: both files missing or byte-equal say nothing
+  const mainShared = join(project.projectDir, '.knowledge-graph', 'settings.json');
+  const bytes = (f: string): Buffer | null => { try { return readFileSync(f); } catch { return null; } };
+  const a = bytes(shared), b = bytes(mainShared);
+  if ((a === null && b === null) || (a !== null && b !== null && a.equals(b))) return null;
   return existsSync(shared)
     ? `settings: shared from ${shared}, local from ${local}`
     : `settings: no shared file in ${sharedDir} (defaults used), local from ${local}`;
