@@ -30,6 +30,26 @@ export function standInEnv(clockFile: string, spentMs: number, base: NodeJS.Proc
   return { ...base, NODE_OPTIONS: opts, KG_TEST_STANDIN_CLOCK: clockFile, KG_TEST_STANDIN_SPENT_MS: String(spentMs), KG_PUSH_BUDGET_MS: String(STANDIN_BUDGET_MS), KG_PUSH_NO_DEADLINE: '' };
 }
 
+/** `base` plus the variables that make a Node child load the preload and append its timeline (spawns, fetches, long timers, loop stalls) to `timelineFile`. */
+export function timelineEnv(timelineFile: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const opts = [base.NODE_OPTIONS, `--require "${PRELOAD}"`].filter(Boolean).join(' ');
+  return { ...base, NODE_OPTIONS: opts, KG_TEST_HOOK_TIMELINE: timelineFile };
+}
+
+export interface TimelineEvent { at: number; kind: string; rest: string }
+
+/** The timeline file as events: each line is `<wall clock ms> <kind> <rest>`; a missing file is an empty timeline. */
+export function readTimeline(file: string): TimelineEvent[] {
+  let text = '';
+  try { text = readFileSync(file, 'utf-8'); } catch { return []; }
+  const out: TimelineEvent[] = [];
+  for (const line of text.split('\n')) {
+    const m = /^(\d+(?:\.\d+)?) (\S+) ?(.*)$/.exec(line);
+    if (m) out.push({ at: Number(m[1]), kind: m[2], rest: m[3] });
+  }
+  return out;
+}
+
 export interface HookClock { pid: number; clockMs: number; exitAt: number }
 
 export function readClock(clockFile: string): HookClock | null {
