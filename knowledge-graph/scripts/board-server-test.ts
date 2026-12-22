@@ -283,12 +283,16 @@ async function main(): Promise<void> {
   const reg = JSON.parse(readFileSync(registryFile, 'utf-8'));
   reg.projects[waitHome] = { name: 'waiter', path: waitHome, id: randomUUID() };
   writeFileSync(registryFile, JSON.stringify(reg));
+  const WAIT_DEADLINE_MS = 30_000;
   const waitStart = (id: string): { out: () => string; done: Promise<number | null> } => {
     const c = spawn(process.execPath, [CLI, 'change', 'wait', id], { cwd: fx.root, env: fx.env, stdio: ['ignore', 'pipe', 'pipe'] });
     children.push(c);
     let o = '';
     c.stdout!.on('data', (d: Buffer) => { o += d.toString(); }); c.stderr!.on('data', (d: Buffer) => { o += d.toString(); });
-    return { out: () => o, done: new Promise(res => c.on('close', code => res(code))) };
+    // The wait has no limit of its own: a wait that is never woken would hang this file. SIGTERM ends it, and the first line of its
+    // output names the deadline, so the check below fails under its own name (same value and signal as the F17 guard).
+    const timer = setTimeout(() => { o = `deadline ${WAIT_DEADLINE_MS} ms reached\n${o}`; c.kill('SIGTERM'); }, WAIT_DEADLINE_MS);
+    return { out: () => o, done: new Promise(res => c.on('close', code => { clearTimeout(timer); res(code); })) };
   };
   const armed = async (id: string): Promise<boolean> => {
     const end = Date.now() + 20000;
