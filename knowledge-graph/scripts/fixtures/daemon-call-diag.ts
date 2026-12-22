@@ -47,8 +47,15 @@ export function daemonCallLine(o: { method: string; error: unknown; sinceLastMs:
   return `daemon call ${o.method} failed: ${errorChain(o.error)} | ${gap} | ${started} | ${pid} | log tail: ${o.tail.join(' / ')}`;
 }
 
+/** The pid in the pid file and the time it was written (the daemon's start), or nulls when there is no file. */
+function readPidFile(pidFile: string): { pid: number | null; startedAt: number | null } {
+  try { return { pid: Number(readFileSync(pidFile, 'utf-8').trim()) || null, startedAt: statSync(pidFile).mtimeMs }; } catch { return { pid: null, startedAt: null }; }
+}
+
 export function makeDaemonCaller(deps: DaemonCallDeps): (method: string, params: unknown) => Promise<unknown> {
   let last: number | null = null;
+  // Read when the caller is made: a daemon that stops by itself (the idle stop) deletes its pid file, and the line must still name it.
+  let known = readPidFile(deps.pidFile);
   return async (method, params) => {
     const { rpcCall } = await import('../../dist/client.js');
     const begun = Date.now();
@@ -56,9 +63,10 @@ export function makeDaemonCaller(deps: DaemonCallDeps): (method: string, params:
     try {
       return await rpcCall(deps.url, method, params);
     } catch (error) {
-      let pid: number | null = null;
-      let startedAgoMs: number | null = null;
-      try { pid = Number(readFileSync(deps.pidFile, 'utf-8').trim()) || null; startedAgoMs = Date.now() - statSync(deps.pidFile).mtimeMs; } catch { /* no pid file */ }
+      const now = readPidFile(deps.pidFile);
+      if (now.pid !== null) known = now; // a daemon restarted since: the newer pid file wins
+      const pid = known.pid;
+      const startedAgoMs = known.startedAt === null ? null : Date.now() - known.startedAt;
       deps.print(daemonCallLine({ method, error, sinceLastMs, startedAgoMs, pid, tail: logTail(deps.logFile, 20) }));
       throw error;
     } finally { last = Date.now(); }

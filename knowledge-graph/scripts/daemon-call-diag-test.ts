@@ -46,6 +46,14 @@ async function main(): Promise<void> {
     writeFileSync(pidFile, `${process.pid}\n`); // the test's own pid runs
     try { await call('state_set_context', {}); } catch { /* the reset again */ }
     assert(new RegExp(`pid ${process.pid} running`).test(lines[2] ?? '') && !(lines[2] ?? '').includes('not running'), 'a running pid reads "running"', lines[2]);
+
+    // the daemon removes its pid file when it stops by itself (idle stop): the caller read the pid and the start time when it was made
+    writeFileSync(pidFile, '99999999\n');
+    const gone: string[] = [];
+    const callGone = makeDaemonCaller({ url, pidFile, logFile, print: l => gone.push(l) });
+    rmSync(pidFile);
+    try { await callGone('state_set_context', {}); } catch { /* the reset */ }
+    assert(/pid 99999999 not running/.test(gone[0] ?? '') && /daemon started \d+ ms ago/.test(gone[0] ?? ''), 'a pid file removed before the failing call: the line still names the pid ("not running") and the start time', gone[0]);
   } finally {
     srv.close();
     rmSync(dir, { recursive: true, force: true });
