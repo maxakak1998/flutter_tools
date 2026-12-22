@@ -27,6 +27,7 @@ Does not:
 - `src/board/cli.ts`
 - `src/board/reader.ts`
 - `src/board/server.ts`
+- `src/board/port-file.ts`
 
 ## Inputs
 

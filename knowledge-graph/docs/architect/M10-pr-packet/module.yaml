@@ -84,6 +84,8 @@ owns:
   - "src/approvals/subject.ts"
   - "src/approvals/wait.ts"
   - "src/approvals/words.ts"
+  - "src/build-stamp.ts"
+  - "src/newer-build.ts"
 diagrams:
   - dir: sequence/01-lint-a-packet
     title: "lint a packet"

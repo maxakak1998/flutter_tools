@@ -89,6 +89,8 @@ Does not:
 - `src/approvals/subject.ts`
 - `src/approvals/wait.ts`
 - `src/approvals/words.ts`
+- `src/build-stamp.ts`
+- `src/newer-build.ts`
 
 ## Inputs
 
