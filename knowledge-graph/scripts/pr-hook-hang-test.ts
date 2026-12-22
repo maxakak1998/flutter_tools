@@ -7,7 +7,7 @@
  * fails with its cause in `detail`, so a broken failure line fails the controls.
  * Runs the built dist/cli.js: run `npm run build` first. Needs git; no daemon, no Ollama.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
 import { spawn, spawnSync } from 'child_process';
 import { createServer } from 'http';
 import { join } from 'path';
@@ -140,7 +140,6 @@ async function main(): Promise<void> {
     const dir = join(n.home, 'hang-bin');
     const marker = join(n.home, 'hang-git.marker');
     writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$1" in --version) exit 0;; esac\necho $$ > "${marker}.tmp"\nmv "${marker}.tmp" "${marker}"\nexec sleep 60\n`);
-    chmodSync(join(dir, 'git'), 0o755);
     if (existsSync(marker)) unlinkSync(marker);
     const k = await runHangCheck(n, 'kill', { hangGit: { dir, marker } });
     console.error(`  line: ${k.detail}`);
