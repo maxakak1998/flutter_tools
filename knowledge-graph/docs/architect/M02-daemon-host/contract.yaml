@@ -158,3 +158,10 @@ outputs:
     step: 43
     format: call
     trigger: "developer opens the dashboard"
+depends_on:
+  - {to: M08, transport: import}
+  - {to: M03, transport: import}
+  - {to: M05, transport: import}
+  - {to: M06, transport: import}
+  - {to: M01, transport: import}
+  - {to: M09, transport: import}

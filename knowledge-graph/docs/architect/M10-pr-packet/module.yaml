@@ -38,6 +38,7 @@ owns:
   - "src/pr/setup.ts"
   - "src/pr/bead.ts"
   - "src/pr/modules.ts"
+  - "src/pr/boundaries.ts"
   - "src/pr/templates.ts"
   - "src/pr/roles-parse.ts"
   - "src/pr/render.ts"

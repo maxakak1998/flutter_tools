@@ -19,6 +19,8 @@
     "proof:board-server": "npm run build && tsx scripts/board-server-test.ts",
     "proof:board-readonly": "npm run build && tsx scripts/board-server-test.ts && tsx scripts/board-git-test.ts",
     "proof:board-suite": "npm run build && test -f dist/board/board.html && bash scripts/run-suite-parallel.sh",
+    "arch:graph": "tsx scripts/import-graph.ts",
+    "arch:check": "npm run arch:graph && node dist/cli.js change modules --check",
     "test": "npm run build && bash scripts/run-tests.sh",
     "prepublishOnly": "npm run build"
   },

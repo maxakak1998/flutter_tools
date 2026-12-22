@@ -62,3 +62,6 @@ outputs:
     format: file
     schema: examples/feedback.schema.yaml
     trigger: "an agent or a person runs kg pr feedback on a review file that came back"
+depends_on:
+  - {to: M09, transport: import}
+  - {to: M05, transport: import}

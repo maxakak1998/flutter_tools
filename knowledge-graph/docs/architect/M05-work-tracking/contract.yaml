@@ -65,3 +65,7 @@ outputs:
     format: json
     reply: true
     reply_to: work_request
+depends_on:
+  - {to: M07, transport: import}
+  - {to: M10, transport: import}
+  - {to: M02, transport: import}

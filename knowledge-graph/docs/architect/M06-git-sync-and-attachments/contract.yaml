@@ -60,3 +60,6 @@ outputs:
     format: json
     reply: true
     reply_to: import_request
+depends_on:
+  - {to: M07, transport: import}
+  - {to: M02, transport: import}

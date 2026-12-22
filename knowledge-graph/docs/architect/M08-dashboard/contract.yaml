@@ -46,3 +46,7 @@ outputs:
     schema: examples/graph_view.schema.yaml
     reply: true
     reply_to: dashboard_request
+depends_on:
+  - {to: M04, transport: import}
+  - {to: M07, transport: import}
+  - {to: M02, transport: import}

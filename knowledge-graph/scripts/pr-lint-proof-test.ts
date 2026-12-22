@@ -203,9 +203,10 @@ import { hasRule } from './fixtures/rule-id.js';
     const after = fx.kg(['pr', 'lint', '--complete']);
     assert(after.status === 0 && !/^[A-Z]\d+ /m.test(after.out), 'a filled short packet: lint --complete has no violation (no C, E3, P3, X)', after.out);
     // what remains is info only: P4 (a stamped file edited since), "step beads not synced" (the fixture has no session id),
-    // the bead read from the sync folder, and the bead edited after the packet was written (this test filled it in)
-    const infos = after.errOut.split('\n').filter(l => l.startsWith('info:')).filter(l => !/^info: (P4 |step beads not synced|bead read from the sync folder|bead content changed)/.test(l));
-    assert(infos.length === 0, 'a filled short packet: only the P4, step-sync, bead-read and bead-changed info lines remain', infos.join('; '));
+    // the bead read from the sync folder, the bead edited after the packet was written (this test filled it in), and the
+    // boundaries gate's one off line (the fixture has a docs folder and no modules.import_graph setting)
+    const infos = after.errOut.split('\n').filter(l => l.startsWith('info:')).filter(l => !/^info: (P4 |step beads not synced|bead read from the sync folder|bead content changed|boundaries check off: no modules\.import_graph setting)/.test(l));
+    assert(infos.length === 0, 'a filled short packet: only the P4, step-sync, bead-read, bead-changed and boundaries-off info lines remain', infos.join('; '));
   } finally { fx.cleanup(); }
 }
 

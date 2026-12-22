@@ -47,3 +47,6 @@ outputs:
     format: http
     schema: examples/hook_request.schema.yaml
     trigger: "Claude Code runs the start hook"
+depends_on:
+  - {to: M10, transport: import}
+  - {to: M02, transport: import}
