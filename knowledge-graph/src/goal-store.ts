@@ -143,6 +143,22 @@ export function goalKeyFor(kgDir: string, sessionId: string, root: string): stri
   return sessionId && sessionId !== root && readGoal(kgDir, sessionId) ? sessionId : root;
 }
 
+/** The rules of the session's newest ended goal (by `ended_at`), or undefined: that archive decides, with or without rules. */
+function newestEndedRules(kgDir: string, s: string): string | undefined {
+  const dir = goalArchiveDir(kgDir);
+  let newest: ArchivedGoal | null = null;
+  try {
+    for (const f of readdirSync(dir)) {
+      if (!f.startsWith(`${s}-`) || !f.endsWith('.json')) continue;
+      try {
+        const rec = JSON.parse(readFileSync(join(dir, f), 'utf-8')) as ArchivedGoal;
+        if (rec.session_id === s && (!newest || rec.ended_at > newest.ended_at)) newest = rec;
+      } catch { /* unreadable archive: skip */ }
+    }
+  } catch { /* no archive folder */ }
+  return newest?.rules || undefined;
+}
+
 /**
  * Write a session's goal file. Latest wins: an existing goal is archived first as `replacedReason`
  * (default `replaced`, spec 5.3). The input is validated before anything is archived. Returns the stored record.
@@ -159,9 +175,10 @@ export function writeGoal(
   const normalized = normalizeGoalInput(input);
   const prior = readGoal(kgDir, s);
   if (prior) archiveGoal(kgDir, s, replacedReason);
-  // Rules: absent in the input keeps the replaced goal's rules, empty clears them, else the input's.
+  // Rules: absent in the input keeps the rules of the replaced goal, or of the session's newest ended goal when there is
+  // no live one (goal_clear and a bead close have already archived it); empty clears them, else the input's.
   const { rules: inRules, ...rest } = normalized;
-  const rules = inRules === undefined ? prior?.rules : inRules;
+  const rules = inRules === undefined ? (prior ? prior.rules : newestEndedRules(kgDir, s)) : inRules;
   const record: GoalRecord = {
     ...rest,
     ...(rules ? { rules } : {}),

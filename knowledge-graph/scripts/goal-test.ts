@@ -1103,7 +1103,7 @@ function partH(): void {
   assert(!hookText(edit('H1').out).includes('Rules'), 'E-47: the edit hook shows no rules');
   const cl = clear('H1');
   assert(hookText(cl.out) === blk('goal', 'Check: goal cleared. Its rules: Root cause only') && readGoal(kgDir, 'H1') === null, 'E-22: the lead\'s goal_clear of a goal with rules prints the cleared line');
-  bind('H1', { goal: 'goal three' });
+  bind('H1', { goal: 'goal three', rules: '' });   // daemon-tools R-5: without `rules: ""` the ended goal's rules would carry over
   assert(hookText(clear('H1').out) === '', 'E-22: no rules, no line');
   bind('H1', { goal: 'g', rules: 'r' });
   bind('H1', { goal: 'g2', rules: '' });
