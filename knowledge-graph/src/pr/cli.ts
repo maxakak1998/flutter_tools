@@ -15,7 +15,8 @@ import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket, refreshBead } from './packet-store.js';
 import { diffHash, diffRange, changedPaths, git } from './diff-hash.js';
 import { shq } from './pr-body.js';
-import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
+import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation, importGraphSetting, fileAtRev } from './lint.js';
+import { runBoundaries, writeBaselines, shrinkBaselines } from './boundaries.js';
 import { epicText } from './render.js';
 import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status.js';
 import { rerunEvidence } from './rerun.js';
@@ -518,7 +519,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     return EXIT.OK;
   },
   modules: async (args) => {
-    const { flags, positional } = parseFlags(args, { diff: 'bool', paths: 'bool', json: 'bool', check: 'bool', base: 'string' });
+    const { flags, positional } = parseFlags(args, { diff: 'bool', paths: 'bool', json: 'bool', check: 'bool', base: 'string', 'write-baseline': 'bool', 'shrink-baseline': 'bool' });
     const ctx = requireAdopted();
     // the map and the files are the WORK folder's: in a linked worktree the branch's module files, not the main checkout's
     const root = ctx.project.workDir;
@@ -528,21 +529,36 @@ const PR_COMMANDS: Record<string, Handler> = {
       let range;
       try { range = diffRange(root, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx), { base: typeof flags.base === 'string' ? flags.base : undefined }); }
       catch (e) { if (e instanceof UsageError) throw e; throw new UsageError(`kg change modules --check: ${(e as Error).message.split('\n')[0]} | fix: fetch the target branch, or name the base with --base <ref>`); }
+      // gate 2 (boundaries): D1 to D7 over every module, when the shared settings name an import graph; the command is named, never run
+      const setting = importGraphSetting(ctx.settings);
+      const boundaries = setting
+        ? runBoundaries({ root, folders, setting, candidates: git(root, ['ls-files', '--', '.']).stdout.split('\n').filter(Boolean), baseText: p => fileAtRev(root, p, range.base) })
+        : null;
+      if (flags['write-baseline'] || flags['shrink-baseline']) {
+        if (flags['write-baseline'] && flags['shrink-baseline']) throw new UsageError('use --write-baseline or --shrink-baseline, not both');
+        if (!boundaries) throw new UsageError('no modules.import_graph setting in .knowledge-graph/settings.json: nothing to baseline');
+        const r = flags['write-baseline'] ? writeBaselines(root, boundaries, new Date().toISOString().slice(0, 10)) : shrinkBaselines(root, boundaries);
+        if (r.error) { err(r.error); for (const f of boundaries.faults.filter(x => x.rule === 'D3' || x.rule === 'D6' || x.rule === 'D7')) out(formatViolation(f)); return EXIT.NEGATIVE; }
+        for (const w of r.written) out(`wrote ${w}`);
+        return EXIT.OK;
+      }
       const j = judgePaths(root, folders, judgedPaths(root, range.base, range.head));
       for (const l of j.info) err(l);
-      const lines = j.declared === 0 ? [o0Line(true)] : j.faults;
+      for (const l of boundaries?.info ?? []) err(l);
+      const lines = [...(j.declared === 0 ? [o0Line(true)] : j.faults), ...(boundaries?.faults ?? []).map(f => ({ rule: f.rule, file: f.file, line: f.line, reason: f.reason, fix: f.fix }))];
       for (const l of lines) out(formatViolation(l));
       if (lines.length) return EXIT.NEGATIVE;
-      out(`ok: ${j.judged} changed source files, each owned by one module`);
+      out(`ok: ${j.judged} changed source files, each owned by one module${boundaries ? '; module dependencies match the docs' : ''}`);
       return EXIT.OK;
     }
+    if (flags['write-baseline'] || flags['shrink-baseline']) throw new UsageError('--write-baseline and --shrink-baseline are --check options');
     if (typeof flags.base === 'string') throw new UsageError('--base is a --check option');
     let paths: string[];
     if (flags.diff) {
       const d = diffHash(root, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx));
       paths = changedPaths(root, d.range.base, d.range.head);
     } else if (flags.paths) paths = positional;
-    else throw new UsageError('usage: kg change modules --diff | --paths P... [--json] | --check [--base REF]');
+    else throw new UsageError('usage: kg change modules --diff | --paths P... [--json] | --check [--base REF] [--write-baseline | --shrink-baseline]');
     const m = mapPaths(readModules(root, folders), paths);
     if (flags.json) {
       out(JSON.stringify({ modules: m.modules.map(x => ({ id: x.module.id, name: x.module.name, module_yaml: x.module.moduleYaml, contract_yaml: x.module.contractYaml, decisions: x.module.decisionsDir, paths: x.paths })), unowned: m.unowned }, null, 2));

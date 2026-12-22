@@ -105,7 +105,7 @@ export function readModules(root: string, folders: string[]): ModuleInfo[] {
   });
 }
 
-function ownsPath(m: ModuleInfo, path: string): boolean {
+export function ownsPath(m: ModuleInfo, path: string): boolean {
   const include = m.owns.filter(g => !g.startsWith('!'));
   const exclude = m.owns.filter(g => g.startsWith('!')).map(g => g.slice(1));
   return include.some(g => globMatch(g, path)) && !exclude.some(g => globMatch(g, path));

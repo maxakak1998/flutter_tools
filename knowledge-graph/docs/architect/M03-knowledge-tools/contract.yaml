@@ -96,3 +96,6 @@ outputs:
     format: json
     reply: true
     reply_to: store_request
+depends_on:
+  - {to: M07, transport: import}
+  - {to: M04, transport: import}

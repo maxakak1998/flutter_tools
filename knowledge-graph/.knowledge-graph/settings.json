@@ -46,6 +46,10 @@
     }
   },
   "modules": {
-    "coverage": "on"
+    "coverage": "on",
+    "import_graph": {
+      "path": ".knowledge-graph/cache/import-graph.json",
+      "command": "npm run arch:graph"
+    }
   }
 }

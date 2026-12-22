@@ -35,6 +35,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Module boundaries (graph, then check mode)
+        run: npm run arch:check -- --base origin/${{ github.base_ref }}
+
       - name: Module coverage (check mode)
         run: node dist/cli.js change modules --check --base origin/${{ github.base_ref }}
 

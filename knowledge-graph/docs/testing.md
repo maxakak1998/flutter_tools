@@ -217,6 +217,11 @@ npx tsx scripts/module-prime-test.ts
 npx tsx scripts/module-coverage-test.ts   # the O0, O2, O3 lint rules, modules.coverage, kg change modules --check
 npx tsx scripts/doctor-module-line-test.ts   # the doctor Module map check (needs dist/)
 npx tsx scripts/arch-map-test.ts   # every src file has one owner in docs/architect
+npx tsx scripts/boundaries-test.ts   # gate 2 unit cases: depends_on, modules.import_graph graph, D1 to D7, boundaries-baseline.json
+npx tsx scripts/boundaries-cli-test.ts   # gate 2 in temp git repositories: kg change modules --check, lint --complete scoping (slow)
+npx tsx scripts/import-graph-test.ts   # the import graph producer
+npx tsx scripts/boundaries-docs-test.ts   # the docs of gate 2 name the setting, graph form, depends_on, baseline and D1 to D7
+npx tsx scripts/arch-adoption-cut.ts --verify   # this repository's depends_on and baseline cut (needs npm run arch:graph)
 bash scripts/module-docs-check.sh
 
 # W2 a bead's files (issue_show.files, prime `Files of`, attachment_add refusal). Part B needs `npm run build`.

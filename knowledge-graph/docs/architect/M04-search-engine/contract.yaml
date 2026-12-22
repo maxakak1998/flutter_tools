@@ -61,3 +61,5 @@ outputs:
     format: json
     reply: true
     reply_to: dashboard_search_request
+depends_on:
+  - {to: M07, transport: import}

@@ -2,12 +2,14 @@
  * The linter (spec 9.1): deterministic, no model, no daemon. Pure rule functions over an
  * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
  */
-import { diffHash, git, shortHash, commitMergedInto, packetHead, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { diffHash, changedPaths, git, shortHash, commitMergedInto, packetHead, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
 import { join, isAbsolute, resolve, relative } from 'path';
 import { getSetting } from './settings.js';
+import { architectDocFolders } from './modules.js';
+import { runBoundaries, type GraphSetting } from './boundaries.js';
 import { LOG_FORMAT, parseLog, refsCase, describeCase } from './trailer-check.js';
 import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, proofState, type RunRecord } from './evidence.js';
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
@@ -18,7 +20,6 @@ import { splitEpicTitle, missingTitle } from './agent-review.js';
 import { openStepsInSync } from './steps.js';
 import { rulesV, rulesAgentReview } from './validation-rules.js';
 import { bodyFiles, secretPlaces } from './pr-body.js';
-import { architectDocFolders } from './modules.js';
 import { coverageOn, coverageLint } from './module-coverage.js';
 import { openPacket, OpenError, listDeclOf, ensureAccountFile, type Opened, type PacketModel } from './packet-store.js';
 
@@ -913,7 +914,29 @@ function rulesO(ctx: Ctx): void {
   } catch (e) { ctx.info.push(`info: O rules skipped: ${(e as Error).message.split('\n')[0]}`); }
 }
 
-export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, ruleX6, rulesW, rulesO];
+/** The graph setting from the shared file (a locked key), or null when it is absent or has no path. */
+export function importGraphSetting(settings: Opened['settings']): GraphSetting | null {
+  const v = getSetting(settings, 'modules.import_graph') as { path?: unknown; command?: unknown } | undefined;
+  if (!v || typeof v.path !== 'string' || v.path === '') return null;
+  return { path: v.path, command: typeof v.command === 'string' && v.command !== '' ? v.command : undefined };
+}
+
+/** D1 to D7 (`--complete` only, gate 2): D1, D2, D4, D5 for the modules the change touches; D3, D6, D7 always. The command is named, never run. */
+function rulesBoundaries(ctx: Ctx): void {
+  if (!ctx.complete || ctx.planning) return;
+  const root = ctx.o.project.workDir;
+  const folders = architectDocFolders(root, (getSetting(ctx.o.settings, 'pr.grounding.architect_docs') as string[]) ?? []);
+  const setting = importGraphSetting(ctx.o.settings);
+  if (!setting) { if (folders.length) ctx.info.push('info: boundaries check off: no modules.import_graph setting'); return; }
+  if (!ctx.diff) return; // X0 reports it
+  const { base, head } = ctx.diff.range;
+  const changed = changedPaths(root, base, head);
+  const run = runBoundaries({ root, folders, setting, candidates: changed, baseText: p => fileAtRev(root, p, base), changed });
+  for (const f of run.faults) ctx.v.push({ rule: f.rule, file: f.file, line: f.line, reason: f.reason, fix: f.fix });
+  ctx.info.push(...run.info);
+}
+
+export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, ruleX6, rulesW, rulesO, rulesBoundaries];
 /** AC-7: planning judges the Epic, the output contract and the task file only: no diff, no proof file, no ledger, no ticks. */
 export const PLANNING_RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, rulesG, rulesX, rulesO];
 
