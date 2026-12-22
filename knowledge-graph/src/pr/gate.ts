@@ -7,7 +7,7 @@ import { existsSync, readFileSync, realpathSync } from 'fs';
 import { withGitCache } from '../git-cache.js';
 import { join, relative, resolve, isAbsolute, dirname } from 'path';
 import { artifactsDir, readArtifactList } from '../artifacts.js';
-import { diffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { diffHash, packetDiffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { formatViolation, runLint, fullTemplateCheck, checkStructure, idKindsOf, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
 import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, readPacket, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
 import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
@@ -105,7 +105,7 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
   const lint = await runLint({ root: go.root, packetId: o.packet.id, complete: true, sessionId: go.sessionId, userFile: go.userFile, env: go.env });
   if (lint.exitCode === 2 || lint.exitCode === 4) return { exitCode: lint.exitCode, violations: lint.violations, lines: lint.lines, info: lint.info, opened: o, diff: null };
   let diff: DiffHash | null = null;
-  try { diff = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target); } catch { /* lint reported X0 */ }
+  try { diff = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet); } catch { /* lint reported X0 */ }
   const v: Violation[] = [...lint.violations];
   const beadSha = (await readBead(o.project, o.packet.bead.ref, go.sessionId)).bead?.contentSha256 ?? null;
   // an autonomy packet's V1 to V5 come from `kg pr lint --complete` (one implementation, validation-rules.ts); the setting-driven V1 to V3 are added here
@@ -227,7 +227,7 @@ export function kgOwnedPath(rel: string | null): boolean {
  */
 function changeIsKgDataOnly(root: string, remote: string, target: string, branch: string): boolean {
   let range;
-  try { range = diffHash(root, remote, target, { head: branch }).range; } catch { return false; }
+  try { range = diffHash(root, remote, target, { head: branch }).range; } catch { return false; } // plain-diff-hash: needs the git range of the branch
   const pre = git(root, ['rev-parse', '--show-prefix']);
   const changed = git(root, ['diff', '--no-renames', '--name-only', '-z', `${range.base}..${range.head}`]); // relative to the repository top, like commitPaths
   if (pre.status !== 0 || changed.status !== 0) return false;
@@ -510,7 +510,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       try {
         const { dir, packet } = findPacket(project.kgDir, root, { branch: t.branch });
         let hash = '';
-        try { hash = diffHash(root, remote, packet.target).hash; } catch { /* recorded without a hash */ }
+        try { hash = diffHash(root, remote, packet.target).hash; } catch { /* recorded without a hash */ } // plain-diff-hash: a gate-skip record: recorded, never judged
         packet.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash });
         writePacket(dir, packet);
       } catch { /* no packet for that branch: the activity line still records it */ }
@@ -580,7 +580,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         const commit = git(folder.dir, ['rev-parse', '--verify', '-q', `${t.src}^{commit}`]);
         if (commit.status !== 0 || !commit.stdout.trim()) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${t.src} names no commit in ${folder.dir}` }); continue; }
         let now = '';
-        try { now = diffHash(root, remote, found.packet.target, { head: commit.stdout.trim() }).hash; }
+        try { now = diffHash(root, remote, found.packet.target, { head: commit.stdout.trim() }).hash; } // plain-diff-hash: measures the commit being pushed
         catch (e) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${(e as Error).message.split('\n')[0]}` }); continue; }
         if (now !== ready.diff_hash) outcomes.push({ kind: 'block', branch: t.branch, lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): ${draftRoute(found.packet.change.url)}`] });
       }

@@ -138,6 +138,8 @@ npx tsx scripts/issue-show-cli-test.ts
 npx tsx scripts/prompt-goal-cut-test.ts
 npx tsx scripts/promises-test.ts
 npx tsx scripts/close-gate-test.ts
+# merged-branch proofs (Epic knowle-e4ud9au): after a merge sync, run, attach, rerun and status use the handed-over hash; the source check of every diffHash call (temp git repos, no build)
+npx tsx scripts/pr-sync-after-merge-test.ts
 # packet dogfood6b: every-item reads (limit spy on a temp Kuzu storage, the `kg list` request through a stand-in daemon port; needs npm run build) and the listChunks limit scan (fixture text and the real src/)
 npx tsx scripts/all-items-read-test.ts
 npx tsx scripts/list-limit-scan-test.ts

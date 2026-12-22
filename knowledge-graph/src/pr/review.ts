@@ -4,7 +4,7 @@
  * packet hash and diff hash the export described, so a later change to either makes the gate fail again (rule U2).
  */
 import { getSetting } from './settings.js';
-import { diffHash } from './diff-hash.js';
+import { packetDiffHash } from './diff-hash.js';
 import { readBead } from './bead.js';
 import { packetHash } from './gate.js';
 import { writePacket, type Opened } from './packet-store.js';
@@ -24,7 +24,7 @@ export async function recordReview(o: Opened, rootSession: string, sessionId: st
   if (!rec) throw new ReviewRefusal(`no prompt of the person after the hand-over at ${at} for this session | fix: ${REVIEW_FIX}`);
   const beadSha = (await readBead(o.project, p.bead.ref, sessionId)).bead?.contentSha256 ?? null;
   const ph = packetHash(o, beadSha);
-  const dh = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), p.target).hash;
+  const dh = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), p).hash;
   if (ph !== p.handed_over.packet_hash || dh !== p.handed_over.diff_hash) {
     throw new ReviewRefusal(`the packet or the diff changed since the hand-over | fix: kg change export again, show the person the new message, then kg change review --person`);
   }

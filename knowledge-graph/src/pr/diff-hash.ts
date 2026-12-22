@@ -166,6 +166,19 @@ export function diffHashAsync(run: (args: string[]) => Promise<GitResult>, remot
   return driveAsync(run, diffHashSteps(remote, target, opts));
 }
 
+/**
+ * BR-1 (knowle-j74is92, knowle-e4ud9au): once the packet's branch is merged into its target the merge-base diff is empty, so a
+ * measure of the plain diff would see the empty hash. A packet that was handed over is then judged against the hash `kg change
+ * export` recorded; a packet never handed over, or a branch not merged, keeps the diff as computed. The lint and every command
+ * that measures the packet's own change call this one function.
+ */
+export function packetDiffHash(root: string, remote: string, packet: { target: string; branch: string; handed_over?: { head?: string; diff_hash?: string } }): DiffHash {
+  const d = diffHash(root, remote, packet.target); // plain-diff-hash: the plain diff is what this function corrects
+  const handed = packet.handed_over?.diff_hash ?? '';
+  if (!d.empty || !handed || !commitMergedInto(root, packetHead(root, packet), [d.range.targetRef])) return d;
+  return { ...d, hash: handed, short: shortHash(handed), empty: false };
+}
+
 /** Files the KG itself rewrites while it runs (kg_format raise, artifact versions); never a reason for a dirty tree. */
 export const KG_OWNED_FILES = ['.knowledge-graph/config.json', '.knowledge-graph/installed.json'];
 

@@ -193,7 +193,7 @@ async function closeParamsChecked(
   for (const e of packets) {
     const branch = e.packet?.branch ?? '';
     // BR-1: a branch merged into its target has no work folder to find any more; the complete lint then judges the packet
-    // against the hash handed over (src/pr/lint.ts afterMerge), from the current checkout.
+    // against the hash handed over (src/pr/diff-hash.ts packetDiffHash, used by every command that measures the change), from the current checkout.
     const folder = branch ? folderOfBranch(project.projectDir, branch) ?? (mergedHere(project.projectDir, e.packet, e.packet?.target ?? '') ? project.projectDir : null) : project.projectDir;
     if (!folder) {
       throw new Error(`Cannot close ${ref}: packet ${e.id} belongs to branch ${branch}, which is checked out in no folder of this repository, so its change cannot be judged | fix: git worktree add <folder> ${branch} (or check it out here), then close again`);

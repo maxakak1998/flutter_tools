@@ -4,7 +4,7 @@
  */
 import { join } from 'path';
 import { existsSync, readFileSync } from 'fs';
-import { sha256Hex, diffHash } from '../pr/diff-hash.js';
+import { sha256Hex, packetDiffHash } from '../pr/diff-hash.js';
 import { epicKeyOfText, textHash } from '../pr/agent-review.js';
 import { epicText } from '../pr/render.js';
 import { readBead } from '../pr/bead.js';
@@ -54,7 +54,7 @@ export async function packetSubject(o: Opened, point: Exclude<ApprovalPoint, 're
   const beadSha = (await readBead(o.project, o.packet.bead.ref, sessionId)).bead?.contentSha256 ?? null;
   const ph = packetHash(o, beadSha);
   let dh = '';
-  try { dh = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target).hash; } catch { return null; }
+  try { dh = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet).hash; } catch { return null; }
   const account = o.set.set.account;
   const accountPath = account ? join(o.dir, `${account}.md`) : '';
   return { ...base, work: o.packet.id, subject: handoverSubject(ph, dh, o.packet.change?.url || undefined, accountPath && existsSync(accountPath) ? readFileSync(accountPath, 'utf-8') : undefined) };
