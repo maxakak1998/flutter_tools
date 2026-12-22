@@ -1,0 +1,15 @@
+id: D001
+title: "The board reads files only"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "The board shows every project of the machine; the daemon of one project cannot answer for the others, and a project may have no daemon running."
+options:
+  - {id: A, summary: "Ask each project's daemon", pros: ["live data"], cons: ["a project without a daemon is missing", "starts daemons nobody asked for"]}
+  - {id: B, summary: "Read the registry, sync files, packets and review records", pros: ["works for every project", "no daemon, no lock"], cons: ["shows what was last exported"]}
+chosen: B
+consequences: ["The board runs as its own process on 127.0.0.1","Only GET reads, plus one approval answer with the start token"]
+evidence: ["src/board/reader.ts"]
+supersedes: null
+superseded_by: null

@@ -48,6 +48,19 @@ Does not:
 - `src/links/git-history.ts`
 - `src/links/related.ts`
 - `src/links/cli.ts`
+- `src/bead-modules.ts`
+- `src/close-capture.ts`
+- `src/close-gate.ts`
+- `src/merged-change.ts`
+- `src/issue-cap.ts`
+- `src/promises.ts`
+- `src/promises-cli.ts`
+- `src/tools/decision-work.ts`
+- `src/links/cache.ts`
+- `src/links/knowledge.ts`
+- `src/links/path-rank.ts`
+- `src/links/show-related.ts`
+- `src/links/text-kind.ts`
 
 ## Inputs
 

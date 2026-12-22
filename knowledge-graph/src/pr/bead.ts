@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
+import { modulesOfTags } from '../bead-modules.js';
 import type { ProjectInfo } from '../project.js';
 
 /** The two fields the read path needs; callers pass the full ProjectInfo of discoverProject. */
@@ -22,6 +23,8 @@ export interface BeadRead {
   contentSha256: string;
   /** The chunk's `source` (known from the sync file; '' through the daemon). */
   source: string;
+  /** The module ids the bead names (tags `module:<ID>`), upper case, in number order; [] when it names none. */
+  modules: string[];
   via: 'daemon' | 'sync';
 }
 
@@ -52,10 +55,10 @@ export function withoutCloseNotes(content: string): string {
   return text;
 }
 
-function make(ref: string, stored: string, version: number, source: string, via: 'daemon' | 'sync'): BeadRead {
+function make(ref: string, stored: string, version: number, source: string, via: 'daemon' | 'sync', modules: string[]): BeadRead {
   const content = withoutCloseNotes(stored);
   const { title, description } = splitBeadContent(content);
-  return { ref, title, description, content, version, contentSha256: sha256Hex(content), source, via };
+  return { ref, title, description, content, version, contentSha256: sha256Hex(content), source, modules, via };
 }
 
 export function readBeadFromSync(kgDir: string, ref: string): BeadRead | null {
@@ -63,10 +66,10 @@ export function readBeadFromSync(kgDir: string, ref: string): BeadRead | null {
   if (!existsSync(dir)) return null;
   for (const name of readdirSync(dir)) {
     if (!name.endsWith('.json')) continue;
-    let f: { issue_ref?: unknown; content?: unknown; version?: unknown; source?: unknown };
+    let f: { issue_ref?: unknown; content?: unknown; version?: unknown; source?: unknown; tags?: unknown };
     try { f = JSON.parse(readFileSync(join(dir, name), 'utf-8')); } catch { continue; }
     if (typeof f.issue_ref === 'string' && f.issue_ref !== '' && f.issue_ref === ref && typeof f.content === 'string') {
-      return make(ref, f.content, Number(f.version ?? 0), typeof f.source === 'string' ? f.source : '', 'sync');
+      return make(ref, f.content, Number(f.version ?? 0), typeof f.source === 'string' ? f.source : '', 'sync', modulesOfTags(Array.isArray(f.tags) ? f.tags.map(String) : []));
     }
   }
   return null;
@@ -95,11 +98,11 @@ export async function readBeadFromDaemon(project: BeadProject, ref: string, sess
       body: JSON.stringify({ jsonrpc: '2.0', method: 'issue_show', params: { issue_ref: ref, client_session_id: sessionId }, id: 1 }),
       signal: AbortSignal.timeout(5000),
     });
-    const body = await res.json() as { result?: { issue?: { content?: string; version?: number; source?: string } }; error?: { message?: string } };
+    const body = await res.json() as { result?: { issue?: { content?: string; version?: number; source?: string; modules?: unknown } }; error?: { message?: string } };
     if (body.error) return /not found/i.test(body.error.message ?? '') ? null : undefined;
     const issue = body.result?.issue;
     if (!issue || typeof issue.content !== 'string') return undefined;
-    return make(ref, issue.content, Number(issue.version ?? 0), typeof issue.source === 'string' ? issue.source : '', 'daemon');
+    return make(ref, issue.content, Number(issue.version ?? 0), typeof issue.source === 'string' ? issue.source : '', 'daemon', Array.isArray(issue.modules) ? issue.modules.map(String) : []);
   } catch {
     return undefined;
   }

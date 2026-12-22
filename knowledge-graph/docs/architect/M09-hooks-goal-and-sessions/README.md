@@ -37,6 +37,12 @@ Does not:
 - `src/artifacts.ts`
 - `artifacts.json`
 - `rules/knowledge-graph.md`
+- `src/module-awareness.ts`
+- `src/consult-push.ts`
+- `src/edit-folder.ts`
+- `src/hook-block.ts`
+- `src/post-shell.ts`
+- `src/install-source.ts`
 
 ## Inputs
 

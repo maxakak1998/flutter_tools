@@ -1,0 +1,25 @@
+id: M11
+name: "Board"
+c4_type: component
+container: hook_cli
+technology: "Node.js, HTTP"
+status: PROPOSED
+build: BUILT
+build_note: "kg board serves a read-only page of every bead of every KG project on the machine"
+purpose: "Shows every bead of every KG project on this machine and what waits for the owner."
+responsibilities:
+  does:
+    - "Serve the board page on 127.0.0.1 until stopped"
+    - "Read the project list, sync files, packets and review records"
+    - "Decide stage, progress and waiting rows on the server side"
+    - "Record an owner's answer to one approval request"
+  does_not:
+    - "Start or call the daemon; it reads files only"
+    - "Write beads, packets or any file but one approval record"
+icon: null
+owns:
+  - "src/board/cli.ts"
+  - "src/board/reader.ts"
+  - "src/board/server.ts"
+  - "src/board/port-file.ts"
+diagrams: []

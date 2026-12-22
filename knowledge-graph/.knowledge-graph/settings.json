@@ -44,5 +44,8 @@
     "approvals": {
       "release": "owner"
     }
+  },
+  "modules": {
+    "coverage": "on"
   }
 }

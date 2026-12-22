@@ -43,6 +43,7 @@ Does not:
 - `src/sync/sync-base.ts`
 - `src/sync/sync-gate.ts`
 - `src/tools/attachment.ts`
+- `src/import-progress.ts`
 
 ## Inputs
 

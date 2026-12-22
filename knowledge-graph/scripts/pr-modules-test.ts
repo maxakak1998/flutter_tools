@@ -3,7 +3,10 @@
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { spawnSync } from 'child_process';
 import { architectDocFolders, readModules, mapPaths, globMatch } from '../src/pr/modules.js';
+import { makePrProject, TSX, CLI } from './fixtures/pr-fixture.js';
+import { commitAll, gitc } from './fixtures/pr-git.js';
 
 let passed = 0;
 let failed = 0;
@@ -46,6 +49,28 @@ try {
   assert(mapPaths(readModules(tmp, []), ['x']).unowned.join() === 'x', 'no architecture docs: every path is unowned');
 } finally {
   rmSync(tmp, { recursive: true, force: true });
+}
+
+// R-7, EV-3: in a linked worktree `kg change modules` answers from the worktree's module files, not the main checkout's
+{
+  const fx = makePrProject({ prefix: 'kg-pr-modwt-' });
+  try {
+    const wt = join(fx.repo.tmp, 'wt');
+    gitc(fx.root, 'worktree', 'add', '-q', '-b', 'feat/wt', wt);
+    const yaml = join(wt, 'docs', 'architect', 'M01-export', 'module.yaml');
+    writeFileSync(yaml, 'id: M01\nname: "Export"\nowns:\n  - "lib/**"\n  - "src/only-in-worktree.ts"\n');
+    commitAll(wt, 'owns line only on the branch');
+    const run = (args: string[]) => spawnSync(TSX, [CLI, ...args], { cwd: wt, env: fx.env, encoding: 'utf-8' });
+    const paths = run(['change', 'modules', '--paths', 'src/only-in-worktree.ts']);
+    assert(paths.status === 0 && /^M01 Export/m.test(paths.stdout) && !/unowned/.test(paths.stdout), '--paths in a worktree: the worktree map owns the file', paths.stdout + paths.stderr);
+    const json = JSON.parse(run(['change', 'modules', '--paths', 'src/only-in-worktree.ts', '--json']).stdout || '{}');
+    assert(json.unowned?.length === 0 && json.modules?.[0]?.id === 'M01', '--paths --json: owned by M01, nothing unowned', JSON.stringify(json));
+    mkdirSync(join(wt, 'src'), { recursive: true });
+    writeFileSync(join(wt, 'src', 'only-in-worktree.ts'), 'x\n');
+    commitAll(wt, 'the file');
+    const diff = run(['change', 'modules', '--diff']);
+    assert(diff.status === 0 && /^M01 Export/m.test(diff.stdout) && diff.stdout.includes('src/only-in-worktree.ts') && !/unowned: src/.test(diff.stdout), '--diff in a worktree reads the worktree map', diff.stdout + diff.stderr);
+  } finally { fx.cleanup(); }
 }
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

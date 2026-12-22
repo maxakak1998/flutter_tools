@@ -64,6 +64,33 @@ Does not:
 - `src/pr/evidence-view.ts`
 - `src/pr/pr-body.ts`
 - `src/pr/proof-command.ts`
+- `src/pr/agent-review.ts`
+- `src/pr/bead-write.ts`
+- `src/pr/consent.ts`
+- `src/pr/coverage.ts`
+- `src/pr/epic-quality.ts`
+- `src/pr/gate-target.ts`
+- `src/pr/module-coverage.ts`
+- `src/pr/person-prompt.ts`
+- `src/pr/pr-list.ts`
+- `src/pr/rerun.ts`
+- `src/pr/resume.ts`
+- `src/pr/review-converge.ts`
+- `src/pr/review.ts`
+- `src/pr/sealed-copy.ts`
+- `src/pr/settings-write.ts`
+- `src/pr/trailer-check.ts`
+- `src/pr/uploads.ts`
+- `src/pr/validation-rules.ts`
+- `src/approvals/check.ts`
+- `src/approvals/cli.ts`
+- `src/approvals/hooks.ts`
+- `src/approvals/store.ts`
+- `src/approvals/subject.ts`
+- `src/approvals/wait.ts`
+- `src/approvals/words.ts`
+- `src/build-stamp.ts`
+- `src/newer-build.ts`
 
 ## Inputs
 

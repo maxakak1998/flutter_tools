@@ -34,6 +34,10 @@ Does not:
 - `src/config.ts`
 - `src/logger.ts`
 - `src/version.ts`
+- `src/git-bin.ts`
+- `src/git-cache.ts`
+- `src/project-missing.ts`
+- `src/projects-cli.ts`
 
 ## Inputs
 
