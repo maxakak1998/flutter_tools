@@ -74,7 +74,14 @@ export interface BoardBead {
   /** The beads of this project whose blocked-by list names this one (its parents), the one with the most counted parts first, ties by ref. */
   parents: string[];
   links: BoardLink[];
+  /** The files of the bead a person can open (packet board-files): the Epic first, then, when a packet folder is here, the set's other files and its validation file. */
+  files: BoardFile[];
+  /** Lines about a bead whose packet folder is not on this machine (one per packet its step beads name), or `No packet yet.`; empty when a packet folder is here. */
+  packet_notes: string[];
+  /** The bead's project has a usable template set, so its reviews can be read and opened. */
+  review_links: boolean;
 }
+export interface BoardFile { name: string; label: string; present: boolean }
 export interface BoardLink { ref: string; relation: string; stage: Stage | 'unknown'; proposed: boolean }
 export interface BoardMissing { name: string; folder: string; kind: Exclude<FolderKind, 'present'> }
 export interface WaitingRow {
@@ -129,8 +136,8 @@ export function chooseSet(projectRoot: string): TemplateSet | null {
   } catch { return null; }
 }
 
-interface Item { bead_links: string[]; sync_id: string; category: string; ref: string; status: string; priority: string; blocked_by: string[]; summary: string; content: string; tags: string[]; lifecycle: string; created_at: string; updated_at: string; version: number }
-interface Pkt {
+export interface Item { bead_links: string[]; sync_id: string; category: string; ref: string; status: string; priority: string; blocked_by: string[]; summary: string; content: string; tags: string[]; lifecycle: string; created_at: string; updated_at: string; version: number }
+export interface Pkt {
   id: string; dir: string; bead_ref: string; title: string; branch: string; target: string; updated_ms: number | null;
   change_url: string; opened_at: string; urgent: boolean; handed_at: string; handed_packet: string; handed_diff: string;
   /** The last ready hand-over (`handed_over.ready`): its time and diff hash; with the head and draft flag of the last recorded export (null when an older packet lacks them). */
@@ -139,7 +146,7 @@ interface Pkt {
   /** Task id -> tick time in ms (null when unreadable), from `packet.json` `ticks`. */
   ticks: Map<string, number | null>;
 }
-interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; approvals: ApprovalRow[]; approvalFaults: string[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
+export interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; approvals: ApprovalRow[]; approvalFaults: string[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
 interface ApprovalRow { id: string; point: string; work: string; bead: string; packet: string; asked_at: string; text: string; url: string }
 /** `stale`: refs whose ready hand-over no longer matches the branch. `freshTimedOut`: the budget ran out in the freshness checks (merge state is then known). */
 interface GitInfo { remote: string | null; merged: Set<string>; stale: Set<string>; timedOut: boolean; freshTimedOut: boolean }
@@ -204,9 +211,9 @@ function readApprovals(name: string, kgDir: string): { rows: ApprovalRow[]; faul
   return { rows, faults };
 }
 
-type ProjectRead = { state: ProjectState } | { missing: BoardMissing } | { fault: string };
+export type ProjectRead = { state: ProjectState } | { missing: BoardMissing } | { fault: string };
 
-function readProject(name: string, folder: string, id: string): ProjectRead {
+export function readProject(name: string, folder: string, id: string): ProjectRead {
   const kgDir = join(folder, '.knowledge-graph');
   let kind: FolderKind;
   try { kind = classifyFolder(folder); }
@@ -387,6 +394,39 @@ function packetSignals(s: ProjectState, pkt: Pkt): number[] {
   return any ? (times.length ? times : [NaN]) : [];
 }
 
+const FILE_LABELS: Record<string, string> = { EPIC: 'Epic', OUTPUT: 'Output contract', TODO: 'Task file', EVIDENCE: 'Proof file', VALIDATION: 'Validation' };
+export const fileLabel = (name: string): string => FILE_LABELS[name] ?? `${name}.md`;
+
+/** The names a bead's panel offers, in order: the set's bead file, then (packet folder here) its other files and its validation file. A broken set offers the Epic as `EPIC`. */
+export function offeredNames(set: TemplateSet | null): { epic: string; packetFiles: string[] } {
+  if (!set) return { epic: 'EPIC', packetFiles: [] };
+  return { epic: set.set.bead, packetFiles: [...set.set.files.filter(n => n !== set.set.bead), set.set.validation_file] };
+}
+
+/** One line per packet the step beads of a bead name (`<bead>/<packet>/<task>`), in name order; `No packet yet.` when there is no step bead. */
+function packetNotes(steps: Item[]): string[] {
+  const byPacket = new Map<string, Item[]>();
+  for (const x of steps) {
+    const first = x.ref.indexOf('/'); const last = x.ref.lastIndexOf('/');
+    if (last <= first) continue;
+    const name = x.ref.slice(first + 1, last);
+    byPacket.set(name, [...(byPacket.get(name) ?? []), x]);
+  }
+  if (byPacket.size === 0) return ['No packet yet.'];
+  return [...byPacket.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).map(name =>
+    byPacket.get(name)!.every(x => x.tags.includes('pr-step-dropped')) ? `Packet ${name} was dropped.` : `Packet ${name}: its files are on the machine that built it.`);
+}
+
+function filesOf(s: ProjectState, item: Item | null, pkt: Pkt | null): BoardFile[] {
+  const names = offeredNames(s.set);
+  const files: BoardFile[] = [{ name: names.epic, label: fileLabel(names.epic), present: !!item && item.content.trim() !== '' }];
+  if (!pkt) return files;
+  let have = new Set<string>();
+  try { have = new Set(readdirSync(pkt.dir)); } catch { /* an unreadable packet folder lists every file as not written */ }
+  for (const n of names.packetFiles) files.push({ name: n, label: fileLabel(n), present: have.has(`${n}.md`) });
+  return files;
+}
+
 function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead[], waiting: WaitingRow[], older: WaitingRow[]): void {
   const p = s.project;
   const base = { project: p.name, folder: p.folder, color: p.color };
@@ -450,6 +490,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
       last_activity: stage === 'building' && stamps.length ? new Date(Math.max(...stamps)).toISOString() : null,
       closed_at: closed && item && timeMs(item.updated_at) !== null ? item.updated_at : null,
       parts: null, part_list: [], parents: [], links: [],
+      files: filesOf(s, item, pkt), packet_notes: pkt ? [] : packetNotes(allSteps), review_links: !!s.set,
     });
     if (closed || !pkt) continue;
     if (pkt.urgent && pkt.handed_at && (!pkt.review || pkt.review.packet_hash !== pkt.handed_packet || pkt.review.diff_hash !== pkt.handed_diff)) {

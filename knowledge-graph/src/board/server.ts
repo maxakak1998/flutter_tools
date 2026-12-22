@@ -15,8 +15,11 @@ import { isAllowedLocalOrigin } from '../http-utils.js';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { readBoard, readRegistryEntries } from './reader.js';
 import { answerApproval } from '../approvals/store.js';
+import { readView } from './view.js';
 
 const PAGE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:";
+/** `/view` pages carry no script and load nothing from outside; only inline style. */
+const VIEW_CSP = "default-src 'none'; style-src 'unsafe-inline'";
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export interface BoardServer { port: number; token: string; close: () => Promise<void> }
@@ -117,6 +120,13 @@ export function startBoard(opts: StartOptions): Promise<BoardServer> {
         e => refuse(res, 500, e instanceof Error ? e.message : String(e)),
       );
       return;
+    }
+    if (path === '/view') {
+      const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;
+      let v;
+      try { v = readView({ home: opts.home, folder: q.get('folder') ?? '', ref: q.get('ref') ?? '', file: q.get('file') ?? '' }); }
+      catch (e) { return refuse(res, 500, e instanceof Error ? e.message : String(e)); }
+      return send(res, v.status, 'text/html; charset=utf-8', v.html, { 'Content-Security-Policy': VIEW_CSP, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
     }
     refuse(res, 404, 'not found');
   });

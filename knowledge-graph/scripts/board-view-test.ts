@@ -88,7 +88,7 @@ const epicOf = (title: string, desc: string): string => epicText(epicRoles, titl
 bead(main, 'm-todo');
 bead(main, 'm-planned', { title: 'Hostile <img src=x onerror=1> title', desc: '## In short\nbody with `code`' });
 step(main, 'm-planned', 'pk-planned', 'T-1');
-const plannedDir = packet(main, 'pk-planned', 'm-planned', { OUTPUT: OUTPUT_TEXT, TODO: HOSTILE });
+const plannedDir = packet(main, 'pk-planned', 'm-planned', { OUTPUT: `${OUTPUT_TEXT}\nPlanned bead, no review of this text.\n`, TODO: HOSTILE });
 bead(main, 'm-change', { title: 'Change open bead', desc: '## In short\nThe Epic text of the change.' });
 const changeDir = packet(main, 'pk-change', 'm-change', { OUTPUT: OUTPUT_TEXT, TODO: '# Todo\n', EVIDENCE: '# Evidence\n', VALIDATION: '# Validation\npassed\n' }, { url: 'https://example.com/pr/1' });
 bead(main, 'm-done', { status: 'closed', title: 'Done bead' });
