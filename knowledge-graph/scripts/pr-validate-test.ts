@@ -280,6 +280,11 @@ async function partE(): Promise<void> {
     // a proof path in the packet files (EVIDENCE.md says evidence/<name>, runs/<id>.log) is the same path under .knowledge-graph/packet/ in the copy; a file is "missing" only after a failed Read
     assert(lines.includes('- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is .knowledge-graph/packet/<same path> in your working folder; a path that already starts with .knowledge-graph/packet/ is complete as it is'), 'the facts map a packet-file proof path to its place in the copy');
     assert(lines.includes('4. Before listing a proof file under missing evidence, Read it at .knowledge-graph/packet/<path>; list it only if that Read fails, quoting the error.'), 'the answer form tells the validator to Read a proof file before calling it missing');
+    // Epic knowle-jpcdd00 R-6: a proof of the old code names the commit it was made on instead of "for the current diff: no"
+    const oldShot = join(g.repo.tmp, 'red.log'); writeFileSync(oldShot, 'FAIL on the old code\n');
+    const oldAtt = attachFile({ root: g.root, packetDir: g.dir, packet: readPacket(g.dir), remote: 'origin', rows: ['EV-2'], source: oldShot, steps: 'Open the red log', by: 'Kiet', oldCode: true });
+    lines = await question();
+    assert(lineOf(lines, oldAtt.id).includes(`for the current diff: old code at ${oldAtt.head_sha.slice(0, 7)}, counts at later commits`), 'R-6: the record line of an old-code proof says old code at <head7>, counts at later commits', lineOf(lines, oldAtt.id));
     // R-4: a deleted log; R-3: an attached file edited by hand after it was recorded
     rmSync(join(g.dir, 'runs', `${run.id}.log`));
     writeFileSync(join(g.dir, att.file_name!), 'edited by hand');

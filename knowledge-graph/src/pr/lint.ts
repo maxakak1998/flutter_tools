@@ -9,7 +9,7 @@ import { existsSync, readFileSync, statSync } from 'fs';
 import { join, isAbsolute } from 'path';
 import { getSetting } from './settings.js';
 import { LOG_FORMAT, parseLog, refsCase, describeCase } from './trailer-check.js';
-import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, type RunRecord } from './evidence.js';
+import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, proofState, type RunRecord } from './evidence.js';
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Citation, type Item, type ParsedFile } from './roles-parse.js';
@@ -667,9 +667,9 @@ function rulesE(ctx: Ctx): void {
       for (const p of proofs) {
         const rowIds = row.derived ? row.evIds.join(',') : row.id;
         const fix = p.kind === 'file' ? `kg change evidence attach --row ${rowIds} --steps "<replay steps>" <file>` : `kg change evidence run --row ${rowIds} -- ${p.command ?? '<command>'}`;
-        if (p.diff_hash !== now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(now)}`, fix });
-        else if (p.dirty) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} ran in a dirty tree`, fix });
-        else if (p.exit_code !== 0) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `${p.kind} ${p.id} exited ${p.exit_code}`, fix });
+        const j = proofState(p, now);
+        if (j.state !== 'ok') ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: j.reason, fix: failFix(p, j.state, fix, rowIds) });
+        else if (p.old_code && p.kind === 'run' && p.diff_hash === now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `run ${p.id} is an old-code run made on the final code (diff ${shortHash(now)}), so it shows no old code`, fix: `record it on the commit before the fix, or kg change evidence retire ${p.id} --reason TEXT` });
       }
     }
   }
@@ -766,9 +766,11 @@ function rulesH(ctx: Ctx): void {
     const file = label(fileOfRole(o, 'problems') as string);
     const where = problemsHeading(o);
     const named = problems.map(p => itemLine(ctx, p)).join('\n');
-    for (const r of ctx.records.filter(x => x.kind === 'run' && x.exit_code !== 0)) {
+    // an old-code run is listed only when the shared judge says it failed (exit 0, 126, 127, 128 or more), a current-code run on any non-zero exit
+    for (const r of ctx.records.filter(x => x.kind === 'run' && (x.old_code ? proofState(x, null).state === 'failed' : x.exit_code !== 0))) {
       if (named.includes(r.id)) continue;
-      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no problem item names it`, fix: `add "- [PB-n] <what failed and why> (${r.id})" under ${where} in ${file}, or kg change evidence retire ${r.id} --reason TEXT when the run itself was wrong` });
+      const note = `add "- [PB-n] <what failed and why> (${r.id})" under ${where} in ${file}, or kg change evidence retire ${r.id} --reason TEXT when the run itself was wrong`;
+      ctx.v.push({ rule: 'E8', file, reason: `run ${r.id} exited ${r.exit_code} (${r.command}) and no problem item names it`, fix: r.old_code ? OLD_CODE_FIX : `${note}${oldCodeHint(r.rows.join(','), r.command ?? '<command>')}` });
     }
   }
   if (canRun(ctx, 'E9')) {
@@ -815,6 +817,15 @@ function ruleB5(ctx: Ctx): void {
   }
 }
 
+const OLD_CODE_FIX = 'change the test until it fails on the old code, then record it again on the commit before the fix';
+/** The suggestion that ends the fix of a current-code run with a non-zero exit: the run may have been meant to fail on the old code. */
+const oldCodeHint = (rows: string, command: string): string => `, or kg change evidence run --old-code --row ${rows} -- ${command} when the run was meant to fail on the old code`;
+/** The fix of a proof that does not count: an old-code run that failed is a test to change; a current-code run with a non-zero exit may be an old-code run. */
+function failFix(p: RunRecord, state: string, fix: string, rows: string): string {
+  if (p.old_code && state === 'failed') return OLD_CODE_FIX;
+  return p.kind === 'run' && !p.old_code && p.exit_code !== 0 ? `${fix}${oldCodeHint(rows, p.command ?? '<command>')}` : fix;
+}
+
 /**
  * W4 and W5 for `tasks`, each judged as ticked. W4: a task serving an evidence_required item needs a latest proof that
  * passes and is not dirty; with `stale` also one captured for the current diff. W5: every blocker (the tasks of the
@@ -833,9 +844,8 @@ function checkTasks(ctx: Ctx, tasks: Item[], flags: { w4: boolean; w5: boolean; 
       const proofs = latestProofs(ref, ctx.records);
       if (proofs.length === 0) { ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `serves ${ref}, which has no captured proof`, fix }); continue; }
       for (const p of proofs) {
-        if (p.exit_code !== 0) ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `${ref}: ${p.kind} ${p.id} exited ${p.exit_code}`, fix });
-        else if (p.dirty) ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `${ref}: ${p.kind} ${p.id} ran in a dirty tree`, fix });
-        else if (flags.stale && ctx.diff && p.diff_hash !== ctx.diff.hash) ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `${ref}: ${p.kind} ${p.id} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(ctx.diff.hash)}`, fix });
+        const j = proofState(p, flags.stale && ctx.diff ? ctx.diff.hash : null); // a tick judges the proof of the moment; staleness only at the final lint
+        if (j.state !== 'ok') ctx.v.push({ rule: 'W4', file: t.file, line: t.line, item: t.id, reason: `${ref}: ${j.reason}`, fix: failFix(p, j.state, fix, ref) });
       }
     }
     if (flags.w5) {

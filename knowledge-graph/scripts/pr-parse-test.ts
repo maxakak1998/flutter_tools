@@ -135,5 +135,23 @@ assert(et === 'EPIC: Bulk export\n\n# Problem\nText.\n', 'epicText: title line, 
   assert(noBad(out.replace('- [ ] [EV-1]', '```\n# comment\n```\n- [ ] [EV-1]')) && fencedHash.items.some(i => i.id === 'EV-1') && checkStructure(fencedHash, set.roles.OUTPUT).every(x => x.rule !== 'P2'), 'E-5: a # line inside a fenced block ends nothing');
 }
 
+// Epic knowle-jpcdd00 E-9: a fence is three backticks with at most three spaces in front (the heading rule's own limit);
+// run output captured into Test Result is written four spaces in, and a line such as "     ```bash" in it is output, not a fence
+{
+  const TR = '## 3. Test Result\n';
+  const withTr = (body: string) => set.texts.EVIDENCE.replace(TR, `${TR}${body}\n`);
+  const roleOf = (text: string) => P('EVIDENCE', text).sections.map(s => sectionName(s.decl));
+  const deepFence = roleOf(withTr('    run output:\n     ```bash'));
+  assert(deepFence.includes('reproduce_failure') && deepFence.includes('notes'), 'E-9: a line of five spaces and three backticks opens no block, the later sections are found', deepFence.join());
+  const noIndent = roleOf(withTr('```'));
+  assert(!noIndent.includes('notes'), 'E-9: three backticks with no space in front still open a block');
+  const three = roleOf(withTr('   ```'));
+  assert(!three.includes('notes'), 'E-9: three spaces and three backticks still open a block');
+  const four = roleOf(withTr('    ```'));
+  assert(four.includes('notes'), 'E-9: four spaces and three backticks open no block');
+  const deepP2 = checkStructure(P('EVIDENCE', withTr('     ```bash')), set.roles.EVIDENCE);
+  assert(deepP2.every(x => x.rule !== 'P2'), 'E-9: such a line causes no P2', JSON.stringify(deepP2));
+}
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

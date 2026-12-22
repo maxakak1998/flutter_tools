@@ -154,6 +154,8 @@ npx tsx scripts/pr-honest-test.ts
 npx tsx scripts/pr-resume-test.ts
 # Evidence rerun (Epic knowle-sihi315): pr-evidence-rerun-test = out-of-date commands re-run once, dirty tree, attached files listed, red-first left alone (needs `npm run build`).
 npx tsx scripts/pr-evidence-rerun-test.ts
+# Proofs of the old code (Epic knowle-jpcdd00): pr-old-code-test = `--old-code` records, one proofState judge for rows, W4, E2 and E8, the test-result marks, fix texts; no build needed
+npx tsx scripts/pr-old-code-test.ts
 
 # consult-push R-1 `kg links --path`: ranking per file in a root project and a subfolder project, sweep, tie, empty lines,
 # 3-decimal score, ignore_paths, time budget. Scratch repositories, source via tsx, no daemon, no Ollama.
