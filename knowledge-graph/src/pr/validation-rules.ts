@@ -14,6 +14,7 @@ import { readBead } from './bead.js';
 import { fileDeclaring } from './templates.js';
 import { currentRecord, currentEpicRecord, REVIEW_FIX } from './agent-review.js';
 import { epicText } from './render.js';
+import { impactHashText } from './module-impact.js';
 
 /** Spec 7.6: one line per name of the mode; the change and commit lines and the bypass lines are left out. */
 export function packetHash(o: Pick<Opened, 'set' | 'modeFiles' | 'dir' | 'packet'>, beadSha: string | null): string {
@@ -31,6 +32,8 @@ export function packetHash(o: Pick<Opened, 'set' | 'modeFiles' | 'dir' | 'packet
     while (kept.length && !kept[kept.length - 1].trim()) kept.pop();
     lines.push(`${name} ${sha256Hex(kept.join('\n'))}`);
   }
+  const impact = impactHashText(o.dir); // gate 3: a verdict edit makes an earlier review stale; a packet without modules.md hashes as before
+  if (impact !== null) lines.push(`modules.md ${sha256Hex(impact)}`);
   return `sha256:${sha256Hex(lines.join('\n'))}`;
 }
 

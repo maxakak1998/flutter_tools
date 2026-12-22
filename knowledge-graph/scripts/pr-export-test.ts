@@ -685,5 +685,47 @@ console.error('\n📋 GitLab evidence uploads (aw)');
   } finally { g.cleanup(); rmSync(scratch, { recursive: true, force: true }); }
 }
 
+// knowle-qmv1pu3 R-7: the module impact table in the change body (gate 3)
+console.error('\n📋 the module impact block (R-7)');
+{
+  const setSwitch = (g: GoodPacket, on: boolean): void => {
+    const f = join(g.kgDir, 'settings.json'); const s = JSON.parse(readFileSync(f, 'utf-8'));
+    if (on) s.modules = { impact: 'on' }; else delete s.modules;
+    writeFileSync(f, JSON.stringify(s, null, 2));
+  };
+  const bodyAfterDraft = async (g: GoodPacket): Promise<string> => { await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} }); return readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8'); };
+  const ROW = '| M01 Export | unchanged | the export rules still hold |';
+  const MD = `# Module impact\n\nOne row per module the change touches.\n\n| Module | Verdict | Reason |\n| --- | --- | --- |\n${ROW}\n`;
+  const g = await makeGoodPacketCopy();
+  try {
+    writeFileSync(join(g.dir, 'modules.md'), MD);
+    setSwitch(g, true);
+    const body = await bodyAfterDraft(g);
+    const at = body.indexOf('## Module impact');
+    assert(at > body.indexOf('Text for summary.') && at < body.indexOf('## Packet files') && body.includes(`## Module impact\n\n| Module | Verdict | Reason |\n| --- | --- | --- |\n${ROW}`), 'R-7: ## Module impact and the table sit after the account text, before ## Packet files', body.slice(0, 500));
+    setSwitch(g, false);
+    assert(!(await bodyAfterDraft(g)).includes('Module impact'), 'R-7: the switch off gives no block');
+    setSwitch(g, true);
+    writeFileSync(join(g.dir, 'modules.md'), '# Module impact\n\n| Module | Verdict | Reason |\n| --- | --- | --- |\n');
+    assert(!(await bodyAfterDraft(g)).includes('Module impact'), 'R-7: a record with no rows gives no block');
+    writeFileSync(join(g.dir, 'modules.md'), MD);
+    rmSync(join(g.dir, 'modules.md'));
+    assert(!(await bodyAfterDraft(g)).includes('Module impact'), 'R-7: no modules.md gives no block');
+    writeFileSync(join(g.dir, 'modules.md'), MD);
+    rmSync(join(g.root, 'docs'), { recursive: true });
+    assert(!(await bodyAfterDraft(g)).includes('Module impact'), 'R-5: no module map gives no block even when a record is left');
+    gitc(g.root, 'checkout', '-q', '--', 'docs');
+    // a body text with no {{account}} slot: the block follows the body text, before the footer
+    writeFileSync(join(g.dir, 'modules.md'), MD);
+    const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: userFileOf(g), env: {}, parse: true });
+    const name = o.set.set.pr_body as string;
+    o.set.texts[name] = o.set.texts[name].replace('{{account}}\n\n', '');
+    const { writePrBody } = await import('../src/pr/pr-body.js');
+    writePrBody(o, 'gh');
+    const b2 = readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8');
+    assert(b2.includes('## Module impact') && b2.indexOf('## Module impact') > b2.indexOf('## Packet files'), 'R-7: a body text with no {{account}} slot gets the block after the body text', b2.slice(0, 300));
+  } finally { g.cleanup(); }
+}
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

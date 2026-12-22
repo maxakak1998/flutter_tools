@@ -11,6 +11,7 @@ import { tmpdir } from 'os';
 import { attachFile } from '../src/pr/evidence.js';
 import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
+import { writeCurrentVerdict } from './fixtures/pr-fixture.js';
 import { readPacket, writePacket, openPacket } from '../src/pr/packet-store.js';
 import { runGate, packetHash } from '../src/pr/gate.js';
 import { formatViolation } from '../src/pr/lint.js';
@@ -210,6 +211,58 @@ console.error('\n📋 X6 and A2 stop the gate (knowle-og86vs4, R-1, R-2)');
     r = gate(g);
     assert(r.status === 1 && /^A2 ACCOUNT\.md:\d+: /m.test(r.out), 'a "Risk" line outside ## Risks: the gate stops with A2', r.out + r.err);
   } finally { g.cleanup(); rmSync(d, { recursive: true, force: true }); }
+}
+
+// knowle-qmv1pu3 R-8: modules.md is part of the review stamp; the gate fails on J1
+console.error('\n📋 the review stamp holds modules.md (R-8)');
+{
+  const g = await makeGoodPacketCopy();
+  try {
+    const hashNow = async (): Promise<string> => {
+      const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: userFileOf(g), env: {} });
+      return packetHash(o, (await readBead(o.project, g.beadRef, '')).bead?.contentSha256 ?? null);
+    };
+    const without = await hashNow();
+    assert(without === await hashNow(), 'R-8: packetHash is stable for a packet without modules.md');
+    writeFileSync(join(g.dir, 'modules.md'), '| M01 Export | changed | a |\n');
+    const withFile = await hashNow();
+    assert(withFile !== without, 'R-8: a packet with modules.md hashes differently');
+    writeFileSync(join(g.dir, 'modules.md'), '| M01 Export | unchanged | a |\n');
+    assert(await hashNow() !== withFile, 'R-8: a verdict edit changes the hash');
+    unlinkSync(join(g.dir, 'modules.md'));
+    assert(await hashNow() === without, 'R-8: removing modules.md gives back the old hash (a packet without the file hashes as before)');
+    // the review stamp reaches the gate: a person review (U2) and a validation (V2) recorded before a verdict edit are stale after it
+    const f0 = join(g.kgDir, 'settings.json'); const s0 = JSON.parse(readFileSync(f0, 'utf-8')); s0.modules = { impact: 'on' }; s0.pr.code_validator = { ...(s0.pr.code_validator ?? {}), required: true }; writeFileSync(f0, JSON.stringify(s0, null, 2));
+    const row = (reason: string): string => `# Module impact\n\n| Module | Verdict | Reason |\n| --- | --- | --- |\n| M01 Export | unchanged | ${reason} |\n`;
+    writeFileSync(join(g.dir, 'modules.md'), row('the export rules still hold'));
+    await writeCurrentVerdict(g, {});
+    let rg = gate(g);
+    assert(rg.status === 0, 'R-8: with a current record and a current validation the gate passes', rg.out + rg.err);
+    writeFileSync(join(g.dir, 'modules.md'), row('the export rules and limits still hold'));
+    rg = gate(g);
+    assert(rg.status === 1 && /^V2 verdict\.json: /m.test(rg.out) && !/^J/m.test(rg.out), 'R-8: a validation recorded before a verdict edit fails its packet-hash rule (V2)', rg.out + rg.err);
+    await writeCurrentVerdict(g, {});
+    const o2 = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: userFileOf(g), env: {} });
+    const sha2 = (await readBead(o2.project, g.beadRef, '')).bead?.contentSha256 ?? null;
+    const pk = readPacket(g.dir);
+    pk.urgent = { words: 'urgent: test', at: new Date().toISOString(), sha256: 'a'.repeat(64) };
+    pk.review = { words: 'ok, merge it', at: new Date().toISOString(), sha256: 'b'.repeat(64), packet_hash: packetHash(o2, sha2), diff_hash: diffHash(g.root, 'origin', g.target).hash };
+    writePacket(g.dir, pk);
+    rg = gate(g);
+    assert(rg.status === 0, 'R-8: an urgent packet with a current review passes (urgent packets get the same J rules)', rg.out + rg.err);
+    writeFileSync(join(g.dir, 'modules.md'), row('the export rules, limits and contract still hold'));
+    rg = gate(g);
+    assert(rg.status === 1 && /^U2 packet: /m.test(rg.out), 'R-8: a person review recorded before a verdict edit is stale (U2)', rg.out + rg.err);
+    unlinkSync(join(g.dir, 'modules.md'));
+    rg = gate(g);
+    assert(/^J1 modules\.md M01: /m.test(rg.out), 'BR-12: an urgent packet with no verdict gets J1 at the gate', rg.out + rg.err);
+    unlinkSync(join(g.dir, 'verdict.json'));
+    const pk2 = readPacket(g.dir); delete pk2.urgent; delete pk2.review; writePacket(g.dir, pk2);
+    // the gate fails on J1 once the switch is on
+    const f = join(g.kgDir, 'settings.json'); const s = JSON.parse(readFileSync(f, 'utf-8')); s.modules = { impact: 'on' }; writeFileSync(f, JSON.stringify(s, null, 2));
+    const r = gate(g);
+    assert(r.status === 1 && /^J1 modules\.md M01: /m.test(r.out), 'R-4: the gate stops with J1 when a touched module has no verdict', r.out + r.err);
+  } finally { g.cleanup(); }
 }
 
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);

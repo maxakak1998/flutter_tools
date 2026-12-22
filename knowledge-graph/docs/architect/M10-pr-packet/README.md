@@ -17,6 +17,7 @@ Does:
 - Create packets and read their bead without a daemon
 - Capture evidence runs keyed by the diff hash
 - Lint packets for presence, ids, coverage and evidence
+- Write the module verdict record of a change (modules.md) with kg change modules --diff --write and fault a missing, stale or inconsistent one (J1 to J6)
 - Gate opening, readying and pushing of a change: local gate, Bash hook
 - Record the hand-over hashes and write the PR body into local state
 - Record who wrote each slot (provenance)
@@ -71,6 +72,7 @@ Does not:
 - `src/pr/epic-quality.ts`
 - `src/pr/gate-target.ts`
 - `src/pr/module-coverage.ts`
+- `src/pr/module-impact.ts`
 - `src/pr/person-prompt.ts`
 - `src/pr/pr-list.ts`
 - `src/pr/rerun.ts`

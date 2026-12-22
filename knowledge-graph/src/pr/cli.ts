@@ -33,6 +33,7 @@ import { briefsFromSync } from '../links/bead-links.js';
 import { recordReview, ReviewRefusal } from './review.js';
 import { runExport } from './export.js';
 import { architectDocFolders, readModules, mapPaths } from './modules.js';
+import { writeImpact } from './module-impact.js';
 import { judgePaths, judgedPaths, o0Line } from './module-coverage.js';
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
@@ -519,7 +520,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     return EXIT.OK;
   },
   modules: async (args) => {
-    const { flags, positional } = parseFlags(args, { diff: 'bool', paths: 'bool', json: 'bool', check: 'bool', base: 'string', 'write-baseline': 'bool', 'shrink-baseline': 'bool' });
+    const { flags, positional } = parseFlags(args, { diff: 'bool', paths: 'bool', json: 'bool', check: 'bool', base: 'string', 'write-baseline': 'bool', 'shrink-baseline': 'bool', write: 'bool', packet: 'string' });
     const ctx = requireAdopted();
     // the map and the files are the WORK folder's: in a linked worktree the branch's module files, not the main checkout's
     const root = ctx.project.workDir;
@@ -553,12 +554,20 @@ const PR_COMMANDS: Record<string, Handler> = {
     }
     if (flags['write-baseline'] || flags['shrink-baseline']) throw new UsageError('--write-baseline and --shrink-baseline are --check options');
     if (typeof flags.base === 'string') throw new UsageError('--base is a --check option');
+    if (flags.write || typeof flags.packet === 'string') {
+      // gate 3 (knowle-qmv1pu3): write the module verdict record of the packet from the diff
+      if (!flags.write || !flags.diff || flags.paths || flags.json) throw new UsageError('usage: kg change modules --diff --write [--packet ID]');
+      const o = await open(flags); if (typeof o === 'number') return o;
+      const w = writeImpact(o);
+      for (const l of w.lines) out(l);
+      return w.exitCode;
+    }
     let paths: string[];
     if (flags.diff) {
       const d = diffHash(root, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx)); // plain-diff-hash: needs the git range of the changed paths
       paths = changedPaths(root, d.range.base, d.range.head);
     } else if (flags.paths) paths = positional;
-    else throw new UsageError('usage: kg change modules --diff | --paths P... [--json] | --check [--base REF] [--write-baseline | --shrink-baseline]');
+    else throw new UsageError('usage: kg change modules --diff [--write [--packet ID]] | --paths P... [--json] | --check [--base REF] [--write-baseline | --shrink-baseline]');
     const m = mapPaths(readModules(root, folders), paths);
     if (flags.json) {
       out(JSON.stringify({ modules: m.modules.map(x => ({ id: x.module.id, name: x.module.name, module_yaml: x.module.moduleYaml, contract_yaml: x.module.contractYaml, decisions: x.module.decisionsDir, paths: x.paths })), unowned: m.unowned }, null, 2));
