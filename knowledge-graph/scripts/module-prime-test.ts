@@ -91,8 +91,10 @@ try {
     const t = prime(bare.root, 'B1');
     assert(/Module: knowle-b1: M01(\n|$)/.test(t), 'a project with no module map shows the ids alone', t);
     const START = 'Module: no module map | start: architect-docs skill, then modules.coverage on';
-    assert(t.includes(START), 'R-8: a project with no map gets the one start item', t);
-    assert(t.split(START).length === 2, 'R-8: once');
+    assert(t.includes(START.replace('Module: ', '')), 'R-8: next to a bead line the item joins the Module block', t);
+    const alone = prime(bare.root, 'B2');
+    assert(alone.includes(START), 'R-8: a project with no map gets the one start item', alone);
+    assert(alone.split(START).length === 2, 'R-8: once');
     assert(!prime(bare.root, 'B2', { modules: { pre_edit: 'off' } }).includes('no module map'), 'R-8: modules.pre_edit off: no start item');
   } finally { bare.cleanup(); }
 } finally { rmSync(TMP, { recursive: true, force: true }); }

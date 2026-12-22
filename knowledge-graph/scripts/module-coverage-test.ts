@@ -13,7 +13,7 @@ import { formatViolation, runLint, type LintRun } from '../src/pr/lint.js';
 import { assert, finish } from './fixtures/pr-lint-helpers.js';
 
 const KIT = (ownership: string): string => `title: fixture\ncheck:\n${ownership}`;
-const ONE_LINE = KIT('  ownership: {include: ["lib/**", "lib2/**", "shared/**", ".knowledge-graph/**", "docs/**"], exclude: ["lib2/gen/**"]}   # a comment\n');
+const ONE_LINE = KIT('  ownership: {include: ["lib/**", "lib2/**", "shared/**"], exclude: ["lib2/gen/**"]}   # a comment\n');
 const M01 = 'id: M01\nname: "Export"\nowns:\n  - "lib/**"\n';
 
 interface S {
@@ -134,7 +134,7 @@ await scenario('R-5: rule off and no map: the same lines as the old code', { fil
 // ---------- O2 ----------
 await scenario('O2: unowned file, plain and complete', { ...ON, files: UNOWNED }, async g => {
   for (const complete of [false, true]) {
-    const f = faults(await lint(g, { complete }));
+    const f = faults(await lint(g, { complete })).filter(l => l.startsWith('O2'));
     assert(f.length === 1 && f[0] === 'O2 lib2/a.dart: no module of docs/architect owns it | fix: add "lib2/a.dart" to the owns list of one docs/architect/M<nn>-<name>/module.yaml, or a new module (architect-docs skill: archdocs new module), or add a pattern to check.ownership exclude when it needs no module', `O2 text (complete=${complete})`, JSON.stringify(f));
   }
   const p = await lint(g, { planning: true });
@@ -162,7 +162,7 @@ await scenario('O2: a deleted file is not judged', { ...ON, onMain: { 'lib2/gone
   assert(!has(faults(await lint(g)), 'O2'), 'no O2 for a deleted unowned file');
 });
 await scenario('O2: outside include, under exclude and KG data paths are not judged; a docs/tests-only change touches no module (E-4)', {
-  ...ON, kit: KIT('  ownership: {include: ["lib/**", "lib2/**", ".knowledge-graph/**"], exclude: ["lib2/gen/**"]}\n'),
+  ...ON, kit: KIT('  ownership: {include: ["lib/**", "lib2/**", ".knowledge-graph/sync/**"], exclude: ["lib2/gen/**"]}\n'),
   files: { 'README.md': 'r\n', 'lib2/gen/x.dart': 'g\n', '.knowledge-graph/sync/chunks/zz.json': '{}\n' },
 }, async g => {
   const r = await lint(g, { complete: true });

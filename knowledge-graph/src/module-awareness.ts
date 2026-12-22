@@ -166,3 +166,22 @@ export function primeModulesLine(project: ProjectInfo, beadRef: string, tags: re
     return `${beadRef}: ${ids.map(id => `${id} ${index.find(m => m.id === id)?.name ?? ''}`.trimEnd()).join(', ')}`;
   } catch { return ''; }
 }
+
+/** The start item of a project with no module map (Epic knowle-8py7a86, AC-6): where to begin. */
+export const NO_MAP_ITEM = 'no module map | start: architect-docs skill, then modules.coverage on';
+
+/** The map folders that hold at least one module.yaml, with the number of modules: what `kg doctor` and `kg prime` say about the map. */
+export function moduleMapSummary(root: string, configured: unknown): { modules: number; folders: string[] } {
+  const folders = architectDocFolders(root, Array.isArray(configured) ? configured.map(String) : []);
+  const files = moduleYamlFiles(root, folders);
+  return { modules: files.length, folders: [...new Set(files.map(f => f.rel.slice(0, f.rel.lastIndexOf('/'))))] };
+}
+
+/** `NO_MAP_ITEM` when the project has no module map and `modules.pre_edit` is not off, else ''. Never throws. */
+export function noMapItem(project: ProjectInfo, o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): string {
+  try {
+    if (preEditMode(projectSettingsRoots(project), o) === 'off') return '';
+    const configured = getSetting(loadSettings({ ...projectSettingsRoots(project), userFile: o.userFile, env: o.env ?? process.env }), 'pr.grounding.architect_docs');
+    return moduleMapSummary(project.workDir, configured).modules === 0 ? NO_MAP_ITEM : '';
+  } catch { return ''; }
+}

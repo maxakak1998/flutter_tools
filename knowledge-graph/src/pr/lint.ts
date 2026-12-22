@@ -18,6 +18,8 @@ import { splitEpicTitle, missingTitle } from './agent-review.js';
 import { openStepsInSync } from './steps.js';
 import { rulesV, rulesAgentReview } from './validation-rules.js';
 import { bodyFiles, secretPlaces } from './pr-body.js';
+import { architectDocFolders } from './modules.js';
+import { coverageOn, coverageLint } from './module-coverage.js';
 import { openPacket, OpenError, listDeclOf, ensureAccountFile, type Opened, type PacketModel } from './packet-store.js';
 
 export interface Violation { rule: string; file: string; line?: number; item?: string; reason: string; fix?: string }
@@ -891,9 +893,29 @@ export function checkTick(o: Opened, task: Item, diff: DiffHash | null): { viola
   return { violations: ctx.v, info: ctx.info };
 }
 
-export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, ruleX6, rulesW];
+/**
+ * O0, O2, O3 (architecture gate 1, Epic knowle-8py7a86): with `modules.coverage` on, each source file the change adds or edits
+ * has one owner per map folder, and the bead names the modules the change touches (O3 in the final lint only). Off = silent.
+ */
+function rulesO(ctx: Ctx): void {
+  const { o } = ctx;
+  if (!coverageOn(o.settings)) return;
+  const configured = getSetting(o.settings, 'pr.grounding.architect_docs');
+  const root = o.project.workDir;
+  try {
+    const r = coverageLint({
+      root, folders: architectDocFolders(root, Array.isArray(configured) ? configured.map(String) : []),
+      range: ctx.planning || !ctx.diff ? null : { base: ctx.diff.range.base, head: ctx.diff.range.head },
+      bead: ctx.model.bead ? { ref: ctx.model.bead.ref, modules: ctx.model.bead.modules } : null, complete: ctx.complete,
+    });
+    ctx.v.push(...r.faults);
+    ctx.info.push(...r.info);
+  } catch (e) { ctx.info.push(`info: O rules skipped: ${(e as Error).message.split('\n')[0]}`); }
+}
+
+export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, ruleX6, rulesW, rulesO];
 /** AC-7: planning judges the Epic, the output contract and the task file only: no diff, no proof file, no ledger, no ticks. */
-export const PLANNING_RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, rulesG, rulesX];
+export const PLANNING_RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, rulesG, rulesX, rulesO];
 
 export function lintOpened(o: Opened, complete: boolean, diff: DiffHash | null, planning = false): { violations: Violation[]; info: string[] } {
   const ctx: Ctx = { o, model: o.model as PacketModel, complete, planning, diff, v: [], info: [...(o.model?.info ?? [])], ledgerBroken: false, records: planning ? [] : loadLedger(o.dir).records };

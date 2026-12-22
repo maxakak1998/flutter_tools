@@ -31,7 +31,7 @@ try {
   const bare = project('bare');
   const a = doctor(bare);
   assert(a.length === 1 && a[0].includes('none | start one with the architect-docs skill (docs/<map>/arch-kit.yaml with check.ownership, one M<nn>-<name>/module.yaml with owns per module), then set modules.coverage on in .knowledge-graph/settings.json'), 'one Module map line with the start text', JSON.stringify(a));
-  assert(/⚠|warn/i.test(a[0] ?? ''), 'it is a warning', JSON.stringify(a));
+  assert(/^\s*!/.test(a[0] ?? ''), 'it is a warning (the ! mark)', JSON.stringify(a));
 
   console.error('\n📋 R-8: a map, coverage off and on');
   const mapped = project('mapped');
@@ -39,7 +39,7 @@ try {
   put(mapped, 'docs/arch/M01-a/module.yaml', 'id: M01\nname: "A"\nowns:\n  - "src/a/**"\n');
   put(mapped, 'docs/arch/M02-b/module.yaml', 'id: M02\nname: "B"\nowns:\n  - "src/b/**"\n');
   const b = doctor(mapped);
-  assert(b.length === 1 && b[0].includes('2 modules in docs/arch, coverage off') && !/⚠/.test(b[0]), 'ok line with count, folders and coverage off', JSON.stringify(b));
+  assert(b.length === 1 && b[0].includes('2 modules in docs/arch, coverage off') && /^\s*\S*\s*Module map/.test(b[0]) && !/^\s*!/.test(b[0]), 'ok line with count, folders and coverage off', JSON.stringify(b));
   put(mapped, '.knowledge-graph/settings.json', JSON.stringify({ pr: {}, modules: { coverage: 'on' } }));
   const c = doctor(mapped);
   assert(c.length === 1 && c[0].includes('2 modules in docs/arch, coverage on'), 'coverage on shows', JSON.stringify(c));

@@ -13,7 +13,7 @@ import { join, resolve, basename, relative } from 'path';
 import { fileDeclaring, activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket, refreshBead } from './packet-store.js';
-import { diffHash, changedPaths, git } from './diff-hash.js';
+import { diffHash, diffRange, changedPaths, git } from './diff-hash.js';
 import { shq } from './pr-body.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation } from './lint.js';
 import { epicText } from './render.js';
@@ -32,6 +32,7 @@ import { briefsFromSync } from '../links/bead-links.js';
 import { recordReview, ReviewRefusal } from './review.js';
 import { runExport } from './export.js';
 import { architectDocFolders, readModules, mapPaths } from './modules.js';
+import { judgePaths, judgedPaths, o0Line } from './module-coverage.js';
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
@@ -506,16 +507,32 @@ const PR_COMMANDS: Record<string, Handler> = {
     return EXIT.OK;
   },
   modules: async (args) => {
-    const { flags, positional } = parseFlags(args, { diff: 'bool', paths: 'bool', json: 'bool' });
+    const { flags, positional } = parseFlags(args, { diff: 'bool', paths: 'bool', json: 'bool', check: 'bool', base: 'string' });
     const ctx = requireAdopted();
+    // the map and the files are the WORK folder's: in a linked worktree the branch's module files, not the main checkout's
+    const root = ctx.project.workDir;
+    const folders = architectDocFolders(root, (getSetting(ctx.settings, 'pr.grounding.architect_docs') as string[]) ?? []);
+    if (flags.check) {
+      if (flags.paths || flags.json || flags.diff) throw new UsageError('kg change modules --check cannot be combined with --paths, --diff or --json');
+      let range;
+      try { range = diffRange(root, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx), { base: typeof flags.base === 'string' ? flags.base : undefined }); }
+      catch (e) { if (e instanceof UsageError) throw e; throw new UsageError(`kg change modules --check: ${(e as Error).message.split('\n')[0]} | fix: fetch the target branch, or name the base with --base <ref>`); }
+      const j = judgePaths(root, folders, judgedPaths(root, range.base, range.head));
+      for (const l of j.info) err(l);
+      const lines = j.declared === 0 ? [o0Line(true)] : j.faults;
+      for (const l of lines) out(formatViolation(l));
+      if (lines.length) return EXIT.NEGATIVE;
+      out(`ok: ${j.judged} changed source files, each owned by one module`);
+      return EXIT.OK;
+    }
+    if (typeof flags.base === 'string') throw new UsageError('--base is a --check option');
     let paths: string[];
     if (flags.diff) {
-      const d = diffHash(ctx.project.workDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx));
-      paths = changedPaths(ctx.project.workDir, d.range.base, d.range.head);
+      const d = diffHash(root, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx));
+      paths = changedPaths(root, d.range.base, d.range.head);
     } else if (flags.paths) paths = positional;
-    else throw new UsageError('usage: kg change modules --diff | --paths P... [--json]');
-    const folders = architectDocFolders(ctx.project.projectDir, (getSetting(ctx.settings, 'pr.grounding.architect_docs') as string[]) ?? []);
-    const m = mapPaths(readModules(ctx.project.projectDir, folders), paths);
+    else throw new UsageError('usage: kg change modules --diff | --paths P... [--json] | --check [--base REF]');
+    const m = mapPaths(readModules(root, folders), paths);
     if (flags.json) {
       out(JSON.stringify({ modules: m.modules.map(x => ({ id: x.module.id, name: x.module.name, module_yaml: x.module.moduleYaml, contract_yaml: x.module.contractYaml, decisions: x.module.decisionsDir, paths: x.paths })), unowned: m.unowned }, null, 2));
       return EXIT.OK;

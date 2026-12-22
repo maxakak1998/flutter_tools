@@ -35,7 +35,7 @@ import {
 } from './config.js';
 import { log } from './types.js';
 import { runPrCli } from './pr/cli.js';
-import { loadSettings as loadPrSettings, projectSettingsRoots, SettingsError as PrSettingsError } from './pr/settings.js';
+import { loadSettings as loadPrSettings, getSetting as getPrSetting, projectSettingsRoots, SettingsError as PrSettingsError } from './pr/settings.js';
 import { launcherReport } from './pr/runner.js';
 import { runLinksCli } from './links/cli.js';
 import { runPromisesCli } from './promises-cli.js';
@@ -47,7 +47,8 @@ import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
-import { moduleItems, primeModulesLine } from './module-awareness.js';
+import { moduleItems, primeModulesLine, noMapItem, moduleMapSummary } from './module-awareness.js';
+import { coverageOn } from './pr/module-coverage.js';
 import { editFolder } from './edit-folder.js';
 import { primeBlock, settingsSourceLine } from './pr/status.js';
 import { approvalsLine, stopAnswer } from './approvals/hooks.js';
@@ -714,6 +715,12 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     } else if (project && !ps.adopted) {
       // dogfood item 7: before kg-work is recorded nothing was said, so a project could run for weeks without the flow unnoticed
       checks.push({ name: 'change flow', status: 'warn', detail: 'off: no pr section in .knowledge-graph/settings.json | to turn it on: kg init' });
+    }
+    if (project) {
+      const map = moduleMapSummary(project.workDir, getPrSetting(ps, 'pr.grounding.architect_docs'));
+      checks.push(map.modules === 0
+        ? { name: 'Module map', status: 'warn', detail: 'none | start one with the architect-docs skill (docs/<map>/arch-kit.yaml with check.ownership, one M<nn>-<name>/module.yaml with owns per module), then set modules.coverage on in .knowledge-graph/settings.json' }
+        : { name: 'Module map', status: 'ok', detail: `${map.modules} modules in ${map.folders.join(', ')}, coverage ${coverageOn(ps) ? 'on' : 'off'}` });
     }
   } catch (e) {
     checks.push({ name: 'Settings', status: 'fail', detail: e instanceof PrSettingsError ? e.message : `could not be read: ${(e as Error).message}` });
@@ -2049,6 +2056,8 @@ async function runPrime(): Promise<void> {
   if (stepText) items.push(['Step', stepText]);
   for (const f of fileItems) items.push(['Files', f]);
   if (moduleText) items.push(['Module', moduleText]);
+  const noMap = project ? noMapItem(workProject ?? project) : '';
+  if (noMap) items.push(['Module', noMap]);
   if (sessionId) items.push(['Session', sessionId]);
   // `kg prime --full`, typed by a person, still prints the whole guide; the hook never does (an environment value could put it in every session start).
   const guide = rawArgs.includes('--full') ? buildPrimeContent() : '';
