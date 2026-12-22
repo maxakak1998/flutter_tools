@@ -747,13 +747,22 @@ async function main(): Promise<void> {
     files.push('project-missing.ts');
     assert(files.length > 1, 'src/board has source files');
     const bad = /\b(writeFile|writeFileSync|appendFile|appendFileSync|mkdir|mkdirSync|rename|renameSync|unlink|unlinkSync|rmSync|rmdir|copyFile|copyFileSync|createWriteStream|truncate|utimes|symlink|chmod)\b|\bopen(Sync)?\([^)]*['"][wax+]|activeTemplateSet|loadRegistry|registerProject|updateLastAccessed|discoverProject|ensureDaemon|readBead\b|\bfetch\(|http\.request|http\.get|https\.|net\.connect|net\.createConnection|\bdns\./;
+    // port-file.ts is the one place that writes (the port kept in ~/.knowledge-graph/board.json): it may use writeFileSync, mkdirSync, renameSync and rmSync and nothing else on the list
+    const portFile = join('board', 'port-file.ts');
+    const scanFor = (f: string): RegExp => (f === portFile ? new RegExp(bad.source.replace('writeFileSync|', '').replace('mkdirSync|', '').replace('renameSync|', '').replace('rmSync|', '')) : bad);
     for (const f of files) {
       const text = readFileSync(join(REPO, 'src', f), 'utf-8').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-      // port-file.ts is the one place that writes (the port kept in ~/.knowledge-graph/board.json): it may use these four helpers and nothing else on the list
-      const scan = f === join('board', 'port-file.ts') ? new RegExp(bad.source.replace('writeFileSync|', '').replace('mkdirSync|', '').replace('renameSync|', '').replace('rmSync|', '')) : bad;
-      const m = scan.exec(text);
+      const m = scanFor(f).exec(text);
       assert(!m, `src/${f} has no write call, forbidden helper or outgoing network call`, m ? `found ${m[0]}` : undefined);
     }
+    assert(files.includes(portFile), 'the scan covers src/board/port-file.ts');
+    // the scan still catches a planted write: any write call in another board file, and a fifth helper in port-file.ts
+    for (const planted of ['writeFileSync(x, y)', 'mkdirSync(d)', 'appendFileSync(x, y)', 'unlinkSync(x)', 'createWriteStream(x)']) assert(scanFor(join('board', 'reader.ts')).test(planted), `the scan catches ${planted} in another board file`);
+    for (const planted of ['appendFileSync(x, y)', 'unlinkSync(x)', 'copyFileSync(a, b)', 'createWriteStream(x)', 'writeFile(x, y)']) assert(scanFor(portFile).test(planted), `the scan catches ${planted} in port-file.ts`);
+    for (const allowed of ['writeFileSync(x, y)', 'mkdirSync(d)', 'renameSync(a, b)', 'rmSync(x)']) assert(!scanFor(portFile).test(allowed), `the scan lets port-file.ts use ${allowed.split('(')[0]}`);
+    // the file it writes is the board.json of the user's ~/.knowledge-graph, named in cli.ts and nowhere else
+    const cliText = readFileSync(join(REPO, 'src', 'board', 'cli.ts'), 'utf-8');
+    assert(/join\(homedir\(\), '\.knowledge-graph', 'board\.json'\)/.test(cliText) && files.filter(f => /board\.json/.test(readFileSync(join(REPO, 'src', f), 'utf-8').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n'))).join() === join('board', 'cli.ts'), 'the port file path is ~/.knowledge-graph/board.json, built in cli.ts only');
   }
 }
 
