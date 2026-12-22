@@ -15,7 +15,7 @@ import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
 import { writeExe } from './fixtures/exe.js';
 import { endInput } from './fixtures/child-input.js';
-import { HOOK_KILL_MS, judgeClock, preloadEnv, readClock, readTimeline, type TimelineEvent } from './fixtures/hook-clock.js';
+import { HOOK_KILL_MS, hangLine, judgeClock, liveChildren, preloadEnv, readClock, readTimeline, type TimelineEvent } from './fixtures/hook-clock.js';
 const ROOT = new URL('..', import.meta.url).pathname;
 
 let passed = 0;
@@ -87,7 +87,9 @@ async function runHangCheck(n: GoodPacket, name: string, opts: HangOpts = {}): P
   let stderr = '';
   child.stderr!.on('data', x => { stderr += x; });
   let killed = false;
-  const kill = (): void => { killed = true; child!.kill('SIGKILL'); };
+  let killedAt = 0;
+  let children = '';
+  const kill = (): void => { killed = true; killedAt = wall(); children = liveChildren(child!.pid!); child!.kill('SIGKILL'); };
   const killer = setTimeout(kill, HOOK_KILL_MS);
   const poll = opts.hangGit ? setInterval(() => { if (existsSync(opts.hangGit!.marker)) { clearInterval(poll); kill(); } }, 25) : undefined;
   endInput(child, JSON.stringify({ tool_name: 'Bash', cwd: n.root, session_id: 'sess-slow', tool_input: { command: 'git commit -m x' } }));
@@ -98,8 +100,9 @@ async function runHangCheck(n: GoodPacket, name: string, opts: HangOpts = {}): P
   const verdict = judgeClock({ killed, clockFile, pid: child.pid!, receivedAt });
   const clock = readClock(clockFile);
   const waited = clock && receivedAt !== undefined ? clock.exitAt - receivedAt : Infinity;
-  void spawnedAt;
-  return { pass: verdict === null && waited < 3000, detail: `${verdict ?? 'clock ok'}, waited ${waited} ms`, killed, code, stderr, healthAt, receivedAt, timeline: readTimeline(timelineFile) };
+  const timeline = readTimeline(timelineFile);
+  const detail = hangLine({ spawnedAt, healthAt, receivedAt, killedAtMs: killed ? killedAt - spawnedAt : undefined, exitAt: clock?.exitAt, code, stderr, timeline, children, verdict });
+  return { pass: verdict === null && waited < 3000, detail, killed, code, stderr, healthAt, receivedAt, timeline };
 }
 
 /** Polls `ps` every 50 ms until the pid is gone or a zombie; the hang guard is HOOK_KILL_MS. */
@@ -126,6 +129,7 @@ async function main(): Promise<void> {
 
     console.error('control: /health answered 2,500 ms late (a reproduction of the read limit running out before /rpc)');
     const h = await runHangCheck(n, 'health', { healthDelayMs: 2500 });
+    console.error(`  line: ${h.detail}`);
     const line = 'kg-pr-gate: not gated: commit: reading the packet took too long';
     assert(!h.pass && h.code === 0 && h.stderr.includes(line) && h.healthAt !== undefined && h.receivedAt === undefined, 'health control: the check fails: exit 0, the read limit line, /health received, /rpc never', `${h.detail} | code ${h.code} | ${h.stderr.trim()}`);
     assert(h.detail.includes('work never') && h.detail.includes('exit 0 at') && h.detail.includes(line), 'health control: the failure line names work never, the exit and the hook line', h.detail);
@@ -139,6 +143,7 @@ async function main(): Promise<void> {
     chmodSync(join(dir, 'git'), 0o755);
     if (existsSync(marker)) unlinkSync(marker);
     const k = await runHangCheck(n, 'kill', { hangGit: { dir, marker } });
+    console.error(`  line: ${k.detail}`);
     const pid = existsSync(marker) ? Number(readFileSync(marker, 'utf-8').trim()) : 0;
     let gone = { gone: true, state: 'no pid' };
     if (pid) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } gone = await waitGone(pid); }
@@ -150,6 +155,7 @@ async function main(): Promise<void> {
 
     console.error('control: the hook stopped for 3,500 ms after the work call (a reproduction of a late exit)');
     const l = await runHangCheck(n, 'late', { lateExitMs: 3500 });
+    console.error(`  line: ${l.detail}`);
     const m = /work (\d+), exit 0 at (\d+)/.exec(l.detail);
     assert(!l.pass && !!m && Number(m[2]) - Number(m[1]) >= 3500, 'late-exit control: the check fails and the line shows the work call and an exit at least 3,500 ms after it', l.detail);
   } finally { n.cleanup(); }

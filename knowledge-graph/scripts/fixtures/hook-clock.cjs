@@ -55,7 +55,8 @@ if (timeline) {
   const log = (kind, rest, at) => {
     try { appendFileSync(timeline, `${at === undefined ? wall() : at} ${kind} ${rest}\n`); } catch { /* a timeline that cannot be written must not break the hook */ }
   };
-  const words = (file, args) => [basename(String(file)), ...(Array.isArray(args) ? args.map(String) : [])].slice(0, 3).join(' ').replace(/\s+/g, ' ').slice(0, 120);
+  const short = (w) => (w.length > 40 ? `...${w.slice(-30)}` : w); // a long path keeps its tail
+  const words = (file, args) => [basename(String(file)), ...(Array.isArray(args) ? args.map(String) : [])].slice(0, 3).map(short).join(' ').replace(/\s+/g, ' ');
   const sync = (name) => {
     const orig = cp[name];
     cp[name] = function timelineSync(file, ...rest) {
