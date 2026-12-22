@@ -243,7 +243,7 @@ function earlierRecord(kgDir: string, kind: ReviewKind, source: string): ReviewR
 export function firstReviewReason(found: ReviewRecord | null, kind: ReviewKind, epic: string, out: { earlier?: unknown }): string | null {
   if (!found) return NO_EARLIER_REVIEW;
   if (found.reviewed_text === undefined) return 'the earlier record has no stored text';
-  if (kind !== 'epic' && found.epic_sha256 !== textHash(epic)) return 'the Epic changed since the earlier output review';
+  if (kind !== 'epic' && found.epic_sha256 !== textHash(epic)) return kind === 'coverage' ? 'the umbrella text changed since the earlier coverage review' : 'the Epic changed since the earlier output review';
   if (!out.earlier) return 'the review template does not declare the earlier-findings section';
   return null;
 }
@@ -309,7 +309,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const ids = picked.map((_, i) => pNumber(i));
     const answers = o.answers ?? {};
     const given = Object.keys(answers);
-    if (given.length && !before) return { exitCode: 2, lines: [`--answer: there is no earlier review to answer (first review: ${firstReason})`], record: null };
+    if (given.length && !before) return { exitCode: 2, lines: [`--answer: there is no earlier review to answer (first review: ${firstReason}) | fix: run the same command without --answer (a first review lists its findings anew)`], record: null };
     const unknown = given.filter(k => !ids.includes(k));
     if (unknown.length) return { exitCode: 2, lines: [`--answer ${unknown.join(', ')}: no such earlier finding | ${ids.length ? `the numbers are ${ids.join(', ')}` : 'the earlier review has no finding to answer'}`], record: null };
     // a dispute the reviewer already judged open with this very answer, on passages that did not change, is not asked again

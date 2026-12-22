@@ -119,7 +119,7 @@ export function checkCoverage(o: { project: CoverageProject; umbrella: string; t
   if (!beads.has(o.umbrella)) bad('U6', o.umbrella, 'no such bead in the sync folder', 'give the umbrella bead ref');
   else if (children.length === 0) bad('U6', o.umbrella, 'the umbrella has no child (blocked_by lists no bead)', 'list the beads that did its work in blocked_by before the review');
 
-  const credited = new Set<string>();
+  const named = new Set<string>(); // children named in a fixed row, done or not: a not-done child is U3's, not U6's
   for (const r of rows) {
     if (!['fixed', 'ruled', 'moved'].includes(r.verdict)) { bad('U2', rowName(r), `the verdict "${r.verdict}" is not fixed, ruled or moved`, 'split it into a fixed row and a moved row'); continue; }
     const words = wordsOf(r.by);
@@ -129,9 +129,9 @@ export function checkCoverage(o: { project: CoverageProject; umbrella: string; t
         const ref = resolve(w, beads);
         if (!ref) { bad('U3', rowName(r), `${w} is no known bead (no full or short ref matches it)`, 'write the ref of a child of the umbrella'); continue; }
         if (!children.includes(ref)) { bad('U3', rowName(r), `${ref} is not a child of ${o.umbrella}`, `add ${ref} to blocked_by before the review`); continue; }
+        named.add(ref);
         const st = beadDoneState(kgDir, ref);
         if (!st.done) { bad('U3', rowName(r), `${ref} is not done (${st.text})`, `finish and close ${ref} with proof, then check again`); continue; }
-        credited.add(ref);
       }
     } else if (r.verdict === 'ruled') {
       const m = /decision\s+([0-9a-f]{8,})/i.exec(r.proof);
@@ -149,7 +149,7 @@ export function checkCoverage(o: { project: CoverageProject; umbrella: string; t
     }
   }
   if (found) for (const c of children) {
-    if (!credited.has(c)) bad('U6', c, 'the child is named in no fixed row', 'name it in a row, or take it out of blocked_by before the review');
+    if (!named.has(c)) bad('U6', c, 'the child is named in no fixed row', 'name it in a row, or take it out of blocked_by before the review');
   }
 
   // U7: the integration commit and each child's commit
@@ -166,7 +166,7 @@ export function checkCoverage(o: { project: CoverageProject; umbrella: string; t
   }
   // U8: the CI capture names the commit
   const short = commit.slice(0, 7).toLowerCase();
-  if (o.ci === null || !o.ci.trim()) bad('U8', 'CI capture', 'the capture is missing or empty', 'save the CI run output (for example gh run view <id> --exit-status --json headSha,conclusion) and pass it with --ci');
+  if (o.ci === null || !o.ci.trim()) bad('U8', 'CI capture', 'the capture is missing or empty', 'save the CI run output (for example gh run view <id> --exit-status --json databaseId,workflowName,headSha,conclusion) and pass it with --ci');
   else if (!o.ci.toLowerCase().includes(short)) bad('U8', 'CI capture', `the capture does not hold the commit's first 7 characters (${short})`, `capture the CI run of ${short}`);
 
   return { problems, info, rows, children, commit, decisions };
