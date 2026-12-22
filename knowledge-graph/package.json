@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "start": "node dist/cli.js serve",
-    "build": "rimraf dist && tsc && cp src/dashboard/index.html dist/dashboard/index.html && mkdir -p dist/board && cp src/board/board.html dist/board/board.html && mkdir -p dist/pr/assets && cp -r assets/pr/templates dist/pr/assets/templates",
+    "build": "rimraf dist && tsc && cp src/dashboard/index.html dist/dashboard/index.html && mkdir -p dist/board && cp src/board/board.html dist/board/board.html && mkdir -p dist/pr/assets && cp -r assets/pr/templates dist/pr/assets/templates && node dist/build-stamp.js",
     "dev": "tsx src/cli.ts serve",
     "doctor": "tsx src/cli.ts doctor",
     "setup": "tsx src/cli.ts setup",

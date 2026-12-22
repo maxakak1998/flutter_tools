@@ -23,6 +23,7 @@ import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { writeExe } from './fixtures/exe.js';
+import { ownCommit } from '../src/build-stamp.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const INSTALL = join(ROOT, 'install.sh');
@@ -174,6 +175,8 @@ function d1(): void {
   assert(existsSync(join(K1, 'repo', '.git')) && existsSync(join(K1, 'repo', 'knowledge-graph', 'package.json')), 'D1: the remote form cloned KG_REPO_URL into KG_HOME/repo');
   const r1 = record(K1);
   assert(r1.form === 'remote' && r1.ref === 'env/live' && r1.kind === 'branch' && r1.commit === rev(REMOTE, 'refs/heads/env/live') && r1.repo === `file://${REMOTE}` && typeof r1.installed_at === 'string', 'D1: no KG_REF installs env/live; .install-source.json names the remote, ref, kind, commit and time', JSON.stringify(r1));
+  const own1 = ownCommit(join(K1, 'src'));
+  assert(own1.ok && own1.commit === rev(REMOTE, 'refs/heads/env/live'), 'D1 (E-13): ownCommit of the remote install gives the installed commit', JSON.stringify(own1));
   assert(lastLine(r.out).startsWith('Installed from: env/live (branch) @ '), 'D1: the installer\'s last line names the source', lastLine(r.out));
   assert(existsSync(join(K1, 'src', 'dist', 'cli.js')) && existsSync(join(K1, 'src', 'package.json')) && !existsSync(join(K1, 'src', '.git')), 'D1: the clone\'s knowledge-graph/ was copied to KG_HOME/src and built there');
   const bin = `${K1}-bin`;
@@ -209,6 +212,15 @@ function d2(): void {
   const calls = read(log);
   const r2r = record(k2);
   assert(r2r.form === 'local' && r2r.folder === join(FIX, 'knowledge-graph') && r2r.commit === rev(FIX, 'HEAD') && r2r.dirty === false && typeof r2r.installed_at === 'string', 'D2: the local form records the folder, its HEAD and dirty=false', JSON.stringify(r2r));
+  const own2 = ownCommit(join(k2, 'src'));
+  assert(own2.ok && own2.commit === rev(FIX, 'HEAD'), 'D2 (E-13): ownCommit of the clean local install gives its commit', JSON.stringify(own2));
+  // a local install from a folder with one edited file: unusable, with the dirty reason (a copy, so FIX stays as the other parts expect)
+  const dirtyFix = tmp('dirty-fix-'); cpSync(FIX, dirtyFix, { recursive: true });
+  write(join(dirtyFix, 'knowledge-graph', 'README.md'), 'edited and not committed\n');
+  const k2d = join(BASE, 'kg-home-2d');
+  const rd = install('local', out, installEnv(k2d, path), join(dirtyFix, 'knowledge-graph', 'install.sh'));
+  const own2d = ownCommit(join(k2d, 'src'));
+  assert(rd.code === 0 && record(k2d).dirty === true && !own2d.ok && own2d.why === 'the installed kg was installed from a folder with uncommitted changes', 'D2 (E-13): ownCommit of a local install from a folder with an edited file is unusable, with the dirty reason', tail(rd.all) + JSON.stringify([record(k2d), own2d]));
   assert(lastLine(r.out).includes('local folder') && lastLine(r.out).includes('(not a release)'), 'D2: the last line says the install is not a release', lastLine(r.out));
   assert(!existsSync(join(k2, 'src', '.mcp.json')), 'D2: the local copy leaves the package .mcp.json out too');
   assert(existsSync(join(k2, 'src', 'dist', 'cli.js')) && !existsSync(join(k2, 'repo')), 'D2: the local form copies the source folder (no clone) and builds it');

@@ -67,6 +67,7 @@ function expectedBuildArtifacts(srcFiles: Set<string>): Set<string> {
     }
   }
 
+  expected.add('build-stamp.json'); // written by `node dist/build-stamp.js`, the last step of `npm run build` (src/build-stamp.ts)
   expected.add('dashboard/index.html');
   expected.add('board/board.html');
   for (const f of templateFiles) expected.add(`pr/assets/templates/${f}`);
@@ -91,7 +92,7 @@ function main(): void {
 
   const tsSourceCount = [...srcFiles].filter(file => file.endsWith('.ts') && !file.endsWith('.d.ts')).length;
   assert(
-    expectedFiles.size === tsSourceCount * 4 + 2 + templateFiles.length,
+    expectedFiles.size === tsSourceCount * 4 + 3 + templateFiles.length, // 3 = dashboard, board, build-stamp.json
     'Expected artifact count matches source file count',
     `expected=${tsSourceCount * 4 + 2 + templateFiles.length}, actual=${expectedFiles.size}`,
   );

@@ -259,6 +259,12 @@ npx tsx scripts/protocol-test.ts
 # no project (Part G) and kg setup's line; needs `npm run build`. D5 covers the release channel (KG_REF branch, tag, commit id,
 # a missing ref, an old clone on main) and the install record; six real builds.
 npx tsx scripts/install-test.ts
+# Newer-build hand-off (Epic knowle-btlkh93): pr-newer-build-test = a block of the installed kg judged again by a qualifying
+# build of the branch's checkout (hook and close), with the abuse cases (older judge, unclean inputs, edited dist, env-forged install
+# record, no answer); temp repos and stand-in install records only; E-15 runs the built CLI, so run `npm run build` first.
+# build-stamp-test = writeStamp, ownCommit, qualify. install-test D1/D2 also check ownCommit on real sandbox installs.
+npx tsx scripts/pr-newer-build-test.ts
+npx tsx scripts/build-stamp-test.ts
 # Release channel: install-source-test (doctor's Installed from / Update available lines; A pure, B temp bare repo + a hanging
 # fake git, C the built CLI, needs `npm run build`); release-test (scripts/release.sh on scratch repos with a bare remote).
 npx tsx scripts/install-source-test.ts

@@ -709,7 +709,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   // </bead-commands>
   gate: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', branch: 'string', hook: 'bool', json: 'bool' });
+    const { flags } = parseFlags(args, { packet: 'string', branch: 'string', hook: 'bool', json: 'bool', 'no-handoff': 'bool' });
     if (flags.hook) {
       // Hook mode (spec 9.4): JSON on stdin; only exit 0 (run) or 2 (block); lines on stderr.
       try {
@@ -717,7 +717,7 @@ const PR_COMMANDS: Record<string, Handler> = {
         for await (const c of process.stdin) raw += c;
         const j = JSON.parse(raw || '{}') as { tool_name?: string; cwd?: string; session_id?: string; tool_input?: { command?: string } };
         if (j.tool_name && j.tool_name !== 'Bash') return EXIT.OK;
-        const r = await hookDecision({ command: String(j.tool_input?.command ?? ''), cwd: j.cwd || hookStartDir(), sessionId: j.session_id ?? '' });
+        const r = await hookDecision({ command: String(j.tool_input?.command ?? ''), cwd: j.cwd || hookStartDir(), sessionId: j.session_id ?? '' }, { handoff: !flags['no-handoff'] });
         if (r.code === 2) err('kg-pr-gate: blocked');
         for (const l of r.lines) err(l);
         return r.code;
@@ -990,7 +990,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID]',
     export: 'usage: kg change export [--url ADDRESS] [--draft]',
     feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
-    gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook] [--json]',
+    gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook [--no-handoff]] [--json]',
     lint: 'usage: kg change lint [--packet ID] [--complete | --planning] [--json]',
     list: 'usage: kg change list [--bead REF] [--json]',
     modules: 'usage: kg change modules --diff | --paths P... [--json]',
