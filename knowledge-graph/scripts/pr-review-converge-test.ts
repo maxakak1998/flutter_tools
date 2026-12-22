@@ -127,7 +127,7 @@ function harness(g: GoodPacket): Harness {
     files() {
       const out: Record<string, string> = {};
       if (!existsSync(copy)) return out;
-      for (const n of ['EPIC.md', 'OUTPUT.md', 'PREVIOUS_REVIEW.md', 'CHANGES.md']) if (existsSync(join(copy, n))) out[n] = readFileSync(join(copy, n), 'utf-8');
+      for (const n of ['EPIC.md', 'EPIC_CHANGES.md', 'OUTPUT.md', 'PREVIOUS_REVIEW.md', 'CHANGES.md']) if (existsSync(join(copy, n))) out[n] = readFileSync(join(copy, n), 'utf-8');
       return out;
     },
     starts,
@@ -254,8 +254,8 @@ async function partB3(): Promise<void> {
     await h.run('output', [reviewAnswer({ issues: finding('MEDIUM', 'Output one', B) })], { text: out1, epic: t1, source: 'OUT.md' });
     await h.run('output', [reviewAnswer({ earlier: ['* [P1] OPEN: still'] })], { text: `${out1}\n${D}`, epic: t1, source: 'OUT.md', answers: { P1: 'because' } });
     const r6 = await h.run('output', [reviewAnswer()], { text: `${out1}\n${D}\n${E}`, epic: t2, source: 'OUT.md' });
-    assert(!('PREVIOUS_REVIEW.md' in h.files()) && /first review: the Epic changed/.test(r6.lines[1] ?? ''), 'E-6: the Epic changed: a first review, no PREVIOUS_REVIEW.md, no answer carried', r6.lines.join('; '));
-    assert(/first review: the Epic changed since the earlier output review[;)]/.test(r6.lines[1] ?? ''), 'E-3: an output review after its Epic changed keeps the output reason', r6.lines[1]);
+    assert('PREVIOUS_REVIEW.md' in h.files() && 'EPIC_CHANGES.md' in h.files() && !/first review/.test(r6.lines[1] ?? ''), 'E-6: the Epic changed: still a re-review (Epic knowle-7m4qrap), with EPIC_CHANGES.md', r6.lines.join('; '));
+    assert(r6.record?.first_review_reason === null && r6.record?.findings[0]?.answer === 'because', 'E-3: an output review after its Epic changed carries the earlier finding with its answer', JSON.stringify(r6.record?.findings));
     // E-7: a HIGH dispute skipped still fails the review
     await dispute('k.md', 'HIGH');
     const r7 = await h.run('epic', [reviewAnswer()], { text: t3b, source: 'k.md' });
@@ -318,7 +318,7 @@ async function partB2(): Promise<void> {
     assert(rec(g, 'output', out1)?.epic_sha256 === textHash(epic1) && rec(g, 'output', out1)?.findings[0]?.counted === true, 'E-18: a first output review stores the Epic hash and a MEDIUM quoting only Epic text as counted', JSON.stringify(rec(g, 'output', out1)?.findings));
     const out2 = `${out1}\n${E}`;
     r = await h.run('output', [reviewAnswer()], { text: out2, epic: `${epic1}\nEdited.`, source: 'OUTPUT.md' });
-    assert(/^Converged: (yes|no) \(first review: .*Epic/.test(r.lines[1] ?? '') && JSON.stringify(h.startFiles()) === '["EPIC.md","OUTPUT.md"]', 'E-2: the Epic changed between two output reviews: a first review that names the Epic', r.lines[1]);
+    assert(/^Converged: (yes|no) \(earlier review/.test(r.lines[1] ?? '') && JSON.stringify(h.startFiles()) === '["CHANGES.md","EPIC.md","EPIC_CHANGES.md","OUTPUT.md","PREVIOUS_REVIEW.md"]', 'E-2: the Epic changed between two output reviews: a re-review with EPIC_CHANGES.md (Epic knowle-7m4qrap)', `${r.lines[1]} ${JSON.stringify(h.startFiles())}`);
     r = await h.run('output', [reviewAnswer({ earlier: ['P1 FIXED'] })], { text: `${out2}\nMore output.`, epic: `${epic1}\nEdited.`, source: 'OUTPUT.md' });
     assert(h.startFiles().includes('PREVIOUS_REVIEW.md') && /^Converged: yes/.test(r.lines[1] ?? ''), 'the same Epic as the earlier output review: a re-review');
     // E-11: a MEDIUM that quotes only Epic text counts, found nowhere in OUTPUT.md
