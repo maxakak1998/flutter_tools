@@ -126,6 +126,10 @@ await scenario('O0: rule on, no folder declares check.ownership', { ...ON, kit: 
   const p = await lint(g, { planning: true });
   assert(faults(p).length === 0 && has(infos(p), 'O0', 'check.ownership'), 'planning: O0 only as an info line', JSON.stringify([faults(p), infos(p)]));
 });
+await scenario('AC-2: rule on and no map folder at all: no fault, no line', { ...ON, kit: null, files: UNOWNED }, async g => {
+  const r = await lint(g, { complete: true });
+  assert(faults(r).length === 0 && infos(r).length === 0, 'a project with no map is never faulted', JSON.stringify([faults(r), infos(r)]));
+});
 await scenario('R-5: rule off and no map: the same lines as the old code', { files: UNOWNED, kit: null }, async g => {
   const r = await lint(g, { complete: true });
   assert(faults(r).length === 0 && infos(r).length === 0, 'no O line, no O info');

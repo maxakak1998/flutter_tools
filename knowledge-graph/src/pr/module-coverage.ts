@@ -182,6 +182,7 @@ export interface CoverageInput {
 export function coverageLint(i: CoverageInput): { faults: CoverageLine[]; info: string[] } {
   const faults: CoverageLine[] = [];
   const info: string[] = [];
+  if (i.folders.length === 0) return { faults, info }; // no map: the project is told how to start by doctor and prime, never faulted (AC-2, BR-7)
   const j = judgePaths(i.root, i.folders, i.range ? judgedPaths(i.root, i.range.base, i.range.head) : []);
   info.push(...j.info);
   if (j.declared === 0) {
