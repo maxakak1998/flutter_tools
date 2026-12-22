@@ -143,20 +143,25 @@ export function goalKeyFor(kgDir: string, sessionId: string, root: string): stri
   return sessionId && sessionId !== root && readGoal(kgDir, sessionId) ? sessionId : root;
 }
 
-/** The rules of the session's newest ended goal (by `ended_at`), or undefined: that archive decides, with or without rules. */
+/**
+ * The rules of the session's newest ended goal, or undefined: that archive decides, with or without rules. Newest is by
+ * `ended_at`; two endings inside one millisecond tie, and `archiveGoal` then numbers the later file `...Z-<n>.json`.
+ */
 function newestEndedRules(kgDir: string, s: string): string | undefined {
   const dir = goalArchiveDir(kgDir);
-  let newest: ArchivedGoal | null = null;
+  let newest: { rec: ArchivedGoal; seq: number } | null = null;
   try {
     for (const f of readdirSync(dir)) {
       if (!f.startsWith(`${s}-`) || !f.endsWith('.json')) continue;
       try {
         const rec = JSON.parse(readFileSync(join(dir, f), 'utf-8')) as ArchivedGoal;
-        if (rec.session_id === s && (!newest || rec.ended_at > newest.ended_at)) newest = rec;
+        if (rec.session_id !== s) continue;
+        const seq = Number(/Z-(\d+)\.json$/.exec(f)?.[1] ?? 0);
+        if (!newest || rec.ended_at > newest.rec.ended_at || (rec.ended_at === newest.rec.ended_at && seq > newest.seq)) newest = { rec, seq };
       } catch { /* unreadable archive: skip */ }
     }
   } catch { /* no archive folder */ }
-  return newest?.rules || undefined;
+  return newest?.rec.rules || undefined;
 }
 
 /**
