@@ -394,7 +394,7 @@ function noteBoardRun(ui, d) {
   if (!ui.firstRun) ui.firstRun = d.board_run;
   else if (d.board_run !== ui.firstRun) ui.restarted = true;
 }
-function staleCodeLine() { return '<p class="note" role="status">This board runs older code than the kg on this machine: stop kg board and start it again.</p>'; }
+function staleCodeLine() { return '<p class="note" role="status">This board runs older code than the kg on this machine: stop kg board and start it again. Then open the address it prints: this tab will not follow it.</p>'; }
 function unreachableLine() { return '<p class="note" role="status">The board cannot be reached. Trying again in 5 s.</p>'; }
 
 function renderBoard(data, ui) {
