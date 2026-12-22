@@ -18,6 +18,14 @@
  *   c  running again with real time from the deadline: the hook's own process leaves state b when it starts its next child
  *      process (this file wraps `spawnSync`), never on a signal from the child, so the cut call ends with the budget gone.
  * A stand-in git appends its lines to the clock file while it runs; the lines are applied when the hook's `spawnSync` returns.
+ *
+ * Third mode, the timeline (load-flakes R-4): acts only when KG_TEST_HOOK_TIMELINE (a log file) is set, deletes it from process.env
+ * (a child Node process writes no timeline) and appends one line per event, at once (a process killed by a signal keeps every line it
+ * wrote): `<wall clock ms> <kind> <rest>`, the wall clock being performance.timeOrigin + performance.now() read before the stand-in
+ * clock can replace it. Events: `spawn start|end <first three words>` (spawnSync, execFileSync, spawn: an async child ends on its
+ * `close`), `fetch start|end|error <path>`, `timer set|fired <ms>` (setTimeout of 1000 ms or more), and `stall <ms>` (the event loop
+ * did not run for more than 500 ms; logged when it runs again, its own unref'd 100 ms interval).
+ *
  * Every other file of the test tree never sees these variables (they are deleted from process.env, so a child finds none).
  */
 const { performance } = require('perf_hooks');
@@ -33,6 +41,67 @@ if (out) {
     const clockMs = performance.now();
     try { writeFileSync(out, JSON.stringify({ pid: process.pid, clockMs, exitAt: performance.timeOrigin + clockMs })); } catch { /* the judge reports a missing file */ }
   });
+}
+
+const realPerfNow = performance.now.bind(performance); // the timeline's wall clock must not follow the stand-in below
+const timeline = process.env.KG_TEST_HOOK_TIMELINE;
+if (timeline) {
+  const cp = require('child_process');
+  const { appendFileSync } = require('fs');
+  const { basename } = require('path');
+  const { syncBuiltinESMExports } = require('module');
+  delete process.env.KG_TEST_HOOK_TIMELINE;
+  const wall = () => performance.timeOrigin + realPerfNow();
+  const log = (kind, rest, at) => {
+    try { appendFileSync(timeline, `${at === undefined ? wall() : at} ${kind} ${rest}\n`); } catch { /* a timeline that cannot be written must not break the hook */ }
+  };
+  const words = (file, args) => [basename(String(file)), ...(Array.isArray(args) ? args.map(String) : [])].slice(0, 3).join(' ').replace(/\s+/g, ' ').slice(0, 120);
+  const sync = (name) => {
+    const orig = cp[name];
+    cp[name] = function timelineSync(file, ...rest) {
+      const w = words(file, rest[0]);
+      log('spawn', `start ${w}`);
+      try { return orig.call(this, file, ...rest); } finally { log('spawn', `end ${w}`); }
+    };
+  };
+  sync('spawnSync');
+  sync('execFileSync');
+  const origSpawn = cp.spawn;
+  cp.spawn = function timelineSpawn(file, ...rest) {
+    const w = words(file, rest[0]);
+    log('spawn', `start ${w}`);
+    const child = origSpawn.call(this, file, ...rest);
+    child.once('close', () => log('spawn', `end ${w}`));
+    return child;
+  };
+  if (typeof globalThis.fetch === 'function') {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = function timelineFetch(input, ...rest) {
+      let path = '?';
+      try { path = new URL(typeof input === 'string' || input instanceof URL ? input : input.url).pathname; } catch { /* keep ? */ }
+      log('fetch', `start ${path}`);
+      return origFetch.call(this, input, ...rest).then(
+        (r) => { log('fetch', `end ${path}`); return r; },
+        (e) => { log('fetch', `error ${path} ${(e && e.cause && e.cause.code) || (e && e.name) || 'error'}`); throw e; });
+    };
+  }
+  const origTimeout = globalThis.setTimeout;
+  const wrappedTimeout = function timelineSetTimeout(fn, ms, ...rest) {
+    if (typeof fn !== 'function' || !(Number(ms) >= 1000)) return origTimeout.call(this, fn, ms, ...rest);
+    log('timer', `set ${ms}`);
+    return origTimeout.call(this, function timelineFired(...a) { log('timer', `fired ${ms}`); return fn.apply(this, a); }, ms, ...rest);
+  };
+  Object.defineProperties(wrappedTimeout, Object.getOwnPropertyDescriptors(origTimeout)); // keeps util.promisify.custom
+  Object.defineProperty(wrappedTimeout, 'name', { value: 'setTimeout' });
+  globalThis.setTimeout = wrappedTimeout;
+  let last = realPerfNow();
+  setInterval(() => {
+    const now = realPerfNow();
+    const lost = now - last - 100;
+    if (lost > 500) log('stall', String(Math.round(lost)), performance.timeOrigin + last + 100);
+    last = now;
+  }, 100).unref();
+  syncBuiltinESMExports();
 }
 
 const standin = process.env.KG_TEST_STANDIN_CLOCK;
