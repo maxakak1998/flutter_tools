@@ -314,6 +314,14 @@ npx tsx scripts/goal-epic-test.ts
 # kg change bead refresh (knowle-d3z4522): temp repo and sessions folder, no daemon; needs `npm run build`.
 npx tsx scripts/bead-refresh-test.ts
 
+# Review skill packet (knowle-2zfznuy): rule 5 of the plan-review prompt and the fixture Epic; the committed .claude copies against
+# the shipped set (inspectProject); the review-rounds measurement (fixture records, no daemon); the docs names.
+npx tsx scripts/review-prompt-rules-test.ts
+npx tsx scripts/repo-artifacts-test.ts
+npx tsx scripts/review-rounds-measure-test.ts
+npx tsx scripts/review-rounds-measure.ts   # read only: prints the rounds and the bars for this project's records
+npx tsx scripts/review-skill-docs-test.ts
+
 # kg change bead write (knowle-qhvtilb): temp project, temp daemon with the fake Ollama, the built CLI as a child; needs `npm run build`.
 npm run build && npx tsx scripts/bead-write-test.ts
 # The docs name the command and the 30,000 cap, and no doc or skill tells anyone to POST a bead change to the daemon.

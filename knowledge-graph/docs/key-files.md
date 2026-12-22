@@ -106,6 +106,10 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/close-note-hash-test.ts` | A close note never changes what the change flow reads (`withoutCloseNotes`, `readBead`): the seven endings and the kept cases, real closes through a temp daemon, `runGate` and `hookDecision` across a close, stale records and the urgent review |
 | `scripts/coverage-close-test.ts` | The coverage close: the table parser and checks U1 to U8 (A), `kg change coverage review` with the fake claude runner (B), the no-close-call source check and the skill, its copy and the `issue_close` description (C) |
 | `scripts/bead-refresh-test.ts` | `kg change bead refresh`: criterion lines, citations, older packets, refusals, goal cases |
+| `scripts/review-prompt-rules-test.ts`, `scripts/fixtures/review-merge-epic.md` | Rule 5 of the plan-review prompt (the merge-check proof and the merge-order value), rule numbers 1 to 8, the fixture Epic of the live review capture |
+| `scripts/repo-artifacts-test.ts` | The package's committed `.claude` copies match the shipped artifact set (`inspectProject`), and the check on a temporary copy with one edited skill and one deleted hook |
+| `scripts/review-rounds-measure.ts`, `scripts/review-rounds-measure-test.ts` | Read-only count of review rounds, findings per round, bead-after-file pairs and bars (a) and (b); its fixture test |
+| `scripts/review-skill-docs-test.ts` | The docs name the prompt rule, the existing-packet refusal fix and the new scripts |
 | `src/pr/feedback.ts` | `kg change feedback`: findings keyed by a hash of their text, the copy in validations/, ready life_store calls (W4) |
 | `skills/kg-work/SKILL.md` | The one general work skill (U6, spec W5.4): flow, invariants, ten blocks, if-then and classification tables, three examples, under 150 lines; installed by kg init like the other skills |
 | `scripts/pr-feedback-test.ts` | kg change feedback: findings, copy, marks, JSON, CLI, the learning loop through a temp daemon |
