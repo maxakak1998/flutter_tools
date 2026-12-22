@@ -81,6 +81,7 @@ try {
     assert(/Module: knowle-p2: M07(\n|$)/.test(prime(p.root, 'P2')), 'an id the map does not hold shows alone');
 
     assert(!prime(p.root, 'NOGOAL').includes('Module:'), 'no goal and no anchor: no line');
+    assert(!prime(p.root, 'MAPPED').includes('no module map'), 'R-8: a project with a map gets no start item');
   } finally { p.cleanup(); }
 
   const bare = project('b', false);
@@ -89,6 +90,10 @@ try {
     writeGoal(bare.kgDir, 'B1', { goal: 'work on b1', issue_ref: 'knowle-b1' });
     const t = prime(bare.root, 'B1');
     assert(/Module: knowle-b1: M01(\n|$)/.test(t), 'a project with no module map shows the ids alone', t);
+    const START = 'Module: no module map | start: architect-docs skill, then modules.coverage on';
+    assert(t.includes(START), 'R-8: a project with no map gets the one start item', t);
+    assert(t.split(START).length === 2, 'R-8: once');
+    assert(!prime(bare.root, 'B2', { modules: { pre_edit: 'off' } }).includes('no module map'), 'R-8: modules.pre_edit off: no start item');
   } finally { bare.cleanup(); }
 } finally { rmSync(TMP, { recursive: true, force: true }); }
 console.error(`\n${passed} passed, ${failed} failed`);
