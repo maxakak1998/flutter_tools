@@ -302,13 +302,15 @@ export const coverageRules = (epicFile: string): string[] => [
 
 export function buildReviewPrompt(set: TemplateSet, kind: ReviewKind, files: string[]): string {
   const name = set.set.step_prompts.review;
+  // the reviewer's own severity words come from the roles file, as in the Converged line
+  const severityWord = (key: string): string => (set.roles[name]?.output?.issues?.severities.find(x => x.key === key)?.word ?? key).toUpperCase();
   const facts = [
     'Facts from kg change (the knowledge graph tool):',
     `- you review: ${kind === 'epic' ? 'an Epic' : kind === 'output' ? 'an output contract, against its Epic' : 'the coverage table of an umbrella bead, against the umbrella text'}`,
     ...(kind === 'coverage' ? coverageRules(`${set.set.bead}.md`) : []),
     `- files in your current folder: ${files.join(', ')}`,
     ...(files.includes(PREVIOUS_FILE) ? [`- this is a re-review: ${PREVIOUS_FILE} lists the earlier findings and ${CHANGES_FILE} the lines changed and removed since`] : []),
-    ...(files.includes(EPIC_CHANGES_FILE) ? [`- the ${kind === 'coverage' ? 'umbrella text' : 'Epic'} changed since the earlier review: ${EPIC_CHANGES_FILE} lists its changed and removed lines; raise a new MEDIUM or LOW finding only for a changed line of ${kind === 'coverage' ? 'COVERAGE.md' : 'OUTPUT.md'} or for a defect that a changed or removed line of ${EPIC_CHANGES_FILE} caused, and quote that line`] : []),
+    ...(files.includes(EPIC_CHANGES_FILE) ? [`- the ${kind === 'coverage' ? 'umbrella text' : 'Epic'} changed since the earlier review: ${EPIC_CHANGES_FILE} lists its changed and removed lines; raise a new ${severityWord('medium')} or ${severityWord('low')} finding only for a changed line of ${kind === 'coverage' ? 'COVERAGE.md' : `${fileDeclaring(set, 'requirements') ?? ''}.md`} or for a defect that a changed or removed line of ${EPIC_CHANGES_FILE} caused, and quote that line`] : []),
     '',
   ];
   return `${facts.join('\n')}${(set.texts[name] ?? '').trimEnd()}\n`;
