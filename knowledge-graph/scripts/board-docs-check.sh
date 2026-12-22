@@ -24,4 +24,9 @@ grep -q 'board.json' docs/key-files.md
 grep -q 'board.json' docs/architecture.md
 grep -q 'has stopped' docs/cli.md
 grep -q 'not on this board' docs/cli.md
+grep -q '/view' docs/cli.md
+grep -q 'view.ts' docs/key-files.md
+grep -q 'markdown.ts' docs/key-files.md
+grep -q 'board-view-test' docs/testing.md
+grep -q 'board-markdown-test' docs/testing.md
 npx tsx scripts/change-flow-words-test.ts

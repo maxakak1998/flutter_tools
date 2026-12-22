@@ -147,6 +147,8 @@ npx tsx scripts/board-reader-test.ts
 npx tsx scripts/board-git-test.ts
 npm run proof:board-server   # build + scripts/board-server-test.ts (each `kg change wait` it starts ends by a 30 s SIGTERM deadline, named in its output)
 npx tsx scripts/board-page-test.ts
+npx tsx scripts/board-view-test.ts       # board files list and the /view page: refusals, headers, review records, no-write snapshot
+npx tsx scripts/board-markdown-test.ts   # renderMarkdown: formatting forms and hostile input
 # kg projects prune (Epic knowle-1x57bbe): needs npm run build
 npx tsx scripts/projects-prune-test.ts
 # Full suite after a build, as one proof command (package script)
