@@ -176,7 +176,7 @@ export function epicCriterionHashes(set: TemplateSet, bead: BeadRead): { items: 
 export function createPacket(kgDir: string, input: NewPacketInput): { dir: string; packet: PacketJson; files: string[] } {
   if (!SLUG.test(input.id)) throw new PacketLookupError(`packet id "${input.id}" must be lower-case letters, digits, "-", "." or "_"`, 'none');
   const dir = join(packetsDir(kgDir), input.id);
-  if (existsSync(dir)) throw new PacketLookupError(`packet ${input.id} exists`, 'ambiguous');
+  if (existsSync(dir)) throw new PacketLookupError(`packet ${input.id} exists | fix: kg change bead refresh --packet ${input.id} moves it onto the bead's current version; a new packet needs another name`, 'ambiguous');
   const claim = listPackets(kgDir).find(e => e.packet?.branch === input.branch);
   if (claim) throw new PacketLookupError(`branch ${input.branch} already has packet ${claim.id}`, 'ambiguous');
   const now = new Date().toISOString();

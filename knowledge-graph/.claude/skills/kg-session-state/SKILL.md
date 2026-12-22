@@ -24,10 +24,12 @@ Volatile per-work-session scratch: current focus, plans, tasks, checkpoints. Sto
 ## Anchor and goal (start of a task)
 
 1. Anchor on the task's bead: `state_set_context {focus, current_issue: <ref>}`. Every decision, learning and chunk you write afterwards links back to that bead.
-2. With no goal yet, the anchor hook prints a ready `goal_set {goal, done_criteria, issue_ref}` call built from the bead: make it, without asking. It is stored as "set by agent, unverified".
-3. Only the lead (root) session sets, replaces or clears the goal; a subagent's or teammate's `goal_set` / `goal_clear` is refused with a line naming the lead.
-4. Closing the bead (`issue_close`) ends its goal by itself. A goal with no bead ends with `goal_clear {reason}`.
-5. Anchoring another bead never ends the goal: it prints a mismatch line; then `goal_clear` or `goal_set` for the new bead.
+2. Two kinds of goal. A **bead goal** has `issue_ref` and ends by itself when that bead closes. An **umbrella goal** has no `issue_ref`: it covers several beads, names them in its text, and ends only with `goal_clear` or a new `goal_set`. With no goal yet, the anchor hook (`Check: no session goal`) offers both on two lines: make the call that fits, without asking. It is stored as "set by agent, unverified".
+3. `rules` holds the person's standing rules, one text shown on the `Rules:` line of every full goal copy. When the person states a rule ("from now on", "never", "must"), the prompt hook asks you to add it: `goal_set` with `rules` (keep the others; a `goal_set` without `rules` keeps the old ones, an empty text clears them) and add it to memory.
+4. Keep an umbrella goal current. When the hook says most named beads are closed, or the goal is a day old (`Check: ... goal_set to refresh, or goal_clear`), refresh it: a `goal_set` that names only the beads still open. Anchoring a bead the goal does not name prints a drift line: add the bead with `goal_set`, or go on.
+5. Only the lead (root) session sets, replaces or clears the goal; a subagent's or teammate's `goal_set` / `goal_clear` is refused (`Check: goal not changed`). Closing a bead goal's bead (`issue_close`) ends the goal; a goal with no bead ends with `goal_clear {reason}`.
+6. Anchoring another bead never ends a bead goal: it prints a mismatch line; then `goal_clear` or `goal_set` for the new bead.
+7. Hooks print one `<kg hook="NAME">` block of labelled lines (`Goal:`, `Rules:`, `Check:` ...). They only remind: none refuses a call.
 
 ## Autonomous capture rules (record WITHOUT being asked)
 
@@ -36,7 +38,7 @@ Do not wait for the user to say "save state". Capture proactively at these exact
 | WHEN (trigger) | DO (exactly one call) |
 |---|---|
 | You begin a task, or pivot to a different focus/file | `state_set_context` {focus, next_step, refs} |
-| You start a task on a bead | `state_set_context` {focus, current_issue}; then the printed `goal_set` call |
+| You start a task on a bead | `state_set_context` {focus, current_issue}; then the `goal_set` call the `Check:` line offers |
 | You break work into steps, OR the user gives a multi-item request | `state_task_upsert` once per item (status `pending`; the one you start now → `in_progress`) |
 | A task changes state (start / finish / get blocked / park) | `state_task_upsert` {task_id, status} — update in place, do NOT create a new row |
 | You finalize a plan `.md` (e.g. after ExitPlanMode) | `state_save_plan` {source_path} |

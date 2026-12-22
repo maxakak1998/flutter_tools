@@ -79,6 +79,9 @@ async function partB(): Promise<void> {
   assert((exampleBlock.match(/^- \*\*/gm) ?? []).length === 3, 'three examples (screenshot bug, production hotfix, feature from a design link)');
   assert((text.match(/^\d+\. \*\*/gm) ?? []).length === 10, 'ten numbered blocks');
   assert(/^\| If \| Then \|$/m.test(text) && /^\| Class \| Do \|$/m.test(text) && [1, 2, 3, 4].every(n => new RegExp(`^\\| ${n}\\. `, 'm').test(text)), 'the if-then table has two columns; the classification table has classes 1 to 4');
+  const writes = [...text.matchAll(/kg change bead write <ref> --file F --version N/g)];
+  const unrefreshed = writes.filter(m => !text.slice(m.index!, m.index! + 400).includes('kg change bead refresh'));
+  assert(writes.length === 3 && unrefreshed.length === 0, 'R-4: each of the three places that name bead write <ref> --version N also names kg change bead refresh', `places ${writes.length}; without refresh ${unrefreshed.length}`);
   const help = spawnSync(TSX, [CLI, 'pr', '--help'], { cwd: REPO, encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: '' } });
   const subs = new Set((/subcommands: (.*)/.exec(help.stderr ?? '')?.[1] ?? '').split(', '));
   const named = [...new Set([...text.matchAll(/kg change ([a-z-]+)/g)].map(m => m[1]))];

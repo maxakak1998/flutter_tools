@@ -49,6 +49,14 @@ The anchor (`current_issue`) is the thread stitching memory + chunks back to the
 | "What can I pick up?" | `issue_ready` (open issues with no open blockers) |
 | "What have we forgotten?" | `issue_stale` (open issues untouched > N days) |
 | A decision/insight wasn't linked to its issue | `issue_orphans` → `issue_link` |
+| You find a fault in a tool while the person keeps a findings list | Add one numbered item to the list's bead: `<n>. <what goes wrong>. Cause: <path>:<line> \| unproven (<what is known>). Direction: <next step>.`, with `kg change bead write <ref> --file F --version N`. Which bead: the open bead the person named; none named: the only open bead whose title is the list name and a colon; several open and none named: ask; none open and the person asked for a list: `kg change bead write --new --file F`; none open and nobody asked: ask whether to create one. A notes file outside the KG is not the place |
+
+The end of a commit message is one paragraph: the `Refs:` line directly above `Co-Authored-By:`, no blank line between them, nothing after them (git reads trailers only from the last paragraph):
+
+```
+Refs: <bead ref>
+Co-Authored-By: Claude <noreply@anthropic.com>
+```
 
 **Anti-graveyard:** the old beads tracker rotted into 200 unresolved issues because AI created them speculatively. Do NOT repeat that: outside a work request (`kg-work`), create issues only when the user wants one tracked. A step bead is never closed or edited by hand: closing an Epic is refused while its steps are open (tick the task, `kg change todo sync`, or `kg change abandon`, which needs the person's consent: the line `Drop and close without proof: <ref>?`). Use `issue_stale` to catch backlog nobody returned to, and close aggressively.
 
