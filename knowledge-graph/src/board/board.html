@@ -54,14 +54,27 @@ button.wrow:hover, .card:hover, .card.is-selected { background: color-mix(in srg
 .proj, .ref, .kn { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ref, .kn { font-family: var(--mono); font-size: 12px; }
 .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.picker { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 0 12px; }
-.picker select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.projects { display: flex; align-items: stretch; gap: 8px; margin: 0 0 12px; padding: 0 12px 4px; overflow-x: auto; }
+.pgroup { flex: none; align-self: center; padding: 0 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.pcard { flex: none; display: flex; flex-direction: column; gap: 2px; width: 188px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; }
+.pcard:hover, .pcard.is-selected { background: color-mix(in srgb, var(--text) 5%, var(--surface)); }
+.pcard.is-selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pcard.quiet { background: none; }
+.pcard.quiet:hover, .pcard.quiet.is-selected { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.pcard.quiet .pn { color: var(--muted); }
+.pname { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.pn { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+.pcounts, .page, .pwait { font-size: 12px; color: var(--muted); }
+.pwait { color: var(--text); }
 .board { display: grid; grid-template-columns: repeat(6, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding: 0 12px 4px; align-items: start; }
 .colhead { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; height: 20px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .colhead .count { font-family: var(--mono); }
 .col { min-width: 0; }
 .well { min-height: 40px; border: 1px dashed var(--line); border-radius: 6px; }
-.card { display: block; width: 100%; margin-bottom: 8px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.card { position: relative; display: block; width: 100%; margin-bottom: 8px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.card.in-family { border-left: 2px solid var(--accent); padding-left: 7px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .card.is-selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .card .l1 { display: flex; align-items: center; gap: 8px; }
 .card .l1 .ref { flex: 1; min-width: 0; }
@@ -90,6 +103,9 @@ a { color: var(--accent); }
 .panel .where { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 .panel .folder { color: var(--muted); word-break: break-all; margin-bottom: 12px; }
 .panel .state { display: flex; align-items: center; gap: 8px; }
+.entry { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 2px 0; }
+.entry .ref { color: var(--accent); }
+.entry:hover .ref { text-decoration: underline; }
 .steps { list-style: none; margin: 0; padding: 0; }
 .step { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
 .step .tick { flex: none; width: 10px; height: 10px; border: 1.5px solid var(--muted); border-radius: 50%; position: relative; top: 1px; }
@@ -165,24 +181,65 @@ function projectFromHash(h) {
 }
 function prioRank(p) { var i = ['p0', 'p1', 'p2', 'p3'].indexOf(p); return i === -1 ? 4 : i; }
 function cardSort(a, b) { return prioRank(a.priority) - prioRank(b.priority) || String(a.ref).localeCompare(String(b.ref), 'en', { numeric: true }); }
-function projectList(data) {
+/** One entry per project, in row order: active or waiting projects first (newest work first, no work last), then the rest. */
+function projectCards(data) {
   var counts = {}, waits = {};
-  (data.beads || []).forEach(function (b) { if (b.stage !== 'closed') counts[b.folder] = (counts[b.folder] || 0) + 1; });
+  (data.beads || []).forEach(function (b) { var c = counts[b.folder] || (counts[b.folder] = {}); c[b.stage] = (c[b.stage] || 0) + 1; });
   (data.waiting || []).forEach(function (r) { waits[r.folder] = (waits[r.folder] || 0) + 1; });
-  return (data.projects || []).map(function (p) { return { name: p.name, folder: p.folder, open: counts[p.folder] || 0, waiting: waits[p.folder] || 0 }; })
-    .sort(function (a, b) { return a.name.localeCompare(b.name) || (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0); });
+  var list = (data.projects || []).map(function (p) {
+    var t = Date.parse(p.last_work);
+    var w = waits[p.folder] || 0;
+    return { name: p.name, folder: p.folder, counts: counts[p.folder] || {}, waiting: w, last_work: p.last_work || null, ms: isNaN(t) ? null : t, first: !!p.active || w > 0 };
+  });
+  return list.sort(function (a, b) {
+    if (a.first !== b.first) return a.first ? -1 : 1;
+    if (a.ms !== b.ms) return a.ms === null ? 1 : b.ms === null ? -1 : b.ms - a.ms;
+    return a.name.localeCompare(b.name) || (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0);
+  });
 }
 function pickedFolder(list, want) {
   var found = null;
   list.forEach(function (p) { if (p.folder === want) found = p; });
   if (found) return found.folder;
-  var best = null;
-  list.forEach(function (p) {
-    if (!best || p.open > best.open || (p.open === best.open && (p.name.localeCompare(best.name) < 0 || (p.name === best.name && p.folder < best.folder)))) best = p;
-  });
-  return best ? best.folder : null;
+  return list.length ? list[0].folder : null;
 }
-function cardHtml(b, ui, nowIso) {
+function countsLine(counts) {
+  var parts = [];
+  STAGES.slice(0, 5).forEach(function (st) { if (counts[st[0]] > 0) parts.push(counts[st[0]] + ' ' + st[1].toLowerCase()); });
+  return parts.length ? parts.join(' \u00b7 ') : 'nothing open';
+}
+function projectCard(p, picked, nowIso) {
+  var on = p.folder === picked;
+  var age = p.last_work ? ageOf(p.last_work, nowIso) : null;
+  return '<a class="pcard' + (on ? ' is-selected' : '') + (p.first ? '' : ' quiet') + '" href="' + esc(projectHash(p.folder)) + '" data-key="project:' + esc(p.folder) + '" title="' + esc(p.folder) + '"' + (on ? ' aria-current="true"' : '') + '>' +
+    '<span class="pname"><span class="pn">' + esc(p.name) + '</span>' + (p.waiting ? '<i class="wdot" aria-hidden="true"></i>' : '') + '</span>' +
+    '<span class="pcounts">' + esc(countsLine(p.counts)) + '</span>' +
+    '<span class="page">' + (age ? (p.first ? 'worked ' : 'last work ') + esc(age) + ' ago' : 'no work yet') + '</span>' +
+    (p.waiting ? '<span class="pwait">' + p.waiting + ' waiting for you</span>' : '') + '</a>';
+}
+function projectRow(list, picked, nowIso) {
+  var h = '<nav class="projects" aria-label="Projects">';
+  var labelled = false;
+  list.forEach(function (p) {
+    if (!p.first && !labelled) { h += '<span class="pgroup">Not active</span>'; labelled = true; }
+    h += projectCard(p, picked, nowIso);
+  });
+  return h + '</nav>';
+}
+/** Refs of the open bead's family, itself left out: its parents, its parts, and each parent's parts. */
+function familyOf(mine, sel) {
+  var set = {};
+  if (!sel || !sel.ref) return set;
+  var by = {};
+  mine.forEach(function (b) { by[b.ref] = b; });
+  var cur = by[sel.ref];
+  if (!cur) return set;
+  var add = function (r) { if (r !== sel.ref) set[r] = true; };
+  (cur.parents || []).forEach(function (r) { add(r); var p = by[r]; if (p) (p.part_list || []).forEach(function (x) { add(x.ref); }); });
+  (cur.part_list || []).forEach(function (x) { add(x.ref); });
+  return set;
+}
+function cardHtml(b, ui, nowIso, fam) {
   var key = keyOf(b.folder, b.ref);
   var on = ui && ui.selected && ui.selected.folder === b.folder && ui.selected.ref === b.ref;
   var l3 = [];
@@ -192,11 +249,14 @@ function cardHtml(b, ui, nowIso) {
     l3.push('<span class="kn">' + head + (age ? ' \u00b7 ' + esc(age) : '') + '</span>');
   }
   if (!isKnownStage(b.stage)) l3.push('<span class="kn">' + esc(b.stage) + '</span>');
+  var ps = b.parents || [];
+  if (ps.length) l3.push('<span class="partof"' + (ps.length > 1 ? ' title="part of ' + esc(ps.join(', ')) + '"' : '') + '>part of ' + esc(ps[0]) + (ps.length > 1 ? ' +' + (ps.length - 1) : '') + '</span>');
   if (b.parts && b.parts.n > 0) l3.push('<span class="parts">parts ' + esc(b.parts.k) + '/' + esc(b.parts.n) + ' done, ' + esc(b.parts.m) + ' building</span>');
-  return '<button class="card' + (on ? ' is-selected' : '') + '" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '" data-key="' + esc(key) + '" title="' + esc(b.title) + '">' +
+  var inFam = !!(fam && fam[b.ref]);
+  return '<button class="card' + (on ? ' is-selected' : '') + (inFam ? ' in-family' : '') + '" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '" data-key="' + esc(key) + '" title="' + esc(b.title) + '">' +
     '<span class="l1"><span class="ref">' + esc(b.ref) + '</span>' + prioIcon(b.priority) +
     (b.blocked ? '<span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>' : '') + '</span>' +
-    '<span class="ctitle">' + esc(b.title) + '</span>' + (l3.length ? '<span class="l3">' + l3.join('') + '</span>' : '') + '</button>';
+    '<span class="ctitle">' + esc(b.title) + '</span>' + (l3.length ? '<span class="l3">' + l3.join('') + '</span>' : '') + (inFam ? '<span class="sr">in the open family</span>' : '') + '</button>';
 }
 function waitingRow(r) {
   var isApproval = r.kind === 'approval';
@@ -231,14 +291,28 @@ function renderPanel(b, data, ui) {
   h += '<div class="state">' + stageIcon(b.stage, b.k, b.n) + '<span>' + esc(STAGE_WORD[b.stage] || b.stage) + (b.stage === 'building' && b.n > 0 ? ' ' + esc(b.k) + '/' + esc(b.n) : '') + '</span>' +
     (b.priority ? prioIcon(b.priority) + '<span class="meta">' + esc(b.priority) + '</span>' : '') + '</div>';
   if (b.not_in_sync) h += '<p class="warn">bead not in the sync files yet</p>';
-  if (b.blocked) {
+  // a blocker that is a part is listed once, under Parts; Blocked keeps the others and the bare mark
+  var partRefs = {};
+  (b.part_list || []).forEach(function (x) { partRefs[x.ref] = true; });
+  var others = (b.blocked_by || []).filter(function (d) { return !partRefs[d.ref]; });
+  var openPart = (b.part_list || []).some(function (x) { return x.stage !== 'closed' && x.stage !== 'unknown'; });
+  if (others.length) {
     h += '<h3>Blocked</h3>';
-    if (b.blocked_by && b.blocked_by.length) b.blocked_by.forEach(function (d) { h += '<p><span class="ref">' + esc(d.ref) + '</span> ' + esc(d.status) + '</p>'; });
-    else h += '<p>Marked blocked.</p>';
+    others.forEach(function (d) { h += '<p><span class="ref">' + esc(d.ref) + '</span> ' + esc(d.status) + '</p>'; });
+  } else if (b.blocked && !openPart) h += '<h3>Blocked</h3><p>Marked blocked.</p>';
+  var stageOfRef = function (ref) { var s = 'unknown'; ((data && data.beads) || []).forEach(function (x) { if (x.folder === b.folder && x.ref === ref) s = x.stage; }); return s; };
+  var entry = function (kind, ref, stage) {
+    var word = '<span>' + esc(STAGE_WORD[stage] || 'unknown') + '</span>';
+    if (stage === 'unknown') return '<p><span class="ref">' + esc(ref) + '</span> ' + word + '</p>';
+    return '<button class="entry" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(ref) + '" data-key="entry:' + kind + ':' + esc(ref) + '"><span class="ref">' + esc(ref) + '</span>' + word + '</button>';
+  };
+  if (b.parents && b.parents.length) {
+    h += '<h3>Part of</h3>';
+    b.parents.forEach(function (r) { h += entry('parent', r, stageOfRef(r)); });
   }
   if (b.part_list && b.part_list.length) {
     h += '<h3>Parts</h3>';
-    b.part_list.forEach(function (x) { h += '<p><span class="ref">' + esc(x.ref) + '</span> <span>' + esc(STAGE_WORD[x.stage] || 'unknown') + '</span></p>'; });
+    b.part_list.forEach(function (x) { h += entry('part', x.ref, x.stage); });
   }
   if (b.links && b.links.length) {
     h += '<h3>Linked beads</h3>';
@@ -321,13 +395,14 @@ function noteBoardRun(ui, d) {
   if (!ui.firstRun) ui.firstRun = d.board_run;
   else if (d.board_run !== ui.firstRun) ui.restarted = true;
 }
+function staleCodeLine() { return '<p class="note" role="status">This board runs older code than the kg on this machine: stop kg board and start it again.</p>'; }
 function unreachableLine() { return '<p class="note" role="status">The board cannot be reached. Trying again in 5 s.</p>'; }
 
 function renderBoard(data, ui) {
   var beads = data.beads || [];
   var nowIso = data.generated_at;
   var panel = panelFor(data, ui);
-  var list = projectList(data);
+  var list = projectCards(data);
   var folder = pickedFolder(list, ui && ui.project);
   // the waiting list follows the picker: only the picked project's rows (every row when no project is known)
   var ofPicked = function (r) { return folder === null || r.folder === folder; };
@@ -335,6 +410,7 @@ function renderBoard(data, ui) {
   var older = (data.older_questions || []).filter(ofPicked);
   var h = '<div class="shell' + (panel ? ' has-panel' : '') + '"><main class="main">';
   h += '<header class="top"><h1>kg board</h1><span class="meta">' + waiting.length + ' waiting</span></header>';
+  if (data.code_changed === true) h += staleCodeLine();
   if (ui && ui.restarted) h += restartLine();
   if (ui && ui.unreachable) h += unreachableLine();
   h += '<section class="waiting" aria-label="Waiting for you"><h2 class="group"><span>Waiting for you</span><span class="count">' + waiting.length + '</span></h2>';
@@ -347,12 +423,9 @@ function renderBoard(data, ui) {
   h += '</section>';
   if (folder === null) h += '<p class="empty">No beads yet.</p>';
   else {
-    h += '<div class="picker"><label for="project-picker" class="meta">Project</label><select id="project-picker" data-project-picker data-key="picker">';
-    list.forEach(function (p) {
-      h += '<option value="' + esc(p.folder) + '" title="' + esc(p.folder) + '"' + (p.folder === folder ? ' selected' : '') + '>' + esc(p.name) + ' (' + p.open + (p.waiting ? ', ' + p.waiting + ' waiting' : '') + ')</option>';
-    });
-    h += '</select></div>';
+    h += projectRow(list, folder, nowIso);
     var mine = beads.filter(function (b) { return b.folder === folder; });
+    var fam = familyOf(mine, ui && ui.selected);
     if (mine.length === 0) h += '<p class="empty">No beads yet.</p>';
     else h += '<div class="board">';
     // a card whose stage this page does not know still shows: an extra column after the six, only while such a card exists
@@ -370,11 +443,11 @@ function renderBoard(data, ui) {
       } else shown = all.slice().sort(cardSort);
       h += '<section class="col" data-stage="' + (st[0] === '' ? 'unknown' : st[0]) + '"><h2 class="colhead" data-stage="' + (st[0] === '' ? 'unknown' : st[0]) + '">' + (st[0] === '' ? '' : stageIcon(st[0], 0, 0)) + '<span>' + st[1] + '</span><span class="count">' + all.length + '</span></h2>';
       if (all.length === 0) h += '<div class="well"></div>';
-      h += shown.map(function (b) { return cardHtml(b, ui, nowIso); }).join('');
+      h += shown.map(function (b) { return cardHtml(b, ui, nowIso, fam); }).join('');
       if (hidden.length) {
         var open = !!(ui && ui.doneOlderOpen);
         h += '<div class="older"><button data-toggle-done-older aria-expanded="' + open + '"><i class="caret" aria-hidden="true"></i><span>' + hidden.length + ' older</span></button></div>';
-        if (open) h += hidden.map(function (b) { return cardHtml(b, ui, nowIso); }).join('');
+        if (open) h += hidden.map(function (b) { return cardHtml(b, ui, nowIso, fam); }).join('');
       }
       h += '</section>';
     });
@@ -430,9 +503,19 @@ function mount() {
     var y = window.scrollY;
     var el = document.activeElement;
     var focusKey = el && el.getAttribute ? el.getAttribute('data-key') : null;
+    var oldRow = app.querySelector('.projects');
+    var rowLeft = oldRow ? oldRow.scrollLeft : 0;
     redrawKeeping(app, el, renderBoard(data, ui));
     ui.fresh = false;
     window.scrollTo(0, y);
+    var row = app.querySelector('.projects');
+    if (row) {
+      if (!ui.rowShown) {
+        var cur = app.querySelector('.projects [aria-current="true"]');
+        if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        ui.rowShown = true;
+      } else row.scrollLeft = rowLeft;
+    }
     if (focusKey && focusKey !== 'reason') {
       var all = app.querySelectorAll('[data-key]');
       for (var i = 0; i < all.length; i++) if (all[i].getAttribute('data-key') === focusKey) { all[i].focus({ preventScroll: true }); break; }
@@ -455,8 +538,9 @@ function mount() {
       var ref = sel.getAttribute('data-ref');
       var apr = sel.getAttribute('data-approval');
       var same = ui.selected && ui.selected.folder === folder && (apr ? ui.selected.approvalId === apr : ui.selected.ref === ref);
-      ui.selected = same ? null : (apr ? { folder: folder, approvalId: apr } : { folder: folder, ref: ref });
-      ui.fresh = !same; ui.rejecting = false; ui.reason = ''; ui.answerError = '';
+      // only Close and Escape close the panel: a second click on the open card keeps it
+      if (!same) { ui.selected = apr ? { folder: folder, approvalId: apr } : { folder: folder, ref: ref }; ui.rejecting = false; ui.reason = ''; ui.answerError = ''; }
+      ui.fresh = !same;
       draw();
     } else if (e.target.closest('[data-answer]')) { answer('approve'); }
     else if (e.target.closest('[data-reject-open]')) { ui.rejecting = true; ui.answerError = ''; draw(); var box = app.querySelector('[data-reason]'); if (box) box.focus(); }
@@ -464,7 +548,6 @@ function mount() {
     else if (e.target.closest('[data-toggle-older]')) { ui.olderOpen = !ui.olderOpen; draw(); }
     else if (e.target.closest('[data-toggle-done-older]')) { ui.doneOlderOpen = !ui.doneOlderOpen; draw(); }
     else if (e.target.closest('[data-close]')) close();
-    else if (ui.selected && !e.target.closest('.panel') && !e.target.closest('a')) close();
   });
   app.addEventListener('input', function (e) {
     var box = e.target && e.target.closest ? e.target.closest('[data-reason]') : null;
@@ -473,16 +556,18 @@ function mount() {
     var send = app.querySelector('[data-send]');
     if (send) send.disabled = box.value.trim() === '';
   });
-  app.addEventListener('change', function (e) {
-    var pick = e.target.closest ? e.target.closest('[data-project-picker]') : null;
-    if (pick) window.location.hash = projectHash(pick.value);
+  window.addEventListener('hashchange', function () {
+    var before = data ? pickedFolder(projectCards(data), ui.project) : ui.project;
+    ui.project = projectFromHash(window.location.hash);
+    var after = data ? pickedFolder(projectCards(data), ui.project) : ui.project;
+    if (before !== after) { ui.selected = null; ui.rejecting = false; ui.reason = ''; ui.answerError = ''; }
+    draw();
   });
-  window.addEventListener('hashchange', function () { ui.project = projectFromHash(window.location.hash); draw(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
   poller({
     fetch: function (u) { return window.fetch(u, { cache: 'no-store' }); },
     setTimeout: function (fn, ms) { return window.setTimeout(fn, ms); },
-    onData: function (d) { noteBoardRun(ui, d); data = d; ui.unreachable = false; draw(); },
+    onData: function (d) { noteBoardRun(ui, d); data = d; ui.unreachable = false; if (ui.selected && panelFor(d, ui) === '') ui.selected = null; draw(); },
     onError: function () { ui.unreachable = true; draw(); },
     delayMs: 5000
   });

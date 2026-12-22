@@ -46,7 +46,15 @@ export interface BoardOptions {
   /** The git budget of one project in milliseconds; default `BOARD_GIT_MS`. */
   gitTimeoutMs?: number;
 }
-export interface BoardProject { name: string; folder: string; id: string; color: number; git_timed_out: boolean }
+/** The window in which a project counts as active: a sign of work no older than this many days before `now`. */
+export const BOARD_ACTIVE_DAYS = 14;
+export interface BoardProject {
+  name: string; folder: string; id: string; color: number; git_timed_out: boolean;
+  /** The newest sign of work (a bead or step `updated_at`, a packet `updated_at`, a tick, a run file, a step marker), an ISO time; null when there is none. */
+  last_work: string | null;
+  /** `last_work` is no older than `BOARD_ACTIVE_DAYS` before `now` (a time after `now` counts as now). */
+  active: boolean;
+}
 export interface BoardStep { ref: string; summary: string; closed: boolean }
 export interface BoardBead {
   project: string; folder: string; color: number; ref: string; title: string; priority: string | null;
@@ -60,6 +68,8 @@ export interface BoardBead {
   /** The close time of a closed bead (the `updated_at` of its sync item); null when not closed or unreadable. */
   closed_at: string | null;
   parts: { n: number; k: number; m: number } | null; part_list: { ref: string; stage: Stage | 'unknown' }[];
+  /** The beads of this project whose blocked-by list names this one (its parents), the one with the most counted parts first, ties by ref. */
+  parents: string[];
   links: BoardLink[];
 }
 export interface BoardLink { ref: string; relation: string; stage: Stage | 'unknown'; proposed: boolean }
@@ -225,7 +235,7 @@ function readProject(name: string, folder: string, id: string): ProjectRead {
       if (p) packets.set(p.bead_ref, pickPacket(packets.get(p.bead_ref), p));
     }
     const markers = readJsonDir(join(kgDir, 'state', 'steps')).map(m => ({ ref: str(m.ref), ms: timeMs(m.at) })).filter(m => m.ref);
-    const project: BoardProject = { name, folder, id, color: colorIndex(folder), git_timed_out: false };
+    const project: BoardProject = { name, folder, id, color: colorIndex(folder), git_timed_out: false, last_work: null, active: false };
     const approvals = readApprovals(name, kgDir);
     return { state: { project, kgDir, beads, steps, packets, questions, approvals: approvals.rows, approvalFaults: approvals.faults, markers, set: chooseSet(folder) } };
   } catch (e) { return { fault: `${name}: ${reason(e)}` }; }
@@ -263,7 +273,7 @@ function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun>
 
 /**
  * Git of one project, in two steps inside one budget: its remote address and `merge-base --is-ancestor` for each open change in
- * its own repository, one call after another; then, for each open change with a ready hand-over that is not merged, whether the
+ * its own repository (the hand-over head, else the branch, against `refs/remotes/<pr.remote>/<target>`, then `refs/heads/<target>`), one call after another; then, for each open change with a ready hand-over that is not merged, whether the
  * branch still carries the handed-over difference (Epic knowle-g6sa315). The freshness checks come second, so a budget that runs
  * out costs them first and keeps the merge state.
  */
@@ -282,7 +292,11 @@ async function gitProject(s: ProjectState, budgetMs: number | undefined): Promis
     for (const [ref, pkt] of s.packets) {
       const bead = s.beads.get(ref);
       if (bead?.status === 'closed' || !pkt.change_url || !pkt.branch || !pkt.target || otherRepo(pkt.change_url, info.remote)) continue;
-      const r = await runGit(s.project.folder, ['merge-base', '--is-ancestor', pkt.branch, pkt.target], budget);
+      // The commit is the hand-over head (else the branch); it counts as merged when it is in the remote-tracking target or in the local one.
+      // No fetch: the board only reads what a fetch or a push already left in the repository.
+      const commit = pkt.handed_head || pkt.branch;
+      const remoteTarget = await runGit(s.project.folder, ['merge-base', '--is-ancestor', commit, `refs/remotes/${remoteName}/${pkt.target}`], budget);
+      const r = remoteTarget.code === 0 ? remoteTarget : await runGit(s.project.folder, ['merge-base', '--is-ancestor', commit, `refs/heads/${pkt.target}`], budget);
       if (r.code === 0) info.merged.add(ref);
     }
     mergeChecksDone = !expired;
@@ -432,7 +446,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
       closed_by: closed && item ? closedByLine(item.content) : null,
       last_activity: stage === 'building' && stamps.length ? new Date(Math.max(...stamps)).toISOString() : null,
       closed_at: closed && item && timeMs(item.updated_at) !== null ? item.updated_at : null,
-      parts: null, part_list: [], links: [],
+      parts: null, part_list: [], parents: [], links: [],
     });
     if (closed || !pkt) continue;
     if (pkt.urgent && pkt.handed_at && (!pkt.review || pkt.review.packet_hash !== pkt.handed_packet || pkt.review.diff_hash !== pkt.handed_diff)) {
@@ -490,6 +504,26 @@ function addPartsAndLinks(s: ProjectState, mine: BoardBead[]): void {
     if (stages.some(x => x === 'building' || x === 'change_open' || x === 'merged' || x === 'closed')) b.stage = 'building';
     else if (stages.some(x => x === 'planned')) b.stage = 'planned';
   }
+  // parents: the beads whose part list names a bead, the one with the most counted parts first (the umbrella before a part that blocks another part)
+  const byRef = new Map(mine.map(b => [b.ref, b] as const));
+  const parentsOf = new Map<string, BoardBead[]>();
+  for (const p of mine) for (const x of p.part_list) if (x.stage !== 'unknown' && x.ref !== p.ref) parentsOf.set(x.ref, [...(parentsOf.get(x.ref) ?? []), p]);
+  for (const [ref, list] of parentsOf) {
+    const b = byRef.get(ref);
+    if (b) b.parents = list.sort((x, y) => (y.parts?.n ?? 0) - (x.parts?.n ?? 0) || refOrder(x, y)).map(x => x.ref);
+  }
+}
+
+/** The newest sign of work of a project, in ms: bead and step times, packet times and what `packetSignals` finds; null when there is none. */
+function lastWorkMs(s: ProjectState): number | null {
+  const times: number[] = [];
+  for (const item of s.beads.values()) { const t = timeMs(item.updated_at); if (t !== null) times.push(t); }
+  for (const group of s.steps.values()) for (const item of group) { const t = timeMs(item.updated_at); if (t !== null) times.push(t); }
+  for (const pkt of s.packets.values()) {
+    if (pkt.updated_ms !== null) times.push(pkt.updated_ms);
+    for (const t of packetSignals(s, pkt)) if (!Number.isNaN(t)) times.push(t);
+  }
+  return times.length ? Math.max(...times) : null;
 }
 
 function epicTextOf(s: ProjectState, split: { title: string; description: string }): string | null {
@@ -547,6 +581,11 @@ export async function readBoard(opts: BoardOptions = {}): Promise<BoardData> {
   const older: WaitingRow[] = [];
   for (const s of states) faults.push(...s.approvalFaults);
   for (const s of states) buildProject(s, git.get(s.project.folder)!, now, beads, waiting, older);
+  for (const s of states) {
+    const ms = lastWorkMs(s);
+    s.project.last_work = ms === null ? null : new Date(ms).toISOString();
+    s.project.active = ms !== null && ms >= now.getTime() - BOARD_ACTIVE_DAYS * 86_400_000;
+  }
   const byTime = (a: WaitingRow, b: WaitingRow): number => {
     if ((a.kind === 'approval') !== (b.kind === 'approval')) return a.kind === 'approval' ? -1 : 1;
     const ta = timeMs(a.time); const tb = timeMs(b.time);

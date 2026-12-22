@@ -187,7 +187,7 @@ async function main(): Promise<void> {
   assert(/<pre[^>]*>[^<]*Read this/.test(aopen), 'E-2: the text sits in a <pre>');
   assert(aopen.includes('href="https://example.com/pr/1"') && aopen.includes('rel="noopener noreferrer"'), 'E-2: an https url draws a safe link');
   const js = P.renderBoard(board([bead()], [arow({ approval: { point: 'handover', packet: '', text: '', url: 'javascript:alert(1)' } })]), ui0({ selected: asel, token: TOKEN }));
-  assert(!js.includes('<a ') && !js.includes('href="javascript'), 'E-2: a url of javascript: shows no link');
+  assert(!js.includes('<a href=') && !js.includes('href="javascript'), 'E-2: a url of javascript: shows no link');
   assert(!P.renderBoard(board([bead()], [arow()]), ui0({ selected: { folder: '/w/alpha', approvalId: 'zzzzzzzz' }, token: TOKEN })).includes('class="panel'), 'E-2: a selection naming no record opens no panel');
 
   console.error('approvals E-3 buttons and token');
@@ -247,7 +247,7 @@ async function main(): Promise<void> {
   {
     const withUnknown = P.renderBoard(board([bead({ ref: 'a-1', stage: 'left_out' }), bead({ ref: 'a-2', stage: 'building' })]), ui0());
     assert(/Unknown stage/.test(withUnknown) && withUnknown.includes('left_out'), 'E-3: a card with an unknown stage shows in an Unknown stage column with its stage name');
-    assert(/\(2\)/.test(withUnknown) || withUnknown.includes(' (2'), 'E-3: the picker label counts both cards', (withUnknown.match(/<option[^>]*>[^<]*/) ?? [''])[0]);
+    assert(withUnknown.includes('>1 building<'), 'E-3: the project card counts the known stages (the unknown one has its own column)', (withUnknown.match(/class="pcounts">[^<]*/) ?? [''])[0]);
     const known = P.renderBoard(board([bead({ ref: 'a-1', stage: 'open' }), bead({ ref: 'a-2', stage: 'building' })]), ui0());
     assert(!/Unknown stage/.test(known), 'E-4: only known stages: no Unknown stage column');
     const evilStage = P.renderBoard(board([bead({ ref: 'a-3', stage: '<b>x</b>' })]), ui0());
@@ -270,7 +270,7 @@ async function main(): Promise<void> {
   }
 
   console.error('R-2 part of line');
-  const cardOf = (html: string, ref: string): string => (html.split('<button class="card').slice(1).find(c => c.includes(`data-ref="${ref}"`)) ?? '');
+  const cardOf = (html: string, ref: string): string => (html.split('<button class="card').slice(1).find(c => (c.split('>')[0] ?? '').includes(`data-ref="${ref}"`)) ?? '');
   {
     const h = P.renderBoard(board([
       mk('a', '/w/a', 'p-1', 'open', { parents: ['u-1'] }),
@@ -313,7 +313,7 @@ async function main(): Promise<void> {
     // E-1: a parent closed long ago sits behind "n older"
     const old = board([mk('a', '/w/a', 'u-9', 'closed', { closed_at: iso(30 * DAY), part_list: [{ ref: 'p-9', stage: 'open' }] }), mk('a', '/w/a', 'p-9', 'open', { parents: ['u-9'] })]);
     const oh = P.renderBoard(old, ui0({ selected: { folder: '/w/a', ref: 'p-9' } }));
-    assert(oh.includes('>part of u-9<') && !oh.includes('data-ref="u-9"') && marked(oh).length === 0, 'E-1: the part still reads "part of u-9"; the hidden parent has no card, so nothing is marked and nothing breaks');
+    assert(oh.includes('>part of u-9<') && cardOf(oh, 'u-9') === '' && marked(oh).length === 0, 'E-1: the part still reads "part of u-9"; the hidden parent has no card, so nothing is marked and nothing breaks');
   }
 
   console.error('R-4 Blocked once');
@@ -373,9 +373,9 @@ async function main(): Promise<void> {
     assert(zeta.includes('>1 merged<') && gamma.includes('>nothing open<'), 'R-8: a merged count; a project with only done beads reads "nothing open"');
     assert(zeta.includes('>worked 1d ago<') && alpha.includes('>worked 3d ago<') && delta.includes('>worked 30d ago<'), 'R-8: first group: "worked <age> ago"');
     assert(beta.includes('>last work 40d ago<') && gamma.includes('>no work yet<'), 'R-8: second group: "last work <age> ago", or "no work yet"');
-    assert(delta.includes('class="wdot"') && delta.includes('>2 waiting for you<') && !/\bquiet\b/.test((/class="([^"]*)"/.exec(delta) ?? [])[1]), 'R-8: a not-active project with waiting rows is in the first group, normal look, with the red dot and "2 waiting for you"');
-    assert(!zeta.includes('wdot') && !zeta.includes('waiting for you') && /\bquiet\b/.test((/class="([^"]*)"/.exec(beta) ?? [])[1]) && !/\bquiet\b/.test((/class="([^"]*)"/.exec(zeta) ?? [])[1]), 'R-8: no waiting rows: no dot; the second group is quiet, the first is not');
-    assert(!omega.includes('wdot') && !omega.includes('waiting for you') && order.indexOf('/w/omega') > order.indexOf('/w/beta') - 0 - 1, 'E-10: a project whose only question is in "Older questions" gets no dot and is grouped by its own work');
+    assert(delta.includes('class="wdot"') && delta.includes('>2 waiting for you<') && !/\bquiet\b/.test((/^([^"]*)"/.exec(delta) ?? [])[1]), 'R-8: a not-active project with waiting rows is in the first group, normal look, with the red dot and "2 waiting for you"');
+    assert(!zeta.includes('wdot') && !zeta.includes('waiting for you') && /\bquiet\b/.test((/^([^"]*)"/.exec(beta) ?? [])[1]) && !/\bquiet\b/.test((/^([^"]*)"/.exec(zeta) ?? [])[1]), 'R-8: no waiting rows: no dot; the second group is quiet, the first is not');
+    assert(!omega.includes('wdot') && !omega.includes('waiting for you') && order.indexOf('/w/omega') > order.indexOf('/w/beta'), 'E-10: a project whose only question is in "Older questions" gets no dot and is grouped by its own work');
     eq(count(h, 'aria-current="true"'), 1, 'R-9: exactly one card is the current one');
     assert(/<a class="pcard[^"]*is-selected[^"]*"[^>]*title="\/w\/zeta"[^>]*aria-current="true"/.test(h), 'R-9 E-9: no address: the first card is picked');
     assert(/title="\/w\/beta"[^>]*aria-current="true"/.test(P.renderBoard(d, ui0({ project: '/w/beta' }))) && /title="\/w\/zeta"[^>]*aria-current="true"/.test(P.renderBoard(d, ui0({ project: '/w/nowhere' }))), 'R-9 E-9: a known address picks that card; an unknown one the first');
