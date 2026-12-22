@@ -58,7 +58,10 @@ export interface BoardProject {
 export interface BoardStep { ref: string; summary: string; closed: boolean }
 export interface BoardBead {
   project: string; folder: string; color: number; ref: string; title: string; priority: string | null;
-  stage: Stage; k: number | null; n: number | null; blocked: boolean; blocked_by: { ref: string; status: string }[];
+  stage: Stage; k: number | null; n: number | null; blocked: boolean;
+  /** The bead's own status is `blocked` (not closed): the mark a person set, apart from `blocked` that open blockers also raise. */
+  marked_blocked: boolean;
+  blocked_by: { ref: string; status: string }[];
   packet: { id: string; branch: string; target: string } | null; steps: BoardStep[];
   verdicts: { epic: Verdict; output: Verdict };
   change: { url: string; href: string | null } | null;
@@ -437,7 +440,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const stamps = signals.filter(x => !Number.isNaN(x));
     mine.push({
       ...base, ref, title, priority: item ? item.priority || null : null, stage,
-      k: stage === 'building' && live.length > 0 ? kDone : null, n: stage === 'building' && live.length > 0 ? live.length : null, blocked, blocked_by: blockedBy,
+      k: stage === 'building' && live.length > 0 ? kDone : null, n: stage === 'building' && live.length > 0 ? live.length : null, blocked, marked_blocked: item?.status === 'blocked' && !closed, blocked_by: blockedBy,
       packet: pkt ? { id: pkt.id, branch: pkt.branch, target: pkt.target } : null,
       steps: live.map(x => ({ ref: x.ref, summary: x.summary, closed: x.status === 'closed' })).sort(refOrder),
       verdicts: { epic: verdictOf(s, 'epic', epic, split), output: verdictOf(s, 'output', outText) },

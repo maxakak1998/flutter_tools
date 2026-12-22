@@ -295,11 +295,10 @@ function renderPanel(b, data, ui) {
   var partRefs = {};
   (b.part_list || []).forEach(function (x) { partRefs[x.ref] = true; });
   var others = (b.blocked_by || []).filter(function (d) { return !partRefs[d.ref]; });
-  var openPart = (b.part_list || []).some(function (x) { return x.stage !== 'closed' && x.stage !== 'unknown'; });
   if (others.length) {
     h += '<h3>Blocked</h3>';
     others.forEach(function (d) { h += '<p><span class="ref">' + esc(d.ref) + '</span> ' + esc(d.status) + '</p>'; });
-  } else if (b.blocked && !openPart) h += '<h3>Blocked</h3><p>Marked blocked.</p>';
+  } else if (b.marked_blocked) h += '<h3>Blocked</h3><p>Marked blocked.</p>';
   var stageOfRef = function (ref) { var s = 'unknown'; ((data && data.beads) || []).forEach(function (x) { if (x.folder === b.folder && x.ref === ref) s = x.stage; }); return s; };
   var entry = function (kind, ref, stage) {
     var word = '<span>' + esc(STAGE_WORD[stage] || 'unknown') + '</span>';

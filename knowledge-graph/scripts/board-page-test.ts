@@ -33,7 +33,7 @@ function load(): Page {
 }
 
 const bead = (o: Record<string, unknown> = {}): any => ({
-  project: 'alpha', folder: '/w/alpha', color: 2, ref: 'a-1', title: 'A title', priority: 'p2', stage: 'open', k: null, n: null, blocked: false, blocked_by: [],
+  project: 'alpha', folder: '/w/alpha', color: 2, ref: 'a-1', title: 'A title', priority: 'p2', stage: 'open', k: null, n: null, blocked: false, marked_blocked: false, blocked_by: [],
   packet: null, steps: [], verdicts: { epic: 'none', output: 'none' }, change: null, urgent: false, review_state: null, merge_unknown: false, not_in_sync: false, closed_by: null,
   last_activity: null, closed_at: null, parts: null, part_list: [], parents: [], links: [], ...o,
 });
@@ -321,11 +321,14 @@ async function main(): Promise<void> {
     const withParts = bead({ blocked: true, blocked_by: [{ ref: 'p-1', status: 'open' }], part_list: [{ ref: 'p-1', stage: 'open' }], parts: { n: 1, k: 0, m: 0 } });
     const a1 = P.renderPanel(withParts, board([withParts]));
     assert(count(a1, 'p-1') >= 1 && count(a1, /data-ref="p-1"/g) === 1 && !a1.includes('<h3>Blocked</h3>') && a1.includes('<h3>Parts</h3>'), 'R-4: a parent blocked by its open part: the part is listed once, under Parts; no Blocked heading');
-    const marked = bead({ blocked: true, blocked_by: [], part_list: [] });
+    const marked = bead({ blocked: true, marked_blocked: true, blocked_by: [], part_list: [] });
     const a2 = P.renderPanel(marked, board([marked]));
     assert(a2.includes('<h3>Blocked</h3>') && a2.includes('Marked blocked.') && !a2.includes('<h3>Parts</h3>'), 'R-4: a bead marked blocked with no part: Blocked, "Marked blocked."');
-    const closedPart = bead({ blocked: true, blocked_by: [{ ref: 'p-1', status: 'closed' }], part_list: [{ ref: 'p-1', stage: 'closed' }] });
+    const closedPart = bead({ blocked: true, marked_blocked: true, blocked_by: [{ ref: 'p-1', status: 'closed' }], part_list: [{ ref: 'p-1', stage: 'closed' }] });
     assert(P.renderPanel(closedPart, board([closedPart])).includes('Marked blocked.'), 'R-4: marked blocked while every part is done: "Marked blocked."');
+    const both = bead({ blocked: true, marked_blocked: true, blocked_by: [{ ref: 'p-1', status: 'open' }], part_list: [{ ref: 'p-1', stage: 'open' }], parts: { n: 1, k: 0, m: 0 } });
+    const a3 = P.renderPanel(both, board([both]));
+    assert(a3.includes('Marked blocked.') && count(a3, /data-ref="p-1"/g) === 1, 'R-4: marked blocked by hand and with an open part: "Marked blocked." and the part still once');
     const free = bead({ blocked: false, part_list: [{ ref: 'p-1', stage: 'open' }] });
     assert(!P.renderPanel(free, board([free])).includes('Blocked'), 'R-4: not blocked: no Blocked heading');
   }

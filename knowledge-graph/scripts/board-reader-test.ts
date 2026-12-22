@@ -603,6 +603,17 @@ async function main(): Promise<void> {
     eq(((bead(await read(w2), 'x') as BoardBead & { parents?: string[] }).parents), ['u-2', 'u-10'], 'R-1: equal part counts: ties by ref, numeric');
   }
 
+  console.error('R-4 marked_blocked (Epic knowle-vib4568)');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.bead(p, 'hand', { status: 'blocked' }); w.bead(p, 'dep'); w.bead(p, 'by-part', { blocked_by: ['dep'] }); w.bead(p, 'plain');
+    const d = await read(w);
+    const mb = (r: string): unknown => (bead(d, r) as BoardBead & { marked_blocked?: boolean }).marked_blocked;
+    eq([mb('hand'), mb('by-part'), mb('plain')], [true, false, false], 'R-4: marked_blocked is the bead\'s own blocked status, not an open part');
+    eq([bead(d, 'hand').blocked, bead(d, 'by-part').blocked], [true, true], 'R-4: blocked stays true for both');
+  }
+
   console.error('R-7 project activity (Epic knowle-vib4568)');
   {
     const w = world();

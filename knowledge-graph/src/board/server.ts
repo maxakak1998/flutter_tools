@@ -93,9 +93,10 @@ export function startBoard(opts: StartOptions): Promise<BoardServer> {
   try { page = readFileSync(pagePath, 'utf-8'); }
   catch (e) { return Promise.reject(new Error(`cannot read the page ${pagePath}: ${(e as NodeJS.ErrnoException).code === 'ENOENT' ? 'no such file' : (e as Error).message}`)); }
   const codeDir = opts.codeDir ?? dirname(fileURLToPath(import.meta.url));
+  // only files that exist at start are watched: a board run from `src/` by tsx has no `.js` files and never reports a change
   const started = WATCHED.map(f => stamp(join(codeDir, f)));
-  // a file that cannot be read now (an install is replacing it) counts as changed, as does one that could not be read at start and can now
-  const codeChanged = (): boolean => WATCHED.some((f, i) => { const now = stamp(join(codeDir, f)); return now === 'unreadable' || now !== started[i]; });
+  // a watched file that cannot be read now (an install is replacing it) counts as changed
+  const codeChanged = (): boolean => WATCHED.some((f, i) => started[i] !== 'unreadable' && stamp(join(codeDir, f)) !== started[i]);
   const token = randomBytes(16).toString('hex');
   const boardRun = randomBytes(4).toString('hex'); // not secret: it only tells a page that the process behind it changed
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {

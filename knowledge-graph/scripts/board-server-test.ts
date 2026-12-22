@@ -410,6 +410,12 @@ async function main(): Promise<void> {
     for (const f of files) await caseOf(`${f} gets a new modification time`, file => { const t = new Date(Date.now() + 60_000); utimesSync(file, t, t); }, true, f);
     await caseOf('reader.js changes size, same modification time', file => { const mt = statSync(file).mtime; appendFileSync(file, 'x'); utimesSync(file, mt, mt); }, true, 'reader.js');
     await caseOf('E-8 board.html is missing', file => unlinkSync(file), true, 'board.html');
+    {
+      // a board run from src/ (no .js files in its folder) watches nothing and never says changed
+      const srv = await startBoard({ port: 0, home });
+      eq((JSON.parse((await get(srv.port, '/api/board')).body) as { code_changed?: boolean }).code_changed, false, 'R-5: a board run from source reports code_changed false');
+      await srv.close();
+    }
   }
 
   console.error('E-17 shutdown');
