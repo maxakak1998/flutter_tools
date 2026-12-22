@@ -653,7 +653,13 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
   }
 
   const tr = sectionOf(pf, 'test_result');
-  if (tr) edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: renderTestResultBody({ hash: d.hash, targetRef: d.range.targetRef, base: d.range.base, head: d.range.head, records, retired: ledger.retired }) });
+  if (tr) {
+    const body = renderTestResultBody({ hash: d.hash, targetRef: d.range.targetRef, base: d.range.base, head: d.range.head, records, retired: ledger.retired });
+    // the packet hash covers this line: while the hash is unchanged keep the base and head already printed, so a sync after the merge (or the one a rerun ends with) does not change what a hand-over approval binds
+    const had = DIFF_LINE.exec(tr.body[0]?.text ?? '');
+    if (had && had[1] === d.hash) body[0] = tr.body[0].text;
+    edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: body });
+  }
 
   const notes = sectionOf(pf, 'notes');
   if (notes) {
