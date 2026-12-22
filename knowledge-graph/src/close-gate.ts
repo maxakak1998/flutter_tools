@@ -26,6 +26,9 @@ import { readPersonPrompts } from './pr/person-prompt.js';
 import { resolveRoot } from './session-store.js';
 import { beadDoneState, readJsonDir, brokenItemFiles, brokenFilesNote } from './promises.js';
 import { coverageCloseProof } from './pr/coverage.js';
+import { defaultOwnPackageDir, ownCommit, qualify } from './build-stamp.js';
+import { blockIds, noAnswerText, recordLift, runChild, short7, splitLines } from './newer-build.js';
+import type { PacketEntry } from './pr/packet-store.js';
 
 /**
  * BR-6: the folder (the project's folder inside a checkout) whose checked-out branch is `branch`: a linked worktree from
@@ -55,7 +58,30 @@ function mergedHere(projectDir: string, packet: Parameters<typeof packetHead>[1]
   return commitMergedInto(projectDir, packetHead(projectDir, packet), refs);
 }
 
-export interface CloseGateOptions { userFile?: string; env?: NodeJS.ProcessEnv; sessionId?: string }
+/** `ownPackageDir` and `handoffTimeoutMs` are parameters for tests, never environment: nothing a command can set picks the judge. */
+export interface CloseGateOptions { userFile?: string; env?: NodeJS.ProcessEnv; sessionId?: string; ownPackageDir?: string; handoffTimeoutMs?: number }
+
+/**
+ * Epic knowle-btlkh93: the installed lint refused the close. When the build in the packet branch's folder qualifies
+ * (src/build-stamp.ts) its `change lint --complete` judges again: exit 0 lifts the refusal (recorded as a `newer-build`
+ * bypass plus an activity line); anything else leaves the refusal with one more text. `extra` = '' for no candidate.
+ */
+function closeHandOff(project: ProjectInfo, e: PacketEntry, folder: string, ref: string, tool: string, violations: string[], o: CloseGateOptions): { lifted: boolean; extra: string } {
+  const own = ownCommit(o.ownPackageDir ?? defaultOwnPackageDir());
+  const q = qualify(folder, own);
+  if (!q.ok) return { lifted: false, extra: q.why === null ? '' : `newer build not used: ${q.why}` };
+  const run = runChild(q.cli, ['change', 'lint', '--complete', '--packet', e.id], { cwd: folder, env: { ...(o.env ?? {}), CLAUDE_CODE_SESSION_ID: o.sessionId ?? '' }, input: '', timeoutMs: o.handoffTimeoutMs });
+  if (run.kind === 'gone') return { lifted: false, extra: noAnswerText(q.commit, run.why) };
+  if (run.code === 1) {
+    const said = splitLines(run.stdout.trim() ? run.stdout : run.stderr).slice(0, 5);
+    return { lifted: false, extra: `newer build ${short7(q.commit)} also refuses: ${said.join(' / ')}` };
+  }
+  if (run.code !== 0) return { lifted: false, extra: noAnswerText(q.commit, `exit ${run.code}`) };
+  let remote = 'origin';
+  try { remote = String(getSetting(loadSettings({ ...projectSettingsRoots(project), userFile: o.userFile, env: o.env }), 'pr.remote')); } catch { /* the default remote */ }
+  recordLift({ kgDir: project.kgDir, packetDirs: [e.dir], remote, command: `${tool} ${ref}`, session: o.sessionId ?? '', installed: (own as { commit: string }).commit, newer: q.commit, ids: blockIds(violations), workDir: folder });
+  return { lifted: true, extra: '' };
+}
 
 const INTERNAL = ['packet_lint_passed', 'packet_id', 'closed_by', 'person_asked_at', 'umbrella_children', 'coverage_review'] as const;
 
@@ -175,7 +201,10 @@ async function closeParamsChecked(
     const run = await runLint({ root: folder, packetId: e.id, complete: true, sessionId: o.sessionId ?? '', userFile: o.userFile, env: o.env });
     if (run.exitCode !== 0) {
       const lines = (run.lines.length ? run.lines : run.violations.map(v => `${v.rule} ${v.file}: ${v.reason}`)).slice(0, 5);
-      throw new Error(`Cannot close ${ref}: packet ${e.id} fails the complete lint (${run.violations.length} violation(s)); first: ${lines.join(' / ')} | fix: kg change lint --complete, then close again`);
+      const refusal = `Cannot close ${ref}: packet ${e.id} fails the complete lint (${run.violations.length} violation(s)); first: ${lines.join(' / ')} | fix: kg change lint --complete, then close again`;
+      const lifted = closeHandOff(project, e, folder, ref, tool, run.violations.map(v => v.rule), o);
+      if (lifted.lifted) continue;
+      throw new Error(lifted.extra ? `${refusal}\n${lifted.extra}` : refusal);
     }
   }
   out.packet_lint_passed = true;
