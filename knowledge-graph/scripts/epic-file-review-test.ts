@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeF
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { writeExe } from './fixtures/exe.js';
-import { CLI, TSX, makePrProject, writeBead } from './fixtures/pr-fixture.js';
+import { CLI, TSX, makePrProject, shippedEpicBody, writeBead } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
 
@@ -28,9 +28,10 @@ const REPO = new URL('..', import.meta.url).pathname;
 const FAKE = join(REPO, 'scripts', 'fixtures', 'fake-runner.mjs');
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 
+// the review runs the Epic check first (Epic knowle-7m4qrap): both bodies are Epics the check accepts
 const CASES = [
-  { ref: 'knowle-x8jj4wv', slug: 'case-a', title: 'A timed run is judged by its own time', body: '# In short\nA run is judged by its time.\n\n# Problem\nA slow run passes.\n\n# Goal\nA slow run fails.\n\n# Business rules\n- BR-1: A run over its limit fails.\n' },
-  { ref: 'knowle-3gym1f1', slug: 'case-b', title: 'The review parser reads every heading', body: '# In short\nThe parser reads headings.\n\n# Problem\nA heading is skipped.\n\n# Goal\nNo heading is skipped.\n\n# Business rules\n- BR-1: Every heading is read.\n' },
+  { ref: 'knowle-x8jj4wv', slug: 'case-a', title: 'A timed run is judged by its own time', body: shippedEpicBody() },
+  { ref: 'knowle-3gym1f1', slug: 'case-b', title: 'The review parser reads every heading', body: shippedEpicBody().replace('invoices', 'bills') },
 ];
 
 function main(): void {

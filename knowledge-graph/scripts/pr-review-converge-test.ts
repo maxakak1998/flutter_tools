@@ -15,7 +15,7 @@ import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, writeCurrentVerdict, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
+import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, writeCurrentVerdict, epicOf, shippedEpicBody, type GoodPacket } from './fixtures/pr-fixture.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
 import { runReview, readRecord, textHash, normalizeText, reviewsDir, writeRecord, type ReviewKind, type ReviewRecord, type ReviewRun } from '../src/pr/agent-review.js';
 import { readBead } from '../src/pr/bead.js';
@@ -385,11 +385,14 @@ async function partC(): Promise<void> {
   };
   const startsN = () => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(l => l.includes('"argv"')).length : 0);
   try {
+    // the review runs the Epic check first (Epic knowle-7m4qrap): the files hold an Epic the check accepts
+    const base = `# Bulk invoice export\n\n${shippedEpicBody()}`;
+    const edited = `${base}\n\nOne more plain line for the second run.`;
     const file = join(g.repo.tmp, 'e13.md');
-    writeFileSync(file, [A, B, C].join('\n'));
+    writeFileSync(file, base);
     let r = cli(['pr', 'epic', 'review', '--file', file], [reviewAnswer({ issues: [...finding('MEDIUM', 'm1', A), ...finding('MEDIUM', 'm2', B), ...finding('MEDIUM', 'm3', C)] })]);
     assert(r.status === 0 && r.out.includes('Converged: no (first review') && r.out.includes('P3 [medium] m3'), 'the command prints the Converged line and the P-numbers', r.out + r.errOut);
-    writeFileSync(file, [A, B, C, D].join('\n'));
+    writeFileSync(file, edited);
     r = cli(['pr', 'epic', 'review', '--file', file, '--answer', 'P2=a', '--answer', 'P2=b']);
     assert(r.status === 2 && startsN() === 0 && hasRule(r.errOut, 'P2'), 'E-13: the same P-number twice: exit 2, no start', r.errOut);
     r = cli(['pr', 'epic', 'review', '--file', file, '--answer', 'P2=']);
@@ -399,7 +402,7 @@ async function partC(): Promise<void> {
     r = cli(['pr', 'epic', 'review', '--file', file, '--answer', 'P1=because', '--answer', 'P3=other'], [reviewAnswer({ earlier: ['P1 FIXED', 'P2 FIXED', 'P3 FIXED'] })]);
     assert(r.status === 0 && startsN() === 1 && /Converged: yes/.test(r.out) && readFileSync(join(copy, 'PREVIOUS_REVIEW.md'), 'utf-8').includes('because'), 'two repeated --answer options reach PREVIOUS_REVIEW.md (R-8)', r.out + r.errOut);
     const other = join(g.repo.tmp, 'first.md');
-    writeFileSync(other, 'A brand new Epic.\nWith two lines.');
+    writeFileSync(other, `# A brand new plan\n\n${shippedEpicBody()}`);
     r = cli(['pr', 'epic', 'review', '--file', other, '--answer', 'P1=x']);
     assert(r.status === 2 && startsN() === 0 && /no earlier review/.test(r.out + r.errOut), 'E-13: an answer on a first review: exit 2, no start', r.out + r.errOut);
     r = cli(['pr', 'output', 'review', '--file', other, '--epic-file', other, '--answer', 'P1=x']);

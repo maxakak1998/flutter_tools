@@ -188,6 +188,9 @@ export function epicDescription(set: TemplateSet): string {
   return renderDocument(set.roles[set.set.bead], FIX_TITLE, fixFill).split('\n').slice(1).join('\n').trim();
 }
 
+/** The body of an Epic the shipped template set accepts (`kg change epic check`), without its title line: tests that review an Epic through the command need one since the review runs the check first. */
+export function shippedEpicBody(): string { return epicDescription(loadTemplateSet(shippedTemplatesDir(), 'shipped').set as TemplateSet); }
+
 export interface GoodPacket extends PrProjectFixture { dir: string; id: string; branch: string; target: string; beadRef: string; resync(): Promise<void>; capture(rows: string[], argv: string[], allowDirty?: boolean): Promise<void> }
 
 export interface GoodOptions extends ProjectOptions { scope?: string[]; related?: RelatedEntry[]; emptyDiff?: boolean }

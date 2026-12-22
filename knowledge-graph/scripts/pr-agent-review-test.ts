@@ -15,7 +15,7 @@ import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
-import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, writeCurrentVerdict, fakeReview, fakeFileReview, epicOf, type GoodPacket } from './fixtures/pr-fixture.js';
+import { TSX, CLI, makePrProject, makeGoodPacketCopy, writeBead, writeCurrentVerdict, fakeReview, fakeFileReview, epicOf, shippedEpicBody, type GoodPacket } from './fixtures/pr-fixture.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
 import { runReview, currentRecord, readRecord, textHash, normalizeText, reviewsDir, listRecords, writeRecord, type ReviewKind } from '../src/pr/agent-review.js';
 import { readBead } from '../src/pr/bead.js';
@@ -410,14 +410,16 @@ async function partC56(): Promise<void> {
     const answers = join(fx.repo.tmp, 'answers.json');
     const env = { ...fx.env, PATH: `${bin}:${NODE_PATH}`, FAKE_RUNNER_LOG: join(fx.repo.tmp, 'fake.log'), FAKE_RUNNER_ANSWERS: answers };
     const cli = (args: string[]) => { writeFileSync(answers, JSON.stringify([reviewAnswer()])); const r = spawnSync(TSX, [CLI, ...args], { cwd: fx.root, encoding: 'utf-8', env }); return { status: r.status, out: r.stdout ?? '', errOut: r.stderr ?? '' }; };
-    const F = '# Review me\n\nPlain text of the Epic.\n\n## Rules\n- one rule\n- another rule\n';
+    // the review runs the Epic check first (Epic knowle-7m4qrap): the text is an Epic the check accepts
+    const body = shippedEpicBody();
+    const F = `# Review me\n\n${body}\n`;
     const file = join(fx.repo.tmp, 'review-me-epic.md');
     writeFileSync(file, F.replace(/\n/g, '\r\n')); // CRLF endings and a final newline
     let r = cli(['pr', 'epic', 'review', '--file', file]);
     assert(r.status === 0 && r.out.includes('Epic review pass'), 'the Epic file is reviewed with pass', r.out + r.errOut);
     const packets = join(fx.kgDir, 'state', 'pr');
     // E-13: one word different, and blank space at the end of an inner line: refused with today's line
-    for (const [name, d] of [['one word changed', F.replace('another', 'a different')], ['inner trailing blank space', F.replace('Plain text of the Epic.', 'Plain text of the Epic. ')]] as const) {
+    for (const [name, d] of [['one word changed', F.replace('invoices', 'bills')], ['inner trailing blank space', F.replace(body.split('\n')[0], `${body.split('\n')[0]} `)]] as const) {
       writeBead(fx.kgDir, 'upcozm-f560001', 'Review me', d, 1, undefined, false);
       r = cli(['pr', 'new', 'rev-a', '--bead', 'upcozm-f560001']);
       assert(r.status === 2 && r.errOut.includes('no current agent review of the Epic') && r.errOut.includes('kg change epic review upcozm-f560001') && !existsSync(join(packets, 'rev-a')), `E-13: a description with ${name}: refused with today's line`, r.errOut);
@@ -429,7 +431,7 @@ async function partC56(): Promise<void> {
     // E-13: a record made through `kg pr epic review <ref>` before this change is still found
     gitc(fx.root, 'checkout', '-q', 'main');
     gitc(fx.root, 'checkout', '-q', '-b', 'feat/f56-b');
-    writeBead(fx.kgDir, 'upcozm-f560002', 'Second one', 'Another Epic text.', 1, undefined, false);
+    writeBead(fx.kgDir, 'upcozm-f560002', 'Second one', body, 1, undefined, false);
     r = cli(['pr', 'epic', 'review', 'upcozm-f560002']);
     assert(r.status === 0, 'a review of the bead by its ref', r.out + r.errOut);
     r = cli(['pr', 'new', 'rev-b', '--bead', 'upcozm-f560002']);
