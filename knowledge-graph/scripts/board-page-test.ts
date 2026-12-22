@@ -35,7 +35,7 @@ function load(): Page {
 const bead = (o: Record<string, unknown> = {}): any => ({
   project: 'alpha', folder: '/w/alpha', color: 2, ref: 'a-1', title: 'A title', priority: 'p2', stage: 'open', k: null, n: null, blocked: false, marked_blocked: false, blocked_by: [],
   packet: null, steps: [], verdicts: { epic: 'none', output: 'none' }, change: null, urgent: false, review_state: null, merge_unknown: false, not_in_sync: false, closed_by: null,
-  last_activity: null, closed_at: null, parts: null, part_list: [], parents: [], links: [], ...o,
+  last_activity: null, closed_at: null, parts: null, part_list: [], parents: [], links: [], files: [], packet_notes: [], review_links: true, ...o,
 });
 const board = (beads: any[], waiting: any[] = [], extra: Record<string, unknown> = {}): any => ({
   generated_at: '2026-12-16T12:00:00.000Z', projects: [...new Map(beads.map(b => [b.folder, { name: b.project, folder: b.folder, id: b.folder, color: b.color, git_timed_out: false }])).values()],
@@ -86,6 +86,48 @@ async function main(): Promise<void> {
   const p2 = P.renderBoard(board([bead({ steps: [step(1, true), step(2, true)] })]), ui0({ selected: { folder: '/w/alpha', ref: 'a-1' } }));
   eq([count(p1, 'class="step done"'), count(p2, 'class="step done"')], [1, 2], 'the selected bead panel is redrawn from new data (one more step ticked)');
   assert(!P.renderBoard(board([bead()]), ui0({ selected: { folder: '/w/other', ref: 'a-1' } })).includes('class="panel'), 'a selection with another folder opens no panel');
+
+
+  console.error('R-3, R-4, E-2 files and review links (packet board-files)');
+  {
+    const F = (name: string, label: string, present: boolean): any => ({ name, label, present });
+    const files = [F('EPIC', 'Epic', true), F('OUTPUT', 'Output contract', true), F('TODO', 'Task file', true), F('EVIDENCE', 'Proof file', false), F('VALIDATION', 'Validation', false)];
+    const pkt = { id: 'pk', branch: 'feat/x', target: 'main' };
+    const panel = (o: Record<string, unknown>): string => P.renderPanel(bead(o), board([]));
+    const lnk = (folder: string, ref: string, file: string, text: string): string => `<a href="/view?folder=${encodeURIComponent(folder)}&amp;ref=${encodeURIComponent(ref)}&amp;file=${file}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+    const f1 = panel({ stage: 'planned', packet: pkt, files, steps: [step(1, false)] });
+    assert(f1.includes('<h3>Files</h3>') && f1.indexOf('<h3>Packet</h3>') < f1.indexOf('<h3>Files</h3>') && f1.indexOf('<h3>Files</h3>') < f1.indexOf('<h3>Steps</h3>'), 'the Files section follows the Packet section');
+    assert(f1.includes(lnk('/w/alpha', 'a-1', 'EPIC', 'Epic')) && f1.includes(lnk('/w/alpha', 'a-1', 'OUTPUT', 'Output contract')) && f1.includes(lnk('/w/alpha', 'a-1', 'TODO', 'Task file')), 'a present file is a link to /view in a new window');
+    assert(f1.includes('Proof file: not written yet') && f1.includes('Validation: not written yet') && !f1.includes('file=EVIDENCE') && !f1.includes('file=VALIDATION'), 'a missing file reads "not written yet" and has no link');
+    for (const stage of ['open', 'planned', 'building', 'change_open', 'merged', 'closed']) assert(panel({ stage, files }).includes('<h3>Files</h3>'), `the Files section shows in ${stage}`);
+    const notes = panel({ files: [F('EPIC', 'Epic', true)], packet_notes: ['Packet pk-a: its files are on the machine that built it.', 'Packet <b>x</b> was dropped.'] });
+    assert(notes.includes('<p class="meta">Packet pk-a: its files are on the machine that built it.</p>') && notes.includes('Packet &lt;b&gt;x&lt;/b&gt; was dropped.') && !notes.includes('<b>x</b>'), 'packet_notes lines show as text, escaped');
+    assert(panel({ files: [F('EPIC', 'Epic', true)], packet_notes: ['No packet yet.'] }).includes('<p class="meta">No packet yet.</p>'), '"No packet yet." shows');
+
+    for (const v of ['pass', 'needs_review', 'fail']) {
+      const r = panel({ stage: 'building', packet: pkt, verdicts: { epic: v, output: v }, files });
+      const word = ({ pass: 'passed', needs_review: 'needs review', fail: 'failed' } as any)[v];
+      assert(r.includes(lnk('/w/alpha', 'a-1', 'epic-review', `Epic: ${word}`)) && r.includes(lnk('/w/alpha', 'a-1', 'output-review', `Output contract: ${word}`)), `verdict ${v}: both review lines are links`);
+    }
+    const none = panel({ stage: 'building', packet: pkt, verdicts: { epic: 'none', output: 'none' }, files });
+    assert(none.includes('<p>Epic: not reviewed yet</p>') && none.includes('<p>Output contract: not reviewed yet</p>') && !none.includes('file=epic-review') && !none.includes('file=output-review'), 'verdict none: plain text, no link');
+    const noPkt = panel({ stage: 'open', packet: null, verdicts: { epic: 'pass', output: 'none' }, files: [F('EPIC', 'Epic', true)] });
+    assert(noPkt.includes('file=epic-review') && !noPkt.includes('Output contract'), 'no packet: only the Epic line');
+
+    const dn = panel({ stage: 'closed', packet: pkt, verdicts: { epic: 'none', output: 'none' }, files });
+    assert(dn.includes(lnk('/w/alpha', 'a-1', 'epic-review', 'Epic review')) && dn.includes(lnk('/w/alpha', 'a-1', 'output-review', 'Output contract review')) && !dn.includes('not reviewed yet') && !/Epic: /.test(dn), 'Done with a packet folder: two links, no status word');
+    const dn2 = panel({ stage: 'closed', packet: null, files: [F('EPIC', 'Epic', true)] });
+    assert(dn2.includes('file=epic-review') && !dn2.includes('file=output-review'), 'Done without a packet folder: the Epic review link only');
+
+    const off = panel({ stage: 'building', packet: pkt, verdicts: { epic: 'pass', output: 'pass' }, files: [F('EPIC', 'Epic', true)], review_links: false });
+    assert(off.includes('<p>Epic: passed</p>') && off.includes('<p>Output contract: passed</p>') && !off.includes('epic-review') && !off.includes('output-review'), 'review_links false before Done: plain review lines');
+    const offDone = panel({ stage: 'closed', packet: pkt, files: [F('EPIC', 'Epic', true)], review_links: false });
+    assert(!offDone.includes('epic-review') && !offDone.includes('output-review') && offDone.includes('file=EPIC'), 'review_links false in Done: no review link, the Epic link stays');
+
+    const odd = panel({ folder: '/w/<a "b" & c', ref: 'x<1 "q" & y', files: [F('EPIC', 'Epic', true)] });
+    assert(odd.includes('folder=%2Fw%2F%3Ca%20%22b%22%20%26%20c') && odd.includes('ref=x%3C1%20%22q%22%20%26%20y') && !odd.includes('<a "b"'), 'folder and ref are URI-encoded in the address and escaped in the page');
+    assert(!/<[a-z][^>]*\son[a-z]+=/i.test(odd), 'no event attribute from a folder or ref');
+  }
 
   console.error('E-13 six columns of one picked project');
   const mk = (project: string, folder: string, ref: string, stage: string, o: Record<string, unknown> = {}): any => bead({ project, folder, ref, stage, title: `T ${ref}`, ...o });
