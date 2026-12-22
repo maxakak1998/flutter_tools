@@ -1,0 +1,5 @@
+# Example record shape of the module verdict record `modules.md` (Epic knowle-qmv1pu3): a table, one row per module the change touches.
+module_impact_row:
+  module: {type: "string", key: true, description: "the module id and name, e.g. M10 PR packet"}
+  verdict: {type: "string", description: "changed (the change edits the module's docs folder), unchanged, or ? (written by the KG, not yet filled)"}
+  reason: {type: "string", description: "why the module's docs still hold; required for unchanged"}

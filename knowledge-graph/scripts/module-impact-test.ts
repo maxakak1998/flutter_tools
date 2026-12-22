@@ -9,6 +9,9 @@ import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'fs';
 import { join } from 'path';
 import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
+import { spawnSync } from 'child_process';
+import { TSX, CLI } from './fixtures/pr-fixture.js';
+import { runValidate } from '../src/pr/validate.js';
 import { runLint, type LintRun, type Violation } from '../src/pr/lint.js';
 import { runGate } from '../src/pr/gate.js';
 import { editJson } from './fixtures/pr-lint-helpers.js';
@@ -233,6 +236,31 @@ const table = (...r: string[]): string => `# Module impact\n\nOne row per module
     assert(touchedModules(mods, ['src/tool.ts']).map(x => x.module.id).join() === 'M01,M02', 'R-9: the worktree map gives src/tool.ts to M01 too');
     const main = readModules(g.root, architectDocFolders(g.root, []));
     assert(touchedModules(main, ['src/tool.ts']).map(x => x.module.id).join() === 'M02', 'R-9: the main checkout map does not');
+    gitc(g.root, 'worktree', 'remove', '--force', wt);
+  } finally { g.cleanup(); }
+}
+
+// R-9 end to end: the write command, the lint and the validator question run in a linked worktree whose map differs from the main checkout's
+{
+  const g = await prep(false);
+  try {
+    // the branch's own commit: M02 also owns extra/**, a file of that folder changes, the switch is on in the branch's shared file
+    writeFileSync(join(g.root, 'docs', 'architect', 'M02-tools', 'module.yaml'), 'id: M02\nname: "Tools"\nowns:\n  - "src/**"\n  - "extra/**"\n');
+    mkdirSync(join(g.root, 'extra'), { recursive: true });
+    writeFileSync(join(g.root, 'extra', 'x.txt'), 'x\n');
+    setShared(g, 'on');
+    commitAll(g.root, 'extra owned by M02 in the branch map');
+    gitc(g.root, 'checkout', '-q', 'main');
+    const wt = join(g.repo.tmp, 'wt');
+    gitc(g.root, 'worktree', 'add', '-q', wt, g.branch);
+    const r = spawnSync(TSX, [CLI, 'change', 'modules', '--diff', '--write'], { cwd: wt, env: g.env, encoding: 'utf-8' });
+    assert(r.status === 0 && readFileSync(MODULES_MD(g), 'utf-8').includes('| M02 Tools | ? | |'), 'R-9: the write command in a linked worktree gives extra/x.txt to M02 by the worktree map', `${r.status} ${r.stdout} ${r.stderr}`);
+    const l = await runLint({ root: wt, complete: true, sessionId: '', userFile: userFile(g), env: {} });
+    assert(jIds(l).includes('J1 M02'), 'R-9: the complete lint in a linked worktree reports M02 as touched', jIds(l));
+    const file = join(g.repo.tmp, 'prompt-wt.md');
+    await runValidate({ root: wt, printPrompt: file, sessionId: '', userFile: userFile(g), env: {} });
+    const prompt = readFileSync(file, 'utf-8');
+    assert(prompt.includes('| M02 Tools | ? | |; card: M02 Tools'), 'R-9: the validator question in a linked worktree holds the row and the card of M02', prompt.slice(prompt.indexOf('module verdicts') - 20, prompt.indexOf('module verdicts') + 600));
     gitc(g.root, 'worktree', 'remove', '--force', wt);
   } finally { g.cleanup(); }
 }

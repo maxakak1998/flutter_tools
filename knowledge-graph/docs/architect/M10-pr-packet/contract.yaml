@@ -65,3 +65,10 @@ outputs:
 depends_on:
   - {to: M09, transport: import}
   - {to: M05, transport: import}
+records:
+  - id: module_impact
+    label: "module verdict record (modules.md, packet folder)"
+    format: file
+    schema: examples/modules_impact.schema.yaml
+    written_by: "kg change modules --diff --write; the agent fills each verdict"
+    checked_by: "kg change lint --complete and the gate (J1 to J6), the validator, the change body, the review stamp"
