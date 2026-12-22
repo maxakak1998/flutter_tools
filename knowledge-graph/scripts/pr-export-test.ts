@@ -444,6 +444,48 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
           assert(w8.exitCode === 0 && sizeH() <= 65536 && !w8.lines.some(l => l.startsWith('warning: body:')), 'R-8: GitHub: the written body is at most github_limit and gives no size warning', `${sizeH()} ${w8.lines.join('\n')}`);
           assert(cutsLong.length === 2 && Math.abs(cutsLong[0].n - cutsLong[1].n) <= 1 && cutA !== undefined && cutA.n < 4000 && !cuts.some(c => c.of === 1000) && b8.includes('c'.repeat(1000)), 'R-8: the short output is whole, the two long ones share the rest and differ by at most one character', JSON.stringify(cuts));
           assert([longA, longB, shortC].every(r => b8.includes(r.file_sha256 ?? '?')), 'R-8: every output keeps its fingerprint');
+          // export-status R-1, R-2, E-1..E-4: pr.body_footer is part of the measured body on every host
+          {
+            const FOOT = '\u{1F916} Generated with [Claude Code](https://claude.com/claude-code)';
+            const setLocal = (v: unknown | undefined) => { const f = join(h.kgDir, 'settings.local.json'); if (v === undefined) rmSync(f, { force: true }); else writeFileSync(f, JSON.stringify({ pr: { body_footer: v } })); };
+            const setShared = (v: unknown | undefined) => { const f = join(h.kgDir, 'settings.json'); const j = JSON.parse(readFileSync(f, 'utf-8')); if (v === undefined) delete j.pr.body_footer; else j.pr.body_footer = v; writeFileSync(f, JSON.stringify(j, null, 2)); };
+            const footInfo = (r: { info: string[]; lines: string[] }) => [...r.info, ...r.lines].filter(l => l.startsWith('info: pr.body_footer is not a text'));
+            const cutsOf = (b: string) => [...b.matchAll(/first (\d+) of (\d+) characters/g)].map(m => ({ n: Number(m[1]), of: Number(m[2]) })).filter(c => c.of >= 49000);
+            // no footer: unset and "" give the same bytes, one line end at the end
+            setLocal(undefined); await draft(h); const plain = bodyH();
+            setLocal(''); const e0 = await draft(h);
+            assert(bodyH() === plain && plain.endsWith('\n') && !plain.endsWith('\n\n') && footInfo(e0).length === 0, 'R-2: no footer and footer "" give the same body, ending in one line end', plain.slice(-80));
+            // GitHub and an unknown host: the footer is the last line, inside the limit, the outputs still share the room
+            for (const url of ['git@github.com:o/r.git', 'git@example.com:o/r.git']) {
+              remote(h, url); setLocal(FOOT);
+              const w = await draft(h); const b = bodyH(); const c = cutsOf(b);
+              assert(b.endsWith(`\n\n${FOOT}\n`) && b.length <= 65536 && !w.lines.some(l => l.startsWith('warning: body:')), `R-1: ${url}: the body ends with the footer, at most 65536 characters, no size warning`, `${b.length} ${b.slice(-120)}`);
+              assert(c.length === 2 && Math.abs(c[0].n - c[1].n) <= 1, `R-1: ${url}: the two long outputs share the room within one character`, JSON.stringify(c));
+            }
+            // E-3: the other text alone is over the limit, with a footer: every output empty, the footer still last
+            remote(h, 'git@github.com:o/r.git'); writeFileSync(hout, `${horig}\n${'q'.repeat(70000)}\n`);
+            const o3 = await draft(h); const b3 = bodyH();
+            assert((b3.match(/first 0 of \d+ characters/g) ?? []).length === 3 && b3.endsWith(`\n\n${FOOT}\n`) && o3.lines.filter(l => l.startsWith('warning: body: ')).length === 1, 'E-3: over the limit with a footer: every output first 0, one warning, the footer last', b3.slice(-120));
+            writeFileSync(hout, `${horig}\n${'p'.repeat(Math.max(0, 65536 - 5500 - other0))}\n`);
+            // GitLab: the footer ends the body and the outputs keep their cut
+            remote(h, 'git@gitlab.com:o/r.git'); await draft(h);
+            assert(bodyH().endsWith(`\n\n${FOOT}\n`) && !/first 0 of/.test(bodyH()), 'R-2: GitLab: the body ends with the footer, no extra cut', bodyH().slice(-120));
+            remote(h, 'git@github.com:o/r.git');
+            // E-1, E-2, E-4 and non-text values (the host does not matter)
+            setLocal(`${FOOT}\n\n`); await draft(h);
+            assert(bodyH().endsWith(`\n\n${FOOT}\n`) && !bodyH().endsWith('\n\n\n'), 'E-1: trailing line ends of the footer are written once', bodyH().slice(-60));
+            setLocal('   '); const e2 = await draft(h);
+            assert(bodyH() === plain && footInfo(e2).length === 0, 'E-2: a footer of spaces is no footer and no info line', '');
+            setLocal('see {{files}}'); await draft(h);
+            assert(bodyH().endsWith('\n\nsee {{files}}\n'), 'E-4: a slot token in the footer is written as it is', bodyH().slice(-60));
+            setLocal(42); const n42 = await draft(h);
+            assert(bodyH() === plain && footInfo(n42).length === 1, 'R-2: footer 42: no footer and exactly one info line', JSON.stringify(footInfo(n42)));
+            // a footer from the shared layer, "" from the local layer: no footer
+            setShared(FOOT); setLocal(''); await draft(h);
+            assert(bodyH() === plain, 'R-2: shared footer, local "": no footer', bodyH().slice(-60));
+            setLocal(undefined); setShared(undefined); await draft(h);
+            assert(bodyH() === plain, 'R-2: footer removed again: the body is the plain body', '');
+          }
           // R-9: the other text alone is over the limit: every output is empty, one warning, exit 0
           writeFileSync(hout, `${horig}\n${'q'.repeat(70000)}\n`);
           const w9 = await draft(h);
@@ -458,6 +500,19 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
         } finally { h.cleanup(); rmSync(scratch3, { recursive: true, force: true }); }
       }
     } finally { g.cleanup(); }
+  }
+
+  // export-status R-2: on a small fixture with no cut, the footer is the no-footer body with its last line end replaced by a blank line, the footer and one line end
+  {
+    const sm = await makeGoodPacketCopy();
+    try {
+      remote(sm, 'git@github.com:o/r.git');
+      await draft(sm); const plain = bodyOf(sm);
+      const F = 'closing line';
+      writeFileSync(join(sm.kgDir, 'settings.local.json'), JSON.stringify({ pr: { body_footer: F } }));
+      await draft(sm);
+      assert(bodyOf(sm) === `${plain.replace(/\n$/, '')}\n\n${F}\n`, 'R-2: small fixture: the body with a footer is the plain body plus a blank line, the footer and one line end', bodyOf(sm).slice(-80));
+    } finally { sm.cleanup(); }
   }
 
   // the secret check (item 59): GitHub's masked values and a quoted path do not warn; every real match still does
