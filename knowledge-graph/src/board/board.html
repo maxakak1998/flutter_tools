@@ -33,6 +33,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 h1 { margin: 0; font-size: 15px; font-weight: 600; }
 .meta { color: var(--muted); }
 .mono { font-family: var(--mono); font-size: 12px; }
+.note.stopped { position: sticky; top: 0; z-index: 2; }
 .note { margin: 0 0 16px; padding: 8px 12px; border-left: 2px solid var(--danger); background: var(--surface); }
 .group { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 12px; height: 28px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .group button { display: flex; align-items: center; gap: 8px; height: 28px; width: 100%; font-size: 12px; font-weight: 500; color: var(--muted); }
@@ -109,9 +110,11 @@ a { color: var(--accent); }
 .panel .where { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 .panel .folder { color: var(--muted); word-break: break-all; margin-bottom: 12px; }
 .panel .state { display: flex; align-items: center; gap: 8px; }
-.entry { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 2px 0; }
-.entry .ref { color: var(--accent); }
-.entry:hover .ref { text-decoration: underline; }
+.entry { display: block; width: 100%; min-width: 0; padding: 4px 0; }
+.entry .etitle { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--accent); }
+.entry:hover .etitle { text-decoration: underline; }
+.entry .esub, .entry-x { color: var(--muted); font-size: 12px; }
+.entry .esub { display: block; }
 .steps { list-style: none; margin: 0; padding: 0; }
 .step { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
 .step .tick { flex: none; width: 10px; height: 10px; border: 1.5px solid var(--muted); border-radius: 50%; position: relative; top: 1px; }
@@ -257,6 +260,16 @@ function partRow(b, by) {
     : '<button class="partof" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(ps[0]) + '" data-key="partof:' + esc(keyOf(b.folder, b.ref)) + '" aria-label="part of ' + esc(first) + ', ' + esc(ps[0]) + '">part of <span class="ptitle">' + esc(first) + '</span></button>';
   return '<span class="partrow" title="part of ' + esc(tips.join(', ')) + '">' + line + (ps.length > 1 ? '<span class="more">+' + (ps.length - 1) + '</span>' : '') + '</span>';
 }
+/** "parts 7/10 done · 1 building · 2 change open": counted from the same part_list the panel draws; an unknown part is not counted. */
+function partsLine(list) {
+  var by = {};
+  var n = 0;
+  (list || []).forEach(function (x) { if (x.stage === 'unknown') return; n++; by[x.stage] = (by[x.stage] || 0) + 1; });
+  if (n === 0) return '';
+  var out = 'parts ' + (by.closed || 0) + '/' + n + ' done';
+  STAGES.forEach(function (st) { if (st[0] !== 'closed' && by[st[0]]) out += ' \u00b7 ' + by[st[0]] + ' ' + st[1].toLowerCase(); });
+  return out;
+}
 function cardHtml(b, ui, nowIso, fam, by) {
   var key = keyOf(b.folder, b.ref);
   var on = ui && ui.selected && ui.selected.folder === b.folder && ui.selected.ref === b.ref;
@@ -267,7 +280,8 @@ function cardHtml(b, ui, nowIso, fam, by) {
     l3.push('<span class="kn">' + head + (age ? ' \u00b7 ' + esc(age) : '') + '</span>');
   }
   if (!isKnownStage(b.stage)) l3.push('<span class="kn">' + esc(b.stage) + '</span>');
-  if (b.parts && b.parts.n > 0) l3.push('<span class="parts">parts ' + esc(b.parts.k) + '/' + esc(b.parts.n) + ' done, ' + esc(b.parts.m) + ' building</span>');
+  var pl = partsLine(b.part_list);
+  if (pl) l3.push('<span class="parts">' + esc(pl) + '</span>');
   var inFam = !!(fam && fam[b.ref]);
   return '<article class="card' + (on ? ' is-selected' : '') + (inFam ? ' in-family' : '') + '" data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '">' +
     '<button class="cmain" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '" data-key="' + esc(key) + '" title="' + esc(b.title) + '">' +
@@ -317,11 +331,16 @@ function renderPanel(b, data, ui) {
     h += '<h3>Blocked</h3>';
     others.forEach(function (d) { h += '<p><span class="ref">' + esc(d.ref) + '</span> ' + esc(d.status) + '</p>'; });
   } else if (b.marked_blocked) h += '<h3>Blocked</h3><p>Marked blocked.</p>';
-  var stageOfRef = function (ref) { var s = 'unknown'; ((data && data.beads) || []).forEach(function (x) { if (x.folder === b.folder && x.ref === ref) s = x.stage; }); return s; };
+  var beadOfRef = function (ref) { var f = null; ((data && data.beads) || []).forEach(function (x) { if (x.folder === b.folder && x.ref === ref) f = x; }); return f; };
+  var stageOfRef = function (ref) { var f = beadOfRef(ref); return f ? f.stage : 'unknown'; };
+  // one button of two lines: the title over "<ref> · <stage>"; a ref the board does not hold is plain text
   var entry = function (kind, ref, stage) {
-    var word = '<span>' + esc(STAGE_WORD[stage] || 'unknown') + '</span>';
-    if (stage === 'unknown') return '<p><span class="ref">' + esc(ref) + '</span> ' + word + '</p>';
-    return '<button class="entry" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(ref) + '" data-key="entry:' + kind + ':' + esc(ref) + '"><span class="ref">' + esc(ref) + '</span>' + word + '</button>';
+    if (stage === 'unknown') return '<p class="entry-x"><span class="ref">' + esc(ref) + '</span> <span class="meta">not on this board</span></p>';
+    var f = beadOfRef(ref);
+    var title = f && f.title && String(f.title).trim() !== '' ? f.title : '';
+    var word = STAGE_WORD[stage] || stage;
+    return '<button class="entry" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(ref) + '" data-key="entry:' + kind + ':' + esc(ref) + '" title="' + esc(title || ref) + '" aria-label="' + esc((title ? title + ', ' : '') + ref + ', ' + word) + '">' +
+      '<span class="etitle">' + esc(title || ref) + '</span><span class="esub"><span class="ref">' + esc(ref) + '</span> \u00b7 ' + esc(word) + '</span></button>';
   };
   if (b.parents && b.parents.length) {
     h += '<h3>Part of</h3>';
@@ -412,7 +431,14 @@ function noteBoardRun(ui, d) {
   if (!ui.firstRun) ui.firstRun = d.board_run;
   else if (d.board_run !== ui.firstRun) ui.restarted = true;
 }
-function staleCodeLine() { return '<p class="note" role="status">This board runs older code than the kg on this machine: stop kg board and start it again. Then open the address it prints: this tab will not follow it.</p>'; }
+function staleCodeLine() { return '<p class="note" role="status">This board runs older code than the kg on this machine: stop kg board and start it again.</p>'; }
+/** Nothing answers at this address: say so, with the time of the cards on screen (the last good answer's generated_at). */
+function stoppedLine(d) {
+  var t = d && d.generated_at ? new Date(d.generated_at) : null;
+  var two = function (n) { return (n < 10 ? '0' : '') + n; };
+  var at = t && !isNaN(t.getTime()) ? ': what you see is from ' + two(t.getHours()) + ':' + two(t.getMinutes()) : '';
+  return '<p class="note stopped" role="status">kg board has stopped' + at + '. Start kg board again; this tab picks it up when it runs at this address.</p>';
+}
 function unreachableLine() { return '<p class="note" role="status">The board cannot be reached. Trying again in 5 s.</p>'; }
 
 function renderBoard(data, ui) {
@@ -426,6 +452,7 @@ function renderBoard(data, ui) {
   var waiting = (data.waiting || []).filter(ofPicked);
   var older = (data.older_questions || []).filter(ofPicked);
   var h = '<div class="shell' + (panel ? ' has-panel' : '') + '"><main class="main">';
+  if (ui && ui.stopped) h += stoppedLine(data);
   h += '<header class="top"><h1>kg board</h1><span class="meta">' + waiting.length + ' waiting</span></header>';
   if (data.code_changed === true) h += staleCodeLine();
   if (ui && ui.restarted) h += restartLine();
@@ -497,9 +524,14 @@ function poller(o) {
     if (stopped) return;
     var asked;
     try { asked = Promise.resolve(o.fetch('/api/board')); } catch (e) { asked = Promise.reject(e); }
+    // no_answer: nothing listens at the address; status: something answered, but not with a board
     asked
-      .then(function (r) { if (!r.ok) throw new Error('status ' + r.status); return r.json(); })
-      .then(function (d) { o.onData(d); }, function (e) { o.onError(e); })
+      .then(null, function (e) { return Promise.reject({ kind: 'no_answer', error: e }); })
+      .then(function (r) {
+        if (!r.ok) return Promise.reject({ kind: 'status', error: new Error('status ' + r.status) });
+        return Promise.resolve(r.json()).then(null, function (e) { return Promise.reject({ kind: 'status', error: e }); });
+      })
+      .then(function (d) { o.onData(d); }, function (x) { o.onError(x.error, x.kind); })
       .then(function () { if (!stopped) o.setTimeout(run, o.delayMs); });
   }
   run();
@@ -507,18 +539,27 @@ function poller(o) {
 }
 
 function mount() {
-  var ui0token = null;
   var app = document.getElementById('app');
+  var ui = { selected: null, project: projectFromHash(window.location.hash), olderOpen: false, doneOlderOpen: false, unreachable: false, stopped: false, fresh: false, token: null, tokenRun: null, rejecting: false, reason: '', answerError: '' };
+  // the token is new at every start of kg board: it is kept with the board_run it was first used with, and dropped when another run answers
+  function keep(k, v) { try { if (v === null) window.sessionStorage.removeItem(k); else window.sessionStorage.setItem(k, v); } catch (e) { /* no session storage: the page's own memory holds it */ } }
+  function take(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } }
+  function setToken(t) {
+    ui.token = t; ui.tokenRun = null;
+    keep('kg-board-token', t); keep('kg-board-token-run', null);
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+  function noteTokenRun(d) {
+    if (!ui.token || !d || typeof d.board_run !== 'string') return;
+    if (!ui.tokenRun) { ui.tokenRun = d.board_run; keep('kg-board-token-run', d.board_run); }
+    else if (ui.tokenRun !== d.board_run) { ui.token = null; ui.tokenRun = null; keep('kg-board-token', null); keep('kg-board-token-run', null); }
+  }
   var fromAddress = tokenFromHash(window.location.hash);
-  try {
-    if (fromAddress) window.sessionStorage.setItem('kg-board-token', fromAddress);
-    ui0token = window.sessionStorage.getItem('kg-board-token');
-  } catch (e) { ui0token = fromAddress; }
-  if (fromAddress) window.history.replaceState(null, '', window.location.pathname + window.location.search);
-  var ui = { selected: null, project: projectFromHash(window.location.hash), olderOpen: false, doneOlderOpen: false, unreachable: false, fresh: false, token: ui0token, rejecting: false, reason: '', answerError: '' };
+  if (fromAddress) setToken(fromAddress);
+  else { ui.token = take('kg-board-token'); ui.tokenRun = ui.token ? take('kg-board-token-run') : null; }
   var data = null;
   function draw() {
-    if (!data) { app.innerHTML = ui.unreachable ? unreachableLine() : ''; return; }
+    if (!data) { app.innerHTML = ui.stopped ? stoppedLine(null) : ui.unreachable ? unreachableLine() : ''; return; }
     var y = window.scrollY;
     var el = document.activeElement;
     var focusKey = el && el.getAttribute ? el.getAttribute('data-key') : null;
@@ -576,6 +617,8 @@ function mount() {
     if (send) send.disabled = box.value.trim() === '';
   });
   window.addEventListener('hashchange', function () {
+    var fresh = tokenFromHash(window.location.hash);
+    if (fresh) { setToken(fresh); draw(); return; }
     var before = data ? pickedFolder(projectCards(data), ui.project) : ui.project;
     ui.project = projectFromHash(window.location.hash);
     var after = data ? pickedFolder(projectCards(data), ui.project) : ui.project;
@@ -586,8 +629,8 @@ function mount() {
   poller({
     fetch: function (u) { return window.fetch(u, { cache: 'no-store' }); },
     setTimeout: function (fn, ms) { return window.setTimeout(fn, ms); },
-    onData: function (d) { noteBoardRun(ui, d); data = d; ui.unreachable = false; if (ui.selected && panelFor(d, ui) === '') ui.selected = null; draw(); },
-    onError: function () { ui.unreachable = true; draw(); },
+    onData: function (d) { noteBoardRun(ui, d); noteTokenRun(d); data = d; ui.unreachable = false; ui.stopped = false; if (ui.selected && panelFor(d, ui) === '') ui.selected = null; draw(); },
+    onError: function (e, kind) { ui.stopped = kind === 'no_answer'; ui.unreachable = !ui.stopped; draw(); },
     delayMs: 5000
   });
 }

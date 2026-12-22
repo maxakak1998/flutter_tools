@@ -19,4 +19,9 @@ grep -q 'refs/remotes' docs/architecture.md
 grep -q 'code_changed' docs/testing.md
 grep -q '/api/answer' docs/cli.md
 grep -q '/api/answer' .claude/rules/pr-flow.md
+grep -q 'board.json' docs/cli.md
+grep -q 'board.json' docs/key-files.md
+grep -q 'board.json' docs/architecture.md
+grep -q 'has stopped' docs/cli.md
+grep -q 'not on this board' docs/cli.md
 npx tsx scripts/change-flow-words-test.ts

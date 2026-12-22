@@ -142,7 +142,7 @@ npx tsx scripts/close-gate-test.ts
 npx tsx scripts/all-items-read-test.ts
 npx tsx scripts/list-limit-scan-test.ts
 
-# kg board (Epic knowle-79m9b55; board-family Epic knowle-vib4568): reader (parents, last_work/active), git step (the remote-tracking merged rule), server and command (code_changed; needs npm run build), page logic in vm (project row, family marks, panel close rules through mount())
+# kg board (Epic knowle-79m9b55; board-family Epic knowle-vib4568): reader (parents, last_work/active), git step (the remote-tracking merged rule), server and command (code_changed; needs npm run build), the saved port in `board.json` (fresh HOME per case), page logic in vm (project row, family marks, panel close rules, the two-line panel entries, the parts line, the stopped line and the token per board run through mount())
 npx tsx scripts/board-reader-test.ts
 npx tsx scripts/board-git-test.ts
 npm run proof:board-server   # build + scripts/board-server-test.ts (each `kg change wait` it starts ends by a 30 s SIGTERM deadline, named in its output)
