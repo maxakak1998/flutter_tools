@@ -397,6 +397,10 @@ async function main(): Promise<void> {
     assert(/title="\/w\/beta"[^>]*aria-current="true"/.test(P.renderBoard(d, ui0({ project: '/w/beta' }))) && /title="\/w\/zeta"[^>]*aria-current="true"/.test(P.renderBoard(d, ui0({ project: '/w/nowhere' }))), 'R-9 E-9: a known address picks that card; an unknown one the first');
     assert(h.includes('data-key="project:/w/zeta"') && h.includes('href="#project=%2Fw%2Fzeta"'), 'R-9: a card is a link to #project=<folder> with a data-key');
     assert(P.renderBoard(d, ui0({ project: '/w/alpha' })).includes('a1') && !P.renderBoard(d, ui0({ project: '/w/alpha' })).includes('data-ref="z1"'), 'R-9: the picked card sets the columns');
+    // a Merge-in row counts for the project whose bead it is about, not for the repository its label names
+    const mergeRow = board([mk('x', '/w/x', 'x1', 'open'), mk('y', '/w/y', 'y1', 'open')], [{ kind: 'merge', label: 'Merge in y/app', project: 'x', folder: '/w/x', color: 1, ref: 'x1', title: 'T x1', time: iso(DAY), age: '1d', id: null, approval: null }], { projects: [proj('x', '/w/x'), proj('y', '/w/y')] });
+    const mr = P.renderBoard(mergeRow, ui0());
+    assert(/title="\/w\/x"[^>]*>[^]*?>1 waiting for you</.test(mr) && count(mr, /waiting for you<\/span>/g) === 1, 'R-8: a "Merge in <repository>" row counts for the project of its bead (x), not the repository named (y)');
     // no Not active label when every project is in the first group
     const allActive = board([mk('x', '/w/x', 'x1', 'open')], [], { projects: [proj('x', '/w/x', { last_work: iso(DAY), active: true })] });
     assert(!P.renderBoard(allActive, ui0()).includes('Not active'), 'R-8: no second group: no label');
@@ -466,7 +470,7 @@ async function main(): Promise<void> {
     assert(!hasPanel(m), 'R-10: Escape closes the panel');
     {
       const pm = await mountPage('');
-      const withPart = board([mk('alpha', '/w/alpha', 'a-1', 'open', { title: 'The umbrella' }), mk('alpha', '/w/alpha', 'a-2', 'open', { title: 'The part', parents: ['a-1'] })], [], { generated_at: GEN_ISO, projects: [proj('alpha', '/w/alpha', { last_work: iso(DAY), active: true })] });
+      const withPart = board([mk('alpha', '/w/alpha', 'a-1', 'open', { title: 'The umbrella', part_list: [{ ref: 'a-2', stage: 'open' }] }), mk('alpha', '/w/alpha', 'a-2', 'open', { title: 'The part', parents: ['a-1'] })], [], { generated_at: GEN_ISO, projects: [proj('alpha', '/w/alpha', { last_work: iso(DAY), active: true })] });
       await pm.refresh(withPart);
       const btn = /<button class="partof" data-select data-folder="([^"]+)" data-ref="([^"]+)"/.exec(pm.html());
       assert(!!btn, 'R-13: the part card draws a part-of button');

@@ -73,6 +73,12 @@ button.wrow:hover, .card:hover, .card.is-selected { background: color-mix(in srg
 .col { min-width: 0; }
 .well { min-height: 40px; border: 1px dashed var(--line); border-radius: 6px; }
 .card { position: relative; display: block; width: 100%; margin-bottom: 8px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.cmain { display: block; width: 100%; }
+.partrow { display: flex; align-items: baseline; gap: 4px; margin-top: 4px; font-size: 12px; }
+.partof { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--accent); }
+span.partof { color: var(--muted); }
+button.partof:hover .ptitle { text-decoration: underline; }
+.more { flex: none; color: var(--muted); }
 .card.in-family { border-left: 2px solid var(--accent); padding-left: 7px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .card.is-selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -239,7 +245,19 @@ function familyOf(mine, sel) {
   (cur.part_list || []).forEach(function (x) { add(x.ref); });
   return set;
 }
-function cardHtml(b, ui, nowIso, fam) {
+/** The card's "part of" line: the first parent by title as a button that opens it; a parent the board cannot name is its ref as plain text. */
+function partRow(b, by) {
+  var ps = b.parents || [];
+  if (!ps.length) return '';
+  var titleOf = function (r) { var x = by[r]; return x && String(x.title || '').trim() !== '' ? x.title : null; };
+  var first = titleOf(ps[0]);
+  var tips = ps.map(function (r) { var t = titleOf(r); return t === null ? r : t + ' (' + r + ')'; });
+  var line = first === null
+    ? '<span class="partof">part of ' + esc(ps[0]) + '</span>'
+    : '<button class="partof" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(ps[0]) + '" data-key="partof:' + esc(keyOf(b.folder, b.ref)) + '" aria-label="part of ' + esc(first) + ', ' + esc(ps[0]) + '">part of <span class="ptitle">' + esc(first) + '</span></button>';
+  return '<span class="partrow" title="part of ' + esc(tips.join(', ')) + '">' + line + (ps.length > 1 ? '<span class="more">+' + (ps.length - 1) + '</span>' : '') + '</span>';
+}
+function cardHtml(b, ui, nowIso, fam, by) {
   var key = keyOf(b.folder, b.ref);
   var on = ui && ui.selected && ui.selected.folder === b.folder && ui.selected.ref === b.ref;
   var l3 = [];
@@ -249,14 +267,14 @@ function cardHtml(b, ui, nowIso, fam) {
     l3.push('<span class="kn">' + head + (age ? ' \u00b7 ' + esc(age) : '') + '</span>');
   }
   if (!isKnownStage(b.stage)) l3.push('<span class="kn">' + esc(b.stage) + '</span>');
-  var ps = b.parents || [];
-  if (ps.length) l3.push('<span class="partof"' + (ps.length > 1 ? ' title="part of ' + esc(ps.join(', ')) + '"' : '') + '>part of ' + esc(ps[0]) + (ps.length > 1 ? ' +' + (ps.length - 1) : '') + '</span>');
   if (b.parts && b.parts.n > 0) l3.push('<span class="parts">parts ' + esc(b.parts.k) + '/' + esc(b.parts.n) + ' done, ' + esc(b.parts.m) + ' building</span>');
   var inFam = !!(fam && fam[b.ref]);
-  return '<button class="card' + (on ? ' is-selected' : '') + (inFam ? ' in-family' : '') + '" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '" data-key="' + esc(key) + '" title="' + esc(b.title) + '">' +
+  return '<article class="card' + (on ? ' is-selected' : '') + (inFam ? ' in-family' : '') + '" data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '">' +
+    '<button class="cmain" data-select data-folder="' + esc(b.folder) + '" data-ref="' + esc(b.ref) + '" data-key="' + esc(key) + '" title="' + esc(b.title) + '">' +
     '<span class="l1"><span class="ref">' + esc(b.ref) + '</span>' + prioIcon(b.priority) +
     (b.blocked ? '<span class="blocked" role="img" aria-label="Blocked" title="Blocked"></span>' : '') + '</span>' +
-    '<span class="ctitle">' + esc(b.title) + '</span>' + (l3.length ? '<span class="l3">' + l3.join('') + '</span>' : '') + (inFam ? '<span class="sr">in the open family</span>' : '') + '</button>';
+    '<span class="ctitle">' + esc(b.title) + '</span>' + (l3.length ? '<span class="l3">' + l3.join('') + '</span>' : '') + (inFam ? '<span class="sr">in the open family</span>' : '') + '</button>' +
+    partRow(b, by || {}) + '</article>';
 }
 function waitingRow(r) {
   var isApproval = r.kind === 'approval';
@@ -425,6 +443,8 @@ function renderBoard(data, ui) {
     h += projectRow(list, folder, nowIso);
     var mine = beads.filter(function (b) { return b.folder === folder; });
     var fam = familyOf(mine, ui && ui.selected);
+    var by = {};
+    mine.forEach(function (x) { by[x.ref] = x; });
     if (mine.length === 0) h += '<p class="empty">No beads yet.</p>';
     else h += '<div class="board">';
     // a card whose stage this page does not know still shows: an extra column after the six, only while such a card exists
@@ -442,11 +462,11 @@ function renderBoard(data, ui) {
       } else shown = all.slice().sort(cardSort);
       h += '<section class="col" data-stage="' + (st[0] === '' ? 'unknown' : st[0]) + '"><h2 class="colhead" data-stage="' + (st[0] === '' ? 'unknown' : st[0]) + '">' + (st[0] === '' ? '' : stageIcon(st[0], 0, 0)) + '<span>' + st[1] + '</span><span class="count">' + all.length + '</span></h2>';
       if (all.length === 0) h += '<div class="well"></div>';
-      h += shown.map(function (b) { return cardHtml(b, ui, nowIso, fam); }).join('');
+      h += shown.map(function (b) { return cardHtml(b, ui, nowIso, fam, by); }).join('');
       if (hidden.length) {
         var open = !!(ui && ui.doneOlderOpen);
         h += '<div class="older"><button data-toggle-done-older aria-expanded="' + open + '"><i class="caret" aria-hidden="true"></i><span>' + hidden.length + ' older</span></button></div>';
-        if (open) h += hidden.map(function (b) { return cardHtml(b, ui, nowIso, fam); }).join('');
+        if (open) h += hidden.map(function (b) { return cardHtml(b, ui, nowIso, fam, by); }).join('');
       }
       h += '</section>';
     });
