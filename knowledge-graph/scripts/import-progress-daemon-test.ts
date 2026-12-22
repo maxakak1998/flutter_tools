@@ -20,6 +20,7 @@ import { startTempDaemon, type TempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
 import { stableStringify, computeContentHash } from '../src/sync/format.js';
 import { createStorage } from '../src/storage/interface.js';
+import { endInput } from './fixtures/child-input.js';
 
 let passed = 0;
 let failed = 0;
@@ -71,7 +72,7 @@ function runCli(args: string[], proj: string, stdin = ''): Promise<{ code: numbe
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { err += d; });
     c.on('close', (code) => resolve({ code: code ?? -1, out, err }));
-    c.stdin.end(stdin);
+    endInput(c, stdin);
   });
 }
 const decision = (tag: string) => ({ content: `Import progress decision ${tag}: a note stored only when the import is over.`, summary: `progress decision ${tag}`, domain: 'progress', keywords: ['progress', tag], work: ['none'] });

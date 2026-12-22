@@ -21,6 +21,7 @@ import { moduleCard } from '../src/module-awareness.js';
 import { modulesOfTags, normalizeModuleId } from '../src/bead-modules.js';
 import { writeGoal } from '../src/goal-store.js';
 import { writeStepMarker } from '../src/pr/steps.js';
+import { endInput } from './fixtures/child-input.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -84,7 +85,7 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
       try { text = line ? JSON.parse(line).hookSpecificOutput?.additionalContext ?? '' : ''; } catch { /* no hook JSON */ }
       done({ code: code ?? -1, text });
     });
-    child.stdin.end(JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: join(root, file) } }));
+    endInput(child, JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: join(root, file) } }));
   });
 }
 const cards = (t: string): string[] => t.split('\n').filter(l => /^(Module: |  )M\d+ /.test(l)).map(l => l.replace(/^(Module: |  )/, 'Module '));

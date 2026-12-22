@@ -25,6 +25,7 @@ const record = (commit: string) => JSON.stringify({ form: 'remote', repo: 'r', r
 
 const LAUNCHER = (relayUrl: string) => `
 import { appendFileSync, readFileSync, existsSync } from 'fs';
+import { endInput } from './fixtures/child-input.js';
 const dir = process.env.RELAY_TEST_DIR;
 if (!process.env.KG_MCP_RELAY_PROTOCOL) {
   const m = await import(${JSON.stringify(relayUrl)});
@@ -301,7 +302,7 @@ async function shutdown(): Promise<void> {
     try {
       await handshake(r);
       const pid = Number(pidOf(await call(r, 'echo')).replace('pid ', ''));
-      if (how === 'stdin') r.child.stdin.end(); else r.child.kill(how as NodeJS.Signals);
+      if (how === 'stdin') endInput(r.child); else r.child.kill(how as NodeJS.Signals);
       const code = await Promise.race([r.exited(), sleep(8000).then(() => 'timeout')]);
       assert(code === 0, `${how}: relay exits 0`, String(code));
       await sleep(100);
