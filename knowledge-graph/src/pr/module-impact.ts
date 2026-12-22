@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
-import { git, changedPaths, diffHash } from './diff-hash.js';
+import { git, changedPaths, packetDiffHash } from './diff-hash.js';
 import { architectDocFolders, mapPaths, readModules, type ModuleInfo } from './modules.js';
 import { getSetting, type LoadedSettings } from './settings.js';
 import { moduleCard } from '../module-awareness.js';
@@ -129,7 +129,7 @@ const readRecord = (o: Pick<Opened, 'dir'>): string | null => (existsSync(record
 
 /** The diff paths of the packet: committed, merge base to head, relative to the work folder. */
 export function packetPaths(o: Opened): string[] {
-  const d = diffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet.target);
+  const d = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet);
   return changedPaths(o.project.workDir, d.range.base, d.range.head);
 }
 

@@ -946,12 +946,14 @@ function rulesJ(ctx: Ctx): void {
   const { o, diff } = ctx;
   if (ctx.planning || !diff || !impactOn(o.settings)) return;
   const root = o.project.workDir;
-  if (o.packet.handed_over?.diff_hash && commitMergedInto(root, packetHead(root, o.packet), [diff.range.targetRef])) {
+  const paths = changedPaths(root, diff.range.base, diff.range.head);
+  // a merged change: packetDiffHash gave the recorded hand-over hash for an empty diff, so every row would read as stale
+  if (paths.length === 0 && o.packet.handed_over?.diff_hash && diff.hash === o.packet.handed_over.diff_hash) {
     ctx.info.push('info: J rules skipped: the change is merged');
     return;
   }
   try {
-    for (const x of impactViolations(o, changedPaths(root, diff.range.base, diff.range.head))) {
+    for (const x of impactViolations(o, paths)) {
       if (ctx.complete) ctx.v.push(x); else ctx.info.push(`info: ${formatViolation(x)}; a fault from --complete`);
     }
   } catch (e) { ctx.info.push(`info: J rules skipped: ${(e as Error).message.split('\n')[0]}`); }
