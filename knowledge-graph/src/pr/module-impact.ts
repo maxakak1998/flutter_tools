@@ -228,6 +228,8 @@ export function impactFacts(o: Opened, paths: string[]): string[] {
 /** The `## Module impact` block of the change body, '' when the switch is off or the record holds no row. */
 export function impactBlock(o: Opened): string {
   if (!impactOn(o.settings)) return '';
+  const workDir = o.project.workDir;
+  if (readModules(workDir, architectDocFolders(workDir, configuredFolders(o.settings))).length === 0) return ''; // no module map: no module text
   const text = readRecord(o);
   const rows = text === null ? [] : parseImpact(text).rows;
   return rows.length === 0 ? '' : ['## Module impact', '', ...HEADER, ...rows.map(r => r.raw)].join('\n');

@@ -711,6 +711,10 @@ console.error('\n📋 the module impact block (R-7)');
     writeFileSync(join(g.dir, 'modules.md'), MD);
     rmSync(join(g.dir, 'modules.md'));
     assert(!(await bodyAfterDraft(g)).includes('Module impact'), 'R-7: no modules.md gives no block');
+    writeFileSync(join(g.dir, 'modules.md'), MD);
+    rmSync(join(g.root, 'docs'), { recursive: true });
+    assert(!(await bodyAfterDraft(g)).includes('Module impact'), 'R-5: no module map gives no block even when a record is left');
+    gitc(g.root, 'checkout', '-q', '--', 'docs');
     // a body text with no {{account}} slot: the block follows the body text, before the footer
     writeFileSync(join(g.dir, 'modules.md'), MD);
     const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: userFileOf(g), env: {}, parse: true });

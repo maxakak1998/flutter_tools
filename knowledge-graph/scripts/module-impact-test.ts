@@ -243,15 +243,15 @@ const table = (...r: string[]): string => `# Module impact\n\nOne row per module
   try {
     writeFileSync(userFile(g), JSON.stringify({ modules: { impact: 'off' } }));
     let r = await lintOf(g);
-    assert(jIds(r) === 'J1 M01' && r.info.some(l => l.includes('modules.impact') && l.includes('F2')), 'R-13: off in the user file is ignored, F2 names the key', r.info.join('\n'));
+    assert(jIds(r) === 'J1 M01' && r.info.some(l => l.startsWith('F2 ') && l.includes('modules.impact') && l.includes('knowledge.json')), 'R-13: off in the user file is ignored, F2 names the key and the user file', r.info.join('\n'));
     writeFileSync(userFile(g), '{}');
     mkdirSync(join(g.root, '.knowledge-graph'), { recursive: true });
     writeFileSync(join(g.root, '.knowledge-graph', 'settings.local.json'), JSON.stringify({ modules: { impact: 'off' } }));
     r = await lintOf(g);
-    assert(jIds(r) === 'J1 M01', 'R-13: off in the local file is ignored');
+    assert(jIds(r) === 'J1 M01' && r.info.some(l => l.startsWith('F2 ') && l.includes('modules.impact') && l.includes('settings.local.json')), 'R-13: off in the local file is ignored, F2 names the local file', r.info.join('\n'));
     rmSync(join(g.root, '.knowledge-graph', 'settings.local.json'));
     r = await lintOf(g, true, { KG_SETTINGS: JSON.stringify({ modules: { impact: 'off' } }) });
-    assert(jIds(r) === 'J1 M01', 'R-13: off in KG_SETTINGS is ignored');
+    assert(jIds(r) === 'J1 M01' && r.info.some(l => l.startsWith('F2 ') && l.includes('modules.impact') && l.includes('KG_SETTINGS')), 'R-13: off in KG_SETTINGS is ignored, F2 names KG_SETTINGS', r.info.join('\n'));
     setShared(g, null);
     writeFileSync(userFile(g), JSON.stringify({ modules: { impact: 'on' } }));
     assert(jOf(await lintOf(g)).length === 0, 'R-13: on in the user file does not turn the rule on');
