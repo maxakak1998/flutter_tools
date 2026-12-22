@@ -66,6 +66,7 @@ if (standin) {
       if (m[1] === 'freeze') frozenAt = deadline - Number(m[2]);
     }
   };
+  applyLines(); // a line written before the hook started counts (a test that needs the freeze before the first git program)
   const realSpawnSync = cp.spawnSync;
   cp.spawnSync = function standinSpawnSync(...args) {
     if (frozenAt !== null) { shift = deadline - realNow(); frozenAt = null; } // state c: running again from the deadline

@@ -67,6 +67,13 @@ async function standIn(): Promise<void> {
   const c2 = await see('c2', 0, `sh('echo "freeze 100" >> '+F);sh('sleep 0.3; echo "move 99999" >> '+F);o.after=Date.now()-D`);
   assert(Number(c2.after) >= 99_999 && Number(c2.after) < 105_000, 'state c: the next child sleeps first and writes `move 99999` while the clock runs again from the deadline: a plain move on top of it', JSON.stringify(c2));
 
+  // a line written before the hook started counts: frozen from the first read, left at the first child
+  const fpre = join(TMP, 'standin-pre.txt');
+  writeFileSync(fpre, 'freeze 100\n');
+  const pre = await runNode(`const {spawnSync}=require('child_process');const D=performance.timeOrigin+${STANDIN_BUDGET_MS};const o={start:Date.now()-D};spawnSync('true');o.after=Date.now()-D;console.log(JSON.stringify(o))`, standInEnv(fpre, 0, { ...process.env, NODE_OPTIONS: '' }), HOOK_KILL_MS);
+  const preSeen = JSON.parse(pre.stdout.trim().split('\n').pop() ?? '{}') as { start: number; after: number };
+  assert(Math.abs(preSeen.start + 100) < 0.001 && preSeen.after >= 0 && preSeen.after < 5000, 'a `freeze 100` written before the start freezes the clock from the first read and ends at the first child process', JSON.stringify(preSeen));
+
   // no variable, no effect
   const none = await new Promise<string>(done => { const ch = spawn(process.execPath, ['-e', 'console.log(String(Math.abs(Date.now()-performance.timeOrigin-performance.now())<50))'], { env: { ...process.env, NODE_OPTIONS: `--require "${join(ROOT, 'scripts', 'fixtures', 'hook-clock.cjs')}"` }, stdio: ['ignore', 'pipe', 'ignore'] }); let o = ''; ch.stdout.on('data', x => { o += x; }); ch.on('close', () => done(o.trim())); });
   assert(none === 'true', 'with no stand-in variable the clock is the real one');
