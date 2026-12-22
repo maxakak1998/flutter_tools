@@ -313,14 +313,20 @@ const SHELLS = ['bash', 'sh', 'zsh', 'dash'];
 const isAssign = (w: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
 
 /** Every judged command of a line, in order, with the bypass reason when one is given. `bash -c "..."` is read one level deep. */
-export function analyzeCommand(cmd: string, depth = 0): Analysis {
+export function analyzeCommand(cmd: string, depth = 0, startDir: string | null = null): Analysis {
   const actions: HookAction[] = [];
   let skipReason = null as string | null;
-  let dir = null as string | null;
+  let dir = startDir;
   const exported: Record<string, string> = {};
   const mut = { seen: false, specs: [] as string[], whole: false };
   let chain: number[] = []; // the mark-draft segments still joined to the current one by `&&` alone
   splitSegments(cmd).forEach((seg: Segment, index) => {
+    // a command substitution is a command line of its own, run in the folder in force here; a push inside it is never freed by an earlier mark-draft
+    for (const sub of seg.subs) {
+      const inner = analyzeCommand(sub, depth, dir);
+      if (inner.skipReason) skipReason = inner.skipReason;
+      for (const x of inner.actions) actions.push({ ...x, index, afterDraft: [] });
+    }
     const subshell = seg.words.some(w => w.startsWith('(') || w.startsWith('$(') || w.endsWith(')')); // the parser keeps these as plain words
     if (seg.sep !== '&&' || subshell) chain = [];
     const env = { ...exported, ...seg.env };
