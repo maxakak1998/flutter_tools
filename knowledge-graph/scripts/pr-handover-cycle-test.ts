@@ -182,6 +182,11 @@ async function partB(): Promise<void> {
     const atReady = readPacket(h.dir).handed_over.ready.at;
     const b = await runExport({ root: h.root, draft: true, sessionId: '', ...hd });
     assert(a.exitCode === 0 && b.exitCode === 0 && atReady !== '' && readPacket(h.dir).handed_over.ready.at === atReady, 'R-4: export --draft keeps handed_over.ready', `${a.exitCode} ${b.exitCode}`);
+    writeFileSync(join(h.root, 'lib', 'after_draft.dart'), 'void afterDraft() {}\n'); commitAll(h.root, withRefs('after draft', h.beadRef));
+    const blockedPush = await hookDecision({ command: 'git push', cwd: h.root, sessionId: '' }, hd);
+    assert(blockedPush.code === 2 && blockedPush.lines.some(l => l.startsWith('S3 push:')), 'R-4: after export --draft a later diff-changing push is still blocked by S3', `${blockedPush.code} ${blockedPush.lines.join('\n')}`);
+    const unknown = await hookDecision({ command: 'gh pr ready --undo 999 && git push', cwd: h.root, sessionId: '' }, hd);
+    assert(unknown.lines.every(l => !l.includes('back to draft')) && readPacket(h.dir).handed_over.ready.at === atReady, 'R-4: a mark-draft naming a number no packet recorded prints no withdrawal and changes nothing', unknown.lines.join('\n'));
   } finally { h.cleanup(); }
 }
 
