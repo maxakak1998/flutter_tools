@@ -56,7 +56,7 @@ const run = (args: string[], env: Record<string, string> = {}, input = '') => ne
   c.stdin.end(input);
 });
 const prime = async (sid: string): Promise<string> => {
-  const r = await run(['prime'], {}, JSON.stringify({ source: 'compact', session_id: sid }));
+  const r = await run(['prime'], { KG_SETTINGS: JSON.stringify({ links: { git_timeout_ms: 1 } }) }, JSON.stringify({ source: 'compact', session_id: sid }));
   const json = r.stdout.trim().split('\n').filter(l => l.startsWith('{')).pop() ?? '{}';
   return (JSON.parse(json).hookSpecificOutput?.additionalContext ?? '') as string;
 };
