@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { HOOK_KILL_MS, STANDIN_BUDGET_MS, clockPath, judgeClock, preloadEnv, readClock, standInEnv } from './fixtures/hook-clock.js';
+import { HOOK_KILL_MS, STANDIN_BUDGET_MS, clockPath, judgeClock, preloadEnv, readClock, readTimeline, standInEnv, timelineEnv } from './fixtures/hook-clock.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = mkdtempSync(join(tmpdir(), 'kg-hook-clock-'));
@@ -79,6 +79,54 @@ async function standIn(): Promise<void> {
   assert(none === 'true', 'with no stand-in variable the clock is the real one');
 }
 
+/**
+ * R-4, R-9, E-1, E-2, E-4: the timeline mode (hook-clock.cjs, third mode), switched on by KG_TEST_HOOK_TIMELINE. A Node child does one
+ * spawnSync, one fetch that works, one fetch to a refused port, a 1,500 ms timer and an 800 ms block of the event loop; its timeline must
+ * hold each event. A grandchild Node process writes no line, and a SIGKILLed child keeps the lines it wrote before the kill.
+ */
+async function timeline(): Promise<void> {
+  console.error('R-4, R-9: the timeline');
+  const base = { ...process.env, NODE_OPTIONS: '' };
+  const f = join(TMP, 'timeline.log');
+  writeFileSync(f, '');
+  const code = `const cp=require('child_process');cp.spawnSync('true');
+    cp.spawnSync(process.execPath,['-e',"require('child_process').spawnSync('echo',['grand'+'child'])"]);
+    const srv=require('http').createServer((q,s)=>s.end('ok')).listen(0,'127.0.0.1',async()=>{
+      await fetch('http://127.0.0.1:'+srv.address().port+'/okpath').then(r=>r.text());
+      await fetch('http://127.0.0.1:1/refusedpath').catch(()=>{});
+      srv.close();
+      await new Promise(r=>setTimeout(r,1500));
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,800);
+      await new Promise(r=>setTimeout(r,300));
+      console.log(JSON.stringify({vars:process.env.KG_TEST_HOOK_TIMELINE===undefined}));
+    })`;
+  const r = await runNode(code, timelineEnv(f, base), HOOK_KILL_MS);
+  const ev = readTimeline(f);
+  const text = ev.map(e => `${e.kind} ${e.rest}`);
+  const find = (re: RegExp): number => text.findIndex(t => re.test(t));
+  const detail = text.join(' | ');
+  assert(!r.killed && r.stdout.includes('"vars":true'), 'timeline: the child ends by itself and finds no KG_TEST_HOOK_TIMELINE variable', r.stdout);
+  assert(find(/^spawn start true\b/) >= 0 && find(/^spawn end true\b/) > find(/^spawn start true\b/), 'timeline: spawnSync gives a spawn line with a start and an end', detail);
+  assert(find(/^fetch start \/okpath/) >= 0 && find(/^fetch end \/okpath/) > find(/^fetch start \/okpath/), 'timeline: a fetch that works gives a start and an end line', detail);
+  assert(find(/^fetch start \/refusedpath/) >= 0 && find(/^fetch error \/refusedpath/) > find(/^fetch start \/refusedpath/), 'timeline: a fetch to a refused port gives a start and an error line', detail);
+  assert(find(/^timer set 1500\b/) >= 0 && find(/^timer fired 1500\b/) > find(/^timer set 1500\b/), 'timeline: a 1,500 ms timer gives a set and a fired line', detail);
+  const stalls = ev.filter(e => e.kind === 'stall');
+  assert(stalls.length === 1 && Number(stalls[0].rest) >= 500, 'timeline: an 800 ms block gives one stall line of at least 500 ms', detail);
+  assert(!text.some(t => t.includes('grandchild')), 'timeline: a grandchild Node process writes no line', detail);
+  assert(ev.length > 0 && ev.every((e, i) => i === 0 || e.at >= ev[i - 1].at - 1000) && ev.every(e => Math.abs(e.at - Date.now()) < 120_000), 'timeline: times are wall clock', detail);
+
+  // E-1: SIGKILL right after the first events
+  const fk = join(TMP, 'timeline-kill.log');
+  writeFileSync(fk, '');
+  const killed = await new Promise<boolean>(done => {
+    const c = spawn(process.execPath, ['-e', "require('child_process').spawnSync('true');console.log('ready');setInterval(()=>{},1000)"], { env: timelineEnv(fk, base), stdio: ['ignore', 'pipe', 'ignore'] });
+    c.stdout.on('data', () => c.kill('SIGKILL'));
+    c.on('close', (_c, sig) => done(sig === 'SIGKILL'));
+  });
+  const kev = readTimeline(fk).map(e => `${e.kind} ${e.rest}`);
+  assert(killed && kev.some(t => /^spawn start true\b/.test(t)) && kev.some(t => /^spawn end true\b/.test(t)), 'timeline: a SIGKILLed child keeps the lines written before the kill', kev.join(' | '));
+}
+
 async function main(): Promise<void> {
   console.error('E-18: the preload');
   const f1 = clockPath(TMP, 'parent');
@@ -115,6 +163,7 @@ async function main(): Promise<void> {
   assert(judgeClock({ killed: false, clockFile: f1, pid: p.pid, receivedAt: undefined }) === 'the daemon never received the call', 'U5c with no receivedAt: "the daemon never received the call"');
   assert(judgeClock({ killed: false, clockFile: f1, pid: p.pid, receivedAt: 1 }) === null, 'U5c with a receivedAt and a good clock: null');
   await standIn();
+  await timeline();
   assert(HOOK_KILL_MS === 20_000 && readFileSync(f1, 'utf-8').length > 0, 'HOOK_KILL_MS is 20000');
 }
 

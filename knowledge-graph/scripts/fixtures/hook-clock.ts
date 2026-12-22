@@ -4,6 +4,7 @@
  * HOOK_KILL_MS and then fails with the line below.
  */
 import { existsSync, readFileSync } from 'fs';
+import { spawnSync } from 'child_process';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -28,6 +29,26 @@ export const STANDIN_BUDGET_MS = 3_600_000;
 export function standInEnv(clockFile: string, spentMs: number, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const opts = [base.NODE_OPTIONS, `--require "${PRELOAD}"`].filter(Boolean).join(' ');
   return { ...base, NODE_OPTIONS: opts, KG_TEST_STANDIN_CLOCK: clockFile, KG_TEST_STANDIN_SPENT_MS: String(spentMs), KG_PUSH_BUDGET_MS: String(STANDIN_BUDGET_MS), KG_PUSH_NO_DEADLINE: '' };
+}
+
+/** `base` plus the variables that make a Node child load the preload and append its timeline (spawns, fetches, long timers, loop stalls) to `timelineFile`. */
+export function timelineEnv(timelineFile: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const opts = [base.NODE_OPTIONS, `--require "${PRELOAD}"`].filter(Boolean).join(' ');
+  return { ...base, NODE_OPTIONS: opts, KG_TEST_HOOK_TIMELINE: timelineFile };
+}
+
+export interface TimelineEvent { at: number; kind: string; rest: string }
+
+/** The timeline file as events: each line is `<wall clock ms> <kind> <rest>`; a missing file is an empty timeline. */
+export function readTimeline(file: string): TimelineEvent[] {
+  let text = '';
+  try { text = readFileSync(file, 'utf-8'); } catch { return []; }
+  const out: TimelineEvent[] = [];
+  for (const line of text.split('\n')) {
+    const m = /^(\d+(?:\.\d+)?) (\S+) ?(.*)$/.exec(line);
+    if (m) out.push({ at: Number(m[1]), kind: m[2], rest: m[3] });
+  }
+  return out;
 }
 
 export interface HookClock { pid: number; clockMs: number; exitAt: number }
@@ -55,3 +76,36 @@ export function judgeClock(o: { killed: boolean; clockFile: string; pid: number;
 }
 
 export const clockPath = (dir: string, name: string): string => join(dir, `${name}.clock.json`);
+
+/** The live child processes of `pid` as `pid age command` entries joined by `; ` (pgrep -P, then ps), or `none`. Taken before a kill. */
+export function liveChildren(pid: number): string {
+  const kids = (spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf-8' }).stdout ?? '').split('\n').map(x => x.trim()).filter(Boolean);
+  if (!kids.length) return 'none';
+  const ps = (spawnSync('ps', ['-o', 'pid=,etime=,command=', '-p', kids.join(',')], { encoding: 'utf-8' }).stdout ?? '').split('\n').map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  return ps.length ? ps.join('; ') : 'none';
+}
+
+/**
+ * The failure text of the U5c hang check (Epic knowle-lfi0bfa, R-2, R-3): where the time went, every time in ms after the test spawned the
+ * hook (wall clock on both sides). `health <ms|never>, work <ms|never>, exit <code> at <ms>` (or `killed at <ms>`), the judgeClock verdict
+ * when there is one, `hook:` its last stderr line, `timeline:` its events, and after a kill `live children:` and `last event:`.
+ */
+export function hangLine(o: {
+  spawnedAt: number; healthAt?: number; receivedAt?: number; killedAtMs?: number; exitAt?: number; code: number | null;
+  stderr: string; timeline: TimelineEvent[]; children?: string; verdict: string | null;
+}): string {
+  const rel = (t: number | undefined): string => (t === undefined ? 'never' : String(Math.round(t - o.spawnedAt)));
+  const end = o.killedAtMs !== undefined ? `killed at ${Math.round(o.killedAtMs)}`
+    : `exit ${o.code} at ${o.exitAt === undefined ? 'unknown' : rel(o.exitAt)}${o.exitAt !== undefined && o.receivedAt !== undefined ? ` (${Math.round(o.exitAt - o.receivedAt)} after the work call)` : ''}`;
+  const events = o.timeline.map(e => `${Math.round(e.at - o.spawnedAt)} ${e.kind} ${e.rest}`.replace(/[|]/g, '/'));
+  const lastErr = o.stderr.split('\n').map(x => x.trim()).filter(Boolean).pop() ?? 'no stderr';
+  const parts = [`health ${rel(o.healthAt)}, work ${rel(o.receivedAt)}, ${end}`];
+  if (o.verdict && o.killedAtMs === undefined && !o.verdict.includes('never received')) parts.push(o.verdict); // a kill and a missing work call are already in the first part
+  parts.push(`hook: ${lastErr.replace(/[|]/g, '/')}`, `timeline: ${events.join('; ') || 'empty'}`);
+  if (o.killedAtMs !== undefined) {
+    parts.push(`live children: ${(o.children ?? 'none').replace(/[|]/g, '/')}`);
+    const last = events.length ? events[events.length - 1].replace(/^\d+ /, '') : 'none';
+    parts.push(`last event: ${last}`);
+  }
+  return parts.join(' | ');
+}
