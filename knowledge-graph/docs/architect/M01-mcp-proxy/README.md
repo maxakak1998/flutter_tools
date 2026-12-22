@@ -16,6 +16,7 @@ Does:
 - Stamp every call with the real session id
 - Wrap every answer in one ok-or-error envelope
 - Respawn the daemon and retry once on transport failure
+- Relay stdio to a server part it restarts at the next request after an install
 - Answer issue_related and issue_show's files from daemon data plus local git
 
 Does not:
@@ -27,6 +28,8 @@ Does not:
 
 - `src/client.ts`
 - `src/rpc.ts`
+- `src/mcp-relay.ts`
+- `src/stale-client.ts`
 
 ## Inputs
 
@@ -51,6 +54,7 @@ Does not:
 | id | title | status | global |
 |---|---|---|---|
 | [D001](decisions/D001-proxy-revives-the-daemon-once.yaml) | Proxy revives the daemon once | PROPOSED |  |
+| [D002](decisions/D002-relay-restarts-the-server-part.yaml) | Relay restarts the server part after an install | PROPOSED |  |
 
 ## Diagrams
 

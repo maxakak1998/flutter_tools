@@ -30,6 +30,10 @@ owns:
   - "src/config.ts"
   - "src/logger.ts"
   - "src/version.ts"
+  - "src/git-bin.ts"
+  - "src/git-cache.ts"
+  - "src/project-missing.ts"
+  - "src/projects-cli.ts"
 diagrams:
   - dir: sequence/01-system-steps-0-1
     title: "system steps, stages 0 and 1"

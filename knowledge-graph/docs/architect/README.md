@@ -20,6 +20,7 @@ view, edit drafts and render pngs with arch-kit (`arch-kit serve`, generators/ca
 | M08 | [Dashboard](M08-dashboard/README.md) | daemon | PROPOSED | Serves a local web page that shows the graph, statistics, search and live events. |
 | M09 | [Hooks, goal and sessions](M09-hooks-goal-and-sessions/README.md) | hook_cli | PROPOSED | Runs the hook commands that push briefing, goal and session identity into Claude Code. |
 | M10 | [PR packet](M10-pr-packet/README.md) | hook_cli | PROPOSED | Checks that a change's packet of files is complete and true before review. |
+| M11 | [Board](M11-board/README.md) | hook_cli | PROPOSED | Shows every bead of every KG project on this machine and what waits for the owner. |
 
 ## Guidebook evidence still missing
 

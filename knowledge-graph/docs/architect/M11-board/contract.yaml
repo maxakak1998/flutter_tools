@@ -1,0 +1,13 @@
+module: M11
+version: 1
+states: [idle, serving, closed]
+lifecycle:
+  from: null
+  labels: {idle: "Idle", serving: "Serving", closed: "Closed"}
+  initial: idle
+  final: [closed]
+  transitions:
+    - {from: idle, to: serving, event: "kg board starts"}
+    - {from: serving, to: closed, event: "SIGINT or SIGTERM"}
+inputs: []
+outputs: []

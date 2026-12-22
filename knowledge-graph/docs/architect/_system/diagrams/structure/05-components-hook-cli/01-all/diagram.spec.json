@@ -18,6 +18,13 @@
    "description": "Checks that a change's packet of files is complete and true before review."
   },
   {
+   "id": "M11",
+   "name": "Board",
+   "c4_type": "component",
+   "technology": "Node.js, HTTP",
+   "description": "Shows every bead of every KG project on this machine and what waits for the owner."
+  },
+  {
    "id": "daemon",
    "name": "Daemon",
    "c4_type": "container",
