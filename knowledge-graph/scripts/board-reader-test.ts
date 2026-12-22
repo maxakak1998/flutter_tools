@@ -12,7 +12,7 @@ import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
 import { execFileSync } from 'child_process';
-import { readBoard, ageText, chooseSet, type BoardData, type BoardBead } from '../src/board/reader.js';
+import { readBoard, BOARD_ACTIVE_DAYS, ageText, chooseSet, type BoardData, type BoardBead } from '../src/board/reader.js';
 import { classifyFolder } from '../src/project-missing.js';
 import { writeExe } from './fixtures/exe.js';
 import { activeTemplateSet, fileDeclaring, rolesHash, shippedTemplatesDir } from '../src/pr/templates.js';
@@ -85,13 +85,13 @@ class World {
     });
     return id;
   }
-  step(p: string, bead: string, t: string, o: { closed?: boolean; dropped?: boolean; summary?: string } = {}): void {
+  step(p: string, bead: string, t: string, o: { closed?: boolean; dropped?: boolean; summary?: string; updated?: string } = {}): void {
     const ref = `${bead}/pk-${bead}/${t}`;
     const id = randomUUID();
     this.put(p, 'chunks', id, {
       sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.closed ? 'closed' : 'open', issue_priority: 'p2', blocked_by: [],
       summary: o.summary ?? `${t} do the thing`, content: o.summary ?? `${t} do the thing`,
-      tags: ['pr-step', ...(o.dropped ? ['pr-step-dropped'] : [])], lifecycle: 'active', created_at: ago(8 * DAY), updated_at: ago(DAY), version: 1,
+      tags: ['pr-step', ...(o.dropped ? ['pr-step-dropped'] : [])], lifecycle: 'active', created_at: ago(8 * DAY), updated_at: o.updated ?? ago(DAY), version: 1,
     });
   }
   question(p: string, summary: string, o: { created?: string | null; lifecycle?: string; tags?: string[]; id?: string } = {}): string {
@@ -577,6 +577,72 @@ async function main(): Promise<void> {
     const t2 = bead(d, 'top2') as typeof t1;
     eq([t2.parts, (t2.part_list ?? []).map(x => `${x.ref}:${x.stage}`)], [{ n: 1, k: 0, m: 0 }, ['do:open', 'ghost-9:unknown']], 'E-7: unknown ref listed as unknown, never counted');
     eq([(bead(d, 'top3') as typeof t1).parts, (bead(d, 'top3') as typeof t1).part_list], [null, []], 'E-7: only its own step ref: no parts, no part list');
+  }
+
+  console.error('R-1 parents (Epic knowle-vib4568)');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.bead(p, 'u-1', { blocked_by: ['p-1', 'p-2', 'ghost-9', 'u-1/pk-u-1/T-1'] });
+    w.bead(p, 'p-1'); w.bead(p, 'p-2', { blocked_by: ['p-1'] });
+    w.bead(p, 'x-2'); w.bead(p, 'x-10'); w.bead(p, 'tie-b', { blocked_by: ['x-2', 'x-10'] }); w.bead(p, 'tie-a', { blocked_by: ['x-2'] });
+    w.bead(p, 'c-1', { blocked_by: ['c-2'] }); w.bead(p, 'c-2', { blocked_by: ['c-1'] });
+    w.bead(p, 'solo');
+    const d = await read(w);
+    const par = (r: string): string[] => (bead(d, r) as BoardBead & { parents?: string[] }).parents ?? ['<missing>'];
+    eq(par('p-2'), ['u-1'], 'R-1: a part of one parent lists that parent');
+    eq(par('p-1'), ['u-1', 'p-2'], 'R-1: a part of two parents lists the one with more parts first (u-1 has 2 counted parts, p-2 has 1)');
+    eq(par('x-2'), ['tie-b', 'tie-a'], 'R-1: the parent with more counted parts first (tie-b 2, tie-a 1)');
+    eq(par('x-10'), ['tie-b'], 'R-1: one parent');
+    eq([par('u-1'), par('solo'), par('tie-b')], [[], [], []], 'R-1: a parent nobody lists, and a lone bead, have no parents; a step ref or an unknown ref makes none');
+    eq([par('c-1'), par('c-2')], [['c-2'], ['c-1']], 'E-2: a blocked-by cycle: each lists the other');
+    // ties by ref order, numeric
+    const w2 = world();
+    const p2 = w2.project('beta');
+    w2.bead(p2, 'x'); w2.bead(p2, 'u-10', { blocked_by: ['x'] }); w2.bead(p2, 'u-2', { blocked_by: ['x'] });
+    eq(((bead(await read(w2), 'x') as BoardBead & { parents?: string[] }).parents), ['u-2', 'u-10'], 'R-1: equal part counts: ties by ref, numeric');
+  }
+
+  console.error('R-4 marked_blocked (Epic knowle-vib4568)');
+  {
+    const w = world();
+    const p = w.project('alpha');
+    w.bead(p, 'hand', { status: 'blocked' }); w.bead(p, 'dep'); w.bead(p, 'by-part', { blocked_by: ['dep'] }); w.bead(p, 'plain');
+    const d = await read(w);
+    const mb = (r: string): unknown => (bead(d, r) as BoardBead & { marked_blocked?: boolean }).marked_blocked;
+    eq([mb('hand'), mb('by-part'), mb('plain')], [true, false, false], 'R-4: marked_blocked is the bead\'s own blocked status, not an open part');
+    eq([bead(d, 'hand').blocked, bead(d, 'by-part').blocked], [true, true], 'R-4: blocked stays true for both');
+  }
+
+  console.error('R-7 project activity (Epic knowle-vib4568)');
+  {
+    const w = world();
+    const old = ago(60 * DAY);
+    const mk = (name: string): string => { const p = w.project(name); w.bead(p, `${name}-1`, { updated: old }); return p; };
+    const project = (d: BoardData, name: string): BoardData['projects'][number] & { last_work?: string | null; active?: boolean } => d.projects.find(x => x.name === name)!;
+    const pBead = mk('via-bead'); w.bead(pBead, 'via-bead-2', { updated: ago(3 * DAY) });
+    const pStep = mk('via-step'); w.bead(pStep, 'vs-2', { updated: old }); w.step(pStep, 'vs-2', 'T-1', { updated: ago(4 * DAY) });
+    const pPkt = mk('via-packet'); w.packet(pPkt, 'k-vp', { bead: 'via-packet-1', updated_at: ago(5 * DAY) });
+    const pTick = mk('via-tick'); w.packet(pTick, 'k-vt', { bead: 'via-tick-1', updated_at: null, ticks: { 'T-1': { at: ago(6 * DAY) } } });
+    const pRun = mk('via-run'); const runDir = w.packet(pRun, 'k-vr', { bead: 'via-run-1', updated_at: null });
+    mkdirSync(join(runDir, 'runs'), { recursive: true }); writeFileSync(join(runDir, 'runs', 'r-1.json'), '{}');
+    utimesSync(join(runDir, 'runs', 'r-1.json'), new Date(NOW.getTime() - 7 * DAY), new Date(NOW.getTime() - 7 * DAY));
+    const pMark = mk('via-marker'); w.packet(pMark, 'k-vm', { bead: 'via-marker-1', updated_at: null });
+    mkdirSync(join(w.kg(pMark), 'state', 'steps'), { recursive: true });
+    writeFileSync(join(w.kg(pMark), 'state', 'steps', 's-1.json'), JSON.stringify({ ref: 'via-marker-1/k-vm/T-1', at: ago(8 * DAY) }));
+    const p14 = w.project('edge-14'); w.bead(p14, 'e14', { updated: ago(14 * DAY) });
+    const p15 = w.project('edge-15'); w.bead(p15, 'e15', { updated: ago(15 * DAY) });
+    const pFuture = w.project('future'); w.bead(pFuture, 'f1', { updated: new Date(NOW.getTime() + DAY).toISOString() });
+    w.project('empty');
+    const d = await read(w);
+    for (const [name, when] of [['via-bead', 3], ['via-step', 4], ['via-packet', 5], ['via-tick', 6], ['via-run', 7], ['via-marker', 8]] as const) {
+      const pr = project(d, name);
+      eq([pr.last_work, pr.active], [ago(when * DAY), true], `R-7: ${name}: the newest sign of work is last_work, and it is active`);
+    }
+    eq([project(d, 'edge-14').active, project(d, 'edge-15').active, BOARD_ACTIVE_DAYS], [true, false, 14], 'R-7: 14 days old is active, 15 days old is not (BOARD_ACTIVE_DAYS = 14)');
+    eq([project(d, 'edge-15').last_work], [ago(15 * DAY)], 'R-7: a not-active project still has its last_work');
+    eq([project(d, 'future').active], [true], 'E-7: a work time after now counts as now: active');
+    eq([project(d, 'empty').last_work, project(d, 'empty').active], [null, false], 'E-6: no sign of work: null and not active');
   }
 
   console.error('R-1 R-2 umbrella stage (Epic knowle-g6sa315, D8)');

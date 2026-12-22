@@ -9,6 +9,14 @@ grep -q 'projects-prune-test' docs/key-files.md
 grep -q 'projects-prune-test' docs/testing.md
 grep -q 'Waiting for you' docs/cli.md
 grep -q '#token=' docs/cli.md
+grep -q 'part of' docs/cli.md
+grep -q 'Not active' docs/cli.md
+grep -q 'code_changed' docs/cli.md
+grep -q 'parents' docs/key-files.md
+grep -q 'last_work' docs/key-files.md
+grep -q 'code_changed' docs/key-files.md
+grep -q 'refs/remotes' docs/architecture.md
+grep -q 'code_changed' docs/testing.md
 grep -q '/api/answer' docs/cli.md
 grep -q '/api/answer' .claude/rules/pr-flow.md
 npx tsx scripts/change-flow-words-test.ts

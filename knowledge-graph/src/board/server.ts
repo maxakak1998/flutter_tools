@@ -2,12 +2,13 @@
  * kg board server (Epic knowle-79m9b55): `http.createServer` on 127.0.0.1 serving the page and one JSON address.
  * Reading is GET only; a foreign Host (DNS rebinding) or Origin is refused before any board data is read; the board is
  * read once per request and nothing is kept between requests, except the page text (read once at start, so one process
- * serves one version of page and reader) and `board_run`, a per-process id the page uses to notice a restart. The one write is `POST /api/answer` (board-approvals-ui):
+ * serves one version of page and reader), `board_run`, a per-process id the page uses to notice a restart, and `code_changed`: each
+ * `/api/board` answer says whether the files that stand for the build (`server.js`, `reader.js`, `board.html`) differ from what this process started with. The one write is `POST /api/answer` (board-approvals-ui):
  * it needs the start's token and the board's own origin, and it changes only one approval record, through part 1's
  * `answerApproval`.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
-import { readFileSync } from 'fs';
+import { readFileSync, statSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { isAllowedLocalOrigin } from '../http-utils.js';
@@ -19,7 +20,15 @@ const PAGE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'uns
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export interface BoardServer { port: number; token: string; close: () => Promise<void> }
-export interface StartOptions { port: number; home?: string }
+export interface StartOptions {
+  port: number; home?: string;
+  /** Test only: the folder holding the three watched files; default the folder of this module. */
+  codeDir?: string;
+}
+
+/** The files that stand for the build: `npm run build` empties `dist/` first, so a new install replaces each of them. */
+const WATCHED = ['server.js', 'reader.js', 'board.html'];
+const stamp = (file: string): string => { try { const st = statSync(file); return `${st.mtimeMs}:${st.size}`; } catch { return 'unreadable'; } };
 
 function hostAllowed(header: string | undefined): boolean {
   if (!header) return false;
@@ -83,6 +92,11 @@ export function startBoard(opts: StartOptions): Promise<BoardServer> {
   let page: string;
   try { page = readFileSync(pagePath, 'utf-8'); }
   catch (e) { return Promise.reject(new Error(`cannot read the page ${pagePath}: ${(e as NodeJS.ErrnoException).code === 'ENOENT' ? 'no such file' : (e as Error).message}`)); }
+  const codeDir = opts.codeDir ?? dirname(fileURLToPath(import.meta.url));
+  // only files that exist at start are watched: a board run from `src/` by tsx has no `.js` files and never reports a change
+  const started = WATCHED.map(f => stamp(join(codeDir, f)));
+  // a watched file that cannot be read now (an install is replacing it) counts as changed
+  const codeChanged = (): boolean => WATCHED.some((f, i) => started[i] !== 'unreadable' && stamp(join(codeDir, f)) !== started[i]);
   const token = randomBytes(16).toString('hex');
   const boardRun = randomBytes(4).toString('hex'); // not secret: it only tells a page that the process behind it changed
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -99,7 +113,7 @@ export function startBoard(opts: StartOptions): Promise<BoardServer> {
     }
     if (path === '/api/board') {
       readBoard({ home: opts.home }).then(
-        data => send(res, 200, 'application/json', JSON.stringify({ ...data, board_run: boardRun }), { 'Cache-Control': 'no-store' }),
+        data => send(res, 200, 'application/json', JSON.stringify({ ...data, board_run: boardRun, code_changed: codeChanged() }), { 'Cache-Control': 'no-store' }),
         e => refuse(res, 500, e instanceof Error ? e.message : String(e)),
       );
       return;
