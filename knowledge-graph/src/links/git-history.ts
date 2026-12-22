@@ -42,14 +42,14 @@ export function runGitBefore(root: string, args: string[], deadline?: number, in
  * out); `shallow` and `prefix` (the project folder's path from the repository top, '' or ending in `/`) come from the same
  * `rev-parse`; `missing` holds the `missing` lines of links 9.
  */
-export interface RepoAnswer { ok: boolean; shallow: boolean; prefix: string; missing: string[] }
+export interface RepoAnswer { ok: boolean; shallow: boolean; prefix: string; missing: string[]; /** git failed for a reason other than "not a repository" (the edit hook says `git failed`) */ broke?: boolean }
 
 /** The work-tree, shallow and prefix questions in ONE git program (links 9); a shallow clone adds one call for its oldest date. */
 export function repoAnswer(root: string, deadline?: number): RepoAnswer {
   const r = runGitBefore(root, ['rev-parse', '--is-inside-work-tree', '--is-shallow-repository', '--show-prefix'], deadline);
   if (r.timedOut) return { ok: false, shallow: false, prefix: '', missing: ['code: git timed out'] };
   const [inside = '', shallow = '', prefix = ''] = r.stdout.split('\n').map(l => l.trim());
-  if (!r.ok || inside !== 'true') return { ok: false, shallow: false, prefix: '', missing: ['code: not a git repository'] };
+  if (!r.ok || inside !== 'true') return { ok: false, shallow: false, prefix: '', missing: ['code: not a git repository'], broke: !r.ok && !/not a git repository/i.test(r.stderr) };
   return repoAnswerFrom({ inside, shallow, prefix }, root, deadline);
 }
 

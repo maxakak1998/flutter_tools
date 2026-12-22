@@ -38,7 +38,7 @@ import { handleDecisionRecord } from './tools/decision.js';
 import { recordDecisionWithWork, handleDecisionSetWork, linkDecisionToBeads } from './tools/decision-work.js';
 import { handleGoalSet, handleGoalClear } from './tools/goal.js';
 import { closeCapture, captureLine, type CaptureCount } from './close-capture.js';
-import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue, betterBeadWarning, findByRef } from './tools/issue.js';
+import { handleIssueCreate, handleIssueUpdate, handleIssueClose, handleIssueList, handleIssueShow, handleIssueBriefs, handleIssueLink, handleIssueOrphans, handleIssueReady, handleIssueStale, handleIssueRelate, handleIssueRelatedBase, autoLinkToIssue, betterBeadWarning, findByRef } from './tools/issue.js';
 import { handleIssueStepsSync } from './tools/issue-steps.js';
 import { linksSettings } from './links/config.js';
 import { resolveAnchor } from './tools/state-context.js';
@@ -972,6 +972,12 @@ async function daemonMain(): Promise<void> {
           const shown = await handleIssueShow(storage, { issue_ref: params.issue_ref });
           const rel = await showRelated(storage, embedder, params.issue_ref, { kgDir: kgDir!, root: dirname(kgDir!), settings: linksSettings(dirname(kgDir!)) });
           result = { ...shown, related: rel.links, ...(rel.missing.length ? { related_missing: rel.missing } : {}) };
+          break;
+        }
+
+        // hook-speed R-6: the edit hook's one request for its top beads (a daemon request, not an MCP tool).
+        case 'issue_briefs': {
+          result = await handleIssueBriefs(storage, { issue_refs: Array.isArray(params.issue_refs) ? params.issue_refs : [] });
           break;
         }
 

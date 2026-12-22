@@ -13,7 +13,7 @@ import type { ProjectInfo } from './project.js';
 import { isArchived } from './types.js';
 import { briefsFromSync, type BeadBrief } from './links/bead-links.js';
 import { linksSettings, type LinksSettings } from './links/config.js';
-import { runGitBefore } from './links/git-history.js';
+import { repoAnswer, runGitBefore, type RepoAnswer } from './links/git-history.js';
 import { rankBeadsForFile, relToRoot, type FileRank } from './links/path-rank.js';
 import { projectSettingsRoots } from './pr/settings.js';
 
@@ -62,14 +62,15 @@ function ensureMarkerDir(): void { mkdirSync(markerDir(), { recursive: true, mod
  * under (ref tips, ranking settings, bead refs) the ranking only changes when a ref moves. Every git call gets the time left
  * to `deadline` (epoch ms) and none starts once it has passed. Never throws; a cut-short ranking says so in `missing`.
  */
-export function cachedRank(i: { project: ProjectInfo; file: string; beads: BeadBrief[]; settings: LinksSettings; deadline?: number }): FileRank {
-  const { project, file, beads, settings, deadline } = i;
-  // The ranking is cached per file under (ref tips, ranking settings, bead refs): it only changes when a ref moves.
-  const tips = runGitBefore(project.workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], deadline);
+export function cachedRank(i: { project: ProjectInfo; file: string; beads: BeadBrief[]; settings: LinksSettings; deadline?: number; repo?: RepoAnswer; tips?: { ok: boolean; stdout: string } }): FileRank {
+  const { project, file, beads, settings, deadline, repo } = i;
+  // The ranking is cached per file under (ref tips, ranking settings, bead refs): it only changes when a ref moves. A caller that
+  // ran for-each-ref already (the shell hook, once per command) passes the answer in `tips`.
+  const tips = i.tips ?? runGitBefore(project.workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], deadline);
   const cacheKey = tips.ok ? createHash('sha256').update(JSON.stringify([tips.stdout, settings.refs_only_since, settings.sweep_files, settings.ignore_paths, beads.map(b => b.ref).sort()])).digest('hex') : '';
   const cachePath = rankCachePath(project.workDir);
   const cache = cacheKey ? readRankCache(cachePath, cacheKey) : null;
-  const rank: FileRank = cache?.files[file] ?? rankBeadsForFile({ root: project.workDir, file, beads, settings, deadline });
+  const rank: FileRank = cache?.files[file] ?? rankBeadsForFile({ root: project.workDir, file, beads, settings, deadline, repo });
   // Never cache a cut-short ranking, nor one made on a shallow clone (`git fetch --unshallow` would not change the ref tips).
   if (cache && !cache.files[file] && !rank.missing.some(m => /timed out|not a git repository|\(shallow\)/.test(m))) {
     cache.files[file] = rank;
@@ -111,15 +112,15 @@ export async function buildPush(i: {
 
   if (left() <= 0) return { ...none, reason: 'lookup timed out' }; // the budget went before the push: no git, no port file, no request
 
-  // Git: the repository prefix of the project folder (also tells "not a repository" from "git broke").
-  const pre = runGitBefore(project.workDir, ['rev-parse', '--show-prefix'], deadline);
-  if (pre.timedOut) return { ...none, reason: 'git timed out' };
-  if (!pre.ok) return /not a git repository/i.test(pre.stderr) ? none : { ...none, reason: 'git failed' };
-  const heading = `${pre.stdout.trim()}${file}`;
+  // Git: one rev-parse answers work tree, shallow clone and the project folder's prefix (also tells "not a repository" from "git broke").
+  const repo = repoAnswer(project.workDir, deadline);
+  if (repo.missing.includes('code: git timed out')) return { ...none, reason: 'git timed out' };
+  if (!repo.ok) return repo.broke ? { ...none, reason: 'git failed' } : none;
+  const heading = `${repo.prefix}${file}`;
 
   const settings: LinksSettings = linksSettings(projectSettingsRoots(project), { userFile: i.userFile, env: i.env });
   const beads = briefsFromSync(project.kgDir);
-  const rank = cachedRank({ project, file, beads, settings, deadline });
+  const rank = cachedRank({ project, file, beads, settings, deadline, repo });
   if (rank.missing.some(m => m === 'code: git timed out')) fail('git timed out');
   else if (rank.missing.some(m => m === 'code: not a git repository')) fail('git failed');
   // A ranking cut short shows its reason alone (hook-noise R-2): a half list of beads would change with the timing and be pushed
@@ -161,21 +162,21 @@ export async function buildPush(i: {
   };
   if (!url) fail(healthTimedOut ? 'lookup timed out' : 'no KG daemon running');
   else {
-    // One try per bead: a bead the daemon does not know yet (pulled, not imported) keeps its sync title, the others go on.
-    for (const b of top) {
+    // One request for every top bead (hook-speed R-5). A bead the server does not know yet (pulled, not imported) is in `missing`
+    // and keeps its sync title. No request for a ranking with no beads.
+    if (top.length) {
       try {
-        const shown = await rpc<{ issue: { title: string }; linked: RpcChunk[] }>('issue_show', { issue_ref: b.ref });
-        if (shown.issue?.title) titles.set(b.ref, shown.issue.title);
-        chunksOf.set(b.ref, (shown.linked ?? [])
-          .filter(c => (c.category === 'decision' || c.category === 'rule') && c.lifecycle !== 'refuted' && !isArchived(c) && !c.superseded)
-          .sort((a, c) => (a.created_at ?? '') < (c.created_at ?? '') ? 1 : (a.created_at ?? '') > (c.created_at ?? '') ? -1 : 0)
-          .slice(0, MAX_CHUNKS));
-      } catch (e) {
-        if (isTimeout(e)) {
-          // The text must not depend on how far the loop got (hook-noise R-3): drop every decision and daemon title.
-          fail('lookup timed out'); chunksOf.clear(); for (const t of top) titles.set(t.ref, syncTitle.get(t.ref) ?? ''); break;
+        const got = await rpc<{ beads?: Array<{ issue_ref: string; title: string; linked?: RpcChunk[] }> }>('issue_briefs', { issue_refs: top.map(b => b.ref) });
+        for (const b of got.beads ?? []) {
+          if (b.title) titles.set(b.issue_ref, b.title);
+          chunksOf.set(b.issue_ref, (b.linked ?? [])
+            .filter(c => (c.category === 'decision' || c.category === 'rule') && c.lifecycle !== 'refuted' && !isArchived(c) && !c.superseded)
+            .sort((a, c) => (a.created_at ?? '') < (c.created_at ?? '') ? 1 : (a.created_at ?? '') > (c.created_at ?? '') ? -1 : 0)
+            .slice(0, MAX_CHUNKS));
         }
-        if (!/not.?found/i.test((e as Error)?.message ?? '')) fail('KG daemon failed');
+      } catch (e) {
+        // A cut or failed request leaves the sync titles and no decision line (hook-noise R-3); an older server answers `Unknown method`.
+        if (isTimeout(e)) fail('lookup timed out'); else fail('KG daemon failed');
       }
     }
     if (!reasons.includes('lookup timed out')) {

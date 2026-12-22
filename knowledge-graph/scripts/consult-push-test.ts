@@ -469,7 +469,7 @@ async function partFailures(): Promise<void> {
 
     mode = 'oldserver';
     const old = (await hook(p.root, 'F9', file));
-    assert(old.text.includes('kg-x1 Stub bead from the sync folder') && !old.text.includes('decision') && old.text.endsWith('\nKG daemon failed'), 'R-7 E-6: a server without issue_briefs (Unknown method) gives the sync titles, no decision line and `KG daemon failed`', old.text);
+    assert(old.text.includes('kg-x1 Stub bead from the sync folder') && !old.text.includes('decision') && pushLines(old.text).includes('KG daemon failed'), 'R-7 E-6: a server without issue_briefs (Unknown method) gives the sync titles, no decision line and `KG daemon failed`', old.text);
 
     // E-5: a file whose commits name no bead has no beads to ask about: no issue_briefs request
     put(p.root, 'lib/free.dart', 'f0\n');
@@ -519,7 +519,7 @@ async function partFailures(): Promise<void> {
   // L1: a ranking made on a shallow clone is not cached (`git fetch --unshallow` moves no ref tip)
   const shallowBin = join(TMP, 'shallowgit');
   mkdirSync(shallowBin, { recursive: true });
-  writeExe(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) echo true; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
+  writeExe(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) printf 'true\\ntrue\\n\\n'; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
   const shallowPath = `${shallowBin}:${process.env.PATH}`;
   put(p.root, 'lib/a3.dart', 'a3\n'); // a new file and commit: nothing of it is cached under the new ref tips
   await commitAt(p.root, '2026-12-11T11:00:00+00:00', 'feat: x2 third file\n\nRefs: kg-x2');
@@ -927,9 +927,11 @@ async function partNoise(): Promise<void> {
     Date.now = () => (existsSync(flag) ? base + HOUR_MS - 100 : base); // deadline = base + HOUR_MS
     try { return await fn(); } finally { Date.now = realNow; }
   };
-  const withClockKeep = async <T>(fn: () => Promise<T>): Promise<T> => {
-    const base = realNow() - HOUR_MS;
-    Date.now = () => (existsSync(flag) ? base + HOUR_MS - 100 : base);
+  /** The deadline is set from the first read (the real time); every later read is 100 ms before it: the first git program is cut after 100 ms. */
+  const clockNearDeadline = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const t0 = realNow();
+    let first = true;
+    Date.now = () => { if (first) { first = false; return t0; } return t0 + HOUR_MS - 100; };
     try { return await fn(); } finally { Date.now = realNow; }
   };
   try {
@@ -991,8 +993,7 @@ async function partNoise(): Promise<void> {
     mkdirSync(hangDir, { recursive: true });
     writeExe(join(hangDir, 'git'), `#!/bin/sh\ncase "$*" in\n  *--show-prefix*) sleep 20; exit 0;;\nesac\nexec "${realGit}" "$@"\n`);
     process.env.PATH = `${hangDir}:${oldPath}`;
-    writeFileSync(flag, '1'); // the clock already leaves 100 ms: the first git program is cut after 100 ms
-    const cutRev = await withClockKeep(() => push('HN6'));
+    const cutRev = await clockNearDeadline(() => push('HN6'));
     process.env.PATH = oldPath;
     assert(cutRev === 'lib/a.dart\ngit timed out', 'E-4: a cut combined rev-parse shows `git timed out` once and no bead', JSON.stringify(cutRev));
   } finally {
