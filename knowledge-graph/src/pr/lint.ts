@@ -20,6 +20,7 @@ import { splitEpicTitle, missingTitle } from './agent-review.js';
 import { openStepsInSync } from './steps.js';
 import { rulesV, rulesAgentReview } from './validation-rules.js';
 import { bodyFiles, secretPlaces } from './pr-body.js';
+import { impactOn, impactViolations } from './module-impact.js';
 import { coverageOn, coverageLint } from './module-coverage.js';
 import { openPacket, OpenError, listDeclOf, ensureAccountFile, type Opened, type PacketModel } from './packet-store.js';
 
@@ -936,7 +937,27 @@ function rulesBoundaries(ctx: Ctx): void {
   ctx.info.push(...run.info);
 }
 
-export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, ruleX6, rulesW, rulesO, rulesBoundaries];
+/**
+ * J1 to J6 (architecture gate 3, Epic knowle-qmv1pu3): with `modules.impact` on, each module the change touches has a verdict in
+ * modules.md. Faults under `--complete`, info lines otherwise; none in planning (no diff), none when the diff hash failed (X0 says
+ * so), none for a merged change (its diff is empty, so every row would read as stale).
+ */
+function rulesJ(ctx: Ctx): void {
+  const { o, diff } = ctx;
+  if (ctx.planning || !diff || !impactOn(o.settings)) return;
+  const root = o.project.workDir;
+  if (o.packet.handed_over?.diff_hash && commitMergedInto(root, packetHead(root, o.packet), [diff.range.targetRef])) {
+    ctx.info.push('info: J rules skipped: the change is merged');
+    return;
+  }
+  try {
+    for (const x of impactViolations(o, changedPaths(root, diff.range.base, diff.range.head))) {
+      if (ctx.complete) ctx.v.push(x); else ctx.info.push(`info: ${formatViolation(x)}; a fault from --complete`);
+    }
+  } catch (e) { ctx.info.push(`info: J rules skipped: ${(e as Error).message.split('\n')[0]}`); }
+}
+
+export const RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, ruleB5, rulesG, rulesX, rulesE, rulesH, ruleX6, rulesW, rulesO, rulesBoundaries, rulesJ];
 /** AC-7: planning judges the Epic, the output contract and the task file only: no diff, no proof file, no ledger, no ticks. */
 export const PLANNING_RULES: Array<(ctx: Ctx) => void> = [rulesK2P, rulesI, rulesC, rulesB, rulesG, rulesX, rulesO];
 

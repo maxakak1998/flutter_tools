@@ -67,6 +67,7 @@ owns:
   - "src/pr/epic-quality.ts"
   - "src/pr/gate-target.ts"
   - "src/pr/module-coverage.ts"
+  - "src/pr/module-impact.ts"
   - "src/pr/person-prompt.ts"
   - "src/pr/pr-list.ts"
   - "src/pr/rerun.ts"

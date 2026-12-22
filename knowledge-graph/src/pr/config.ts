@@ -34,6 +34,7 @@ export const LOCKED_KEYS = [
   'pr.gate.accepted_status', 'pr.gate.require_bead_ref', 'pr.grounding.min_confidence', 'pr.grounding.architect_docs',
   'modules.coverage',
   'modules.import_graph',
+  'modules.impact',
 ];
 /** Another layer may turn these on, never off. */
 export const STRICTER_ONLY_KEYS = ['pr.code_validator.required'];

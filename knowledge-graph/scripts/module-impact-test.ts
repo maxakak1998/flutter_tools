@@ -126,6 +126,7 @@ const table = (...r: string[]): string => `# Module impact\n\nOne row per module
   const unowned = await prep();
   try {
     gitc(unowned.root, 'reset', '-q', '--hard', 'main');
+    setShared(unowned, 'on'); // the reset restored the tracked settings file
     writeFileSync(join(unowned.root, 'README.md'), 'changed\n');
     commitAll(unowned.root, 'readme');
     const r = write(unowned);
