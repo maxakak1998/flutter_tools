@@ -84,8 +84,8 @@ function fixture(): string {
 }
 
 interface Running { child: ChildProcess; port: number; token: string; stdout: string; stderr: string; exit: Promise<number | null> }
-function run(args: string[], cli: string = CLI): Promise<Running> {
-  const child = spawn(process.execPath, [cli, 'board', ...args], { cwd: cwdFolder, env: { ...process.env, HOME: home, KG_PUSH_NO_DEADLINE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] }); // git gets no budget: the checks are about what the board shows (src/board/reader.ts)
+function run(args: string[], cli: string = CLI, homeDir: string = home): Promise<Running> {
+  const child = spawn(process.execPath, [cli, 'board', ...args], { cwd: cwdFolder, env: { ...process.env, HOME: homeDir, KG_PUSH_NO_DEADLINE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] }); // git gets no budget: the checks are about what the board shows (src/board/reader.ts)
   children.push(child);
   const r: Running = { child, port: 0, token: '', stdout: '', stderr: '', exit: new Promise(res => child.on('close', c => res(c))) };
   return new Promise(resolve => {
@@ -416,6 +416,76 @@ async function main(): Promise<void> {
       eq((JSON.parse((await get(srv.port, '/api/board')).body) as { code_changed?: boolean }).code_changed, false, 'R-5: a board run from source reports code_changed false');
       await srv.close();
     }
+  }
+
+  console.error('last port: board.json keeps the port (knowle-i6upzvn item 3)');
+  {
+    const homes: string[] = [];
+    const freshHome = (): string => { const h = realpathSync(mkdtempSync(join(tmpdir(), 'kg-board-port-'))); homes.push(h); return h; };
+    const fileOf = (h: string): string => join(h, '.knowledge-graph', 'board.json');
+    const saved = (h: string): unknown => { try { return JSON.parse(readFileSync(fileOf(h), 'utf-8')); } catch { return undefined; } };
+    const stopIt = async (r: Running): Promise<void> => { r.child.kill('SIGTERM'); await r.exit; };
+    const listener = async (): Promise<{ port: number; close: () => void }> => {
+      const srv = createServer();
+      await new Promise<void>(res => srv.listen(0, '127.0.0.1', res));
+      return { port: (srv.address() as { port: number }).port, close: () => { srv.close(); } };
+    };
+    const freePort = async (): Promise<number> => { const l = await listener(); l.close(); return l.port; };
+    const lastUsed = (p: number): string => `kg board: port ${p} (last used) is in use: this board uses another one`;
+
+    // R-3 and E-4: no file (and no ~/.knowledge-graph folder): a system port, written; the next start has the same port
+    const h1 = freshHome();
+    const a = await run([], CLI, h1);
+    assert(a.port > 0 && JSON.stringify(saved(h1)) === JSON.stringify({ port: a.port }), 'R-3 E-4: no board.json: a system port, written to a folder the write created', `${a.port} ${JSON.stringify(saved(h1))} ${a.stderr}`);
+    await stopIt(a);
+    const a2 = await run([], CLI, h1);
+    eq(a2.port, a.port, 'R-3: started again after a stop it listens on the same port');
+    assert(!a2.stderr.includes('last used'), 'R-3: and prints no fallback line', a2.stderr);
+    // E-3 and R-4: a second board of the same user falls back, the file keeps the first port
+    const a3 = await run([], CLI, h1);
+    assert(a3.port > 0 && a3.port !== a.port && a3.stderr.includes(lastUsed(a.port)) && JSON.stringify(saved(h1)) === JSON.stringify({ port: a.port }), 'E-3 R-4: a second board: the line, another port, board.json still holds the first', `${a3.port} ${a3.stderr}`);
+    assert(a3.stdout.startsWith('kg board: http://127.0.0.1:'), 'R-4: the address line is still printed');
+    await stopIt(a2); await stopIt(a3);
+
+    // R-3: a broken file is no file and is rewritten
+    for (const [label, body] of [['not json', 'not json'], ['no port', '{}'], ['port 0', '{"port":0}'], ['port above 65535', '{"port":70000}'], ['port as text', '{"port":"8080"}'], ['port not whole', '{"port":1.5}']]) {
+      const h = freshHome();
+      mkdirSync(join(h, '.knowledge-graph'), { recursive: true });
+      writeFileSync(fileOf(h), body);
+      const r = await run([], CLI, h);
+      assert(r.port > 0 && !r.stderr.includes('last used') && JSON.stringify(saved(h)) === JSON.stringify({ port: r.port }), `R-3: a broken board.json (${label}) is treated as none and rewritten`, `${r.stderr} ${JSON.stringify(saved(h))}`);
+      await stopIt(r);
+    }
+
+    // R-4: the saved port is held by another listener
+    const h2 = freshHome();
+    const held = await listener();
+    mkdirSync(join(h2, '.knowledge-graph'), { recursive: true });
+    writeFileSync(fileOf(h2), JSON.stringify({ port: held.port }));
+    const b = await run([], CLI, h2);
+    assert(b.port > 0 && b.port !== held.port && b.stderr.includes(lastUsed(held.port)) && JSON.stringify(saved(h2)) === JSON.stringify({ port: held.port }), 'R-4: the saved port is taken: the line, another port, board.json unchanged', `${b.port} ${b.stderr}`);
+    await stopIt(b);
+
+    // R-5: --port N is written; a taken N exits 2 and leaves the file
+    const h3 = freshHome();
+    const n = await freePort();
+    const c = await run(['--port', String(n)], CLI, h3);
+    assert(c.port === n && JSON.stringify(saved(h3)) === JSON.stringify({ port: n }), 'R-5: --port N listens on N and board.json then holds N', `${c.port} ${JSON.stringify(saved(h3))}`);
+    await stopIt(c);
+    const before = readFileSync(fileOf(h3), 'utf-8');
+    const d = await run(['--port', String(held.port)], CLI, h3);
+    eq(await d.exit, 2, 'R-5: --port N held by another listener exits 2');
+    assert(d.stderr.includes(`kg board: port ${held.port} is in use | fix: pick another with --port, or leave --port out`) && readFileSync(fileOf(h3), 'utf-8') === before, 'R-5: with today\'s message and board.json unchanged', d.stderr);
+    held.close();
+
+    // E-5 and R-5: board.json is a folder: no saved port, the write fails with one line, the board serves
+    const h4 = freshHome();
+    mkdirSync(fileOf(h4), { recursive: true });
+    const e = await run([], CLI, h4);
+    assert(e.port > 0 && e.stderr.includes(`kg board: cannot keep the port in ${fileOf(h4)}: `) && !e.stderr.includes('last used'), 'E-5 R-5: board.json that cannot be written: one line with the file, no fallback line', e.stderr);
+    eq((await get(e.port, '/')).status, 200, 'R-5: and the board serves');
+    await stopIt(e);
+    for (const h of homes) rmSync(h, { recursive: true, force: true });
   }
 
   console.error('E-17 shutdown');
