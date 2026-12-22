@@ -439,8 +439,14 @@ async function main(): Promise<void> {
     const dA = board([mk('alpha', '/w/alpha', 'a-1', 'open'), mk('alpha', '/w/alpha', 'a-2', 'open'), mk('beta', '/w/beta', 'b-1', 'open')], [], {
       generated_at: GEN_ISO, projects: [proj('alpha', '/w/alpha', { last_work: iso(DAY), active: true }), proj('beta', '/w/beta', { last_work: iso(2 * DAY), active: true })],
     });
-    const mountPage = async (hash: string): Promise<any> => {
-      let current: any = dA;
+    const mountPage = async (hash: string, opts: { store?: Record<string, string> | 'throws'; fetch?: 'ok' | 'reject' | '500'; first?: any } = {}): Promise<any> => {
+      let current: any = opts.first ?? dA;
+      let fetchMode: 'ok' | 'reject' | '500' = opts.fetch ?? 'ok';
+      const replaced: any[] = [];
+      const store: any = opts.store === 'throws'
+        ? { getItem(): string { throw new Error('no storage'); }, setItem(): void { throw new Error('no storage'); }, removeItem(): void { throw new Error('no storage'); } }
+        : opts.store ? { getItem: (k: string) => (opts.store as Record<string, string>)[k] ?? null, setItem: (k: string, v: string) => { (opts.store as Record<string, string>)[k] = v; }, removeItem: (k: string) => { delete (opts.store as Record<string, string>)[k]; } }
+        : { getItem: () => null, setItem(): void {}, removeItem(): void {} };
       const timers: Fn[] = [];
       const app: any = {
         l: {} as Record<string, Fn[]>, _html: '', row: null as any, scrollCalls: [] as any[],
@@ -455,10 +461,10 @@ async function main(): Promise<void> {
         querySelectorAll(): any[] { return []; },
       };
       const win: any = {
-        location: { hash, pathname: '/', search: '' }, history: { replaceState(): void {} }, sessionStorage: { getItem: () => null, setItem(): void {} },
+        location: { hash, pathname: '/', search: '' }, history: { replaceState(...a: any[]): void { replaced.push(a); } }, sessionStorage: store,
         scrollY: 0, scrollTo(): void {}, l: {} as Record<string, Fn[]>,
         addEventListener(t: string, f: Fn): void { (this.l[t] ??= []).push(f); },
-        fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(current) }),
+        fetch: () => fetchMode === 'reject' ? Promise.reject(new Error('connection refused')) : fetchMode === '500' ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ error: 'boom' }) }) : Promise.resolve({ ok: true, json: () => Promise.resolve(current) }),
         setTimeout: (fn: Fn) => { timers.push(fn); return timers.length; },
       };
       const doc: any = { l: {} as Record<string, Fn[]>, activeElement: null, getElementById: () => app, addEventListener(t: string, f: Fn): void { (this.l[t] ??= []).push(f); } };
@@ -469,7 +475,8 @@ async function main(): Promise<void> {
       const target = (m: Record<string, any>): any => ({ closest: (sel: string) => m[sel] ?? null });
       const attrs = (o: Record<string, string>): any => ({ getAttribute: (k: string) => o[k] ?? null });
       return {
-        app, win, doc, flush,
+        app, win, doc, flush, replaced, timers, setFetch: (m: 'ok' | 'reject' | '500'): void => { fetchMode = m; },
+        openApproval: (folder: string, id: string): void => app.l.click.forEach((f: Fn) => f({ target: target({ '[data-select]': attrs({ 'data-folder': folder, 'data-approval': id }) }) })),
         html: (): string => app._html,
         open: (folder: string, ref: string): void => app.l.click.forEach((f: Fn) => f({ target: target({ '[data-select]': attrs({ 'data-folder': folder, 'data-ref': ref }) }) })),
         clickEmpty: (): void => app.l.click.forEach((f: Fn) => f({ target: target({}) })),
@@ -540,6 +547,85 @@ async function main(): Promise<void> {
     eq(m.app.row.scrollLeft, 120, 'R-9: the project row keeps its scrollLeft across a redraw');
     const m2 = await mountPage('#project=%2Fw%2Fnowhere');
     assert(/title="\/w\/alpha"[^>]*aria-current="true"/.test(m2.html()), 'E-9: an address naming an unknown folder: the first card is picked');
+
+    console.error('R-6 R-7 R-8 R-9 stopped line, token per run, stale-code line (knowle-i6upzvn item 3)');
+    {
+      const pad = (n: number): string => String(n).padStart(2, '0');
+      const hhmm = `${pad(new Date(GEN_ISO).getHours())}:${pad(new Date(GEN_ISO).getMinutes())}`;
+      const STOPPED_TAIL = '. Start kg board again; this tab picks it up when it runs at this address.';
+      const run1 = { ...dA, board_run: 'aaaaaaaa' };
+      // R-6: the fetch is rejected: the sticky line with the time of the last answer, the cards kept, polling goes on
+      const st = await mountPage('', { first: run1 });
+      assert(!st.html().includes('has stopped'), 'R-6: a board that answers shows no stopped line');
+      st.setFetch('reject');
+      await st.refresh(run1);
+      assert(st.html().includes(`<p class="note stopped" role="status">kg board has stopped: what you see is from ${hhmm}${STOPPED_TAIL}</p>`), 'R-6: a rejected fetch draws the stopped line with HH:MM of the last answer\'s generated_at', st.html().slice(0, 400));
+      assert(st.html().includes('data-ref="a-1"') && !st.html().includes('cannot be reached'), 'R-6: the cards stay drawn and the hiccup line is not used');
+      assert(st.html().indexOf('has stopped') > -1 && st.html().indexOf('has stopped') < st.html().indexOf('<h1>'), 'R-6: the line is the first thing in the main column');
+      assert(/\.note\.stopped\s*\{[^}]*position: sticky[^}]*top: 0/.test(html), 'R-6: the line is sticky at the top');
+      let polled = true;
+      try { await st.refresh(run1); } catch { polled = false; }
+      assert(polled && st.html().includes('has stopped: what you see is from'), 'R-6: the poll goes on after a failure and the line stays');
+      // R-7: the board comes back with another run: the stopped line goes, the new cards and the reload line show
+      st.setFetch('ok');
+      await st.refresh({ ...dA, board_run: 'bbbbbbbb', beads: [mk('alpha', '/w/alpha', 'a-9', 'open')] });
+      assert(!st.html().includes('has stopped') && st.html().includes('data-ref="a-9"') && st.html().includes('kg board was restarted: reload this page'), 'R-7: a good answer with another board_run: no stopped line, the new cards, the reload line', st.html().slice(0, 300));
+      // E-7: the same process answered again: no stopped line and no restart line
+      const same = await mountPage('', { first: run1 });
+      same.setFetch('reject'); await same.refresh(run1); same.setFetch('ok'); await same.refresh(run1);
+      assert(!same.html().includes('has stopped') && !same.html().includes('was restarted'), 'E-7: the same board_run after a gap: neither line');
+      // R-6: no answer ever: the line without a time; a bad generated_at: the same
+      const none = await mountPage('', { fetch: 'reject' });
+      assert(none.html().includes(`<p class="note stopped" role="status">kg board has stopped${STOPPED_TAIL}</p>`) && !none.html().includes('what you see is from'), 'R-6: no answer yet: the line without a time');
+      const bad = await mountPage('', { first: { ...run1, generated_at: 'not a date' } });
+      bad.setFetch('reject'); await bad.refresh(run1);
+      assert(bad.html().includes(`kg board has stopped${STOPPED_TAIL}`) && !bad.html().includes('what you see is from'), 'E-6: a generated_at that is not a date: the line without a time');
+      // R-6: an HTTP error means the board is up: today's line, not the stopped one
+      const five = await mountPage('', { first: run1 });
+      five.setFetch('500'); await five.refresh(run1);
+      assert(five.html().includes('The board cannot be reached. Trying again in 5 s.') && !five.html().includes('has stopped'), 'R-6: an answer with status 500 keeps the old line');
+
+      // R-8: the token is tied to the board_run of the first answer
+      const TOK = 'a'.repeat(32); const TOK2 = 'b'.repeat(32);
+      const withApproval = (run: string): any => ({ ...board([bead()], [{ kind: 'approval', label: 'Approve handover', project: 'alpha', folder: '/w/alpha', color: 2, ref: 'a-1', title: 'A title', time: iso(3600_000), age: '1h', id: 'aaaaaaaa', approval: { point: 'handover', packet: 'pk-1', text: 't', url: '' } }], { projects: [proj('alpha', '/w/alpha', { last_work: iso(DAY), active: true })] }), board_run: run });
+      const canAnswer = (h: any): boolean => h.html().includes('data-answer="approve"') && h.html().includes('data-reject-open');
+      const store: Record<string, string> = {};
+      const tk = await mountPage(`#token=${TOK}`, { store, first: withApproval('aaaaaaaa') });
+      assert(store['kg-board-token'] === TOK && store['kg-board-token-run'] === 'aaaaaaaa', 'R-8: a token from the address is stored with the board_run of the first answer', JSON.stringify(store));
+      tk.openApproval('/w/alpha', 'aaaaaaaa');
+      assert(canAnswer(tk), 'R-8: with the token, Accept and Reject show');
+      await tk.refresh(withApproval('bbbbbbbb'));
+      assert(!canAnswer(tk) && tk.html().includes('Open the address kg board printed to answer here.') && !('kg-board-token' in store) && !('kg-board-token-run' in store), 'R-8: an answer with another board_run drops the token (and both stored keys)', JSON.stringify(store));
+      // R-8: a stored token whose run differs from the first answer of a fresh load is dropped
+      const old: Record<string, string> = { 'kg-board-token': TOK, 'kg-board-token-run': 'aaaaaaaa' };
+      const fresh = await mountPage('', { store: old, first: withApproval('cccccccc') });
+      fresh.openApproval('/w/alpha', 'aaaaaaaa');
+      assert(!canAnswer(fresh) && Object.keys(old).length === 0, 'R-8: a fresh load whose stored run differs from the first answer drops the token', JSON.stringify(old));
+      const kept: Record<string, string> = { 'kg-board-token': TOK, 'kg-board-token-run': 'cccccccc' };
+      const same2 = await mountPage('', { store: kept, first: withApproval('cccccccc') });
+      same2.openApproval('/w/alpha', 'aaaaaaaa');
+      assert(canAnswer(same2) && kept['kg-board-token'] === TOK, 'R-8: a stored token of the same run is kept');
+      // R-8: a hashchange token sets the new token, leaves the address, keeps the picked project, and Accept shows again
+      fresh.setHash(`#token=${TOK2}`);
+      assert(canAnswer(fresh) && old['kg-board-token'] === TOK2 && !('kg-board-token-run' in old), 'R-8: a #token= hash change sets the new token and clears the stored run', JSON.stringify(old));
+      assert(fresh.replaced.length >= 1 && fresh.replaced[fresh.replaced.length - 1][2] === '/', 'R-8: and removes the token from the address');
+      await fresh.refresh(withApproval('cccccccc'));
+      assert(canAnswer(fresh) && old['kg-board-token-run'] === 'cccccccc', 'R-8: the next answer ties the new token to its run');
+      // the project stays picked after a token-only hash
+      const two = await mountPage('#project=%2Fw%2Fbeta');
+      two.open('/w/beta', 'b-1');
+      two.setHash(`#token=${TOK}`);
+      assert(hasPanel(two) && two.html().includes('data-ref="b-1"') && !two.html().includes('data-ref="a-1"'), 'R-8: a token-only hash keeps the picked project and its panel');
+      // E-8: no session storage: the rule runs on the page's own memory
+      const ns = await mountPage(`#token=${TOK}`, { store: 'throws', first: withApproval('aaaaaaaa') });
+      ns.openApproval('/w/alpha', 'aaaaaaaa');
+      assert(canAnswer(ns), 'E-8: with no session storage the token from the address still works');
+      await ns.refresh(withApproval('bbbbbbbb'));
+      assert(!canAnswer(ns), 'E-8: and another board_run still drops it');
+      // R-9: the stale-code line is one sentence
+      const stale = P.renderBoard({ ...dA, code_changed: true }, ui0());
+      assert(stale.includes('This board runs older code than the kg on this machine: stop kg board and start it again.') && !stale.includes('this tab will not follow it'), 'R-9: the stale-code line has no "this tab will not follow it"');
+    }
   }
 
   console.error('E-19 poller');
