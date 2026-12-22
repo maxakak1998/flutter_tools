@@ -175,12 +175,51 @@ async function main(): Promise<void> {
   const lines = existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];
   assert(lines.length > 0, 'the wrapper logged calls');
   assert(lines.some(l => /\|-c gc\.auto=0 config --get remote\.origin\.url$/.test(l)), 'a `config --get remote.origin.url` call');
-  assert(lines.some(l => / merge-base --is-ancestor feat\/merged main$/.test(l)), 'a `merge-base --is-ancestor` call');
+  assert(lines.some(l => / merge-base --is-ancestor feat\/merged refs\/remotes\/origin\/main$/.test(l)) && lines.some(l => / merge-base --is-ancestor feat\/merged refs\/heads\/main$/.test(l)), 'BR-5: `merge-base --is-ancestor` asks the remote-tracking target, then the local one');
   assert(lines.every(l => l.startsWith('0|')), 'every call has GIT_OPTIONAL_LOCKS=0');
   assert(lines.every(l => ALLOWED.test(l)), 'R-7: every call starts with -c gc.auto=0 and is one of the read-only commands (config --get, merge-base, rev-parse --verify, the shared diff)', lines.find(l => !ALLOWED.test(l)));
   assert(!lines.some(l => /\b(fetch|status|ls-files)\b/.test(l)), 'no fetch, status or ls-files');
   const mergeChecks = lines.filter(l => l.startsWith(`0|${main1}|`) && l.includes('merge-base'));
-  eq(mergeChecks.length, 4, 'main-proj: merge checks for the four open own-repository changes only (not the closed bead, not the other repository)');
+  eq(mergeChecks.length, 8, 'main-proj: merge checks for the four open own-repository changes only (not the closed bead, not the other repository); no remote-tracking ref here, so each asks twice');
+
+  // Epic knowle-vib4568 BR-5: the commit is the hand-over head (else the branch); asked against refs/remotes/<pr.remote>/<target>, then refs/heads/<target>.
+  console.error('R-6 merged against the remote-tracking target');
+  {
+    process.env.KG_GIT = wrapper;
+    process.env.KB_SLOW = '';
+    const runOne = async (paths: string[]): Promise<{ data: BoardData; calls: string[] }> => {
+      useProjects(paths); writeFileSync(log, '');
+      const data = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000 });
+      return { data, calls: readFileSync(log, 'utf-8').split('\n').filter(Boolean) };
+    };
+    const setRef = (p: string, ref: string, sha: string): void => { git(p, 'update-ref', ref, sha); };
+    // local main is behind: the branch work is in refs/remotes/origin/main only
+    const rt = project('rt-behind', 'git@github.com:Acme/KG.git');
+    setRef(rt, 'refs/remotes/origin/main', tip(rt, 'feat/unmerged'));
+    bead(rt, 'rt-head', { url: OWN, branch: 'feat/nope', ready: { diff: 'sha256:x', head: tip(rt, 'feat/unmerged') } });
+    bead(rt, 'rt-branch', { url: OWN, branch: 'feat/unmerged' });
+    bead(rt, 'rt-neither', { url: OWN, branch: 'feat/nope2', ready: { diff: 'sha256:x', head: 'a'.repeat(40) } });
+    const a = await runOne([rt]);
+    eq([find(a.data, rt, 'rt-head').stage, find(a.data, rt, 'rt-branch').stage], ['merged', 'merged'], 'R-6: a hand-over head (and, with none, the branch) in refs/remotes/origin/main shows merged while local main is behind');
+    assert(find(a.data, rt, 'rt-neither').stage !== 'merged', 'R-6 E-4: a head that is in neither ref (and not in the repository) is not merged');
+    assert(a.calls.some(l => / merge-base --is-ancestor [0-9a-f]{40} refs\/remotes\/origin\/main$/.test(l)), 'R-6: the hand-over head is the commit that is asked');
+    // no remote: the local target decides, the head wins over the branch
+    const nr = project('rt-noremote', null);
+    bead(nr, 'nr-head', { url: OWN, branch: 'feat/unmerged', ready: { diff: 'sha256:x', head: tip(nr, 'feat/merged') } });
+    bead(nr, 'nr-none', { url: OWN, branch: 'feat/unmerged' });
+    const b = await runOne([nr]);
+    eq([find(b.data, nr, 'nr-head').stage, find(b.data, nr, 'nr-none').stage === 'merged'], ['merged', false], 'R-6 E-3: with no remote the local target decides; the hand-over head is used before the branch; a head in neither stays open');
+    // pr.remote = upstream: only refs/remotes/upstream/main counts
+    const up = project('rt-upstream', 'git@github.com:Acme/KG.git');
+    writeFileSync(join(up, '.knowledge-graph', 'settings.json'), JSON.stringify({ pr: { remote: 'upstream' } }));
+    git(up, 'remote', 'add', 'upstream', 'git@github.com:Acme/KG.git');
+    setRef(up, 'refs/remotes/upstream/main', tip(up, 'feat/unmerged'));
+    bead(up, 'up-merged', { url: OWN, branch: 'feat/nope', ready: { diff: 'sha256:x', head: tip(up, 'feat/unmerged') } });
+    const c = await runOne([up]);
+    eq(find(c.data, up, 'up-merged').stage, 'merged', 'R-6: with pr.remote set to upstream, a head in refs/remotes/upstream/main and not in local main shows merged');
+    assert(c.calls.some(l => / merge-base --is-ancestor [0-9a-f]{40} refs\/remotes\/upstream\/main$/.test(l)) && !c.calls.some(l => /refs\/remotes\/origin/.test(l)), 'R-6: the configured remote is the one asked');
+    assert(!c.calls.some(l => /\b(fetch|status|ls-files)\b/.test(l)) && c.calls.every(l => ALLOWED.test(l)), 'R-6: no fetch; only the listed read-only commands');
+  }
 
   // Epic knowle-g6sa315 D9: a ready hand-over is Change open only while the branch still carries the handed-over difference.
   console.error('R-5 R-6 freshness of a ready hand-over');

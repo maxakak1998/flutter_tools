@@ -16,6 +16,8 @@ import { request, createServer, type IncomingHttpHeaders } from 'http';
 import { connect } from 'net';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { recordPersonPrompt } from '../src/pr/person-prompt.js';
+import { startBoard } from '../src/board/server.js';
+import { utimesSync, appendFileSync } from 'fs';
 import { createApproval, readApproval, answerApproval, approvalsDir } from '../src/approvals/store.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -383,6 +385,31 @@ async function main(): Promise<void> {
     again.close();
     assert(bound, 'E-2: the port is still free afterwards (nothing listened)');
     rmSync(c.dir, { recursive: true, force: true });
+  }
+
+  // Epic knowle-vib4568 BR-4: a board that started before a newer install knows its code changed (server.js, reader.js and board.html stand for the build).
+  console.error('R-5 code_changed');
+  {
+    const files = ['server.js', 'reader.js', 'board.html'];
+    // one fresh folder and board per case, so each case starts from "unchanged"
+    const caseOf = async (name: string, mutate: (file: string) => void, want: boolean, file: string): Promise<void> => {
+      const codeDir = realpathSync(mkdtempSync(join('/tmp', 'kg-board-code-')));
+      for (const f of files) writeFileSync(join(codeDir, f), `// ${f}\n`);
+      const srv = await startBoard({ port: 0, home, codeDir } as Parameters<typeof startBoard>[0]);
+      const changed = async (): Promise<unknown> => (JSON.parse((await get(srv.port, '/api/board')).body) as { code_changed?: boolean }).code_changed;
+      if (!want) { eq(await changed(), false, `R-5: ${name}: false while the watched files are unchanged`); eq(await changed(), false, `R-5: ${name}: false on a second request`); }
+      else {
+        eq(await changed(), false, `R-5: ${name}: false before the change`);
+        mutate(join(codeDir, file));
+        eq(await changed(), true, `R-5: ${name}: true after the change`);
+      }
+      await srv.close();
+      rmSync(codeDir, { recursive: true, force: true });
+    };
+    await caseOf('unchanged', () => undefined, false, 'server.js');
+    for (const f of files) await caseOf(`${f} gets a new modification time`, file => { const t = new Date(Date.now() + 60_000); utimesSync(file, t, t); }, true, f);
+    await caseOf('reader.js changes size, same modification time', file => { const mt = statSync(file).mtime; appendFileSync(file, 'x'); utimesSync(file, mt, mt); }, true, 'reader.js');
+    await caseOf('E-8 board.html is missing', file => unlinkSync(file), true, 'board.html');
   }
 
   console.error('E-17 shutdown');

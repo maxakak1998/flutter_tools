@@ -35,12 +35,13 @@ function load(): Page {
 const bead = (o: Record<string, unknown> = {}): any => ({
   project: 'alpha', folder: '/w/alpha', color: 2, ref: 'a-1', title: 'A title', priority: 'p2', stage: 'open', k: null, n: null, blocked: false, blocked_by: [],
   packet: null, steps: [], verdicts: { epic: 'none', output: 'none' }, change: null, urgent: false, review_state: null, merge_unknown: false, not_in_sync: false, closed_by: null,
-  last_activity: null, closed_at: null, parts: null, part_list: [], links: [], ...o,
+  last_activity: null, closed_at: null, parts: null, part_list: [], parents: [], links: [], ...o,
 });
 const board = (beads: any[], waiting: any[] = [], extra: Record<string, unknown> = {}): any => ({
   generated_at: '2026-12-16T12:00:00.000Z', projects: [...new Map(beads.map(b => [b.folder, { name: b.project, folder: b.folder, id: b.folder, color: b.color, git_timed_out: false }])).values()],
   beads, waiting, older_questions: [], faults: [], missing: [], ...extra,
 });
+const proj = (name: string, folder: string, o: Record<string, unknown> = {}): any => ({ name, folder, id: folder, color: 1, git_timed_out: false, last_work: null, active: false, ...o });
 const ui0 = (o: Record<string, unknown> = {}): any => ({ selected: null, project: null, olderOpen: false, doneOlderOpen: false, unreachable: false, ...o });
 const DAY = 86_400_000;
 const GEN = Date.parse('2026-12-16T12:00:00.000Z');
@@ -94,8 +95,8 @@ async function main(): Promise<void> {
   assert(picked.includes('T a-1') && picked.includes('T a-2') && !picked.includes('T b-1'), 'only the picked project\'s beads show');
   eq(count(picked, /class="well"/g), 4, 'an empty column shows its header and an empty well');
   const dflt = P.renderBoard(two, ui0());
-  assert(dflt.includes('T b-1') && !dflt.includes('T a-1'), 'no choice: the project with the most beads not closed (b)');
-  assert(P.renderBoard(two, ui0({ project: '/w/nope' })).includes('T b-1'), 'a choice naming no project: the default');
+  assert(dflt.includes('T a-1') && !dflt.includes('T b-1'), 'BR-9: no choice: the first card of the project row (a: no work signs, so by name)');
+  assert(P.renderBoard(two, ui0({ project: '/w/nope' })).includes('T a-1'), 'E-9: a choice naming no project: the first card');
 
   console.error('E-14 Done: last 7 days and "n older"');
   const done = [1, 2, 3].map(i => mk('a', '/w/a', `d-${i}`, 'closed', { closed_at: iso(i * DAY) })).concat([8, 20].map(i => mk('a', '/w/a', `o-${i}`, 'closed', { closed_at: iso(i * DAY) })));
@@ -115,8 +116,8 @@ async function main(): Promise<void> {
   assert(wa.includes('Which db?') && wa.includes('99998888') && !wa.includes('Which port?') && wa.includes('Old a') && !wa.includes('Old b') && wa.includes('Older questions (1)'), 'project a picked: only a\'s questions, waiting and older');
   const wb = P.renderBoard(wboard, ui0({ project: '/w/b' }));
   assert(wb.includes('Which port?') && wb.includes('abcd1234') && !wb.includes('Which db?') && wb.includes('1 waiting</span>'), 'project b picked: only b\'s question, with its id; the header counts 1');
-  assert(/>a \(1, 1 waiting\)</.test(wb) && />b \(1, 1 waiting\)</.test(wb), 'the picker entries show how many items wait in each project');
-  assert(!P.renderBoard(board([mk('a', '/w/a', 'a-1', 'open')]), ui0()).includes(' waiting)'), 'no waiting items: the entry shows no waiting count');
+  eq(count(wb, /1 waiting for you<\/span>/g), 2, 'R-8: each project card shows how many rows wait for the owner');
+  assert(!/\d+ waiting for you/.test(P.renderBoard(board([mk('a', '/w/a', 'a-1', 'open')]), ui0())), 'R-8: no waiting rows: the card shows no waiting text');
   assert(!P.renderBoard(board([mk('a', '/w/a', 'p-1', 'open', { parts: null, part_list: [] })]), ui0()).includes('class="parts"'), 'a card with no parts shows no parts line');
 
   console.error('E-16 card order');
@@ -126,8 +127,8 @@ async function main(): Promise<void> {
   console.error('E-19 picking');
   const twins = board([mk('app', '/one/app', 'a-1', 'open'), mk('app', '/one/app', 'a-2', 'closed', { closed_at: iso(DAY) }), mk('app', '/two/app', 'b-1', 'open')]);
   const sel = P.renderBoard(twins, ui0());
-  assert(sel.includes('<select') && count(sel, '<option') === 2 && sel.includes('title="/one/app"') && sel.includes('title="/two/app"') && count(sel, />app \(1\)</g) === 2, 'two options "app (1)" (closed beads not counted) with their folders as title');
-  assert(/<option[^>]*value="\/one\/app"[^>]*selected/.test(sel), 'equal counts: the folder that sorts first is the default');
+  assert(!sel.includes('<select') && count(sel, /<a class="pcard/g) === 2 && sel.includes('title="/one/app"') && sel.includes('title="/two/app"') && count(sel, />1 to do</g) === 2, 'R-8: two cards of one name, each with its folder as title and "1 to do" (closed beads not counted)');
+  assert(/<a class="pcard[^"]*is-selected[^"]*"[^>]*title="\/one\/app"[^>]*aria-current="true"/.test(sel), 'R-9: equal work: the folder that sorts first is the first card and is picked');
   eq(P.projectHash('/w/b c'), '#project=%2Fw%2Fb%20c', 'the address holds the encoded folder');
   eq([P.projectFromHash('#project=%2Fw%2Fb%20c'), P.projectFromHash(''), P.projectFromHash('#other=1')], ['/w/b c', null, null], 'and reads back');
 
@@ -266,6 +267,206 @@ async function main(): Promise<void> {
     const ui3: any = ui0();
     P.noteBoardRun(ui3, { ...board([]), board_run: 'bbbbbbbb' });
     assert(!P.renderBoard(board([bead()]), ui3).includes('kg board was restarted'), 'E-5: a first answer of b shows no line');
+  }
+
+  console.error('R-2 part of line');
+  const cardOf = (html: string, ref: string): string => (html.split('<button class="card').slice(1).find(c => c.includes(`data-ref="${ref}"`)) ?? '');
+  {
+    const h = P.renderBoard(board([
+      mk('a', '/w/a', 'p-1', 'open', { parents: ['u-1'] }),
+      mk('a', '/w/a', 'p-2', 'open', { parents: ['u-1', 'u-2', 'u-3'] }),
+      mk('a', '/w/a', 'u-1', 'open', { parts: { n: 2, k: 0, m: 1 }, part_list: [{ ref: 'p-1', stage: 'open' }, { ref: 'p-2', stage: 'open' }] }),
+      mk('a', '/w/a', 'both', 'open', { parents: ['u-1'], parts: { n: 1, k: 0, m: 0 }, part_list: [{ ref: 'p-1', stage: 'open' }] }),
+      mk('a', '/w/a', 'none', 'open'),
+    ]), ui0());
+    const c1 = cardOf(h, 'p-1'); const c2 = cardOf(h, 'p-2'); const cu = cardOf(h, 'u-1'); const cb = cardOf(h, 'both'); const cn = cardOf(h, 'none');
+    assert(c1.includes('>part of u-1<') && !c1.includes('parts '), 'R-2: a part of one parent shows "part of <ref>"');
+    assert(c2.includes('>part of u-1 +2<') && /title="part of u-1, u-2, u-3"/.test(c2), 'R-2: a part of three parents shows "part of u-1 +2" with every parent in the title');
+    assert(cu.includes('parts 0/2 done, 1 building') && !cu.includes('part of'), 'R-2: a parent keeps its parts line and shows no "part of"');
+    assert(cb.includes('part of u-1') && cb.includes('parts 0/1 done, 0 building') && cb.indexOf('part of u-1') < cb.indexOf('parts 0/1'), 'R-2: a bead that is both shows both, "part of" first');
+    assert(!cn.includes('part of') && !cn.includes('parts '), 'R-2: a bead that is neither shows neither');
+  }
+
+  console.error('R-3 family marks and panel entries');
+  {
+    const fam = board([
+      mk('a', '/w/a', 'u-1', 'open', { part_list: [{ ref: 'p-1', stage: 'open' }, { ref: 'p-2', stage: 'building' }, { ref: 'p-3', stage: 'closed' }], parts: { n: 3, k: 1, m: 1 } }),
+      mk('a', '/w/a', 'p-1', 'open', { parents: ['u-1'] }),
+      mk('a', '/w/a', 'p-2', 'building', { parents: ['u-1'], k: 0, n: 1 }),
+      mk('a', '/w/a', 'p-3', 'closed', { parents: ['u-1'], closed_at: iso(DAY) }),
+      mk('a', '/w/a', 'other', 'open'),
+    ]);
+    const marked = (html: string): string[] => html.split('<button class="card').slice(1).filter(c => /^[^"]*\bin-family\b/.test(c)).map(c => (/data-ref="([^"]+)"/.exec(c) ?? [])[1]).sort();
+    const onPart = P.renderBoard(fam, ui0({ selected: { folder: '/w/a', ref: 'p-1' } }));
+    eq(marked(onPart), ['p-2', 'p-3', 'u-1'], 'R-3: with a part open, its parent and the parent\'s other parts are marked; the open card and strangers are not');
+    assert(cardOf(onPart, 'u-1').includes('in the open family') && !cardOf(onPart, 'other').includes('in the open family') && !cardOf(onPart, 'p-1').includes('in the open family'), 'R-3: a marked card holds the hidden text "in the open family", others do not');
+    const onParent = P.renderBoard(fam, ui0({ selected: { folder: '/w/a', ref: 'u-1' } }));
+    eq(marked(onParent), ['p-1', 'p-2', 'p-3'], 'R-3: with a parent open, its parts are marked');
+    eq(marked(P.renderBoard(fam, ui0())), [], 'R-3: with nothing open, nothing is marked');
+    const pp = P.renderPanel(fam.beads[1], fam);
+    assert(pp.includes('<h3>Part of</h3>') && /<button class="entry"[^>]*data-select[^>]*data-ref="u-1"[^>]*>[^]*?<span>To do<\/span>/.test(pp), 'R-3: the panel of a part lists "Part of" with the parent as a data-select button and its stage word');
+    const pu = P.renderPanel(fam.beads[0], fam);
+    assert(pu.includes('<h3>Parts</h3>') && count(pu, /<button class="entry"/g) === 3 && /data-ref="p-2"[^>]*>[^]*?<span>Building<\/span>/.test(pu) && !pu.includes('<h3>Part of</h3>'), 'R-3: the panel of a parent lists its three parts as buttons with stage words, and no "Part of"');
+    // E-2: a cycle has no loop
+    const cyc = board([mk('a', '/w/a', 'c-1', 'open', { parents: ['c-2'], part_list: [{ ref: 'c-2', stage: 'open' }] }), mk('a', '/w/a', 'c-2', 'open', { parents: ['c-1'], part_list: [{ ref: 'c-1', stage: 'open' }] }), mk('a', '/w/a', 'c-3', 'open')]);
+    eq(marked(P.renderBoard(cyc, ui0({ selected: { folder: '/w/a', ref: 'c-1' } }))), ['c-2'], 'E-2: a cycle: the family of c-1 is c-1 and c-2');
+    // E-1: a parent closed long ago sits behind "n older"
+    const old = board([mk('a', '/w/a', 'u-9', 'closed', { closed_at: iso(30 * DAY), part_list: [{ ref: 'p-9', stage: 'open' }] }), mk('a', '/w/a', 'p-9', 'open', { parents: ['u-9'] })]);
+    const oh = P.renderBoard(old, ui0({ selected: { folder: '/w/a', ref: 'p-9' } }));
+    assert(oh.includes('>part of u-9<') && !oh.includes('data-ref="u-9"') && marked(oh).length === 0, 'E-1: the part still reads "part of u-9"; the hidden parent has no card, so nothing is marked and nothing breaks');
+  }
+
+  console.error('R-4 Blocked once');
+  {
+    const withParts = bead({ blocked: true, blocked_by: [{ ref: 'p-1', status: 'open' }], part_list: [{ ref: 'p-1', stage: 'open' }], parts: { n: 1, k: 0, m: 0 } });
+    const a1 = P.renderPanel(withParts, board([withParts]));
+    assert(count(a1, 'p-1') >= 1 && count(a1, /data-ref="p-1"/g) === 1 && !a1.includes('<h3>Blocked</h3>') && a1.includes('<h3>Parts</h3>'), 'R-4: a parent blocked by its open part: the part is listed once, under Parts; no Blocked heading');
+    const marked = bead({ blocked: true, blocked_by: [], part_list: [] });
+    const a2 = P.renderPanel(marked, board([marked]));
+    assert(a2.includes('<h3>Blocked</h3>') && a2.includes('Marked blocked.') && !a2.includes('<h3>Parts</h3>'), 'R-4: a bead marked blocked with no part: Blocked, "Marked blocked."');
+    const closedPart = bead({ blocked: true, blocked_by: [{ ref: 'p-1', status: 'closed' }], part_list: [{ ref: 'p-1', stage: 'closed' }] });
+    assert(P.renderPanel(closedPart, board([closedPart])).includes('Marked blocked.'), 'R-4: marked blocked while every part is done: "Marked blocked."');
+    const free = bead({ blocked: false, part_list: [{ ref: 'p-1', stage: 'open' }] });
+    assert(!P.renderPanel(free, board([free])).includes('Blocked'), 'R-4: not blocked: no Blocked heading');
+  }
+
+  console.error('R-5 stale code line');
+  {
+    const line = 'This board runs older code than the kg on this machine: stop kg board and start it again.';
+    const on = P.renderBoard(board([bead()], [], { code_changed: true }), ui0());
+    assert(on.includes(line) && /role="status"[^>]*>This board runs older code/.test(on), 'R-5: code_changed true: the line shows with role status');
+    assert(!P.renderBoard(board([bead()], [], { code_changed: false }), ui0()).includes('older code') && !P.renderBoard(board([bead()]), ui0()).includes('older code'), 'R-5: false or absent: no line');
+  }
+
+  console.error('R-8 project row');
+  {
+    const GEN_ISO = '2026-12-16T12:00:00.000Z';
+    const bs = [
+      mk('alpha', '/w/alpha', 'a1', 'open'), mk('alpha', '/w/alpha', 'a2', 'open'), mk('alpha', '/w/alpha', 'a3', 'open'),
+      mk('alpha', '/w/alpha', 'a4', 'building', { k: 0, n: 1 }), mk('alpha', '/w/alpha', 'a5', 'building', { k: 0, n: 1 }), mk('alpha', '/w/alpha', 'a6', 'building', { k: 0, n: 1 }),
+      mk('alpha', '/w/alpha', 'a7', 'change_open'), mk('alpha', '/w/alpha', 'a8', 'closed', { closed_at: iso(DAY) }), mk('alpha', '/w/alpha', 'a9', 'closed', { closed_at: iso(DAY) }),
+      mk('zeta', '/w/zeta', 'z1', 'merged'),
+      mk('delta', '/w/delta', 'd1', 'open'),
+      mk('beta', '/w/beta', 'b1', 'planned'),
+      mk('gamma', '/w/gamma', 'g1', 'closed', { closed_at: iso(DAY) }),
+      mk('omega', '/w/omega', 'o1', 'open'),
+    ];
+    const wrow = (folder: string, name: string, n: number): any[] => Array.from({ length: n }, (_, i) => ({ kind: 'answer', label: 'Answer', project: name, folder, color: 1, ref: null, title: `q${i}`, time: iso(DAY), age: '1d', id: `0000000${i}`, approval: null }));
+    const d = board(bs, [...wrow('/w/delta', 'delta', 2)], {
+      projects: [
+        proj('zeta', '/w/zeta', { last_work: iso(1 * DAY), active: true }), proj('alpha', '/w/alpha', { last_work: iso(3 * DAY), active: true }),
+        proj('beta', '/w/beta', { last_work: iso(40 * DAY) }), proj('gamma', '/w/gamma'), proj('delta', '/w/delta', { last_work: iso(30 * DAY) }), proj('omega', '/w/omega', { last_work: iso(60 * DAY) }),
+      ],
+      older_questions: wrow('/w/omega', 'omega', 1),
+      generated_at: GEN_ISO,
+    });
+    const h = P.renderBoard(d, ui0());
+    assert(!h.includes('<select'), 'R-8: no select');
+    assert(/<nav class="projects" aria-label="Projects">/.test(h), 'R-8: one nav named Projects');
+    const order = [...h.matchAll(/<a class="pcard[^"]*"[^>]*href="#project=([^"]+)"/g)].map((m: any) => decodeURIComponent(m[1]));
+    eq(order, ['/w/zeta', '/w/alpha', '/w/delta', '/w/beta', '/w/omega', '/w/gamma'], 'R-8: active or waiting first by newest work; then the rest (no work last)');
+    const labelAt = h.indexOf('Not active');
+    assert(count(h, 'Not active') === 1 && labelAt > h.indexOf('href="#project=%2Fw%2Fdelta"') && labelAt < h.indexOf('href="#project=%2Fw%2Fbeta"'), 'R-8: one "Not active" label, after the first group and before the second');
+    const pc = (folder: string): string => (h.split('<a class="pcard').slice(1).find(c => c.includes(`title="${folder}"`)) ?? '');
+    const alpha = pc('/w/alpha'); const beta = pc('/w/beta'); const gamma = pc('/w/gamma'); const delta = pc('/w/delta'); const zeta = pc('/w/zeta'); const omega = pc('/w/omega');
+    assert(alpha.includes('>3 to do · 3 building · 1 change open<'), 'R-8: counts: non-empty stages in column order, Done left out', alpha.slice(0, 400));
+    assert(zeta.includes('>1 merged<') && gamma.includes('>nothing open<'), 'R-8: a merged count; a project with only done beads reads "nothing open"');
+    assert(zeta.includes('>worked 1d ago<') && alpha.includes('>worked 3d ago<') && delta.includes('>worked 30d ago<'), 'R-8: first group: "worked <age> ago"');
+    assert(beta.includes('>last work 40d ago<') && gamma.includes('>no work yet<'), 'R-8: second group: "last work <age> ago", or "no work yet"');
+    assert(delta.includes('class="wdot"') && delta.includes('>2 waiting for you<') && !/\bquiet\b/.test((/class="([^"]*)"/.exec(delta) ?? [])[1]), 'R-8: a not-active project with waiting rows is in the first group, normal look, with the red dot and "2 waiting for you"');
+    assert(!zeta.includes('wdot') && !zeta.includes('waiting for you') && /\bquiet\b/.test((/class="([^"]*)"/.exec(beta) ?? [])[1]) && !/\bquiet\b/.test((/class="([^"]*)"/.exec(zeta) ?? [])[1]), 'R-8: no waiting rows: no dot; the second group is quiet, the first is not');
+    assert(!omega.includes('wdot') && !omega.includes('waiting for you') && order.indexOf('/w/omega') > order.indexOf('/w/beta') - 0 - 1, 'E-10: a project whose only question is in "Older questions" gets no dot and is grouped by its own work');
+    eq(count(h, 'aria-current="true"'), 1, 'R-9: exactly one card is the current one');
+    assert(/<a class="pcard[^"]*is-selected[^"]*"[^>]*title="\/w\/zeta"[^>]*aria-current="true"/.test(h), 'R-9 E-9: no address: the first card is picked');
+    assert(/title="\/w\/beta"[^>]*aria-current="true"/.test(P.renderBoard(d, ui0({ project: '/w/beta' }))) && /title="\/w\/zeta"[^>]*aria-current="true"/.test(P.renderBoard(d, ui0({ project: '/w/nowhere' }))), 'R-9 E-9: a known address picks that card; an unknown one the first');
+    assert(h.includes('data-key="project:/w/zeta"') && h.includes('href="#project=%2Fw%2Fzeta"'), 'R-9: a card is a link to #project=<folder> with a data-key');
+    assert(P.renderBoard(d, ui0({ project: '/w/alpha' })).includes('a1') && !P.renderBoard(d, ui0({ project: '/w/alpha' })).includes('data-ref="z1"'), 'R-9: the picked card sets the columns');
+    // no Not active label when every project is in the first group
+    const allActive = board([mk('x', '/w/x', 'x1', 'open')], [], { projects: [proj('x', '/w/x', { last_work: iso(DAY), active: true })] });
+    assert(!P.renderBoard(allActive, ui0()).includes('Not active'), 'R-8: no second group: no label');
+  }
+
+  console.error('R-9 R-10 page behaviour through mount()');
+  {
+    const GEN_ISO = '2026-12-16T12:00:00.000Z';
+    const dA = board([mk('alpha', '/w/alpha', 'a-1', 'open'), mk('alpha', '/w/alpha', 'a-2', 'open'), mk('beta', '/w/beta', 'b-1', 'open')], [], {
+      generated_at: GEN_ISO, projects: [proj('alpha', '/w/alpha', { last_work: iso(DAY), active: true }), proj('beta', '/w/beta', { last_work: iso(2 * DAY), active: true })],
+    });
+    const mountPage = async (hash: string): Promise<any> => {
+      let current: any = dA;
+      const timers: Fn[] = [];
+      const app: any = {
+        l: {} as Record<string, Fn[]>, _html: '', row: null as any, scrollCalls: [] as any[],
+        get innerHTML(): string { return this._html; },
+        set innerHTML(v: string) { this._html = v; this.row = v.includes('class="projects"') ? { scrollLeft: 0 } : null; },
+        addEventListener(t: string, f: Fn): void { (this.l[t] ??= []).push(f); },
+        querySelector(q: string): any {
+          if (q === '.projects') return this.row;
+          if (q === '.projects [aria-current="true"]' && this.row) return { scrollIntoView: (o: any) => this.scrollCalls.push(o) };
+          return null;
+        },
+        querySelectorAll(): any[] { return []; },
+      };
+      const win: any = {
+        location: { hash, pathname: '/', search: '' }, history: { replaceState(): void {} }, sessionStorage: { getItem: () => null, setItem(): void {} },
+        scrollY: 0, scrollTo(): void {}, l: {} as Record<string, Fn[]>,
+        addEventListener(t: string, f: Fn): void { (this.l[t] ??= []).push(f); },
+        fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(current) }),
+        setTimeout: (fn: Fn) => { timers.push(fn); return timers.length; },
+      };
+      const doc: any = { l: {} as Record<string, Fn[]>, activeElement: null, getElementById: () => app, addEventListener(t: string, f: Fn): void { (this.l[t] ??= []).push(f); } };
+      const ctx = vm.createContext({ console, document: doc, window: win });
+      vm.runInContext(scripts[0][1], ctx);
+      const flush = async (): Promise<void> => { for (let i = 0; i < 5; i++) await new Promise<void>(r => setImmediate(r)); };
+      await flush();
+      const target = (m: Record<string, any>): any => ({ closest: (sel: string) => m[sel] ?? null });
+      const attrs = (o: Record<string, string>): any => ({ getAttribute: (k: string) => o[k] ?? null });
+      return {
+        app, win, doc, flush,
+        html: (): string => app._html,
+        open: (folder: string, ref: string): void => app.l.click.forEach((f: Fn) => f({ target: target({ '[data-select]': attrs({ 'data-folder': folder, 'data-ref': ref }) }) })),
+        clickEmpty: (): void => app.l.click.forEach((f: Fn) => f({ target: target({}) })),
+        clickClose: (): void => app.l.click.forEach((f: Fn) => f({ target: target({ '[data-close]': {} }) })),
+        escape: (): void => doc.l.keydown.forEach((f: Fn) => f({ key: 'Escape' })),
+        setHash: (h: string): void => { win.location.hash = h; (win.l.hashchange ?? []).forEach((f: Fn) => f({})); },
+        refresh: async (d: any): Promise<void> => { current = d; await timers.shift()!(); await flush(); },
+      };
+    };
+    const hasPanel = (h: any): boolean => h.html().includes('class="panel');
+    const m = await mountPage('');
+    assert(m.html().includes('class="projects"') && !hasPanel(m), 'the page draws the project row and no panel at first');
+    eq(m.app.scrollCalls.length, 1, 'R-9: the picked card is scrolled into view on the first draw');
+    eq(m.app.scrollCalls[0], { block: 'nearest', inline: 'nearest' }, 'R-9: with block and inline nearest');
+    m.open('/w/alpha', 'a-1');
+    assert(hasPanel(m) && m.html().includes('class="panel enter"'), 'R-10: a click on a card opens the panel (with the enter animation)');
+    eq(m.app.scrollCalls.length, 1, 'R-9: later redraws do not scroll the picked card again');
+    m.clickEmpty();
+    assert(hasPanel(m), 'R-10: a click on empty board space keeps the panel open');
+    m.open('/w/alpha', 'a-2');
+    assert(hasPanel(m) && m.html().includes('<h2>T a-2</h2>') && m.html().includes('class="panel enter"'), 'R-10: a click on another card switches the panel');
+    m.open('/w/alpha', 'a-2');
+    assert(hasPanel(m) && m.html().includes('<h2>T a-2</h2>') && !m.html().includes('class="panel enter"'), 'R-10: a second click on the open card keeps it, with no enter animation');
+    m.escape();
+    assert(!hasPanel(m), 'R-10: Escape closes the panel');
+    m.open('/w/alpha', 'a-1'); m.clickClose();
+    assert(!hasPanel(m), 'R-10: the Close button closes the panel');
+    m.open('/w/alpha', 'a-1');
+    m.setHash('#project=%2Fw%2Fbeta');
+    assert(!hasPanel(m) && m.html().includes('data-ref="b-1"') && !m.html().includes('data-ref="a-1"'), 'R-10: a hash change to another project closes the panel and shows that project');
+    m.setHash('#project=%2Fw%2Falpha');
+    m.open('/w/alpha', 'a-1');
+    m.setHash('#project=%2Fw%2Falpha');
+    assert(hasPanel(m), 'R-10: a hash change that keeps the project keeps the panel');
+    await m.refresh(board([mk('alpha', '/w/alpha', 'a-2', 'open'), mk('beta', '/w/beta', 'b-1', 'open')], [], { generated_at: GEN_ISO, projects: dA.projects }));
+    assert(!hasPanel(m), 'R-10: a refresh without the selected bead clears the panel');
+    await m.refresh(dA);
+    assert(!hasPanel(m), 'R-10: and the bead coming back does not reopen it');
+    // R-9: scrollLeft kept across a redraw
+    m.app.row.scrollLeft = 120;
+    m.open('/w/alpha', 'a-1');
+    eq(m.app.row.scrollLeft, 120, 'R-9: the project row keeps its scrollLeft across a redraw');
+    const m2 = await mountPage('#project=%2Fw%2Fnowhere');
+    assert(/title="\/w\/alpha"[^>]*aria-current="true"/.test(m2.html()), 'E-9: an address naming an unknown folder: the first card is picked');
   }
 
   console.error('E-19 poller');
