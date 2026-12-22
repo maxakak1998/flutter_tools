@@ -7,11 +7,12 @@
  * A stand-in `gh` first on PATH prints a chosen `headSha` and notes each call in a file. Needs `npm run build`.
  * Usage: npx tsx scripts/pr-evidence-friction-test.ts
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { makeGoodPacketCopy, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
 import { commitAll, gitc } from './fixtures/pr-git.js';
+import { writeExe } from './fixtures/exe.js';
 import { directStatus, latestProofs, loadLedger, proofState, recordId, renderTestResultBody, type RunRecord } from '../src/pr/evidence.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { getSetting } from '../src/pr/settings.js';
@@ -52,8 +53,7 @@ async function ghPacket(): Promise<{ g: GoodPacket; calls: () => string }> {
   const bin = join(g.repo.tmp, 'bin');
   mkdirSync(bin, { recursive: true });
   const calls = join(g.repo.tmp, 'gh-calls.txt');
-  writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "$@" >> "$GH_CALLS"\nif [ -n "$GH_NOSHA" ]; then echo \'{"conclusion":"success"}\'; else echo "{\\"conclusion\\":\\"success\\",\\"headSha\\":\\"$GH_SHA\\"}"; fi\n');
-  chmodSync(join(bin, 'gh'), 0o755);
+  writeExe(join(bin, 'gh'), '#!/bin/sh\n[ -n "$GH_CALLS" ] && echo "$@" >> "$GH_CALLS"\nif [ -n "$GH_NOSHA" ]; then echo \'{"conclusion":"success"}\'; else echo "{\\"conclusion\\":\\"success\\",\\"headSha\\":\\"$GH_SHA\\"}"; fi\n');
   g.env.PATH = `${bin}:${process.env.PATH}`;
   g.env.GH_CALLS = calls;
   g.env.GH_SHA = OTHER;
