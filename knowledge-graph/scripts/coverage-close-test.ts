@@ -220,7 +220,7 @@ async function partB(): Promise<void> {
     ({ run } = await review(table, [reviewAnswer()], { answers: { P1: 'x' } }));
     assert(run.exitCode === 2 && starts() === 0 && run.lines.join(' ') === '--answer: there is no earlier review to answer (first review: the umbrella text changed since the earlier coverage review) | fix: run the same command without --answer (a first review lists its findings anew)', 'R-2, R-3: --answer after the umbrella text changed: exit 2, no start, the coverage reason and the fix', run.lines.join('; '));
     ({ run } = await review(table, [reviewAnswer()]));
-    assert(starts() === 1 && /^Converged: (yes|no) first review: the umbrella text changed since the earlier coverage review[;)]/.test(run.lines[1] ?? ''), 'R-2: the run without answers is a first review naming the umbrella text change', run.lines.join('; '));
+    assert(starts() === 1 && /^Converged: (yes|no) \(first review: the umbrella text changed since the earlier coverage review[;)]/.test(run.lines[1] ?? ''), 'R-2: the run without answers is a first review naming the umbrella text change', run.lines.join('; '));
     w.put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb'], 'Umbrella title\n\n1. item one\n2. item two');
 
     // an error run is no verdict
@@ -259,8 +259,8 @@ async function partC(): Promise<void> {
   const umb = desc.slice(desc.indexOf('umbrella bead'));
   assert(umb.includes('kg change coverage review') && umb.indexOf('kg change coverage review') < umb.indexOf('consent'), 'R-12: the issue_close description sends an umbrella to kg change coverage review before the consent', umb.slice(0, 300));
   const cons = desc.slice(0, desc.indexOf('umbrella bead'));
-  assert(!desc.includes('either of these closes without proof needs') && /merged_change[^;]*needs no consent/.test(cons) && /no_packet_reason[^;]*needs the person\\?'s own consent/.test(cons) && cons.includes('Close without proof: <ref>?'), 'R-5: the issue_close description: merged_change needs no consent, no_packet_reason needs the person\'s consent', cons.slice(-500));
-  const row = read('docs/cli.md').split('\n').find(l => l.includes('change coverage check|review')) ?? '';
+  assert(!desc.includes('either of these closes without proof needs') && cons.includes('merged_change gives the address') && cons.includes('this close needs no consent') && /this close needs the person\\?'s own consent/.test(cons) && cons.includes('Close without proof: <ref>?'), 'R-5: the issue_close description: merged_change needs no consent, no_packet_reason needs the person\'s consent', cons.slice(-500));
+  const row = read('docs/cli.md').split('\n').find(l => l.includes('change coverage check')) ?? '';
   assert(row.includes('gh run view <id> --exit-status --json databaseId,workflowName,headSha,conclusion'), 'R-4: the docs/cli.md coverage row names the capture command with workflowName', row.slice(0, 400));
 }
 
