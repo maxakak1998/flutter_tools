@@ -172,7 +172,8 @@ async function partE(): Promise<void> {
   const FILES = 120;
   const proj = mkProject('e', FILES);
   delete process.env.KG_TEST_STARTUP_IMPORT_DELAY_MS;
-  const d1 = await startTempDaemon(proj, { delayEmbedMs: 400 });
+  // This part stops d1 WITHOUT force and expects it accepted, which holds only while no client is registered: no registration here.
+  const d1 = await startTempDaemon(proj, { delayEmbedMs: 400 }, { client: false });
   let d2: TempDaemon | null = null;
   try {
     const first = await rawRpc(d1.url, 'knowledge_list', { limit: 1 });

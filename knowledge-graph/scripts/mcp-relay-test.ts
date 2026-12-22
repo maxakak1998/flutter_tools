@@ -10,6 +10,7 @@ import { tmpdir } from 'os';
 import { join, resolve, dirname } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
+import { endInput } from './fixtures/child-input.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -25,7 +26,6 @@ const record = (commit: string) => JSON.stringify({ form: 'remote', repo: 'r', r
 
 const LAUNCHER = (relayUrl: string) => `
 import { appendFileSync, readFileSync, existsSync } from 'fs';
-import { endInput } from './fixtures/child-input.js';
 const dir = process.env.RELAY_TEST_DIR;
 if (!process.env.KG_MCP_RELAY_PROTOCOL) {
   const m = await import(${JSON.stringify(relayUrl)});
