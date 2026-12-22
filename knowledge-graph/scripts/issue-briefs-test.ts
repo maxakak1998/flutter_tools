@@ -77,7 +77,9 @@ try {
     for (const ref of ['kg-b1', 'kg-b2', 'kg-b3']) {
       const shown = await issueTools.handleIssueShow(S, { issue_ref: ref });
       const b = (await briefs(S, { issue_refs: [ref] })).beads[0];
-      assert(JSON.stringify(b.linked) === JSON.stringify(shown.linked), `R-6: ${ref} linked equals issue_show's linked`, `${JSON.stringify(b.linked)} vs ${JSON.stringify(shown.linked)}`);
+      // The storage lists neighbours in no fixed order (two calls can differ, issue_show's own too): the promise is the same chunks with the same marks.
+      const byId = (l: Array<{ id: unknown }>): string => JSON.stringify([...l].sort((x, y) => String(x.id) < String(y.id) ? -1 : 1));
+      assert(byId(b.linked as Array<{ id: unknown }>) === byId(shown.linked), `R-6: ${ref} linked equals issue_show's linked (the same chunks and marks)`, `${JSON.stringify(b.linked)} vs ${JSON.stringify(shown.linked)}`);
     }
   }
 
