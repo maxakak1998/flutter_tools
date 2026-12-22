@@ -59,6 +59,10 @@ Embedded graph database with vector extension. No external server needed — dat
 | `lifecycle` | STRING | hypothesis, validated, promoted, canonical, refuted, active (DEFAULT 'active') | ALTER |
 | `access_count` | INT64 | Times retrieved via query (DEFAULT 0) | ALTER |
 
+### One id per new chunk
+
+A new chunk has one id: `id === sync_id` (one `randomUUID()` in `handleStore`, `handleDecisionRecord`, `handleLifeStore`, step beads and the entity chunks), so the id a tool prints is the name of its sync file `chunks/<id>.json` on every machine. `importAll` creates a chunk under the file's `sync_id` (an archive too: archives are found by the `archived` tag, never by the `archive-` start). The archive chunk of `knowledge_evolve` keeps `archive-<8 hex>` and its own `sync_id`. Chunks made before this change keep their two ids; a chunk whose `sync_id` is already local is updated in place and keeps its local id. No sync format change.
+
 ### Content Size Warning Targets
 
 The `store` handler emits warnings when content exceeds category-specific size targets. These are advisory only -- the Zod hard limit of 5000 chars (in `client.ts`) is the enforced maximum.
@@ -70,7 +74,7 @@ The `store` handler emits warnings when content exceeds category-specific size t
 | `insight` | 600 chars |
 | `question` | 400 chars |
 | `workflow` | 800 chars |
-| `decision` | 800 chars |
+| `decision` | 1500 chars (the p90 of the project's decisions; was 800, which warned on 69% of them) |
 
 ### 15 Relationship Tables (Chunk → Chunk)
 

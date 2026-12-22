@@ -25,7 +25,7 @@ Passed as the `metadata` parameter to `knowledge_store` and partially to `knowle
 
 | Field | Type | Required | Constraints |
 |-------|------|----------|-------------|
-| `content` | string | YES | Zod hard limit 5000 chars (in `client.ts`); per-category size warnings in `store.ts` (fact: 500, rule: 800, insight: 600, question: 400, workflow: 800, decision: 800) |
+| `content` | string | YES | Zod hard limit 5000 chars (in `client.ts`); per-category size warnings in `store.ts` (fact: 500, rule: 800, insight: 600, question: 400, workflow: 800, decision: 1500) |
 
 ---
 
