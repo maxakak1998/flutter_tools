@@ -427,7 +427,7 @@ export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promi
 
 /**
  * Epic knowle-btlkh93: the installed kg blocked, and every block names one branch checked out in one folder. When the build
- * in that folder qualifies (src/build-stamp.ts) it judges the same command again as `pr gate --hook --no-handoff`. A pass
+ * in that folder qualifies (src/build-stamp.ts) it judges the same command again as `change gate --hook --no-handoff`. A pass
  * lifts the block (recorded in the packet and in the activity log); a block of its own is returned in place of the installed
  * one; no usable answer or a build that does not qualify leaves the installed block with one more line. null = no candidate:
  * the installed result stands, unchanged.
@@ -441,7 +441,7 @@ function handOff(project: ProjectInfo, res: Judged, input: HookInput, deps: Hook
   const q = qualify(folder, own);
   if (!q.ok) return q.why === null ? null : { code: 2, lines: [...res.lines, `kg-pr-gate: newer build not used: ${q.why}`] };
   const stdin = JSON.stringify({ tool_name: 'Bash', cwd: input.cwd, session_id: input.sessionId ?? '', tool_input: { command: input.command } });
-  const run = runChild(q.cli, ['pr', 'gate', '--hook', '--no-handoff'], { cwd: input.cwd, env: deps.env ?? {}, input: stdin, timeoutMs: deps.handoffTimeoutMs });
+  const run = runChild(q.cli, ['change', 'gate', '--hook', '--no-handoff'], { cwd: input.cwd, env: deps.env ?? {}, input: stdin, timeoutMs: deps.handoffTimeoutMs });
   const none = (why: string): HookResult => ({ code: 2, lines: [...res.lines, `kg-pr-gate: ${noAnswerText(q.commit, why)}`] });
   if (run.kind === 'gone') return none(run.why);
   const out = splitLines(run.stderr);

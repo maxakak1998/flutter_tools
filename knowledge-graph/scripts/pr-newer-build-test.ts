@@ -276,7 +276,7 @@ async function partA(): Promise<void> {
       process.env.CLAUDE_PROJECT_DIR = '/forged/project';
       const r = await hookDecision({ command: s.command, cwd: s.g.root, sessionId: 'sess-77' }, depsOf(s, { ownPackageDir: writeOwn(s.g.repo.tmp, { remote: s.installed }) }));
       const m = marked(s) ? JSON.parse(readFileSync(s.mark, 'utf-8')) : null;
-      assert(r.code === 0 && m && m.argv.join(' ') === 'pr gate --hook --no-handoff', 'E-8: the child gets `pr gate --hook --no-handoff`', JSON.stringify(m));
+      assert(r.code === 0 && m && m.argv.join(' ') === 'change gate --hook --no-handoff', 'E-8: the child gets `change gate --hook --no-handoff`', JSON.stringify(m));
       const stdin = m ? JSON.parse(m.stdin) : {};
       assert(stdin.tool_input?.command === s.command && stdin.cwd === s.g.root && stdin.session_id === 'sess-77', 'E-8: stdin holds the same command, cwd and session id', m?.stdin);
       assert(m && m.cwd === s.g.root && m.projectDir === null, 'E-8: the child runs in the hook cwd and without CLAUDE_PROJECT_DIR', JSON.stringify(m));
@@ -331,9 +331,9 @@ async function partA(): Promise<void> {
       writeCandidate(s.g.root, { mark: s.mark });
       const env: NodeJS.ProcessEnv = { ...process.env, HOME: s.g.home, KG_SETTINGS: '', CLAUDE_CODE_SESSION_ID: '', CLAUDE_PROJECT_DIR: '' };
       const input = JSON.stringify({ tool_name: 'Bash', cwd: s.g.root, session_id: '', tool_input: { command: s.command } });
-      const r = spawnSync(process.execPath, [join(ROOT, 'dist', 'cli.js'), 'pr', 'gate', '--hook', '--no-handoff'], { cwd: s.g.root, env, input, encoding: 'utf-8' });
+      const r = spawnSync(process.execPath, [join(ROOT, 'dist', 'cli.js'), 'change', 'gate', '--hook', '--no-handoff'], { cwd: s.g.root, env, input, encoding: 'utf-8' });
       const err = r.stderr ?? '';
-      assert(r.status === 2 && err.includes('kg-pr-gate: blocked') && hasRule(err, 'P1'), 'E-15: the built `gate --hook --no-handoff` exits 2 with the block lines', `${r.status} ${err.slice(0, 300)}`);
+      assert(r.status === 2 && err.includes('kg-pr-gate: blocked') && hasRule(err, 'P1'), 'E-15: the built `change gate --hook --no-handoff` exits 2 with the block lines', `${r.status} ${err.slice(0, 300)}`);
       assert(!marked(s) && !/judged by the newer build|newer build not used|gave no answer/.test(err), 'E-15: it ran no child and printed no hand-off line', err.slice(0, 300));
     } finally { s.g.cleanup(); }
   }
