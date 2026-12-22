@@ -21,8 +21,8 @@ export const PROOF_FIX = 'commit the script and run it by its path relative to t
 /** The only absolute paths a proof command may name: the shared temporary folder and the null device exist on every machine. */
 const SHARED_PATHS = new Set(['/tmp', '/tmp/', '/dev/null']);
 
-/** A whole word that is only a placeholder: `<`, letters, digits, `_` or `-`, `>`. */
-const PLACEHOLDER_WORD = /^<[A-Za-z0-9_-]+>$/;
+/** A whole word that is only a placeholder: `<`, one or more words of letters, digits, `_` or `-` with single spaces between them, `>`. */
+const PLACEHOLDER_WORD = /^<[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*>$/;
 const SHELL_CODE = /[$`;|&<>\n]/;
 const OPTION_VALUE = /^(?:--?[A-Za-z][\w.-]*=|[A-Za-z_][A-Za-z0-9_]*=)(.*)$/s;
 const SHORT_OPTION_VALUE = /^-[A-Za-z](.+)$/s;

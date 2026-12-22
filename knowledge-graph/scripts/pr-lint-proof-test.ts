@@ -417,4 +417,35 @@ import { hasRule } from './fixtures/rule-id.js';
   } finally { g.cleanup(); }
 }
 
+// lint-cites: R-1 / E-1 / E-2 (a placeholder of several words in a plan), R-2 (record mode unchanged)
+{
+  const { checkProofCommand } = await import('../src/pr/proof-command.js');
+  const { splitCommand } = await import('../src/pr/evidence.js');
+  const { runLint } = await import('../src/pr/lint.js');
+  const g = await makeGoodPacketCopy();
+  try {
+    const planning = () => runLint({ root: g.root, complete: false, planning: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
+    const ev2 = readFileSync(join(g.dir, 'OUTPUT.md'), 'utf-8').split('\n').find(l => l.includes('[EV-2]'))!;
+    const withSpan = (cmd: string) => ev2.replace('Authorization test', `Authorization test \`${cmd}\``);
+    const x4ev = (r: { violations: Array<{ rule: string; file: string; item?: string; reason: string }> }) => r.violations.filter(v => v.rule === 'X4' && v.file === 'OUTPUT.md' && v.item === 'EV-2');
+    const planWith = async (cmd: string) => { edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpan(cmd))); const r = await planning(); edit(g, 'OUTPUT.md', s => s.replace(withSpan(cmd), ev2)); return x4ev(r); };
+    for (const cmd of ['gh run view <run id> --exit-status', 'kg change evidence attach --row EV-2 --steps "<replay steps>" scripts/x.log', 'kg change evidence attach --row EV-2 --steps <replay steps> scripts/x.log']) {
+      const r = await planWith(cmd);
+      assert(r.length === 0, `R-1: a placeholder of several words passes the plan check: ${cmd}`, JSON.stringify(r));
+    }
+    for (const bad of ['<run id>.log', '--id=<run id>', '< run id >', '<run  id>']) {
+      const r = await planWith(`tool ${bad}`);
+      assert(r.length >= 1 && r.some(v => v.reason.includes(bad.split(' ')[0])), `E-1: ${bad} stays shell code in a plan, quoted as written`, JSON.stringify(r));
+    }
+    assert((await planWith('tool <id>')).length === 0, 'E-2: <id> keeps passing in a plan');
+    assert((await planWith('tool <id>.log')).length >= 1, 'E-2: <id>.log stays shell code in a plan');
+    const judge = (cmd: string, mode: 'lint' | 'record') => checkProofCommand({ mode, root: g.root, head: 'HEAD', words: splitCommand(cmd) });
+    assert(judge('tool <run id>', 'lint').some(p => p.reason === 'shell code') && judge('tool <run id>', 'record').some(p => p.reason === 'shell code'), 'R-2: without the plan flag, <run id> is shell code in lint and record mode');
+    for (const args of [['<run id>'], ['<run', 'id>']]) {
+      const rec = g.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'true', ...args]);
+      assert(rec.status === 2 && (rec.out + rec.errOut).includes('shell code'), `R-2: a recorded run with ${JSON.stringify(args)} is refused as shell code`, `${rec.status} ${rec.out}${rec.errOut}`);
+    }
+  } finally { g.cleanup(); }
+}
+
 finish();
