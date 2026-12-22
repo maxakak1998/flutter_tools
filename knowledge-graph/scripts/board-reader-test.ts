@@ -749,7 +749,9 @@ async function main(): Promise<void> {
     const bad = /\b(writeFile|writeFileSync|appendFile|appendFileSync|mkdir|mkdirSync|rename|renameSync|unlink|unlinkSync|rmSync|rmdir|copyFile|copyFileSync|createWriteStream|truncate|utimes|symlink|chmod)\b|\bopen(Sync)?\([^)]*['"][wax+]|activeTemplateSet|loadRegistry|registerProject|updateLastAccessed|discoverProject|ensureDaemon|readBead\b|\bfetch\(|http\.request|http\.get|https\.|net\.connect|net\.createConnection|\bdns\./;
     for (const f of files) {
       const text = readFileSync(join(REPO, 'src', f), 'utf-8').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-      const m = bad.exec(text);
+      // port-file.ts is the one place that writes (the port kept in ~/.knowledge-graph/board.json): it may use these four helpers and nothing else on the list
+      const scan = f === join('board', 'port-file.ts') ? new RegExp(bad.source.replace('writeFileSync|', '').replace('mkdirSync|', '').replace('renameSync|', '').replace('rmSync|', '')) : bad;
+      const m = scan.exec(text);
       assert(!m, `src/${f} has no write call, forbidden helper or outgoing network call`, m ? `found ${m[0]}` : undefined);
     }
   }

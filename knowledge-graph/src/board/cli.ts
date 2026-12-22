@@ -5,33 +5,12 @@
  * Resolves with an exit code when the command ends at once (bad usage, port in use), or with null while it serves
  * (the signal handler exits the process itself, exit 0).
  */
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
-import { dirname, join } from 'path';
+import { join } from 'path';
+import { keepPort, savedPort } from './port-file.js';
 import { startBoard } from './server.js';
 
 const USAGE = 'usage: kg board [--port N]   (N: an integer from 1 to 65535)';
-
-/** The port the last board kept, from `<home>/.knowledge-graph/board.json` (`{"port": N}`); null for a missing, unreadable or invalid file. */
-function savedPort(file: string): number | null {
-  try {
-    const port = (JSON.parse(readFileSync(file, 'utf-8')) as { port?: unknown }).port;
-    return typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null;
-  } catch { return null; }
-}
-
-/** Keep the port for the next start: a temp file in the same folder, renamed over board.json. A failure is one stderr line; the board serves anyway. */
-function keepPort(file: string, port: number): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(tmp, `${JSON.stringify({ port })}\n`);
-    renameSync(tmp, file);
-  } catch (e) {
-    try { rmSync(tmp, { force: true }); } catch { /* nothing to clean */ }
-    console.error(`kg board: cannot keep the port in ${file}: ${(e as Error).message}`);
-  }
-}
 
 export async function runBoardCli(argv: string[]): Promise<number | null> {
   const args = argv.slice(1);
