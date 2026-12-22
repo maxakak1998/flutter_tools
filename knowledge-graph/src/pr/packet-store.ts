@@ -154,6 +154,9 @@ export interface NewPacketInput {
   /** Autonomy mode: the agent review stands in for the person's; the author's model for rule V4. */
   reviewMode?: 'agent';
   authorModel?: string;
+  /** For a refusal's hint: the folder whose local git branches a free branch name must avoid, and the given options as `kg change new` takes them (`--bead B ...`). */
+  workDir?: string;
+  hintOptions?: string;
 }
 
 /**
@@ -176,9 +179,20 @@ export function epicCriterionHashes(set: TemplateSet, bead: BeadRead): { items: 
 export function createPacket(kgDir: string, input: NewPacketInput): { dir: string; packet: PacketJson; files: string[] } {
   if (!SLUG.test(input.id)) throw new PacketLookupError(`packet id "${input.id}" must be lower-case letters, digits, "-", "." or "_"`, 'none');
   const dir = join(packetsDir(kgDir), input.id);
-  if (existsSync(dir)) throw new PacketLookupError(`packet ${input.id} exists | fix: kg change bead refresh --packet ${input.id} moves it onto the bead's current version; a new packet needs another name`, 'ambiguous');
-  const claim = listPackets(kgDir).find(e => e.packet?.branch === input.branch);
-  if (claim) throw new PacketLookupError(`branch ${input.branch} already has packet ${claim.id}`, 'ambiguous');
+  const state = (e: PacketEntry | undefined): string => `bead ${e?.packet?.bead.ref ?? 'unknown'}, ${e?.packet?.handed_over.at ? `handed over ${e.packet.handed_over.at.slice(0, 10)}` : 'not handed over'}`;
+  if (existsSync(dir)) {
+    let n = 2;
+    while (existsSync(join(packetsDir(kgDir), `${input.id}-${n}`))) n++;
+    throw new PacketLookupError(`packet ${input.id} exists (${state(listPackets(kgDir).find(e => e.id === input.id))}) | fix: kg change bead refresh --packet ${input.id} moves it onto the bead's current version; a new packet needs another name: kg change new ${input.id}-${n}${input.hintOptions ?? ''}`, 'ambiguous');
+  }
+  const packets = listPackets(kgDir);
+  const claim = packets.find(e => e.packet?.branch === input.branch);
+  if (claim) {
+    const local = new Set(input.workDir ? git(input.workDir, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/']).stdout.split('\n').filter(Boolean) : []);
+    let n = 2;
+    while (local.has(`${input.branch}-${n}`) || packets.some(e => e.packet?.branch === `${input.branch}-${n}`)) n++;
+    throw new PacketLookupError(`branch ${input.branch} already has packet ${claim.id} (${state(claim)}) | fix: git switch -c ${input.branch}-${n}, then run kg change new there`, 'ambiguous');
+  }
   const now = new Date().toISOString();
   const packet: PacketJson = {
     schema: 'kg-pr-packet/1', id: input.id, title: input.bead.title, mode: input.mode,

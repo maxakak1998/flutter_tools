@@ -126,7 +126,7 @@ try {
   console.error('\n📋 R-5, E-3: kg change new for an existing packet names the refresh step');
   const rExists = kg(['change', 'new', 'px', '--bead', B]);
   const existsLine = lines(rExists.out + rExists.errOut).find(l => l.includes('packet px exists')) ?? '';
-  assert(rExists.status !== 0 && existsLine === 'kg change new: packet px exists | fix: kg change bead refresh --packet px moves it onto the bead\'s current version; a new packet needs another name', 'R-5: the refusal names kg change bead refresh --packet px', rExists.out + rExists.errOut);
+  assert(rExists.status !== 0 && existsLine === `kg change new: packet px exists (bead ${B}, not handed over) | fix: kg change bead refresh --packet px moves it onto the bead's current version; a new packet needs another name: kg change new px-2 --bead ${B}`, 'R-5: the refusal names kg change bead refresh --packet px', rExists.out + rExists.errOut);
   assert(refresh('px').out.trim() === `packet px: bead ${B} already at v3`, 'E-3: refresh on an unchanged bead prints already at v3');
   const rn = refresh('nope');
   const rb = kg(['change', 'rebind', '--packet', 'nope', '--branch', 'feat/q']);
