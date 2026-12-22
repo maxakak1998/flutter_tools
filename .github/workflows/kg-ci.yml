@@ -20,6 +20,8 @@ jobs:
         working-directory: knowledge-graph
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # check mode needs origin/<base>: the default depth 1 holds no merge base
 
       - uses: actions/setup-node@v4
         with:
@@ -32,6 +34,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Module coverage (check mode)
+        run: node dist/cli.js change modules --check --base origin/${{ github.base_ref }}
 
       - name: Run the suite
         shell: bash

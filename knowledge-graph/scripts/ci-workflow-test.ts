@@ -40,6 +40,9 @@ assert(/uses:\s*actions\/setup-node@/.test(code) && /node-version:\s*['"]?22\b/.
 assert(/cache:\s*npm/.test(code) && /cache-dependency-path:\s*knowledge-graph\/package-lock\.json/.test(code), 'npm cache keyed on knowledge-graph/package-lock.json');
 const ci = code.indexOf('npm ci'), build = code.indexOf('npm run build'), runner = code.indexOf('run-suite-parallel.sh');
 assert(ci > 0 && build > ci && runner > build, 'npm ci, then npm run build, then the runner, in that order');
+assert(/uses:\s*actions\/checkout@[^\n]*\n\s+with:\s*\n\s+fetch-depth:\s*0\b/.test(code), 'knowle-8py7a86 R-11: the checkout takes the full history (fetch-depth: 0)');
+const checkStep = code.slice(code.indexOf('- name: Module coverage'), code.indexOf('- name: Run the suite'));
+assert(/run:\s*node dist\/cli\.js change modules --check --base origin\/\$\{\{ github\.base_ref \}\}\s*$/.test(checkStep.trim()) && code.indexOf('- name: Build') < code.indexOf('- name: Module coverage'), 'knowle-8py7a86 R-11: check mode runs after the build, against origin/<base_ref>', checkStep);
 assert(/KG_SUITE_SKIP_BUILD:\s*['"]?1['"]?/.test(code), 'the runner step sets KG_SUITE_SKIP_BUILD=1');
 assert(/KG_SUITE_SKIP:\s*scripts\/ci-skip\.txt/.test(code), 'the runner step sets KG_SUITE_SKIP=scripts/ci-skip.txt');
 const runnerStep = code.split(/^ {6}- /m).find(s => s.includes('run-suite-parallel.sh')) ?? '';
