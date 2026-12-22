@@ -260,7 +260,7 @@ async function partA(): Promise<void> {
     const s = await scenario('create');
     try {
       const head = writeCandidate(s.g.root, { mark: s.mark, behavior });
-      const r = await decide(s, { ownPackageDir: writeOwn(s.g.repo.tmp, { remote: s.installed }), handoffTimeoutMs: 300 });
+      const r = await decide(s, { ownPackageDir: writeOwn(s.g.repo.tmp, { remote: s.installed }), ...(behavior === 'sleep' ? { handoffTimeoutMs: 300 } : {}) }); // only the sleeping child needs the short limit; the others must answer within the default one, whatever the load
       const line = r.lines.filter(l => l.startsWith(`kg-pr-gate: newer build ${c7(head)} gave no answer: `));
       assert(r.code === 2 && hasRule(r.lines.join('\n'), 'P1') && line.length === 1 && line[0].includes(text), `E-7 ${behavior}: the installed block stands with one "gave no answer" line`, `${r.code} ${r.lines.join(' | ')}`);
       assert(newerRecords(s.g).length === 0 && activityEvents(s.g).every(e => e.event !== 'pr_gate_newer_build'), `E-7 ${behavior}: nothing recorded`);
@@ -396,7 +396,7 @@ async function partB(): Promise<void> {
     try {
       breakTodo(g);
       const head = writeCandidate(g.root, { mark: s.mark, behavior });
-      const m = await refused(closeAt(g, { ownPackageDir: writeOwn(g.repo.tmp, { remote: s.installed }), handoffTimeoutMs: 300 }));
+      const m = await refused(closeAt(g, { ownPackageDir: writeOwn(g.repo.tmp, { remote: s.installed }), ...(behavior === 'sleep' ? { handoffTimeoutMs: 300 } : {}) }));
       assert(m.startsWith(`Cannot close ${g.beadRef}: packet ${g.id} fails the complete lint`) && m.includes(`newer build ${c7(head)} gave no answer`), `E-10 ${behavior}: today's refusal plus one "gave no answer" text`, m);
       assert(newerRecords(g).length === 0, `E-10 ${behavior}: no newer-build record`);
     } finally { g.cleanup(); }
