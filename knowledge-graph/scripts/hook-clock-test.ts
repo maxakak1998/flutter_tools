@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { HOOK_KILL_MS, clockPath, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
+import { HOOK_KILL_MS, STANDIN_BUDGET_MS, clockPath, judgeClock, preloadEnv, readClock, standInEnv } from './fixtures/hook-clock.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = mkdtempSync(join(tmpdir(), 'kg-hook-clock-'));
@@ -32,6 +32,44 @@ function runNode(code: string, env: NodeJS.ProcessEnv, killMs: number): Promise<
     const t = setTimeout(() => { killed = true; c.kill('SIGKILL'); }, killMs);
     c.on('close', () => { clearTimeout(t); done({ pid: c.pid!, killed, stdout }); });
   });
+}
+
+/**
+ * R-8, R-9: the stand-in clock (hook-clock.cjs, second mode): state a (a shift: the time spent before the lookup and `move N`),
+ * state b (`freeze N`: frozen N ms before the deadline), state c (the hook's own process leaves the freeze when it starts its next
+ * child process, whatever that child does first). Each case is a Node child that prints what it saw.
+ */
+async function standIn(): Promise<void> {
+  console.error('R-8, R-9: the stand-in clock');
+  const file = (n: string): string => { const f = join(TMP, `standin-${n}.txt`); writeFileSync(f, ''); return f; };
+  const see = async (n: string, spent: number, code: string): Promise<Record<string, number | string | boolean>> => {
+    const f = file(n);
+    const r = await runNode(`const F=${JSON.stringify(f)};const {spawnSync}=require('child_process');const sh=c=>spawnSync('sh',['-c',c],{timeout:20000});const D=performance.timeOrigin+${STANDIN_BUDGET_MS};const o={};${code};console.log(JSON.stringify(o))`, standInEnv(f, spent, { ...process.env, NODE_OPTIONS: '' }), HOOK_KILL_MS);
+    try { return JSON.parse(r.stdout.trim().split('\n').pop() ?? '{}'); } catch { return { raw: r.stdout, killed: r.killed }; }
+  };
+
+  // state a: starts `spent` ahead (Date.now and performance.now agree), and `move N` adds N after the child returns
+  const a = await see('a', 5000, `const t0=Date.now();o.ahead=t0-performance.timeOrigin;o.perf=performance.now();sh('echo "move 7000" >> '+F);o.moved=Date.now()-t0;o.vars=[process.env.KG_TEST_STANDIN_CLOCK,process.env.KG_TEST_STANDIN_SPENT_MS].every(v=>v===undefined)`);
+  assert(Number(a.ahead) >= 5000 && Number(a.ahead) < 8000, 'state a: Date.now starts the time spent before the lookup ahead of the process start', JSON.stringify(a));
+  assert(Math.abs(Number(a.perf) - Number(a.ahead)) < 500, 'state a: performance.now agrees with Date.now', JSON.stringify(a));
+  assert(Number(a.moved) >= 7000 && Number(a.moved) < 10_000 && a.vars === true, 'state a: `move 7000` written by the child moves the clock forward by that much when it returns; the variables are gone from process.env', JSON.stringify(a));
+
+  // state b: frozen N ms before the deadline, whatever real time passes
+  const b = await see('b', 0, `sh('echo "freeze 100" >> '+F);o.d1=Date.now()-D;Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,60);o.d2=Date.now()-D;o.perf=performance.now()-(D-performance.timeOrigin)`);
+  assert(Math.abs(Number(b.d1) + 100) < 0.001 && b.d1 === b.d2, 'state b: after `freeze 100` the clock stands 100 ms before the deadline and does not move while real time passes', JSON.stringify(b));
+  assert(Math.abs(Number(b.perf) + 100) < 0.001, 'state b: performance.now stands still too', JSON.stringify(b));
+
+  // state c: the hook's own process leaves the freeze when it starts its next child; the limit it computed before is N ms, and the cut
+  // call ends with the deadline passed. The child sleeps first and never writes a line: the end of the freeze does not wait for it.
+  const c = await see('c', 0, `sh('echo "freeze 100" >> '+F);const lim=D-Date.now();const t=Date.now();const r=spawnSync('sh',['-c','sleep 5'],{timeout:lim});o.lim=lim;o.cut=r.error&&r.error.code;o.after=Date.now()-D`);
+  assert(Math.abs(Number(c.lim) - 100) < 0.001 && c.cut === 'ETIMEDOUT', 'state c: the next call gets the 100 ms the freeze left and is cut at that limit', JSON.stringify(c));
+  assert(Number(c.after) >= 0 && Number(c.after) < 5000, 'state c: the clock runs again from the deadline, so the budget is gone when the cut call returns', JSON.stringify(c));
+  const c2 = await see('c2', 0, `sh('echo "freeze 100" >> '+F);sh('sleep 0.3; echo "move 99999" >> '+F);o.after=Date.now()-D`);
+  assert(Number(c2.after) >= 99_999 && Number(c2.after) < 105_000, 'state c: the next child sleeps first and writes `move 99999` while the clock runs again from the deadline: a plain move on top of it', JSON.stringify(c2));
+
+  // no variable, no effect
+  const none = await new Promise<string>(done => { const ch = spawn(process.execPath, ['-e', 'console.log(String(Math.abs(Date.now()-performance.timeOrigin-performance.now())<50))'], { env: { ...process.env, NODE_OPTIONS: `--require "${join(ROOT, 'scripts', 'fixtures', 'hook-clock.cjs')}"` }, stdio: ['ignore', 'pipe', 'ignore'] }); let o = ''; ch.stdout.on('data', x => { o += x; }); ch.on('close', () => done(o.trim())); });
+  assert(none === 'true', 'with no stand-in variable the clock is the real one');
 }
 
 async function main(): Promise<void> {
@@ -69,6 +107,7 @@ async function main(): Promise<void> {
   assert(judgeClock({ killed: false, clockFile: bad, pid: p.pid }) === 'clock file without a numeric clockMs or exitAt', 'a clock without exitAt gives its line');
   assert(judgeClock({ killed: false, clockFile: f1, pid: p.pid, receivedAt: undefined }) === 'the daemon never received the call', 'U5c with no receivedAt: "the daemon never received the call"');
   assert(judgeClock({ killed: false, clockFile: f1, pid: p.pid, receivedAt: 1 }) === null, 'U5c with a receivedAt and a good clock: null');
+  await standIn();
   assert(HOOK_KILL_MS === 20_000 && readFileSync(f1, 'utf-8').length > 0, 'HOOK_KILL_MS is 20000');
 }
 
