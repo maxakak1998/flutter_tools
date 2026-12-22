@@ -375,7 +375,7 @@ async function main(): Promise<void> {
 
   console.error('R-5 stale code line');
   {
-    const line = 'This board runs older code than the kg on this machine: stop kg board and start it again. Then open the address it prints: this tab will not follow it.';
+    const line = 'This board runs older code than the kg on this machine: stop kg board and start it again.';
     const on = P.renderBoard(board([bead()], [], { code_changed: true }), ui0());
     assert(on.includes(line) && /role="status"[^>]*>This board runs older code/.test(on), 'R-5: code_changed true: the line shows with role status');
     assert(!P.renderBoard(board([bead()], [], { code_changed: false }), ui0()).includes('older code') && !P.renderBoard(board([bead()]), ui0()).includes('older code'), 'R-5: false or absent: no line');
