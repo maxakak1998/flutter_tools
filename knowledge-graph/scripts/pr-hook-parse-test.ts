@@ -1,0 +1,135 @@
+#!/usr/bin/env npx tsx
+/**
+ * The gate hook reads command substitutions and judges a push by the commit of its own folder (bead knowle-zfh9nz8).
+ *   Part A: the parser (`splitSegments`, `analyzeCommand`), pure. E-1 to E-8, E-10 to E-13.
+ *   Part B: `hookDecision` on a real linked worktree. E-9, E-14 to E-16.
+ *   Part C: the docs text. E-17.
+ * Every check line starts with its E id.
+ */
+import { analyzeCommand } from '../src/pr/hook-commands.js';
+import { splitSegments } from '../src/pr/gate-hook.js';
+import { readFileSync, writeFileSync, rmSync } from 'fs';
+import { join } from 'path';
+import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
+import { gitc, commitAll } from './fixtures/pr-git.js';
+import { readPacket, writePacket } from '../src/pr/packet-store.js';
+import { hookDecision } from '../src/pr/gate.js';
+import { diffHash } from '../src/pr/diff-hash.js';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+let failed = 0;
+function check(cond: boolean, name: string, detail?: string): void {
+  if (cond) console.error(`  ✅ ${name}`);
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const acts = (c: string) => analyzeCommand(c).actions;
+const show = (c: string) => JSON.stringify(analyzeCommand(c));
+const kinds = (c: string) => acts(c).map(a => a.kind).join(',');
+
+function partA(): void {
+  console.error('\n📋 Part A: the parser');
+  check(kinds('echo $((1+2)) && git push') === 'push', 'E-1: $(( is arithmetic: one push, nothing for it', show('echo $((1+2)) && git push'));
+  for (const c of ["echo '$(git push)'", 'echo \\$(git push)', 'echo "<(git push)"']) check(acts(c).length === 0, `E-2: ${c} gives no action`, show(c));
+  const open = splitSegments('echo $(git push');
+  check(acts('echo $(git push').length === 0 && open.length === 1 && open[0].words.join('|') === 'echo|$(git|push' && !open[0].subs?.length, 'E-3: an unclosed $( stays plain text, no action', JSON.stringify(open));
+  const hd = 'git commit -m "$(cat <<\'EOF\'\nfix(pr): a (b)\n1) first\nEOF\n)"';
+  const hdA = acts(hd);
+  check(hdA.length === 1 && hdA[0].kind === 'commit' && hdA[0].commit?.paths.length === 0 && hdA[0].commit?.all === false, 'E-4: a heredoc with brackets inside $( ) in a commit message: one commit, as today', show(hd));
+  const m84 = acts('echo $(echo $(gh pr merge 84))');
+  check(m84.length === 1 && m84[0].kind === 'merge' && m84[0].changeRef === '84', 'E-5: nested substitution: one merge of 84', show('echo $(echo $(gh pr merge 84))'));
+  const bt = acts('x=`gh pr ready 84`');
+  check(bt.length === 1 && bt[0].kind === 'ready', 'E-5: a backtick pair: one ready', show('x=`gh pr ready 84`'));
+  const dirOf = (c: string) => acts(c).find(a => a.kind === 'push')?.dir ?? null;
+  check(dirOf('x=$(cd wt) && git push') === null, 'E-6: a cd inside a substitution does not move the outer line', String(dirOf('x=$(cd wt) && git push')));
+  check(dirOf('x=$(cd wt && git push)') === 'wt', 'E-6: cd and push both inside the substitution: folder wt', String(dirOf('x=$(cd wt && git push)')));
+  check(dirOf('cd wt && x=$(git push)') === 'wt', 'E-6: cd outside, push inside: folder wt', String(dirOf('cd wt && x=$(git push)')));
+  check(dirOf('cd a && x=$(git -C b push)') === 'a/b', 'E-6: cd a then -C b inside: a/b', String(dirOf('cd a && x=$(git -C b push)')));
+  check(analyzeCommand('x=$(KG_PR_GATE_SKIP=reason git push)').skipReason === 'reason', 'E-7: the bypass reason of an inner command is the line\'s', show('x=$(KG_PR_GATE_SKIP=reason git push)'));
+  const ad = acts('gh pr ready 84 --undo && x=$(git push)').find(a => a.kind === 'push');
+  check(!!ad && ad.afterDraft.length === 0, 'E-8: a push inside a substitution is not freed by an earlier mark-draft', show('gh pr ready 84 --undo && x=$(git push)'));
+  for (const c of ['diff <(git push origin b) x', 'tee >(git push origin b)']) {
+    const a = acts(c);
+    check(a.length === 1 && a[0].kind === 'push' && a[0].refspecs.length === 1 && a[0].refspecs[0].src === 'b', `E-10: ${c}: one push of b`, show(c));
+  }
+  for (const c of ['echo "$(gh pr ready 84)"', 'echo "`gh pr ready 84`"']) {
+    const a = acts(c);
+    check(a.length === 1 && a[0].kind === 'ready' && a[0].changeRef === '84', `E-11: ${c}: one ready of 84`, show(c));
+  }
+  const o = acts('x=$(gh pr create --title t)'); const mg = acts('x=$(glab mr merge 23)'); const cm = acts('x=$(git commit -m msg)');
+  check(o.length === 1 && o[0].kind === 'open', 'E-12: gh pr create inside $( ): one open', show('x=$(gh pr create --title t)'));
+  check(mg.length === 1 && mg[0].kind === 'merge' && mg[0].changeRef === '23', 'E-12: glab mr merge inside $( ): merge of 23', JSON.stringify(mg));
+  check(cm.length === 1 && cm[0].kind === 'commit', 'E-12: git commit inside $( ): one commit', JSON.stringify(cm));
+  const esc = acts('x=`echo \\`gh pr merge 84\\``');
+  check(esc.length === 1 && esc[0].kind === 'merge' && esc[0].changeRef === '84', 'E-13: an escaped backtick inside backticks: one merge of 84', JSON.stringify(esc));
+}
+
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: a real linked worktree');
+  const g = await makeGoodPacketCopy();
+  try {
+    const opts = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const at = (cwd: string, command: string) => hookDecision({ command, cwd, sessionId: '' }, opts);
+    const main = g.root;
+    gitc(main, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(main, 'config', 'remote.origin.url', 'https://github.com/o/r.git');
+    gitc(main, 'config', 'remote.origin.pushurl', g.repo.origin);
+    gitc(main, 'checkout', '-q', 'main');
+    const wt = join(g.home, 'wt-ready');
+    gitc(main, 'worktree', 'add', '-q', wt, g.branch);
+    const short = (h: string) => h.replace(/^sha256:/, '').slice(0, 12);
+    const handed = diffHash(wt, 'origin', 'main').hash;
+    const p = readPacket(g.dir);
+    p.handed_over = { at: '2026-12-09T05:00:00Z', diff_hash: handed, packet_hash: 'sha256:x', draft: false, ready: { at: '2026-12-09T05:00:00Z', diff_hash: handed, packet_hash: 'sha256:x' } };
+    writePacket(g.dir, p);
+    const pushes = [`cd ${wt} && git push`, `git -C ${wt} push`, `git -C ${wt} push origin HEAD`];
+
+    let r = await at(main, `git -C ${wt} push origin nosuch:${g.branch}`);
+    check(r.code === 0 && r.lines.length === 1 && r.lines[0].startsWith('kg-pr-gate: not gated: ') && r.lines[0].includes('nosuch'), 'E-9: a source that names no commit: exit 0, one not gated line naming it', r.code + '|' + r.lines.join('\n'));
+    check(!r.lines.some(l => l.startsWith('S3 push')), 'E-9: no S3 block for it', r.lines.join('\n'));
+
+    for (const c of pushes) {
+      r = await at(main, c);
+      check(r.code === 0, `E-14: ${c} passes while the worktree's diff equals the hand-over`, r.code + '|' + r.lines.join('\n'));
+    }
+    writeFileSync(join(wt, 'lib', 'extra.dart'), 'void extra() {}\n');
+    commitAll(wt, withRefs('extra', g.beadRef));
+    const now = diffHash(wt, 'origin', 'main').hash;
+    const want = (b: string) => `S3 push: ${b} was handed over for diff ${short(handed)}, this push makes it ${short(now)} | fix:`;
+    const blocked = (res: { code: number; lines: string[] }) => res.code === 2 && res.lines.some(l => l.startsWith(want(g.branch)));
+    for (const c of pushes) {
+      r = await at(main, c);
+      check(blocked(r), `E-14: ${c} is blocked with the worktree's hash after one more commit`, r.code + '|' + r.lines.join('\n') + `|want ${short(now)}`);
+    }
+    for (const c of [`cd ${wt} && x=$(git push)`, `x=$(cd ${wt} && git push)`]) {
+      r = await at(main, c);
+      check(blocked(r), `E-15: ${c} is blocked with the worktree's hash`, r.code + '|' + r.lines.join('\n'));
+    }
+    r = await at(main, `x=$(cd ${wt}) && git push`);
+    check(r.code === 0, 'E-15: x=$(cd wt) && git push is judged for the main checkout (no packet): passes', r.code + '|' + r.lines.join('\n'));
+    r = await at(main, `git -C ${wt} push origin ${g.branch}`);
+    check(blocked(r), 'E-16: git -C wt push origin <branch> is blocked with the worktree\'s hash', r.code + '|' + r.lines.join('\n'));
+    r = await at(wt, 'git push');
+    check(blocked(r), 'E-16: git push run inside the worktree is blocked with the worktree\'s hash', r.code + '|' + r.lines.join('\n'));
+  } finally {
+    g.cleanup();
+  }
+}
+
+function partC(): void {
+  console.error('\n📋 Part C: the docs text');
+  const read = (f: string) => readFileSync(join(ROOT, f), 'utf-8');
+  const hole = /unquoted heredoc/i;
+  const header = read('src/pr/gate-hook.ts').split('*/')[0];
+  const rule = read('.claude/rules/pr-flow.md');
+  check(/command substitution/i.test(header) && hole.test(header), 'E-17: the header of gate-hook.ts names command substitutions and the unquoted heredoc hole');
+  check(/command substitution/i.test(rule) && hole.test(rule), 'E-17: pr-flow.md names command substitutions and the unquoted heredoc hole');
+  check(read('docs/testing.md').includes('scripts/pr-hook-parse-test.ts'), 'E-17: docs/testing.md names the test file');
+  check(read('docs/key-files.md').includes('scripts/pr-hook-parse-test.ts'), 'E-17: docs/key-files.md names the test file');
+}
+
+partA();
+try { await partB(); } catch (e) { check(false, 'E-14: part B ran', (e as Error).stack ?? String(e)); }
+partC();
+console.error(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);
+void rmSync;

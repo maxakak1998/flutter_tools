@@ -218,6 +218,7 @@ TMPDIR=/tmp npx tsx scripts/pr-hook-cross-project-test.ts
 # Handover flow (Epic knowle-85ve9zk): pr-handover-cycle-test = the mark-draft hook command, the unbroken && chain, the S3 draft route and the deadlock run end to end (temp git repos, no daemon); the proof-command refusal of the KG's own validate/gate is in pr-lint-proof-test, the water-filled change text in pr-export-test.
 npx tsx scripts/pr-handover-cycle-test.ts
 # Worktree hook folder (Epic knowle-rh8cloq): pre-edit and prime judge the folder an edit happens in (temp git repo, real `git worktree add` under .claude/worktrees, no daemon; run `npm run build` first); the commit-gate worktree cases live in pr-hook-test.
+# Gate hook substitutions (bead knowle-zfh9nz8): npx tsx scripts/pr-hook-parse-test.ts = Part A the parser reads $(...), backticks, <(...) and >(...) (pure), Part B a push from a real linked worktree is hashed from that worktree's commit (temp git repos, no daemon), Part C the docs text; every check line starts with its E id.
 # Parts D and E (knowle-el5whql): the same for a submodule (`git -c protocol.file.allow=always submodule add`) and separate-git-dir repositories, and editFolder through symbolic links.
 npx tsx scripts/worktree-hook-test.ts
 npx tsx scripts/registry-test.ts

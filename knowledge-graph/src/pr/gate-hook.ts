@@ -1,7 +1,9 @@
 /**
  * The neutral half of a gate hook (spec 1B, 9.4): split a shell command line into the segments a
  * hook judges. Knows no PR concept: the trigger words live in hook-commands.ts, the rules in gate.ts.
- * A shell is not parsed in full: no $(...), no aliases, no variables (spec 9.4 "known holes").
+ * A shell is not parsed in full. Command substitutions ($(...), backticks, <(...) and >(...)) are read: the inner text
+ * goes to `Segment.subs` and the hook judges it as a command line of its own. Holes that stay (spec 9.4 "known holes"):
+ * a substitution inside an unquoted heredoc body, variables, commands built from text at run time, aliases, shell functions.
  */
 
 export interface Segment {
@@ -10,6 +12,91 @@ export interface Segment {
   env: Record<string, string>;
   /** What joins this segment to the one before it: `&&`, `||`, `;`, `|`, `&`; '' for the first segment and after a line end. */
   sep: string;
+  /** The inner text of each command substitution met in this segment, in order; the outer words keep the raw text. */
+  subs: string[];
+}
+
+/** Index of the first unescaped backtick at or after `from`, or -1. */
+function backtickEnd(s: string, from: number): number {
+  for (let j = from; j < s.length; j++) {
+    if (s[j] === '\\') { j++; continue; }
+    if (s[j] === '`') return j;
+  }
+  return -1;
+}
+
+/** End of a double-quoted run that starts after its opening mark (index just past the closing mark), or -1. */
+function dqEnd(s: string, from: number): number {
+  let j = from;
+  while (j < s.length) {
+    const c = s[j];
+    if (c === '\\') { j += 2; continue; }
+    if (c === '"') return j + 1;
+    if (c === '$' && s[j + 1] === '(' && s[j + 2] !== '(') { const r = parenEnd(s, j + 2); if (r === -1) return -1; j = r + 1; continue; }
+    if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return -1; j = k + 1; continue; }
+    j++;
+  }
+  return -1;
+}
+
+/** Index of the `)` that closes a substitution whose text starts at `from`, or -1: skips quotes, escapes, nested brackets and heredoc bodies. */
+function parenEnd(s: string, from: number): number {
+  let depth = 1;
+  let j = from;
+  const bodies: { tag: string; strip: boolean }[] = [];
+  while (j < s.length) {
+    const c = s[j];
+    if (c === '\\') { j += 2; continue; }
+    if (c === "'") { const k = s.indexOf("'", j + 1); if (k === -1) return -1; j = k + 1; continue; }
+    if (c === '"') { const k = dqEnd(s, j + 1); if (k === -1) return -1; j = k; continue; }
+    if (c === '`') { const k = backtickEnd(s, j + 1); if (k === -1) return -1; j = k + 1; continue; }
+    if (c === '(') depth++;
+    else if (c === ')') { depth--; if (depth === 0) return j; }
+    else if (c === '<' && s[j + 1] === '<' && s[j + 2] !== '<') {
+      let k = j + 2;
+      const strip = s[k] === '-';
+      if (strip) k++;
+      while (s[k] === ' ' || s[k] === '\t') k++;
+      let tag = '';
+      const q = s[k];
+      if (q === "'" || q === '"') { const e = s.indexOf(q, k + 1); tag = s.slice(k + 1, e === -1 ? s.length : e); k = e === -1 ? s.length : e + 1; }
+      else while (k < s.length && /[A-Za-z0-9_.-]/.test(s[k])) { tag += s[k]; k++; }
+      if (tag) bodies.push({ tag, strip });
+      j = k; continue;
+    } else if (c === '\n') {
+      j++;
+      while (bodies.length) {
+        const h = bodies.shift() as { tag: string; strip: boolean };
+        while (j < s.length) {
+          const nl = s.indexOf('\n', j);
+          const line = s.slice(j, nl === -1 ? s.length : nl);
+          j = nl === -1 ? s.length : nl + 1;
+          if ((h.strip ? line.replace(/^\t+/, '') : line) === h.tag) break;
+        }
+      }
+      continue;
+    }
+    j++;
+  }
+  return -1;
+}
+
+/** A substitution that starts at `i` (`$(`, a backtick, `<(` or `>(`): its raw text, its inner text and the index past it; null when there is none or it has no end. */
+function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boolean; process: boolean }): { raw: string; inner: string; end: number } | null {
+  const c = s[i];
+  if (kinds.dollar && c === '$' && s[i + 1] === '(' && s[i + 2] !== '(') {
+    const e = parenEnd(s, i + 2);
+    return e === -1 ? null : { raw: s.slice(i, e + 1), inner: s.slice(i + 2, e), end: e + 1 };
+  }
+  if (kinds.process && (c === '<' || c === '>') && s[i + 1] === '(') {
+    const e = parenEnd(s, i + 2);
+    return e === -1 ? null : { raw: s.slice(i, e + 1), inner: s.slice(i + 2, e), end: e + 1 };
+  }
+  if (kinds.backtick && c === '`') {
+    const e = backtickEnd(s, i + 1);
+    return e === -1 ? null : { raw: s.slice(i, e + 1), inner: s.slice(i + 1, e).replace(/\\([`$\\])/g, '$1'), end: e + 1 };
+  }
+  return null;
 }
 
 /**
@@ -24,6 +111,7 @@ export function splitSegments(cmd: string): Segment[] {
   let inWord = false;
   let dropNext = false;
   let nextSep = '';
+  let subs: string[] = [];
   const heredocs: { tag: string; strip: boolean }[] = [];
   let i = 0;
   const flushWord = (): void => {
@@ -39,8 +127,8 @@ export function splitSegments(cmd: string): Segment[] {
       const eq = w.indexOf('=');
       env[w.slice(0, eq)] = w.slice(eq + 1);
     }
-    if (words.length || Object.keys(env).length) { segs.push({ words, env, sep: nextSep }); nextSep = ''; }
-    words = [];
+    if (words.length || Object.keys(env).length || subs.length) { segs.push({ words, env, sep: nextSep, subs }); nextSep = ''; }
+    words = []; subs = [];
   };
   const skipHeredocBodies = (): void => {
     while (heredocs.length) {
@@ -68,10 +156,14 @@ export function splitSegments(cmd: string): Segment[] {
       let j = i + 1;
       while (j < cmd.length && cmd[j] !== '"') {
         if (cmd[j] === '\\' && j + 1 < cmd.length) { cur += cmd[j + 1]; j += 2; continue; }
+        const sub = readSub(cmd, j, { dollar: true, backtick: true, process: false });
+        if (sub) { cur += sub.raw; subs.push(sub.inner); j = sub.end; continue; }
         cur += cmd[j]; j++;
       }
       inWord = true; i = j + 1; continue;
     }
+    const sub = readSub(cmd, i, { dollar: true, backtick: true, process: true });
+    if (sub) { cur += sub.raw; subs.push(sub.inner); inWord = true; i = sub.end; continue; }
     // a word that starts with an unquoted # begins a shell comment: it runs to the end of the line and is never a command or an argument
     if (c === '#' && !inWord) { while (i < cmd.length && cmd[i] !== '\n') i++; continue; }
     if (c === '\n') { flushSeg(); i++; skipHeredocBodies(); continue; } // a line end keeps a pending `&&` (the shell continues the line)
