@@ -511,7 +511,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   'diff-hash': async (args) => {
     const { flags } = parseFlags(args, { base: 'string', head: 'string' });
     const ctx = requireAdopted();
-    const d = diffHash(ctx.project.workDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx), {
+    const d = diffHash(ctx.project.workDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx), { // plain-diff-hash: prints git's hash for any range
       base: typeof flags.base === 'string' ? flags.base : undefined, head: typeof flags.head === 'string' ? flags.head : undefined,
     });
     out(d.hash);
@@ -555,7 +555,7 @@ const PR_COMMANDS: Record<string, Handler> = {
     if (typeof flags.base === 'string') throw new UsageError('--base is a --check option');
     let paths: string[];
     if (flags.diff) {
-      const d = diffHash(root, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx));
+      const d = diffHash(root, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx)); // plain-diff-hash: needs the git range of the changed paths
       paths = changedPaths(root, d.range.base, d.range.head);
     } else if (flags.paths) paths = positional;
     else throw new UsageError('usage: kg change modules --diff | --paths P... [--json] | --check [--base REF] [--write-baseline | --shrink-baseline]');

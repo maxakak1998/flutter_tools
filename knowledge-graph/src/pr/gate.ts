@@ -227,7 +227,7 @@ export function kgOwnedPath(rel: string | null): boolean {
  */
 function changeIsKgDataOnly(root: string, remote: string, target: string, branch: string): boolean {
   let range;
-  try { range = diffHash(root, remote, target, { head: branch }).range; } catch { return false; }
+  try { range = diffHash(root, remote, target, { head: branch }).range; } catch { return false; } // plain-diff-hash: needs the git range of the branch
   const pre = git(root, ['rev-parse', '--show-prefix']);
   const changed = git(root, ['diff', '--no-renames', '--name-only', '-z', `${range.base}..${range.head}`]); // relative to the repository top, like commitPaths
   if (pre.status !== 0 || changed.status !== 0) return false;
@@ -510,7 +510,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       try {
         const { dir, packet } = findPacket(project.kgDir, root, { branch: t.branch });
         let hash = '';
-        try { hash = diffHash(root, remote, packet.target).hash; } catch { /* recorded without a hash */ }
+        try { hash = diffHash(root, remote, packet.target).hash; } catch { /* recorded without a hash */ } // plain-diff-hash: a gate-skip record: recorded, never judged
         packet.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash });
         writePacket(dir, packet);
       } catch { /* no packet for that branch: the activity line still records it */ }
@@ -580,7 +580,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         const commit = git(folder.dir, ['rev-parse', '--verify', '-q', `${t.src}^{commit}`]);
         if (commit.status !== 0 || !commit.stdout.trim()) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${t.src} names no commit in ${folder.dir}` }); continue; }
         let now = '';
-        try { now = diffHash(root, remote, found.packet.target, { head: commit.stdout.trim() }).hash; }
+        try { now = diffHash(root, remote, found.packet.target, { head: commit.stdout.trim() }).hash; } // plain-diff-hash: measures the commit being pushed
         catch (e) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${(e as Error).message.split('\n')[0]}` }); continue; }
         if (now !== ready.diff_hash) outcomes.push({ kind: 'block', branch: t.branch, lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): ${draftRoute(found.packet.change.url)}`] });
       }

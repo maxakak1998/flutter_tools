@@ -162,7 +162,7 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   }
   const remote = String(getSetting(o.settings, 'pr.remote'));
   let diff: DiffHash;
-  try { diff = diffHash(o.project.workDir, remote, o.packet.target, { base: v.base, head: headSha }); }
+  try { diff = diffHash(o.project.workDir, remote, o.packet.target, { base: v.base, head: headSha }); } // plain-diff-hash: explicit base and head of the validation
   catch (e) { return { exitCode: 2, lines: [`validate: cannot compute the diff hash: ${(e as Error).message.split('\n')[0]} | fix: git fetch ${remote}`], info }; }
   const lint = await runLint({ root: o.project.workDir, packetId: o.packet.id, complete: true, skipValidationRules: true, sessionId: v.sessionId, userFile: v.userFile, env: v.env });
   const url = git(o.project.workDir, ['remote', 'get-url', remote]);

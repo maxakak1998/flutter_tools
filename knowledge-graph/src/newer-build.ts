@@ -56,7 +56,7 @@ export function recordLift(o: { kgDir: string; packetDirs: string[]; remote: str
     try {
       const packet = readPacket(dir);
       let hash = '';
-      try { hash = diffHash(o.workDir, o.remote, packet.target).hash; } catch { /* recorded without a hash */ }
+      try { hash = diffHash(o.workDir, o.remote, packet.target).hash; } catch { /* recorded without a hash */ } // plain-diff-hash: a gate-skip record: recorded, never judged
       packet.gate_bypass.push({ at, kind: 'newer-build', reason, command: o.command, diff_hash: hash });
       writePacket(dir, packet);
     } catch { /* unreadable packet: the activity line still records it */ }

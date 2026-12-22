@@ -318,7 +318,7 @@ async function gitProject(s: ProjectState, budgetMs: number | undefined): Promis
       const tip = await runGit(s.project.folder, ['rev-parse', '--verify', '-q', `refs/heads/${pkt.branch}^{commit}`], budget);
       if (tip.code !== 0) continue; // no such branch, or the budget ran out: not marked
       if (pkt.handed_draft === false && pkt.handed_head && tip.stdout.trim() === pkt.handed_head) continue; // the last export was the ready one and the tip is its head
-      try { if ((await diffHashAsync(asGit, remoteName, pkt.target, { head: pkt.branch })).hash !== pkt.ready_diff) info.stale.add(ref); } catch { /* a git call failed: not marked */ }
+      try { if ((await diffHashAsync(asGit, remoteName, pkt.target, { head: pkt.branch })).hash !== pkt.ready_diff) info.stale.add(ref); } catch { /* a git call failed: not marked */ } // plain-diff-hash: the board skips merged packets and measures the branch tip
     }
   } finally { clearTimeout(timer); }
   if (expired && !mergeChecksDone) { info.timedOut = true; info.remote = null; info.merged.clear(); }

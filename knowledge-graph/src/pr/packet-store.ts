@@ -231,7 +231,7 @@ export function rebindPacket(i: RebindInput): { packet: PacketJson; matched: boo
   if (claim) throw new PacketLookupError(`branch ${i.branch} already has packet ${claim.id}`, 'ambiguous');
   const p = i.packet;
   const target = i.target ?? p.target;
-  const hash = diffHash(i.root, i.remote, target, { head: i.branch }).hash;
+  const hash = diffHash(i.root, i.remote, target, { head: i.branch }).hash; // plain-diff-hash: a new packet has no hand-over
   const matched = p.origin_diff_hashes.includes(hash);
   p.rebinds.push({ at: new Date().toISOString(), from: p.branch, to: i.branch, target, diff_hash: hash, matched });
   p.branch = i.branch;
