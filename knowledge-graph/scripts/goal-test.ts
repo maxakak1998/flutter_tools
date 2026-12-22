@@ -1196,6 +1196,29 @@ function partH(): void {
   assert(!/^#|\*\*/m.test(e1 + sh), 'R-9: no heading or bold in the hook output');
 }
 
+/** Part R (packet daemon-tools, item 27): standing rules survive the end of a goal. */
+function partR(): void {
+  console.error('\nPart R — rules after an ended goal (daemon-tools R-5)');
+  const kgDir = makeTempKgDir();
+  writeGoal(kgDir, 'S', { goal: 'g1', rules: 'root cause only' });
+  archiveGoal(kgDir, 'S', 'cleared');
+  assert(writeGoal(kgDir, 'S', { goal: 'g2' }).rules === 'root cause only', 'R-5: after goal_clear, a goal with no rules takes the rules of the ended goal');
+  archiveGoal(kgDir, 'S', 'knowle-abc1234 closed');
+  assert(writeGoal(kgDir, 'S', { goal: 'g3' }).rules === 'root cause only', 'R-5: the same after a bead close');
+  archiveGoal(kgDir, 'S', 'cleared');
+  const none = writeGoal(kgDir, 'S', { goal: 'g4', rules: '' });
+  assert(none.rules === undefined, 'E-4: rules "" after an ended goal give no rules');
+  archiveGoal(kgDir, 'S', 'cleared');
+  assert(writeGoal(kgDir, 'S', { goal: 'g5' }).rules === undefined, 'R-5: an archive without rules gives none (the newest archive decides)');
+  archiveGoal(kgDir, 'S', 'cleared');
+  writeGoal(kgDir, 'S', { goal: 'g6', rules: 'newest rules' });
+  archiveGoal(kgDir, 'S', 'cleared');
+  assert(writeGoal(kgDir, 'S', { goal: 'g7' }).rules === 'newest rules', 'R-5: with several archives the newest one decides');
+  assert(writeGoal(kgDir, 'T', { goal: 'other session' }).rules === undefined, 'E-5: another session\'s ended goal gives no rules');
+  writeGoal(kgDir, 'U', { goal: 'live', rules: 'live rules' });
+  assert(writeGoal(kgDir, 'U', { goal: 'live2' }).rules === 'live rules', 'R-5: a live goal being replaced passes its rules on as today');
+}
+
 async function main(): Promise<void> {
   partA();
   partB();
@@ -1205,6 +1228,7 @@ async function main(): Promise<void> {
   partN();
   partNLayouts();
   partH();
+  partR();
   await partC();
   console.error(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
