@@ -355,6 +355,16 @@ function renderPanel(b, data, ui) {
     b.links.forEach(function (l) { h += '<p>' + esc(String(l.relation).replace(/_/g, ' ')) + ' <span class="ref">' + esc(l.ref) + '</span> <span>' + esc(STAGE_WORD[l.stage] || 'unknown') + '</span>' + (l.proposed ? ' <span class="meta">proposed</span>' : '') + '</p>'; });
   }
   if (b.packet) h += '<h3>Packet</h3><p><span class="mono">' + esc(b.packet.id) + '</span></p><p class="mono">' + esc(b.packet.branch) + ' &rarr; ' + esc(b.packet.target) + '</p>';
+  // Files (packet board-files): a present file opens on /view in a new window; a missing one is text. Folder and ref go through encodeURIComponent, then esc.
+  var viewHref = function (file) { return '/view?folder=' + encodeURIComponent(b.folder) + '&ref=' + encodeURIComponent(b.ref) + '&file=' + encodeURIComponent(file); };
+  var viewLink = function (file, text) { return '<a href="' + esc(viewHref(file)) + '" target="_blank" rel="noopener noreferrer">' + esc(text) + '</a>'; };
+  var fileList = b.files || [];
+  var noteList = b.packet_notes || [];
+  if (fileList.length || noteList.length) {
+    h += '<h3>Files</h3>';
+    fileList.forEach(function (f) { h += '<p>' + (f.present ? viewLink(f.name, f.label) : '<span class="meta">' + esc(f.label) + ': not written yet</span>') + '</p>'; });
+    noteList.forEach(function (n) { h += '<p class="meta">' + esc(n) + '</p>'; });
+  }
   if (b.steps && b.steps.length) {
     h += '<h3>Steps</h3><ul class="steps">';
     b.steps.forEach(function (s) {
@@ -364,8 +374,17 @@ function renderPanel(b, data, ui) {
     h += '</ul>';
   }
   if (b.verdicts && b.stage !== 'closed') {
-    h += '<h3>Reviews</h3><p>Epic: ' + esc(VERDICT_WORD[b.verdicts.epic] || b.verdicts.epic) + '</p>';
-    if (b.packet) h += '<p>Output contract: ' + esc(VERDICT_WORD[b.verdicts.output] || b.verdicts.output) + '</p>';
+    // a verdict with a record behind it (anything but none) opens the review page when the project's template set is usable
+    var reviewLine = function (label, verdict, file) {
+      var text = label + ': ' + (VERDICT_WORD[verdict] || verdict);
+      return '<p>' + (b.review_links !== false && verdict !== 'none' ? viewLink(file, text) : esc(text)) + '</p>';
+    };
+    h += '<h3>Reviews</h3>' + reviewLine('Epic', b.verdicts.epic, 'epic-review');
+    if (b.packet) h += reviewLine('Output contract', b.verdicts.output, 'output-review');
+  } else if (b.stage === 'closed' && b.review_links !== false) {
+    // Done: no verdict is read for a done bead, so the links are resolved on click
+    h += '<h3>Reviews</h3><p>' + viewLink('epic-review', 'Epic review') + '</p>';
+    if (b.packet) h += '<p>' + viewLink('output-review', 'Output contract review') + '</p>';
   }
   if (b.change) h += '<h3>Change</h3><p>' + link + '</p>';
   if (b.merge_unknown) h += '<p class="warn">merge state unknown (git timed out)</p>';

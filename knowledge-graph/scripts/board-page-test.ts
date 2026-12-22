@@ -101,8 +101,8 @@ async function main(): Promise<void> {
     assert(f1.includes('Proof file: not written yet') && f1.includes('Validation: not written yet') && !f1.includes('file=EVIDENCE') && !f1.includes('file=VALIDATION'), 'a missing file reads "not written yet" and has no link');
     for (const stage of ['open', 'planned', 'building', 'change_open', 'merged', 'closed']) assert(panel({ stage, files }).includes('<h3>Files</h3>'), `the Files section shows in ${stage}`);
     const notes = panel({ files: [F('EPIC', 'Epic', true)], packet_notes: ['Packet pk-a: its files are on the machine that built it.', 'Packet <b>x</b> was dropped.'] });
-    assert(notes.includes('<p>Packet pk-a: its files are on the machine that built it.</p>') && notes.includes('Packet &lt;b&gt;x&lt;/b&gt; was dropped.') && !notes.includes('<b>x</b>'), 'packet_notes lines show as text, escaped');
-    assert(panel({ files: [F('EPIC', 'Epic', true)], packet_notes: ['No packet yet.'] }).includes('<p>No packet yet.</p>'), '"No packet yet." shows');
+    assert(notes.includes('<p class="meta">Packet pk-a: its files are on the machine that built it.</p>') && notes.includes('Packet &lt;b&gt;x&lt;/b&gt; was dropped.') && !notes.includes('<b>x</b>'), 'packet_notes lines show as text, escaped');
+    assert(panel({ files: [F('EPIC', 'Epic', true)], packet_notes: ['No packet yet.'] }).includes('<p class="meta">No packet yet.</p>'), '"No packet yet." shows');
 
     for (const v of ['pass', 'needs_review', 'fail']) {
       const r = panel({ stage: 'building', packet: pkt, verdicts: { epic: v, output: v }, files });
