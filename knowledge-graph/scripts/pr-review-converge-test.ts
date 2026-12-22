@@ -255,6 +255,7 @@ async function partB3(): Promise<void> {
     await h.run('output', [reviewAnswer({ earlier: ['* [P1] OPEN: still'] })], { text: `${out1}\n${D}`, epic: t1, source: 'OUT.md', answers: { P1: 'because' } });
     const r6 = await h.run('output', [reviewAnswer()], { text: `${out1}\n${D}\n${E}`, epic: t2, source: 'OUT.md' });
     assert(!('PREVIOUS_REVIEW.md' in h.files()) && /first review: the Epic changed/.test(r6.lines[1] ?? ''), 'E-6: the Epic changed: a first review, no PREVIOUS_REVIEW.md, no answer carried', r6.lines.join('; '));
+    assert(/first review: the Epic changed since the earlier output review[;)]/.test(r6.lines[1] ?? ''), 'E-3: an output review after its Epic changed keeps the output reason', r6.lines[1]);
     // E-7: a HIGH dispute skipped still fails the review
     await dispute('k.md', 'HIGH');
     const r7 = await h.run('epic', [reviewAnswer()], { text: t3b, source: 'k.md' });
@@ -343,6 +344,12 @@ async function partB2(): Promise<void> {
     assert(r.exitCode === 2 && h.starts() === 0 && ['P1', 'P2', 'P3'].every(p => r.lines.join(' ').includes(p)), 'E-13: --answer P9 with P1 to P3: exit 2, no start, the message names the existing numbers', r.lines.join('; '));
     r = await h.run('epic', [reviewAnswer()], { text: [A, E].join('\n'), source: 'fresh.md', answers: { P1: 'x' } });
     assert(r.exitCode === 2 && h.starts() === 0 && /no earlier review/.test(r.lines.join(' ')), 'E-13: an answer on a first review: exit 2, no start, says there is no earlier review', r.lines.join('; '));
+    const FIX = ' | fix: run the same command without --answer (a first review lists its findings anew)';
+    assert(r.lines.join(' ').endsWith(FIX), 'R-3: an answer on a first Epic review: the line ends with the fix', r.lines.join('; '));
+    r = await h.run('output', [reviewAnswer()], { text: [A, E].join('\n'), epic: t1, source: 'fresh-out.md', answers: { P1: 'x' } });
+    assert(r.exitCode === 2 && h.starts() === 0 && r.lines.join(' ').endsWith(FIX), 'R-3: an answer on a first output review: the line ends with the fix', r.lines.join('; '));
+    r = await h.run('epic', [reviewAnswer()], { text: `${t1}\n${D}`, source: 'ans.md', answers: { P9: 'x' } });
+    assert(r.exitCode === 2 && !r.lines.join(' ').includes('| fix:') && /no such earlier finding \| the numbers are/.test(r.lines.join(' ')), 'E-4: an unknown number keeps its line, with no fix suffix', r.lines.join('; '));
 
     // E-14: a timeout keeps a verdict record; on a text with no record it writes an error record
     const keep = [A, C, D].join('\n');

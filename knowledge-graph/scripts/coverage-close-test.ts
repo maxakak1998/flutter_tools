@@ -79,6 +79,10 @@ async function partA(): Promise<void> {
     w.put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb', 'knowle-open000']);
     r = run(`${good}| 3 | x | knowle-open000 | fixed | - |\n`);
     assert(r.problems.some(p => p.startsWith('U3 ') && p.includes('knowle-open000') && p.includes('not done')), 'U3: a child that is not done', r.problems.join('; '));
+    const nonU7 = (): string[] => r.problems.filter(p => !p.startsWith('U7 ')); // the open child has no commit either: U7 is a separate check
+    assert(nonU7().length === 1 && nonU7()[0].startsWith('U3 row 3: knowle-open000 is not done (') && nonU7()[0].endsWith('| fix: finish and close knowle-open000 with proof, then check again'), 'R-1: an open child named in a fixed row: exactly one problem, the U3 line, no U6 line', r.problems.join('; '));
+    r = run(`${good}| 3 | x | knowle-open000 knowle-aaaaaaa | fixed | - |\n`);
+    assert(nonU7().length === 1 && nonU7()[0].startsWith('U3 ') && nonU7()[0].includes('knowle-open000'), 'E-2: an open and a done child in one fixed row: one U3 line for the open one, no U6 line', r.problems.join('; '));
 
     // R-5: children
     w.put(U, 'open', [], []);
@@ -88,6 +92,8 @@ async function partA(): Promise<void> {
     w.commit('knowle-ccccccc');
     r = run(good);
     assert(r.problems.some(p => p.startsWith('U6 ') && p.includes('knowle-ccccccc') && p.includes('name it in a row, or take it out of blocked_by before the review')), 'U6: a child named in no fixed row', r.problems.join('; '));
+    r = run(`${good}| 3 | three | knowle-ccccccc | ruled | decision f8894b08 |\n`);
+    assert(nonU7().length === 1 && nonU7()[0].startsWith('U6 ') && nonU7()[0].includes('knowle-ccccccc') && nonU7()[0].includes('named in no fixed row'), 'E-1: a child named only in a ruled row still gets U6', r.problems.join('; '));
     w.put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb']);
 
     // R-3: ruled rows
@@ -121,8 +127,13 @@ async function partA(): Promise<void> {
     w.put('knowle-aaaaaaa', 'closed');
     r = run(good, { ci: null });
     assert(r.problems.length === 1 && r.problems[0].startsWith('U8 '), 'U8: no CI capture', r.problems.join('; '));
+    assert(r.problems[0].endsWith('| fix: save the CI run output (for example gh run view <id> --exit-status --json databaseId,workflowName,headSha,conclusion) and pass it with --ci'), 'R-4: the U8 hint names the command with databaseId,workflowName,headSha,conclusion', r.problems[0]);
     r = run(good, { ci: '   \n' });
     assert(r.problems.length === 1 && r.problems[0].startsWith('U8 '), 'U8: an empty CI capture', r.problems.join('; '));
+    r = run(good, { ci: JSON.stringify({ headSha: full, conclusion: 'success' }) });
+    assert(r.problems.length === 0, 'R-4: a capture with the commit and no workflow name gives no U8 problem', r.problems.join('; '));
+    r = run(good, { ci: JSON.stringify({ workflowName: 'kg-ci', headSha: '0000000aaaa', conclusion: 'success' }) });
+    assert(r.problems.length === 1 && r.problems[0].startsWith('U8 ') && r.problems[0].includes("does not hold the commit's first 7 characters"), "E-5: a capture with a workflow name and not the commit still gives U8", r.problems.join('; '));
     r = run(good, { ci: 'suite passed for 0000000' });
     assert(r.problems.length === 1 && r.problems[0].startsWith('U8 ') && r.problems[0].includes(sha.slice(0, 7)), 'U8: a capture that does not hold the first 7 characters of the commit', r.problems.join('; '));
     r = run(good, { ci: `SUITE ${sha.slice(0, 7).toUpperCase()}` });
@@ -204,6 +215,14 @@ async function partB(): Promise<void> {
     const files = JSON.parse(readFileSync(log, 'utf-8').split('\n').find(l => l.includes('"argv"')) as string).files as string[];
     assert(files.includes('PREVIOUS_REVIEW.md') && files.includes('CHANGES.md') && readFileSync(join(copy, 'PREVIOUS_REVIEW.md'), 'utf-8').includes('row 2 covers item two'), 'a re-review: the earlier findings and the changes are in the folder, the answer is shown', files.join(','));
 
+    // the umbrella text changes: a first review that names the umbrella, and --answer is refused with the fix
+    w.put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb'], 'Umbrella title\n\n1. item one\n2. item two\n3. item three');
+    ({ run } = await review(table, [reviewAnswer()], { answers: { P1: 'x' } }));
+    assert(run.exitCode === 2 && starts() === 0 && run.lines.join(' ') === '--answer: there is no earlier review to answer (first review: the umbrella text changed since the earlier coverage review) | fix: run the same command without --answer (a first review lists its findings anew)', 'R-2, R-3: --answer after the umbrella text changed: exit 2, no start, the coverage reason and the fix', run.lines.join('; '));
+    ({ run } = await review(table, [reviewAnswer()]));
+    assert(starts() === 1 && /^Converged: (yes|no) first review: the umbrella text changed since the earlier coverage review[;)]/.test(run.lines[1] ?? ''), 'R-2: the run without answers is a first review naming the umbrella text change', run.lines.join('; '));
+    w.put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb'], 'Umbrella title\n\n1. item one\n2. item two');
+
     // an error run is no verdict
     rmSync(reviewsDir(w.fx.kgDir), { recursive: true, force: true });
     ({ run } = await review(table, ['garbage', 'garbage again']));
@@ -239,6 +258,10 @@ async function partC(): Promise<void> {
   const desc = client.split('\n').find(l => l.includes("'Close an issue when its work is done.")) ?? '';
   const umb = desc.slice(desc.indexOf('umbrella bead'));
   assert(umb.includes('kg change coverage review') && umb.indexOf('kg change coverage review') < umb.indexOf('consent'), 'R-12: the issue_close description sends an umbrella to kg change coverage review before the consent', umb.slice(0, 300));
+  const cons = desc.slice(0, desc.indexOf('umbrella bead'));
+  assert(!desc.includes('either of these closes without proof needs') && /merged_change[^;]*needs no consent/.test(cons) && /no_packet_reason[^;]*needs the person\\?'s own consent/.test(cons) && cons.includes('Close without proof: <ref>?'), 'R-5: the issue_close description: merged_change needs no consent, no_packet_reason needs the person\'s consent', cons.slice(-500));
+  const row = read('docs/cli.md').split('\n').find(l => l.includes('change coverage check|review')) ?? '';
+  assert(row.includes('gh run view <id> --exit-status --json databaseId,workflowName,headSha,conclusion'), 'R-4: the docs/cli.md coverage row names the capture command with workflowName', row.slice(0, 400));
 }
 
 async function main(): Promise<void> {

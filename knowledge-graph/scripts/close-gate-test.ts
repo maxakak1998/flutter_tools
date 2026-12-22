@@ -212,6 +212,8 @@ async function partE(): Promise<void> {
     setRemote('git@github.com:o/kg.git');
     let p = await okc(GL);
     assert(p.merged_change === GL && p.closed_by === 'Ann Lee' && !p.packet_lint_passed && !p.no_packet_reason, 'E-1: a GitLab address, no packet here: sent with the name', JSON.stringify(p));
+    p = await close(GL, { issue_ref: 'upcozm-noprompt' });
+    assert(p.merged_change === GL && p.closed_by === 'Ann Lee' && !('person_asked_at' in p), 'R-6: a merged_change close with no recorded person prompt needs no consent: the address and closed_by, no person_asked_at', JSON.stringify(p));
     p = await okc('https://github.com/other/app/pull/7');
     assert(p.merged_change === 'https://github.com/other/app/pull/7', 'E-2: a GitHub address of another repository is sent', JSON.stringify(p));
 
