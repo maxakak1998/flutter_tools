@@ -18,12 +18,85 @@ kg_find_dir() {
     dir=$(dirname "$dir")
   done
 }
+# kg_cfg_value RAW: one git config value (same grammar as configValue in src/project.ts): plain (cut at the first # or ;,
+# trimmed) or "..." (a # or ; inside is part of the value, only spaces or a comment may follow). Sets _kg_val; returns 1
+# when unreadable (empty, or holding a backslash, or a quote in a plain value).
+kg_cfg_value() {
+  local v="$1" q t
+  _kg_val=""
+  v=${v#"${v%%[![:space:]]*}"}
+  if [ "${v:0:1}" = '"' ]; then
+    v=${v#\"}
+    case $v in *\"*) ;; *) return 1 ;; esac
+    q=${v%%\"*}; t=${v#*\"}
+    [ -n "$q" ] || return 1
+    case $q in *\\*) return 1 ;; esac
+    t=${t#"${t%%[![:space:]]*}"}
+    case $t in ""|"#"*|";"*) ;; *) return 1 ;; esac
+    _kg_val=$q
+    return 0
+  fi
+  v=${v%%[#;]*}
+  v=${v%"${v##*[![:space:]]}"}
+  [ -n "$v" ] || return 1
+  case $v in *\"*|*\\*) return 1 ;; esac
+  _kg_val=$v
+}
+# kg_read_core CONFIG: core.worktree and bare of a git config file, files only (same grammar as readCoreConfig in
+# src/project.ts): [core] (any case, nothing else in the brackets) opens the core section, any other header closes it, a key
+# on the header line is not seen; inside core the keys worktree and bare (any case); the last line for a key wins, even an
+# unreadable one; an [include] or [includeIf ...] section anywhere makes worktree unreadable; bare is true for true, yes,
+# on, 1 (any case) or a key with no "=". Sets _kg_wt (empty = none) and _kg_bare (0 or 1); returns 1 when unreadable.
+kg_read_core() {
+  local f="$1" line hdr rest key incore=0 inc=0 wt_ok=0 re_hdr='^\[([^]]*)\]' re_key='^([A-Za-z][A-Za-z0-9-]*)[[:space:]]*(.*)$'
+  local re_inc='^[Ii][Nn][Cc][Ll][Uu][Dd][Ee]([Ii][Ff])?([[:space:]].*)?$'
+  _kg_wt=""; _kg_bare=0
+  [ -f "$f" ] && [ -r "$f" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    line=${line#"${line%%[![:space:]]*}"}
+    case $line in
+      "["*)
+        hdr=""
+        if [[ $line =~ $re_hdr ]]; then hdr=${BASH_REMATCH[1]}; fi
+        case $hdr in [Cc][Oo][Rr][Ee]) incore=1 ;; *) incore=0 ;; esac
+        if [[ $hdr =~ $re_inc ]]; then inc=1; fi
+        continue ;;
+    esac
+    [ "$incore" = 1 ] || continue
+    [[ $line =~ $re_key ]] || continue
+    key=${BASH_REMATCH[1]}; rest=${BASH_REMATCH[2]}
+    case $key in
+      [Ww][Oo][Rr][Kk][Tt][Rr][Ee][Ee]) key=wt ;;
+      [Bb][Aa][Rr][Ee]) key=bare ;;
+      *) continue ;;
+    esac
+    if [ "${rest:0:1}" = "=" ]; then
+      if kg_cfg_value "${rest#=}"; then
+        if [ "$key" = wt ]; then _kg_wt=$_kg_val; wt_ok=1; else
+          case $_kg_val in [Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]|1) _kg_bare=1 ;; *) _kg_bare=0 ;; esac
+        fi
+      else
+        if [ "$key" = wt ]; then _kg_wt=""; wt_ok=0; else _kg_bare=0; fi
+      fi
+    else
+      case $rest in
+        ""|"#"*|";"*) if [ "$key" = wt ]; then _kg_wt=""; wt_ok=0; else _kg_bare=1; fi ;;
+        *) continue ;;
+      esac
+    fi
+  done < "$f"
+  { [ "$inc" = 1 ] || [ "$wt_ok" = 0 ]; } && _kg_wt=""
+  return 0
+}
 # kg_main_project DIR: DIR holds a project. Go up to the first folder with .git; when that .git is a FILE "gitdir: X"
-# whose git folder X holds a commondir file (a linked worktree; a submodule has none) and the common git folder is named
-# .git, the main checkout is its parent. Prints the main checkout's folder at the same relative path when it holds a
+# whose git folder X holds a commondir file (a linked worktree; a submodule's or separate-git-dir main checkout has none),
+# the main checkout is the parent of the common git folder when that is named .git; else the core.worktree of its config
+# (kg_read_core) when the repository is not bare and that folder's own .git leads back to the same common folder (same rule
+# as mainCheckoutOf in src/project.ts). Prints the main checkout's folder at the same relative path when it holds a
 # parseable config.json; returns 1 otherwise (today's result). Files only, no git process.
 kg_main_project() {
-  local top="$1" line gd cd_ common main rel f
+  local top="$1" line gd cd_ common main rel f t back
   while [ ! -e "$top/.git" ]; do
     [ "$top" = "/" ] && return 1
     top=$(dirname "$top")
@@ -38,11 +111,30 @@ kg_main_project() {
   IFS= read -r cd_ < "$gd/commondir" || [ -n "$cd_" ]
   [ -n "$cd_" ] || return 1
   case $cd_ in /*) ;; *) cd_="$gd/$cd_" ;; esac
-  common=$(cd "$cd_" 2>/dev/null && pwd -P) || return 1
-  [ "$(basename "$common")" = ".git" ] || return 1
-  main=$(dirname "$common")
-  top=$(cd "$top" 2>/dev/null && pwd -P) || return 1
-  rel=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+  common=$(cd -P "$cd_" 2>/dev/null && pwd -P) || return 1
+  if [ "$(basename "$common")" = ".git" ]; then
+    main=$(dirname "$common")
+  else
+    kg_read_core "$common/config" || return 1
+    [ "$_kg_bare" = 0 ] && [ -n "$_kg_wt" ] || return 1
+    case $_kg_wt in /*) t=$_kg_wt ;; *) t="$common/$_kg_wt" ;; esac
+    main=$(cd -P "$t" 2>/dev/null && pwd -P) || return 1
+    if [ -d "$main/.git" ]; then
+      back=$(cd -P "$main/.git" 2>/dev/null && pwd -P) || return 1
+    elif [ -f "$main/.git" ]; then
+      IFS= read -r line < "$main/.git" || [ -n "$line" ]
+      case $line in "gitdir:"*) ;; *) return 1 ;; esac
+      gd=${line#gitdir:}; gd=${gd# }; gd=${gd%"${gd##*[![:space:]]}"}
+      [ -n "$gd" ] || return 1
+      case $gd in /*) ;; *) gd="$main/$gd" ;; esac
+      back=$(cd -P "$gd" 2>/dev/null && pwd -P) || return 1
+    else
+      return 1
+    fi
+    [ "$back" = "$common" ] || return 1
+  fi
+  top=$(cd -P "$top" 2>/dev/null && pwd -P) || return 1
+  rel=$(cd -P "$1" 2>/dev/null && pwd -P) || return 1
   rel=${rel#"$top"}
   main="$main$rel"
   f="$main/.knowledge-graph/config.json"
