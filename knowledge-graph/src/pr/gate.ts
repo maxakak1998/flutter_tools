@@ -18,6 +18,9 @@ import { repoPath, resolveFolder, parseChangeRef, lookupChange, withBranchChecko
 import { appendActivity } from '../activity-log.js';
 import { fileDeclaring } from './templates.js';
 import { BYPASS_PREFIX } from './evidence.js';
+import { folderOfBranch } from '../close-gate.js';
+import { defaultOwnPackageDir, ownCommit, qualify } from '../build-stamp.js';
+import { blockIds, noAnswerText, recordLift, runChild, short7, splitLines } from '../newer-build.js';
 import { readBead } from './bead.js';
 import { flowRequired } from './setup.js';
 import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './validation-rules.js';
@@ -113,7 +116,7 @@ async function runGateRun(go: GateOptions): Promise<GateRun> {
 
 export interface HookInput { command: string; cwd: string; sessionId?: string }
 export interface HookResult { code: 0 | 2; lines: string[] }
-type Outcome = { kind: 'open'; line: string } | { kind: 'block'; lines: string[] };
+type Outcome = { kind: 'open'; line: string } | { kind: 'block'; lines: string[]; branch?: string };
 
 const NOT_GATED = 'kg-pr-gate: not gated: ';
 
@@ -251,7 +254,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   const pre = prefix.stdout.trim();
   if (paths.every(p => kgOwnedPath(p.startsWith(pre) ? p.slice(pre.length) : null))) return []; // nothing, or KG data only
   if (c.missing) return [{ kind: 'block', lines: ['change flow missing: run kg init'] }];
-  const block = (...lines: string[]): Outcome[] => [{ kind: 'block', lines }];
+  const block = (...lines: string[]): Outcome[] => [{ kind: 'block', lines, branch: current ?? undefined }];
   if (!current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');
   // D2 (review MED 1): the target branch itself takes no code commit, whatever the packet lookup would say below
   const settingsTarget = String(getSetting(c.settings, 'pr.target_branch'));
@@ -294,7 +297,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   }
   if (v.length) {
     const ids = [...new Set(v.map(x => x.rule))].sort().join(', ');
-    out.push({ kind: 'block', lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg change lint`, ...v.slice(0, 5).map(formatViolation)] });
+    out.push({ kind: 'block', branch: current, lines: [`commit: fill the Epic, output contract and task file first (${ids}) | fix: kg change lint`, ...v.slice(0, 5).map(formatViolation)] });
     return out;
   }
   // Epic knowle-mpwa6d9 BR-4: the Epic and the output contract each need a current agent review before a code commit; urgent never blocks (BR-5)
@@ -320,7 +323,7 @@ function reviewCheck(o: Opened): Outcome[] {
     if (!currentRecord(o.project.kgDir, 'output', text)) lines.push(`commit: ${staleReviewLine(o.project.kgDir, o.set, 'output', `${outName}.md of packet ${o.packet.id}`, text, o.model?.bead ? epicText(o.set.roles[beadName], o.model.bead.title, o.model.bead.description) : '', REVIEW_FIX.output)}`);
   }
   lines.push(...approvalLines(o, outPath && existsSync(outPath) ? readFileSync(outPath, 'utf-8') : null));
-  return lines.length ? [{ kind: 'block', lines }] : [];
+  return lines.length ? [{ kind: 'block', lines, branch: o.packet.branch }] : [];
 }
 
 /** board-approvals BR-5, BR-6: for the Epic and the output contract set to `owner`, one `commit: ...` line per point without an approved record of the text in hand. */
@@ -384,7 +387,12 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
  * Epic knowle-8zu3a0g: an action whose target folder lies in ANOTHER git repository that is a KG project B is judged by
  * B's own rules (`judgeProject` with B), under one head line naming B; every other action is judged by this project.
  */
-export async function hookDecision(input: HookInput, deps: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): Promise<HookResult> {
+/** What `hookDecision` takes besides the input. `handoff: false`, `ownPackageDir` and `handoffTimeoutMs` are parameters, never environment: nothing a command can set picks the judge. */
+export interface HookDeps { userFile?: string; env?: NodeJS.ProcessEnv; handoff?: boolean; ownPackageDir?: string; handoffTimeoutMs?: number }
+/** A judged project's result; `branches` names the branch of every block when each block has one (the hand-off asks about those). */
+type Judged = HookResult & { branches?: string[] };
+
+export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promise<HookResult> {
   const refusal = answerAddressRefusal(input.command); // board-approvals-ui BR-13: before any project lookup, in every folder
   if (refusal) return { code: 2, lines: [refusal] };
   const a = analyzeCommand(input.command);
@@ -400,14 +408,54 @@ export async function hookDecision(input: HookInput, deps: { userFile?: string; 
     group.actions.push(act);
     others.set(other.workDir, group);
   }
-  const judged: Array<{ result: HookResult; head: string | null }> = [];
+  const judged: Array<{ result: Judged; head: string | null }> = [];
   const withdrawals: Withdrawal[] = [];
   if (mine.length) judged.push({ result: await judgeProject(project, mine, a.skipReason, input, deps, withdrawals), head: null });
   for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps, withdrawals), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
   const blocked = judged.some(j => j.result.code === 2);
   const lines = judged.filter(j => !blocked || j.result.code === 2).flatMap(j => (j.result.lines.length ? [...(j.head ? [j.head] : []), ...j.result.lines] : []));
   if (!blocked) lines.push(...applyWithdrawals(withdrawals, input.sessionId));
+  if (blocked && others.size === 0 && deps.handoff !== false) {
+    const lifted = handOff(project, judged[0].result, input, deps);
+    if (lifted) {
+      if (lifted.code === 0) lifted.lines.push(...applyWithdrawals(withdrawals, input.sessionId));
+      return lifted;
+    }
+  }
   return { code: blocked ? 2 : 0, lines };
+}
+
+/**
+ * Epic knowle-btlkh93: the installed kg blocked, and every block names one branch checked out in one folder. When the build
+ * in that folder qualifies (src/build-stamp.ts) it judges the same command again as `pr gate --hook --no-handoff`. A pass
+ * lifts the block (recorded in the packet and in the activity log); a block of its own is returned in place of the installed
+ * one; no usable answer or a build that does not qualify leaves the installed block with one more line. null = no candidate:
+ * the installed result stands, unchanged.
+ */
+function handOff(project: ProjectInfo, res: Judged, input: HookInput, deps: HookDeps): HookResult | null {
+  const branches = res.branches ?? [];
+  if (branches.length !== 1) return null;
+  const folder = folderOfBranch(project.projectDir, branches[0]);
+  if (!folder) return null;
+  const own = ownCommit(deps.ownPackageDir ?? defaultOwnPackageDir());
+  const q = qualify(folder, own);
+  if (!q.ok) return q.why === null ? null : { code: 2, lines: [...res.lines, `kg-pr-gate: newer build not used: ${q.why}`] };
+  const stdin = JSON.stringify({ tool_name: 'Bash', cwd: input.cwd, session_id: input.sessionId ?? '', tool_input: { command: input.command } });
+  const run = runChild(q.cli, ['pr', 'gate', '--hook', '--no-handoff'], { cwd: input.cwd, env: deps.env ?? {}, input: stdin, timeoutMs: deps.handoffTimeoutMs });
+  const none = (why: string): HookResult => ({ code: 2, lines: [...res.lines, `kg-pr-gate: ${noAnswerText(q.commit, why)}`] });
+  if (run.kind === 'gone') return none(run.why);
+  const out = splitLines(run.stderr);
+  if (run.code === 2 && out.includes('kg-pr-gate: blocked')) return { code: 2, lines: out.filter(l => l !== 'kg-pr-gate: blocked') };
+  if (run.code !== 0) return none(`exit ${run.code}`);
+  if (out.some(l => l.startsWith(`${NOT_GATED}internal error`))) return none('internal error');
+  const installed = (own as { commit: string }).commit;
+  const ids = blockIds(res.lines);
+  let remote = 'origin';
+  try { remote = String(getSetting(loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }), 'pr.remote')); } catch { /* the default remote */ }
+  const packetDirs: string[] = [];
+  try { packetDirs.push(findPacket(project.kgDir, project.workDir, { branch: branches[0] }).dir); } catch { /* no packet for that branch: the activity line still records it */ }
+  recordLift({ kgDir: project.kgDir, packetDirs, remote, command: input.command, session: input.sessionId ?? '', installed, newer: q.commit, ids, workDir: project.workDir });
+  return { code: 0, lines: [...out, `kg-pr-gate: judged by the newer build ${short7(q.commit)} (the installed kg ${short7(installed)} blocked with ${ids}); recorded in the packet and in .knowledge-graph/activity.log`] };
 }
 
 /** Drop the ready record of each packet a mark-draft command put back to draft; the returned lines are for the hook's output. A packet that cannot be written stays as it was. */
@@ -437,7 +485,7 @@ function otherProjectOf(project: ProjectInfo, cwd: string, dir: string): Project
 }
 
 /** The judgement of `actions` (the ones on one project's repository) by that project's own rules; every project, this one or another, goes through here. */
-async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: { userFile?: string; env?: NodeJS.ProcessEnv }, withdrawals: Withdrawal[]): Promise<HookResult> {
+async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, withdrawals: Withdrawal[]): Promise<Judged> {
   const root = project.workDir; // git questions; the project files (settings, installed.json) are read from projectDir
   let settings;
   try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }); }
@@ -534,7 +582,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         let now = '';
         try { now = diffHash(root, remote, found.packet.target, { head: commit.stdout.trim() }).hash; }
         catch (e) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${(e as Error).message.split('\n')[0]}` }); continue; }
-        if (now !== ready.diff_hash) outcomes.push({ kind: 'block', lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): ${draftRoute(found.packet.change.url)}`] });
+        if (now !== ready.diff_hash) outcomes.push({ kind: 'block', branch: t.branch, lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): ${draftRoute(found.packet.change.url)}`] });
       }
       continue;
     }
@@ -578,9 +626,13 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     if (!lines.length && act.kind === 'merge' && !act.changeRef && packetOfBranch && !packetOfBranch.change.url) {
       lines.push(`merge: packet ${packetOfBranch.id} never recorded its change number | fix: kg change export --draft --url <address> records it, then run the merge again`);
     }
-    if (lines.length) outcomes.push({ kind: 'block', lines });
+    if (lines.length) outcomes.push({ kind: 'block', lines, branch });
   }
   const blocks = outcomes.flatMap(o => (o.kind === 'block' ? o.lines : []));
-  if (blocks.length) return { code: 2, lines: blocks };
+  if (blocks.length) {
+    const blockOutcomes = outcomes.filter((o): o is Extract<Outcome, { kind: 'block' }> => o.kind === 'block');
+    const named = blockOutcomes.every(o => o.branch);
+    return { code: 2, lines: blocks, branches: named ? [...new Set(blockOutcomes.map(o => o.branch as string))] : undefined };
+  }
   return { code: 0, lines: outcomes.flatMap(o => (o.kind === 'open' ? [o.line] : [])) };
 }
