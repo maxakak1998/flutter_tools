@@ -98,8 +98,8 @@ try {
   own(g3, 'void exportInvoices() { /* max 4000 */ }\n');
   const r8 = rerun(g3);
   const line = r8.out.split('\n').find(l => l.includes('attached file capture.txt')) ?? '';
-  const m = line.match(/--steps (.*) <file>$/);
-  assert(!!m, 'E-8: the rerun line has --steps <steps> <file>', r8.out);
+  const m = line.match(/--steps (.*) \/tmp\/\S+$/);
+  assert(!!m, 'E-8: the rerun line has --steps <steps> /tmp/<file>', r8.out);
   if (m) {
     const shown = spawnSync('bash', ['-c', `printf %s ${m[1]}`], { encoding: 'utf-8', env: { ...process.env, f: 'EXPANDED', CLAUDE_PROJECT_DIR: '/expanded' } }).stdout;
     assert(shown === steps, 'E-8: the printed steps, run through bash, are the stored steps byte for byte', `${JSON.stringify(shown)} vs ${JSON.stringify(steps)}`);

@@ -30,6 +30,9 @@ try {
   commitAll(fx.root, 'feature');
   fx.kg(['pr', 'new', 'ev', '--bead', 'upcozm-ev00001']);
   const dir = join(packetsDir(fx.kgDir), 'ev');
+  // `--row` takes evidence row ids of the packet only (Epic knowle-li625md): the packet lists the four rows the cases below use
+  const out = join(dir, 'OUTPUT.md');
+  writeFileSync(out, readFileSync(out, 'utf-8').replace('## Evidence Required', `## Evidence Required\n${[1, 2, 3, 4].map(n => `- [ ] [EV-${n}] Row ${n}`).join('\n')}`));
   const packet = () => JSON.parse(readFileSync(join(dir, 'packet.json'), 'utf-8'));
 
   const ok = fx.kg(['pr', 'evidence', 'run', '--row', 'EV-1,EV-3', '--', 'true']);
@@ -123,6 +126,8 @@ try {
     mkdirSync(join(pc.root, 'coverage'), { recursive: true }); writeFileSync(join(pc.root, 'coverage', 'lcov.info'), '1\n');
     pc.kg(['pr', 'new', 'pc', '--bead', 'upcozm-pc00001']);
     const pdir = join(packetsDir(pc.kgDir), 'pc');
+    const pout = join(pdir, 'OUTPUT.md'); // `--row EV-1` must name an evidence row of the packet
+    writeFileSync(pout, readFileSync(pout, 'utf-8').replace('## Evidence Required', '## Evidence Required\n- [ ] [EV-1] Row 1'));
     const nRuns = () => (existsSync(join(pdir, 'runs')) ? readdirSync(join(pdir, 'runs')).length : 0);
     writeFileSync(join(pc.root, 'scripts', 'new.sh'), 'echo new\n'); // on disk, not committed
     writeFileSync(join(pc.root, 'ev3.sh'), 'echo ev3\n'); writeFileSync(join(pc.root, 'check.mjs'), '1\n');

@@ -3,7 +3,7 @@
  * out-of-date recorded test command once, and list what only a person can redo (a manual check, an attached file).
  * A red-first run (a failing run a problem line of the task file names, kept on purpose) is left alone.
  */
-import { captureRun, loadLedger, latestProofs, proofState, splitCommand, syncEvidence, fileLabel, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
+import { captureRun, ciCommandTemplate, loadLedger, latestProofs, proofState, splitCommand, syncEvidence, fileLabel, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
 import { diffHash, isDirty } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import type { Opened } from './packet-store.js';
@@ -20,13 +20,17 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   if (!model) return { lines: ['the packet has no readable evidence items | fix: kg change lint'], exit: 1 };
   if (isDirty(root)) return { lines: [`the working tree has changes outside the KG data folders; commit them first, nothing was re-run`], exit: 1 };
 
-  const hash = diffHash(root, remote, o.packet.target).hash;
+  const d = diffHash(root, remote, o.packet.target);
+  const hash = d.hash;
   const records = loadLedger(o.dir).records;
   const named = (model.byRole.problems ?? []).map(p => p.text).join('\n');
   const redFirst = (r: RunRecord): boolean => r.kind === 'run' && r.exit_code !== 0 && named.includes(r.id);
   // out of date = the shared judge says stale or dirty; a proof of the old code is never re-run or listed: no run of today can show it again
   const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash).state);
 
+  // a CI proof is never run again (it would only read the same run): out of date, or failed through a commit mismatch, it is listed with the push line
+  const ciMismatch = (r: RunRecord): boolean => !r.old_code && !!r.ci_head_sha && r.ci_head_sha !== r.head_sha && proofState(r, hash).state === 'failed';
+  const ciLines = new Set<string>();
   const lines: string[] = [];
   let left = 0;
   // command -> the rows it proved that are out of date; a command runs once however many rows it served
@@ -37,6 +41,8 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
     const proofs = latestProofs(ev.id, records);
     if (proofs.length === 0) { lines.push(`${ev.id} has no proof yet`); left++; continue; }
     for (const p of proofs) {
+      const template = p.kind === 'run' ? ciCommandTemplate(p.command) : null;
+      if (template && !redFirst(p) && (outOfDate(p) || ciMismatch(p))) { ciLines.add(`${ev.id} CI run: push ${d.range.head.slice(0, 7)}, then kg change evidence run --row ${ev.id} -- ${template}`); continue; }
       if (!outOfDate(p) || redFirst(p)) continue;
       if (p.kind === 'run') {
         const key = p.command ?? '';
@@ -45,7 +51,7 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
       else files.set(`${ev.id}|${p.file_sha256}`, { row: ev.id, rec: p });
     }
   }
-  if (commands.size === 0 && manual.size === 0 && files.size === 0 && lines.length === 0) {
+  if (commands.size === 0 && manual.size === 0 && files.size === 0 && ciLines.size === 0 && lines.length === 0) {
     await syncEvidence(o, ''); // an attach made since the last sync is written into the evidence file
     return { lines: ['nothing to re-run: every proof is for the current change'], exit: 0 };
   }
@@ -63,9 +69,10 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
       left++;
     }
   }
+  for (const l of ciLines) { lines.push(l); left++; }
   for (const { row } of manual.values()) { lines.push(`${row} manual check: kg change evidence manual --row ${row} (a person records it)`); left++; }
   for (const { row, rec } of files.values()) {
-    lines.push(`${row} attached file ${fileLabel(rec.file_name ?? '')}: kg change evidence attach --row ${row} --steps ${shellQuote(rec.steps ?? '')} <file>`);
+    lines.push(`${row} attached file ${fileLabel(rec.file_name ?? '')}: kg change evidence attach --row ${row} --steps ${shellQuote(rec.steps ?? '')} /tmp/${o.packet.id}-${row}-${fileLabel(rec.file_name ?? '')}`);
     left++;
   }
   await syncEvidence(o, '');
