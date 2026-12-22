@@ -155,9 +155,14 @@ async function partB(): Promise<void> {
     ['whatever `pr.approvals` says', 'knowle-d0n51rt BR-1: a person stop writes a record whatever the setting says'],
     ['Approve <point> <id>?', 'knowle-d0n51rt BR-3: the message of a person stop ends with the question line'],
     ['no stop and no record in automated mode', 'knowle-d0n51rt: automated mode has no person stop'],
+    ['keep the module ids it prints', 'knowle-8py7a86 R-10: Locate keeps the module ids'],
+    ['record the module ids of block 2 on the bead, `issue_update {issue_ref: <ref>, modules: [<ids>]}` (no reason for the first modules), then `kg change new <slug> --bead <ref>`', 'knowle-8py7a86 R-10: Plan records the modules before kg change new'],
+    ['lint gives `O3` (the change touches a module the bead does not name) | `issue_update {issue_ref, modules: [<all ids>], modules_reason: "<why the work spans it>"}`', 'knowle-8py7a86 R-10: the O3 if-then row'],
   ];
   for (const stale of ['media evidence command: next unit', 'a screenshot, a ticket']) assert(!flat.includes(stale), `U6b: the old wording is gone: ${stale}`);
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);
+  const install = join(REPO, '.claude', 'skills', 'kg-work', 'SKILL.md');
+  assert(existsSync(install) && readFileSync(install, 'utf-8') === text, 'knowle-8py7a86 R-10: this repository\'s install copy of the skill is the shipped copy');
   assert(!/links confirm/.test(text), 'it never tells the person to run the terminal-only link confirmation');
   assert(!/\bCI\b/.test(text), 'no CI job (decision 4c6617c7)');
 }
