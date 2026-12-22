@@ -1,6 +1,5 @@
 import { join, dirname } from 'path';
 import { readFileSync, readdirSync, writeFileSync, existsSync, unlinkSync, mkdirSync, renameSync } from 'fs';
-import { randomUUID } from 'crypto';
 import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
 import { Linker } from '../engine/linker.js';
@@ -1000,7 +999,7 @@ async function importNewChunk(
   const step = (remote.tags ?? []).includes(STEP_TAG) && !!remote.issue_ref;
   const embedding = step ? placeholderEmbedding(remote.issue_ref as string) : await embedOrDefer(embedder, remote.content, remote.sync_id, deferral);
   if (!embedding) return null;   // R8: deferred
-  const localId = randomUUID();
+  const localId = remote.sync_id;   // one id per chunk: the sync file name is the id on every machine
 
   // Built from the canonical form so chunkHash(stored) === fileHash(file) (R0 round trip); learning
   // fields start at local defaults, unknown fields land in sync_extra (R9).

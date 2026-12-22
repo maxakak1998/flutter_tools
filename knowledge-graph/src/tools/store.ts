@@ -152,7 +152,7 @@ async function ensureEntityChunk(
   const content = `Entity: ${entityName}`;
   const embedding = await embedder.embed(content);
   const id = randomUUID();
-  const sync_id = randomUUID();
+  const sync_id = id;
 
   await storage.createChunk({
     id,
@@ -306,7 +306,7 @@ export async function handleStore(
 
   // Create chunk
   const id = randomUUID();
-  const sync_id = randomUUID();
+  const sync_id = id;
   await storage.createChunk({
     id,
     sync_id,

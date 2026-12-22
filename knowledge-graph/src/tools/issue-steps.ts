@@ -42,7 +42,7 @@ export async function handleIssueStepsSync(storage: IStorage, args: { epic_ref: 
   for (const w of plan.create) {
     const id = randomUUID();
     await storage.createChunk({
-      id, sync_id: randomUUID(), content: w.content, summary: w.content.slice(0, 200), embedding: placeholderEmbedding(w.ref),
+      id, sync_id: id, content: w.content, summary: w.content.slice(0, 200), embedding: placeholderEmbedding(w.ref),
       source: `todo:${args.packet_id}`, category: 'issue', domain: STEP_TAG, importance: epic.importance, layer: 'core-knowledge',
       keywords: [STEP_TAG], entities: [], tags: w.tags, version: 1, confidence: 0.5, validation_count: 0, refutation_count: 0,
       last_validated_at: '', lifecycle: 'active', access_count: 0,
