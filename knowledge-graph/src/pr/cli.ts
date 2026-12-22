@@ -273,6 +273,17 @@ async function reviewEpic(args: string[]): Promise<number> {
   let source: string;
   if (typeof flags.file === 'string') { text = readTextFile(flags.file); source = basename(flags.file); }
   else { const b = await beadEpicText(ctx, ref); if (typeof b === 'number') return b; text = b.text; source = b.label; }
+  // the Epic check first (decision b05b8a1b): a text it rejects is not reviewed, so no round is spent on it
+  const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
+  if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
+  const faults = checkEpic(active.set, text, source, ctx.project.workDir, { requireTitle: true });
+  if (faults.length) {
+    for (const x of faults) out(formatViolation(x));
+    const same = typeof flags.file === 'string' ? `--file ${flags.file}` : ref;
+    out(`the Epic check reports ${faults.length} fault(s), so no review was started | fix: fix them (kg change epic check ${same}), then run kg change epic review ${same} again`);
+    urgentReviewNote(ctx, EXIT.USAGE);
+    return EXIT.USAGE;
+  }
   return runReviewCommand(ctx, 'epic', text, text, source, typeof flags.runner === 'string' ? flags.runner : undefined, answers);
 }
 
