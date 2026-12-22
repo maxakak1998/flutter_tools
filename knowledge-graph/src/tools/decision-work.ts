@@ -116,11 +116,14 @@ export async function handleDecisionSetWork(
   return { id: chunk.id, work: refs, version };
 }
 
+/** Said when `work` named beads but the session has no anchor: later notes of the session join no bead. */
+const NO_ANCHOR_AFTER_WORK = 'No current_issue anchor set: knowledge_store and life_store calls made now join no bead until state_set_context{current_issue: <ref>}.';
+
 /**
  * Where a just-recorded decision is linked (closed loop). Each work bead is linked (a recorded fact, so the edge
  * syncs); a ref that is not an open bead adds a warning naming it. The session anchor takes over only when the work
- * field is `none`. The orphan warning appears only when nothing was linked. `anchored_issue` is the first linked work
- * bead, else the anchor, else null.
+ * field is `none`. The orphan warning appears only when nothing was linked. With work beads and no anchor, one more
+ * line says so. `anchored_issue` is the first linked work bead, else the anchor, else null.
  */
 export async function linkDecisionToBeads(
   storage: IStorage,
@@ -142,6 +145,7 @@ export async function linkDecisionToBeads(
   }
   if (refs.length > 0) {
     if (linkedRefs.length === 0) warnings.push(`this decision is not linked to any issue (orphan): none of its work beads could be linked`);
+    if (!anchor) warnings.push(NO_ANCHOR_AFTER_WORK);
     return { anchored_issue: linkedRefs[0] ?? null, warnings, linked: linkedRefs.length > 0 };
   }
   const linkedId = await autoLinkToIssue(storage, d.id, anchor);
