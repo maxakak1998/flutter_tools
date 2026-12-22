@@ -528,8 +528,11 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         if (!ready?.at) continue; // never handed over as ready: pushes are free (S3)
         // a mark-draft command of this packet, joined to the push by an unbroken `&&`: the ready record goes with it, so the push is free
         if (actions.some(x => x.kind === 'mark-draft' && act.afterDraft.includes(x.index) && markTarget(x).kind === 'found' && (markTarget(x) as { dir: string }).dir === found.dir)) continue;
+        // the commit the push sends is read in the folder the push acts on (a linked worktree has its own HEAD); never root's HEAD instead
+        const commit = git(folder.dir, ['rev-parse', '--verify', '-q', `${t.src}^{commit}`]);
+        if (commit.status !== 0 || !commit.stdout.trim()) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${t.src} names no commit in ${folder.dir}` }); continue; }
         let now = '';
-        try { now = diffHash(root, remote, found.packet.target, { head: t.src }).hash; }
+        try { now = diffHash(root, remote, found.packet.target, { head: commit.stdout.trim() }).hash; }
         catch (e) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${(e as Error).message.split('\n')[0]}` }); continue; }
         if (now !== ready.diff_hash) outcomes.push({ kind: 'block', lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): ${draftRoute(found.packet.change.url)}`] });
       }
