@@ -145,12 +145,12 @@ async function main(): Promise<void> {
   const ro = P.renderBoard(rich, ui0({ project: '/w/a', olderOpen: true }));
   assert(ro.includes('Old one') && ro.includes('Old two') && ro.includes('aaaabbbb'), 'the fold shows the two older rows when opened');
   assert(rh.includes('0/4 · 3h') && rh.includes('Building · 2h'), 'a building card shows k/n and age; without step beads it reads "Building"');
-  assert(rh.includes('parts 1/3 done, 1 building'), 'a card shows the parts line');
+  assert(rh.includes('parts 1/3 done · 1 to do · 1 building') && !rh.includes('parts 1/4'), 'a card shows the parts line: done over the named parts, then every other non-zero stage in column order (an unknown part is not counted)');
   assert(rh.includes('/gone/x: not found') && rh.includes('/Volumes/disk/y: disk not attached') && rh.includes('<code>kg projects prune</code>'), 'the foot names each missing folder and the prune line');
   const onlyDisk = P.renderBoard(board([bead()], [], { missing: [{ name: 'd', folder: '/Volumes/disk/y', kind: 'disk_not_attached' }] }), ui0());
   assert(onlyDisk.includes('disk not attached') && !onlyDisk.includes('kg projects prune'), 'only disk-not-attached entries: no prune line');
   const panel = P.renderBoard(rich, ui0({ project: '/w/a', selected: { folder: '/w/a', ref: 'r-1' } }));
-  assert(panel.includes('Parts') && panel.includes('a-d') && panel.includes('>unknown<') && panel.includes('Linked beads') && panel.includes('related') && panel.includes('a-9') && panel.includes('proposed') && panel.includes('Merged'), 'the side panel lists parts with stage words (unknown) and linked beads with relation, stage and "proposed"');
+  assert(panel.includes('Parts') && panel.includes('a-d') && panel.includes('zz-9</span> <span class="meta">not on this board</span>') && panel.includes('Linked beads') && panel.includes('related') && panel.includes('a-9') && panel.includes('proposed') && panel.includes('Merged'), 'the side panel lists parts with stage words (an unknown one as "not on this board") and linked beads with relation, stage and "proposed"');
 
   assert(P.renderBoard(board([bead()], [], { faults: ['beta: boom'] }), ui0()).includes('beta: boom'), 'a fault line still draws at the page end');
 
@@ -287,8 +287,8 @@ async function main(): Promise<void> {
     assert(/<span class="partrow" title="part of Umbrella &lt;one&gt; \(u-1\)">/.test(c1), 'R-2: the wrapper title names the parent with its title and ref');
     assert(!c1.includes('parts '), 'R-2: a part shows no parts line');
     assert(/<span class="partrow" title="part of Umbrella &lt;one&gt; \(u-1\), T u-2 \(u-2\), T u-3 \(u-3\)">/.test(c2) && c2.includes('<span class="more">+2</span>') && /data-ref="u-1"/.test(c2.slice(c2.indexOf('class="partof"'))), 'R-2: three parents: the first parent as the button, "+2", every parent with title and ref in the title');
-    assert(cu.includes('parts 0/2 done, 1 building') && !cu.includes('part of') && !cu.includes('class="partof"'), 'R-2: a parent keeps its parts line and shows no "part of"');
-    assert(cb.includes('part of') && cb.includes('parts 0/1 done, 0 building'), 'R-2: a bead that is both shows both');
+    assert(cu.includes('parts 0/2 done · 2 to do') && !cu.includes('part of') && !cu.includes('class="partof"'), 'R-2: a parent keeps its parts line and shows no "part of"');
+    assert(cb.includes('part of') && cb.includes('parts 0/1 done · 1 to do'), 'R-2: a bead that is both shows both');
     assert(!cn.includes('part of') && !cn.includes('parts ') && !cn.includes('class="partof"'), 'R-2: a bead that is neither shows neither');
     // R-13: no button inside a button, two tab stops
     const mainOf = (c: string): string => { const i = c.indexOf('<button class="cmain"'); return i === -1 ? '' : c.slice(i, c.indexOf('</button>', i)); };
@@ -320,6 +320,34 @@ async function main(): Promise<void> {
     assert(pp.includes('<h3>Part of</h3>') && /<button class="entry"[^>]*data-select[^>]*data-ref="u-1"[^>]*>[^]*?<span>To do<\/span>/.test(pp), 'R-3: the panel of a part lists "Part of" with the parent as a data-select button and its stage word');
     const pu = P.renderPanel(fam.beads[0], fam);
     assert(pu.includes('<h3>Parts</h3>') && count(pu, /<button class="entry"/g) === 3 && /data-ref="p-2"[^>]*>[^]*?<span>Building<\/span>/.test(pu) && !pu.includes('<h3>Part of</h3>'), 'R-3: the panel of a parent lists its three parts as buttons with stage words, and no "Part of"');
+    // items 1 and 2 of knowle-i6upzvn: two-line entries and the parts line counted from part_list
+    const ent = (html: string, kind: string, ref: string): string => { const m = new RegExp('<(?:button|p) class="entry[^"]*"[^>]*data-key="entry:' + kind + ':' + ref + '"[^]*?</(?:button|p)>').exec(html); return m ? m[0] : ''; };
+    const e1 = ent(pp, 'parent', 'u-1');
+    assert(/^<button class="entry" data-select data-folder="\/w\/a" data-ref="u-1"/.test(e1) && e1.includes('title="T u-1"') && e1.includes('aria-label="T u-1, u-1, To do"') && /<span class="etitle">T u-1<\/span>/.test(e1) && /<span class="esub"><span class="ref">u-1<\/span> · To do<\/span>/.test(e1), 'R-1: a "Part of" entry is one button: the title over "<ref> · <stage>", full title and accessible name', e1);
+    const e2 = ent(pu, 'part', 'p-2');
+    assert(e2.includes('aria-label="T p-2, p-2, Building"') && /<span class="etitle">T p-2<\/span>/.test(e2) && /<span class="esub"><span class="ref">p-2<\/span> · Building<\/span>/.test(e2), 'R-1: a "Parts" entry has the same two lines', e2);
+    assert(/\.etitle\b[^}]*text-overflow: ellipsis/.test(html) && /\.etitle\b[^}]*var\(--accent\)/.test(html) && /\.esub\b[^}]*var\(--muted\)/.test(html), 'R-1: the title line is accent and cut with an ellipsis, the second line muted');
+    const mix = board([
+      mk('a', '/w/a', 'm-1', 'open', { title: 'Mixed', part_list: [{ ref: 'm-2', stage: 'closed' }, { ref: 'm-3', stage: 'building' }, { ref: 'zz-1', stage: 'unknown' }, { ref: 'm-4', stage: 'open' }, { ref: 'm-5', stage: 'open' }] }),
+      mk('a', '/w/a', 'm-2', 'closed', { parents: ['m-1'], closed_at: iso(DAY) }), mk('a', '/w/a', 'm-3', 'building', { parents: ['m-1'] }),
+      mk('a', '/w/a', 'm-4', 'open', { title: '  ', parents: ['m-1'] }), mk('a', '/w/a', 'm-5', 'open', { title: '<b>&"x"', parents: ['m-1'] }),
+    ]);
+    const mp = P.renderPanel(mix.beads[0], mix);
+    const e4 = ent(mp, 'part', 'm-4');
+    assert(/<span class="etitle">m-4<\/span>/.test(e4) && e4.includes('aria-label="m-4, To do"'), 'R-1: an empty title puts the ref on the first line and in the accessible name', e4);
+    const e5 = ent(mp, 'part', 'm-5');
+    assert(e5.includes('&lt;b&gt;&amp;&quot;x&quot;') && !e5.includes('<b>') && !e5.includes('"x"'), 'E-1: a title with markup is escaped in the line, the title attribute and the accessible name', e5);
+    const ex = ent(mp, 'part', 'zz-1');
+    assert(ex.startsWith('<p class="entry-x"><span class="ref">zz-1</span> <span class="meta">not on this board</span></p>') && !ex.includes('<button'), 'R-1: an unknown part is plain text "<ref> not on this board", no button', ex);
+    const lineOf = (parts: any[], extra: Record<string, unknown> = {}): string => { const c = cardOf(P.renderBoard(board([mk('a', '/w/a', 'u-1', 'open', { part_list: parts, ...extra })]), ui0()), 'u-1'); return (/<span class="parts">([^<]*)<\/span>/.exec(c) ?? [])[1] ?? ''; };
+    const ps = (...st: string[]): any[] => st.map((s, i) => ({ ref: `x-${i}`, stage: s }));
+    eq(lineOf(ps('closed', 'closed', 'closed', 'closed', 'closed', 'closed', 'closed', 'building', 'change_open', 'change_open')), 'parts 7/10 done · 1 building · 2 change open', 'R-2: "parts 7/10 done · 1 building · 2 change open"');
+    eq(lineOf(ps('merged', 'open', 'planned', 'closed')), 'parts 1/4 done · 1 to do · 1 planned · 1 merged', 'R-2: every non-zero stage in column order');
+    eq(lineOf(ps('closed', 'closed')), 'parts 2/2 done', 'R-2: all parts done');
+    eq(lineOf(ps('unknown', 'unknown')), '', 'R-2: parts that are all unknown give no line');
+    eq(lineOf(ps('closed', 'unknown', 'open')), 'parts 1/2 done · 1 to do', 'E-2: one named, one unknown');
+    const sum = (line: string): number => [...line.matchAll(/(\d+)\/(\d+) done|· (\d+) /g)].reduce((a, m) => a + (m[1] !== undefined ? Number(m[1]) : Number(m[3])), 0);
+    eq(sum(lineOf(ps('closed', 'building', 'building', 'open', 'merged'))), 5, 'R-2: the counts add up to n');
     // E-2: a cycle has no loop
     const cyc = board([mk('a', '/w/a', 'c-1', 'open', { parents: ['c-2'], part_list: [{ ref: 'c-2', stage: 'open' }] }), mk('a', '/w/a', 'c-2', 'open', { parents: ['c-1'], part_list: [{ ref: 'c-1', stage: 'open' }] }), mk('a', '/w/a', 'c-3', 'open')]);
     eq(marked(P.renderBoard(cyc, ui0({ selected: { folder: '/w/a', ref: 'c-1' } }))), ['c-2'], 'E-2: a cycle: the family of c-1 is c-1 and c-2');
@@ -480,6 +508,18 @@ async function main(): Promise<void> {
         assert(/in-family/.test(cardOf(pm.html(), 'a-2')), 'R-13: and marks the family (the part gets the mark)');
         pm.open(btn[1], btn[2]);
         assert(hasPanel(pm) && pm.html().includes('<h2>The umbrella</h2>') && !pm.html().includes('class="panel enter"'), 'R-13: a second click keeps the parent\'s panel');
+      }
+    }
+    {
+      const em = await mountPage('');
+      const fam2 = board([mk('alpha', '/w/alpha', 'a-1', 'open', { title: 'The umbrella', part_list: [{ ref: 'a-2', stage: 'open' }] }), mk('alpha', '/w/alpha', 'a-2', 'open', { title: 'The part', parents: ['a-1'] })], [], { generated_at: GEN_ISO, projects: [proj('alpha', '/w/alpha', { last_work: iso(DAY), active: true })] });
+      await em.refresh(fam2);
+      em.open('/w/alpha', 'a-1');
+      const eb = /<button class="entry" data-select data-folder="([^"]+)" data-ref="([^"]+)"/.exec(em.html());
+      assert(!!eb && eb[2] === 'a-2' && em.html().includes('<span class="etitle">The part</span>'), 'R-1: the open umbrella panel draws its part as a titled entry button');
+      if (eb) {
+        em.open(eb[1], eb[2]);
+        assert(em.html().includes('<h2>The part</h2>') && !em.html().includes('<h2>The umbrella</h2>'), 'R-1: a click on the entry opens that bead\'s panel');
       }
     }
     m.open('/w/alpha', 'a-1'); m.clickClose();
