@@ -1,6 +1,10 @@
 /**
  * A temp daemon from the built dist/ for one scratch project, with scripts/fake-ollama.ts as its
  * embedder: the recipe of scripts/goal-test.ts Part C. Needs `npm run build`. Never the real Ollama.
+ *
+ * The daemon arms its idle stop at start-up and only a registered client (/rpc/connect) clears it; a plain call does not. In a real
+ * session the Claude Code connection is that client, so this helper registers the test process the same way, and the daemon stays
+ * up while the test runs. `{ client: false }` skips the registration for a test of the idle rule itself (sync-idle-daemon-test).
  */
 import { readFileSync } from 'fs';
 import { request as httpRequest } from 'http';
@@ -26,7 +30,7 @@ function postFresh(target: string, body: string, timeoutMs: number): Promise<num
   });
 }
 
-export async function startTempDaemon(projectRoot: string, control: FakeOllamaControl = {}): Promise<TempDaemon> {
+export async function startTempDaemon(projectRoot: string, control: FakeOllamaControl = {}, opts: { client?: boolean } = {}): Promise<TempDaemon> {
   const { ensureDaemon } = await import('../../dist/daemon-manager.js');
   const { loadConfig } = await import('../../dist/config.js');
   const { rpcCall } = await import('../../dist/client.js');
@@ -41,6 +45,10 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
   config.ollama.url = fake.url;
   const url = await ensureDaemon(project as any, config);
   const sessionId = 'pr-daemon-test-session';
+  if (opts.client !== false) {
+    const status = await postFresh(`${url}/rpc/connect`, JSON.stringify({ session_id: sessionId, pid: process.pid }), 30_000);
+    if (status !== 200) throw new Error(`the temp daemon refused the client registration: HTTP ${status}`);
+  }
   return {
     url, sessionId,
     rpc: (method, params) => rpcCall(url, method, { client_session_id: sessionId, session_id: sessionId, ...params }),

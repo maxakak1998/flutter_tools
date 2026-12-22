@@ -36,7 +36,7 @@ async function main(): Promise<void> {
   writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ version: 2, project_id: 'idle-daemon', project_name: 'idle-daemon', created_at: '2026-12-10T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: 1500 }, overrides: {} }, null, 2) + '\n');
 
   const t0 = Date.now();
-  const d = await startTempDaemon(proj);
+  const d = await startTempDaemon(proj, {}, { client: false });
   try {
     // 2.6 s in: well past the 1.5 s idle timeout, still inside the 4 s import.
     await sleep(Math.max(0, 2600 - (Date.now() - t0)));
