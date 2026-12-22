@@ -293,7 +293,8 @@ exec "${realGit}" "$@"
     r = await shellRun({ tmpdir: fresh('t-hang'), path: standPath, log, standin: { freezeOn: 'for-each-ref', hang: ' log ' }, write: () => { bump('lib/c.dart', 1000); bump('lib/b.dart', 2000); bump('lib/a.dart', 3000); } });
     assert(/skipped \(git timed out\): lib\/a\.dart; \(no time left\): lib\/b\.dart, lib\/c\.dart/.test(r.text), 'a hung ranking: the first file is "git timed out", the later ones "no time left", in one line', `${JSON.stringify(r.text)} (${r.code}, ${JSON.stringify(r.stderr.slice(-200))})`);
     const calls = callsOf(log);
-    assert(calls.length === 4 && !calls.some(l => l.startsWith('end ')) && / log /.test(calls[3]), 'no git call started after the budget: status, rev-parse, for-each-ref and the hung history call, which never ended', calls.join(' | ').replace(/-C \S+ -c \S+ /g, ''));
+    // The hung call gets 100 ms of real time: on a loaded machine it may be cut before its shell wrote its log line, so it may or may not be logged.
+    assert(/status/.test(calls[0] ?? '') && /rev-parse/.test(calls[1] ?? '') && /for-each-ref/.test(calls[2] ?? '') && calls.length <= 4 && (calls.length === 3 || / log /.test(calls[3])) && !calls.some(l => l.startsWith('end ')), 'no git call started after the budget: status, rev-parse, for-each-ref and at most the hung history call, which never ended', calls.join(' | ').replace(/-C \S+ -c \S+ /g, ''));
     assert(!/Push: lib\/[abc]\.dart\n/.test(r.text), 'no note for the cut files', r.text);
   }
   {
@@ -317,7 +318,8 @@ exec "${realGit}" "$@"
     const cut = await shellRun({ path: standPath, log, standin: { pre: 'freeze 100\n', hang: 'status --porcelain' }, write: () => bump('lib/a.dart') });
     const logged = callsOf(log);
     assert(cut.code === 0 && cut.stdout.trim() === '', 'exit 0 and an empty block', JSON.stringify({ status: cut.code, out: cut.stdout, err: cut.stderr?.slice(-200) }));
-    assert(logged.length === 1 && /status --porcelain/.test(logged[0]) && !logged.some(l => l.startsWith('end ')), 'the hung git was started and cut before it ended, and no other git program followed', logged.join(' | ').replace(/-C \S+ -c \S+ /g, ''));
+    // The cut call may be killed before its shell wrote its log line (100 ms of real time): nothing may follow it and it never ends.
+    assert(logged.length <= 1 && logged.every(l => /status --porcelain/.test(l)), 'the hung git was cut before it ended, and no other git program followed', logged.join(' | ').replace(/-C \S+ -c \S+ /g, ''));
   }
 
   console.error('\n📋 R-2: a command that ranks 3 files asks git one rev-parse and one for-each-ref');

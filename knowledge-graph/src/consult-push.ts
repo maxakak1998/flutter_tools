@@ -57,6 +57,11 @@ function readRankCache(path: string, key: string): RankCache {
 
 function ensureMarkerDir(): void { mkdirSync(markerDir(), { recursive: true, mode: 0o700 }); }
 
+/** The ref tips the ranking cache is keyed by (`for-each-ref`, one program); a caller that ranks several files runs it once and passes it to `cachedRank`. */
+export function refTips(workDir: string, deadline?: number): { ok: boolean; stdout: string } {
+  return runGitBefore(workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], deadline);
+}
+
 /**
  * The ranking of one file's beads through the per-file cache (M6), shared by the edit hook's push and the shell hook's note:
  * under (ref tips, ranking settings, bead refs) the ranking only changes when a ref moves. Every git call gets the time left
@@ -66,7 +71,7 @@ export function cachedRank(i: { project: ProjectInfo; file: string; beads: BeadB
   const { project, file, beads, settings, deadline, repo } = i;
   // The ranking is cached per file under (ref tips, ranking settings, bead refs): it only changes when a ref moves. A caller that
   // ran for-each-ref already (the shell hook, once per command) passes the answer in `tips`.
-  const tips = i.tips ?? runGitBefore(project.workDir, ['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'], deadline);
+  const tips = i.tips ?? refTips(project.workDir, deadline);
   const cacheKey = tips.ok ? createHash('sha256').update(JSON.stringify([tips.stdout, settings.refs_only_since, settings.sweep_files, settings.ignore_paths, beads.map(b => b.ref).sort()])).digest('hex') : '';
   const cachePath = rankCachePath(project.workDir);
   const cache = cacheKey ? readRankCache(cachePath, cacheKey) : null;

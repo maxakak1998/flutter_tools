@@ -18,10 +18,10 @@ import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs
 import { join } from 'path';
 import { briefsFromSync } from './links/bead-links.js';
 import { linksSettings } from './links/config.js';
-import { runGitBefore } from './links/git-history.js';
+import { repoAnswerFrom, runGitBefore, type RepoAnswer } from './links/git-history.js';
 import { relToRoot } from './links/path-rank.js';
 import { projectSettingsRoots } from './pr/settings.js';
-import { budgetFromEnv, cachedRank, markerDir, noDeadlineFromEnv } from './consult-push.js';
+import { budgetFromEnv, cachedRank, markerDir, noDeadlineFromEnv, refTips } from './consult-push.js';
 import { cutBytes, oneLine } from './hook-block.js';
 import type { ProjectInfo } from './project.js';
 
@@ -73,14 +73,15 @@ interface Changed { rel: string; abs: string; mtime: number }
 /**
  * Tracked files with a change against HEAD (modified, added, renamed, copied; deleted ones left out), newest first, and the repository
  * prefix of `workDir`. Both git calls get the time left of `deadline` (runGitBefore; undefined keeps runGit's 30 s safety limit).
+ * The listing's one `rev-parse` also answers the work tree and shallow questions (`lines`), so no file's ranking asks them again.
  * null when the listing fails or runs out of time.
  */
-function changedTracked(workDir: string, deadline?: number): { prefix: string; files: Changed[] } | null {
+function changedTracked(workDir: string, deadline?: number): { prefix: string; lines: { inside: string; shallow: string; prefix: string }; files: Changed[] } | null {
   const st = runGitBefore(workDir, ['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames'], deadline);
   if (!st.ok) return null;
-  const top = runGitBefore(workDir, ['rev-parse', '--show-toplevel', '--show-prefix'], deadline);
+  const top = runGitBefore(workDir, ['rev-parse', '--show-toplevel', '--is-inside-work-tree', '--is-shallow-repository', '--show-prefix'], deadline);
   if (!top.ok) return null;
-  const [topDir, prefix = ''] = top.stdout.split('\n');
+  const [topDir, inside = '', shallow = '', prefix = ''] = top.stdout.split('\n').map(l => l.trim());
   const files: Changed[] = [];
   for (const entry of st.stdout.split('\0')) {
     if (entry.length < 4) continue;
@@ -90,7 +91,7 @@ function changedTracked(workDir: string, deadline?: number): { prefix: string; f
     if (!rel || rel.startsWith('..')) continue; // outside the project folder
     try { files.push({ rel, abs, mtime: statSync(abs).mtimeMs }); } catch { /* gone */ }
   }
-  return { prefix: prefix.trim(), files: files.sort((a, b) => b.mtime - a.mtime) };
+  return { prefix, lines: { inside, shallow, prefix }, files: files.sort((a, b) => b.mtime - a.mtime) };
 }
 
 /** `skipped (<reason>): <path>, <path>; (<reason>): <path>`: reasons in SKIP_ORDER, at most 3 paths each then `and N more`, cut to 200 bytes. */
@@ -137,13 +138,18 @@ export function shellEditBlocks(o: {
     const before = JSON.stringify(record);
     const items: string[] = [];
     const skipped = new Map<SkipReason, string[]>();
+    // One repository answer and one ref-tip answer serve every file of the command; the tips are taken at the first file that needs them.
+    let repo: RepoAnswer | undefined;
+    let tips: { ok: boolean; stdout: string } | undefined;
     const skip = (reason: SkipReason, path: string): void => { skipped.set(reason, [...(skipped.get(reason) ?? []), path]); };
 
     for (const f of kept) {
       const heading = `${listing.prefix}${f.rel}`;
       if (items.length >= MAX_NOTES) { skip('over 3 files', heading); continue; }
       if (left() <= 0) { skip('no time left', heading); continue; }
-      const rank = cachedRank({ project, file: f.rel, beads, settings, deadline });
+      repo ??= repoAnswerFrom(listing.lines, project.workDir, deadline);
+      tips ??= refTips(project.workDir, deadline);
+      const rank = cachedRank({ project, file: f.rel, beads, settings, deadline, repo, tips });
       // A cut or failed ranking gives no note: only its skipped entry (a half list of beads would change with the timing).
       if (rank.missing.includes('code: git timed out')) { skip('git timed out', heading); continue; }
       if (rank.missing.includes('code: not a git repository')) { skip('git failed', heading); continue; }
