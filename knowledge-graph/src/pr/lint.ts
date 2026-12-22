@@ -480,7 +480,7 @@ function citationIssue(c: Citation, text: string | null, where: string, root: st
     if (text === null) {
       const onDisk = resolve(root, c.path);
       if (isAbsolute(c.path) || (relative(root, onDisk) === '..' || relative(root, onDisk).startsWith('../'))) {
-        if (existsSync(onDisk)) return { rule: 'X1', reason: `${c.path} is a path on this machine, which other readers cannot open`, fix: 'write what the file shows into the bead and cite the bead (source: bead:<ref>), or commit the file and cite it by its path in the project' };
+        if (existsSync(onDisk)) return { rule: 'X1', reason: `${c.path} is a path on this machine, which other readers cannot open at ${where}`, fix: 'write what the file shows into the bead and cite the bead (source: bead:<ref>), or commit the file and cite it by its path in the project' };
       } else if (existsSync(onDisk)) return { rule: 'X1', reason: `${c.path} is on this machine but not committed at ${where}`, fix: 'cite the bead instead (source: bead:<ref>), or commit the file' };
       return { rule: 'X1', reason: `${c.path} does not exist at ${where}` };
     }

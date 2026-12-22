@@ -23,7 +23,7 @@ import { assert, finish } from './fixtures/pr-lint-helpers.js';
     mkdirSync(join(g.root, 'docs'), { recursive: true });
     writeFileSync(join(g.root, 'docs', 'draft.md'), 'not committed\n');
 
-    const machine = (v: { reason: string; fix?: string }, path: string) => v.reason.startsWith(`${path} is a path on this machine, which other readers cannot open`) && (v.fix ?? '').includes('write what the file shows into the bead and cite the bead (source: bead:<ref>), or commit the file and cite it by its path in the project');
+    const machine = (v: { reason: string; fix?: string }, path: string) => new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is a path on this machine, which other readers cannot open at (HEAD|the head [0-9a-f]{7}|the merge base [0-9a-f]{7}( or the head [0-9a-f]{7})?)$`).test(v.reason) && (v.fix ?? '').includes('write what the file shows into the bead and cite the bead (source: bead:<ref>), or commit the file and cite it by its path in the project');
     // R-3: an existing absolute path outside the project
     epicCite(`file:${log}`);
     const check = g.kg(['pr', 'epic', 'check', g.beadRef]);
