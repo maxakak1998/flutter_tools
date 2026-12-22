@@ -216,6 +216,7 @@ npx tsx scripts/module-awareness-test.ts
 
 # Module awareness EV-3: `kg prime` shows the anchored bead's modules next to the goal. No daemon; run `npm run build` first.
 npx tsx scripts/module-prime-test.ts
+npx tsx scripts/module-impact-test.ts   # the J1 to J6 lint rules, modules.md, kg change modules --diff --write, modules.impact
 npx tsx scripts/module-coverage-test.ts   # the O0, O2, O3 lint rules, modules.coverage, kg change modules --check
 npx tsx scripts/doctor-module-line-test.ts   # the doctor Module map check (needs dist/)
 npx tsx scripts/arch-map-test.ts   # every src file has one owner in docs/architect
