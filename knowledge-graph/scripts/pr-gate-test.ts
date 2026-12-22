@@ -212,5 +212,30 @@ console.error('\n📋 X6 and A2 stop the gate (knowle-og86vs4, R-1, R-2)');
   } finally { g.cleanup(); rmSync(d, { recursive: true, force: true }); }
 }
 
+// knowle-qmv1pu3 R-8: modules.md is part of the review stamp; the gate fails on J1
+console.error('\n📋 the review stamp holds modules.md (R-8)');
+{
+  const g = await makeGoodPacketCopy();
+  try {
+    const hashNow = async (): Promise<string> => {
+      const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile: userFileOf(g), env: {} });
+      return packetHash(o, (await readBead(o.project, g.beadRef, '')).bead?.contentSha256 ?? null);
+    };
+    const without = await hashNow();
+    assert(without === await hashNow(), 'R-8: packetHash is stable for a packet without modules.md');
+    writeFileSync(join(g.dir, 'modules.md'), '| M01 Export | changed | a |\n');
+    const withFile = await hashNow();
+    assert(withFile !== without, 'R-8: a packet with modules.md hashes differently');
+    writeFileSync(join(g.dir, 'modules.md'), '| M01 Export | unchanged | a |\n');
+    assert(await hashNow() !== withFile, 'R-8: a verdict edit changes the hash');
+    unlinkSync(join(g.dir, 'modules.md'));
+    assert(await hashNow() === without, 'R-8: removing modules.md gives back the old hash (a packet without the file hashes as before)');
+    // the gate fails on J1 once the switch is on
+    const f = join(g.kgDir, 'settings.json'); const s = JSON.parse(readFileSync(f, 'utf-8')); s.modules = { impact: 'on' }; writeFileSync(f, JSON.stringify(s, null, 2));
+    const r = gate(g);
+    assert(r.status === 1 && /^J1 modules\.md M01: /m.test(r.out), 'R-4: the gate stops with J1 when a touched module has no verdict', r.out + r.err);
+  } finally { g.cleanup(); }
+}
+
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

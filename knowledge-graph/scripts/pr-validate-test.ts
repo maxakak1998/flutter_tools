@@ -294,6 +294,42 @@ async function partE(): Promise<void> {
   } finally { g.cleanup(); }
 }
 
+/** knowle-qmv1pu3 R-6, R-9: the module verdicts in the question (gate 3). */
+async function partF(): Promise<void> {
+  console.error('\n📋 Part F: the module verdicts in the question (gate 3)');
+  const g = await makeGoodPacketCopy({ prefix: 'kg-val-f-' });
+  try {
+    const setSwitch = (on: boolean): void => {
+      const f = join(g.kgDir, 'settings.json'); const s = JSON.parse(readFileSync(f, 'utf-8'));
+      if (on) s.modules = { impact: 'on' }; else delete s.modules;
+      writeFileSync(f, JSON.stringify(s, null, 2));
+    };
+    const prompt = async (): Promise<string> => {
+      const file = join(g.repo.tmp, 'prompt-f.md');
+      await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {} });
+      return readFileSync(file, 'utf-8');
+    };
+    setSwitch(true);
+    writeFileSync(join(g.dir, 'modules.md'), '# Module impact\n\n| Module | Verdict | Reason |\n| --- | --- | --- |\n| M01 Export | unchanged | the export rules still hold |\n');
+    let p = await prompt();
+    assert(p.includes('- module verdicts (modules.md, the implementer\'s claims; judge each):') && p.includes('| M01 Export | unchanged | the export rules still hold |; card: M01 Export'), 'R-6: the question holds the row and the card of the touched module', p.slice(0, 1500));
+    assert(p.includes('Contract: docs/architect/M01-export/contract.yaml') && p.includes('Decisions: docs/architect/M01-export/decisions/'), 'R-6: the card names the contract and the decisions folder');
+    assert(/\n5\. For each module verdict, read the module's card/.test(p) && p.includes('[HIGH]') && p.includes('[MEDIUM]') && /unchanged verdict that the change makes untrue/.test(p), 'R-6: answer-form line 5 names HIGH for a wrong unchanged and MEDIUM for a wrong changed');
+    assert(p.indexOf('- module verdicts') > p.indexOf('- scope:') && p.indexOf('- module verdicts') < p.indexOf('Answer form:'), 'the verdicts come after the scope fact, before the answer form');
+    rmSync(join(g.dir, 'modules.md'));
+    p = await prompt();
+    assert(p.includes('M01 Export: verdict: none; card: M01 Export'), 'a touched module with no row shows verdict: none', p.slice(0, 1500));
+    // R-9: the card comes from the work folder's map
+    writeFileSync(join(g.root, 'docs', 'architect', 'M01-export', 'module.yaml'), 'id: M01\nname: "Export"\npurpose: "WORKTREE PURPOSE"\nowns:\n  - "lib/**"\n');
+    commitAll(g.root, 'purpose');
+    p = await prompt();
+    assert(p.includes('WORKTREE PURPOSE'), 'R-9: the card is read from the work folder');
+    setSwitch(false);
+    p = await prompt();
+    assert(!p.includes('module verdicts') && !/\n5\. For each module verdict/.test(p), 'R-6: the switch off gives neither the verdicts nor line 5');
+  } finally { g.cleanup(); }
+}
+
 const only = process.argv[2];
 (async () => {
   if (!only || only === 'A') await partA();
@@ -301,6 +337,7 @@ const only = process.argv[2];
   if (!only || only === 'C') await partC();
   if (!only || only === 'D') await partD();
   if (!only || only === 'E') await partE();
+  if (!only || only === 'F') await partF();
 })().catch(e => { console.error(e); failed++; }).finally(() => {
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);
