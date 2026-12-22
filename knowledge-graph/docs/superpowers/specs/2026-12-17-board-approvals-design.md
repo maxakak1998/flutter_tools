@@ -40,7 +40,7 @@ value says who approves it.
 }
 ```
 
-- `agent`: the agent approves itself after the sealed opus review passes (today's automated mode).
+- `agent`: no approved record is needed for the step to pass (amended by knowle-d0n51rt on 2026-12-21; it replaces the earlier self-approval meaning). Whether the agent stops for the person comes from the kg-work flow (section 3), not from this setting.
 - `owner`: the owner must answer; the gate refuses the step that needs it until an `approved` record matches.
 - Some points are locked to `owner` by the KG whatever the file says (the hand-over of an urgent packet, as today).
 - A new point is one new key plus the place where the gate checks it. Policy (locked, stricter-only) follows the
@@ -73,6 +73,7 @@ Stored under the project's `.knowledge-graph/state/approvals/<id>.json` (machine
 - The gate enforces the ask: a step that needs an `owner` point with no record refuses with the line that names
   `kg change ask <kind>`.
 - The agent then starts `kg change wait <id>` as a background command and ends its turn.
+- Person stops (amended by knowle-d0n51rt on 2026-12-21): at the Epic, output contract and hand-over stops the agent runs `kg change ask <point>` whatever `pr.approvals` says (the Epic: `bead write` first, then `ask epic --bead`), and ends its message with the line `Approve <point> <id>?`. With `owner` the gate also refuses without an approved record. In automated mode there is no stop and no record.
 
 ## 4. Answering
 
@@ -81,6 +82,7 @@ Stored under the project's `.knowledge-graph/state/approvals/<id>.json` (machine
 - Terminal: the owner tells the session; the agent records it with `kg change approve <id>` / `reject <id> --reason`,
   accepted only when a prompt typed by the owner was recorded after the ask (the rule `kg change review --person`
   already uses).
+- Plain reply (amended by knowle-d0n51rt on 2026-12-21): the person's first message after the line `Approve <point> <id>?` settles that record without naming the id: any no word rejects; at least one yes word, no no word and only filler words approves; anything else settles nothing. A reply to the question line of another record or point counts for none, and is never consent to close or drop a bead.
 - Answering through one door removes the card from the other: both read the same record.
 
 ## 5. Waking the session

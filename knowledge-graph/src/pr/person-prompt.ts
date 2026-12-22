@@ -81,7 +81,7 @@ function parseRecord(text: string): PersonPrompt | null {
     const rec: PersonPrompt = { at: r.at, words: r.words, sha256: r.sha256, urgent: r.urgent === true };
     if (r.long === true) rec.long = true;
     const q = r.q as Partial<ConsentQuestion> | undefined;
-    if (q && (q.kind === 'close' || q.kind === 'drop') && Array.isArray(q.words) && q.words.every(w => typeof w === 'string') && typeof q.fp === 'string') {
+    if (q && (q.kind === 'close' || q.kind === 'drop' || q.kind === 'approve') && Array.isArray(q.words) && q.words.every(w => typeof w === 'string') && typeof q.fp === 'string') {
       rec.q = { kind: q.kind, words: q.words, fp: q.fp };
       if (r.reply === true) rec.reply = true;
     }

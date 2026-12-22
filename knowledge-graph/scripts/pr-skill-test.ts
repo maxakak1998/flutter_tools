@@ -149,6 +149,9 @@ async function partB(): Promise<void> {
     ['## Autonomy', 'knowle-mpwa6d9 AC-6: the autonomy block'],
     ['--review agent --author-model <the model that writes the code>', 'knowle-mpwa6d9 AC-6: the packet is opened in autonomy mode'],
     ["(V4; choose the validator's model with `code_validator.model`)", 'knowle-mpwa6d9 BR-6: V4, another model validates'],
+    ['whatever `pr.approvals` says', 'knowle-d0n51rt BR-1: a person stop writes a record whatever the setting says'],
+    ['Approve <point> <id>?', 'knowle-d0n51rt BR-3: the message of a person stop ends with the question line'],
+    ['no stop and no record in automated mode', 'knowle-d0n51rt: automated mode has no person stop'],
   ];
   for (const stale of ['media evidence command: next unit', 'a screenshot, a ticket']) assert(!flat.includes(stale), `U6b: the old wording is gone: ${stale}`);
   for (const [phrase, why] of must) assert(flat.includes(phrase), `the skill states: ${why}`, phrase);
