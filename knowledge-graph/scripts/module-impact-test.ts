@@ -7,7 +7,8 @@
  */
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'fs';
 import { join } from 'path';
-import { makeGoodPacketCopy, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, makePrProject, writeBead, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
+import { shippedTemplatesDir } from '../src/pr/templates.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { spawnSync } from 'child_process';
 import { TSX, CLI } from './fixtures/pr-fixture.js';
@@ -99,6 +100,28 @@ const table = (...r: string[]): string => `# Module impact\n\nOne row per module
     const r4 = g.kg(['change', 'modules', '--write']);
     assert(r4.status === 2, 'R-2: --write without --diff exits 2', `${r4.status} ${r4.errOut}`);
     assert(!existsSync(join(g.dir, 'packet.json')) || JSON.parse(readFileSync(join(g.dir, 'packet.json'), 'utf-8')).template.roles_hash !== undefined, 'R-2: modules.md is not a template role (packet.json keeps its roles hash)');
+  } finally { g.cleanup(); }
+}
+
+// E-4: a rename across two modules, through a real diff, touches both (the old and the new path count)
+{
+  const g = await prep();
+  try {
+    gitc(g.root, 'mv', 'lib/export.dart', 'src/export.dart');
+    commitAll(g.root, 'move the file across modules');
+    const r = write(g);
+    assert(r.status === 0 && rows(g) === '| M01 Export | ? | |\n| M02 Tools | ? | |', 'E-4: a rename between two modules gives a row to each', `${r.out} ${existsSync(MODULES_MD(g)) ? rows(g) : ''}`);
+    const l = await lintOf(g);
+    assert(!l.violations.some(v => v.rule === 'K2') && l.exitCode !== undefined, 'R-2: a packet that holds modules.md still opens (no K2)', l.lines.join('; '));
+    // E-5: a new module added by the change is touched and changed holds
+    mkdirSync(join(g.root, 'docs', 'architect', 'M03-new'), { recursive: true });
+    writeFileSync(join(g.root, 'docs', 'architect', 'M03-new', 'module.yaml'), 'id: M03\nname: "New"\nowns:\n  - "fresh/**"\n');
+    mkdirSync(join(g.root, 'fresh'), { recursive: true });
+    writeFileSync(join(g.root, 'fresh', 'a.txt'), 'a\n');
+    commitAll(g.root, 'a new module with its code');
+    write(g);
+    const t = touchedModules(readModules(g.root, ['docs/architect']), ['fresh/a.txt', 'docs/architect/M03-new/module.yaml']);
+    assert(t.length === 1 && t[0].module.id === 'M03' && t[0].docsTouched && rows(g).includes('| M03 New | ? | |'), 'E-5: a new module added by the change is touched and changed holds', rows(g));
   } finally { g.cleanup(); }
 }
 
@@ -263,6 +286,24 @@ const table = (...r: string[]): string => `# Module impact\n\nOne row per module
     assert(prompt.includes('| M02 Tools | ? | |; card: M02 Tools'), 'R-9: the validator question in a linked worktree holds the row and the card of M02', prompt.slice(prompt.indexOf('module verdicts') - 20, prompt.indexOf('module verdicts') + 600));
     gitc(g.root, 'worktree', 'remove', '--force', wt);
   } finally { g.cleanup(); }
+}
+
+// BR-12: a packet made with --short gets the same J line at --complete and at the gate
+{
+  const fx = makePrProject();
+  try {
+    gitc(fx.root, 'checkout', '-q', '-b', 'fix/quick');
+    writeFileSync(join(fx.root, 'lib', 'export.dart'), 'void exportInvoices() { /* fixed */ }\n');
+    commitAll(fx.root, withRefs('fix', 'upcozm-short01'));
+    const epic = readFileSync(join(shippedTemplatesDir(), 'short', 'EPIC.md'), 'utf-8');
+    writeBead(fx.kgDir, 'upcozm-short01', 'Export crash', epic.slice(epic.indexOf('\n') + 1), 1);
+    assert(fx.kg(['change', 'new', 'quick', '--bead', 'upcozm-short01', '--short']).status === 0, 'BR-12: kg change new --short');
+    const f = join(fx.kgDir, 'settings.json'); const st = JSON.parse(readFileSync(f, 'utf-8')); st.modules = { impact: 'on' }; writeFileSync(f, JSON.stringify(st, null, 2));
+    const l = fx.kg(['change', 'lint', '--complete']);
+    assert(/^J1 modules\.md M01: /m.test(l.out), 'BR-12: a --short packet gets J1 at --complete', l.out);
+    const gt = fx.kg(['change', 'gate']);
+    assert(/^J1 modules\.md M01: /m.test(gt.out), 'BR-12: a --short packet gets J1 at the gate', gt.out);
+  } finally { fx.cleanup(); }
 }
 
 // R-13: the switch is locked to the shared file
