@@ -122,6 +122,12 @@ try {
   assert(r6.status === 1 && lines(r6.out)[0] === `packet px is at v5 but bead ${B} reads v3 | fix: run where the background program holds the bead, or kg sync import`, 'BR-6: a packet newer than the bead is refused (exit 1)', r6.out + r6.errOut);
   assert(read('px', 'packet.json') === snap5, 'packet.json unchanged by the refusal');
   patchPacket('px', p => { p.bead.version = 3; });
+
+  console.error('\n📋 R-5, E-3: kg change new for an existing packet names the refresh step');
+  const rExists = kg(['change', 'new', 'px', '--bead', B]);
+  const existsLine = lines(rExists.out + rExists.errOut).find(l => l.includes('packet px exists')) ?? '';
+  assert(rExists.status !== 0 && existsLine === 'packet px exists | fix: kg change bead refresh --packet px moves it onto the bead\'s current version; a new packet needs another name', 'R-5: the refusal names kg change bead refresh --packet px', rExists.out + rExists.errOut);
+  assert(refresh('px').out.trim() === `packet px: bead ${B} already at v3`, 'E-3: refresh on an unchanged bead prints already at v3');
   const rn = refresh('nope');
   const rb = kg(['change', 'rebind', '--packet', 'nope', '--branch', 'feat/q']);
   assert(rn.status !== 0 && rn.status === rb.status && rn.out === rb.out, 'E-5: --packet nope prints what rebind prints (same line, same exit code)', rn.out + ' | ' + rb.out);
