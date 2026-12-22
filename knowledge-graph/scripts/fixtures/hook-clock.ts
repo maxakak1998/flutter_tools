@@ -16,6 +16,20 @@ export function preloadEnv(clockFile: string, delayMs: number, base: NodeJS.Proc
   return { ...base, NODE_OPTIONS: opts, KG_TEST_HOOK_CLOCK: clockFile, KG_TEST_HOOK_DELAY_MS: String(delayMs) };
 }
 
+/** The one-hour budget of a run on the stand-in clock: real time never uses it up, only the stand-in moves do. */
+export const STANDIN_BUDGET_MS = 3_600_000;
+
+/**
+ * `base` plus the variables of the stand-in clock mode (hook-clock.cjs): the hook's Date.now and performance.now read a stand-in that
+ * starts `spentMs` ahead (the time spent before the lookup), the budget is one hour, and a stand-in git changes the clock by appending
+ * `move <ms>` (the clock goes forward) or `freeze <ms>` (frozen that many ms before the deadline, until the hook starts its next
+ * child process) to `clockFile`.
+ */
+export function standInEnv(clockFile: string, spentMs: number, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const opts = [base.NODE_OPTIONS, `--require "${PRELOAD}"`].filter(Boolean).join(' ');
+  return { ...base, NODE_OPTIONS: opts, KG_TEST_STANDIN_CLOCK: clockFile, KG_TEST_STANDIN_SPENT_MS: String(spentMs), KG_PUSH_BUDGET_MS: String(STANDIN_BUDGET_MS), KG_PUSH_NO_DEADLINE: '' };
+}
+
 export interface HookClock { pid: number; clockMs: number; exitAt: number }
 
 export function readClock(clockFile: string): HookClock | null {

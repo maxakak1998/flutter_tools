@@ -14,7 +14,7 @@ import { fileURLToPath } from 'url';
 import { spawn, spawnSync } from 'child_process';
 import { makeRepo, commitAll, gitc } from './fixtures/pr-git.js';
 import { writeExe } from './fixtures/exe.js';
-import { clockPath, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
+import { STANDIN_BUDGET_MS, clockPath, standInEnv } from './fixtures/hook-clock.js';
 
 let passed = 0, failed = 0;
 const assert = (ok: boolean, name: string, d?: string) => { if (ok) { console.error(`  ✅ ${name}`); passed++; } else { console.error(`  ❌ ${name}${d ? ` — ${d}` : ''}`); failed++; } };
@@ -97,24 +97,37 @@ async function main(): Promise<void> {
   const bump = (rel: string, offsetMs = 0, base = root): void => { appendFileSync(join(base, rel), `w${seq}\n`); const t = new Date(Date.now() + offsetMs); utimesSync(join(base, rel), t, t); };
   const dirty = (rel: string, ageMs = 120_000, base = root): void => { appendFileSync(join(base, rel), `dirty${seq}\n`); const t = new Date(Date.now() - ageMs); utimesSync(join(base, rel), t, t); };
 
-  interface RunOpts { sid?: string; tid?: string | null; cwd?: string; agent?: string; write?: () => void; markAt?: number; real?: boolean; budgetMs?: number; path?: string; delayMs?: number; tmpdir?: string; command?: string }
-  interface RunResult { text: string; code: number; stdout: string; stderr: string; markPath: string; markBefore: boolean; markAfter: boolean; sid: string; clock?: string }
+  /**
+   * `standin`: the hook runs on the stand-in clock (hook-clock.cjs, one-hour budget): `spentMs` is the time "already spent before the
+   * lookup"; the stand-in git on PATH (`standGit`) reads `moveMs` (moves the clock forward per git call), `freezeOn` (freezes the clock
+   * 100 ms before the deadline after the call whose arguments hold it), `hang` (a call whose arguments hold it hangs) and `pre` (a line
+   * written to the clock file before the hook starts) from the environment.
+   */
+  interface StandIn { spentMs?: number; moveMs?: number; freezeOn?: string; hang?: string; pre?: string }
+  interface RunOpts { sid?: string; tid?: string | null; cwd?: string; agent?: string; write?: () => void; markAt?: number; path?: string; tmpdir?: string; command?: string; standin?: StandIn; log?: string }
+  interface RunResult { text: string; code: number; stdout: string; stderr: string; markPath: string; markBefore: boolean; markAfter: boolean; sid: string }
   /** The start hook, the command's writes, then the post hook: the three steps of one Bash call, with one tool_use_id. */
   async function shellRun(o: RunOpts = {}): Promise<RunResult> {
     const t = o.tmpdir ?? tmp;
     const sid = o.sid ?? `PS${seq++}`;
     const tid = o.tid === undefined ? `toolu_${seq++}` : o.tid;
     const cwd = o.cwd ?? root;
-    const env = { ...baseEnv(t), ...(o.real ? { KG_PUSH_NO_DEADLINE: '', KG_PUSH_BUDGET_MS: o.budgetMs ? String(o.budgetMs) : '' } : { KG_PUSH_NO_DEADLINE: '1' }), ...(o.path ? { PATH: o.path } : {}) };
+    const clockFile = clockPath(tmp, `clock-${seq++}`);
+    const st = o.standin;
+    const standEnv = st ? {
+      STANDIN_CLOCK_FILE: clockFile, STANDIN_LOG: o.log ?? join(tmp, 'standin.log'),
+      ...(st.moveMs ? { STANDIN_MOVE_MS: String(st.moveMs) } : {}), ...(st.freezeOn ? { STANDIN_FREEZE_ON: st.freezeOn } : {}), ...(st.hang ? { STANDIN_HANG: st.hang } : {}),
+    } : {};
+    const env = { ...baseEnv(t), KG_PUSH_NO_DEADLINE: '1', ...standEnv, ...(o.path ? { PATH: o.path } : {}) };
     const input = JSON.stringify({ session_id: sid, cwd, ...(o.agent ? { agent_id: o.agent } : {}), ...(tid === null ? {} : { tool_use_id: tid }), tool_name: 'Bash', tool_input: { command: o.command ?? 'a command' } });
     const markPath = join(marksOf(t), `kg-shell-start-${clean(sid)}-${clean(tid ?? '')}`);
     if (existsSync(START)) await run('bash', [START], { cwd, env: baseEnv(t), input });
     const markBefore = existsSync(markPath);
     if (markBefore && o.markAt !== undefined) utimesSync(markPath, new Date(o.markAt), new Date(o.markAt));
     o.write?.();
-    const clockFile = clockPath(tmp, `clock-${seq++}`);
-    const r = await run(process.execPath, [CLI, 'goal', 'post-shell'], { cwd, env: o.delayMs === undefined ? env : preloadEnv(clockFile, o.delayMs, env), input });
-    return { text: ctxOf(r.stdout), code: r.code, stdout: r.stdout, stderr: r.stderr, markPath, markBefore, markAfter: existsSync(markPath), sid, clock: o.delayMs === undefined ? undefined : clockFile };
+    if (st) writeFileSync(clockFile, st.pre ?? '');
+    const r = await run(process.execPath, [CLI, 'goal', 'post-shell'], { cwd, env: st ? standInEnv(clockFile, st.spentMs ?? 0, env) : env, input });
+    return { text: ctxOf(r.stdout), code: r.code, stdout: r.stdout, stderr: r.stderr, markPath, markBefore, markAfter: existsSync(markPath), sid };
   }
   const noteHeads = (text: string): string[] => text.split('\n').filter(l => /^(Push: |  )lib\//.test(l)).map(l => l.replace(/^(Push: |\s+)/, ''));
 
@@ -257,67 +270,86 @@ async function main(): Promise<void> {
   r = await shellRun({ path: `${failBin}:${process.env.PATH}`, write: () => bump('lib/a.dart') });
   assert(r.code === 0 && r.stdout.trim() === '', 'git status fails: exit 0, no note, no skipped line', JSON.stringify(r.stdout));
 
-  console.error('\n📋 R-5, E-5: one 2,000 ms budget; no git call starts after it; a hung git leaves a skipped line');
-  const logger = (name: string, body: string): { bin: string; log: string } => {
-    const bin = join(tmp, name);
-    const log = join(tmp, `${name}.log`);
-    writeExe(join(bin, 'git'), `#!/bin/sh\necho "$(perl -MTime::HiRes=time -e 'printf("%d",time*1000)') $*" >> ${log}\n${body}\nexec "${realGit}" "$@"\n`);
-    rmSync(log, { force: true });
-    return { bin, log };
-  };
-  const starts = (log: string): number[] => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean).map(l => Number(l.split(' ')[0])) : []);
+  console.error('\n📋 R-5, R-8, R-9, E-5: the budget on a stand-in clock; no git call starts after it; a hung git leaves a skipped line');
+  // The stand-in git on PATH (the shell's git): logs every call, and acts on what the hook's environment tells it (see StandIn).
+  const standBin = join(tmp, 'standgit');
+  writeExe(join(standBin, 'git'), `#!/bin/sh
+[ "$1" = --version ] && exit 0
+echo "$*" >> "$STANDIN_LOG"
+[ -n "$STANDIN_MOVE_MS" ] && echo "move $STANDIN_MOVE_MS" >> "$STANDIN_CLOCK_FILE"
+if [ -n "$STANDIN_HANG" ]; then case "$*" in *"$STANDIN_HANG"*) sleep 20; echo "end $*" >> "$STANDIN_LOG"; exit 0;; esac; fi
+if [ -n "$STANDIN_FREEZE_ON" ]; then case "$*" in *"$STANDIN_FREEZE_ON"*) "${realGit}" "$@"; rc=$?; echo "freeze 100" >> "$STANDIN_CLOCK_FILE"; exit $rc;; esac; fi
+exec "${realGit}" "$@"
+`);
+  const standPath = `${standBin}:${process.env.PATH}`;
   const fresh = (name: string): string => { const d = join(tmp, name); mkdirSync(d); return d; };
+  const standLog = (name: string): string => { const f = join(tmp, `${name}.log`); rmSync(f, { force: true }); return f; };
+  const callsOf = (log: string): string[] => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : []);
   {
-    const t2 = fresh('t-hang');
-    const g = logger('hanggit', 'case " $* " in *" log "*) sleep 20;; esac');
+    // R-8: a hung ranking. The clock freezes 100 ms before the deadline after `for-each-ref`; the next call (the file history of lib/a.dart)
+    // hangs and is cut after those 100 ms, with the budget gone: the first file is "git timed out", the later ones "no time left".
+    const log = standLog('hang');
     reset();
-    const clockBefore = Date.now();
-    r = await shellRun({ tmpdir: t2, real: true, delayMs: 0, path: `${g.bin}:${process.env.PATH}`, write: () => { bump('lib/c.dart', 1000); bump('lib/b.dart', 2000); bump('lib/a.dart', 3000); } });
-    const clock = readClock(r.clock!);
-    const origin = clock ? clock.exitAt - clock.clockMs : clockBefore;
-    assert(/skipped \(git timed out\): lib\/a\.dart; \(no time left\): lib\/b\.dart, lib\/c\.dart/.test(r.text), 'a hung ranking: the first file is "git timed out", the later ones "no time left", in one line', `${JSON.stringify(r.text)} (hook clock at exit: ${clock?.clockMs} ms, ${r.code}, ${JSON.stringify(r.stderr.slice(-200))})`);
-    assert(starts(g.log).every(s => s <= origin + 2000 + 300), 'no git call started after 2,000 ms from the hook start (300 ms for the process to spawn)', JSON.stringify(starts(g.log).map(s => s - origin)));
+    r = await shellRun({ tmpdir: fresh('t-hang'), path: standPath, log, standin: { freezeOn: 'for-each-ref', hang: ' log ' }, write: () => { bump('lib/c.dart', 1000); bump('lib/b.dart', 2000); bump('lib/a.dart', 3000); } });
+    assert(/skipped \(git timed out\): lib\/a\.dart; \(no time left\): lib\/b\.dart, lib\/c\.dart/.test(r.text), 'a hung ranking: the first file is "git timed out", the later ones "no time left", in one line', `${JSON.stringify(r.text)} (${r.code}, ${JSON.stringify(r.stderr.slice(-200))})`);
+    const calls = callsOf(log);
+    // The hung call gets 100 ms of real time: on a loaded machine it may be cut before its shell wrote its log line, so it may or may not be logged.
+    assert(/status/.test(calls[0] ?? '') && /rev-parse/.test(calls[1] ?? '') && /for-each-ref/.test(calls[2] ?? '') && calls.length <= 4 && (calls.length === 3 || / log /.test(calls[3])) && !calls.some(l => l.startsWith('end ')), 'no git call started after the budget: status, rev-parse, for-each-ref and at most the hung history call, which never ended', calls.join(' | ').replace(/-C \S+ -c \S+ /g, ''));
     assert(!/Push: lib\/[abc]\.dart\n/.test(r.text), 'no note for the cut files', r.text);
   }
   {
-    const t3 = fresh('t-slow');
-    const g = logger('slowgit', 'sleep 0.3');
+    // R-9: the budget counts the git programs started under stand-in time. 1,200,000 ms of the one-hour budget are spent before the
+    // lookup and every git program takes 600,000 ms: exactly the programs that start before the deadline are started.
+    const spent = 1_200_000;
+    const each = 600_000;
+    const fits = Math.ceil((STANDIN_BUDGET_MS - spent) / each);
+    const log = standLog('slow');
     reset();
-    r = await shellRun({ tmpdir: t3, real: true, delayMs: 1000, path: `${g.bin}:${process.env.PATH}`, write: five });
-    const clock = readClock(r.clock!);
-    const origin = clock ? clock.exitAt - clock.clockMs : 0;
-    assert(r.code === 0 && clock !== null && judgeClock({ killed: false, clockFile: r.clock!, pid: clock.pid }) === null, 'the hook ran to its own end with its clock file');
-    assert(starts(g.log).length > 0 && starts(g.log).every(s => s <= origin + 2000 + 300), 'with 1,000 ms spent before the lookup and 0.3 s per git call, no git call starts after 2,000 ms from the hook start', JSON.stringify(starts(g.log).map(s => s - origin)));
+    r = await shellRun({ tmpdir: fresh('t-slow'), path: standPath, log, standin: { spentMs: spent, moveMs: each }, write: five });
+    const calls = callsOf(log);
+    assert(r.code === 0 && calls.length === fits, `with ${spent} ms spent before the lookup and ${each} ms per git program, exactly the ${fits} programs that fit are started`, calls.join(' | ').replace(/-C \S+ -c \S+ /g, ''));
+    assert(/skipped \(git timed out\)/.test(r.text) && /\(no time left\)/.test(r.text) && !/Push: lib\//.test(r.text), 'the file whose ranking ran out is "git timed out", the others "no time left", and no file has a note', JSON.stringify(r.text));
   }
 
-  console.error('\n📋 R-5: the default cut of the file listing is kept (a hung `git status`)');
+  console.error('\n📋 R-5, R-8: a hung `git status` (the file listing) is cut and the hook ends with an empty block');
   {
-    const bin = join(tmp, 'slowgit-status');
-    const log = join(tmp, 'slowgit-status.log');
-    writeExe(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"status --porcelain"*) echo start >> ${log}; sleep 20; echo end >> ${log};; esac\nexec "${realGit}" "$@"\n`);
+    const log = standLog('status');
     reset();
-    const cut = await shellRun({ real: true, delayMs: 0, path: `${bin}:${process.env.PATH}`, write: () => bump('lib/a.dart') });
-    const cutClock = readClock(cut.clock!);
-    const logged = existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];
+    const cut = await shellRun({ path: standPath, log, standin: { pre: 'freeze 100\n', hang: 'status --porcelain' }, write: () => bump('lib/a.dart') });
+    const logged = callsOf(log);
     assert(cut.code === 0 && cut.stdout.trim() === '', 'exit 0 and an empty block', JSON.stringify({ status: cut.code, out: cut.stdout, err: cut.stderr?.slice(-200) }));
-    assert(logged.join(',') === 'start', 'the slow git was started and cut before it ended (only a cut gives start without end)', logged.join(','));
-    // the listing ends with the budget, not with runGit's 30 s limit: the hook's own clock at exit stays far below the 20 s the git would hang
-    assert(cutClock !== null && cutClock.clockMs < 5000, 'the hook exited within the budget plus slack by its own clock (2,000 ms budget, hang of 20 s)', String(cutClock?.clockMs));
+    // The cut call may be killed before its shell wrote its log line (100 ms of real time): nothing may follow it and it never ends.
+    assert(logged.length <= 1 && logged.every(l => /status --porcelain/.test(l)), 'the hung git was cut before it ended, and no other git program followed', logged.join(' | ').replace(/-C \S+ -c \S+ /g, ''));
+  }
+
+  console.error('\n📋 R-2: a command that ranks 3 files asks git one rev-parse and one for-each-ref');
+  {
+    const log = standLog('count');
+    reset();
+    r = await shellRun({ path: standPath, log, standin: {}, write: () => { bump('lib/c.dart', 1000); bump('lib/b.dart', 2000); bump('lib/a.dart', 3000); } });
+    const calls = callsOf(log);
+    assert(noteHeads(r.text).filter(l => l.endsWith('.dart') && !l.includes(' ')).join(',') === 'lib/a.dart,lib/b.dart,lib/c.dart', 'the three files have their notes', JSON.stringify(r.text));
+    assert(calls.filter(l => /rev-parse/.test(l)).length === 1 && calls.filter(l => /for-each-ref/.test(l)).length === 1, 'one rev-parse (the listing\'s) and one for-each-ref for the whole command', calls.join(' | ').replace(/-C \S+ -c \S+ /g, ''));
   }
 
   console.error('\n📋 hook-noise R-4: a failure reason is printed once per agent; a cut ranking gives no note; over 3 files always prints');
   {
-    // lib/slow.dart has a bead, and every git call naming it hangs: its ranking is cut at the 2,000 ms budget (the same cut as the case above).
+    // lib/slow.dart has a bead, and every git call naming it hangs: its ranking is cut by the stand-in clock (the same cut as the case above).
+    // `freezeOn` names the call after which the clock freezes 100 ms before the deadline: `for-each-ref` when the slow file is ranked first,
+    // `--name-only` (the last call of a ranking) when a quick file is ranked first.
     writeFileSync(join(root, 'lib', 'slow.dart'), 's0\n');
     commitAll(root, 'feat: slow file\n\nRefs: kg-ps1');
-    const slowBin = join(tmp, 'slowfile-git');
-    writeExe(join(slowBin, 'git'), `#!/bin/sh\ncase "$*" in *slow.dart*) sleep 20;; esac\nexec "${realGit}" "$@"\n`);
-    const slowPath = `${slowBin}:${process.env.PATH}`;
     const recordOf = (t: string, sid: string): string => { try { return readFileSync(join(marksOf(t), `kg-shell-pushed-${sid}`), 'utf-8'); } catch { return ''; } };
     const recJson = (t: string, sid: string): { notes?: Record<string, string>; reasons?: string[] } => { try { return JSON.parse(recordOf(t, sid)); } catch { return {}; } };
     const skippedCount = (text: string): number => text.split('\n').filter(l => /skipped \(/.test(l)).length;
-    // a 6 s budget: the quick files must finish under any load; only the slow file's hang is cut (at the budget)
-    const go = (t: string, sid: string, write?: () => void): Promise<RunResult> => shellRun({ tmpdir: t, sid, real: true, budgetMs: 6000, path: slowPath, write });
+    // A command that bumps a file into the future (the order of the notes) must not leave it inside the next command's window: commands no
+    // longer last 6 real seconds each, so after each command every file goes back 2 minutes (still dirty, older than any later start mark).
+    const age = (): void => { const past = new Date(Date.now() - 120_000); for (const n of readdirSync(join(root, 'lib'))) if (n.endsWith('.dart')) utimesSync(join(root, 'lib', n), past, past); };
+    const go = async (t: string, sid: string, write?: () => void, freezeOn = 'for-each-ref'): Promise<RunResult> => {
+      const res = await shellRun({ tmpdir: t, sid, path: standPath, log: standLog('hn'), standin: { freezeOn, hang: 'slow.dart' }, write });
+      age();
+      return res;
+    };
 
     // AC-5: three slow commands with a write-nothing command between them: one skipped line in total.
     {
@@ -337,17 +369,17 @@ async function main(): Promise<void> {
     {
       const t = fresh('hn-2'); reset();
       const c1 = await go(t, 'HN2', () => bump('lib/slow.dart'));
-      const c2 = await go(t, 'HN2', () => bump('lib/b.dart'));
+      const c2 = await go(t, 'HN2', () => bump('lib/b.dart'), '');
       const cleared = recJson(t, 'HN2');
       const c3 = await go(t, 'HN2', () => bump('lib/slow.dart'));
-      assert(skippedCount(c1.text) === 1 && skippedCount(c3.text) === 1 && skippedCount(c2.text) === 0, 'R-4: a quick lookup with no failure clears the record, so the next slow command prints the skipped line again', JSON.stringify([c1.text, c2.text, c3.text]));
+      assert(skippedCount(c1.text) === 1 && skippedCount(c3.text) === 1 && skippedCount(c2.text) === 0, 'R-4: a quick lookup with no failure clears the record, so the next slow command prints the skipped line again', JSON.stringify([c1.text, c2.text, c3.text]) + ` c3: code ${c3.code} stderr ${JSON.stringify(c3.stderr.slice(-300))} calls ${callsOf(join(tmp, 'hn.log')).map(l => l.replace(/^-C \\S+ -c \\S+ /, '').slice(0, 50)).join(' | ')}`);
       assert(Array.isArray(cleared.reasons) && cleared.reasons.length === 0 && typeof cleared.notes === 'object', 'R-4: the record is { notes, reasons } and reasons is empty after the quick command', JSON.stringify(cleared));
     }
     // AC-7: with the reason recorded, a command writing a quick file and a slow file prints the quick note and no skipped line.
     {
       const t = fresh('hn-3'); reset();
       await go(t, 'HN3', () => bump('lib/slow.dart'));
-      const c2 = await go(t, 'HN3', () => { bump('lib/slow.dart', 1000); bump('lib/c.dart', 3000); });
+      const c2 = await go(t, 'HN3', () => { bump('lib/slow.dart', 1000); bump('lib/c.dart', 3000); }, '--name-only');
       assert(c2.text.includes('Push: lib/c.dart') && skippedCount(c2.text) === 0, 'R-4: the quick file keeps its note and the recorded reason is not printed again', JSON.stringify(c2.text));
       assert((recJson(t, 'HN3').reasons ?? []).join() === 'git timed out', 'R-4: and the record still holds the reason', recordOf(t, 'HN3'));
       const c3 = await go(t, 'HN3', () => bump('lib/slow.dart'));
@@ -366,7 +398,7 @@ async function main(): Promise<void> {
       const t = fresh('hn-5'); reset();
       mkdirSync(marksOf(t), { recursive: true });
       writeFileSync(join(marksOf(t), 'kg-shell-pushed-HN5'), JSON.stringify({ 'lib/old.dart': 'abcdabcdabcdabcd' }));
-      const c1 = await go(t, 'HN5', () => bump('lib/a.dart'));
+      const c1 = await go(t, 'HN5', () => bump('lib/a.dart'), '');
       const rec = recJson(t, 'HN5');
       assert(c1.code === 0 && c1.text.includes('Push: lib/a.dart') && rec.notes?.['lib/old.dart'] === 'abcdabcdabcdabcd' && typeof rec.notes?.['lib/a.dart'] === 'string' && Array.isArray(rec.reasons), 'E-7: an old flat record is read as notes and rewritten as { notes, reasons }', recordOf(t, 'HN5'));
     }
@@ -378,6 +410,20 @@ async function main(): Promise<void> {
   mkdirSync(plain);
   const pr = await run(process.execPath, [CLI, 'goal', 'post-shell'], { cwd: plain, env: { ...baseEnv(tmp), CLAUDE_PROJECT_DIR: plain }, input: JSON.stringify({ session_id: 'PS2', cwd: plain, tool_input: { command: 'ls' } }) });
   assert(pr.code === 0 && pr.stdout.trim() === '', 'a folder with no KG project: exit 0, silent', `${pr.code} ${pr.stdout}${pr.stderr}`);
+
+  // E-1: a KG project folder that is not a git repository: the start mark is left, the post hook finds no repository and prints nothing
+  console.error('\n📋 E-1: a KG project folder with no git repository prints nothing');
+  {
+    const ng = join(tmp, 'nogit');
+    mkdirSync(join(ng, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(ng, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'ng', project_name: 'ng' }));
+    const input = JSON.stringify({ session_id: 'NG1', cwd: ng, tool_use_id: 'toolu_ng1', tool_name: 'Bash', tool_input: { command: 'x' } });
+    const env = { ...baseEnv(tmp), CLAUDE_PROJECT_DIR: ng, KG_PUSH_NO_DEADLINE: '1' };
+    await run('bash', [START], { cwd: ng, env, input });
+    const had = existsSync(join(marksOf(tmp), 'kg-shell-start-NG1-toolu_ng1'));
+    const ngr = await run(process.execPath, [CLI, 'goal', 'post-shell'], { cwd: ng, env, input });
+    assert(had && ngr.code === 0 && ngr.stdout.trim() === '', 'a project with a start mark and no git repository: exit 0, no output', `${had} ${ngr.code} ${ngr.stdout}${ngr.stderr}`);
+  }
 
   // R-7: a child that ends without reading its input (the no-jq hook is one) must not crash the helper, however large the input:
   // 1 MiB is more than the pipe buffer of macOS or Linux holds, so the write is still open when the child has gone (EPIPE)

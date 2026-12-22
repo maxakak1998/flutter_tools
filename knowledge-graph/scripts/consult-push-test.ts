@@ -134,7 +134,7 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
 }
 /**
  * A git on PATH for the cases about the daemon's time limit: the two calls a hook makes once the file's ranking is cached
- * (`rev-parse --show-prefix`, `for-each-ref`) answer at once with what the real git answered just now, so the budget is spent
+ * (the combined `rev-parse`, `for-each-ref`) answer at once with what the real git answered just now, so the budget is spent
  * on the daemon, not on the speed of git. Any other call is logged to `calls` and goes to the real git.
  */
 function instantGit(root: string, name: string): { path: string; calls: () => string } {
@@ -142,11 +142,11 @@ function instantGit(root: string, name: string): { path: string; calls: () => st
   const real = (...a: string[]): string => spawnSync(realGit, ['-C', root, '-c', 'core.quotepath=off', ...a], { encoding: 'utf-8' }).stdout;
   const dir = join(TMP, `instantgit-${name}`);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'prefix'), real('rev-parse', '--show-prefix'));
+  writeFileSync(join(dir, 'prefix'), real('rev-parse', '--is-inside-work-tree', '--is-shallow-repository', '--show-prefix'));
   writeFileSync(join(dir, 'tips'), real('for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes', 'refs/tags'));
   const calls = join(dir, 'calls');
   writeFileSync(calls, '');
-  writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$*" in\n  --version) exit 0;;\n  *" rev-parse --show-prefix") cat "${dir}/prefix"; exit 0;;\n  *" for-each-ref "*) cat "${dir}/tips"; exit 0;;\nesac\necho "$*" >> "${calls}"\nexec "${realGit}" "$@"\n`);
+  writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$*" in\n  --version) exit 0;;\n  *" rev-parse --is-inside-work-tree --is-shallow-repository --show-prefix") cat "${dir}/prefix"; exit 0;;\n  *" for-each-ref "*) cat "${dir}/tips"; exit 0;;\nesac\necho "$*" >> "${calls}"\nexec "${realGit}" "$@"\n`);
   return { path: `${dir}:${process.env.PATH}`, calls: () => readFileSync(calls, 'utf-8').trim() };
 }
 /**
@@ -405,7 +405,8 @@ async function partFailures(): Promise<void> {
   assert((await hook(p.root, 'F1', file)).text === '', 'EV-4: the same reason (and the same block) is not repeated to the same agent');
 
   // a stub daemon
-  let mode: 'ok' | 'searcherr' | 'nosim' | 'slow' | 'notfound' | 'foreign' = 'ok';
+  let mode: 'ok' | 'searcherr' | 'nosim' | 'slow' | 'notfound' | 'foreign' | 'oldserver' = 'ok';
+  const methods: string[] = [];
   let lastQuery: Record<string, unknown> = {};
   const server: Server = createServer((req, res) => {
     let body = '';
@@ -417,14 +418,20 @@ async function partFailures(): Promise<void> {
       // M3: the hook asks /health first and compares project_id with this project's (makeProject('f') = cp-f)
       if (req.url === '/health') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ status: 'ok', project_id: mode === 'foreign' ? 'some-other-project' : 'cp-f' })); return; }
       const reply = (result: unknown, error?: { message: string }) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(error ? { jsonrpc: '2.0', id: 1, error } : { jsonrpc: '2.0', id: 1, result })); };
+      if (method) methods.push(method);
       if (method === 'knowledge_query') lastQuery = params;
+      if (method === 'issue_briefs' && mode === 'oldserver') return reply(undefined, { message: 'Unknown method: issue_briefs' });
       // M4: in 'notfound' mode the daemon does not know kg-x1 yet (pulled, not imported); kg-x2 has a decision
-      if (method === 'issue_show' && mode === 'notfound') {
-        return params.issue_ref === 'kg-x1'
-          ? reply(undefined, { message: 'Issue not found: kg-x1' })
-          : reply({ issue: { title: 'Title two from the daemon' }, linked: [{ id: 'dddddddd-9999', category: 'decision', summary: 'Decision of bead two', created_at: '2026-12-11T10:00:00Z' }] });
+      if (method === 'issue_briefs') {
+        const refs = (params.issue_refs ?? []) as string[];
+        if (mode === 'notfound') {
+          return reply({
+            beads: refs.filter(r => r !== 'kg-x1').map(r => ({ issue_ref: r, title: 'Title two from the daemon', linked: [{ id: 'dddddddd-9999', category: 'decision', summary: 'Decision of bead two', created_at: '2026-12-11T10:00:00Z' }] })),
+            missing: refs.filter(r => r === 'kg-x1'),
+          });
+        }
+        return reply({ beads: refs.map(r => ({ issue_ref: r, title: 'Title from the daemon', linked: [] })), missing: [] });
       }
-      if (method === 'issue_show') return reply({ issue: { title: 'Title from the daemon' }, linked: [] });
       if (mode === 'searcherr') return reply(undefined, { message: 'search exploded' });
       if (mode === 'nosim') return reply({ total: 1, chunks: [{ id: 'aaaaaaaa-1111', metadata: { category: 'fact', summary: 'no similarity field' } }] });
       if (mode === 'slow') { setTimeout(() => reply({ total: 0, chunks: [] }), 3000); return; }
@@ -435,6 +442,7 @@ async function partFailures(): Promise<void> {
   writeFileSync(portFile, String((server.address() as { port: number }).port));
   try {
     const okRun = (await hook(p.root, 'F2', file));
+    assert(methods.filter(m => m === 'issue_briefs').length === 1 && !methods.includes('issue_show'), 'R-5: the edit hook sends ONE issue_briefs request for its beads and no issue_show', methods.join(','));
     assert(okRun.text.includes('kg-x1 Title from the daemon') && okRun.text.includes('bbbbbbbb') && pushLines(okRun.text).length === 0, 'EV-2: a stub daemon: the daemon title and a hit, no reason line', okRun.text);
     mode = 'nosim';
     const ns = (await hook(p.root, 'F3', file));
@@ -458,6 +466,18 @@ async function partFailures(): Promise<void> {
     assert(nf.code === 0 && pushLines(nf.text).length === 0, 'M4: one bead the daemon does not know adds no reason line', nf.text);
     assert(nf.text.includes('kg-x1 Stub bead from the sync folder'), 'M4: the unknown bead keeps its sync title', nf.text);
     assert(nf.text.includes('kg-x2 Title two from the daemon') && nf.text.includes('decision dddddddd: Decision of bead two'), 'M4: the other bead still gets its daemon title and its decision', nf.text);
+
+    mode = 'oldserver';
+    const old = (await hook(p.root, 'F9', file));
+    assert(old.text.includes('kg-x1 Stub bead from the sync folder') && !old.text.includes('decision') && pushLines(old.text).includes('KG daemon failed'), 'R-7 E-6: a server without issue_briefs (Unknown method) gives the sync titles, no decision line and `KG daemon failed`', old.text);
+
+    // E-5: a file whose commits name no bead has no beads to ask about: no issue_briefs request
+    put(p.root, 'lib/free.dart', 'f0\n');
+    await commitAt(p.root, '2026-12-11T10:00:00+00:00', 'chore: unlinked');
+    methods.length = 0;
+    mode = 'ok';
+    await hook(p.root, 'F10', join(p.root, 'lib', 'free.dart'));
+    assert(!methods.includes('issue_briefs') && !methods.includes('issue_show'), 'E-5: a ranking with no beads sends no bead request', methods.join(','));
 
     mode = 'foreign';
     const fo = (await hook(p.root, 'F8', file));
@@ -499,7 +519,7 @@ async function partFailures(): Promise<void> {
   // L1: a ranking made on a shallow clone is not cached (`git fetch --unshallow` moves no ref tip)
   const shallowBin = join(TMP, 'shallowgit');
   mkdirSync(shallowBin, { recursive: true });
-  writeExe(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) echo true; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
+  writeExe(join(shallowBin, 'git'), `#!/bin/sh\ncase "$*" in *--is-shallow-repository*) printf 'true\\ntrue\\n\\n'; exit 0;; esac\necho "$*" >> "${gitLog}"\nexec ${realGit} "$@"\n`);
   const shallowPath = `${shallowBin}:${process.env.PATH}`;
   put(p.root, 'lib/a3.dart', 'a3\n'); // a new file and commit: nothing of it is cached under the new ref tips
   await commitAt(p.root, '2026-12-11T11:00:00+00:00', 'feat: x2 third file\n\nRefs: kg-x2');
@@ -597,7 +617,7 @@ async function partFailures(): Promise<void> {
       };
       writeFileSync(portFile, String(port));
       const afterPrefix = await jump('show-prefix', 'e23a');
-      assert(afterPrefix.reason === 'git timed out' && !afterPrefix.log.some(l => l.includes('for-each-ref')) && requests === 0, 'E-23: no time left after `rev-parse --show-prefix`: `git timed out`, no `for-each-ref`, no daemon request', `${afterPrefix.reason}: ${afterPrefix.log.join(' | ')} / ${requests} requests`);
+      assert(afterPrefix.reason === 'git timed out' && !afterPrefix.log.some(l => l.includes('for-each-ref')) && requests === 0, 'E-23: no time left after the combined `rev-parse`: `git timed out`, no `for-each-ref`, no daemon request', `${afterPrefix.reason}: ${afterPrefix.log.join(' | ')} / ${requests} requests`);
       await buildPush({ project: proj2, filePath: file2, sessionId: 'e23warm', noDeadline: true, env: { ...process.env } }); // warm the ranking cache for the next case
       const afterTips = await jump('for-each-ref', 'e23b');
       assert(afterTips.reason === 'lookup timed out' && requests === 0, 'E-23: no time left after `for-each-ref`: `lookup timed out`, no /health request', `${afterTips.reason} / ${requests} requests`);
@@ -862,24 +882,35 @@ async function partNoise(): Promise<void> {
   const HOUR_MS = 3_600_000;
   const flag = join(TMP, 'noise.flag');
   let requests = 0;
-  let mode: 'normal' | 'show' | 'search' = 'normal';
-  const shown = (ref: string) => ({ jsonrpc: '2.0', id: 1, result: { issue: { title: `Daemon title ${ref}` }, linked: [{ id: `dec${ref.slice(-3)}0000`, category: 'decision', summary: `Decision of ${ref}`, lifecycle: 'active', created_at: '2026-12-11' }] } });
+  const methods: string[] = [];
+  let mode: 'normal' | 'show' | 'search' | 'old' = 'normal';
+  const brief = (ref: string) => ({ issue_ref: ref, title: `Daemon title ${ref}`, linked: [{ id: `dec${ref.slice(-3)}0000`, category: 'decision', summary: `Decision of ${ref}`, lifecycle: 'active', created_at: '2026-12-11' }] });
   const stub = createServer((req, res) => {
     let body = '';
     req.on('data', c => { body += c; });
     req.on('end', () => {
-      if (req.url === '/health') { res.end(JSON.stringify({ status: 'ok', project_id: 'cp-hn' })); return; }
-      requests++;
-      const m = JSON.parse(body || '{}') as { method?: string; params?: { issue_ref?: string } };
-      const reply = (o: unknown): void => { res.end(JSON.stringify(o)); };
-      if (m.method === 'issue_show') {
-        const ref = m.params?.issue_ref ?? '';
-        if (mode === 'show' && ref === 'kg-two') return; // never answered: the client cuts it
-        reply(shown(ref));
-        if ((mode === 'show' && ref === 'kg-one') || (mode === 'search' && ref === 'kg-two')) writeFileSync(flag, '1'); // from now the clock leaves 100 ms
+      if (req.url === '/health') {
+        res.end(JSON.stringify({ status: 'ok', project_id: 'cp-hn' }));
+        if (mode === 'show') writeFileSync(flag, '1'); // from now the clock leaves 100 ms: the one bead request that follows is cut
         return;
       }
-      if (mode === 'search') return; // the search is never answered
+      requests++;
+      const m = JSON.parse(body || '{}') as { method?: string; params?: { issue_refs?: string[] } };
+      if (m.method) methods.push(m.method);
+      const reply = (o: unknown): void => { res.end(JSON.stringify(o)); };
+      if (m.method === 'issue_briefs') {
+        if (mode === 'show') return; // never answered: the client cuts it
+        if (mode === 'old') return reply({ jsonrpc: '2.0', id: 1, error: { message: 'Unknown method: issue_briefs' } });
+        reply({ jsonrpc: '2.0', id: 1, result: { beads: (m.params?.issue_refs ?? []).map(brief), missing: [] } });
+        if (mode === 'search') writeFileSync(flag, '1'); // from now the clock leaves 100 ms
+        return;
+      }
+      if (mode === 'search') {
+        if (m.method === 'knowledge_query') return; // the search is never answered
+        reply({ jsonrpc: '2.0', id: 1, error: { message: `Unknown method: ${m.method}` } }); // any other request is answered at once (an older client's issue_show too)
+        writeFileSync(flag, '1');
+        return;
+      }
       reply({ jsonrpc: '2.0', id: 1, result: { chunks: [{ id: 'hit00000aaaa', metadata: { category: 'fact', summary: 'A strong hit' }, similarity: 0.9 }] } });
     });
   });
@@ -894,6 +925,13 @@ async function partNoise(): Promise<void> {
     rmSync(flag, { force: true });
     const base = realNow() - HOUR_MS;
     Date.now = () => (existsSync(flag) ? base + HOUR_MS - 100 : base); // deadline = base + HOUR_MS
+    try { return await fn(); } finally { Date.now = realNow; }
+  };
+  /** The deadline is set from the first read (the real time); every later read is 100 ms before it: the first git program is cut after 100 ms. */
+  const clockNearDeadline = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const t0 = realNow();
+    let first = true;
+    Date.now = () => { if (first) { first = false; return t0; } return t0 + HOUR_MS - 100; };
     try { return await fn(); } finally { Date.now = realNow; }
   };
   try {
@@ -912,11 +950,11 @@ async function partNoise(): Promise<void> {
     assert(back.startsWith('lib/a.dart\nkg-one ') && back.includes('kg-two ') && !back.includes('git timed out'), 'R-2: when git answers again the next edit prints the full block', back);
     assert(await push('HN1') === '', 'R-2: and the block is printed once');
 
-    // R-3: the second issue_show is cut: no decision line, sync titles, nothing repeated.
+    // R-3/R-7: the bead request is cut: no decision line, sync titles, nothing repeated.
     mode = 'show';
     const first = await withClock(() => push('HN2'));
     assert(first.includes('kg-one Sync title one') && first.includes('kg-two Sync title two') && !first.includes('decision') && !first.includes('Daemon title') && !first.includes('strong hit'),
-      'R-3: a cut issue_show drops every decision line and daemon title (sync titles), and the search is skipped', first);
+      'R-7: a cut issue_briefs drops every decision line and daemon title (sync titles), and the search is skipped', first);
     assert(first.endsWith('\nlookup timed out'), 'R-3: the reason ends the item', first);
     assert(await withClock(() => push('HN2')) === '', 'R-3: a second edit under the same cut prints nothing');
     // R-3: the search is cut: the beads and decisions stay, no hit line.
@@ -924,6 +962,40 @@ async function partNoise(): Promise<void> {
     const srch = await withClock(() => push('HN3'));
     assert(srch.includes('kg-one Daemon title kg-one') && srch.includes('decision') && !srch.includes('strong hit') && srch.endsWith('\nlookup timed out'), 'R-3: a cut search leaves the bead and decision lines and no hit line', srch);
     assert(await withClock(() => push('HN3')) === '', 'R-3: a second edit under the same cut prints nothing');
+
+    // R-5 / R-1: a cold note starts 6 git programs and sends one issue_briefs request; its text is the one built from the beads' decisions.
+    mode = 'normal';
+    for (const f of readdirSync(markDir).filter(n => n.startsWith('kg-rank-'))) rmSync(join(markDir, f), { force: true });
+    const logGit = join(TMP, 'noise-log-git');
+    const gitLog = join(TMP, 'noise-git.log');
+    mkdirSync(logGit, { recursive: true });
+    writeExe(join(logGit, 'git'), `#!/bin/sh\necho "$*" >> "${gitLog}"\nexec "${realGit}" "$@"\n`);
+    writeFileSync(gitLog, '');
+    process.env.PATH = `${logGit}:${oldPath}`;
+    methods.length = 0;
+    const cold = await push('HN4');
+    process.env.PATH = oldPath;
+    const gitCalls = readFileSync(gitLog, 'utf-8').split('\n').filter(Boolean);
+    assert(gitCalls.length === 6, 'R-1: a cold note starts 6 git programs (rev-parse, for-each-ref, history, messages, commit search, file list)', `${gitCalls.length}: ${gitCalls.map(l => l.replace(/^-C \S+ -c \S+ /, '').slice(0, 60)).join(' | ')}`);
+    assert(gitCalls.filter(l => l.includes('rev-parse')).length === 1 && gitCalls.filter(l => l.includes('for-each-ref')).length === 1, 'R-1: one rev-parse and one for-each-ref', gitCalls.join(' | '));
+    assert(methods.filter(m => m === 'issue_briefs').length === 1 && !methods.includes('issue_show'), 'R-5: one issue_briefs request and no issue_show', methods.join(','));
+    const expected = ['lib/a.dart', ...['kg-one', 'kg-two'].flatMap(r => [`${r} Daemon title ${r}`, `  decision dec${r.slice(-3)}00: Decision of ${r}`]), 'hit00000 fact: A strong hit (0.90)'].join('\n');
+    assert(cold === expected, 'R-5: the note holds each bead, its decision and the hit, as before', cold);
+
+    // R-7: a server without issue_briefs: sync titles, no decision line, `KG daemon failed`.
+    mode = 'old';
+    const oldSrv = await push('HN5');
+    assert(oldSrv.includes('kg-one Sync title one') && oldSrv.includes('kg-two Sync title two') && !oldSrv.includes('decision') && oldSrv.endsWith('\nKG daemon failed'), 'R-7: an Unknown method answer gives the sync titles, no decision line and `KG daemon failed`', oldSrv);
+
+    // E-4: the combined rev-parse hangs and is cut: `git timed out` once and no beads.
+    mode = 'normal';
+    const hangDir = join(TMP, 'noise-hang-git');
+    mkdirSync(hangDir, { recursive: true });
+    writeExe(join(hangDir, 'git'), `#!/bin/sh\ncase "$*" in\n  *--show-prefix*) sleep 20; exit 0;;\nesac\nexec "${realGit}" "$@"\n`);
+    process.env.PATH = `${hangDir}:${oldPath}`;
+    const cutRev = await clockNearDeadline(() => push('HN6'));
+    process.env.PATH = oldPath;
+    assert(cutRev === 'lib/a.dart\ngit timed out', 'E-4: a cut combined rev-parse shows `git timed out` once and no bead', JSON.stringify(cutRev));
   } finally {
     Date.now = realNow;
     process.env.PATH = oldPath;

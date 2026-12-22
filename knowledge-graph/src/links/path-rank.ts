@@ -8,7 +8,7 @@ import { basename, dirname, join, relative, resolve } from 'path';
 import type { BeadBrief } from './bead-links.js';
 import type { LinksSettings } from './config.js';
 import { epicOfStep } from '../tools/step-ref.js';
-import { commitNamesRef, commitsNaming, filesOfCommits, followLog, gitState, readCommits, runGitBefore } from './git-history.js';
+import { commitNamesRef, commitsNaming, filesOfCommits, followLog, readCommits, repoAnswer, type RepoAnswer } from './git-history.js';
 import { isIgnored } from './related.js';
 
 export interface RankedBead {
@@ -44,7 +44,7 @@ export function relToRoot(root: string, cwd: string, p: string): string {
  * Beads whose non-sweep commits changed `file` (relative to `root`, the project folder, which may sit in
  * a subfolder of the repository). Best first: score, then the newer commit, then the lower ref; no floor.
  */
-export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBrief[]; settings: LinksSettings; deadline?: number }): FileRank {
+export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBrief[]; settings: LinksSettings; deadline?: number; repo?: RepoAnswer }): FileRank {
   const { root, file, settings: s } = i;
   const { deadline } = i; // epoch ms; every git call below gets the time left, and none is started once it has passed (runGitBefore)
   const timedOut = (): boolean => !!deadline && Date.now() >= deadline;
@@ -53,13 +53,12 @@ export function rankBeadsForFile(i: { root: string; file: string; beads: BeadBri
   // A timeout keeps the beads found so far (none once the combined calls are made), best first.
   const fail = (): FileRank => { res.missing.push('code: git timed out'); sortBeads(); return res; };
 
-  const st = gitState(root, deadline);
+  // The caller (a hook) may hold the repository answer already; otherwise one `rev-parse` asks work tree, shallow and prefix.
+  const st = i.repo ?? repoAnswer(root, deadline);
   res.missing.push(...st.missing);
   if (!st.ok) return res;
   // Git lists paths from the repository top; ignore_paths are written from the project folder.
-  const pre = runGitBefore(root, ['rev-parse', '--show-prefix'], deadline);
-  if (pre.timedOut) return fail(); // a timed-out prefix must not silently turn ignore_paths off
-  const prefix = pre.stdout.trim();
+  const prefix = st.prefix;
   const ignored = (f: string): boolean => isIgnored(f.startsWith(prefix) ? f.slice(prefix.length) : f, s.ignore_paths);
 
   const hist = followLog(root, file, deadline);

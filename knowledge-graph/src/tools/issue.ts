@@ -628,25 +628,49 @@ export async function handleIssueList(
 // issue_show — one issue + its linked neighborhood
 // ============================================================
 
+type LinkedChunk = { id: string; category: string; summary: string; created_at: string; lifecycle: string; tags: string[]; superseded?: true };
+
+/** The chunks linked to a bead (never beads: those are `related`, links 7.2). A chunk that another chunk supersedes is marked, never dropped: the bead still records it. Shared by `issue_show` and `issue_briefs`. */
+async function linkedChunks(storage: IStorage, issue: StoredChunk): Promise<LinkedChunk[]> {
+  const neighbors = await storage.getRelatedChunks(issue.id, 1);
+  const superseded = new Set((await storage.getSupersessionEdges(neighbors.map(n => n.id))).map(e => e.older));
+  return neighbors
+    .filter(n => n.id !== issue.id && n.category !== 'issue')
+    .map(n => ({ id: n.id, category: n.category, summary: n.summary, created_at: n.created_at, lifecycle: n.lifecycle, tags: n.tags ?? [], ...(superseded.has(n.id) ? { superseded: true as const } : {}) }));
+}
+
+/**
+ * issue_briefs (hook-speed R-6): title and linked chunks of several beads for the edit hook, in one request. The bead list is read
+ * once, in the order asked; a ref listed twice answers once; an unknown ref is named in `missing`. Not an MCP tool (a daemon request).
+ */
+export async function handleIssueBriefs(
+  storage: IStorage,
+  args: { issue_refs: string[] },
+): Promise<{ beads: Array<{ issue_ref: string; title: string; linked: LinkedChunk[] }>; missing: string[] }> {
+  const byRef = new Map((await listAllIssues(storage)).map(i => [i.issue_ref, i]));
+  const beads: Array<{ issue_ref: string; title: string; linked: LinkedChunk[] }> = [];
+  const missing: string[] = [];
+  for (const ref of new Set(args.issue_refs ?? [])) {
+    const issue = byRef.get(ref);
+    if (issue) beads.push({ issue_ref: ref, title: issue.summary, linked: await linkedChunks(storage, issue) });
+    else missing.push(ref);
+  }
+  return { beads, missing };
+}
+
 export async function handleIssueShow(
   storage: IStorage,
   args: { issue_ref: string },
 ): Promise<{
   issue: ReturnType<typeof toIssueSummary> & { content: string; description: string; source: string };
-  linked: Array<{ id: string; category: string; summary: string; created_at: string; lifecycle: string; tags: string[]; superseded?: true }>;
+  linked: LinkedChunk[];
   attachments: Array<{ sha256: string; caption: string; rel_path: string; filename?: string }>;
   steps: Array<{ issue_ref: string; title: string; status: string; blocked_by: string[]; dropped: boolean }>;
 }> {
   const issue = await findByRef(storage, args.issue_ref);
   if (!issue) throw new Error(`Issue not found: ${args.issue_ref}`);
 
-  const neighbors = await storage.getRelatedChunks(issue.id, 1);
-  // A chunk that another chunk supersedes is marked, never dropped: the bead still records it.
-  const superseded = new Set((await storage.getSupersessionEdges(neighbors.map(n => n.id))).map(e => e.older));
-  // Beads are listed under `related` (links 7.2), so `linked` holds chunks only.
-  const linked = neighbors
-    .filter(n => n.id !== issue.id && n.category !== 'issue')
-    .map(n => ({ id: n.id, category: n.category, summary: n.summary, created_at: n.created_at, lifecycle: n.lifecycle, tags: n.tags ?? [], ...(superseded.has(n.id) ? { superseded: true as const } : {}) }));
+  const linked = await linkedChunks(storage, issue);
 
   // Parse evidence-image linkage from the issue chunk's attachment_refs, joining
   // the bytes-index row for the real (ext-bearing) filename + rel_path. Bytes are

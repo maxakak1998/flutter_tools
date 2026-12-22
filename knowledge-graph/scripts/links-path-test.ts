@@ -180,16 +180,17 @@ async function scenario(sub: string): Promise<void> {
       assert(existsSync(flag), 'R-1: the lookup reached the file list before the hang', JSON.stringify(filesHang));
       assert(filesHang.missing.includes('code: git timed out') && filesHang.beads.length === 0, 'R-1: a hang in the file list is a timeout with no beads', JSON.stringify(filesHang));
       assert(!existsSync(done), 'R-1: the hanging file list was cut: it never wrote its done line');
-      // The hanging call of M1 is `--show-prefix`; the call before it is the shallow-repository question.
+      // The combined `rev-parse` (work tree, shallow, prefix in one call) is the first call and the one that hangs: a cut is a
+      // timeout, never an empty prefix that turns ignore_paths off. The flag exists from the start, so the clock is already
+      // 5 s before the deadline when the hanging call starts.
       writeFakeGit(bin, real, flag, done, counter, [
         'case "$*" in',
-        '  *--is-shallow-repository*) "$REAL" "$@"; s=$?; : > ' + flag + '; exit $s;;',
         '  *--show-prefix*) sleep 20; echo done > ' + done + '; exit 0;;',
         'esac',
       ].join('\n'));
+      writeFileSync(flag, '');
       const noPrefix = withClock(flag, deadline => rankBeadsForFile({ root: proj, file: 'lib/a.dart', beads: [brief('kg-focus')], settings: LINKS_DEFAULTS, deadline }));
-      assert(existsSync(flag), 'M1: the lookup reached the shallow-repository question before the hang', JSON.stringify(noPrefix));
-      assert(noPrefix.missing.includes('code: git timed out') && noPrefix.beads.length === 0, 'M1: a timed-out `--show-prefix` is a timeout, not an empty prefix that turns ignore_paths off', JSON.stringify(noPrefix));
+      assert(noPrefix.missing.includes('code: git timed out') && noPrefix.beads.length === 0, 'M1: a timed-out combined `rev-parse` is a timeout, not an empty prefix that turns ignore_paths off', JSON.stringify(noPrefix));
       assert(!existsSync(done), 'M1: the hanging call was cut: it never wrote its done line');
     } finally {
       process.env.PATH = oldPath;
@@ -199,10 +200,10 @@ async function scenario(sub: string): Promise<void> {
   }
 }
 
-// L4: more than 200 commits means more than one batch; a git that hangs on the second batch must end at the deadline
-// (timeLeft per batch), not run for runGit's own 30 s default per call.
+// R-4: more than 200 commits are read by ONE git program per list (`--stdin`, no batches of 200 in argv); a git that hangs
+// on that one call ends at the deadline (timeLeft), not after runGit's own 30 s default.
 {
-  console.error('\n📋 batches: a hang on the second --no-walk batch ends at the deadline');
+  console.error('\n📋 more than 200 commits: one call per list, cut at the deadline');
   const repo = makeRepo('kg-links-batch-');
   try {
     const stream = Array.from({ length: 230 }, (_, i) => `commit refs/heads/main\ncommitter T <t@t> ${1700000000 + i} +0000\ndata 3\nc${String(i % 10)}\n\n`).join('');
@@ -214,27 +215,27 @@ async function scenario(sub: string): Promise<void> {
     const counter = join(repo.tmp, 'count');
     const flag = join(repo.tmp, 'flag');
     const done = join(repo.tmp, 'done');
+    const calls = join(repo.tmp, 'calls');
     mkdirSync(bin, { recursive: true });
-    // The first `--no-walk` batch answers and writes the flag; the second hangs. writeExe ran the wrapper once (not a
-    // --no-walk call, so the counter stays 0).
-    const fakeBatches = (): void => writeFakeGit(bin, real, flag, done, counter, [
-      'case "$*" in',
-      '  *--no-walk*) count; if [ "$(cat ' + counter + ')" -ge 2 ]; then sleep 20; echo done > ' + done + '; exit 0; fi; "$REAL" "$@"; s=$?; : > ' + flag + '; exit $s;;',
-      'esac',
-    ].join('\n'));
     const oldPath = process.env.PATH;
     process.env.PATH = `${bin}:${oldPath}`;
     try {
-      fakeBatches();
-      const infos = withClock(flag, deadline => readCommits(repo.root, shas, deadline));
-      assert(existsSync(flag), 'readCommits: the first batch answered before the hang');
-      assert(infos.size === 200, 'readCommits: the second batch is cut at the deadline, the first kept', `${infos.size} commits`);
-      assert(!existsSync(done), 'readCommits: the hanging call was cut: it never wrote its done line');
-      fakeBatches();
-      const files = withClock(flag, deadline => filesOfCommits(repo.root, shas, deadline));
-      assert(existsSync(flag), 'filesOfCommits: the first batch answered before the hang');
-      assert(files.size === 200, 'filesOfCommits: the second batch is cut at the deadline, the first kept', `${files.size} commits`);
-      assert(!existsSync(done), 'filesOfCommits: the hanging call was cut: it never wrote its done line');
+      writeFakeGit(bin, real, flag, done, counter, 'case "$*" in *--no-walk*) echo "$*" >> ' + calls + ';; esac');
+      rmSync(calls, { force: true });
+      const infos = readCommits(repo.root, shas);
+      const walks = existsSync(calls) ? readFileSync(calls, 'utf-8').trim().split('\n') : [];
+      assert(infos.size === 230 && walks.length === 1 && walks[0].includes('--stdin'), 'readCommits: 230 commits, one git program that reads them from stdin', `${infos.size} commits, ${walks.length} calls`);
+      rmSync(calls, { force: true });
+      const files = filesOfCommits(repo.root, shas);
+      const walks2 = existsSync(calls) ? readFileSync(calls, 'utf-8').trim().split('\n') : [];
+      assert(files.size === 230 && walks2.length === 1 && walks2[0].includes('--stdin'), 'filesOfCommits: 230 commits, one git program that reads them from stdin', `${files.size} commits, ${walks2.length} calls`);
+      // The one call hangs: the flag exists, so the clock stands 5 s before the deadline and the call is cut after 5 s.
+      writeFakeGit(bin, real, flag, done, counter, 'case "$*" in *--no-walk*) sleep 20; echo done > ' + done + '; exit 0;; esac');
+      writeFileSync(flag, '');
+      const cut = withClock(flag, deadline => readCommits(repo.root, shas, deadline));
+      assert(cut.size === 0 && !existsSync(done), 'readCommits: the hanging call is cut at the deadline and never writes its done line', `${cut.size} commits`);
+      const cutFiles = withClock(flag, deadline => filesOfCommits(repo.root, shas, deadline));
+      assert(cutFiles.size === 0 && !existsSync(done), 'filesOfCommits: the hanging call is cut at the deadline and never writes its done line', `${cutFiles.size} commits`);
     } finally {
       process.env.PATH = oldPath;
     }
@@ -318,10 +319,85 @@ async function batchScenario(): Promise<void> {
   }
 }
 
+/**
+ * R-1 / R-3 / R-4 / E-3: the git programs one cold ranking starts, the plain-text commit search, and a history of more than
+ * 200 commits on one file read with one messages call and one file-list call. A logging stand-in git sits first on PATH.
+ */
+async function callsScenario(): Promise<void> {
+  console.error('\n📋 git programs of one cold ranking');
+  const repo = makeRepo('kg-links-calls-');
+  try {
+    const root = repo.root;
+    const brief = (ref: string) => ({ ref, title: '', status: 'open', source: '', bead_links: [] });
+    const s = LINKS_DEFAULTS;
+    put(root, 'lib/a.dart', 'a0\n');
+    commitAt(root, '2026-12-08T09:00:00+00:00', 'chore: scaffold');
+    // Before the trailer-only date a ref anywhere in the message counts (any case); from that date only a Refs: trailer does.
+    put(root, 'lib/a.dart', 'a1\n');
+    commitAt(root, '2026-12-09T10:00:00+00:00', 'feat: old style\n\nMentions KG-Pre in the body');
+    put(root, 'lib/a.dart', 'a2\n');
+    commitAt(root, '2026-12-11T10:00:00+00:00', 'feat: new style\n\nMentions kg-post in the body only');
+    put(root, 'lib/a.dart', 'a3\n');
+    commitAt(root, '2026-12-11T11:00:00+00:00', 'feat: one\n\nRefs: kg-one');
+    put(root, 'lib/a.dart', 'a4\n');
+    commitAt(root, '2026-12-11T12:00:00+00:00', 'feat: longer\n\nRefs: kg-one2');
+
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
+    const bin = join(repo.tmp, 'fakegit3');
+    const calls = join(repo.tmp, 'calls');
+    mkdirSync(bin, { recursive: true });
+    const oldPath = process.env.PATH;
+    process.env.PATH = `${bin}:${oldPath}`;
+    try {
+      writeFakeGit(bin, real, join(repo.tmp, 'flag'), join(repo.tmp, 'done'), join(repo.tmp, 'count'), 'echo "$*" >> ' + calls);
+      const lines = (): string[] => existsSync(calls) ? readFileSync(calls, 'utf-8').trim().split('\n').filter(Boolean) : [];
+      const fresh = (): void => rmSync(calls, { force: true });
+
+      fresh();
+      const cold = rankBeadsForFile({ root, file: 'lib/a.dart', beads: ['kg-pre', 'kg-post', 'kg-one', 'kg-one2'].map(brief), settings: s });
+      const l1 = lines();
+      assert(l1.length === 5, 'R-1: a cold ranking with no repository answer starts 5 git programs (one rev-parse, history, messages, commit search, file list)', `${l1.length}: ${l1.join(' | ')}`);
+      assert(l1.filter(l => l.includes('rev-parse')).length === 1 && l1[0].includes('--is-inside-work-tree --is-shallow-repository --show-prefix'), 'R-1: the repository questions are ONE rev-parse', l1[0]);
+      assert(cold.beads.map(b => b.ref).sort().join(',') === 'kg-one,kg-one2,kg-pre', 'E-3: before the trailer-only date a ref in the body counts (any case), from it only a trailer; kg-one does not take kg-one2\'s commit', JSON.stringify(cold.beads.map(b => [b.ref, b.commits])));
+      assert(cold.beads.every(b => b.commits === 1), 'E-3: one commit each', JSON.stringify(cold.beads));
+
+      fresh();
+      rankBeadsForFile({ root, file: 'lib/a.dart', beads: ['kg-one'].map(brief), settings: s, repo: { ok: true, shallow: false, prefix: '', missing: [] } } as never);
+      const l2 = lines();
+      assert(l2.length === 4 && !l2.some(l => l.includes('rev-parse')), 'R-1: with the caller\'s repository answer the ranking asks no repository question (4 git programs)', `${l2.length}: ${l2.join(' | ')}`);
+      const grep = l2.find(l => l.includes('--grep=')) ?? '';
+      assert(/ -F( |$)/.test(grep) && / -i( |$)/.test(grep) && !/ -E( |$)/.test(grep), 'R-3: the commit search is plain text (-F -i, no -E)', grep);
+
+      // More than 200 commits on one file: one messages call and one file-list call, each reading the commits from stdin.
+      const n = 250;
+      let stream = '';
+      for (let i = 0; i < n; i++) {
+        const msg = `feat: big ${i}\n\nRefs: kg-big\n`;
+        stream += `commit refs/heads/big\nmark :${i + 1}\ncommitter T <t@t> ${1796990000 + i * 60} +0000\ndata ${Buffer.byteLength(msg)}\n${msg}${i ? `from :${i}\n` : ''}M 100644 inline lib/big.dart\ndata 3\nv${i % 10}\n\n`;
+      }
+      const fi = spawnSync('git', ['-C', root, 'fast-import', '--quiet'], { input: stream, encoding: 'utf-8' });
+      assert(fi.status === 0, 'fixture: 250 commits on one file', fi.stderr);
+      fresh();
+      const big = rankBeadsForFile({ root, file: 'lib/big.dart', beads: [brief('kg-big')], settings: s, repo: { ok: true, shallow: false, prefix: '', missing: [] } } as never);
+      const l3 = lines();
+      const messages = l3.filter(l => l.includes('--no-walk') && !l.includes('--name-only'));
+      const fileLists = l3.filter(l => l.includes('--no-walk') && l.includes('--name-only'));
+      assert(big.beads.length === 1 && big.beads[0].commits === n, 'R-4: all 250 commits are ranked', JSON.stringify(big.beads));
+      assert(messages.length === 1 && messages[0].includes('--stdin'), 'R-4: the messages of 250 commits are one git program reading stdin', `${messages.length}: ${messages.join(' | ').slice(0, 200)}`);
+      assert(fileLists.length === 1 && fileLists[0].includes('--stdin'), 'R-4: the file lists of 250 commits are one git program reading stdin', `${fileLists.length}: ${fileLists.join(' | ').slice(0, 200)}`);
+    } finally {
+      process.env.PATH = oldPath;
+    }
+  } finally {
+    repo.cleanup();
+  }
+}
+
 await scenario('');
 await scenario('app/mobile');
 await worktreeScenario();
 await batchScenario();
+await callsScenario();
 assert(relToRoot('/p', '/p/lib', 'a.dart') === 'lib/a.dart' && relToRoot('/p', '/', '/p/lib/a.dart') === 'lib/a.dart', 'relToRoot: relative and absolute');
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
