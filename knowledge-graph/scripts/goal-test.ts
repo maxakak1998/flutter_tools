@@ -19,6 +19,7 @@
 
 import { isAbsolute, join, relative } from 'path';
 import { fileURLToPath } from 'url';
+import { makeDaemonCaller } from './fixtures/daemon-call-diag.js';
 import {
   mkdtempSync,
   mkdirSync,
@@ -595,7 +596,6 @@ async function partC(): Promise<void> {
   if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
   const { ensureDaemon } = await import('../dist/daemon-manager.js');
   const { loadConfig } = await import('../dist/config.js');
-  const { rpcCall } = await import('../dist/client.js');
   const proj = mkdtempSync(join(tmpdir(), 'kg-goal-prime-'));
   const kgDir = join(proj, '.knowledge-graph');
   mkdirSync(join(kgDir, 'data'), { recursive: true });
@@ -611,8 +611,9 @@ async function partC(): Promise<void> {
     const config = loadConfig();
     config.ollama.url = fake.url;
     url = await ensureDaemon(project as any, config);
-    await rpcCall(url, 'state_set_context', { client_session_id: 'C1', session_id: 'C1', focus: 'c1', current_issue: 'kgt-c1' });
-    await rpcCall(url, 'state_set_context', { client_session_id: 'C2', session_id: 'C2', focus: 'c2', current_issue: 'kgt-c1' });
+    const call = makeDaemonCaller({ url, pidFile: project.daemonPidFile, logFile: join(kgDir, 'logs', 'daemon.log'), print: l => console.error(`  ${l}`) });
+    await call('state_set_context', { client_session_id: 'C1', session_id: 'C1', focus: 'c1', current_issue: 'kgt-c1' });
+    await call('state_set_context', { client_session_id: 'C2', session_id: 'C2', focus: 'c2', current_issue: 'kgt-c1' });
     runCliRaw(['goal', 'bind'], JSON.stringify({ session_id: 'C2', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'goal of c2', issue_ref: 'kgt-c2' } }), proj);
     const prime = (sid: string) => hookText(runCliRaw(['prime'], JSON.stringify({ source: 'compact', session_id: sid }), proj).out);
     const p1 = prime('C1');
@@ -621,11 +622,11 @@ async function partC(): Promise<void> {
     // U2: a step anchor under the epic goal: no mismatch; the step line comes from the packet's TODO.md
     writeSyncBead(kgDir, 'kgt-c1/p1/T-1.2', 'open', 'T-1.2 Second.');
     writePacketTodo(kgDir, 'p1');
-    await rpcCall(url, 'state_set_context', { client_session_id: 'C3', session_id: 'C3', focus: 'c3', current_issue: 'kgt-c1/p1/T-1.2' });
+    await call('state_set_context', { client_session_id: 'C3', session_id: 'C3', focus: 'c3', current_issue: 'kgt-c1/p1/T-1.2' });
     runCliRaw(['goal', 'bind'], JSON.stringify({ session_id: 'C3', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'goal of c1', issue_ref: 'kgt-c1' } }), proj);
     const p3 = prime('C3');
     assert(!p3.includes('the goal belongs to bead') && p3.includes('Step: kgt-c1/p1/T-1.2: T-1.2 Second. | serves R-2 | ready'), 'U2: prime, anchored on a step of the goal epic: no mismatch line, the step line', p3.slice(0, 900));
-    await rpcCall(url, 'state_set_context', { client_session_id: 'C4', session_id: 'C4', focus: 'c4', current_issue: 'kgt-c1/p1/T-1.2' });
+    await call('state_set_context', { client_session_id: 'C4', session_id: 'C4', focus: 'c4', current_issue: 'kgt-c1/p1/T-1.2' });
     const p4 = prime('C4');
     assert(p4.includes('One bead: goal_set {goal: "Deliver deeplink (kgt-c1)", issue_ref: "kgt-c1"}') && !p4.includes('goal_set {goal: "T-1.2'), 'M2: prime, a step anchor and no goal: the goal_set call names the epic with its title', p4.slice(0, 700));
     const p2 = prime('C2');

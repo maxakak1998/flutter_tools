@@ -1,11 +1,66 @@
 /**
- * STUB (red run of daemon-call-diag-test.ts): `call()` rethrows and prints the error message only.
+ * The daemon-call wrapper of goal-test part C (Epic knowle-lfi0bfa, R-7, R-8). Part C failed once with `read ECONNRESET` and the
+ * output held nothing about the daemon. `makeDaemonCaller()` returns the `call()` that part C uses for every daemon call: it times
+ * each call, and on a failure prints ONE line through `print` and rethrows the same error (so the file still fails). The line
+ * (`daemonCallLine()`) names the method, the error chain, the time since the previous call, the time since the daemon started, the
+ * daemon pid and whether it runs, and the last 20 lines of the daemon log. It records a cause when one happens; it proves none.
+ * Test-only: never under src/ or dist/. The call itself is `rpcCall` of the built dist/client.js.
  */
-export interface DaemonCallDeps { url: string; pidFile: string; logFile: string; print: (line: string) => void }
+import { existsSync, readFileSync, statSync } from 'fs';
+
+export interface DaemonCallDeps {
+  url: string;
+  pidFile: string;
+  logFile: string;
+  print: (line: string) => void;
+}
+
+/** `Name: message (code)` of the error and of every `cause` below it (at most 6), joined with ` <- `. */
+export function errorChain(e: unknown): string {
+  const parts: string[] = [];
+  for (let cur: unknown = e, i = 0; cur !== undefined && cur !== null && i < 6; i++) {
+    if (cur instanceof Error || (typeof cur === 'object' && 'message' in (cur as object))) {
+      const x = cur as { name?: string; message?: string; code?: string; cause?: unknown };
+      parts.push(`${x.name ?? 'Error'}: ${x.message ?? ''}${x.code ? ` (${x.code})` : ''}`);
+      cur = x.cause;
+    } else { parts.push(String(cur)); break; }
+  }
+  return parts.join(' <- ');
+}
+
+/** The last `n` lines of a file, or a one-element list saying why there are none. */
+export function logTail(file: string, n = 20): string[] {
+  if (!existsSync(file)) return [`(no log file ${file})`];
+  const lines = readFileSync(file, 'utf-8').split('\n').filter(l => l !== '');
+  return lines.length ? lines.slice(-n) : ['(empty log)'];
+}
+
+function pidRuns(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }
+}
+
+/** The one failure line of a daemon call. `sinceLastMs` null means the first call; `startedAgoMs` null means no pid file. */
+export function daemonCallLine(o: { method: string; error: unknown; sinceLastMs: number | null; startedAgoMs: number | null; pid: number | null; tail: string[] }): string {
+  const gap = o.sinceLastMs === null ? 'first call' : `${Math.round(o.sinceLastMs)} ms after the previous call`;
+  const started = o.startedAgoMs === null ? 'daemon start unknown' : `daemon started ${Math.round(o.startedAgoMs)} ms ago`;
+  const pid = o.pid === null ? 'no daemon pid recorded' : `pid ${o.pid} ${pidRuns(o.pid) ? 'running' : 'not running'}`;
+  return `daemon call ${o.method} failed: ${errorChain(o.error)} | ${gap} | ${started} | ${pid} | log tail: ${o.tail.join(' / ')}`;
+}
 
 export function makeDaemonCaller(deps: DaemonCallDeps): (method: string, params: unknown) => Promise<unknown> {
+  let last: number | null = null;
   return async (method, params) => {
     const { rpcCall } = await import('../../dist/client.js');
-    try { return await rpcCall(deps.url, method, params); } catch (e) { deps.print((e as Error).message); throw e; }
+    const begun = Date.now();
+    const sinceLastMs = last === null ? null : begun - last;
+    try {
+      return await rpcCall(deps.url, method, params);
+    } catch (error) {
+      let pid: number | null = null;
+      let startedAgoMs: number | null = null;
+      try { pid = Number(readFileSync(deps.pidFile, 'utf-8').trim()) || null; startedAgoMs = Date.now() - statSync(deps.pidFile).mtimeMs; } catch { /* no pid file */ }
+      deps.print(daemonCallLine({ method, error, sinceLastMs, startedAgoMs, pid, tail: logTail(deps.logFile, 20) }));
+      throw error;
+    } finally { last = Date.now(); }
   };
 }
