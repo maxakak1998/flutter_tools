@@ -4,6 +4,8 @@ The `change <sub>` and `(gate hook)` rows live in `.claude/rules/pr-flow.md` (th
 
 `kg change new <id> --bead <ref>` for a packet that already exists exits as before with `packet <id> exists | fix: kg change bead refresh --packet <id> moves it onto the bead's current version; a new packet needs another name` (`createPacket`, `src/pr/packet-store.ts`).
 
+In `kg change evidence run|manual|attach`, `--row` takes evidence row ids only (a requirement id or an unknown id is refused with exit 2 and a fix line); a CI proof (`gh run view <run number> ...`) keeps the `headSha` of its output as `ci_head_sha` and fails when that commit is not the one it was recorded at (`.claude/rules/pr-flow.md`).
+
 ### CLI Commands
 
 | Command | Description |
