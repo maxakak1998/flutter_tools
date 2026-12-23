@@ -146,7 +146,7 @@ export interface Pkt {
   /** Task id -> tick time in ms (null when unreadable), from `packet.json` `ticks`. */
   ticks: Map<string, number | null>;
 }
-export interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; approvals: ApprovalRow[]; approvalFaults: string[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
+export interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; allPackets: Pkt[]; questions: Item[]; approvals: ApprovalRow[]; approvalFaults: string[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
 interface ApprovalRow { id: string; point: string; work: string; bead: string; packet: string; asked_at: string; text: string; url: string }
 /** `stale`: refs whose ready hand-over no longer matches the branch. `freshTimedOut`: the budget ran out in the freshness checks (merge state is then known). */
 interface GitInfo { remote: string | null; merged: Set<string>; stale: Set<string>; timedOut: boolean; freshTimedOut: boolean }
@@ -240,14 +240,15 @@ export function readProject(name: string, folder: string, id: string): ProjectRe
     const steps = new Map<string, Item[]>();
     for (const [parent, group] of stepList) steps.set(parent, [...group.values()]);
     const packets = new Map<string, Pkt>();
+    const allPackets: Pkt[] = []; // every readable packet: the cards show the one saved last per bead, the last-work time counts all of them
     for (const entry of listPackets(kgDir)) {
       const p = entry.packet ? toPacket(entry.id, entry.dir, entry.packet) : null;
-      if (p) packets.set(p.bead_ref, pickPacket(packets.get(p.bead_ref), p));
+      if (p) { allPackets.push(p); packets.set(p.bead_ref, pickPacket(packets.get(p.bead_ref), p)); }
     }
     const markers = readJsonDir(join(kgDir, 'state', 'steps')).map(m => ({ ref: str(m.ref), ms: timeMs(m.at) })).filter(m => m.ref);
     const project: BoardProject = { name, folder, id, color: colorIndex(folder), git_timed_out: false, last_work: null, active: false };
     const approvals = readApprovals(name, kgDir);
-    return { state: { project, kgDir, beads, steps, packets, questions, approvals: approvals.rows, approvalFaults: approvals.faults, markers, set: chooseSet(folder) } };
+    return { state: { project, kgDir, beads, steps, packets, allPackets, questions, approvals: approvals.rows, approvalFaults: approvals.faults, markers, set: chooseSet(folder) } };
   } catch (e) { return { fault: `${name}: ${reason(e)}` }; }
 }
 
@@ -261,10 +262,10 @@ const GIT_CALL_SAFETY_MS = 30_000;
  * (no auto gc, no index refresh). It settles when the child exits or the project's budget aborts it; the child runs in its
  * own process group so the abort also stops what a wrapper started, and the answer never waits for a pipe an orphan holds open.
  */
-function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun> {
+function runGit(folder: string, args: string[], budget: Budget, input?: string): Promise<GitRun> {
   return new Promise(resolve => {
     if (budget.aborted) { resolve({ code: null, stdout: '' }); return; }
-    const child = spawn(gitBin(), ['-c', 'gc.auto=0', ...args], { cwd: folder, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+    const child = spawn(gitBin(), ['-c', 'gc.auto=0', ...args], { cwd: folder, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'], detached: true });
     let out = '';
     let settled = false;
     const finish = (r: GitRun): void => { if (settled) return; settled = true; clearTimeout(callTimer); budget.stop.delete(abort); resolve(r); };
@@ -275,6 +276,7 @@ function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun>
     };
     budget.stop.add(abort);
     const callTimer = budget.callMs === undefined ? undefined : setTimeout(abort, budget.callMs);
+    if (input !== undefined) { child.stdin?.on('error', () => { /* the child was killed or ended before it read everything */ }); child.stdin?.end(input); }
     child.stdout?.on('data', (c: Buffer) => { out += c.toString(); });
     child.on('error', () => finish({ code: null, stdout: '' }));
     child.on('close', code => finish({ code, stdout: out }));
@@ -282,10 +284,12 @@ function runGit(folder: string, args: string[], budget: Budget): Promise<GitRun>
 }
 
 /**
- * Git of one project, in two steps inside one budget: its remote address and `merge-base --is-ancestor` for each open change in
- * its own repository (the hand-over head, else the branch, against `refs/remotes/<pr.remote>/<target>`, then `refs/heads/<target>`), one call after another; then, for each open change with a ready hand-over that is not merged, whether the
- * branch still carries the handed-over difference (Epic knowle-g6sa315). The freshness checks come second, so a budget that runs
- * out costs them first and keeps the merge state.
+ * Git of one project inside one budget, with a number of calls that does not grow with its open changes: its remote address; one
+ * `cat-file --batch-check` that resolves every name the step needs (each open change's commit, the remote copy and the local copy of
+ * each target, the branch tip of each ready change); one `rev-list <commits> --not <target ids>` per target, where a commit that is
+ * not listed is in the remote copy or the local target (merged); then, for each open change with a ready hand-over that is not
+ * merged, whether the branch still carries the handed-over difference (Epic knowle-g6sa315). The freshness checks come last, so a
+ * budget that runs out costs them first and keeps the merge state.
  */
 async function gitProject(s: ProjectState, budgetMs: number | undefined): Promise<GitInfo> {
   const info: GitInfo = { remote: null, merged: new Set(), stale: new Set(), timedOut: false, freshTimedOut: false };
@@ -299,15 +303,42 @@ async function gitProject(s: ProjectState, budgetMs: number | undefined): Promis
     try { const v = getSetting(loadSettings({ projectRoot: s.project.folder }), 'pr.remote'); if (typeof v === 'string' && v) remoteName = v; } catch { /* default */ }
     const cfg = await runGit(s.project.folder, ['config', '--get', `remote.${remoteName}.url`], budget);
     info.remote = cfg.code === 0 && cfg.stdout.trim() ? cfg.stdout.trim() : null;
+    const open: [string, Pkt][] = [];
     for (const [ref, pkt] of s.packets) {
       const bead = s.beads.get(ref);
       if (bead?.status === 'closed' || !pkt.change_url || !pkt.branch || !pkt.target || otherRepo(pkt.change_url, info.remote)) continue;
-      // The commit is the hand-over head (else the branch); it counts as merged when it is in the remote-tracking target or in the local one.
-      // No fetch: the board only reads what a fetch or a push already left in the repository.
-      const commit = pkt.handed_head || pkt.branch;
-      const remoteTarget = await runGit(s.project.folder, ['merge-base', '--is-ancestor', commit, `refs/remotes/${remoteName}/${pkt.target}`], budget);
-      const r = remoteTarget.code === 0 ? remoteTarget : await runGit(s.project.folder, ['merge-base', '--is-ancestor', commit, `refs/heads/${pkt.target}`], budget);
-      if (r.code === 0) info.merged.add(ref);
+      open.push([ref, pkt]);
+    }
+    // The commit is the hand-over head (else the branch); it counts as merged when it is in the remote-tracking target or in the local one.
+    // No fetch: the board only reads what a fetch or a push already left in the repository.
+    const remoteRef = (t: string): string => `refs/remotes/${remoteName}/${t}`;
+    const localRef = (t: string): string => `refs/heads/${t}`;
+    const tipRef = (pkt: Pkt): string => `refs/heads/${pkt.branch}`;
+    const isReady = (pkt: Pkt): boolean => !!(pkt.ready_at && pkt.ready_diff);
+    const ids = new Map<string, string>();
+    if (open.length > 0) {
+      const names = new Set<string>();
+      for (const [, pkt] of open) {
+        names.add(pkt.handed_head || pkt.branch); names.add(remoteRef(pkt.target)); names.add(localRef(pkt.target));
+        if (isReady(pkt)) names.add(tipRef(pkt));
+      }
+      const list = [...names];
+      const batch = await runGit(s.project.folder, ['cat-file', '--batch-check'], budget, list.map(n => `${n}^{commit}\n`).join(''));
+      const answers = batch.stdout.split('\n').slice(0, -1);
+      // one answer line per name, in order; `<id> commit <size>` is a commit, anything else (missing, ambiguous) is unknown. A short answer (a killed child) resolves nothing.
+      if (batch.code === 0 && answers.length === list.length) {
+        answers.forEach((line, i) => { const m = /^([0-9a-f]{40,64}) commit\b/.exec(line); if (m) ids.set(list[i], m[1]); });
+      }
+      const targets = new Set(open.map(([, pkt]) => pkt.target));
+      for (const target of targets) {
+        const group = open.filter(([, pkt]) => pkt.target === target).map(([ref, pkt]) => ({ ref, id: ids.get(pkt.handed_head || pkt.branch) })).filter((c): c is { ref: string; id: string } => !!c.id);
+        const targetIds = [...new Set([ids.get(remoteRef(target)), ids.get(localRef(target))].filter((x): x is string => !!x))];
+        if (group.length === 0 || targetIds.length === 0) continue;
+        const unlisted = await runGit(s.project.folder, ['rev-list', ...new Set(group.map(c => c.id)), '--not', ...targetIds], budget);
+        if (unlisted.code !== 0) continue;
+        const stillOut = new Set(unlisted.stdout.split('\n').filter(Boolean));
+        for (const c of group) if (!stillOut.has(c.id)) info.merged.add(c.ref);
+      }
     }
     mergeChecksDone = !expired;
     const asGit = async (args: string[]): Promise<GitResult> => { const r = await runGit(s.project.folder, args, budget); return { status: r.code ?? 1, stdout: r.stdout, stderr: '' }; };
@@ -315,9 +346,9 @@ async function gitProject(s: ProjectState, budgetMs: number | undefined): Promis
       if (budget.aborted) break;
       const bead = s.beads.get(ref);
       if (bead?.status === 'closed' || !pkt.change_url || !pkt.ready_at || !pkt.ready_diff || !pkt.branch || !pkt.target || otherRepo(pkt.change_url, info.remote) || info.merged.has(ref)) continue;
-      const tip = await runGit(s.project.folder, ['rev-parse', '--verify', '-q', `refs/heads/${pkt.branch}^{commit}`], budget);
-      if (tip.code !== 0) continue; // no such branch, or the budget ran out: not marked
-      if (pkt.handed_draft === false && pkt.handed_head && tip.stdout.trim() === pkt.handed_head) continue; // the last export was the ready one and the tip is its head
+      const tipId = ids.get(tipRef(pkt));
+      if (!tipId) continue; // no such branch, or the lookup did not finish: not marked
+      if (pkt.handed_draft === false && pkt.handed_head && tipId === pkt.handed_head) continue; // the last export was the ready one and the tip is its head
       try { if ((await diffHashAsync(asGit, remoteName, pkt.target, { head: pkt.branch })).hash !== pkt.ready_diff) info.stale.add(ref); } catch { /* a git call failed: not marked */ } // plain-diff-hash: the board skips merged packets and measures the branch tip
     }
   } finally { clearTimeout(timer); }
@@ -563,7 +594,7 @@ function lastWorkMs(s: ProjectState): number | null {
   const times: number[] = [];
   for (const item of s.beads.values()) { const t = timeMs(item.updated_at); if (t !== null) times.push(t); }
   for (const group of s.steps.values()) for (const item of group) { const t = timeMs(item.updated_at); if (t !== null) times.push(t); }
-  for (const pkt of s.packets.values()) {
+  for (const pkt of s.allPackets) {
     if (pkt.updated_ms !== null) times.push(pkt.updated_ms);
     for (const t of packetSignals(s, pkt)) if (!Number.isNaN(t)) times.push(t);
   }

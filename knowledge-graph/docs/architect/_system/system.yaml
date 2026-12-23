@@ -21,7 +21,7 @@ component_views:
     - {id: sync-and-browse, title: "Sync, browse and hand over", stages: [4, 5, 6]}
 diagrams:
   - dir: flow/01-master-flow
-    source_sha256: bf7290c387a154a54e4aa5189437a3b767078d3bf84f6d392d4b890fb4f61011
+    source_sha256: a58de2f80ac2250046eca9f99517dfb18317affe51358569db523ee4a7008fd0
   - dir: flow/02-use-case-fix-a-tracked-bug
     source_sha256: 2bbf3e3c246a8cc6d4d8113a59b3503c8d55e8a8b297ce709f503e5c3dbd5c09
   - dir: flow/03-use-case-teammate-pulls-knowledge
@@ -47,7 +47,7 @@ diagrams:
   - dir: structure/04-components-daemon/03-sync-and-browse
     source_sha256: a657f1b3b7e27bccff5359a20052bd2b9a79a2796aa14f06f40b798eee401436
   - dir: structure/05-components-hook-cli/01-all
-    source_sha256: e21cd410533910c9f89c752166d4ed235c5b492670cec4b4cf0aaf5ba1d6e8fd
+    source_sha256: 367c12946856404a1b08bae48e89cfadf1fb0dd12d3a5b46bfcf839cb873fe42
   - dir: sequence/02-stage-0
     source_sha256: 74d7cbd1d30327da8492523690df228481166ef4d3e835f6906540a6e97ed820
   - dir: sequence/03-stage-1

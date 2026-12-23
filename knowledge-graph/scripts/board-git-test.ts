@@ -62,7 +62,7 @@ const hashOf = (p: string, branch: string): string => {
   try { return diffHash(p, 'origin', 'main', { head: branch }).hash; } finally { if (saved !== undefined) process.env.KG_GIT = saved; }
 };
 const tip = (p: string, branch: string): string => git(p, 'rev-parse', branch).trim();
-function bead(p: string, ref: string, o: { url?: string; branch?: string; closed?: boolean; ready?: Ready; blocked_by?: string[] } = {}): void {
+function bead(p: string, ref: string, o: { url?: string; branch?: string; target?: string; closed?: boolean; ready?: Ready; blocked_by?: string[] } = {}): void {
   const id = randomUUID();
   writeFileSync(join(p, '.knowledge-graph', 'sync', 'chunks', `${id}.json`), JSON.stringify({
     sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.closed ? 'closed' : 'open', issue_priority: 'p2', blocked_by: o.blocked_by ?? [], summary: `T ${ref}`,
@@ -72,7 +72,7 @@ function bead(p: string, ref: string, o: { url?: string; branch?: string; closed
   const dir = join(p, '.knowledge-graph', 'state', 'pr', `k-${ref}`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'packet.json'), JSON.stringify({
-    schema: 'kg-pr-packet/1', id: `k-${ref}`, title: `P ${ref}`, branch: o.branch ?? 'feat/merged', target: 'main', bead: { ref, version: 1, content_sha256: 'x' },
+    schema: 'kg-pr-packet/1', id: `k-${ref}`, title: `P ${ref}`, branch: o.branch ?? 'feat/merged', target: o.target ?? 'main', bead: { ref, version: 1, content_sha256: 'x' },
     change: { url: o.url, opened_at: ago(2 * DAY) }, updated_at: ago(DAY),
     handed_over: o.ready
       ? { ...(o.ready.legacy ? {} : { head: o.ready.head ?? '', draft: o.ready.draft ?? false }), at: ago(DAY), diff_hash: o.ready.diff, packet_hash: '', ready: { at: ago(DAY), diff_hash: o.ready.diff, packet_hash: '' } }
@@ -85,15 +85,16 @@ const find = (d: BoardData, folder: string, ref: string): BoardBead => {
   if (!b) throw new Error(`bead ${ref} missing`);
   return b;
 };
-const ALLOWED = /\|-c gc\.auto=0 (config --get |merge-base --is-ancestor |merge-base [0-9a-f]{40} |rev-parse --verify (-q )?|-c core\.quotepath=off diff --no-color --no-ext-diff --no-textconv --no-renames --diff-algorithm=myers --unified=0 --full-index )/;
+const ALLOWED = /\|-c gc\.auto=0 (config --get |cat-file --batch-check$|rev-list |merge-base --is-ancestor |merge-base [0-9a-f]{40} |rev-parse --verify (-q )?|-c core\.quotepath=off diff --no-color --no-ext-diff --no-textconv --no-renames --diff-algorithm=myers --unified=0 --full-index )/;
 const OWN = 'https://github.com/acme/kg/pull/7';
 const OTHER = 'https://github.com/other/app/pull/3';
 
 async function main(): Promise<void> {
   const log = join(home, 'git-calls.log');
+  const stdinLog = join(home, 'git-stdin.log');
   const wrapper = join(home, 'slow-git.sh');
   // writeExe runs the new file once before anything is timed: macOS scans each new executable on its first exec (seconds), which would eat the 2 s budget
-  writeExe(wrapper, `#!/bin/bash\necho "$GIT_OPTIONAL_LOCKS|$PWD|$*" >> "${log}"\ncase ":$KB_SLOW:" in *":$PWD:"*) sleep 5;; esac\nexec "${REAL_GIT}" "$@"\n`);
+  writeExe(wrapper, `#!/bin/bash\necho "$GIT_OPTIONAL_LOCKS|$PWD|$*" >> "${log}"\ncase ":$KB_SLOW:" in *":$PWD:"*) sleep 5;; esac\ncase " $* " in *" cat-file "*) tee -a "${stdinLog}" | "${REAL_GIT}" "$@"; exit \${PIPESTATUS[1]};; esac\nexec "${REAL_GIT}" "$@"\n`);
   writeFileSync(log, ''); // drop the warm-up call
 
   const main1 = project('main-proj', 'git@github.com:Acme/KG.git');
@@ -166,7 +167,7 @@ async function main(): Promise<void> {
   const tp = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000 });
   let running = 0; let peak = 0; let calls = 0;
   for (const l of readFileSync(trace, 'utf-8').split('\n').filter(Boolean)) { if (l[0] === 'S') { running++; calls++; peak = Math.max(peak, running); } else running--; }
-  assert(calls >= 12 + 6, 'every project asked git (12 remote lookups and 6 merge checks)', `calls ${calls}`);
+  eq(calls, 12 + 2 + 2, 'every project asked git: 12 remote lookups, then one batched lookup and one rev-list for each of the 2 projects with changes');
   assert(typeof cap === 'number' && peak <= cap, `at most ${cap} git calls ran at once`, `peak ${peak}`);
   assert(peak >= 2, 'but the projects still run in parallel', `peak ${peak}`);
   assert(tp.faults.length === 0 && tp.beads.filter(b => b.stage === 'merged').length === 6, 'every project finished: no fault, the 6 own-repository changes are merged', `${tp.faults.join('|')} merged ${tp.beads.filter(b => b.stage === 'merged').length}`);
@@ -175,22 +176,23 @@ async function main(): Promise<void> {
   const lines = existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : [];
   assert(lines.length > 0, 'the wrapper logged calls');
   assert(lines.some(l => /\|-c gc\.auto=0 config --get remote\.origin\.url$/.test(l)), 'a `config --get remote.origin.url` call');
-  assert(lines.some(l => / merge-base --is-ancestor feat\/merged refs\/remotes\/origin\/main$/.test(l)) && lines.some(l => / merge-base --is-ancestor feat\/merged refs\/heads\/main$/.test(l)), 'BR-5: `merge-base --is-ancestor` asks the remote-tracking target, then the local one');
+  const batchedNames = existsSync(stdinLog) ? readFileSync(stdinLog, 'utf-8').split('\n').filter(Boolean) : [];
+  assert(['feat/merged^{commit}', 'refs/remotes/origin/main^{commit}', 'refs/heads/main^{commit}'].every(n => batchedNames.includes(n)), 'BR-5: the batched names hold the change commit, the remote-tracking target and the local one', batchedNames.slice(0, 8).join('|'));
   assert(lines.every(l => l.startsWith('0|')), 'every call has GIT_OPTIONAL_LOCKS=0');
-  assert(lines.every(l => ALLOWED.test(l)), 'R-7: every call starts with -c gc.auto=0 and is one of the read-only commands (config --get, merge-base, rev-parse --verify, the shared diff)', lines.find(l => !ALLOWED.test(l)));
+  assert(lines.every(l => ALLOWED.test(l)), 'R-6: every call starts with -c gc.auto=0 and is one of the read-only commands (config --get, cat-file --batch-check, rev-list, the shared diff measure)', lines.find(l => !ALLOWED.test(l)));
   assert(!lines.some(l => /\b(fetch|status|ls-files)\b/.test(l)), 'no fetch, status or ls-files');
-  const mergeChecks = lines.filter(l => l.startsWith(`0|${main1}|`) && l.includes('merge-base'));
-  eq(mergeChecks.length, 8, 'main-proj: merge checks for the four open own-repository changes only (not the closed bead, not the other repository); no remote-tracking ref here, so each asks twice');
+  const mainCalls = lines.filter(l => l.startsWith(`0|${main1}|`));
+  eq([mainCalls.filter(l => l.includes(' cat-file ')).length, mainCalls.filter(l => l.includes(' rev-list ')).length, mainCalls.some(l => l.includes('merge-base --is-ancestor'))], [1, 1, false], 'main-proj: one batched lookup and one rev-list for its open own-repository changes, no merge-base call of its own');
 
   // Epic knowle-vib4568 BR-5: the commit is the hand-over head (else the branch); asked against refs/remotes/<pr.remote>/<target>, then refs/heads/<target>.
   console.error('R-6 merged against the remote-tracking target');
   {
     process.env.KG_GIT = wrapper;
     process.env.KB_SLOW = '';
-    const runOne = async (paths: string[]): Promise<{ data: BoardData; calls: string[] }> => {
-      useProjects(paths); writeFileSync(log, '');
+    const runOne = async (paths: string[]): Promise<{ data: BoardData; calls: string[]; names: string[] }> => {
+      useProjects(paths); writeFileSync(log, ''); writeFileSync(stdinLog, '');
       const data = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000 });
-      return { data, calls: readFileSync(log, 'utf-8').split('\n').filter(Boolean) };
+      return { data, calls: readFileSync(log, 'utf-8').split('\n').filter(Boolean), names: readFileSync(stdinLog, 'utf-8').split('\n').filter(Boolean) };
     };
     const setRef = (p: string, ref: string, sha: string): void => { git(p, 'update-ref', ref, sha); };
     // local main is behind: the branch work is in refs/remotes/origin/main only
@@ -202,7 +204,7 @@ async function main(): Promise<void> {
     const a = await runOne([rt]);
     eq([find(a.data, rt, 'rt-head').stage, find(a.data, rt, 'rt-branch').stage], ['merged', 'merged'], 'R-6: a hand-over head (and, with none, the branch) in refs/remotes/origin/main shows merged while local main is behind');
     assert(find(a.data, rt, 'rt-neither').stage !== 'merged', 'R-6 E-4: a head that is in neither ref (and not in the repository) is not merged');
-    assert(a.calls.some(l => / merge-base --is-ancestor [0-9a-f]{40} refs\/remotes\/origin\/main$/.test(l)), 'R-6: the hand-over head is the commit that is asked');
+    assert(a.names.includes(`${tip(rt, 'feat/unmerged')}^{commit}`) && a.names.includes('refs/remotes/origin/main^{commit}'), 'R-6: the batched names hold the hand-over head and the configured remote copy');
     // no remote: the local target decides, the head wins over the branch
     const nr = project('rt-noremote', null);
     bead(nr, 'nr-head', { url: OWN, branch: 'feat/unmerged', ready: { diff: 'sha256:x', head: tip(nr, 'feat/merged') } });
@@ -217,7 +219,7 @@ async function main(): Promise<void> {
     bead(up, 'up-merged', { url: OWN, branch: 'feat/nope', ready: { diff: 'sha256:x', head: tip(up, 'feat/unmerged') } });
     const c = await runOne([up]);
     eq(find(c.data, up, 'up-merged').stage, 'merged', 'R-6: with pr.remote set to upstream, a head in refs/remotes/upstream/main and not in local main shows merged');
-    assert(c.calls.some(l => / merge-base --is-ancestor [0-9a-f]{40} refs\/remotes\/upstream\/main$/.test(l)) && !c.calls.some(l => /refs\/remotes\/origin/.test(l)), 'R-6: the configured remote is the one asked');
+    assert(c.names.includes('refs/remotes/upstream/main^{commit}') && !c.names.some(n => /refs\/remotes\/origin/.test(n)), 'R-6: the configured remote is the one asked');
     assert(!c.calls.some(l => /\b(fetch|status|ls-files)\b/.test(l)) && c.calls.every(l => ALLOWED.test(l)), 'R-6: no fetch; only the listed read-only commands');
   }
 
@@ -236,7 +238,7 @@ async function main(): Promise<void> {
     const freshCalls: string[] = [];
     let lastCalls: string[] = [];
     const run = async (paths: string[], extra: { gitTimeoutMs?: number } = {}): Promise<BoardData> => {
-      useProjects(paths); writeFileSync(log, '');
+      useProjects(paths); writeFileSync(log, ''); writeFileSync(stdinLog, '');
       const data = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000, ...extra });
       lastCalls = readFileSync(log, 'utf-8').split('\n').filter(Boolean); freshCalls.push(...lastCalls);
       return data;
@@ -248,7 +250,7 @@ async function main(): Promise<void> {
     const dfr = await run([fr]);
     eq(find(dfr, fr, 'fr').stage, 'change_open', 'R-5: the branch tip equals the recorded head: Change open');
     const frLines = lastCalls;
-    eq([frLines.filter(l => / rev-parse --verify -q refs\/heads\/feat\/unmerged\^\{commit\}$/.test(l)).length, frLines.some(l => / diff /.test(l))], [1, false], 'R-5: one rev-parse for the change and no diff call');
+    eq([frLines.some(l => / rev-parse /.test(l)), frLines.some(l => / diff /.test(l)), readFileSync(stdinLog, 'utf-8').includes('refs/heads/feat/unmerged^{commit}')], [false, false, true], 'R-5: the branch tip comes from the batched lookup: no call of its own and no diff call');
 
     // rebased onto a newer target with the same difference
     const rb = project('rebased', 'git@github.com:Acme/KG.git');
@@ -338,6 +340,118 @@ async function main(): Promise<void> {
     const bad = freshCalls.filter(l => !l.startsWith('0|') || !ALLOWED.test(l));
     assert(freshCalls.length > 0 && bad.length === 0, 'R-7: every git call of these cases is read-only, has GIT_OPTIONAL_LOCKS=0 and -c gc.auto=0, and is one of the listed commands', bad[0]);
     assert(!freshCalls.some(l => /\b(fetch|status|ls-files)\b/.test(l)), 'R-7: no fetch, status or ls-files');
+  }
+
+  // Epic knowle-fgunzd8 (item 49): the git calls of a project do not grow with its open changes. A second wrapper also copies the
+  // standard input of `cat-file` (the names of the batched lookup) to its own file.
+  console.error('R-1 R-2 R-3 E-1 E-2 batched git step');
+  {
+    const log2 = join(home, 'git-calls-batch.log');
+    const stdin2 = join(home, 'git-stdin-batch.log');
+    const wrapper2 = join(home, 'batch-git.sh');
+    writeExe(wrapper2, `#!/bin/bash\necho "$GIT_OPTIONAL_LOCKS|$PWD|$*" >> "${log2}"\ncase " $* " in *" cat-file "*) tee -a "${stdin2}" | "${REAL_GIT}" "$@"; exit \${PIPESTATUS[1]};; esac\nexec "${REAL_GIT}" "$@"\n`);
+    process.env.KG_GIT = wrapper2;
+    process.env.KB_SLOW = '';
+    const run2 = async (p: string): Promise<{ data: BoardData; calls: string[]; names: string[] }> => {
+      useProjects([p]); writeFileSync(log2, ''); writeFileSync(stdin2, '');
+      const data = await readBoard({ home, now: NOW, gitTimeoutMs: 120_000 });
+      return { data, calls: readFileSync(log2, 'utf-8').split('\n').filter(Boolean), names: readFileSync(stdin2, 'utf-8').split('\n').filter(Boolean) };
+    };
+    const branchAt = (p: string, name: string, from: string, file?: string): void => {
+      git(p, 'branch', name, from);
+      if (!file) return;
+      git(p, 'checkout', '-q', name); writeFileSync(join(p, file), name); git(p, 'add', file); git(p, 'commit', '-q', '-m', name); git(p, 'checkout', '-q', 'main');
+    };
+
+    // R-2: a project with no open change (closed, no change address, another repository) makes the remote lookup only
+    const none = project('batch-none', 'git@github.com:Acme/KG.git');
+    bead(none, 'z-closed', { url: OWN, branch: 'feat/merged', closed: true });
+    bead(none, 'z-plain');
+    bead(none, 'z-other', { url: OTHER, branch: 'feat/merged' });
+    const rn = await run2(none);
+    eq(rn.calls.length, 1, 'R-2: a project with no open change makes exactly 1 git call');
+
+    // R-1 E-1: 12 open changes, one target, each with a ready hand-over at its branch tip: at most 3 calls, each judged by the merged rule
+    const many12 = project('batch-many', 'git@github.com:Acme/KG.git');
+    for (let i = 0; i < 6; i++) { branchAt(many12, `m${i}`, 'feat/merged'); bead(many12, `bm-${i}`, { url: OWN, branch: `m${i}`, ready: { diff: 'sha256:x', head: tip(many12, `m${i}`) } }); }
+    for (let i = 0; i < 6; i++) { branchAt(many12, `u${i}`, 'main', `u${i}.txt`); bead(many12, `bu-${i}`, { url: OWN, branch: `u${i}`, ready: { diff: 'sha256:x', head: tip(many12, `u${i}`) } }); }
+    const r12 = await run2(many12);
+    assert(r12.calls.length <= 3, 'R-1: 12 open changes, one target: at most 3 git calls', `calls ${r12.calls.length}: ${r12.calls.join(' ; ')}`);
+    eq([0, 1, 2, 3, 4, 5].map(i => find(r12.data, many12, `bm-${i}`).stage), Array(6).fill('merged'), 'R-1: the 6 changes already in main are merged');
+    eq([0, 1, 2, 3, 4, 5].map(i => find(r12.data, many12, `bu-${i}`).stage), Array(6).fill('change_open'), 'R-1 R-4: the 6 others stay Change open (tip equals the handed-over head: no diff call)');
+    assert(!r12.calls.some(l => / diff /.test(l)), 'R-4: no diff call for a branch at its handed-over head');
+    assert(r12.names.length === new Set(r12.names).size && r12.names.some(n => n === 'refs/remotes/origin/main^{commit}'), 'E-1: every name is sent once, the remote copy of the target among them', r12.names.join('|'));
+
+    // R-3: the merged rule for one commit each: only in the remote copy, only in the local target, in neither, unknown to git
+    const r3 = project('batch-r3', 'git@github.com:Acme/KG.git');
+    branchAt(r3, 'only-remote', 'feat/merged', 'or.txt');
+    const remoteTip = tip(r3, 'only-remote');
+    const mainTip = tip(r3, 'main');
+    const neitherTip = tip(r3, 'feat/unmerged');
+    git(r3, 'update-ref', 'refs/remotes/origin/main', remoteTip);
+    const rd = (head: string) => ({ diff: 'sha256:x', head });
+    bead(r3, 'c-remote', { url: OWN, branch: 'feat/nope', ready: rd(remoteTip) });
+    bead(r3, 'c-local', { url: OWN, branch: 'feat/nope', ready: rd(mainTip) });
+    bead(r3, 'c-neither', { url: OWN, branch: 'feat/nope', ready: rd(neitherTip) });
+    bead(r3, 'c-unknown', { url: OWN, branch: 'feat/nope', ready: rd('a'.repeat(40)) });
+    const a3 = await run2(r3);
+    eq(['c-remote', 'c-local', 'c-neither', 'c-unknown'].map(r => find(a3.data, r3, r).stage === 'merged'), [true, true, false, false], 'R-3: only in the remote copy: merged; only in the local target: merged; in neither: not merged; unknown to git: not merged');
+
+    // R-3: the remote copy missing, the local target missing, both missing; the other changes of the project keep their state
+    const rm = project('batch-no-remote-copy', 'git@github.com:Acme/KG.git');
+    bead(rm, 'a-local', { url: OWN, branch: 'feat/nope', ready: rd(tip(rm, 'main')) });
+    bead(rm, 'a-neither', { url: OWN, branch: 'feat/nope', ready: rd(tip(rm, 'feat/unmerged')) });
+    bead(rm, 'a-other', { url: OTHER, branch: 'feat/merged' });
+    bead(rm, 'a-closed', { url: OWN, branch: 'feat/merged', closed: true });
+    const am = await run2(rm);
+    eq(['a-local', 'a-neither', 'a-other', 'a-closed'].map(r => find(am.data, rm, r).stage), ['merged', 'change_open', 'planned', 'closed'], 'R-3: no remote copy: the local target decides; the others keep their state');
+    const lm = project('batch-no-local', 'git@github.com:Acme/KG.git');
+    branchAt(lm, 'only-remote', 'feat/merged', 'or.txt');
+    git(lm, 'update-ref', 'refs/remotes/origin/main', tip(lm, 'only-remote'));
+    bead(lm, 'l-remote', { url: OWN, branch: 'feat/nope', ready: rd(tip(lm, 'only-remote')) });
+    bead(lm, 'l-neither', { url: OWN, branch: 'feat/nope', ready: rd(tip(lm, 'feat/unmerged')) });
+    bead(lm, 'l-other', { url: OTHER, branch: 'feat/merged' });
+    git(lm, 'update-ref', '-d', 'refs/heads/main');
+    const al = await run2(lm);
+    eq(['l-remote', 'l-neither', 'l-other'].map(r => find(al.data, lm, r).stage), ['merged', 'change_open', 'planned'], 'R-3: no local target: the remote copy decides; the others keep their state');
+    const bm = project('batch-no-target', 'git@github.com:Acme/KG.git');
+    bead(bm, 'b-a', { url: OWN, branch: 'feat/merged', ready: rd(tip(bm, 'feat/merged')) });
+    bead(bm, 'b-other', { url: OTHER, branch: 'feat/merged' });
+    git(bm, 'update-ref', '-d', 'refs/heads/main');
+    const ab = await run2(bm);
+    eq(['b-a', 'b-other'].map(r => find(ab.data, bm, r).stage), ['change_open', 'planned'], 'R-3: both missing: not merged; the other change keeps its state');
+
+    // E-2: two targets, one `rev-list` each; a commit is judged against its own target only
+    const two = project('batch-two-targets', 'git@github.com:Acme/KG.git');
+    branchAt(two, 'rel', 'feat/merged', 'rel.txt');
+    const relTip = tip(two, 'rel');
+    const t2 = tip(two, 'main');
+    bead(two, 't-rel-in-main', { url: OWN, branch: 'feat/nope', target: 'main', ready: rd(relTip) });
+    bead(two, 't-rel-in-rel', { url: OWN, branch: 'feat/nope', target: 'rel', ready: rd(relTip) });
+    bead(two, 't-main-in-main', { url: OWN, branch: 'feat/nope', target: 'main', ready: rd(t2) });
+    bead(two, 't-main-in-rel', { url: OWN, branch: 'feat/nope', target: 'rel', ready: rd(t2) });
+    const a2 = await run2(two);
+    eq(['t-rel-in-main', 't-rel-in-rel', 't-main-in-main', 't-main-in-rel'].map(r => find(a2.data, two, r).stage === 'merged'), [false, true, true, false], 'E-2: each commit is merged for the change aimed at the target that holds it, and only for that one');
+    eq(a2.calls.filter(l => / rev-list /.test(l)).length, 2, 'E-2: one rev-list call per target');
+
+    // E-3: a change whose commit is far ahead of the target: `rev-list` prints more than a pipe holds (64 KB); the whole output is read before the answer
+    const longP = project('batch-long', 'git@github.com:Acme/KG.git');
+    const LONG = 2500;
+    let fi = `commit refs/heads/long\ncommitter t <t@t> 1700000000 +0000\ndata 1\nx\nfrom ${tip(longP, 'main')}\nM 100644 inline f0.txt\ndata 1\nx\n\n`;
+    for (let i = 1; i < LONG; i++) fi += `commit refs/heads/long\ncommitter t <t@t> ${1700000000 + i} +0000\ndata 1\nx\nM 100644 inline f${i}.txt\ndata 1\nx\n\n`;
+    execFileSync(REAL_GIT, ['fast-import', '--quiet'], { cwd: longP, input: fi });
+    bead(longP, 'lg-long', { url: OWN, branch: 'long', ready: rd(tip(longP, 'long')) });
+    bead(longP, 'lg-merged', { url: OWN, branch: 'feat/merged', ready: rd(tip(longP, 'feat/merged')) });
+    const lg = await run2(longP);
+    eq([find(lg.data, longP, 'lg-long').stage, find(lg.data, longP, 'lg-merged').stage], ['change_open', 'merged'], `E-3: a branch ${LONG} commits ahead of its target stays not merged and the merged change next to it is merged`);
+
+    // E-4: a `cat-file` answer with fewer lines than names (a killed child) marks no change merged
+    const short = join(home, 'short-git.sh');
+    writeExe(short, `#!/bin/bash\ncase " $* " in *" cat-file "*) cat > /dev/null; echo "missing"; exit 0;; esac\nexec "${REAL_GIT}" "$@"\n`);
+    process.env.KG_GIT = short;
+    const sh = await run2(two);
+    eq(['t-rel-in-main', 't-rel-in-rel', 't-main-in-main', 't-main-in-rel'].map(r => find(sh.data, two, r).stage === 'merged'), [false, false, false, false], 'E-4: a short cat-file answer marks no change merged');
+    process.env.KG_GIT = wrapper;
   }
 }
 

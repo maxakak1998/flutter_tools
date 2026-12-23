@@ -208,6 +208,15 @@
    "stage": 6
   },
   {
+   "id": "board",
+   "kind": "send",
+   "label": "Owner reviews beads on the board",
+   "module": [
+    "M11"
+   ],
+   "stage": 6
+  },
+  {
    "id": "f",
    "kind": "final",
    "stage": 6
@@ -304,6 +313,10 @@
   },
   {
    "from": "lint",
+   "to": "board"
+  },
+  {
+   "from": "board",
    "to": "f"
   }
  ]

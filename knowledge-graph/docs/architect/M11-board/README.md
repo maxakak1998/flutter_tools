@@ -16,6 +16,7 @@ Does:
 - Read the project list, sync files, packets and review records
 - Decide stage, progress and waiting rows on the server side
 - Record an owner's answer to one approval request
+- Serve one packet file or review record as a read-only page
 
 Does not:
 
@@ -28,6 +29,8 @@ Does not:
 - `src/board/reader.ts`
 - `src/board/server.ts`
 - `src/board/port-file.ts`
+- `src/board/view.ts`
+- `src/board/markdown.ts`
 
 ## Inputs
 
