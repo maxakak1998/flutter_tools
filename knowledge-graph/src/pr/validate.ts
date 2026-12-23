@@ -14,7 +14,7 @@ import { openPacket, OpenError, writePacket, type Opened } from './packet-store.
 import { getSetting, loadSettings, projectSettingsRoots } from './settings.js';
 import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
-import { evidenceFilePath, hashFile, loadLedger, latestProofs, proofState, RUNS_DIR, type RunRecord } from './evidence.js';
+import { evidenceFilePath, hashFile, loadLedger, latestProofs, proofState, evidenceTable, RUNS_DIR, type RunRecord } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
@@ -64,8 +64,14 @@ function proofNotes(plan: ProofFile[]): Map<string, string> {
   return new Map(plan.map(f => [f.id, f.state === 'ok' ? `${f.kind === 'file' ? 'file' : 'log'}: ${PROOF_DIR}/${f.rel}` : f.state === 'missing' ? NOT_MISSING : NOT_CHANGED]));
 }
 
-/** The answer-form line about attached files (number 5: the module-verdict line moves to 6 when both are present). */
-const ATTACHED_FILE_LINE = '5. A row proven by an attached file is PASS in EVIDENCE.md because a current file is attached; kg does not read it. Read each such file, judge the row\'s sentence against it and against the problem list of TODO.md, and give the row FAIL or NOT_PROVEN when the file or a problem item shows a case the sentence does not cover.';
+/** The answer-form line about attached files (number 5: the module-verdict line moves to 6 when both are present). The words come from the templates (rule PR5). */
+function attachedFileLine(o: Opened): string {
+  const words = o.set.roles[o.set.set.step_prompts.validate]?.output?.requirement_table?.result_words ?? {};
+  const evidence = o.model?.evidenceName ?? '';
+  const tasks = (o.set.set.files ?? []).find(n => (o.set.roles[n]?.sections ?? []).some(sec => sec.role === 'phases')) ?? '';
+  const pass = (o.model ? evidenceTable(o, o.model)?.status_words?.pass : undefined) ?? words.pass ?? 'pass';
+  return `5. A row proven by an attached file is ${pass} in ${evidence}.md because a current file is attached; kg does not read it. Read each such file, judge the row's sentence against it and against the problem list of ${tasks}.md, and give the row ${words.fail ?? 'fail'} or ${words.not_proven ?? 'not_proven'} when the file or a problem item shows a case the sentence does not cover.`;
+}
 
 export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string; proof: ProofFile[] }
 
@@ -111,7 +117,7 @@ export function buildPrompt(i: PromptInput): string {
     '2. Read only; change nothing in the checkout.',
     '3. Answer in the required format below and write nothing after it.',
     `4. Before listing a proof file under missing evidence, Read it at ${PROOF_DIR}/<path>; list it only if that Read fails, quoting the error.`,
-    ...(records.some(r => r.kind === 'file') ? [ATTACHED_FILE_LINE] : []),
+    ...(records.some(r => r.kind === 'file') ? [attachedFileLine(o)] : []),
     ...(verdictFacts.length ? [verdictAnswerLine(set.roles[set.set.step_prompts.validate]?.output, records.some(r => r.kind === 'file') ? 6 : 5)] : []),
   ];
   const name = set.set.step_prompts.validate;
