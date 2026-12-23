@@ -8,7 +8,7 @@ import { join } from 'path';
 import { git, diffHash, sha256Hex } from './diff-hash.js';
 import { applyEpicGoal, hasSessionGoal } from './epic-goal.js';
 import { renderSkeleton, epicText } from './render.js';
-import { rolesHash, type TemplateSet } from './templates.js';
+import { addedOptionalSections, rolesHash, type TemplateSet } from './templates.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, getSetting, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type SetCheck } from './templates.js';
@@ -354,7 +354,14 @@ export async function openPacket(o: OpenOptions): Promise<Opened> {
   if (o.parse) {
     const now = rolesHash(active.set, found.packet.template.files);
     if (now !== found.packet.template.roles_hash) {
-      throw new OpenError('K2', 4, [`K2 packet.json: written with roles ${found.packet.template.roles_hash.replace(/^sha256:/, '').slice(0, 12)}, the active set is ${now.replace(/^sha256:/, '').slice(0, 12)} | fix: edit the files to the active templates, then set template to the output of kg change templates show --json`]);
+      // a template that only added optional sections since the packet was written still reads it (item 36)
+      const found2 = addedOptionalSections(active.set, found.packet.template.files, found.packet.template.roles_hash);
+      if (found2 && 'added' in found2) {
+        for (const a of found2.added) notes.push(`info: K2 the template adds optional section ${a.heading} to ${a.file}; the packet was written before it`);
+      } else {
+        const more = found2 ? `; more than 10 optional sections: added sections not looked for` : '';
+        throw new OpenError('K2', 4, [`K2 packet.json: written with roles ${found.packet.template.roles_hash.replace(/^sha256:/, '').slice(0, 12)}, the active set is ${now.replace(/^sha256:/, '').slice(0, 12)}${more} | fix: edit the files to the active templates, then set template to the output of kg change templates show --json`]);
+      }
     }
     opened.model = await loadPacketModel(opened, o.sessionId);
   }
@@ -391,8 +398,8 @@ export async function loadPacketModel(o: Pick<Opened, 'project' | 'set' | 'modeF
     const r = given ?? await readBead(o.project, o.packet.bead.ref, sessionId);
     bead = r.bead;
     info.push(...r.info);
-    if (bead && bead.version !== o.packet.bead.version) info.push(`info: bead is v${bead.version}, the packet was written against v${o.packet.bead.version} | fix: kg change bead refresh`);
-    else if (bead && bead.contentSha256 !== o.packet.bead.content_sha256) info.push('info: bead content changed since the packet was written | fix: kg change bead refresh');
+    // the text fingerprint, not the version: a write that changes only the bead's modules raises the version and nothing the packet cites (item 37)
+    if (bead && bead.contentSha256 !== o.packet.bead.content_sha256) info.push('info: bead content changed since the packet was written | fix: kg change bead refresh');
   }
   const files: Record<string, ParsedFile | null> = {};
   for (const name of o.modeFiles) {

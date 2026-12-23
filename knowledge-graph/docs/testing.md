@@ -369,6 +369,9 @@ npx tsx scripts/goal-epic-test.ts
 # fields; built hooks on temp projects plus a temp dist daemon; needs `npm run build`.
 npx tsx scripts/teammate-goal-test.ts
 
+# Packet truth (knowle-dpwtrnc): E1 facts, skip lines, K2 added optional sections, the bead line; temp repos, no daemon; needs `npm run build`.
+npx tsx scripts/packet-truth-test.ts
+
 # kg change bead refresh (knowle-d3z4522): temp repo and sessions folder, no daemon; needs `npm run build`.
 npx tsx scripts/bead-refresh-test.ts
 

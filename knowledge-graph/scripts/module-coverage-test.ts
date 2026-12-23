@@ -187,7 +187,7 @@ await scenario('E-8: a module added together with its files: no O2 for them, O3 
 // ---------- O3 ----------
 await scenario('O3: the bead names no modules', { ...ON }, async g => {
   const c = faults(await lint(g, { complete: true }));
-  assert(c.length === 1 && c[0] === `O3 packet.json: the change touches M01 and bead ${g.beadRef} names no modules | fix: issue_update {issue_ref: "${g.beadRef}", modules: ["M01"]}, then kg change bead refresh`, 'final lint: the naming fix', JSON.stringify(c));
+  assert(c.length === 1 && c[0] === `O3 packet.json: the change touches M01 and bead ${g.beadRef} names no modules | fix: issue_update {issue_ref: "${g.beadRef}", modules: ["M01"]}`, 'final lint: the naming fix', JSON.stringify(c));
   const p = await lint(g);
   assert(faults(p).length === 0 && has(infos(p), `O3 bead ${g.beadRef} names no modules`, 'kg change modules --paths'), 'plain lint: info only', JSON.stringify([faults(p), infos(p)]));
   const pl = await lint(g, { planning: true });
@@ -195,7 +195,7 @@ await scenario('O3: the bead names no modules', { ...ON }, async g => {
 });
 await scenario('O3: the bead names another module', { ...ON, bead: ['M05'] }, async g => {
   const c = faults(await lint(g, { complete: true }));
-  assert(c.length === 1 && c[0].startsWith(`O3 packet.json: the change touches M01, bead ${g.beadRef} names M05 | fix: issue_update {issue_ref: "${g.beadRef}", modules: ["M05","M01"]`) || (c.length === 1 && c[0].includes('modules_reason') && c[0].includes('kg change bead refresh')), 'widening fix with modules_reason', JSON.stringify(c));
+  assert(c.length === 1 && c[0].startsWith(`O3 packet.json: the change touches M01, bead ${g.beadRef} names M05 | fix: issue_update {issue_ref: "${g.beadRef}", modules: ["M01","M05"]`) && c[0].includes('modules_reason') && c[0].endsWith('"}') && !c[0].includes('kg change bead refresh'), 'widening fix with modules_reason, ending at the issue_update call', JSON.stringify(c));
   assert(!has(infos(await lint(g)), 'O3'), 'plain lint: no info once the bead names modules');
 });
 await scenario('O3: the bead names the module: nothing', { ...ON, bead: ['M01'] }, async g => {

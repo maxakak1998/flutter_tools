@@ -15,7 +15,7 @@ import { git } from './diff-hash.js';
 import { fileDeclaring } from './templates.js';
 import { parseFile, splitRow, type ParsedFile } from './roles-parse.js';
 import { tableRow } from './render.js';
-import { DIFF_LINE, looksLikeSecret, fileLabel, renderTestResultBody, fileProofs, isSafeEvidenceName, isTextFile, loadLedger, sectionOf, type RunRecord } from './evidence.js';
+import { DIFF_LINE, looksLikeSecret, fileLabel, renderTestResultBody, notesWithBypass, BYPASS_PREFIX, fileProofs, isSafeEvidenceName, isTextFile, loadLedger, sectionOf, type RunRecord } from './evidence.js';
 import type { Opened } from './packet-store.js';
 import { impactBlock } from './module-impact.js';
 import type { EmbedsDecl } from './templates.js';
@@ -147,6 +147,11 @@ function evidenceCopy(o: Opened, name: string, text: string): string {
   if (tr && hash) {
     const ledger = loadLedger(o.dir);
     edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: [tr.body[0].text, ...renderTestResultBody({ hash, targetRef: '', base: '', head: '', records: ledger.records, retired: ledger.retired }).slice(1)] });
+  }
+  // the skips of packet.json are listed in the notes, as sync writes them (item 30); with none, the notes stay as written
+  const notes = sectionOf(pf, 'notes');
+  if (notes && (o.packet.gate_bypass.length > 0 || notes.body.some(b => b.text.startsWith(BYPASS_PREFIX)))) {
+    edits.push({ start: notes.headingLine + 1, end: notes.headingLine + notes.body.length, lines: notesWithBypass(notes.body.map(b => b.text), o.packet) });
   }
   const table = (roles.sections ?? []).find(s => s.role === 'evidence_table')?.table;
   const col = table ? table.columns.findIndex(c => c.role === 'requirement') : -1;

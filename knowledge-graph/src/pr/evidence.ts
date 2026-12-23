@@ -592,16 +592,100 @@ export function renderTestResultBody(o: { hash: string; targetRef: string; base:
   return lines;
 }
 
+const KIND_WORD: Record<string, string> = { run: 'run', file: 'attached', manual: 'manual' };
+const RECORD_LINE = /^- (run|attached|manual):(\S+) exit (-?\d+)(?=\s)/;
+const RETIRED_LINE = /^- retired:(\S+) /;
+
+/**
+ * E1 for section 3 (item 29): judges the facts a reader relies on and ignores wording. `lines` are the section lines after the
+ * `Diff hash:` line. Null when every expected record (the ones `renderTestResultBody` lists) has one line with its kind and exit
+ * code, every record line names a record of `records` (any diff hash) with the same kind and exit code, no id is listed twice and
+ * every retired record has its retirement line; else the reason. Captured output and other lines are not judged.
+ */
+export function testResultFault(lines: string[], records: RunRecord[], retired: Retirement[], hash: string): string | null {
+  const reason = 'test result section differs from the ledger';
+  const byId = new Map(records.map(r => [r.id, r]));
+  const seen = new Set<string>();
+  const retiredShown = new Set<string>();
+  for (const l of lines) {
+    const m = RECORD_LINE.exec(l);
+    if (m) {
+      const r = byId.get(m[2]);
+      if (!r || seen.has(m[2]) || KIND_WORD[r.kind] !== m[1] || String(r.exit_code) !== m[3]) return reason;
+      seen.add(m[2]);
+      continue;
+    }
+    const t = RETIRED_LINE.exec(l);
+    if (t) retiredShown.add(t[1]);
+  }
+  for (const r of records) if ((r.diff_hash === hash || r.old_code) && !seen.has(r.id)) return reason;
+  for (const t of retired) if (!retiredShown.has(t.id)) return reason;
+  return null;
+}
+
+const PROOF_TOKEN = /\b(run|attached|manual):(r-[0-9a-f]{8})\b/g;
+
+/**
+ * E1 for one row of the evidence table (item 29): true when the written cells differ from the ledger in a fact. The requirement and
+ * status cells are compared as written by `rowCells`; the evidence cell of a run-proven row by its proof tokens (kind, id, order) and the
+ * exit code after each; the evidence cell of a requirement row by its set of proof-row ids. Columns of role `text` are not judged.
+ */
+export function rowFault(table: TableDecl, cells: Record<string, string>, want: ExpectedRow): boolean {
+  for (const c of table.columns) {
+    const have = (cells[c.role] ?? '').trim();
+    if (c.role === 'text') continue;
+    if (c.role === 'requirement') { if (have !== `[${want.id}] ${want.text}`) return true; continue; }
+    if (c.role === 'status') { if (have !== (table.status_words ?? {})[want.status]) return true; continue; }
+    if (c.role !== 'evidence') continue;
+    if (want.derived) {
+      const ids = have.split(',').map(x => x.trim()).filter(x => x !== '');
+      if (ids.length !== want.evIds.length || [...ids].sort().join() !== [...want.evIds].sort().join()) return true;
+      continue;
+    }
+    const tokens = [...have.matchAll(PROOF_TOKEN)];
+    if (tokens.length !== want.proofs.length) return true;
+    for (let i = 0; i < tokens.length; i++) {
+      const p = want.proofs[i];
+      if (tokens[i][1] !== KIND_WORD[p.kind] || tokens[i][2] !== p.id) return true;
+      const segment = have.slice(tokens[i].index, i + 1 < tokens.length ? tokens[i + 1].index : undefined);
+      const exits = [...segment.matchAll(/, exit (-?\d+)/g)];
+      if (exits.length === 0 || exits[exits.length - 1][1] !== String(p.exit_code)) return true;
+    }
+  }
+  return false;
+}
+
 export function renderRelated(packet: { related: { ref: string; relation: string }[] }): string {
   return packet.related.length ? packet.related.map(r => `${r.ref} (${r.relation})`).join(', ') : 'none';
 }
 
-export function bypassLines(packet: { gate_bypass: { at: string; reason: string; command: string }[] }): string[] {
-  return packet.gate_bypass.map(b => `${BYPASS_PREFIX}${b.at}: ${b.reason} (${b.command})`);
+const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim();
+type BypassRecord = { at: string; reason: string; command: string };
+
+/** One list item per skip: `reason` and `command` with every run of white space (line breaks included) as one space; packet.json keeps them verbatim. */
+export function bypassLines(packet: { gate_bypass: BypassRecord[] }): string[] {
+  return packet.gate_bypass.map(b => `${BYPASS_PREFIX}${b.at}: ${oneLine(b.reason)} (${oneLine(b.command)})`);
 }
 
 export function sectionOf(pf: ParsedFile, role: string): ParsedSection | undefined {
   return pf.sections.find(s => s.decl.role === role);
+}
+
+/** The notes section as it holds the gate skips of packet.json: the skip lines of `noteLines` dropped, the blank end trimmed, today's skip lines appended (sync and the export copy both use it). */
+export function notesWithBypass(noteLines: string[], packet: { gate_bypass: BypassRecord[] }): string[] {
+  // an older build wrote a record verbatim, so a multi-line command became several lines; drop each such run as a whole, and no other line
+  let lines = noteLines;
+  for (const b of packet.gate_bypass) {
+    const run = `${BYPASS_PREFIX}${b.at}: ${b.reason} (${b.command})`.split('\n');
+    if (run.length < 2) continue;
+    const kept: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (run.every((l, k) => lines[i + k] === l)) { i += run.length - 1; continue; }
+      kept.push(lines[i]);
+    }
+    lines = kept;
+  }
+  return [...trimEndBlank(lines.filter(l => !l.startsWith(BYPASS_PREFIX))), ...bypassLines(packet)];
 }
 
 function trimEndBlank(lines: string[]): string[] {
@@ -646,7 +730,12 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
       textCells.set(r.id, keep);
     }
     const start = (pt.separatorLine ?? pt.headerLine) + 1;
-    edits.push({ start, end: pt.rows.length ? pt.endLine : start - 1, lines: rows.map(r => tableRow(rowCells(table, r, textCells.get(r.id)))) });
+    // a row whose written cells hold the ledger's facts keeps its text (item 29); any other row is written anew
+    const written = new Map(pt.rows.filter(r => r.id).map(r => [r.id as string, r]));
+    edits.push({ start, end: pt.rows.length ? pt.endLine : start - 1, lines: rows.map(r => {
+      const w = written.get(r.id);
+      return w && !rowFault(table, w.byRole, r) ? lines[w.line - 1] : tableRow(rowCells(table, r, textCells.get(r.id)));
+    }) });
   }
 
   // U6b: the evidence-files table is wholly computed from the ledger (kind `file`)
@@ -661,14 +750,17 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
     const body = renderTestResultBody({ hash: d.hash, targetRef: d.range.targetRef, base: d.range.base, head: d.range.head, records, retired: ledger.retired });
     // the packet hash covers this line: while the hash is unchanged keep the base and head already printed, so a sync after the merge (or the one a rerun ends with) does not change what a hand-over approval binds
     const had = DIFF_LINE.exec(tr.body[0]?.text ?? '');
-    if (had && had[1] === d.hash) body[0] = tr.body[0].text;
+    if (had && had[1] === d.hash) {
+      body[0] = tr.body[0].text;
+      // the packet hash covers the whole section: while it holds the ledger's facts, keep it as written, whatever build wrote it (item 29)
+      if (testResultFault(trimEndBlank(tr.body.map(b => b.text)).slice(1), records, ledger.retired, d.hash) === null) body.splice(0, body.length, ...tr.body.map(b => b.text));
+    }
     edits.push({ start: tr.headingLine + 1, end: tr.headingLine + tr.body.length, lines: body });
   }
 
   const notes = sectionOf(pf, 'notes');
   if (notes) {
-    const kept = trimEndBlank(notes.body.filter(b => !b.text.startsWith(BYPASS_PREFIX)).map(b => b.text));
-    edits.push({ start: notes.headingLine + 1, end: notes.headingLine + notes.body.length, lines: [...kept, ...bypassLines(o.packet)] });
+    edits.push({ start: notes.headingLine + 1, end: notes.headingLine + notes.body.length, lines: notesWithBypass(notes.body.map(b => b.text), o.packet) });
   }
 
   for (const e of edits.sort((a, b) => b.start - a.start)) lines.splice(e.start - 1, e.end - e.start + 1, ...e.lines);
