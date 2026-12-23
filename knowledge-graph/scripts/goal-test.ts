@@ -21,6 +21,7 @@ import { isAbsolute, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { makeDaemonCaller } from './fixtures/daemon-call-diag.js';
 import { tempDir } from './fixtures/test-cleanup.js';
+import { shutdownAndWait } from './fixtures/pr-daemon.js';
 import {
   mkdtempSync,
   mkdirSync,
@@ -634,7 +635,7 @@ async function partC(): Promise<void> {
     assert(p2.includes('the goal belongs to bead kgt-c2, this session is anchored on kgt-c1'), 'prime prints the mismatch line (prime wording, plan D2)', p2.slice(0, 600));
     assert(readGoal(kgDir, 'C2')?.goal === 'goal of c2', 'prime keeps a goal whose bead is open');
   } finally {
-    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
+    if (url) await shutdownAndWait(url, project.daemonPidFile); // wait for the process to be gone, not only for the RPC
     await fake.close();
     rmSync(proj, { recursive: true, force: true });
   }

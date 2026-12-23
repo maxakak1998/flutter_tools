@@ -43,6 +43,7 @@ import {
 } from '../src/session-store.js';
 import { readGoal } from '../src/goal-store.js';
 import { tempDir } from './fixtures/test-cleanup.js';
+import { shutdownAndWait } from './fixtures/pr-daemon.js';
 
 let passed = 0;
 let failed = 0;
@@ -446,10 +447,11 @@ async function partC(): Promise<void> {
     assert(a.isError === true && a.env?.ok === false && a.env?.error?.code === 'validation' && /CLAUDE_CODE_SESSION_ID/.test(a.env?.error?.message), 'MCP client w/o env: proxied tool -> validation error naming CLAUDE_CODE_SESSION_ID');
     assert(b.isError === true && b.env?.error?.code === 'validation', 'MCP client w/o env: client-side tool (session_list) -> validation error too');
     child.kill('SIGTERM');
+    await new Promise<void>((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else child.once('close', () => r()); }); // the client is gone before the daemon is stopped and the folder removed
   } catch (e) {
     assert(false, 'Part C ran without crashing', String(e));
   } finally {
-    if (url) await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
+    if (url) await shutdownAndWait(url, join(kgDir, 'daemon.pid'));
     rmSync(projectDir, { recursive: true, force: true });
   }
 }
