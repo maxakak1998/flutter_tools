@@ -38,7 +38,7 @@ import { judgePaths, judgedPaths, o0Line } from './module-coverage.js';
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
-import { checkCoverage, decisionsFromDaemon, runCoverageReview } from './coverage.js';
+import { checkCoverage, decisionsFromDaemon, decisionsFromSync, runCoverageReview } from './coverage.js';
 import { runReview, currentRecord, currentEpicRecord, missingRecordLine, REVIEW_FIX, type ReviewKind } from './agent-review.js';
 import { runFeedback } from './feedback.js';
 import { listRows, formatRow } from './pr-list.js';
@@ -238,26 +238,38 @@ function readTextFile(file: string): string {
   return readFileSync(path, 'utf-8');
 }
 
-/** Epic knowle-t9aqmft BR-6: every `--answer P<n>=<text>` (repeatable, so taken out before the flag parser, which keeps the last value of a flag). */
-function takeAnswers(args: string[]): { rest: string[]; answers: Record<string, string> } {
+/**
+ * Epic knowle-t9aqmft BR-6: every `--answer P<n>=<text>` and, since the review rulings, every `--rule P<n>=<decision id>` (both repeatable,
+ * so taken out before the flag parser, which keeps the last value of a flag).
+ */
+function takeAnswers(args: string[]): { rest: string[]; answers: Record<string, string>; rulings: Record<string, string> } {
   const rest: string[] = [];
   const answers: Record<string, string> = {};
+  const rulings: Record<string, string> = {};
   for (let i = 0; i < args.length; i++) {
-    if (args[i] !== '--answer') { rest.push(args[i]); continue; }
+    const flag = args[i];
+    if (flag !== '--answer' && flag !== '--rule') { rest.push(flag); continue; }
     const v = args[++i];
     const m = v === undefined ? null : /^(P\d+)=([\s\S]*)$/.exec(v);
-    if (!m) throw new UsageError('--answer takes P<n>=<text>, for example --answer P2="the term is defined above"');
-    if (!m[2].trim()) throw new UsageError(`--answer ${m[1]} has no text`);
-    if (answers[m[1]] !== undefined) throw new UsageError(`--answer ${m[1]} is given twice | fix: one answer per finding`);
-    answers[m[1]] = m[2];
+    const into = flag === '--answer' ? answers : rulings;
+    if (!m) throw new UsageError(flag === '--answer' ? '--answer takes P<n>=<text>, for example --answer P2="the term is defined above"' : '--rule takes P<n>=<decision id>, for example --rule P2=1a2b3c4d');
+    if (!m[2].trim()) throw new UsageError(`${flag} ${m[1]} has no ${flag === '--answer' ? 'text' : 'decision id'}`);
+    if (into[m[1]] !== undefined) throw new UsageError(`${flag} ${m[1]} is given twice | fix: one ${flag === '--answer' ? 'answer' : 'ruling'} per finding`);
+    into[m[1]] = flag === '--answer' ? m[2] : m[2].trim();
   }
-  return { rest, answers };
+  return { rest, answers, rulings };
 }
 
-async function runReviewCommand(ctx: ProjectContext, kind: ReviewKind, text: string, epic: string, source: string, runner: string | undefined, answers: Record<string, string>): Promise<number> {
+/** The decisions a `--rule` may name: the KG service's list, else the sync folder; read only when a ruling is given. */
+async function rulingDecisions(ctx: ProjectContext, rulings: Record<string, string>): Promise<Array<{ id?: string; sync_id: string }> | undefined> {
+  if (!Object.keys(rulings).length) return undefined;
+  return (await decisionsFromDaemon(ctx.project, cliSessionId())) ?? decisionsFromSync(ctx.project.kgDir);
+}
+
+async function runReviewCommand(ctx: ProjectContext, kind: ReviewKind, text: string, epic: string, source: string, runner: string | undefined, answers: Record<string, string>, rulings: Record<string, string>): Promise<number> {
   const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
   if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
-  const r = await runReview({ kgDir: ctx.project.kgDir, settings: ctx.settings, set: active.set, kind, text, epic, source, runner, answers });
+  const r = await runReview({ kgDir: ctx.project.kgDir, settings: ctx.settings, set: active.set, kind, text, epic, source, runner, answers, rulings, decisions: await rulingDecisions(ctx, rulings) });
   for (const l of r.lines) out(l);
   urgentReviewNote(ctx, r.exitCode);
   return r.exitCode;
@@ -265,8 +277,8 @@ async function runReviewCommand(ctx: ProjectContext, kind: ReviewKind, text: str
 
 /** `kg pr epic review <ref> | --file F [--runner NAME]` (Epic knowle-mpwa6d9, AC-1). */
 async function reviewEpic(args: string[]): Promise<number> {
-  const usage = 'usage: kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]...';
-  const { rest, answers } = takeAnswers(args);
+  const usage = 'usage: kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]...';
+  const { rest, answers, rulings } = takeAnswers(args);
   const { flags, positional } = parseFlags(rest, { file: 'string', runner: 'string' });
   const ref = positional[0];
   if (!ref && typeof flags.file !== 'string') throw new UsageError(usage);
@@ -286,12 +298,12 @@ async function reviewEpic(args: string[]): Promise<number> {
     urgentReviewNote(ctx, EXIT.USAGE);
     return EXIT.USAGE;
   }
-  return runReviewCommand(ctx, 'epic', text, text, source, typeof flags.runner === 'string' ? flags.runner : undefined, answers);
+  return runReviewCommand(ctx, 'epic', text, text, source, typeof flags.runner === 'string' ? flags.runner : undefined, answers, rulings);
 }
 
 /** `kg pr output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME]`: the same review of an output contract against its Epic. */
 async function reviewOutput(args: string[]): Promise<number> {
-  const { rest, answers } = takeAnswers(args);
+  const { rest, answers, rulings } = takeAnswers(args);
   const { flags } = parseFlags(rest, { file: 'string', bead: 'string', 'epic-file': 'string', packet: 'string', runner: 'string' });
   const ctx = requireAdopted();
   let text: string;
@@ -317,18 +329,18 @@ async function reviewOutput(args: string[]): Promise<number> {
     const b = await beadEpicText(ctx, beadRef); if (typeof b === 'number') return b;
     epic = b.text;
   }
-  return runReviewCommand(ctx, 'output', text, epic, source, typeof flags.runner === 'string' ? flags.runner : undefined, answers);
+  return runReviewCommand(ctx, 'output', text, epic, source, typeof flags.runner === 'string' ? flags.runner : undefined, answers, rulings);
 }
 
 
-const COVERAGE_USAGE = 'usage: kg change coverage check|review --umbrella REF --file TABLE --commit SHA --ci FILE [--runner NAME] [--answer P<n>=TEXT]... (review only: --runner, --answer)';
+const COVERAGE_USAGE = 'usage: kg change coverage check|review --umbrella REF --file TABLE --commit SHA --ci FILE [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]... (review only: --runner, --answer, --rule)';
 
 /** `kg change coverage check|review` (Epic knowle-quswalr): the checks U1 to U8 on a coverage table; `review` then asks the output reviewer. */
 async function coverageCommand(sub: 'check' | 'review', args: string[]): Promise<number> {
-  const { rest, answers } = takeAnswers(args);
+  const { rest, answers, rulings } = takeAnswers(args);
   const { flags } = parseFlags(rest, { umbrella: 'string', file: 'string', commit: 'string', ci: 'string', runner: 'string' });
   for (const k of ['umbrella', 'file', 'commit', 'ci']) if (typeof flags[k] !== 'string') throw new UsageError(COVERAGE_USAGE);
-  if (sub === 'check' && (flags.runner !== undefined || Object.keys(answers).length)) throw new UsageError(COVERAGE_USAGE);
+  if (sub === 'check' && (flags.runner !== undefined || Object.keys(answers).length || Object.keys(rulings).length)) throw new UsageError(COVERAGE_USAGE);
   const ctx = requireAdopted();
   const ref = String(flags.umbrella);
   const table = readTextFile(String(flags.file));
@@ -342,7 +354,7 @@ async function coverageCommand(sub: 'check' | 'review', args: string[]): Promise
   if (sub === 'check') { out(`ok: coverage of ${ref} passes the checks (${c.rows.length} rows, ${c.children.length} children)`); return EXIT.OK; }
   const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
   if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
-  const r = await runCoverageReview({ project: ctx.project, settings: ctx.settings, set: active.set, umbrella: ref, table, check: c, ci: ci ?? '', runner: typeof flags.runner === 'string' ? flags.runner : undefined, answers });
+  const r = await runCoverageReview({ project: ctx.project, settings: ctx.settings, set: active.set, umbrella: ref, table, check: c, ci: ci ?? '', runner: typeof flags.runner === 'string' ? flags.runner : undefined, answers, rulings, decisions: Object.keys(rulings).length ? decisions ?? decisionsFromSync(ctx.project.kgDir) : undefined });
   for (const l of r.lines) out(l);
   return r.exitCode;
 }
@@ -845,7 +857,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   epic: async (args) => {
     const [sub, ...rest] = args;
     if (sub === 'review') return reviewEpic(rest);
-    if (sub !== 'check') throw new UsageError('usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]...');
+    if (sub !== 'check') throw new UsageError('usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]...');
     const { flags, positional } = parseFlags(rest, { file: 'string' });
     const ref = positional[0];
     if (!ref && typeof flags.file !== 'string') throw new UsageError('usage: kg change epic check <ref> | --file F');
@@ -880,7 +892,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   output: async (args) => {
     const [sub, ...rest] = args;
-    if (sub !== 'review') throw new UsageError('usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME] [--answer P<n>=TEXT]...');
+    if (sub !== 'review') throw new UsageError('usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]...');
     return reviewOutput(rest);
   },
   export: async (args) => {
@@ -1039,7 +1051,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     bead: `usage: kg change bead refresh [--packet ID] | ${BEAD_WRITE_USAGE.replace('usage: ', '')}`,
     coverage: COVERAGE_USAGE,
     'diff-hash': 'usage: kg change diff-hash [--base REF] [--head REF]',
-    epic: 'usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]...',
+    epic: 'usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]...',
     evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID]',
     export: 'usage: kg change export [--url ADDRESS] [--draft]',
     feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
@@ -1048,7 +1060,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     list: 'usage: kg change list [--bead REF] [--json]',
     modules: 'usage: kg change modules --diff | --paths P... [--json]',
     new: 'usage: kg change new <slug> --bead REF [--branch B] [--target B] [--scope IDS] [--grounding used|empty|unavailable] [--short | --urgent] [--review agent --author-model M]',
-    output: 'usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME] [--answer P<n>=TEXT]...',
+    output: 'usage: kg change output review [--file F] [--bead REF | --epic-file F] [--packet ID] [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]...',
     rebind: 'usage: kg change rebind --branch B [--target T] [--packet ID]',
     review: "usage: kg change review --person [--packet ID]  (records the person's one review of an urgent packet)",
     setup: 'usage: kg change setup [--check]',
