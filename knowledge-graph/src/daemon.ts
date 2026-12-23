@@ -803,6 +803,7 @@ async function daemonMain(): Promise<void> {
             linksSettings(dirname(kgDir!)).meaning_floor, NO_ANCHOR_WARNING,
           );
           drResult.anchored_issue = drLink.anchored_issue;
+          drResult.linked_issues = drLink.linked_issues;
           drResult.warnings.push(...drLink.warnings);
           // If a SUPERSEDES edge or an auto-link was created, refresh edge files too
           if (drResult.superseded_id || drLink.linked) {

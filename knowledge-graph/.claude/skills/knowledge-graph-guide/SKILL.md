@@ -104,7 +104,7 @@ Common mis-routing: a TODO in `state_*` (vanishes, team can't see it) → should
 
 **Runtime signals that keep the loop closed (you don't have to remember it all):**
 - `issue_create` returns a `next_step` telling you to anchor — do it right after creating the issue.
-- `knowledge_store` / `decision_record` return `anchored_issue`: the ref your capture linked to, or `null` with a `warnings[]` line when it landed as an **orphan** (no anchor set). If you see that warning and the capture belongs to a bug/task, `state_set_context {current_issue:<ref>}` then re-record.
+- `knowledge_store` returns `anchored_issue`: the ref your capture linked to, or `null` with a `warnings[]` line when it landed as an **orphan** (no anchor set); `decision_record` returns `anchored_issue` (the session's anchor, or `null`) and `linked_issues` (the beads the decision joined; an empty list with the orphan warning). If you see that warning and the capture belongs to a bug/task, `state_set_context {current_issue:<ref>}` then re-record.
 - The **anchor does NOT survive across sessions** (it's session-scoped working memory). On a new session resuming the same issue, re-run `state_set_context {current_issue:<ref>}` — the `kg prime` resume header and the orphan-count briefing remind you.
 - Closing an issue (`issue_close`) clears the anchor if it pointed there, and captures never auto-link into a **closed** issue (they orphan instead) — so re-anchor to a fresh issue before continuing new work.
 
