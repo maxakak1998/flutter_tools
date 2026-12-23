@@ -6,7 +6,8 @@ import { packetDiffHash, proofHead, changedPaths, git, shortHash, KG_DATA_PATHS,
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
-import { join, isAbsolute, resolve, relative } from 'path';
+import { join, isAbsolute, resolve, relative, basename, dirname } from 'path';
+import { refPrefix } from '../tools/step-ref.js';
 import { getSetting } from './settings.js';
 import { architectDocFolders } from './modules.js';
 import { runBoundaries, type GraphSetting } from './boundaries.js';
@@ -91,14 +92,17 @@ const stripFence = (lines: string[]): string => {
  * The template-role check of an Epic text (spec 8.3): P2, P3 and I1, every violation labelled
  * `label` (a bead's `bead <ref>`, or a draft file's name). Used by `kg pr epic check`.
  */
-export function checkEpic(set: TemplateSet, text: string, label: string, root?: string, opts: { requireTitle?: boolean } = {}): Violation[] {
+/** The prefix the daemon mints bead refs with for the project holding `kgDir` (`src/daemon.ts`). */
+export const projectRefPrefix = (kgDir: string): string => refPrefix(basename(dirname(kgDir)));
+
+export function checkEpic(set: TemplateSet, text: string, label: string, root?: string, opts: { requireTitle?: boolean; prefix?: string } = {}): Violation[] {
   const name = set.set.bead;
   const roles = set.roles[name];
   const pf = parseFile(name, text, roles);
   const v: Violation[] = [];
   // A file (not a bead's text) must open with the title line, as the bead write requires.
   if (opts.requireTitle && !splitEpicTitle(text, roles).title) v.push({ rule: 'P2', file: pf.label, line: 1, ...missingTitle(roles) });
-  v.push(...checkStructure(pf, roles, idKindsOf(set)), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true));
+  v.push(...checkStructure(pf, roles, idKindsOf(set), opts.prefix), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true));
   // With a folder, the citations are read at HEAD, as the planning check reads the Epic when it has no diff (the same `citationIssue`).
   if (root !== undefined) for (const c of pf.citations) {
     const issue = citationIssue(c, headFile(root, c.path, 'HEAD'), 'HEAD', root);
@@ -117,7 +121,7 @@ export function idKindsOf(set: TemplateSet): string[] {
   return [...kinds];
 }
 
-export function checkStructure(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[]): Violation[] {
+export function checkStructure(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[], prefix?: string): Violation[] {
   const v: Violation[] = [];
   const f = pf.label;
   const firsts: { decl: string; at: number }[] = [];
@@ -151,7 +155,7 @@ export function checkStructure(pf: ParsedFile, roles: RolesFile, idKinds?: reado
   if ((roles.section_order ?? 'declared') === 'declared') {
     for (let i = 1; i < firsts.length; i++) if (firsts[i].at < firsts[i - 1].at) v.push({ rule: 'P2', file: f, line: firsts[i].at, reason: `section (${firsts[i].decl}) is out of the declared order` });
   }
-  v.push(...checkEpicQuality(pf, roles, idKinds));
+  v.push(...checkEpicQuality(pf, roles, idKinds, prefix));
   return v;
 }
 
@@ -297,7 +301,7 @@ function rulesK2P(ctx: Ctx): void {
   for (const name of o.modeFiles) {
     const pf = model.files[name];
     if (!pf || (ctx.planning && name === model.evidenceName)) continue; // planning judges no proof file
-    ctx.v.push(...checkStructure(pf, o.set.roles[name], idKindsOf(o.set)).map(x => ({ ...x, fix: 'write the section, then kg change lint' })));
+    ctx.v.push(...checkStructure(pf, o.set.roles[name], idKindsOf(o.set), projectRefPrefix(o.project.kgDir)).map(x => ({ ...x, fix: 'write the section, then kg change lint' })));
     ctx.v.push(...checkPlaceholders(pf, placeholderSource(o.set, name)));
   }
   const account = o.set.set.account;
@@ -312,10 +316,10 @@ function rulesK2P(ctx: Ctx): void {
     const tokens = [...new Set((o.set.texts[account] ?? '').match(/<[^<>\n]+>/g) ?? [])];
     const untouched = written || (tokens.length > 0 && tokens.every(t => text.includes(t)));
     if (untouched) {
-      ctx.v.push(...checkStructure(pf, o.set.roles[account], idKindsOf(o.set)).map(x => ({ ...x, fix })));
+      ctx.v.push(...checkStructure(pf, o.set.roles[account], idKindsOf(o.set), projectRefPrefix(o.project.kgDir)).map(x => ({ ...x, fix })));
       ctx.v.push({ rule: 'P3', file: label(account), line: 1, reason: `${label(account)} is not written yet`, fix });
     } else {
-      ctx.v.push(...[...checkStructure(pf, o.set.roles[account], idKindsOf(o.set)), ...checkPlaceholders(pf, placeholderSource(o.set, account))].map(x => ({ ...x, fix })));
+      ctx.v.push(...[...checkStructure(pf, o.set.roles[account], idKindsOf(o.set), projectRefPrefix(o.project.kgDir)), ...checkPlaceholders(pf, placeholderSource(o.set, account))].map(x => ({ ...x, fix })));
       const risk = (o.set.roles[account].sections ?? []).find(x => x.role === 'risks');
       const pFile = fileOfRole(o, 'problems'); const rFile = fileOfRole(o, 'requirements');
       if (risk && pFile && rFile) ctx.v.push(...checkRisks(text, label(account), { heading: risk.heading, none: risk.none_text ?? '', problemsFile: label(pFile), requirementsFile: label(rFile) }, ids(model.byRole.problems), ids(model.byRole.requirements)));

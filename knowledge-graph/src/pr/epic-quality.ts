@@ -5,6 +5,7 @@
 import { TEST_CITE, FILE_CITE, type ParsedFile } from './roles-parse.js';
 import type { RolesFile, SourcesDecl } from './templates.js';
 import type { Violation } from './lint.js';
+import { parseStepRef } from '../tools/step-ref.js';
 
 const FENCE = /^\s*```/;
 const BACKTICKED = /`([^`\n]+)`/g;
@@ -42,16 +43,42 @@ function withoutSources(text: string, src: SourcesDecl | undefined): string {
   return text.replace(new RegExp(`${esc(src.prefix)}.*?${esc(src.suffix)}`, 'g'), '');
 }
 
-/** One or more backticked names joined by `,`, `/`, `and` or `or`, then the colon and an explanation. */
-const GROUPED_TERMS = /^((?:`[^`]+`)(?:(?:\s*[,/]\s*|\s+(?:and|or)\s+)`[^`]+`)*)\s*:\s*\S/;
+/** A piece of a Terms name part that is only backticked names, joined by `/`. */
+const BACKTICKED_PIECE = /^`[^`]+`(?:\s*\/\s*`[^`]+`)*$/;
+/** The joins between names: a comma (then an optional `and`/`or`), ` and `, ` or `. */
+const NAME_JOIN = /\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+/;
 
-/** Names of a terms item ("- name: explanation", the name backticked or not; several backticked names joined by `,`, `/`, `and` or `or`, or plain names joined by `,`, are each a name), or [] when the item explains nothing. */
+/** Index of the first `:` outside backticks, or -1. */
+function colonOutsideTicks(s: string): number {
+  let ticks = false;
+  for (let i = 0; i < s.length; i++) { if (s[i] === '`') ticks = !ticks; else if (s[i] === ':' && !ticks) return i; }
+  return -1;
+}
+
+/**
+ * Names of a terms item ("- names: explanation"). The name part (before the first colon outside backticks) is cut at a comma (an
+ * optional `and`/`or` after it), at ` and ` and ` or `; a backticked piece holds backticked names joined by `/`; a plain piece holding
+ * `/` is cut on it unless it is a path. [] when the item explains nothing, or a piece is empty or neither backticked names nor plain words.
+ */
 function termNames(line: string): string[] {
   const rest = line.slice(2).trim();
-  const grouped = GROUPED_TERMS.exec(rest);
-  if (grouped) return [...grouped[1].matchAll(/`([^`]+)`/g)].map(m => m[1].trim());
-  const m = /^([^`:][^:]*?)\s*:\s+\S/.exec(rest);
-  return m ? m[1].split(',').map(x => x.trim()).filter(Boolean) : [];
+  const at = colonOutsideTicks(rest);
+  if (at <= 0) return [];
+  const namePart = rest.slice(0, at).trim();
+  const explanation = rest.slice(at + 1);
+  if (!explanation.trim() || (!namePart.includes('`') && !/^\s/.test(explanation))) return [];
+  const names: string[] = [];
+  for (const raw of namePart.split(NAME_JOIN)) {
+    const piece = raw.trim();
+    if (!piece) return [];
+    if (piece.startsWith('`')) {
+      if (!BACKTICKED_PIECE.test(piece)) return [];
+      names.push(...[...piece.matchAll(/`([^`]+)`/g)].map(m => m[1].trim()));
+    } else if (piece.includes('`')) return [];
+    else if (piece.includes('/') && !isPath(piece)) names.push(...piece.split('/').map(x => x.trim()).filter(Boolean));
+    else names.push(piece);
+  }
+  return names;
 }
 
 /**
@@ -70,17 +97,18 @@ function isExample(text: string): boolean {
 }
 
 /** Names the text uses as internal names: backticked words (examples and item ids are not names; a file location is its file), then file paths in the rest of the line. */
-function namesIn(line: string, idKind: RegExp | null): string[] {
+function namesIn(line: string, idKind: RegExp | null, beadRef: RegExp | null = null): string[] {
   const found: string[] = [];
   const rest = line.replace(BACKTICKED, (_m, inner: string) => {
     const t = inner.trim();
-    if (isExample(t) || (idKind && idKind.test(t))) return ' ';
+    // not a name: an example, an item id, a span with no letter or digit, a bead ref of this project, a step ref
+    if (isExample(t) || (idKind && idKind.test(t)) || !/[A-Za-z0-9]/.test(t) || beadRef?.test(t) || parseStepRef(t)) return ' ';
     found.push(FILE_LOCATION_WHOLE.exec(t)?.[1] ?? t);
     return ' ';
   });
   for (const m of rest.matchAll(PATH_CANDIDATE)) {
     const tok = m[0].replace(/[.,;:]+$/, '');
-    if (isPath(tok)) found.push(tok);
+    if (isPath(tok) && !parseStepRef(tok)) found.push(tok);
   }
   return found;
 }
@@ -112,7 +140,7 @@ function termsFix(name: string): string {
   return `${base}, or one item ${item(folder)} for its folder (it explains every file in it); a file: citation (source: file:<path>) needs no item; or write it in plain words`;
 }
 
-function checkTerms(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[]): Violation[] {
+function checkTerms(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[], prefix?: string): Violation[] {
   const terms = pf.sections.filter(s => s.decl.role === 'terms');
   if (terms.length === 0) return [];
   const inTerms = new Set<number>();
@@ -134,10 +162,11 @@ function checkTerms(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[
       if (b.text.startsWith('- ') && termNames(b.text).length > 0 && !isNone(b.text)) continue;
       if (isNone(b.text) && !mixed) continue;
       const why = isNone(b.text) ? 'says it explains nothing and also holds other lines' : 'is neither an item (a dash, the name, a colon, the explanation) nor the none-text';
-      v.push({ rule: 'P5', file: pf.label, line: b.line, reason: `the terms section line "${b.text.trim().slice(0, 60)}" ${why}`, fix: 'keep one item per name, or only the none-text when the Epic uses no name or path' });
+      v.push({ rule: 'P5', file: pf.label, line: b.line, reason: `the terms section line "${b.text.trim().slice(0, 60)}" ${why}`, fix: 'keep one item per name ("- name: explanation"; one item may explain several names joined by a comma, a slash, "and" or "or"), or only the none-text when the Epic uses no name or path' });
     }
   }
   const idKind = idKindPattern(idKinds);
+  const beadRef = prefix ? new RegExp(`^${esc(prefix)}-[a-z0-9]{7}$`) : null;
   const reported = new Set<string>();
   let fenced = false;
   pf.lines.forEach((raw, i) => {
@@ -145,7 +174,7 @@ function checkTerms(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[
     const skip = fenced || isFence || inTerms.has(i + 1);
     if (isFence) fenced = !fenced;
     if (skip) return;
-    for (const name of namesIn(withoutCitations(withoutSources(raw, roles.sources)), idKind)) {
+    for (const name of namesIn(withoutCitations(withoutSources(raw, roles.sources)), idKind, beadRef)) {
       if (isExplained(name, explained) || reported.has(name)) continue;
       reported.add(name);
       v.push({ rule: 'P5', file: pf.label, line: i + 1, reason: `"${name}" is used but the terms section does not explain it`, fix: termsFix(name) });
@@ -183,7 +212,17 @@ function endsInSource(sentence: string, src: SourcesDecl): boolean {
   if (at === -1) return false;
   const inner = t.slice(at + src.prefix.length, t.length - src.suffix.length);
   const kinds = src.kinds.map(esc).join('|');
-  return inner.split(src.separator).every(part => new RegExp(`^\\s*(?:${kinds}):\\S`).test(part));
+  // a part after the first may repeat the opening word of the prefix (`source:` of `(source: `)
+  const opening = src.prefix.replace(/^\W+/, '').trim();
+  const again = opening ? `(?:${esc(opening)}\\s*)?` : '';
+  return inner.split(src.separator).every((part, i) => new RegExp(`^\\s*${i === 0 ? '' : again}(?:${kinds}):\\S`).test(part));
+}
+
+/** The P6 fix: the one-source form, the several-sources form, and (when the declared kinds hold `bead`) how a captured file is cited. */
+function sourceFix(src: SourcesDecl): string {
+  const several = `${src.prefix}<kind>:<value>${src.separator} <kind>:<value>${src.suffix}`;
+  const bead = src.kinds.includes('bead') ? `; a captured file is attached to the bead (attachment_add) and cited as ${src.prefix}bead:<ref>${src.suffix}` : '';
+  return `end the sentence with ${src.prefix}<${src.kinds.join('|')}>:<value>${src.suffix}, or several sources in one group in the form ${several}${bead}, or write the number out of the claim`;
 }
 
 function checkSources(pf: ParsedFile, roles: RolesFile): Violation[] {
@@ -196,7 +235,7 @@ function checkSources(pf: ParsedFile, roles: RolesFile): Violation[] {
       for (const sentence of sentencesOf(b.text.trim().replace(LIST_LEAD, ''))) {
         if (holdsNumber(sentence, src) && !endsInSource(sentence, src)) {
           const shown = sentence.length > 80 ? `${sentence.slice(0, 77)}...` : sentence;
-          v.push({ rule: 'P6', file: pf.label, line: b.line, reason: `the sentence "${shown}" holds a number without a source`, fix: `end the sentence with ${src.prefix}<${src.kinds.join('|')}>:<value>${src.suffix}, or write the number out of the claim` });
+          v.push({ rule: 'P6', file: pf.label, line: b.line, reason: `the sentence "${shown}" holds a number without a source`, fix: sourceFix(src) });
         }
       }
     }
@@ -205,6 +244,6 @@ function checkSources(pf: ParsedFile, roles: RolesFile): Violation[] {
 }
 
 /** P5 (a name the terms section does not explain) and P6 (a claimed number with no source), over one parsed file. */
-export function checkEpicQuality(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[]): Violation[] {
-  return [...checkTerms(pf, roles, idKinds), ...checkSources(pf, roles)];
+export function checkEpicQuality(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[], prefix?: string): Violation[] {
+  return [...checkTerms(pf, roles, idKinds, prefix), ...checkSources(pf, roles)];
 }

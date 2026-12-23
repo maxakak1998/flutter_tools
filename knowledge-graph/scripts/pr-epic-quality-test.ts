@@ -189,7 +189,7 @@ assert(/plain|everyday/i.test(vp), 'the validation prompt tells the reviewer to 
   const grouped = (line: string, text: string) => p5(goal(terms(line), text));
   assert(grouped('- `--packet ID`, `--packet`: the option', 'Use `--packet ID` or `--packet`.') === '', 'E-4: comma-joined names are both explained', grouped('- `--packet ID`, `--packet`: the option', 'Use `--packet` here.'));
   for (const j of ['/', 'and', 'or']) assert(grouped(`- \`aa\` ${j} \`bb\`: x`, 'Use `aa` and `bb`.') === '', `E-4: names joined by ${j} are both explained`, grouped(`- \`aa\` ${j} \`bb\`: x`, 'Use `aa` and `bb`.'));
-  assert(grouped('- sync folder, sync id: x', 'Use `sync` here.').includes('sync') && grouped('- `aa`, plain: x', 'Use `aa`.').includes('aa'), 'E-4: plain words and a mixed list keep today\'s reading');
+  assert(grouped('- sync folder, sync id: x', 'Use `sync` here.').includes('sync') && grouped('- `aa`, plain: x', 'Use `aa`.') === '', 'E-4: plain words keep today\'s reading; a mixed list now explains its backticked name (plan-checks R-6)');
   assert(rules(terms('- `aa`, `bb`: x')) === '', 'E-4: a grouped line is accepted as an item by the Terms line-shape check', rules(terms('- `aa`, `bb`: x')));
 }
 
