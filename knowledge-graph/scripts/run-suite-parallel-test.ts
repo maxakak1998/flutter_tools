@@ -12,7 +12,7 @@
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { writeExe } from './fixtures/exe.js';
 
 
@@ -264,6 +264,35 @@ try {
   const [pb] = recs('twb', 'pid');
   assert(!!pa && !!pb && la.includes(`${pa}:`) && !la.includes(`${pb}:`) && lb.includes(`${pb}:`) && !lb.includes(`${pa}:`), 'E-2: two files leave a marked child at the same time: each LEFTOVER line names only its own child', `${la} || ${lb}`);
   assert(recs('twa', 'pid').concat(recs('twb', 'pid')).every(p => !alive(Number(p))), 'E-2: both children are stopped', tw.out);
+
+  // E-2 across runners: two runner instances run a file of the SAME name at the same time (two helpers, or two people's suites on one machine).
+  // The one that ends first must not stop the other one's child: the marker holds the runner's own id as well as the file name.
+  const shared = file('leak-shared-test.ts', head('shr') + `const role = process.env.SHARED_ROLE;
+if (role === 'holder') {
+  kid();
+  const [pid] = require('fs').readFileSync(REC, 'utf-8').split('\\n').filter((l: string) => l.startsWith('pid ')).map((l: string) => l.slice(4));
+  for (let i = 0; i < 1200 && !existsSync(${JSON.stringify(join(leaks, 'shr.release'))}); i++) wait(50);
+  try { process.kill(Number(pid), 'SIGKILL'); } catch { /* gone: the check of the test says so */ }
+} else {
+  for (let i = 0; i < 1200 && !(existsSync(REC) && require('fs').readFileSync(REC, 'utf-8').includes('pid ')); i++) wait(50);
+}
+` + ok);
+  const start = (role: string) => spawn('bash', [runner, shared], { env: { ...process.env, KG_SUITE_SKIP_BUILD: '1', SHARED_ROLE: role }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const holder = start('holder');
+  let holderOut = '';
+  holder.stdout.on('data', c => { holderOut += c; }); holder.stderr.on('data', c => { holderOut += c; });
+  const holderDone = new Promise<number | null>(r => holder.on('close', code => r(code)));
+  const quick = start('quick');
+  let quickOut = '';
+  quick.stdout.on('data', c => { quickOut += c; }); quick.stderr.on('data', c => { quickOut += c; });
+  await new Promise<void>(r => quick.on('close', () => r()));
+  const [holderPid] = recs('shr', 'pid');
+  assert(!!holderPid && alive(Number(holderPid)), 'E-2: a runner that ends first does not stop the child of another runner\'s file of the same name', `pid ${holderPid}; quick runner said: ${quickOut}`);
+  assert(lines(quickOut, shared).length === 0, 'E-2: and prints no LEFTOVER line for it', quickOut);
+  writeFileSync(join(leaks, 'shr.release'), 'x');
+  const holderCode = await holderDone;
+  assert(holderCode === 0 && lines(holderOut, shared).length === 0, 'E-2: the holder\'s own run ends clean after it stops its child', `${holderCode}\n${holderOut}`);
+  if (holderPid && alive(Number(holderPid))) process.kill(Number(holderPid), 'SIGKILL');
 
   // R-8: the docs name the NOT RUN line, exit 2 and the re-run order of the parallel runner
   for (const doc of ['CLAUDE.md', 'docs/testing.md']) {

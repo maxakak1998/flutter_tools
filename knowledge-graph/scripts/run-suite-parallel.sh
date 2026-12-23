@@ -14,7 +14,7 @@
 # When no test file is left to run (the skip list names them all) it prints `no test files to run` and exits 2, before `logs:` and the build.
 # Each test file runs with its own fresh folder as TMPDIR (`mktemp -d /tmp/kgs.XXXXXX`: short, a unix socket path must stay under 104 bytes on
 # macOS) and KG_SUITE_FILE=<name> in its environment. When it ends the runner counts what it left: the entries of that folder (except tsx's own
-# `tsx-<digits>`, `tsx-cache-<digits>` and `node-compile-cache`) and the processes whose environment holds `KG_SUITE_FILE=<name>` (`ps axeww`, which prints the
+# `tsx-<digits>`, `tsx-cache-<digits>` and `node-compile-cache`) and the processes whose environment holds `KG_SUITE_FILE=<name>` and this runner's own `KG_SUITE_RUN=<id>` (`ps axeww`, which prints the
 # environment after the command on macOS and on Linux; macOS hides the environment of Apple's own binaries such as `sleep`, so only other programs, Node among them, are found). Any leftover prints `LEFTOVER <name> <n> folders, <m> processes: <first 4 names>`
 # (a process is named `<pid>:<command>`), stops the processes (SIGTERM, SIGKILL after 2 s for any still alive), removes the folder, and the run exits 1.
 # Works with bash 3.2 (no mapfile, no wait -n).
@@ -64,7 +64,7 @@ exec_file() {
   local name="$1" path="$2" log="$3" tmp rc b e line pid cmd p i alive nf=0 np=0
   local names=() pids=()
   tmp=$(mktemp -d /tmp/kgs.XXXXXX) || return 1
-  if KG_SUITE_FILE="$name" TMPDIR="$tmp" npx tsx "$path" >"$log" 2>&1; then rc=0; else rc=1; fi
+  if KG_SUITE_FILE="$name" KG_SUITE_RUN="$RUN_ID" TMPDIR="$tmp" npx tsx "$path" >"$log" 2>&1; then rc=0; else rc=1; fi
   for e in "$tmp"/* "$tmp"/.[!.]*; do
     [ -e "$e" ] || continue
     b="${e##*/}"
@@ -75,12 +75,19 @@ exec_file() {
     esac
     names+=("$b"); nf=$((nf + 1))
   done
-  while IFS= read -r line; do
-    case "$line" in *" KG_SUITE_FILE=$name "*|*" KG_SUITE_FILE=$name") ;; *) continue ;; esac
-    read -r pid cmd <<<"$line"
-    cmd="${cmd%% *}"
-    names+=("$pid:${cmd##*/}"); pids+=("$pid"); np=$((np + 1))
-  done < <(ps axeww -o pid=,command=)
+  # One snapshot of the process list. The common case (nothing left) is one bash pattern test on the whole text, no loop and no extra process:
+  # every fork costs half a second when the machine is busy. Only when the marker is there are the lines read one by one.
+  snap=$(ps axeww -o pid=,command= 2>/dev/null)
+  case "$snap" in
+    *" KG_SUITE_FILE=$name "*|*" KG_SUITE_FILE=$name"$'\n'*)
+      while IFS= read -r line; do
+        case "$line" in *" KG_SUITE_FILE=$name "*|*" KG_SUITE_FILE=$name") ;; *) continue ;; esac
+        case "$line" in *" KG_SUITE_RUN=$RUN_ID "*|*" KG_SUITE_RUN=$RUN_ID") ;; *) continue ;; esac
+        read -r pid cmd <<<"$line"
+        cmd="${cmd%% *}"
+        names+=("$pid:${cmd##*/}"); pids+=("$pid"); np=$((np + 1))
+      done <<<"$snap" ;;
+  esac
   if [ $((nf + np)) -gt 0 ]; then
     echo "LEFTOVER $name $nf folders, $np processes: ${names[*]:0:4}"
     echo "$name" >>"$LOGS/leftover.list"
@@ -126,6 +133,7 @@ run_one() {
 export -f run_one
 export SEP
 export LOGS="$logs"
+export RUN_ID="${logs##*/}"   # the marker below also holds this id: a second runner (or suite) with a file of the same name on this machine never matches
 
 # NUL-separated, one entry per call: no replace-mode 255-byte limit (BSD xargs -I) and a space stays inside its entry
 : >"$logs/ran.list"
