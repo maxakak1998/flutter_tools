@@ -3,7 +3,7 @@
  * U1 to U8 that run before any reviewer starts, the files the reviewer reads, and `coverageCloseProof`, which the close check
  * (src/close-gate.ts) calls. It never closes a bead: the one close path is the client's close check (BR-10).
  */
-import { existsSync, readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { git } from './diff-hash.js';
 import { beadDoneState, readJsonDir } from '../promises.js';
@@ -86,13 +86,16 @@ export async function decisionsFromDaemon(project: Pick<ProjectInfo, 'kgDir' | '
   } catch { return null; }
 }
 
-/** The `[EV-n]` ids a packet's OUTPUT.md or EVIDENCE.md holds, in the order of the first sight. */
+/**
+ * The `[EV-n]` ids the Markdown files of a packet folder hold (the output contract and the proof file list them), in the order of
+ * the first sight. The folder is read by extension, not by file name: src/pr names no template file (pr-no-literal-test).
+ */
 function packetEvIds(dir: string): string[] {
   const ids: string[] = [];
-  for (const f of ['OUTPUT.md', 'EVIDENCE.md']) {
-    const p = join(dir, f);
-    if (!existsSync(p)) continue;
-    for (const m of readFileSync(p, 'utf-8').matchAll(/\[(EV-\d+)\]/g)) if (!ids.includes(m[1])) ids.push(m[1]);
+  let names: string[] = [];
+  try { names = readdirSync(dir).filter(n => n.endsWith('.md')).sort(); } catch { return ids; }
+  for (const f of names) {
+    for (const m of readFileSync(join(dir, f), 'utf-8').matchAll(/\[(EV-\d+)\]/g)) if (!ids.includes(m[1])) ids.push(m[1]);
   }
   return ids;
 }
