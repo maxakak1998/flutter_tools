@@ -35,6 +35,8 @@ const REPO = join(fileURLToPath(import.meta.url), '..', '..');
 const CLI = join(REPO, 'dist', 'cli.js');
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-compact-')));
 process.env.HOME = join(root, 'home');
+process.env.TMPDIR = join(root, 'tmp'); // hook and CLI children write their marks folder (claude-kg-hooks-<uid>) under TMPDIR: inside this test's folder
+mkdirSync(process.env.TMPDIR, { recursive: true });
 process.env.KG_SESSIONS_DIR = join(root, 'sessions');
 delete process.env.CLAUDE_PROJECT_DIR;
 delete process.env.CLAUDE_CODE_SESSION_ID;
