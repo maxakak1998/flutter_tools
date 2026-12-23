@@ -26,6 +26,7 @@ const clock = row('scripts/fixtures/hook-clock.ts');
 for (const n of ['timelineEnv', 'readTimeline', 'hangLine', 'liveChildren', 'clockLine']) assert(clock.includes(`\`${n}\``), `the hook-clock line of key-files.md names ${n}`);
 assert(/decision: 1500/.test(metadata.split('\n').find(l => l.startsWith('The server warns when content exceeds')) ?? ''), 'metadata.md lists `decision: 1500` with the other size targets');
 assert(testing.includes('`LEFTOVER <name> <n> folders, <m> processes: <first 4 names>`') && /exits 1/.test(testing), 'testing.md names the LEFTOVER line and the exit 1');
+assert(testing.includes('`KG_SUITE_RUN=<id>`'), 'testing.md names the runner id marker next to KG_SUITE_FILE');
 assert(testing.includes('bash scripts/fixtures/detached.sh LOG -- COMMAND...') && /no `setsid` command/.test(testing), 'testing.md names the detached start for long suites on macOS');
 assert(testing.includes('npx tsx scripts/tests-for.ts [FILE...]'), 'testing.md names the tests-for command');
 for (const t of ['test-cleanup', 'detached', 'tests-for', 'test-load-docs']) assert(testing.includes(`npx tsx scripts/${t}-test.ts`), `testing.md names the command of ${t}-test.ts`);
