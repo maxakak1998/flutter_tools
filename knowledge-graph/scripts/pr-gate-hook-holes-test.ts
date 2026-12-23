@@ -11,7 +11,7 @@
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { join } from 'path';
-import { writeFileSync, readFileSync, mkdirSync, chmodSync } from 'fs';
+import { writeFileSync, readFileSync, mkdirSync, chmodSync, statSync } from 'fs';
 const ROOT = new URL('..', import.meta.url).pathname;
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
@@ -180,8 +180,9 @@ async function partD(): Promise<void> {
     }
     // E-6: an unwritable packet keeps its old record and the line still passes
     await run('gh pr ready --undo 84');
+    const fileMode = statSync(join(g.dir, 'packet.json')).mode; const dirMode = statSync(g.dir).mode; // restored as they were: no literal executable mode in a test
     chmodSync(join(g.dir, 'packet.json'), 0o444); chmodSync(g.dir, 0o555);
-    try { r = await run('gh pr ready 84'); } finally { chmodSync(g.dir, 0o755); chmodSync(join(g.dir, 'packet.json'), 0o644); }
+    try { r = await run('gh pr ready 84'); } finally { chmodSync(g.dir, dirMode); chmodSync(join(g.dir, 'packet.json'), fileMode); }
     check(r.code === 0 && ready().at === '', 'E-6: an unwritable packet keeps its old record', `${r.code} ${r.lines.join(' | ')} ${JSON.stringify(ready())}`);
     await run('gh pr ready 84');
     writeFileSync(join(g.root, 'lib', 'after_ready.dart'), 'void afterReady() {}\n'); commitAll(g.root, withRefs('after ready', g.beadRef));
