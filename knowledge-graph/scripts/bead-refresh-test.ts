@@ -63,8 +63,8 @@ try {
   console.error('\n📋 R-1, R-2, R-5: a newer version, with stored hashes');
   writeBead(fx.kgDir, B, FIX_TITLE, D2, 2);
   const lintBefore = kg(['change', 'lint', '--packet', 'px']);
-  assert((lintBefore.out + lintBefore.errOut).includes('the packet was written against v1'), 'lint prints the older-version note before refresh', lintBefore.errOut);
-  assert((lintBefore.out + lintBefore.errOut).includes('info: bead is v2, the packet was written against v1 | fix: kg change bead refresh'), 'R-3: the version note ends with | fix: kg change bead refresh', lintBefore.errOut);
+  assert((lintBefore.out + lintBefore.errOut).includes('info: bead content changed since the packet was written | fix: kg change bead refresh'), 'lint prints the content note before refresh (the text changed)', lintBefore.errOut);
+  assert(!(lintBefore.out + lintBefore.errOut).includes('the packet was written against v1'), 'R-6: no version line', lintBefore.errOut);
   const r1 = refresh('px');
   assert(r1.status === 0, 'refresh exits 0', r1.out + r1.errOut);
   assert(JSON.stringify(lines(r1.out)) === JSON.stringify([

@@ -72,7 +72,7 @@ async function mergedCases(on: 'branch' | 'main'): Promise<void> {
   const { g, handed, subject } = await mergedPacket(on);
   try {
     const before = lint(g);
-    assert(hasRule(before, 'E1') && before.includes('bypass lines differ'), `E-2${tag}: the lint asks for a sync after the merge`, before);
+    assert(!before.includes('bypass lines differ'), `BR-4${tag}: a skip recorded in packet.json after the hand-over gives no bypass-lines line`, before);
     assert(await handoverHashNow(g) === subject, `E-7${tag}: the hand-over approval subject equals the one computed before the merge`);
     // before any sync: the proofs were made at the handed-over hash, so no command may find them out of date
     const n0 = loadLedger(g.dir).records.length;
