@@ -73,7 +73,7 @@ export async function recordDecisionWithWork(
   projectName: string | undefined,
   record: (workTags: string[]) => Promise<StoreResult>,
   thresholds: { dedup?: number; autoLinkCeil?: number; meaningFloor?: number } = {},
-): Promise<StoreResult & { opened_bead?: string }> {
+): Promise<StoreResult & { opened_bead?: string; linked_issues?: string[] }> {
   const open = args.open_bead;
   const refs = open && (args.work === undefined || args.work.length === 0) ? [] : checkWorkShape(args.work, false);
   if (open && refs.includes(WORK_NONE)) {
@@ -123,7 +123,8 @@ const NO_ANCHOR_AFTER_WORK = 'No current_issue anchor set: knowledge_store and l
  * Where a just-recorded decision is linked (closed loop). Each work bead is linked (a recorded fact, so the edge
  * syncs); a ref that is not an open bead adds a warning naming it. The session anchor takes over only when the work
  * field is `none`. The orphan warning appears only when nothing was linked. With work beads and no anchor, one more
- * line says so. `anchored_issue` is the first linked work bead, else the anchor, else null.
+ * line says so. `anchored_issue` is the session's anchor (null with none), and `linked_issues` the beads the decision
+ * joined: the work beads linked, or, for `work: ["none"]`, the anchor when its link was made.
  */
 export async function linkDecisionToBeads(
   storage: IStorage,
@@ -133,7 +134,7 @@ export async function linkDecisionToBeads(
   anchor: string | null,
   meaningFloor: number,
   noAnchorWarning: string,
-): Promise<{ anchored_issue: string | null; warnings: string[]; linked: boolean }> {
+): Promise<{ anchored_issue: string | null; linked_issues: string[]; warnings: string[]; linked: boolean }> {
   const refs = [...new Set(work.map(w => w.trim()).filter(r => r && r !== WORK_NONE))];
   const warnings: string[] = [];
   const linkedRefs: string[] = [];
@@ -146,15 +147,16 @@ export async function linkDecisionToBeads(
   if (refs.length > 0) {
     if (linkedRefs.length === 0) warnings.push(`this decision is not linked to any issue (orphan): none of its work beads could be linked`);
     if (!anchor) warnings.push(NO_ANCHOR_AFTER_WORK);
-    return { anchored_issue: linkedRefs[0] ?? null, warnings, linked: linkedRefs.length > 0 };
+    return { anchored_issue: anchor, linked_issues: linkedRefs, warnings, linked: linkedRefs.length > 0 };
   }
   const linkedId = await autoLinkToIssue(storage, d.id, anchor);
   if (linkedId) {
     const better = await betterBeadWarning(storage, embedder, d.content, d.id, anchor!, meaningFloor);
-    return { anchored_issue: anchor, warnings: better ? [better] : [], linked: true };
+    return { anchored_issue: anchor, linked_issues: [anchor!], warnings: better ? [better] : [], linked: true };
   }
   return {
-    anchored_issue: null,
+    anchored_issue: anchor,
+    linked_issues: [],
     warnings: [anchor ? `current_issue "${anchor}" did not resolve to a known issue — this decision is not linked to any issue (orphan).` : noAnchorWarning],
     linked: false,
   };

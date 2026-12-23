@@ -82,6 +82,7 @@ export function currentIssueMarker(rowsNewestFirst: Array<{ refs?: string[] | nu
 /**
  * F3 (C2): the anchor an ACTOR sees. Its own marker wins (a ref, or an explicit clear); with no marker
  * a subagent or teammate falls back to its root's (today's behaviour for callers that never anchor).
+ * `rootFallback: false` (a pane teammate's note links, item 42) reports no anchor instead of the lead's.
  * `owner` is the actor whose marker produced `ref`, so issue_close clears the right trail.
  */
 export async function resolveAnchor(
@@ -89,6 +90,7 @@ export async function resolveAnchor(
   actor: string,
   root: string,
   projectId: string,
+  opts: { rootFallback?: boolean } = {},
 ): Promise<{ ref: string | null; owner: string }> {
   const read = async (sid: string) => {
     const rows = await storage.listSessionState({
@@ -99,7 +101,7 @@ export async function resolveAnchor(
   };
   const own = await read(actor);
   if (own !== undefined) return { ref: own, owner: actor };
-  if (actor === root || !root) return { ref: null, owner: actor };
+  if (actor === root || !root || opts.rootFallback === false) return { ref: null, owner: actor };
   return { ref: (await read(root)) ?? null, owner: root };
 }
 

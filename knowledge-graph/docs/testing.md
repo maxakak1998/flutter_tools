@@ -359,6 +359,10 @@ npx tsx scripts/issue-approval-test.ts
 # through the CLI.
 npx tsx scripts/goal-epic-test.ts
 
+# Dogfood items 38 to 42 (teammate goal): hook owner and pointer lines, the close sweep, a pane teammate's anchor and the decision
+# fields; built hooks on temp projects plus a temp dist daemon; needs `npm run build`.
+npx tsx scripts/teammate-goal-test.ts
+
 # kg change bead refresh (knowle-d3z4522): temp repo and sessions folder, no daemon; needs `npm run build`.
 npx tsx scripts/bead-refresh-test.ts
 

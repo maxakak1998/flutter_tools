@@ -81,6 +81,9 @@ import {
   listGoalSessions,
   goalItems,
   goalLineItem,
+  goalOwnerLine,
+  endClosedBeadGoals,
+  leadGoalChangedOnly,
   goalPlain,
   namedBeads,
   staleLine,
@@ -1984,7 +1987,7 @@ async function runPrime(): Promise<void> {
   const items: HookItem[] = [];
   const checks: string[] = []; // BR-7 order: no-goal offer, mismatch, stale, goal ended
   if (goalRecord) {
-    items.push(...goalItems(goalRecord, Date.now()));
+    items.push(...goalItems(goalRecord, Date.now(), { owner: goalOwnerFor(sessionId, root) }));
     if (lead && anchorOpen && goalRecord.issue_ref && beadFamily(goalRecord.issue_ref) !== beadFamily(anchorRef!)) {
       checks.push(goalMismatchLine(goalRecord.issue_ref, anchorRef!, 'prime'));
     }
@@ -1993,7 +1996,7 @@ async function runPrime(): Promise<void> {
       if (stale) checks.push(stale);
     }
     // Ledger: hash the goal WITHOUT the age, exactly what `kg context` hashes, so the first prompt after prime does not repeat the goal.
-    if (project) writeInjection(project.kgDir, sessionId, goalHash(goalPlain(goalRecord)), lastContextTokens(transcriptPath));
+    if (project) writeInjection(project.kgDir, sessionId, goalHash(goalPlain(goalRecord)), lastContextTokens(transcriptPath), root);
   } else if (lead && sessionId && source !== 'clear') {
     checks.unshift(anchorOpen ? noGoalOffer(beadFamily(anchorRef!), beads?.get(beadFamily(anchorRef!))?.title) : noGoalOffer());
   }
@@ -2158,17 +2161,24 @@ async function runContext(): Promise<void> {
   //    injection ledger says so (goal changed, context shrank or grew by KG_GOAL_REFRESH_TOKENS, or size
   //    unknown); KG_GOAL_EVERY_TURN=1 = every prompt. A due goal carries the stale line (lead only). Local file reads, no daemon.
   const lead = !isNonRootCaller(sessionId);
-  const goalRecord = sessionId ? freshGoal(project, goalKeyFor(project.kgDir, sessionId, rootOf(sessionId))) : null;
+  const goalKey = sessionId ? goalKeyFor(project.kgDir, sessionId, rootOf(sessionId)) : '';
+  const goalRecord = sessionId ? freshGoal(project, goalKey) : null;
   const items: HookItem[] = [];
   const checks: string[] = [];
   if (goalRecord) {
     const hash = goalHash(goalPlain(goalRecord));
     const ctxTokens = lastContextTokens(transcriptPath);
-    const due = process.env.KG_GOAL_EVERY_TURN === '1'
-      || shouldInjectGoal(readInjection(project.kgDir, sessionId), hash, ctxTokens, goalRefreshTokens());
-    if (due) {
-      writeInjection(project.kgDir, sessionId, hash, ctxTokens);
-      items.push(...goalItems(goalRecord, Date.now(), { cut: PROMPT_GOAL_CUT }));
+    const prev = readInjection(project.kgDir, sessionId);
+    const everyTurn = process.env.KG_GOAL_EVERY_TURN === '1';
+    const due = everyTurn || shouldInjectGoal(prev, hash, ctxTokens, goalRefreshTokens());
+    if (due && !everyTurn && !lead && goalKey !== sessionId && leadGoalChangedOnly(prev, goalKey, hash, ctxTokens, goalRefreshTokens())) {
+      // item 40: the lead changed its goal and the teammate's context is still near the last full showing: one pointer line.
+      // The record keeps the old ctx_tokens, so the refresh amount still counts from the last full showing.
+      writeInjection(project.kgDir, sessionId, hash, prev!.ctx_tokens, goalKey);
+      items.push(['Goal', `the lead's goal changed (lead session ${goalKey}); kg goal get shows it`]);
+    } else if (due) {
+      writeInjection(project.kgDir, sessionId, hash, ctxTokens, goalKey);
+      items.push(...goalItems(goalRecord, Date.now(), { cut: PROMPT_GOAL_CUT, owner: goalOwnerFor(sessionId, goalKey) }));
       if (lead) {
         const stale = staleLine(goalRecord, namedBeads(goalRecord, project.kgDir), Date.now());
         if (stale) checks.push(stale);
@@ -2245,6 +2255,18 @@ function isNonRootCaller(sessionId: string, agentId?: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+/** Item 38: the owner line of the goal a pane teammate reads (its own, or its root's); undefined for the lead. */
+function goalOwnerFor(sessionId: string, goalKey: string): string | undefined {
+  if (!sessionId || !isNonRootCaller(sessionId)) return undefined;
+  return goalOwnerLine(goalKey === sessionId ? 'own' : 'lead', goalKey);
+}
+
+/** The short owner word of the edit hook's one goal line; undefined for the lead. */
+function goalOwnerWordFor(sessionId: string, goalKey: string): string | undefined {
+  if (!sessionId || !isNonRootCaller(sessionId)) return undefined;
+  return goalKey === sessionId ? '(yours)' : "(lead's)";
 }
 
 /** One block through `hookBlock`; a hook with nothing to say prints nothing. */
@@ -2385,7 +2407,7 @@ async function runGoal(): Promise<void> {
           writeBeadCheck(project.kgDir, goalKey, now);
           if (endGoalIfBeadGone(project.kgDir, goalKey, goal)) goal = null;
         }
-        if (goal) items.push(goalLineItem(goal));
+        if (goal) items.push(goalLineItem(goal, goalOwnerWordFor(sessionId, goalKey)));
         // U2: the anchored step, from the local marker and the packet's TODO.md (no openPacket, no git, no daemon).
         if (project) {
           // the actor's own marker, else (a subagent) the session's, else (a /clear successor) the root's
@@ -2468,6 +2490,8 @@ async function runGoal(): Promise<void> {
               emitBlock('PostToolUse', 'close', [['Check', closeCountLine(goal, counted, Date.now())]]);
             }
           }
+          // item 39: every other goal file of a closed bead ends too (a teammate's session is gone); prints nothing
+          if (ref) endClosedBeadGoals(project.kgDir, ref);
         } else {
           const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
           const agentId = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;

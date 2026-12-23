@@ -285,8 +285,8 @@ function cutLong(text: string, cut?: number): string {
  * The goal as `hookBlock` items: `Goal:` (goal text, then `Done when:`, `Not in scope:` and `Source:` as list lines)
  * and `Rules:`. `now` adds the age after the source line; leave it out where the text is hashed.
  */
-export function goalItems(rec: GoalRecord, now?: number, opts: { cut?: number } = {}): HookItem[] {
-  const lines = [rec.goal];
+export function goalItems(rec: GoalRecord, now?: number, opts: { cut?: number; owner?: string } = {}): HookItem[] {
+  const lines = opts.owner ? [opts.owner, rec.goal] : [rec.goal];
   if (rec.done_criteria) lines.push(`Done when: ${cutLong(rec.done_criteria, opts.cut)}`);
   if (rec.non_goals) lines.push(`Not in scope: ${cutLong(rec.non_goals, opts.cut)}`);
   lines.push(goalSourceLine(rec, now));
@@ -297,8 +297,9 @@ export function goalItems(rec: GoalRecord, now?: number, opts: { cut?: number } 
 
 /** The edit hook's one goal line: `Goal: ` plus the goal text, at most 160 bytes with the label. */
 export const GOAL_LINE_MAX_BYTES = 160;
-export function goalLineItem(rec: GoalRecord): HookItem {
-  return ['Goal', cutBytes(oneLine(rec.goal), GOAL_LINE_MAX_BYTES - Buffer.byteLength('Goal: ', 'utf-8'))];
+export function goalLineItem(rec: GoalRecord, ownerWord?: string): HookItem {
+  const text = ownerWord ? `${ownerWord} ${oneLine(rec.goal)}` : oneLine(rec.goal);
+  return ['Goal', cutBytes(text, GOAL_LINE_MAX_BYTES - Buffer.byteLength('Goal: ', 'utf-8'))];
 }
 
 /** spec 5.1: one source line rendered from `origin`, never from the goal text. */
@@ -361,6 +362,29 @@ export function originForCliSet(stdinIsTTY: boolean | undefined): GoalOrigin {
   return { kind: stdinIsTTY === true ? 'manual' : 'agent' };
 }
 
+/**
+ * Item 39: at a bead close, end every goal file whose bead is the closed one or is closed in the sync folder, whoever
+ * owns it (a teammate's goal is not read again once its session is gone, so no lazy check ever ends it). Exact refs only:
+ * a step bead's close never ends the goal of its still open Epic. A goal with no `issue_ref`, or whose bead is not in the
+ * sync folder, stays; with no readable sync folder only the closed bead's own goals go. One sync read for all goals.
+ * Returns the archived session ids.
+ */
+export function endClosedBeadGoals(kgDir: string, closedRef: string): string[] {
+  const goals: Array<{ sid: string; ref: string }> = [];
+  for (const sid of listGoalSessions(kgDir)) {
+    const ref = readGoal(kgDir, sid)?.issue_ref;
+    if (ref) goals.push({ sid, ref });
+  }
+  if (goals.length === 0) return [];
+  const beads = readBeadsFromSync(kgDir, [...new Set(goals.map((g) => g.ref))]);
+  const ended: string[] = [];
+  for (const { sid, ref } of goals) {
+    if (ref !== closedRef && beads?.get(ref)?.status !== 'closed') continue;
+    if (archiveGoal(kgDir, sid, `bead ${ref} closed`)) ended.push(sid);
+  }
+  return ended;
+}
+
 /** A step bead belongs to its Epic: goals and anchors compare the Epic, so anchoring a step is not a mismatch. */
 export function beadFamily(ref: string): string {
   return epicOfStep(ref) ?? ref;
@@ -390,7 +414,12 @@ export function decideEpicGoal(
 
 /** Whose goal a line talks about: a teammate's own goal says so (it is not the lead's session goal), any other session keeps `the session goal`. */
 export function goalOwnerWords(teammateId?: string): string {
-  return teammateId ? `your own goal (teammate session ${teammateId.slice(0, 8)})` : 'the session goal';
+  return teammateId ? goalOwnerLine('own', teammateId) : 'the session goal';
+}
+
+/** Item 38: whose goal a pane teammate reads, with the full session id of the owner. */
+export function goalOwnerLine(kind: 'lead' | 'own', id: string): string {
+  return kind === 'lead' ? `the lead's goal (lead session ${id})` : `your own goal (teammate session ${id})`;
 }
 
 /** The line printed when the session's goal is kept (mech 2: names the ready calls). */
@@ -620,6 +649,8 @@ export interface GoalInjection {
   hash: string;
   ctx_tokens: number;
   ts: string;
+  /** The goal key the injection showed (item 40); a record of the old code has none. */
+  key?: string;
 }
 
 export function goalHash(block: string): string {
@@ -644,11 +675,11 @@ export function readInjection(kgDir: string, sessionId: string): GoalInjection |
 }
 
 /** Record a goal injection. Never throws (a lost record only means one extra injection). */
-export function writeInjection(kgDir: string, sessionId: string, hash: string, ctxTokens: number | null): void {
+export function writeInjection(kgDir: string, sessionId: string, hash: string, ctxTokens: number | null, key?: string): void {
   if (!sanitizeSessionId(sessionId)) return;
   try {
     mkdirSync(join(goalsDir(kgDir), '.injected'), { recursive: true });
-    const rec: GoalInjection = { hash, ctx_tokens: ctxTokens ?? 0, ts: new Date().toISOString() };
+    const rec: GoalInjection = { hash, ctx_tokens: ctxTokens ?? 0, ts: new Date().toISOString(), ...(key ? { key } : {}) };
     writeFileSync(injectionPath(kgDir, sessionId), JSON.stringify(rec), 'utf-8');
   } catch {
     /* ignore */
@@ -702,6 +733,22 @@ export function shouldInjectGoal(
   if (!prev || prev.hash !== hash || ctxTokens === null) return true;
   if (ctxTokens < prev.ctx_tokens) return true;
   return ctxTokens - prev.ctx_tokens >= refreshTokens;
+}
+
+/**
+ * Item 40: true when the only reason a prompt is due is that the goal a teammate reads (its root's) changed: the same goal
+ * key as the last showing, a different hash, a measured context that did not shrink and grew by less than the refresh amount.
+ * Then one pointer line is enough; the full goal comes back at the refresh amount, counted from the last full showing.
+ */
+export function leadGoalChangedOnly(
+  prev: GoalInjection | null,
+  key: string,
+  hash: string,
+  ctxTokens: number | null,
+  refreshTokens: number = DEFAULT_GOAL_REFRESH_TOKENS,
+): boolean {
+  return !!prev && prev.key === key && prev.hash !== hash && ctxTokens !== null
+    && ctxTokens >= prev.ctx_tokens && ctxTokens - prev.ctx_tokens < refreshTokens;
 }
 
 /** Refresh threshold from KG_GOAL_REFRESH_TOKENS (positive integer), else the default. */
