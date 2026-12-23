@@ -409,6 +409,8 @@ async function daemonMain(): Promise<void> {
   const sessions = new Map<string, { connectedAt: number; lastSeen: number; pid?: number }>();
   let anonymousCount = 0;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  // Item 66 of dogfood 10: the idle countdown restarts at the end of every /rpc call and never fires during one.
+  let callsInFlight = 0;
   const startTime = Date.now();
   // Set by shutdown(); new RPCs are refused fast with DAEMON_SHUTTING_DOWN_MESSAGE.
   let shuttingDown = false;
@@ -445,6 +447,8 @@ async function daemonMain(): Promise<void> {
       // TR6 P1: never idle out during the startup import (a fresh clone's first import takes minutes).
       // The import's finally block restarts the timer, so the normal rule applies once it is done.
       if (startupImportState !== 'done') return;
+      // A call is running, or a client registered: not idle. The end of the call (or the client leaving) re-arms the timer.
+      if (callsInFlight > 0 || activeClientCount() > 0) return;
       log(`Daemon: idle for ${idleTimeoutMs / 1000}s with no clients, shutting down`);
       await shutdown();
     }, idleTimeoutMs);
@@ -1368,34 +1372,40 @@ async function daemonMain(): Promise<void> {
         // JSON-RPC dispatch
         const body = await readRequestBody(req);
         const rpcReq = parseRpcRequest(body);
+        callsInFlight++;
         try {
-          // shuttingDown is checked both before queueing and again once the mutex is
-          // ours: an RPC queued behind the in-flight one when shutdown starts must fail
-          // fast (the client treats this message as transport-level and revives)
-          // instead of reaching storage after close() and failing "Storage is closing".
-          if (shuttingDown) throw new Error(DAEMON_SHUTTING_DOWN_MESSAGE);
-          // A long startup import ("importing N of M"): answer at once, never run the call (it would wait minutes in the queue).
-          const early = startupAnswer(startupProgress, Date.now());
-          if (early !== null) { sendJson(res, formatError(rpcReq.id, IMPORTING_ERROR_CODE, early)); return; }
-          let skipped = false;
-          let started = false;
-          const job = rpcMutex.runExclusive(() => {
-            if (skipped) return Promise.resolve(undefined);   // answered with the line while it waited: never run
-            started = true;
+          try {
+            // shuttingDown is checked both before queueing and again once the mutex is
+            // ours: an RPC queued behind the in-flight one when shutdown starts must fail
+            // fast (the client treats this message as transport-level and revives)
+            // instead of reaching storage after close() and failing "Storage is closing".
             if (shuttingDown) throw new Error(DAEMON_SHUTTING_DOWN_MESSAGE);
-            return dispatchRpc(rpcReq.method, rpcReq.params);
-          });
-          job.catch(() => undefined);   // a rejection after the line won the race below is the call that never ran
-          // A call that arrived before the count was known queues, and answers with the line when the count says "long".
-          const lateAnswer = await Promise.race([job.then(() => null), importKnown.then(() => startupAnswer(startupProgress, Date.now()))]);
-          if (lateAnswer !== null && !started) {
-            skipped = true;
-            sendJson(res, formatError(rpcReq.id, IMPORTING_ERROR_CODE, lateAnswer));
-            return;
+            // A long startup import ("importing N of M"): answer at once, never run the call (it would wait minutes in the queue).
+            const early = startupAnswer(startupProgress, Date.now());
+            if (early !== null) { sendJson(res, formatError(rpcReq.id, IMPORTING_ERROR_CODE, early)); return; }
+            let skipped = false;
+            let started = false;
+            const job = rpcMutex.runExclusive(() => {
+              if (skipped) return Promise.resolve(undefined);   // answered with the line while it waited: never run
+              started = true;
+              if (shuttingDown) throw new Error(DAEMON_SHUTTING_DOWN_MESSAGE);
+              return dispatchRpc(rpcReq.method, rpcReq.params);
+            });
+            job.catch(() => undefined);   // a rejection after the line won the race below is the call that never ran
+            // A call that arrived before the count was known queues, and answers with the line when the count says "long".
+            const lateAnswer = await Promise.race([job.then(() => null), importKnown.then(() => startupAnswer(startupProgress, Date.now()))]);
+            if (lateAnswer !== null && !started) {
+              skipped = true;
+              sendJson(res, formatError(rpcReq.id, IMPORTING_ERROR_CODE, lateAnswer));
+              return;
+            }
+            sendJson(res, formatResult(rpcReq.id, await job));
+          } catch (e) {
+            sendJson(res, formatError(rpcReq.id, -32603, e instanceof Error ? e.message : String(e)));
           }
-          sendJson(res, formatResult(rpcReq.id, await job));
-        } catch (e) {
-          sendJson(res, formatError(rpcReq.id, -32603, e instanceof Error ? e.message : String(e)));
+        } finally {
+          callsInFlight--;
+          if (activeClientCount() <= 0 && !shuttingDown) startIdleTimer();
         }
       } else if (path === '/rpc/connect' && req.method === 'POST') {
         const { sessionId, pid } = await readConnectBody(req);
