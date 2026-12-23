@@ -659,8 +659,12 @@ export function renderRelated(packet: { related: { ref: string; relation: string
   return packet.related.length ? packet.related.map(r => `${r.ref} (${r.relation})`).join(', ') : 'none';
 }
 
-export function bypassLines(packet: { gate_bypass: { at: string; reason: string; command: string }[] }): string[] {
-  return packet.gate_bypass.map(b => `${BYPASS_PREFIX}${b.at}: ${b.reason} (${b.command})`);
+const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim();
+type BypassRecord = { at: string; reason: string; command: string };
+
+/** One list item per skip: `reason` and `command` with every run of white space (line breaks included) as one space; packet.json keeps them verbatim. */
+export function bypassLines(packet: { gate_bypass: BypassRecord[] }): string[] {
+  return packet.gate_bypass.map(b => `${BYPASS_PREFIX}${b.at}: ${oneLine(b.reason)} (${oneLine(b.command)})`);
 }
 
 export function sectionOf(pf: ParsedFile, role: string): ParsedSection | undefined {
@@ -668,8 +672,20 @@ export function sectionOf(pf: ParsedFile, role: string): ParsedSection | undefin
 }
 
 /** The notes section as it holds the gate skips of packet.json: the skip lines of `noteLines` dropped, the blank end trimmed, today's skip lines appended (sync and the export copy both use it). */
-export function notesWithBypass(noteLines: string[], packet: { gate_bypass: { at: string; reason: string; command: string }[] }): string[] {
-  return [...trimEndBlank(noteLines.filter(l => !l.startsWith(BYPASS_PREFIX))), ...bypassLines(packet)];
+export function notesWithBypass(noteLines: string[], packet: { gate_bypass: BypassRecord[] }): string[] {
+  // an older build wrote a record verbatim, so a multi-line command became several lines; drop each such run as a whole, and no other line
+  let lines = noteLines;
+  for (const b of packet.gate_bypass) {
+    const run = `${BYPASS_PREFIX}${b.at}: ${b.reason} (${b.command})`.split('\n');
+    if (run.length < 2) continue;
+    const kept: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (run.every((l, k) => lines[i + k] === l)) { i += run.length - 1; continue; }
+      kept.push(lines[i]);
+    }
+    lines = kept;
+  }
+  return [...trimEndBlank(lines.filter(l => !l.startsWith(BYPASS_PREFIX))), ...bypassLines(packet)];
 }
 
 function trimEndBlank(lines: string[]): string[] {
