@@ -7,7 +7,8 @@ import { join } from 'path';
 
 export function copyDist(repo: string): { dir: string; cli: string; page: string } {
   const dir = realpathSync(mkdtempSync(join('/tmp', 'kg-bd-')));
-  cpSync(join(repo, 'dist'), join(dir, 'dist'), { recursive: true });
+  // dereference: a `dist` that is a link to another build is copied as that build's files, so the test never writes through the link
+  cpSync(join(repo, 'dist'), join(dir, 'dist'), { recursive: true, dereference: true });
   writeFileSync(join(dir, 'package.json'), readFileSync(join(repo, 'package.json')));
   symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'));
   return { dir, cli: join(dir, 'dist', 'cli.js'), page: join(dir, 'dist', 'board', 'board.html') };
