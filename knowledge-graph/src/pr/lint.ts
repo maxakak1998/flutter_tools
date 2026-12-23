@@ -2,7 +2,7 @@
  * The linter (spec 9.1): deterministic, no model, no daemon. Pure rule functions over an
  * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
  */
-import { packetDiffHash, changedPaths, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { packetDiffHash, proofHead, changedPaths, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
@@ -686,7 +686,7 @@ function rulesE(ctx: Ctx): void {
       for (const p of proofs) {
         const rowIds = row.derived ? row.evIds.join(',') : row.id;
         const fix = p.kind === 'file' ? `kg change evidence attach --row ${rowIds} --steps "<replay steps>" <file>` : `kg change evidence run --row ${rowIds} -- ${p.command ?? '<command>'}`;
-        const j = proofState(p, now);
+        const j = proofState(p, now, proofHead(o.project.workDir, o.packet, ctx.diff));
         if (j.state !== 'ok') ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: j.reason, fix: failFix(p, j.state, fix, rowIds) });
         else if (p.old_code && p.kind === 'run' && p.diff_hash === now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `run ${p.id} is an old-code run made on the final code (diff ${shortHash(now)}), so it shows no old code`, fix: `record it on the commit before the fix, or kg change evidence retire ${p.id} --reason TEXT` });
       }
@@ -721,7 +721,16 @@ function rulesE(ctx: Ctx): void {
   const tasks = model.byRole.tasks ?? [];
   // E4 (without --complete only)
   if (!ctx.complete && canRun(ctx, 'E4')) for (const t of tasks.filter(x => x.checked)) {
-    for (const ref of t.refs) if (fileStatus.get(ref) === 'not_proven' && !notes.has(ref)) ctx.v.push({ rule: 'E4', file: t.file, item: t.id, reason: `ticked, but ${ref} has no captured proof` });
+    const isRequirement = (ref: string): boolean => (model.byRole.requirements ?? []).some(r => r.id === ref);
+    for (const ref of t.refs) {
+      if (fileStatus.get(ref) !== 'not_proven' || notes.has(ref)) continue;
+      if (!isRequirement(ref)) { ctx.v.push({ rule: 'E4', file: t.file, item: t.id, reason: `ticked, but ${ref} has no captured proof` }); continue; }
+      // a requirement waits for each of its rows: it is the ticked task's fault only for a row no open task serves (knowle-frcnol9 R-4)
+      const rows = evidenceFor(ref, model);
+      if (rows.length === 0) { ctx.v.push({ rule: 'E4', file: t.file, item: t.id, reason: `ticked, but ${ref} has no captured proof` }); continue; } // no row can wait: the old reason
+      const orphan = rows.find(ev => fileStatus.get(ev.id) === 'not_proven' && !notes.has(ev.id) && !tasks.some(u => u.checked === false && u.refs.includes(ev.id)));
+      if (orphan) ctx.v.push({ rule: 'E4', file: t.file, item: t.id, reason: `ticked, but ${ref} waits for ${orphan.id} and no open task serves it` });
+    }
   }
   // E5
   if (ctx.complete && canRun(ctx, 'E5')) for (const t of tasks.filter(x => x.checked === false)) ctx.v.push({ rule: 'E5', file: t.file, item: t.id, reason: 'not done; keep the change a draft until it is' });
@@ -737,7 +746,12 @@ function rulesE(ctx: Ctx): void {
   }
   // E7
   if (ctx.complete && canRun(ctx, 'E7')) {
-    for (const [id, s] of fileStatus) if (s === 'not_proven' && !notes.has(id)) ctx.v.push({ rule: 'E7', file: f, item: id, reason: 'not proven, and the notes do not say why', fix: `capture a proof, or add "- [${id}] not proven: <reason>" to the notes` });
+    const ciRows = new Set((model.byRole.evidence_required ?? []).filter(e => e.text.includes('gh run view')).map(e => e.id));
+    for (const [id, s] of fileStatus) {
+      if (s !== 'not_proven' || notes.has(id)) continue;
+      if (ciRows.has(id)) ctx.v.push({ rule: 'E7', file: f, item: id, reason: `${id} waits for the pushed head`, fix: `push, wait for CI, then kg change evidence run --row ${id} -- gh run view <run id> --exit-status --json headSha,conclusion` });
+      else ctx.v.push({ rule: 'E7', file: f, item: id, reason: 'not proven, and the notes do not say why', fix: `capture a proof, or add "- [${id}] not proven: <reason>" to the notes` });
+    }
     for (const r of model.byRole.requirements ?? []) {
       const ids = [r.id, ...evidenceFor(r.id, model).map(e => e.id)];
       if (!ids.some(id => fileStatus.get(id) === 'pass')) ctx.v.push({ rule: 'E7', file: f, item: r.id, reason: 'no pass row proves it', fix: 'kg change evidence run --row <EV id> -- <command>' });
@@ -1002,6 +1016,12 @@ async function runLintRun(lo: LintOptions): Promise<LintRun> {
   }
   if (hashError && !lo.complete) info.push(`info: no diff hash (${hashError}); X0 and E2 skipped`);
   const r = lintOpened(o, lo.complete, diff, !!lo.planning);
+  if (lo.complete && diff) {
+    // knowle-frcnol9 R-2: a head behind its target had its CI run on an older target; the line is information, the exit code is unchanged
+    const behind = git(o.project.workDir, ['rev-list', '--count', `${diff.range.head}..${diff.range.targetRef}`]);
+    const n = behind.status === 0 ? Number(behind.stdout.trim()) : 0;
+    if (n > 0) r.info.push(`info: ${diff.range.targetRef} holds ${n} commit(s) the head does not hold, so a CI run of this head tested an older ${o.packet.target} | fix: rebase on ${diff.range.targetRef}, push, then capture the CI run again`);
+  }
   if (hashError && lo.complete) r.violations.unshift({ rule: 'X0', file: 'change', reason: `cannot compute the diff hash: ${hashError}` });
   // Epic knowle-mpwa6d9 AC-6: an autonomy packet's complete lint reports V1 to V5, so a lint that passes is never followed by a gate that fails on them
   if (lo.complete && !lo.skipValidationRules && o.packet.review_mode === 'agent') {

@@ -22,7 +22,9 @@ import { runExport, renderEpicFile, handOverRow, handOverCallLine, recordHandOve
 
 let passed = 0;
 let failed = 0;
+const labels: string[] = []; // every label the assert helpers print, for the final check (knowle-frcnol9 R-6)
 function assert(condition: boolean, name: string, detail?: string): void {
+  labels.push(name);
   if (condition) { console.error(`  ✅ ${name}`); passed++; }
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
@@ -662,8 +664,8 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
       for (const [n, c] of [...Object.entries(quiet), ...Object.entries(loud)]) names[n] = attachText(n, c);
       const r = await draft(g);
       const warned = (n: string) => r.lines.some(l => l.startsWith('warning:') && l.includes('looks like it holds a secret') && l.includes(names[n]));
-      for (const n of Object.keys(quiet)) assert(!warned(n), `no warning: ${n} (${JSON.stringify(quiet[n].slice(0, 60))})`, r.lines.filter(l => l.includes(names[n])).join('\n'));
-      for (const n of Object.keys(loud)) assert(warned(n), `still warns: ${n} (${JSON.stringify(loud[n].slice(0, 60))})`);
+      for (const n of Object.keys(quiet)) assert(!warned(n), `no warning: case ${n}`, r.lines.filter(l => l.includes(names[n])).join('\n'));
+      for (const n of Object.keys(loud)) assert(warned(n), `still warns: case ${n}`);
     } finally { g.cleanup(); rmSync(scratch2, { recursive: true, force: true }); }
   }
 }
@@ -676,13 +678,13 @@ console.error('\n📋 looksLikeSecret: passing test lines and placeholders (1csz
     'ok 12 - password: masked', '✔ secret: shown', 'token=<value>', 'token=<a-b_1>',
   ];
   const loudLines = ['token=<v>x', 'token=<v>1', 'token=<v>+', 'token=<v>-', 'token=<>', 'token=<a b>', 'not ok 7 - token: ghp_abc123', 'ok7 token: ghp_abc123', 'ok 7x token: ghp_abc123', 'token=...abc'];
-  for (const l of quietLines) assert(!looksLikeSecret(l), `scanner quiet: ${JSON.stringify(l)}`);
-  for (const l of loudLines) assert(looksLikeSecret(l), `scanner loud: ${JSON.stringify(l)}`);
+  quietLines.forEach((l, i) => assert(!looksLikeSecret(l), `scanner quiet: line ${i + 1}`));
+  loudLines.forEach((l, i) => assert(looksLikeSecret(l), `scanner loud: line ${i + 1}`));
   // lint-agree-c6 R-9 / E-9: a folder path after an equals sign is not a secret, quoted or not; every other long value is
   const path = '/var/folders/zz/abcdefghijklmnopqrstuvwxyz0123456789/T';
-  for (const l of [`TMPDIR=${path}`, `OUT = ${path}`, `OUT="${path}"`, `OUT='${path}'`]) assert(!looksLikeSecret(l), `R-9: a folder path value is quiet: ${l}`);
+  [`TMPDIR=${path}`, `OUT = ${path}`, `OUT="${path}"`, `OUT='${path}'`].forEach((l, i) => assert(!looksLikeSecret(l), `R-9: a folder path value is quiet: form ${i + 1}`));
   const hex = '0123456789abcdef0123456789abcdef01';
-  for (const l of ['token=abc123', `ID=${hex}`, `ID="${hex}"`, `OUT="${path}`, `OUT='${path}`]) assert(looksLikeSecret(l), `E-9: still loud: ${l}`);
+  ['token=abc123', `ID=${hex}`, `ID="${hex}"`, `OUT="${path}`, `OUT='${path}`].forEach((l, i) => assert(looksLikeSecret(l), `E-9: still loud: form ${i + 1}`));
 }
 
 // ---------- dogfood-5 (knowle-og86vs4): GitLab uploads and the read-back (R-3 to R-6, E-3 to E-6) ----------
@@ -822,5 +824,8 @@ console.error('\n📋 the module impact block (R-7)');
   } finally { g.cleanup(); }
 }
 
+// R-6: a failing line prints its label, and a CI log scanner reads that line: no label may look like a secret
+const flagged = labels.find(l => looksLikeSecret(`  ❌ ${l}`));
+assert(flagged === undefined, 'no label looks like a secret, read as a failing line', labels.filter(l => looksLikeSecret(`  ❌ ${l}`)).join(' | '));
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

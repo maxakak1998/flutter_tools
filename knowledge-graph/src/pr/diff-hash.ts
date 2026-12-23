@@ -179,6 +179,15 @@ export function packetDiffHash(root: string, remote: string, packet: { target: s
   return { ...d, hash: handed, short: shortHash(handed), empty: false };
 }
 
+/**
+ * The commit a CI proof must have tested (knowle-frcnol9 BR-1): today's head, or, once a handed-over branch is merged into its
+ * target (a merge commit makes today's head another commit than the one CI ran on), the head `kg change export` recorded.
+ */
+export function proofHead(root: string, packet: { branch: string; handed_over?: { head?: string } }, d: DiffHash): string {
+  const handed = packet.handed_over?.head ?? '';
+  return handed && commitMergedInto(root, handed, [d.range.targetRef]) ? handed : d.range.head;
+}
+
 /** Files the KG itself rewrites while it runs (kg_format raise, artifact versions); never a reason for a dirty tree. */
 export const KG_OWNED_FILES = ['.knowledge-graph/config.json', '.knowledge-graph/installed.json'];
 

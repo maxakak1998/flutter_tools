@@ -4,7 +4,7 @@
  * A red-first run (a failing run a problem line of the task file names, kept on purpose) is left alone.
  */
 import { captureRun, ciCommandTemplate, loadLedger, latestProofs, proofState, splitCommand, syncEvidence, fileLabel, CommandRefusedError, DirtyTreeError, type RunRecord } from './evidence.js';
-import { packetDiffHash, isDirty } from './diff-hash.js';
+import { packetDiffHash, proofHead, isDirty } from './diff-hash.js';
 import { getSetting } from './settings.js';
 import type { Opened } from './packet-store.js';
 
@@ -22,11 +22,12 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
 
   const d = packetDiffHash(root, remote, o.packet);
   const hash = d.hash;
+  const head = proofHead(root, o.packet, d); // what a CI proof must have tested
   const records = loadLedger(o.dir).records;
   const named = (model.byRole.problems ?? []).map(p => p.text).join('\n');
   const redFirst = (r: RunRecord): boolean => r.kind === 'run' && r.exit_code !== 0 && named.includes(r.id);
   // out of date = the shared judge says stale or dirty; a proof of the old code is never re-run or listed: no run of today can show it again
-  const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash).state);
+  const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash, head).state);
 
   // a CI proof is never run again (it would only read the same run): out of date, or failed through a commit mismatch, it is listed with the CI line
   const ciMismatch = (r: RunRecord): boolean => !r.old_code && !!r.ci_head_sha && r.ci_head_sha !== r.head_sha && proofState(r, hash).state === 'failed';

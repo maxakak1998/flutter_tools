@@ -11,10 +11,11 @@ import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { randomUUID, createHash } from 'crypto';
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'child_process';
-import { cpSync, symlinkSync, unlinkSync } from 'fs';
+import { unlinkSync } from 'fs';
 import { request, createServer, type IncomingHttpHeaders } from 'http';
 import { connect } from 'net';
 import { makePrProject } from './fixtures/pr-fixture.js';
+import { copyDist } from './fixtures/dist-copy.js';
 import { recordPersonPrompt } from '../src/pr/person-prompt.js';
 import { startBoard } from '../src/board/server.js';
 import { utimesSync, appendFileSync } from 'fs';
@@ -343,13 +344,7 @@ async function main(): Promise<void> {
 
   // Item 6 (Epic knowle-99jqzd4): one process, one version of page and reader; a missing page fails at start; board_run tells a restart.
   console.error('item 6: page read once at start, board_run, missing page');
-  const copyOfDist = (): { dir: string; cli: string; page: string } => {
-    const dir = realpathSync(mkdtempSync(join('/tmp', 'kg-bd-')));
-    cpSync(join(REPO, 'dist'), join(dir, 'dist'), { recursive: true });
-    writeFileSync(join(dir, 'package.json'), readFileSync(join(REPO, 'package.json')));
-    symlinkSync(join(REPO, 'node_modules'), join(dir, 'node_modules'));
-    return { dir, cli: join(dir, 'dist', 'cli.js'), page: join(dir, 'dist', 'board', 'board.html') };
-  };
+  const copyOfDist = (): { dir: string; cli: string; page: string } => copyDist(REPO);
   {
     const c = copyOfDist();
     const first = await run([], c.cli);

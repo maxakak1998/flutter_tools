@@ -14,7 +14,7 @@ import { openPacket, OpenError, writePacket, type Opened } from './packet-store.
 import { getSetting, loadSettings, projectSettingsRoots } from './settings.js';
 import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
-import { evidenceFilePath, hashFile, loadLedger, RUNS_DIR, type RunRecord } from './evidence.js';
+import { evidenceFilePath, hashFile, loadLedger, latestProofs, ciRunNumber, evidenceTable, RUNS_DIR, type RunRecord } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
@@ -64,11 +64,23 @@ function proofNotes(plan: ProofFile[]): Map<string, string> {
   return new Map(plan.map(f => [f.id, f.state === 'ok' ? `${f.kind === 'file' ? 'file' : 'log'}: ${PROOF_DIR}/${f.rel}` : f.state === 'missing' ? NOT_MISSING : NOT_CHANGED]));
 }
 
+/** The answer-form line about attached files (number 5: the module-verdict line moves to 6 when both are present). The words come from the templates (rule PR5). */
+function attachedFileLine(o: Opened): string {
+  const words = o.set.roles[o.set.set.step_prompts.validate]?.output?.requirement_table?.result_words ?? {};
+  const evidence = o.model?.evidenceName ?? '';
+  const tasks = (o.set.set.files ?? []).find(n => (o.set.roles[n]?.sections ?? []).some(sec => sec.role === 'phases')) ?? '';
+  const pass = (o.model ? evidenceTable(o, o.model)?.status_words?.pass : undefined) ?? words.pass ?? 'pass';
+  return `5. A row proven by an attached file is ${pass} in ${evidence}.md because a current file is attached; kg does not read it. Read each such file, judge the row's sentence against it and against the problem list of ${tasks}.md, and give the row ${words.fail ?? 'fail'} or ${words.not_proven ?? 'not_proven'} when the file or a problem item shows a case the sentence does not cover.`;
+}
+
 export interface PromptInput { o: Opened; diff: DiffHash; lintLines: string[]; maxDiffBytes: number; repo: string; proof: ProofFile[] }
 
 function runLine(r: RunRecord, hash: string, note: string | undefined): string {
-  const what = r.kind === 'manual' ? `manual check (steps: ${r.steps}; saw: ${r.observed})` : r.kind === 'file' ? `attached file ${r.file_name} (sha256 ${(r.file_sha256 ?? '').slice(0, 12)}; replay: ${r.steps})` : `\`${r.command}\``;
-  return `  - ${r.id} ${what}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, for the current diff: ${r.old_code ? `old code at ${(r.head_sha ?? '').slice(0, 7)}, counts at later commits` : r.diff_hash === hash ? 'yes' : 'no'}${note ? `, ${note}` : ''}`;
+  const forDiff = `for the current diff: ${r.old_code ? `old code at ${(r.head_sha ?? '').slice(0, 7)}, counts at later commits` : r.diff_hash === hash ? 'yes' : 'no'}${note ? `, ${note}` : ''}`;
+  // an attached file ran no command: no exit code, and the question says kg did not read it (knowle-frcnol9 R-3)
+  if (r.kind === 'file') return `  - ${r.id} attached file ${r.file_name} (sha256 ${(r.file_sha256 ?? '').slice(0, 12)}; replay: ${r.steps}), kg did not read its content, rows ${r.rows.join(', ')}, ${forDiff}`;
+  const what = r.kind === 'manual' ? `manual check (steps: ${r.steps}; saw: ${r.observed})` : `\`${r.command}\``;
+  return `  - ${r.id} ${what}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, ${forDiff}`;
 }
 
 /** Spec 10 step 3: (a) facts and the answer's form, (b) the step prompt, slots filled, (c) the Epic and the files, (d) the diff. */
@@ -81,7 +93,8 @@ export function buildPrompt(i: PromptInput): string {
   const files = git(root, ['-c', 'core.quotepath=off', 'diff', '--numstat', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
     .map(l => { const [a, d, f] = l.split('\t'); return `  - ${f} (+${a} -${d})`; });
   const notes = proofNotes(i.proof);
-  const runs = loadLedger(o.dir).records.map(r => runLine(r, diff.hash, notes.get(r.id)));
+  const records = loadLedger(o.dir).records;
+  const runs = records.map(r => runLine(r, diff.hash, notes.get(r.id)));
   const verdictFacts = impactFacts(o, changedPaths(root, diff.range.base, diff.range.head));
   const facts = [
     'Facts about this change, from kg change validate (the knowledge graph tool):',
@@ -104,7 +117,8 @@ export function buildPrompt(i: PromptInput): string {
     '2. Read only; change nothing in the checkout.',
     '3. Answer in the required format below and write nothing after it.',
     `4. Before listing a proof file under missing evidence, Read it at ${PROOF_DIR}/<path>; list it only if that Read fails, quoting the error.`,
-    ...(verdictFacts.length ? [verdictAnswerLine(set.roles[set.set.step_prompts.validate]?.output)] : []),
+    ...(records.some(r => r.kind === 'file' && r.diff_hash === diff.hash) ? [attachedFileLine(o)] : []),
+    ...(verdictFacts.length ? [verdictAnswerLine(set.roles[set.set.step_prompts.validate]?.output, records.some(r => r.kind === 'file' && r.diff_hash === diff.hash) ? 6 : 5)] : []),
   ];
   const name = set.set.step_prompts.validate;
   let prompt = set.texts[name] ?? '';
@@ -134,6 +148,19 @@ export function buildPrompt(i: PromptInput): string {
     .map(c => `- ${c.path} (${c.status === 'D' ? 'deleted by this change' : 'left out of your working folder'})`);
   if (missing.length) parts.push('Not viewable in your working folder:', ...missing);
   return `${parts.join('\n')}\n`;
+}
+
+/** One line per CI row (its text holds `gh run view`) with no proof, or whose newest CI proof tested a commit other than the head. */
+function ciRowsNotCurrent(o: Opened, diff: DiffHash): string[] {
+  const records = loadLedger(o.dir).records;
+  const lines: string[] = [];
+  for (const ev of (o.model?.byRole.evidence_required ?? []).filter(e => e.text.includes('gh run view'))) {
+    const proofs = latestProofs(ev.id, records);
+    const old = proofs.find(p => !p.old_code && p.ci_head_sha && p.ci_head_sha !== diff.range.head);
+    const what = proofs.length === 0 ? `${ev.id} waits for the pushed head` : old ? `${ev.id}: CI run ${ciRunNumber(old.command) ?? '?'} tested ${(old.ci_head_sha ?? '').slice(0, 7)}; the head is now ${diff.range.head.slice(0, 7)}` : '';
+    if (what) lines.push(`kg change validate: ${what}; a verdict made now goes stale when the CI run is captured | fix: push, wait for CI, kg change evidence run --row ${ev.id} -- gh run view <run id> --exit-status --json headSha,conclusion, then kg change validate`);
+  }
+  return lines;
 }
 
 export interface ValidateOptions {
@@ -173,6 +200,9 @@ export async function runValidate(v: ValidateOptions): Promise<ValidateRun> {
   const proof = planProofFiles(o.dir);
   const question = (): string => buildPrompt({ o, diff, lintLines: lint.lines, maxDiffBytes: Number(getSetting(o.settings, 'pr.code_validator.max_diff_bytes') ?? 400000), repo: url.status === 0 ? url.stdout.trim() : basename(o.project.workDir), proof });
   if (v.printPrompt) { writeFileSync(v.printPrompt, question()); return { exitCode: 0, lines: [`wrote the prompt to ${v.printPrompt}`], info }; }
+  // knowle-frcnol9 R-5: a verdict made before the CI proof is captured (or while it is out of date) goes stale when the capture rewrites EVIDENCE.md (V2)
+  const waiting = ciRowsNotCurrent(o, diff);
+  if (waiting.length) return { exitCode: 2, lines: waiting, info };
   const timeoutMs = Number(getSetting(settings, 'pr.code_validator.timeout_seconds') ?? 1500) * 1000;
   const required = (o.model?.byRole.requirements ?? []).map(x => x.id);
   const startedAt = (v.now?.() ?? new Date()).toISOString();

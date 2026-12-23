@@ -9,11 +9,14 @@ import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import vm from 'vm';
+import { looksLikeSecret } from '../src/pr/evidence.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
 let failed = 0;
+const labels: string[] = []; // every label the assert helpers print, for the final check (knowle-frcnol9 R-6)
 function assert(condition: boolean, name: string, detail?: string): void {
+  labels.push(name);
   if (condition) { console.error(`  ✅ ${name}`); passed++; }
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
@@ -233,7 +236,7 @@ async function main(): Promise<void> {
   assert(!P.renderBoard(board([bead()], [arow()]), ui0({ selected: { folder: '/w/alpha', approvalId: 'zzzzzzzz' }, token: TOKEN })).includes('class="panel'), 'E-2: a selection naming no record opens no panel');
 
   console.error('approvals E-3 buttons and token');
-  assert(aopen.includes('data-answer="approve"') && aopen.includes('>Accept<') && aopen.includes('data-reject-open') && aopen.includes('>Reject<'), 'E-3: with a token: Accept and Reject buttons');
+  assert(aopen.includes('data-answer="approve"') && aopen.includes('>Accept<') && aopen.includes('data-reject-open') && aopen.includes('>Reject<'), 'E-3: with a board token, Accept and Reject buttons are shown');
   assert(!aopen.includes('data-send') && !aopen.includes('<textarea'), 'E-3: no reason box until Reject is pressed');
   const rej = P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN, rejecting: true, reason: '' }));
   assert(rej.includes('<textarea') && rej.includes('maxlength="500"') && /<button[^>]*data-send[^>]*disabled/.test(rej), 'E-3: Reject opens the reason box; Send is disabled while it is empty');
@@ -242,7 +245,7 @@ async function main(): Promise<void> {
   assert(!/<button[^>]*data-send[^>]*disabled/.test(P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN, rejecting: true, reason: 'x' }))), 'E-3: one character is enough');
   assert(/<button[^>]*data-send[^>]*disabled/.test(P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN, rejecting: true, reason: '   ' }))), 'E-3: spaces only keep Send disabled');
   const notok = P.renderBoard(aboard, ui0({ selected: asel, token: null }));
-  assert(!notok.includes('data-answer') && !notok.includes('data-reject-open') && notok.includes('Open the address kg board printed to answer here.') && notok.includes('Read this'), 'E-3: no token: the text and the line, no buttons');
+  assert(!notok.includes('data-answer') && !notok.includes('data-reject-open') && notok.includes('Open the address kg board printed to answer here.') && notok.includes('Read this'), 'E-3: without a board token the text and the line, no buttons');
   assert(P.renderBoard(aboard, ui0({ selected: asel, token: TOKEN, answerError: 'already answered: approved via board' })).includes('already answered: approved via board'), 'E-3: a refused answer shows its message in the panel');
   eq([P.tokenFromHash(`#token=${TOKEN}`), P.tokenFromHash('#token=zz'), P.tokenFromHash(''), P.tokenFromHash('#project=%2Fw')], [TOKEN, null, null, null], 'E-3: the token is read from the address after #');
   const sent: any[] = [];
@@ -649,7 +652,7 @@ async function main(): Promise<void> {
       assert(canAnswer(same2) && kept['kg-board-token'] === TOK, 'R-8: a stored token of the same run is kept');
       // R-8: a hashchange token sets the new token, leaves the address, keeps the picked project, and Accept shows again
       fresh.setHash(`#token=${TOK2}`);
-      assert(canAnswer(fresh) && old['kg-board-token'] === TOK2 && !('kg-board-token-run' in old), 'R-8: a #token= hash change sets the new token and clears the stored run', JSON.stringify(old));
+      assert(canAnswer(fresh) && old['kg-board-token'] === TOK2 && !('kg-board-token-run' in old), 'R-8: a token change in the address hash sets the new token and clears the stored run', JSON.stringify(old));
       assert(fresh.replaced.length >= 1 && fresh.replaced[fresh.replaced.length - 1][2] === '/', 'R-8: and removes the token from the address');
       await fresh.refresh(withApproval('cccccccc'));
       assert(canAnswer(fresh) && old['kg-board-token-run'] === 'cccccccc', 'R-8: the next answer ties the new token to its run');
@@ -693,6 +696,10 @@ async function main(): Promise<void> {
 }
 
 main().catch(e => { console.error(e); failed++; }).finally(() => {
+  // R-6: a failing line prints its label, and a CI log scanner reads that line: no label may look like a secret
+  const flagged = labels.find(l => looksLikeSecret(`  ❌ ${l}`));
+  assert(flagged === undefined, 'no label looks like a secret, read as a failing line', labels.filter(l => looksLikeSecret(`  ❌ ${l}`)).join(' | '));
+
   console.error(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 });
