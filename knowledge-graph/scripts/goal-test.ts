@@ -68,7 +68,7 @@ import { handleGoalSet, handleGoalClear } from '../src/tools/goal.js';
 import { PUSH_BUDGET_MS } from '../src/consult-push.js';
 import { gitBin } from '../src/git-bin.js';
 import { writeExe } from './fixtures/exe.js';
-import { HOOK_KILL_MS, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
+import { HOOK_KILL_MS, clockLine, judgeClock, preloadEnv, readClock, readTimeline, timelineEnv, type TimelineEvent } from './fixtures/hook-clock.js';
 
 let passed = 0;
 let failed = 0;
@@ -842,12 +842,24 @@ const logLines = (w: Wrap): string[] => readFileSync(w.log, 'utf-8').split('\n')
 const count = (w: Wrap, s: string): number => logLines(w).filter(l => l.includes(s)).length;
 const reset = (w: Wrap): void => writeFileSync(w.log, '');
 let noteSeq = 0;
-interface NoteRun { text: string; code: number; verdict: string | null; clockMs: number; err: string }
-/** One `kg goal pre-edit` of `lib/x.dart` in project folder `dir`; with `delayMs` it loads the clock preload and the verdict judges it. */
-function noteRun(dir: string, o: { wrap?: Wrap; path?: string; env?: Record<string, string>; delayMs?: number; root: string }): NoteRun {
-  const clockFile = join(o.root, `clock-${noteSeq++}.json`);
+interface NoteRun { text: string; code: number; verdict: string | null; clockMs: number; err: string; spawnedAt: number; delayMs: number; timeline: TimelineEvent[] }
+/**
+ * One `kg goal pre-edit` of `lib/x.dart` in project folder `dir`; with `delayMs` it loads the clock preload (the verdict judges it) and the
+ * timeline preload. `startUpMs` adds a slow Node start-up (scripts/fixtures/slow-start.cjs) before any KG code loads.
+ */
+function noteRun(dir: string, o: { wrap?: Wrap; path?: string; env?: Record<string, string>; delayMs?: number; startUpMs?: number; root: string }): NoteRun {
+  const seq = noteSeq++;
+  const clockFile = join(o.root, `clock-${seq}.json`);
+  const timelineFile = join(o.root, `timeline-${seq}.log`);
   const base: NodeJS.ProcessEnv = { ...process.env, KG_SESSIONS_DIR: join(dir, '.sessions'), CLAUDE_PROJECT_DIR: dir, TMPDIR: join(dir, '.tmp'), ...(o.wrap ? { PATH: o.wrap.path } : {}), ...(o.path !== undefined ? { PATH: o.path } : {}), ...(o.env ?? {}) };
-  const env = o.delayMs === undefined ? base : preloadEnv(clockFile, o.delayMs, base);
+  if (o.startUpMs) {
+    const marker = join(o.root, `start-${seq}.marker`);
+    writeFileSync(marker, '');
+    base.KG_SLOW_START_MS = String(o.startUpMs); base.KG_SLOW_START_MATCH = 'pre-edit'; base.KG_SLOW_START_MARKER = marker;
+    base.NODE_OPTIONS = [base.NODE_OPTIONS, `--require "${join(repoRoot, 'scripts', 'fixtures', 'slow-start.cjs')}"`].filter(Boolean).join(' ');
+  }
+  const env = o.delayMs === undefined ? base : timelineEnv(timelineFile, preloadEnv(clockFile, o.delayMs, base));
+  const spawnedAt = Date.now();
   const r = spawnSync(process.execPath, [cliJs, 'goal', 'pre-edit'], {
     input: JSON.stringify({ session_id: `N2-${noteSeq}`, tool_input: { file_path: 'lib/x.dart' } }), cwd: dir, encoding: 'utf-8', env, timeout: HOOK_KILL_MS, killSignal: 'SIGKILL',
   });
@@ -856,6 +868,7 @@ function noteRun(dir: string, o: { wrap?: Wrap; path?: string; env?: Record<stri
     text: ownText(r.stdout ?? ''), code: r.status ?? -1, err: r.stderr ?? '',
     verdict: o.delayMs === undefined ? null : judgeClock({ killed, clockFile, pid: r.pid }),
     clockMs: readClock(clockFile)?.clockMs ?? Infinity,
+    spawnedAt, delayMs: o.delayMs ?? 0, timeline: readTimeline(timelineFile),
   };
 }
 
@@ -1030,6 +1043,11 @@ function partNLayouts(): void {
     assert(r.clockMs >= 2100 + 500, 'E-21: the note call waited its full 500 ms although the budget was gone (not cut to the time left)', `${r.clockMs} ms`);
     assert(count(hang, 'symbolic-ref') === 1 && count(hang, '--git-common-dir') <= 1, 'E-21: one `symbolic-ref` and at most one `--git-common-dir` line', logLines(hang).join(' | '));
     assert(r.clockMs < PUSH_BUDGET_MS + 1500, 'E-21: the hook clock stays under the budget plus 1500 ms', `${r.clockMs} ms`);
+    // R-4 control, step 1 (red on purpose, EV-4): the same run on a machine whose Node needs 1,500 ms more to start. The old ceiling counts it.
+    reset(hang);
+    r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 2100, startUpMs: 1500 });
+    assert(r.clockMs < PUSH_BUDGET_MS + 1500, 'E-21 long start-up: the hook clock stays under the budget plus 1500 ms', `${r.clockMs} ms`);
+    reset(hang);
     // the same git, budget not yet gone (600 ms delay): at most two note calls, each cut at 500 ms, ceiling budget + 500 + 1000
     reset(hang);
     r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 600 });
