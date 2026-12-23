@@ -608,11 +608,11 @@ function trimEndBlank(lines: string[]): string[] {
 }
 
 /** Rewrite the computed parts of the evidence file (spec 9.2) and nothing else. */
-export function syncEvidence(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean }> {
+export function syncEvidence(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean; prev?: string }> {
   return withGitCache(() => syncEvidenceRun(o, sessionId));
 }
 
-async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean }> {
+async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: string; changed: boolean; prev?: string }> {
   const model = o.model ?? await loadPacketModel(o, sessionId);
   const name = model.evidenceName;
   if (!name) throw new Error('no file of this mode declares evidence_table');
@@ -620,7 +620,8 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
   const table = evidenceTable(o, model) as TableDecl;
   const filesTable = evidenceFilesTable(o, model);
   const path = join(o.dir, `${name}.md`);
-  if (!exists2(path) || readFileSync(path, 'utf-8').trim() === '') writeFileSync(path, renderSkeleton(roles, o.packet.title));
+  const hadText = exists2(path) && readFileSync(path, 'utf-8').trim() !== '';
+  if (!hadText) writeFileSync(path, renderSkeleton(roles, o.packet.title));
   const before = readFileSync(path, 'utf-8');
   const pf = parseFile(name, before, roles);
   const lines = before.replace(/\r\n/g, '\n').split('\n');
@@ -670,6 +671,26 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
   for (const e of edits.sort((a, b) => b.start - a.start)) lines.splice(e.start - 1, e.end - e.start + 1, ...e.lines);
   let after = lines.join('\n');
   if (!after.endsWith('\n')) after += '\n';
+  // the text before the latest change stays beside the file (a sync that only wrote the skeleton had no text to keep)
+  const prev = hadText && after !== before ? `${path}.prev` : undefined;
+  if (prev) writeFileSync(prev, before);
   if (after !== before) writeFileSync(path, after);
-  return { path, changed: after !== before };
+  return { path, changed: after !== before, prev };
+}
+
+/** The lines of `kg change evidence show`: per evidence row (all, or only `only`) its status, then one line per proof, or `no proof yet`. Reads only. */
+export function evidenceShowLines(o: Opened, hash: string, only: string[]): string[] {
+  const records = loadLedger(o.dir).records;
+  const lines: string[] = [];
+  for (const ev of (o.model?.byRole.evidence_required ?? []).filter(e => only.length === 0 || only.includes(e.id))) {
+    const proofs = latestProofs(ev.id, records);
+    lines.push(`${ev.id} ${directStatus(proofs, hash).replace('_', ' ')}`);
+    if (proofs.length === 0) { lines.push('  no proof yet'); continue; }
+    for (const p of proofs) {
+      const j = proofState(p, hash);
+      const what = p.kind === 'run' ? (p.command ?? '') : p.kind === 'file' ? `${p.file_name} (${p.file_kind}, ${(p.file_sha256 ?? '').slice(0, 12)})` : (p.steps ?? '');
+      lines.push(`  ${p.kind}:${p.id} exit ${p.exit_code} ${j.state}${j.reason ? `: ${j.reason}` : ''}: ${what}`);
+    }
+  }
+  return lines;
 }

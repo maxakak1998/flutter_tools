@@ -17,6 +17,10 @@ export interface ProofProblem { piece: string; reason: string; fix: string }
 export interface ProofCheck { mode: 'lint' | 'record'; root: string; head: string; words: string[]; ctx?: ProofContext; planned?: boolean }
 
 export const PROOF_FIX = 'commit the script and run it by its path relative to the project, or make it a Makefile target or package script';
+/** The fix for a shell started with -c: several test files go through a runner script, named when the head tree holds it. */
+const RUNNER_SCRIPT = 'scripts/run-suite-parallel.sh';
+const SHELL_FIX_RUNNER = `run several test files through the committed runner script: bash ${RUNNER_SCRIPT} <file> <file>`;
+const SHELL_FIX_GENERAL = 'run several test files through a committed runner script that takes them as arguments (bash <script> <file> <file>), or a Makefile target or package script';
 
 /** The only absolute paths a proof command may name: the shared temporary folder and the null device exist on every machine. */
 const SHARED_PATHS = new Set(['/tmp', '/tmp/', '/dev/null']);
@@ -145,14 +149,14 @@ export const formatProofProblem = (p: ProofProblem): string => (p.piece ? `${p.p
 /** Judge a command (its words, as run) and return what stops it from serving as proof; empty when it passes. */
 export function checkProofCommand(o: ProofCheck): ProofProblem[] {
   const problems: ProofProblem[] = [];
-  const add = (piece: string, reason: string): void => { if (!problems.some(p => p.piece === piece && p.reason === reason)) problems.push({ piece, reason, fix: PROOF_FIX }); };
+  const add = (piece: string, reason: string, fix = PROOF_FIX): void => { if (!problems.some(p => p.piece === piece && p.reason === reason)) problems.push({ piece, reason, fix }); };
   const ctx = o.ctx ?? makeProofContext(o.root, o.head);
   const tl = ctx.tl;
   if (tl && !ctx.sha) return [{ piece: '', reason: `head ${o.head.slice(0, 7)} is not available`, fix: PROOF_FIX }];
   const prefix = tl?.prefix ?? '';
   const sha7 = (ctx.sha ?? o.head).slice(0, 7);
 
-  if (startsShellWithC(o.words)) add(o.words[0], 'shell code');
+  if (startsShellWithC(o.words)) add(o.words[0], 'shell code', ctx.files.has(posix.join(prefix, RUNNER_SCRIPT)) ? SHELL_FIX_RUNNER : SHELL_FIX_GENERAL);
   if (runsOwnValidateOrGate(o.words)) problems.push({ piece: '', reason: OWN_RESULT_REASON, fix: OWN_RESULT_FIX });
 
   const judgePiece = (p: string, isValue: boolean): void => {

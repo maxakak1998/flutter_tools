@@ -67,7 +67,7 @@ console.error('\n== show: stale, failed, no proof, attached file (E-7) ==');
     g.kg(['pr', 'evidence', 'run', '--row', 'EV-4', '--packet', g.id, '--', 'make', 'fail']);
     own(g, 'void exportInvoices() { /* show */ }\n');
     const r = g.kg(['pr', 'evidence', 'show', '--packet', g.id]);
-    assert(/^EV-1 not proven$/m.test(r.out) && /^ {2}run:r-[0-9a-f]{8} exit 0 stale: run r-[0-9a-f]{8} was captured for diff sha256:/m.test(r.out), 'E-7: a proof of an earlier diff prints stale with its reason', r.out);
+    assert(/^EV-1 not proven$/m.test(r.out) && /^ {2}run:r-[0-9a-f]{8} exit 0 stale: run r-[0-9a-f]{8} was captured for diff [0-9a-f]{12}, the change is now [0-9a-f]{12}: make gate TEST=test\/export_test\.dart$/m.test(r.out), 'E-7: a proof of an earlier diff prints stale with its reason', r.out);
     assert(/^EV-6 not proven\n {2}no proof yet$/m.test(r.out), 'R-6: a row with no proof prints no proof yet', r.out);
     g.kg(['pr', 'evidence', 'run', '--row', 'EV-4', '--packet', g.id, '--', 'make', 'fail']);
     const f2 = g.kg(['pr', 'evidence', 'show', '--row', 'EV-4', '--packet', g.id]);
