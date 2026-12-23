@@ -193,7 +193,8 @@ try {
       return r.violations.filter(v => ['I2', 'X1', 'X2'].includes(v.rule) && v.file === 'EPIC.md').map(v => `${v.rule} ${v.reason}`).sort();
     };
     const epicLines = (content: string): string[] =>
-      checkEpic(set, content, 'bead x', g.root).filter(v => ['I2', 'X1', 'X2'].includes(v.rule)).map(v => `${v.rule} ${v.reason}`).sort();
+      // plan-checks R-9: the Epic check names the short sha and the folder after HEAD, the planning check says HEAD; the rest of the line must agree
+      checkEpic(set, content, 'bead x', g.root).filter(v => ['I2', 'X1', 'X2'].includes(v.rule)).map(v => `${v.rule} ${v.reason.replace(/HEAD(?: [0-9a-f]+)? of \S+/, 'HEAD')}`).sort();
     const good = original.content as string;
     assert(epicLines(good).length === 0, 'E-5: the good Epic has no I2, X1 or X2');
     const cases: Array<[string, string, RegExp]> = [

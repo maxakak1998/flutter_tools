@@ -18,6 +18,12 @@ export interface StepWrite { ref: string; content: string; status: 'open' | 'clo
 export interface StepPlan { skipped: string; create: StepWrite[]; update: StepWrite[]; dropped: string[]; epicBlockedBy: string[] | null }
 export interface EpicView { ref: string; status: string; blocked_by: string[] }
 
+/** Slugify a project name/id into a short ref prefix. */
+export function refPrefix(projectName: string | undefined): string {
+  const base = (projectName ?? 'kg').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return base.slice(0, 6) || 'kg';
+}
+
 /** `<epic>/<packet>/<T-id>`: sync-stable; a minted ref (`<prefix>-<base36>`) never holds `/`. */
 export function stepRef(epic: string, packet: string, tid: string): string {
   return `${epic}/${packet}/${tid}`;

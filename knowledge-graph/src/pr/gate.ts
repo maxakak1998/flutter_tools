@@ -8,7 +8,7 @@ import { withGitCache } from '../git-cache.js';
 import { join, relative, resolve, isAbsolute, dirname } from 'path';
 import { artifactsDir, readArtifactList } from '../artifacts.js';
 import { diffHash, packetDiffHash, sha256Hex, git, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
-import { formatViolation, runLint, fullTemplateCheck, checkStructure, idKindsOf, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
+import { formatViolation, runLint, fullTemplateCheck, checkStructure, projectRefPrefix, idKindsOf, checkPlaceholders, placeholderSource, type Violation } from './lint.js';
 import { openPacket, OpenError, currentBranch, findPacket, isTargetBranch, readPacket, writePacket, PacketLookupError, type Opened, type PacketJson } from './packet-store.js';
 import { getSetting, loadSettings, projectSettingsRoots, SettingsError, type LoadedSettings } from './settings.js';
 import { discoverProject, type ProjectInfo } from '../project.js';
@@ -293,7 +293,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
       else v.push({ rule: 'P1', file: `${name}.md`, reason: 'missing or empty' });
       continue;
     }
-    v.push(...checkStructure(pf, o.set.roles[name], idKindsOf(o.set)), ...checkPlaceholders(pf, placeholderSource(o.set, name)));
+    v.push(...checkStructure(pf, o.set.roles[name], idKindsOf(o.set), projectRefPrefix(o.project.kgDir)), ...checkPlaceholders(pf, placeholderSource(o.set, name)));
   }
   if (v.length) {
     const ids = [...new Set(v.map(x => x.rule))].sort().join(', ');

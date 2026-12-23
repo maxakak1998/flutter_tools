@@ -6,7 +6,8 @@ import { packetDiffHash, proofHead, changedPaths, git, shortHash, KG_DATA_PATHS,
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
-import { join, isAbsolute, resolve, relative } from 'path';
+import { join, isAbsolute, resolve, relative, basename, dirname } from 'path';
+import { refPrefix } from '../tools/step-ref.js';
 import { getSetting } from './settings.js';
 import { architectDocFolders } from './modules.js';
 import { runBoundaries, type GraphSetting } from './boundaries.js';
@@ -91,18 +92,28 @@ const stripFence = (lines: string[]): string => {
  * The template-role check of an Epic text (spec 8.3): P2, P3 and I1, every violation labelled
  * `label` (a bead's `bead <ref>`, or a draft file's name). Used by `kg pr epic check`.
  */
-export function checkEpic(set: TemplateSet, text: string, label: string, root?: string, opts: { requireTitle?: boolean } = {}): Violation[] {
+/** The prefix the daemon mints bead refs with for the project holding `kgDir` (`src/daemon.ts`). */
+export const projectRefPrefix = (kgDir: string): string => refPrefix(basename(dirname(kgDir)));
+
+export function checkEpic(set: TemplateSet, text: string, label: string, root?: string, opts: { requireTitle?: boolean; prefix?: string } = {}): Violation[] {
   const name = set.set.bead;
   const roles = set.roles[name];
   const pf = parseFile(name, text, roles);
   const v: Violation[] = [];
   // A file (not a bead's text) must open with the title line, as the bead write requires.
   if (opts.requireTitle && !splitEpicTitle(text, roles).title) v.push({ rule: 'P2', file: pf.label, line: 1, ...missingTitle(roles) });
-  v.push(...checkStructure(pf, roles, idKindsOf(set)), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true));
+  v.push(...checkStructure(pf, roles, idKindsOf(set), opts.prefix), ...checkPlaceholders(pf, placeholderSource(set, name)), ...checkIds([pf], set, () => true));
   // With a folder, the citations are read at HEAD, as the planning check reads the Epic when it has no diff (the same `citationIssue`).
-  if (root !== undefined) for (const c of pf.citations) {
-    const issue = citationIssue(c, headFile(root, c.path, 'HEAD'), 'HEAD', root);
-    if (issue) v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason, fix: issue.fix });
+  // The place names the short sha and the folder, so a check run in the wrong worktree shows which one it read.
+  if (root !== undefined) {
+    const sha = git(root, ['rev-parse', '--short', 'HEAD']);
+    const where = `HEAD${sha.status === 0 && sha.stdout.trim() ? ` ${sha.stdout.trim()}` : ''} of ${root}`;
+    for (const c of pf.citations) {
+      const issue = citationIssue(c, headFile(root, c.path, 'HEAD'), where, root);
+      if (!issue) continue;
+      const missing = issue.reason.includes(`does not exist at ${where}`);
+      v.push({ rule: issue.rule, file: pf.label, item: c.item ?? undefined, reason: issue.reason, fix: missing ? 'run the check from the worktree of the branch that holds the file, or correct the path' : issue.fix });
+    }
   }
   return v.map(x => ({ ...x, file: label }));
 }
@@ -117,7 +128,7 @@ export function idKindsOf(set: TemplateSet): string[] {
   return [...kinds];
 }
 
-export function checkStructure(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[]): Violation[] {
+export function checkStructure(pf: ParsedFile, roles: RolesFile, idKinds?: readonly string[], prefix?: string): Violation[] {
   const v: Violation[] = [];
   const f = pf.label;
   const firsts: { decl: string; at: number }[] = [];
@@ -151,15 +162,52 @@ export function checkStructure(pf: ParsedFile, roles: RolesFile, idKinds?: reado
   if ((roles.section_order ?? 'declared') === 'declared') {
     for (let i = 1; i < firsts.length; i++) if (firsts[i].at < firsts[i - 1].at) v.push({ rule: 'P2', file: f, line: firsts[i].at, reason: `section (${firsts[i].decl}) is out of the declared order` });
   }
-  v.push(...checkEpicQuality(pf, roles, idKinds));
+  v.push(...checkEpicQuality(pf, roles, idKinds, prefix));
   return v;
 }
 
 /** The text P3 takes its placeholder tokens from: the full text plus the short text (U4b), when the set has one. */
 export const placeholderSource = (set: TemplateSet, name: string): string => `${set.texts[name] ?? ''}\n${set.shortTexts?.[name] ?? ''}`;
 
+const FIELD = /<[^<>\n]+>/g;
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Each template line that holds a field, as a pattern: its fixed text literally (trimmed), each field "any text"; `fields` lists them in order. */
+interface FieldShape { re: RegExp; fields: string[]; /** a table row: its cells, so a field is judged in its own cell whatever the other cells hold */ cells?: string[] }
+const cellsOf = (line: string): string[] => line.split('|').slice(1, -1).map(c => c.trim());
+
+function fieldShapes(templateText: string): FieldShape[] {
+  const shapes: FieldShape[] = [];
+  for (const line of new Set(templateText.split('\n').map(l => l.trim()))) {
+    const parts = line.split(/(<[^<>\n]+>)/);
+    if (parts.length < 3) continue;
+    shapes.push({ re: new RegExp(`^${parts.map((p, i) => i % 2 ? '(.*?)' : escRe(p)).join('')}$`), fields: parts.filter((_p, i) => i % 2), ...(line.startsWith('|') ? { cells: cellsOf(line) } : {}) });
+  }
+  return shapes;
+}
+
+/**
+ * True when `token` on this packet line is an unreplaced field: written bare (outside every backtick span), or written inside a span on a
+ * line with the shape of a template line holding it, in the field's own place. A backticked field named in a sentence is not one.
+ */
+function isUnreplaced(line: string, token: string, shapes: FieldShape[]): boolean {
+  let at = line.indexOf(token);
+  while (at !== -1) {
+    if ((line.slice(0, at).match(/`/g) ?? []).length % 2 === 0) return true;
+    at = line.indexOf(token, at + 1);
+  }
+  const text = line.trim();
+  const cells = text.startsWith('|') ? cellsOf(text) : null;
+  if (cells && shapes.some(s => s.cells?.length === cells.length && s.cells.some((c, k) => c.replace(/^`|`$/g, '') === token && cells[k].replace(/^`|`$/g, '') === token))) return true;
+  return shapes.some(s => {
+    const m = s.re.exec(text);
+    return !!m && s.fields.some((f, k) => f === token && m[k + 1].replace(/^`|`$/g, '') === token);
+  });
+}
+
 export function checkPlaceholders(pf: ParsedFile, templateText: string): Violation[] {
-  const tokens = [...new Set(templateText.match(/<[^<>\n]+>/g) ?? [])];
+  const tokens = [...new Set(templateText.match(FIELD) ?? [])];
+  const shapes = fieldShapes(templateText);
   const v: Violation[] = [];
   // The indented lines under a `- run:` line of the test result are a run's captured output (kg pr evidence sync writes them): not the author's text
   const output = new Set<number>();
@@ -170,7 +218,7 @@ export function checkPlaceholders(pf: ParsedFile, templateText: string): Violati
     else if (inRun && b.text.startsWith('    ')) output.add(b.line);
     else inRun = false;
   }
-  pf.lines.forEach((l, i) => { if (output.has(i + 1)) return; for (const t of tokens) if (l.includes(t)) v.push({ rule: 'P3', file: pf.label, line: i + 1, reason: `placeholder ${t} was not replaced` }); });
+  pf.lines.forEach((l, i) => { if (output.has(i + 1)) return; for (const t of tokens) if (l.includes(t) && isUnreplaced(l, t, shapes)) v.push({ rule: 'P3', file: pf.label, line: i + 1, reason: `placeholder ${t} was not replaced` }); });
   return v;
 }
 
@@ -297,7 +345,7 @@ function rulesK2P(ctx: Ctx): void {
   for (const name of o.modeFiles) {
     const pf = model.files[name];
     if (!pf || (ctx.planning && name === model.evidenceName)) continue; // planning judges no proof file
-    ctx.v.push(...checkStructure(pf, o.set.roles[name], idKindsOf(o.set)).map(x => ({ ...x, fix: 'write the section, then kg change lint' })));
+    ctx.v.push(...checkStructure(pf, o.set.roles[name], idKindsOf(o.set), projectRefPrefix(o.project.kgDir)).map(x => ({ ...x, fix: 'write the section, then kg change lint' })));
     ctx.v.push(...checkPlaceholders(pf, placeholderSource(o.set, name)));
   }
   const account = o.set.set.account;
@@ -312,10 +360,10 @@ function rulesK2P(ctx: Ctx): void {
     const tokens = [...new Set((o.set.texts[account] ?? '').match(/<[^<>\n]+>/g) ?? [])];
     const untouched = written || (tokens.length > 0 && tokens.every(t => text.includes(t)));
     if (untouched) {
-      ctx.v.push(...checkStructure(pf, o.set.roles[account], idKindsOf(o.set)).map(x => ({ ...x, fix })));
+      ctx.v.push(...checkStructure(pf, o.set.roles[account], idKindsOf(o.set), projectRefPrefix(o.project.kgDir)).map(x => ({ ...x, fix })));
       ctx.v.push({ rule: 'P3', file: label(account), line: 1, reason: `${label(account)} is not written yet`, fix });
     } else {
-      ctx.v.push(...[...checkStructure(pf, o.set.roles[account], idKindsOf(o.set)), ...checkPlaceholders(pf, placeholderSource(o.set, account))].map(x => ({ ...x, fix })));
+      ctx.v.push(...[...checkStructure(pf, o.set.roles[account], idKindsOf(o.set), projectRefPrefix(o.project.kgDir)), ...checkPlaceholders(pf, placeholderSource(o.set, account))].map(x => ({ ...x, fix })));
       const risk = (o.set.roles[account].sections ?? []).find(x => x.role === 'risks');
       const pFile = fileOfRole(o, 'problems'); const rFile = fileOfRole(o, 'requirements');
       if (risk && pFile && rFile) ctx.v.push(...checkRisks(text, label(account), { heading: risk.heading, none: risk.none_text ?? '', problemsFile: label(pFile), requirementsFile: label(rFile) }, ids(model.byRole.problems), ids(model.byRole.requirements)));
@@ -508,12 +556,12 @@ const SPAN = /`([^`\n]+)`/g;
 const SPACED_PLACEHOLDER = /<[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)+>/g;
 const SPACE_MARK = '\uE000';
 
-/** X4 over the plan: the first backticked text of each proof line that holds white space (else the first one) is the command it promises, judged by the shared check (its text only, never whether its files exist yet). */
+/** X4 over the plan: the first backticked text of each proof line that holds white space is the command it promises (a line whose spans are all one word names files, not a command), judged by the shared check (its text only, never whether its files exist yet). */
 function plannedProofCommands(ctx: Ctx, root: string): void {
   let proofCtx: ReturnType<typeof makeProofContext> | undefined;
   for (const it of ctx.model.byRole.evidence_required ?? []) {
     const spans = [...it.text.matchAll(SPAN)].map(m => m[1]);
-    const span = spans.find(x => /\s/.test(x)) ?? spans[0];
+    const span = spans.find(x => /\s/.test(x));
     if (span === undefined) continue;
     let words: string[];
     try { words = splitCommand(span.trim().replace(SPACED_PLACEHOLDER, m => m.replaceAll(' ', SPACE_MARK))).map(w => w.replaceAll(SPACE_MARK, ' ')); }

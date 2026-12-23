@@ -15,7 +15,7 @@ import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket, refreshBead } from './packet-store.js';
 import { diffHash, diffRange, packetDiffHash, changedPaths, git } from './diff-hash.js';
 import { shq } from './pr-body.js';
-import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, formatViolation, importGraphSetting, fileAtRev } from './lint.js';
+import { runLint, fullTemplateCheck, shortCheckProblems, checkEpic, projectRefPrefix, formatViolation, importGraphSetting, fileAtRev } from './lint.js';
 import { runBoundaries, writeBaselines, shrinkBaselines } from './boundaries.js';
 import { epicText } from './render.js';
 import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status.js';
@@ -290,7 +290,7 @@ async function reviewEpic(args: string[]): Promise<number> {
   // the Epic check first (decision b05b8a1b): a text it rejects is not reviewed, so no round is spent on it
   const active = activeTemplateSet(ctx.project.projectDir, getSetting(ctx.settings, 'pr.gate.modes'), fullTemplateCheck);
   if (!active.set) { for (const l of active.k1) out(l); return EXIT.TOOL; }
-  const faults = checkEpic(active.set, text, source, ctx.project.workDir, { requireTitle: true });
+  const faults = checkEpic(active.set, text, source, ctx.project.workDir, { requireTitle: true, prefix: projectRefPrefix(ctx.project.kgDir) });
   if (faults.length) {
     for (const x of faults) out(formatViolation(x));
     const same = typeof flags.file === 'string' ? `--file ${flags.file}` : ref;
@@ -898,7 +898,7 @@ const PR_COMMANDS: Record<string, Handler> = {
       if (!bead) { out(`B1 ${label}: not found | fix: create it with issue_create`); return EXIT.NEGATIVE; }
       text = epicText(set.roles[set.set.bead], bead.title, bead.description);
     }
-    const v = checkEpic(set, text, label, project.workDir, { requireTitle: typeof flags.file === 'string' });
+    const v = checkEpic(set, text, label, project.workDir, { requireTitle: typeof flags.file === 'string', prefix: projectRefPrefix(project.kgDir) });
     for (const x of v) out(formatViolation(x));
     if (v.length) return EXIT.NEGATIVE;
     out(`ok: ${label} passes the Epic roles of ${set.set.name} v${set.set.version}`);

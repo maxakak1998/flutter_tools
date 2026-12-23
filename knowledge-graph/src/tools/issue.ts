@@ -6,7 +6,7 @@ import { ChunkMetadata, Importance, IssueStatus, IssuePriority, StoreResult, Ste
 import { EntityAliasRegistry } from '../entity-registry.js';
 import { handleStore } from './store.js';
 import { assertDescriptionCap } from '../issue-cap.js';
-import { DROPPED_TAG, assertStepWritable, isStepBead } from './step-ref.js';
+import { DROPPED_TAG, assertStepWritable, isStepBead, refPrefix } from './step-ref.js';
 import { modulesOfTags, parseModuleIds, widenLine, withModuleTags } from '../bead-modules.js';
 import type { TextChunk } from '../links/related.js';
 import { badMergedChange, parseMergedChange } from '../merged-change.js';
@@ -46,12 +46,6 @@ function generateRef(prefix: string): string {
   const n = parseInt(randomBytes(5).toString('hex'), 16);
   const s = n.toString(36).padStart(7, '0').slice(-7);
   return `${prefix}-${s}`;
-}
-
-/** Slugify a project name/id into a short ref prefix. */
-function refPrefix(projectName: string | undefined): string {
-  const base = (projectName ?? 'kg').toLowerCase().replace(/[^a-z0-9]/g, '');
-  return base.slice(0, 6) || 'kg';
 }
 
 /** List every issue chunk (uncapped by the default-50 limit). */

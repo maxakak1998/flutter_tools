@@ -456,3 +456,8 @@ npx tsx scripts/person-records-test.ts
 npx tsx scripts/rule-id-scan-test.ts
 npx tsx scripts/rule-id-test.ts
 ```
+
+# Plan checks (packet plan-checks, bead knowle-9wgjnl7): pr-plan-checks-test.ts = the Epic check accepts a repeated source word, punctuation spans, this project's bead refs and step refs (four entry points), joined Terms names; P3 by the shape of the template line; the X1 line names the short sha and the folder; the planning X4 judges only a spaced planned command (temp folders, no daemon).
+```bash
+npx tsx scripts/pr-plan-checks-test.ts
+```
