@@ -6,10 +6,10 @@
  *           a teammate parent, a closed stdin. Part C: the close refusal. Part D: the server part run directly.
  * Run: npx tsx scripts/stale-client-test.ts
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
 import { buildId, createStaleNotice, staleCloseRefusal } from '../src/stale-client.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
@@ -27,6 +27,20 @@ const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
 const C = 'c'.repeat(40);
 const record = (commit: string) => JSON.stringify({ form: 'remote', repo: 'r', ref: 'env/dev', kind: 'branch', commit, installed_at: '2026-12-15T00:00:00Z' });
+
+
+/** A temp copy of dist/ as its own package, with its install record beside it: what a `kg serve` there reads as the installed build. */
+function makePkg(prefix: string, commit: string): { dir: string; f: string; cli: string } {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));   // realpath: the build reports its own path through the symlink-free form
+  const pkg = join(dir, 'pkg');
+  mkdirSync(pkg);
+  cpSync(join(REPO, 'dist'), join(pkg, 'dist'), { recursive: true });
+  symlinkSync(join(REPO, 'node_modules'), join(pkg, 'node_modules'));
+  writeFileSync(join(pkg, 'package.json'), readFileSync(join(REPO, 'package.json')));
+  const f = join(pkg, '.install-source.json');
+  writeFileSync(f, record(commit));
+  return { dir, f, cli: join(pkg, 'dist', 'cli.js') };
+}
 
 function partA(): void {
   console.error('\n📋 Part A: the notice state');
@@ -107,10 +121,9 @@ async function waitFor(cond: () => boolean, ms = 30000): Promise<boolean> {
 
 interface Session { child: ChildProcessWithoutNullStreams; call(name: string, args: Record<string, unknown>): Promise<any>; stop(): void }
 /** A client process on a temp daemon. `wrapped`: started through a parent whose command line names a teammate (the relay reads its parent's). */
-function openSession(root: string, home: string, f: string, extra: Record<string, string>, wrapped: boolean): Session {
-  const env = { ...process.env, HOME: home, KG_SESSIONS_DIR: join(root, '..', 'sessions'), CLAUDE_CODE_SESSION_ID: 'S', CLAUDE_PROJECT_DIR: '', KG_INSTALL_SOURCE_FILE: f, ...extra } as NodeJS.ProcessEnv;
+function openSession(root: string, home: string, cli: string, extra: Record<string, string>, wrapped: boolean): Session {
+  const env = { ...process.env, HOME: home, KG_SESSIONS_DIR: join(root, '..', 'sessions'), CLAUDE_CODE_SESSION_ID: 'S', CLAUDE_PROJECT_DIR: '', ...extra } as NodeJS.ProcessEnv;
   if (!('KG_MCP_RELAY_PROTOCOL' in extra)) delete env.KG_MCP_RELAY_PROTOCOL;
-  const cli = join(REPO, 'dist', 'cli.js');
   const child = wrapped
     ? spawn(process.execPath, ['-e', `const c=require('child_process').spawn(process.execPath,[${JSON.stringify(cli)},'serve'],{stdio:'inherit'});c.on('exit',(x)=>process.exit(x||0))`, '--', '--agent-id', 'mate@team1'], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] })
     : spawn(process.execPath, [cli, 'serve'], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -142,12 +155,10 @@ async function partB(): Promise<void> {
   console.error('\n📋 Part B: a real relay process (kg serve), a build change, a teammate parent, a closed stdin');
   const fx = makePrProject({ prefix: 'kg-stale-relay-' });
   const d = await startTempDaemon(fx.root);
-  const dir = mkdtempSync(join(tmpdir(), 'kg-stale-b-'));
-  const f = join(dir, '.install-source.json');
-  writeFileSync(f, record(A));
+  const { dir, f, cli } = makePkg('kg-stale-b-', A);
   mkdirSync(join(fx.home, '.claude', 'teams', 'team1'), { recursive: true });
   writeFileSync(join(fx.home, '.claude', 'teams', 'team1', 'config.json'), JSON.stringify({ leadSessionId: 'L' }));
-  const s = openSession(fx.root, fx.home, f, {}, true);
+  const s = openSession(fx.root, fx.home, cli, {}, true);
   try {
     let r = await s.call('session_list', {});
     assert(r?.content?.length === 1, 'on its own build: one block, no notice', JSON.stringify(r).slice(0, 200));
@@ -184,10 +195,8 @@ async function partD(): Promise<void> {
   console.error('\n📋 Part D: the server part run directly (KG_MCP_RELAY_PROTOCOL set): notice, close refusal, protocol line');
   const fx = makePrProject({ prefix: 'kg-stale-client-' });
   const d = await startTempDaemon(fx.root);
-  const dir = mkdtempSync(join(tmpdir(), 'kg-stale-d-'));
-  const f = join(dir, '.install-source.json');
-  writeFileSync(f, record(A));
-  const s = openSession(fx.root, fx.home, f, { KG_MCP_RELAY_PROTOCOL: '1', KG_MCP_HOST_PID: String(process.pid) }, false);
+  const { dir, f, cli } = makePkg('kg-stale-d-', A);
+  const s = openSession(fx.root, fx.home, cli, { KG_MCP_RELAY_PROTOCOL: '1', KG_MCP_HOST_PID: String(process.pid) }, false);
   try {
     let r = await s.call('session_list', {});
     assert(r?.content?.length === 1, 'on its own build: one block, no notice, no protocol line', JSON.stringify(r).slice(0, 200));
@@ -227,10 +236,8 @@ async function partD(): Promise<void> {
   console.error('\n📋 Part D2: an older relay (protocol 0) gets one reconnect line per server part');
   const fx2 = makePrProject({ prefix: 'kg-stale-proto-' });
   const d2 = await startTempDaemon(fx2.root);
-  const dir2 = mkdtempSync(join(tmpdir(), 'kg-stale-d2-'));
-  const f2 = join(dir2, '.install-source.json');
-  writeFileSync(f2, record(A));
-  const s2 = openSession(fx2.root, fx2.home, f2, { KG_MCP_RELAY_PROTOCOL: '0', KG_MCP_HOST_PID: String(process.pid) }, false);
+  const { dir: dir2, f: f2, cli: cli2 } = makePkg('kg-stale-d2-', A);
+  const s2 = openSession(fx2.root, fx2.home, cli2, { KG_MCP_RELAY_PROTOCOL: '0', KG_MCP_HOST_PID: String(process.pid) }, false);
   try {
     let r = await s2.call('session_list', {});
     const proto = /this session's kg relay \(protocol 0\) is older than the installed kg \(protocol 1\): run \/mcp and reconnect knowledge-graph/;
@@ -245,8 +252,56 @@ async function partD(): Promise<void> {
   }
 }
 
+/**
+ * Dogfood 10 item 55 (R-5): the build checks read the install record beside the running package, never the path in
+ * KG_INSTALL_SOURCE_FILE. A temp copy of dist/ with its own record (commit A) and a forged record (commit B) in another
+ * folder; a child process imports the copy. Nothing is written into the repository or ~/.knowledge-graph.
+ */
+function partE(): void {
+  console.error('\n📋 Part E: the build checks ignore KG_INSTALL_SOURCE_FILE (R-5, E-7)');
+  const base = mkdtempSync(join(tmpdir(), 'kg-stale-e-'));
+  try {
+    const made = makePkg('kg-stale-e-pkg-', A);
+    const pkg = join(made.dir, 'pkg');
+    const forgedDir = mkdtempSync(join(tmpdir(), 'kg-stale-e-forged-'));
+    const forged = join(forgedDir, 'forged.json');
+    writeFileSync(forged, record(B));
+    const scriptDir = mkdtempSync(join(tmpdir(), 'kg-stale-e-script-'));
+    const script = join(scriptDir, 'child.mjs');
+    writeFileSync(script, `
+      const [stale, source, forged] = process.argv.slice(2);
+      const sc = await import(stale); const is = await import(source);
+      delete process.env.KG_INSTALL_SOURCE_FILE;
+      const notice = sc.createStaleNotice();
+      const own = sc.buildId();
+      process.env.KG_INSTALL_SOURCE_FILE = forged;
+      const builds = notice.builds();
+      console.log(JSON.stringify({
+        own, a: sc.buildId(), builds,
+        refusal: sc.staleCloseRefusal(builds, 'issue_close', { issue_ref: 'x' }),
+        c: is.installSourcePath(),
+        d: typeof is.installRecordPath === 'function' ? is.installRecordPath() : 'skipped',
+      }));
+    `);
+    const r = spawnSync(process.execPath, [script, pathToFileURL(join(pkg, 'dist', 'stale-client.js')).href, pathToFileURL(join(pkg, 'dist', 'install-source.js')).href, forged], { encoding: 'utf-8', cwd: base, env: { ...process.env, KG_INSTALL_SOURCE_FILE: '' } });
+    let out: { own: string; a: string; builds: unknown; refusal: string | null; c: string; d: string } = { own: '', a: '', builds: null, refusal: null, c: '', d: '' };
+    try { out = JSON.parse(r.stdout.trim()); } catch { /* reported by the checks below */ }
+    assert(out.own === A, 'E-7: with the variable unset the client\'s own build is the beside-the-package record', `${r.stdout} ${r.stderr}`.slice(-400));
+    assert(out.a === A, '(a) with KG_INSTALL_SOURCE_FILE set to a forged record, buildId() with no argument still returns the record beside the package', `got ${out.a}`);
+    assert(out.builds === null && out.refusal === null, '(b) the forged variable makes no stale build and no close refusal', `${JSON.stringify(out.builds)} ${out.refusal}`);
+    assert(out.c === forged, '(c) installSourcePath() still honours the variable for the doctor line', out.c);
+    assert(out.d === join(pkg, '.install-source.json'), '(d) installRecordPath() is the record beside the package', out.d);
+    rmSync(made.dir, { recursive: true, force: true });
+    rmSync(forgedDir, { recursive: true, force: true });
+    rmSync(scriptDir, { recursive: true, force: true });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
 partA();
 partC();
+partE();
 await partB();
 await partD();
 console.error(`\n${passed} passed, ${failed} failed`);

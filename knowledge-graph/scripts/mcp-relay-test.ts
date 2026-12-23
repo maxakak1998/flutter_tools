@@ -29,7 +29,7 @@ import { appendFileSync, readFileSync, existsSync } from 'fs';
 const dir = process.env.RELAY_TEST_DIR;
 if (!process.env.KG_MCP_RELAY_PROTOCOL) {
   const m = await import(${JSON.stringify(relayUrl)});
-  await m.runRelay();
+  await m.runRelay(process.env.RELAY_TEST_REC);
 } else {
   const log = (o) => appendFileSync(dir + '/part.log', JSON.stringify({ pid: process.pid, ...o }) + '\\n');
   log({ hello: true, protocol: process.env.KG_MCP_RELAY_PROTOCOL, host: process.env.KG_MCP_HOST_PID, ppid: process.ppid, args: process.argv.slice(2) });
@@ -68,7 +68,7 @@ function start(dir: string, rec: string | null, extraEnv: Record<string, string>
   if (!existsSync(script)) writeFileSync(script, LAUNCHER(pathToFileURL(join(REPO, 'dist', 'mcp-relay.js')).href));
   const f = join(dir, '.install-source.json');
   if (rec) writeFileSync(f, rec);
-  const env: NodeJS.ProcessEnv = { ...process.env, RELAY_TEST_DIR: dir, KG_INSTALL_SOURCE_FILE: f, ...extraEnv };
+  const env: NodeJS.ProcessEnv = { ...process.env, RELAY_TEST_DIR: dir, RELAY_TEST_REC: f, ...extraEnv };
   delete env.KG_MCP_RELAY_PROTOCOL;
   const child = spawn(process.execPath, [script, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   let out = ''; let err = '';

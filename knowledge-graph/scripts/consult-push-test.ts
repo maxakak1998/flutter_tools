@@ -791,7 +791,7 @@ function partRetireForms(): void {
   let s = settingsOf(a.proj);
   assert(gateLeft(s.shared).length === 0 && gateLeft(s.local).length === 0, 'L3: no registration of the four scripts is left, under any matcher or command form (none moved to the shared file)', `${gateLeft(s.shared)} | ${gateLeft(s.local)}`);
   assert(failureEntries(s.shared).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*' && failureEntries(s.local).length === 0, 'L3: only the Bash failure registration of kg-tool-failure.sh goes, the MCP one stays');
-  assert(initOut.includes(`kept: locally modified .claude/hooks/${edited} (kg init --overwrite deletes it)`), 'L1: the kept line says --overwrite deletes an edited gate script', initOut.slice(-500));
+  assert(initOut.includes(`kept: locally modified .claude/hooks/${edited} (kg setup-hooks --overwrite deletes it)`), 'L1: the kept line says --overwrite deletes an edited gate script', initOut.slice(-500));
   const again = spawnSync(process.execPath, [CLI, 'init', '--overwrite'], { cwd: a.proj, env: a.env, encoding: 'utf-8', timeout: 60_000 });
   assert(again.status === 0 && !existsSync(join(a.hooksDir, edited)), 'L1: kg init --overwrite deletes it', `${again.stdout}${again.stderr}`.slice(-300));
 

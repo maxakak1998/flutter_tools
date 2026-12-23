@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { ProjectInfo } from './project.js';
 import { KnowledgeConfig, CONFIG_PATH } from './config.js';
 import { log, DAEMON_STARTUP_TIMEOUT_MESSAGE } from './types.js';
+import { compactMarkLine, CompactionRunningError } from './storage/compact.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -24,6 +25,10 @@ export async function ensureDaemon(
   config: KnowledgeConfig,
   port?: number,
 ): Promise<string> {
+  // 0. A `kg compact` rebuild holds the database file: adopt or start no daemon until it ends (item 56).
+  const compacting = compactMarkLine(project.kgDir);
+  if (compacting) throw new CompactionRunningError(compacting);
+
   // 1. Check for existing daemon via port file
   if (existsSync(project.daemonPortFile)) {
     const port = readIntFile(project.daemonPortFile);

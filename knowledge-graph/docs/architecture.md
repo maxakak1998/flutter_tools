@@ -341,7 +341,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | Setting | Default | Purpose |
 |---|---|---|
 | `daemon.port_range_start` | 0 (auto) | Starting port for daemon (0 = OS auto-assign) |
-| `daemon.idle_timeout_ms` | 300000 (5 min) | Auto-shutdown when no clients connected |
+| `daemon.idle_timeout_ms` | 300000 (5 min) | Auto-shutdown when no clients are connected and no call has ended or is running for this long (the countdown restarts at the end of every `/rpc` call) |
 
 ## All System Constraints (Quick Reference)
 
@@ -381,7 +381,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | Auto-promote threshold | conf ≥ 0.85, validations ≥ 3 | `config.ts` |
 | Refuted threshold | conf < 0.2 | hardcoded |
 | Hypothesis initial confidence | 0.3 | `config.ts` |
-| Daemon idle timeout | 300s (5 min) | `project.ts` default |
+| Daemon idle timeout | 300s (5 min) | `project.ts` default; restarts at the end of each `/rpc` call, waits for calls in flight (`daemon.ts`) |
 | Daemon startup timeout | 15s | `daemon-manager.ts` |
 | Deferred-import retry (R8) | 30 s (`DEFERRED_RETRY_MS`); Ollama probe 5 s (`OLLAMA_PROBE_TIMEOUT_MS`) | `sync/import.ts` |
 | MCP tools exposed | 48 | `client.ts` |

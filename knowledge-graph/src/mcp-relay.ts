@@ -6,6 +6,7 @@
  * only when it did. Newline-framed JSON-RPC; no MCP SDK. Never writes to stdout except protocol lines.
  */
 import { spawn, type ChildProcess } from 'child_process';
+import { installRecordPath } from './install-source.js';
 import { buildId } from './stale-client.js';
 
 export const RELAY_PROTOCOL = 1;
@@ -35,7 +36,8 @@ const write = (o: unknown): void => { process.stdout.write(JSON.stringify(o) + '
 
 interface Part { proc: ChildProcess; build: string | null; exited: boolean; ended: boolean }
 
-export async function runRelay(): Promise<void> {
+/** `recordPath`: the install record the build id is read from; only a test launcher passes another one. */
+export async function runRelay(recordPath: string = installRecordPath()): Promise<void> {
   let part: Part | null = null;
   let storedInit: string | null = null;          // the client's initialize line, replayed to a new server part
   let lastList: string | null = null;             // JSON of the last tools/list result passed to the client
@@ -134,13 +136,13 @@ export async function runRelay(): Promise<void> {
     if (!m) { if (part) toPart(part, line); return; }
     if (isRequest(m)) {
       if (m.method === 'initialize') {
-        if (!part) { part = spawnPart(lastBuild === null ? null : buildId()); }   // no id at relay start: never restart (E-1)
+        if (!part) { part = spawnPart(lastBuild === null ? null : buildId(recordPath)); }   // no id at relay start: never restart (E-1)
         storedInit = line;
         toPart(part, line);
         inflight.set(m.id, { method: m.method, part });
         return;
       }
-      const cur = buildId();
+      const cur = buildId(recordPath);
       let restart = false;
       if (!part) restart = true;
       else if (cur !== null && part.build !== null && cur !== part.build && inflight.size === 0) restart = true;
@@ -174,7 +176,7 @@ export async function runRelay(): Promise<void> {
     endPart(part);
   }
 
-  part = spawnPart(buildId(), true);
+  part = spawnPart(buildId(recordPath), true);
   let inBuf = '';
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (d: string) => {

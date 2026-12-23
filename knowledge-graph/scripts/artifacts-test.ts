@@ -188,7 +188,7 @@ function partB(): void {
   write(join(old, '.claude', 'hooks', 'kg-lib.sh'), '# old generated\n');
   write(join(old, '.claude', 'skills', 'kg-a', 'SKILL.md'), 'hand written\n');
   r = A.installArtifacts(old, { dir: fx });
-  assert(texts(r).includes('updated .claude/hooks/kg-lib.sh') && texts(r).includes('kept: locally modified .claude/skills/kg-a/SKILL.md (kg init --overwrite replaces it)'), 'install: unrecorded hook refreshed, unrecorded skill kept', texts(r).join(' | '));
+  assert(texts(r).includes('updated .claude/hooks/kg-lib.sh') && texts(r).includes('kept: locally modified .claude/skills/kg-a/SKILL.md (kg setup-skills --overwrite replaces it)'), 'install: unrecorded hook refreshed, unrecorded skill kept', texts(r).join(' | '));
 
   // Only one kind (kg setup-skills): hooks untouched, no hook-folder notes.
   const onlySkills = tmp('kg-tr4-only-');
