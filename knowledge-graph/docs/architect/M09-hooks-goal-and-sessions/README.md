@@ -22,7 +22,7 @@ Does:
 Does not:
 
 - Store knowledge; it asks the daemon
-- Let Claude pull the goal; hooks push it
+- Let Claude pull the goal through a tool; hooks push it (a changed lead goal reaches a teammate as one pointer line, read with kg goal get)
 
 ## Owns
 
