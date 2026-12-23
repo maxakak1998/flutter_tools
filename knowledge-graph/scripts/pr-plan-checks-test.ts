@@ -105,6 +105,8 @@ await check('R-6', () => {
   assert(rules(withTerms(put(goodEpic, 'goal', 'Use `a1`.'), '- a1, b1: x.')) === '', 'R-6: plain names joined by a comma still pass');
   for (const item of ['- the `kg` tool: x.', '- run `make`: x.']) assert(rules(withTerms(goodEpic, item)) === '', `R-6: a plain name holding a backticked word is still an item (${item})`, rules(withTerms(goodEpic, item)));
   assert(rules(withTerms(put(goodEpic, 'goal', 'Use `a,b`.'), '- `a,b`: x.')) === '', 'R-6: a backticked name holding a comma is one name, as before', rules(withTerms(put(goodEpic, 'goal', 'Use `a,b`.'), '- `a,b`: x.')));
+  const folder = withTerms(put(goodEpic, 'goal', 'Edit `lib/models/user.dart`.'), '- lib/models: the data classes.');
+  assert(rules(folder) === '', 'R-6: a plain two-part folder item still explains a file in it', rules(folder));
   assert(rules(withTerms(goodEpic, '- `a` foo: x.')) === 'P5', 'R-6: a name that starts with a backticked word and goes on in plain text is still not an item');
 });
 await check('E-4', () => {
