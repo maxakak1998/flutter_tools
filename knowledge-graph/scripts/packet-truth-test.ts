@@ -179,6 +179,39 @@ console.error('\n== item 30: a skip in packet.json only (R-4, E-3) ==');
   } finally { g.cleanup(); }
 }
 
+console.error('\n== item 30: one-line skip lines (R-9, E-6) ==');
+{
+  const g = await makeGoodPacketCopy();
+  try {
+    const command = 'git push\n  --force   origin\n\nmain';
+    const oneLine = '- Gate bypassed 2026-12-16T01:00:00Z: newer build (git push --force origin main)';
+    const p = readPacket(g.dir);
+    p.gate_bypass.push({ at: '2026-12-16T01:00:00Z', kind: 'hook', reason: 'newer build', command, diff_hash: OLD });
+    writePacket(g.dir, p);
+    const notes = (): string[] => read(g).split('\n').slice(read(g).split('\n').indexOf('## 5. Notes') + 1);
+    await sync(g);
+    const first = read(g);
+    assert(notes().filter(l => l.startsWith('- Gate bypassed ')).join('|') === oneLine && notes().filter(l => l.trim() !== '').length === 2, 'R-9: a skip with a multi-line command is ONE line in the notes', notes().join('|'));
+    assert(readPacket(g.dir).gate_bypass[0].command === command, 'R-9: packet.json keeps the command verbatim');
+    await sync(g);
+    assert(read(g) === first, 'R-9: a second sync gives the same file', notes().join('|'));
+    const o = await open(g);
+    const copy = writeBodyCopies(o, null, t => t).find(c => c.name === 'EVIDENCE');
+    assert(!!copy && copy.text.includes(oneLine), 'R-9: the export copy has the same one line', copy?.text);
+
+    // the older multi-line form of the record, plus author lines (E-6)
+    const legacy = `- Gate bypassed 2026-12-16T01:00:00Z: newer build (${command})`.split('\n');
+    const author = ['A note of the author.', '--force   origin'];
+    const fixedNotes = notes();
+    const head = read(g).split('\n').slice(0, read(g).split('\n').indexOf('## 5. Notes') + 1);
+    writeFileSync(evFile(g), [...head, ...author, ...legacy, ''].join('\n'));
+    await sync(g);
+    const after = notes().filter(l => l.trim() !== '');
+    assert(JSON.stringify(after) === JSON.stringify([...author, oneLine]), 'R-9, E-6: one sync repairs the older form and keeps the author lines, even one equal to a continuation line', after.join('|'));
+    void fixedNotes;
+  } finally { g.cleanup(); }
+}
+
 // ---------------------------------------------------------------- item 36
 console.error('\n== item 36: K2 and added optional sections (R-5, E-4) ==');
 {
