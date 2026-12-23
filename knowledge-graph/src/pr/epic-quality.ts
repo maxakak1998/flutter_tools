@@ -58,7 +58,7 @@ function colonOutsideTicks(s: string): number {
 /**
  * Names of a terms item ("- names: explanation"). The name part (before the first colon outside backticks) is cut at a comma (an
  * optional `and`/`or` after it), at ` and ` and ` or `; a backticked piece holds backticked names joined by `/`; a plain piece holding
- * `/` is cut on it unless it is a path. [] when the item explains nothing, or a piece is empty or neither backticked names nor plain words.
+ * `/` is cut on it unless it is a path. [] when the item explains nothing, a piece is empty, or a piece starts with a backticked name and goes on.
  */
 function termNames(line: string): string[] {
   const rest = line.slice(2).trim();
@@ -74,7 +74,7 @@ function termNames(line: string): string[] {
     if (piece.startsWith('`')) {
       if (!BACKTICKED_PIECE.test(piece)) return [];
       names.push(...[...piece.matchAll(/`([^`]+)`/g)].map(m => m[1].trim()));
-    } else if (piece.includes('`')) return [];
+    } else if (piece.includes('`')) names.push(piece); // a plain name with a backticked word inside ("the `kg` tool"): one name, as before
     else if (piece.includes('/') && !isPath(piece)) names.push(...piece.split('/').map(x => x.trim()).filter(Boolean));
     else names.push(piece);
   }
