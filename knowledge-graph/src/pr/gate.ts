@@ -504,23 +504,43 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
   const folderOf = (x: HookAction): FolderTarget => { let f = folders.get(x); if (!f) { f = resolveFolder(root, input.cwd, x.dir); folders.set(x, f); } return f; };
   const branchOf = (x: HookAction): string | null => { const f = folderOf(x); return f.kind === 'ok' ? f.branch : null; };
 
+  const remoteUrl = git(root, ['remote', 'get-url', remote]).stdout.trim();
+  const thisRepo = remoteUrl ? repoPath(remoteUrl) : ''; // '' = no pull-request remote: only the other-repository checks are skipped
   if (skipReason && !missing) {
     const at = new Date().toISOString();
-    for (const act of actions) for (const t of targetsOf(act, branchOf(act))) {
-      try {
-        const { dir, packet } = findPacket(project.kgDir, root, { branch: t.branch });
-        let hash = '';
-        try { hash = diffHash(root, remote, packet.target).hash; } catch { /* recorded without a hash */ } // plain-diff-hash: a gate-skip record: recorded, never judged
-        packet.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash });
-        writePacket(dir, packet);
-      } catch { /* no packet for that branch: the activity line still records it */ }
+    for (const act of actions) {
+      // the packets the action is about: the change a number or address names, else the branches it targets in the folder it acts on
+      const hits: { dir: string; packet: PacketJson; head: string | null }[] = [];
+      const lastCommit = (cwd: string, rev: string): string | null => { const r = git(cwd, ['rev-parse', '--verify', '-q', `${rev}^{commit}`]); return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null; };
+      if (act.changeRef) {
+        const ref = parseChangeRef(act.changeRef);
+        if (ref && !(ref.repo && thisRepo && ref.repo !== thisRepo)) {
+          const f = lookupChange(project.kgDir, ref, thisRepo);
+          if (f.kind === 'found') { const packet = f.entry.packet as PacketJson; hits.push({ dir: f.entry.dir, packet, head: lastCommit(root, packet.branch) }); }
+        }
+      } else {
+        const f = folderOf(act);
+        for (const t of targetsOf(act, branchOf(act))) {
+          try {
+            const found = findPacket(project.kgDir, root, { branch: t.branch });
+            // a push sends the commit its folder names; any other action measures the named branch's last commit
+            hits.push({ dir: found.dir, packet: found.packet, head: act.kind === 'push' && f.kind === 'ok' ? lastCommit(f.dir, t.src) : lastCommit(root, t.branch) });
+          } catch { /* no packet for that branch: the activity line still records it */ }
+        }
+      }
+      for (const h of hits) {
+        try {
+          let hash = '';
+          if (h.head) { try { hash = diffHash(root, remote, h.packet.target, { head: h.head }).hash; } catch { /* recorded without a hash */ } } // plain-diff-hash: a gate-skip record: recorded, never judged
+          h.packet.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash });
+          writePacket(h.dir, h.packet);
+        } catch { /* an unwritable packet: the activity line still records it */ }
+      }
     }
     appendActivity(join(project.kgDir, 'activity.log'), { ts: at, session: input.sessionId || 'unknown', event: 'pr_gate_bypass', reason: skipReason, command: actions.map(x => x.text).join(' ; ') });
     return { code: 0, lines: [`kg-pr-gate: bypassed (${skipReason}); recorded in the packet and in .knowledge-graph/activity.log`] };
   }
 
-  const remoteUrl = git(root, ['remote', 'get-url', remote]).stdout.trim();
-  const thisRepo = remoteUrl ? repoPath(remoteUrl) : ''; // '' = no pull-request remote: only the other-repository checks are skipped
   const outcomes: Outcome[] = [];
   /** The packet a mark-draft action puts back to draft: by number or address, else by the branch it names or the folder it acts on. */
   type MarkTarget = { kind: 'found'; dir: string; packet: PacketJson } | { kind: 'tie'; ids: string[]; number: string } | { kind: 'none' };
