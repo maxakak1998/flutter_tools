@@ -435,7 +435,7 @@ export function hiddenCaptureLines(before: FileProof[], after: FileProof[]): str
     h.rows.push(p.row);
     hidden.set(p.rec.id, h);
   }
-  return [...hidden.values()].map(h => `replaces attached:${h.rec.id} ${h.rec.file_name} for ${h.rows.join(', ')} (an earlier code state); attach it again to keep it`);
+  return [...hidden.values()].map(h => `attached:${h.rec.id} ${h.rec.file_name} for ${h.rows.join(', ')} was captured for an earlier diff, so it stopped counting when the code changed and now leaves the evidence files table; capture it again if ${h.rows.join(', ')} still ${h.rows.length === 1 ? 'needs' : 'need'} it`);
 }
 
 export function fileCells(table: TableDecl, p: FileProof): string[] {

@@ -28,9 +28,10 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   // out of date = the shared judge says stale or dirty; a proof of the old code is never re-run or listed: no run of today can show it again
   const outOfDate = (r: RunRecord): boolean => !r.old_code && ['stale', 'dirty'].includes(proofState(r, hash).state);
 
-  // a CI proof is never run again (it would only read the same run): out of date, or failed through a commit mismatch, it is listed with the push line
+  // a CI proof is never run again (it would only read the same run): out of date, or failed through a commit mismatch, it is listed with the CI line
   const ciMismatch = (r: RunRecord): boolean => !r.old_code && !!r.ci_head_sha && r.ci_head_sha !== r.head_sha && proofState(r, hash).state === 'failed';
   const ciLines = new Set<string>();
+  const ciLine = (row: string, template: string): string => `${row} CI run: needs a CI run of ${d.range.head.slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row ${row} -- ${template}`;
   const lines: string[] = [];
   let left = 0;
   // command -> the rows it proved that are out of date; a command runs once however many rows it served
@@ -39,10 +40,14 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
   const files = new Map<string, { row: string; rec: RunRecord }>();
   for (const ev of model.byRole.evidence_required ?? []) {
     const proofs = latestProofs(ev.id, records);
-    if (proofs.length === 0) { lines.push(`${ev.id} has no proof yet`); left++; continue; }
+    if (proofs.length === 0) {
+      // a row whose text names `gh run view` waits for a CI run: only a push can give it one, so it does not fail the rerun
+      if (/\bgh run view\b/.test(ev.text)) { ciLines.add(ciLine(ev.id, 'gh run view <run id> --exit-status --json headSha,conclusion')); continue; }
+      lines.push(`${ev.id} has no proof yet`); left++; continue;
+    }
     for (const p of proofs) {
       const template = p.kind === 'run' ? ciCommandTemplate(p.command) : null;
-      if (template && !redFirst(p) && (outOfDate(p) || ciMismatch(p))) { ciLines.add(`${ev.id} CI run: push ${d.range.head.slice(0, 7)}, then kg change evidence run --row ${ev.id} -- ${template}`); continue; }
+      if (template && !redFirst(p) && (outOfDate(p) || ciMismatch(p))) { ciLines.add(ciLine(ev.id, template)); continue; }
       if (!outOfDate(p) || redFirst(p)) continue;
       if (p.kind === 'run') {
         const key = p.command ?? '';
@@ -69,7 +74,7 @@ export async function rerunEvidence(o: Opened): Promise<RerunResult> {
       left++;
     }
   }
-  for (const l of ciLines) { lines.push(l); left++; }
+  for (const l of ciLines) lines.push(l); // a CI line is a wait for a run, not work left for this rerun: it does not count
   for (const { row } of manual.values()) { lines.push(`${row} manual check: kg change evidence manual --row ${row} (a person records it)`); left++; }
   for (const { row, rec } of files.values()) {
     lines.push(`${row} attached file ${fileLabel(rec.file_name ?? '')}: kg change evidence attach --row ${row} --steps ${shellQuote(rec.steps ?? '')} /tmp/${o.packet.id}-${row}-${fileLabel(rec.file_name ?? '')}`);

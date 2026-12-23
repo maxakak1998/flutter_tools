@@ -184,7 +184,7 @@ console.error('\n== a CI row with no proof does not fail the rerun (handover-cmd
     put(b.g, rec({ rows: ['EV-2'], command: 'make fail', diff_hash: OLD }));
     own(b.g, 'void exportInvoices() { /* failing */ }\n');
     const r = b.g.kg(['pr', 'evidence', 'rerun', '--packet', b.g.id]);
-    assert(r.status === 1 && text(r).includes(CI_LINE(head(b.g).slice(0, 7), 'EV-6')) && /rerun EV-2: make fail -> exit 1/.test(text(r)), 'E-5: a failing re-run next to the CI row: exit 1, both lines printed', `${r.status} ${text(r)}`);
+    assert(r.status === 1 && text(r).includes(CI_LINE(head(b.g).slice(0, 7), 'EV-6')) && /rerun EV-2: make fail -> exit 2/.test(text(r)), 'E-5: a failing re-run next to the CI row: exit 1, both lines printed', `${r.status} ${text(r)}`);
   } finally { b.g.cleanup(); }
   // a row that is not a CI row and has no proof still counts as left (passes on both codes)
   const c = await ghPacket();
