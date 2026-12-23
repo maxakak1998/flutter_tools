@@ -136,6 +136,8 @@ async function partC(): Promise<void> {
     assert(!evidence().includes('- earlier:') && evidence().includes('- run:'), 'E-3: records all at the current hash: no count line, the runs are listed');
     const oldId = await injectRun(g, 'make gate TEST=old', { diff_hash: '0'.repeat(64), head_sha: '1'.repeat(40) });
     const oldId2 = await injectRun(g, 'make gate TEST=older', { diff_hash: '2'.repeat(64), head_sha: '3'.repeat(40) });
+    // sync keeps a section whose facts hold (packet truth, item 29): a run at the current hash is the new fact that makes it write the section anew, with the count line
+    await injectRun(g, 'make gate TEST=current');
     const text = evidence();
     assert(!text.includes(`run:${oldId}`) && !text.includes(`run:${oldId2}`), 'R-4: runs of older diff hashes are not written to the proof file', text.split('\n').filter(l => l.includes(oldId)).join('|'));
     assert(text.includes('- earlier: 2 record(s) made at older diffs are not shown; the ledger keeps them'), 'R-4: one line counts the records left out');
