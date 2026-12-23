@@ -120,8 +120,10 @@ type Outcome = { kind: 'open'; line: string } | { kind: 'block'; lines: string[]
 
 const NOT_GATED = 'kg-pr-gate: not gated: ';
 
-/** A ready hand-over a `mark-draft` command withdraws; written by hookDecision once nothing in the line is blocked. */
-interface Withdrawal { kgDir: string; dir: string; id: string; command: string }
+/** A change of a packet's ready record that a command line makes: a `mark-draft` withdraws it, a mark-ready writes it. Applied by hookDecision, in the order of the commands, once nothing in the line is blocked. */
+type RecordEdit =
+  | { kind: 'withdraw'; at: number; kgDir: string; dir: string; id: string; command: string }
+  | { kind: 'ready'; at: number; kgDir: string; dir: string; id: string; diffHash: string; packetHash: string };
 
 /** The draft route an S3 block line ends with: the mark-draft command for the recorded change, joined to the push by `&&`. */
 function draftRoute(changeUrl: string): string {
@@ -409,16 +411,17 @@ export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promi
     others.set(other.workDir, group);
   }
   const judged: Array<{ result: Judged; head: string | null }> = [];
-  const withdrawals: Withdrawal[] = [];
-  if (mine.length) judged.push({ result: await judgeProject(project, mine, a.skipReason, input, deps, withdrawals), head: null });
-  for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps, withdrawals), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
+  const edits: RecordEdit[] = [];
+  if (mine.length) judged.push({ result: await judgeProject(project, mine, a.skipReason, input, deps, edits), head: null });
+  for (const g of others.values()) judged.push({ result: await judgeProject(g.project, g.actions, a.skipReason, input, deps, edits), head: `kg-pr-gate: judged by the KG project at ${g.project.workDir}; run each fix there` });
   const blocked = judged.some(j => j.result.code === 2);
   const lines = judged.filter(j => !blocked || j.result.code === 2).flatMap(j => (j.result.lines.length ? [...(j.head ? [j.head] : []), ...j.result.lines] : []));
-  if (!blocked) lines.push(...applyWithdrawals(withdrawals, input.sessionId));
+  if (!blocked) lines.push(...applyEdits(edits, input.sessionId));
   if (blocked && others.size === 0 && deps.handoff !== false) {
     const lifted = handOff(project, judged[0].result, input, deps);
     if (lifted) {
-      if (lifted.code === 0) lifted.lines.push(...applyWithdrawals(withdrawals, input.sessionId));
+      // the newer build judged and applied the whole line itself (its own ready records, in order): the installed build adds only what it can without upsetting that order
+      if (lifted.code === 0 && !edits.some(e => e.kind === 'ready')) lifted.lines.push(...applyEdits(edits, input.sessionId));
       return lifted;
     }
   }
@@ -458,21 +461,25 @@ function handOff(project: ProjectInfo, res: Judged, input: HookInput, deps: Hook
   return { code: 0, lines: [...out, `kg-pr-gate: judged by the newer build ${short7(q.commit)} (the installed kg ${short7(installed)} blocked with ${ids}); recorded in the packet and in .knowledge-graph/activity.log`] };
 }
 
-/** Drop the ready record of each packet a mark-draft command put back to draft; the returned lines are for the hook's output. A packet that cannot be written stays as it was. */
-function applyWithdrawals(list: Withdrawal[], sessionId: string | undefined): string[] {
+/** Apply the ready-record changes of a line in the order of its commands; the returned lines are for the hook's output. A packet that cannot be written stays as it was. */
+function applyEdits(list: RecordEdit[], sessionId: string | undefined): string[] {
   const out: string[] = [];
-  const done = new Set<string>();
-  for (const w of list) {
-    if (done.has(w.dir)) continue;
-    done.add(w.dir);
+  for (const e of [...list].sort((x, y) => x.at - y.at)) {
     try {
-      const packet = readPacket(w.dir);
-      if (!packet.handed_over?.ready?.at) continue;
-      packet.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' };
-      packet.handed_over.draft = true;
-      writePacket(w.dir, packet);
-      appendActivity(join(w.kgDir, 'activity.log'), { ts: new Date().toISOString(), session: sessionId || 'unknown', event: 'pr_ready_withdrawn', packet: w.id, command: w.command });
-      out.push(`kg-pr-gate: ${w.id} is back to draft: its ready hand-over is withdrawn`);
+      const packet = readPacket(e.dir);
+      if (e.kind === 'withdraw') {
+        if (!packet.handed_over?.ready?.at) continue;
+        packet.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' };
+        packet.handed_over.draft = true;
+        writePacket(e.dir, packet);
+        appendActivity(join(e.kgDir, 'activity.log'), { ts: new Date().toISOString(), session: sessionId || 'unknown', event: 'pr_ready_withdrawn', packet: e.id, command: e.command });
+        out.push(`kg-pr-gate: ${e.id} is back to draft: its ready hand-over is withdrawn`);
+      } else {
+        packet.handed_over.ready = { at: new Date().toISOString(), diff_hash: e.diffHash, packet_hash: e.packetHash };
+        packet.handed_over.draft = false;
+        writePacket(e.dir, packet);
+        out.push(`kg-pr-gate: ${e.id} is marked ready: its ready record is written for diff ${short(e.diffHash)}`);
+      }
     } catch { /* unreadable packet: the next ready export corrects it */ }
   }
   return out;
@@ -485,7 +492,7 @@ function otherProjectOf(project: ProjectInfo, cwd: string, dir: string): Project
 }
 
 /** The judgement of `actions` (the ones on one project's repository) by that project's own rules; every project, this one or another, goes through here. */
-async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, withdrawals: Withdrawal[]): Promise<Judged> {
+async function judgeProject(project: ProjectInfo, actions: HookAction[], skipReason: string | null, input: HookInput, deps: HookDeps, edits: RecordEdit[]): Promise<Judged> {
   const root = project.workDir; // git questions; the project files (settings, installed.json) are read from projectDir
   let settings;
   try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env }); }
@@ -578,7 +585,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       if (missing) continue;
       const m = markTarget(act);
       if (m.kind === 'tie') outcomes.push({ kind: 'open', line: `${NOT_GATED}change ${m.number} is recorded by packets ${m.ids.join(' and ')}; no ready record dropped` });
-      else if (m.kind === 'found' && m.packet.handed_over?.ready?.at) withdrawals.push({ kgDir: project.kgDir, dir: m.dir, id: m.packet.id, command: act.text });
+      else if (m.kind === 'found') edits.push({ kind: 'withdraw', at: act.index, kgDir: project.kgDir, dir: m.dir, id: m.packet.id, command: act.text }); // whether a ready record is still there is read when it is applied: an earlier mark-ready of the line may write one
       continue;
     }
     if (missing) {
@@ -608,6 +615,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     }
     if (act.draft) continue; // a draft opens ungated
     let branch: string;
+    let packetDir: string | null = null;
     if (act.changeRef) { // BR-2, BR-3: the change a number or an address names, found among the packets of THIS repository
       const ref = parseChangeRef(act.changeRef);
       if (!ref) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${act.changeRef} names no pull or merge request` }); continue; }
@@ -617,15 +625,24 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       if (found.kind === 'none') { outcomes.push({ kind: 'block', lines: [`change ${shown}: no work packet recorded it | fix: run kg change export --draft --url <address> as its own call first (the gate judges the whole command line before any part runs); it records the number of a draft change; a change outside the work loop is marked ready or merged by the person outside Claude Code`] }); continue; }
       if (found.kind === 'tie') { outcomes.push({ kind: 'block', lines: [`change ${shown}: packets ${found.ids.join(' and ')} recorded it with the same record time (or none) | fix: kg change export --draft --url <address> on the packet that owns it, or delete the other packet folder`] }); continue; }
       branch = (found.entry.packet as PacketJson).branch;
+      packetDir = found.entry.dir;
     } else {
       const named = act.branch ?? folder.branch;
       if (!named) { outcomes.push({ kind: 'open', line: `${NOT_GATED}HEAD is detached and the command names no change` }); continue; }
       branch = named;
     }
     let packetOfBranch: PacketJson | null = null;
-    try { packetOfBranch = findPacket(project.kgDir, root, { branch }).packet; } catch { /* no packet: runGate below says so */ }
+    try { const f = findPacket(project.kgDir, root, { branch }); packetOfBranch = f.packet; packetDir ??= f.dir; } catch { /* no packet: runGate below says so */ }
     const targetBranch = packetOfBranch?.target ?? String(getSetting(settings, 'pr.target_branch'));
-    if (changeIsKgDataOnly(root, remote, targetBranch, branch)) continue; // BR-4: the commit gate lets this change land anywhere; so does the PR gate
+    // a mark-ready the hook lets through writes the ready record S3 compares pushes with (never an export: a push between the two would be blocked)
+    const markReady = (): void => {
+      if ((act.kind !== 'ready' && act.kind !== 'open') || !packetOfBranch || !packetDir) return;
+      const tip = git(root, ['rev-parse', '--verify', '-q', `${branch}^{commit}`]);
+      if (tip.status !== 0 || !tip.stdout.trim()) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${branch} names no commit here; no ready record written` }); return; }
+      try { edits.push({ kind: 'ready', at: act.index, kgDir: project.kgDir, dir: packetDir, id: packetOfBranch.id, diffHash: diffHash(root, remote, packetOfBranch.target, { head: tip.stdout.trim() }).hash, packetHash: packetOfBranch.handed_over?.packet_hash ?? '' }); } // plain-diff-hash: measures the commit S3 will see
+      catch (e) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${(e as Error).message.split('\n')[0]}; no ready record written` }); }
+    };
+    if (changeIsKgDataOnly(root, remote, targetBranch, branch)) { markReady(); continue; } // BR-4: the commit gate lets this change land anywhere; so does the PR gate
     // the gate reads the change from the checkout that holds the branch it judges (gate-target.ts), not from the folder the hook runs in
     const g = await withBranchCheckout(root, branch, dir => runGate({ root: dir, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env }))
       ?? await runGate({ root, branch, sessionId: input.sessionId, userFile: deps.userFile, env: deps.env }); // no such branch: the lookup says so
@@ -647,6 +664,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
       lines.push(`merge: packet ${packetOfBranch.id} never recorded its change number | fix: kg change export --draft --url <address> records it, then run the merge again`);
     }
     if (lines.length) outcomes.push({ kind: 'block', lines, branch });
+    else markReady();
   }
   const blocks = outcomes.flatMap(o => (o.kind === 'block' ? o.lines : []));
   if (blocks.length) {

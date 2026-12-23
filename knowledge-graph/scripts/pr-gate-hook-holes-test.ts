@@ -156,6 +156,11 @@ async function partD(): Promise<void> {
     r = await run('gh pr ready 84 && gh pr ready --undo 84');
     check(r.code === 0 && ready().at === '', 'R-7: ready then undo ends with no ready record (command order)', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
 
+    for (const c of ['glab mr update 84 --ready', "gh pr create --title t --body b", 'gh pr ready 84 && gh pr ready 84']) {
+      await run('gh pr ready --undo 84');
+      r = await run(c);
+      check(r.code === 0 && ready().at !== '' && ready().diff_hash === branchHash(), `${c.includes('&&') ? 'E-4' : 'R-6'}: ${c} writes the ready record`, `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
+    }
     await run('gh pr ready 84');
     writeFileSync(join(g.root, 'lib', 'after_ready.dart'), 'void afterReady() {}\n'); commitAll(g.root, withRefs('after ready', g.beadRef));
     r = await run('git push');
