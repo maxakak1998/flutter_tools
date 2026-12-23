@@ -4,6 +4,7 @@
  *   E-18: the parent's pid and clock, the delay once (a child Node process sees no variable), no variable = no effect,
  *         nothing of the preload under src/ or in dist/.
  *   E-22: each judgeClock failure line, with a 1000 ms kill time.
+ *   R-5, R-6, E-5 (test-load): clockLine, the failure line of a timed hook run: a recorded timeline, an empty one, no clock.
  * Needs no daemon and no Ollama; `dist/` is only searched when it exists.
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
@@ -11,7 +12,7 @@ import { spawn, spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { HOOK_KILL_MS, STANDIN_BUDGET_MS, clockPath, judgeClock, preloadEnv, readClock, readTimeline, standInEnv, timelineEnv } from './fixtures/hook-clock.js';
+import { HOOK_KILL_MS, STANDIN_BUDGET_MS, clockLine, clockPath, judgeClock, preloadEnv, readClock, readTimeline, standInEnv, timelineEnv } from './fixtures/hook-clock.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = mkdtempSync(join(tmpdir(), 'kg-hook-clock-'));
@@ -127,6 +128,19 @@ async function timeline(): Promise<void> {
   assert(killed && kev.some(t => /^spawn start true\b/.test(t)) && kev.some(t => /^spawn end true\b/.test(t)), 'timeline: a SIGKILLed child keeps the lines written before the kill', kev.join(' | '));
 }
 
+/** R-5, R-6, E-5: `clockLine` says where the time went: the hook clock, the start delay, the start-up before the first event and every event as ms after the spawn. */
+function clockLines(): void {
+  console.error('R-5, R-6, E-5: clockLine');
+  const t0 = 1_000_000;
+  const ev = [{ at: t0 + 700, kind: 'spawn', rest: 'start git symbolic-ref | x' }, { at: t0 + 1900, kind: 'spawn', rest: 'end git symbolic-ref' }];
+  assert(clockLine({ spawnedAt: t0, clockMs: 3100, delayMs: 300, timeline: ev }) === 'hook clock 3100 | start delay 300 | start-up 400 | timeline: 700 spawn start git symbolic-ref / x; 1900 spawn end git symbolic-ref',
+    'a recorded timeline: clock, delay, start-up (first event minus spawn minus delay) and the events in ms after the spawn (a `|` inside an event becomes `/`)', clockLine({ spawnedAt: t0, clockMs: 3100, delayMs: 300, timeline: ev }));
+  assert(clockLine({ spawnedAt: t0, clockMs: 3100, delayMs: 0, timeline: [] }) === 'hook clock 3100 | start delay 0 | start-up unknown | timeline: none', 'an empty timeline: `start-up unknown | timeline: none`');
+  assert(clockLine({ spawnedAt: t0, delayMs: 0, timeline: [] }) === 'hook clock none | start delay 0 | start-up unknown | timeline: none', 'no clock: `hook clock none`');
+  assert(clockLine({ spawnedAt: t0, clockMs: Infinity, delayMs: 0, timeline: [] }).startsWith('hook clock none |'), 'a clock that is not finite (no clock file) reads `hook clock none`');
+  assert(clockLine({ spawnedAt: t0, clockMs: 9999, delayMs: 0, timeline: ev }).startsWith('hook clock 9999 |'), 'a 9,999 ms clock reads `hook clock 9999`');
+}
+
 async function main(): Promise<void> {
   console.error('E-18: the preload');
   const f1 = clockPath(TMP, 'parent');
@@ -164,6 +178,7 @@ async function main(): Promise<void> {
   assert(judgeClock({ killed: false, clockFile: f1, pid: p.pid, receivedAt: 1 }) === null, 'U5c with a receivedAt and a good clock: null');
   await standIn();
   await timeline();
+  clockLines();
   assert(HOOK_KILL_MS === 20_000 && readFileSync(f1, 'utf-8').length > 0, 'HOOK_KILL_MS is 20000');
 }
 

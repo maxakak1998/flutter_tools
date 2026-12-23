@@ -109,3 +109,15 @@ export function hangLine(o: {
   }
   return parts.join(' | ');
 }
+
+/**
+ * The failure line of a timed hook run, so a red line says where the time went (test-load R-5): `hook clock <ms|none> | start delay <ms> |
+ * start-up <ms|unknown> | timeline: <events|none>`. Events are `<ms after the spawn> <kind> <rest>` joined by `; `; start-up is the first
+ * event's time minus the spawn time minus the start delay (the time Node needed to begin). `clockMs` missing or not finite reads `none`.
+ */
+export function clockLine(o: { spawnedAt: number; clockMs?: number; delayMs: number; timeline: TimelineEvent[] }): string {
+  const events = o.timeline.map(e => `${Math.round(e.at - o.spawnedAt)} ${e.kind} ${e.rest}`.replace(/[|]/g, '/'));
+  const startUp = o.timeline.length ? String(Math.round(o.timeline[0].at - o.spawnedAt - o.delayMs)) : 'unknown';
+  const clock = o.clockMs !== undefined && Number.isFinite(o.clockMs) ? String(Math.round(o.clockMs)) : 'none';
+  return `hook clock ${clock} | start delay ${o.delayMs} | start-up ${startUp} | timeline: ${events.join('; ') || 'none'}`;
+}
