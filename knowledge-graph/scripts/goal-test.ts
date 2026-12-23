@@ -20,6 +20,7 @@
 import { isAbsolute, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { makeDaemonCaller } from './fixtures/daemon-call-diag.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 import {
   mkdtempSync,
   mkdirSync,
@@ -33,7 +34,6 @@ import {
   chmodSync,
   appendFileSync,
 } from 'fs';
-import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { execFileSync, spawnSync } from 'child_process';
 import { startFakeOllama } from './fake-ollama.js';
@@ -88,14 +88,14 @@ const cliJs = join(repoRoot, 'dist', 'cli.js');
 
 function makeTempKgDir(): string {
   // A bare kgDir for Part A (goal-store operates on a kgDir directly).
-  const base = mkdtempSync(join(tmpdir(), 'kg-goal-store-'));
+  const base = tempDir('kg-goal-store-');
   return join(base, '.knowledge-graph');
 }
 
 function makeTempProject(): string {
   // A full project dir with .knowledge-graph/config.json for Part B (the CLI
   // discovers the project from cwd, exactly like the real hooks).
-  const dir = mkdtempSync(join(tmpdir(), 'kg-goal-proj-'));
+  const dir = tempDir('kg-goal-proj-');
   mkdirSync(join(dir, '.knowledge-graph'), { recursive: true });
   writeFileSync(
     join(dir, '.knowledge-graph', 'config.json'),
@@ -131,7 +131,8 @@ function runCli(args: string[], stdin: string, cwd: string, env: Record<string, 
     cwd,
     encoding: 'utf-8',
     // Never touch the real ~/.knowledge-graph/sessions/ (prime/clear registers sessions).
-    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), ...env },
+    // TMPDIR inside the test's own folder: the hook's marks folder (claude-kg-hooks-<uid>) is then removed with it, never left in the machine's temp folder
+    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), TMPDIR: join(cwd, '.tmp'), ...env },
   });
 }
 
@@ -596,7 +597,7 @@ async function partC(): Promise<void> {
   if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
   const { ensureDaemon } = await import('../dist/daemon-manager.js');
   const { loadConfig } = await import('../dist/config.js');
-  const proj = mkdtempSync(join(tmpdir(), 'kg-goal-prime-'));
+  const proj = tempDir('kg-goal-prime-');
   const kgDir = join(proj, '.knowledge-graph');
   mkdirSync(join(kgDir, 'data'), { recursive: true });
   const cfg = { version: 1, project_id: randomUUID(), project_name: 'goal-test-c', created_at: new Date().toISOString(), daemon: { port_range_start: 0, idle_timeout_ms: 60_000 }, overrides: {} };
@@ -689,7 +690,7 @@ function partS(): void {
   assert(!existsSync(oldM) && existsSync(marker('S1')), 'L1: an 8-day-old marker is removed at the next anchor, a fresh one is kept');
 
   // pre-edit: the step line, with and without a goal, with no git on PATH
-  const nogit = mkdtempSync(join(tmpdir(), 'kg-nogit-'));
+  const nogit = tempDir('kg-nogit-');
   const pre = (sid: string, extra: Record<string, unknown> = {}) => runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: 'lib/x.dart' }, ...extra }), proj, { PATH: nogit });
   onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
   let t = ownText(pre('S1').out);
@@ -786,7 +787,7 @@ function partN(): void {
   sh('worktree', 'remove', '--force', wtd);
   sh('checkout', '-q', '--detach');
   assert(pre('lib/x.dart') === '', 'D5: detached HEAD: silent');
-  const nogit = mkdtempSync(join(tmpdir(), 'kg-nogit-'));
+  const nogit = tempDir('kg-nogit-');
   const r = runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'N1', tool_input: { file_path: 'lib/x.dart' } }), proj, { PATH: nogit });
   assert(ownText(r.out) === '' && r.code === 0, 'D5: no git on PATH: silent, exit 0', r.out + r.err);
   rmSync(nogit, { recursive: true, force: true });
@@ -913,7 +914,7 @@ function judgeE21(r: NoteRun, w: Wrap, budget: 'gone' | 'left'): string[] {
 function partNLayouts(): void {
   console.error('\nPart N2: the no-packet note reads git\'s files (slow git: 700 ms, the note\'s limit is 500 ms)');
   if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-note-')));
+  const root = realpathSync(tempDir('kg-note-'));
   const slow = wrapper(root, 'slow', '0.7');
   const fast = wrapper(root, 'fast', null);
   try {
