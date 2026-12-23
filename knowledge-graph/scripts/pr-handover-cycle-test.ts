@@ -179,6 +179,9 @@ async function partB(): Promise<void> {
     gitc(h.root, 'push', '-q', '-u', 'origin', h.branch);
     const hd = { userFile: join(h.home, '.knowledge-graph', 'knowledge.json'), env: {} };
     const a = await runExport({ root: h.root, draft: false, sessionId: '', ...hd });
+    // BR-3: an export never writes the ready record; the hook does when it lets a mark-ready through. Here it is written as the hook would.
+    assert(readPacket(h.dir).handed_over.ready.at === '', 'BR-3: a ready export leaves handed_over.ready empty');
+    const hp = readPacket(h.dir); hp.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: hp.handed_over.diff_hash, packet_hash: hp.handed_over.packet_hash }; writePacket(h.dir, hp);
     const atReady = readPacket(h.dir).handed_over.ready.at;
     const b = await runExport({ root: h.root, draft: true, sessionId: '', ...hd });
     assert(a.exitCode === 0 && b.exitCode === 0 && atReady !== '' && readPacket(h.dir).handed_over.ready.at === atReady, 'R-4: export --draft keeps handed_over.ready', `${a.exitCode} ${b.exitCode}`);
@@ -200,7 +203,7 @@ async function partC(): Promise<void> {
     gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
     pointAtHost(g);
     const e1 = await runExport({ root: g.root, draft: false, sessionId: '', ...deps });
-    assert(e1.exitCode === 0 && readPacket(g.dir).handed_over.ready.at !== '', 'the first ready export passes', `${e1.exitCode} ${e1.lines.join('\n')}`);
+    assert(e1.exitCode === 0 && readPacket(g.dir).handed_over.draft === false, 'the first ready export passes', `${e1.exitCode} ${e1.lines.join('\n')}`);
     const p = readPacket(g.dir); p.change.url = 'https://github.com/acme/app/pull/84'; writePacket(g.dir, p);
     writeFileSync(join(g.root, 'lib', 'ci-fix.dart'), 'void ciFix() {}\n'); commitAll(g.root, withRefs('ci fix', g.beadRef));
     const r = await decide('gh pr ready --undo 84 && git push');
@@ -208,7 +211,10 @@ async function partC(): Promise<void> {
     await reprove(g);
     const e2 = await runExport({ root: g.root, draft: false, sessionId: '', ...deps });
     const after = readPacket(g.dir);
-    assert(e2.exitCode === 0 && after.handed_over.ready.at !== '', 'the new ready export passes', `${e2.exitCode} ${e2.lines.join('\n')}`);
+    assert(e2.exitCode === 0 && after.handed_over.ready.at === '', 'BR-3: the new ready export passes and leaves the ready record to the hook', `${e2.exitCode} ${e2.lines.join('\n')}`);
+    gitc(g.root, 'push', '-q'); // S2: the commits the change shows are pushed before it is marked ready
+    const mr = await decide('gh pr ready 84');
+    assert(mr.code === 0 && readPacket(g.dir).handed_over.ready.at !== '', 'BR-3: gh pr ready through the hook writes the ready record', `${mr.code} ${mr.lines.join('\n')}`);
     assert((after.gate_bypass ?? []).length === 0, 'no gate skip is recorded in the packet', JSON.stringify(after.gate_bypass));
   } finally { g.cleanup(); }
 }

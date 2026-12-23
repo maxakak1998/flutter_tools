@@ -72,7 +72,7 @@ console.error('\n📋 complete, --url, draft after ready (task C1)');
     const o = await openPacket({ root: g.root, sessionId: '', userFile: userFileOf(g), env: {} });
     const dh = diffHash(g.root, 'origin', 'main').hash;
     const h = readPacket(g.dir).handed_over;
-    assert(h.draft === false && h.diff_hash === dh && h.ready.diff_hash === dh && h.ready.packet_hash === packetHash(o, bead.contentSha256) && h.ready.at !== '', 'a ready export records the hashes in handed_over and handed_over.ready', JSON.stringify(h));
+    assert(h.draft === false && h.diff_hash === dh && h.packet_hash === packetHash(o, bead.contentSha256) && h.ready.at === '' && h.ready.diff_hash === '', 'a ready export records the hashes in handed_over and leaves handed_over.ready to the hook (BR-3)', JSON.stringify(h));
 
     r = exportCli(g, ['--url', URL]);
     assert(r.status === 0, '--url: exit 0', r.out + r.err);

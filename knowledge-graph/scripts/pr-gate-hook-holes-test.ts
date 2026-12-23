@@ -5,11 +5,13 @@
  *   Part B: S3 on a bracketed push in a real linked worktree. R-3.
  *   Part C: a gate skip is recorded on the packet and the measure of the branch it skips. R-4.
  *   Part D: the ready record is written by a mark-ready the hook lets through, never by an export. R-5, R-6, R-7.
+ *   Part E: the S3 line and the two skills name the way out. R-9, R-10.
  * Every check line starts with its R or E id.
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { join } from 'path';
 import { writeFileSync, readFileSync } from 'fs';
+const ROOT = new URL('..', import.meta.url).pathname;
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
@@ -175,9 +177,36 @@ async function partD(): Promise<void> {
   }
 }
 
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: the way out in words');
+  const g = await makeGoodPacketCopy();
+  try {
+    const deps = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
+    const h = diffHash(g.root, 'origin', 'main').hash;
+    const p = readPacket(g.dir);
+    p.handed_over = { at: '2026-12-09T05:00:00Z', diff_hash: h, packet_hash: 'sha256:x', draft: false, ready: { at: '2026-12-09T05:00:00Z', diff_hash: h, packet_hash: 'sha256:x' } };
+    writeFileSync(join(g.root, 'lib', 'more.dart'), 'void more() {}\n'); commitAll(g.root, withRefs('more', g.beadRef));
+    for (const [url, draft, ready] of [['https://github.com/acme/app/pull/84', 'gh pr ready --undo 84 && git push', 'gh pr ready 84'], ['https://gitlab.example/acme/app/-/merge_requests/9', 'glab mr update 9 --draft && git push', 'glab mr update 9 --ready']]) {
+      p.change.url = url; writePacket(g.dir, p);
+      const r = await hookDecision({ command: 'git push', cwd: g.root, sessionId: '' }, deps);
+      const line = r.lines.find(l => l.startsWith('S3 push:')) ?? '';
+      const at = [line.indexOf('kg change evidence run'), line.indexOf(draft), line.indexOf('already a draft'), line.indexOf('kg change export --url <address>'), line.lastIndexOf(ready)];
+      check(at.every(x => x >= 0) && at.every((x, i) => i === 0 || x > at[i - 1]) && line.endsWith('each as its own call'), `R-9: the S3 line for ${url.includes('gitlab') ? 'GitLab' : 'GitHub'} names the routes in order`, line);
+    }
+  } finally {
+    g.cleanup();
+  }
+  const read = (f: string) => readFileSync(join(ROOT, f), 'utf-8');
+  check(/each `?kg change[^.]*as its own Bash call[^.]*judges a whole command line before any part of it runs/.test(read('skills/kg-work/SKILL.md')), 'R-10: kg-work block 9 holds the separate-calls sentence');
+  check(/`commit: <branch> has no packet` for a commit of documents only/.test(read('skills/kg-troubleshooting/SKILL.md')) && read('skills/kg-troubleshooting/SKILL.md').includes('kg change new <slug> --bead <ref> --short'), 'R-10: kg-troubleshooting holds the documents-only row');
+  for (const f of ['kg-work', 'kg-troubleshooting']) check(read(`skills/${f}/SKILL.md`) === read(`.claude/skills/${f}/SKILL.md`), `R-10: the installed copy of ${f} equals the shipped file`);
+}
+
 partA();
 try { await partB(); } catch (e) { check(false, 'R-3: part B ran', (e as Error).stack ?? String(e)); }
 try { await partC(); } catch (e) { check(false, 'R-4: part C ran', (e as Error).stack ?? String(e)); }
 try { await partD(); } catch (e) { check(false, 'R-6: part D ran', (e as Error).stack ?? String(e)); }
+try { await partE(); } catch (e) { check(false, 'R-9: part E ran', (e as Error).stack ?? String(e)); }
 console.error(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
