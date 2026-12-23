@@ -91,7 +91,7 @@ console.error('\n== R-1: a CI proof follows today\'s head ==');
     assert(h1 !== h2 && after.out.split('\n').some(l => l.includes('E2') && l.includes('EV-2') && l.includes(want)), 'E-1: after the rebase E2 names the CI row with both commits', text(after));
     assert(!after.out.split('\n').some(l => l.includes('E2') && /EV-[1345]\b/.test(l)), 'E-19: a local run for another row stays current after the rebase (both)', text(after));
     const rr = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
-    assert(text(rr).includes(`EV-2 CI run: push ${h2.slice(0, 7)}, then kg change evidence run --row EV-2 -- gh run view <run id> --exit-status --json headSha,conclusion`) && rr.status === 1 && ghCalls(g).split('\n').filter(Boolean).length === 1, 'E-1: rerun prints the CI push line and exits 1, gh is not called again', `${rr.status} ${text(rr)} ${ghCalls(g)}`);
+    assert(text(rr).includes(`EV-2 CI run: needs a CI run of ${h2.slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row EV-2 -- gh run view <run id> --exit-status --json headSha,conclusion`) && rr.status === 0 && ghCalls(g).split('\n').filter(Boolean).length === 1, 'E-1: rerun prints its CI line for the row and exits 0, gh is not called again', `${rr.status} ${text(rr)} ${ghCalls(g)}`);
     // E-4: an old-code run keeps counting at a later head (unit call: the record is made at an earlier head)
     const old = { schema: 'kg-pr-run/1', kind: 'run', rows: ['EV-3'], command: 'make fail', exit_code: 1, old_code: true, diff_hash: 'sha256:' + 'a'.repeat(64), head_sha: h1, dirty: false, started_at: '2026-12-23T10:00:00.000Z', duration_ms: 1, output_sha256: 'e'.repeat(64), output_bytes: 1, tail: 'x', kg_version: 't' } as unknown as RunRecord;
     old.id = recordId(old as unknown as Record<string, unknown>);
@@ -126,7 +126,7 @@ console.error('\n== R-1: a merged, handed-over packet keeps its CI proof current
     const onMain = lint(g);
     assert(head(g) !== h1 && !lineOf(text(onMain), 'tested').length, 'E-20: on main after a merge commit, E2 does not name the CI row', text(onMain));
     const rr = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
-    assert(!text(rr).includes('CI run: push'), 'E-20: rerun on main prints no CI push line (both)', text(rr));
+    assert(!text(rr).includes('CI run: needs'), 'E-20: rerun on main prints no CI line (both)', text(rr));
   } finally { g.cleanup(); }
 }
 
