@@ -260,6 +260,8 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   const capOf = (f: BodyFile): number => caps.get(f) ?? limit;
   const copyCaps = new Map<string, number>(); // a packet copy's cut under the host limit; no entry = whole
   const cuts: string[] = [];
+  // the cut section's name comes from the set's heading (`## 3. Test Result`), never from a word kept here
+  const trTitle = ((evName ? o.set.roles[evName]?.sections ?? [] : []).find(x => x.role === 'test_result')?.heading ?? '').replace(/^#+\s*(?:\d+\.\s*)?/, '');
   let dropRuns = false; // step 1 of the host-limit cut: the Test Result of the proof file copy loses its run output lines
   const noRuns = new Map<string, { text: string; runs: number }>();
   const copyText = (c: BodyCopy): string => {
@@ -274,7 +276,7 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
       const fmt = host === 'glab' ? roles.packet_line : roles.packet_block;
       return fmt ? copies.map(c => {
         const shown = copyText(c);
-        if (host !== 'glab' && dropRuns && shown !== c.text) cuts.push('Test Result run output');
+        if (host !== 'glab' && dropRuns && shown !== c.text) cuts.push(`${trTitle} run output`);
         const cap = copyCaps.get(c.name);
         const whole = shown.replace(/\n$/, '').length;
         let content = shown.replace(/\n$/, '');
