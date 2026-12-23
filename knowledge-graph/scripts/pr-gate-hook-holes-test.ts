@@ -6,11 +6,12 @@
  *   Part C: a gate skip is recorded on the packet and the measure of the branch it skips. R-4.
  *   Part D: the ready record is written by a mark-ready the hook lets through, never by an export. R-5, R-6, R-7.
  *   Part E: the S3 line and the two skills name the way out. R-9, R-10.
+ *   Part F: an old branch without the change-flow section gets a way out that works. R-11, E-7.
  * Every check line starts with its R or E id.
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { join } from 'path';
-import { writeFileSync, readFileSync } from 'fs';
+import { writeFileSync, readFileSync, mkdirSync } from 'fs';
 const ROOT = new URL('..', import.meta.url).pathname;
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
@@ -18,6 +19,8 @@ import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { hookDecision } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
 import { runExport } from '../src/pr/export.js';
+import { makePrProject } from './fixtures/pr-fixture.js';
+import { primeBlock } from '../src/pr/status.js';
 
 let failed = 0;
 function check(cond: boolean, name: string, detail?: string): void {
@@ -204,10 +207,43 @@ async function partE(): Promise<void> {
   for (const f of ['kg-work', 'kg-troubleshooting']) check(read(`skills/${f}/SKILL.md`) === read(`.claude/skills/${f}/SKILL.md`), `R-10: the installed copy of ${f} equals the shipped file`);
 }
 
+async function partF(): Promise<void> {
+  console.error('\n📋 Part F: an old branch');
+  const fx = makePrProject({ prefix: 'kg-old-branch-' });
+  try {
+    writeFileSync(join(fx.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    const deps = { userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const wt = join(fx.home, 'wt-old');
+    gitc(fx.root, 'worktree', 'add', '-q', '-b', 'feat/old', wt);
+    writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), '{}\n'); // the branch was made before the change-flow section existed
+    mkdirSync(join(wt, 'lib'), { recursive: true }); writeFileSync(join(wt, 'lib', 'z.dart'), 'void z() {}\n'); gitc(wt, 'add', 'lib/z.dart');
+    const fork = 'change flow missing on feat/old: the branch was made before .knowledge-graph/settings.json held the change-flow section | fix: merge or rebase main into it';
+    const plain = 'change flow missing: run kg init';
+    const all = async (want: string, label: string): Promise<void> => {
+      for (const c of ['git commit -m x', 'git push', 'gh pr ready feat/old']) {
+        const r = await hookDecision({ command: c, cwd: wt, sessionId: '' }, deps);
+        check(r.code === 2 && r.lines.includes(want), `R-11: ${label}: ${c}`, `${r.code} ${r.lines.join(' | ')}`);
+      }
+      const b = await primeBlock(wt, deps);
+      check(b.lines.includes(want), `R-11: ${label}: kg prime`, b.lines.join(' | '));
+    };
+    await all(fork, 'the main folder has the section');
+    const shared = join(fx.kgDir, 'settings.json');
+    const keep = readFileSync(shared, 'utf-8');
+    writeFileSync(shared, '{}\n');
+    await all(plain, 'no section anywhere');
+    const off = JSON.parse(keep); off.pr.enabled = false; writeFileSync(shared, JSON.stringify(off));
+    await all(plain, 'E-7: the main folder has pr.enabled false');
+  } finally {
+    fx.cleanup();
+  }
+}
+
 partA();
 try { await partB(); } catch (e) { check(false, 'R-3: part B ran', (e as Error).stack ?? String(e)); }
 try { await partC(); } catch (e) { check(false, 'R-4: part C ran', (e as Error).stack ?? String(e)); }
 try { await partD(); } catch (e) { check(false, 'R-6: part D ran', (e as Error).stack ?? String(e)); }
 try { await partE(); } catch (e) { check(false, 'R-9: part E ran', (e as Error).stack ?? String(e)); }
+try { await partF(); } catch (e) { check(false, 'R-11: part F ran', (e as Error).stack ?? String(e)); }
 console.error(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
