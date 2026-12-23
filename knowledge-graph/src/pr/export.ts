@@ -155,7 +155,9 @@ async function runExportRun(eo: ExportOptions): Promise<ExportRun> {
       // item 58, F15: the outputs were already cut to fit; a body still over the limit is a warning, never a refusal (GitHub's real limit is not 65536 for every path); the command is always printed
       const sizeWarning = body.limit !== undefined && body.chars > body.limit ? [`warning: body: ${body.chars} characters, over ${body.limit}; largest part: ${body.largest.label} (${body.largest.chars} characters)`] : [];
       const cmd = hostCommand({ remoteUrl, hosts, title: o.packet.title, draft: eo.draft, bodyPath: body.path, files: body.files, copies: body.copies, changeUrl: stripCredentials(o.packet.change.url) || undefined });
-      lines.push(`  body: ${body.path}`, ...sizeWarning, ...secretWarnings(body.files), ...cmd.warnings, ...uploadLines(o, body.files, hostKindOf(o)), ...cmd.lines);
+      const cutLine = body.cuts.length ? [`  body: cut to fit ${body.limit} characters: ${body.cuts.join(', ')}`] : [];
+      const footerLine = body.footer ? ['  footer: written from pr.body_footer; do not add it again'] : [];
+      lines.push(`  body: ${body.path}`, ...footerLine, ...cutLine, ...sizeWarning, ...secretWarnings(body.files), ...cmd.warnings, ...uploadLines(o, body.files, hostKindOf(o)), ...cmd.lines);
       // Epic knowle-18kyfji BR-4: an urgent change is marked ready only after the person's review, which the gate then checks
       if (!eo.draft && o.packet.urgent && !o.packet.review) lines.push(...markReadyLines(detectHost(remoteUrl, hosts), o.packet.change.url));
     } else info.push('info: no body file in the template set; no PR/MR body or host command');

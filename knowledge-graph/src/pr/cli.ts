@@ -22,7 +22,7 @@ import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status
 import { rerunEvidence } from './rerun.js';
 import { resumeList, resumeLine, resumeHeader } from './resume.js';
 import { createInterface } from 'readline/promises';
-import { captureRun, recordManual, syncEvidence, attachFile, detachFile, hiddenCaptureLines, fileProofs, loadLedger, retireRecord, dirtyPaths, rowIdProblem, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
+import { captureRun, recordManual, syncEvidence, evidenceShowLines, attachFile, detachFile, hiddenCaptureLines, fileProofs, loadLedger, retireRecord, dirtyPaths, rowIdProblem, AttachError, DirtyTreeError, CommandRefusedError } from './evidence.js';
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
@@ -639,8 +639,18 @@ const PR_COMMANDS: Record<string, Handler> = {
       const { flags } = parseFlags(rest, { packet: 'string' });
       const o = await open(flags); if (typeof o === 'number') return o;
       const r = await syncEvidence(o);
-      out(r.changed ? `synced ${r.path}` : `unchanged ${r.path}`);
+      out(r.changed ? `synced ${r.path}${r.prev ? ` (previous text: ${r.prev})` : ''}` : `unchanged ${r.path}`);
       await stepsAfter(flags);
+      return EXIT.OK;
+    }
+    if (sub === 'show') {
+      const { flags } = parseFlags(rest, { row: 'string', packet: 'string' });
+      const o = await openParsed(flags, ''); if (typeof o === 'number') return o;
+      const ids = typeof flags.row === 'string' ? flags.row.split(',').map(s => s.trim()).filter(Boolean) : [];
+      const problem = ids.length ? rowIdProblem(o, o.model, ids) : null;
+      if (problem) throw new UsageError(problem);
+      if (!o.model) { out('the packet has no readable evidence items | fix: kg change lint'); return EXIT.NEGATIVE; }
+      for (const l of evidenceShowLines(o, packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet).hash, ids)) out(l);
       return EXIT.OK;
     }
     if (sub === 'rerun') {
@@ -692,7 +702,7 @@ const PR_COMMANDS: Record<string, Handler> = {
         return EXIT.OK;
       } catch (e) { if (e instanceof AttachError) throw new UsageError(e.message); throw e; }
     }
-    throw new UsageError('usage: kg change evidence run | manual | rerun | attach | detach | retire | sync');
+    throw new UsageError('usage: kg change evidence run | manual | rerun | attach | detach | retire | sync | show');
   },
   stamp: async (args) => {
     const { flags, positional } = parseFlags(args, { producer: 'string', model: 'string', packet: 'string' });
@@ -1062,7 +1072,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     coverage: COVERAGE_USAGE,
     'diff-hash': 'usage: kg change diff-hash [--base REF] [--head REF]',
     epic: 'usage: kg change epic check <ref> | --file F  or  kg change epic review <ref> | --file F [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]...',
-    evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID]',
+    evidence: 'usage: kg change evidence run [--row IDS] [--allow-dirty] [--old-code] [--packet ID] -- CMD... | manual --row IDS [--packet ID] | rerun [--packet ID] | attach --row IDS --steps "<replay steps>" [--old-code] [--packet ID] <file> | detach <record id> [--packet ID] | retire <record id> --reason TEXT [--packet ID] | sync [--packet ID] | show [--row IDS] [--packet ID]',
     export: 'usage: kg change export [--url ADDRESS] [--draft]',
     feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
     gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook [--no-handoff]] [--json]',

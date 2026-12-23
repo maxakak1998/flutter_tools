@@ -67,7 +67,10 @@ export function waterFill(sizes: number[], budget: number): number[] {
   return out;
 }
 
-function embedOf(f: BodyFile, embeds: EmbedsDecl, limit: number, host: HostKind, info: string[], kept: UploadRecord[] | undefined): string {
+/** The line a part cut to fit the host limit ends with. */
+const cutNotice = (shown: number, full: number): string => `[cut to fit the host limit: ${shown} of ${full} characters shown]`;
+
+function embedOf(f: BodyFile, embeds: EmbedsDecl, limit: number, host: HostKind, info: string[], kept: UploadRecord[] | undefined, textLimit: number, cuts: string[]): string {
   const rec = f.rec;
   const name = rec.file_name ?? '';
   const vars: Record<string, string> = {
@@ -78,8 +81,16 @@ function embedOf(f: BodyFile, embeds: EmbedsDecl, limit: number, host: HostKind,
   if (isInlined(f)) {
     const full = readFileSync(f.abs, 'utf-8');
     const cut = full.length > limit;
-    vars.content = (cut ? full.slice(0, limit) : full).replace(/\n$/, '');
-    vars.note = cut ? `, first ${limit} of ${full.length} characters` : '';
+    const hostCut = cut && limit < Math.min(full.length, textLimit); // cut below the text limit: the host-limit fill did it, so at a line end
+    let body = cut ? full.slice(0, limit) : full;
+    if (hostCut) { const at = full.slice(0, limit + 1).lastIndexOf('\n'); body = at >= 0 ? full.slice(0, at) : ''; }
+    const shown = hostCut ? body.length : limit;
+    vars.content = body.replace(/\n$/, '');
+    vars.note = cut ? `, first ${shown} of ${full.length} characters` : '';
+    if (hostCut) {
+      vars.content += `${vars.content ? '\n' : ''}${cutNotice(shown, full.length)}`;
+      cuts.push(`${fileLabel(name)} (${shown} of ${full.length})`);
+    }
     const longest = Math.max(2, ...(vars.content.match(/`+/g) ?? []).map(s => s.length));
     vars.fence = '`'.repeat(longest + 1);
     return fill(embeds.text, vars);
@@ -180,6 +191,32 @@ function accountBody(o: Opened): string {
   return lines.join('\n').trim();
 }
 
+/** The Test Result of an evidence copy without the indented output lines under its `- run:` lines, and how many runs lost lines; one notice line follows the last `- run:` line. */
+export function dropRunOutput(o: Opened, name: string, text: string): { text: string; runs: number } {
+  const tr = sectionOf(parseFile(name, text, o.set.roles[name]), 'test_result');
+  if (!tr) return { text, runs: 0 };
+  const kept: string[] = [];
+  let runs = 0; let inRun = false; let lastRun = -1; let droppedHere = false;
+  for (const b of tr.body) {
+    if (b.text.startsWith('- run:')) { inRun = true; droppedHere = false; lastRun = kept.length; kept.push(b.text); continue; }
+    if (inRun && b.text.startsWith('    ')) { if (!droppedHere) { droppedHere = true; runs++; } continue; }
+    inRun = false; kept.push(b.text);
+  }
+  if (!runs) return { text, runs: 0 };
+  kept.splice(lastRun + 1, 0, `    (output lines of ${runs} runs cut to fit the host limit)`);
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  lines.splice(tr.headingLine, tr.body.length, ...kept); // headingLine is 1-based: the body starts at index headingLine
+  return { text: lines.join('\n'), runs };
+}
+
+/** The text up to the last line end at or before `share` characters, then the notice line; `text` is measured without its last line end. */
+export function cutAtLine(text: string, share: number): { text: string; shown: number } {
+  const whole = text.replace(/\n$/, '');
+  const at = whole.slice(0, share + 1).lastIndexOf('\n');
+  const shown = at >= 0 ? whole.slice(0, at) : '';
+  return { text: `${shown}${shown ? '\n' : ''}${cutNotice(shown.length, whole.length)}`, shown: shown.length };
+}
+
 const fenceFor = (content: string): string => '`'.repeat(Math.max(2, ...(content.match(/`+/g) ?? []).map(x => x.length)) + 1);
 
 export interface RenderedBody {
@@ -188,6 +225,10 @@ export interface RenderedBody {
   copies: string[];
   /** The body's length, the host limit that applies to it (GitHub or unknown host only; undefined = none) and its largest part. */
   chars: number; limit?: number; largest: { label: string; chars: number };
+  /** One entry per part cut to fit the host limit (the Test Result output lines, a copy, a log); empty when nothing was cut. */
+  cuts: string[];
+  /** True when pr.body_footer is a text that was written into the body. */
+  footer: boolean;
 }
 
 /**
@@ -221,13 +262,30 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   const copies = writeBodyCopies(o, epic, clean);
   const caps = new Map<BodyFile, number>(); // each inlined output's own cut; the default is `limit`
   const capOf = (f: BodyFile): number => caps.get(f) ?? limit;
+  const copyCaps = new Map<string, number>(); // a packet copy's cut under the host limit; no entry = whole
+  const cuts: string[] = [];
+  // the cut section's name comes from the set's heading (`## 3. Test Result`), never from a word kept here
+  const trTitle = ((evName ? o.set.roles[evName]?.sections ?? [] : []).find(x => x.role === 'test_result')?.heading ?? '').replace(/^#+\s*(?:\d+\.\s*)?/, '');
+  let dropRuns = false; // step 1 of the host-limit cut: the Test Result of the proof file copy loses its run output lines
+  const noRuns = new Map<string, { text: string; runs: number }>();
+  const copyText = (c: BodyCopy): string => {
+    if (!dropRuns || c.name !== evName) return c.text;
+    if (!noRuns.has(c.name)) noRuns.set(c.name, dropRunOutput(o, c.name, c.text));
+    return noRuns.get(c.name)!.text;
+  };
   /** The whole text with the current cuts; every call starts the parts and the info lines again. */
   const build = (): string => {
-    parts.length = 0; info.length = 0;
+    parts.length = 0; info.length = 0; cuts.length = 0;
     const packetFiles = (): string => {
       const fmt = host === 'glab' ? roles.packet_line : roles.packet_block;
       return fmt ? copies.map(c => {
-        const text = host === 'glab' ? fill(fmt, { label: c.label, file: `${c.name}.md` }) : fill(fmt, { label: c.label, fence: fenceFor(c.text), content: c.text.replace(/\n$/, '') });
+        const shown = copyText(c);
+        if (host !== 'glab' && dropRuns && shown !== c.text) cuts.push(`${trTitle} run output of ${noRuns.get(c.name)?.runs ?? 0} runs`);
+        const cap = copyCaps.get(c.name);
+        const whole = shown.replace(/\n$/, '').length;
+        let content = shown.replace(/\n$/, '');
+        if (host !== 'glab' && cap !== undefined && cap < whole) { const x = cutAtLine(shown, cap); content = x.text; cuts.push(`${c.name}.md (${x.shown} of ${whole})`); }
+        const text = host === 'glab' ? fill(fmt, { label: c.label, file: `${c.name}.md` }) : fill(fmt, { label: c.label, fence: fenceFor(c.text), content });
         parts.push({ label: c.label, chars: text.length });
         return text;
       }).join('\n\n') : '';
@@ -238,7 +296,7 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
       bead: `${o.model?.bead?.title ?? o.packet.title} (${o.packet.bead.ref})`,
       table: pf ? tableText(pf, 'evidence_table') : '',
       files_table: pf ? tableText(pf, 'evidence_files') : '',
-      files: roles.embeds ? files.map(f => { const t = embedOf(f, roles.embeds as EmbedsDecl, capOf(f), host, info, o.packet.uploads); parts.push({ label: fileLabel(f.rec.file_name ?? ''), chars: t.length }); return t; }).join('\n\n') : '',
+      files: roles.embeds ? files.map(f => { const t = embedOf(f, roles.embeds as EmbedsDecl, capOf(f), host, info, o.packet.uploads, limit, cuts); parts.push({ label: fileLabel(f.rec.file_name ?? ''), chars: t.length }); return t; }).join('\n\n') : '',
       test_result: testResult.join('\n'),
     };
     // one pass over the template text: a value that holds a slot token (a log naming one) is never substituted again
@@ -252,13 +310,20 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   };
   const hostLimit = host !== 'glab' && typeof roles.github_limit === 'number' ? roles.github_limit : undefined;
   let body = build();
-  if (hostLimit !== undefined && body.length > hostLimit && roles.embeds) {
-    // F15: the cut per output is only an upper bound; the outputs share what the rest of the text leaves under the host limit
-    const shown = files.filter(f => isInlined(f) && !(isMedia(f) && host !== 'glab'));
-    const sizes = shown.map(f => Math.min(readFileSync(f.abs, 'utf-8').length, limit));
+  if (hostLimit !== undefined && body.length > hostLimit) {
+    // step 1: the run output lines of the Test Result are the largest single part and the run lines still say what ran and its exit
+    if (roles.packet_block && evName && copies.some(c => c.name === evName) && dropRunOutput(o, evName, copies.find(c => c.name === evName)!.text).runs > 0) { dropRuns = true; body = build(); }
+  }
+  if (hostLimit !== undefined && body.length > hostLimit && (roles.embeds || roles.packet_block)) {
+    // step 2, F15: the cut per output is only an upper bound; the outputs and the packet copies share what the rest of the text leaves under the host limit
+    const shownLogs = roles.embeds ? files.filter(f => isInlined(f) && !(isMedia(f) && host !== 'glab')) : [];
+    const shownCopies = roles.packet_block ? copies.filter(c => copyText(c).replace(/\n$/, '').length > 0) : [];
+    const sizes = [...shownLogs.map(f => Math.min(readFileSync(f.abs, 'utf-8').length, limit)), ...shownCopies.map(c => copyText(c).replace(/\n$/, '').length)];
     let budget = hostLimit - (body.length - sizes.reduce((a, b) => a + b, 0));
-    for (let k = 0; k < 12 && shown.length; k++) {
-      waterFill(sizes, budget).forEach((c, i) => caps.set(shown[i], c));
+    for (let k = 0; k < 12 && sizes.length; k++) {
+      const share = waterFill(sizes, budget);
+      shownLogs.forEach((f, i) => caps.set(f, share[i]));
+      shownCopies.forEach((c, i) => copyCaps.set(c.name, share[shownLogs.length + i]));
       body = build();
       if (body.length <= hostLimit || budget <= 0) break;
       budget -= body.length - hostLimit; // the notes and fences the cuts add are part of the body
@@ -267,7 +332,7 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
   const path = join(o.dir, `${name}.md`);
   writeFileSync(path, body);
   const largest = parts.reduce((a, b) => (b.chars > a.chars ? b : a), { label: '', chars: 0 });
-  return { path, files, info, copies: copies.map(c => c.path), chars: body.length, limit: hostLimit, largest };
+  return { path, files, info, copies: copies.map(c => c.path), chars: body.length, limit: hostLimit, largest, cuts: [...cuts], footer: !!footer.trim() };
 }
 
 /** Where a proof file looks like it holds a secret: its replay steps and/or its content (empty when it does not). The one scanner behind the export warning and rule X6. */
