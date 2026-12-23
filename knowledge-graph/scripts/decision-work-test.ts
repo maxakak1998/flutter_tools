@@ -171,7 +171,7 @@ async function partC(): Promise<void> {
       return { r, links };
     };
     let { r, links } = await run([b], a);
-    assert(r.anchored_issue === b && await links(b) === 1 && await links(a) === 0, 'work [B] with anchor A: linked to B only, anchored_issue B', JSON.stringify(r));
+    assert(r.anchored_issue === a && JSON.stringify(r.linked_issues) === JSON.stringify([b]) && await links(b) === 1 && await links(a) === 0, 'work [B] with anchor A: linked to B only, anchored_issue A, linked_issues [B]', JSON.stringify(r));
     assert(!r.warnings.includes(ORPHAN) && r.warnings.every(w => !w.includes('orphan')), 'work [B]: no orphan warning', JSON.stringify(r.warnings));
     ({ r, links } = await run([b, c], a));
     assert(await links(b) === 1 && await links(c) === 1 && await links(a) === 0, 'work [B, C]: both linked, the anchor not');
@@ -202,7 +202,7 @@ async function partD(): Promise<void> {
       return linkDecisionToBeads(f.storage, f.embedder, { id: d.id, content: 'We decided X.' }, work, anchor, 0.55, NONE);
     };
     let r = await run([b], null);
-    assert(r.anchored_issue === b && r.warnings.length === 1 && r.warnings[0] === LINE, 'R-3: work [B], no anchor: anchored_issue B and exactly the no-anchor line', JSON.stringify(r));
+    assert(r.anchored_issue === null && JSON.stringify(r.linked_issues) === JSON.stringify([b]) && r.warnings.length === 1 && r.warnings[0] === LINE, 'R-3: work [B], no anchor: anchored_issue null, linked_issues [B] and exactly the no-anchor line', JSON.stringify(r));
     r = await run(['kgtest-nosuch1'], null);
     assert(r.warnings.length === 3 && r.warnings[0].includes('does not exist') && r.warnings[1].includes('orphan') && r.warnings[2] === LINE, 'R-3: missing work bead, no anchor: today\'s two lines, then the no-anchor line', JSON.stringify(r.warnings));
     r = await run([b], a);
