@@ -38,7 +38,7 @@ import { judgePaths, judgedPaths, o0Line } from './module-coverage.js';
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
-import { checkCoverage, decisionsFromDaemon, decisionsFromSync, runCoverageReview } from './coverage.js';
+import { checkCoverage, coverageFrame, decisionsFromDaemon, decisionsFromSync, runCoverageReview } from './coverage.js';
 import { runReview, currentRecord, currentEpicRecord, missingRecordLine, REVIEW_FIX, type ReviewKind } from './agent-review.js';
 import { runFeedback } from './feedback.js';
 import { listRows, formatRow } from './pr-list.js';
@@ -333,7 +333,7 @@ async function reviewOutput(args: string[]): Promise<number> {
 }
 
 
-const COVERAGE_USAGE = 'usage: kg change coverage check|review --umbrella REF --file TABLE --commit SHA --ci FILE [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]... (review only: --runner, --answer, --rule)';
+const COVERAGE_USAGE = 'usage: kg change coverage check|review --umbrella REF --file TABLE --commit SHA --ci FILE [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]... (review only: --runner, --answer, --rule) | kg change coverage new --umbrella REF (prints a table frame, one fixed row per child)';
 
 /** `kg change coverage check|review` (Epic knowle-quswalr): the checks U1 to U8 on a coverage table; `review` then asks the output reviewer. */
 async function coverageCommand(sub: 'check' | 'review', args: string[]): Promise<number> {
@@ -357,6 +357,15 @@ async function coverageCommand(sub: 'check' | 'review', args: string[]): Promise
   const r = await runCoverageReview({ project: ctx.project, settings: ctx.settings, set: active.set, umbrella: ref, table, check: c, ci: ci ?? '', runner: typeof flags.runner === 'string' ? flags.runner : undefined, answers, rulings, decisions: Object.keys(rulings).length ? decisions ?? decisionsFromSync(ctx.project.kgDir) : undefined });
   for (const l of r.lines) out(l);
   return r.exitCode;
+}
+
+/** `kg change coverage new --umbrella REF` (Epic knowle-e7erx1q): print the table frame, one fixed row per child; it writes no file. */
+function coverageNew(args: string[]): number {
+  const { flags } = parseFlags(args, { umbrella: 'string' });
+  if (typeof flags.umbrella !== 'string') throw new UsageError(COVERAGE_USAGE);
+  const f = coverageFrame(requireAdopted().project, flags.umbrella);
+  for (const l of f.lines) out(l);
+  return f.code ? EXIT.NEGATIVE : EXIT.OK;
 }
 
 type Handler = (args: string[]) => Promise<number>;
@@ -887,6 +896,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   },
   coverage: async (args) => {
     const [sub, ...rest] = args;
+    if (sub === 'new') return coverageNew(rest);
     if (sub !== 'check' && sub !== 'review') throw new UsageError(COVERAGE_USAGE);
     return coverageCommand(sub, rest);
   },

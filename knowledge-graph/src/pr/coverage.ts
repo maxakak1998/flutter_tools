@@ -298,3 +298,20 @@ export async function runCoverageReview(o: {
   if (r.exitCode === 0 && r.record?.converged === true) r.lines.push(`next: issue_close on ${o.umbrella} closes it with no consent (coverage review ${r.record.sha256.replace(/^sha256:/, '').slice(0, 12)})`);
   return r;
 }
+
+/** The `| Item | Verdict | By | Proof |` frame of `kg change coverage new` (R-11): one fixed row per child of the umbrella, in `childrenOf` order. */
+export function coverageFrame(project: CoverageProject, umbrella: string): { lines: string[]; code: number } {
+  const beads = beadsOf(project.kgDir);
+  if (!beads.has(umbrella)) return { lines: [`U6 ${umbrella}: no such bead in the sync folder | fix: give the umbrella bead ref`], code: 1 };
+  const children = childrenOf(project.kgDir, umbrella);
+  if (children.length === 0) return { lines: [`U6 ${umbrella}: the umbrella has no child (blocked_by lists no bead) | fix: list the beads that did its work in blocked_by before the review`], code: 1 };
+  const lines: string[] = [];
+  if (/^\s*\d+\./m.test(beads.get(umbrella)?.content ?? '')) lines.push(`note: ${umbrella} lists numbered items; this frame has one row per child, not per item`);
+  lines.push('| Item | Verdict | By | Proof |', '|---|---|---|---|');
+  for (const c of children) {
+    const title = (readBeadFromSync(project.kgDir, c)?.title ?? c).replace(/\|/g, '/').replace(/\s*\n\s*/g, ' ');
+    const ev = evIdsOfChild(project.kgDir, c) ?? [];
+    lines.push(`| ${title} | fixed | ${c} | ${ev.length ? ev.join(', ') : '<proof>'} |`);
+  }
+  return { lines, code: 0 };
+}
