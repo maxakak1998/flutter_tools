@@ -138,7 +138,7 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
       const fix = `fix: show the person the question, end your message with the line "${line}", then run it again after they answer`;
       const last = prompts.length ? prompts[prompts.length - 1] : null;
       if (!last) d.out(`${kind}: the person wrote nothing after the ask of ${id} | ${fix}`);
-      else if (last.reply === true && last.q?.kind === 'approve' && last.q.words.join(' ') === `${rec.kind} ${id}`) d.out(`${kind}: the person's newest message after the ask answered "${line}" but its words settle nothing | ${fix}`);
+      else if (last.q?.kind === 'approve' && last.q.words.join(' ') === `${rec.kind} ${id}`) d.out(`${kind}: the person's newest message after the ask answered "${line}" but its words settle nothing | ${fix}`);
       else d.out(`${kind}: the person's newest message after the ask answered a message ending "${last.last ?? '(a message the KG could not read)'}", not "${line}" | ${fix}`);
       return 1;
     }

@@ -87,7 +87,8 @@ try {
     const tr = transcript(s2, `Release 3.\nApprove release ${c}?`);
     say(s2, 'wait', tr);
     say(s2, 'Approve', tr);
-    assert(kg(s2, ['change', 'approve', c]).status === 1, 'E-3: a second message after the same line counts as no reply');
+    const second = kg(s2, ['change', 'approve', c]);
+    assert(second.status === 1 && second.text.includes(`answered "Approve release ${c}?" but its words settle nothing`), 'E-3: a second message after the same line counts as no reply, and the refusal does not quote the line against itself', second.text);
   }
 
   console.error('\n📋 R-3: ask names the question line and the accepted replies, for every point');
@@ -154,7 +155,7 @@ try {
     mk('output', 'ancient', days(8));
     let line = approvalsLine(dir, '', '', new Date(), () => false) ?? '';
     assert(ids.every(id => line.includes(id)) && !line.includes('and ') && line.includes('release') , 'E-5: four fresh pending records, no "and N more"', line);
-    assert(ids.every(id => ids.indexOf(id) < 0 || line.includes('question "Approve ')), 'R-6: each pending entry carries its question line', line);
+    assert(ids.every((id, i) => line.includes(`${['epic', 'output', 'handover', 'release'][i]} ${id} pending, no wait, question "Approve ${['epic', 'output', 'handover', 'release'][i]} ${id}?"`)), 'R-6: each pending entry carries its own question line', line);
     assert(line.includes(`release ${ids[3]} pending, no wait, question "Approve release ${ids[3]}?"`), 'R-6: the release entry is complete', line);
     dir = fresh();
     const six = [mk('epic', 'a'), mk('epic', 'b'), mk('output', 'c'), mk('output', 'd'), mk('handover', 'e'), mk('release', 'dev:f')];
