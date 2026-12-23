@@ -4,6 +4,7 @@
  *   Part A: brackets in the parser (pure). R-1, R-2, E-1 to E-3.
  *   Part B: S3 on a bracketed push in a real linked worktree. R-3.
  *   Part C: a gate skip is recorded on the packet and the measure of the branch it skips. R-4.
+ *   Part D: the ready record is written by a mark-ready the hook lets through, never by an export. R-5, R-6, R-7.
  * Every check line starts with its R or E id.
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
@@ -14,6 +15,7 @@ import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { hookDecision } from '../src/pr/gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
+import { runExport } from '../src/pr/export.js';
 
 let failed = 0;
 function check(cond: boolean, name: string, detail?: string): void {
@@ -122,8 +124,55 @@ async function partC(): Promise<void> {
   }
 }
 
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: the ready record');
+  const g = await makeGoodPacketCopy();
+  try {
+    const deps = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const run = (command: string) => hookDecision({ command, cwd: g.root, sessionId: '' }, deps);
+    const ready = () => readPacket(g.dir).handed_over.ready;
+    const branchHash = () => diffHash(g.root, 'origin', 'main', { head: gitc(g.root, 'rev-parse', g.branch).trim() }).hash;
+    gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(g.root, 'config', 'remote.origin.pushurl', g.repo.origin);
+    const url = 'https://github.com/acme/app/pull/84';
+    const d = await runExport({ root: g.root, draft: true, url, sessionId: '', ...deps });
+    check(d.exitCode === 0 && ready().at === '', 'R-5: a draft export leaves handed_over.ready empty', `${d.exitCode} ${d.lines.join('\n')} ${JSON.stringify(ready())}`);
+    const e = await runExport({ root: g.root, draft: false, url, sessionId: '', ...deps });
+    check(e.exitCode === 0 && ready().at === '' && readPacket(g.dir).handed_over.draft === false, 'R-5: a ready export leaves handed_over.ready empty', `${e.exitCode} ${e.lines.join('\n')} ${JSON.stringify(ready())}`);
+
+    let r = await run('gh pr ready 84 && gh pr ready 999');
+    check(r.code === 2 && ready().at === '', 'R-7: another action of the line is blocked: no ready record', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
+
+    r = await run('gh pr ready 84');
+    const want = branchHash();
+    check(r.code === 0 && ready().at !== '' && ready().diff_hash === want && ready().packet_hash === readPacket(g.dir).handed_over.packet_hash, 'R-6: gh pr ready 84 let through writes the ready record', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())} want ${want}`);
+    check(r.lines.some(l => l.includes('is marked ready')), 'R-6: and prints the marked-ready line', r.lines.join('\n'));
+    r = await run('git push');
+    check(r.code === 0, 'R-6: a push of the same commit is free', `${r.code} ${r.lines.join('\n')}`);
+
+    r = await run('gh pr ready --undo 84 && gh pr ready 84');
+    check(r.code === 0 && ready().at !== '', 'R-7: undo then ready ends with a ready record (command order)', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
+    r = await run('gh pr ready 84 && gh pr ready --undo 84');
+    check(r.code === 0 && ready().at === '', 'R-7: ready then undo ends with no ready record (command order)', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
+
+    await run('gh pr ready 84');
+    writeFileSync(join(g.root, 'lib', 'after_ready.dart'), 'void afterReady() {}\n'); commitAll(g.root, withRefs('after ready', g.beadRef));
+    r = await run('git push');
+    check(r.code === 2 && r.lines.some(l => l.startsWith('S3 push:')), 'R-6: a push of a new commit is blocked by S3', `${r.code} ${r.lines.join('\n')}`);
+    r = await run('gh pr ready --undo 84 && git push');
+    check(r.code === 0 && ready().at === '', 'R-7: undo and push: the record is gone, the push passes', `${r.code} ${r.lines.join('\n')}`);
+    writeFileSync(join(g.root, 'lib', 'later.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('later', g.beadRef));
+    r = await run('git push');
+    check(r.code === 0, 'R-7: with no ready record a push of a new commit is not blocked by S3', `${r.code} ${r.lines.join('\n')}`);
+  } finally {
+    g.cleanup();
+  }
+}
+
 partA();
 try { await partB(); } catch (e) { check(false, 'R-3: part B ran', (e as Error).stack ?? String(e)); }
 try { await partC(); } catch (e) { check(false, 'R-4: part C ran', (e as Error).stack ?? String(e)); }
+try { await partD(); } catch (e) { check(false, 'R-6: part D ran', (e as Error).stack ?? String(e)); }
 console.error(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
