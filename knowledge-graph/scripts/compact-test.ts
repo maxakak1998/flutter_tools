@@ -51,14 +51,14 @@ function mkProject(name: string): { proj: string; kgDir: string; db: string } {
   writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ version: 2, project_id: name, project_name: name, created_at: '2026-12-23T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: 600_000 }, overrides: {} }, null, 2) + '\n');
   return { proj, kgDir, db: join(kgDir, 'data', 'knowledge') };
 }
-function cli(cwd: string, args: string[], extraEnv: Record<string, string> = {}): Promise<{ code: number | null; out: string }> {
+function cli(cwd: string, args: string[], extraEnv: Record<string, string> = {}, stdin = ''): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
     const c = spawn(process.execPath, [CLI, ...args], { cwd, env: { ...process.env, ...extraEnv } });
     let out = '';
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { out += d; });
     c.on('close', (code) => resolve({ code, out }));
-    endInput(c, '');
+    endInput(c, stdin);
   });
 }
 const size = (p: string): number => (existsSync(p) ? statSync(p).size : 0);
@@ -165,6 +165,10 @@ async function r11(): Promise<void> {
   const list = await cli(proj, ['list'], SESSION);
   assert(list.code !== 0 && MARK_LINE.test(list.out), 'R-11: kg list fails with the compaction line', `${list.code}\n${list.out}`);
   assert(!existsSync(join(kgDir, 'daemon.port')), 'R-11: no daemon.port appears');
+  // BR-8: a hook starts no daemon and says why under the mark (kg context is the hook that asks the daemon)
+  const prompt = JSON.stringify({ prompt: 'please explain how the compaction mark works', session_id: 'compact-test-hook' });
+  const hook = await cli(proj, ['context'], SESSION, prompt);
+  assert(hook.code === 0 && MARK_LINE.test(hook.out) && !existsSync(join(kgDir, 'daemon.port')), 'R-11: the kg context hook prints the compaction line and starts no daemon', `${hook.code}\n${hook.out}`);
   const { ensureDaemon } = await import('../dist/daemon-manager.js');
   const { loadConfig } = await import('../dist/config.js');
   const info: any = { projectId: 'r11', projectName: 'r11', projectDir: proj, workDir: proj, kgDir, dbPath: db, configPath: join(kgDir, 'config.json'), daemonPortFile: join(kgDir, 'daemon.port'), daemonPidFile: join(kgDir, 'daemon.pid'), config: JSON.parse(readFileSync(join(kgDir, 'config.json'), 'utf-8')) };
@@ -216,6 +220,8 @@ async function r11(): Promise<void> {
   writeFileSync(mark, JSON.stringify({ pid: dead(), started_at: new Date().toISOString() }));
   const ok = await cli(proj, ['list'], SESSION);
   assert(ok.code === 0 && !existsSync(mark), 'R-11: a mark with a dead pid: kg list works and the mark is gone', `${ok.code}\n${ok.out}`);
+  const quiet = await cli(proj, ['context'], SESSION, JSON.stringify({ prompt: 'please explain how the compaction mark works', session_id: 'compact-test-hook' }));
+  assert(!MARK_LINE.test(quiet.out), 'R-11: with no mark the hook says nothing about a compaction', quiet.out);
   await cli(proj, ['stop']);
 }
 

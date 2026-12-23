@@ -20,7 +20,7 @@ import { execSync, spawnSync } from 'child_process';
 import { discoverProject, worktreeFormatRefusal, worktreeWriteRefusal, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { readInstallSource, formatInstalledFrom, checkUpdate } from './install-source.js';
 import { ensureDaemon } from './daemon-manager.js';
-import { CompactionRunningError, compactDatabase, databaseCheck, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
+import { CompactionRunningError, compactDatabase, compactMarkLine, databaseCheck, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireConsultGateInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
@@ -2286,7 +2286,13 @@ async function runContext(): Promise<void> {
   };
   if (isSystemMessage(promptText) || shouldSkipPrompt(promptText)) { emit(); return; }
   const daemonUrl = await getDaemonUrl(project);
-  if (!daemonUrl) { emit(); return; }
+  if (!daemonUrl) {
+    // A hook starts no daemon; while kg compact rebuilds the database it says why there are no hits (Epic BR-8).
+    const compacting = compactMarkLine(project.kgDir);
+    if (compacting) items.push(['Check', compacting]);
+    emit();
+    return;
+  }
   try {
     const res = await fetch(`${daemonUrl}/rpc`, {
       method: 'POST',
