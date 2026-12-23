@@ -320,26 +320,31 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
   const exported: Record<string, string> = {};
   const mut = { seen: false, specs: [] as string[], whole: false };
   let chain: number[] = []; // the mark-draft segments still joined to the current one by `&&` alone
+  const dirStack: (string | null)[] = []; // the folder in force at each open bracket: a `cd` inside brackets ends at the closing one
   splitSegments(cmd).forEach((seg: Segment, index) => {
+    for (let k = 0; k < seg.opens; k++) dirStack.push(dir);
+    runSegment(seg, index);
+    for (let k = 0; k < seg.closes && dirStack.length; k++) dir = dirStack.pop() as string | null;
+  });
+  return { actions, skipReason };
+  function runSegment(seg: Segment, index: number): void {
     // a command substitution is a command line of its own, run in the folder in force here; a push inside it is never freed by an earlier mark-draft
     for (const sub of seg.subs) {
       const inner = analyzeCommand(sub, depth, dir);
       if (inner.skipReason) skipReason = inner.skipReason;
       for (const x of inner.actions) actions.push({ ...x, index, afterDraft: [] });
     }
-    const subshell = seg.words.some(w => w.startsWith('(') || w.startsWith('$(') || w.endsWith(')')); // the parser keeps these as plain words
+    const subshell = seg.opens > 0 || seg.closes > 0 || seg.words.some(w => w.startsWith('$('));
     if (seg.sep !== '&&' || subshell) chain = [];
     const env = { ...exported, ...seg.env };
     let words = seg.words;
-    let opened = false;
     for (;;) {
-      if (words.length && LEADERS.includes(words[0])) { opened = opened || words[0] === '('; words = words.slice(1); continue; }
+      if (words.length && LEADERS.includes(words[0])) { words = words.slice(1); continue; }
       if (words.length && isAssign(words[0])) { const w = words.shift() as string; env[w.slice(0, w.indexOf('='))] = w.slice(w.indexOf('=') + 1); continue; }
       const m = /^[({]+/.exec(words[0] ?? '');
-      if (m && words[0].length > m[0].length) { words = [words[0].slice(m[0].length), ...words.slice(1)]; opened = true; continue; }
+      if (m && words[0].length > m[0].length) { words = [words[0].slice(m[0].length), ...words.slice(1)]; continue; }
       break;
     }
-    if (opened && words.length && words[words.length - 1].endsWith(')')) words = [...words.slice(0, -1), words[words.length - 1].replace(/\)+$/, '')].filter(w => w !== '');
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
     while (words.length && WRAPPERS.includes(words[0])) {
       words = words.slice(1);
@@ -347,7 +352,7 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     }
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
     if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
-    if (words[0] === 'cd') { dir = words[1] ?? null; return; }
+    if (words[0] === 'cd') { const y = words[1] ?? null; dir = y !== null && dir !== null && !y.startsWith('/') ? `${dir.replace(/\/+$/, '')}/${y}` : y; return; } // `cd x && cd y` is x/y, as `git -C` below
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
       if (at > 0 && words[at + 1]) {
@@ -374,6 +379,5 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     // after `||`, `|` or `&` a mark-draft command may never run while the push does: it starts no chain
     if (a) { a.afterDraft = [...chain]; if (a.kind === 'mark-draft' && !subshell && ['', '&&', ';'].includes(seg.sep)) chain.push(index); }
     if (a) { a.text = oneLine([...(env.KG_PR_GATE_SKIP ? [`KG_PR_GATE_SKIP=${env.KG_PR_GATE_SKIP}`] : []), ...words].join(' ')); actions.push(a); }
-  });
-  return { actions, skipReason };
+  }
 }
