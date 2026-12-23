@@ -549,6 +549,8 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
           if (h.head) { try { hash = diffHash(root, remote, h.packet.target, { head: h.head }).hash; } catch { /* recorded without a hash */ } } // plain-diff-hash: a gate-skip record: recorded, never judged
           h.packet.gate_bypass.push({ at, kind: 'hook', reason: skipReason, command: act.text, diff_hash: hash });
           writePacket(h.dir, h.packet);
+          // a skipped mark-ready is still the real mark-ready: the ready record follows it, so S3 guards the pushes after it
+          if (hash && (act.kind === 'ready' || (act.kind === 'open' && !act.draft))) edits.push({ kind: 'ready', at: act.index, kgDir: project.kgDir, dir: h.dir, id: h.packet.id, diffHash: hash, packetHash: h.packet.handed_over?.packet_hash ?? '' });
         } catch { /* an unwritable packet: the activity line still records it */ }
       }
     }

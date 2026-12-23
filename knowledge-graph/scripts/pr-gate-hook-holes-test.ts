@@ -129,6 +129,8 @@ async function partC(): Promise<void> {
       check(r.code === 0 && bypasses().length === n + 1, `R-4: a skip of ${c} is recorded on the packet`, r.code + '|' + r.lines.join('\n') + `|${n}->${bypasses().length}`);
       check(bypasses().length > n && last().diff_hash === want && last().diff_hash !== empty, `R-4: ${c}: the hash is the measure of the branch's last commit`, JSON.stringify(last()));
     }
+    const rr = readPacket(g.dir).handed_over.ready;
+    check(rr.at !== '' && rr.diff_hash === want, 'R-4: a skipped mark-ready still writes the ready record, so S3 guards later pushes', JSON.stringify(rr));
     const n = bypasses().length;
     const log = join(g.kgDir, 'activity.log');
     const r = await run('KG_PR_GATE_SKIP=why gh pr ready 999');
