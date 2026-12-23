@@ -133,9 +133,9 @@ console.error('\n== R-3: the validator is told the truth about an attached file 
     const file = join(g.repo.tmp, 'prompt.md');
     const r = await runValidate({ root: g.root, printPrompt: file, sessionId: '', userFile: userFileOf(g), env: {} });
     const p = existsSync(file) ? readFileSync(file, 'utf-8') : '';
-    const fileLine = p.split('\n').find(l => l.includes('attached file shot.txt')) ?? '';
+    const fileLine = p.split('\n').find(l => l.includes('attached file evidence/') && l.includes('-shot.txt')) ?? '';
     const runLine = p.split('\n').find(l => l.includes('`make gate`')) ?? '';
-    assert(r.exitCode === 0 && fileLine.includes('kg did not read its content') && !/ exit \d/.test(fileLine), 'E-7: the file line has no exit code and says kg did not read its content', fileLine);
+    assert(r.exitCode === 0 && fileLine !== '' && fileLine.includes('kg did not read its content') && !/ exit \d/.test(fileLine), 'E-7: the file line has no exit code and says kg did not read its content', fileLine);
     assert(/ exit 0,/.test(runLine), 'E-7: a run line keeps its exit code (both)', runLine);
     assert(p.includes('A row proven by an attached file is PASS in EVIDENCE.md because a current file is attached; kg does not read it.'), 'E-7: the answer form holds the attached-file line');
   } finally { g.cleanup(); }
