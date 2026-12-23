@@ -15,9 +15,17 @@ export type InstallSource =
 
 export interface InstallLine { name: string; status: 'ok' | 'warn'; detail: string }
 
-/** KG_INSTALL_SOURCE_FILE (tests) or the record beside this build's package.json (dist/.. = the package root). */
+/**
+ * The record beside the running package (dist/.. = the package root). It never reads the environment: the build checks
+ * (stale client notice, close refusal, relay restart) must not be steered by KG_INSTALL_SOURCE_FILE.
+ */
+export function installRecordPath(): string {
+  return join(dirname(fileURLToPath(import.meta.url)), '..', '.install-source.json');
+}
+
+/** For the doctor's `Installed from:` line: KG_INSTALL_SOURCE_FILE (tests) or the record beside the package. */
 export function installSourcePath(env: NodeJS.ProcessEnv = process.env): string {
-  return env.KG_INSTALL_SOURCE_FILE || join(dirname(fileURLToPath(import.meta.url)), '..', '.install-source.json');
+  return env.KG_INSTALL_SOURCE_FILE || installRecordPath();
 }
 
 /** The record, or null when it is missing or not one of the two known shapes. */

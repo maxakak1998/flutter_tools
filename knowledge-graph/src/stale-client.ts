@@ -4,11 +4,11 @@
  * result re-reads the installed id (a file read: no daemon call, no network) and, when it differs, carries one line
  * telling the person to restart. Nothing here throws.
  */
-import { installSourcePath, readInstallSource } from './install-source.js';
+import { installRecordPath, readInstallSource } from './install-source.js';
 import { RELAY_PROTOCOL } from './mcp-relay.js';
 
 /** The id of the build the record at `path` describes, or null when it is missing, unreadable or holds no commit. */
-export function buildId(path: string = installSourcePath()): string | null {
+export function buildId(path: string = installRecordPath()): string | null {
   const src = readInstallSource(path);
   if (!src || !src.commit) return null;
   // A dirty local install can change code without changing the commit: its install time makes it a new build.
