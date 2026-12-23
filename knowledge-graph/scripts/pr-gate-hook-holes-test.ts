@@ -3,11 +3,12 @@
  * The holes of the gate hook found in dogfood 9 (bead knowle-ykedcho).
  *   Part A: brackets in the parser (pure). R-1, R-2, E-1 to E-3.
  *   Part B: S3 on a bracketed push in a real linked worktree. R-3.
+ *   Part C: a gate skip is recorded on the packet and the measure of the branch it skips. R-4.
  * Every check line starts with its R or E id.
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { join } from 'path';
-import { writeFileSync } from 'fs';
+import { writeFileSync, readFileSync } from 'fs';
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { readPacket, writePacket } from '../src/pr/packet-store.js';
@@ -83,7 +84,46 @@ async function partB(): Promise<void> {
   }
 }
 
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: skip records');
+  const g = await makeGoodPacketCopy();
+  try {
+    const opts = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const main = g.root;
+    gitc(main, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(main, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(main, 'config', 'remote.origin.pushurl', g.repo.origin);
+    gitc(main, 'checkout', '-q', 'main');
+    const wt = join(g.home, 'wt-skip');
+    gitc(main, 'worktree', 'add', '-q', wt, g.branch);
+    const p0 = readPacket(g.dir);
+    p0.change.url = 'https://github.com/acme/app/pull/84';
+    writePacket(g.dir, p0);
+    const tip = gitc(wt, 'rev-parse', 'HEAD').trim();
+    const want = diffHash(main, 'origin', 'main', { head: tip }).hash;
+    const empty = diffHash(main, 'origin', 'main').hash;
+    const bypasses = () => readPacket(g.dir).gate_bypass;
+    const last = () => bypasses()[bypasses().length - 1];
+    const run = (command: string) => hookDecision({ command, cwd: main, sessionId: '' }, opts);
+    check(want !== empty, 'R-4: the fixture branch differs from main', want);
+    for (const c of [`gh pr ready ${g.branch}`, 'gh pr ready 84', `git -C ${wt} push`]) {
+      const n = bypasses().length;
+      const r = await run(`KG_PR_GATE_SKIP=why ${c}`);
+      check(r.code === 0 && bypasses().length === n + 1, `R-4: a skip of ${c} is recorded on the packet`, r.code + '|' + r.lines.join('\n') + `|${n}->${bypasses().length}`);
+      check(bypasses().length > n && last().diff_hash === want && last().diff_hash !== empty, `R-4: ${c}: the hash is the measure of the branch's last commit`, JSON.stringify(last()));
+    }
+    const n = bypasses().length;
+    const log = join(g.kgDir, 'activity.log');
+    const r = await run('KG_PR_GATE_SKIP=why gh pr ready 999');
+    let text = ''; try { text = readFileSync(log, 'utf-8'); } catch { /* none */ }
+    check(r.code === 0 && bypasses().length === n && text.includes('gh pr ready 999'), 'R-4: a skip naming a number no packet recorded writes only the activity line', r.code + '|' + r.lines.join('\n'));
+  } finally {
+    g.cleanup();
+  }
+}
+
 partA();
 try { await partB(); } catch (e) { check(false, 'R-3: part B ran', (e as Error).stack ?? String(e)); }
+try { await partC(); } catch (e) { check(false, 'R-4: part C ran', (e as Error).stack ?? String(e)); }
 console.error(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);
