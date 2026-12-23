@@ -943,7 +943,7 @@ async function partNoise(): Promise<void> {
     // R-2: the ranking is cut (the commit search of the candidate beads hangs): the reason alone, once, no daemon request.
     const dir = join(TMP, 'noise-git');
     mkdirSync(dir, { recursive: true });
-    writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$*" in\n  *--grep*) sleep 20; exit 0;;\n  *--no-walk*) "${realGit}" "$@"; r=$?; : > "${flag}"; exit $r;;\nesac\nexec "${realGit}" "$@"\n`);
+    writeExe(join(dir, 'git'), `#!/bin/sh\ncase "$*" in\n  *--grep*) exec sleep 20;;\n  *--no-walk*) "${realGit}" "$@"; r=$?; : > "${flag}"; exit $r;;\nesac\nexec "${realGit}" "$@"\n`);
     process.env.PATH = `${dir}:${oldPath}`;
     const edits: string[] = [];
     for (let k = 0; k < 4; k++) edits.push(await withClock(() => push('HN1')));
@@ -996,7 +996,7 @@ async function partNoise(): Promise<void> {
     mode = 'normal';
     const hangDir = join(TMP, 'noise-hang-git');
     mkdirSync(hangDir, { recursive: true });
-    writeExe(join(hangDir, 'git'), `#!/bin/sh\ncase "$*" in\n  *--show-prefix*) sleep 20; exit 0;;\nesac\nexec "${realGit}" "$@"\n`);
+    writeExe(join(hangDir, 'git'), `#!/bin/sh\ncase "$*" in\n  *--show-prefix*) exec sleep 20;;\nesac\nexec "${realGit}" "$@"\n`);
     process.env.PATH = `${hangDir}:${oldPath}`;
     const cutRev = await clockNearDeadline(() => push('HN6'));
     process.env.PATH = oldPath;

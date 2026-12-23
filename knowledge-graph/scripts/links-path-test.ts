@@ -161,7 +161,7 @@ async function scenario(sub: string): Promise<void> {
       // The commit search for the candidates hangs (the call before it, the message read, answered and wrote the flag).
       writeFakeGit(bin, real, flag, done, counter, [
         'case "$*" in',
-        '  *--grep*) sleep 20; echo done > ' + done + '; exit 0;;',
+        '  *--grep*) sleep 20 & p=$!; trap "kill $p 2>/dev/null; exit 143" TERM; wait $p; echo done > ' + done + '; exit 0;;',
         '  *--no-walk*) "$REAL" "$@"; s=$?; : > ' + flag + '; exit $s;;',
         'esac',
       ].join('\n'));
@@ -172,7 +172,7 @@ async function scenario(sub: string): Promise<void> {
       // The file list hangs after the commit search answered.
       writeFakeGit(bin, real, flag, done, counter, [
         'case "$*" in',
-        '  *--name-only*) sleep 20; echo done > ' + done + '; exit 0;;',
+        '  *--name-only*) sleep 20 & p=$!; trap "kill $p 2>/dev/null; exit 143" TERM; wait $p; echo done > ' + done + '; exit 0;;',
         '  *--grep*) "$REAL" "$@"; s=$?; : > ' + flag + '; exit $s;;',
         'esac',
       ].join('\n'));
@@ -185,7 +185,7 @@ async function scenario(sub: string): Promise<void> {
       // 5 s before the deadline when the hanging call starts.
       writeFakeGit(bin, real, flag, done, counter, [
         'case "$*" in',
-        '  *--show-prefix*) sleep 20; echo done > ' + done + '; exit 0;;',
+        '  *--show-prefix*) sleep 20 & p=$!; trap "kill $p 2>/dev/null; exit 143" TERM; wait $p; echo done > ' + done + '; exit 0;;',
         'esac',
       ].join('\n'));
       writeFileSync(flag, '');
@@ -230,7 +230,7 @@ async function scenario(sub: string): Promise<void> {
       const walks2 = existsSync(calls) ? readFileSync(calls, 'utf-8').trim().split('\n') : [];
       assert(files.size === 230 && walks2.length === 1 && walks2[0].includes('--stdin'), 'filesOfCommits: 230 commits, one git program that reads them from stdin', `${files.size} commits, ${walks2.length} calls`);
       // The one call hangs: the flag exists, so the clock stands 5 s before the deadline and the call is cut after 5 s.
-      writeFakeGit(bin, real, flag, done, counter, 'case "$*" in *--no-walk*) sleep 20; echo done > ' + done + '; exit 0;; esac');
+      writeFakeGit(bin, real, flag, done, counter, 'case "$*" in *--no-walk*) sleep 20 & p=$!; trap "kill $p 2>/dev/null; exit 143" TERM; wait $p; echo done > ' + done + '; exit 0;; esac');
       writeFileSync(flag, '');
       const cut = withClock(flag, deadline => readCommits(repo.root, shas, deadline));
       assert(cut.size === 0 && !existsSync(done), 'readCommits: the hanging call is cut at the deadline and never writes its done line', `${cut.size} commits`);

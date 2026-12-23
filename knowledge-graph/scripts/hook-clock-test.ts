@@ -62,7 +62,7 @@ async function standIn(): Promise<void> {
 
   // state c: the hook's own process leaves the freeze when it starts its next child; the limit it computed before is N ms, and the cut
   // call ends with the deadline passed. The child sleeps first and never writes a line: the end of the freeze does not wait for it.
-  const c = await see('c', 0, `sh('echo "freeze 100" >> '+F);const lim=D-Date.now();const t=Date.now();const r=spawnSync('sh',['-c','sleep 5'],{timeout:lim});o.lim=lim;o.cut=r.error&&r.error.code;o.after=Date.now()-D`);
+  const c = await see('c', 0, `sh('echo "freeze 100" >> '+F);const lim=D-Date.now();const t=Date.now();const r=spawnSync('sh',['-c','exec sleep 5'],{timeout:lim});o.lim=lim;o.cut=r.error&&r.error.code;o.after=Date.now()-D`);
   assert(Math.abs(Number(c.lim) - 100) < 0.001 && c.cut === 'ETIMEDOUT', 'state c: the next call gets the 100 ms the freeze left and is cut at that limit', JSON.stringify(c));
   assert(Number(c.after) >= 0 && Number(c.after) < 5000, 'state c: the clock runs again from the deadline, so the budget is gone when the cut call returns', JSON.stringify(c));
   const c2 = await see('c2', 0, `sh('echo "freeze 100" >> '+F);sh('sleep 0.3; echo "move 99999" >> '+F);o.after=Date.now()-D`);

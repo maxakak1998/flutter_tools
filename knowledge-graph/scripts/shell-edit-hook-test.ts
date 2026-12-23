@@ -277,7 +277,7 @@ async function main(): Promise<void> {
 [ "$1" = --version ] && exit 0
 echo "$*" >> "$STANDIN_LOG"
 [ -n "$STANDIN_MOVE_MS" ] && echo "move $STANDIN_MOVE_MS" >> "$STANDIN_CLOCK_FILE"
-if [ -n "$STANDIN_HANG" ]; then case "$*" in *"$STANDIN_HANG"*) sleep 20; echo "end $*" >> "$STANDIN_LOG"; exit 0;; esac; fi
+if [ -n "$STANDIN_HANG" ]; then case "$*" in *"$STANDIN_HANG"*) sleep 20 & p=$!; trap "kill $p 2>/dev/null; exit 143" TERM; wait $p; echo "end $*" >> "$STANDIN_LOG"; exit 0;; esac; fi
 if [ -n "$STANDIN_FREEZE_ON" ]; then case "$*" in *"$STANDIN_FREEZE_ON"*) "${realGit}" "$@"; rc=$?; echo "freeze 100" >> "$STANDIN_CLOCK_FILE"; exit $rc;; esac; fi
 exec "${realGit}" "$@"
 `);

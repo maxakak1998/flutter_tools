@@ -83,8 +83,12 @@ async function fixture(): Promise<void> {
 async function boardServer(): Promise<void> {
   console.error('R-11: board-server-test sent SIGTERM while its board child runs');
   const home = mkdtempSync(join(tmpdir(), 'kg-cleanup-board-'));
-  const t = spawn(process.execPath, ['--import', 'tsx', join(pkg, 'scripts', 'board-server-test.ts')], { cwd: pkg, stdio: 'ignore', env: { ...process.env, TMPDIR: home } });
-  const done = new Promise<void>(r => t.on('close', () => r()));
+  const t = spawn(process.execPath, ['--import', 'tsx', join(pkg, 'scripts', 'board-server-test.ts')], { cwd: pkg, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, TMPDIR: home } });
+  const t0 = Date.now();
+  let tErr = '';
+  t.stderr!.on('data', c => { tErr += c; });
+  let tEnd = 'running';
+  const done = new Promise<void>(r => t.on('close', (code, sig) => { tEnd = `ended ${code ?? sig} after ${Date.now() - t0} ms`; r(); }));
   let child = 0;
   const found = await until(() => {
     const ps = spawnSync('ps', ['-o', 'pid=,command=', '-p', (spawnSync('pgrep', ['-P', String(t.pid)], { encoding: 'utf-8' }).stdout || '').trim().split('\n').filter(Boolean).join(',') || '0'], { encoding: 'utf-8' }).stdout;
@@ -92,11 +96,11 @@ async function boardServer(): Promise<void> {
     child = line ? Number(line.trim().split(/\s+/)[0]) : 0;
     return child > 0;
   }, 60_000);
-  assert(found, 'the test started a `cli.js board` child');
+  assert(found, 'the test started a `cli.js board` child', `board-server-test ${tEnd} after ${Date.now() - t0} ms of looking; its stderr tail: ${tErr.slice(-400)}`);
   if (child) pids.push(child);
   t.kill('SIGTERM');
   await done;
-  assert(child > 0 && await until(() => !alive(child), 3000), 'the board child is gone within 3 s of the signal', `pid ${child}`);
+  assert(child > 0 && await until(() => !alive(child), 3000), 'the board child is gone within 3 s of the signal', `pid ${child}; board-server-test ${tEnd}`);
   const left = readdirSync(home).filter(n => /^kg-board-(server|cwd)-/.test(n));
   assert(left.length === 0, 'its two folders (kg-board-server-*, kg-board-cwd-*) are removed', left.join(' '));
   rmSync(home, { recursive: true, force: true });
