@@ -303,14 +303,23 @@ function rulesK2P(ctx: Ctx): void {
   const account = o.set.set.account;
   if (ctx.complete && account && o.set.roles[account] && o.set.texts[account] !== undefined) {
     // the account file is not a packet slot: only `--complete` reads it; a packet made before it existed gets it written here
-    if (ensureAccountFile(o)) ctx.info.push(`info: ${label(account)} did not exist and was written from the template`);
+    const written = ensureAccountFile(o);
+    if (written) ctx.info.push(`info: ${label(account)} did not exist and was written from the template`);
     const text = readFileSync(join(o.dir, label(account)), 'utf-8');
     const pf = parseFile(account, text, o.set.roles[account]);
     const fix = `write the account in ${label(account)} (the written part of the PR body), then kg change lint --complete`;
-    ctx.v.push(...[...checkStructure(pf, o.set.roles[account], idKindsOf(o.set)), ...checkPlaceholders(pf, placeholderSource(o.set, account))].map(x => ({ ...x, fix })));
-    const risk = (o.set.roles[account].sections ?? []).find(x => x.role === 'risks');
-    const pFile = fileOfRole(o, 'problems'); const rFile = fileOfRole(o, 'requirements');
-    if (risk && pFile && rFile) ctx.v.push(...checkRisks(text, label(account), { heading: risk.heading, none: risk.none_text ?? '', problemsFile: label(pFile), requirementsFile: label(rFile) }, ids(model.byRole.problems), ids(model.byRole.requirements)));
+    // a file just written, or one that still holds every placeholder of the template, is one problem: not written yet (not one line per placeholder)
+    const tokens = [...new Set((o.set.texts[account] ?? '').match(/<[^<>\n]+>/g) ?? [])];
+    const untouched = written || (tokens.length > 0 && tokens.every(t => text.includes(t)));
+    if (untouched) {
+      ctx.v.push(...checkStructure(pf, o.set.roles[account], idKindsOf(o.set)).map(x => ({ ...x, fix })));
+      ctx.v.push({ rule: 'P3', file: label(account), line: 1, reason: `${label(account)} is not written yet`, fix });
+    } else {
+      ctx.v.push(...[...checkStructure(pf, o.set.roles[account], idKindsOf(o.set)), ...checkPlaceholders(pf, placeholderSource(o.set, account))].map(x => ({ ...x, fix })));
+      const risk = (o.set.roles[account].sections ?? []).find(x => x.role === 'risks');
+      const pFile = fileOfRole(o, 'problems'); const rFile = fileOfRole(o, 'requirements');
+      if (risk && pFile && rFile) ctx.v.push(...checkRisks(text, label(account), { heading: risk.heading, none: risk.none_text ?? '', problemsFile: label(pFile), requirementsFile: label(rFile) }, ids(model.byRole.problems), ids(model.byRole.requirements)));
+    }
   }
   if (ctx.complete) {
     ctx.info.push(...stampDrift(o, model.bead?.contentSha256 ?? null));
