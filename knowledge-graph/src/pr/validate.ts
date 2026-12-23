@@ -14,7 +14,7 @@ import { openPacket, OpenError, writePacket, type Opened } from './packet-store.
 import { getSetting, loadSettings, projectSettingsRoots } from './settings.js';
 import { packetHash } from './gate.js';
 import { renderEpicFile } from './export.js';
-import { evidenceFilePath, hashFile, loadLedger, latestProofs, proofState, evidenceTable, RUNS_DIR, type RunRecord } from './evidence.js';
+import { evidenceFilePath, hashFile, loadLedger, latestProofs, ciRunNumber, evidenceTable, RUNS_DIR, type RunRecord } from './evidence.js';
 import { briefsFromSync, relatedBeadsLine } from '../links/bead-links.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { assertCleanTracked, DirtyTreeError, InterruptedError, isLeftOut, makeSealedCopy, readHead, removeSealedCopy, SealedCopyError, type SealedCopy } from './sealed-copy.js';
@@ -117,8 +117,8 @@ export function buildPrompt(i: PromptInput): string {
     '2. Read only; change nothing in the checkout.',
     '3. Answer in the required format below and write nothing after it.',
     `4. Before listing a proof file under missing evidence, Read it at ${PROOF_DIR}/<path>; list it only if that Read fails, quoting the error.`,
-    ...(records.some(r => r.kind === 'file') ? [attachedFileLine(o)] : []),
-    ...(verdictFacts.length ? [verdictAnswerLine(set.roles[set.set.step_prompts.validate]?.output, records.some(r => r.kind === 'file') ? 6 : 5)] : []),
+    ...(records.some(r => r.kind === 'file' && r.diff_hash === diff.hash) ? [attachedFileLine(o)] : []),
+    ...(verdictFacts.length ? [verdictAnswerLine(set.roles[set.set.step_prompts.validate]?.output, records.some(r => r.kind === 'file' && r.diff_hash === diff.hash) ? 6 : 5)] : []),
   ];
   const name = set.set.step_prompts.validate;
   let prompt = set.texts[name] ?? '';
@@ -157,7 +157,7 @@ function ciRowsNotCurrent(o: Opened, diff: DiffHash): string[] {
   for (const ev of (o.model?.byRole.evidence_required ?? []).filter(e => e.text.includes('gh run view'))) {
     const proofs = latestProofs(ev.id, records);
     const old = proofs.find(p => !p.old_code && p.ci_head_sha && p.ci_head_sha !== diff.range.head);
-    const what = proofs.length === 0 ? `${ev.id} waits for the pushed head` : old ? `${ev.id}: ${proofState(old, diff.hash, diff.range.head).reason}` : '';
+    const what = proofs.length === 0 ? `${ev.id} waits for the pushed head` : old ? `${ev.id}: CI run ${ciRunNumber(old.command) ?? '?'} tested ${(old.ci_head_sha ?? '').slice(0, 7)}; the head is now ${diff.range.head.slice(0, 7)}` : '';
     if (what) lines.push(`kg change validate: ${what}; a verdict made now goes stale when the CI run is captured | fix: push, wait for CI, kg change evidence run --row ${ev.id} -- gh run view <run id> --exit-status --json headSha,conclusion, then kg change validate`);
   }
   return lines;

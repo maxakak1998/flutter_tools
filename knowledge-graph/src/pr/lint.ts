@@ -2,7 +2,7 @@
  * The linter (spec 9.1): deterministic, no model, no daemon. Pure rule functions over an
  * opened packet; runLint is what `kg pr lint`, `kg pr status` and the tests call.
  */
-import { packetDiffHash, changedPaths, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
+import { packetDiffHash, proofHead, changedPaths, git, shortHash, KG_DATA_PATHS, type DiffHash } from './diff-hash.js';
 import { withGitCache } from '../git-cache.js';
 import { stampDrift } from './stamp.js';
 import { existsSync, readFileSync, statSync } from 'fs';
@@ -686,7 +686,7 @@ function rulesE(ctx: Ctx): void {
       for (const p of proofs) {
         const rowIds = row.derived ? row.evIds.join(',') : row.id;
         const fix = p.kind === 'file' ? `kg change evidence attach --row ${rowIds} --steps "<replay steps>" <file>` : `kg change evidence run --row ${rowIds} -- ${p.command ?? '<command>'}`;
-        const j = proofState(p, now, ctx.diff.range.head);
+        const j = proofState(p, now, proofHead(o.project.workDir, o.packet, ctx.diff));
         if (j.state !== 'ok') ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: j.reason, fix: failFix(p, j.state, fix, rowIds) });
         else if (p.old_code && p.kind === 'run' && p.diff_hash === now) ctx.v.push({ rule: 'E2', file: f, item: row.id, reason: `run ${p.id} is an old-code run made on the final code (diff ${shortHash(now)}), so it shows no old code`, fix: `record it on the commit before the fix, or kg change evidence retire ${p.id} --reason TEXT` });
       }
@@ -726,7 +726,9 @@ function rulesE(ctx: Ctx): void {
       if (fileStatus.get(ref) !== 'not_proven' || notes.has(ref)) continue;
       if (!isRequirement(ref)) { ctx.v.push({ rule: 'E4', file: t.file, item: t.id, reason: `ticked, but ${ref} has no captured proof` }); continue; }
       // a requirement waits for each of its rows: it is the ticked task's fault only for a row no open task serves (knowle-frcnol9 R-4)
-      const orphan = evidenceFor(ref, model).find(ev => fileStatus.get(ev.id) === 'not_proven' && !notes.has(ev.id) && !tasks.some(u => u.checked === false && u.refs.includes(ev.id)));
+      const rows = evidenceFor(ref, model);
+      if (rows.length === 0) { ctx.v.push({ rule: 'E4', file: t.file, item: t.id, reason: `ticked, but ${ref} has no captured proof` }); continue; } // no row can wait: the old reason
+      const orphan = rows.find(ev => fileStatus.get(ev.id) === 'not_proven' && !notes.has(ev.id) && !tasks.some(u => u.checked === false && u.refs.includes(ev.id)));
       if (orphan) ctx.v.push({ rule: 'E4', file: t.file, item: t.id, reason: `ticked, but ${ref} waits for ${orphan.id} and no open task serves it` });
     }
   }

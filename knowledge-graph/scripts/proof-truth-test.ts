@@ -15,7 +15,7 @@ import { gitc } from './fixtures/pr-git.js';
 import { writeExe } from './fixtures/exe.js';
 import { answer } from './fixtures/validation-answer.js';
 import { attachFile, loadLedger, proofState, recordId, type RunRecord } from '../src/pr/evidence.js';
-import { readPacket } from '../src/pr/packet-store.js';
+import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { runValidate } from '../src/pr/validate.js';
 
 let passed = 0;
@@ -108,6 +108,26 @@ console.error('\n== R-1: a CI proof follows today\'s head ==');
     const r = lint(n);
     assert(!lineOf(text(r), 'tested').length, 'E-3: a CI capture with no headSha is judged by the diff hash only (both)', text(r));
   } finally { n.cleanup(); }
+}
+
+console.error('\n== R-1: a merged, handed-over packet keeps its CI proof current ==');
+{
+  const g = await ciPacket('kg-pt-merged-');
+  try {
+    edit(outputPath(g), /(\[EV-2\]) Authorization test/, `$1 ${CI_TEXT}`);
+    const h1 = head(g);
+    captureCi(g, 'EV-2');
+    await resync(g);
+    const p = readPacket(g.dir);
+    p.handed_over = { head: h1, at: '2026-12-23T00:00:00Z', diff_hash: loadLedger(g.dir).records[0].diff_hash, packet_hash: 'sha256:x', draft: false, ready: { at: '', diff_hash: '', packet_hash: '' } };
+    writePacket(g.dir, p);
+    gitc(g.root, 'checkout', '-q', 'main');
+    gitc(g.root, 'merge', '-q', '--no-ff', '-m', 'Merge pull request', g.branch);
+    const onMain = lint(g);
+    assert(head(g) !== h1 && !lineOf(text(onMain), 'tested').length, 'E-20: on main after a merge commit, E2 does not name the CI row', text(onMain));
+    const rr = g.kg(['change', 'evidence', 'rerun', '--packet', g.id]);
+    assert(!text(rr).includes('CI run: push'), 'E-20: rerun on main prints no CI push line (both)', text(rr));
+  } finally { g.cleanup(); }
 }
 
 console.error('\n== R-2: the behind-target line ==');
