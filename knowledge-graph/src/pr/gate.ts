@@ -30,6 +30,7 @@ import { epicText } from './render.js';
 import { approvalCheck, approvalLine, approvalWho } from '../approvals/check.js';
 import { epicSubject, handoverSubject, outputSubject } from '../approvals/subject.js';
 import type { ApprovalPoint } from './config.js';
+import { noDeadlineFromEnv } from '../consult-push.js';
 
 export interface GateOptions { root: string; packetId?: string; branch?: string; sessionId?: string; userFile?: string; env?: NodeJS.ProcessEnv; /** `kg pr export` asks for the review only after it (Epic knowle-0579qjm): leave U1 and U2 out. */ skipReview?: boolean }
 
@@ -360,18 +361,21 @@ function approvalLines(o: Opened, outputText: string | null): string[] {
  * KG's time budget never meets them). Git is asked, as before, only in the layouts files cannot answer (GIT_DIR or
  * GIT_WORK_TREE set, no `.git`, bare, reftable, a HEAD symref outside refs/heads/; for the main checkout also a worktree
  * whose common git folder is not named `.git`): at most two short calls (branch, main checkout in one process), each cut
- * off after NUDGE_GIT_MS and never shortened by the budget. No daemon.
+ * off after NUDGE_GIT_MS and never shortened by the budget (the test-only KG_PUSH_NO_DEADLINE=1 lifts the cut to runGit's 30 s,
+ * so a content check cannot fail on a slow machine). No daemon.
  */
 const NUDGE_GIT_MS = 500;
+const NUDGE_GIT_TEST_MS = 30_000;
 export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): string | null {
   try {
     if (!flowRequired(project.projectDir)) return null;
+    const gitMs = noDeadlineFromEnv() ? NUDGE_GIT_TEST_MS : NUDGE_GIT_MS;
     const abs = filePath ? resolve(project.workDir, filePath) : '';
     const rel = abs ? relative(project.workDir, abs) : null;
     if (rel !== null && (rel.startsWith('..') || isAbsolute(rel))) return null; // outside the project
     if (kgOwnedPath(rel)) return null;
     const files = readCheckoutFiles(project.workDir, deps.env ?? process.env);
-    const branch = files.kind === 'files' ? files.branch : currentBranch(project.workDir, NUDGE_GIT_MS);
+    const branch = files.kind === 'files' ? files.branch : currentBranch(project.workDir, gitMs);
     if (!branch) return null;
     const settings = loadSettings({ ...projectSettingsRoots(project), userFile: deps.userFile, env: deps.env });
     const find = (kgDir: string, root: string): PacketJson | null => {
@@ -383,7 +387,7 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
     if (!packet) { // a linked worktree: the gate also looks in the main worktree (state/pr is gitignored)
       const main = files.kind === 'files' && files.mainTop !== 'ask'
         ? (files.mainTop ? matchingProjectIn(files.mainTop, files.top, project.workDir) : null)
-        : mainWorktreeRoot(project.workDir, NUDGE_GIT_MS);
+        : mainWorktreeRoot(project.workDir, gitMs);
       if (main) packet = find(join(main, '.knowledge-graph'), main);
     }
     const onTarget = isTargetBranch(branch, String(getSetting(settings, 'pr.target_branch')), packet?.target);
