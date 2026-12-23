@@ -23,7 +23,7 @@ import { startTempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
 import { artifactsDir, artifactsHash, contentVersion, RETIRED_GATE_SCRIPTS } from '../src/artifacts.js';
 import { buildPush, consultPush, PUSH_BUDGET_MS } from '../src/consult-push.js';
-import { HOOK_KILL_MS, clockPath, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
+import { HOOK_KILL_MS, clockLine, clockPath, judgeClock, preloadEnv, readClock, readTimeline, timelineEnv, type TimelineEvent } from './fixtures/hook-clock.js';
 import { discoverProject } from '../src/project.js';
 import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
 import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
@@ -94,7 +94,7 @@ function makeProject(label: string): { root: string; kgDir: string; cleanup: () 
 }
 
 /** `verdict`/`clockMs`: the hook's own clock (scripts/fixtures/hook-clock.cjs), only for a run started with `delayMs`; verdict null = a good clock. */
-interface HookRun { code: number; text: string; ms: number; out: string; verdict: string | null; clockMs: number }
+interface HookRun { code: number; text: string; ms: number; out: string; verdict: string | null; clockMs: number; spawnedAt: number; delayMs: number; timeline: TimelineEvent[] }
 let clockSeq = 0;
 /** Every hook run (session, file, exit code, time, stdout, stderr): printed when a check fails, so a failure by chance keeps its evidence (dogfood item 38). */
 const hookTrace: string[] = [];
@@ -107,10 +107,11 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
   const t0 = Date.now();
   return new Promise(done => {
     const clockFile = clockPath(TMP, `clock-${clockSeq++}`);
+    const timelineFile = join(TMP, `${clockFile.split('/').pop()}.timeline.log`);
     const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, ...(o.realBudget ? { KG_PUSH_BUDGET_MS: '' } : { KG_PUSH_NO_DEADLINE: '1' }), ...(o.path ? { PATH: o.path } : {}) };
     const child = spawn(process.execPath, [CLI, 'goal', 'pre-edit'], {
       cwd: root,
-      env: o.delayMs === undefined ? env : preloadEnv(clockFile, o.delayMs, env),
+      env: o.delayMs === undefined ? env : timelineEnv(timelineFile, preloadEnv(clockFile, o.delayMs, env)),
     });
     let out = '';
     let err = '';
@@ -128,7 +129,7 @@ function hook(root: string, sessionId: string, file: string, o: { agent?: string
       const line = out.trim().split('\n').filter(l => l.startsWith('{')).pop();
       let text = '';
       try { text = line ? JSON.parse(line).hookSpecificOutput?.additionalContext ?? '' : ''; } catch { /* no hook JSON */ }
-      done({ code: code ?? -1, text, ms: Date.now() - t0, out, verdict, clockMs });
+      done({ code: code ?? -1, text, ms: Date.now() - t0, out, verdict, clockMs, spawnedAt: t0, delayMs: o.delayMs ?? 0, timeline: readTimeline(timelineFile) });
     });
     endInput(child, JSON.stringify({ session_id: sessionId, ...(o.agent ? { agent_id: o.agent } : {}), tool_name: 'Edit', tool_input: { file_path: file } }));
   });
@@ -168,7 +169,8 @@ function clockJumpingAfter(realNow: () => number, flag: string): () => number {
   return () => { if (first) { first = false; return t0; } return existsSync(flag) ? t0 + 60_000 : t0 - HOUR; };
 }
 const withinBudget = (r: HookRun): boolean => r.verdict === null && r.clockMs < PUSH_BUDGET_MS + 500;
-const clockDetail = (r: HookRun): string => `${r.verdict ?? `hook clock ${Math.round(r.clockMs)} ms`}: ${r.text}`;
+/** A timed check's failure text: the judge's verdict when there is one, then where the time went (clockLine), then what the hook said. */
+const clockDetail = (r: HookRun): string => `${r.verdict ? `${r.verdict} | ` : ''}${clockLine({ spawnedAt: r.spawnedAt, clockMs: r.clockMs, delayMs: r.delayMs, timeline: r.timeline })}: ${r.text}`;
 // the reason lines of the Push item: plain lines two spaces in, naming a failed part of the lookup
 const pushLines = (t: string): string[] => t.split('\n').filter(l => /^ {2}(no KG daemon running|lookup timed out|git timed out|git failed|KG daemon failed|KG search )/.test(l)).map(l => l.trim());
 const waitFor = async (cond: () => boolean, ms = 20_000): Promise<boolean> => {
@@ -1009,6 +1011,8 @@ async function partNoise(): Promise<void> {
 
 if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build'); process.exit(1); }
 try {
+  const rec: HookRun = { code: 0, text: 'x', ms: 0, out: '', verdict: null, clockMs: 9999, spawnedAt: 1000, delayMs: 0, timeline: [{ at: 1700, kind: 'spawn', rest: 'start git -C x' }] };
+  assert(clockDetail(rec).includes('hook clock 9999') && clockDetail(rec).includes('timeline: 700 spawn start git -C x'), 'R-5: a failing EV-4 check prints the hook clock and the timeline (a recorded run with a 9,999 ms clock)', clockDetail(rec));
   await partDaemon();
   await partFailures();
   await partWorktree();
