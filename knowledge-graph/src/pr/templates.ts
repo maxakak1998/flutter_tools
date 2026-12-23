@@ -423,6 +423,25 @@ export function rolesHash(set: TemplateSet, files: string[]): string {
   return `sha256:${sha256Hex(canonicalJson(files.map(f => set.roles[f])))}`;
 }
 
+/**
+ * K2 (item 36): the optional sections (`required: false`) the active set holds that a packet written before them did not. Tries every
+ * non-empty subset of the optional sections of `files`, smallest first, and returns the first whose removal gives `storedHash`;
+ * null when none does; `{ tooMany }` when the roles hold more than 10 optional sections (at most 1,023 fingerprints are tried).
+ */
+export function addedOptionalSections(set: TemplateSet, files: string[], storedHash: string): { added: { file: string; heading: string }[] } | { tooMany: number } | null {
+  const optional = files.flatMap(file => (set.roles[file].sections ?? []).filter(s => s.required === false).map(s => ({ file, heading: s.heading, section: s })));
+  if (optional.length > 10) return { tooMany: optional.length };
+  const count = (m: number): number => m.toString(2).replace(/0/g, '').length;
+  const masks = Array.from({ length: 2 ** optional.length - 1 }, (_, i) => i + 1).sort((a, b) => count(a) - count(b) || a - b);
+  for (const mask of masks) {
+    const dropped = new Set(optional.filter((_, i) => (mask >> i) & 1).map(o => o.section));
+    const roles = { ...set.roles };
+    for (const f of files) roles[f] = { ...set.roles[f], sections: (set.roles[f].sections ?? []).filter(s => !dropped.has(s)) };
+    if (rolesHash({ ...set, roles }, files) === storedHash) return { added: optional.filter(o => dropped.has(o.section)).map(({ file, heading }) => ({ file, heading })) };
+  }
+  return null;
+}
+
 /** The name of the file whose roles declare `role` (a section or a part), or null. */
 /**
  * The file declaring `role` and its roles, read straight from the template folder (the project's if it has one, else the
