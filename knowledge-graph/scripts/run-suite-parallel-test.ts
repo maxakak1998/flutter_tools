@@ -222,13 +222,14 @@ try {
   assert(buildCalls(import.meta.dirname).length === 0, 'R-2 / E-4: no test file of scripts/ starts a build', JSON.stringify(buildCalls(import.meta.dirname)));
 
   // R-8 / E-1 / E-2 / E-3 (test-load): a file that leaves a folder or a process behind gets a LEFTOVER line, is cleaned up, and fails the run.
+  // The child is a Node process: macOS hides the environment of Apple's own binaries (`sleep`), so only a process that is not one can carry the marker.
   // Each scratch file records what it makes in a side file (`dir <path>`, `pid <n>`), so this test can check the folder and the child are gone.
   const leaks = join(dir, 'leaks');
   mkdirSync(leaks);
   const rec = (n: string): string => join(leaks, `${n}.rec`);
   const recs = (n: string, kind: string): string[] => (existsSync(rec(n)) ? readFileSync(rec(n), 'utf-8').split('\n').filter(l => l.startsWith(`${kind} `)).map(l => l.slice(kind.length + 1)) : []);
   const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  const head = (n: string): string => `import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'fs';\nimport { spawn } from 'child_process';\nimport { tmpdir } from 'os';\nimport { join } from 'path';\nconst REC = ${JSON.stringify(rec(n))};\nconst wait = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };\nconst mk = (): string => { const d = mkdtempSync(join(tmpdir(), 'kg-leak-')); appendFileSync(REC, 'dir ' + d + '\\n'); return d; };\nconst kid = (): void => { const c = spawn('sleep', ['61'], { detached: true, stdio: 'ignore' }); c.unref(); appendFileSync(REC, 'pid ' + c.pid + '\\n'); };\n`;
+  const head = (n: string): string => `import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'fs';\nimport { spawn } from 'child_process';\nimport { tmpdir } from 'os';\nimport { join } from 'path';\nconst REC = ${JSON.stringify(rec(n))};\nconst wait = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };\nconst mk = (): string => { const d = mkdtempSync(join(tmpdir(), 'kg-leak-')); appendFileSync(REC, 'dir ' + d + '\\n'); return d; };\nconst kid = (): void => { const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 61000)'], { detached: true, stdio: 'ignore' }); c.unref(); appendFileSync(REC, 'pid ' + c.pid + '\\n'); };\n`;
   const ok = "console.error('📊 Results: 1 passed, 0 failed');\n";
   const leakDir = file('leak-dir-test.ts', head('dir') + 'mk();\n' + ok);
   const leakKid = file('leak-kid-test.ts', head('kid') + 'kid();\n' + ok);
@@ -246,7 +247,7 @@ try {
   assert(recs('dir', 'dir').length >= 1 && recs('dir', 'dir').every(d => !existsSync(d)), 'R-8: the leftover folder is removed', recs('dir', 'dir').join(' '));
 
   const lk = run([leakKid]);
-  assert(/^LEFTOVER \S+ 0 folders, 1 processes: \d+:sleep/m.test(lines(lk.out, leakKid)[0] ?? ''), 'R-8: a file that leaves a sleeping child: a LEFTOVER line with 0 folders and 1 process named by pid and command', lk.out);
+  assert(/^LEFTOVER \S+ 0 folders, 1 processes: \d+:node/m.test(lines(lk.out, leakKid)[0] ?? ''), 'R-8: a file that leaves a sleeping Node child: a LEFTOVER line with 0 folders and 1 process named by pid and command', lk.out);
   assert(lk.status === 1 && recs('kid', 'pid').length >= 1 && recs('kid', 'pid').every(p => !alive(Number(p))), 'R-8: the child is stopped when the runner ends, exit 1', `${lk.status} ${recs('kid', 'pid').join(' ')}`);
 
   const cl = run([clean]);
