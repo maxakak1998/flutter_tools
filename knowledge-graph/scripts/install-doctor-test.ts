@@ -5,11 +5,13 @@
  *           and in a linked worktree of it; the `kept` lines name the command that works for their target (R-1, R-2, E-1, E-2).
  *   Part B (item 54): `kg projects check` lists every known project with older, missing or edited KG files and writes
  *           nothing (R-3, E-3 to E-6).
+ *   Part C (item 56): the `Database` line of `kg doctor` (size per chunk file; sparse files made with truncate)
+ *           (R-7, E-8, E-13 doctor halves).
  * Every run uses a temp HOME and temp folders; nothing reads or writes ~/.knowledge-graph or the owner's daemon. No daemon.
  * Run: npx tsx scripts/install-doctor-test.ts
  */
 import { spawnSync } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, truncateSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { TSX, CLI } from './fixtures/pr-fixture.js';
@@ -175,9 +177,48 @@ function partB(): void {
   assert(kgWith(env, TMP, 'projects', 'check', 'extra').code === 2, 'a wrong argument exits 2');
 }
 
+function partC(): void {
+  console.error('\n📋 Part C: the Database line of kg doctor (item 56)');
+  const home = join(TMP, 'homeC');
+  mkdirSync(home, { recursive: true });
+  const env = envOf(home);
+  const MB = 1024 * 1024;
+  const strip = (t: string): string => t.replace(/\x1b\[[0-9;]*m/g, '');
+  /** A temp project with a database file of `bytes` (sparse) and `chunks` chunk files; the doctor's Database line (or null). */
+  let n = 0;
+  const doctor = (bytes: number | null, chunks: number, ...extra: string[]): { mark: string; detail: string } | null => {
+    const dir = join(TMP, 'C', `p${++n}`);
+    mkdirSync(dir, { recursive: true });
+    kgWith(env, dir, 'init');
+    const kgDir = join(dir, '.knowledge-graph');
+    if (bytes !== null) {
+      mkdirSync(join(kgDir, 'data'), { recursive: true });
+      writeFileSync(join(kgDir, 'data', 'knowledge'), '');
+      truncateSync(join(kgDir, 'data', 'knowledge'), bytes);
+    }
+    mkdirSync(join(kgDir, 'sync', 'chunks'), { recursive: true });
+    for (let i = 0; i < chunks; i++) writeFileSync(join(kgDir, 'sync', 'chunks', `c${i}.json`), '{}');
+    const r = kgWith(env, dir, 'doctor', ...extra);
+    const m = /^\s*(\S) Database: (.*)$/m.exec(strip(r.text));
+    return m ? { mark: m[1], detail: m[2] } : null;
+  };
+  const warnLine = /: run kg compact to give back unused space$/;
+  const over = doctor(120 * MB, 100);
+  assert(over?.mark === '!' && /^120 MB, 100 chunks \(about 1,229 KB a chunk\)/.test(over.detail) && warnLine.test(over.detail), 'R-7: 120 MB and 100 chunk files (over both limits): warn naming kg compact', JSON.stringify(over));
+  const many = doctor(120 * MB, 1000);
+  assert(many?.mark === '✓' && /^120 MB, 1,000 chunks \(about 123 KB a chunk\)$/.test(many.detail), 'R-7: 120 MB and 1,000 chunk files (at most 250 KB a chunk): ok', JSON.stringify(many));
+  const small = doctor(5 * MB, 2);
+  assert(small?.mark === '✓' && /^5 MB, 2 chunks \(about 2,560 KB a chunk\)$/.test(small.detail), 'R-7: 5 MB and 2 chunk files (under 100 MB): ok', JSON.stringify(small));
+  const none = doctor(5 * MB, 0);
+  assert(none?.mark === '✓' && /^5 MB, no chunk files$/.test(none.detail), 'R-7: no chunk files: ok, says so', JSON.stringify(none));
+  assert(doctor(null, 3) === null, 'E-8: no database file: no Database line');
+  assert(doctor(120 * MB, 100, '--storage', 'surreal') === null, 'E-13: SurrealDB: no Database line');
+}
+
 try {
   partA();
   partB();
+  partC();
 } finally {
   rmSync(TMP, { recursive: true, force: true });
 }
