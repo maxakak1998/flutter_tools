@@ -337,6 +337,37 @@ async function partA(): Promise<void> {
       assert(!marked(s) && !/judged by the newer build|newer build not used|gave no answer/.test(err), 'E-15: it ran no child and printed no hand-off line', err.slice(0, 300));
     } finally { s.g.cleanup(); }
   }
+
+  // R-8: a line that undoes and marks ready again: the newer build applies it in order; the installed build must not apply its own share on top
+  {
+    const s = await scenario('ready');
+    try {
+      const p = readPacket(s.g.dir);
+      p.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:old', packet_hash: 'sha256:x' }; writePacket(s.g.dir, p);
+      writeCandidate(s.g.root, { mark: s.mark });
+      const r = await decide(s, { ownPackageDir: writeOwn(s.g.repo.tmp, { remote: s.installed }) }, 'gh pr ready --undo 1 && gh pr ready 1');
+      const after = readPacket(s.g.dir).handed_over;
+      assert(r.code === 0 && after.ready.at === '2026-12-09T05:00:00Z' && after.draft !== true, 'R-8: after a hand-off the installed build leaves the ready record to the newer build', `${r.code} ${r.lines.join(' | ')} ${JSON.stringify(after.ready)}`);
+    } finally { s.g.cleanup(); }
+  }
+
+  // R-8: one build writes the ready record. The installed build writes none for the action it blocked; the newer build writes it through its own hook
+  {
+    const s = await scenario('ready');
+    try {
+      writeCandidate(s.g.root, { mark: s.mark });
+      const r = await decide(s, { ownPackageDir: writeOwn(s.g.repo.tmp, { remote: s.installed }) });
+      assert(r.code === 0 && readPacket(s.g.dir).handed_over.ready.at === '', 'R-8: the installed build blocked gh pr ready: after the hand-off it wrote no ready record itself', `${r.code} ${r.lines.join(' | ')}`);
+      s.restore();
+      await s.g.resync();
+      const env: NodeJS.ProcessEnv = { ...process.env, HOME: s.g.home, KG_SETTINGS: '', CLAUDE_CODE_SESSION_ID: '', CLAUDE_PROJECT_DIR: '' };
+      const input = JSON.stringify({ tool_name: 'Bash', cwd: s.g.root, session_id: '', tool_input: { command: s.command } });
+      const run = spawnSync(process.execPath, [join(ROOT, 'dist', 'cli.js'), 'change', 'gate', '--hook', '--no-handoff'], { cwd: s.g.root, env, input, encoding: 'utf-8' });
+      const ready = readPacket(s.g.dir).handed_over.ready;
+      const want = diffHash(s.g.root, 'origin', 'main', { head: gitc(s.g.root, 'rev-parse', s.g.branch) }).hash;
+      assert(run.status === 0 && ready.at !== '' && ready.diff_hash === want, 'R-8: the newer build lets gh pr ready through and its ready record holds the branch\'s S3 measure', `${run.status} ${(run.stderr ?? '').slice(0, 300)} ${JSON.stringify(ready)} want ${want}`);
+    } finally { s.g.cleanup(); }
+  }
 }
 
 async function partB(): Promise<void> {

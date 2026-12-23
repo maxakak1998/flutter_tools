@@ -1,0 +1,267 @@
+#!/usr/bin/env npx tsx
+/**
+ * The holes of the gate hook found in dogfood 9 (bead knowle-ykedcho).
+ *   Part A: brackets in the parser (pure). R-1, R-2, E-1 to E-3.
+ *   Part B: S3 on a bracketed push in a real linked worktree. R-3.
+ *   Part C: a gate skip is recorded on the packet and the measure of the branch it skips. R-4.
+ *   Part D: the ready record is written by a mark-ready the hook lets through, never by an export. R-5, R-6, R-7.
+ *   Part E: the S3 line and the two skills name the way out. R-9, R-10.
+ *   Part F: an old branch without the change-flow section gets a way out that works. R-11, E-7.
+ * Every check line starts with its R or E id.
+ */
+import { analyzeCommand } from '../src/pr/hook-commands.js';
+import { join } from 'path';
+import { writeFileSync, readFileSync, mkdirSync, chmodSync, statSync } from 'fs';
+const ROOT = new URL('..', import.meta.url).pathname;
+import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
+import { gitc, commitAll } from './fixtures/pr-git.js';
+import { readPacket, writePacket } from '../src/pr/packet-store.js';
+import { hookDecision } from '../src/pr/gate.js';
+import { diffHash } from '../src/pr/diff-hash.js';
+import { runExport } from '../src/pr/export.js';
+import { makePrProject } from './fixtures/pr-fixture.js';
+import { primeBlock } from '../src/pr/status.js';
+
+let failed = 0;
+function check(cond: boolean, name: string, detail?: string): void {
+  if (cond) console.error(`  ✅ ${name}`);
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const acts = (c: string) => analyzeCommand(c).actions;
+const show = (c: string) => JSON.stringify(analyzeCommand(c));
+
+function partA(): void {
+  console.error('\n📋 Part A: brackets in the parser');
+  const one = (c: string, kind: string) => { const a = acts(c); return a.length === 1 && a[0].kind === kind ? a[0] : null; };
+  let a = one('(cd wt && git push)', 'push');
+  check(!!a && a.dir === 'wt', 'R-1: (cd wt && git push) is one push in wt', show('(cd wt && git push)'));
+  a = one('(cd wt && git push origin x)', 'push');
+  check(!!a && a.dir === 'wt' && a.refspecs.length === 1 && a.refspecs[0].src === 'x', 'R-1: (cd wt && git push origin x) pushes branch x', show('(cd wt && git push origin x)'));
+  a = one('(cd wt && gh pr ready 5)', 'ready');
+  check(!!a && a.changeRef === '5', 'R-1: (cd wt && gh pr ready 5) is mark-ready of 5', show('(cd wt && gh pr ready 5)'));
+  a = one('(cd wt && (cd sub && git push))', 'push');
+  check(!!a && a.dir === 'wt/sub', 'R-1: nested brackets push in wt/sub', show('(cd wt && (cd sub && git push))'));
+  for (const c of ['if (git push); then echo x; fi', '! (git push)', 'while (git push); do echo; done']) {
+    a = one(c, 'push');
+    check(!!a && a.refspecs.length === 0, `R-1: a bracket after a leader word: ${c} is one push`, show(c));
+  }
+  a = one('cd a && cd b && git push', 'push');
+  check(!!a && a.dir === 'a/b', 'R-1: a relative cd joins the folder in force (a/b)', show('cd a && cd b && git push'));
+  for (const c of ['cd a && cd ~/x && git push', 'cd a && cd $HOME && git push', 'cd a && cd /abs && git push']) {
+    a = one(c, 'push');
+    check(!!a && !String(a.dir).startsWith('a/'), `R-1: a home, variable or absolute cd is not joined: ${c}`, show(c));
+  }
+  a = one('(cd wt) && git push', 'push');
+  check(!!a && (a.dir ?? null) === null, 'R-1: (cd wt) && git push pushes in the starting folder', show('(cd wt) && git push'));
+  const mix = acts('(cd wt && git commit -m "$(cat msg)") && git push');
+  const c = mix.find(x => x.kind === 'commit'); const p = mix.find(x => x.kind === 'push');
+  check(mix.length === 2 && !!c && c.dir === 'wt' && !!p && (p.dir ?? null) === null, 'R-1: commit in wt, push in the starting folder', JSON.stringify(mix.map(x => [x.kind, x.dir])));
+  const q = acts('git commit -m "fix (a && b)"');
+  check(q.length === 1 && q[0].kind === 'commit', 'R-2: a quoted bracket is text: one commit', show('git commit -m "fix (a && b)"'));
+  a = one('{ cd wt && git push; }', 'push');
+  check(!!a && a.dir === 'wt', 'R-2: { cd wt && git push; } pushes in wt', show('{ cd wt && git push; }'));
+  a = one('git push)', 'push');
+  check(!!a && (a.dir ?? null) === null, 'E-1: a stray ) pops nothing: a push in the starting folder', show('git push)'));
+  a = one('(cd wt && git push', 'push');
+  check(!!a && a.dir === 'wt', 'E-2: an unclosed ( keeps wt to the end of the line', show('(cd wt && git push'));
+  a = one('diff <(git push origin b) x', 'push');
+  check(!!a && a.refspecs[0]?.src === 'b', 'E-3: <( ) keeps today\'s reading', show('diff <(git push origin b) x'));
+  a = one('x=`git push` && echo (a)', 'push');
+  check(!!a, 'E-3: a backtick pair keeps today\'s reading', show('x=`git push`'));
+}
+
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: S3 on a bracketed push');
+  const g = await makeGoodPacketCopy();
+  try {
+    const opts = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const at = (cwd: string, command: string) => hookDecision({ command, cwd, sessionId: '' }, opts);
+    const main = g.root;
+    gitc(main, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(main, 'config', 'remote.origin.url', 'https://github.com/o/r.git');
+    gitc(main, 'config', 'remote.origin.pushurl', g.repo.origin);
+    gitc(main, 'checkout', '-q', 'main');
+    const wt = join(g.home, 'wt-ready');
+    gitc(main, 'worktree', 'add', '-q', wt, g.branch);
+    const short = (h: string) => h.replace(/^sha256:/, '').slice(0, 12);
+    const handed = diffHash(wt, 'origin', 'main').hash;
+    const p = readPacket(g.dir);
+    p.handed_over = { at: '2026-12-09T05:00:00Z', diff_hash: handed, packet_hash: 'sha256:x', draft: false, ready: { at: '2026-12-09T05:00:00Z', diff_hash: handed, packet_hash: 'sha256:x' } };
+    writePacket(g.dir, p);
+    writeFileSync(join(wt, 'lib', 'extra.dart'), 'void extra() {}\n');
+    commitAll(wt, withRefs('extra', g.beadRef));
+    const now = diffHash(wt, 'origin', 'main').hash;
+    const want = `S3 push: ${g.branch} was handed over for diff ${short(handed)}, this push makes it ${short(now)} | fix:`;
+    for (const c of [`(cd ${wt} && git push)`, `(cd ${wt} && git push origin ${g.branch})`]) {
+      const r = await at(main, c);
+      check(r.code === 2 && r.lines.some(l => l.startsWith(want)), `R-3: ${c} is blocked with the S3 line`, r.code + '|' + r.lines.join('\n'));
+    }
+  } finally {
+    g.cleanup();
+  }
+}
+
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: skip records');
+  const g = await makeGoodPacketCopy();
+  try {
+    const opts = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const main = g.root;
+    gitc(main, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(main, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(main, 'config', 'remote.origin.pushurl', g.repo.origin);
+    gitc(main, 'checkout', '-q', 'main');
+    const wt = join(g.home, 'wt-skip');
+    gitc(main, 'worktree', 'add', '-q', wt, g.branch);
+    const p0 = readPacket(g.dir);
+    p0.change.url = 'https://github.com/acme/app/pull/84';
+    writePacket(g.dir, p0);
+    const tip = gitc(wt, 'rev-parse', 'HEAD').trim();
+    const want = diffHash(main, 'origin', 'main', { head: tip }).hash;
+    const empty = diffHash(main, 'origin', 'main').hash;
+    const bypasses = () => readPacket(g.dir).gate_bypass;
+    const last = () => bypasses()[bypasses().length - 1];
+    const run = (command: string) => hookDecision({ command, cwd: main, sessionId: '' }, opts);
+    check(want !== empty, 'R-4: the fixture branch differs from main', want);
+    for (const c of [`gh pr ready ${g.branch}`, 'gh pr ready 84', `git -C ${wt} push`]) {
+      const n = bypasses().length;
+      const r = await run(`KG_PR_GATE_SKIP=why ${c}`);
+      check(r.code === 0 && bypasses().length === n + 1, `R-4: a skip of ${c} is recorded on the packet`, r.code + '|' + r.lines.join('\n') + `|${n}->${bypasses().length}`);
+      check(bypasses().length > n && last().diff_hash === want && last().diff_hash !== empty, `R-4: ${c}: the hash is the measure of the branch's last commit`, JSON.stringify(last()));
+    }
+    const rr = readPacket(g.dir).handed_over.ready;
+    check(rr.at !== '' && rr.diff_hash === want, 'R-4: a skipped mark-ready still writes the ready record, so S3 guards later pushes', JSON.stringify(rr));
+    const n = bypasses().length;
+    const log = join(g.kgDir, 'activity.log');
+    const r = await run('KG_PR_GATE_SKIP=why gh pr ready 999');
+    let text = ''; try { text = readFileSync(log, 'utf-8'); } catch { /* none */ }
+    check(r.code === 0 && bypasses().length === n && text.includes('gh pr ready 999'), 'R-4: a skip naming a number no packet recorded writes only the activity line', r.code + '|' + r.lines.join('\n'));
+  } finally {
+    g.cleanup();
+  }
+}
+
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: the ready record');
+  const g = await makeGoodPacketCopy();
+  try {
+    const deps = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const run = (command: string) => hookDecision({ command, cwd: g.root, sessionId: '' }, deps);
+    const ready = () => readPacket(g.dir).handed_over.ready;
+    const branchHash = () => diffHash(g.root, 'origin', 'main', { head: gitc(g.root, 'rev-parse', g.branch).trim() }).hash;
+    gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(g.root, 'remote', 'set-url', 'origin', 'https://github.com/acme/app.git');
+    gitc(g.root, 'config', 'remote.origin.pushurl', g.repo.origin);
+    const url = 'https://github.com/acme/app/pull/84';
+    const d = await runExport({ root: g.root, draft: true, url, sessionId: '', ...deps });
+    check(d.exitCode === 0 && ready().at === '', 'R-5: a draft export leaves handed_over.ready empty', `${d.exitCode} ${d.lines.join('\n')} ${JSON.stringify(ready())}`);
+    const e = await runExport({ root: g.root, draft: false, url, sessionId: '', ...deps });
+    check(e.exitCode === 0 && ready().at === '' && readPacket(g.dir).handed_over.draft === false, 'R-5: a ready export leaves handed_over.ready empty', `${e.exitCode} ${e.lines.join('\n')} ${JSON.stringify(ready())}`);
+
+    let r = await run('gh pr ready 84 && gh pr ready 999');
+    check(r.code === 2 && ready().at === '', 'R-7: another action of the line is blocked: no ready record', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
+
+    r = await run('gh pr ready 84');
+    const want = branchHash();
+    check(r.code === 0 && ready().at !== '' && ready().diff_hash === want && ready().packet_hash === readPacket(g.dir).handed_over.packet_hash, 'R-6: gh pr ready 84 let through writes the ready record', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())} want ${want}`);
+    check(r.lines.some(l => l.includes('is marked ready')), 'R-6: and prints the marked-ready line', r.lines.join('\n'));
+    r = await run('git push');
+    check(r.code === 0, 'R-6: a push of the same commit is free', `${r.code} ${r.lines.join('\n')}`);
+
+    r = await run('gh pr ready --undo 84 && gh pr ready 84');
+    check(r.code === 0 && ready().at !== '', 'R-7: undo then ready ends with a ready record (command order)', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
+    r = await run('gh pr ready 84 && gh pr ready --undo 84');
+    check(r.code === 0 && ready().at === '', 'R-7: ready then undo ends with no ready record (command order)', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
+
+    for (const c of ['glab mr update 84 --ready', "gh pr create --title t --body b", 'glab mr create --title t --description d', 'gh pr ready 84 && gh pr ready 84']) {
+      await run('gh pr ready --undo 84');
+      r = await run(c);
+      check(r.code === 0 && ready().at !== '' && ready().diff_hash === branchHash(), `${c.includes('&&') ? 'E-4' : 'R-6'}: ${c} writes the ready record`, `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
+    }
+    // E-6: an unwritable packet keeps its old record and the line still passes
+    await run('gh pr ready --undo 84');
+    const fileMode = statSync(join(g.dir, 'packet.json')).mode; const dirMode = statSync(g.dir).mode; // restored as they were: no literal executable mode in a test
+    chmodSync(join(g.dir, 'packet.json'), 0o444); chmodSync(g.dir, 0o555);
+    try { r = await run('gh pr ready 84'); } finally { chmodSync(g.dir, dirMode); chmodSync(join(g.dir, 'packet.json'), fileMode); }
+    check(r.code === 0 && ready().at === '', 'E-6: an unwritable packet keeps its old record', `${r.code} ${r.lines.join(' | ')} ${JSON.stringify(ready())}`);
+    await run('gh pr ready 84');
+    writeFileSync(join(g.root, 'lib', 'after_ready.dart'), 'void afterReady() {}\n'); commitAll(g.root, withRefs('after ready', g.beadRef));
+    r = await run('git push');
+    check(r.code === 2 && r.lines.some(l => l.startsWith('S3 push:')), 'R-6: a push of a new commit is blocked by S3', `${r.code} ${r.lines.join('\n')}`);
+    r = await run('gh pr ready --undo 84 && git push');
+    check(r.code === 0 && ready().at === '', 'R-7: undo and push: the record is gone, the push passes', `${r.code} ${r.lines.join('\n')}`);
+    writeFileSync(join(g.root, 'lib', 'later.dart'), 'void later() {}\n'); commitAll(g.root, withRefs('later', g.beadRef));
+    r = await run('git push');
+    check(r.code === 0, 'R-7: with no ready record a push of a new commit is not blocked by S3', `${r.code} ${r.lines.join('\n')}`);
+  } finally {
+    g.cleanup();
+  }
+}
+
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: the way out in words');
+  const g = await makeGoodPacketCopy();
+  try {
+    const deps = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
+    const h = diffHash(g.root, 'origin', 'main').hash;
+    const p = readPacket(g.dir);
+    p.handed_over = { at: '2026-12-09T05:00:00Z', diff_hash: h, packet_hash: 'sha256:x', draft: false, ready: { at: '2026-12-09T05:00:00Z', diff_hash: h, packet_hash: 'sha256:x' } };
+    writeFileSync(join(g.root, 'lib', 'more.dart'), 'void more() {}\n'); commitAll(g.root, withRefs('more', g.beadRef));
+    for (const [url, draft, ready] of [['https://github.com/acme/app/pull/84', 'gh pr ready --undo 84 && git push', 'gh pr ready 84'], ['https://gitlab.example/acme/app/-/merge_requests/9', 'glab mr update 9 --draft && git push', 'glab mr update 9 --ready']]) {
+      p.change.url = url; writePacket(g.dir, p);
+      const r = await hookDecision({ command: 'git push', cwd: g.root, sessionId: '' }, deps);
+      const line = r.lines.find(l => l.startsWith('S3 push:')) ?? '';
+      const at = [line.indexOf('kg change evidence run'), line.indexOf(draft), line.indexOf('already a draft'), line.lastIndexOf('kg change export --url <address>'), line.lastIndexOf(ready)];
+      check(at.every(x => x >= 0) && at.every((x, i) => i === 0 || x > at[i - 1]) && line.endsWith('each as its own call'), `R-9: the S3 line for ${url.includes('gitlab') ? 'GitLab' : 'GitHub'} names the routes in order`, line);
+    }
+  } finally {
+    g.cleanup();
+  }
+  const read = (f: string) => readFileSync(join(ROOT, f), 'utf-8');
+  const work = read('skills/kg-work/SKILL.md');
+  check(work.includes('as its own Bash call, because the gate hook judges a whole command line before any part of it runs'), 'R-10: kg-work block 9 holds the separate-calls sentence');
+  check(/`commit: <branch> has no packet` for a commit of documents only/.test(read('skills/kg-troubleshooting/SKILL.md')) && read('skills/kg-troubleshooting/SKILL.md').includes('kg change new <slug> --bead <ref> --short'), 'R-10: kg-troubleshooting holds the documents-only row');
+  for (const f of ['kg-work', 'kg-troubleshooting']) check(read(`skills/${f}/SKILL.md`) === read(`.claude/skills/${f}/SKILL.md`), `R-10: the installed copy of ${f} equals the shipped file`);
+}
+
+async function partF(): Promise<void> {
+  console.error('\n📋 Part F: an old branch');
+  const fx = makePrProject({ prefix: 'kg-old-branch-' });
+  try {
+    writeFileSync(join(fx.kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
+    const deps = { userFile: join(fx.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const wt = join(fx.home, 'wt-old');
+    gitc(fx.root, 'worktree', 'add', '-q', '-b', 'feat/old', wt);
+    writeFileSync(join(wt, '.knowledge-graph', 'settings.json'), '{}\n'); // the branch was made before the change-flow section existed
+    mkdirSync(join(wt, 'lib'), { recursive: true }); writeFileSync(join(wt, 'lib', 'z.dart'), 'void z() {}\n'); gitc(wt, 'add', 'lib/z.dart');
+    const fork = 'change flow missing on feat/old: the branch was made before .knowledge-graph/settings.json held the change-flow section | fix: merge or rebase main into it';
+    const plain = 'change flow missing: run kg init';
+    const all = async (want: string, label: string): Promise<void> => {
+      for (const c of ['git commit -m x', 'git push', 'gh pr ready feat/old']) {
+        const r = await hookDecision({ command: c, cwd: wt, sessionId: '' }, deps);
+        check(r.code === 2 && r.lines.includes(want), `R-11: ${label}: ${c}`, `${r.code} ${r.lines.join(' | ')}`);
+      }
+      const b = await primeBlock(wt, deps);
+      check(b.lines.includes(want), `R-11: ${label}: kg prime`, b.lines.join(' | '));
+    };
+    await all(fork, 'the main folder has the section');
+    const shared = join(fx.kgDir, 'settings.json');
+    const keep = readFileSync(shared, 'utf-8');
+    writeFileSync(shared, '{}\n');
+    await all(plain, 'no section anywhere');
+    const off = JSON.parse(keep); off.pr.enabled = false; writeFileSync(shared, JSON.stringify(off));
+    await all(plain, 'E-7: the main folder has pr.enabled false');
+  } finally {
+    fx.cleanup();
+  }
+}
+
+partA();
+try { await partB(); } catch (e) { check(false, 'R-3: part B ran', (e as Error).stack ?? String(e)); }
+try { await partC(); } catch (e) { check(false, 'R-4: part C ran', (e as Error).stack ?? String(e)); }
+try { await partD(); } catch (e) { check(false, 'R-6: part D ran', (e as Error).stack ?? String(e)); }
+try { await partE(); } catch (e) { check(false, 'R-9: part E ran', (e as Error).stack ?? String(e)); }
+try { await partF(); } catch (e) { check(false, 'R-11: part F ran', (e as Error).stack ?? String(e)); }
+console.error(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);

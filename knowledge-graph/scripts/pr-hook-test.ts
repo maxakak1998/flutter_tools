@@ -309,11 +309,12 @@ async function partC(): Promise<void> {
   try {
     gitc(g.root, 'push', '-q', '-u', 'origin', g.branch);
     let r = await decide(g, 'gh pr create --title x');
-    assert(r.code === 0 && r.lines.length === 0, 'complete and pushed: gh pr create passes silently', r.lines.join('\n'));
+    assert(r.code === 0 && r.lines.length === 1 && /^kg-pr-gate: bulk-export is marked ready: its ready record is written for diff [0-9a-f]{12}$/.test(r.lines[0]), 'complete and pushed: gh pr create passes with the marked-ready line only (BR-3)', r.lines.join('\n'));
     assert((await decide(g, 'glab mr create --fill')).code === 0, 'complete: glab mr create --fill passes');
     assert((await decide(g, 'git status')).code === 0 && (await decide(g, 'git commit -m "x gh pr ready y"')).lines.length === 0, 'no judged command: pass, no line');
     assert((await decide(g, 'gh pr create', join(g.root, 'lib'))).code === 0, 'a hook cwd in a subfolder is gated like the root');
 
+    { const pk = readPacket(g.dir); pk.handed_over.ready = { at: '', diff_hash: '', packet_hash: '' }; writePacket(g.dir, pk); } // the mark-ready cases above wrote a ready record: the change is a draft again here: the cases below judge S2, not S3
     writeFileSync(join(g.root, 'lib', 'extra.dart'), 'void extra() {}\n'); commitAll(g.root, withRefs('later', g.beadRef)); await reprove(g);
     r = await decide(g, 'gh pr create');
     assert(r.code === 2 && r.lines.some(l => /^S2 branch feat\/bulk-export: HEAD [0-9a-f]{7} is not pushed; the change would show [0-9a-f]{7} \| fix: git push, then run the command again$/.test(l)), 'an unpushed HEAD at gh pr create: S2', r.lines.join('\n'));

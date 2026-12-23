@@ -115,7 +115,7 @@ async function main(): Promise<void> {
     assert(before.code === 2 && before.lines[0] === HEAD(b.root) && before.lines.some(l => l.includes(`git push -u upstream ${b.branch}`)), `E-3: ${label} into B is blocked on B's remote (upstream), head line first`, before.code + '|' + before.lines.join('\n'));
     gitc(b.root, 'push', '-q', '-u', 'upstream', b.branch);
     const after = await decideA(`cd ${b.root} && ${cmd}`);
-    assert(after.code === 0 && after.lines.length === 0, `E-3: ${label} passes once the branch is pushed to upstream only`, after.code + '|' + after.lines.join('\n'));
+    assert(after.code === 0 && after.lines.every(l => /^kg-pr-gate: \S+ is marked ready: its ready record is written for diff [0-9a-f]{12}$/.test(l)), `E-3: ${label} passes once the branch is pushed to upstream only (the hook may only add the marked-ready line)`, after.code + '|' + after.lines.join('\n'));
   }
 
   console.error('\n📋 E-5, E-6: B\'s settings and flow-required mark');

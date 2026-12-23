@@ -14,6 +14,9 @@ export interface Segment {
   sep: string;
   /** The inner text of each command substitution met in this segment, in order; the outer words keep the raw text. */
   subs: string[];
+  /** Unquoted `(` met before the segment's first word, and unquoted `)` met after its words: the shell's brackets, in order of reading. */
+  opens: number;
+  closes: number;
 }
 
 /** Index of the first unescaped backtick at or after `from`, or -1. */
@@ -99,6 +102,9 @@ function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boole
   return null;
 }
 
+/** Words that may stand before a command and before its bracket: `if (git push); then` has a bracket at the start of its command. */
+const LEADER_WORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{'];
+
 /**
  * Split at `&&`, `||`, `;`, `|`, `&` and line ends, outside quotes and outside heredoc bodies;
  * drop redirections (`2>&1`, `> f`, `<f`), and drop a shell comment (an unquoted `#` that starts a word, to the line end).
@@ -112,6 +118,9 @@ export function splitSegments(cmd: string): Segment[] {
   let dropNext = false;
   let nextSep = '';
   let subs: string[] = [];
+  let opens = 0;
+  let closes = 0;
+  let plain = 0; // `(` kept as text inside a word (`$((1+2))`, an unclosed `$(`, `f()`): its `)` is text too
   const heredocs: { tag: string; strip: boolean }[] = [];
   let i = 0;
   const flushWord = (): void => {
@@ -127,8 +136,8 @@ export function splitSegments(cmd: string): Segment[] {
       const eq = w.indexOf('=');
       env[w.slice(0, eq)] = w.slice(eq + 1);
     }
-    if (words.length || Object.keys(env).length || subs.length) { segs.push({ words, env, sep: nextSep, subs }); nextSep = ''; }
-    words = []; subs = [];
+    if (words.length || Object.keys(env).length || subs.length || opens || closes) { segs.push({ words, env, sep: nextSep, subs, opens, closes }); nextSep = ''; }
+    words = []; subs = []; opens = 0; closes = 0; plain = 0;
   };
   const skipHeredocBodies = (): void => {
     while (heredocs.length) {
@@ -188,6 +197,14 @@ export function splitSegments(cmd: string): Segment[] {
       dropNext = true; continue;
     }
     if (c === ';' || c === '&' || c === '|') { flushSeg(); const n = cmd[i + 1] === c ? 2 : 1; nextSep = cmd.slice(i, i + n); i += n; continue; }
+    if (c === '(') {
+      if (!inWord && words.every(w => LEADER_WORDS.includes(w))) { opens++; i++; continue; } // a bracket at the start of a command, also after `if`, `then`, `!` ...
+      plain++; cur += c; inWord = true; i++; continue;
+    }
+    if (c === ')') {
+      if (plain > 0) { plain--; cur += c; inWord = true; i++; continue; }
+      flushWord(); closes++; i++; continue;
+    }
     if (c === ' ' || c === '\t') { flushWord(); i++; continue; }
     cur += c; inWord = true; i++;
   }
