@@ -463,7 +463,7 @@ async function partFCoverage(): Promise<void> {
     record('pass', '2026-12-21T10:00:00.000Z'); record('fail', '2026-12-21T11:00:00.000Z');
     assert(await why() === `coverage path not used: the newest coverage review of ${U} says fail ${fixLine()}`, 'E-4: a newer failed review after an older pass: the newest decides', await why());
     reset(); record('pass', '2026-12-21T10:00:00.000Z', { converged: false });
-    assert(await why() === `coverage path not used: the newest coverage review of ${U} did not converge | fix: kg change coverage review again`, 'R-10 (knowle-e7erx1q): a pass that did not converge: no proof, the reason carries its own fix once', await why());
+    assert(await why() === `coverage path not used: the newest coverage review of ${U} did not converge | fix: kg change coverage review again ${fixLine()}`, 'R-10 (knowle-e7erx1q): a pass that did not converge: no proof, the reason names it', await why());
     reset(); record('pass', '2026-12-21T10:00:00.000Z');
     assert(await why({ status: 'closed', blocked_by: ['knowle-aaaaaaa', 'knowle-bbbbbbb'] }, 'issue_update') === `coverage path not used: the close call sets blocked_by ${fixLine()}`, 'E-5: the call sets blocked_by: the consent is asked', await why({ status: 'closed', blocked_by: ['knowle-aaaaaaa', 'knowle-bbbbbbb'] }, 'issue_update'));
     put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb'], 'T\n\nbody, edited');
