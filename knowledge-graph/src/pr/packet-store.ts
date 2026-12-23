@@ -398,8 +398,8 @@ export async function loadPacketModel(o: Pick<Opened, 'project' | 'set' | 'modeF
     const r = given ?? await readBead(o.project, o.packet.bead.ref, sessionId);
     bead = r.bead;
     info.push(...r.info);
-    if (bead && bead.version !== o.packet.bead.version) info.push(`info: bead is v${bead.version}, the packet was written against v${o.packet.bead.version} | fix: kg change bead refresh`);
-    else if (bead && bead.contentSha256 !== o.packet.bead.content_sha256) info.push('info: bead content changed since the packet was written | fix: kg change bead refresh');
+    // the text fingerprint, not the version: a write that changes only the bead's modules raises the version and nothing the packet cites (item 37)
+    if (bead && bead.contentSha256 !== o.packet.bead.content_sha256) info.push('info: bead content changed since the packet was written | fix: kg change bead refresh');
   }
   const files: Record<string, ParsedFile | null> = {};
   for (const name of o.modeFiles) {

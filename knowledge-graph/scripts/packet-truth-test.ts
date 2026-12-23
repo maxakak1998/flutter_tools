@@ -257,7 +257,7 @@ console.error('\n== item 37: the bead line compares the text (R-6, E-5) ==');
     assert(content.length === 1 && !changed.info.some(l => l.includes('bead is v')), 'E-5: text changed and version up: the content line once, no version line', JSON.stringify(changed.info));
     const none = o3Lines(['M01'], { ref: 'upcozm-x', modules: [] })[0];
     const other = o3Lines(['M01'], { ref: 'upcozm-x', modules: ['M05'] })[0];
-    assert(none.fix.endsWith('"]}') === false && none.fix.endsWith('}') && !none.fix.includes('kg change bead refresh'), 'R-6: the O3 fix of a bead with no modules ends at the issue_update call', none.fix);
+    assert(none.fix.endsWith('}') && !none.fix.includes('kg change bead refresh'), 'R-6: the O3 fix of a bead with no modules ends at the issue_update call', none.fix);
     assert(other.fix.endsWith('}') && !other.fix.includes('kg change bead refresh'), 'R-6: the O3 fix of a bead with other modules ends at the issue_update call', other.fix);
   } finally { g.cleanup(); }
 }

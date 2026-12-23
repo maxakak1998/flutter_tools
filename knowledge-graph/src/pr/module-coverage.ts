@@ -162,8 +162,8 @@ export function o3Lines(touched: string[], bead: { ref: string; modules: string[
   const missing = touched.filter(m => !named.includes(m));
   const quote = (ids: string[]): string => `[${ids.map(i => `"${i}"`).join(',')}]`;
   return missing.map(m => named.length === 0
-    ? { rule: 'O3' as const, file: 'packet.json', reason: `the change touches ${m} and bead ${bead.ref} names no modules`, fix: `issue_update {issue_ref: "${bead.ref}", modules: ${quote(touched)}}, then kg change bead refresh` }
-    : { rule: 'O3' as const, file: 'packet.json', reason: `the change touches ${m}, bead ${bead.ref} names ${named.join(', ')}`, fix: `issue_update {issue_ref: "${bead.ref}", modules: ${quote([...named, ...missing].sort(byNumber))}, modules_reason: "<why the work spans ${m}>"}, then kg change bead refresh` });
+    ? { rule: 'O3' as const, file: 'packet.json', reason: `the change touches ${m} and bead ${bead.ref} names no modules`, fix: `issue_update {issue_ref: "${bead.ref}", modules: ${quote(touched)}}` }
+    : { rule: 'O3' as const, file: 'packet.json', reason: `the change touches ${m}, bead ${bead.ref} names ${named.join(', ')}`, fix: `issue_update {issue_ref: "${bead.ref}", modules: ${quote([...named, ...missing].sort(byNumber))}, modules_reason: "<why the work spans ${m}>"}` });
 }
 
 /** The info line of a bead that names no modules (plain and planning runs; the final lint faults it as O3 when files touch a module). */
