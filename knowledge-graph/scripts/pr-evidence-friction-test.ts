@@ -136,8 +136,8 @@ console.error('\n== rerun does not replay a CI run (R-4) ==');
     const r = g.kg(['pr', 'evidence', 'rerun', '--packet', g.id]);
     const h7 = head(g).slice(0, 7);
     assert(calls() === '' && runs(g).length > before, 'E-9: the stand-in gh is not called, the test commands ran', `${calls()}\n${text(r)}`);
-    assert(text(r).includes(`EV-1 CI run: push ${h7}, then kg change evidence run --row EV-1 -- gh run view <run id> --exit-status --json headSha,conclusion`), 'E-9: EV-1 gets the push line naming the current head', text(r));
-    assert(text(r).includes(`EV-2 CI run: push ${h7}, then kg change evidence run --row EV-2 -- gh run view <run id> --exit-status --json headSha,conclusion`) && r.status === 1, 'E-9: EV-2 gets the same line shape, rerun exits 1', text(r));
+    assert(text(r).includes(`EV-1 CI run: needs a CI run of ${h7} (push it first if it is not pushed), then kg change evidence run --row EV-1 -- gh run view <run id> --exit-status --json headSha,conclusion`), 'E-9: EV-1 gets the CI line naming the current head', text(r));
+    assert(text(r).includes(`EV-2 CI run: needs a CI run of ${h7} (push it first if it is not pushed), then kg change evidence run --row EV-2 -- gh run view <run id> --exit-status --json headSha,conclusion`) && r.status === 0, 'E-9: EV-2 gets the same line shape; the CI lines do not fail the rerun, the test commands passed (exit 0)', text(r));
   } finally { g.cleanup(); }
   // E-14: a CI proof at the current diff that failed through a commit mismatch (r-915b17f9)
   const m = await ghPacket();
@@ -145,7 +145,7 @@ console.error('\n== rerun does not replay a CI run (R-4) ==');
     const gate = runs(m.g).find(x => x.command === 'make gate')!;
     put(m.g, rec({ rows: ['EV-1'], command: CI, diff_hash: gate.diff_hash, head_sha: gate.head_sha, ci_head_sha: OTHER, started_at: new Date(Date.now() + 5000).toISOString() }));
     const r = m.g.kg(['pr', 'evidence', 'rerun', '--packet', m.g.id]);
-    assert(m.calls() === '' && text(r).includes(`EV-1 CI run: push ${head(m.g).slice(0, 7)}, then kg change evidence run --row EV-1 -- gh run view <run id>`) && r.status === 1, 'E-14: a mismatched CI proof at the current diff is not replayed: push line, exit 1', `${m.calls()}\n${text(r)}`);
+    assert(m.calls() === '' && text(r).includes(`EV-1 CI run: needs a CI run of ${head(m.g).slice(0, 7)} (push it first if it is not pushed), then kg change evidence run --row EV-1 -- gh run view <run id>`) && r.status === 0, 'E-14: a mismatched CI proof at the current diff is not replayed: CI line, exit 0 (only the CI row is left)', `${m.calls()}\n${text(r)}`);
   } finally { m.g.cleanup(); }
   // E-15: a CI proof recorded on a dirty tree at the current diff
   const d = await ghPacket();
@@ -153,8 +153,46 @@ console.error('\n== rerun does not replay a CI run (R-4) ==');
     const gate = runs(d.g).find(x => x.command === 'make gate')!;
     put(d.g, rec({ rows: ['EV-1'], command: CI, diff_hash: gate.diff_hash, head_sha: gate.head_sha, dirty: true, started_at: new Date(Date.now() + 5000).toISOString() }));
     const r = d.g.kg(['pr', 'evidence', 'rerun', '--packet', d.g.id]);
-    assert(d.calls() === '' && text(r).includes('EV-1 CI run: push ') && r.status === 1, 'E-15: a dirty CI proof is not replayed: push line, exit 1', `${d.calls()}\n${text(r)}`);
+    assert(d.calls() === '' && text(r).includes('EV-1 CI run: needs a CI run of ') && r.status === 0, 'E-15: a dirty CI proof is not replayed: CI line, exit 0 (only the CI row is left)', `${d.calls()}\n${text(r)}`);
   } finally { d.g.cleanup(); }
+}
+
+console.error('\n== a CI row with no proof does not fail the rerun (handover-cmds R-4) ==');
+{
+  const CI_LINE = (h7: string, row: string) => `${row} CI run: needs a CI run of ${h7} (push it first if it is not pushed), then kg change evidence run --row ${row} -- gh run view <run id> --exit-status --json headSha,conclusion`;
+  // an extra evidence row after EV-5: the item text decides whether it is a CI row
+  const addRow = (g: GoodPacket, id: string, itemText: string) => {
+    const f = join(g.dir, 'OUTPUT.md');
+    const t = readFileSync(f, 'utf-8');
+    writeFileSync(f, t.replace(/^(- \[.\] \[EV-5\].*)$/m, `$1\n- [ ] [${id}] ${itemText} (R-5)`));
+  };
+  // E-5 (red on the old code: the CI row counted as left and the rerun exited 1)
+  const a = await ghPacket();
+  try {
+    addRow(a.g, 'EV-6', 'A captured run of gh run view for the CI run');
+    own(a.g, 'void exportInvoices() { /* ci row */ }\n');
+    const before = runs(a.g).length;
+    const r = a.g.kg(['pr', 'evidence', 'rerun', '--packet', a.g.id]);
+    assert(runs(a.g).length > before && a.calls() === '', 'R-4: the stale test rows are re-run, the stand-in gh is not called', `${a.calls()}\n${text(r)}`);
+    assert(text(r).includes(CI_LINE(head(a.g).slice(0, 7), 'EV-6')) && !text(r).includes('EV-6 has no proof yet'), 'R-4: a CI row with no proof gets the CI line, not the no-proof line', text(r));
+    assert(r.status === 0, 'R-4: a stale test row and a CI row with no proof: the test row is re-run and the rerun exits 0', `${r.status} ${text(r)}`);
+  } finally { a.g.cleanup(); }
+  // a failing re-run with the CI row: exit 1 (E-5; passes on both codes)
+  const b = await ghPacket();
+  try {
+    addRow(b.g, 'EV-6', 'A captured run of gh run view for the CI run');
+    put(b.g, rec({ rows: ['EV-2'], command: 'make fail', diff_hash: OLD }));
+    own(b.g, 'void exportInvoices() { /* failing */ }\n');
+    const r = b.g.kg(['pr', 'evidence', 'rerun', '--packet', b.g.id]);
+    assert(r.status === 1 && text(r).includes(CI_LINE(head(b.g).slice(0, 7), 'EV-6')) && /rerun EV-2: make fail -> exit 1/.test(text(r)), 'E-5: a failing re-run next to the CI row: exit 1, both lines printed', `${r.status} ${text(r)}`);
+  } finally { b.g.cleanup(); }
+  // a row that is not a CI row and has no proof still counts as left (passes on both codes)
+  const c = await ghPacket();
+  try {
+    addRow(c.g, 'EV-6', 'A plain unit test of the audit entry');
+    const r = c.g.kg(['pr', 'evidence', 'rerun', '--packet', c.g.id]);
+    assert(r.status === 1 && text(r).includes('EV-6 has no proof yet'), 'R-4: a non-CI row with no proof: no-proof line, exit 1', `${r.status} ${text(r)}`);
+  } finally { c.g.cleanup(); }
 }
 
 console.error('\n== the re-attach line names its /tmp file (R-5) ==');

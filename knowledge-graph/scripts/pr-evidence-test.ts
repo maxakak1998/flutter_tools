@@ -299,23 +299,24 @@ try {
     const mk = (n: string, c: string) => { const f = join(scratch, n); writeFileSync(f, c); return f; };
     const attach = (rows: string, f: string) => g.kg(['pr', 'evidence', 'attach', '--row', rows, '--steps', 'look', f]);
     const idOf = (out: string) => /^attached:(r-[0-9a-f]{8}) (\S+)/m.exec(out) ?? [];
+    const MARK = 'was captured for an earlier diff'; // handover-cmds R-5: the line says what happened to the old capture, not that this attach replaced it
     const a = attach('EV-3,EV-4', mk('a.png', 'capture-a'));
     const [, aId, aFile] = idOf(a.out);
-    assert(a.status === 0 && !a.errOut.includes('replaces'), 'E-7: the first attach of a row prints no replaces line', a.errOut);
+    assert(a.status === 0 && !a.errOut.includes(MARK), 'E-7: the first attach of a row prints no left-out line', a.errOut);
     const a2 = attach('EV-3', mk('a2.png', 'capture-a2'));
     const [, a2Id, a2File] = idOf(a2.out);
-    assert(a2.status === 0 && !a2.errOut.includes('replaces'), 'E-7: a second file for the same code state hides nothing', a2.errOut);
+    assert(a2.status === 0 && !a2.errOut.includes(MARK), 'E-7: a second file for the same code state hides nothing', a2.errOut);
     writeFileSync(join(g.root, 'lib', 'export.dart'), 'void changed() {}\n'); commitAll(g.root, 'later');
     const b = attach('EV-3,EV-4', mk('b.png', 'capture-b'));
-    const lines = b.errOut.split('\n').filter(l => l.includes('replaces'));
+    const lines = b.errOut.split('\n').filter(l => l.includes(MARK));
     const lineA = lines.find(l => l.includes(`attached:${aId} `)) ?? '';
     const lineA2 = lines.find(l => l.includes(`attached:${a2Id} `)) ?? '';
     assert(b.status === 0 && lines.length === 2, 'E-7: one line per hidden record after a new capture on a changed tree', b.errOut);
-    assert(lineA === `replaces attached:${aId} ${aFile} for EV-3, EV-4 (an earlier code state); attach it again to keep it`, 'E-7: a record hidden for two rows gives one line naming both', lineA);
-    assert(lineA2 === `replaces attached:${a2Id} ${a2File} for EV-3 (an earlier code state); attach it again to keep it`, 'E-7: the other hidden record names its own row', lineA2);
+    assert(lineA === `attached:${aId} ${aFile} for EV-3, EV-4 ${MARK}, so it stopped counting when the code changed and now leaves the evidence files table; capture it again if EV-3, EV-4 still need it`, 'R-5: a record left out for two rows gives one line naming both', lineA);
+    assert(lineA2 === `attached:${a2Id} ${a2File} for EV-3 ${MARK}, so it stopped counting when the code changed and now leaves the evidence files table; capture it again if EV-3 still needs it`, 'R-5: the other left-out record names its own row, with "needs" for one row', lineA2);
     const again = attach('EV-3,EV-4', mk('b-again.png', 'capture-b'));
-    assert(again.status === 0 && !again.errOut.includes('replaces'), 'E-7: the same content attached again at the same code state hides nothing', again.errOut);
-    assert(/^attached:r-[0-9a-f]{8} /m.test(b.out) && !b.out.includes('replaces'), 'E-7: the attached line stays on stdout and the replaces lines go to stderr', b.out);
+    assert(again.status === 0 && !again.errOut.includes(MARK), 'E-7: the same content attached again at the same code state hides nothing', again.errOut);
+    assert(/^attached:r-[0-9a-f]{8} /m.test(b.out) && !b.out.includes(MARK), 'E-7: the attached line stays on stdout and the left-out lines go to stderr', b.out);
   } finally { rmSync(scratch, { recursive: true, force: true }); g.cleanup(); }
 }
 
