@@ -131,6 +131,9 @@ function draftRoute(changeUrl: string): string {
   return changeUrl.includes('/-/merge_requests/') ? `glab mr update ${n} --draft && git push` : `gh pr ready --undo ${n} && git push`;
 }
 
+/** The host command's name, for the S3 line. */
+function hostTool(changeUrl: string): string { return changeUrl.includes('/-/merge_requests/') ? 'glab' : 'gh'; }
+
 /** The command that marks the recorded change ready again, named in the S3 line. */
 function markReadyCommand(changeUrl: string): string {
   const n = parseChangeRef(changeUrl)?.number ?? '<n>';
@@ -426,8 +429,7 @@ export async function hookDecision(input: HookInput, deps: HookDeps = {}): Promi
   if (blocked && others.size === 0 && deps.handoff !== false) {
     const lifted = handOff(project, judged[0].result, input, deps);
     if (lifted) {
-      // the newer build judged and applied the whole line itself (its own ready records, in order): the installed build adds only what it can without upsetting that order
-      if (lifted.code === 0 && !edits.some(e => e.kind === 'ready')) lifted.lines.push(...applyEdits(edits, input.sessionId));
+      // the newer build judged the whole line and applied its ready-record changes itself, in command order: applying the installed build's share again could undo them
       return lifted;
     }
   }
@@ -615,7 +617,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         let now = '';
         try { now = diffHash(root, remote, found.packet.target, { head: commit.stdout.trim() }).hash; } // plain-diff-hash: measures the commit being pushed
         catch (e) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${(e as Error).message.split('\n')[0]}` }); continue; }
-        if (now !== ready.diff_hash) outcomes.push({ kind: 'block', branch: t.branch, lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): ${draftRoute(found.packet.change.url)} (when the host answers that the change is already a draft, the ready record is dropped all the same: git push again), then after the proofs kg change export --url <address> and ${markReadyCommand(found.packet.change.url)}, each as its own call`] });
+        if (now !== ready.diff_hash) outcomes.push({ kind: 'block', branch: t.branch, lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): ${draftRoute(found.packet.change.url)} (when ${hostTool(found.packet.change.url)} answers that the change is already a draft, the ready record is dropped all the same: git push again), then after the proofs kg change export --url <address> and ${markReadyCommand(found.packet.change.url)}, each as its own call`] });
       }
       continue;
     }

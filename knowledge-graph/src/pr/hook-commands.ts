@@ -352,7 +352,7 @@ export function analyzeCommand(cmd: string, depth = 0, startDir: string | null =
     }
     if (env.KG_PR_GATE_SKIP && env.KG_PR_GATE_SKIP.trim()) skipReason = oneLine(env.KG_PR_GATE_SKIP);
     if (words[0] === 'export') { for (const w of words.slice(1)) { const eq = w.indexOf('='); if (eq > 0) exported[w.slice(0, eq)] = w.slice(eq + 1); } return; }
-    if (words[0] === 'cd') { const y = words[1] ?? null; dir = y !== null && dir !== null && !y.startsWith('/') ? `${dir.replace(/\/+$/, '')}/${y}` : y; return; } // `cd x && cd y` is x/y, as `git -C` below
+    if (words[0] === 'cd') { const y = words[1] ?? null; dir = y !== null && dir !== null && !/^[/~$]/.test(y) ? `${dir.replace(/\/+$/, '')}/${y}` : y; return; } // `cd x && cd y` is x/y, as `git -C` below
     if (depth === 0 && SHELLS.includes(words[0] ?? '')) {
       const at = words.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w));
       if (at > 0 && words[at + 1]) {

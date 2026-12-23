@@ -338,6 +338,19 @@ async function partA(): Promise<void> {
     } finally { s.g.cleanup(); }
   }
 
+  // R-8: a line that undoes and marks ready again: the newer build applies it in order; the installed build must not apply its own share on top
+  {
+    const s = await scenario('ready');
+    try {
+      const p = readPacket(s.g.dir);
+      p.handed_over.ready = { at: '2026-12-09T05:00:00Z', diff_hash: 'sha256:old', packet_hash: 'sha256:x' }; writePacket(s.g.dir, p);
+      writeCandidate(s.g.root, { mark: s.mark });
+      const r = await decide(s, { ownPackageDir: writeOwn(s.g.repo.tmp, { remote: s.installed }) }, 'gh pr ready --undo 1 && gh pr ready 1');
+      const after = readPacket(s.g.dir).handed_over;
+      assert(r.code === 0 && after.ready.at === '2026-12-09T05:00:00Z' && after.draft !== true, 'R-8: after a hand-off the installed build leaves the ready record to the newer build', `${r.code} ${r.lines.join(' | ')} ${JSON.stringify(after.ready)}`);
+    } finally { s.g.cleanup(); }
+  }
+
   // R-8: one build writes the ready record. The installed build writes none for the action it blocked; the newer build writes it through its own hook
   {
     const s = await scenario('ready');

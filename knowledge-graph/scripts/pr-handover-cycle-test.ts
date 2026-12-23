@@ -83,14 +83,14 @@ async function partB(): Promise<void> {
     // R-5: the S3 line carries the draft route
     let r = await decide('git push');
     const s3 = r.lines.find(l => l.startsWith('S3 push:')) ?? '';
-    assert(r.code === 2 && / \| fix: kg change evidence run/.test(s3) && s3.includes('; or, when a proof needs the pushed commit (CI): gh pr ready --undo 84 && git push (when the host answers'), 'R-5: the S3 line ends with the draft route for the recorded number', r.lines.join('\n'));
+    assert(r.code === 2 && / \| fix: kg change evidence run/.test(s3) && s3.includes('; or, when a proof needs the pushed commit (CI): gh pr ready --undo 84 && git push (when gh answers'), 'R-5: the S3 line ends with the draft route for the recorded number', r.lines.join('\n'));
     assert(s3.split('\n').length === 1, 'R-5: the S3 line is one line');
     const p0 = readPacket(g.dir); p0.change.url = 'https://gitlab.example/acme/app/-/merge_requests/9'; writePacket(g.dir, p0);
     r = await decide('git push');
-    assert((r.lines.find(l => l.startsWith('S3 push:')) ?? '').includes('glab mr update 9 --draft && git push (when the host answers'), 'R-5: a GitLab address gives the glab form', r.lines.join('\n'));
+    assert((r.lines.find(l => l.startsWith('S3 push:')) ?? '').includes('glab mr update 9 --draft && git push (when gh answers'), 'R-5: a GitLab address gives the glab form', r.lines.join('\n'));
     p0.change.url = ''; writePacket(g.dir, p0);
     r = await decide('git push');
-    assert((r.lines.find(l => l.startsWith('S3 push:')) ?? '').includes('gh pr ready --undo <n> && git push (when the host answers'), 'R-5: no recorded change gives the literal <n>', r.lines.join('\n'));
+    assert((r.lines.find(l => l.startsWith('S3 push:')) ?? '').includes('gh pr ready --undo <n> && git push (when gh answers'), 'R-5: no recorded change gives the literal <n>', r.lines.join('\n'));
     p0.change.url = 'https://github.com/acme/app/pull/84'; writePacket(g.dir, p0);
 
     // R-3: the pushes that stay judged

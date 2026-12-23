@@ -41,6 +41,16 @@ function partA(): void {
   check(!!a && a.changeRef === '5', 'R-1: (cd wt && gh pr ready 5) is mark-ready of 5', show('(cd wt && gh pr ready 5)'));
   a = one('(cd wt && (cd sub && git push))', 'push');
   check(!!a && a.dir === 'wt/sub', 'R-1: nested brackets push in wt/sub', show('(cd wt && (cd sub && git push))'));
+  for (const c of ['if (git push); then echo x; fi', '! (git push)', 'while (git push); do echo; done']) {
+    a = one(c, 'push');
+    check(!!a && a.refspecs.length === 0, `R-1: a bracket after a leader word: ${c} is one push`, show(c));
+  }
+  a = one('cd a && cd b && git push', 'push');
+  check(!!a && a.dir === 'a/b', 'R-1: a relative cd joins the folder in force (a/b)', show('cd a && cd b && git push'));
+  for (const c of ['cd a && cd ~/x && git push', 'cd a && cd $HOME && git push', 'cd a && cd /abs && git push']) {
+    a = one(c, 'push');
+    check(!!a && !String(a.dir).startsWith('a/'), `R-1: a home, variable or absolute cd is not joined: ${c}`, show(c));
+  }
   a = one('(cd wt) && git push', 'push');
   check(!!a && (a.dir ?? null) === null, 'R-1: (cd wt) && git push pushes in the starting folder', show('(cd wt) && git push'));
   const mix = acts('(cd wt && git commit -m "$(cat msg)") && git push');
@@ -161,7 +171,7 @@ async function partD(): Promise<void> {
     r = await run('gh pr ready 84 && gh pr ready --undo 84');
     check(r.code === 0 && ready().at === '', 'R-7: ready then undo ends with no ready record (command order)', `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
 
-    for (const c of ['glab mr update 84 --ready', "gh pr create --title t --body b", 'gh pr ready 84 && gh pr ready 84']) {
+    for (const c of ['glab mr update 84 --ready', "gh pr create --title t --body b", 'glab mr create --title t --description d', 'gh pr ready 84 && gh pr ready 84']) {
       await run('gh pr ready --undo 84');
       r = await run(c);
       check(r.code === 0 && ready().at !== '' && ready().diff_hash === branchHash(), `${c.includes('&&') ? 'E-4' : 'R-6'}: ${c} writes the ready record`, `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);

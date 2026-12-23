@@ -102,6 +102,9 @@ function readSub(s: string, i: number, kinds: { dollar: boolean; backtick: boole
   return null;
 }
 
+/** Words that may stand before a command and before its bracket: `if (git push); then` has a bracket at the start of its command. */
+const LEADER_WORDS = ['then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{'];
+
 /**
  * Split at `&&`, `||`, `;`, `|`, `&` and line ends, outside quotes and outside heredoc bodies;
  * drop redirections (`2>&1`, `> f`, `<f`), and drop a shell comment (an unquoted `#` that starts a word, to the line end).
@@ -195,7 +198,7 @@ export function splitSegments(cmd: string): Segment[] {
     }
     if (c === ';' || c === '&' || c === '|') { flushSeg(); const n = cmd[i + 1] === c ? 2 : 1; nextSep = cmd.slice(i, i + n); i += n; continue; }
     if (c === '(') {
-      if (!inWord && words.length === 0) { opens++; i++; continue; }
+      if (!inWord && words.every(w => LEADER_WORDS.includes(w))) { opens++; i++; continue; } // a bracket at the start of a command, also after `if`, `then`, `!` ...
       plain++; cur += c; inWord = true; i++; continue;
     }
     if (c === ')') {
