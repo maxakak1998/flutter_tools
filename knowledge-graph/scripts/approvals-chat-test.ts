@@ -62,7 +62,8 @@ try {
     assert(k('Text.\nApprove epic 3f9a1c2e?') === '{"kind":"approve","words":["epic","3f9a1c2e"]}', 'plain line');
     assert(k('x\n**Approve Output 7C1D9E20?**') === '{"kind":"approve","words":["output","7c1d9e20"]}', 'bold, upper case id');
     assert(k('x\n`approve handover 0a1b2c3d?`') === '{"kind":"approve","words":["handover","0a1b2c3d"]}', 'backticks');
-    assert(k('Approve release 3f9a1c2e?') === 'null', 'point release: no');
+    assert(k('Approve release 3f9a1c2e?') === '{"kind":"approve","words":["release","3f9a1c2e"]}', 'point release: yes (decision 49955b72)');
+    assert(k('Approve deploy 3f9a1c2e?') === 'null', 'an unknown point: no');
     assert(k('Approve epic 3f9a1c2?') === 'null', 'id of 7 characters: no');
     assert(k('Approve epic 3f9a1c2e? thanks') === 'null', 'text after the question mark: no');
     assert(k('Approve epic 3f9a1c2e') === 'null', 'no question mark: no');
