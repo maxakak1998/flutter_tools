@@ -388,7 +388,7 @@ function partB(): void {
 
   // 7. pre-edit is silent when the session has no goal (item 4: goal is optional)
   const preNoGoal = runCli(['goal', 'pre-edit'], JSON.stringify({ session_id: 'S-none', tool_input: { file_path: 'lib/x.dart' } }), proj);
-  assert(preNoGoal.trim() === '', 'kg goal pre-edit is silent when no goal set');
+  assert(preNoGoal.trim() === '', 'kg goal pre-edit is silent when no goal set', preNoGoal.slice(0, 400));
 
   // 8. context is silent when no goal + trivial prompt (nothing to inject)
   const ctxNone = runCli(['context'], JSON.stringify({ prompt: 'ok', session_id: 'S-none' }), proj);
@@ -872,6 +872,44 @@ function noteRun(dir: string, o: { wrap?: Wrap; path?: string; env?: Record<stri
   };
 }
 
+/** Each git spawn of a timeline (first word `git`); `ms` is null when it never ended (the hook was killed). */
+function gitSpawns(tl: TimelineEvent[]): { ms: number | null }[] {
+  const open: { w: string; at: number; ms: number | null }[] = [];
+  for (const e of tl) {
+    if (e.kind !== 'spawn') continue;
+    const m = /^(start|end) (.*)$/.exec(e.rest);
+    if (!m || !m[2].startsWith('git ')) continue;
+    if (m[1] === 'start') open.push({ w: m[2], at: e.at, ms: null });
+    else { const o = open.find(x => x.w === m[2] && x.ms === null); if (o) o.ms = e.at - o.at; }
+  }
+  return open.map(o => ({ ms: o.ms }));
+}
+/**
+ * E-21's judge (R-3, R-18): the failed conditions of one run, [] for a good run; a failure list also ends with `clockLine()`.
+ * `gone`: the budget was gone before the note: each log line is a `symbolic-ref` or `--git-common-dir` call, at most one of each, the
+ * timeline holds one git spawn per log line, and each lasted at least 500 ms (the note's own cut, not the 1 ms the budget left).
+ * `left`: at most one of each call. Both: the run ended by itself, and no git spawn lasted 5,000 ms or more (the hook did not wait for git).
+ */
+function judgeE21(r: NoteRun, w: Wrap, budget: 'gone' | 'left'): string[] {
+  const lines = logLines(w);
+  const out: string[] = [];
+  if (r.verdict !== null) out.push(`the hook did not exit by itself: ${r.verdict}`);
+  const sym = lines.filter(l => l.includes('symbolic-ref')).length;
+  const common = lines.filter(l => l.includes('--git-common-dir')).length;
+  if (sym > 1 || common > 1) out.push(`more than one call of a kind: ${lines.join(' | ')}`);
+  const spawns = gitSpawns(r.timeline);
+  if (budget === 'gone') {
+    if (lines.some(l => !l.includes('symbolic-ref') && !l.includes('--git-common-dir')) || sym < 1) out.push(`the log holds a call that is not the note's, or no \`symbolic-ref\`: ${lines.join(' | ')}`);
+    if (spawns.length !== lines.length) out.push(`${spawns.length} git spawns in the timeline for ${lines.length} log lines`);
+    const quick = spawns.filter(x => x.ms !== null && x.ms < 500);
+    if (quick.length) out.push(`a git spawn lasted under 500 ms (${quick.map(x => Math.round(x.ms!)).join(', ')}): the call was cut by the budget`);
+  }
+  const waited = spawns.filter(x => x.ms === null || x.ms >= 5000);
+  if (waited.length) out.push(`a git spawn lasted 5000 ms or more (${waited.map(x => (x.ms === null ? 'never ended' : Math.round(x.ms))).join(', ')}): the hook waited for git`);
+  if (out.length) out.push(clockLine(r));
+  return out;
+}
+
 function partNLayouts(): void {
   console.error('\nPart N2: the no-packet note reads git\'s files (slow git: 700 ms, the note\'s limit is 500 ms)');
   if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
@@ -1030,29 +1068,32 @@ function partNLayouts(): void {
     chmodSync(join(nr, '.git', 'HEAD'), 0o644);
     assert(r.code === 0 && r.text === '', 'E-12: a HEAD with no read permission: silent, exit 0', `${r.code} ${r.text}`);
 
-    // E-21 (R-3): the note's calls are not cut by the budget that is nearly gone, and are limited to two
+    // E-21 (R-3): the note's calls are not cut by the budget that is nearly gone, and are limited to two.
     // The budget is gone before the note (2100 ms start delay > 2000 ms) and git hangs for 5 s. A note call cut by the budget would get
-    // timeLeft = 1 ms and end at once; a call that keeps NUDGE_GIT_MS (500 ms) waits for it. So the hook clock must show the wait (a lower bound a
-    // slow machine can only raise: no check here depends on git answering in time) and still stay under the budget plus 1500 ms (the BR-1 ceiling).
+    // timeLeft = 1 ms and end at once; a call that keeps NUDGE_GIT_MS (500 ms) waits for it. The promise is judged from the hook's timeline
+    // (what the note's git calls did), never from the hook clock: the clock also counts Node's start-up, which a loaded machine stretches.
     const hang = wrapper(root, 'hang5', '5');
     const gl = newRepo(root, 'limits');
     adopt(gl);
     const askEnv = { GIT_DIR: join(gl, '.git'), GIT_WORK_TREE: gl };
     r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 2100 });
-    assert(r.verdict === null, 'E-21: the hook with a gone budget and a hung git exits by itself with a clock', String(r.verdict));
-    assert(r.clockMs >= 2100 + 500, 'E-21: the note call waited its full 500 ms although the budget was gone (not cut to the time left)', `${r.clockMs} ms`);
-    assert(count(hang, 'symbolic-ref') === 1 && count(hang, '--git-common-dir') <= 1, 'E-21: one `symbolic-ref` and at most one `--git-common-dir` line', logLines(hang).join(' | '));
-    assert(r.clockMs < PUSH_BUDGET_MS + 1500, 'E-21: the hook clock stays under the budget plus 1500 ms', `${r.clockMs} ms`);
-    // R-4 control, step 1 (red on purpose, EV-4): the same run on a machine whose Node needs 1,500 ms more to start. The old ceiling counts it.
+    let bad = judgeE21(r, hang, 'gone');
+    assert(bad.length === 0, 'E-21: budget gone, git hangs 5 s: the note\'s one or two calls each waited their 500 ms and were cut there (not by the budget, not waiting for git)', bad.join(' ; '));
+    // R-4: the same run on a machine whose Node needs 1,500 ms more to start passes the same checks (a slow start-up is not a wait for git)
     reset(hang);
     r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 2100, startUpMs: 1500 });
-    assert(r.clockMs < PUSH_BUDGET_MS + 1500, 'E-21 long start-up: the hook clock stays under the budget plus 1500 ms', `${r.clockMs} ms`);
-    reset(hang);
-    // the same git, budget not yet gone (600 ms delay): at most two note calls, each cut at 500 ms, ceiling budget + 500 + 1000
+    bad = judgeE21(r, hang, 'gone');
+    assert(bad.length === 0 && r.clockMs > PUSH_BUDGET_MS + 1500, 'E-21 long start-up: a hook clock above the old ceiling still passes (start-up is not a wait)', `${bad.join(' ; ')} ${clockLine(r)}`);
+    // the same git, budget not yet gone (600 ms delay): at most two note calls, each cut at 500 ms
     reset(hang);
     r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 600 });
-    assert(count(hang, 'symbolic-ref') <= 1 && count(hang, '--git-common-dir') <= 1, 'E-21: a git that sleeps 5 s: at most two note calls', logLines(hang).join(' | '));
-    assert(r.verdict === null && r.clockMs < PUSH_BUDGET_MS + 500 + 1000, 'E-21: each note call is cut at 500 ms: the hook clock stays under the budget plus 1500 ms', `${r.verdict} ${r.clockMs} ms`);
+    bad = judgeE21(r, hang, 'left');
+    assert(bad.length === 0, 'E-21: a git that sleeps 5 s: at most two note calls, each cut at 500 ms', bad.join(' ; '));
+    // R-18 control: with the switch the note's limit is 30 s, so the hook waits for git's 5 s sleep: the judge must see it and its text must say where the time went
+    reset(hang);
+    r = noteRun(gl, { wrap: hang, root, env: { ...askEnv, KG_PUSH_NO_DEADLINE: '1' }, delayMs: 2100 });
+    bad = judgeE21(r, hang, 'gone');
+    assert(bad.some(x => x.includes('5000 ms or more')) && bad.join(' ; ').includes('hook clock') && bad.join(' ; ').includes('timeline:'), 'E-21 control: a hook that waits for a 5 s git fails the judge, and the text holds `hook clock` and `timeline:`', bad.join(' ; '));
   } finally {
     try { chmodSync(join(root, 'head-unreadable', '.git', 'HEAD'), 0o644); } catch { /* not created */ }
     rmSync(root, { recursive: true, force: true });
