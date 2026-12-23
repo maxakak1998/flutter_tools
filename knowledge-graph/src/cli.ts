@@ -82,6 +82,7 @@ import {
   goalItems,
   goalLineItem,
   goalOwnerLine,
+  endClosedBeadGoals,
   leadGoalChangedOnly,
   goalPlain,
   namedBeads,
@@ -2489,6 +2490,8 @@ async function runGoal(): Promise<void> {
               emitBlock('PostToolUse', 'close', [['Check', closeCountLine(goal, counted, Date.now())]]);
             }
           }
+          // item 39: every other goal file of a closed bead ends too (a teammate's session is gone); prints nothing
+          if (ref) endClosedBeadGoals(project.kgDir, ref);
         } else {
           const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
           const agentId = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;

@@ -362,6 +362,29 @@ export function originForCliSet(stdinIsTTY: boolean | undefined): GoalOrigin {
   return { kind: stdinIsTTY === true ? 'manual' : 'agent' };
 }
 
+/**
+ * Item 39: at a bead close, end every goal file whose bead is the closed one or is closed in the sync folder, whoever
+ * owns it (a teammate's goal is not read again once its session is gone, so no lazy check ever ends it). Exact refs only:
+ * a step bead's close never ends the goal of its still open Epic. A goal with no `issue_ref`, or whose bead is not in the
+ * sync folder, stays; with no readable sync folder only the closed bead's own goals go. One sync read for all goals.
+ * Returns the archived session ids.
+ */
+export function endClosedBeadGoals(kgDir: string, closedRef: string): string[] {
+  const goals: Array<{ sid: string; ref: string }> = [];
+  for (const sid of listGoalSessions(kgDir)) {
+    const ref = readGoal(kgDir, sid)?.issue_ref;
+    if (ref) goals.push({ sid, ref });
+  }
+  if (goals.length === 0) return [];
+  const beads = readBeadsFromSync(kgDir, [...new Set(goals.map((g) => g.ref))]);
+  const ended: string[] = [];
+  for (const { sid, ref } of goals) {
+    if (ref !== closedRef && beads?.get(ref)?.status !== 'closed') continue;
+    if (archiveGoal(kgDir, sid, `bead ${ref} closed`)) ended.push(sid);
+  }
+  return ended;
+}
+
 /** A step bead belongs to its Epic: goals and anchors compare the Epic, so anchoring a step is not a mismatch. */
 export function beadFamily(ref: string): string {
   return epicOfStep(ref) ?? ref;
