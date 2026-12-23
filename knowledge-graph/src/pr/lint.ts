@@ -173,12 +173,15 @@ const FIELD = /<[^<>\n]+>/g;
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Each template line that holds a field, as a pattern: its fixed text literally (trimmed), each field "any text"; `fields` lists them in order. */
-function fieldShapes(templateText: string): Array<{ re: RegExp; fields: string[] }> {
-  const shapes: Array<{ re: RegExp; fields: string[] }> = [];
+interface FieldShape { re: RegExp; fields: string[]; /** a table row: its cells, so a field is judged in its own cell whatever the other cells hold */ cells?: string[] }
+const cellsOf = (line: string): string[] => line.split('|').slice(1, -1).map(c => c.trim());
+
+function fieldShapes(templateText: string): FieldShape[] {
+  const shapes: FieldShape[] = [];
   for (const line of new Set(templateText.split('\n').map(l => l.trim()))) {
     const parts = line.split(/(<[^<>\n]+>)/);
     if (parts.length < 3) continue;
-    shapes.push({ re: new RegExp(`^${parts.map((p, i) => i % 2 ? '(.*?)' : escRe(p)).join('')}$`), fields: parts.filter((_p, i) => i % 2) });
+    shapes.push({ re: new RegExp(`^${parts.map((p, i) => i % 2 ? '(.*?)' : escRe(p)).join('')}$`), fields: parts.filter((_p, i) => i % 2), ...(line.startsWith('|') ? { cells: cellsOf(line) } : {}) });
   }
   return shapes;
 }
@@ -187,13 +190,15 @@ function fieldShapes(templateText: string): Array<{ re: RegExp; fields: string[]
  * True when `token` on this packet line is an unreplaced field: written bare (outside every backtick span), or written inside a span on a
  * line with the shape of a template line holding it, in the field's own place. A backticked field named in a sentence is not one.
  */
-function isUnreplaced(line: string, token: string, shapes: ReturnType<typeof fieldShapes>): boolean {
+function isUnreplaced(line: string, token: string, shapes: FieldShape[]): boolean {
   let at = line.indexOf(token);
   while (at !== -1) {
     if ((line.slice(0, at).match(/`/g) ?? []).length % 2 === 0) return true;
     at = line.indexOf(token, at + 1);
   }
   const text = line.trim();
+  const cells = text.startsWith('|') ? cellsOf(text) : null;
+  if (cells && shapes.some(s => s.cells?.length === cells.length && s.cells.some((c, k) => c.replace(/^`|`$/g, '') === token && cells[k].replace(/^`|`$/g, '') === token))) return true;
   return shapes.some(s => {
     const m = s.re.exec(text);
     return !!m && s.fields.some((f, k) => f === token && m[k + 1].replace(/^`|`$/g, '') === token);

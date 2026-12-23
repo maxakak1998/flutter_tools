@@ -68,8 +68,11 @@ function termNames(line: string): string[] {
   const explanation = rest.slice(at + 1);
   if (!explanation.trim() || (!namePart.includes('`') && !/^\s/.test(explanation))) return [];
   const names: string[] = [];
-  for (const raw of namePart.split(NAME_JOIN)) {
-    const piece = raw.trim();
+  // cut at the joins outside backticks only: a backticked span is swapped for a mark while splitting
+  const spans: string[] = [];
+  const masked = namePart.replace(/`[^`]*`/g, m => { spans.push(m); return `\uE001${spans.length - 1}\uE001`; });
+  for (const raw of masked.split(NAME_JOIN)) {
+    const piece = raw.trim().replace(/\uE001(\d+)\uE001/g, (_m, i: string) => spans[Number(i)]);
     if (!piece) return [];
     if (piece.startsWith('`')) {
       if (!BACKTICKED_PIECE.test(piece)) return [];
