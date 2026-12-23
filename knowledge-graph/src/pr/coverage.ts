@@ -226,13 +226,15 @@ export interface CoverageProof { id12?: string; why?: string }
 
 /**
  * BR-8, BR-9: the proof a close of an umbrella can carry instead of the person's consent. `id12` when the newest verdict record of
- * source `umbrella <ref>` says pass, covers the same sorted children and the same umbrella text as now; else `why` (the reason line).
+ * source `umbrella <ref>` says pass and converged, covers the same sorted children and the same umbrella text as now; else `why` (the reason line).
  */
 export function coverageCloseProof(kgDir: string, ref: string, children: string[]): CoverageProof {
   const mine = listRecords(kgDir).filter(r => r.schema === 'kg-review/1' && r.kind === 'coverage' && r.source === `umbrella ${ref}` && r.status !== 'error') as CoverageRecord[];
   if (mine.length === 0) return { why: `no coverage review of ${ref}` };
   const newest = mine.reduce((a, b) => (b.finished_at > a.finished_at || (b.finished_at === a.finished_at && b.status === 'fail') ? b : a));
   if (newest.status !== 'pass') return { why: `the newest coverage review of ${ref} says ${newest.status}` };
+  // a pass with an open MEDIUM exits 0 but is "Converged: no": it does not close the umbrella
+  if (newest.converged !== true) return { why: `the newest coverage review of ${ref} did not converge | fix: kg change coverage review again` };
   const was = [...(newest.coverage?.children ?? [])].sort();
   const now = [...children].sort();
   if (was.join() !== now.join()) {
@@ -293,6 +295,6 @@ export async function runCoverageReview(o: {
     extraFiles: { 'CI.txt': o.ci, 'CHILDREN.md': childrenFile(o.project, o.check.children), 'DECISIONS.md': decisionsFile(o.check.rows, o.check.decisions, decisionsFromSync(o.project.kgDir)) },
     coverage: { umbrella: o.umbrella, children: o.check.children, commit: o.check.commit, ci_sha256: ciHash, bead_sha256: bead.contentSha256 },
   });
-  if (r.exitCode === 0 && r.record) r.lines.push(`next: issue_close on ${o.umbrella} closes it with no consent (coverage review ${r.record.sha256.replace(/^sha256:/, '').slice(0, 12)})`);
+  if (r.exitCode === 0 && r.record?.converged === true) r.lines.push(`next: issue_close on ${o.umbrella} closes it with no consent (coverage review ${r.record.sha256.replace(/^sha256:/, '').slice(0, 12)})`);
   return r;
 }

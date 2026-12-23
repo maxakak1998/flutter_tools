@@ -438,7 +438,7 @@ async function partFCoverage(): Promise<void> {
       writeFileSync(join(rev, `coverage-${sha.slice(0, 16)}.json`), JSON.stringify({
         schema: 'kg-review/1', kind: 'coverage', sha256: `sha256:${sha}`, status, model_status: status, findings: [], text: '', error: null, source: `umbrella ${U}`,
         runner: 'claude', launcher: 'claude', model: 'opus', prompt_sha256: '0'.repeat(64), kg_version: 'test', started_at: at, finished_at: at,
-        coverage: { umbrella: U, children: ['knowle-aaaaaaa', 'knowle-bbbbbbb'], commit: 'a'.repeat(40), ci_sha256: 'b'.repeat(64), bead_sha256: hex(text) }, ...over,
+        converged: true, coverage: { umbrella: U, children: ['knowle-aaaaaaa', 'knowle-bbbbbbb'], commit: 'a'.repeat(40), ci_sha256: 'b'.repeat(64), bead_sha256: hex(text) }, ...over,
       }));
       return sha.slice(0, 12);
     };
@@ -462,6 +462,8 @@ async function partFCoverage(): Promise<void> {
     assert(m.includes(`coverage path not used: no coverage review of ${U} ${fixLine()}`) && m.startsWith(`Cannot close ${U} without proof:`), 'R-8/R-9: a caller-supplied coverage_review with no record still asks for the consent', m);
     record('pass', '2026-12-21T10:00:00.000Z'); record('fail', '2026-12-21T11:00:00.000Z');
     assert(await why() === `coverage path not used: the newest coverage review of ${U} says fail ${fixLine()}`, 'E-4: a newer failed review after an older pass: the newest decides', await why());
+    reset(); record('pass', '2026-12-21T10:00:00.000Z', { converged: false });
+    assert(await why() === `coverage path not used: the newest coverage review of ${U} did not converge | fix: kg change coverage review again`, 'R-10 (knowle-e7erx1q): a pass that did not converge: no proof, the reason carries its own fix once', await why());
     reset(); record('pass', '2026-12-21T10:00:00.000Z');
     assert(await why({ status: 'closed', blocked_by: ['knowle-aaaaaaa', 'knowle-bbbbbbb'] }, 'issue_update') === `coverage path not used: the close call sets blocked_by ${fixLine()}`, 'E-5: the call sets blocked_by: the consent is asked', await why({ status: 'closed', blocked_by: ['knowle-aaaaaaa', 'knowle-bbbbbbb'] }, 'issue_update'));
     put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb'], 'T\n\nbody, edited');

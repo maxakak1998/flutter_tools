@@ -180,7 +180,7 @@ async function closeParamsChecked(
         out.coverage_review = proof.id12;
       } else {
         try { out.person_asked_at = consentOrThrow(project, ref, o); }
-        catch (e) { throw new Error(`${(e as Error).message}\ncoverage path not used: ${proof.why} | fix: kg change coverage review --umbrella ${ref} --file <table> --commit <sha> --ci <capture>`); }
+        catch (e) { throw new Error(`${(e as Error).message}\ncoverage path not used: ${proof.why}${proof.why?.includes(' | fix: ') ? '' : ` | fix: kg change coverage review --umbrella ${ref} --file <table> --commit <sha> --ci <capture>`}`); } // a reason that carries its own fix keeps it alone
       }
       out.umbrella_children = children;
       out.closed_by = who;
