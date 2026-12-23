@@ -2027,7 +2027,7 @@ async function runPrime(): Promise<void> {
       const pr = await primeBlock(workDir ?? project.workDir, { project: workProject ?? project, skipNextStep: !!stepText });
       packetLines = pr.lines.filter((l) => !l.startsWith('## ')).map((l) => l.trimStart());
       if (!refsText && pr.beadRef) { refsText = refsPrimeLine(pr.beadRef); primeBeadRef = pr.beadRef; }
-      const approvals = pr.packetId ? approvalsLine(project.kgDir, pr.packetId, pr.beadRef ?? '') : null; // board-approvals: a local read of state/approvals
+      const approvals = approvalsLine(project.kgDir, pr.packetId ?? '', pr.beadRef ?? ''); // board-approvals: a local read of state/approvals; no packet: the project's pending records
       if (approvals) approvalsText = approvals;
     } catch { /* best effort */ }
   }

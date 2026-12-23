@@ -335,6 +335,7 @@ npx tsx scripts/approvals-store-test.ts      # records, ask, wait, race, termina
 npx tsx scripts/approvals-gate-test.ts       # commit gate, A1-A3, urgent, rebase, pending and rejected under agent
 npx tsx scripts/approvals-chat-test.ts       # the question line, a plain chat reply, the board row, the ask next line
 npx tsx scripts/approvals-docs-test.ts       # the amended approval spec and the docs text
+npx tsx scripts/approval-words-test.ts       # duyet, release replies, the ask line, refusals, the start block's pending records (knowle-e7erx1q)
 npx tsx scripts/approvals-hooks-test.ts      # start line, Stop hook, repository registration
 
 # Step beads (decision 6c0e065f, sub-project 4 part 0): ref form, placeholder embedding, sync plan (A, pure);
@@ -379,6 +380,7 @@ npm run build && npx tsx scripts/close-note-hash-test.ts
 
 # The umbrella close through a coverage review (knowle-quswalr): A the table parser and checks U1 to U8, B coverage review with the fake claude runner, C no close call in the coverage sources and the skill, its copy and the issue_close description; scripts/close-gate-test.ts Part F holds the close-gate cases (needs `npm run build` for the daemon part).
 npx tsx scripts/coverage-close-test.ts
+npx tsx scripts/coverage-rows-test.ts        # moved rows, proof cells, EV ids, the converged close, coverage new (knowle-e7erx1q)
 
 # Vector hits nearest first, also after updateChunk re-embeds a chunk and after reopen (knowle-plz7771):
 # KuzuDB QUERY_VECTOR_INDEX returns node order, so both search methods add ORDER BY distance.

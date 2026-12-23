@@ -45,7 +45,7 @@ try {
   const h = mk('handover', 'sess-x', hoursAgo(3));
   answerApproval(g.kgDir, h.id, { status: 'approved', via: 'board' }, hoursAgo(2));
   const text = prime();
-  assert(text.includes(`Approvals: handover ${h.id} approved (board, 2h ago); epic ${e.id} pending, no wait | fix: kg change wait ${e.id}`), 'a handover answered 2 hours ago and a pending epic with no wait: one line with the fix', text);
+  assert(text.includes(`Approvals: handover ${h.id} approved (board, 2h ago); epic ${e.id} pending, no wait, question "Approve epic ${e.id}?" | fix: kg change wait ${e.id}`), 'a handover answered 2 hours ago and a pending epic with no wait: one line with the fix', text);
   writeFileSync(join(dir, `${e.id}.wait-${process.pid}`), '1\n');
   assert(prime().includes(`epic ${e.id} pending, waiting`) && !prime().includes('| fix: kg change wait'), 'a live wait marker: "waiting", no fix');
   rmSync(join(dir, `${e.id}.wait-${process.pid}`));

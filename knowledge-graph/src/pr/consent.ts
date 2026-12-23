@@ -48,7 +48,7 @@ export function parseQuestion(text: string): { kind: QuestionKind; words: string
   if (lines.length === 0) return null;
   const line = lines[lines.length - 1].normalize('NFC').toLowerCase().replace(/^[\s*_"'`“”‘’]+|[\s*_"'`“”‘’]+$/g, '');
   if (!line.endsWith('?')) return null;
-  const ap = /^approve (epic|output|handover) ([0-9a-f]{8})\?$/.exec(line);
+  const ap = /^approve (epic|output|handover|release) ([0-9a-f]{8})\?$/.exec(line);
   if (ap) return { kind: 'approve', words: [ap[1], ap[2]] };
   for (const [prefix, kind] of QUESTION_PREFIX) {
     if (!line.startsWith(prefix)) continue;

@@ -3,6 +3,7 @@
  * U1 to U8 that run before any reviewer starts, the files the reviewer reads, and `coverageCloseProof`, which the close check
  * (src/close-gate.ts) calls. It never closes a bead: the one close path is the client's close check (BR-10).
  */
+import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { git } from './diff-hash.js';
 import { beadDoneState, readJsonDir } from '../promises.js';
@@ -85,6 +86,33 @@ export async function decisionsFromDaemon(project: Pick<ProjectInfo, 'kgDir' | '
   } catch { return null; }
 }
 
+/**
+ * The `[EV-n]` ids the Markdown files of a packet folder hold (the output contract and the proof file list them), in the order of
+ * the first sight. The folder is read by extension, not by file name: src/pr names no template file (pr-no-literal-test).
+ */
+function packetEvIds(dir: string): string[] {
+  const ids: string[] = [];
+  let names: string[] = [];
+  try { names = readdirSync(dir).filter(n => n.endsWith('.md')).sort(); } catch { return ids; }
+  for (const f of names) {
+    for (const m of readFileSync(join(dir, f), 'utf-8').matchAll(/\[(EV-\d+)\]/g)) if (!ids.includes(m[1])) ids.push(m[1]);
+  }
+  return ids;
+}
+
+/** The EV ids of every packet of this machine whose bead is `ref`, or null when it has no packet here (an abandoned packet counts too). */
+function evIdsOfChild(kgDir: string, ref: string): string[] | null {
+  const mine = listPackets(kgDir).filter(e => e.packet?.bead?.ref === ref);
+  if (mine.length === 0) return null;
+  const ids: string[] = [];
+  for (const e of mine) for (const id of packetEvIds(e.dir)) if (!ids.includes(id)) ids.push(id);
+  return ids;
+}
+
+/** A word of a proof cell that is a path in a machine temp folder (quotes around it removed). */
+const TEMP_PATH = /^(\/private)?\/(tmp|var\/folders)\//;
+const tempPathIn = (proof: string): string | undefined => proof.split(/\s+/).map(w => w.replace(/^["'`]+|["'`,;.]+$/g, '')).find(w => TEMP_PATH.test(w));
+
 export interface CoverageCheck { problems: string[]; info: string[]; rows: CoverageRow[]; children: string[]; commit: string; decisions: Decision[] }
 
 /** A bead word of a `by` cell: the full ref or the short part after the project prefix. */
@@ -122,8 +150,13 @@ export function checkCoverage(o: { project: CoverageProject; umbrella: string; t
   const named = new Set<string>(); // children named in a fixed row, done or not: a not-done child is U3's, not U6's
   for (const r of rows) {
     if (!['fixed', 'ruled', 'moved'].includes(r.verdict)) { bad('U2', rowName(r), `the verdict "${r.verdict}" is not fixed, ruled or moved`, 'split it into a fixed row and a moved row'); continue; }
+    const rule = r.verdict === 'fixed' ? 'U3' : r.verdict === 'ruled' ? 'U4' : 'U5';
+    const temp = tempPathIn(r.proof);
+    if (temp) bad(rule, rowName(r), `the proof cell names a machine temp path (${temp})`, "attach the file to the child's packet (kg change evidence attach) or cite a committed test");
+    if (r.proof.includes('<proof>')) bad(rule, rowName(r), 'the proof cell still holds <proof>', 'replace it with an EV id or a committed test');
     const words = wordsOf(r.by);
     if (r.verdict === 'fixed') {
+      const checked: string[] = []; // the children of this row that passed the checks below
       if (words.length === 0) { bad('U3', rowName(r), 'a fixed row names no bead in the by cell', 'name the child bead that did the work'); continue; }
       for (const w of words) {
         const ref = resolve(w, beads);
@@ -132,6 +165,19 @@ export function checkCoverage(o: { project: CoverageProject; umbrella: string; t
         named.add(ref);
         const st = beadDoneState(kgDir, ref);
         if (!st.done) { bad('U3', rowName(r), `${ref} is not done (${st.text})`, `finish and close ${ref} with proof, then check again`); continue; }
+        checked.push(ref);
+      }
+      // the EV ids of the proof cell must be EV rows of a named child's packet on this machine
+      const wanted = [...new Set(r.proof.match(/\bEV-\d+\b/g) ?? [])];
+      if (wanted.length) {
+        const known = new Map<string, string[]>();
+        for (const ref of checked) {
+          const ids = evIdsOfChild(kgDir, ref);
+          if (ids) known.set(ref, ids); else info.push(`info: ${rowName(r)}: ${ref} has no packet on this machine; its EV ids are not checked`);
+        }
+        if (known.size) for (const id of wanted) {
+          if (![...known.values()].some(ids => ids.includes(id))) bad('U3', rowName(r), `${id} is no EV row of the packet of ${[...known.keys()].join(', ')}`, 'cite an EV row of that packet');
+        }
       }
     } else if (r.verdict === 'ruled') {
       const m = /decision\s+([0-9a-f]{8,})/i.exec(r.proof);
@@ -145,6 +191,10 @@ export function checkCoverage(o: { project: CoverageProject; umbrella: string; t
         const ref = resolve(w, beads);
         if (!ref) bad('U5', rowName(r), `${w} is no known bead`, 'name an existing bead the work moved to');
         else if (children.includes(ref)) bad('U5', rowName(r), `${ref} is a child of ${o.umbrella}, so the row is a fixed row`, 'make it a fixed row, or name another bead');
+        else if (beads.get(ref)?.status === 'closed') {
+          const st = beadDoneState(kgDir, ref);
+          if (!st.done) bad('U5', rowName(r), `${ref} is closed and not done (${st.text})`, 'name an open bead the work moved to, or make it a ruled row with a decision');
+        }
       }
     }
   }
@@ -179,13 +229,15 @@ export interface CoverageProof { id12?: string; why?: string }
 
 /**
  * BR-8, BR-9: the proof a close of an umbrella can carry instead of the person's consent. `id12` when the newest verdict record of
- * source `umbrella <ref>` says pass, covers the same sorted children and the same umbrella text as now; else `why` (the reason line).
+ * source `umbrella <ref>` says pass and converged, covers the same sorted children and the same umbrella text as now; else `why` (the reason line).
  */
 export function coverageCloseProof(kgDir: string, ref: string, children: string[]): CoverageProof {
   const mine = listRecords(kgDir).filter(r => r.schema === 'kg-review/1' && r.kind === 'coverage' && r.source === `umbrella ${ref}` && r.status !== 'error') as CoverageRecord[];
   if (mine.length === 0) return { why: `no coverage review of ${ref}` };
   const newest = mine.reduce((a, b) => (b.finished_at > a.finished_at || (b.finished_at === a.finished_at && b.status === 'fail') ? b : a));
   if (newest.status !== 'pass') return { why: `the newest coverage review of ${ref} says ${newest.status}` };
+  // a pass with an open MEDIUM exits 0 but is "Converged: no": it does not close the umbrella
+  if (newest.converged !== true) return { why: `the newest coverage review of ${ref} did not converge | fix: kg change coverage review again` };
   const was = [...(newest.coverage?.children ?? [])].sort();
   const now = [...children].sort();
   if (was.join() !== now.join()) {
@@ -246,6 +298,23 @@ export async function runCoverageReview(o: {
     extraFiles: { 'CI.txt': o.ci, 'CHILDREN.md': childrenFile(o.project, o.check.children), 'DECISIONS.md': decisionsFile(o.check.rows, o.check.decisions, decisionsFromSync(o.project.kgDir)) },
     coverage: { umbrella: o.umbrella, children: o.check.children, commit: o.check.commit, ci_sha256: ciHash, bead_sha256: bead.contentSha256 },
   });
-  if (r.exitCode === 0 && r.record) r.lines.push(`next: issue_close on ${o.umbrella} closes it with no consent (coverage review ${r.record.sha256.replace(/^sha256:/, '').slice(0, 12)})`);
+  if (r.exitCode === 0 && r.record?.converged === true) r.lines.push(`next: issue_close on ${o.umbrella} closes it with no consent (coverage review ${r.record.sha256.replace(/^sha256:/, '').slice(0, 12)})`);
   return r;
+}
+
+/** The `| Item | Verdict | By | Proof |` frame of `kg change coverage new` (R-11): one fixed row per child of the umbrella, in `childrenOf` order. */
+export function coverageFrame(project: CoverageProject, umbrella: string): { lines: string[]; code: number } {
+  const beads = beadsOf(project.kgDir);
+  if (!beads.has(umbrella)) return { lines: [`U6 ${umbrella}: no such bead in the sync folder | fix: give the umbrella bead ref`], code: 1 };
+  const children = childrenOf(project.kgDir, umbrella);
+  if (children.length === 0) return { lines: [`U6 ${umbrella}: the umbrella has no child (blocked_by lists no bead) | fix: list the beads that did its work in blocked_by before the review`], code: 1 };
+  const lines: string[] = [];
+  if (/^\s*\d+\./m.test(beads.get(umbrella)?.content ?? '')) lines.push(`note: ${umbrella} lists numbered items; this frame has one row per child, not per item`);
+  lines.push('| Item | Verdict | By | Proof |', '|---|---|---|---|');
+  for (const c of children) {
+    const title = (readBeadFromSync(project.kgDir, c)?.title ?? c).replace(/\|/g, '/').replace(/\s*\n\s*/g, ' ');
+    const ev = evIdsOfChild(project.kgDir, c) ?? [];
+    lines.push(`| ${title} | fixed | ${c} | ${ev.length ? ev.join(', ') : '<proof>'} |`);
+  }
+  return { lines, code: 0 };
 }

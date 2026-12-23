@@ -67,7 +67,7 @@ async function until(cond: () => boolean, ms = 20000): Promise<boolean> {
 try {
   console.error('\n📋 R-2, R-3: ask writes one record per question and marks the older ones stale (E-4)');
   let r = kg(['change', 'ask', 'release', '--subject', 'dev:1111111111111111111111111111111111111111']);
-  const m1 = /^asked ([0-9a-f]{8}): release for dev:1{40} \| next: start kg change wait \1 as a background command, then end the turn$/m.exec(r.out);
+  const m1 = /^asked ([0-9a-f]{8}): release for dev:1{40} \| next: start kg change wait \1 as a background command, end your message with the line "Approve release \1\?", then end the turn \| accepted replies: /m.exec(r.out);
   assert(r.status === 0 && !!m1, 'ask prints the id and the next step', text(r));
   const id1 = m1?.[1] ?? '';
   const rec1 = readApproval(fx.kgDir, id1);
@@ -223,7 +223,7 @@ try {
   console.error('\n📋 R-5: terminal answers need the owner\'s words (E-7)');
   let id = ask();
   r = kg(['change', 'approve', id]);
-  assert(r.status === 1 && text(r).includes(`no message of the person after the ask names ${id} with approve`) && text(r).includes('fix: show the person the question'), 'no person record after the ask: refused', text(r));
+  assert(r.status === 1 && text(r).includes(`approve: the person wrote nothing after the ask of ${id}`) && text(r).includes('fix: show the person the question'), 'no person record after the ask: refused', text(r));
   assert(readApproval(fx.kgDir, id)?.status === 'pending', 'and the record is unchanged');
   say('sess-A', 'fix the typo');
   assert(kg(['change', 'approve', id]).status === 1, '"fix the typo" does not name the id: refused');

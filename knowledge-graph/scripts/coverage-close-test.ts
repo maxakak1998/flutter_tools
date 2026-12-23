@@ -46,7 +46,7 @@ async function partA(): Promise<void> {
   try {
     const U = 'knowle-umbrell';
     w.done('knowle-aaaaaaa'); w.done('knowle-bbbbbbb'); w.done('knowle-ccccccc');
-    w.put('knowle-open000', 'open'); w.put('knowle-other00', 'closed');
+    w.put('knowle-open000', 'open'); w.done('knowle-other00'); // closed with its work: a moved row may name it (R-7 of knowle-e7erx1q)
     w.put('knowle-elsewh', 'closed', ['closed-elsewhere']);
     w.put(U, 'open', [], ['knowle-aaaaaaa', 'knowle-bbbbbbb']);
     w.commit('knowle-aaaaaaa'); const sha = w.commit('knowle-bbbbbbb');

@@ -33,31 +33,37 @@ function ago(iso: string, now: number): string {
 
 /** The newest record of each point among those that belong to the packet (or, for the epic, its bead). */
 function newestPerPoint(recs: ApprovalRecord[], packetId: string, beadRef: string): ApprovalRecord[] {
-  const mine = recs.filter(r => r.status !== 'stale' && r.kind !== 'release' && (r.packet === packetId || (r.kind === 'epic' && r.bead === beadRef)));
+  const mine = recs.filter(r => r.status !== 'stale' && r.kind !== 'release' && (r.packet === packetId || (r.kind === 'epic' && beadRef !== '' && r.bead === beadRef)));
   const by = new Map<string, ApprovalRecord>();
   for (const r of mine) by.set(r.kind, r); // oldest ask first, so the last one wins
   return [...by.values()];
 }
 
 /**
- * `Approvals: handover 3f9a1c2e approved (board, 2h ago); epic 1a2b3c4d pending, no wait | fix: kg change wait 1a2b3c4d`:
- * the newest record per point of this packet, not stale, pending or answered within 7 days, newest activity first, at most 4.
- * null when there is nothing to say.
+ * `Approvals: handover 3f9a1c2e approved (board, 2h ago); epic 1a2b3c4d pending, no wait, question "Approve epic 1a2b3c4d?" | fix: kg change wait 1a2b3c4d`:
+ * first the newest record per point of the active packet (not stale, pending or answered within 7 days, newest activity first),
+ * then the project's other pending records asked within 7 days, release included (newest ask first); each record once, at most 4,
+ * `and N more` when records were left out. An empty `packetId` means no active packet. null when there is nothing to say.
  */
 export function approvalsLine(kgDir: string, packetId: string, beadRef: string, now: Date = new Date(), isAlive: (pid: number) => boolean = processAlive): string | null {
   const t = now.getTime();
+  const all = listApprovals(kgDir);
   const recent = (r: ApprovalRecord): boolean => r.status === 'pending' || t - Date.parse(r.answered_at || r.asked_at) <= WEEK_MS;
   const when = (r: ApprovalRecord): string => r.answered_at || r.asked_at;
-  const picked = newestPerPoint(listApprovals(kgDir), packetId, beadRef).filter(recent)
-    .sort((a, b) => when(b).localeCompare(when(a))).slice(0, MAX_START);
-  if (!picked.length) return null;
+  const mine = packetId ? newestPerPoint(all, packetId, beadRef).filter(recent).sort((a, b) => when(b).localeCompare(when(a))) : [];
+  const seen = new Set(mine.map(r => r.id));
+  const others = all.filter(r => r.status === 'pending' && !seen.has(r.id) && t - Date.parse(r.asked_at) <= WEEK_MS)
+    .sort((a, b) => b.asked_at.localeCompare(a.asked_at));
+  const every = [...mine, ...others];
+  if (!every.length) return null;
   let fix = '';
-  const parts = picked.map(r => {
+  const parts = every.slice(0, MAX_START).map(r => {
     if (r.status !== 'pending') return `${r.kind} ${r.id} ${r.status} (${r.via || 'unknown'}, ${ago(r.answered_at, t)})`;
     const waiting = liveWaits(kgDir, r.id, isAlive).length > 0;
     if (!waiting && !fix) fix = ` | fix: kg change wait ${r.id}`;
-    return `${r.kind} ${r.id} pending, ${waiting ? 'waiting' : 'no wait'}`;
+    return `${r.kind} ${r.id} pending, ${waiting ? 'waiting' : 'no wait'}, question "Approve ${r.kind} ${r.id}?"`;
   });
+  if (every.length > MAX_START) parts.push(`and ${every.length - MAX_START} more`);
   return `${parts.join('; ')}${fix}`;
 }
 

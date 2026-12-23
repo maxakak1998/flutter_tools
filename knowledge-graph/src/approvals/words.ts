@@ -4,7 +4,7 @@
  */
 import { words, YES_WORDS } from '../pr/consent.js';
 
-const APPROVE = new Set(['approve', 'approved', 'accept', 'yes', 'ok', 'okay', 'duyệt', 'đồng']);
+const APPROVE = new Set(['approve', 'approved', 'accept', 'yes', 'ok', 'okay', 'duyệt', 'duyet', 'đồng']);
 const REJECT = new Set(['reject', 'rejected', 'no', 'not', "don't", 'dont', 'không', 'chưa', 'đừng', 'chối']);
 
 const wordsOf = (t: string): string[] => t.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean);
@@ -18,7 +18,7 @@ export function namesId(words: string, id: string): boolean {
  * The message counts for `answer` when it names the id, holds no `?`, and for approve holds an approve word and no reject or
  * negation word; for reject holds a reject word and no approve word.
  */
-const REPLY_YES = new Set([...YES_WORDS, 'approve', 'approved', 'accept', 'duyệt']);
+const REPLY_YES = new Set([...YES_WORDS, 'approve', 'approved', 'accept', 'duyệt', 'duyet']);
 const REPLY_FILLER = new Set(['the', 'and', 'và', 'đi', 'please', 'nhé', 'luôn']);
 
 /**
