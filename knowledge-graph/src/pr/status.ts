@@ -8,7 +8,7 @@ import { discoverProject, type ProjectInfo } from '../project.js';
 import { loadSettings, getSetting, projectSettingsRoots, type LoadedSettings } from './settings.js';
 import { activeTemplateSet, effectiveModes, type TemplateSet } from './templates.js';
 import { readPacketTodo, nextReadyStep } from './steps.js';
-import { flowRequired } from './setup.js';
+import { flowRequired, flowMissingLine } from './setup.js';
 
 export interface SlotState { n: number; name: string; state: string; problems: number }
 
@@ -79,7 +79,7 @@ export async function primeBlock(root: string, o: { userFile?: string; env?: Nod
   try { settings = loadSettings({ ...projectSettingsRoots(project), userFile: o.userFile, env: o.env }); }
   catch { return { lines: [], beadRef: null }; }
   const required = flowRequired(project.projectDir); // U5a [H1]: the new prime lines only where kg-work is recorded
-  if (!settings.adopted) return required ? { lines: [WORK_HEADING, 'change flow missing: run kg init'], beadRef: null } : { lines: [PR_FLOW_OFF_LINE], beadRef: null };
+  if (!settings.adopted) return required ? { lines: [WORK_HEADING, flowMissingLine(project, currentBranch(project.workDir), { userFile: o.userFile, env: o.env })], beadRef: null } : { lines: [PR_FLOW_OFF_LINE], beadRef: null };
   const lines = [required ? WORK_HEADING : PRIME_HEADING];
   if (settings.findings.some(f => f.fatal)) { lines.push('settings refused | fix: kg change setup --check'); return { lines, beadRef: null }; }
   const dir = project.projectDir;

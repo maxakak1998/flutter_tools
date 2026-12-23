@@ -17,7 +17,7 @@ packet:
   grounding: {type: "string", required: false}
   provenance: {type: "string", required: false}
   change: {type: "string", required: false}
-  handed_over: {type: "string", required: false}
+  handed_over: {type: "string", required: false, description: "export writes head, at, diff_hash, packet_hash and draft; handed_over.ready is written only by the gate hook when it lets a mark-ready through, and emptied by a mark-draft"}
   rebinds: {type: "list<string>", required: false}
   feedback_marked: {type: "boolean", required: false}
   gate_bypass: {type: "string", required: false}

@@ -221,6 +221,19 @@ export function flowRequired(projectDir: string): boolean {
   return WORK_SKILL_TARGET in readInstalled(projectDir);
 }
 
+/**
+ * The line a project without the change-flow section prints. In a worktree whose branch was made before the section existed,
+ * the main folder may hold it already: then `kg init` is not the way out, merging or rebasing the target is.
+ */
+export function flowMissingLine(project: { projectDir: string }, branch: string | null, deps: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): string {
+  const plain = 'change flow missing: run kg init';
+  try {
+    const main = loadSettings({ projectRoot: project.projectDir, sharedRoot: project.projectDir, userFile: deps.userFile, env: deps.env });
+    if (!main.adopted) return plain;
+    return `change flow missing on ${branch ?? 'this branch'}: the branch was made before .knowledge-graph/settings.json held the change-flow section | fix: merge or rebase ${String(getSetting(main, 'pr.target_branch'))} into it`;
+  } catch { return plain; }
+}
+
 export const GATE_HOOK_REL = '.claude/hooks/kg-pr-gate.sh';
 const LOCAL_SETTINGS_REL = '.knowledge-graph/settings.local.json';
 

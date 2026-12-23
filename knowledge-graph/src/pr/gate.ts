@@ -22,7 +22,7 @@ import { folderOfBranch } from '../close-gate.js';
 import { defaultOwnPackageDir, ownCommit, qualify } from '../build-stamp.js';
 import { blockIds, noAnswerText, recordLift, runChild, short7, splitLines } from '../newer-build.js';
 import { readBead } from './bead.js';
-import { flowRequired } from './setup.js';
+import { flowRequired, flowMissingLine } from './setup.js';
 import { packetHash, short, rulesV, rulesAgentReview, modelFamily } from './validation-rules.js';
 export { packetHash, rulesV, rulesAgentReview, modelFamily, repoPath };
 import { currentRecord, currentEpicRecord, staleReviewLine, REVIEW_FIX } from './agent-review.js';
@@ -261,7 +261,7 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   if (prefix.status !== 0) return open('git could not read the project folder');
   const pre = prefix.stdout.trim();
   if (paths.every(p => kgOwnedPath(p.startsWith(pre) ? p.slice(pre.length) : null))) return []; // nothing, or KG data only
-  if (c.missing) return [{ kind: 'block', lines: ['change flow missing: run kg init'] }];
+  if (c.missing) return [{ kind: 'block', lines: [flowMissingLine(c.project, current, { userFile: c.deps.userFile, env: c.deps.env })] }];
   const block = (...lines: string[]): Outcome[] => [{ kind: 'block', lines, branch: current ?? undefined }];
   if (!current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');
   // D2 (review MED 1): the target branch itself takes no code commit, whatever the packet lookup would say below
@@ -596,7 +596,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
     }
     if (missing) {
       if (act.kind === 'open' && act.draft) continue; // a draft opens ungated, as when adopted
-      if (!outcomes.some(o => o.kind === 'block')) outcomes.push({ kind: 'block', lines: ['change flow missing: run kg init'] });
+      if (!outcomes.some(o => o.kind === 'block')) outcomes.push({ kind: 'block', lines: [flowMissingLine(project, folder.kind === 'ok' ? folder.branch : null, { userFile: deps.userFile, env: deps.env })] });
       continue;
     }
     if (act.kind === 'push') {

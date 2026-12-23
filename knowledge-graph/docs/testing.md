@@ -265,6 +265,7 @@ TMPDIR=/tmp npx tsx scripts/pr-hook-cross-project-test.ts
 npx tsx scripts/pr-handover-cycle-test.ts
 # Worktree hook folder (Epic knowle-rh8cloq): pre-edit and prime judge the folder an edit happens in (temp git repo, real `git worktree add` under .claude/worktrees, no daemon; run `npm run build` first); the commit-gate worktree cases live in pr-hook-test.
 # Gate hook substitutions (bead knowle-zfh9nz8): npx tsx scripts/pr-hook-parse-test.ts = Part A the parser reads $(...), backticks, <(...) and >(...) (pure), Part B a push from a real linked worktree is hashed from that worktree's commit (temp git repos, no daemon), Part C the docs text; every check line starts with its E id.
+# Gate hook holes (bead knowle-ykedcho): npx tsx scripts/pr-gate-hook-holes-test.ts = Part A brackets in the parser (pure), Part B S3 on a bracketed push in a real linked worktree, Part C the skip record of a gated command, Part D the ready record written by a mark-ready the hook lets through (never by an export), Part E the S3 line and the two skills name the way out, Part F an old branch without the change-flow section gets the forked-branch line; every check line starts with its R or E id.
 # Parts D and E (knowle-el5whql): the same for a submodule (`git -c protocol.file.allow=always submodule add`) and separate-git-dir repositories, and editFolder through symbolic links.
 npx tsx scripts/worktree-hook-test.ts
 npx tsx scripts/registry-test.ts
