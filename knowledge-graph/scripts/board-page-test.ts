@@ -9,11 +9,14 @@ import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import vm from 'vm';
+import { looksLikeSecret } from '../src/pr/evidence.js';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
 let failed = 0;
+const labels: string[] = []; // every label the assert helpers print, for the final check (knowle-frcnol9 R-6)
 function assert(condition: boolean, name: string, detail?: string): void {
+  labels.push(name);
   if (condition) { console.error(`  ✅ ${name}`); passed++; }
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
@@ -693,6 +696,10 @@ async function main(): Promise<void> {
 }
 
 main().catch(e => { console.error(e); failed++; }).finally(() => {
+  // R-6: a failing line prints its label, and a CI log scanner reads that line: no label may look like a secret
+  const flagged = labels.find(l => looksLikeSecret(`  ❌ ${l}`));
+  assert(flagged === undefined, 'no label looks like a secret, read as a failing line', flagged);
+
   console.error(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 });
