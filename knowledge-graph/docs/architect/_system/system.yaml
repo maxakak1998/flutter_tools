@@ -21,7 +21,7 @@ component_views:
     - {id: sync-and-browse, title: "Sync, browse and hand over", stages: [4, 5, 6]}
 diagrams:
   - dir: flow/01-master-flow
-    source_sha256: 04d09a0110fd03a3a741dae2a8edacc106d658e8b55cc467e93025b0a656a6af
+    source_sha256: a58de2f80ac2250046eca9f99517dfb18317affe51358569db523ee4a7008fd0
   - dir: flow/02-use-case-fix-a-tracked-bug
     source_sha256: 2bbf3e3c246a8cc6d4d8113a59b3503c8d55e8a8b297ce709f503e5c3dbd5c09
   - dir: flow/03-use-case-teammate-pulls-knowledge

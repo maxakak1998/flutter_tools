@@ -210,7 +210,7 @@
   {
    "id": "board",
    "kind": "send",
-   "label": "Owner sees every bead and what waits on the board",
+   "label": "Owner reviews beads on the board",
    "module": [
     "M11"
    ],

@@ -434,6 +434,17 @@ async function main(): Promise<void> {
     eq(['t-rel-in-main', 't-rel-in-rel', 't-main-in-main', 't-main-in-rel'].map(r => find(a2.data, two, r).stage === 'merged'), [false, true, true, false], 'E-2: each commit is merged for the change aimed at the target that holds it, and only for that one');
     eq(a2.calls.filter(l => / rev-list /.test(l)).length, 2, 'E-2: one rev-list call per target');
 
+    // E-3: a change whose commit is far ahead of the target: `rev-list` prints more than a pipe holds (64 KB); the whole output is read before the answer
+    const longP = project('batch-long', 'git@github.com:Acme/KG.git');
+    const LONG = 2500;
+    let fi = `commit refs/heads/long\ncommitter t <t@t> 1700000000 +0000\ndata 1\nx\nfrom ${tip(longP, 'main')}\nM 100644 inline f0.txt\ndata 1\nx\n\n`;
+    for (let i = 1; i < LONG; i++) fi += `commit refs/heads/long\ncommitter t <t@t> ${1700000000 + i} +0000\ndata 1\nx\nM 100644 inline f${i}.txt\ndata 1\nx\n\n`;
+    execFileSync(REAL_GIT, ['fast-import', '--quiet'], { cwd: longP, input: fi });
+    bead(longP, 'lg-long', { url: OWN, branch: 'long', ready: rd(tip(longP, 'long')) });
+    bead(longP, 'lg-merged', { url: OWN, branch: 'feat/merged', ready: rd(tip(longP, 'feat/merged')) });
+    const lg = await run2(longP);
+    eq([find(lg.data, longP, 'lg-long').stage, find(lg.data, longP, 'lg-merged').stage], ['change_open', 'merged'], `E-3: a branch ${LONG} commits ahead of its target stays not merged and the merged change next to it is merged`);
+
     // E-4: a `cat-file` answer with fewer lines than names (a killed child) marks no change merged
     const short = join(home, 'short-git.sh');
     writeExe(short, `#!/bin/bash\ncase " $* " in *" cat-file "*) cat > /dev/null; echo "missing"; exit 0;; esac\nexec "${REAL_GIT}" "$@"\n`);
