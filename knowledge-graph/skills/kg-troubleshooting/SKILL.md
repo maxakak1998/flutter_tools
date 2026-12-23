@@ -20,6 +20,7 @@ description: "Use when a knowledge-graph tool returns an error or a KG hook bloc
 | `Cannot link across layers` | Cross-layer guard | Both chunks same layer |
 | `Not an operational chunk` | Layer mismatch | `life_feedback` only for operational |
 | `commit: <branch> has no packet` / `commit: fill the Epic, output contract and task file first` | The change gate hook judges `git commit` where the work loop is installed | Open the packet (`kg change new <slug> --bead <ref>`), fill the three files, run `kg change lint`; KG-data-only commits always pass |
+| `commit: <branch> has no packet` for a commit of documents only | The commit gate lets only KG data and the files `kg init` installs through | Open a short packet (`kg change new <slug> --bead <ref> --short`), or the person commits it outside Claude Code |
 
 ## Error codes (every KG tool answers `{ok:false, error:{code, retryable, hint}}`)
 

@@ -191,14 +191,15 @@ async function partE(): Promise<void> {
       p.change.url = url; writePacket(g.dir, p);
       const r = await hookDecision({ command: 'git push', cwd: g.root, sessionId: '' }, deps);
       const line = r.lines.find(l => l.startsWith('S3 push:')) ?? '';
-      const at = [line.indexOf('kg change evidence run'), line.indexOf(draft), line.indexOf('already a draft'), line.indexOf('kg change export --url <address>'), line.lastIndexOf(ready)];
+      const at = [line.indexOf('kg change evidence run'), line.indexOf(draft), line.indexOf('already a draft'), line.lastIndexOf('kg change export --url <address>'), line.lastIndexOf(ready)];
       check(at.every(x => x >= 0) && at.every((x, i) => i === 0 || x > at[i - 1]) && line.endsWith('each as its own call'), `R-9: the S3 line for ${url.includes('gitlab') ? 'GitLab' : 'GitHub'} names the routes in order`, line);
     }
   } finally {
     g.cleanup();
   }
   const read = (f: string) => readFileSync(join(ROOT, f), 'utf-8');
-  check(/each `?kg change[^.]*as its own Bash call[^.]*judges a whole command line before any part of it runs/.test(read('skills/kg-work/SKILL.md')), 'R-10: kg-work block 9 holds the separate-calls sentence');
+  const work = read('skills/kg-work/SKILL.md');
+  check(work.includes('as its own Bash call, because the gate hook judges a whole command line before any part of it runs'), 'R-10: kg-work block 9 holds the separate-calls sentence');
   check(/`commit: <branch> has no packet` for a commit of documents only/.test(read('skills/kg-troubleshooting/SKILL.md')) && read('skills/kg-troubleshooting/SKILL.md').includes('kg change new <slug> --bead <ref> --short'), 'R-10: kg-troubleshooting holds the documents-only row');
   for (const f of ['kg-work', 'kg-troubleshooting']) check(read(`skills/${f}/SKILL.md`) === read(`.claude/skills/${f}/SKILL.md`), `R-10: the installed copy of ${f} equals the shipped file`);
 }

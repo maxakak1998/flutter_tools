@@ -131,6 +131,12 @@ function draftRoute(changeUrl: string): string {
   return changeUrl.includes('/-/merge_requests/') ? `glab mr update ${n} --draft && git push` : `gh pr ready --undo ${n} && git push`;
 }
 
+/** The command that marks the recorded change ready again, named in the S3 line. */
+function markReadyCommand(changeUrl: string): string {
+  const n = parseChangeRef(changeUrl)?.number ?? '<n>';
+  return changeUrl.includes('/-/merge_requests/') ? `glab mr update ${n} --ready` : `gh pr ready ${n}`;
+}
+
 /** The branches an action is about, with the commit each push sends. */
 function targetsOf(a: HookAction, current: string | null): { branch: string; src: string }[] {
   if (a.kind !== 'push') return [{ branch: a.branch ?? current ?? '', src: 'HEAD' }];
@@ -609,7 +615,7 @@ async function judgeProject(project: ProjectInfo, actions: HookAction[], skipRea
         let now = '';
         try { now = diffHash(root, remote, found.packet.target, { head: commit.stdout.trim() }).hash; } // plain-diff-hash: measures the commit being pushed
         catch (e) { outcomes.push({ kind: 'open', line: `${NOT_GATED}${(e as Error).message.split('\n')[0]}` }); continue; }
-        if (now !== ready.diff_hash) outcomes.push({ kind: 'block', branch: t.branch, lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): ${draftRoute(found.packet.change.url)}`] });
+        if (now !== ready.diff_hash) outcomes.push({ kind: 'block', branch: t.branch, lines: [`S3 push: ${t.branch} was handed over for diff ${short(ready.diff_hash)}, this push makes it ${short(now)} | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): ${draftRoute(found.packet.change.url)} (when the host answers that the change is already a draft, the ready record is dropped all the same: git push again), then after the proofs kg change export --url <address> and ${markReadyCommand(found.packet.change.url)}, each as its own call`] });
       }
       continue;
     }
