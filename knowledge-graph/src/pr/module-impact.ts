@@ -203,11 +203,11 @@ export function impactViolations(o: Opened, paths: string[]): Violation[] {
 /** What of the validation prompt's output block the answer line names: the issues heading and the severity words come from the template, not from this file. */
 interface IssuesDecl { issues?: { heading: string; severities: { key: string; word: string }[] } }
 
-/** Answer-form line 5 of the question: a wrong unchanged is the `high` severity, a wrong changed the `medium` one. */
-export function verdictAnswerLine(out: IssuesDecl | undefined): string {
+/** The module-verdict line of the answer form (number `n`, 5 unless an attached-file line comes first): a wrong unchanged is the `high` severity, a wrong changed the `medium` one. */
+export function verdictAnswerLine(out: IssuesDecl | undefined, n = 5): string {
   const word = (key: string): string => out?.issues?.severities.find(s => s.key === key)?.word ?? key;
   const heading = (out?.issues?.heading ?? 'the issues list').replace(/^#+\s*/, '');
-  return `5. For each module verdict, read the module's card, its contract file and its decisions folder in your working folder, then the diff. Report an unchanged verdict that the change makes untrue (it alters what the card, the contract, a diagram or a decision says) as [${word('high')}] under ${heading}, naming the module; report a changed verdict whose docs edit does not describe the code change as [${word('medium')}].`;
+  return `${n}. For each module verdict, read the module's card, its contract file and its decisions folder in your working folder, then the diff. Report an unchanged verdict that the change makes untrue (it alters what the card, the contract, a diagram or a decision says) as [${word('high')}] under ${heading}, naming the module; report a changed verdict whose docs edit does not describe the code change as [${word('medium')}].`;
 }
 
 /** The fact lines for the validator (after `scope`), [] when the switch is off or the change touches no module. */

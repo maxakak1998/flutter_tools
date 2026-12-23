@@ -483,8 +483,10 @@ export interface ProofJudgement { state: ProofState; /** why the proof does not 
  * another diff. An old-code proof (`old_code`) is never stale: a run counts for exit 1 to 125 and fails for 0 (the test
  * passed on the old code), 126 or 127 (the command did not start) and 128 or more (stopped); an attached file counts.
  * A dirty proof of either kind never proves. `reason` names the first fault in the order exit, dirty, stale.
+ * `head` (the current head commit; lint E2 and rerun pass it, a tick and the evidence file do not): a current-code CI proof that
+ * holds `ci_head_sha` for another commit is stale, whatever the diff hash, because the run tested other code than the head now holds.
  */
-export function proofState(p: RunRecord, hash: string | null): ProofJudgement {
+export function proofState(p: RunRecord, hash: string | null, head?: string): ProofJudgement {
   const what = `${p.kind} ${p.id}`;
   if (p.old_code && p.kind === 'run') {
     const e = p.exit_code;
@@ -497,6 +499,7 @@ export function proofState(p: RunRecord, hash: string | null): ProofJudgement {
   if (!p.old_code && p.exit_code !== 0) return { state: fresh ? 'failed' : 'stale', reason: `${what} exited ${p.exit_code}` };
   if (!p.old_code && p.ci_head_sha && p.ci_head_sha !== p.head_sha) return { state: 'failed', reason: `CI run ${ciRunNumber(p.command) ?? '?'} is for commit ${p.ci_head_sha.slice(0, 7)}, recorded at ${(p.head_sha ?? '').slice(0, 7)}` };
   if (p.dirty) return { state: 'dirty', reason: `${what} ran in a dirty tree` };
+  if (head && !p.old_code && p.ci_head_sha && p.ci_head_sha !== head) return { state: 'stale', reason: `CI run ${ciRunNumber(p.command) ?? '?'} tested ${p.ci_head_sha.slice(0, 7)}; the head is now ${head.slice(0, 7)}` };
   if (!fresh) return { state: 'stale', reason: `${what} was captured for diff ${shortHash(p.diff_hash)}, the change is now ${shortHash(hash as string)}` };
   return { state: 'ok', reason: '' };
 }
