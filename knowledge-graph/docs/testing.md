@@ -163,6 +163,8 @@ npx tsx scripts/pr-resume-test.ts
 npx tsx scripts/pr-evidence-rerun-test.ts
 # Evidence friction (Epic knowle-li625md): pr-evidence-friction-test = `--row` refusal, CI proof commit check and replacement, rerun push line, re-attach file name, old-code line, docs phrases; needs the build
 npx tsx scripts/pr-evidence-friction-test.ts
+# Handover commands (Epic knowle-hsvkyrt): pr-evidence-show-test = `kg change evidence show`, the `EVIDENCE.md.prev` copy of a sync and a rerun; the cut GitHub body, the footer line, the one account line and the runner fix line are in pr-export-test and pr-lint-proof-test; needs the build
+npx tsx scripts/pr-evidence-show-test.ts
 # Proofs of the old code (Epic knowle-jpcdd00): pr-old-code-test = `--old-code` records, one proofState judge for rows, W4, E2 and E8, the test-result marks, fix texts; no build needed
 npx tsx scripts/pr-old-code-test.ts
 
