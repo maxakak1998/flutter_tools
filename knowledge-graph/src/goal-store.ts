@@ -285,8 +285,8 @@ function cutLong(text: string, cut?: number): string {
  * The goal as `hookBlock` items: `Goal:` (goal text, then `Done when:`, `Not in scope:` and `Source:` as list lines)
  * and `Rules:`. `now` adds the age after the source line; leave it out where the text is hashed.
  */
-export function goalItems(rec: GoalRecord, now?: number, opts: { cut?: number } = {}): HookItem[] {
-  const lines = [rec.goal];
+export function goalItems(rec: GoalRecord, now?: number, opts: { cut?: number; owner?: string } = {}): HookItem[] {
+  const lines = opts.owner ? [opts.owner, rec.goal] : [rec.goal];
   if (rec.done_criteria) lines.push(`Done when: ${cutLong(rec.done_criteria, opts.cut)}`);
   if (rec.non_goals) lines.push(`Not in scope: ${cutLong(rec.non_goals, opts.cut)}`);
   lines.push(goalSourceLine(rec, now));
@@ -297,8 +297,9 @@ export function goalItems(rec: GoalRecord, now?: number, opts: { cut?: number } 
 
 /** The edit hook's one goal line: `Goal: ` plus the goal text, at most 160 bytes with the label. */
 export const GOAL_LINE_MAX_BYTES = 160;
-export function goalLineItem(rec: GoalRecord): HookItem {
-  return ['Goal', cutBytes(oneLine(rec.goal), GOAL_LINE_MAX_BYTES - Buffer.byteLength('Goal: ', 'utf-8'))];
+export function goalLineItem(rec: GoalRecord, ownerWord?: string): HookItem {
+  const text = ownerWord ? `${ownerWord} ${oneLine(rec.goal)}` : oneLine(rec.goal);
+  return ['Goal', cutBytes(text, GOAL_LINE_MAX_BYTES - Buffer.byteLength('Goal: ', 'utf-8'))];
 }
 
 /** spec 5.1: one source line rendered from `origin`, never from the goal text. */
@@ -390,7 +391,12 @@ export function decideEpicGoal(
 
 /** Whose goal a line talks about: a teammate's own goal says so (it is not the lead's session goal), any other session keeps `the session goal`. */
 export function goalOwnerWords(teammateId?: string): string {
-  return teammateId ? `your own goal (teammate session ${teammateId.slice(0, 8)})` : 'the session goal';
+  return teammateId ? goalOwnerLine('own', teammateId) : 'the session goal';
+}
+
+/** Item 38: whose goal a pane teammate reads, with the full session id of the owner. */
+export function goalOwnerLine(kind: 'lead' | 'own', id: string): string {
+  return kind === 'lead' ? `the lead's goal (lead session ${id})` : `your own goal (teammate session ${id})`;
 }
 
 /** The line printed when the session's goal is kept (mech 2: names the ready calls). */

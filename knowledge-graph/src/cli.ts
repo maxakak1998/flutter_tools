@@ -81,6 +81,7 @@ import {
   listGoalSessions,
   goalItems,
   goalLineItem,
+  goalOwnerLine,
   goalPlain,
   namedBeads,
   staleLine,
@@ -1984,7 +1985,7 @@ async function runPrime(): Promise<void> {
   const items: HookItem[] = [];
   const checks: string[] = []; // BR-7 order: no-goal offer, mismatch, stale, goal ended
   if (goalRecord) {
-    items.push(...goalItems(goalRecord, Date.now()));
+    items.push(...goalItems(goalRecord, Date.now(), { owner: goalOwnerFor(sessionId, root) }));
     if (lead && anchorOpen && goalRecord.issue_ref && beadFamily(goalRecord.issue_ref) !== beadFamily(anchorRef!)) {
       checks.push(goalMismatchLine(goalRecord.issue_ref, anchorRef!, 'prime'));
     }
@@ -2168,7 +2169,7 @@ async function runContext(): Promise<void> {
       || shouldInjectGoal(readInjection(project.kgDir, sessionId), hash, ctxTokens, goalRefreshTokens());
     if (due) {
       writeInjection(project.kgDir, sessionId, hash, ctxTokens);
-      items.push(...goalItems(goalRecord, Date.now(), { cut: PROMPT_GOAL_CUT }));
+      items.push(...goalItems(goalRecord, Date.now(), { cut: PROMPT_GOAL_CUT, owner: goalOwnerFor(sessionId, goalKeyFor(project.kgDir, sessionId, rootOf(sessionId))) }));
       if (lead) {
         const stale = staleLine(goalRecord, namedBeads(goalRecord, project.kgDir), Date.now());
         if (stale) checks.push(stale);
@@ -2245,6 +2246,18 @@ function isNonRootCaller(sessionId: string, agentId?: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+/** Item 38: the owner line of the goal a pane teammate reads (its own, or its root's); undefined for the lead. */
+function goalOwnerFor(sessionId: string, goalKey: string): string | undefined {
+  if (!sessionId || !isNonRootCaller(sessionId)) return undefined;
+  return goalOwnerLine(goalKey === sessionId ? 'own' : 'lead', goalKey);
+}
+
+/** The short owner word of the edit hook's one goal line; undefined for the lead. */
+function goalOwnerWordFor(sessionId: string, goalKey: string): string | undefined {
+  if (!sessionId || !isNonRootCaller(sessionId)) return undefined;
+  return goalKey === sessionId ? '(yours)' : "(lead's)";
 }
 
 /** One block through `hookBlock`; a hook with nothing to say prints nothing. */
@@ -2385,7 +2398,7 @@ async function runGoal(): Promise<void> {
           writeBeadCheck(project.kgDir, goalKey, now);
           if (endGoalIfBeadGone(project.kgDir, goalKey, goal)) goal = null;
         }
-        if (goal) items.push(goalLineItem(goal));
+        if (goal) items.push(goalLineItem(goal, goalOwnerWordFor(sessionId, goalKey)));
         // U2: the anchored step, from the local marker and the packet's TODO.md (no openPacket, no git, no daemon).
         if (project) {
           // the actor's own marker, else (a subagent) the session's, else (a /clear successor) the root's
