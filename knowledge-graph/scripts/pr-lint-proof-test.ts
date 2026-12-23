@@ -449,4 +449,27 @@ import { hasRule } from './fixtures/rule-id.js';
   } finally { g.cleanup(); }
 }
 
+// handover-cmds R-8: a shell started with -c names the runner script when the head holds it, the general words when it does not
+{
+  const { checkProofCommand } = await import('../src/pr/proof-command.js');
+  const { splitCommand } = await import('../src/pr/evidence.js');
+  const RUNNER = 'run several test files through the committed runner script: bash scripts/run-suite-parallel.sh <file> <file>';
+  const GENERAL = 'run several test files through a committed runner script that takes them as arguments (bash <script> <file> <file>), or a Makefile target or package script';
+  for (const withScript of [true, false]) {
+    const repo = makeRepo('kg-pr-runner-');
+    try {
+      if (withScript) { mkdirSync(join(repo.root, 'scripts'), { recursive: true }); writeFileSync(join(repo.root, 'scripts', 'run-suite-parallel.sh'), '#!/bin/sh\n'); }
+      writeFileSync(join(repo.root, 'notes.txt'), 'a committed file, so the head commit holds a change in both cases\n');
+      commitAll(repo.root, 'head');
+      for (const cmd of [`bash -c 'make a'`, `sh -c 'make a && make b'`]) {
+        const r = checkProofCommand({ mode: 'lint', root: repo.root, head: 'HEAD', words: splitCommand(cmd) });
+        const p = r.find(x => x.reason === 'shell code');
+        assert(p?.fix === (withScript ? RUNNER : GENERAL), `R-8: ${cmd} with ${withScript ? 'the runner script at head' : 'no runner script'}: ${withScript ? 'the runner fix line' : 'the general words'}`, JSON.stringify(p));
+      }
+      const other = checkProofCommand({ mode: 'lint', root: repo.root, head: 'HEAD', words: splitCommand('npx tsx scripts/x-test.ts 2>/dev/null') }).find(x => x.reason === 'shell code');
+      assert(other?.fix === 'commit the script and run it by its path relative to the project, or make it a Makefile target or package script', 'R-8: another shell-code problem keeps the general fix', JSON.stringify(other));
+    } finally { repo.cleanup(); }
+  }
+}
+
 finish();
