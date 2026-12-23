@@ -353,6 +353,12 @@ if (cd "$START_DIR" && node --input-type=module -e 'const { pathToFileURL } = aw
   (cd "$START_DIR" && node "$KG_HOME/src/dist/cli.js" doctor) || true
 fi
 
+# Item 54 of dogfood 10: the install changes what a project should have, so name every project on this machine that is
+# behind (older, missing or edited KG files). Read-only; it never changes the install's exit code. It stays above the
+# "Installed from" lines, which must be the last ones.
+info "Checking the KG projects on this machine (kg projects check)..."
+(cd "$HOME" && node "$KG_HOME/src/dist/cli.js" projects check) || true
+
 # The source of this install, on the last lines.
 if [ "$SRC_FORM" = remote ]; then
   info "Installed from: $KG_REF ($SRC_KIND) @ ${SRC_COMMIT:0:7} of $REPO_URL"

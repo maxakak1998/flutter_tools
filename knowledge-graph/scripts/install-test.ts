@@ -207,8 +207,19 @@ function d2(): void {
   assert(existsSync(STATE), 'D2: the fake claude already holds a knowledge-graph registration (from D1)');
   const k2 = join(BASE, 'kg-home-2');
   const out = tmp('outside-'); git(out, 'init', '-q');
-  const r = install('local', out, installEnv(k2, path), join(FIX, 'knowledge-graph', 'install.sh'));
+  // R-4: a project on this machine (in this HOME's project list) that lacks kg-shell-start.sh is named by the install
+  const env2 = installEnv(k2, path);
+  const regProj = tmp('registered-');
+  const initEnv: NodeJS.ProcessEnv = { ...process.env, HOME: env2.HOME, KG_SESSIONS_DIR: env2.KG_SESSIONS_DIR, OLLAMA_URL: 'http://127.0.0.1:9' };
+  delete initEnv.CLAUDE_PROJECT_DIR;
+  const ini = spawnSync(join(ROOT, 'node_modules', '.bin', 'tsx'), [join(ROOT, 'src', 'cli.ts'), 'init'], { cwd: regProj, env: initEnv, encoding: 'utf-8', timeout: 120_000 });
+  assert(ini.status === 0, 'D2 setup: kg init in the registered project', `${ini.stdout}${ini.stderr}`.slice(-300));
+  rmSync(join(regProj, '.claude', 'hooks', 'kg-shell-start.sh'));
+  const r = install('local', out, env2, join(FIX, 'knowledge-graph', 'install.sh'));
   assert(r.code === 0, 'D2: the install exits 0', tail(r.all));
+  const at = (t: string): number => r.out.indexOf(t);
+  const chk = `${regProj}: 1 missing: run kg init there`;
+  assert(at(chk) > at('Checking the KG projects on this machine (kg projects check)') && at('Checking the KG projects on this machine') >= 0 && at(chk) < at('Installed from:') && r.out.includes('0 up to date, 1 behind, 0 not found'), 'D2 (R-4): the install prints the behind project after its check line and before the Installed from line', tail(r.out));
   const calls = read(log);
   const r2r = record(k2);
   assert(r2r.form === 'local' && r2r.folder === join(FIX, 'knowledge-graph') && r2r.commit === rev(FIX, 'HEAD') && r2r.dirty === false && typeof r2r.installed_at === 'string', 'D2: the local form records the folder, its HEAD and dirty=false', JSON.stringify(r2r));
