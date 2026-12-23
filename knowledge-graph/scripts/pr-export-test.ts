@@ -383,18 +383,18 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
   {
     const g = await makeGoodPacketCopy();
     try {
-      const out = join(g.dir, 'OUTPUT.md');
+      const out = join(g.dir, 'ACCOUNT.md'); // the account is the one part no cut can shorten (handover-cmds R-1)
       const original = readFileSync(out, 'utf-8');
       remote(g, 'git@github.com:o/r.git');
       const sizeOf = () => readFileSync(join(g.dir, 'PR_BODY.md'), 'utf-8').length;
-      const WARN = /^warning: body: (\d+) characters, over 65536; largest part: OUTPUT\.md: the output contract \((\d+) characters\)$/m;
-      writeFileSync(out, `${original}\n${'padding line of the output contract\n'.repeat(2000)}`);
+      const WARN = /^warning: body: (\d+) characters, over 65536; largest part: account \((\d+) characters\)$/m;
+      writeFileSync(out, `${original}\n${'padding line of the account\n'.repeat(2400)}`);
       const r = await draft(g);
       const size = sizeOf();
       const m = WARN.exec(r.lines.join('\n'));
       assert(r.exitCode === 0 && m !== null && Number(m[1]) === size && Number(m[2]) > 65000 && r.lines.filter(l => l.startsWith('warning: body:')).length === 1, 'GitHub: a body over the limit exits 0 and gives one warning line with the size and the largest part', r.lines.join('\n'));
       assert(r.lines.some(l => l.startsWith('next: gh pr create')) && !r.lines.some(l => l.startsWith('fix: ') || l.startsWith('body: ')), 'GitHub: the gh command is printed, no refusal lines', r.lines.join('\n'));
-      assert(existsSync(join(g.dir, 'PR_BODY.md')) && copyOf(g, 'OUTPUT').includes('padding line'), 'the body file and the unshortened copies are written');
+      assert(existsSync(join(g.dir, 'PR_BODY.md')) && NAMES.every(n => existsSync(join(g.dir, 'body', `${n}.md`))), 'the body file and the copies are written');
       remote(g, '/nowhere/bare.git');
       const un = await draft(g);
       assert(un.exitCode === 0 && un.lines.some(l => l.startsWith('next (GitHub): gh pr create')) && un.lines.some(l => l.startsWith('warning: body:')), 'an unknown host: both commands, the warning line, exit 0', un.lines.join('\n'));
@@ -403,7 +403,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
       assert(gl.exitCode === 0 && gl.lines.some(l => l.startsWith('next: glab mr create')) && !gl.lines.some(l => l.startsWith('warning: body:')), 'GitLab: the glab command, no size line (no threshold there)', gl.lines.join('\n'));
       // the threshold: 65536 gives no line, 65537 gives one
       remote(g, 'git@github.com:o/r.git');
-      let k = 40000;
+      let k = 66000; // the account alone is over the limit, so every cut part is empty and the size grows with k one for one
       for (let i = 0; i < 6; i++) {
         writeFileSync(out, `${original}\n${'a'.repeat(k)}\n`);
         await draft(g);
@@ -428,7 +428,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
           const longB = att('long-b.log', Array.from({ length: 5000 }, (_, i) => `b line ${String(i).padStart(5, '0')}`).join('\n').slice(0, 50000), 'EV-2');
           const shortC = att('short-c.log', 'c'.repeat(1000), 'EV-3');
           await h.resync();
-          const hout = join(h.dir, 'OUTPUT.md');
+          const hout = join(h.dir, 'ACCOUNT.md');
           const horig = readFileSync(hout, 'utf-8');
           const sizeH = () => readFileSync(join(h.dir, 'PR_BODY.md'), 'utf-8').length;
           const bodyH = () => readFileSync(join(h.dir, 'PR_BODY.md'), 'utf-8');
@@ -499,6 +499,101 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
           assert(!/first 0 of/.test(bodyH()), 'R-8: on GitLab the outputs keep their 4,000-character cut', '');
         } finally { h.cleanup(); rmSync(scratch3, { recursive: true, force: true }); }
       }
+    } finally { g.cleanup(); }
+  }
+
+  // handover-cmds R-1, R-2: a GitHub body over the limit is cut to fit, the export names the cuts and the footer
+  {
+    const LIMIT = 65536;
+    const cutLine = (r: { lines: string[] }) => r.lines.filter(l => l.startsWith('  body: cut to fit '));
+    const runsWithOutput = (t: string) => t.split('\n').filter((l, i, a) => l.startsWith('- run:') && (a[i + 1] ?? '').startsWith('    ')).length;
+    // E-3: run output alone makes the difference: only the Test Result is cut, one notice line
+    {
+      const g = await makeGoodPacketCopy();
+      try {
+        remote(g, 'git@gitlab.com:o/r.git');
+        for (let i = 0; i < 3; i++) await injectRun(g, `make gate-big-${i}`, { tail: Array.from({ length: 300 }, (_, k) => `big output ${i} line ${String(k).padStart(4, '0')} ${'o'.repeat(40)}`).join('\n') });
+        await draft(g);
+        const whole = Object.fromEntries(NAMES.map(n => [n, copyOf(g, n)]));
+        const ph = readPacket(g.dir).handed_over.packet_hash;
+        const n = runsWithOutput(whole.EVIDENCE);
+        assert(n >= 3, 'cut: the fixture holds the injected runs with output', String(n));
+        remote(g, 'git@github.com:o/r.git');
+        const r = await draft(g);
+        const b = bodyOf(g);
+        assert(r.exitCode === 0 && b.length <= LIMIT && !r.lines.some(l => l.startsWith('warning: body:')), 'R-1: run output alone over the limit: the body is at most 65536 characters, no size warning', `${b.length} ${r.lines.join('\n')}`);
+        assert(b.includes(`    (output lines of ${n} runs cut to fit the host limit)`) && (b.match(/output lines of \d+ runs cut to fit/g) ?? []).length === 1 && !b.includes('[cut to fit the host limit:') && !b.includes('big output 0 line 0000'), 'R-1: only the Test Result is cut: one notice line, no packet copy and no log cut', b.slice(0, 200));
+        assert(cutLine(r).length === 1 && cutLine(r)[0].startsWith(`  body: cut to fit ${LIMIT} characters: `) && cutLine(r)[0].includes('Test Result'), 'R-1: the export prints one body: cut to fit line naming the Test Result', r.lines.join('\n'));
+        assert(NAMES.every(x => copyOf(g, x) === whole[x]) && readPacket(g.dir).handed_over.packet_hash === ph && readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8').includes('big output 0 line 0000'), 'R-1: body/ copies, the packet files and the packet hash are the same as without the cut', '');
+      } finally { g.cleanup(); }
+    }
+    // larger copies: the longest copy is cut at a line end and ends with its notice line
+    {
+      const g = await makeGoodPacketCopy();
+      try {
+        const out = join(g.dir, 'OUTPUT.md');
+        writeFileSync(out, `${readFileSync(out, 'utf-8')}\n${'padding line of the output contract\n'.repeat(2000)}`);
+        remote(g, 'git@gitlab.com:o/r.git'); await draft(g);
+        const ph = readPacket(g.dir).handed_over.packet_hash;
+        const whole = Object.fromEntries(NAMES.map(n => [n, copyOf(g, n)]));
+        remote(g, 'git@github.com:o/r.git');
+        const r = await draft(g);
+        const b = bodyOf(g);
+        const m = /padding line of the output contract\n\[cut to fit the host limit: (\d+) of (\d+) characters shown\]/.exec(b);
+        assert(r.exitCode === 0 && b.length <= LIMIT && !r.lines.some(l => l.startsWith('warning: body:')) && m !== null && Number(m[2]) === whole.OUTPUT.trimEnd().length && Number(m[1]) < Number(m[2]), 'R-1: an OUTPUT copy over the limit is cut at a line end and ends with the notice line', `${b.length} ${m?.[0]}`);
+        assert(cutLine(r).length === 1 && cutLine(r)[0].includes('OUTPUT.md') && !cutLine(r)[0].includes('EPIC.md'), 'R-1: one body: cut to fit line naming only the copy that was cut', r.lines.join('\n'));
+        assert(NAMES.every(x => copyOf(g, x) === whole[x]) && readPacket(g.dir).handed_over.packet_hash === ph, 'R-1: the body/ copies and the packet hash stay whole', '');
+      } finally { g.cleanup(); }
+    }
+    // E-1: a body under the limit has no cut line
+    {
+      const g = await makeGoodPacketCopy();
+      try {
+        remote(g, 'git@github.com:o/r.git');
+        const r = await draft(g);
+        assert(cutLine(r).length === 0 && !bodyOf(g).includes('cut to fit'), 'E-1: a body under the limit has no cut line and no notice', r.lines.join('\n'));
+      } finally { g.cleanup(); }
+    }
+    // R-2: the footer line follows pr.body_footer
+    {
+      const g = await makeGoodPacketCopy();
+      try {
+        remote(g, 'git@github.com:o/r.git');
+        const FOOT_LINE = '  footer: written from pr.body_footer; do not add it again';
+        const setFooter = (v: unknown) => { const f = join(g.kgDir, 'settings.local.json'); if (v === undefined) rmSync(f, { force: true }); else writeFileSync(f, JSON.stringify({ pr: { body_footer: v } })); };
+        setFooter(undefined);
+        assert(!(await draft(g)).lines.some(l => l.startsWith('  footer:')), 'R-2: no footer setting: no footer line');
+        setFooter('closing line');
+        const w = await draft(g);
+        assert(w.lines.filter(l => l === FOOT_LINE).length === 1 && w.lines.indexOf(FOOT_LINE) > 0 && w.lines[w.lines.indexOf(FOOT_LINE) - 1].startsWith('  body: '), 'R-2: a footer setting: one footer line right after the body line', w.lines.join('\n'));
+        setFooter(42);
+        assert(!(await draft(g)).lines.some(l => l.startsWith('  footer:')), 'E-4: a footer that is not a text: no footer line');
+        setFooter('   ');
+        assert(!(await draft(g)).lines.some(l => l.startsWith('  footer:')), 'R-2: a footer of spaces: no footer line');
+      } finally { g.cleanup(); }
+    }
+  }
+
+  // handover-cmds R-3: a missing or untouched account gives one line, not one per placeholder
+  {
+    const g = await makeGoodPacketCopy();
+    try {
+      const acc = join(g.dir, 'ACCOUNT.md');
+      const accLines = (ls: string[]) => ls.filter(l => l.includes('ACCOUNT.md') && /\bP3\b/.test(l));
+      const ONE = 'ACCOUNT.md is not written yet';
+      unlinkSync(acc);
+      const l1 = await runLint({ root: g.root, complete: true, sessionId: '', userFile: userFileOf(g), env: {} });
+      assert(accLines(l1.lines).length === 1 && accLines(l1.lines)[0].includes(ONE) && existsSync(acc), 'R-3: lint --complete with no ACCOUNT.md: exactly one account line', l1.lines.join('\n'));
+      const l2 = await runLint({ root: g.root, complete: true, sessionId: '', userFile: userFileOf(g), env: {} });
+      assert(accLines(l2.lines).length === 1 && accLines(l2.lines)[0].includes(ONE) && !l2.lines.some(l => /\bA[123]\b/.test(l) && l.includes('ACCOUNT.md')), 'R-3: lint --complete with the file still equal to the template: exactly one account line, no risk lines', l2.lines.join('\n'));
+      const e1 = await runExport({ root: g.root, draft: true, sessionId: '', userFile: userFileOf(g), env: {} });
+      assert(accLines(e1.lines).length === 1 && accLines(e1.lines)[0].includes(ONE), 'R-3: export --draft: exactly one account line', e1.lines.join('\n'));
+      const e2 = await runExport({ root: g.root, draft: false, sessionId: '', userFile: userFileOf(g), env: {} });
+      assert(e2.exitCode === 1 && accLines(e2.lines).length === 1, 'R-3: a non-draft export still fails on the account line', `${e2.exitCode} ${e2.lines.join('\n')}`);
+      // one placeholder left: that placeholder's own line
+      writeFileSync(acc, readFileSync(acc, 'utf-8').replace(/<[^<>\n]+>/g, 'Written.').replace('Written.', '<one short paragraph: what this change does and why it was made>'));
+      const l3 = await runLint({ root: g.root, complete: true, sessionId: '', userFile: userFileOf(g), env: {} });
+      assert(accLines(l3.lines).length === 1 && accLines(l3.lines)[0].includes('placeholder <one short paragraph') && !accLines(l3.lines)[0].includes(ONE), 'R-3: one placeholder left: that placeholder\'s line', l3.lines.join('\n'));
     } finally { g.cleanup(); }
   }
 
