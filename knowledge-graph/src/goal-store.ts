@@ -626,6 +626,8 @@ export interface GoalInjection {
   hash: string;
   ctx_tokens: number;
   ts: string;
+  /** The goal key the injection showed (item 40); a record of the old code has none. */
+  key?: string;
 }
 
 export function goalHash(block: string): string {
@@ -650,11 +652,11 @@ export function readInjection(kgDir: string, sessionId: string): GoalInjection |
 }
 
 /** Record a goal injection. Never throws (a lost record only means one extra injection). */
-export function writeInjection(kgDir: string, sessionId: string, hash: string, ctxTokens: number | null): void {
+export function writeInjection(kgDir: string, sessionId: string, hash: string, ctxTokens: number | null, key?: string): void {
   if (!sanitizeSessionId(sessionId)) return;
   try {
     mkdirSync(join(goalsDir(kgDir), '.injected'), { recursive: true });
-    const rec: GoalInjection = { hash, ctx_tokens: ctxTokens ?? 0, ts: new Date().toISOString() };
+    const rec: GoalInjection = { hash, ctx_tokens: ctxTokens ?? 0, ts: new Date().toISOString(), ...(key ? { key } : {}) };
     writeFileSync(injectionPath(kgDir, sessionId), JSON.stringify(rec), 'utf-8');
   } catch {
     /* ignore */
@@ -708,6 +710,22 @@ export function shouldInjectGoal(
   if (!prev || prev.hash !== hash || ctxTokens === null) return true;
   if (ctxTokens < prev.ctx_tokens) return true;
   return ctxTokens - prev.ctx_tokens >= refreshTokens;
+}
+
+/**
+ * Item 40: true when the only reason a prompt is due is that the goal a teammate reads (its root's) changed: the same goal
+ * key as the last showing, a different hash, a measured context that did not shrink and grew by less than the refresh amount.
+ * Then one pointer line is enough; the full goal comes back at the refresh amount, counted from the last full showing.
+ */
+export function leadGoalChangedOnly(
+  prev: GoalInjection | null,
+  key: string,
+  hash: string,
+  ctxTokens: number | null,
+  refreshTokens: number = DEFAULT_GOAL_REFRESH_TOKENS,
+): boolean {
+  return !!prev && prev.key === key && prev.hash !== hash && ctxTokens !== null
+    && ctxTokens >= prev.ctx_tokens && ctxTokens - prev.ctx_tokens < refreshTokens;
 }
 
 /** Refresh threshold from KG_GOAL_REFRESH_TOKENS (positive integer), else the default. */
