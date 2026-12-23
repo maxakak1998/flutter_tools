@@ -11,7 +11,7 @@
  */
 import { analyzeCommand } from '../src/pr/hook-commands.js';
 import { join } from 'path';
-import { writeFileSync, readFileSync, mkdirSync } from 'fs';
+import { writeFileSync, readFileSync, mkdirSync, chmodSync } from 'fs';
 const ROOT = new URL('..', import.meta.url).pathname;
 import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
@@ -178,6 +178,11 @@ async function partD(): Promise<void> {
       r = await run(c);
       check(r.code === 0 && ready().at !== '' && ready().diff_hash === branchHash(), `${c.includes('&&') ? 'E-4' : 'R-6'}: ${c} writes the ready record`, `${r.code} ${r.lines.join('\n')} ${JSON.stringify(ready())}`);
     }
+    // E-6: an unwritable packet keeps its old record and the line still passes
+    await run('gh pr ready --undo 84');
+    chmodSync(join(g.dir, 'packet.json'), 0o444); chmodSync(g.dir, 0o555);
+    try { r = await run('gh pr ready 84'); } finally { chmodSync(g.dir, 0o755); chmodSync(join(g.dir, 'packet.json'), 0o644); }
+    check(r.code === 0 && ready().at === '', 'E-6: an unwritable packet keeps its old record', `${r.code} ${r.lines.join(' | ')} ${JSON.stringify(ready())}`);
     await run('gh pr ready 84');
     writeFileSync(join(g.root, 'lib', 'after_ready.dart'), 'void afterReady() {}\n'); commitAll(g.root, withRefs('after ready', g.beadRef));
     r = await run('git push');
