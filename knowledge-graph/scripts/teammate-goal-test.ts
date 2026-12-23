@@ -201,6 +201,17 @@ function partA(): void {
       assert(reason?.end_reason === 'bead kgt-sync-closed closed', 'the archive reason names the goal\'s own bead', JSON.stringify(reason));
       assert(r.out.trim() === '' || !r.out.includes('TM-'), 'the sweep prints nothing of its own', r.out);
     } finally { rmSync(sweepProj, { recursive: true, force: true }); }
+    // an archive that cannot be written (the same skip as a goal file already gone): the hook still exits 0 and the goal stays
+    const stuck = makeProject();
+    const stk = join(stuck, '.knowledge-graph');
+    try {
+      writeSyncBead(stk, 'kgt-s', 'closed');
+      writeGoal(stk, 'TM-S', { goal: 's', issue_ref: 'kgt-s' });
+      mkdirSync(join(stk, 'state', 'goals'), { recursive: true });
+      writeFileSync(join(stk, 'state', 'goals', '.archive'), 'not a folder', 'utf-8');
+      const sr = sh(stuck, ['goal', 'on-close'], { session_id: LEAD, tool_input: { issue_ref: 'kgt-s' }, tool_response: envelope(true) });
+      assert(sr.code === 0 && readGoal(stk, 'TM-S')?.goal === 's', 'an archive that fails is skipped without an error (the goal file stays)', sr.out);
+    } finally { rmSync(stuck, { recursive: true, force: true }); }
     // E-4: the sync folder cannot be read: only the closed bead's goals go
     const noSync = makeProject();
     const nk = join(noSync, '.knowledge-graph');
@@ -244,13 +255,19 @@ async function partB(): Promise<void> {
 
     console.error('\n  R-5 / E-2: a pane teammate that never anchored');
     let r = await call('life_store', 'T', { content: 'A teammate learning about settlement windows one.', metadata: life('tm learning 1') });
+    const lifeId1: string = r.id;
     assert(!r.anchored_issue && (r.warnings as string[]).some((w) => NOANCHOR.test(w)), 'life_store: anchored_issue null, the no-anchor warning, no link to the lead\'s b1', JSON.stringify([r.anchored_issue, r.warnings]));
     r = await call('knowledge_store', 'T', { content: 'A teammate fact about settlement windows two.', metadata: meta('tm fact 1') });
+    const factId1: string = r.id;
     assert(!r.anchored_issue && (r.warnings as string[]).some((w) => NOANCHOR.test(w)), 'knowledge_store: the same', JSON.stringify([r.anchored_issue, r.warnings]));
     r = await call('decision_record', 'T', dec(1));
+    const decId1: string = r.id;
     assert(!r.anchored_issue && (r.warnings as string[]).some((w) => NOANCHOR.test(w)), 'decision_record (work none): the same', JSON.stringify([r.anchored_issue, r.warnings]));
     r = await call('decision_record', 'T', dec(2, { agent_id: 'X' }));
     assert(!r.anchored_issue, 'a call with actor T for a subagent inside the teammate joins no bead before T anchors', String(r.anchored_issue));
+    const shown1 = await call('issue_show', 'L', { issue_ref: b1, no_packet_reason: 'test' });
+    const ids1 = ((shown1.linked ?? []) as Array<{ id: string }>).map((l) => l.id);
+    assert(!ids1.includes(r.id) && !ids1.some((id) => id === lifeId1 || id === factId1 || id === decId1), 'no edge from the never-anchored teammate\'s three notes to the lead\'s b1', JSON.stringify(ids1));
     // a subagent of the lead that never anchored still falls back to b1
     r = await call('life_store', 'L/S', { content: 'A lead subagent learning about settlement windows three.', metadata: life('lead sub learning') });
     assert(r.anchored_issue === b1, 'a subagent of the lead that never anchored still joins b1', String(r.anchored_issue));
@@ -268,6 +285,8 @@ async function partB(): Promise<void> {
     assert(r.anchored_issue === b3, 'after T anchors b3, life_store joins b3', String(r.anchored_issue));
     r = await call('knowledge_store', 'T', { content: 'A teammate fact about settlement windows six.', metadata: meta('tm fact 2') });
     assert(r.anchored_issue === b3, 'after T anchors b3, knowledge_store joins b3', String(r.anchored_issue));
+    const shown3 = await call('issue_show', 'L', { issue_ref: b3, no_packet_reason: 'test' });
+    assert(((shown3.linked ?? []) as Array<{ id: string }>).some((l) => l.id === r.id), 'the edge check is not vacuous: the anchored note is listed under b3', JSON.stringify(shown3.linked ?? []).slice(0, 200));
     r = await call('decision_record', 'T', dec(3, { agent_id: 'X' }));
     assert(r.anchored_issue === b3, 'a call with actor T for a subagent inside the teammate joins b3 after T anchors', String(r.anchored_issue));
 

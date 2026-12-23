@@ -9,7 +9,7 @@ options:
   - {id: A, summary: "A goal-get tool that Claude calls when it remembers", pros: ["simple"], cons: ["tool cannot know its session","Claude may never call it"]}
   - {id: B, summary: "Hooks inject the goal at start, on need, before edits and after compaction", pros: ["always in context when needed","works for subagents through the root session"], cons: ["hooks must be installed"]}
 chosen: B
-consequences: ["Goals live in files under the session root id and are never synced","The prompt hook skips an unchanged goal until the context grows by 100k tokens"]
+consequences: ["Goals live in files under the session root id and are never synced","The prompt hook skips an unchanged goal until the context grows by 100k tokens","A teammate whose only change is a new lead goal gets one pointer line instead of the full goal until the context has grown by the same amount since the last full showing (dogfood item 40, decision 69ec19a9)"]
 evidence: ["scripts/goal-test.ts"]
 supersedes: null
 superseded_by: null
