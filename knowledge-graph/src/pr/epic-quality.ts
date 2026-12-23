@@ -78,7 +78,7 @@ function termNames(line: string): string[] {
       if (!BACKTICKED_PIECE.test(piece)) return [];
       names.push(...[...piece.matchAll(/`([^`]+)`/g)].map(m => m[1].trim()));
     } else if (piece.includes('`')) names.push(piece); // a plain name with a backticked word inside ("the `kg` tool"): one name, as before
-    else if (piece.includes('/') && !isPath(piece)) names.push(...piece.split('/').map(x => x.trim()).filter(Boolean));
+    else if (piece.includes('/') && !isPath(piece)) names.push(piece, ...piece.split('/').map(x => x.trim()).filter(Boolean)); // the whole piece too: "lib/models" explained its files before
     else names.push(piece);
   }
   return names;
