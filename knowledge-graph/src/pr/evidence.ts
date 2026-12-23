@@ -667,6 +667,11 @@ export function sectionOf(pf: ParsedFile, role: string): ParsedSection | undefin
   return pf.sections.find(s => s.decl.role === role);
 }
 
+/** The notes section as it holds the gate skips of packet.json: the skip lines of `noteLines` dropped, the blank end trimmed, today's skip lines appended (sync and the export copy both use it). */
+export function notesWithBypass(noteLines: string[], packet: { gate_bypass: { at: string; reason: string; command: string }[] }): string[] {
+  return [...trimEndBlank(noteLines.filter(l => !l.startsWith(BYPASS_PREFIX))), ...bypassLines(packet)];
+}
+
 function trimEndBlank(lines: string[]): string[] {
   const c = [...lines];
   while (c.length && c[c.length - 1].trim() === '') c.pop();
@@ -739,8 +744,7 @@ async function syncEvidenceRun(o: Opened, sessionId?: string): Promise<{ path: s
 
   const notes = sectionOf(pf, 'notes');
   if (notes) {
-    const kept = trimEndBlank(notes.body.filter(b => !b.text.startsWith(BYPASS_PREFIX)).map(b => b.text));
-    edits.push({ start: notes.headingLine + 1, end: notes.headingLine + notes.body.length, lines: [...kept, ...bypassLines(o.packet)] });
+    edits.push({ start: notes.headingLine + 1, end: notes.headingLine + notes.body.length, lines: notesWithBypass(notes.body.map(b => b.text), o.packet) });
   }
 
   for (const e of edits.sort((a, b) => b.start - a.start)) lines.splice(e.start - 1, e.end - e.start + 1, ...e.lines);
