@@ -548,6 +548,11 @@ async function daemonMain(): Promise<void> {
     const actor: string = (typeof params.actor_id === 'string' && params.actor_id) || rootSessionId;
     const anchorRef = async (): Promise<string | null> =>
       (await resolveAnchor(storage, actor, rootSessionId, projectId ?? '')).ref;
+    // Item 42: a pane teammate has a bead of its own, so a note it captures never joins the lead's bead through the root
+    // fallback; a subagent works on its parent's bead and keeps the fallback.
+    const paneTeammate = actor !== rootSessionId && !actor.includes('/');
+    const captureAnchorRef = async (): Promise<string | null> =>
+      (await resolveAnchor(storage, actor, rootSessionId, projectId ?? '', { rootFallback: !paneTeammate })).ref;
     // Refresh session liveness: any RPC from a tracked session advances last_seen.
     // Cheap in-memory update — lets listActiveSessions() report recent activity.
     // `client_session_id` is the real client process id (params.session_id may be
@@ -607,7 +612,7 @@ async function daemonMain(): Promise<void> {
           // its capture joined the loop or landed as an orphan (the anchor was an
           // invisible precondition before — a fresh AI never knew it missed it).
           if (!sResult.duplicate_of && params.metadata?.category !== 'issue') {
-            const anchor = await anchorRef();
+            const anchor = await captureAnchorRef();
             const linkedIssueId = await autoLinkToIssue(storage, sResult.id, anchor);
             if (linkedIssueId) {
               autoExporter.queueEdgeRefresh();
@@ -735,7 +740,7 @@ async function daemonMain(): Promise<void> {
           // decision_record. Life chunks are operational (never synced), so the edge stays local
           // and no edge refresh is queued.
           if (!lsResult.duplicate_of) {
-            const lsAnchor = await anchorRef();
+            const lsAnchor = await captureAnchorRef();
             const lsLinkedIssueId = await autoLinkToIssue(storage, lsResult.id, lsAnchor);
             lsResult.anchored_issue = lsLinkedIssueId ? lsAnchor : null;
             if (!lsAnchor) lsResult.warnings.push(NO_ANCHOR_WARNING);
@@ -794,7 +799,7 @@ async function daemonMain(): Promise<void> {
           // Auto-link the decision to the session's current issue (closed loop).
           // Surface the outcome on `anchored_issue` (same rationale as knowledge_store).
           const drLink = await linkDecisionToBeads(
-            storage, embedder, { id: drResult.id, content: params.content }, [...(Array.isArray(params.work) ? params.work.map(String) : []), ...(drResult.opened_bead ? [drResult.opened_bead] : [])], await anchorRef(),
+            storage, embedder, { id: drResult.id, content: params.content }, [...(Array.isArray(params.work) ? params.work.map(String) : []), ...(drResult.opened_bead ? [drResult.opened_bead] : [])], await captureAnchorRef(),
             linksSettings(dirname(kgDir!)).meaning_floor, NO_ANCHOR_WARNING,
           );
           drResult.anchored_issue = drLink.anchored_issue;
