@@ -12,7 +12,7 @@ import { getSetting } from './settings.js';
 import { architectDocFolders } from './modules.js';
 import { runBoundaries, type GraphSetting } from './boundaries.js';
 import { LOG_FORMAT, parseLog, refsCase, describeCase } from './trailer-check.js';
-import { computeRows, evidenceFor, loadLedger, latestProofs, rowCells, renderTestResultBody, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, proofState, type RunRecord } from './evidence.js';
+import { computeRows, evidenceFor, loadLedger, latestProofs, rowFault, testResultFault, renderRelated, bypassLines, sectionOf, DIFF_LINE, BYPASS_PREFIX, evidenceTable, evidenceFilesTable, fileCells, fileProofs, evidenceFilePath, hashFile, splitCommand, proofState, type RunRecord } from './evidence.js';
 import { checkProofCommand, formatProofProblem, makeProofContext } from './proof-command.js';
 import { fileDeclaring, checkTemplateSet, type RolesFile, type TemplateSet, type TemplateProblem } from './templates.js';
 import { sectionName, parseFile, type Citation, type Item, type ParsedFile } from './roles-parse.js';
@@ -705,12 +705,10 @@ function rulesE(ctx: Ctx): void {
     for (const row of pt.rows) {
       const want = row.id ? expected.get(row.id) : undefined;
       if (!want) continue; // C6 owns extra and missing rows
-      const cells = rowCells(table, want);
-      const same = table.columns.every((c, i) => c.role === 'text' || (row.byRole[c.role] ?? '') === cells[i]);
-      if (!same) ctx.v.push({ rule: 'E1', file: f, line: row.line, item: row.id ?? undefined, reason: 'table differs from the ledger', fix: 'kg change evidence sync' });
+      if (rowFault(table, row.byRole, want)) ctx.v.push({ rule: 'E1', file: f, line: row.line, item: row.id ?? undefined, reason: 'table differs from the ledger', fix: 'kg change evidence sync' });
     }
-    const want = renderTestResultBody({ hash: synced[1], targetRef: '', base: '', head: '', records, retired: ledger.retired }).slice(1);
-    if (JSON.stringify(trBody.slice(1)) !== JSON.stringify(want)) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: 'test result section differs from the ledger', fix: 'kg change evidence sync' });
+    const fault = testResultFault(trBody.slice(1), records, ledger.retired, synced[1]);
+    if (fault) ctx.v.push({ rule: 'E1', file: f, line: tr?.headingLine, reason: fault, fix: 'kg change evidence sync' });
   }
   // U6b: the evidence-files table is exactly the ledger's attached files
   const filesDecl = evidenceFilesTable(o, model);
