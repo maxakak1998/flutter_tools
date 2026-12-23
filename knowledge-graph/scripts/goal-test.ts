@@ -939,6 +939,8 @@ function partNLayouts(): void {
     }
 
     // (2) E-13..E-17: layouts the files cannot answer: the note asks git, fast git
+    // E-13..E-17 judge what the note says when git answers, not the note's 500 ms limit (E-18 and E-21 judge the limit): the test-only switch lifts it
+    const NOLIMIT = { KG_PUSH_NO_DEADLINE: '1' };
     const asks = (id: string, what: string): void => assert(count(fast, 'symbolic-ref') >= 1, `${id}: ${what}: the note asked git (\`symbolic-ref\` in the log)`, logLines(fast).join(' | '));
     const gv = /git version (\d+)\.(\d+)/.exec(spawnSync(REAL_GIT, ['--version'], { encoding: 'utf-8' }).stdout);
     const gitOk = !!gv && (Number(gv[1]) > 2 || (Number(gv[1]) === 2 && Number(gv[2]) >= 45));
@@ -948,7 +950,7 @@ function partNLayouts(): void {
       const rt = newRepo(root, 'reftable', 'main', ['--ref-format=reftable']);
       adopt(rt);
       reset(fast);
-      r = noteRun(rt, { wrap: fast, root });
+      r = noteRun(rt, { wrap: fast, root, env: NOLIMIT });
       asks('E-13', 'a reftable repository');
       assert(r.code === 0 && r.text === NOTE('main'), 'E-13: and it names the branch', r.text);
     }
@@ -956,28 +958,37 @@ function partNLayouts(): void {
     adopt(rr);
     writeFileSync(join(rr, '.git', 'HEAD'), 'ref: refs/remotes/origin/x\n');
     reset(fast);
-    r = noteRun(rr, { wrap: fast, root });
+    r = noteRun(rr, { wrap: fast, root, env: NOLIMIT });
     asks('E-14', 'a HEAD outside refs/heads/');
     assert(r.code === 0 && r.text === NOTE('origin/x'), 'E-14: git answers `origin/x`, the note names it', r.text);
     const ge = newRepo(root, 'git-env');
     adopt(ge);
     reset(fast);
-    r = noteRun(ge, { wrap: fast, root, env: { GIT_DIR: join(ge, '.git'), GIT_WORK_TREE: ge } });
+    r = noteRun(ge, { wrap: fast, root, env: { ...NOLIMIT, GIT_DIR: join(ge, '.git'), GIT_WORK_TREE: ge } });
     asks('E-15', 'GIT_DIR and GIT_WORK_TREE set');
     assert(r.code === 0 && r.text === NOTE('feat/x'), 'E-15: and the note appears on a branch with no packet', r.text);
     const nog = realpathSync(mkdtempSync(join(root, 'no-git-above-')));
     writeKg(nog);
     adopt(nog);
     reset(fast);
-    r = noteRun(nog, { wrap: fast, root });
+    r = noteRun(nog, { wrap: fast, root, env: NOLIMIT });
     asks('E-16', 'no `.git` above the project folder');
     assert(r.code === 0 && r.text === '', 'E-16: git finds no repository: the note says nothing, exit 0', r.text);
     const bare = newRepo(root, 'bare-flag');
     adopt(bare);
     appendFileSync(join(bare, '.git', 'config'), '[core]\n\tbare = true\n');
     reset(fast);
-    r = noteRun(bare, { wrap: fast, root });
+    r = noteRun(bare, { wrap: fast, root, env: NOLIMIT });
     asks('E-17', 'a `.git` folder with `bare = true`');
+
+    // E-18: the note keeps its 500 ms limit for users: a git that answers after 700 ms (GIT_DIR layout) leaves the note silent, exit 0.
+    // Only the exact value `1` lifts the limit (E-6 of the Epic): unset (empty here, the process may carry the switch) and `0` give the same result.
+    const gitEnv = { GIT_DIR: join(ge, '.git'), GIT_WORK_TREE: ge };
+    for (const sw of ['', '0']) {
+      reset(slow);
+      r = noteRun(ge, { wrap: slow, root, env: { ...gitEnv, KG_PUSH_NO_DEADLINE: sw } });
+      assert(r.code === 0 && r.text === '' && count(slow, 'symbolic-ref') >= 1, `E-18: a git that answers after 700 ms, switch ${sw === '' ? 'unset' : `=${sw}`}: the note asked git, was cut at 500 ms and says nothing, exit 0`, `${r.code} ${r.text} | ${logLines(slow).join(' | ')}`);
+    }
 
     // E-12: layouts that say nothing, no git process needed
     const det = newRepo(root, 'detached');
