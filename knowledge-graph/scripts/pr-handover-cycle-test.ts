@@ -87,7 +87,7 @@ async function partB(): Promise<void> {
     assert(s3.split('\n').length === 1, 'R-5: the S3 line is one line');
     const p0 = readPacket(g.dir); p0.change.url = 'https://gitlab.example/acme/app/-/merge_requests/9'; writePacket(g.dir, p0);
     r = await decide('git push');
-    assert((r.lines.find(l => l.startsWith('S3 push:')) ?? '').includes('glab mr update 9 --draft && git push (when gh answers'), 'R-5: a GitLab address gives the glab form', r.lines.join('\n'));
+    assert((r.lines.find(l => l.startsWith('S3 push:')) ?? '').includes('glab mr update 9 --draft && git push (when glab answers'), 'R-5: a GitLab address gives the glab form', r.lines.join('\n'));
     p0.change.url = ''; writePacket(g.dir, p0);
     r = await decide('git push');
     assert((r.lines.find(l => l.startsWith('S3 push:')) ?? '').includes('gh pr ready --undo <n> && git push (when gh answers'), 'R-5: no recorded change gives the literal <n>', r.lines.join('\n'));
