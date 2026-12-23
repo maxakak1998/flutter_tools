@@ -12,8 +12,8 @@ export const PR_DEFAULTS = {
   version: 1,
   target_branch: 'main',
   /** The three checkers, each named by its job, with the runner, model and limits it starts with (Epic knowle-8n6fcpe). */
-  epic_reviewer: { runner: 'claude', model: 'opus', timeout_seconds: 600 },
-  output_reviewer: { runner: 'claude', model: 'opus', timeout_seconds: 600 },
+  epic_reviewer: { runner: 'claude', model: 'opus', timeout_seconds: 600, max_rounds: 4 },
+  output_reviewer: { runner: 'claude', model: 'opus', timeout_seconds: 600, max_rounds: 3 },
   code_validator: { runner: 'claude', model: 'opus', timeout_seconds: 1500, max_diff_bytes: 400000, required: false },
   gate: { accepted_status: ['pass'], require_bead_ref: true },
   remote: 'origin',
@@ -46,8 +46,8 @@ export const LISTED_PREFIXES = ['pr.runners.', 'agents.launchers.'];
 export const CHECKER_ROLES = ['epic_reviewer', 'output_reviewer', 'code_validator'] as const;
 /** The settings key of each field of each role's block, written out so a search finds every key by its full name. */
 const ROLE_KEYS: Record<(typeof CHECKER_ROLES)[number], Record<string, string>> = {
-  epic_reviewer: { runner: 'pr.epic_reviewer.runner', model: 'pr.epic_reviewer.model', timeout_seconds: 'pr.epic_reviewer.timeout_seconds' },
-  output_reviewer: { runner: 'pr.output_reviewer.runner', model: 'pr.output_reviewer.model', timeout_seconds: 'pr.output_reviewer.timeout_seconds' },
+  epic_reviewer: { runner: 'pr.epic_reviewer.runner', model: 'pr.epic_reviewer.model', timeout_seconds: 'pr.epic_reviewer.timeout_seconds', max_rounds: 'pr.epic_reviewer.max_rounds' },
+  output_reviewer: { runner: 'pr.output_reviewer.runner', model: 'pr.output_reviewer.model', timeout_seconds: 'pr.output_reviewer.timeout_seconds', max_rounds: 'pr.output_reviewer.max_rounds' },
   code_validator: {
     runner: 'pr.code_validator.runner', model: 'pr.code_validator.model', timeout_seconds: 'pr.code_validator.timeout_seconds',
     max_diff_bytes: 'pr.code_validator.max_diff_bytes', required: 'pr.code_validator.required',

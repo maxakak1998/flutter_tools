@@ -9,13 +9,14 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { sha256Hex } from './diff-hash.js';
 import { epicText } from './render.js';
-import { roleKey } from './config.js';
+import { roleKey, PR_DEFAULTS } from './config.js';
 import { checkStep, failureLines, runStep, RunnerError, sealedRunnerRefusal, type StepRun } from './runner.js';
 import { getSetting, type LoadedSettings } from './settings.js';
 import { fileDeclaring, type RolesFile, type TemplateSet } from './templates.js';
 import { parseValidation, tighten, type ParsedValidation } from './verdict.js';
-import { answerFor, buildChanges, buildPreviousReview, convergence, countsAsNew, diffLines, isSkippedDispute, NO_EARLIER_REVIEW, pickEarlier, pNumber, repeatOf, type Changes, type Judgement } from './review-converge.js';
+import { answerFor, assignIds, buildChanges, buildPreviousReview, convergence, countsAsNew, diffLines, idOf, isSkippedDispute, NO_EARLIER_REVIEW, passagesUnchanged, pickEarlier, repeatOf, type Changes, type Judgement } from './review-converge.js';
 import { getRuntimeVersion } from '../version.js';
+import { defaultOwnPackageDir, ownCommit } from '../build-stamp.js';
 
 export type ReviewKind = 'epic' | 'output' | 'coverage';
 export type ReviewStatus = 'pass' | 'fail' | 'needs_review' | 'error';
@@ -29,6 +30,10 @@ export interface ReviewFinding {
   answer?: string;
   /** The answer the reviewer read when it last judged this finding open; absent when it was open without an answer. */
   kept_open_with?: string;
+  /** The finding's P-number for its whole review history (`P<n>`); absent in a record written before and on a finding no later run lists. */
+  id?: string;
+  /** The `sync_id` of the decision that ruled this finding; kept while its quoted passages are unchanged and no new answer lifts it. */
+  ruled?: string;
 }
 
 export interface ReviewRecord {
@@ -61,6 +66,14 @@ export interface ReviewRecord {
   earlier?: { sha256: string; finished_at: string; changed_lines?: number; removed_lines?: number; judgements: Judgement[] } | null;
   /** The author's `--answer` texts by P-number. */
   answers?: Record<string, string>;
+  /** The highest P-number given so far in this source's history; absent in a record written before. */
+  last_id?: number;
+  /** The findings ruled in this run: P-number to the `sync_id` of the ruling decision. */
+  rulings?: Record<string, string>;
+  /** The round cap this run was counted against (`pr.epic_reviewer.max_rounds` or `pr.output_reviewer.max_rounds`). */
+  max_rounds?: number;
+  /** The commit of the kg build that made the record; empty when that build does not know its commit; absent in a record written before. */
+  kg_commit?: string;
   converged?: boolean;
   /** Why the run was a first review; null on a re-review. */
   first_review_reason?: string | null;
@@ -209,6 +222,18 @@ export function missingRecordLine(kind: ReviewKind, text: string, fix: string): 
   return `no current agent review of the ${label} (text ${textHash(text).slice(7, 19)}): never reviewed, or edited since | fix: ${fix}`;
 }
 
+/** The commit of the running kg build for the record: its install record's, else its clean build stamp's, else `''` (never another kg's). */
+export function reviewBuildCommit(pkgDir: string): string {
+  const own = ownCommit(pkgDir);
+  return own.ok ? own.commit : '';
+}
+
+/** The round cap of a reviewer: its `max_rounds` setting when a whole number of 1 or more, else the built-in default. */
+export function maxRounds(settings: LoadedSettings, role: 'epic_reviewer' | 'output_reviewer'): number {
+  const v = Number(getSetting(settings, roleKey(role, 'max_rounds')));
+  return Number.isInteger(v) && v >= 1 ? v : PR_DEFAULTS[role].max_rounds;
+}
+
 export const REVIEW_FIX = { epic: (ref: string): string => `kg change epic review ${ref}`, output: 'kg change output review' };
 
 export interface ReviewOptions {
@@ -228,9 +253,16 @@ export interface ReviewOptions {
   runner?: string;
   /** The author's answers to earlier findings, by P-number (`P2`): `--answer P2=text`. */
   answers?: Record<string, string>;
+  /** The author's rulings by P-number (`P2`): `--rule P2=<decision id>`, the id as given. */
+  rulings?: Record<string, string>;
+  /** The decisions a ruling may name (`sync_id`, and the printed `id` when the KG service answered). */
+  decisions?: RulingDecision[];
+  /** Test seam: the package folder whose build commit goes into the record (default: the running kg's own). */
+  pkgDir?: string;
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
 }
+export interface RulingDecision { id?: string; sync_id: string }
 export interface ReviewRun { exitCode: number; lines: string[]; record: ReviewRecord | null }
 
 /** The prompt: the facts, then the shipped step prompt (answer form included). The texts themselves are read from the folder. */
@@ -325,6 +357,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
   const settings = o.settings;
   const role = o.kind === 'epic' ? 'epic_reviewer' : 'output_reviewer'; // a coverage review uses the output reviewer's settings (no new role)
   const timeoutMs = Number(getSetting(settings, roleKey(role, 'timeout_seconds')) ?? 600) * 1000;
+  const cap = maxRounds(settings, role);
   const tmp = mkdtempSync(join(tmpdir(), 'kg-review-'));
   try {
     // the names come from the set (the shipped prompt calls the two files by them)
@@ -342,21 +375,60 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const epicChanges = epicChangesSince(before, o.kind, o.epic ?? '');
     const round = before ? (before.round ?? 1) + 1 : 1;
     const picked = before ? pickEarlier(before.findings) : [];
-    const ids = picked.map((_, i) => pNumber(i));
+    const ids = picked.map(idOf); // a finding's P-number for its whole history (a record before ids: its position)
     const answers = o.answers ?? {};
+    const rulings = o.rulings ?? {};
     const given = Object.keys(answers);
-    if (given.length && !before) return { exitCode: 2, lines: [`--answer: there is no earlier review to answer (first review: ${firstReason}) | fix: run the same command without --answer (a first review lists its findings anew)`], record: null };
+    const ruleKeys = Object.keys(rulings);
+    const refuse = (line: string): ReviewRun => ({ exitCode: 2, lines: [line], record: null });
+    const numbers = ids.length ? `the numbers are ${ids.join(', ')}` : 'the earlier review has no finding to answer';
+    if (given.length && !before) return refuse(`--answer: there is no earlier review to answer (first review: ${firstReason}) | fix: run the same command without --answer (a first review lists its findings anew)`);
+    if (ruleKeys.length && !before) return refuse(`--rule: there is no earlier review to rule on (first review: ${firstReason}) | fix: run the same command without --rule (a first review lists its findings anew)`);
     const unknown = given.filter(k => !ids.includes(k));
-    if (unknown.length) return { exitCode: 2, lines: [`--answer ${unknown.join(', ')}: no such earlier finding | ${ids.length ? `the numbers are ${ids.join(', ')}` : 'the earlier review has no finding to answer'}`], record: null };
+    if (unknown.length) return refuse(`--answer ${unknown.join(', ')}: no such earlier finding | ${numbers}`);
+    const unknownRules = ruleKeys.filter(k => !ids.includes(k));
+    if (unknownRules.length) return refuse(`--rule ${unknownRules.join(', ')}: no such earlier finding | ${numbers}`);
+    // a ruling: the decision that ends a dispute over a MEDIUM finding, allowed only after the cap round (BR-3)
+    const rulingDecision = new Map<string, string>(); // P-number -> sync_id of the decision
+    for (const k of ruleKeys) {
+      const idGiven = rulings[k];
+      const f = picked[ids.indexOf(k)];
+      const earlierRound = before ? before.round ?? 1 : 1;
+      const fail = answers[k] !== undefined ? `--rule ${k} and --answer ${k}: a finding takes an answer or a ruling, not both | fix: drop one of them`
+        : f.severity !== 'medium' ? `--rule ${k}: a ruling takes only a MEDIUM finding; ${k} is ${f.severity.toUpperCase()} | fix: fix ${k} or answer it (--answer ${k}=TEXT)`
+        : earlierRound < cap ? `--rule ${k}: rulings start after round ${cap} of the ${LABEL[o.kind]} review; the earlier review was round ${earlierRound} | fix: fix or answer ${k} (--answer ${k}=TEXT)`
+        : idGiven.length < 8 ? `--rule ${k}=${idGiven}: a decision id has at least 8 characters | fix: copy the id decision_record printed`
+        : null;
+      if (fail) return refuse(fail);
+      const want = idGiven.toLowerCase();
+      const hits = [...new Set((o.decisions ?? []).filter(d => d.sync_id.toLowerCase().startsWith(want) || (d.id ?? '').toLowerCase().startsWith(want)).map(d => d.sync_id))];
+      if (hits.length === 0) return refuse(`--rule ${k}=${idGiven}: no decision with this id is known | fix: record it with decision_record, then use the id it prints`);
+      if (hits.length > 1) return refuse(`--rule ${k}=${idGiven}: ${hits.length} decisions start with this id | fix: give more characters of the id`);
+      rulingDecision.set(k, hits[0]);
+    }
+    // a finding is ruled in this run: a valid ruling now, or an earlier ruling whose quoted passages are unchanged and that no new answer lifts
+    const ruledAt = new Map<number, string>(); // index in picked -> sync_id
+    picked.forEach((f, i) => {
+      const now = rulingDecision.get(ids[i]);
+      if (now) ruledAt.set(i, now);
+      else if (f.ruled && answers[ids[i]] === undefined && changes && passagesUnchanged(f.evidence, newText, changes)) ruledAt.set(i, f.ruled);
+    });
+    const decisionWord = (syncId: string): string => syncId.slice(0, 8);
+    // a ruled finding that is listed again shows the ruling (and the earlier answer) or, after a new --answer, the new answer and the earlier ruling
+    const shownAnswer = (f: ReviewFinding, id: string): string | undefined => {
+      if (!f.ruled) return answerFor(f, id, answers);
+      const d = decisionWord(f.ruled);
+      return answers[id] ? `${answers[id]} (earlier ruled by decision ${d})` : `Ruled by decision ${d}${f.answer ? `; earlier answer: ${f.answer}` : ''}`;
+    };
     // a dispute the reviewer already judged open with this very answer, on passages that did not change, is not asked again
     const DISPUTE_REASON = 'dispute: answer and quoted lines unchanged, not asked again';
-    const skip = new Set<number>(changes ? picked.flatMap((f, i) => (isSkippedDispute(f, answerFor(f, pNumber(i), answers), newText, changes) ? [i] : [])) : []);
+    const skip = new Set<number>(changes ? picked.flatMap((f, i) => (!ruledAt.has(i) && isSkippedDispute(f, answerFor(f, ids[i], answers), newText, changes) ? [i] : [])) : []);
     const files = [epicFile, ...(o.kind !== 'epic' ? [outFile] : []), ...extra.map(([n]) => n), ...(before ? [PREVIOUS_FILE, CHANGES_FILE] : []), ...(epicChanges ? [EPIC_CHANGES_FILE] : [])];
     writeFileSync(join(tmp, epicFile), `${normalizeText(o.kind === 'epic' ? o.text : o.epic ?? '')}\n`);
     if (o.kind !== 'epic') writeFileSync(join(tmp, outFile), `${normalizeText(o.text)}\n`);
     for (const [n, t] of extra) writeFileSync(join(tmp, n), t.endsWith('\n') ? t : `${t}\n`);
     if (before && changes) {
-      writeFileSync(join(tmp, PREVIOUS_FILE), buildPreviousReview(picked, answers, none, skip));
+      writeFileSync(join(tmp, PREVIOUS_FILE), buildPreviousReview(picked, answers, none, new Set([...skip, ...ruledAt.keys()]), ids, shownAnswer));
       writeFileSync(join(tmp, CHANGES_FILE), buildChanges(changes, none));
       if (epicChanges) writeFileSync(join(tmp, EPIC_CHANGES_FILE), buildChanges(epicChanges, none));
     }
@@ -382,33 +454,45 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
       error = { code: 'malformed_output', message: p.problems.join('; ') };
       ask = `${prompt}\nYour previous answer could not be read:\n${p.problems.map(x => `- ${x}`).join('\n')}\nAnswer again, in the required format only.\n`;
     }
-    const status: ReviewStatus = parsed ? tighten(parsed, out, picked.map((f, i) => ({ id: pNumber(i), severity: f.severity }))) : 'error';
+    const status: ReviewStatus = parsed ? tighten(parsed, out, picked.map((f, i) => ({ id: ids[i], severity: f.severity }))) : 'error';
     // each earlier P-number: the reviewer's word, OPEN when it said nothing usable; the OPEN ones stay as carried findings (BR-13)
     const key = o.kind === 'epic' ? epicKeyOfText(o.text, o.set.roles[o.set.set.bead]) : undefined;
     const judgements: Judgement[] = picked.map((_, i) => {
-      if (skip.has(i)) return { id: pNumber(i), verdict: 'open', reason: DISPUTE_REASON };
-      const j = parsed?.earlier?.find(x => x.id === pNumber(i));
-      return { id: pNumber(i), verdict: j?.verdict ?? 'open', reason: j?.reason ?? '' };
+      const ruledBy = ruledAt.get(i);
+      if (ruledBy) return { id: ids[i], verdict: 'ruled', reason: `ruled by decision ${decisionWord(ruledBy)}` };
+      if (skip.has(i)) return { id: ids[i], verdict: 'open', reason: DISPUTE_REASON };
+      const j = parsed?.earlier?.find(x => x.id === ids[i]);
+      return { id: ids[i], verdict: j?.verdict ?? 'open', reason: j?.reason ?? '' };
     });
     const disputes = new Map<ReviewFinding, number>(); // carried skipped disputes, by their index in picked
+    const settled = new Map<string, ReviewFinding>(); // carried skipped disputes and ruled findings by P-number: a new finding may repeat them
     const carried: ReviewFinding[] = picked.flatMap((f, i) => {
+      const ruledBy = ruledAt.get(i);
+      if (ruledBy) {
+        const c: ReviewFinding = { severity: f.severity, title: f.title, evidence: f.evidence, expected: f.expected, actual: f.actual, carried: true, counted: true, id: ids[i], ruled: ruledBy, ...(f.answer ? { answer: f.answer } : {}) };
+        settled.set(ids[i], c);
+        return [c];
+      }
       if (judgements[i].verdict !== 'open') return [];
-      const shown = answerFor(f, pNumber(i), answers); // the answer the reviewer read in this run (a skipped dispute was not shown, its answer is the one it was kept with)
-      const c: ReviewFinding = { severity: f.severity, title: f.title, evidence: f.evidence, expected: f.expected, actual: f.actual, carried: true, counted: true, ...(shown ? { answer: shown } : {}), ...(skip.has(i) ? { kept_open_with: f.kept_open_with } : shown ? { kept_open_with: shown } : {}) };
-      if (skip.has(i)) disputes.set(c, i);
+      const shown = answerFor(f, ids[i], answers); // the answer the reviewer read in this run (a skipped dispute was not shown, its answer is the one it was kept with)
+      const c: ReviewFinding = { severity: f.severity, title: f.title, evidence: f.evidence, expected: f.expected, actual: f.actual, carried: true, counted: true, id: ids[i], ...(shown ? { answer: shown } : {}), ...(skip.has(i) ? { kept_open_with: f.kept_open_with } : shown ? { kept_open_with: shown } : {}) };
+      if (skip.has(i)) { disputes.set(c, i); settled.set(ids[i], c); }
       return [c];
     });
-    const repeats = new Map<ReviewFinding, ReviewFinding>(); // a new finding -> the skipped dispute it repeats
+    const repeats = new Map<ReviewFinding, ReviewFinding>(); // a new finding -> the skipped dispute or ruled finding it repeats
     const fresh: ReviewFinding[] = (parsed?.issues ?? []).map(f => {
-      const hit = repeatOf(f, [...disputes].map(([c, i]) => ({ id: pNumber(i), f: c })));
+      const hit = repeatOf(f, [...settled].map(([id, c]) => ({ id, f: c })));
       const nf: ReviewFinding = { ...f, counted: hit ? false : changes ? countsAsNew(f, newText, changes) : true };
-      if (hit) repeats.set(nf, [...disputes.keys()].find(c => pNumber(disputes.get(c) as number) === hit) as ReviewFinding);
+      if (hit) repeats.set(nf, settled.get(hit) as ReviewFinding);
       return nf;
     });
     const findings = [...carried, ...fresh];
+    const lastId = assignIds(findings, ids, before?.last_id); // a finding the next run lists gets its P-number now and keeps it
+    const toAsk = pickEarlier(findings).filter(f => !f.ruled);
     const conv = parsed ? convergence({
       status, firstReason, judgements, newFindings: fresh.map(f => ({ severity: f.severity, counted: f.counted === true })), changedLines: changes?.changed.length ?? 0, disputed: skip.size,
-      nextIds: pickEarlier(findings).map((_, i) => pNumber(i)),
+      nextIds: toAsk.map(f => f.id as string),
+      ruleId: round >= cap ? toAsk.find(f => f.severity === 'medium')?.id : undefined,
       mediumWord: out.issues?.severities.find(s => s.key === 'medium')?.word ?? 'medium',
       rerun: o.kind === 'output' ? 'kg change output review' : o.kind === 'coverage' ? `kg change coverage review --umbrella ${o.source.replace(/^umbrella /, '')} ...` : `kg change epic review ${o.source.startsWith('bead ') ? o.source.slice(5) : `--file ${o.source}`}`,
     }) : null;
@@ -417,11 +501,11 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
       ...(key ? { epic_key: key } : {}), round, status, model_status: parsed?.model_status ?? '',
       findings: parsed ? findings : [], text: parsed ? `${parsed.text.trimEnd()}\n` : '', error, source: o.source,
       runner: run.resolved.name, launcher: run.resolved.launcher_program, model: run.resolved.model,
-      prompt_sha256: sha256Hex(prompt), kg_version: getRuntimeVersion(), started_at: startedAt, finished_at: (o.now?.() ?? new Date()).toISOString(),
+      prompt_sha256: sha256Hex(prompt), kg_version: getRuntimeVersion(), kg_commit: reviewBuildCommit(o.pkgDir ?? defaultOwnPackageDir()), max_rounds: cap, started_at: startedAt, finished_at: (o.now?.() ?? new Date()).toISOString(),
       ...(parsed ? {
         reviewed_text: newText, ...(o.kind !== 'epic' ? { epic_sha256: textHash(o.epic ?? ''), reviewed_epic_text: normalizeText(o.epic ?? '') } : {}),
         earlier: before ? { sha256: before.sha256, finished_at: before.finished_at, changed_lines: changes?.changed.length ?? 0, removed_lines: changes?.removed.length ?? 0, judgements } : null,
-        answers, converged: conv?.converged ?? false, first_review_reason: firstReason,
+        answers, last_id: lastId, ...(ruledAt.size ? { rulings: Object.fromEntries([...ruledAt].map(([i, d]) => [ids[i], d])) } : {}), converged: conv?.converged ?? false, first_review_reason: firstReason,
       } : {}),
       ...(o.coverage ? { coverage: o.coverage } : {}),
     };
@@ -430,19 +514,17 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const keptVerdict = !parsed && !!existing && existing.status !== 'error';
     if (!keptVerdict) writeRecord(o.kgDir, record);
     const label = LABEL[o.kind];
-    const head = `${label} review ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened)` : ''}, round ${round}: runner ${record.runner} via ${record.launcher}, model ${record.model}, ${Math.round(run.durationMs / 1000)} s`;
-    const listed = pickEarlier(record.findings); // what the next run lists: its P-numbers are the ones --answer takes
+    const head = `${label} review ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened)` : ''}, round ${round} of ${cap}: runner ${record.runner} via ${record.launcher}, model ${record.model}, ${Math.round(run.durationMs / 1000)} s`;
     const mark = (f: ReviewFinding): string => {
-      const at = listed.indexOf(f);
-      if (f.carried) return `${pNumber(at)} [${f.severity}, ${disputes.has(f) ? 'disputed, not asked again' : 'still open'}]`;
+      if (f.carried) return `${f.id} [${f.severity}, ${f.ruled ? `ruled by decision ${decisionWord(f.ruled)}` : disputes.has(f) ? 'disputed, not asked again' : 'still open'}]`;
       const rep = repeats.get(f);
-      if (rep) return `[${f.severity}, repeats ${pNumber(listed.indexOf(rep))}, not counted]`;
+      if (rep) return `[${f.severity}, repeats ${rep.id}, not counted]`;
       if (f.counted === false) return `[${f.severity}, outside the changes, not counted]`;
-      return `${at >= 0 ? `${pNumber(at)} ` : ''}[${f.severity}]`;
+      return `${f.id ? `${f.id} ` : ''}[${f.severity}]`;
     };
     const lines = [head, ...(conv ? [conv.line] : []),
       ...(parsed ? [] : [`no verdict: ${error?.code} (${error?.message}); ${keptVerdict ? 'the earlier record of this text, which holds a verdict, is kept' : 'the record keeps the error and does not count as a review'}`]),
-      ...record.findings.flatMap(f => { if (disputes.has(f)) return [`  ${mark(f)} ${f.title} | answer: ${(f.answer ?? '').split('\n')[0]}`]; const [first, ...rest] = f.expected.split('\n'); return [`  ${mark(f)} ${f.title}${first ? ` | expected: ${first}` : ''}`, ...rest.map(x => `    ${x}`)]; })];
+      ...record.findings.flatMap(f => { if (f.ruled) return [`  ${mark(f)} ${f.title}`]; if (disputes.has(f)) return [`  ${mark(f)} ${f.title} | answer: ${(f.answer ?? '').split('\n')[0]}`]; const [first, ...rest] = f.expected.split('\n'); return [`  ${mark(f)} ${f.title}${first ? ` | expected: ${first}` : ''}`, ...rest.map(x => `    ${x}`)]; })];
     return { exitCode: ({ pass: 0, fail: 1, needs_review: 3, error: 4 } as Record<string, number>)[status], lines, record };
   } finally {
     rmSync(tmp, { recursive: true, force: true });

@@ -133,7 +133,7 @@ async function partB(): Promise<void> {
     assert('PREVIOUS_REVIEW.md' in f4 && (f4['PREVIOUS_REVIEW.md'] ?? '').includes('First medium') && hasRule(f4['PREVIOUS_REVIEW.md'] ?? '', 'P1'), 'E-4: the bead review is a re-review: PREVIOUS_REVIEW.md lists the file review\'s MEDIUM as P1', JSON.stringify(f4));
     const chg = f4['CHANGES.md'] ?? '';
     assert(chg.includes(B2) && !chg.includes('Hooks push each file once'), 'E-3, E-4: CHANGES.md lists the edited line and not the title line', chg);
-    assert(/^Epic review \w+, round 2: runner/.test(r.lines[0] ?? '') && rec(g, 'epic', bead1)?.round === 2, 'E-4: round 2, printed and stored', `${r.lines[0]} ${rec(g, 'epic', bead1)?.round}`);
+    assert(/^Epic review \w+, round 2 of 4: runner/.test(r.lines[0] ?? '') && rec(g, 'epic', bead1)?.round === 2, 'E-4: round 2, printed and stored', `${r.lines[0]} ${rec(g, 'epic', bead1)?.round}`);
 
     // E-5: the reverse order, a bead first and then a file with the same title words
     const bead2 = `EPIC: Export audit stays on\n${A}\n${B}`;
@@ -165,7 +165,7 @@ async function partB(): Promise<void> {
     writeRecord(g.kgDir, old);
     const t = '# Old round words\nline one here\nline two here';
     r = await h.run('epic', [reviewAnswer()], { text: t, source: 'oldround.md' });
-    assert(/, round 2: runner/.test(r.lines[0] ?? '') && rec(g, 'epic', t)?.round === 2, 'E-12: a re-review of an old record without round stores and prints round 2', `${r.lines[0]} ${rec(g, 'epic', t)?.round}`);
+    assert(/, round 2 of 4: runner/.test(r.lines[0] ?? '') && rec(g, 'epic', t)?.round === 2, 'E-12: a re-review of an old record without round stores and prints round 2', `${r.lines[0]} ${rec(g, 'epic', t)?.round}`);
 
     // E-12: three reviews of one history
     const h1 = '# Rounds are counted\nline one here';
@@ -177,7 +177,7 @@ async function partB(): Promise<void> {
     const h3 = `${h2}\nline three here`;
     r = await h.run('epic', [reviewAnswer()], { text: h3, source: 'rounds.md' });
     const l3 = r.lines[0] ?? '';
-    assert(/, round 1: runner/.test(l1) && /, round 2: runner/.test(l2) && /, round 3: runner/.test(l3) && [h1, h2, h3].map(x => rec(g, 'epic', x)?.round).join() === '1,2,3', 'E-12: three reviews of one history print and store round 1, 2, 3', `${l1} | ${l2} | ${l3}`);
+    assert(/, round 1 of 4: runner/.test(l1) && /, round 2 of 4: runner/.test(l2) && /, round 3 of 4: runner/.test(l3) && [h1, h2, h3].map(x => rec(g, 'epic', x)?.round).join() === '1,2,3', 'E-12: three reviews of one history print and store round 1, 2, 3', `${l1} | ${l2} | ${l3}`);
   } finally { g.cleanup(); }
 }
 

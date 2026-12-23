@@ -110,6 +110,7 @@ try {
   const d = (k: string) => getSetting(s, k);
   assert(d('pr.epic_reviewer.runner') === 'claude' && d('pr.epic_reviewer.model') === 'opus' && d('pr.epic_reviewer.timeout_seconds') === 600, 'R-1: epic_reviewer built-in');
   assert(d('pr.output_reviewer.runner') === 'claude' && d('pr.output_reviewer.model') === 'opus' && d('pr.output_reviewer.timeout_seconds') === 600, 'R-1: output_reviewer built-in');
+  assert(d('pr.epic_reviewer.max_rounds') === 4 && d('pr.output_reviewer.max_rounds') === 3, 'R-7: the round caps are built in: Epic 4, output 3');
   assert(d('pr.code_validator.runner') === 'claude' && d('pr.code_validator.model') === 'opus' && d('pr.code_validator.timeout_seconds') === 1500 && d('pr.code_validator.max_diff_bytes') === 400000 && d('pr.code_validator.required') === false, 'R-1: code_validator built-in');
   assert(d('pr.steps') === undefined && d('pr.reviewer') === undefined && d('pr.validator') === undefined && d('pr.gate.require_validation') === undefined, 'R-1: no old name in the built-in values');
   assert(Object.keys(OLD_NAMES).length === 7 && OLD_NAMES['pr.gate.require_validation'][0] === 'pr.code_validator.required', 'OLD_NAMES holds the seven old names');
