@@ -195,7 +195,7 @@ await scenario('O3: the bead names no modules', { ...ON }, async g => {
 });
 await scenario('O3: the bead names another module', { ...ON, bead: ['M05'] }, async g => {
   const c = faults(await lint(g, { complete: true }));
-  assert(c.length === 1 && c[0].startsWith(`O3 packet.json: the change touches M01, bead ${g.beadRef} names M05 | fix: issue_update {issue_ref: "${g.beadRef}", modules: ["M05","M01"]`) && c[0].includes('modules_reason') && c[0].endsWith('"}') && !c[0].includes('kg change bead refresh'), 'widening fix with modules_reason, ending at the issue_update call', JSON.stringify(c));
+  assert(c.length === 1 && c[0].startsWith(`O3 packet.json: the change touches M01, bead ${g.beadRef} names M05 | fix: issue_update {issue_ref: "${g.beadRef}", modules: ["M01","M05"]`) && c[0].includes('modules_reason') && c[0].endsWith('"}') && !c[0].includes('kg change bead refresh'), 'widening fix with modules_reason, ending at the issue_update call', JSON.stringify(c));
   assert(!has(infos(await lint(g)), 'O3'), 'plain lint: no info once the bead names modules');
 });
 await scenario('O3: the bead names the module: nothing', { ...ON, bead: ['M01'] }, async g => {
