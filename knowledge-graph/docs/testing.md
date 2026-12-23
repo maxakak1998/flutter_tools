@@ -77,7 +77,10 @@ npx tsx scripts/activity-log-test.ts
 
 # Goal test — per-session anti-drift north star. Part A pure; Part B/W against dist/
 # (bind/set/clear/on-close/on-anchor/pre-edit/prime, no daemon); Part C temp daemon + fake Ollama
-# (prime with an anchor). Run `npm run build` first.
+# (prime with an anchor). Run `npm run build` first. Part N2 (the no-packet note against real layouts): the content checks E-13 to E-17 run with `KG_PUSH_NO_DEADLINE=1`, which also lifts the
+# note's 500 ms git cut to 30 s; E-18 keeps the promise (without the switch, or with any value but `1`, a git that answers after 700 ms silences the note); E-21 is judged from the hook's timeline by `judgeE21`
+# (each git spawn of the note was cut at 500 ms, none waited for git's 5 s), never from the hook clock, so a slow Node start-up cannot fail it. Every hook run of the file gets a `TMPDIR` inside its own test folder.
+# Items 59 (session id of another session in a goal check) and 61 (the hang check's read limit before the work call) were tried and not reproduced: decision 983b292b holds what was run and what would reopen each.
 npx tsx scripts/goal-test.ts
 
 # Hook injections (knowle-qkylt3j): the pointer guard (a hand-run kg prime keeps the lead's /clear chain), the pure pieces (hookBlock,
@@ -197,6 +200,8 @@ npx tsx scripts/issue-briefs-test.ts
 # Timeline (Epic knowle-lfi0bfa): the preload's third mode, switched on by `KG_TEST_HOOK_TIMELINE` (a log file, set by `timelineEnv`; deleted from process.env, so a child Node process writes none). It appends one line per
 # event at once, `<wall clock ms> <kind> <rest>` (`readTimeline` reads them): `spawn start|end` (spawnSync, execFileSync, spawn; the first three words), `fetch start|end|error <path>`, `timer set|fired <ms>` (setTimeout of
 # 1000 ms or more, such as the 2000 ms read limit of the commit hook) and `stall <ms>` (the event loop did not run for over 500 ms). A killed process keeps every line it wrote. It records what happened; it proves no cause.
+# `clockLine({spawnedAt, clockMs, delayMs, timeline})` (fixtures/hook-clock.ts) is the failure line of a timed hook run: `hook clock <ms|none> | start delay <ms> | start-up <ms|unknown> | timeline: <events|none>`, events as `<ms after the spawn> <kind> <rest>`;
+# start-up is the first event's time minus the spawn time minus the start delay. goal-test Part N2 (through `judgeE21`) and the EV-4 checks of consult-push-test (through `clockDetail`) print it when a timed check fails.
 npx tsx scripts/hook-clock-test.ts
 
 # U5c hang check (Epic knowle-lfi0bfa): a daemon that answers /health and hangs on /rpc must not keep the commit hook alive (exit within the 2 s read limit plus 1 s of the work call). It lives here, not in pr-hook-test.ts, and runs
@@ -206,7 +211,7 @@ npx tsx scripts/hook-clock-test.ts
 npx tsx scripts/pr-hook-hang-test.ts
 
 # Daemon-call wrapper (Epic knowle-lfi0bfa): goal-test part C sends its daemon calls through `makeDaemonCaller()` (fixtures/daemon-call-diag.ts). A failed call prints one line (method, error chain, time since the previous call and
-# since the daemon started, the daemon pid and whether it runs, the last 20 lines of daemon.log) and rethrows. This test drives it against a stand-in server that resets the connection and a pid that never runs. Run `npm run build` first.
+# since the daemon started (the pid file's modification time, printed as `(pid file time)`), the daemon pid and whether it runs, the last 20 lines of daemon.log) and rethrows. This test drives it against a stand-in server that resets the connection and a pid that never runs. Run `npm run build` first.
 npx tsx scripts/daemon-call-diag-test.ts
 
 # Load reproduction of the two failures seen only on a busy machine: the hang check and goal-test, three runs each under twelve busy processes (the runner is described under Slow machine above):
@@ -324,6 +329,15 @@ for t in pr-cli pr-diff-hash pr-settings pr-settings-write pr-list pr-bead pr-mo
          pr-packet pr-evidence pr-lint pr-lint-extra pr-lint-proof pr-change-table pr-gate pr-hook pr-honest pr-resume pr-stamp pr-export pr-setup pr-prime \
          pr-steps pr-runner pr-verdict pr-validate pr-sealed-validate pr-feedback pr-skill settings-roles-docs; do npx tsx scripts/$t-test.ts; done
 # The parallel suite runner marks PASS / FLAKY / REAL, runs long paths, prints NOT RUN with exit 2, prints `no test files to run` with exit 2 when a skip list leaves nothing, and no test file starts a build (sets KG_SUITE_SKIP_BUILD): npx tsx scripts/run-suite-parallel-test.ts
+# The runner gives each test file a fresh folder (`mktemp -d /tmp/kgs.XXXXXX`) as `TMPDIR` and `KG_SUITE_FILE=<name>` in its environment. When the file ends it counts the entries of that folder (except tsx's own `tsx-<digits>`,
+# `tsx-cache-<digits>` and `node-compile-cache`) and the processes whose environment holds that marker (`ps axeww`; macOS hides the environment of Apple's own binaries such as `sleep`, so only other programs, Node among them, are found).
+# Anything left prints `LEFTOVER <name> <n> folders, <m> processes: <first 4 names>` (a process is `<pid>:<command>`), stops the processes (SIGTERM, then SIGKILL after 2 s), removes the folder, and the run exits 1.
+# A test file makes its folders with `tempDir()` and records its children with `track()` (scripts/fixtures/test-cleanup.ts), which clean up on exit and on SIGINT, SIGTERM and SIGHUP: npx tsx scripts/test-cleanup-test.ts
+# Long suites on macOS: a Bash tool call that times out kills its whole process group and there is no `setsid` command, so start a long run with `bash scripts/fixtures/detached.sh LOG -- COMMAND...` (a new session through perl; it prints
+# `detached: pid <pid>; log <LOG>` and returns at once) and read LOG: npx tsx scripts/detached-test.ts
+# Which tests to run for a change: `npx tsx scripts/tests-for.ts [FILE...]` prints `<file>: <test files>` or `<file>: none` (no FILE: the branch's changed files against origin/main plus uncommitted ones): npx tsx scripts/tests-for-test.ts
+# `clearLedger(g)` (scripts/fixtures/pr-fixture.ts) empties a good packet's run ledger so every proof row shows no run (checked by pr-fixture-copy-test.ts).
+# The doc lines of packet test-load (the new files, the helper names, `decision: 1500`, this paragraph, decision 983b292b): npx tsx scripts/test-load-docs-test.ts
 # CI workflow + skip list contract (plain text checks of ../.github/workflows/kg-ci.yml and scripts/ci-skip.txt; the job also prints the last 80 lines of the FAILED FIRST ATTEMPT of every FLAKY file and uploads the runner's logs folder as the artifact kg-suite-logs): npx tsx scripts/ci-workflow-test.ts
 # kg change feedback (A-C pure and CLI; D needs npm run build): npx tsx scripts/pr-feedback-test.ts
 # --grounding and the kg-work skill (shape, line budget, names it uses): npx tsx scripts/pr-skill-test.ts
