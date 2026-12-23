@@ -3,11 +3,11 @@
  * build-stamp: `writeStamp` (E-11) and `ownCommit` (R-10) of src/build-stamp.ts, and the build script that ends with it (R-1).
  * Run: npx tsx scripts/build-stamp-test.ts
  */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { gitc } from './fixtures/pr-git.js';
 import { distSha256, ownCommit, readStamp, writeStamp, qualify } from '../src/build-stamp.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 let passed = 0;
@@ -16,7 +16,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
   if (condition) { console.error(`  ✅ ${name}`); passed++; }
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
-const scratch = (): string => realpathSync(mkdtempSync(join(tmpdir(), 'kg-build-stamp-')));
+const scratch = (): string => realpathSync(tempDir('kg-build-stamp-'));
 const put = (p: string, text: string): void => { mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, text); };
 
 console.error('build-stamp-test');

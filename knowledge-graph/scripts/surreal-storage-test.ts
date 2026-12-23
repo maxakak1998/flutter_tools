@@ -6,11 +6,11 @@
  * Each check runs on its own, so one broken method does not hide the others.
  * Run: npx tsx scripts/surreal-storage-test.ts
  */
-import { mkdtempSync, rmSync, realpathSync } from 'fs';
+import { rmSync, realpathSync } from 'fs';
 import { join } from 'path';
-import { tmpdir } from 'os';
 import { createStorage, type IStorage } from '../src/storage/interface.js';
 import { EMBEDDING_DIMENSIONS } from '../src/types.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -51,7 +51,8 @@ function chunk(id: string, i: number, extra: Record<string, unknown> = {}): any 
 }
 
 async function main(): Promise<void> {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kg-surreal-storage-')));
+  const dir = realpathSync(tempDir('kg-surreal-storage-'));
+  process.env.TMPDIR = tempDir('kg-surreal-tmp-'); // the embedded engine keeps a `surrealdb` folder in TMPDIR: one that goes away with this test
   let storage: IStorage | undefined;
   try {
     const dbPath = join(dir, 'db');

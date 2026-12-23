@@ -18,8 +18,7 @@
 
 import { join } from 'path';
 import { fileURLToPath } from 'url';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync } from 'fs';
 import { spawnSync, spawn } from 'child_process';
 import {
   readSession,
@@ -43,6 +42,7 @@ import {
   AUDIT_LINE_MAX_BYTES,
 } from '../src/session-store.js';
 import { readGoal } from '../src/goal-store.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -59,7 +59,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 
 const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
 const cliJs = join(repoRoot, 'dist', 'cli.js');
-const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
+const tmp = (p: string) => tempDir(p);
 
 // R-1: only a real session start (transcript_path = <session_id>.jsonl) moves the per-process pointer
 function realStart(source: string, id: string): string {

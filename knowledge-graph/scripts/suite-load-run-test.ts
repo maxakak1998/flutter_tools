@@ -13,8 +13,8 @@
  * Run: npx tsx scripts/suite-load-run-test.ts
  */
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
+import { tempDir } from './fixtures/test-cleanup.js';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -73,10 +73,11 @@ interface Helper {
   exit: () => { code: number | null; signal: string | null } | undefined;
 }
 
+const HELPER_LOGS = tempDir('kg-suite-load-logs-');
 function startHelper(waitFile: string): Helper {
   const child = spawn('bash', [HELPER, STAND_IN_REL], {
     cwd: ROOT,
-    env: { ...process.env, KG_SUITE_SKIP_BUILD: '1', KG_SUITE_LOAD_WAIT_FILE: waitFile },
+    env: { ...process.env, TMPDIR: HELPER_LOGS, KG_SUITE_SKIP_BUILD: '1', KG_SUITE_LOAD_WAIT_FILE: waitFile }, // the helper and its runner keep log folders in TMPDIR: one that goes away with this test
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   let err = '';
@@ -109,7 +110,7 @@ function stopAll(h: Helper, recorded: number[]): void {
 const SIGNALS: Array<[NodeJS.Signals, number]> = [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]];
 
 async function main(): Promise<void> {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kg-suite-load-test-')));
+  const dir = realpathSync(tempDir('kg-suite-load-test-'));
   // The decoy is a second helper with its own wait file that this test never creates: a kill by name or pattern would hit it.
   const decoyWait = join(dir, 'decoy-wait');
   const decoy = startHelper(decoyWait);

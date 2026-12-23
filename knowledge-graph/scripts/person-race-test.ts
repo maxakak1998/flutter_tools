@@ -6,12 +6,12 @@
  *   E-1: store full, A stopped before its first write, B saves, A finishes: B's record is still read back.
  *   E-2: store full, A stopped before its first delete, B saves, A finishes: both are read back, 20 record files remain.
  */
-import { mkdirSync, mkdtempSync, readdirSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { markerDir } from '../src/consult-push.js';
 import { readPersonPrompts, recordPersonPrompt } from '../src/pr/person-prompt.js';
 import { spawnWriter } from './fixtures/person-writer.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -23,7 +23,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 const T0 = Date.parse('2026-12-17T10:00:00.000Z');
 
 function fullStore(): { tmp: string; env: NodeJS.ProcessEnv } {
-  const tmp = mkdtempSync(join(tmpdir(), 'person-race-'));
+  const tmp = tempDir('person-race-');
   mkdirSync(tmp, { recursive: true });
   const env = { TMPDIR: tmp } as NodeJS.ProcessEnv;
   for (let i = 0; i < 20; i++) recordPersonPrompt('R', `pre ${i}`, new Date(T0 + i), env);

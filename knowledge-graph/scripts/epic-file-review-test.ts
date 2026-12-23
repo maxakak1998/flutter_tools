@@ -9,13 +9,13 @@
  */
 import { createHash } from 'crypto';
 import { spawnSync } from 'child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { writeExe } from './fixtures/exe.js';
 import { CLI, TSX, makePrProject, shippedEpicBody, writeBead } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -37,7 +37,7 @@ const CASES = [
 function main(): void {
   console.error('\n📋 A reviewed "# T" Epic file counts for its bead (E-11)');
   const fx = makePrProject({ prefix: 'kg-epic-file-' });
-  const node = mkdtempSync(join(tmpdir(), 'kg-efr-node-'));
+  const node = tempDir('kg-efr-node-');
   symlinkSync(process.execPath, join(node, 'node'));
   const bin = join(fx.repo.tmp, 'bin');
   writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);

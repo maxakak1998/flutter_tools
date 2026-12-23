@@ -7,7 +7,7 @@
  * Imported by a test it only exports `spawnWriter`, the parent side of the handshake.
  */
 import { execFileSync, spawn } from 'child_process';
-import { mkdtempSync } from 'fs';
+import { mkdtempSync, rmSync } from 'fs';
 import { open } from 'fs/promises';
 import { createRequire, syncBuiltinESMExports } from 'module';
 import { tmpdir } from 'os';
@@ -36,7 +36,7 @@ export function spawnWriter(root: string, tmp: string, count: number, mode: stri
   let stderr = '';
   child.stdout.on('data', d => { stdout += d; });
   child.stderr.on('data', d => { stderr += d; });
-  const done = new Promise<WriterResult>(res => child.on('exit', code => res({ code, stdout, stderr })));
+  const done = new Promise<WriterResult>(res => child.on('exit', code => { rmSync(fifoDir, { recursive: true, force: true }); res({ code, stdout, stderr }); }));
   return {
     done,
     async ready() {

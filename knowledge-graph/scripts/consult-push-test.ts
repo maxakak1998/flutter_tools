@@ -15,7 +15,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { createHash } from 'crypto';
 import { createServer, type Server } from 'http';
 import { spawn, spawnSync } from 'child_process';
-import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
@@ -29,6 +28,7 @@ import { formatRefusal, initFormatRefusal } from '../src/sync/kg-format.js';
 import { ARTIFACTS_HASH, KG_FORMAT } from '../src/version.js';
 import { writeExe } from './fixtures/exe.js';
 import { endInput } from './fixtures/child-input.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'cli.js');
@@ -56,9 +56,11 @@ function vectorFor(text: string): number[] | undefined {
 }
 
 // ---------------------------------------------------------------- scratch project + hook runner
-const TMP = mkdtempSync(join(tmpdir(), 'kg-consult-push-'));
+const TMP = tempDir('kg-consult-push-');
 const HOOK_TMP = join(TMP, 'hook-tmp');
 const HOME = join(TMP, 'home');
+process.env.TMPDIR = join(TMP, 'inproc-tmp'); // the in-process calls of buildPush write their marks folder under TMPDIR: inside this test's folder, not the machine's
+mkdirSync(process.env.TMPDIR, { recursive: true });
 mkdirSync(HOME, { recursive: true });
 const markDir = join(HOOK_TMP, `claude-kg-hooks-${process.getuid!()}`);
 

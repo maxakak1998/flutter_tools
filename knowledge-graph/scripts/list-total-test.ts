@@ -5,12 +5,12 @@
  *   --limit 2   -> two rows and "showing 2 of 3; --limit N to see more"
  *   no flag     -> all three rows, no "showing" line (default limit 50 is not reached)
  */
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'fs';
+import { mkdirSync, writeFileSync, realpathSync } from 'fs';
 import { join, dirname } from 'path';
-import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -22,7 +22,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 
 async function main(): Promise<void> {
   console.error('🧪 kg list total test (TR6 P4)');
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-list-total-')));
+  const root = realpathSync(tempDir('kg-list-total-'));
   const home = join(root, 'home');
   process.env.HOME = home;
   process.env.KG_SESSIONS_DIR = join(root, 'sessions');

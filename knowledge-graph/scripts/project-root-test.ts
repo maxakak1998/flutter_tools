@@ -15,17 +15,17 @@
  * print the same paths. HOME and KG_SESSIONS_DIR point into it: nothing touches ~/.knowledge-graph.
  */
 import { spawn, spawnSync } from 'child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { writeExe } from './fixtures/exe.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
 const cliJs = join(repoRoot, 'dist', 'cli.js');
 const distProject = join(repoRoot, 'dist', 'project.js');
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-project-root-')));
+const root = realpathSync(tempDir('kg-project-root-'));
 const home = join(root, 'home');
 mkdirSync(home, { recursive: true });
 // Before src/project.ts loads: initProject writes $HOME/.knowledge-graph/registry.json.
@@ -54,6 +54,7 @@ function cleanEnv(): Record<string, string> {
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
   for (const k of ['CLAUDE_PROJECT_DIR', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'TMUX_PANE', 'KG_SESSIONS_DIR']) delete env[k];
   env.HOME = home;
+  env.TMPDIR = home; // hook runs write their marks folder (claude-kg-hooks-<uid>) here, and it goes away with the home
   return env;
 }
 

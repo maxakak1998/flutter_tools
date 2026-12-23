@@ -7,10 +7,10 @@
  *   after the import:  the normal idle rule applies, the daemon idles out
  *   the log never says "Storage is closing"
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, existsSync, readdirSync } from 'fs';
+import { mkdirSync, writeFileSync, readFileSync, realpathSync, existsSync, readdirSync } from 'fs';
 import { join } from 'path';
-import { tmpdir } from 'os';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -25,7 +25,7 @@ async function health(url: string): Promise<any> {
 
 async function main(): Promise<void> {
   console.error('🧪 Sync idle daemon test (TR6 P1)');
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-idle-daemon-')));
+  const root = realpathSync(tempDir('kg-idle-daemon-'));
   process.env.HOME = join(root, 'home');
   process.env.KG_SESSIONS_DIR = join(root, 'sessions');
   process.env.KG_TEST_STARTUP_IMPORT_DELAY_MS = '4000';

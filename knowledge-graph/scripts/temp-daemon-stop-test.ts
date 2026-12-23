@@ -10,13 +10,13 @@
  * and stop() must stop the daemon that serves the project NOW, not the address it captured at start.
  * Needs `npm run build` (temp daemon from dist/, the fake Ollama, temp HOME and KG_SESSIONS_DIR).
  */
-import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, readFileSync } from 'fs';
+import { mkdirSync, writeFileSync, realpathSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { tmpdir } from 'os';
 import dc from 'diagnostics_channel';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -30,7 +30,7 @@ const pidOf = (kgDir: string): number => { try { return Number(readFileSync(join
 const isAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 function makeProject(name: string, idleMs = 60000): { proj: string; kgDir: string } {
-  const proj = join(realpathSync(mkdtempSync(join(tmpdir(), `kg-stop-${name}-`))), 'proj');
+  const proj = join(realpathSync(tempDir(`kg-stop-${name}-`)), 'proj');
   const kgDir = join(proj, '.knowledge-graph');
   mkdirSync(join(kgDir, 'sync', 'chunks'), { recursive: true });
   writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ version: 2, project_id: `stop-test-${name}`, project_name: `stop-test-${name}`, created_at: '2026-12-17T00:00:00Z', daemon: { port_range_start: 0, idle_timeout_ms: idleMs }, overrides: {} }, null, 2) + '\n');
@@ -39,7 +39,7 @@ function makeProject(name: string, idleMs = 60000): { proj: string; kgDir: strin
 
 async function main(): Promise<void> {
   console.error('🧪 temp daemon stop test (knowle-sjc6cup)');
-  const home = join(realpathSync(mkdtempSync(join(tmpdir(), 'kg-stop-home-'))), 'home');
+  const home = join(realpathSync(tempDir('kg-stop-home-')), 'home');
   process.env.HOME = home;
   process.env.KG_SESSIONS_DIR = join(home, '..', 'sessions');
   mkdirSync(home, { recursive: true });

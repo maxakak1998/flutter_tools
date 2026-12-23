@@ -10,8 +10,7 @@ import { join } from 'path';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { makeGoodPacket, makePrProject } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
+import { existsSync, realpathSync, rmSync } from 'fs';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { closeParams } from '../src/close-gate.js';
 import { diffHash } from '../src/pr/diff-hash.js';
@@ -19,10 +18,11 @@ import { readPacket, writePacket } from '../src/pr/packet-store.js';
 import { hasRule } from './fixtures/rule-id.js';
 import { personFile, recordPersonPrompt } from '../src/pr/person-prompt.js';
 import { briefsFromSync } from '../src/links/bead-links.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 // Sandboxed person records (Epic knowle-z2lrhvq): a close without proof needs the person's consent, so the cases that
 // close with `no_packet_reason` first give session `cg-sess` the person's words.
-const sandbox = mkdtempSync(join(tmpdir(), 'kg-close-gate-sb-'));
+const sandbox = tempDir('kg-close-gate-sb-');
 const consentEnv = { TMPDIR: join(sandbox, 'tmp') } as NodeJS.ProcessEnv;
 process.env.KG_SESSIONS_DIR = join(sandbox, 'sessions');
 for (const ref of ['upcozm-nopacket', 'upcozm-elsewhere']) recordPersonPrompt('cg-sess', `close ${ref}`, new Date(), consentEnv);
@@ -85,7 +85,7 @@ async function partB(): Promise<void> {
 async function partC(): Promise<void> {
   console.error('\n📋 Part C: the close gate lints where the packet branch is checked out (R-10, BR-6, E-8)');
   const g = await makeGoodPacket();
-  const wt = join(realpathSync(mkdtempSync(join(tmpdir(), 'kg-close-wt-'))), 'wt');
+  const wt = join(realpathSync(tempDir('kg-close-wt-')), 'wt');
   try {
     gitc(g.root, 'config', 'user.name', 'Ann Lee');
     const o = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: consentEnv, sessionId: 'cg-sess' };

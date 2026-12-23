@@ -9,11 +9,11 @@
  * an all-skipped list prints `no test files to run` and exits 2 (also named in both docs).
  * It sets KG_SUITE_SKIP_BUILD=1: the runner's build would delete dist/ under other test files of a parallel run.
  */
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync, readdirSync, readFileSync } from 'fs';
+import { mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { tmpdir } from 'os';
 import { spawn, spawnSync } from 'child_process';
 import { writeExe } from './fixtures/exe.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 
 // R-2: a test file must not start `npm run build` itself (it deletes dist/ under the other files of the pool).
@@ -60,7 +60,8 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 
 const runner = join(import.meta.dirname, 'run-suite-parallel.sh');
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kg-suite-test-')));
+const dir = realpathSync(tempDir('kg-suite-test-'));
+const LOGS = tempDir('kg-suite-test-logs-'); // each inner runner keeps its logs folder in TMPDIR: one that goes away with this test
 const marker = join(dir, 'flaky.marker');
 const file = (name: string, body: string) => { const p = join(dir, name); writeFileSync(p, body); return p; };
 const pass = file('ok-test.ts', "console.error('📊 Results: 3 passed, 0 failed');\n");
@@ -70,7 +71,7 @@ if (!existsSync(marker)) { writeFileSync(marker, 'x'); console.error('📊 Resul
 console.error('📊 Results: 2 passed, 0 failed');
 `);
 const real = file('real-test.ts', "console.error('📊 Results: 0 passed, 1 failed');\nprocess.exit(1);\n");
-const run = (files: string[], extra: Record<string, string> = {}) => { const r = spawnSync('bash', [runner, ...files], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };
+const run = (files: string[], extra: Record<string, string> = {}) => { const r = spawnSync('bash', [runner, ...files], { encoding: 'utf-8', env: { ...process.env, TMPDIR: LOGS, KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };
 
 try {
   const a = run([pass, flaky, real]);
@@ -170,7 +171,7 @@ try {
   ['alpha', 'beta', 'gamma'].forEach(pkgTest);
   const reset = () => ['alpha', 'beta', 'gamma'].forEach(n => rmSync(mark(n), { force: true }));
   const list = (body: string) => { const p = join(dir, 'skip.txt'); writeFileSync(p, body); return p; };
-  const runPkg = (extra: Record<string, string>, args: string[] = []) => { const r = spawnSync('bash', [pkgRunner, ...args], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP: '', KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };   // KG_SUITE_SKIP: '' so a list in the caller's env (CI sets one) never leaks in
+  const runPkg = (extra: Record<string, string>, args: string[] = []) => { const r = spawnSync('bash', [pkgRunner, ...args], { encoding: 'utf-8', env: { ...process.env, TMPDIR: LOGS, KG_SUITE_SKIP: '', KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };   // KG_SUITE_SKIP: '' so a list in the caller's env (CI sets one) never leaks in
 
   reset();
   const e = runPkg({});
@@ -277,7 +278,7 @@ if (role === 'holder') {
   for (let i = 0; i < 1200 && !(existsSync(REC) && require('fs').readFileSync(REC, 'utf-8').includes('pid ')); i++) wait(50);
 }
 ` + ok);
-  const start = (role: string) => spawn('bash', [runner, shared], { env: { ...process.env, KG_SUITE_SKIP_BUILD: '1', SHARED_ROLE: role }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const start = (role: string) => spawn('bash', [runner, shared], { env: { ...process.env, TMPDIR: LOGS, KG_SUITE_SKIP_BUILD: '1', SHARED_ROLE: role }, stdio: ['ignore', 'pipe', 'pipe'] });
   const holder = start('holder');
   let holderOut = '';
   holder.stdout.on('data', c => { holderOut += c; }); holder.stderr.on('data', c => { holderOut += c; });

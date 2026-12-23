@@ -6,11 +6,11 @@
  */
 
 import { join } from 'path';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync, writeFileSync } from 'fs';
 import { hookBlock, cutBytes, cutChars } from '../src/hook-block.js';
 import { goalItems, goalLineItem, namedBeads, staleLine, closeCountLine, type GoalRecord } from '../src/goal-store.js';
 import { readsAsStandingRule, isSystemMessage } from '../src/pr/person-prompt.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -51,7 +51,7 @@ assert(gb.includes('Goal: G\n  Done when: D\n  Not in scope: N\n  Source: set by
 assert(/Rules: R1\n {2}R2/.test(gb), 'a multi-line rules text: first line on the label line, the rest as list lines', gb);
 
 console.error('\nnamedBeads and stale');
-const kg = mkdtempSync(join(tmpdir(), 'kg-hb-'));
+const kg = tempDir('kg-hb-');
 mkdirSync(join(kg, 'sync', 'chunks'), { recursive: true });
 const bead = (id: string, ref: string, status: string) => writeFileSync(join(kg, 'sync', 'chunks', `${id}.json`), JSON.stringify({ issue_ref: ref, issue_status: status, summary: ref }));
 const refs = ['x8jj4wv', 'cblbeck', '0xlvmyk', 'qkylt3j', 'z2lrhvq', 'mpcaifm', 'zi4muuv', 'uykhm7y'];

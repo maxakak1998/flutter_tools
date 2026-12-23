@@ -8,9 +8,8 @@
  *   Part D: a tick with no daemon warns, records steps_open, and a step sync clears it.
  * Usage: npx tsx scripts/pr-steps-test.ts [A|B|C|V|M|D]
  */
-import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, cpSync, mkdtempSync, realpathSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, readdirSync, unlinkSync, mkdirSync, utimesSync, rmSync, cpSync, realpathSync } from 'fs';
 import { join } from 'path';
-import { tmpdir } from 'os';
 import { spawn, spawnSync } from 'child_process';
 import { recordPersonPrompt } from '../src/pr/person-prompt.js';
 import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
@@ -19,6 +18,7 @@ import { openPacket } from '../src/pr/packet-store.js';
 import { fullTemplateCheck } from '../src/pr/lint.js';
 import { desiredSteps, syncSteps, abandonPacket, stepView, stepLine, blockedWarning, nextReadyStep, readPacketTodo } from '../src/pr/steps.js';
 import { hasRule } from './fixtures/rule-id.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -31,7 +31,7 @@ const todo = (g: GoodPacket) => join(g.dir, 'TODO.md');
 
 // Epic knowle-z2lrhvq: dropping a packet needs the person's consent. `asPerson` runs `kg` in session `ps-sess` after the
 // person's messages `texts` (sandboxed person records); `texts` empty = the person wrote nothing; `sid` '' = no session id.
-const consentBox = mkdtempSync(join(tmpdir(), 'kg-steps-consent-'));
+const consentBox = tempDir('kg-steps-consent-');
 const consentTmp = join(consentBox, 'tmp');
 const consentEnv = (sid: string): NodeJS.ProcessEnv => ({ TMPDIR: consentTmp, KG_SESSIONS_DIR: join(consentBox, 'sessions'), CLAUDE_CODE_SESSION_ID: sid });
 function asPerson(g: GoodPacket, args: string[], texts: string[], sid = 'ps-sess', at: Date = new Date()): { status: number | null; out: string; errOut: string } {
@@ -195,7 +195,7 @@ async function partC(): Promise<void> {
   } finally { s.cleanup(); }
   // U6b: an attached file is captured proof for W4, as a passing run is; it goes stale with the diff the same way
   const f = await makeGoodPacketCopy();
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'kg-u6b-tick-')));
+  const scratch = realpathSync(tempDir('kg-u6b-tick-'));
   try {
     f.kg(['pr', 'tick', 'T-4.1', '--undo']);
     const runs = join(f.dir, 'runs');

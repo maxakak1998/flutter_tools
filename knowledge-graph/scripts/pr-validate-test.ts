@@ -7,8 +7,7 @@
  *   Part E (evidence-flow): the proof lines of the question: log, file, manual, missing and changed.
  * Usage: npx tsx scripts/pr-validate-test.ts [A|B|C|D|E]
  */
-import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, mkdtempSync, symlinkSync } from 'fs';
-import { tmpdir } from 'os';
+import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, chmodSync, symlinkSync } from 'fs';
 import { join } from 'path';
 import { makeGoodPacketCopy, withRefs, type GoodPacket } from './fixtures/pr-fixture.js';
 import { runValidate } from '../src/pr/validate.js';
@@ -21,6 +20,7 @@ import { runGate } from '../src/pr/gate.js';
 import { attachFile, loadLedger, recordManual } from '../src/pr/evidence.js';
 import { readPacket } from '../src/pr/packet-store.js';
 import { writeExe } from './fixtures/exe.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -55,7 +55,7 @@ async function partA(): Promise<void> {
 const REPO = new URL('..', import.meta.url).pathname;
 const FAKE = join(REPO, 'scripts', 'fixtures', 'fake-runner.mjs');
 // A PATH holding only node (a symlink in a temp folder): the node folder itself may hold a real ccs, which a test must never start.
-const NODE_BIN = mkdtempSync(join(tmpdir(), 'kg-val-node-'));
+const NODE_BIN = tempDir('kg-val-node-');
 symlinkSync(process.execPath, join(NODE_BIN, 'node'));
 const NODE_PATH = `${NODE_BIN}:/usr/bin:/bin`;
 
@@ -134,7 +134,7 @@ async function partB(): Promise<void> {
 /** T-2.1: the sealed start lines are pinned flag by flag, and an empty argument survives the runner's argument handling and the spawn. */
 async function partC(): Promise<void> {
   console.error('\n📋 Part C: the start lines (T-2.1)');
-  const tmp = mkdtempSync(join(tmpdir(), 'kg-val-c-'));
+  const tmp = tempDir('kg-val-c-');
   const bin = join(tmp, 'bin');
   mkdirSync(bin);
   writeExe(join(bin, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`);
