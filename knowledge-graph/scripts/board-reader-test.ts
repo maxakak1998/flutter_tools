@@ -643,6 +643,17 @@ async function main(): Promise<void> {
     eq([project(d, 'edge-15').last_work], [ago(15 * DAY)], 'R-7: a not-active project still has its last_work');
     eq([project(d, 'future').active], [true], 'E-7: a work time after now counts as now: active');
     eq([project(d, 'empty').last_work, project(d, 'empty').active], [null, false], 'E-6: no sign of work: null and not active');
+
+    // Epic knowle-fgunzd8 R-7: a project's last work counts every packet of a bead, not only the one saved last
+    const w2 = world();
+    const two = w2.project('two-packets'); w2.bead(two, 'tp-1', { updated: old });
+    w2.packet(two, 'k-p1', { bead: 'tp-1', updated_at: ago(30 * DAY) });
+    w2.packet(two, 'k-p2', { bead: 'tp-1', updated_at: ago(20 * DAY) });
+    w2.packet(two, 'k-broken', { bead: 'tp-1', raw: '{not json' });
+    mkdirSync(join(w2.kg(two), 'state', 'steps'), { recursive: true });
+    writeFileSync(join(w2.kg(two), 'state', 'steps', 'p1.json'), JSON.stringify({ ref: 'tp-1/k-p1/T-1', at: ago(DAY) }));
+    const d2 = await read(w2);
+    eq([project(d2, 'two-packets').last_work, project(d2, 'two-packets').active], [ago(DAY), true], 'R-7 E-5: the step marker of the older packet is the last work; an unreadable packet.json is left out');
   }
 
   console.error('R-1 R-2 umbrella stage (Epic knowle-g6sa315, D8)');
