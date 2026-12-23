@@ -149,7 +149,8 @@ try {
     let dir = fresh();
     const mk = (kind: Point, work: string, at = new Date(), packet = ''): string => createApproval(dir, { kind, work, subject: { hash: `sha256:${work}` }, packet, askedBy: 's' }, at).id;
     const ids = [mk('epic', 'a'), mk('output', 'b'), mk('handover', 'c'), mk('release', 'dev:d')];
-    mk('epic', 'old', days(1)); mk('epic', 'old', new Date()); // the first becomes stale
+    mk('epic', 'old', days(1));
+    answerApproval(dir, mk('epic', 'old', new Date()), { status: 'rejected', via: 'board', reason: 'x' }); // the first becomes stale, the second is answered
     mk('output', 'ancient', days(8));
     let line = approvalsLine(dir, '', '', new Date(), () => false) ?? '';
     assert(ids.every(id => line.includes(id)) && !line.includes('and ') && line.includes('release') , 'E-5: four fresh pending records, no "and N more"', line);
