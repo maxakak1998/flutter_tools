@@ -517,9 +517,16 @@ export function inspectProject(root: string, dir: string = artifactsDir()): Proj
   return { targets, where, notes, projectFormat: readProjectFormat(join(root, '.knowledge-graph', 'config.json')) };
 }
 
+/** The command that replaces an edited target: setup-hooks for hook scripts and their registrations, setup-skills for skills, kg init for the rest (the protocol rule). */
+function overwriteCommand(target: string): string {
+  if (target.startsWith('.claude/hooks/') || target === REGISTRATIONS_TARGET) return 'kg setup-hooks';
+  if (target.startsWith('.claude/skills/')) return 'kg setup-skills';
+  return 'kg init';
+}
+
 export function formatInstallLine(l: InstallLine): string {
   switch (l.action) {
-    case 'kept': return `kept: locally modified ${l.target} (kg init --overwrite ${RETIRED_GATE_SCRIPTS.some((s) => l.target.endsWith(`/${s}`)) ? 'deletes' : 'replaces'} it)`;
+    case 'kept': return `kept: locally modified ${l.target} (${overwriteCommand(l.target)} --overwrite ${RETIRED_GATE_SCRIPTS.some((s) => l.target.endsWith(`/${s}`)) ? 'deletes' : 'replaces'} it)`;
     case 'kept legacy': return `kept legacy ${l.target} (differs from every shipped version)`;
     case 'moved': return `moved ${l.detail} out of ${l.target} (backup ${l.backup ?? `${l.target}.bak`})`;
     case 'not managed': return `not managed: ${l.target}${l.detail ? ` (${l.detail})` : ''}`;

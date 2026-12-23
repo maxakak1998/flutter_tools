@@ -268,9 +268,9 @@ COMMANDS
   init [--force] [--overwrite]  Create .knowledge-graph/ here, or catch up an existing project: install or refresh the shared hooks, skills and protocol rule
   serve-standalone   Start daemon + dashboard (no MCP, standalone mode)
   setup              Write config + MCP settings
-  setup-hooks [--local]  Install the KG hooks (shared .claude/settings.json; --local: .claude/settings.local.json)
+  setup-hooks [--local] [--overwrite]  Install the KG hooks (shared .claude/settings.json; --local: .claude/settings.local.json)
   remove-hooks       Remove KG enforcement hooks from current project
-  setup-skills       Install the KG skills at .claude/skills/<name>/SKILL.md
+  setup-skills [--overwrite]  Install the KG skills at .claude/skills/<name>/SKILL.md
   remove-skills      Remove KG skills from current project
   doctor             Check dependencies (Ollama, DB, Node, daemon)
   list               List knowledge chunks (--domain, --category, --lifecycle, --limit N; default 50, prints the total when cut)
@@ -305,7 +305,7 @@ OPTIONS
   --dry-run             Preview sync export without writing files
   --keep-data           Keep database on uninstall
   --force, -f           Allow a nested project, or one in your home folder (kg init)
-  --overwrite           Replace locally modified KG artifacts (kg init)
+  --overwrite           Replace locally modified KG artifacts (kg init, kg setup-hooks, kg setup-skills)
   --local               kg setup-hooks: register in .claude/settings.local.json (not shared)
   -h, --help            Show this help
   -v, --version         Show version
@@ -1508,7 +1508,7 @@ async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
     }
   } else {
     console.log('Installing KG hooks into .claude/hooks/ and the shared .claude/settings.json...\n');
-    installAndPrint(root, 'hooks', false, parsed.force);
+    installAndPrint(root, 'hooks', !!parsed.overwrite, parsed.force);
   }
   console.log('\nRestart Claude Code to activate the hooks.');
 }
@@ -2745,7 +2745,7 @@ function getSkillsSourceDir(): string {
 async function runSetupSkills(parsed: ParsedArgs): Promise<void> {
   const root = requireWorkDir();
   console.log('Installing KG skills at .claude/skills/<name>/SKILL.md...\n');
-  installAndPrint(root, 'skill', false, parsed.force);
+  installAndPrint(root, 'skill', !!parsed.overwrite, parsed.force);
   console.log('\nRestart Claude Code to activate skills.');
 }
 
