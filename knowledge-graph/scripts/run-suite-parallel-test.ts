@@ -221,6 +221,49 @@ try {
     'R-2: the scan names the split call, the one-line call and the call after a /* in a string; not the message or the comments', JSON.stringify(buildCalls(scanDir)));
   assert(buildCalls(import.meta.dirname).length === 0, 'R-2 / E-4: no test file of scripts/ starts a build', JSON.stringify(buildCalls(import.meta.dirname)));
 
+  // R-8 / E-1 / E-2 / E-3 (test-load): a file that leaves a folder or a process behind gets a LEFTOVER line, is cleaned up, and fails the run.
+  // Each scratch file records what it makes in a side file (`dir <path>`, `pid <n>`), so this test can check the folder and the child are gone.
+  const leaks = join(dir, 'leaks');
+  mkdirSync(leaks);
+  const rec = (n: string): string => join(leaks, `${n}.rec`);
+  const recs = (n: string, kind: string): string[] => (existsSync(rec(n)) ? readFileSync(rec(n), 'utf-8').split('\n').filter(l => l.startsWith(`${kind} `)).map(l => l.slice(kind.length + 1)) : []);
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const head = (n: string): string => `import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'fs';\nimport { spawn } from 'child_process';\nimport { tmpdir } from 'os';\nimport { join } from 'path';\nconst REC = ${JSON.stringify(rec(n))};\nconst wait = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };\nconst mk = (): string => { const d = mkdtempSync(join(tmpdir(), 'kg-leak-')); appendFileSync(REC, 'dir ' + d + '\\n'); return d; };\nconst kid = (): void => { const c = spawn('sleep', ['61'], { detached: true, stdio: 'ignore' }); c.unref(); appendFileSync(REC, 'pid ' + c.pid + '\\n'); };\n`;
+  const ok = "console.error('📊 Results: 1 passed, 0 failed');\n";
+  const leakDir = file('leak-dir-test.ts', head('dir') + 'mk();\n' + ok);
+  const leakKid = file('leak-kid-test.ts', head('kid') + 'kid();\n' + ok);
+  const clean = file('leak-none-test.ts', head('none') + 'rmSync(mk(), { recursive: true });\n' + ok);
+  const killSelf = file('leak-kill-test.ts', head('kill') + "mk();\nkid();\nprocess.kill(process.pid, 'SIGKILL');\n");
+  // two files that run at the same time, each leaves one marked child and waits until the other one has its child too
+  const twin = (me: string, other: string): string => file(`leak-${me}-test.ts`, head(me) + `kid();\nfor (let i = 0; i < 400 && !(existsSync(${JSON.stringify(rec(other))}) && require('fs').readFileSync(${JSON.stringify(rec(other))}, 'utf-8').includes('pid ')); i++) wait(50);\n` + ok);
+  const twinA = twin('twa', 'twb');
+  const twinB = twin('twb', 'twa');
+  const lines = (out: string, f: string): string[] => out.split('\n').filter(l => l.startsWith(`LEFTOVER ${f} `));
+
+  const lo = run([leakDir]);
+  assert(lines(lo.out, leakDir).length >= 1 && /^LEFTOVER \S+ 1 folders, 0 processes/m.test(lines(lo.out, leakDir)[0] ?? ''), 'R-8: a file that leaves a folder: a LEFTOVER line with 1 folder and 0 processes', lo.out);
+  assert(lo.status === 1, 'R-8: a LEFTOVER line fails the run: exit 1', `${lo.status}\n${lo.out}`);
+  assert(recs('dir', 'dir').length >= 1 && recs('dir', 'dir').every(d => !existsSync(d)), 'R-8: the leftover folder is removed', recs('dir', 'dir').join(' '));
+
+  const lk = run([leakKid]);
+  assert(/^LEFTOVER \S+ 0 folders, 1 processes: \d+:sleep/m.test(lines(lk.out, leakKid)[0] ?? ''), 'R-8: a file that leaves a sleeping child: a LEFTOVER line with 0 folders and 1 process named by pid and command', lk.out);
+  assert(lk.status === 1 && recs('kid', 'pid').length >= 1 && recs('kid', 'pid').every(p => !alive(Number(p))), 'R-8: the child is stopped when the runner ends, exit 1', `${lk.status} ${recs('kid', 'pid').join(' ')}`);
+
+  const cl = run([clean]);
+  assert(lines(cl.out, clean).length === 0 && cl.status === 0, 'E-3: a file that removes its own folder before exit gives no LEFTOVER line, exit 0', `${cl.status}\n${cl.out}`);
+
+  const ks = run([killSelf]);
+  assert(lines(ks.out, killSelf).length >= 1 && ks.status === 1, 'E-1: a file killed by SIGKILL (no handler runs): the count still finds its folder and child', `${ks.status}\n${ks.out}`);
+  assert(recs('kill', 'dir').length >= 1 && recs('kill', 'dir').every(d => !existsSync(d)) && recs('kill', 'pid').length >= 1 && recs('kill', 'pid').every(p => !alive(Number(p))), 'E-1: and removes the folder and stops the child', `${recs('kill', 'dir').join(' ')} ${recs('kill', 'pid').join(' ')}`);
+
+  const tw = run([twinA, twinB]);
+  const la = lines(tw.out, twinA).join(' ');
+  const lb = lines(tw.out, twinB).join(' ');
+  const [pa] = recs('twa', 'pid');
+  const [pb] = recs('twb', 'pid');
+  assert(!!pa && !!pb && la.includes(`${pa}:`) && !la.includes(`${pb}:`) && lb.includes(`${pb}:`) && !lb.includes(`${pa}:`), 'E-2: two files leave a marked child at the same time: each LEFTOVER line names only its own child', `${la} || ${lb}`);
+  assert(recs('twa', 'pid').concat(recs('twb', 'pid')).every(p => !alive(Number(p))), 'E-2: both children are stopped', tw.out);
+
   // R-8: the docs name the NOT RUN line, exit 2 and the re-run order of the parallel runner
   for (const doc of ['CLAUDE.md', 'docs/testing.md']) {
     const text = readFileSync(join(import.meta.dirname, '..', doc), 'utf-8');
