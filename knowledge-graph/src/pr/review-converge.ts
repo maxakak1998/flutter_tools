@@ -184,7 +184,7 @@ export function convergence(i: ConvergeInput): { converged: boolean; line: strin
   const open = i.judgements.filter(j => j.verdict === 'open').length - disputed;
   const converged = i.status === 'pass' && open === 0 && disputed === 0 && countedUp.length === 0;
   const word = converged ? 'yes' : 'no';
-  const rule = i.ruleId ? `, or rule a MEDIUM one (--rule ${i.ruleId}=<decision id>)` : '';
+  const rule = i.ruleId ? `, or rule a ${i.mediumWord.toUpperCase()} one (--rule ${i.ruleId}=<decision id>)` : '';
   const next = converged ? '' : ` | next: ${i.nextIds.length ? `fix or answer ${i.nextIds.length === 1 ? i.nextIds[0] : `${i.nextIds.slice(0, -1).join(', ')} and ${i.nextIds[i.nextIds.length - 1]}`} (--answer ${i.nextIds[0]}=TEXT)${rule}, then ` : ''}${i.rerun}`;
   if (i.firstReason !== null) {
     const parts = converged ? [...(i.firstReason === NO_EARLIER_REVIEW ? [] : [i.firstReason]), `no finding at ${i.mediumWord} or above`] : [i.firstReason, ...(countedUp.length ? [bySeverity(countedUp)] : []), ...(i.status !== 'pass' ? [`status ${i.status}`] : [])];

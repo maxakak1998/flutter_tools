@@ -380,6 +380,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const rulings = o.rulings ?? {};
     const given = Object.keys(answers);
     const ruleKeys = Object.keys(rulings);
+    const mediumWord = (out.issues?.severities.find(x => x.key === 'medium')?.word ?? 'medium').toUpperCase(); // the reviewer's own word for the severity, as in the Converged line
     const refuse = (line: string): ReviewRun => ({ exitCode: 2, lines: [line], record: null });
     const numbers = ids.length ? `the numbers are ${ids.join(', ')}` : 'the earlier review has no finding to answer';
     if (given.length && !before) return refuse(`--answer: there is no earlier review to answer (first review: ${firstReason}) | fix: run the same command without --answer (a first review lists its findings anew)`);
@@ -395,7 +396,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
       const f = picked[ids.indexOf(k)];
       const earlierRound = before ? before.round ?? 1 : 1;
       const fail = answers[k] !== undefined ? `--rule ${k} and --answer ${k}: a finding takes an answer or a ruling, not both | fix: drop one of them`
-        : f.severity !== 'medium' ? `--rule ${k}: a ruling takes only a MEDIUM finding; ${k} is ${f.severity.toUpperCase()} | fix: fix ${k} or answer it (--answer ${k}=TEXT)`
+        : f.severity !== 'medium' ? `--rule ${k}: a ruling takes only a ${mediumWord} finding; ${k} is ${f.severity.toUpperCase()} | fix: fix ${k} or answer it (--answer ${k}=TEXT)`
         : earlierRound < cap ? `--rule ${k}: rulings start after round ${cap} of the ${LABEL[o.kind]} review; the earlier review was round ${earlierRound} | fix: fix or answer ${k} (--answer ${k}=TEXT)`
         : idGiven.length < 8 ? `--rule ${k}=${idGiven}: a decision id has at least 8 characters | fix: copy the id decision_record printed`
         : null;
