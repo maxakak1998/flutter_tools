@@ -54,6 +54,8 @@ npx tsx scripts/team-sync-visible-test.ts
 npx tsx scripts/sync-visible-daemon-test.ts
 # TR6 P1: no idle shutdown during the startup import (temp daemon, import stretched by KG_TEST_STARTUP_IMPORT_DELAY_MS; run `npm run build` first).
 npx tsx scripts/sync-idle-daemon-test.ts
+# Dogfood 10 item 66: the idle countdown restarts at the end of every call and never fires during one (temp daemon, 2 s limit, fake Ollama delay; run `npm run build` first; about 1 min).
+npx tsx scripts/daemon-idle-use-test.ts
 # "importing N of M" (knowle-jbmt52z): the line, the importer's count and progress, the client envelope (in-process, no daemon).
 npx tsx scripts/import-progress-test.ts
 # Same bead, daemon side: temp HOME, temp daemons with a fake Ollama that counts its answered embeds (order, not clocks); kg query and kg prime against them (run `npm run build` first; about 2 min).
@@ -306,8 +308,11 @@ npx tsx scripts/build-stamp-test.ts
 npx tsx scripts/install-source-test.ts
 npx tsx scripts/release-test.ts
 npx tsx scripts/serve-noproject-test.ts
-# Stale client notice: stale-client-test (A the notice state, B a real kg serve relay on a temp daemon, D the server part run directly, KG_INSTALL_SOURCE_FILE in a temp folder; needs `npm run build`).
+# Stale client notice: stale-client-test (A the notice state, B a real kg serve relay on a temp daemon, D the server part run directly, E the build checks ignore KG_INSTALL_SOURCE_FILE, B and D run from a temp copy of dist/ with its own record; needs `npm run build`).
 npx tsx scripts/stale-client-test.ts
+# Dogfood 10 items 53, 54, 56: install-doctor-test (A setup --overwrite, B kg projects check, C the doctor Database line; temp HOME, no daemon) and compact-test (kg compact on real kuzu with temp daemons; run `npm run build` first).
+npx tsx scripts/install-doctor-test.ts
+npx tsx scripts/compact-test.ts
 # Relay: mcp-relay-test (fake server part, restart rule, replay, list_changed, exits; needs `npm run build`); mcp-relay-docs-test (docs name the relay).
 npx tsx scripts/mcp-relay-test.ts
 npx tsx scripts/mcp-relay-docs-test.ts
