@@ -7,7 +7,7 @@ import { readdirSync, readFileSync, writeFileSync, existsSync, unlinkSync, statS
 import { join } from 'path';
 import { createHash } from 'crypto';
 import { spawn, spawnSync } from 'child_process';
-import { makeGoodPacketCopy, goldenTmpFor, TSX, type GoodPacket } from './fixtures/pr-fixture.js';
+import { makeGoodPacketCopy, goldenTmpFor, clearLedger, TSX, type GoodPacket } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { assert, lint, ids, finish } from './fixtures/pr-lint-helpers.js';
 
@@ -104,6 +104,17 @@ try {
   assert(scopeOf(s) === '["AC-1","BR-1"]' && scopeOf(c) === '[]', 'scope copy has its scope, default copy has none', `${scopeOf(s)} ${scopeOf(c)}`);
   const pre = await makeGoodPacketCopy({ prefix: 'kg-fxc-p-' }); keep.push(pre);
   assert(pre.repo.tmp.includes('kg-fxc-p-'), 'the prefix option names the copy\'s folder');
+
+  console.error('\n=== clearLedger: a packet whose proof rows show no run ===');
+  const cl = await makeGoodPacketCopy(); keep.push(cl);
+  const proofRows = (g: GoodPacket): string[] => readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8').split('\n').filter(l => /^\| \[EV-\d+\]/.test(l));
+  assert(readdirSync(join(cl.dir, 'runs')).length > 0 && proofRows(cl).every(l => !l.includes('NOT_PROVEN')), 'a fresh copy holds runs and every proof row is proven');
+  await clearLedger(cl);
+  assert(readdirSync(join(cl.dir, 'runs')).length === 0, 'clearLedger empties the runs folder');
+  assert(proofRows(cl).length === 5 && proofRows(cl).every(l => l.includes('NOT_PROVEN')), 'and every proof row shows no run (NOT_PROVEN)', proofRows(cl).join(' / '));
+  const tk = cl.kg(['change', 'tick', 'T-1.1']);
+  const tkOut = tk.out + tk.errOut;
+  assert(tk.status === 1 && /T-1\.1: serves EV-1, which has no captured proof/.test(tkOut) && /^tick: T-1\.1 not ticked$/m.test(tkOut) && tkOut.indexOf('serves EV-1') < tkOut.indexOf('tick: T-1.1 not ticked'), 'kg change tick T-1.1 exits 1: a violation line naming EV-1, then `tick: T-1.1 not ticked`', `${tk.status} ${tkOut}`);
 
   console.error('\n=== Golden copies go away with their process; two processes never share one ===');
   const run = (mode: string) => new Promise<{ code: number | null; out: string }>(res => {

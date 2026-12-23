@@ -319,6 +319,16 @@ export async function injectRun(g: GoodPacket, command: string, extra: Record<st
   return String(rec.id);
 }
 
+/**
+ * Empties the run ledger of a good packet and resyncs the proof file, so every proof row shows no run (test-load R-12). `makeGoodPacket` captures
+ * a run for every EV row, so a test of "a task whose proof is missing" starts from this instead of building a packet with a hole in it.
+ */
+export async function clearLedger(g: GoodPacket): Promise<void> {
+  const runs = join(g.dir, 'runs');
+  for (const f of readdirSync(runs)) rmSync(join(runs, f), { recursive: true, force: true });
+  await g.resync();
+}
+
 import { packetHash } from '../../src/pr/gate.js';
 import { diffHash } from '../../src/pr/diff-hash.js';
 
