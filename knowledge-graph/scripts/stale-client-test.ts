@@ -6,10 +6,10 @@
  *           a teammate parent, a closed stdin. Part C: the close refusal. Part D: the server part run directly.
  * Run: npx tsx scripts/stale-client-test.ts
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
 import { buildId, createStaleNotice, staleCloseRefusal } from '../src/stale-client.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
@@ -245,8 +245,59 @@ async function partD(): Promise<void> {
   }
 }
 
+/**
+ * Dogfood 10 item 55 (R-5): the build checks read the install record beside the running package, never the path in
+ * KG_INSTALL_SOURCE_FILE. A temp copy of dist/ with its own record (commit A) and a forged record (commit B) in another
+ * folder; a child process imports the copy. Nothing is written into the repository or ~/.knowledge-graph.
+ */
+function partE(): void {
+  console.error('\n📋 Part E: the build checks ignore KG_INSTALL_SOURCE_FILE (R-5, E-7)');
+  const base = mkdtempSync(join(tmpdir(), 'kg-stale-e-'));
+  try {
+    const pkg = join(base, 'pkg');
+    mkdirSync(pkg);
+    cpSync(join(REPO, 'dist'), join(pkg, 'dist'), { recursive: true });
+    symlinkSync(join(REPO, 'node_modules'), join(pkg, 'node_modules'));
+    writeFileSync(join(pkg, 'package.json'), readFileSync(join(REPO, 'package.json')));
+    writeFileSync(join(pkg, '.install-source.json'), record(A));
+    const forgedDir = mkdtempSync(join(tmpdir(), 'kg-stale-e-forged-'));
+    const forged = join(forgedDir, 'forged.json');
+    writeFileSync(forged, record(B));
+    const scriptDir = mkdtempSync(join(tmpdir(), 'kg-stale-e-script-'));
+    const script = join(scriptDir, 'child.mjs');
+    writeFileSync(script, `
+      const [stale, source, forged] = process.argv.slice(2);
+      const sc = await import(stale); const is = await import(source);
+      delete process.env.KG_INSTALL_SOURCE_FILE;
+      const notice = sc.createStaleNotice();
+      const own = sc.buildId();
+      process.env.KG_INSTALL_SOURCE_FILE = forged;
+      const builds = notice.builds();
+      console.log(JSON.stringify({
+        own, a: sc.buildId(), builds,
+        refusal: sc.staleCloseRefusal(builds, 'issue_close', { issue_ref: 'x' }),
+        c: is.installSourcePath(),
+        d: typeof is.installRecordPath === 'function' ? is.installRecordPath() : 'skipped',
+      }));
+    `);
+    const r = spawnSync(process.execPath, [script, pathToFileURL(join(pkg, 'dist', 'stale-client.js')).href, pathToFileURL(join(pkg, 'dist', 'install-source.js')).href, forged], { encoding: 'utf-8', cwd: base, env: { ...process.env, KG_INSTALL_SOURCE_FILE: '' } });
+    let out: { own: string; a: string; builds: unknown; refusal: string | null; c: string; d: string } = { own: '', a: '', builds: null, refusal: null, c: '', d: '' };
+    try { out = JSON.parse(r.stdout.trim()); } catch { /* reported by the checks below */ }
+    assert(out.own === A, 'E-7: with the variable unset the client\'s own build is the beside-the-package record', `${r.stdout} ${r.stderr}`.slice(-400));
+    assert(out.a === A, '(a) with KG_INSTALL_SOURCE_FILE set to a forged record, buildId() with no argument still returns the record beside the package', `got ${out.a}`);
+    assert(out.builds === null && out.refusal === null, '(b) the forged variable makes no stale build and no close refusal', `${JSON.stringify(out.builds)} ${out.refusal}`);
+    assert(out.c === forged, '(c) installSourcePath() still honours the variable for the doctor line', out.c);
+    if (out.d !== 'skipped') assert(out.d === join(pkg, '.install-source.json'), '(d) installRecordPath() is the record beside the package', out.d);
+    rmSync(forgedDir, { recursive: true, force: true });
+    rmSync(scriptDir, { recursive: true, force: true });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
 partA();
 partC();
+partE();
 await partB();
 await partD();
 console.error(`\n${passed} passed, ${failed} failed`);
