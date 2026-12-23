@@ -14,6 +14,7 @@ import { parseFile } from '../src/pr/roles-parse.js';
 import { shippedTemplatesDir, loadTemplateSet, type TemplateSet } from '../src/pr/templates.js';
 import { epicDescription, epicOf, FIX_TITLE, makeGoodPacketCopy, writeBead } from './fixtures/pr-fixture.js';
 import { assert, finish, edit } from './fixtures/pr-lint-helpers.js';
+import { hasRule } from './fixtures/rule-id.js';
 
 const set = loadTemplateSet(shippedTemplatesDir(), 'shipped').set as TemplateSet;
 const roles = set.roles[set.set.bead];
@@ -125,7 +126,7 @@ await check('R-8', () => {
 await check('E-5', () => {
   const row = '| `<OUTPUT.md requirement>` | `<code / test / API / screenshot>` | PASS / FAIL / NOT_PROVEN |';
   assert(p3('EVIDENCE', row).length === 2, 'E-5: a table row left as the template wrote it gives one P3 line per field', JSON.stringify(p3('EVIDENCE', row)));
-  const half = p3('EVIDENCE', '| `R-1` | `<code / test / API / screenshot>` | PASS |');
+  const half = p3('EVIDENCE', '| `R-1` | `<code / test / API / screenshot>` | PASS / FAIL / NOT_PROVEN |');
   assert(half.length === 1 && half[0].reason.includes('<code / test / API / screenshot>'), 'E-5: a row with only its first cell filled reports the other field', JSON.stringify(half));
   const short = '- [BR-1] <the rule the fix must keep>. Example: <one concrete case>';
   assert(p3('EPIC', short).length === 2, 'E-5: an unfilled short-template Epic line gives P3 per field', JSON.stringify(p3('EPIC', short)));
@@ -166,7 +167,7 @@ await check('R-4 entry points', async () => {
     const file = join(g.home, 'epic-with-ref.md');
     writeFileSync(file, epicOf(set, FIX_TITLE, body));
     const viaCheck = g.kg(['pr', 'epic', 'check', '--file', file]);
-    assert(!/\bP5\b/.test(viaCheck.out + viaCheck.errOut), 'R-4: kg change epic check --file prints no P5 line', viaCheck.out + viaCheck.errOut);
+    assert(!hasRule(viaCheck.out + viaCheck.errOut, 'P5'), 'R-4: kg change epic check --file prints no P5 line', viaCheck.out + viaCheck.errOut);
     const viaReview = g.kg(['pr', 'epic', 'review', '--file', file, '--runner', 'no-such-runner']);
     assert(!(viaReview.out + viaReview.errOut).includes('the Epic check reports'), 'R-4: kg change epic review --file reaches the runner (no Epic check fault)', viaReview.out + viaReview.errOut);
     const content: string = JSON.parse(readFileSync(join(g.kgDir, 'sync', 'chunks', `${g.beadRef}.json`), 'utf-8')).content;
@@ -175,7 +176,7 @@ await check('R-4 entry points', async () => {
     const lint = await runLint({ root: g.root, complete: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
     assert(!lint.violations.some(v => v.rule === 'P5'), 'R-4: kg change lint has no P5 line on a bead holding the ref', lint.lines.join('; '));
     const gate = g.kg(['pr', 'gate']);
-    assert(!/\bP5\b/.test(gate.out + gate.errOut), 'R-4: kg change gate has no P5 line', gate.out + gate.errOut);
+    assert(!hasRule(gate.out + gate.errOut, 'P5'), 'R-4: kg change gate has no P5 line', gate.out + gate.errOut);
   } finally { g.cleanup(); }
 });
 

@@ -344,7 +344,7 @@ import { hasRule } from './fixtures/rule-id.js';
     const withSpan = (span: string) => ev2.replace('Authorization test', `Authorization test ${span}`);
     const planning = () => runLint({ root: g.root, complete: false, planning: true, sessionId: '', userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} });
     const x4ev = (r: { violations: Array<{ rule: string; file: string; item?: string; reason: string }> }) => r.violations.filter(v => v.rule === 'X4' && v.file === 'OUTPUT.md' && v.item === 'EV-2');
-    const planned = ['make a && make b', `bash -c 'make a'`, 'sh -lc x', '/usr/bin/env node x.js', '~/x.sh', 'bash -o pipefail -c x', 'bash --norc -c x', 'env FOO=1 sh -c x', 'env -u FOO sh -c x', 'env -- sh -c x', 'env -i sh -c x', 'env sh -c x', `env -S 'sh -c x'`, `env --split-string='sh -c x'`, '"bash" -c x', 'kg change gate', 'node dist/cli.js change validate'];
+    const planned = ['make a && make b', `bash -c 'make a'`, 'sh -lc x', '/usr/bin/env node x.js', '~/x.sh --check', 'bash -o pipefail -c x', 'bash --norc -c x', 'env FOO=1 sh -c x', 'env -u FOO sh -c x', 'env -- sh -c x', 'env -i sh -c x', 'env sh -c x', `env -S 'sh -c x'`, `env --split-string='sh -c x'`, '"bash" -c x', 'kg change gate', 'node dist/cli.js change validate'];
     for (const cmd of planned) {
       edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpan(`\`${cmd}\``)));
       const rp = await planning();
@@ -396,8 +396,8 @@ import { hasRule } from './fixtures/rule-id.js';
     const spans: Array<[string, boolean, string]> = [
       ['`scripts/x.ts` run as `bash -c x`', true, 'R-7: a file name span first, the spaced command second: the command is judged'],
       ['`scripts/new-test.ts` run as `npx tsx scripts/new-test.ts`', false, 'R-7: a file name span first and a clean command second passes'],
-      ['`~/x.sh`', true, 'E-7: a row whose only span is one word keeps today\'s judgment'],
-      ['`~/x.sh` and `y.sh`', true, 'R-7: no span holds white space: the first span is judged'],
+      ['`~/x.sh`', false, 'plan-checks R-10: a row whose only span is one word names a file, so no X4 (evidence run still judges a one-word command)'],
+      ['`~/x.sh` and `y.sh`', false, 'plan-checks R-10: no span holds white space: nothing is judged'],
     ];
     for (const [text, bad, name] of spans) {
       edit(g, 'OUTPUT.md', s => s.replace(ev2, withSpans(text)));
