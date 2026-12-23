@@ -361,7 +361,7 @@ import { hasRule } from './fixtures/rule-id.js';
     }
     assert(x4ev(await planning()).length === 0, 'E-6: a proof line with no backticked text is skipped');
     const run = g.kg(['pr', 'evidence', 'run', '--row', 'EV-2', '--', 'bash', '-c', 'make a']);
-    assert(run.status === 2 && (run.out + run.errOut).includes('shell code'), 'E-6: evidence run -- bash -c is refused as shell code', `${run.status} ${run.out}${run.errOut}`);
+    assert(run.status === 2 && (run.out + run.errOut).includes('shell code') && (run.out + run.errOut).includes('fix: run several test files through'), 'E-6, R-8: evidence run -- bash -c is refused as shell code with the runner fix line', `${run.status} ${run.out}${run.errOut}`);
   } finally { g.cleanup(); }
 }
 

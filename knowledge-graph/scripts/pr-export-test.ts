@@ -442,7 +442,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
           const cutA = cuts.find(c => c.of === 50000 && c.n > 0);
           const cutsLong = cuts.filter(c => c.of >= 49000);
           assert(w8.exitCode === 0 && sizeH() <= 65536 && !w8.lines.some(l => l.startsWith('warning: body:')), 'R-8: GitHub: the written body is at most github_limit and gives no size warning', `${sizeH()} ${w8.lines.join('\n')}`);
-          assert(cutsLong.length === 2 && Math.abs(cutsLong[0].n - cutsLong[1].n) <= 1 && cutA !== undefined && cutA.n < 4000 && !cuts.some(c => c.of === 1000) && b8.includes('c'.repeat(1000)), 'R-8: the short output is whole, the two long ones share the rest and differ by at most one character', JSON.stringify(cuts));
+          assert(cutsLong.length === 2 && Math.abs(cutsLong[0].n - cutsLong[1].n) <= 14 && /a line \d{5}\n\[cut to fit the host limit: \d+ of 50000 characters shown\]/.test(b8) && cutA !== undefined && cutA.n < 4000 && !cuts.some(c => c.of === 1000) && b8.includes('c'.repeat(1000)), 'R-8: the short output is whole, the two long ones share the rest, each cut at a line end with its notice line, and differ by at most one line', JSON.stringify(cuts));
           assert([longA, longB, shortC].every(r => b8.includes(r.file_sha256 ?? '?')), 'R-8: every output keeps its fingerprint');
           // export-status R-1, R-2, E-1..E-4: pr.body_footer is part of the measured body on every host
           {
@@ -523,7 +523,7 @@ console.error('\n📋 the body of the account and the four packet files (EV-2)')
         const b = bodyOf(g);
         assert(r.exitCode === 0 && b.length <= LIMIT && !r.lines.some(l => l.startsWith('warning: body:')), 'R-1: run output alone over the limit: the body is at most 65536 characters, no size warning', `${b.length} ${r.lines.join('\n')}`);
         assert(b.includes(`    (output lines of ${n} runs cut to fit the host limit)`) && (b.match(/output lines of \d+ runs cut to fit/g) ?? []).length === 1 && !b.includes('[cut to fit the host limit:') && !b.includes('big output 0 line 0000'), 'R-1: only the Test Result is cut: one notice line, no packet copy and no log cut', b.slice(0, 200));
-        assert(cutLine(r).length === 1 && cutLine(r)[0].startsWith(`  body: cut to fit ${LIMIT} characters: `) && cutLine(r)[0].includes('Test Result'), 'R-1: the export prints one body: cut to fit line naming the Test Result', r.lines.join('\n'));
+        assert(cutLine(r).length === 1 && cutLine(r)[0].startsWith(`  body: cut to fit ${LIMIT} characters: `) && cutLine(r)[0].includes(`Test Result run output of ${n} runs`), 'R-1: the export prints one body: cut to fit line naming the Test Result and the number of runs', r.lines.join('\n'));
         assert(NAMES.every(x => copyOf(g, x) === whole[x]) && readPacket(g.dir).handed_over.packet_hash === ph && readFileSync(join(g.dir, 'EVIDENCE.md'), 'utf-8').includes('big output 0 line 0000'), 'R-1: body/ copies, the packet files and the packet hash are the same as without the cut', '');
       } finally { g.cleanup(); }
     }

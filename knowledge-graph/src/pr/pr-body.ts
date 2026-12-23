@@ -81,11 +81,15 @@ function embedOf(f: BodyFile, embeds: EmbedsDecl, limit: number, host: HostKind,
   if (isInlined(f)) {
     const full = readFileSync(f.abs, 'utf-8');
     const cut = full.length > limit;
-    vars.content = (cut ? full.slice(0, limit) : full).replace(/\n$/, '');
-    vars.note = cut ? `, first ${limit} of ${full.length} characters` : '';
-    if (cut && limit < Math.min(full.length, textLimit)) { // cut below the text limit: the host-limit fill did it
-      vars.content += `\n${cutNotice(limit, full.length)}`;
-      cuts.push(`${fileLabel(name)} (${limit} of ${full.length})`);
+    const hostCut = cut && limit < Math.min(full.length, textLimit); // cut below the text limit: the host-limit fill did it, so at a line end
+    let body = cut ? full.slice(0, limit) : full;
+    if (hostCut) { const at = full.slice(0, limit + 1).lastIndexOf('\n'); body = at >= 0 ? full.slice(0, at) : ''; }
+    const shown = hostCut ? body.length : limit;
+    vars.content = body.replace(/\n$/, '');
+    vars.note = cut ? `, first ${shown} of ${full.length} characters` : '';
+    if (hostCut) {
+      vars.content += `${vars.content ? '\n' : ''}${cutNotice(shown, full.length)}`;
+      cuts.push(`${fileLabel(name)} (${shown} of ${full.length})`);
     }
     const longest = Math.max(2, ...(vars.content.match(/`+/g) ?? []).map(s => s.length));
     vars.fence = '`'.repeat(longest + 1);
@@ -276,7 +280,7 @@ export function writePrBody(o: Opened, host: HostKind = 'both', epic: string | n
       const fmt = host === 'glab' ? roles.packet_line : roles.packet_block;
       return fmt ? copies.map(c => {
         const shown = copyText(c);
-        if (host !== 'glab' && dropRuns && shown !== c.text) cuts.push(`${trTitle} run output`);
+        if (host !== 'glab' && dropRuns && shown !== c.text) cuts.push(`${trTitle} run output of ${noRuns.get(c.name)?.runs ?? 0} runs`);
         const cap = copyCaps.get(c.name);
         const whole = shown.replace(/\n$/, '').length;
         let content = shown.replace(/\n$/, '');
