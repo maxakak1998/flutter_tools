@@ -120,6 +120,8 @@ await check('R-8', () => {
   assert(p3('EVIDENCE', 'See <commit SHA>.').length === 1, 'R-8: a bare field is reported');
   const sentence = p3('EVIDENCE', 'Use `<EV id>` to name the proof row.');
   assert(sentence.length === 0, 'R-8: a backticked field named in a sentence is not reported', JSON.stringify(sentence));
+  const inSpan = p3('EVIDENCE', 'The form is `<prefix><kind>:<value>` for a source.');
+  assert(inSpan.length === 0, 'R-8: a field inside a longer backticked span is not reported', JSON.stringify(inSpan));
   const wrongPlace = p3('EVIDENCE', '| `<code / test / API / screenshot>` | `R-1` | PASS |');
   assert(wrongPlace.length === 0, 'R-8: a backticked field outside its own place on the template line is not reported', JSON.stringify(wrongPlace));
 });

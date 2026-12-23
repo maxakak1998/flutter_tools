@@ -184,13 +184,13 @@ function fieldShapes(templateText: string): Array<{ re: RegExp; fields: string[]
 }
 
 /**
- * True when `token` on this packet line is an unreplaced field: written bare (outside backticks), or written in backticks on a line
- * with the shape of a template line holding it, in the field's own place. A backticked field named in a sentence is not one.
+ * True when `token` on this packet line is an unreplaced field: written bare (outside every backtick span), or written inside a span on a
+ * line with the shape of a template line holding it, in the field's own place. A backticked field named in a sentence is not one.
  */
 function isUnreplaced(line: string, token: string, shapes: ReturnType<typeof fieldShapes>): boolean {
   let at = line.indexOf(token);
   while (at !== -1) {
-    if (line[at - 1] !== '`' || line[at + token.length] !== '`') return true;
+    if ((line.slice(0, at).match(/`/g) ?? []).length % 2 === 0) return true;
     at = line.indexOf(token, at + 1);
   }
   const text = line.trim();
