@@ -11,8 +11,8 @@ import { markerDir } from '../consult-push.js';
 import { sanitizeSessionId } from '../goal-store.js';
 import { parseQuestion, type ConsentQuestion } from './consent.js';
 
-/** `long`, `q` and `reply` are the consent fields (Epic knowle-z2lrhvq); a line without them reads as not long, no reply. */
-export interface PersonPrompt { at: string; words: string; sha256: string; urgent: boolean; long?: boolean; q?: ConsentQuestion; reply?: boolean }
+/** `long`, `q` and `reply` are the consent fields (Epic knowle-z2lrhvq); a line without them reads as not long, no reply. `last` is the last line of the agent's last text, shown in refusals only (Epic knowle-e7erx1q). */
+export interface PersonPrompt { at: string; words: string; sha256: string; urgent: boolean; long?: boolean; q?: ConsentQuestion; reply?: boolean; last?: string }
 
 /** The transcript tail the hook reads to find the agent's last text. */
 export const TRANSCRIPT_TAIL_BYTES = 256 * 1024;
@@ -21,6 +21,8 @@ export const TRANSCRIPT_TAIL_BYTES = 256 * 1024;
 export const URGENT_WINDOW_MS = 30 * 60 * 1000;
 export const MAX_RECORDS = 20;
 export const MAX_WORDS = 500;
+/** `last` keeps at most this many characters. */
+export const MAX_LAST = 160;
 
 /** "urgent" as a whole word (any case), or `/kg-work urgent`. */
 export function declaresUrgent(prompt: string): boolean {
@@ -80,6 +82,7 @@ function parseRecord(text: string): PersonPrompt | null {
     if (!r || typeof r.at !== 'string' || typeof r.words !== 'string' || typeof r.sha256 !== 'string') return null;
     const rec: PersonPrompt = { at: r.at, words: r.words, sha256: r.sha256, urgent: r.urgent === true };
     if (r.long === true) rec.long = true;
+    if (typeof r.last === 'string') rec.last = r.last;
     const q = r.q as Partial<ConsentQuestion> | undefined;
     if (q && (q.kind === 'close' || q.kind === 'drop' || q.kind === 'approve') && Array.isArray(q.words) && q.words.every(w => typeof w === 'string') && typeof q.fp === 'string') {
       rec.q = { kind: q.kind, words: q.words, fp: q.fp };
@@ -110,12 +113,8 @@ export function readPersonPrompts(rootSession: string, env: NodeJS.ProcessEnv = 
   return out.slice(-MAX_RECORDS);
 }
 
-/**
- * The consent question the agent's last text ends with, read from the last 256 KB of the transcript: the last assistant entry
- * that holds text, its last non-empty line. `fp` = the first 16 hex characters of the SHA-256 of that raw entry line.
- * A missing or unreadable transcript, or no assistant text in the tail: null.
- */
-export function lastQuestion(transcriptPath: string | undefined): ConsentQuestion | null {
+/** The agent's last text entry in the last 256 KB of the transcript: its raw line and its text. null when there is none or the file cannot be read. */
+function lastAssistantText(transcriptPath: string | undefined): { raw: string; text: string } | null {
   if (!transcriptPath) return null;
   let tail: string;
   try {
@@ -142,10 +141,29 @@ export function lastQuestion(transcriptPath: string | undefined): ConsentQuestio
       else if (Array.isArray(c)) text = c.map(b => (b && typeof b === 'object' && (b as { type?: string }).type === 'text' ? String((b as { text?: unknown }).text ?? '') : '')).filter(Boolean).join('\n');
     } catch { continue; }
     if (!text.trim()) continue;
-    const q = parseQuestion(text);
-    return q ? { kind: q.kind, words: q.words, fp: createHash('sha256').update(raw).digest('hex').slice(0, 16) } : null;
+    return { raw, text };
   }
   return null;
+}
+
+/**
+ * The consent question the agent's last text ends with, read from the last 256 KB of the transcript: the last assistant entry
+ * that holds text, its last non-empty line. `fp` = the first 16 hex characters of the SHA-256 of that raw entry line.
+ * A missing or unreadable transcript, or no assistant text in the tail: null.
+ */
+export function lastQuestion(transcriptPath: string | undefined): ConsentQuestion | null {
+  const e = lastAssistantText(transcriptPath);
+  if (!e) return null;
+  const q = parseQuestion(e.text);
+  return q ? { kind: q.kind, words: q.words, fp: createHash('sha256').update(e.raw).digest('hex').slice(0, 16) } : null;
+}
+
+/** The last non-empty line of the agent's last text (at most MAX_LAST characters), question or not; null when there is no text. */
+export function lastLine(transcriptPath: string | undefined): string | null {
+  const e = lastAssistantText(transcriptPath);
+  if (!e) return null;
+  const lines = e.text.split('\n').map(l => l.trim()).filter(Boolean);
+  return lines.length ? lines[lines.length - 1].slice(0, MAX_LAST) : null;
 }
 
 /**
@@ -164,6 +182,8 @@ export function recordPersonPrompt(rootSession: string, prompt: string, now: Dat
     const name = `${String(Math.max(now.getTime(), greatest + 1)).padStart(15, '0')}-${randomBytes(4).toString('hex')}.json`;
     const kept = readPersonPrompts(rootSession, env);
     if (prompt.length > MAX_WORDS) rec.long = true;
+    const last = lastLine(transcriptPath);
+    if (last) rec.last = last;
     const q = lastQuestion(transcriptPath);
     if (q) { rec.q = q; if (!kept.some(k => k.q?.fp === q.fp)) rec.reply = true; }
     const tmp = join(dir, `.tmp-${name}`);

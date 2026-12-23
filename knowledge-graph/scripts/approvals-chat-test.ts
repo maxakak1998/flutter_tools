@@ -171,7 +171,7 @@ try {
     const sess = 'chat-board';
     const r = kg(sess, ['change', 'ask', 'epic', '--bead', 'knowle-chat1']);
     const id = /^asked ([0-9a-f]{8}): epic for knowle-chat1 \| next: (.*)$/m.exec(r.text);
-    assert(!!id && id[2] === `start kg change wait ${id[1]} as a background command, end your message with the line "Approve epic ${id[1]}?", then end the turn`, 'R-9: the epic ask prints the next line with the question', r.text);
+    assert(!!id && id[2].startsWith(`start kg change wait ${id[1]} as a background command, end your message with the line "Approve epic ${id[1]}?", then end the turn | accepted replies: `), 'R-9: the epic ask prints the next line with the question', r.text);
     const rid = id?.[1] ?? '';
     const home = mkdtempSync(join(marks, 'home-'));
     mkdirSync(join(home, '.knowledge-graph'), { recursive: true });
@@ -184,7 +184,7 @@ try {
     d = await readBoard({ home, now: new Date() });
     assert(a.status === 0 && !d.waiting.some(x => x.kind === 'approval' && x.id === rid), 'R-8: after the chat approve the row is gone', a.text);
     const rel = kg(sess, ['change', 'ask', 'release', '--subject', `dev:${'a'.repeat(40)}`]);
-    assert(/^asked [0-9a-f]{8}: release for dev:a{40} \| next: start kg change wait [0-9a-f]{8} as a background command, then end the turn$/m.test(rel.text), 'R-9: the release line is unchanged', rel.text);
+    assert(/^asked [0-9a-f]{8}: release for dev:a{40} \| next: start kg change wait [0-9a-f]{8} as a background command, end your message with the line "Approve release [0-9a-f]{8}\?", then end the turn \| accepted replies: /m.test(rel.text), 'R-9: the release line names its question line (decision 49955b72)', rel.text);
   }
 } finally {
   fx.cleanup();

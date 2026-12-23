@@ -80,8 +80,7 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
       if (typeof a === 'number') return a;
       const { project } = d.requireAdopted();
       const rec = createApproval(project.kgDir, { kind: point, work: a.work, subject: a.subject, bead: a.bead, packet: a.packet, askedBy: d.rootSessionOf(sid) });
-      const line = point === 'release' ? '' : ` end your message with the line "Approve ${point} ${rec.id}?",`;
-      d.out(`asked ${rec.id}: ${point} for ${a.work} | next: start kg change wait ${rec.id} as a background command,${line} then end the turn`);
+      d.out(`asked ${rec.id}: ${point} for ${a.work} | next: start kg change wait ${rec.id} as a background command, end your message with the line "Approve ${point} ${rec.id}?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve ${rec.id}" / "duyệt ${rec.id}" / "duyet ${rec.id}" at any time; "reject ${rec.id}" rejects`);
       return 0;
     },
     wait: async (args) => {
@@ -136,7 +135,11 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
     const newest = counted.length ? counted[counted.length - 1] : null;
     const settles = !newest ? false : namesId(newest.words, id) ? answersWith(newest.words, id, kind) : replyAnswer(newest.words) === kind;
     if (!newest || !settles) {
-      d.out(`${kind}: no message of the person after the ask names ${id} with ${kind} | fix: show the person the question, end your message with the line "${line}", then run it again after they answer`);
+      const fix = `fix: show the person the question, end your message with the line "${line}", then run it again after they answer`;
+      const last = prompts.length ? prompts[prompts.length - 1] : null;
+      if (!last) d.out(`${kind}: the person wrote nothing after the ask of ${id} | ${fix}`);
+      else if (last.reply === true && last.q?.kind === 'approve' && last.q.words.join(' ') === `${rec.kind} ${id}`) d.out(`${kind}: the person's newest message after the ask answered "${line}" but its words settle nothing | ${fix}`);
+      else d.out(`${kind}: the person's newest message after the ask answered a message ending "${last.last ?? '(a message the KG could not read)'}", not "${line}" | ${fix}`);
       return 1;
     }
     const r = answerApproval(project.kgDir, id, { status: kind === 'approve' ? 'approved' : 'rejected', via: 'terminal', reason, words: newest.words, prompt_sha256: newest.sha256 || createHash('sha256').update(newest.words).digest('hex') });
