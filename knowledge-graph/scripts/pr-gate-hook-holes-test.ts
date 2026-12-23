@@ -1,0 +1,89 @@
+#!/usr/bin/env npx tsx
+/**
+ * The holes of the gate hook found in dogfood 9 (bead knowle-ykedcho).
+ *   Part A: brackets in the parser (pure). R-1, R-2, E-1 to E-3.
+ *   Part B: S3 on a bracketed push in a real linked worktree. R-3.
+ * Every check line starts with its R or E id.
+ */
+import { analyzeCommand } from '../src/pr/hook-commands.js';
+import { join } from 'path';
+import { writeFileSync } from 'fs';
+import { makeGoodPacketCopy, withRefs } from './fixtures/pr-fixture.js';
+import { gitc, commitAll } from './fixtures/pr-git.js';
+import { readPacket, writePacket } from '../src/pr/packet-store.js';
+import { hookDecision } from '../src/pr/gate.js';
+import { diffHash } from '../src/pr/diff-hash.js';
+
+let failed = 0;
+function check(cond: boolean, name: string, detail?: string): void {
+  if (cond) console.error(`  ✅ ${name}`);
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const acts = (c: string) => analyzeCommand(c).actions;
+const show = (c: string) => JSON.stringify(analyzeCommand(c));
+
+function partA(): void {
+  console.error('\n📋 Part A: brackets in the parser');
+  const one = (c: string, kind: string) => { const a = acts(c); return a.length === 1 && a[0].kind === kind ? a[0] : null; };
+  let a = one('(cd wt && git push)', 'push');
+  check(!!a && a.dir === 'wt', 'R-1: (cd wt && git push) is one push in wt', show('(cd wt && git push)'));
+  a = one('(cd wt && git push origin x)', 'push');
+  check(!!a && a.dir === 'wt' && a.refspecs.length === 1 && a.refspecs[0].src === 'x', 'R-1: (cd wt && git push origin x) pushes branch x', show('(cd wt && git push origin x)'));
+  a = one('(cd wt && gh pr ready 5)', 'ready');
+  check(!!a && a.changeRef === '5', 'R-1: (cd wt && gh pr ready 5) is mark-ready of 5', show('(cd wt && gh pr ready 5)'));
+  a = one('(cd wt && (cd sub && git push))', 'push');
+  check(!!a && a.dir === 'wt/sub', 'R-1: nested brackets push in wt/sub', show('(cd wt && (cd sub && git push))'));
+  a = one('(cd wt) && git push', 'push');
+  check(!!a && (a.dir ?? null) === null, 'R-1: (cd wt) && git push pushes in the starting folder', show('(cd wt) && git push'));
+  const mix = acts('(cd wt && git commit -m "$(cat msg)") && git push');
+  const c = mix.find(x => x.kind === 'commit'); const p = mix.find(x => x.kind === 'push');
+  check(mix.length === 2 && !!c && c.dir === 'wt' && !!p && (p.dir ?? null) === null, 'R-1: commit in wt, push in the starting folder', JSON.stringify(mix.map(x => [x.kind, x.dir])));
+  const q = acts('git commit -m "fix (a && b)"');
+  check(q.length === 1 && q[0].kind === 'commit', 'R-2: a quoted bracket is text: one commit', show('git commit -m "fix (a && b)"'));
+  a = one('{ cd wt && git push; }', 'push');
+  check(!!a && a.dir === 'wt', 'R-2: { cd wt && git push; } pushes in wt', show('{ cd wt && git push; }'));
+  a = one('git push)', 'push');
+  check(!!a && (a.dir ?? null) === null, 'E-1: a stray ) pops nothing: a push in the starting folder', show('git push)'));
+  a = one('(cd wt && git push', 'push');
+  check(!!a && a.dir === 'wt', 'E-2: an unclosed ( keeps wt to the end of the line', show('(cd wt && git push'));
+  a = one('diff <(git push origin b) x', 'push');
+  check(!!a && a.refspecs[0]?.src === 'b', 'E-3: <( ) keeps today\'s reading', show('diff <(git push origin b) x'));
+  a = one('x=`git push` && echo (a)', 'push');
+  check(!!a, 'E-3: a backtick pair keeps today\'s reading', show('x=`git push`'));
+}
+
+async function partB(): Promise<void> {
+  console.error('\n📋 Part B: S3 on a bracketed push');
+  const g = await makeGoodPacketCopy();
+  try {
+    const opts = { userFile: join(g.home, '.knowledge-graph', 'knowledge.json'), env: {} };
+    const at = (cwd: string, command: string) => hookDecision({ command, cwd, sessionId: '' }, opts);
+    const main = g.root;
+    gitc(main, 'push', '-q', '-u', 'origin', g.branch);
+    gitc(main, 'config', 'remote.origin.url', 'https://github.com/o/r.git');
+    gitc(main, 'config', 'remote.origin.pushurl', g.repo.origin);
+    gitc(main, 'checkout', '-q', 'main');
+    const wt = join(g.home, 'wt-ready');
+    gitc(main, 'worktree', 'add', '-q', wt, g.branch);
+    const short = (h: string) => h.replace(/^sha256:/, '').slice(0, 12);
+    const handed = diffHash(wt, 'origin', 'main').hash;
+    const p = readPacket(g.dir);
+    p.handed_over = { at: '2026-12-09T05:00:00Z', diff_hash: handed, packet_hash: 'sha256:x', draft: false, ready: { at: '2026-12-09T05:00:00Z', diff_hash: handed, packet_hash: 'sha256:x' } };
+    writePacket(g.dir, p);
+    writeFileSync(join(wt, 'lib', 'extra.dart'), 'void extra() {}\n');
+    commitAll(wt, withRefs('extra', g.beadRef));
+    const now = diffHash(wt, 'origin', 'main').hash;
+    const want = `S3 push: ${g.branch} was handed over for diff ${short(handed)}, this push makes it ${short(now)} | fix:`;
+    for (const c of [`(cd ${wt} && git push)`, `(cd ${wt} && git push origin ${g.branch})`]) {
+      const r = await at(main, c);
+      check(r.code === 2 && r.lines.some(l => l.startsWith(want)), `R-3: ${c} is blocked with the S3 line`, r.code + '|' + r.lines.join('\n'));
+    }
+  } finally {
+    g.cleanup();
+  }
+}
+
+partA();
+try { await partB(); } catch (e) { check(false, 'R-3: part B ran', (e as Error).stack ?? String(e)); }
+console.error(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);
