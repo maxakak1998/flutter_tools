@@ -41,7 +41,7 @@ async function main(): Promise<void> {
     let err2: unknown;
     try { await call('state_set_context', { a: 2 }); } catch (e) { err2 = e; }
     assert(err2 instanceof Error && /\d+ ms after the previous call/.test(lines[1] ?? ''), 'a later call reads the time since the previous call', lines[1]);
-    assert(/daemon started \d+ ms ago/.test(lines[1] ?? ''), 'the line gives the time since the daemon started (the pid file)', lines[1]);
+    assert(/daemon started \d+ ms ago \(pid file time\)/.test(lines[1] ?? ''), 'the line gives the time since the daemon started and names its source: `(pid file time)`', lines[1]);
 
     writeFileSync(pidFile, `${process.pid}\n`); // the test's own pid runs
     try { await call('state_set_context', {}); } catch { /* the reset again */ }
@@ -54,6 +54,16 @@ async function main(): Promise<void> {
     rmSync(pidFile);
     try { await callGone('state_set_context', {}); } catch { /* the reset */ }
     assert(/pid 99999999 not running/.test(gone[0] ?? '') && /daemon started \d+ ms ago/.test(gone[0] ?? ''), 'a pid file removed before the failing call: the line still names the pid ("not running") and the start time', gone[0]);
+
+    // a restart between two calls (R-7): the pid file is rewritten with another pid, and the second failure line names the new pid and the source of the time
+    writeFileSync(pidFile, '99999998\n');
+    const restarted: string[] = [];
+    const callRestart = makeDaemonCaller({ url, pidFile, logFile, print: l => restarted.push(l) });
+    try { await callRestart('state_set_context', {}); } catch { /* the reset */ }
+    writeFileSync(pidFile, '99999997\n'); // the daemon was restarted: a new pid file, a new start time
+    try { await callRestart('state_set_context', {}); } catch { /* the reset */ }
+    assert(/pid 99999998 not running/.test(restarted[0] ?? ''), 'before the restart the line names the first pid', restarted[0]);
+    assert(/pid 99999997 not running/.test(restarted[1] ?? '') && !(restarted[1] ?? '').includes('99999998') && /daemon started \d+ ms ago \(pid file time\)/.test(restarted[1] ?? ''), 'after a restart the second line names the new pid and `(pid file time)`', restarted[1]);
   } finally {
     srv.close();
     rmSync(dir, { recursive: true, force: true });

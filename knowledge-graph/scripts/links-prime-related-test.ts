@@ -4,9 +4,8 @@
  * block (pure, temp folder). Part B: built dist/ CLI and a temp daemon: a lookup of a bead writes the cache,
  * `kg prime` for a session anchored on it prints at most 5 lines from it. Run `npm run build` before Part B.
  */
-import { mkdtempSync, rmSync, realpathSync, readFileSync, existsSync, writeFileSync, utimesSync } from 'fs';
+import { rmSync, realpathSync, readFileSync, existsSync, writeFileSync, utimesSync } from 'fs';
 import { join } from 'path';
-import { tmpdir } from 'os';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { cacheable, linksCachePath, primeRelatedBlock, readLinksCache, writeLinksCache } from '../src/links/cache.js';
@@ -14,6 +13,7 @@ import type { RelatedLink, RelatedResult } from '../src/links/related.js';
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import { endInput } from './fixtures/child-input.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -26,7 +26,7 @@ const link = (ref: string, over: Partial<RelatedLink>): RelatedLink => ({ ref, t
 const result = (links: RelatedLink[]): RelatedResult => ({ subject: { issue_ref: 'kg-0000001' }, links, commits_without_bead: [], moved_by: [], hidden_rejected: 0, missing: [] });
 
 console.error('\n📋 Part A: cache and block');
-const kg = realpathSync(mkdtempSync(join(tmpdir(), 'kg-links-cache-')));
+const kg = realpathSync(tempDir('kg-links-cache-'));
 try {
   assert(primeRelatedBlock(kg, 'kg-0000001') === '', 'no cache: no block (the two existing lines only)');
   const many = Array.from({ length: 7 }, (_, n) => link(`kg-000000${n + 2}`, { kind: 'knowledge', score: 4.6 - n * 0.1 }));
@@ -84,6 +84,7 @@ try {
   assert(r2.status === 2 && readFileSync(cache, 'utf-8') === before2, 'a usage error leaves the cache alone');
 } finally {
   await d.stop();
+  fx.cleanup(); // the project fixture is this test's own folder
 }
 console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

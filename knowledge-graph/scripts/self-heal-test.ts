@@ -16,6 +16,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { ensureDaemon } from '../dist/daemon-manager.js';
+import { shutdownAndWait } from './fixtures/pr-daemon.js';
 import { loadConfig } from '../dist/config.js';
 import { rpcCall, callWithRevive, DaemonUnreachableError } from '../dist/client.js';
 
@@ -157,7 +158,7 @@ async function main() {
     if (e instanceof Error) console.error(e.stack);
     failed++;
   } finally {
-    if (daemonUrl) await fetch(`${daemonUrl}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
+    if (daemonUrl) await shutdownAndWait(daemonUrl, project.daemonPidFile); // wait for the process, not only for the RPC
     try { rmSync(project.projectDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 

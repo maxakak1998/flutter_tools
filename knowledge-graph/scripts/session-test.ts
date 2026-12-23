@@ -18,8 +18,7 @@
 
 import { join } from 'path';
 import { fileURLToPath } from 'url';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync } from 'fs';
 import { spawnSync, spawn } from 'child_process';
 import {
   readSession,
@@ -43,6 +42,8 @@ import {
   AUDIT_LINE_MAX_BYTES,
 } from '../src/session-store.js';
 import { readGoal } from '../src/goal-store.js';
+import { tempDir } from './fixtures/test-cleanup.js';
+import { shutdownAndWait } from './fixtures/pr-daemon.js';
 
 let passed = 0;
 let failed = 0;
@@ -59,7 +60,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 
 const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
 const cliJs = join(repoRoot, 'dist', 'cli.js');
-const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
+const tmp = (p: string) => tempDir(p);
 
 // R-1: only a real session start (transcript_path = <session_id>.jsonl) moves the per-process pointer
 function realStart(source: string, id: string): string {
@@ -446,10 +447,11 @@ async function partC(): Promise<void> {
     assert(a.isError === true && a.env?.ok === false && a.env?.error?.code === 'validation' && /CLAUDE_CODE_SESSION_ID/.test(a.env?.error?.message), 'MCP client w/o env: proxied tool -> validation error naming CLAUDE_CODE_SESSION_ID');
     assert(b.isError === true && b.env?.error?.code === 'validation', 'MCP client w/o env: client-side tool (session_list) -> validation error too');
     child.kill('SIGTERM');
+    await new Promise<void>((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else child.once('close', () => r()); }); // the client is gone before the daemon is stopped and the folder removed
   } catch (e) {
     assert(false, 'Part C ran without crashing', String(e));
   } finally {
-    if (url) await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => {});
+    if (url) await shutdownAndWait(url, join(kgDir, 'daemon.pid'));
     rmSync(projectDir, { recursive: true, force: true });
   }
 }

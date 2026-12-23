@@ -10,10 +10,10 @@
 
 import { join } from 'path';
 import { fileURLToPath } from 'url';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync, writeFileSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { readPersonPrompts } from '../src/pr/person-prompt.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -22,7 +22,7 @@ function assert(ok: boolean, name: string, detail?: string): void {
 }
 
 const cliJs = join(fileURLToPath(import.meta.url), '..', '..', 'dist', 'cli.js');
-const proj = mkdtempSync(join(tmpdir(), 'kg-robust-'));
+const proj = tempDir('kg-robust-');
 mkdirSync(join(proj, '.knowledge-graph', 'state', 'goals'), { recursive: true });
 writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'robust', project_name: 'robust' }));
 const tmp = join(proj, '.tmp');

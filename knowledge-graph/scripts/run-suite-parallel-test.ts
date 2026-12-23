@@ -9,11 +9,11 @@
  * an all-skipped list prints `no test files to run` and exits 2 (also named in both docs).
  * It sets KG_SUITE_SKIP_BUILD=1: the runner's build would delete dist/ under other test files of a parallel run.
  */
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync, readdirSync, readFileSync } from 'fs';
+import { mkdirSync, copyFileSync, writeFileSync, rmSync, existsSync, realpathSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { tmpdir } from 'os';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { writeExe } from './fixtures/exe.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 
 // R-2: a test file must not start `npm run build` itself (it deletes dist/ under the other files of the pool).
@@ -60,7 +60,8 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 
 const runner = join(import.meta.dirname, 'run-suite-parallel.sh');
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kg-suite-test-')));
+const dir = realpathSync(tempDir('kg-suite-test-'));
+const LOGS = tempDir('kg-suite-test-logs-'); // each inner runner keeps its logs folder in TMPDIR: one that goes away with this test
 const marker = join(dir, 'flaky.marker');
 const file = (name: string, body: string) => { const p = join(dir, name); writeFileSync(p, body); return p; };
 const pass = file('ok-test.ts', "console.error('📊 Results: 3 passed, 0 failed');\n");
@@ -70,7 +71,7 @@ if (!existsSync(marker)) { writeFileSync(marker, 'x'); console.error('📊 Resul
 console.error('📊 Results: 2 passed, 0 failed');
 `);
 const real = file('real-test.ts', "console.error('📊 Results: 0 passed, 1 failed');\nprocess.exit(1);\n");
-const run = (files: string[], extra: Record<string, string> = {}) => { const r = spawnSync('bash', [runner, ...files], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };
+const run = (files: string[], extra: Record<string, string> = {}) => { const r = spawnSync('bash', [runner, ...files], { encoding: 'utf-8', env: { ...process.env, TMPDIR: LOGS, KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };
 
 try {
   const a = run([pass, flaky, real]);
@@ -170,7 +171,7 @@ try {
   ['alpha', 'beta', 'gamma'].forEach(pkgTest);
   const reset = () => ['alpha', 'beta', 'gamma'].forEach(n => rmSync(mark(n), { force: true }));
   const list = (body: string) => { const p = join(dir, 'skip.txt'); writeFileSync(p, body); return p; };
-  const runPkg = (extra: Record<string, string>, args: string[] = []) => { const r = spawnSync('bash', [pkgRunner, ...args], { encoding: 'utf-8', env: { ...process.env, KG_SUITE_SKIP: '', KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };   // KG_SUITE_SKIP: '' so a list in the caller's env (CI sets one) never leaks in
+  const runPkg = (extra: Record<string, string>, args: string[] = []) => { const r = spawnSync('bash', [pkgRunner, ...args], { encoding: 'utf-8', env: { ...process.env, TMPDIR: LOGS, KG_SUITE_SKIP: '', KG_SUITE_SKIP_BUILD: '1', ...extra } }); return { status: r.status, out: r.stdout + r.stderr }; };   // KG_SUITE_SKIP: '' so a list in the caller's env (CI sets one) never leaks in
 
   reset();
   const e = runPkg({});
@@ -220,6 +221,79 @@ try {
   assert(JSON.stringify(buildCalls(scanDir)) === JSON.stringify(['exec-test.ts:3', 'split-test.ts:2', 'string-test.ts:2']),
     'R-2: the scan names the split call, the one-line call and the call after a /* in a string; not the message or the comments', JSON.stringify(buildCalls(scanDir)));
   assert(buildCalls(import.meta.dirname).length === 0, 'R-2 / E-4: no test file of scripts/ starts a build', JSON.stringify(buildCalls(import.meta.dirname)));
+
+  // R-8 / E-1 / E-2 / E-3 (test-load): a file that leaves a folder or a process behind gets a LEFTOVER line, is cleaned up, and fails the run.
+  // The child is a Node process: macOS hides the environment of Apple's own binaries (`sleep`), so only a process that is not one can carry the marker.
+  // Each scratch file records what it makes in a side file (`dir <path>`, `pid <n>`), so this test can check the folder and the child are gone.
+  const leaks = join(dir, 'leaks');
+  mkdirSync(leaks);
+  const rec = (n: string): string => join(leaks, `${n}.rec`);
+  const recs = (n: string, kind: string): string[] => (existsSync(rec(n)) ? readFileSync(rec(n), 'utf-8').split('\n').filter(l => l.startsWith(`${kind} `)).map(l => l.slice(kind.length + 1)) : []);
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const head = (n: string): string => `import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'fs';\nimport { spawn } from 'child_process';\nimport { tmpdir } from 'os';\nimport { join } from 'path';\nconst REC = ${JSON.stringify(rec(n))};\nconst wait = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };\nconst mk = (): string => { const d = mkdtempSync(join(tmpdir(), 'kg-leak-')); appendFileSync(REC, 'dir ' + d + '\\n'); return d; };\nconst kid = (): void => { const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 61000)'], { detached: true, stdio: 'ignore' }); c.unref(); appendFileSync(REC, 'pid ' + c.pid + '\\n'); };\n`;
+  const ok = "console.error('📊 Results: 1 passed, 0 failed');\n";
+  const leakDir = file('leak-dir-test.ts', head('dir') + 'mk();\n' + ok);
+  const leakKid = file('leak-kid-test.ts', head('kid') + 'kid();\n' + ok);
+  const clean = file('leak-none-test.ts', head('none') + 'rmSync(mk(), { recursive: true });\n' + ok);
+  const killSelf = file('leak-kill-test.ts', head('kill') + "mk();\nkid();\nprocess.kill(process.pid, 'SIGKILL');\n");
+  // two files that run at the same time, each leaves one marked child and waits until the other one has its child too
+  const twin = (me: string, other: string): string => file(`leak-${me}-test.ts`, head(me) + `kid();\nfor (let i = 0; i < 400 && !(existsSync(${JSON.stringify(rec(other))}) && require('fs').readFileSync(${JSON.stringify(rec(other))}, 'utf-8').includes('pid ')); i++) wait(50);\n` + ok);
+  const twinA = twin('twa', 'twb');
+  const twinB = twin('twb', 'twa');
+  const lines = (out: string, f: string): string[] => out.split('\n').filter(l => l.startsWith(`LEFTOVER ${f} `));
+
+  const lo = run([leakDir]);
+  assert(lines(lo.out, leakDir).length >= 1 && /^LEFTOVER \S+ 1 folders, 0 processes/m.test(lines(lo.out, leakDir)[0] ?? ''), 'R-8: a file that leaves a folder: a LEFTOVER line with 1 folder and 0 processes', lo.out);
+  assert(lo.status === 1, 'R-8: a LEFTOVER line fails the run: exit 1', `${lo.status}\n${lo.out}`);
+  assert(recs('dir', 'dir').length >= 1 && recs('dir', 'dir').every(d => !existsSync(d)), 'R-8: the leftover folder is removed', recs('dir', 'dir').join(' '));
+
+  const lk = run([leakKid]);
+  assert(/^LEFTOVER \S+ 0 folders, 1 processes: \d+:node/m.test(lines(lk.out, leakKid)[0] ?? ''), 'R-8: a file that leaves a sleeping Node child: a LEFTOVER line with 0 folders and 1 process named by pid and command', lk.out);
+  assert(lk.status === 1 && recs('kid', 'pid').length >= 1 && recs('kid', 'pid').every(p => !alive(Number(p))), 'R-8: the child is stopped when the runner ends, exit 1', `${lk.status} ${recs('kid', 'pid').join(' ')}`);
+
+  const cl = run([clean]);
+  assert(lines(cl.out, clean).length === 0 && cl.status === 0, 'E-3: a file that removes its own folder before exit gives no LEFTOVER line, exit 0', `${cl.status}\n${cl.out}`);
+
+  const ks = run([killSelf]);
+  assert(lines(ks.out, killSelf).length >= 1 && ks.status === 1, 'E-1: a file killed by SIGKILL (no handler runs): the count still finds its folder and child', `${ks.status}\n${ks.out}`);
+  assert(recs('kill', 'dir').length >= 1 && recs('kill', 'dir').every(d => !existsSync(d)) && recs('kill', 'pid').length >= 1 && recs('kill', 'pid').every(p => !alive(Number(p))), 'E-1: and removes the folder and stops the child', `${recs('kill', 'dir').join(' ')} ${recs('kill', 'pid').join(' ')}`);
+
+  const tw = run([twinA, twinB]);
+  const la = lines(tw.out, twinA).join(' ');
+  const lb = lines(tw.out, twinB).join(' ');
+  const [pa] = recs('twa', 'pid');
+  const [pb] = recs('twb', 'pid');
+  assert(!!pa && !!pb && la.includes(`${pa}:`) && !la.includes(`${pb}:`) && lb.includes(`${pb}:`) && !lb.includes(`${pa}:`), 'E-2: two files leave a marked child at the same time: each LEFTOVER line names only its own child', `${la} || ${lb}`);
+  assert(recs('twa', 'pid').concat(recs('twb', 'pid')).every(p => !alive(Number(p))), 'E-2: both children are stopped', tw.out);
+
+  // E-2 across runners: two runner instances run a file of the SAME name at the same time (two helpers, or two people's suites on one machine).
+  // The one that ends first must not stop the other one's child: the marker holds the runner's own id as well as the file name.
+  const shared = file('leak-shared-test.ts', head('shr') + `const role = process.env.SHARED_ROLE;
+if (role === 'holder') {
+  kid();
+  const [pid] = require('fs').readFileSync(REC, 'utf-8').split('\\n').filter((l: string) => l.startsWith('pid ')).map((l: string) => l.slice(4));
+  for (let i = 0; i < 1200 && !existsSync(${JSON.stringify(join(leaks, 'shr.release'))}); i++) wait(50);
+  try { process.kill(Number(pid), 'SIGKILL'); } catch { /* gone: the check of the test says so */ }
+} else {
+  for (let i = 0; i < 1200 && !(existsSync(REC) && require('fs').readFileSync(REC, 'utf-8').includes('pid ')); i++) wait(50);
+}
+` + ok);
+  const start = (role: string) => spawn('bash', [runner, shared], { env: { ...process.env, TMPDIR: LOGS, KG_SUITE_SKIP_BUILD: '1', SHARED_ROLE: role }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const holder = start('holder');
+  let holderOut = '';
+  holder.stdout.on('data', c => { holderOut += c; }); holder.stderr.on('data', c => { holderOut += c; });
+  const holderDone = new Promise<number | null>(r => holder.on('close', code => r(code)));
+  const quick = start('quick');
+  let quickOut = '';
+  quick.stdout.on('data', c => { quickOut += c; }); quick.stderr.on('data', c => { quickOut += c; });
+  await new Promise<void>(r => quick.on('close', () => r()));
+  const [holderPid] = recs('shr', 'pid');
+  assert(!!holderPid && alive(Number(holderPid)), 'E-2: a runner that ends first does not stop the child of another runner\'s file of the same name', `pid ${holderPid}; quick runner said: ${quickOut}`);
+  assert(lines(quickOut, shared).length === 0, 'E-2: and prints no LEFTOVER line for it', quickOut);
+  writeFileSync(join(leaks, 'shr.release'), 'x');
+  const holderCode = await holderDone;
+  assert(holderCode === 0 && lines(holderOut, shared).length === 0, 'E-2: the holder\'s own run ends clean after it stops its child', `${holderCode}\n${holderOut}`);
+  if (holderPid && alive(Number(holderPid))) process.kill(Number(holderPid), 'SIGKILL');
 
   // R-8: the docs name the NOT RUN line, exit 2 and the re-run order of the parallel runner
   for (const doc of ['CLAUDE.md', 'docs/testing.md']) {

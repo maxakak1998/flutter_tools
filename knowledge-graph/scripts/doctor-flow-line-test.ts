@@ -4,21 +4,21 @@
  * `kg init`, also in a project where kg-work was never recorded; none in a project that adopted the flow.
  * Built CLI, a scratch project with no pr section, temp HOME, Ollama pointed at a closed port. Usage: npx tsx scripts/doctor-flow-line-test.ts
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0, failed = 0;
 const assert = (ok: boolean, name: string, d?: string) => { if (ok) { console.error(`  ✅ ${name}`); passed++; } else { console.error(`  ❌ ${name}${d ? ` — ${d}` : ''}`); failed++; } };
 
 const CLI = new URL('../dist/cli.js', import.meta.url).pathname;
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'kg-flow-line-')));
+const tmp = realpathSync(tempDir('kg-flow-line-'));
 try {
   const proj = join(tmp, 'proj');
   mkdirSync(join(proj, '.knowledge-graph'), { recursive: true });
   writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 1, project_id: 'fl', project_name: 'fl' }));
-  const env = { ...process.env, HOME: tmp, KG_SESSIONS_DIR: join(tmp, 'sessions'), OLLAMA_URL: 'http://127.0.0.1:9', CLAUDE_PROJECT_DIR: proj, CLAUDE_CODE_SESSION_ID: '' };
+  const env = { ...process.env, HOME: tmp, TMPDIR: tmp, KG_SESSIONS_DIR: join(tmp, 'sessions'), OLLAMA_URL: 'http://127.0.0.1:9', CLAUDE_PROJECT_DIR: proj, CLAUDE_CODE_SESSION_ID: '' };
   const run = (args: string[], input = '') => spawnSync(process.execPath, [CLI, ...args], { cwd: proj, env, input, encoding: 'utf-8', timeout: 60_000 });
   const strip = (t: string) => t.replace(/\x1b\[[0-9;]*m/g, '');
 

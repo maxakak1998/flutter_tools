@@ -10,12 +10,11 @@
  *  3. a closed bead gets no anchor edge (unchanged behaviour)
  */
 
-import { copyFileSync, existsSync, linkSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { createHash, randomUUID } from 'crypto';
 import { spawnSync } from 'child_process';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { tmpdir } from 'os';
 import { createStorage, type IStorage } from '../src/storage/interface.js';
 import { EMBEDDING_DIMENSIONS, type GraphEdge } from '../src/types.js';
 import { exportAll } from '../src/sync/export.js';
@@ -25,6 +24,8 @@ import { autoLinkToIssue } from '../src/tools/issue.js';
 import { Linker } from '../src/engine/linker.js';
 import { listBackfillCandidates, isInsideKgDir, parseKeptEdges } from './backfill-bead-edges.js';
 import { startFakeOllama } from './fake-ollama.js';
+import { tempDir } from './fixtures/test-cleanup.js';
+import { shutdownAndWait } from './fixtures/pr-daemon.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'scripts', 'backfill-bead-edges.ts');
@@ -71,7 +72,7 @@ function edgeFiles(syncDir: string): Array<Record<string, string>> {
 
 async function withEnv(name: string, fn: (storage: IStorage, syncDir: string) => Promise<void>): Promise<void> {
   console.error(`\n[case] ${name}`);
-  const dir = mkdtempSync(join(tmpdir(), 'kg-links-anchor-'));
+  const dir = tempDir('kg-links-anchor-');
   const syncDir = join(dir, 'sync');
   mkdirSync(syncDir, { recursive: true });
   const storage = await createStorage('kuzu', join(dir, 'data', 'knowledge'));
@@ -107,7 +108,7 @@ async function anchorEdgeSyncs(storage: IStorage, syncDir: string): Promise<void
   );
 
   // A teammate's machine imports the sync folder into an empty database.
-  const dirB = mkdtempSync(join(tmpdir(), 'kg-links-anchor-b-'));
+  const dirB = tempDir('kg-links-anchor-b-');
   const storageB = await createStorage('kuzu', join(dirB, 'data', 'knowledge'));
   try {
     await importer.importAll(syncDir, storageB, embedder, makeLinker(storageB), {} as any);
@@ -232,7 +233,7 @@ function runDryRun(db: string, out: string): { status: number | null; stderr: st
 }
 
 async function backfillCliSafety(): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), 'kg-links-cli-'));
+  const dir = tempDir('kg-links-cli-');
   try {
     // Fixture database: the same shape as case 4 (one listed edge), closed cleanly.
     const fixture = join(dir, 'fixture', 'knowledge');
@@ -285,7 +286,7 @@ async function daemonW1(): Promise<void> {
   const { ensureDaemon } = await import('../dist/daemon-manager.js');
   const { loadConfig } = await import('../dist/config.js');
   const { rpcCall } = await import('../dist/client.js');
-  const projectDir = mkdtempSync(join(tmpdir(), 'kg-links-w1-'));
+  const projectDir = tempDir('kg-links-w1-');
   const kgDir = join(projectDir, '.knowledge-graph');
   mkdirSync(join(kgDir, 'data'), { recursive: true });
   const cfg = { version: 1, project_id: randomUUID(), project_name: 'kgw1', created_at: new Date().toISOString(), daemon: { port_range_start: 0, idle_timeout_ms: 60_000 }, overrides: {} };
@@ -339,7 +340,7 @@ async function daemonW1(): Promise<void> {
     const bareClosed = await call('issue_close', { issue_ref: bare.issue_ref, no_packet_reason: 'test' });
     assert(bareClosed.capture?.decisions === 0 && String(bareClosed.capture_line).includes(`life_store {content: "<what ${bare.issue_ref} taught>"`), 'a bead with nothing captured gets the zero line with a ready life_store call', String(bareClosed.capture_line));
   } finally {
-    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
+    if (url) await shutdownAndWait(url, join(kgDir, 'daemon.pid'));
     await fake.close();
     rmSync(projectDir, { recursive: true, force: true });
   }

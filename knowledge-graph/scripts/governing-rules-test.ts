@@ -10,9 +10,8 @@
  * A and B: temp KuzuDB, fake deterministic embedder, no Ollama, no daemon.
  * Run: npx tsx scripts/governing-rules-test.ts
  */
-import { mkdtempSync, rmSync, realpathSync, mkdirSync, writeFileSync, existsSync } from 'fs';
+import { rmSync, realpathSync, mkdirSync, writeFileSync, existsSync } from 'fs';
 import { join } from 'path';
-import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { createStorage, type IStorage } from '../src/storage/interface.js';
 import { EMBEDDING_DIMENSIONS, isArchived } from '../src/types.js';
@@ -26,6 +25,8 @@ import { handleLink } from '../src/tools/link.js';
 import { handleIngest } from '../src/tools/ingest.js';
 import { handleIssueCreate, scanBackwardCandidates } from '../src/tools/issue.js';
 import { startFakeOllama } from './fake-ollama.js';
+import { tempDir } from './fixtures/test-cleanup.js';
+import { shutdownAndWait } from './fixtures/pr-daemon.js';
 
 let passed = 0;
 let failed = 0;
@@ -56,7 +57,7 @@ const META = { keywords: ['claim'], domain: 'rules-test', importance: 'medium' a
 
 async function partA(): Promise<void> {
   console.error('\n📋 Part A: archived versions are hidden');
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-governing-a-')));
+  const root = realpathSync(tempDir('kg-governing-a-'));
   const s = await createStorage('kuzu', join(root, 'knowledge'));
   try {
     const linker = new Linker(s, embedder);
@@ -113,7 +114,7 @@ async function mk(s: IStorage, id: string, o: { category?: string; confidence?: 
 
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: governing_rules');
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-governing-b-')));
+  const root = realpathSync(tempDir('kg-governing-b-'));
   const s = await createStorage('kuzu', join(root, 'knowledge'));
   try {
     // The rules sit at distinct angles (71..79 degrees), never at one shared vector: the query is the hit's own vector, so the hit is
@@ -160,7 +161,7 @@ async function partB(): Promise<void> {
 
 async function partE(): Promise<void> {
   console.error('\n📋 Part E: a superseded decision is hidden from search, kept by list (bead knowle-jt539zw)');
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-governing-e-')));
+  const root = realpathSync(tempDir('kg-governing-e-'));
   const s = await createStorage('kuzu', join(root, 'knowledge'));
   try {
     const A = await mk(s, 'dec-a', { category: 'decision', deg: 0 });
@@ -214,7 +215,7 @@ async function partD(): Promise<void> {
   const { ensureDaemon } = await import('../dist/daemon-manager.js');
   const { loadConfig } = await import('../dist/config.js');
   const { rpcCall } = await import('../dist/client.js');
-  const projectDir = mkdtempSync(join(tmpdir(), 'kg-governing-d-'));
+  const projectDir = tempDir('kg-governing-d-');
   const kgDir = join(projectDir, '.knowledge-graph');
   mkdirSync(join(kgDir, 'data'), { recursive: true });
   const cfg = { version: 1, project_id: randomUUID(), project_name: 'kggov', created_at: new Date().toISOString(), daemon: { port_range_start: 0, idle_timeout_ms: 60_000 }, overrides: {} };
@@ -247,7 +248,7 @@ async function partD(): Promise<void> {
     const d2 = await call('A1', 'decision_record', { ...decP, content: 'Governing test decision two about odds drift.', summary: 'gov decision two' });
     assert(orphan(s2).length === 0 && orphan(l2).length === 0 && orphan(d2).length === 0, 'anchored: no orphan warning', JSON.stringify([s2.warnings, l2.warnings, d2.warnings]));
   } finally {
-    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* gone */ } }
+    if (url) await shutdownAndWait(url, join(kgDir, 'daemon.pid'));
     await fake.close();
     rmSync(projectDir, { recursive: true, force: true });
   }

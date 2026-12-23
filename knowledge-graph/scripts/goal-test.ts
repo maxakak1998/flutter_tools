@@ -20,6 +20,8 @@
 import { isAbsolute, join, relative } from 'path';
 import { fileURLToPath } from 'url';
 import { makeDaemonCaller } from './fixtures/daemon-call-diag.js';
+import { tempDir } from './fixtures/test-cleanup.js';
+import { shutdownAndWait } from './fixtures/pr-daemon.js';
 import {
   mkdtempSync,
   mkdirSync,
@@ -33,7 +35,6 @@ import {
   chmodSync,
   appendFileSync,
 } from 'fs';
-import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { execFileSync, spawnSync } from 'child_process';
 import { startFakeOllama } from './fake-ollama.js';
@@ -68,7 +69,7 @@ import { handleGoalSet, handleGoalClear } from '../src/tools/goal.js';
 import { PUSH_BUDGET_MS } from '../src/consult-push.js';
 import { gitBin } from '../src/git-bin.js';
 import { writeExe } from './fixtures/exe.js';
-import { HOOK_KILL_MS, judgeClock, preloadEnv, readClock } from './fixtures/hook-clock.js';
+import { HOOK_KILL_MS, clockLine, judgeClock, preloadEnv, readClock, readTimeline, timelineEnv, type TimelineEvent } from './fixtures/hook-clock.js';
 
 let passed = 0;
 let failed = 0;
@@ -88,14 +89,14 @@ const cliJs = join(repoRoot, 'dist', 'cli.js');
 
 function makeTempKgDir(): string {
   // A bare kgDir for Part A (goal-store operates on a kgDir directly).
-  const base = mkdtempSync(join(tmpdir(), 'kg-goal-store-'));
+  const base = tempDir('kg-goal-store-');
   return join(base, '.knowledge-graph');
 }
 
 function makeTempProject(): string {
   // A full project dir with .knowledge-graph/config.json for Part B (the CLI
   // discovers the project from cwd, exactly like the real hooks).
-  const dir = mkdtempSync(join(tmpdir(), 'kg-goal-proj-'));
+  const dir = tempDir('kg-goal-proj-');
   mkdirSync(join(dir, '.knowledge-graph'), { recursive: true });
   writeFileSync(
     join(dir, '.knowledge-graph', 'config.json'),
@@ -131,7 +132,8 @@ function runCli(args: string[], stdin: string, cwd: string, env: Record<string, 
     cwd,
     encoding: 'utf-8',
     // Never touch the real ~/.knowledge-graph/sessions/ (prime/clear registers sessions).
-    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), ...env },
+    // TMPDIR inside the test's own folder: the hook's marks folder (claude-kg-hooks-<uid>) is then removed with it, never left in the machine's temp folder
+    env: { ...process.env, KG_SESSIONS_DIR: join(cwd, '.sessions'), TMPDIR: join(cwd, '.tmp'), ...env },
   });
 }
 
@@ -388,7 +390,7 @@ function partB(): void {
 
   // 7. pre-edit is silent when the session has no goal (item 4: goal is optional)
   const preNoGoal = runCli(['goal', 'pre-edit'], JSON.stringify({ session_id: 'S-none', tool_input: { file_path: 'lib/x.dart' } }), proj);
-  assert(preNoGoal.trim() === '', 'kg goal pre-edit is silent when no goal set');
+  assert(preNoGoal.trim() === '', 'kg goal pre-edit is silent when no goal set', preNoGoal.slice(0, 400));
 
   // 8. context is silent when no goal + trivial prompt (nothing to inject)
   const ctxNone = runCli(['context'], JSON.stringify({ prompt: 'ok', session_id: 'S-none' }), proj);
@@ -596,7 +598,7 @@ async function partC(): Promise<void> {
   if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
   const { ensureDaemon } = await import('../dist/daemon-manager.js');
   const { loadConfig } = await import('../dist/config.js');
-  const proj = mkdtempSync(join(tmpdir(), 'kg-goal-prime-'));
+  const proj = tempDir('kg-goal-prime-');
   const kgDir = join(proj, '.knowledge-graph');
   mkdirSync(join(kgDir, 'data'), { recursive: true });
   const cfg = { version: 1, project_id: randomUUID(), project_name: 'goal-test-c', created_at: new Date().toISOString(), daemon: { port_range_start: 0, idle_timeout_ms: 60_000 }, overrides: {} };
@@ -633,7 +635,7 @@ async function partC(): Promise<void> {
     assert(p2.includes('the goal belongs to bead kgt-c2, this session is anchored on kgt-c1'), 'prime prints the mismatch line (prime wording, plan D2)', p2.slice(0, 600));
     assert(readGoal(kgDir, 'C2')?.goal === 'goal of c2', 'prime keeps a goal whose bead is open');
   } finally {
-    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
+    if (url) await shutdownAndWait(url, project.daemonPidFile); // wait for the process to be gone, not only for the RPC
     await fake.close();
     rmSync(proj, { recursive: true, force: true });
   }
@@ -689,7 +691,7 @@ function partS(): void {
   assert(!existsSync(oldM) && existsSync(marker('S1')), 'L1: an 8-day-old marker is removed at the next anchor, a fresh one is kept');
 
   // pre-edit: the step line, with and without a goal, with no git on PATH
-  const nogit = mkdtempSync(join(tmpdir(), 'kg-nogit-'));
+  const nogit = tempDir('kg-nogit-');
   const pre = (sid: string, extra: Record<string, unknown> = {}) => runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: 'lib/x.dart' }, ...extra }), proj, { PATH: nogit });
   onAnchor({ session_id: 'S1', tool_input: { focus: 'f', current_issue: T12 }, tool_response: envelope(true, {}) });
   let t = ownText(pre('S1').out);
@@ -786,7 +788,7 @@ function partN(): void {
   sh('worktree', 'remove', '--force', wtd);
   sh('checkout', '-q', '--detach');
   assert(pre('lib/x.dart') === '', 'D5: detached HEAD: silent');
-  const nogit = mkdtempSync(join(tmpdir(), 'kg-nogit-'));
+  const nogit = tempDir('kg-nogit-');
   const r = runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: 'N1', tool_input: { file_path: 'lib/x.dart' } }), proj, { PATH: nogit });
   assert(ownText(r.out) === '' && r.code === 0, 'D5: no git on PATH: silent, exit 0', r.out + r.err);
   rmSync(nogit, { recursive: true, force: true });
@@ -842,12 +844,24 @@ const logLines = (w: Wrap): string[] => readFileSync(w.log, 'utf-8').split('\n')
 const count = (w: Wrap, s: string): number => logLines(w).filter(l => l.includes(s)).length;
 const reset = (w: Wrap): void => writeFileSync(w.log, '');
 let noteSeq = 0;
-interface NoteRun { text: string; code: number; verdict: string | null; clockMs: number; err: string }
-/** One `kg goal pre-edit` of `lib/x.dart` in project folder `dir`; with `delayMs` it loads the clock preload and the verdict judges it. */
-function noteRun(dir: string, o: { wrap?: Wrap; path?: string; env?: Record<string, string>; delayMs?: number; root: string }): NoteRun {
-  const clockFile = join(o.root, `clock-${noteSeq++}.json`);
+interface NoteRun { text: string; code: number; verdict: string | null; clockMs: number; err: string; spawnedAt: number; delayMs: number; timeline: TimelineEvent[] }
+/**
+ * One `kg goal pre-edit` of `lib/x.dart` in project folder `dir`; with `delayMs` it loads the clock preload (the verdict judges it) and the
+ * timeline preload. `startUpMs` adds a slow Node start-up (scripts/fixtures/slow-start.cjs) before any KG code loads.
+ */
+function noteRun(dir: string, o: { wrap?: Wrap; path?: string; env?: Record<string, string>; delayMs?: number; startUpMs?: number; root: string }): NoteRun {
+  const seq = noteSeq++;
+  const clockFile = join(o.root, `clock-${seq}.json`);
+  const timelineFile = join(o.root, `timeline-${seq}.log`);
   const base: NodeJS.ProcessEnv = { ...process.env, KG_SESSIONS_DIR: join(dir, '.sessions'), CLAUDE_PROJECT_DIR: dir, TMPDIR: join(dir, '.tmp'), ...(o.wrap ? { PATH: o.wrap.path } : {}), ...(o.path !== undefined ? { PATH: o.path } : {}), ...(o.env ?? {}) };
-  const env = o.delayMs === undefined ? base : preloadEnv(clockFile, o.delayMs, base);
+  if (o.startUpMs) {
+    const marker = join(o.root, `start-${seq}.marker`);
+    writeFileSync(marker, '');
+    base.KG_SLOW_START_MS = String(o.startUpMs); base.KG_SLOW_START_MATCH = 'pre-edit'; base.KG_SLOW_START_MARKER = marker;
+    base.NODE_OPTIONS = [base.NODE_OPTIONS, `--require "${join(repoRoot, 'scripts', 'fixtures', 'slow-start.cjs')}"`].filter(Boolean).join(' ');
+  }
+  const env = o.delayMs === undefined ? base : timelineEnv(timelineFile, preloadEnv(clockFile, o.delayMs, base));
+  const spawnedAt = Date.now();
   const r = spawnSync(process.execPath, [cliJs, 'goal', 'pre-edit'], {
     input: JSON.stringify({ session_id: `N2-${noteSeq}`, tool_input: { file_path: 'lib/x.dart' } }), cwd: dir, encoding: 'utf-8', env, timeout: HOOK_KILL_MS, killSignal: 'SIGKILL',
   });
@@ -856,13 +870,52 @@ function noteRun(dir: string, o: { wrap?: Wrap; path?: string; env?: Record<stri
     text: ownText(r.stdout ?? ''), code: r.status ?? -1, err: r.stderr ?? '',
     verdict: o.delayMs === undefined ? null : judgeClock({ killed, clockFile, pid: r.pid }),
     clockMs: readClock(clockFile)?.clockMs ?? Infinity,
+    spawnedAt, delayMs: o.delayMs ?? 0, timeline: readTimeline(timelineFile),
   };
+}
+
+/** Each git spawn of a timeline (first word `git`); `ms` is null when it never ended (the hook was killed). */
+function gitSpawns(tl: TimelineEvent[]): { ms: number | null }[] {
+  const open: { w: string; at: number; ms: number | null }[] = [];
+  for (const e of tl) {
+    if (e.kind !== 'spawn') continue;
+    const m = /^(start|end) (.*)$/.exec(e.rest);
+    if (!m || !m[2].startsWith('git ')) continue;
+    if (m[1] === 'start') open.push({ w: m[2], at: e.at, ms: null });
+    else { const o = open.find(x => x.w === m[2] && x.ms === null); if (o) o.ms = e.at - o.at; }
+  }
+  return open.map(o => ({ ms: o.ms }));
+}
+/**
+ * E-21's judge (R-3, R-18): the failed conditions of one run, [] for a good run; a failure list also ends with `clockLine()`.
+ * `gone`: the budget was gone before the note: each log line is a `symbolic-ref` or `--git-common-dir` call, at most one of each, the
+ * timeline holds one git spawn per log line, and each lasted at least 500 ms (the note's own cut, not the 1 ms the budget left).
+ * `left`: at most one of each call. Both: the run ended by itself, and no git spawn lasted 5,000 ms or more (the hook did not wait for git).
+ */
+function judgeE21(r: NoteRun, w: Wrap, budget: 'gone' | 'left'): string[] {
+  const lines = logLines(w);
+  const out: string[] = [];
+  if (r.verdict !== null) out.push(`the hook did not exit by itself: ${r.verdict}`);
+  const sym = lines.filter(l => l.includes('symbolic-ref')).length;
+  const common = lines.filter(l => l.includes('--git-common-dir')).length;
+  if (sym > 1 || common > 1) out.push(`more than one call of a kind: ${lines.join(' | ')}`);
+  const spawns = gitSpawns(r.timeline);
+  if (budget === 'gone') {
+    if (lines.some(l => !l.includes('symbolic-ref') && !l.includes('--git-common-dir')) || sym < 1) out.push(`the log holds a call that is not the note's, or no \`symbolic-ref\`: ${lines.join(' | ')}`);
+    if (spawns.length !== lines.length) out.push(`${spawns.length} git spawns in the timeline for ${lines.length} log lines`);
+    const quick = spawns.filter(x => x.ms !== null && x.ms < 500);
+    if (quick.length) out.push(`a git spawn lasted under 500 ms (${quick.map(x => Math.round(x.ms!)).join(', ')}): the call was cut by the budget`);
+  }
+  const waited = spawns.filter(x => x.ms === null || x.ms >= 5000);
+  if (waited.length) out.push(`a git spawn lasted 5000 ms or more (${waited.map(x => (x.ms === null ? 'never ended' : Math.round(x.ms))).join(', ')}): the hook waited for git`);
+  if (out.length) out.push(clockLine(r));
+  return out;
 }
 
 function partNLayouts(): void {
   console.error('\nPart N2: the no-packet note reads git\'s files (slow git: 700 ms, the note\'s limit is 500 ms)');
   if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'kg-note-')));
+  const root = realpathSync(tempDir('kg-note-'));
   const slow = wrapper(root, 'slow', '0.7');
   const fast = wrapper(root, 'fast', null);
   try {
@@ -939,6 +992,8 @@ function partNLayouts(): void {
     }
 
     // (2) E-13..E-17: layouts the files cannot answer: the note asks git, fast git
+    // E-13..E-17 judge what the note says when git answers, not the note's 500 ms limit (E-18 and E-21 judge the limit): the test-only switch lifts it
+    const NOLIMIT = { KG_PUSH_NO_DEADLINE: '1' };
     const asks = (id: string, what: string): void => assert(count(fast, 'symbolic-ref') >= 1, `${id}: ${what}: the note asked git (\`symbolic-ref\` in the log)`, logLines(fast).join(' | '));
     const gv = /git version (\d+)\.(\d+)/.exec(spawnSync(REAL_GIT, ['--version'], { encoding: 'utf-8' }).stdout);
     const gitOk = !!gv && (Number(gv[1]) > 2 || (Number(gv[1]) === 2 && Number(gv[2]) >= 45));
@@ -948,7 +1003,7 @@ function partNLayouts(): void {
       const rt = newRepo(root, 'reftable', 'main', ['--ref-format=reftable']);
       adopt(rt);
       reset(fast);
-      r = noteRun(rt, { wrap: fast, root });
+      r = noteRun(rt, { wrap: fast, root, env: NOLIMIT });
       asks('E-13', 'a reftable repository');
       assert(r.code === 0 && r.text === NOTE('main'), 'E-13: and it names the branch', r.text);
     }
@@ -956,28 +1011,37 @@ function partNLayouts(): void {
     adopt(rr);
     writeFileSync(join(rr, '.git', 'HEAD'), 'ref: refs/remotes/origin/x\n');
     reset(fast);
-    r = noteRun(rr, { wrap: fast, root });
+    r = noteRun(rr, { wrap: fast, root, env: NOLIMIT });
     asks('E-14', 'a HEAD outside refs/heads/');
     assert(r.code === 0 && r.text === NOTE('origin/x'), 'E-14: git answers `origin/x`, the note names it', r.text);
     const ge = newRepo(root, 'git-env');
     adopt(ge);
     reset(fast);
-    r = noteRun(ge, { wrap: fast, root, env: { GIT_DIR: join(ge, '.git'), GIT_WORK_TREE: ge } });
+    r = noteRun(ge, { wrap: fast, root, env: { ...NOLIMIT, GIT_DIR: join(ge, '.git'), GIT_WORK_TREE: ge } });
     asks('E-15', 'GIT_DIR and GIT_WORK_TREE set');
     assert(r.code === 0 && r.text === NOTE('feat/x'), 'E-15: and the note appears on a branch with no packet', r.text);
     const nog = realpathSync(mkdtempSync(join(root, 'no-git-above-')));
     writeKg(nog);
     adopt(nog);
     reset(fast);
-    r = noteRun(nog, { wrap: fast, root });
+    r = noteRun(nog, { wrap: fast, root, env: NOLIMIT });
     asks('E-16', 'no `.git` above the project folder');
     assert(r.code === 0 && r.text === '', 'E-16: git finds no repository: the note says nothing, exit 0', r.text);
     const bare = newRepo(root, 'bare-flag');
     adopt(bare);
     appendFileSync(join(bare, '.git', 'config'), '[core]\n\tbare = true\n');
     reset(fast);
-    r = noteRun(bare, { wrap: fast, root });
+    r = noteRun(bare, { wrap: fast, root, env: NOLIMIT });
     asks('E-17', 'a `.git` folder with `bare = true`');
+
+    // E-18: the note keeps its 500 ms limit for users: a git that answers after 700 ms (GIT_DIR layout) leaves the note silent, exit 0.
+    // Only the exact value `1` lifts the limit (E-6 of the Epic): unset (empty here, the process may carry the switch) and `0` give the same result.
+    const gitEnv = { GIT_DIR: join(ge, '.git'), GIT_WORK_TREE: ge };
+    for (const sw of ['', '0']) {
+      reset(slow);
+      r = noteRun(ge, { wrap: slow, root, env: { ...gitEnv, KG_PUSH_NO_DEADLINE: sw } });
+      assert(r.code === 0 && r.text === '' && count(slow, 'symbolic-ref') >= 1, `E-18: a git that answers after 700 ms, switch ${sw === '' ? 'unset' : `=${sw}`}: the note asked git, was cut at 500 ms and says nothing, exit 0`, `${r.code} ${r.text} | ${logLines(slow).join(' | ')}`);
+    }
 
     // E-12: layouts that say nothing, no git process needed
     const det = newRepo(root, 'detached');
@@ -1006,24 +1070,32 @@ function partNLayouts(): void {
     chmodSync(join(nr, '.git', 'HEAD'), 0o644);
     assert(r.code === 0 && r.text === '', 'E-12: a HEAD with no read permission: silent, exit 0', `${r.code} ${r.text}`);
 
-    // E-21 (R-3): the note's calls are not cut by the budget that is nearly gone, and are limited to two
+    // E-21 (R-3): the note's calls are not cut by the budget that is nearly gone, and are limited to two.
     // The budget is gone before the note (2100 ms start delay > 2000 ms) and git hangs for 5 s. A note call cut by the budget would get
-    // timeLeft = 1 ms and end at once; a call that keeps NUDGE_GIT_MS (500 ms) waits for it. So the hook clock must show the wait (a lower bound a
-    // slow machine can only raise: no check here depends on git answering in time) and still stay under the budget plus 1500 ms (the BR-1 ceiling).
+    // timeLeft = 1 ms and end at once; a call that keeps NUDGE_GIT_MS (500 ms) waits for it. The promise is judged from the hook's timeline
+    // (what the note's git calls did), never from the hook clock: the clock also counts Node's start-up, which a loaded machine stretches.
     const hang = wrapper(root, 'hang5', '5');
     const gl = newRepo(root, 'limits');
     adopt(gl);
     const askEnv = { GIT_DIR: join(gl, '.git'), GIT_WORK_TREE: gl };
     r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 2100 });
-    assert(r.verdict === null, 'E-21: the hook with a gone budget and a hung git exits by itself with a clock', String(r.verdict));
-    assert(r.clockMs >= 2100 + 500, 'E-21: the note call waited its full 500 ms although the budget was gone (not cut to the time left)', `${r.clockMs} ms`);
-    assert(count(hang, 'symbolic-ref') === 1 && count(hang, '--git-common-dir') <= 1, 'E-21: one `symbolic-ref` and at most one `--git-common-dir` line', logLines(hang).join(' | '));
-    assert(r.clockMs < PUSH_BUDGET_MS + 1500, 'E-21: the hook clock stays under the budget plus 1500 ms', `${r.clockMs} ms`);
-    // the same git, budget not yet gone (600 ms delay): at most two note calls, each cut at 500 ms, ceiling budget + 500 + 1000
+    let bad = judgeE21(r, hang, 'gone');
+    assert(bad.length === 0, 'E-21: budget gone, git hangs 5 s: the note\'s one or two calls each waited their 500 ms and were cut there (not by the budget, not waiting for git)', bad.join(' ; '));
+    // R-4: the same run on a machine whose Node needs 1,500 ms more to start passes the same checks (a slow start-up is not a wait for git)
+    reset(hang);
+    r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 2100, startUpMs: 1500 });
+    bad = judgeE21(r, hang, 'gone');
+    assert(bad.length === 0 && r.clockMs > PUSH_BUDGET_MS + 1500, 'E-21 long start-up: a hook clock above the old ceiling still passes (start-up is not a wait)', `${bad.join(' ; ')} ${clockLine(r)}`);
+    // the same git, budget not yet gone (600 ms delay): at most two note calls, each cut at 500 ms
     reset(hang);
     r = noteRun(gl, { wrap: hang, root, env: askEnv, delayMs: 600 });
-    assert(count(hang, 'symbolic-ref') <= 1 && count(hang, '--git-common-dir') <= 1, 'E-21: a git that sleeps 5 s: at most two note calls', logLines(hang).join(' | '));
-    assert(r.verdict === null && r.clockMs < PUSH_BUDGET_MS + 500 + 1000, 'E-21: each note call is cut at 500 ms: the hook clock stays under the budget plus 1500 ms', `${r.verdict} ${r.clockMs} ms`);
+    bad = judgeE21(r, hang, 'left');
+    assert(bad.length === 0, 'E-21: a git that sleeps 5 s: at most two note calls, each cut at 500 ms', bad.join(' ; '));
+    // R-18 control: with the switch the note's limit is 30 s, so the hook waits for git's 5 s sleep: the judge must see it and its text must say where the time went
+    reset(hang);
+    r = noteRun(gl, { wrap: hang, root, env: { ...askEnv, KG_PUSH_NO_DEADLINE: '1' }, delayMs: 2100 });
+    bad = judgeE21(r, hang, 'gone');
+    assert(bad.some(x => x.includes('5000 ms or more')) && bad.join(' ; ').includes('hook clock') && bad.join(' ; ').includes('timeline:'), 'E-21 control: a hook that waits for a 5 s git fails the judge, and the text holds `hook clock` and `timeline:`', bad.join(' ; '));
   } finally {
     try { chmodSync(join(root, 'head-unreadable', '.git', 'HEAD'), 0o644); } catch { /* not created */ }
     rmSync(root, { recursive: true, force: true });

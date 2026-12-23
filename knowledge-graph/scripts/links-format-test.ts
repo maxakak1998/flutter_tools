@@ -18,6 +18,7 @@ import type { RelatedResult } from '../src/links/related.js';
 import { currentIssueFromRows } from '../src/tools/state-context.js';
 import { writeSession } from '../src/session-store.js';
 import { ensureDaemon } from '../dist/daemon-manager.js';
+import { shutdownAndWait } from './fixtures/pr-daemon.js';
 import { loadConfig } from '../dist/config.js';
 import { rpcCall } from '../dist/client.js';
 import { startFakeOllama } from './fake-ollama.js';
@@ -157,7 +158,7 @@ async function partB(): Promise<void> {
     assert(tm2.includes('Commits on this branch end with: Refs: kgt-abc1234'), "F3: a teammate with no anchor of its own gets the lead's", tm2.slice(-400));
     assert(prime(project.projectDir, 'S1').includes('Refs: kgt-abc1234'), "F3: the teammate's anchor did not move the lead's");
   } finally {
-    if (url) { try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* ignore */ } }
+    if (url) await shutdownAndWait(url, project.daemonPidFile); // wait for the process: a daemon still stopping writes into the folder and outlives the test
     await fake.close();
     // The daemon may still write (shutdown flush) for a moment: retry ENOTEMPTY instead of failing.
     rmSync(project.projectDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

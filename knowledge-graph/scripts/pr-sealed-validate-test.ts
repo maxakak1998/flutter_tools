@@ -25,6 +25,7 @@ import { answer, ALL_ROWS } from './fixtures/validation-answer.js';
 import { writeExe } from './fixtures/exe.js';
 import { attachFile, loadLedger, retireRecord, type RunRecord } from '../src/pr/evidence.js';
 import { readPacket } from '../src/pr/packet-store.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -48,7 +49,7 @@ const sealedFolders = (tmp: string): string[] => readdirSync(tmp).filter(n => n.
 const REPO = new URL('..', import.meta.url).pathname;
 const FAKE = join(REPO, 'scripts', 'fixtures', 'fake-runner.mjs');
 // A PATH holding only node (a symlink in a temp folder): the node folder itself may hold a real claude or ccs, which a test must never start.
-const NODE_BIN = mkdtempSync(join(tmpdir(), 'kg-sealed-node-'));
+const NODE_BIN = tempDir('kg-sealed-node-');
 symlinkSync(process.execPath, join(NODE_BIN, 'node'));
 const NODE_PATH = `${NODE_BIN}:/usr/bin:/bin`;
 const SEALED_ARGV = ['-p', '--model', 'opus', '--output-format', 'text', '--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob', '--strict-mcp-config',
@@ -93,7 +94,7 @@ const edit = (g: GoodPacket, p: string, text = `${Math.random()}\n`): void => { 
 
 async function partA(): Promise<void> {
   console.error('\n📋 Part A: the copy (T-1.1)');
-  const priv = realpathSync(mkdtempSync(join(tmpdir(), 'kg-sealed-a-')));
+  const priv = realpathSync(tempDir('kg-sealed-a-'));
   const prevTmp = process.env.TMPDIR;
   process.env.TMPDIR = priv; // os.tmpdir() reads it on every call: a listing of kg-validate-* is then exact
   const repo = makeRepo('kg-sealed-a-repo-');
@@ -267,7 +268,7 @@ async function partA(): Promise<void> {
 
 async function partB(): Promise<void> {
   console.error('\n📋 Part B: the command (T-3.1)');
-  const priv = realpathSync(mkdtempSync(join(tmpdir(), 'kg-sealed-b-')));
+  const priv = realpathSync(tempDir('kg-sealed-b-'));
   const prevTmp = process.env.TMPDIR;
   process.env.TMPDIR = priv;
   const x = await setup('kg-sealed-b-');
@@ -426,7 +427,7 @@ async function partB(): Promise<void> {
 /** The cases of part B that rebuild the repository: a case-only collision, no commit, no repository, a project in a subfolder. */
 async function partBRepos(): Promise<void> {
   console.error('\n📋 Part B (repositories): collision, unborn branch, outside a repository, subfolder project');
-  const priv = realpathSync(mkdtempSync(join(tmpdir(), 'kg-sealed-b2tmp-')));
+  const priv = realpathSync(tempDir('kg-sealed-b2tmp-'));
   const prevTmp = process.env.TMPDIR;
   process.env.TMPDIR = priv;
   try { await partBReposIn(); } finally { if (prevTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = prevTmp; rmSync(priv, { recursive: true, force: true }); }
@@ -503,7 +504,7 @@ async function partBReposIn(): Promise<void> {
 
 async function partC(): Promise<void> {
   console.error('\n📋 Part C: endings and faults (T-3.1)');
-  const priv = realpathSync(mkdtempSync(join(tmpdir(), 'kg-sealed-c-')));
+  const priv = realpathSync(tempDir('kg-sealed-c-'));
   const prevTmp = process.env.TMPDIR;
   process.env.TMPDIR = priv;
   const x = await setup('kg-sealed-c-');
@@ -585,7 +586,7 @@ interface Child { proc: ReturnType<typeof spawn>; exit: Promise<{ code: number |
 
 async function partD(): Promise<void> {
   console.error('\n📋 Part D: signals and concurrency (T-3.2)');
-  const priv = realpathSync(mkdtempSync(join(tmpdir(), 'kg-sealed-d-')));
+  const priv = realpathSync(tempDir('kg-sealed-d-'));
   const prevTmp = process.env.TMPDIR;
   process.env.TMPDIR = priv;
   const x = await setup('kg-sealed-d-');
@@ -733,7 +734,7 @@ async function partD(): Promise<void> {
 /** Part F (evidence-flow): the proof logs and attached files reach the working folder of the runner, checked by hash. */
 async function partF(): Promise<void> {
   console.error('\n📋 Part F: the proof files in the copy (evidence-flow)');
-  const priv = realpathSync(mkdtempSync(join(tmpdir(), 'kg-sealed-f-')));
+  const priv = realpathSync(tempDir('kg-sealed-f-'));
   const prevTmp = process.env.TMPDIR;
   process.env.TMPDIR = priv;
   const x = await setup('kg-sealed-f-');

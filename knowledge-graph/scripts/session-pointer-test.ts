@@ -10,9 +10,9 @@
 
 import { join } from 'path';
 import { fileURLToPath } from 'url';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { spawnSync } from 'child_process';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -22,7 +22,7 @@ function assert(ok: boolean, name: string, detail?: string): void {
 
 const repoRoot = join(fileURLToPath(import.meta.url), '..', '..');
 const cliJs = join(repoRoot, 'dist', 'cli.js');
-const proj = mkdtempSync(join(tmpdir(), 'kg-ptr-proj-'));
+const proj = tempDir('kg-ptr-proj-');
 mkdirSync(join(proj, '.knowledge-graph'), { recursive: true });
 writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'ptr-test', project_name: 'ptr-test' }), 'utf-8');
 const sdir = join(proj, '.sessions');

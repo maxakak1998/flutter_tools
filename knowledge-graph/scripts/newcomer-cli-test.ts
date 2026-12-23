@@ -5,16 +5,16 @@
  * Built CLI, temp HOME, scratch git repositories with real linked worktrees, a real daemon (Ollama pointed at a closed port).
  * Every daemon it starts is stopped in `finally`. Usage: npx tsx scripts/newcomer-cli-test.ts
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0, failed = 0;
 const assert = (ok: boolean, name: string, d?: string) => { if (ok) { console.error(`  ✅ ${name}`); passed++; } else { console.error(`  ❌ ${name}${d ? ` — ${d}` : ''}`); failed++; } };
 
 const CLI = new URL('../dist/cli.js', import.meta.url).pathname;
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'kg-newcomer-')));
+const tmp = realpathSync(tempDir('kg-newcomer-'));
 const strip = (t: string) => t.replace(/\x1b\[[0-9;]*m/g, '');
 const git = (cwd: string, ...a: string[]) => { const r = spawnSync('git', a, { cwd, encoding: 'utf-8' }); if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.stderr}`); return r.stdout; };
 
@@ -31,7 +31,7 @@ function makeRepo(name: string, adopted: boolean): string {
   return repo;
 }
 
-const baseEnv = { ...process.env, HOME: tmp, KG_SESSIONS_DIR: join(tmp, 'sessions'), OLLAMA_URL: 'http://127.0.0.1:9', CLAUDE_CODE_SESSION_ID: 'NC1' };
+const baseEnv = { ...process.env, HOME: tmp, TMPDIR: tmp, KG_SESSIONS_DIR: join(tmp, 'sessions'), OLLAMA_URL: 'http://127.0.0.1:9', CLAUDE_CODE_SESSION_ID: 'NC1' };
 const run = (cwd: string, args: string[], input = '') => {
   const r = spawnSync(process.execPath, [CLI, ...args], { cwd, env: { ...baseEnv, CLAUDE_PROJECT_DIR: cwd }, input, encoding: 'utf-8', timeout: 60_000 });
   return { code: r.status, out: strip(r.stdout ?? ''), err: strip(r.stderr ?? '') };

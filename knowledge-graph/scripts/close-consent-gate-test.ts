@@ -5,8 +5,7 @@
  * commit has and writes person records as raw JSON lines, so it also loads against a build of the base (EV-6: there the
  * close and the abandon with no consent go through, and these assertions fail).
  */
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { spawnSync } from 'child_process';
 import { TSX, CLI, makePrProject, makeGoodPacket, writeBead } from './fixtures/pr-fixture.js';
@@ -14,6 +13,7 @@ import { gitc } from './fixtures/pr-git.js';
 import { closeParams } from '../src/close-gate.js';
 import { personFile } from '../src/pr/person-prompt.js';
 import { fillSession } from '../src/session-store.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -23,7 +23,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 const refused = async (p: Promise<unknown>): Promise<string> => { try { await p; return ''; } catch (e) { return (e as Error).message; } };
 
-const box = mkdtempSync(join(tmpdir(), 'kg-consent-gate-'));
+const box = tempDir('kg-consent-gate-');
 const marks = join(box, 'tmp');
 mkdirSync(marks, { recursive: true });
 process.env.KG_SESSIONS_DIR = join(box, 'sessions');

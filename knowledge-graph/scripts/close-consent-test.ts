@@ -5,14 +5,14 @@
  * are temp folders; transcripts are hand-written fixtures.
  */
 import { createHash } from 'crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { TSX, CLI } from './fixtures/pr-fixture.js';
 import * as consent from '../src/pr/consent.js';
 import { consentFor, parseQuestion, words, type ConsentRecord } from '../src/pr/consent.js';
 import { personDir, personFile, readPersonPrompts, recordPersonPrompt } from '../src/pr/person-prompt.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -132,7 +132,7 @@ console.error('\n📋 Part B: the deciding record (R-4)');
 }
 
 console.error('\n📋 Part C: the person record (R-5)');
-const tmp = mkdtempSync(join(tmpdir(), 'kg-consent-'));
+const tmp = tempDir('kg-consent-');
 const marks = join(tmp, 'tmp');
 const sessions = join(tmp, 'sessions');
 mkdirSync(marks, { recursive: true });

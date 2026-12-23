@@ -2,7 +2,8 @@
  * The daemon-call wrapper of goal-test part C (Epic knowle-lfi0bfa, R-7, R-8). Part C failed once with `read ECONNRESET` and the
  * output held nothing about the daemon. `makeDaemonCaller()` returns the `call()` that part C uses for every daemon call: it times
  * each call, and on a failure prints ONE line through `print` and rethrows the same error (so the file still fails). The line
- * (`daemonCallLine()`) names the method, the error chain, the time since the previous call, the time since the daemon started, the
+ * (`daemonCallLine()`) names the method, the error chain, the time since the previous call, the time since the daemon started (the pid
+ * file's modification time, named `(pid file time)` in the line, so a restart between two calls shows as a new pid and a new time), the
  * daemon pid and whether it runs, and the last 20 lines of the daemon log. It records a cause when one happens; it proves none.
  * Test-only: never under src/ or dist/. The call itself is `rpcCall` of the built dist/client.js.
  */
@@ -39,10 +40,10 @@ function pidRuns(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }
 }
 
-/** The one failure line of a daemon call. `sinceLastMs` null means the first call; `startedAgoMs` null means no pid file. */
+/** The one failure line of a daemon call. `sinceLastMs` null means the first call; `startedAgoMs` null means no pid file; its time is the pid file's, and the line says so. */
 export function daemonCallLine(o: { method: string; error: unknown; sinceLastMs: number | null; startedAgoMs: number | null; pid: number | null; tail: string[] }): string {
   const gap = o.sinceLastMs === null ? 'first call' : `${Math.round(o.sinceLastMs)} ms after the previous call`;
-  const started = o.startedAgoMs === null ? 'daemon start unknown' : `daemon started ${Math.round(o.startedAgoMs)} ms ago`;
+  const started = o.startedAgoMs === null ? 'daemon start unknown' : `daemon started ${Math.round(o.startedAgoMs)} ms ago (pid file time)`;
   const pid = o.pid === null ? 'no daemon pid recorded' : `pid ${o.pid} ${pidRuns(o.pid) ? 'running' : 'not running'}`;
   return `daemon call ${o.method} failed: ${errorChain(o.error)} | ${gap} | ${started} | ${pid} | log tail: ${o.tail.join(' / ')}`;
 }

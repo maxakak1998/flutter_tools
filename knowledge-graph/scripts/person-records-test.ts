@@ -6,13 +6,13 @@
  *   E-7 old file plus folder | E-8 read-only folder | E-9 envelope writes nothing | E-10 file vanishes under the reader
  *   E-11 a temporary file removed by another writer's cleanup
  */
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { createHash } from 'crypto';
 import { markerDir } from '../src/consult-push.js';
 import { personDir, personFile, readPersonPrompts, recordPersonPrompt } from '../src/pr/person-prompt.js';
 import { spawnWriter } from './fixtures/person-writer.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -24,7 +24,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 const T0 = Date.parse('2026-12-17T10:00:00.000Z');
 const NAME = /^\d{15}-[0-9a-f]{8}\.json$/;
 const sandbox = (): { tmp: string; env: NodeJS.ProcessEnv } => {
-  const tmp = mkdtempSync(join(tmpdir(), 'person-records-'));
+  const tmp = tempDir('person-records-');
   return { tmp, env: { TMPDIR: tmp } as NodeJS.ProcessEnv };
 };
 const records = (env: NodeJS.ProcessEnv, root = 'R'): string[] => { try { return readdirSync(personDir(root, env)).filter(f => NAME.test(f)).sort(); } catch { return []; } };

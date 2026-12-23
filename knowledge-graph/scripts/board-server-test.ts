@@ -7,7 +7,7 @@
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, readFileSync, readdirSync, statSync, existsSync } from 'fs';
 import { join, dirname, relative } from 'path';
-import { tmpdir } from 'os';
+import { tempDir, track } from './fixtures/test-cleanup.js';
 import { fileURLToPath } from 'url';
 import { randomUUID, createHash } from 'crypto';
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'child_process';
@@ -31,8 +31,8 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 const eq = (a: unknown, b: unknown, name: string): void => assert(JSON.stringify(a) === JSON.stringify(b), name, `got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
 
-const home = realpathSync(mkdtempSync(join(tmpdir(), 'kg-board-server-')));
-const cwdFolder = realpathSync(mkdtempSync(join(tmpdir(), 'kg-board-cwd-')));
+const home = realpathSync(tempDir('kg-board-server-'));
+const cwdFolder = realpathSync(tempDir('kg-board-cwd-'));
 const registryFile = join(home, '.knowledge-graph', 'registry.json');
 const children: ChildProcess[] = [];
 
@@ -87,7 +87,7 @@ function fixture(): string {
 interface Running { child: ChildProcess; port: number; token: string; stdout: string; stderr: string; exit: Promise<number | null> }
 function run(args: string[], cli: string = CLI, homeDir: string = home): Promise<Running> {
   const child = spawn(process.execPath, [cli, 'board', ...args], { cwd: cwdFolder, env: { ...process.env, HOME: homeDir, KG_PUSH_NO_DEADLINE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] }); // git gets no budget: the checks are about what the board shows (src/board/reader.ts)
-  children.push(child);
+  children.push(track(child));
   const r: Running = { child, port: 0, token: '', stdout: '', stderr: '', exit: new Promise(res => child.on('close', c => res(c))) };
   return new Promise(resolve => {
     child.stderr!.on('data', (c: Buffer) => { r.stderr += c.toString(); });
@@ -289,7 +289,7 @@ async function main(): Promise<void> {
   const WAIT_DEADLINE_MS = 30_000;
   const waitStart = (id: string): { out: () => string; done: Promise<number | null> } => {
     const c = spawn(process.execPath, [CLI, 'change', 'wait', id], { cwd: fx.root, env: fx.env, stdio: ['ignore', 'pipe', 'pipe'] });
-    children.push(c);
+    children.push(track(c));
     let o = '';
     c.stdout!.on('data', (d: Buffer) => { o += d.toString(); }); c.stderr!.on('data', (d: Buffer) => { o += d.toString(); });
     // The wait has no limit of its own: a wait that is never woken would hang this file. SIGTERM ends it, and the first line of its
@@ -416,7 +416,7 @@ async function main(): Promise<void> {
   console.error('last port: board.json keeps the port (knowle-i6upzvn item 3)');
   {
     const homes: string[] = [];
-    const freshHome = (): string => { const h = realpathSync(mkdtempSync(join(tmpdir(), 'kg-board-port-'))); homes.push(h); return h; };
+    const freshHome = (): string => { const h = realpathSync(tempDir('kg-board-port-')); homes.push(h); return h; };
     const fileOf = (h: string): string => join(h, '.knowledge-graph', 'board.json');
     const saved = (h: string): unknown => { try { return JSON.parse(readFileSync(fileOf(h), 'utf-8')); } catch { return undefined; } };
     const stopIt = async (r: Running): Promise<void> => { r.child.kill('SIGTERM'); await r.exit; };

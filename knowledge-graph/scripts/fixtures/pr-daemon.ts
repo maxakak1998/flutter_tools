@@ -85,3 +85,17 @@ export async function startTempDaemon(projectRoot: string, control: FakeOllamaCo
     },
   };
 }
+
+/**
+ * Stops a daemon that a test started with `ensureDaemon` (no TempDaemon handle) and waits until its process is gone: the shutdown RPC only
+ * starts the stop, and a daemon that is still stopping writes into the project folder, so a test that removes the folder before the process
+ * is gone finds the folder again (test-load, leftover of governing-rules-test and links-anchor-test).
+ */
+export async function shutdownAndWait(url: string, pidFile: string): Promise<void> {
+  let pid = 0;
+  try { pid = Number(readFileSync(pidFile, 'utf-8').trim()); } catch { /* no pid file: nothing to wait for */ }
+  try { await fetch(`${url}/rpc/shutdown`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }), signal: AbortSignal.timeout(1500) }); } catch { /* the daemon may close the socket as it stops */ }
+  const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } };
+  const deadline = Date.now() + 30_000;
+  while (pid > 0 && alive() && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+}

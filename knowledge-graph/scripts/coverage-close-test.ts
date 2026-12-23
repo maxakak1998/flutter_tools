@@ -6,8 +6,7 @@
  *   Part C (T-4.1): no coverage source closes a bead; the skill, its copy and the issue_close description name the coverage path first.
  * Usage: npx tsx scripts/coverage-close-test.ts [A|B|C]
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { writeExe } from './fixtures/exe.js';
 import { reviewAnswer } from './fixtures/review-answer.js';
@@ -15,6 +14,7 @@ import { listRecords, reviewsDir, type ReviewRecord } from '../src/pr/agent-revi
 import { makePrProject } from './fixtures/pr-fixture.js';
 import { gitc, commitAll } from './fixtures/pr-git.js';
 import { checkCoverage, parseCoverageTable, runCoverageReview, type Decision } from '../src/pr/coverage.js';
+import { tempDir } from './fixtures/test-cleanup.js';
 
 let passed = 0;
 let failed = 0;
@@ -144,7 +144,7 @@ async function partA(): Promise<void> {
 
 const REPO = new URL('..', import.meta.url).pathname;
 const FAKE = join(REPO, 'scripts', 'fixtures', 'fake-runner.mjs');
-const NODE_BIN = mkdtempSync(join(tmpdir(), 'kg-cov-node-'));
+const NODE_BIN = tempDir('kg-cov-node-');
 symlinkSync(process.execPath, join(NODE_BIN, 'node'));
 
 async function partB(): Promise<void> {

@@ -255,7 +255,7 @@ Each node should capture **one business rule, domain fact, or workflow rationale
 
 **Litmus test**: If you can answer "is this true?" by reading a single source file — it does NOT belong in the knowledge graph. If you need to reason across multiple files, user context, and domain knowledge to understand it — it belongs here.
 
-The server warns when content exceeds category-specific size targets (fact: 500, rule: 800, insight: 600, question: 400, workflow: 800 chars). The Zod hard limit is 5000 chars (enforced in client.ts). Smaller nodes produce richer graphs with more edges and better search results.
+The server warns when content exceeds category-specific size targets (fact: 500, rule: 800, insight: 600, question: 400, workflow: 800, decision: 1500 chars). The Zod hard limit is 5000 chars (enforced in client.ts). Smaller nodes produce richer graphs with more edges and better search results.
 
 ### Interview-First Approach
 
