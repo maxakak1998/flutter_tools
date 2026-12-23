@@ -146,7 +146,7 @@ export interface Pkt {
   /** Task id -> tick time in ms (null when unreadable), from `packet.json` `ticks`. */
   ticks: Map<string, number | null>;
 }
-export interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; questions: Item[]; approvals: ApprovalRow[]; approvalFaults: string[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
+export interface ProjectState { project: BoardProject; kgDir: string; beads: Map<string, Item>; steps: Map<string, Item[]>; packets: Map<string, Pkt>; allPackets: Pkt[]; questions: Item[]; approvals: ApprovalRow[]; approvalFaults: string[]; markers: { ref: string; ms: number | null }[]; set: TemplateSet | null }
 interface ApprovalRow { id: string; point: string; work: string; bead: string; packet: string; asked_at: string; text: string; url: string }
 /** `stale`: refs whose ready hand-over no longer matches the branch. `freshTimedOut`: the budget ran out in the freshness checks (merge state is then known). */
 interface GitInfo { remote: string | null; merged: Set<string>; stale: Set<string>; timedOut: boolean; freshTimedOut: boolean }
@@ -240,14 +240,15 @@ export function readProject(name: string, folder: string, id: string): ProjectRe
     const steps = new Map<string, Item[]>();
     for (const [parent, group] of stepList) steps.set(parent, [...group.values()]);
     const packets = new Map<string, Pkt>();
+    const allPackets: Pkt[] = []; // every readable packet: the cards show the one saved last per bead, the last-work time counts all of them
     for (const entry of listPackets(kgDir)) {
       const p = entry.packet ? toPacket(entry.id, entry.dir, entry.packet) : null;
-      if (p) packets.set(p.bead_ref, pickPacket(packets.get(p.bead_ref), p));
+      if (p) { allPackets.push(p); packets.set(p.bead_ref, pickPacket(packets.get(p.bead_ref), p)); }
     }
     const markers = readJsonDir(join(kgDir, 'state', 'steps')).map(m => ({ ref: str(m.ref), ms: timeMs(m.at) })).filter(m => m.ref);
     const project: BoardProject = { name, folder, id, color: colorIndex(folder), git_timed_out: false, last_work: null, active: false };
     const approvals = readApprovals(name, kgDir);
-    return { state: { project, kgDir, beads, steps, packets, questions, approvals: approvals.rows, approvalFaults: approvals.faults, markers, set: chooseSet(folder) } };
+    return { state: { project, kgDir, beads, steps, packets, allPackets, questions, approvals: approvals.rows, approvalFaults: approvals.faults, markers, set: chooseSet(folder) } };
   } catch (e) { return { fault: `${name}: ${reason(e)}` }; }
 }
 
@@ -593,7 +594,7 @@ function lastWorkMs(s: ProjectState): number | null {
   const times: number[] = [];
   for (const item of s.beads.values()) { const t = timeMs(item.updated_at); if (t !== null) times.push(t); }
   for (const group of s.steps.values()) for (const item of group) { const t = timeMs(item.updated_at); if (t !== null) times.push(t); }
-  for (const pkt of s.packets.values()) {
+  for (const pkt of s.allPackets) {
     if (pkt.updated_ms !== null) times.push(pkt.updated_ms);
     for (const t of packetSignals(s, pkt)) if (!Number.isNaN(t)) times.push(t);
   }
