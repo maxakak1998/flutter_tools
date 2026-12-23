@@ -289,6 +289,7 @@ COMMANDS
   promises [--json] | promises set <decision id> <bead ref>...|none  Decisions whose promised work is not done; set gives a decision its work field
   board [--port N]   Read-only local web page: every bead of every KG project on this machine and what waits for you (127.0.0.1, no daemon)
   projects prune     Drop the project-list entries whose folder is gone (not the ones on a disk that is not attached)
+  projects check     List the known projects whose KG files are older, missing or edited (read-only; kg init there)
   session <subcommand>  Machine-wide session dictionary: list|show|set|repair (audit is a hook); --session <id> or CLAUDE_CODE_SESSION_ID names the caller
   logs               View recent daemon logs (last 100 entries)
   reset-db           Delete the database (all chunks, edges, embeddings)

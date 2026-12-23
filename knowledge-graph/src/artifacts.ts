@@ -499,8 +499,8 @@ export function installArtifacts(root: string, o: { dir?: string; only?: Artifac
 }
 
 /** For kg doctor: every shipped target's state, where the KG registrations live, and the notes. */
-export function inspectProject(root: string, dir: string = artifactsDir()): ProjectReport {
-  const shipped = shippedTargets(dir);
+export function inspectProject(root: string, dir: string = artifactsDir(), precomputed?: ShippedTarget[]): ProjectReport {
+  const shipped = precomputed ?? shippedTargets(dir);
   const recorded = readInstalled(root);
   const targets = shipped.map((t) => ({ target: t.target, kind: t.kind, state: artifactState({ kind: t.kind, file: currentVersion(root, t), recorded: recordedFor(t, currentVersion(root, t), recorded), shipped: t.version }) }));
   const inShared = kgTriples(readSettings(join(root, SHARED_SETTINGS_REL))).length > 0;
