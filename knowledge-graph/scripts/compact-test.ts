@@ -63,6 +63,7 @@ function cli(cwd: string, args: string[], extraEnv: Record<string, string> = {})
 }
 const size = (p: string): number => (existsSync(p) ? statSync(p).size : 0);
 const dead = (): number => { const r = spawnSync(process.execPath, ['-e', '0']); return r.pid ?? 999999; };   // a pid that no longer exists
+const SESSION = { CLAUDE_CODE_SESSION_ID: 'compact-test-cli' };   // `kg list` wants a session id; a call without a pid registers no client
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 /** A temp database with a few chunks and no daemon, for the cases that do not need one. */
@@ -161,7 +162,7 @@ async function r11(): Promise<void> {
   await plainDatabase(db);
   const mark = join(kgDir, 'compact.lock');
   writeFileSync(mark, JSON.stringify({ pid: process.pid, started_at: new Date().toISOString() }));
-  const list = await cli(proj, ['list']);
+  const list = await cli(proj, ['list'], SESSION);
   assert(list.code !== 0 && MARK_LINE.test(list.out), 'R-11: kg list fails with the compaction line', `${list.code}\n${list.out}`);
   assert(!existsSync(join(kgDir, 'daemon.port')), 'R-11: no daemon.port appears');
   const { ensureDaemon } = await import('../dist/daemon-manager.js');
@@ -194,12 +195,12 @@ async function r11(): Promise<void> {
     send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } } });
     assert(await waitFor(() => msgs().some((m) => m.id === 1)), 'R-11: the server part answers initialize under a live mark', `${buf}`);
     send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-    send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'session_list', arguments: {} } });
+    send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'issue_list', arguments: {} } });
     await waitFor(() => msgs().some((m) => m.id === 2));
     const first = JSON.stringify(msgs().find((m) => m.id === 2));
     assert(!exited && MARK_LINE.test(first.replace(/\\"/g, '"')), 'R-11: it stays up; the first tools/call fails with the compaction line', first.slice(0, 400));
     rmSync(mark);
-    send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'session_list', arguments: {} } });
+    send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'issue_list', arguments: {} } });
     await waitFor(() => msgs().some((m) => m.id === 3));
     const next = msgs().find((m) => m.id === 3);
     assert(!!next?.result && !next.result.isError, 'R-11: after the mark is removed its next call is answered', JSON.stringify(next).slice(0, 400));
@@ -213,7 +214,7 @@ async function r11(): Promise<void> {
 
   // a mark with a dead pid is cleaned and kg list works
   writeFileSync(mark, JSON.stringify({ pid: dead(), started_at: new Date().toISOString() }));
-  const ok = await cli(proj, ['list']);
+  const ok = await cli(proj, ['list'], SESSION);
   assert(ok.code === 0 && !existsSync(mark), 'R-11: a mark with a dead pid: kg list works and the mark is gone', `${ok.code}\n${ok.out}`);
   await cli(proj, ['stop']);
 }

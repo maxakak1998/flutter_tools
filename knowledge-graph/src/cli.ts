@@ -20,6 +20,7 @@ import { execSync, spawnSync } from 'child_process';
 import { discoverProject, worktreeFormatRefusal, worktreeWriteRefusal, ensureGitignoreEntries, packetsIgnoreWarning, initProject, listProjects, updateLastAccessed, type ProjectInfo } from './project.js';
 import { readInstallSource, formatInstalledFrom, checkUpdate } from './install-source.js';
 import { ensureDaemon } from './daemon-manager.js';
+import { CompactionRunningError, compactDatabase, databaseCheck, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireConsultGateInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
@@ -264,6 +265,7 @@ COMMANDS
   serve[:PORT]       Start MCP server (auto-detects project, uses daemon)
                      Optionally specify port, kills existing process if needed
   stop               Stop the running daemon for the current project
+  compact            Rebuild the kuzu database file to give back unused space (stops the daemon; refuses while a Claude Code session uses it)
   status             Show all registered projects and daemon status
   init [--force] [--overwrite]  Create .knowledge-graph/ here, or catch up an existing project: install or refresh the shared hooks, skills and protocol rule
   serve-standalone   Start daemon + dashboard (no MCP, standalone mode)
@@ -519,6 +521,20 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     checks.push({ name: 'DB path', status: 'ok', detail: config.db.path });
   } catch {
     checks.push({ name: 'DB path', status: 'fail', detail: `not writable: ${config.db.path}` });
+  }
+
+  // 5b. Database size against the chunk files (item 56): a file grown by chunk rewrites is rebuilt by kg compact. Kuzu only;
+  // no line when the file is not there.
+  if (project && config.storage.backend === 'kuzu' && existsSync(config.db.path)) {
+    try {
+      const wal = `${config.db.path}.wal`;
+      const bytes = statSync(config.db.path).size + (existsSync(wal) ? statSync(wal).size : 0);
+      const chunkDir = join(project.kgDir, 'sync', 'chunks');
+      const chunks = existsSync(chunkDir) ? readdirSync(chunkDir).filter((f) => f.endsWith('.json')).length : 0;
+      checks.push({ name: 'Database', ...databaseCheck(bytes, chunks) });
+    } catch (e) {
+      checks.push({ name: 'Database', status: 'warn', detail: `not measured: ${e instanceof Error ? e.message : String(e)}` });
+    }
   }
 
   // 6. Shared artifacts (team-readiness 7.1, TR4): the protocol rule, the skills, the hook scripts and their
@@ -1073,7 +1089,17 @@ async function runServe(parsed: ParsedArgs): Promise<void> {
     killProcessOnPort(parsed.port);
   }
 
-  const daemonUrl = await ensureDaemon(project, config, parsed.port);
+  let daemonUrl: string;
+  try {
+    daemonUrl = await ensureDaemon(project, config, parsed.port);
+  } catch (e) {
+    // A `kg compact` rebuild is running (item 56): the session stays up. Its first call fails with the compaction line
+    // (rpcCall cannot reach the closed port, callWithRevive runs ensureDaemon again, which throws the line), and the call
+    // after the compaction revives the daemon and registers the session as it does today.
+    if (!(e instanceof CompactionRunningError)) throw e;
+    console.error(e.message);
+    daemonUrl = 'http://127.0.0.1:1';
+  }
 
   const { clientMain } = await import('./client.js');
   await clientMain(daemonUrl, project, config, relay);
@@ -1449,6 +1475,67 @@ async function runStop(): Promise<void> {
     console.log('No daemon running for this project.');
     process.exit(0);
   }
+}
+
+// ============================================================
+// Compact command (item 56): rebuild the database file under a mark no daemon start honours
+// ============================================================
+
+const COMPACT_STOP_WAIT_MS = 15_000; // the daemon's drain bound (10 s) plus 5 s
+
+/** Stops this project's daemon politely (no force: a registered session refuses). null = no daemon is left, else the line to print. */
+async function stopDaemonForCompact(project: ProjectInfo): Promise<string | null> {
+  const readInt = (f: string): number => { try { return parseInt(readFileSync(f, 'utf-8').trim(), 10) || 0; } catch { return 0; } };
+  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const port = readInt(project.daemonPortFile);
+  if (port > 0) {
+    const base = `http://127.0.0.1:${port}`;
+    const up = await fetch(`${base}/health`, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok).catch(() => false);
+    if (up) {
+      const res = await fetch(`${base}/rpc/shutdown`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => null);
+      if (res?.status === 409) {
+        const body = await res.json().catch(() => ({})) as { clients?: number };
+        return `not compacted: ${body.clients ?? 1} Claude Code session(s) use the daemon; close them, or run kg compact when none is open`;
+      }
+      if (!res?.ok) return 'not compacted: the daemon did not stop';
+    }
+  }
+  const deadline = Date.now() + COMPACT_STOP_WAIT_MS;
+  while (existsSync(project.daemonPidFile) && alive(readInt(project.daemonPidFile))) {
+    if (Date.now() > deadline) return 'not compacted: the daemon did not stop';
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return null;
+}
+
+/** The exit code of `kg compact`; the mark is removed on every path. */
+async function compactProject(project: ProjectInfo, parsed: ParsedArgs): Promise<number> {
+  const config = resolveConfig(parsed);
+  if (config.storage.backend !== 'kuzu') { console.error('kg compact supports the kuzu backend only'); return 1; }
+  try { writeCompactMark(project.kgDir); }
+  catch (e) { if (e instanceof CompactionRunningError) { console.error(e.message); return 1; } throw e; }
+  try {
+    if (!existsSync(project.dbPath)) { console.log('nothing to compact: no database file'); return 0; }
+    const stopLine = await stopDaemonForCompact(project);
+    if (stopLine) { console.error(stopLine); return 1; }
+    removeCompactLeftovers(project.dbPath);
+    const result = await compactDatabase(project.dbPath);
+    if (!result.ok) { console.error(result.reason); return 1; }
+    const mb = (n: number): string => (n / 1048576).toFixed(1);
+    console.log(`${mb(result.oldBytes)} MB -> ${mb(result.newBytes)} MB, backup ${basename(result.backup)} (${result.tables} tables, every row count equal)`);
+    return 0;
+  } finally {
+    removeCompactMark(project.kgDir);
+  }
+}
+
+async function runCompact(parsed: ParsedArgs): Promise<void> {
+  const project = discoverProject(cliStartDir());
+  if (!project) {
+    console.error('No .knowledge-graph/ found in current directory or parents.');
+    process.exit(1);
+  }
+  process.exit(await compactProject(project, parsed));
 }
 
 // ============================================================
@@ -3445,6 +3532,13 @@ switch (parsed.command) {
   case 'serve':
     runServe(parsed).catch((e) => {
       console.error('Fatal error:', e);
+      process.exit(1);
+    });
+    break;
+
+  case 'compact':
+    runCompact(parsed).catch((e) => {
+      console.error('Compact failed:', e);
       process.exit(1);
     });
     break;

@@ -23,6 +23,7 @@ import { handleQuery } from './tools/query.js';
 import { handleStore } from './tools/store.js';
 import { applyLocalhostCors, isHttpRequestError, readRequestBody } from './http-utils.js';
 import { AsyncMutex } from './async-mutex.js';
+import { compactMarkLine } from './storage/compact.js';
 
 import { handleLink } from './tools/link.js';
 import { handleList } from './tools/list.js';
@@ -88,6 +89,14 @@ async function daemonMain(): Promise<void> {
 
   if (!configJson || !kgDir || !projectId) {
     log('Daemon: missing required env vars (KG_DAEMON_CONFIG, KG_PROJECT_DIR, KG_PROJECT_ID)');
+    process.exit(1);
+  }
+
+  // A `kg compact` rebuild holds the database file: start nothing that would open it (item 56). The line goes to the log too.
+  const compacting = compactMarkLine(kgDir);
+  if (compacting) {
+    log(compacting);
+    try { const l = new FileLogger(join(kgDir, 'logs')); l.init(); l.info('daemon', compacting); } catch { /* the exit below still says it */ }
     process.exit(1);
   }
 
