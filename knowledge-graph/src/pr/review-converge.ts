@@ -4,9 +4,9 @@
  * review run (agent-review.ts) reads the earlier record, writes the two files and stores the result.
  */
 
-export interface ConvFinding { severity: string; title: string; evidence: string; expected: string; actual: string; counted?: boolean; carried?: boolean; answer?: string; kept_open_with?: string }
+export interface ConvFinding { severity: string; title: string; evidence: string; expected: string; actual: string; counted?: boolean; carried?: boolean; answer?: string; kept_open_with?: string; id?: string; ruled?: string }
 export interface Changes { changed: { line: number; text: string }[]; removed: string[] }
-export interface Judgement { id: string; verdict: 'fixed' | 'open' | 'withdrawn'; reason: string }
+export interface Judgement { id: string; verdict: 'fixed' | 'open' | 'withdrawn' | 'ruled'; reason: string }
 
 /** Severities from MEDIUM up: the findings a P-number can name (LOW never). */
 const MEDIUM_UP = new Set(['blocker', 'high', 'medium']);
@@ -107,15 +107,36 @@ export function pickEarlier<T extends ConvFinding>(findings: T[]): T[] {
 
 export const pNumber = (i: number): string => `P${i + 1}`;
 
+/** The P-number of the i-th picked earlier finding: the one it was given, else its position (a record written before ids). */
+export const idOf = (f: ConvFinding, i: number): string => f.id ?? pNumber(i);
+
+const numberOf = (id: string | undefined): number => Number(/^P(\d+)$/.exec(id ?? '')?.[1] ?? 0);
+
+/**
+ * The ids of the findings a record holds, in the order `pickEarlier` lists them (BR-1, BR-2): a picked finding keeps the id it
+ * has; every other one gets the next number above `base` (the earlier record's `last_id`, else the highest earlier id, else 0)
+ * in list order, on the objects themselves. Returns `last_id`: the highest number given so far in the history.
+ */
+export function assignIds<T extends ConvFinding>(findings: T[], earlierIds: string[], lastId: number | undefined): number {
+  let next = lastId ?? Math.max(0, ...earlierIds.map(numberOf));
+  const picked = new Set(pickEarlier(findings));
+  // in place: the review run keeps finding objects as the keys of its printing marks
+  for (const f of findings) if (picked.has(f) && f.id === undefined) f.id = `P${++next}`;
+  return Math.max(next, lastId ?? 0, ...earlierIds.map(numberOf));
+}
+
 /** The answer a picked finding carries into this run: a new `--answer` for its P-number, else the one it already holds. */
 export const answerFor = (f: ConvFinding, id: string, answers: Record<string, string>): string | undefined => answers[id] || f.answer || undefined;
 
-/** PREVIOUS_REVIEW.md: one block per picked finding with its answer (a skipped dispute is left out, the others keep their numbers), or `None.`. */
-export function buildPreviousReview(picked: ConvFinding[], answers: Record<string, string>, none: string, skip: ReadonlySet<number> = new Set()): string {
+/**
+ * PREVIOUS_REVIEW.md: one block per picked finding with its answer (a skipped dispute or a ruled finding is left out, the others keep
+ * their numbers), or `None.`. `ids` are the P-numbers of the picked findings; `shown` is the answer text to print (default: `answerFor`).
+ */
+export function buildPreviousReview(picked: ConvFinding[], answers: Record<string, string>, none: string, skip: ReadonlySet<number> = new Set(), ids?: string[], shown?: (f: ConvFinding, id: string) => string | undefined): string {
   const blocks = picked.flatMap((f, i) => {
     if (skip.has(i)) return [];
-    const id = pNumber(i);
-    const a = answerFor(f, id, answers);
+    const id = ids?.[i] ?? pNumber(i);
+    const a = shown ? shown(f, id) : answerFor(f, id, answers);
     return [[`## ${id} [${f.severity.toUpperCase()}] ${f.title}`, `Quoted: ${f.evidence || '-'}`, `Should say: ${f.expected || '-'}`, ...(a ? [`Author's answer: ${a}`] : [])].join('\n')];
   });
   if (!blocks.length) return `${none}\n`;
@@ -144,6 +165,8 @@ export interface ConvergeInput {
   nextIds: string[];
   /** The command to run again. */
   rerun: string;
+  /** At or past the cap with a MEDIUM listed: the P-number of the first MEDIUM, which `next:` offers to rule (BR-7). */
+  ruleId?: string;
   /** The reviewer's word for the MEDIUM severity (from the roles file), for the first-review line. */
   mediumWord: string;
 }
@@ -161,13 +184,14 @@ export function convergence(i: ConvergeInput): { converged: boolean; line: strin
   const open = i.judgements.filter(j => j.verdict === 'open').length - disputed;
   const converged = i.status === 'pass' && open === 0 && disputed === 0 && countedUp.length === 0;
   const word = converged ? 'yes' : 'no';
-  const next = converged ? '' : ` | next: ${i.nextIds.length ? `fix or answer ${i.nextIds.length === 1 ? i.nextIds[0] : `${i.nextIds.slice(0, -1).join(', ')} and ${i.nextIds[i.nextIds.length - 1]}`} (--answer ${i.nextIds[0]}=TEXT), then ` : ''}${i.rerun}`;
+  const rule = i.ruleId ? `, or rule a ${i.mediumWord.toUpperCase()} one (--rule ${i.ruleId}=<decision id>)` : '';
+  const next = converged ? '' : ` | next: ${i.nextIds.length ? `fix or answer ${i.nextIds.length === 1 ? i.nextIds[0] : `${i.nextIds.slice(0, -1).join(', ')} and ${i.nextIds[i.nextIds.length - 1]}`} (--answer ${i.nextIds[0]}=TEXT)${rule}, then ` : ''}${i.rerun}`;
   if (i.firstReason !== null) {
     const parts = converged ? [...(i.firstReason === NO_EARLIER_REVIEW ? [] : [i.firstReason]), `no finding at ${i.mediumWord} or above`] : [i.firstReason, ...(countedUp.length ? [bySeverity(countedUp)] : []), ...(i.status !== 'pass' ? [`status ${i.status}`] : [])];
     return { converged, line: `Converged: ${word} (first review: ${parts.join('; ')})${next}` };
   }
   const count = (v: string): number => i.judgements.filter(j => j.verdict === v).length;
-  const earlier = [['fixed', count('fixed')], ['withdrawn', count('withdrawn')], ['open', open], ['disputed', disputed]].filter(([, n]) => n).map(([w, n]) => plural(n as number, w as string)).join(', ');
+  const earlier = [['fixed', count('fixed')], ['withdrawn', count('withdrawn')], ['ruled', count('ruled')], ['open', open], ['disputed', disputed]].filter(([, n]) => n).map(([w, n]) => plural(n as number, w as string)).join(', ');
   const parts = [`earlier review: ${earlier || 'nothing to judge'}`, ...(countedUp.length ? [`new: ${bySeverity(countedUp)}`] : []), ...(i.changedLines ? [`${i.changedLines} changed line${i.changedLines === 1 ? '' : 's'}`] : [])];
   return { converged, line: `Converged: ${word} (${parts.join('; ')})${next}` };
 }

@@ -59,7 +59,7 @@ export function childrenOf(kgDir: string, umbrella: string): string[] {
   return [...new Set((beadsOf(kgDir).get(umbrella)?.blocked_by ?? []).filter(r => r && !r.includes('/')))].sort();
 }
 
-function decisionsFromSync(kgDir: string): Decision[] {
+export function decisionsFromSync(kgDir: string): Decision[] {
   return readJsonDir(join(kgDir, 'sync', 'chunks')).filter(f => f.category === 'decision' && typeof f.sync_id === 'string')
     .map(f => ({ sync_id: String(f.sync_id), summary: String(f.summary ?? ''), content: String(f.content ?? '') }));
 }
@@ -234,7 +234,7 @@ function decisionsFile(rows: CoverageRow[], decisions: Decision[], fromSync: Dec
  */
 export async function runCoverageReview(o: {
   project: CoverageProject; settings: LoadedSettings; set: TemplateSet; umbrella: string; table: string; check: CoverageCheck; ci: string;
-  runner?: string; answers?: Record<string, string>; env?: NodeJS.ProcessEnv; now?: () => Date;
+  runner?: string; answers?: Record<string, string>; rulings?: Record<string, string>; decisions?: Array<{ id?: string; sync_id: string }>; env?: NodeJS.ProcessEnv; now?: () => Date;
 }): Promise<ReviewRun> {
   const bead = readBeadFromSync(o.project.kgDir, o.umbrella);
   if (!bead) return { exitCode: 2, lines: [`bead ${o.umbrella} is not in the sync folder | fix: give the umbrella bead ref`], record: null };
@@ -242,7 +242,7 @@ export async function runCoverageReview(o: {
   const text = `${normalizeText(o.table)}\n\n## Integration\nCommit: ${o.check.commit}\nCI capture sha256: ${ciHash}\n`;
   const r = await runReview({
     kgDir: o.project.kgDir, settings: o.settings, set: o.set, kind: 'coverage', text, epic: bead.content, source: `umbrella ${o.umbrella}`,
-    runner: o.runner, answers: o.answers, env: o.env, now: o.now,
+    runner: o.runner, answers: o.answers, rulings: o.rulings, decisions: o.decisions, env: o.env, now: o.now,
     extraFiles: { 'CI.txt': o.ci, 'CHILDREN.md': childrenFile(o.project, o.check.children), 'DECISIONS.md': decisionsFile(o.check.rows, o.check.decisions, decisionsFromSync(o.project.kgDir)) },
     coverage: { umbrella: o.umbrella, children: o.check.children, commit: o.check.commit, ci_sha256: ciHash, bead_sha256: bead.contentSha256 },
   });

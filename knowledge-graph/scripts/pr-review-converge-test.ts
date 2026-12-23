@@ -174,19 +174,19 @@ async function partB(): Promise<void> {
     assert(hasRule(prev, 'P1') && prev.includes('First medium') && hasRule(prev, 'P2') && prev.includes('Second medium') && !prev.includes('A low one') && prev.includes('gamma is intended'), 'R-2: the P-numbers of the earlier MEDIUM findings with the answer; no LOW', prev);
     const chg = f2['CHANGES.md'] ?? '';
     assert(/2/.test(chg) && chg.includes(B2) && chg.includes(D) && chg.includes(B) && chg.indexOf(B2) < chg.indexOf(B), 'R-3: the changed lines with their numbers, then the removed line', chg);
-    assert(r.exitCode === 0 && /^Converged: no \(earlier review: 1 fixed, 1 open;/.test(r.lines[1] ?? '') && /next: .*P1 and P2/.test(r.lines[1] ?? ''), 'R-7, R-8: Converged: no with the counts and the next step', r.lines[1]);
-    assert(r.lines.some(l => l.includes('P1 [medium, still open] Second medium')) && r.lines.some(l => l.includes('P2 [medium] Third medium')) && r.lines.some(l => l.includes('[medium, outside the changes, not counted] Fourth medium') && !/\bP\d/.test(l)), 'BR-8: carried, counted and not-counted findings are printed with their marks', r.lines.join('; '));
+    assert(r.exitCode === 0 && /^Converged: no \(earlier review: 1 fixed, 1 open;/.test(r.lines[1] ?? '') && /next: .*P2 and P3/.test(r.lines[1] ?? ''), 'R-7, R-8: Converged: no with the counts and the next step (P1 was fixed; P2 and P3 keep their numbers)', r.lines[1]);
+    assert(r.lines.some(l => l.includes('P2 [medium, still open] Second medium')) && r.lines.some(l => l.includes('P3 [medium] Third medium')) && r.lines.some(l => l.includes('[medium, outside the changes, not counted] Fourth medium') && !/\bP\d/.test(l)), 'BR-8: carried, counted and not-counted findings are printed with their marks', r.lines.join('; '));
     x = rec(g, 'epic', t2);
     assert(!!x && x.findings.map(f => f.title).join('|') === 'Second medium|Third medium|Fourth medium|Fifth low' && x.findings[0].carried === true && x.findings[1].counted === true && x.findings[2].counted === false && x.converged === false, 'R-9, BR-13: stored: the carried finding first, then the new ones with their marks', JSON.stringify(x?.findings.map(f => [f.title, f.carried, f.counted])));
     assert(JSON.stringify(x?.answers) === '{"P2":"gamma is intended"}' && x?.earlier?.judgements.map(j => `${j.id}:${j.verdict}`).join() === 'P1:fixed,P2:open' && x.first_review_reason === null, 'R-9: the answer, the judgements and no first-review reason are kept', JSON.stringify(x?.earlier));
 
     assert(x?.earlier?.changed_lines === 2 && x.earlier.removed_lines === 1, 'R-5: a re-review stores earlier.changed_lines and earlier.removed_lines (two lines changed, one removed)', JSON.stringify(x?.earlier));
 
-    // run 3: P1 = the carried one, P2 = the counted one, nothing else (E-17); all fixed: converged (AC-2)
+    // run 3: P2 = the carried one, P3 = the counted one (they keep their numbers, P1 was fixed), nothing else (E-17); all fixed: converged (AC-2)
     const t3 = [A, B2, C, D, E].join('\n');
-    r = await h.run('epic', [reviewAnswer({ earlier: ['P1 FIXED', '- [P2] WITHDRAWN: the term is defined'] })], { text: t3, source: 'a.md', answers: { P1: 'gamma changed its reason' } }); // a changed answer: the answered dispute is listed again (item 9)
+    r = await h.run('epic', [reviewAnswer({ earlier: ['P2 FIXED', '- [P3] WITHDRAWN: the term is defined'] })], { text: t3, source: 'a.md', answers: { P2: 'gamma changed its reason' } }); // a changed answer: the answered dispute is listed again (item 9)
     const prev3 = h.files()['PREVIOUS_REVIEW.md'] ?? '';
-    assert(prev3.indexOf('Second medium') > -1 && prev3.indexOf('Second medium') < prev3.indexOf('Third medium') && !prev3.includes('Fourth medium') && !prev3.includes('Fifth low') && lacksRule(prev3, 'P3'), 'E-17: run 3 lists the carried finding as P1, the counted one as P2, and nothing else', prev3);
+    assert(prev3.indexOf('Second medium') > -1 && prev3.indexOf('Second medium') < prev3.indexOf('Third medium') && !prev3.includes('Fourth medium') && !prev3.includes('Fifth low') && hasRule(prev3, 'P2') && hasRule(prev3, 'P3') && lacksRule(prev3, 'P1') && lacksRule(prev3, 'P4'), 'E-17: run 3 lists the carried finding as P2, the counted one as P3 (their numbers from run 2), and nothing else', prev3);
     assert(r.exitCode === 0 && /^Converged: yes \(earlier review: 1 fixed, 1 withdrawn;/.test(r.lines[1] ?? '') && rec(g, 'epic', t3)?.converged === true, 'AC-2: every P-number fixed or withdrawn: Converged: yes, the record says so', r.lines[1]);
     assert(rec(g, 'epic', t3)?.findings.length === 0, 'nothing carried when everything is fixed or withdrawn');
     assert(rec(g, 'epic', t3)?.earlier?.changed_lines === 1 && rec(g, 'epic', t3)?.earlier?.removed_lines === 0, 'R-5: run 3 stores one changed and no removed line', JSON.stringify(rec(g, 'epic', t3)?.earlier));
