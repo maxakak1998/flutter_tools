@@ -1669,7 +1669,8 @@ function buildPrimeContent(): string {
 - Direct path: active →[promote]→ promoted (for fact/rule/workflow)
 - Validate: always include evidence (hook blocks without it). Prefixes: user:, docs:, code:, tests:, task:
 - Promote: requires ALL 4 golden evidence sources in reason: [docs:path] [code:path:line] [tests:path] [task:issue-id]
-- Refute: confidence < 0.2 → refuted. Confirm refuted chunk with conf >= 0.2 → revives to hypothesis`);
+- Refute needs evidence_kind: reality or owner → refuted in one call; reasoning → the note stays, marked in doubt (ask the owner)
+- Confirm with evidence_kind reality or owner revives a refuted chunk to hypothesis`);
   }
 
   // --- Pointer to sub-skills ---
