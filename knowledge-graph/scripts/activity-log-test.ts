@@ -15,7 +15,7 @@
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, renameSync } from 'fs';
 import { join, dirname } from 'path';
 import { tmpdir } from 'os';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { rotateIfLarge, appendActivity } from '../src/activity-log.js';
 import { writeExe } from './fixtures/exe.js';
@@ -166,7 +166,96 @@ function partC(): void {
   }
 }
 
-function main(): void {
+/** Part D: rotation under a lock (R-12; E-13, E-14, E-23). */
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: rotation under a lock (controlled overlap, 20 writers, dead and live locks)');
+  const p = turnProject();
+  try {
+    const proj = join(p.dir, 'proj');
+    const tracker = join(proj, '.claude', 'hooks', 'kg-activity-tracker.sh');
+    const lock = `${p.log}.lock`;
+    const gate = join(p.dir, 'gate');
+    mkdirSync(gate);
+    // `ln` and `mv` that stop before they act while HOLD_<NAME> is set, until the test writes the .go file.
+    for (const tool of ['ln', 'mv']) {
+      const hold = '$HOLD_' + tool.toUpperCase();
+      writeExe(join(gate, tool), `#!/bin/sh\nif [ -n "${hold}" ]; then : > "${hold}.at"; while [ ! -e "${hold}.go" ]; do sleep 0.02; done; fi\nexec /bin/${tool} "$@"\n`);
+    }
+    const env = { ...process.env, CLAUDE_PROJECT_DIR: proj, KG_ACTIVITY_LOG_MAX_BYTES: '10000', PATH: `${gate}:${process.env.PATH}` };
+    const run = (command: string, extra: Record<string, string> = {}): Promise<number | null> => new Promise((done) => {
+      const child = spawn('bash', [tracker], { cwd: proj, env: { ...env, ...extra }, stdio: ['pipe', 'ignore', 'inherit'] });
+      child.on('close', done);
+      child.stdin!.end(JSON.stringify({ session_id: 's', tool_name: 'Bash', tool_input: { command } }));
+    });
+    const old = Array.from({ length: 200 }, (_, i) => `old-${i} ${'x'.repeat(60)}`);
+    const reset = (): void => {
+      for (const f of [`${p.log}.1`, lock, `${lock}.break`]) rmSync(f, { force: true });
+      writeFileSync(p.log, old.join('\n') + '\n');
+    };
+    const missing = (commands: string[]): string => {
+      const all = [...lines(`${p.log}.1`), ...lines(p.log)];
+      const lostOld = old.filter((l) => !all.includes(l)).length;
+      // The tracker's Bash lines end the command with a space (its newline, translated).
+      const lostNew = commands.filter((c) => !all.some((l) => String(JSON.parse(l.startsWith('{') ? l : '{}').command).trim() === c));
+      return lostOld || lostNew.length ? `${lostOld} old lines lost, new lines lost: ${lostNew.join(' ') || 'none'}` : '';
+    };
+
+    // The second writer has checked the size and stops at `tool`; the first one then runs to its end.
+    for (const tool of ['mv', 'ln']) {
+      reset();
+      const hold = join(p.dir, `hold-${tool}`);
+      let ended = false;
+      const second = run('second', { [`HOLD_${tool.toUpperCase()}`]: hold }).then((c) => { ended = true; return c; });
+      while (!existsSync(`${hold}.at`) && !ended) await new Promise((r) => setTimeout(r, 10));
+      assert(!ended, `the second writer checked the size and stopped before its ${tool}`);
+      const first = await run('first');
+      writeFileSync(`${hold}.go`, '');
+      const codes = [first, await second];
+      assert(codes.join() === '0,0', `both writers exit 0 (stop at ${tool})`, codes.join());
+      assert(!missing(['first', 'second']), `controlled overlap (stop at ${tool}): every old and new line is present`, missing(['first', 'second']));
+    }
+
+    reset();
+    const many = Array.from({ length: 20 }, (_, i) => `writer-${i}`);
+    const codes = await Promise.all(many.map((c) => run(c)));
+    assert(codes.every((c) => c === 0) && !missing(many), 'E-13: 20 writers over the limit keep the old lines and 20 new ones', missing(many));
+    assert(lines(`${p.log}.1`).length >= old.length && !existsSync(lock), 'the log rotated and no lock is left');
+
+    const dead = String(spawnSync('true').pid);
+    const rotated = (): boolean => lines(`${p.log}.1`)[0] === old[0];
+    for (const [name, content] of [['of a dead process', `${dead}\n`], ['without a process id', '']]) {
+      reset();
+      writeFileSync(lock, content);
+      await run('blocked');
+      assert(!rotated() && existsSync(lock) && !missing(['blocked']), `E-14: with a lock ${name} the tracker appends and does not rotate`);
+      assert(rotateIfLarge(p.log, 10000) && rotated() && !existsSync(lock), `E-14: rotateIfLarge removes a lock ${name} and rotates`);
+    }
+
+    reset();
+    writeFileSync(lock, `${process.pid}\n`);
+    await run('held');
+    process.env.KG_ACTIVITY_LOG_MAX_BYTES = '10000';
+    appendActivity(p.log, { command: 'from-kg' });
+    delete process.env.KG_ACTIVITY_LOG_MAX_BYTES;
+    assert(!rotated() && existsSync(lock) && !missing(['held', 'from-kg']), 'E-23: a live lock is left alone, both writers append and neither rotates');
+
+    reset();
+    writeFileSync(lock, `${dead}\n`);
+    writeFileSync(`${lock}.break`, `${process.pid}\n`);
+    assert(!rotateIfLarge(p.log, 10000) && existsSync(lock), 'a dead lock is left to the live process that is removing it');
+    writeFileSync(`${lock}.break`, `${dead}\n`);
+    rotateIfLarge(p.log, 10000);
+    assert(rotateIfLarge(p.log, 10000) && rotated() && !existsSync(lock) && !existsSync(`${lock}.break`), 'a remover that died is cleared and the log rotates');
+
+    const hooks = JSON.parse(readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8')).hooks;
+    const regs = (Object.values(hooks).flat() as { hooks: { command: string }[] }[]).flatMap((e) => e.hooks).filter((h) => h.command.includes('kg-activity-tracker.sh'));
+    assert(regs.length === 2 && regs.every((h) => !('async' in h)), 'R-11: both tracker registrations run in the foreground', JSON.stringify(regs));
+  } finally {
+    rmSync(p.dir, { recursive: true, force: true });
+  }
+}
+
+async function main(): Promise<void> {
   console.error('🧪 activity.log rotation test');
   console.error('═'.repeat(50));
   const dir = mkdtempSync(join(tmpdir(), 'kg-activity-log-'));
@@ -174,6 +263,7 @@ function main(): void {
     partA(dir);
     partB();
     partC();
+    await partD();
   } catch (e) {
     console.error(`\n💥 FATAL: ${e}`);
     if (e instanceof Error) console.error(e.stack);
