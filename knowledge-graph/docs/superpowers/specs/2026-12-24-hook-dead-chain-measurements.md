@@ -44,12 +44,12 @@ Text put in front of a model, in characters: SubagentStop reminder 414; plan ref
 | PreToolUse, `Bash` | `kg-pr-gate.sh` (change check, also writes the start mark) |
 | PreToolUse, `Edit\|Write` | `kg-run.sh goal pre-edit` |
 | PreToolUse, the KG calls with a rule or an agent id | `kg-tool-guard.sh` |
-| PostToolUse, all tools | `kg-activity-tracker.sh`, in the background |
+| PostToolUse, all tools | `kg-activity-tracker.sh`, in the foreground (R-11) |
 | PostToolUse, `Agent\|Task` | `kg-nudge-subagent-learning.sh` |
 | PostToolUse, `ExitPlanMode` | `kg-nudge-plan-capture.sh` |
 | PostToolUse, `mcp__knowledge-graph__.*` | `kg-run.sh hook post-tool` |
 | PostToolUse, `Bash` | `kg-run.sh goal post-shell` |
-| PostToolUseFailure, all tools | `kg-activity-tracker.sh`, in the background |
+| PostToolUseFailure, all tools | `kg-activity-tracker.sh`, in the foreground (R-11) |
 | PostToolUseFailure, `mcp__knowledge-graph__.*` | `kg-tool-failure.sh` |
 | SessionStart | `kg-run.sh prime` |
 | SessionEnd | `kg-session-end-cleanup.sh` |
@@ -70,3 +70,23 @@ Method, so the numbers can be taken again:
 - **Installer trials**: install the set of 3865837 with `installArtifacts` into an empty project, then install a copy of the set whose `setup-hooks.sh` has the new registrations. Trial A uses the installer of 3865837; trial B uses it with the six scripts and the SubagentStop registration added to its retired lists.
 
 The numbers are of one machine and of the transcripts still on its disk. The script names in the table are the planner's throw-away scripts; the method above replaces them.
+
+## Before and after
+
+Counted with the method above after the change. Registrations, scripts and processes come from `scripts/hook-count-test.ts` over the generated set; characters from the generated scripts (`scripts/workflow-hooks-test.ts`, `scripts/pr-hook-test.ts`); requests from the cause and the real run of 2026-12-24.
+
+| Part | Registrations | Scripts | Processes per event | Characters to a model | Model requests |
+|---|---|---|---|---|---|
+| End-of-turn reminder and its collectors | 19 less | 4 less | end of turn 2 to 1; `knowledge_query` 3 to 2; Edit 3 to 2 | 0 to 0 (never read) | 0 to 0 |
+| Refusal when leaving planning | 2 less | 2 less | plan exit 5 to 2 | 897 + 523 to 638 | 1 less per plan exit |
+| Helper reminder at the helper's start | 0 (moved) | 0 | helper start 0 to 1, helper stop 2 to 1 | 414 to 290 | at least 1 less per helper (median 1 before) |
+| One `kg hook post-tool` | 5 less | 1 less | `state_set_context` 5 to 3, `knowledge_store` 7 to 3 (with the guard) | unchanged | 0 |
+| One `kg-tool-guard.sh` | 6 less | 5 less (6 out, 1 in) | in the two rows above | unchanged | 0 |
+| Log rotation under a lock | 0 | 0 | 0 | 0 | 0 |
+| Start mark in `kg-pr-gate.sh`, one registration per matcher | 3 less | 1 less | Bash 4 to 3 | change check, exit 0 with lines: 0 to the length of those lines | 0 |
+| Sync notice in `kg context` | 1 less | 1 less | prompt 2 to 1 | unchanged wording | 0 |
+| Mark clean-up in `kg prime` | 1 less | 0 | session start 2 to 1 | 0 | 0 |
+| Total | 53 to 16 handlers, 43 to 16 groups | 23 to 9 | as above | | |
+
+The reminder to the lead after a subagent stays at 366 characters. The one extra request a reminder can still cause is the stop with an unwatched approval.
+
