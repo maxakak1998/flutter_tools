@@ -10,14 +10,12 @@ import { cpSync, existsSync, renameSync } from 'fs';
 import { join, resolve, relative } from 'path';
 import { activeTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
-import { runLint, fullTemplateCheck, shortCheckProblems } from './lint.js';
+import { fullTemplateCheck, shortCheckProblems } from './lint.js';
 import { cliSessionId } from '../session-store.js';
 import { recordReview, ReviewRefusal } from './review.js';
 import { runExport } from './export.js';
 import { stampSlot, StampError } from './stamp.js';
-import { runValidate } from './validate.js';
 import { runFeedback } from './feedback.js';
-import { runGate, hookDecision } from './gate.js';
 import { homedir } from 'os';
 import { approvalHandlers } from '../approvals/cli.js';
 import * as packet from './commands/packet.js';
@@ -26,17 +24,13 @@ import * as bead from './commands/bead.js';
 import * as tasks from './commands/tasks.js';
 import * as evidence from './commands/evidence.js';
 import * as modules from './commands/modules.js';
+import * as checks from './commands/checks.js';
 import * as reviews from './commands/reviews.js';
 import * as coverage from './commands/coverage.js';
-import { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted, open, stepsAfter, rootSessionOf, type Handler } from './commands/shared.js';
+import { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted, open, rootSessionOf, type Handler } from './commands/shared.js';
 
 export { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted } from './commands/shared.js';
 export type { FlagKind, ParsedFlags, ProjectContext } from './commands/shared.js';
-
-/** The hook entry's fallback when its input holds no `cwd`: the session's project dir, else the cwd. */
-function hookStartDir(): string {
-  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
-}
 
 function valueAt(values: Record<string, unknown>, key: string): unknown {
   let cur: unknown = values;
@@ -51,6 +45,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   ...tasks.commands,
   ...evidence.commands,
   ...modules.commands,
+  ...checks.commands,
   ...reviews.commands,
   ...coverage.commands,
   setup: async (args) => {
@@ -174,59 +169,12 @@ const PR_COMMANDS: Record<string, Handler> = {
       return EXIT.OK;
     } catch (e2) { if (e2 instanceof ReviewRefusal) throw new UsageError(e2.message); throw e2; }
   },
-  gate: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', branch: 'string', hook: 'bool', json: 'bool', 'no-handoff': 'bool' });
-    if (flags.hook) {
-      // Hook mode (spec 9.4): JSON on stdin; only exit 0 (run) or 2 (block); lines on stderr.
-      try {
-        let raw = '';
-        for await (const c of process.stdin) raw += c;
-        const j = JSON.parse(raw || '{}') as { tool_name?: string; cwd?: string; session_id?: string; tool_input?: { command?: string } };
-        if (j.tool_name && j.tool_name !== 'Bash') return EXIT.OK;
-        const r = await hookDecision({ command: String(j.tool_input?.command ?? ''), cwd: j.cwd || hookStartDir(), sessionId: j.session_id ?? '' }, { handoff: !flags['no-handoff'] });
-        if (r.code === 2) err('kg-pr-gate: blocked');
-        for (const l of r.lines) err(l);
-        return r.code;
-      } catch (e) {
-        err(`kg-pr-gate: not gated: internal error: ${(e as Error).message}`);
-        return EXIT.OK;
-      }
-    }
-    const r = await runGate({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, branch: typeof flags.branch === 'string' ? flags.branch : undefined });
-    if (flags.json) out(JSON.stringify({ exit: r.exitCode, violations: r.violations, info: r.info, lines: r.lines }, null, 2));
-    else { for (const l of r.lines) out(l); for (const l of r.info) err(l); }
-    return r.exitCode;
-  },
-  lint: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', complete: 'bool', planning: 'bool', json: 'bool' });
-    if (flags.planning && flags.complete) throw new UsageError('--planning and --complete exclude each other: planning judges the plan before any code, --complete the finished change');
-    const r = await runLint({ root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, complete: !!flags.complete, planning: !!flags.planning });
-    if (flags.json) out(JSON.stringify({ exit: r.exitCode, violations: r.violations, info: r.info, lines: r.lines }, null, 2));
-    else { for (const l of r.lines) out(l); for (const l of r.info) err(l); }
-    if (r.exitCode !== 2 && r.exitCode !== 4) {
-      // the plan lint syncs the steps only when the plan passes; plain and complete lint keep syncing (a tick closes its step through them)
-      if (flags.planning && r.exitCode !== 0) err('info: step beads not synced: the plan fails kg change lint --planning');
-      else await stepsAfter(flags);
-    }
-    return r.exitCode;
-  },
   export: async (args) => {
     const { flags } = parseFlags(args, { url: 'string', draft: 'bool', uploads: 'string' });
     const r = await runExport({
       root: startDir(), draft: !!flags.draft,
       uploads: typeof flags.uploads === 'string' ? flags.uploads : undefined,
       url: typeof flags.url === 'string' ? flags.url : undefined,
-    });
-    for (const l of r.lines) out(l);
-    for (const l of r.info) err(l);
-    return r.exitCode;
-  },
-  validate: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', runner: 'string', base: 'string', 'print-prompt': 'string' });
-    const r = await runValidate({
-      root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined,
-      runner: typeof flags.runner === 'string' ? flags.runner : undefined, base: typeof flags.base === 'string' ? flags.base : undefined,
-      printPrompt: typeof flags['print-prompt'] === 'string' ? resolve(process.cwd(), flags['print-prompt']) : undefined,
     });
     for (const l of r.lines) out(l);
     for (const l of r.info) err(l);
@@ -302,17 +250,15 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     ...tasks.usage,
     ...evidence.usage,
     ...modules.usage,
+    ...checks.usage,
     ...reviews.usage,
     ...coverage.usage,
     export: 'usage: kg change export [--url ADDRESS] [--draft]',
     feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
-    gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook [--no-handoff]] [--json]',
-    lint: 'usage: kg change lint [--packet ID] [--complete | --planning] [--json]',
     review: "usage: kg change review --person [--packet ID]  (records the person's one review of an urgent packet)",
     setup: 'usage: kg change setup [--check]',
     stamp: 'usage: kg change stamp <SLOT> [--producer person] [--model M] [--packet ID]',
     templates: 'usage: kg change templates init [--force] | check [--dir D] | show [<FILE> | --json | --short]',
-    validate: 'usage: kg change validate [--packet ID] [--runner NAME] [--base REF] [--print-prompt FILE]',
   },
   settings: {
     show: 'usage: kg settings show [--json]',
