@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync, renameSync, statSync } from 'fs';
+import { appendFileSync, linkSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 
 /**
  * `.knowledge-graph/activity.log` — local JSONL session analytics (per machine,
@@ -8,7 +8,8 @@ import { appendFileSync, readFileSync, renameSync, statSync } from 'fs';
  *
  * Rotation is size-based and keeps ONE previous file: above the cap the log is
  * renamed to activity.log.1 (replacing the old .1), so at most ~2x the cap stays on
- * disk. The bash hooks apply the same rule with the same env override.
+ * disk. The bash hooks apply the same rule with the same env override. Every writer
+ * rotates under `activity.log.lock`, so two of them cannot rename twice.
  */
 
 export const ACTIVITY_LOG_MAX_BYTES_DEFAULT = 5 * 1024 * 1024;
@@ -18,14 +19,64 @@ export function activityLogMaxBytes(): number {
   return Number.isFinite(n) && n > 0 ? n : ACTIVITY_LOG_MAX_BYTES_DEFAULT;
 }
 
-/** Rename `path` to `path.1` when it is larger than `maxBytes`. Returns true if rotated. */
-export function rotateIfLarge(path: string, maxBytes: number = activityLogMaxBytes()): boolean {
+/** Creates `lock` with this process id in one step: a finished file is hard-linked to the name. */
+function linkLock(lock: string): boolean {
+  const own = `${lock}.${process.pid}`;
   try {
-    if (statSync(path).size <= maxBytes) return false;
-    renameSync(path, `${path}.1`);
+    writeFileSync(own, `${process.pid}\n`);
+    linkSync(own, lock);
     return true;
   } catch {
-    return false; // missing file or a concurrent rotation by a hook — nothing to do
+    return false;
+  } finally {
+    rmSync(own, { force: true });
+  }
+}
+
+/** 'dead' also covers a lock without a process id. */
+function lockState(lock: string): 'free' | 'live' | 'dead' {
+  let pid: number;
+  try { pid = Number(readFileSync(lock, 'utf-8').trim()); } catch { return 'free'; }
+  if (!Number.isInteger(pid) || pid <= 0) return 'dead';
+  try { process.kill(pid, 0); return 'live'; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' ? 'live' : 'dead'; }
+}
+
+/**
+ * Takes the rotation lock, removing one left by a dead owner. Removal happens under
+ * `<lock>.break`: two removers would else delete each other's new lock.
+ */
+function takeLock(lock: string): boolean {
+  if (linkLock(lock)) return true;
+  if (lockState(lock) === 'live') return false;
+  const guard = `${lock}.break`;
+  if (!linkLock(guard)) {
+    if (lockState(guard) === 'dead') rmSync(guard, { force: true }); // the next call takes it
+    return false;
+  }
+  try {
+    const state = lockState(lock);
+    if (state === 'live') return false;
+    if (state === 'dead') rmSync(lock, { force: true });
+    return linkLock(lock);
+  } finally {
+    rmSync(guard, { force: true });
+  }
+}
+
+/** Rename `path` to `path.1` when it is larger than `maxBytes`. Returns true if rotated. */
+export function rotateIfLarge(path: string, maxBytes: number = activityLogMaxBytes()): boolean {
+  const lock = `${path}.lock`;
+  try {
+    if (statSync(path).size <= maxBytes || !takeLock(lock)) return false;
+    try {
+      if (statSync(path).size <= maxBytes) return false; // rotated since the first look
+      renameSync(path, `${path}.1`);
+      return true;
+    } finally {
+      rmSync(lock, { force: true });
+    }
+  } catch {
+    return false; // missing file — nothing to do
   }
 }
 

@@ -484,12 +484,24 @@ ACTIVITY_LOG="$KG_DIR/activity.log"
 # KG_ACTIVITY_LOG_MAX_BYTES (default 5 MB) the log moves to activity.log.1,
 # replacing the previous one, so at most ~2x the cap stays on disk.
 # stat -c is GNU, stat -f is BSD/macOS.
+# Rotation runs under a lock holding this process id, with the size checked again
+# inside it: two writers that both saw a large log would else rename twice, the
+# second time a nearly empty file over the full .1. `ln` creates the lock with its
+# content in one step and fails when it exists; then this writer only appends.
+# A dead owner's lock is removed by `kg` (rotateIfLarge), not here.
 MAX_BYTES="${KG_ACTIVITY_LOG_MAX_BYTES:-5242880}"
-if [ -f "$ACTIVITY_LOG" ]; then
+log_too_large() {
+  [ -f "$ACTIVITY_LOG" ] || return 1
   SIZE=$(stat -c%s "$ACTIVITY_LOG" 2>/dev/null || stat -f%z "$ACTIVITY_LOG" 2>/dev/null || echo 0)
-  if [ "$SIZE" -gt "$MAX_BYTES" ] 2>/dev/null; then
-    mv -f "$ACTIVITY_LOG" "$ACTIVITY_LOG.1" 2>/dev/null || true
+  [ "$SIZE" -gt "$MAX_BYTES" ] 2>/dev/null
+}
+if log_too_large; then
+  LOCK="$ACTIVITY_LOG.lock"
+  if echo "$$" > "$LOCK.$$" 2>/dev/null && ln "$LOCK.$$" "$LOCK" 2>/dev/null; then
+    log_too_large && mv -f "$ACTIVITY_LOG" "$ACTIVITY_LOG.1" 2>/dev/null
+    rm -f "$LOCK"
   fi
+  rm -f "$LOCK.$$"
 fi
 
 TS=$(date -u +"%Y-%m-%dT%H:%M:%SZ")

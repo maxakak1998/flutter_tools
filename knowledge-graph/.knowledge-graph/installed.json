@@ -1,6 +1,6 @@
 {
   "artifacts": {
-    ".claude/hooks/kg-activity-tracker.sh": "b29a57918499",
+    ".claude/hooks/kg-activity-tracker.sh": "31157069f4a4",
     ".claude/hooks/kg-lib.sh": "3a8235fbc260",
     ".claude/hooks/kg-nudge-plan-capture.sh": "e0a8359f23ad",
     ".claude/hooks/kg-nudge-subagent-learning.sh": "6a22ab09739e",
