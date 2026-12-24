@@ -1,3 +1,4 @@
+import { doubtField } from '../verdicts.js';
 import { IStorage } from '../storage/interface.js';
 import { Embedder } from './embedder.js';
 import { computeDecay } from './confidence.js';
@@ -216,6 +217,7 @@ export class Retriever {
       score: Math.round(score * 1000) / 1000,
       ...(similarity.has(chunk.id) ? { similarity: similarity.get(chunk.id)! } : {}),
       ...(supersedes.has(chunk.id) ? { supersedes: supersedes.get(chunk.id)! } : {}),
+      ...doubtField(chunk),
     }));
 
     return { chunks, total: chunks.length, governing_rules: await this.governingRules(chunks.map(c => c.id)) };
@@ -277,6 +279,7 @@ export class Retriever {
         updated_at: chunk.updated_at,
         content: chunk.content,
         governs: [...governs],
+        ...doubtField(chunk),
       }));
   }
 
@@ -384,6 +387,7 @@ export class Retriever {
       },
       score: Math.round(score * 1000) / 1000,
       ...(supersedes.has(chunk.id) ? { supersedes: supersedes.get(chunk.id)! } : {}),
+      ...doubtField(chunk),
     }));
 
     return { chunks, total: chunks.length, governing_rules: await this.governingRules(chunks.map(c => c.id)) };

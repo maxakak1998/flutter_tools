@@ -56,6 +56,7 @@ import { handleStateProjection, invalidateProjection } from './engine/projection
 import { createAutoExporter, drainAndFlush, queueEvolveExports } from './sync/auto-export.js';
 import { migrateV1toV2 } from './sync/migrate.js';
 import { DEFERRED_RETRY_MS, DeferredRetry, importAllFlushed, importIfNewer, importPulled, ollamaProbe, resolveConflict } from './sync/import.js';
+import { doubtLine, doubtSuffix } from './verdicts.js';
 import { adoptKnownExtras } from './sync/sync-base.js';
 import { exportAll } from './sync/export.js';
 import { formatConflictReport } from './sync/merge.js';
@@ -962,12 +963,12 @@ async function daemonMain(): Promise<void> {
           let closeNextStep: string | undefined;
           if (closed && !closeResult.already_closed) {
             const held = (await storage.getRelatedChunks(closed.id, 1)).filter((n) =>
-              n.id !== closed.id && n.layer !== 'operational' && ['rule', 'fact', 'workflow'].includes(n.category));
+              n.id !== closed.id && n.layer !== 'operational' && n.lifecycle !== 'refuted' && ['rule', 'fact', 'workflow'].includes(n.category));
             if (held.length > 0) {
               const ref = params.issue_ref;
               closeNextStep =
                 `Closed ${ref}. Confirm each linked rule that held in this work (skip any that did not):\n` +
-                held.slice(0, 10).map((c) => `knowledge_validate {id: "${c.id}", action: "confirm", evidence: "held in ${ref}"} -- ${c.summary}`).join('\n') +
+                held.slice(0, 10).map((c) => `knowledge_validate {id: "${c.id}", action: "confirm", evidence: "held in ${ref}"} -- ${c.summary}${doubtSuffix(doubtLine(c))}`).join('\n') +
                 (held.length > 10 ? `\n(+${held.length - 10} more: issue_show ${ref})` : '');
             }
           }

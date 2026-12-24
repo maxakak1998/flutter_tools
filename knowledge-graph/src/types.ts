@@ -197,6 +197,8 @@ export interface GoverningRule {
   updated_at: string;
   content: string;
   governs: string[];
+  /** `in doubt <date>: <reason>` when the note's present text is doubted (src/verdicts.ts); absent otherwise. */
+  doubt?: string;
 }
 
 export interface QueryResult {
@@ -231,6 +233,8 @@ export interface QueryChunk {
   similarity?: number;
   /** Ids of the decisions this chunk supersedes (SUPERSEDES edges to chunks that are not evolve archives); absent when none. */
   supersedes?: string[];
+  /** `in doubt <date>: <reason>` when the note's present text is doubted (src/verdicts.ts); absent otherwise. */
+  doubt?: string;
 }
 
 export interface StoreResult {
@@ -325,6 +329,7 @@ export interface ListResult {
     validation_count: number;
     access_count: number;
     last_validated_at: string;
+    doubt?: string;
   }>;
   total: number;
 }

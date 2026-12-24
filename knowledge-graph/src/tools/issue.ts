@@ -1,3 +1,4 @@
+import { doubtField, verdictViews, type VerdictView } from '../verdicts.js';
 import { randomBytes } from 'crypto';
 import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { Embedder } from '../engine/embedder.js';
@@ -250,6 +251,7 @@ export async function scanBackwardCandidates(
       const c = hit.chunk;
       if (c.id === issueChunkId) continue;                 // never self-link
       if (isArchived(c)) continue;                         // an evolve snapshot is history, not a candidate
+      if (c.lifecycle === 'refuted') continue;             // found wrong: never linked and never offered
       if (c.category === 'issue') continue;                // beads are never linked here; they come back as related_beads
       if (c.layer === 'operational' || c.layer === 'entity-index') continue;
       const sim = 1 - hit.distance;
@@ -622,7 +624,7 @@ export async function handleIssueList(
 // issue_show — one issue + its linked neighborhood
 // ============================================================
 
-type LinkedChunk = { id: string; category: string; summary: string; created_at: string; lifecycle: string; tags: string[]; superseded?: true };
+type LinkedChunk = { id: string; category: string; summary: string; created_at: string; lifecycle: string; tags: string[]; superseded?: true; doubt?: string };
 
 /** The chunks linked to a bead (never beads: those are `related`, links 7.2). A chunk that another chunk supersedes is marked, never dropped: the bead still records it. Shared by `issue_show` and `issue_briefs`. */
 async function linkedChunks(storage: IStorage, issue: StoredChunk): Promise<LinkedChunk[]> {
@@ -630,7 +632,7 @@ async function linkedChunks(storage: IStorage, issue: StoredChunk): Promise<Link
   const superseded = new Set((await storage.getSupersessionEdges(neighbors.map(n => n.id))).map(e => e.older));
   return neighbors
     .filter(n => n.id !== issue.id && n.category !== 'issue')
-    .map(n => ({ id: n.id, category: n.category, summary: n.summary, created_at: n.created_at, lifecycle: n.lifecycle, tags: n.tags ?? [], ...(superseded.has(n.id) ? { superseded: true as const } : {}) }));
+    .map(n => ({ id: n.id, category: n.category, summary: n.summary, created_at: n.created_at, lifecycle: n.lifecycle, tags: n.tags ?? [], ...(superseded.has(n.id) ? { superseded: true as const } : {}), ...doubtField(n) }));
 }
 
 /**
@@ -849,7 +851,7 @@ export async function handleIssueRelatedBase(
   storage: IStorage,
   embedder: Embedder,
   args: { issue_ref?: string; chunk_id?: string; text?: string; with_meaning?: boolean; meaning_floor: number; hub_chunk_beads?: number; knowledge_floor?: number },
-): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; knowledge: KnowledgeHint[]; chunk_subject?: { id: string; category: string; summary: string }; chunks?: TextChunk[]; missing: string[] }> {
+): Promise<{ beads: BeadBrief[]; meaning: RelatedBeadHint[]; knowledge: KnowledgeHint[]; chunk_subject?: { id: string; category: string; summary: string; evidence?: VerdictView[] }; chunks?: TextChunk[]; missing: string[] }> {
   const all = await listAllIssues(storage);
   const missing: string[] = [];
   let meaning: RelatedBeadHint[] = [];
@@ -888,14 +890,15 @@ export async function handleIssueRelatedBase(
     knowledge = knowledgeHits(ix, args.issue_ref, { hub: args.hub_chunk_beads ?? 8, floor: args.knowledge_floor ?? 2 })
       .map(h => ({ ref: h.ref, title: byRef.get(h.ref)?.summary ?? '', status: byRef.get(h.ref)?.issue_status ?? 'unknown', kind: 'knowledge' as const, score: h.score, evidence: h.evidence }));
   }
-  let chunk_subject: { id: string; category: string; summary: string } | undefined;
+  let chunk_subject: { id: string; category: string; summary: string; evidence?: VerdictView[] } | undefined;
   if (args.chunk_id) {
     const c = await storage.getChunk(args.chunk_id);
     if (!c) throw new Error(`Chunk not found: ${args.chunk_id}`);
     if (c.category === 'issue') throw new Error(`${args.chunk_id} is a bead (${c.issue_ref}): pass it as issue_ref`);
     const ix = await loadKnowledgeIndex(storage, all.filter(x => !isArchived(x)));
     const hit = beadsOfChunk(ix, c.id);
-    chunk_subject = { id: c.id.slice(0, 8), category: c.category, summary: c.summary };
+    const evidence = verdictViews(c);
+    chunk_subject = { id: c.id.slice(0, 8), category: c.category, summary: c.summary, ...(evidence.length > 0 ? { evidence } : {}) };
     const byRef = new Map(all.map(x => [x.issue_ref, x]));
     const brief = (r: string) => ({ title: byRef.get(r)?.summary ?? '', status: byRef.get(r)?.issue_status ?? 'unknown' });
     const hub = args.hub_chunk_beads ?? 8;
@@ -939,6 +942,7 @@ export async function handleIssueOrphans(
     const chunks = await storage.listChunks({ category }, ALL_ITEMS);
     for (const c of chunks) {
       if (args.since && c.created_at < args.since) continue;
+      if (c.lifecycle === 'refuted') continue;
       const neighbors = await storage.getRelatedChunks(c.id, 1);
       const linksToIssue = neighbors.some(n => issueIds.has(n.id));
       if (!linksToIssue) {

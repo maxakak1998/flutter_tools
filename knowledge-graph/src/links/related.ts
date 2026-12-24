@@ -3,6 +3,7 @@
  * (computeRelated, task B4). Git is read here, in the calling process (the CLI or the MCP client),
  * never in the daemon. Prints nothing.
  */
+import type { VerdictView } from '../verdicts.js';
 import { join, posix } from 'path';
 import { globMatch } from '../pr/modules.js';
 import { storedLinksFor, type BeadBrief, type BeadRelation } from './bead-links.js';
@@ -234,7 +235,7 @@ export interface MeaningHint { ref: string; title: string; status: string; kind:
 /** What the daemon method issue_related answers (or the sync folder, without a daemon). */
 export interface TextChunk { id: string; category: string; summary: string; similarity: number; beads: string[] }
 
-export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; chunks?: TextChunk[]; knowledge?: KnowledgeHint[]; /** issue_show: beads joined to the subject by a graph edge. */ edges?: Array<{ ref: string; relation: string }>; chunk_subject?: { id: string; category: string; summary: string }; current_issue: string | null; missing: string[] }
+export interface RelatedBase { beads: BeadBrief[]; meaning: MeaningHint[]; chunks?: TextChunk[]; knowledge?: KnowledgeHint[]; /** issue_show: beads joined to the subject by a graph edge. */ edges?: Array<{ ref: string; relation: string }>; chunk_subject?: { id: string; category: string; summary: string; evidence?: VerdictView[] }; current_issue: string | null; missing: string[] }
 
 export interface RelatedLink {
   ref: string; title: string; status: string; kind: LinkKind;

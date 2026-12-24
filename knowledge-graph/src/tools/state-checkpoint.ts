@@ -1,4 +1,5 @@
-import { IStorage } from '../storage/interface.js';
+import { doubtField, doubtSuffix } from '../verdicts.js';
+import { IStorage, ALL_ITEMS } from '../storage/interface.js';
 import { SessionStateRow, StoredChunk, log } from '../types.js';
 import { findOrphans, rowToOrphan, OrphanEntry } from './state-prune.js';
 
@@ -38,6 +39,7 @@ export interface ResumeDecisionEntry {
   summary: string;
   domain: string;
   created_at: string;
+  doubt?: string;
 }
 
 /** Checkpoint packet — a fold of the current working state (session-scoped). */
@@ -163,6 +165,7 @@ function decisionChunkToEntry(chunk: StoredChunk): ResumeDecisionEntry {
     summary: chunk.summary,
     domain: chunk.domain,
     created_at: chunk.created_at,
+    ...doubtField(chunk),
   };
 }
 
@@ -177,9 +180,9 @@ function byNewest<T>(rows: T[], key: (r: T) => string): T[] {
 
 /** Fetch recent decision chunks (category='decision'), newest first, capped. */
 async function fetchRecentDecisions(storage: IStorage, limit: number): Promise<ResumeDecisionEntry[]> {
-  // kept limit: the caller chooses how many decisions a checkpoint holds
-  const chunks = await storage.listChunks({ category: 'decision' }, limit);
-  return byNewest(chunks, (c) => c.created_at)
+  // Every decision: the list comes in no order, so dropping the refuted ones and sorting have to happen before the cut.
+  const chunks = await storage.listChunks({ category: 'decision' }, ALL_ITEMS);
+  return byNewest(chunks.filter((c) => c.lifecycle !== 'refuted'), (c) => c.created_at)
     .slice(0, limit)
     .map(decisionChunkToEntry);
 }
@@ -337,7 +340,7 @@ function formatResumeMarkdown(
     lines.push('_No decisions recorded._');
   } else {
     for (const d of recent_decisions) {
-      lines.push(`- [${d.domain}] ${d.summary}`);
+      lines.push(`- [${d.domain}] ${d.summary}${doubtSuffix(d.doubt)}`);
     }
   }
 
