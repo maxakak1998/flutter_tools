@@ -5,13 +5,7 @@
 import { discoverProject, type ProjectInfo } from '../project.js';
 import { projectSettingsRoots, SettingsError, SOURCE_OF } from './settings.js';
 import { setSetting, unsetSetting, SettingsWriteError, WRITE_LAYERS, type WriteLayer } from './settings-write.js';
-import { resolve } from 'path';
 import { cliSessionId } from '../session-store.js';
-import { recordReview, ReviewRefusal } from './review.js';
-import { runExport } from './export.js';
-import { stampSlot, StampError } from './stamp.js';
-import { runFeedback } from './feedback.js';
-import { homedir } from 'os';
 import { approvalHandlers } from '../approvals/cli.js';
 import * as setup from './commands/setup.js';
 import * as packet from './commands/packet.js';
@@ -23,6 +17,7 @@ import * as modules from './commands/modules.js';
 import * as checks from './commands/checks.js';
 import * as reviews from './commands/reviews.js';
 import * as coverage from './commands/coverage.js';
+import * as handover from './commands/handover.js';
 import { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted, open, rootSessionOf, type Handler } from './commands/shared.js';
 
 export { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted } from './commands/shared.js';
@@ -45,54 +40,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   ...checks.commands,
   ...reviews.commands,
   ...coverage.commands,
-  stamp: async (args) => {
-    const { flags, positional } = parseFlags(args, { producer: 'string', model: 'string', packet: 'string' });
-    const slot = positional[0];
-    if (!slot) throw new UsageError('usage: kg change stamp <SLOT> [--producer person] [--model M]');
-    if (flags.producer !== undefined && flags.producer !== 'person') throw new UsageError('--producer takes only "person" (a runner records itself)');
-    const o = await open(flags); if (typeof o === 'number') return o;
-    try {
-      const e = await stampSlot(o, slot, { person: flags.producer === 'person', model: typeof flags.model === 'string' ? flags.model : undefined, sessionId: process.env.CLAUDE_CODE_SESSION_ID ?? '', home: homedir() });
-      out(`stamped ${slot}: producer ${e.producer}, model ${e.model} (${e.model_source})`);
-      return EXIT.OK;
-    } catch (e2) { if (e2 instanceof StampError) throw new UsageError(e2.message); throw e2; }
-  },
-  review: async (args) => {
-    const { flags } = parseFlags(args, { person: 'bool', packet: 'string' });
-    if (!flags.person) throw new UsageError('usage: kg change review --person [--packet ID]  (records the person\'s one review of an urgent packet)');
-    const o = await open(flags); if (typeof o === 'number') return o;
-    const sid = cliSessionId();
-    try {
-      const r = await recordReview(o, rootSessionOf(sid), sid);
-      out(`review recorded for ${o.packet.id}: "${r.words.slice(0, 80)}" at ${r.at}`);
-      return EXIT.OK;
-    } catch (e2) { if (e2 instanceof ReviewRefusal) throw new UsageError(e2.message); throw e2; }
-  },
-  export: async (args) => {
-    const { flags } = parseFlags(args, { url: 'string', draft: 'bool', uploads: 'string' });
-    const r = await runExport({
-      root: startDir(), draft: !!flags.draft,
-      uploads: typeof flags.uploads === 'string' ? flags.uploads : undefined,
-      url: typeof flags.url === 'string' ? flags.url : undefined,
-    });
-    for (const l of r.lines) out(l);
-    for (const l of r.info) err(l);
-    return r.exitCode;
-  },
-  feedback: async (args) => {
-    const { flags, positional } = parseFlags(args, { packet: 'string', mark: 'string', json: 'bool' });
-    const file = positional[0];
-    if (!file) throw new UsageError('usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]');
-    const r = await runFeedback({
-      root: startDir(), file: resolve(process.cwd(), file),
-      packetId: typeof flags.packet === 'string' ? flags.packet : undefined,
-      mark: typeof flags.mark === 'string' ? flags.mark.split(',').map(s => s.trim()).filter(Boolean) : [],
-      json: !!flags.json, sessionId: cliSessionId(),
-    });
-    for (const l of r.lines) out(l);
-    for (const l of r.info) err(l);
-    return r.exitCode;
-  },
+  ...handover.commands,
   ...approvalHandlers({ out, err, UsageError, parseFlags, requireAdopted, open, cliSessionId, rootSessionOf }),
 };
 /** The layer flag (default --local), the project (null outside one) and the positional words of `kg settings set|unset`. */
@@ -153,10 +101,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     ...checks.usage,
     ...reviews.usage,
     ...coverage.usage,
-    export: 'usage: kg change export [--url ADDRESS] [--draft]',
-    feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
-    review: "usage: kg change review --person [--packet ID]  (records the person's one review of an urgent packet)",
-    stamp: 'usage: kg change stamp <SLOT> [--producer person] [--model M] [--packet ID]',
+    ...handover.usage,
   },
   settings: {
     show: 'usage: kg settings show [--json]',
