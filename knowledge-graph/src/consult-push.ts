@@ -6,6 +6,7 @@
  * The same block is not shown twice to one agent, and the same reason is not repeated (a record per agent in the
  * hook marks folder). Reads the daemon port file and never starts a daemon. Prints nothing.
  */
+import { doubtSuffix } from './verdicts.js';
 import { createHash } from 'crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { join, relative, resolve } from 'path';
@@ -35,8 +36,8 @@ export interface PushResult {
   reason: string | null;
 }
 
-interface RpcChunk { id: string; category: string; summary: string; created_at?: string; lifecycle?: string; tags?: string[]; superseded?: boolean }
-interface QueryHit { id: string; metadata: { category: string; summary: string }; similarity?: number }
+interface RpcChunk { id: string; category: string; summary: string; created_at?: string; lifecycle?: string; tags?: string[]; superseded?: boolean; doubt?: string }
+interface QueryHit { id: string; metadata: { category: string; summary: string }; similarity?: number; doubt?: string }
 
 const clip = (s: string, n = 160): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 3)}...` : t; };
 
@@ -136,7 +137,7 @@ export async function buildPush(i: {
   const syncTitle = new Map(beads.map(b => [b.ref, b.title]));
   const titles = new Map(top.map(b => [b.ref, syncTitle.get(b.ref) ?? '']));
   const chunksOf = new Map<string, RpcChunk[]>();
-  let hits: Array<{ id: string; category: string; summary: string; similarity: number }> = [];
+  let hits: Array<{ id: string; category: string; summary: string; similarity: number; doubt?: string }> = [];
 
   // Daemon: titles, linked decisions and rules, search. Never started here.
   const isTimeout = (e: unknown): boolean => /timed out|timeout|aborted/i.test(`${(e as Error)?.name} ${(e as Error)?.message}`);
@@ -199,7 +200,7 @@ export async function buildPush(i: {
             .filter(h => !taken.has(h.id) && !(h.metadata.category === 'issue' && beadTitles.has(h.metadata.summary)))
             .sort((a, b) => b.similarity! - a.similarity!)
             .slice(0, MAX_HITS)
-            .map(h => ({ id: h.id, category: h.metadata.category, summary: h.metadata.summary, similarity: h.similarity! }));
+            .map(h => ({ id: h.id, category: h.metadata.category, summary: h.metadata.summary, similarity: h.similarity!, doubt: h.doubt }));
         }
       } catch (e) { fail(isTimeout(e) ? 'lookup timed out' : 'KG search failed'); }
     }
@@ -210,9 +211,9 @@ export async function buildPush(i: {
   const lines: string[] = [];
   for (const b of top) {
     lines.push(`${b.ref} ${clip(titles.get(b.ref) ?? '', 100)}`.trimEnd());
-    for (const c of chunksOf.get(b.ref) ?? []) lines.push(`  ${c.category} ${c.id.slice(0, 8)}: ${clip(c.summary)}`);
+    for (const c of chunksOf.get(b.ref) ?? []) lines.push(`  ${c.category} ${c.id.slice(0, 8)}: ${clip(c.summary)}${doubtSuffix(c.doubt)}`);
   }
-  for (const h of hits) lines.push(`${h.id.slice(0, 8)} ${h.category}: ${clip(h.summary)} (${h.similarity.toFixed(2)})`);
+  for (const h of hits) lines.push(`${h.id.slice(0, 8)} ${h.category}: ${clip(h.summary)} (${h.similarity.toFixed(2)})${doubtSuffix(h.doubt)}`);
   return { block: lines.length ? `${heading}\n${lines.join('\n')}` : '', heading: lines.length ? heading : '', reason: reasons[0] ?? null };
 }
 

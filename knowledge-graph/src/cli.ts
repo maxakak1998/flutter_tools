@@ -48,6 +48,7 @@ import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
 import { consultPush } from './consult-push.js';
+import { doubtSuffix } from './verdicts.js';
 import { moduleItems, primeModulesLine, noMapItem, moduleMapSummary } from './module-awareness.js';
 import { coverageOn } from './pr/module-coverage.js';
 import { editFolder } from './edit-folder.js';
@@ -1902,6 +1903,7 @@ interface ResumeData {
   recent_decisions: Array<{
     summary: string;
     domain: string;
+    doubt?: string;
   }>;
 }
 
@@ -1948,7 +1950,7 @@ function resumeItems(data: ResumeData | null): HookItem[] {
     items.push(['Tasks', [`${tasks.length} open${blocked > 0 ? ` (${blocked} blocked)` : ''}`, ...lines].join('\n')]);
   }
   for (const p of data.active_plans.slice(0, 3)) items.push(['Plans', p.title]);
-  for (const d of data.recent_decisions.slice(0, 3)) items.push(['Decisions', cutChars(oneLine(`[${d.domain}] ${d.summary}`), 120)]);
+  for (const d of data.recent_decisions.slice(0, 3)) items.push(['Decisions', cutChars(oneLine(`[${d.domain}] ${d.summary}`), 120) + doubtSuffix(d.doubt)]);
   return items;
 }
 
@@ -2196,6 +2198,7 @@ function shouldSkipPrompt(prompt: string): boolean {
 }
 
 interface ContextChunkResult {
+  doubt?: string;
   id: string;
   metadata: { summary: string };
   score: number;
@@ -2211,7 +2214,7 @@ function promptHits(chunks: ContextChunkResult[], meaningFloor: number): string[
   return chunks
     .filter((c) => c.score >= HIT_MIN_SCORE && typeof c.similarity === 'number' && c.similarity >= meaningFloor)
     .slice(0, MAX_PROMPT_HITS)
-    .map((c) => `${c.id.slice(0, 8)} ${cutChars(oneLine(c.metadata?.summary ?? ''), 100)}`);
+    .map((c) => `${c.id.slice(0, 8)} ${cutChars(oneLine(c.metadata?.summary ?? ''), 100)}${doubtSuffix(c.doubt)}`);
 }
 
 async function runContext(): Promise<void> {
@@ -3010,7 +3013,7 @@ async function runIssue(parsed: ParsedArgs): Promise<void> {
     signal: AbortSignal.timeout(10000),
   });
   const body = await res.json() as {
-    result?: { issue: { issue_ref: string; title: string; status: string; priority: string; blocked_by?: string[]; description?: string }; linked: Array<{ id: string; category: string; summary: string }> };
+    result?: { issue: { issue_ref: string; title: string; status: string; priority: string; blocked_by?: string[]; description?: string }; linked: Array<{ id: string; category: string; summary: string; doubt?: string }> };
     error?: { message: string };
   };
   if (body.error || !body.result) {
@@ -3027,7 +3030,7 @@ async function runIssue(parsed: ParsedArgs): Promise<void> {
   if (linked.length > 0) {
     console.log('');
     console.log('linked:');
-    for (const c of linked) console.log(`${c.id.slice(0, 8)} ${c.category} ${c.summary}`);
+    for (const c of linked) console.log(`${c.id.slice(0, 8)} ${c.category} ${c.summary}${doubtSuffix(c.doubt)}`);
   }
 }
 
@@ -3090,18 +3093,18 @@ async function runQuery(parsed: ParsedArgs): Promise<void> {
       const category = meta.category || '';
       const summary = meta.summary || '';
       const content = (r.content || '').slice(0, 120);
-      console.log(`  ${cyan}${score}${reset}  ${bold}[${domain}]${reset} ${dim}(${category})${reset} ${summary}`);
+      console.log(`  ${cyan}${score}${reset}  ${bold}[${domain}]${reset} ${dim}(${category})${reset} ${summary}${doubtSuffix(r.doubt)}`);
       if (content) {
         console.log(`         ${dim}${content}${reset}`);
       }
       console.log('');
     }
 
-    const rules: Array<{ summary?: string; category?: string; confidence?: number; content?: string }> = body.result?.governing_rules ?? [];
+    const rules: Array<{ summary?: string; category?: string; confidence?: number; content?: string; doubt?: string }> = body.result?.governing_rules ?? [];
     if (rules.length > 0) {
       console.log(`${bold}Governing rules:${reset}`);
       for (const g of rules) {
-        console.log(`  ${cyan}${(g.confidence ?? 0).toFixed(2)}${reset}  ${dim}(${g.category ?? ''})${reset} ${g.summary ?? ''}`);
+        console.log(`  ${cyan}${(g.confidence ?? 0).toFixed(2)}${reset}  ${dim}(${g.category ?? ''})${reset} ${g.summary ?? ''}${doubtSuffix(g.doubt)}`);
         const gc = (g.content || '').slice(0, 120);
         if (gc) console.log(`         ${dim}${gc}${reset}`);
       }
