@@ -1,0 +1,114 @@
+#!/usr/bin/env npx tsx
+/**
+ * hook-upgrade-test: a project with an older hook set reaches the current one with one install (Epic knowle-jmkfenu, R-17).
+ * The older sets are setup-hooks.sh frozen at c6e8854 (the first shared install) and 3865837 (before the hook reduction).
+ * Part installer: the installer itself, against the current set and against a small changed set that retires a script,
+ * retires one registration of a script that stays, and adds a registration.
+ * Run: npx tsx scripts/hook-upgrade-test.ts [installer]. Needs bash + jq.
+ */
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join, resolve } from 'path';
+import { fileURLToPath } from 'url';
+import * as A from '../src/artifacts.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const SETS = join(ROOT, 'scripts', 'fixtures', 'hook-sets');
+let passed = 0; let failed = 0;
+function assert(c: boolean, name: string, detail?: string): void {
+  if (c) { console.error(`  ok   ${name}`); passed++; } else { console.error(`  FAIL ${name}${detail ? ` -- ${detail}` : ''}`); failed++; }
+}
+const tmps: string[] = [];
+function tmp(p: string): string { const d = mkdtempSync(join(tmpdir(), p)); tmps.push(d); return d; }
+
+/** An artifacts folder whose only entry is the hooks entry, with `script` as its generator. */
+function artifacts(script: string): string {
+  const d = tmp('kg-hu-set-');
+  mkdirSync(join(d, 'scripts'));
+  writeFileSync(join(d, 'scripts', 'setup-hooks.sh'), script);
+  writeFileSync(join(d, 'artifacts.json'), JSON.stringify({ artifacts: [{ kind: 'hooks', source: 'scripts/setup-hooks.sh', target: '.claude/hooks/' }] }));
+  return d;
+}
+const frozen = (commit: string): string => readFileSync(join(SETS, `setup-hooks-${commit}.sh`), 'utf-8');
+
+/** 3865837 without kg-mark-tool-used.sh, with the helper reminder moved from SubagentStop to SubagentStart. */
+function changedSet(): string {
+  const lines = frozen('3865837').split('\n');
+  const from = lines.findIndex((l) => l.startsWith('cat > "$HOOKS_DIR/kg-mark-tool-used.sh"'));
+  lines.splice(from, lines.indexOf('HOOKEOF', from) - from + 1);
+  return lines
+    .filter((l) => !(l.startsWith('add_hook ') && l.includes('kg-mark-tool-used.sh')))
+    .map((l) => l.startsWith('add_hook "SubagentStop"') && l.includes('kg-nudge-subagent-learning.sh') ? l.replace('"SubagentStop"', '"SubagentStart"') : l)
+    .join('\n');
+}
+
+const settingsOf = (root: string) => JSON.parse(readFileSync(join(root, A.SHARED_SETTINGS_REL), 'utf-8'));
+const triplesOf = (root: string) => A.registrationsVersion(A.kgTriples(settingsOf(root)));
+const shippedVersion = (dir: string) => A.shippedTargets(dir).find((t) => t.kind === 'registrations')!.version;
+const allOk = (root: string, dir: string) => A.inspectProject(root, dir).targets.every((t) => t.state === 'ok');
+const hookFile = (root: string, name: string) => join(root, '.claude', 'hooks', name);
+
+/** An untouched project of `commit`, then `edit` on its shared settings. */
+function oldProject(commit: string, edit?: (s: any) => void): string {
+  const root = tmp('kg-hu-proj-');
+  A.installArtifacts(root, { dir: artifacts(frozen(commit)) });
+  if (edit) {
+    const s = settingsOf(root);
+    edit(s);
+    writeFileSync(join(root, A.SHARED_SETTINGS_REL), `${JSON.stringify(s, null, 2)}\n`);
+  }
+  return root;
+}
+const hookObject = (s: any, event: string, script: string) =>
+  (s.hooks[event] ?? []).flatMap((e: any) => e.hooks).find((h: any) => h.command.includes(script));
+
+function upgrade(commit: string, dir: string, label: string): string {
+  const root = oldProject(commit, (s) => { hookObject(s, 'PostToolUse', 'kg-activity-tracker.sh').timeout = 77; });
+  const r = A.installArtifacts(root, { dir });
+  const out = r.lines.map(A.formatInstallLine);
+  assert(!out.some((l) => l.startsWith(`kept: locally modified ${A.REGISTRATIONS_TARGET}`)), `${label}: the registrations are not read as a person's edit`, out.filter((l) => l.includes('settings.json')).join(' | '));
+  assert(triplesOf(root) === shippedVersion(dir), `${label}: the registrations equal those of the new set`, `${A.kgTriples(settingsOf(root)).length} left`);
+  assert(allOk(root, dir), `${label}: every target is ok`);
+  assert(hookObject(settingsOf(root), 'PostToolUse', 'kg-activity-tracker.sh')?.timeout === 77, `${label}: a changed time limit on a registration that stays is kept`);
+  const again = A.installArtifacts(root, { dir });
+  assert(!again.changed, `${label}: a second run changes nothing`, again.lines.filter((l) => l.action !== 'unchanged').map(A.formatInstallLine).join(' | '));
+  return root;
+}
+
+function partInstaller(): void {
+  console.error('\n[Part installer] older hook sets, current and changed set');
+  const current = artifacts(readFileSync(join(ROOT, 'scripts', 'setup-hooks.sh'), 'utf-8'));
+  for (const c of ['c6e8854', '3865837']) upgrade(c, current, `${c} -> current`);
+
+  // The changed set retires what the installer's lists name; on an installer without these lists nothing is added to them.
+  (A as any).RETIRED_HOOK_SCRIPTS?.push('kg-mark-tool-used.sh');
+  (A as any).RETIRED_HOOK_REGISTRATIONS?.push({ event: 'SubagentStop', matcher: '', script: 'kg-nudge-subagent-learning.sh' });
+  const changed = artifacts(changedSet());
+  for (const c of ['c6e8854', '3865837']) {
+    const root = upgrade(c, changed, `${c} -> changed`);
+    assert(!existsSync(hookFile(root, 'kg-mark-tool-used.sh')), `${c} -> changed: the unedited retired script is deleted`);
+    assert(hookObject(settingsOf(root), 'SubagentStart', 'kg-nudge-subagent-learning.sh') !== undefined, `${c} -> changed: the new registration is added`);
+  }
+
+  // A registration that is no longer used goes even with a person's time limit; an edited retired script stays on disk.
+  const root = oldProject('3865837', (s) => { hookObject(s, 'SubagentStop', 'kg-nudge-subagent-learning.sh').timeout = 9; });
+  writeFileSync(hookFile(root, 'kg-mark-tool-used.sh'), '#!/bin/bash\n# edited by a person\n');
+  const out = A.installArtifacts(root, { dir: changed }).lines.map(A.formatInstallLine);
+  assert(hookObject(settingsOf(root), 'SubagentStop', 'kg-nudge-subagent-learning.sh') === undefined, 'a retired registration with a changed time limit goes');
+  assert(existsSync(hookFile(root, 'kg-mark-tool-used.sh')) && out.includes('kept: locally modified .claude/hooks/kg-mark-tool-used.sh (kg setup-hooks --overwrite deletes it)'), 'an edited retired script stays and is named', out.join(' | '));
+  assert(triplesOf(root) === shippedVersion(changed), 'and no KG registration runs it');
+
+  // A project whose person removed a shipped registration stays theirs: judged before retiring, kept.
+  const mine = oldProject('3865837', (s) => { delete s.hooks.UserPromptSubmit; });
+  const kept = A.installArtifacts(mine, { dir: changed }).lines.map(A.formatInstallLine);
+  assert(kept.some((l) => l.startsWith(`kept: locally modified ${A.REGISTRATIONS_TARGET}`)), "registrations a person edited are kept", kept.join(' | '));
+}
+
+const part = process.argv[2];
+try {
+  if (!part || part === 'installer') partInstaller();
+} finally {
+  for (const d of tmps) rmSync(d, { recursive: true, force: true });
+}
+console.error(`\n${passed} passed, ${failed} failed`);
+process.exit(failed === 0 && passed > 0 ? 0 : 1);
