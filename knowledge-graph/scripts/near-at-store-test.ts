@@ -6,8 +6,9 @@
  *   Part B: a replaced note is not a duplicate.
  *   Part C: knowledge_link with supersedes, and each refusal.
  *   Part D: the same through a temporary daemon with scripts/fake-ollama.ts (needs `npm run build`).
+ *   Part E: the words the agent reads, and their sizes.
  * A to C: temp KuzuDB, fake deterministic embedder, no Ollama, no daemon.
- * Run: npx tsx scripts/near-at-store-test.ts [A|B|C|D ...]   (no argument: every part)
+ * Run: npx tsx scripts/near-at-store-test.ts [A|B|C|D|E ...]   (no argument: every part)
  */
 import { rmSync, realpathSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'fs';
 import { join, dirname } from 'path';
@@ -462,8 +463,36 @@ async function partD(): Promise<void> {
   rmSync(root, { recursive: true, force: true });
 }
 
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: the words the agent reads');
+  const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf-8');
+
+  const rule = read('rules/knowledge-graph.md');
+  const working = rule.slice(rule.indexOf('| While working |'), rule.indexOf('| Finishing a unit |'));
+  const row = working.split('\n').find(l => l.includes('`near`')) ?? '';
+  assert(row.includes('`knowledge_link` supersedes') && row.includes('`knowledge_evolve`') && row.length <= 130,
+    'R-14 the protocol rule has the near row, at most 130 characters', `${row.length}: ${row}`);
+  assert(rule.length <= 3000, 'R-14 the protocol rule stays within 3,000 characters', String(rule.length));
+
+  const skill = read('skills/kg-storing/SKILL.md');
+  const at = skill.indexOf('## After the store: `near`');
+  const section = at < 0 ? '' : skill.slice(at, skill.indexOf('\n## ', at + 3));
+  for (const word of ['knowledge_link', 'supersedes', 'reason', 'knowledge_evolve', 'new id', 'do nothing']) {
+    assert(section.includes(word), `R-14 the kg-storing section names ${word}`, section);
+  }
+  assert(section.length > 0 && section.length <= 700, 'R-14 the kg-storing section has at most 700 characters', String(section.length));
+
+  const client = read('src/client.ts');
+  const tool = client.slice(client.indexOf("'knowledge_link',"), client.indexOf("'knowledge_list',"));
+  const description = /'(Create a relationship[^\n]*)',\n/.exec(tool)?.[1] ?? '';
+  const reason = /reason: z\.string\(\)\.optional\(\)\.describe\('([^\n]*)'\)/.exec(tool);
+  const added = description.length - 'Create a relationship between two knowledge chunks.'.length + (reason ? 'reason'.length + reason[1].length : 0);
+  assert(!!reason && description.includes('newer') && added > 0 && added <= 350,
+    'R-14 the knowledge_link schema says the direction and takes a reason, in at most 350 added characters', `${added}: ${description}`);
+}
+
 async function main(): Promise<void> {
-  const parts: Record<string, () => Promise<void>> = { A: partA, B: partB, C: partC, D: partD };
+  const parts: Record<string, () => Promise<void>> = { A: partA, B: partB, C: partC, D: partD, E: partE };
   const wanted = process.argv.slice(2);
   for (const [name, part] of Object.entries(parts)) {
     if (wanted.length === 0 || wanted.includes(name)) await part();
