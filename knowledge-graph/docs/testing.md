@@ -400,7 +400,7 @@ npx tsx scripts/packet-truth-test.ts
 # kg change bead refresh (knowle-d3z4522): temp repo and sessions folder, no daemon; needs `npm run build`.
 npx tsx scripts/bead-refresh-test.ts
 
-# Review skill packet (knowle-2zfznuy): rule 5 of the plan-review prompt and the fixture Epic; the committed .claude copies against
+# Review skill packet (knowle-2zfznuy): rules 2 and 5 of the plan-review prompt and the fixture Epic; the committed .claude copies against
 # the shipped set (inspectProject); the review-rounds measurement (fixture records, no daemon); the docs names.
 npx tsx scripts/review-prompt-rules-test.ts
 npx tsx scripts/repo-artifacts-test.ts
