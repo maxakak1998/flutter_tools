@@ -1,0 +1,254 @@
+#!/usr/bin/env npx tsx
+/**
+ * evidence-doubt (knowle-d129tsb) R-10, R-12, E-2, E-7: verdicts travel and merge between two machines (team-sync
+ * fixture: two clones, one bare remote). The second machine's write is not yet exported when it pulls, so both sides
+ * judged the same base. New modules are loaded inside each case. `guard` cases pass on the old code by design.
+ * Run one case by name: npx tsx scripts/evidence-doubt-sync-test.ts P-1
+ */
+import { createHash } from 'crypto';
+import { rmSync, readFileSync, writeFileSync } from 'fs';
+import { spawnSync } from 'child_process';
+import { dirname, join, resolve } from 'path';
+import { fileURLToPath } from 'url';
+import { newTop, firstMachine, cloneMachine, chunkInput, type Machine } from './fixtures/team-sync.js';
+import { exportChunk } from '../src/sync/export.js';
+import { canonicalSyncFile, stableStringify } from '../src/sync/format.js';
+import { syncBasePath } from '../src/sync/sync-base.js';
+import { writeGuardFor } from '../src/sync/kg-format.js';
+import { exportChunkToFile } from '../src/sync/export.js';
+import { handleValidate } from '../src/tools/validate.js';
+import { loadConfig } from '../src/config.js';
+import { KG_FORMAT } from '../src/version.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string, detail?: string): void {
+  if (condition) { console.error(`  ✅ ${name}`); passed++; }
+  else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
+}
+const only = process.argv[2];
+const learning = loadConfig().learning;
+const V = async (): Promise<any> => import('../src/verdicts.js' as string);
+
+type Keep = (m: Machine) => Machine;
+async function run(name: string, fn: (top: string, bare: string, keep: Keep) => Promise<void>): Promise<void> {
+  if (only && !name.startsWith(only)) return;
+  console.error(`\n📋 ${name}`);
+  const { top, bare } = newTop('kg-doubt-sync-');
+  const machines: Machine[] = [];
+  try { await fn(top, bare, (m) => { machines.push(m); return m; }); }
+  catch (e) { assert(false, name, `threw: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`); }
+  finally {
+    for (const m of machines) { try { await m.close(); } catch { /* ignore */ } }
+    rmSync(top, { recursive: true, force: true });
+  }
+}
+
+async function pair(top: string, bare: string, keep: Keep, extra: Record<string, unknown> = {}): Promise<[Machine, Machine]> {
+  const A = keep(await firstMachine(top, bare, 'A'));
+  await A.write(() => A.store(chunkInput('x', extra as any)));
+  await A.flush(); A.commit('seed'); A.push();
+  const B = keep(await cloneMachine(top, bare, 'B'));
+  await B.sync();
+  return [A, B];
+}
+/** A new millisecond, so two verdicts made one after the other have different times. */
+async function tick(): Promise<void> { const t = Date.now(); while (Date.now() === t) await new Promise(r => setTimeout(r, 1)); }
+type Op = (m: Machine) => Promise<void>;
+const judge = (action: 'confirm' | 'refute', kind?: string, evidence = `${action} ${kind ?? 'unstated'}`): Op => async (m) => {
+  const c = await m.byS('x');
+  await (handleValidate as any)(m.storage, c.id, action, learning, evidence, undefined, { kind, by: m.name });
+  m.exporter.queueChunkExport(c.id);
+};
+const evolve = (content: string): Op => (m) => m.evolve('x', content);
+const then = (...ops: Op[]): Op => async (m) => { for (const o of ops) { await o(m); await tick(); } };
+
+async function ship(m: Machine, msg: string): Promise<void> { await m.flush(); m.commit(msg); m.push(); }
+/**
+ * `opA` happens first in time, `opB` second, neither machine having seen the other. `first` ships; the other pulls while
+ * its own write is still in the debounce, imports, exports and ships; `first` pulls and imports.
+ */
+async function meet(A: Machine, B: Machine, opA: Op, opB: Op, first: 'A' | 'B'): Promise<{ second: Machine; winner: Machine }> {
+  await A.write(() => opA(A));
+  await tick();
+  await B.write(() => opB(B));
+  const [w, s] = first === 'A' ? [A, B] : [B, A];
+  await ship(w, 'first ships');
+  const p = s.pull();
+  if (p.code !== 0) throw new Error(`pull refused: ${p.out.split('\n')[0]}`);
+  await s.sync();
+  return { second: s, winner: w };
+}
+async function settle(second: Machine, other: Machine): Promise<void> {
+  await ship(second, 'second ships');
+  const p = other.pull();
+  if (p.code !== 0) throw new Error(`pull refused: ${p.out.split('\n')[0]}`);
+  await other.sync();
+  await other.flush();
+}
+const verdicts = async (m: Machine): Promise<string[]> => ((await m.byS('x')) as any).verdicts ?? [];
+const line = async (m: Machine): Promise<string | undefined> => (await V()).doubtLine(await m.byS('x'));
+/** Both machines end equal: verdicts, lifecycle, content and file. */
+async function same(id: string, A: Machine, B: Machine): Promise<void> {
+  const [a, b] = [await A.byS('x'), await B.byS('x')];
+  assert(((a as any).verdicts ?? []).length > 0 && JSON.stringify((a as any).verdicts) === JSON.stringify((b as any).verdicts) && a.lifecycle === b.lifecycle && a.content === b.content && A.rawFile('x') === B.rawFile('x') && A.conflicts().length === 0 && B.conflicts().length === 0,
+    `${id}: both end with equal verdicts, lifecycle and file and no conflict entry`, JSON.stringify([(a as any).verdicts, (b as any).verdicts, a.lifecycle, b.lifecycle]));
+}
+const has = (l: string[], kind: string, action: string): boolean => l.some(x => x.startsWith(`${kind}|${action}|`));
+
+interface Pair { id: string; opA: Op; opB: Op; extra?: Record<string, unknown>; expect: (A: Machine, B: Machine, id: string) => Promise<void> }
+const PAIRS: Pair[] = [
+  { id: 'R-10 confirm then doubt', opA: judge('confirm', 'owner'), opB: judge('refute', 'reasoning'), expect: async (A, B, id) => {
+    for (const m of [A, B]) assert(!!(await line(m)) && has(await verdicts(m), 'owner', 'confirm') && has(await verdicts(m), 'reasoning', 'refute'), `${id}: ${m.name} keeps both and shows the line`, JSON.stringify(await verdicts(m)));
+  } },
+  { id: 'R-10 doubt then confirm', opA: judge('refute', 'reasoning'), opB: judge('confirm', 'owner'), expect: async (A, B, id) => {
+    for (const m of [A, B]) assert((await line(m)) === undefined && has(await verdicts(m), 'owner', 'confirm') && has(await verdicts(m), 'reasoning', 'refute'), `${id}: ${m.name} keeps both and shows no line`, JSON.stringify(await verdicts(m)));
+  } },
+  { id: 'R-10 reality refute and reality confirm', opA: judge('refute', 'reality'), opB: judge('confirm', 'reality'), expect: async (A, B, id) => {
+    for (const m of [A, B]) assert((await m.byS('x')).lifecycle === 'refuted' && has(await verdicts(m), 'reality', 'refute') && has(await verdicts(m), 'reality', 'confirm'), `${id}: hidden on ${m.name}, both texts kept`, JSON.stringify(await verdicts(m)));
+  } },
+  { id: 'R-10 evolve and doubt of the old text', opA: evolve('A corrected text'), opB: judge('refute', 'reasoning'), expect: async (A, B, id) => {
+    for (const m of [A, B]) assert((await m.byS('x')).content === 'A corrected text' && (await line(m)) === undefined && has(await verdicts(m), 'reasoning', 'refute'), `${id}: ${m.name} has the new text and no line`, JSON.stringify(await verdicts(m)));
+  } },
+  { id: 'R-10 evolve and plain confirm of the old text', opA: judge('confirm'), opB: evolve('B corrected text'), expect: async (A, B, id) => {
+    for (const m of [A, B]) assert((await m.byS('x')).content === 'B corrected text' && has(await verdicts(m), 'unstated', 'confirm') && (await line(m)) === undefined, `${id}: ${m.name} has the new text, the confirm kept, no line`, JSON.stringify(await verdicts(m)));
+  } },
+];
+
+/** A refute on one machine against an edit that changes the state or the text on the other: a person decides. */
+async function conflictCase(label: string, opA: Op, opB: Op, extra: Record<string, unknown>, prepare: ((m: Machine) => Promise<void>) | null): Promise<void> {
+  for (const action of ['keep-local', 'accept-remote'] as const) {
+    await run(`R-10 ${label}: ${action}`, async (top, bare, keep) => {
+      const [A, B] = await pair(top, bare, keep, extra);
+      if (prepare) await prepare(B);
+      const { second, winner } = await meet(A, B, opA, opB, 'A');
+      const cs = second.conflicts();
+      assert(cs.length === 1 && cs[0].sync_id === 'x', `R-10 ${label}: one conflict entry`, JSON.stringify(cs));
+      const refuteKey = 'reality|refute|';
+      const otherVerdicts = await verdicts(second);
+      await second.resolve('x', action);
+      const merged = await verdicts(second);
+      assert(merged.some(x => x.startsWith(refuteKey)) && otherVerdicts.every(v => merged.includes(v)), `R-10 ${label}: after ${action} both sides' verdicts are kept`, JSON.stringify(merged));
+      await settle(second, winner);
+      await same(`R-10 ${label} ${action}`, A, B);
+    });
+  }
+}
+
+async function main(): Promise<void> {
+  console.error('🧪 evidence-doubt sync test (two clones, one bare remote)');
+
+  let n = 0;
+  for (const p of PAIRS) {
+    n++;
+    for (const first of ['A', 'B'] as const) {
+      await run(`P-${n} ${p.id} (${first} ships first)`, async (top, bare, keep) => {
+        const [A, B] = await pair(top, bare, keep, p.extra);
+        const { second, winner } = await meet(A, B, p.opA, p.opB, first);
+        await settle(second, winner);
+        await same(p.id, A, B);
+        await p.expect(A, B, p.id);
+      });
+    }
+  }
+
+  await run('R-10 a cleared doubt against an old copy', async (top, bare, keep) => {
+    const [A, B] = await pair(top, bare, keep);
+    await A.write(() => judge('refute', 'reasoning')(A));
+    await ship(A, 'A doubts');
+    B.pull(); await B.sync();
+    assert(!!(await line(B)), 'R-10 a cleared doubt: B has the doubt first', JSON.stringify(await verdicts(B)));
+    await tick();
+    await A.write(() => judge('confirm', 'owner')(A));
+    await ship(A, 'A clears');
+    await B.write(() => B.edit('x', { summary: 'B still holds the old doubt' }));
+    const p = B.pull();
+    if (p.code !== 0) throw new Error(p.out);
+    await B.sync();
+    await settle(B, A);
+    await same('R-10 a cleared doubt', A, B);
+    assert((await line(A)) === undefined && (await line(B)) === undefined && has(await verdicts(B), 'owner', 'confirm'), 'R-10 a cleared doubt stays cleared', JSON.stringify(await verdicts(B)));
+  });
+
+  await conflictCase('refute against evolve', judge('refute', 'reality'), then(judge('refute', 'reasoning'), evolve('B new text')), {}, null);
+  await conflictCase('refute against a third confirm that validates', judge('refute', 'reality'), judge('confirm', 'owner'),
+    { lifecycle: 'hypothesis' }, async (m) => { const c = await m.byS('x'); await m.storage.updateChunk(c.id, { confidence: 0.8, validation_count: 2 }); });
+
+  // ---------------- R-12: the upgrade from sync_extra
+  const kept = 'owner|confirm|agent:old|2026-12-01T00:00:00.000Z|12345678|kept by the old build';
+  /** A database the older build left: `verdicts` as an unknown field, and the base hash that build computed. */
+  async function oldBuild(m: Machine, withBase: boolean): Promise<void> {
+    const c = await m.byS('x');
+    const file: Record<string, unknown> = { ...exportChunk(c), verdicts: [kept] };
+    writeFileSync(m.filePath('x'), stableStringify(file) + '\n');
+    await m.storage.updateChunk(c.id, { sync_extra: JSON.stringify({ verdicts: [kept] }) });
+    const projected: Record<string, unknown> = { ...canonicalSyncFile(file as any), verdicts: [kept] };
+    for (const k of ['updated_at', 'version', 'attachment_refs', 'blocked_by', 'bead_links']) delete projected[k];
+    const path = syncBasePath(m.storage);
+    if (!withBase) { rmSync(path, { force: true }); return; }
+    const map = JSON.parse(readFileSync(path, 'utf-8'));
+    map.x = { h: createHash('sha256').update(stableStringify(projected)).digest('hex').slice(0, 16) };
+    writeFileSync(path, JSON.stringify(map) + '\n');
+  }
+  const adopt = async (m: Machine): Promise<void> => (await import('../src/sync/sync-base.js') as any).adoptKnownExtras(m.storage);
+  for (const withBase of [true, false]) {
+    const id = withBase ? 'R-12' : 'E-7';
+    await run(`${id} adoption${withBase ? '' : ' with no base map'}`, async (top, bare, keep) => {
+      const [A] = await pair(top, bare, keep);
+      await oldBuild(A, withBase);
+      await adopt(A);
+      const c = (await A.byS('x')) as any;
+      assert(JSON.stringify(c.verdicts) === JSON.stringify([kept]) && !/verdicts/.test(c.sync_extra ?? ''), `${id}: the column holds what sync_extra held`, JSON.stringify([c.verdicts, c.sync_extra]));
+      const before = JSON.stringify([c.verdicts, c.sync_extra, readFileSync(syncBasePath(A.storage), 'utf-8')]);
+      await adopt(A);
+      const again = (await A.byS('x')) as any;
+      assert(JSON.stringify([again.verdicts, again.sync_extra, readFileSync(syncBasePath(A.storage), 'utf-8')]) === before, `${id}: a second run changes nothing`);
+      if (!withBase) return;
+      const file = A.fileOf('x');
+      writeFileSync(A.filePath('x'), stableStringify({ ...file, summary: 'changed on another machine', updated_at: new Date().toISOString() }) + '\n');
+      await A.sync();
+      assert((await A.byS('x')).summary === 'changed on another machine' && A.conflicts().length === 0, 'R-12: a file changed remotely is taken with no conflict', JSON.stringify(A.conflicts()));
+      await A.write(() => judge('refute', 'reasoning', 'a new doubt')(A));
+      await A.flush();
+      const v = A.fileOf('x').verdicts ?? [];
+      assert(v.includes(kept) && v.some((x: string) => x.startsWith('reasoning|refute|')), 'R-12: the next validate exports them with the new one', JSON.stringify(v));
+    });
+  }
+
+  await run('R-12 the format', async (top, bare, keep) => {
+    const git = (...a: string[]): string => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf-8' }).stdout.trim();
+    const base = git('merge-base', 'HEAD', 'origin/main');
+    const baseFormat = Number(/KG_FORMAT = (\d+)/.exec(git('show', `${base}:knowledge-graph/src/version.ts`))?.[1]);
+    assert(baseFormat > 0 && KG_FORMAT > baseFormat, 'R-12: KG_FORMAT is higher than on the merge base', `${KG_FORMAT} vs ${baseFormat}`);
+    const [A] = await pair(top, bare, keep);
+    await A.write(() => judge('refute', 'reality')(A));
+    await A.flush();
+    assert((A.fileOf('x').verdicts ?? []).length === 1, 'R-12: a chunk with verdicts exports them', A.rawFile('x') ?? '');
+    writeFileSync(A.configPath, JSON.stringify({ version: 2, project_id: 'team', project_name: 'team', kg_format: KG_FORMAT }) + '\n');
+    const before = A.rawFile('x');
+    const c = await A.byS('x');
+    await A.storage.updateChunk(c.id, { summary: 'an older build tries' });
+    const outcome = await exportChunkToFile(await A.byS('x'), A.syncDir, { guard: writeGuardFor(A.configPath, KG_FORMAT - 1) });
+    assert(outcome === 'refused_format' && A.rawFile('x') === before && (A.fileOf('x').verdicts ?? []).length === 1, 'R-12: a build one format lower is refused and the file stays byte-identical', String(outcome));
+  });
+
+  await run('R-12 guard: old files are not rewritten', async (top, bare, keep) => {
+    const [, B] = await pair(top, bare, keep);
+    await B.importNow();
+    await B.flush();
+    assert(B.porcelain().length === 0, 'R-12: guard: an import does not rewrite a sync file without the field', B.porcelain().join(' | '));
+  });
+
+  await run('E-2 a hand-edited file', async (top, bare, keep) => {
+    const [A] = await pair(top, bare, keep);
+    const good = 'owner|refute|agent:h|2026-12-01T00:00:00.000Z|12345678|hand';
+    writeFileSync(A.filePath('x'), stableStringify({ ...A.fileOf('x'), verdicts: ['garbage', 'a|b|c', good] }) + '\n');
+    await A.sync();
+    assert(JSON.stringify(await verdicts(A)) === JSON.stringify([good]) && A.conflicts().length === 0, 'E-2: the malformed elements are dropped on import, no throw, no conflict', JSON.stringify(await verdicts(A)));
+  });
+
+  console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
+  process.exit(failed > 0 ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });
