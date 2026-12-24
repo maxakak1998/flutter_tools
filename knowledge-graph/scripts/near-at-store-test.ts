@@ -4,8 +4,9 @@
  * (bead knowle-aut3ugg). Each check line starts with its requirement (R) or edge case (E) id.
  *   Part A: the `near` list, its size and its failures.
  *   Part B: a replaced note is not a duplicate.
- * A and B: temp KuzuDB, fake deterministic embedder, no Ollama, no daemon.
- * Run: npx tsx scripts/near-at-store-test.ts [A|B ...]   (no argument: every part)
+ *   Part C: knowledge_link with supersedes, and each refusal.
+ * A to C: temp KuzuDB, fake deterministic embedder, no Ollama, no daemon.
+ * Run: npx tsx scripts/near-at-store-test.ts [A|B|C ...]   (no argument: every part)
  */
 import { rmSync, realpathSync, readFileSync, readdirSync } from 'fs';
 import { join, dirname } from 'path';
@@ -20,6 +21,8 @@ import { handleStore } from '../src/tools/store.js';
 import { handleDecisionRecord } from '../src/tools/decision.js';
 import { handleLifeStore } from '../src/tools/life-store.js';
 import { handleEvolve } from '../src/tools/evolve.js';
+import { handleLink } from '../src/tools/link.js';
+import { classifyError } from '../src/client.js';
 import { tempDir } from './fixtures/test-cleanup.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -320,8 +323,104 @@ async function partB(): Promise<void> {
   });
 }
 
+type Link = (source: string, target: string, relation: string, reason?: string) => Promise<unknown>;
+
+const supersededEdges = async (w: World) => (await w.s.getAllEdges()).filter(e => e.relation === 'supersedes').length;
+
+/** The call must be refused with a text naming `cause`, as a validation error, and write no replacement. */
+async function refused(w: World, id: string, cause: RegExp, source: string, target: string, reason?: string): Promise<void> {
+  const before = await supersededEdges(w);
+  let error: Error | undefined;
+  try { await (handleLink as unknown as (s: IStorage, ...a: Parameters<Link>) => Promise<unknown>)(w.s, source, target, 'supersedes', reason); }
+  catch (e) { error = e as Error; }
+  const after = await supersededEdges(w);
+  assert(!!error && error.message.startsWith('Cannot link:') && cause.test(error.message), `${id}: refused with its cause`, error?.message ?? 'accepted');
+  assert(before === after, `${id}: no edge is written`, `${before}->${after}`);
+  assert(!!error && classifyError(error).code === 'validation', `${id}: the code is validation`, error && classifyError(error).code);
+}
+
+const link = (w: World, source: string, target: string, relation: string, reason?: string) =>
+  (handleLink as unknown as (s: IStorage, ...a: Parameters<Link>) => Promise<unknown>)(w.s, source, target, relation, reason);
+
+async function partC(): Promise<void> {
+  console.error('\n📋 Part C: replacing a note after the store');
+  const OLD = '2026-12-01T09:00:00.000Z';
+  const NEW = '2026-12-01T15:00:00.000Z';
+
+  await withWorld(async w => {
+    const older = await mk(w, { deg: 5, category: 'decision', created_at: OLD });
+    const newer = await mk(w, { deg: 10, category: 'fact', created_at: NEW });
+    await link(w, newer, older, 'supersedes', 'exports moved to the night');
+    const rows = await (w.s as any).query('MATCH (a:Chunk)-[r:SUPERSEDES]->(b:Chunk) RETURN a.id AS newer, b.id AS older, r.reason AS reason');
+    assert(rows.length === 1 && rows[0].newer === newer && rows[0].older === older && rows[0].reason === 'exports moved to the night',
+      'R-10 the edge goes newer to older and holds the reason', JSON.stringify(rows));
+    const ids = (await handleQuery(new Retriever(w.s, w.embedder), 'query')).chunks.map(c => c.id);
+    assert(ids.includes(newer) && !ids.includes(older), 'R-10 knowledge_query returns the newer note and not the older', JSON.stringify(ids));
+    await refused(w, 'E-4 R-11 the same link again', /already replaced/, newer, older, 'again');
+    await refused(w, 'E-5 R-11 the other way round after B replaced A', /already replaced/, older, newer, 'back');
+    const third = await mk(w, { deg: 80, created_at: NEW });
+    await refused(w, 'R-11 the newer note is already replaced', /newer note .* already replaced/, older, third, 'why');
+    await refused(w, 'R-11 the older note is already replaced', /older note .* already replaced/, third, older, 'why');
+  });
+
+  await withWorld(async w => {
+    const older = await mk(w, { deg: 5, created_at: OLD });
+    const newer = await mk(w, { deg: 10, created_at: NEW });
+    const late = (o: Partial<Seed>) => mk(w, { deg: 20, created_at: NEW, ...o });
+    await refused(w, 'R-11 no reason', /reason/, newer, older);
+    await refused(w, 'E-6 R-11 a blank reason', /reason/, newer, older, '  ');
+    await refused(w, 'R-11 the same note twice', /same note/, newer, newer, 'why');
+    await refused(w, 'R-11 the newer note does not exist', /no note has id/, randomUUID(), older, 'why');
+    await refused(w, 'R-11 the older note does not exist', /no note has id/, newer, randomUUID(), 'why');
+    const kinds: Array<[string, Partial<Seed>, RegExp]> = [
+      ['an insight', { category: 'insight' }, /decision, rule or fact/],
+      ['a bead', { category: 'decision', issue_ref: 'kg-bead' }, /bead/],
+      ['an archive', { tags: ['archived'] }, /archive/],
+      ['a coding lesson', { category: 'fact', layer: 'operational' }, /coding lesson/],
+      ['an entity entry', { category: 'fact', layer: 'entity-index' }, /entity entry/],
+    ];
+    for (const [what, o, cause] of kinds) {
+      await refused(w, `R-11 the newer note is ${what}`, cause, await late(o), older, 'why');
+      await refused(w, `R-11 the older note is ${what}`, cause, newer, await mk(w, { deg: 20, created_at: OLD, ...o }), 'why');
+    }
+    await refused(w, 'R-11 the newer note is refuted', /refuted/, await late({ lifecycle: 'refuted' }), older, 'why');
+    await refused(w, 'E-3 R-11 stored one millisecond before the target', /stored before/,
+      await mk(w, { deg: 20, created_at: '2026-12-01T08:59:59.999Z' }), older, 'why');
+    const twin = await mk(w, { deg: 20, created_at: OLD });
+    await link(w, twin, older, 'supersedes', 'why');
+    assert(await supersededEdges(w) === 1, 'E-3 R-11 two equal times: accepted');
+    const wrong = await mk(w, { deg: 20, created_at: OLD, lifecycle: 'refuted' });
+    await link(w, newer, wrong, 'supersedes', 'why');
+    assert(await supersededEdges(w) === 2, 'E-8 R-11 an older note already refuted: accepted');
+  });
+
+  await withWorld(async w => {
+    const a = (await store(w, 'claim a @30', 'fact')).id;
+    await new Promise(r => setTimeout(r, 5));
+    const b = (await store(w, 'claim b @-30', 'fact')).id;
+    await new Promise(r => setTimeout(r, 5));
+    await handleEvolve(w.s, w.embedder, w.linker, a, 'claim a edited @31', undefined, 'corrected');
+    await refused(w, 'E-12 R-11 A, stored first and edited last, does not replace B', /stored before/, a, b, 'why');
+    const before = await supersededEdges(w);
+    await link(w, b, a, 'supersedes', 'why');
+    assert(await supersededEdges(w) === before + 1, 'E-12 R-11 B replaces A, edited after B was stored');
+  });
+
+  await withWorld(async w => {
+    const x = await mk(w, { deg: 5, category: 'insight' });
+    const y = await mk(w, { deg: 10, category: 'workflow' });
+    await link(w, x, y, 'relates_to');
+    const has = (await w.s.getAllEdges()).some(e => e.from === x && e.to === y && e.relation === 'relates_to');
+    assert(has, 'R-12 another relation with no reason links as before');
+    let error = '';
+    try { await link(w, x, y, 'depends_on', 'why'); } catch (e) { error = (e as Error).message; }
+    assert(error.startsWith('Cannot link:') && error.includes('reason'), 'R-12 another relation with a reason is refused', error || 'accepted');
+    assert(!(await w.s.getAllEdges()).some(e => e.relation === 'depends_on'), 'R-12 nothing is written');
+  });
+}
+
 async function main(): Promise<void> {
-  const parts: Record<string, () => Promise<void>> = { A: partA, B: partB };
+  const parts: Record<string, () => Promise<void>> = { A: partA, B: partB, C: partC };
   const wanted = process.argv.slice(2);
   for (const [name, part] of Object.entries(parts)) {
     if (wanted.length === 0 || wanted.includes(name)) await part();
