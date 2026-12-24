@@ -132,7 +132,7 @@ console.error('\n📋 R-9, E-7: kg-run.sh leaves the topics mark before it looks
 
   const markDir = join(p.tmp, `claude-kg-hooks-${process.getuid!()}`);
   mkdirSync(p.tmp, { recursive: true });
-  const store = () => spawnSync('bash', [join(hooks, 'kg-require-domain-check.sh')], { input: JSON.stringify({ session_id: 'PT7' }), encoding: 'utf-8', env: { ...process.env, TMPDIR: p.tmp } }).status;
+  const store = () => spawnSync('bash', [join(hooks, 'kg-tool-guard.sh')], { input: JSON.stringify({ session_id: 'PT7', tool_name: tool('knowledge_store'), tool_input: { metadata: { category: 'fact' } } }), encoding: 'utf-8', env: { ...process.env, TMPDIR: p.tmp } }).status;
   const cases: Array<[string, string]> = [['no kg on PATH', ''], ['kg on PATH, node not', `${kgNoNode}:`], ['an older kg', `${kgOld}:`]];
   for (const [label, bin] of cases) {
     const call = (name: string, extra: Record<string, unknown> = {}) => spawnSync('bash', [join(hooks, 'kg-run.sh'), 'hook', 'post-tool'], {

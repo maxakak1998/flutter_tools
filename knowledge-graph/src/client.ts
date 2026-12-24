@@ -336,8 +336,8 @@ function currentGitBranch(dir: string): string {
   }
 }
 
-// F3 (C2): tools that act per ACTOR (anchor / focus trail). Keep in step with the matcher of the generated
-// PreToolUse hook kg-tag-actor.sh (scripts/setup-hooks.sh): the hook adds `agent_id` for a subagent and strips a
+// F3 (C2): tools that act per ACTOR (anchor / focus trail). Keep in step with tag_actor in the generated
+// PreToolUse hook kg-tool-guard.sh (scripts/setup-hooks.sh): the hook adds `agent_id` for a subagent and strips a
 // forged one; only these tools honour it.
 export const ACTOR_TOOLS = new Set([
   'state_set_context', 'state_get_context', 'state_checkpoint', 'knowledge_store', 'life_store',
@@ -507,7 +507,7 @@ export async function clientMain(
     server.tool(name, description, actorTool ? { ...schema, agent_id: AGENT_ID_SCHEMA } : schema, async (rawParams) => {
       try {
         requireSession(); // strict: no session id => validation error, never a silent fallback
-        // F3: agent_id is trusted only on the tools the kg-tag-actor.sh hook tags (it strips a forged one).
+        // F3: agent_id is trusted only on the tools the kg-tool-guard.sh hook tags (it strips a forged one).
         const { agent_id: agentId, ...rawRest } = rawParams as Record<string, unknown> & { agent_id?: string };
         const params = prepare ? await prepare(rawRest) : rawRest;
         const actor = currentActor(actorTool ? agentId : undefined);

@@ -3,7 +3,7 @@
  *   Part A: source, temp database (KuzuDB; argument `surreal` runs SurrealDB), temp KG_SESSIONS_DIR: actorBase,
  *           currentIssueMarker three states, resolveAnchor, root_id column + idempotent reopen, projection shape.
  *   Part B: C2 replay on a temp dist daemon (needs `npm run build`): lead, subagent and teammate anchors stay apart.
- *   Part C: the generated hook kg-tag-actor.sh, and a tools/call through the MCP stdio client with agent_id.
+ *   Part C: the generated hook kg-tool-guard.sh, and a tools/call through the MCP stdio client with agent_id.
  *   Part D: C5 replay: the board shows one line per actor, grouped by root, no anchor marker in edited_files.
  * Run: npx tsx scripts/actor-state-test.ts [kuzu|surreal]   (B, C, D run for kuzu only)
  */
@@ -168,14 +168,14 @@ async function daemonParts(): Promise<void> {
     r = await call('decision_record', 'L', 'T', dec(9));
     assert(r.anchored_issue === b3, 'the teammate anchor is untouched by the subagent close');
 
-    console.error('\n📋 Part C: kg-tag-actor.sh and the MCP stdio client');
+    console.error('\n📋 Part C: kg-tool-guard.sh and the MCP stdio client');
     const proj = tmp('kg-actor-hook-');
     mkdirSync(join(proj, '.claude'), { recursive: true });
     mkdirSync(join(proj, '.knowledge-graph'), { recursive: true });
     writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'h', project_name: 'h' }));
     const setup = spawnSync('bash', [join(REPO, 'scripts', 'setup-hooks.sh')], { cwd: proj, encoding: 'utf-8' });
-    assert(setup.status === 0, 'setup-hooks.sh installs kg-tag-actor.sh', (setup.stderr || '').slice(-200));
-    const hook = (input: unknown) => spawnSync('bash', [join(proj, '.claude', 'hooks', 'kg-tag-actor.sh')], { input: JSON.stringify(input), encoding: 'utf-8' });
+    assert(setup.status === 0, 'setup-hooks.sh installs kg-tool-guard.sh', (setup.stderr || '').slice(-200));
+    const hook = (input: unknown) => spawnSync('bash', [join(proj, '.claude', 'hooks', 'kg-tool-guard.sh')], { input: JSON.stringify({ tool_name: 'mcp__knowledge-graph__state_set_context', ...(input as object) }), encoding: 'utf-8' });
     let h = hook({ session_id: 'L', agent_id: 'A', tool_input: { focus: 'f', current_issue: 'x' } });
     let out = h.stdout ? JSON.parse(h.stdout) : null;
     assert(h.status === 0 && out?.hookSpecificOutput?.hookEventName === 'PreToolUse' && out.hookSpecificOutput.updatedInput.agent_id === 'A' && out.hookSpecificOutput.updatedInput.focus === 'f', 'hook: a subagent call gets agent_id in updatedInput', h.stdout);
@@ -189,9 +189,10 @@ async function daemonParts(): Promise<void> {
     out = h.stdout ? JSON.parse(h.stdout) : null;
     assert(h.status === 0 && out?.hookSpecificOutput?.updatedInput?.agent_id === 'A', 'hook: input without tool_input still tags');
     const settings = JSON.parse(readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8'));
-    const reg = (settings.hooks?.PreToolUse ?? []).find((e: any) => e.hooks?.some((x: any) => String(x.command).endsWith('kg-tag-actor.sh')));
-    const alt = ((reg?.matcher ?? '').match(/^mcp__knowledge-graph__\((.*)\)$/)?.[1] ?? '').split('|').sort();
-    assert(!!reg && JSON.stringify(alt) === JSON.stringify([...ACTOR_TOOLS].sort()) && alt.length === 9, 'hook matcher alternation equals ACTOR_TOOLS exactly (nine tools)', reg?.matcher);
+    const reg = (settings.hooks?.PreToolUse ?? []).find((e: any) => e.hooks?.some((x: any) => String(x.command).endsWith('kg-tool-guard.sh')));
+    // the guard also matches the calls that have a rule and take no agent id (tool-guard-test.ts pins those)
+    const alt = ((reg?.matcher ?? '').match(/^mcp__knowledge-graph__\((.*)\)$/)?.[1] ?? '').split('|').filter((t: string) => !['knowledge_evolve', 'knowledge_promote', 'knowledge_validate'].includes(t)).sort();
+    assert(!!reg && JSON.stringify(alt) === JSON.stringify([...ACTOR_TOOLS].sort()) && alt.length === 9, 'hook matcher holds every ACTOR_TOOLS (nine tools) beside the three rule-only calls', reg?.matcher);
     assert(!!reg && new RegExp(`^${reg.matcher}$`).test('mcp__knowledge-graph__state_set_context') && !new RegExp(`^${reg.matcher}$`).test('mcp__knowledge-graph__knowledge_query'), 'hook: matcher hits an actor tool, not knowledge_query', reg?.matcher);
     rmSync(proj, { recursive: true, force: true });
 

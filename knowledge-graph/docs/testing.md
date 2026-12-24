@@ -113,7 +113,7 @@ npx tsx scripts/links-anchor-test.ts
 npx tsx scripts/links-format-test.ts
 
 # F3 + F4 (concurrency C2, C5): anchor and focus trail per actor, board per actor grouped by root. Part A source (temp
-# database, temp KG_SESSIONS_DIR; argument `surreal` runs SurrealDB with the same row checks); B, C, D (kuzu only) temp dist daemon + fake Ollama, the generated kg-tag-actor.sh and an MCP
+# database, temp KG_SESSIONS_DIR; argument `surreal` runs SurrealDB with the same row checks); B, C, D (kuzu only) temp dist daemon + fake Ollama, the generated kg-tool-guard.sh and an MCP
 # stdio client. Run `npm run build` first.
 npx tsx scripts/actor-state-test.ts [kuzu|surreal]
 
