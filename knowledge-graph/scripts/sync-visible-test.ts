@@ -171,7 +171,7 @@ async function partB(): Promise<void> {
 
 // ---------------------------------------------------------------- Part D (V4)
 function cli(args: string[], cwd: string, home: string, input?: string): { code: number; out: string; stdout: string } {
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, KG_SESSIONS_DIR: join(home, 'sessions'), OLLAMA_URL: 'http://127.0.0.1:9' };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, TMPDIR: home, KG_SESSIONS_DIR: join(home, 'sessions'), OLLAMA_URL: 'http://127.0.0.1:9' };
   delete env.CLAUDE_PROJECT_DIR; // the CLI starts its project walk at $CLAUDE_PROJECT_DIR when set; here it must start at cwd
   const r = spawnSync('npx', ['tsx', join(ROOT, 'src', 'cli.ts'), ...args], { cwd, encoding: 'utf-8', env, input });
   return { code: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}`, stdout: r.stdout ?? '' };
