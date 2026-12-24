@@ -247,6 +247,8 @@ async function main(): Promise<void> {
   const older = 'unstated|confirm|agent:old|2026-12-01T00:00:00.000Z|12345678|kept by the old build';
   const added = (kind: string, action: string): string => `${kind}|${action}|agent:other|2026-12-02T00:00:00.000Z|12345678|from another machine`;
   const EDIT = 'edited here on the older build';
+  /** A confirm is no change of the note only where the note is already validated: it then moves no state. */
+  const proven = (action: string): Record<string, unknown> => (action === 'confirm' ? { lifecycle: 'validated' } : {});
   const editSummary = async (m: Machine): Promise<void> => { await m.storage.updateChunk((await m.byS('x')).id, { summary: EDIT }); };
   const editedHere = async (m: Machine): Promise<void> => { await oldBuild(m, true, [older]); await editSummary(m); };
   const changeFile = (m: Machine, patch: Record<string, unknown>): void => writeFileSync(m.filePath('x'), stableStringify({ ...m.fileOf('x'), ...patch, updated_at: new Date().toISOString() }) + '\n');
@@ -267,7 +269,7 @@ async function main(): Promise<void> {
   });
   for (const [kind, action] of [['owner', 'confirm'], ['reasoning', 'refute']]) {
     await run(`K2 R-4 the file got a ${kind} ${action}`, async (top, bare, keep) => {
-      const [A] = await pair(top, bare, keep);
+      const [A] = await pair(top, bare, keep, proven(action));
       await editedHere(A);
       changeFile(A, { verdicts: [older, added(kind, action)] });
       await upgrade(A);
@@ -300,7 +302,7 @@ async function main(): Promise<void> {
   for (const [label, edit, verdictsInFile] of listed) {
     const id = label.split(' ')[0];
     await run(`K2 ${label}`, async (top, bare, keep) => {
-      const [A] = await pair(top, bare, keep);
+      const [A] = await pair(top, bare, keep, proven('confirm'));
       await edit(A);
       changeFile(A, { verdicts: verdictsInFile });
       writeFileSync(join(A.syncDir, '.conflicts.json'), JSON.stringify([{ sync_id: 'x', kind: 'edit', summary: EDIT, fields: ['summary'] }]) + '\n');
@@ -344,17 +346,17 @@ async function main(): Promise<void> {
     await A.flush();
     assert(A.conflicts().length === 1 && (await A.byS('x')).summary === EDIT && A.rawFile('x') === before, 'E-5: guard: the entry stays, the note keeps the edit, the file stays byte-identical', JSON.stringify(A.conflicts()));
   });
-  await run('K2 E-5 listed clashes with no readable file', async (top, bare, keep) => {
+  await run('K2 E-6 listed clashes with no readable file', async (top, bare, keep) => {
     const [A] = await pair(top, bare, keep);
     const list = join(A.syncDir, '.conflicts.json');
     writeFileSync(A.filePath('x'), '{ not json');
     writeFileSync(list, JSON.stringify([{ sync_id: 'x', kind: 'edit' }, { sync_id: 'gone', kind: 'delete' }]) + '\n');
     const before = readFileSync(list, 'utf-8');
     await adopt(A);
-    assert(readFileSync(list, 'utf-8') === before && A.rawFile('x') === '{ not json', 'E-5: guard: a listed entry with a missing or broken file: no throw, nothing changes');
+    assert(readFileSync(list, 'utf-8') === before && A.rawFile('x') === '{ not json', 'E-6: guard: a listed entry with a missing or broken file: no throw, nothing changes');
     writeFileSync(list, '{ not json');
     await adopt(A);
-    assert(readFileSync(list, 'utf-8') === '{ not json', 'E-5: guard: a list that is not JSON: no throw, nothing changes');
+    assert(readFileSync(list, 'utf-8') === '{ not json', 'E-6: guard: a list that is not JSON: no throw, nothing changes');
   });
   const broken: Array<[string, (m: Machine) => void]> = [
     ['missing', (m) => rmSync(m.filePath('x'))],
@@ -383,7 +385,7 @@ async function main(): Promise<void> {
   });
   for (const [kind, action] of [['owner', 'confirm'], ['reasoning', 'refute']]) {
     await run(`K2 E-4 no verdict held, the file got a ${kind} ${action}`, async (top, bare, keep) => {
-      const [A] = await pair(top, bare, keep);
+      const [A] = await pair(top, bare, keep, proven(action));
       await editSummary(A);
       changeFile(A, { verdicts: [added(kind, action)] });
       await upgrade(A);
