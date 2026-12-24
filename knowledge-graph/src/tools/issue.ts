@@ -67,12 +67,14 @@ async function listAllIssues(storage: IStorage): Promise<StoredChunk[]> {
  * to that issue. Called by the daemon after a decision/knowledge/life chunk is
  * stored while the session has a current_issue anchor. No-ops silently if the
  * ref is empty or unknown (the chunk then surfaces via issue_orphans instead).
- * Returns the issue's chunk id if linked, else null.
+ * Returns the issue's chunk id if linked, else null. A closed issue is linked only with `linkClosed`, for a bead the
+ * caller named in this call (a decision's work bead); the session anchor never passes it.
  */
 export async function autoLinkToIssue(
   storage: IStorage,
   newChunkId: string,
   issueRef: string | null,
+  linkClosed = false,
 ): Promise<string | null> {
   if (!issueRef) return null;
   const issue = await findByRef(storage, issueRef);
@@ -81,7 +83,7 @@ export async function autoLinkToIssue(
   // Don't link into a CLOSED issue: a stale anchor pointing at a finished issue
   // would silently attach fresh work to it. No-op so the chunk surfaces as an
   // orphan instead, and the caller's anchored_issue warning fires.
-  if (issue.issue_status === 'closed') {
+  if (issue.issue_status === 'closed' && !linkClosed) {
     log('auto-link skipped: issue', issueRef, 'is closed');
     return null;
   }

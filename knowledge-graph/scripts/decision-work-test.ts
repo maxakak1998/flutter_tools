@@ -4,15 +4,16 @@
  *   Part A (T-1.1): decision_record needs a work list (bead refs or "none"), validated before any write;
  *     open_bead creates the bead first.
  *   Part B (T-1.2): decision_set_work sets the field in place.
- * Usage: npx tsx scripts/decision-work-test.ts [A|B]   (no argument: every part)
+ *   Part E (knowle-1urqg80): a closed bead the work field names is linked, with one warning; the anchor still skips it.
+ * Usage: npx tsx scripts/decision-work-test.ts [A|B|C|D|E]   (no argument: every part)
  */
-import { mkdtempSync, rmSync, realpathSync, mkdirSync, writeFileSync } from 'fs';
+import { mkdtempSync, rmSync, realpathSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { createStorage, type IStorage } from '../src/storage/interface.js';
 import { EMBEDDING_DIMENSIONS } from '../src/types.js';
 import { Linker } from '../src/engine/linker.js';
-import { handleIssueCreate } from '../src/tools/issue.js';
+import { handleIssueCreate, autoLinkToIssue } from '../src/tools/issue.js';
 import { handleDecisionRecord } from '../src/tools/decision.js';
 import { handleStore } from '../src/tools/store.js';
 import { parseSetArgs, expandSyncId, setLine } from '../src/promises-cli.js';
@@ -218,10 +219,43 @@ async function partD(): Promise<void> {
   });
 }
 
+/** Part E (knowle-1urqg80): a named work bead is linked open or closed; a closed session anchor still gets no link. */
+async function partE(): Promise<void> {
+  console.error('\n📋 Part E: a closed work bead (knowle-1urqg80 K1)');
+  const ORPHAN = 'ORPHAN-WARNING';
+  const closedLine = (ref: string) => `work bead ${ref} is closed; the decision is linked to it`;
+  await fixture('kg-dwork-e-', async (f) => {
+    const anchor = await bead(f, 'Anchor bead');
+    const open = await bead(f, 'Open bead');
+    const done = await bead(f, 'Finished bead');
+    const idOf = async (ref: string) => (await issues(f)).find(x => x.issue_ref === ref)!.id;
+    await f.storage.updateChunk(await idOf(done), { issue_status: 'closed' });
+    const edgesTo = async (d: string, ref: string) => { const to = await idOf(ref); return (await f.storage.getAllEdges()).filter(e => e.from === d && e.to === to && e.relation === 'relates_to' && e.auto_created === false).length; };
+    let n = 0;
+    const run = async (work: string[], at: string | null) => {
+      const d = (await rec(f, { work: ['none'], summary: `Decision E${++n}` })) as any;
+      return { d: d.id as string, r: await linkDecisionToBeads(f.storage, f.embedder, { id: d.id, content: 'We decided X.' }, work, at, 0.55, ORPHAN) };
+    };
+    let { d, r } = await run([done], anchor);
+    assert(await edgesTo(d, done) === 1 && JSON.stringify(r.linked_issues) === JSON.stringify([done]), 'R-1: work [closed bead] has one recorded link and linked_issues holds the ref', JSON.stringify(r));
+    assert(JSON.stringify(r.warnings) === JSON.stringify([closedLine(done)]) && closedLine(done).length < 120, 'R-1: exactly the closed-bead warning, under 120 characters, no orphan warning', JSON.stringify(r.warnings));
+    ({ d, r } = await run([open, done, 'kgtest-nosuch1'], anchor));
+    assert(await edgesTo(d, open) === 1 && await edgesTo(d, done) === 1 && r.linked_issues.length === 2, 'R-1 / E-1: open, closed and missing: two links', JSON.stringify(r));
+    assert(r.warnings.length === 2 && r.warnings[0] === closedLine(done) && r.warnings[1].includes('kgtest-nosuch1') && r.warnings[1].includes('does not exist'), 'R-1 / E-1: one closed-bead warning, one "does not exist" warning, no orphan warning', JSON.stringify(r.warnings));
+    ({ d, r } = await run(['none'], done));
+    assert(await edgesTo(d, done) === 0 && r.linked_issues.length === 0 && r.anchored_issue === done && r.warnings.length === 1 && r.warnings[0] === `current_issue "${done}" did not resolve to a known issue — this decision is not linked to any issue (orphan).`, 'R-2: guard: work none with a closed anchor makes no link and answers as before', JSON.stringify(r));
+    assert(await autoLinkToIssue(f.storage, d, done) === null && await edgesTo(d, done) === 0, 'R-2: guard: autoLinkToIssue without the new parameter links no closed bead');
+  });
+  const doc = readFileSync(join(import.meta.dirname, '..', 'docs', 'tools.md'), 'utf-8');
+  const row = doc.split('\n').find(l => l.startsWith('| `work` |')) ?? '';
+  assert(row.includes('is closed; the decision is linked to it'), 'R-9: the `work` row of docs/tools.md names the closed-bead warning', row.slice(0, 120));
+}
+
 const part = process.argv[2]?.toUpperCase();
 if (!part || part === 'A') await partA();
 if (!part || part === 'B') await partB();
 if (!part || part === 'C') await partC();
 if (!part || part === 'D') await partD();
+if (!part || part === 'E') await partE();
 console.error(`\n${failed ? '❌' : '✅'} decision-work-test: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

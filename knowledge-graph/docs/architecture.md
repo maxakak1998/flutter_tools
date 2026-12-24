@@ -227,7 +227,6 @@ CLI flags  >  env vars  >  knowledge.json  >  DEFAULT_CONFIG (config.ts)
 | `learning` | `autoPromoteConfidence` | `0.85` | Validate (auto-promote) |
 | `learning` | `autoPromoteValidations` | `3` | Validate (auto-promote) |
 | `learning` | `confirmationBoost` | `0.25` | Validate (confirmation) |
-| `learning` | `refutationPenalty` | `0.15` | Nothing: a refute no longer subtracts a penalty |
 | `learning` | `confidenceSearchWeight` | `0.1` | Retriever (scoring) |
 | `learning` | `hypothesisInitialConfidence` | `0.3` | Store (learning defaults) |
 | `learning` | `decayRates.*` | `0.95` (default) | List, Retriever (temporal decay) |
@@ -325,7 +324,6 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | `autoPromoteConfidence` | 0.85 | Min confidence for auto-promotion |
 | `autoPromoteValidations` | 3 | Min validations for auto-promotion |
 | `confirmationBoost` | 0.25 | Base boost per confirmation (diminishing) |
-| `refutationPenalty` | 0.15 | Not used by `knowledge_validate` any more |
 | `confidenceSearchWeight` | 0.1 | Weight of confidence in search scoring |
 | `hypothesisInitialConfidence` | 0.3 | Starting confidence for insights/questions |
 | `decayRates.default` | 0.95 | Monthly decay rate (default) |

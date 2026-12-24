@@ -289,7 +289,6 @@ All settings live in `~/.knowledge-graph/knowledge.json`. Run `knowledge-graph s
     "autoPromoteConfidence": 0.85,
     "autoPromoteValidations": 3,
     "confirmationBoost": 0.25,
-    "refutationPenalty": 0.15,
     "confidenceSearchWeight": 0.1,
     "hypothesisInitialConfidence": 0.3,
     "decayRates": {
@@ -316,7 +315,6 @@ All settings live in `~/.knowledge-graph/knowledge.json`. Run `knowledge-graph s
 | `learning` | `autoPromoteConfidence` | `0.85` | Min confidence for auto-promotion |
 | `learning` | `autoPromoteValidations` | `3` | Min validations for auto-promotion |
 | `learning` | `confirmationBoost` | `0.25` | Base boost per confirmation (diminishing) |
-| `learning` | `refutationPenalty` | `0.15` | Not used by `knowledge_validate` any more |
 | `learning` | `confidenceSearchWeight` | `0.1` | Weight of confidence in search scoring |
 | `learning` | `hypothesisInitialConfidence` | `0.3` | Starting confidence for insights/questions |
 | `learning` | `decayRates.*` | `0.95` (default) | Monthly confidence decay rate per category |

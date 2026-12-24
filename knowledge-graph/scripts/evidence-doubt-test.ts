@@ -9,7 +9,7 @@
  */
 import { createHash } from 'crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -176,11 +176,16 @@ async function partB(): Promise<void> {
   await withStorage('b2', async (S) => {
     const retriever = new Retriever(S, embedder, { confidenceSearchWeight: learning.confidenceSearchWeight, decayRates: learning.decayRates });
     const found = async (id: string): Promise<any> => (await retriever.search('ed', { limit: 50 })).chunks.find(c => c.id === id);
+    const keywordOnly = new Retriever(S, { embed: async () => { throw new Error('down'); } } as any);
+    const foundByWord = async (id: string): Promise<boolean> => (await keywordOnly.search('withdrawal', { limit: 50 })).chunks.some(c => c.id === id);
     for (const kind of ['reality', 'owner']) {
       const id = `hide-${kind}`;
       await check(`R-2: one refute with ${kind} hides`, async () => {
-        await mk(S, id, { confidence: 0.95, validation_count: 5, lifecycle: 'validated' });
+        await mk(S, id, { content: `withdrawal note ${id}`, confidence: 0.95, validation_count: 5, lifecycle: 'validated' });
+        assert(!!(await found(id)) && await foundByWord(id), `R-7: guard: before the ${kind} refute both searches find the note`);
         const r = await validate(S, id, 'refute', kind, 'the code shows two steps');
+        assert(!(await found(id)), `R-7: guard: after a ${kind} refute the vector search does not return it`);
+        assert(!(await foundByWord(id)), `R-7: guard: after a ${kind} refute the keyword-only search does not return it`);
         const c = (await S.getChunk(id))!;
         assert(r.lifecycle === 'refuted' && c.lifecycle === 'refuted' && c.confidence === 0.05 && c.refutation_count === 1 && !!c.last_validated_at, `R-2: one ${kind} refute gives refuted at 0.05`, JSON.stringify([r, c.lifecycle, c.confidence]));
         assert((await verdictsOf(S, id)).some(x => x.startsWith(`${kind}|refute|agent:s1|`) && x.endsWith('the code shows two steps')), `R-2: the ${kind} evidence is kept`, JSON.stringify(await verdictsOf(S, id)));
@@ -279,6 +284,27 @@ async function partB(): Promise<void> {
       assert(b.duplicate_of === 'dupop' && /refuted/.test(b.action_hint ?? '') && /knowledge_evolve/.test(b.action_hint ?? ''), 'R-11: life_store says the same', JSON.stringify(b.action_hint ?? b));
       assert((await count()) === n, 'R-11: guard: nothing is created');
     });
+  });
+
+  await check('R-8: a knowledge.json that still names refutationPenalty loads', () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'kg-doubt-home-')));
+    try {
+      mkdirSync(join(home, '.knowledge-graph'));
+      writeFileSync(join(home, '.knowledge-graph', 'knowledge.json'), JSON.stringify({ learning: { refutationPenalty: 0.15, confirmationBoost: 0.3 } }));
+      // A child process: src/config.ts reads HOME when it is loaded.
+      const script = join(home, 'load.ts');
+      writeFileSync(script, `import { loadConfig } from ${JSON.stringify(join(ROOT, 'src', 'config.js'))};\nconsole.log(JSON.stringify(loadConfig().learning));\n`);
+      const r = spawnSync(process.execPath, ['--import', 'tsx', script], { cwd: ROOT, encoding: 'utf-8', env: { ...process.env, HOME: home } });
+      const l = r.status === 0 ? JSON.parse(r.stdout.trim().split('\n').pop()!) : {};
+      assert(r.status === 0 && l.confirmationBoost === 0.3 && !('refutationPenalty' in l), 'R-8: the file loads, the boost is 0.3 and refutationPenalty is dropped', r.status === 0 ? JSON.stringify(l) : r.stderr.slice(-300));
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+  await check('R-8: the unused names are gone', () => {
+    const files = (readdirSync(join(ROOT, 'src'), { recursive: true, withFileTypes: true }) as import('fs').Dirent[])
+      .filter(d => d.isFile()).map(d => join(d.parentPath, d.name));
+    const hits = [...files, join(ROOT, 'README.md'), join(ROOT, 'docs', 'architecture.md')]
+      .filter(f => /computeRefutation|refutationPenalty/.test(readFileSync(f, 'utf-8'))).map(f => f.slice(ROOT.length + 1));
+    assert(hits.length === 0, 'R-8: computeRefutation and refutationPenalty appear nowhere in src/, README.md and docs/architecture.md', hits.join(' '));
   });
 
   await check('R-16: the dashboard trigger', async () => {

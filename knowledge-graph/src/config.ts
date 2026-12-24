@@ -34,7 +34,6 @@ export interface KnowledgeConfig {
     autoPromoteConfidence: number;
     autoPromoteValidations: number;
     confirmationBoost: number;
-    refutationPenalty: number;
     confidenceSearchWeight: number;
     hypothesisInitialConfidence: number;
     decayRates: Record<string, number>;
@@ -99,7 +98,6 @@ export const DEFAULT_CONFIG: KnowledgeConfig = {
     autoPromoteConfidence: 0.85,
     autoPromoteValidations: 3,
     confirmationBoost: 0.25,
-    refutationPenalty: 0.15,
     confidenceSearchWeight: 0.1,
     hypothesisInitialConfidence: 0.3,
     decayRates: {
@@ -180,8 +178,6 @@ function mergeWithDefaults(
         overrides.learning?.autoPromoteValidations ?? defaults.learning.autoPromoteValidations,
       confirmationBoost:
         overrides.learning?.confirmationBoost ?? defaults.learning.confirmationBoost,
-      refutationPenalty:
-        overrides.learning?.refutationPenalty ?? defaults.learning.refutationPenalty,
       confidenceSearchWeight:
         overrides.learning?.confidenceSearchWeight ?? defaults.learning.confidenceSearchWeight,
       hypothesisInitialConfidence:
@@ -287,7 +283,6 @@ export function saveDefaultConfig(): string {
       autoPromoteConfidence: DEFAULT_CONFIG.learning.autoPromoteConfidence,
       autoPromoteValidations: DEFAULT_CONFIG.learning.autoPromoteValidations,
       confirmationBoost: DEFAULT_CONFIG.learning.confirmationBoost,
-      refutationPenalty: DEFAULT_CONFIG.learning.refutationPenalty,
       confidenceSearchWeight: DEFAULT_CONFIG.learning.confidenceSearchWeight,
       hypothesisInitialConfidence: DEFAULT_CONFIG.learning.hypothesisInitialConfidence,
       decayRates: DEFAULT_CONFIG.learning.decayRates,

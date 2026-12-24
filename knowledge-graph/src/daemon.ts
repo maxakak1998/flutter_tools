@@ -129,7 +129,7 @@ async function daemonMain(): Promise<void> {
 
   // Upgrade: fields an older build kept in sync_extra move into their columns, before any request or import reads them.
   try {
-    await adoptKnownExtras(storage);
+    await adoptKnownExtras(storage, join(kgDir, 'sync'));
   } catch (e) {
     log('Sync field adoption failed (non-fatal):', e);
   }

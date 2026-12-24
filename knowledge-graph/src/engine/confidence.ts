@@ -14,16 +14,6 @@ export function computeConfirmation(oldConfidence: number, validationCount: numb
 }
 
 /**
- * Compute new confidence after refutation (amplifying impact).
- * amplify_factor = 1 + 0.1 * refutation_count
- * new_confidence = max(0.0, old - penalty * amplify_factor)
- */
-export function computeRefutation(oldConfidence: number, refutationCount: number, penalty: number): number {
-  const amplifyFactor = 1 + 0.1 * refutationCount;
-  return Math.max(0.0, oldConfidence - penalty * amplifyFactor);
-}
-
-/**
  * Compute temporal decay (applied at query time, not stored).
  * Only applies if lastValidatedAt is set.
  * months_since = (now - last_validated_at) / 30_days

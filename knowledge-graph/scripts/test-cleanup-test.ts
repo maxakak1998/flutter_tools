@@ -25,8 +25,11 @@ const pause = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
 /** Waits (at most `ms`) until `cond` holds: the system reaps a killed process a moment after the kill, so "gone" is an event, not an instant. */
 async function until(cond: () => boolean, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
-  while (!cond() && Date.now() < end) await pause(25);
-  return cond();
+  for (;;) {
+    if (cond()) return true;
+    if (Date.now() >= end) return false;
+    await pause(25);
+  }
 }
 const TMP = mkdtempSync(join(tmpdir(), 'kg-cleanup-test-'));
 const pids: number[] = []; // every pid this test started and must not leave behind, whatever happens
@@ -59,6 +62,15 @@ async function runChild(mode: string, signals: string[]): Promise<{ code: number
   for (let i = 0; i < signals.length; i++) { c.kill(signals[i] as NodeJS.Signals); if (i < signals.length - 1) await pause(10); }
   const code = await done;
   return { code, dir, sleepPid: pid };
+}
+
+/** R-6: the waiting helper gives the answer it saw. */
+async function waiting(): Promise<void> {
+  console.error('R-6: until');
+  let calls = 0;
+  const seen = await until(() => ++calls === 2, 1000);
+  assert(seen && calls === 2, 'R-6: a question that holds on its second call: true after exactly two calls', `${seen} after ${calls} calls`);
+  assert(!(await until(() => false, 100)), 'R-6: a question that never holds: false');
 }
 
 async function fixture(): Promise<void> {
@@ -107,6 +119,7 @@ async function boardServer(): Promise<void> {
 }
 
 try {
+  await waiting();
   await fixture();
   await boardServer();
 } finally {

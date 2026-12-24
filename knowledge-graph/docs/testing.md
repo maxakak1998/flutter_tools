@@ -139,7 +139,7 @@ npx tsx scripts/links-show-test.ts
 # prime runs with no git deadline and a 1 ms git budget, so the related block does not depend on git's speed (the timed-out line is bead-files-test)
 npx tsx scripts/links-prime-related-test.ts
 
-# Decision promises (Epic knowle-n53hs7h): work field + decision_set_work (temp KuzuDB, fake embedder); the open-promise reader and the closed-elsewhere rule, kg promises, the prime line (Parts B, C need npm run build); the client close gate, Part E = merged_change (needs npm run build); the daemon close rules are Part G of step-beads-test
+# Decision promises (Epic knowle-n53hs7h): work field + decision_set_work (temp KuzuDB, fake embedder); the open-promise reader and the closed-elsewhere rule, kg promises, the prime line (Parts B, C need npm run build); the client close gate, Part E = merged_change (needs npm run build); the daemon close rules are Part G of step-beads-test; Part E of decision-work-test = a closed work bead is linked (knowle-1urqg80)
 npx tsx scripts/decision-work-test.ts
 # knowle-gmk6t27 part C: the import relink note and the removal check past 10,000 chunks (Part B takes about 4 minutes), the settings line of a linked worktree (needs npm run build), kg issue show (temp daemon, needs npm run build), the prompt hook's goal cut (needs npm run build); --help on every kg change subcommand is in pr-cli-test
 npx tsx scripts/import-relink-note-test.ts
