@@ -90,7 +90,7 @@ export interface WaitingRow {
   /** The first 8 characters of a question's `sync_id`; null on the other kinds. */
   id: string | null;
   /** What an approval row shows in the side panel (the record's point, packet and `subject`); null on the other kinds. */
-  approval: { point: string; packet: string; text: string; url: string } | null;
+  approval: { point: string; packet: string; text: string; url: string; files: BoardFile[]; notes: string[] } | null;
 }
 export interface BoardData { generated_at: string; projects: BoardProject[]; beads: BoardBead[]; waiting: WaitingRow[]; older_questions: WaitingRow[]; faults: string[]; missing: BoardMissing[] }
 
@@ -425,7 +425,7 @@ function packetSignals(s: ProjectState, pkt: Pkt): number[] {
   return any ? (times.length ? times : [NaN]) : [];
 }
 
-const FILE_LABELS: Record<string, string> = { EPIC: 'Epic', OUTPUT: 'Output contract', TODO: 'Task file', EVIDENCE: 'Proof file', VALIDATION: 'Validation' };
+const FILE_LABELS: Record<string, string> = { EPIC: 'Epic', OUTPUT: 'Output contract', TODO: 'Task file', EVIDENCE: 'Proof file', VALIDATION: 'Validation', ACCOUNT: 'Account' };
 export const fileLabel = (name: string): string => FILE_LABELS[name] ?? `${name}.md`;
 
 /** The names a bead's panel offers, in order: the set's bead file, then (packet folder here) its other files and its validation file. A broken set offers the Epic as `EPIC`. */
@@ -456,6 +456,22 @@ function filesOf(s: ProjectState, item: Item | null, pkt: Pkt | null): BoardFile
   try { have = new Set(readdirSync(pkt.dir)); } catch { /* an unreadable packet folder lists every file as not written */ }
   for (const n of names.packetFiles) files.push({ name: n, label: fileLabel(n), present: have.has(`${n}.md`) });
   return files;
+}
+
+/**
+ * The Files list of an approval panel: what the bead's own panel lists (`filesOf`, `packetNotes`), nothing when the question
+ * names no bead (release). A question naming another packet than the one the panel uses gets the Epic only, so no link opens
+ * another packet's file. A handover question of the panel's packet also lists the account, which `/view` opens.
+ */
+function approvalList(s: ProjectState, a: ApprovalRow): { files: BoardFile[]; notes: string[] } {
+  if (!a.bead) return { files: [], notes: [] };
+  const item = s.beads.get(a.bead) ?? null;
+  const pkt = s.packets.get(a.bead) ?? null;
+  if (pkt && a.packet && pkt.id !== a.packet) return { files: filesOf(s, item, null), notes: [`Packet ${a.packet}: this board opens the files of another packet of this bead.`] };
+  const files = filesOf(s, item, pkt);
+  const account = s.set?.set.account;
+  if (a.point === 'handover' && account && pkt?.id === a.packet) files.push({ name: account, label: fileLabel(account), present: existsSync(join(pkt.dir, `${account}.md`)) });
+  return { files, notes: pkt ? [] : packetNotes(s.steps.get(a.bead) ?? []) };
 }
 
 function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead[], waiting: WaitingRow[], older: WaitingRow[]): void {
@@ -539,7 +555,7 @@ function buildProject(s: ProjectState, git: GitInfo, now: Date, beads: BoardBead
     const split = item ? splitBeadContent(item.content) : null;
     const sha = /^([^:]+):([0-9a-f]+)$/.exec(a.work);
     const title = (split?.title || item?.summary || '').trim() || a.packet || (a.point === 'release' && sha ? `${sha[1]} ${sha[2].slice(0, 7)}` : a.work);
-    push({ kind: 'approval', label: `Approve ${a.point}`, ref: a.bead || null, title, time: a.asked_at, id: a.id, approval: { point: a.point, packet: a.packet, text: a.text, url: a.url } });
+    push({ kind: 'approval', label: `Approve ${a.point}`, ref: a.bead || null, title, time: a.asked_at, id: a.id, approval: { point: a.point, packet: a.packet, text: a.text, url: a.url, ...approvalList(s, a) } });
   }
   addPartsAndLinks(s, mine);
   beads.push(...mine);

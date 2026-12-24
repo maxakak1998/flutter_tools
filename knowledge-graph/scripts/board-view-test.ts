@@ -41,8 +41,8 @@ function project(name: string): string {
   return path;
 }
 const kg = (p: string): string => join(p, '.knowledge-graph');
-function bead(p: string, ref: string, o: { title?: string; desc?: string; status?: string } = {}): void {
-  const id = randomUUID(); const title = o.title ?? `Title of ${ref}`;
+function bead(p: string, ref: string, o: { title?: string; desc?: string; status?: string; id?: string } = {}): void {
+  const id = o.id ?? randomUUID(); const title = o.title ?? `Title of ${ref}`;
   writeFileSync(join(kg(p), 'sync', 'chunks', `${id}.json`), JSON.stringify({
     sync_id: id, category: 'issue', issue_ref: ref, issue_status: o.status ?? 'open', issue_priority: 'p2', blocked_by: [], summary: title,
     content: `${title}\n\n${o.desc ?? `Body of ${ref}`}`, tags: [], lifecycle: 'active', created_at: ago(9 * DAY), updated_at: ago(DAY), version: 1, bead_links: [],
@@ -126,6 +126,30 @@ mkdirSync(join(kg(broken), 'pr-templates'), { recursive: true });
 writeFileSync(join(kg(broken), 'pr-templates', 'set.json'), '{ not json');
 bead(broken, 'b-1', { title: 'Broken set bead', desc: 'The stored text of a bead whose set is broken.' });
 packet(broken, 'pk-b1', 'b-1', { OUTPUT: '# Output\nsecret of broken\n' });
+
+// ---- pending approval records (packet board-approval-link) --------------------------------------------------------------
+function approval(p: string, id: string, kind: string, beadRef: string, pkt: string, text: string): void {
+  mkdirSync(join(kg(p), 'state', 'approvals'), { recursive: true });
+  writeFileSync(join(kg(p), 'state', 'approvals', `${id}.json`), JSON.stringify({
+    schema: 'kg-approval/1', id, kind, work: pkt, subject: { hash: 'sha256:x', text }, bead: beadRef, packet: pkt, asked_by: 's', asked_at: ago(HOUR), status: 'pending', reason: '', via: '', answered_at: '', replaced_by: '',
+  }));
+}
+const appr = project('appr');
+const EDIT_ID = randomUUID();
+const LONG_DESC = `${'A line of the long Epic.\n\n'.repeat(1000)}LAST-LINE-OF-THE-LONG-EPIC`;
+bead(appr, 'a-long', { desc: LONG_DESC });
+bead(appr, 'a-edit', { desc: 'Text before the edit', id: EDIT_ID });
+bead(appr, 'a-pkt');
+packet(appr, 'pk-a', 'a-pkt', { OUTPUT: '# Output of appr\n', ACCOUNT: '# Account of appr\n' });
+approval(appr, '0000a001', 'epic', 'a-long', '', `Title of a-long\n\n${LONG_DESC}`.slice(0, 20_000));
+approval(appr, '0000a002', 'epic', 'a-edit', '', 'Text before the edit');
+approval(appr, '0000a003', 'output', 'a-pkt', 'pk-a', 'asked output');
+approval(appr, '0000a004', 'handover', 'a-pkt', 'pk-a', 'asked handover');
+bead(appr, 'a-edit', { desc: 'Text after the edit', id: EDIT_ID });
+const appr2 = project('appr2');
+bead(appr2, 'a-pkt');
+packet(appr2, 'pk-a', 'a-pkt', { OUTPUT: '# Output of appr2\n' });
+approval(appr2, '0000a005', 'output', 'a-pkt', 'pk-a', 'asked output of appr2');
 
 // planted files outside any packet folder
 writeFileSync(join(kg(main), 'state', 'pr', 'SECRET.md'), 'PLANTED-SECRET-TEXT');
@@ -282,10 +306,41 @@ async function run(): Promise<void> {
     const badOrigin = await get(port, `/view?${new URLSearchParams({ folder: main, ref: 'm-change', file: 'OUTPUT' })}`, { Origin: 'http://evil.example' });
     assert(badOrigin.status === 403 && !badOrigin.body.includes('Expected Behavior'), 'a foreign Origin gets 403 and no file');
 
+    console.error('approval-link: each row opens its files (packet board-approval-link)');
+    const rows = (await readBoard({ home, now: NOW })).waiting.filter(r => r.kind === 'approval');
+    const row = (id: string): (typeof rows)[number] => rows.find(r => r.id === id)!;
+    const namesIn = (id: string): string[] => ((row(id).approval as { files?: { name: string; present: boolean }[] }).files ?? []).filter(x => x.present).map(x => x.name);
+    /** Open every entry with a file of a row; `want` is the text each page must hold, by file name. */
+    const opens = async (id: string, check: string, want: Record<string, string>): Promise<void> => {
+      const r = row(id);
+      const bad: string[] = [];
+      for (const name of namesIn(id)) {
+        const x = await view(port, r.folder, r.ref!, name);
+        if (x.status !== 200 || !x.body.includes(want[name] ?? 'NO-SUCH-TEXT')) bad.push(`${name} ${x.status}`);
+      }
+      assert(JSON.stringify(namesIn(id)) === JSON.stringify(Object.keys(want)) && bad.length === 0, check, `entries ${namesIn(id).join()} | bad: ${bad.join()}`);
+    };
+    assert(!row('0000a001').approval!.text.includes('LAST-LINE-OF-THE-LONG-EPIC'), 'approval-link E-1: the record text of the long Epic is cut');
+    await opens('0000a001', 'approval-link E-1: the Epic page of the long Epic holds its last line', { EPIC: 'LAST-LINE-OF-THE-LONG-EPIC' });
+    await opens('0000a002', 'approval-link E-2: the page shows the edited text', { EPIC: 'Text after the edit' });
+    assert(row('0000a002').approval!.text === 'Text before the edit', 'approval-link E-2: the row keeps the text of the question');
+    await opens('0000a003', 'approval-link R-7: each entry of the output row opens', { EPIC: 'Body of a-pkt', OUTPUT: 'Output of appr' });
+    await opens('0000a004', 'approval-link R-7: each entry of the handover row opens, the account included', { EPIC: 'Body of a-pkt', OUTPUT: 'Output of appr', ACCOUNT: 'Account of appr' });
+    await opens('0000a005', 'approval-link E-9: the row of the second project shows its own text', { EPIC: 'Body of a-pkt', OUTPUT: 'Output of appr2' });
+
+    console.error('approval-link: the account page and its refusals');
+    const acc = await view(port, appr, 'a-pkt', 'ACCOUNT');
+    assert(acc.status === 200 && acc.body.includes('Account of appr') && acc.body.includes('<strong>Account</strong>'), 'approval-link R-7: the account page answers 200', `${acc.status} ${acc.body.slice(0, 200)}`);
+    await refused('approval-link E-10: a packet with no account', view(port, appr2, 'a-pkt', 'ACCOUNT'), 'not found: Account is not written yet');
+    for (const name of ['ACCOUNT.md', '../ACCOUNT']) await refused(`approval-link E-10: name "${name}"`, view(port, appr, 'a-pkt', name), noFile);
+    await refused('approval-link R-7: broken set: the account', view(port, broken, 'b-1', 'ACCOUNT'), noFile);
+    assert(!namesOf(byRef(data, appr, 'a-pkt')).includes('ACCOUNT'), 'approval-link R-7: the bead panel does not list the account');
+
     console.error('R-11 nothing is written');
     const before = snapshot(home);
     for (let i = 0; i < 25; i++) {
       await view(port, main, 'm-change', ['EPIC', 'OUTPUT', 'epic-review', 'output-review', 'VALIDATION'][i % 5]);
+      await view(port, appr, 'a-pkt', 'ACCOUNT');
       await get(port, '/api/board');
     }
     eq(snapshot(home), before, '50 answers leave every file with the same size and modification time, and add none');

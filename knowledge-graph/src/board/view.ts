@@ -56,7 +56,9 @@ export function readView(o: ViewRequest): ViewResult {
   if (!item && !pkt) return notFound('no such bead in this project');
   const names = offeredNames(s.set);
   const reviewNames = s.set ? ['epic-review', 'output-review'] : [];
-  if (![names.epic, ...names.packetFiles, ...reviewNames].includes(o.file)) return notFound('no such file in this packet');
+  // the account is opened from an approval panel only, so it is not in `offeredNames` (the bead panel would list it)
+  const account = s.set?.set.account ? [s.set.set.account] : [];
+  if (![names.epic, ...names.packetFiles, ...account, ...reviewNames].includes(o.file)) return notFound('no such file in this packet');
 
   const split = item ? splitBeadContent(withoutCloseNotes(item.content)) : null;
   const title = (split?.title || item?.summary || pkt?.title || '').trim() || o.ref;
