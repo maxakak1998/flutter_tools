@@ -724,9 +724,10 @@ function partRetire(): void {
   });
   assert(fail.status === 0 && fail.stdout === '' && fail.stderr === '', 'EV-5: a failed Bash input to kg-tool-failure.sh prints nothing');
 
-  const doctor = (spawnSync(process.execPath, [CLI, 'doctor'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 }).stdout ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+  const run = spawnSync(process.execPath, [CLI, 'doctor'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 });
+  const doctor = (run.stdout ?? '').replace(/\x1b\[[0-9;]*m/g, '');
   const hooks = /Hooks: (\d+)\/(\d+) scripts installed/.exec(doctor);
-  assert(!!hooks && hooks[1] === hooks[2] && Number(hooks[2]) > 0, 'EV-5: kg doctor reports every hook installed', doctor.split('\n').filter(l => l.includes('Hooks')).join(' | '));
+  assert(!!hooks && hooks[1] === hooks[2] && Number(hooks[2]) > 0, 'EV-5: kg doctor reports every hook installed', `exit=${run.status} signal=${run.signal} ${run.error?.message ?? ''} ${doctor.split('\n').filter(l => l.includes('Hooks')).join(' | ')}`);
   assert(!/Hooks:.*missing/.test(doctor) && !/Gate hooks:.*missing/.test(doctor), 'EV-5: and none missing');
 
   assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === KG_FORMAT, 'EV-5: config.json says the current kg_format');
