@@ -35,7 +35,7 @@ export const PR_SKILL_DIR = '.claude/skills/kg-pr-flow';
 /** Every version of the retired kg-pr-flow skill that shipped (git log -- skills/kg-pr-flow/SKILL.md, through contentVersion). */
 export const RETIRED_PR_SKILL_VERSIONS = ['d36258261ee8', 'b166beca8eb2', '40b10cc1f51c', '1fb684b50dbf'];
 /** Retired hooks: scripts no build generates any more (consult-push R-5: the four consult-gate scripts). `kg init` removes them. */
-export const RETIRED_HOOK_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh', 'kg-learning-capture-check.sh', 'kg-mark-tool-used.sh', 'kg-mark-state-used.sh', 'kg-track-code-edits.sh'];
+export const RETIRED_HOOK_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh', 'kg-learning-capture-check.sh', 'kg-mark-tool-used.sh', 'kg-mark-state-used.sh', 'kg-track-code-edits.sh', 'kg-collect-plan-findings.sh', 'kg-clear-plan-reviewed-after-exit.sh'];
 /**
  * Every version of each retired script that the generator shipped (setup-hooks.sh at each commit that changed it while it
  * shipped, run in a scratch project, through contentVersion). A project with no installed.json (`kg setup-hooks --local`)
@@ -50,10 +50,13 @@ export const RETIRED_HOOK_VERSIONS: Record<string, string[]> = {
   'kg-mark-tool-used.sh': ['6255a98a879e', 'b519a0a41674'],
   'kg-mark-state-used.sh': ['2fe857481ed5', '864e88bb6c99'],
   'kg-track-code-edits.sh': ['0376c334624a', '627a1db59957'],
+  'kg-collect-plan-findings.sh': ['1b3d869fc96c', '59b560f96e81', '7dbf18262591', 'b573dbfb2dfb', 'bef5b99b2ffd'],
+  'kg-clear-plan-reviewed-after-exit.sh': ['942a9af7bb85', 'ffb7a9fad783'],
 };
 /** A script that is not retired but whose registration under one event and matcher is (the MCP registration of it stays). */
 export const RETIRED_HOOK_REGISTRATIONS: Array<{ event: string; matcher: string; script: string }> = [
   { event: 'PostToolUseFailure', matcher: 'Bash', script: 'kg-tool-failure.sh' },
+  { event: 'SubagentStop', matcher: '', script: 'kg-nudge-subagent-learning.sh' }, // the helper is told at its start instead
 ];
 
 const namesScript = (command: string, script: string): boolean => new RegExp(`(^|[\\s/"'])${script.replace(/\./g, '\\.')}(["']|\\s|$)`).test(command);

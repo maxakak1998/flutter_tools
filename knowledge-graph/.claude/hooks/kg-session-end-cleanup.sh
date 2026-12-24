@@ -17,7 +17,7 @@ MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 case "$EVENT" in
   SubagentStop)
     [ -n "$AID" ] || exit 0
-    for NAME in domains-checked plan-reviewed pushed shell-pushed modules-seen; do
+    for NAME in domains-checked pushed shell-pushed modules-seen; do
       rm -f "$MARKER_DIR/kg-${NAME}-${SID}-${AID}" 2>/dev/null
     done
     exit 0
@@ -42,7 +42,6 @@ rm -f "$MARKER_DIR/kg-shell-pushed-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-modules-seen-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-domains-checked-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-session-reminder-${SID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-plan-reviewed-${SID}" 2>/dev/null
 # Every subagent's markers of this session
 rm -f "$MARKER_DIR"/kg-*-"${SID}"-* 2>/dev/null
 

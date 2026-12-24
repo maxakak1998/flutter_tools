@@ -762,7 +762,7 @@ MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 case "$EVENT" in
   SubagentStop)
     [ -n "$AID" ] || exit 0
-    for NAME in domains-checked plan-reviewed pushed shell-pushed modules-seen; do
+    for NAME in domains-checked pushed shell-pushed modules-seen; do
       rm -f "$MARKER_DIR/kg-${NAME}-${SID}-${AID}" 2>/dev/null
     done
     exit 0
@@ -787,85 +787,9 @@ rm -f "$MARKER_DIR/kg-shell-pushed-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-modules-seen-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-domains-checked-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-session-reminder-${SID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-plan-reviewed-${SID}" 2>/dev/null
 # Every subagent's markers of this session
 rm -f "$MARKER_DIR"/kg-*-"${SID}"-* 2>/dev/null
 
-exit 0
-HOOKEOF
-
-# --------------------------------------------------------------------------
-# Hook 15: kg-collect-plan-findings.sh (NEW)
-# PreToolUse on ExitPlanMode — forces KG review before leaving plan mode
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-collect-plan-findings.sh" <<'HOOKEOF'
-#!/bin/bash
-# PreToolUse hook for ExitPlanMode
-# Blocks plan exit until Claude reviews findings for KG-worthy knowledge.
-# Uses a marker so Claude only needs to do this once per plan exit retry cycle.
-INPUT=$(cat)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-
-# Already reviewed findings for this plan exit retry cycle → ALLOW
-[ -f "$MARKER_DIR/kg-plan-reviewed-${KEY}" ] && exit 0
-
-# No knowledge-graph project for this session → ALLOW (kg-lib.sh rule)
-[ -z "$(kg_find_dir 2>/dev/null)" ] && exit 0
-
-# kg is not installed on this machine (same PATH as kg-run.sh) → ALLOW with one line: a committed gate never blocks a
-# teammate who has no kg.
-PATH="$PATH:${KG_RUN_EXTRA_PATH-$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin}"
-command -v kg >/dev/null 2>&1 || { echo "kg not installed: KG gates skipped; install: bash install.sh from the knowledge-graph source" >&2; exit 0; }
-
-# Create marker so retry can pass after review
-mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-plan-reviewed-${KEY}"
-
-cat >&2 <<'BLOCKMSG'
-BLOCKED: Before exiting plan mode, review plan findings for the Knowledge Graph.
-
-During planning you may have discovered:
-  - Business rules or domain constraints (from code, docs, user input)
-  - Cross-feature dependencies or relationships
-  - Workflow rationale — why a flow must run in this order
-  - Edge cases or gotchas the plan must handle
-
-YOU MUST:
-  1. QUERY KG — check whether the findings already exist:
-       kg query '<topic from the plan>'
-
-  2. REVIEW — list for the user:
-       - New domain knowledge discovered during planning
-       - Whether it already exists in the KG
-       - Recommend: store, skip, or ask the user to confirm
-
-  3. STORE new knowledge (after user confirms):
-       knowledge_store with the right category (fact/rule/insight/workflow)
-
-  4. If nothing new, state clearly: "Planning surfaced no new domain knowledge"
-
-After reviewing, retry ExitPlanMode.
-BLOCKMSG
-exit 2
-HOOKEOF
-
-# --------------------------------------------------------------------------
-# Hook 16: kg-clear-plan-reviewed-after-exit.sh (NEW)
-# PostToolUse on ExitPlanMode — clears plan-review marker after successful exit
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-clear-plan-reviewed-after-exit.sh" <<'HOOKEOF'
-#!/bin/bash
-# PostToolUse hook for ExitPlanMode
-# Clears plan-review marker after a successful plan exit so the next plan is gated again.
-INPUT=$(cat)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-rm -f "$MARKER_DIR/kg-plan-reviewed-${KEY}" 2>/dev/null
 exit 0
 HOOKEOF
 
@@ -885,7 +809,8 @@ TEXT="[KG] Plan finalized. Capture it now:
 - state_save_plan {source_path: \"$PLAN_PATH\"}
 - decision_record {content, summary, domain, keywords, work} for each design decision the plan commits to (work: [\"<bead ref>\"] names the bead that will do its work, [\"none\"] when it promises none)
 - state_task_upsert {title, status: \"pending\"} for each plan step, only outside a work packet (inside one, its TODO.md is the task ledger)
-- goal_set {goal, done_criteria, issue_ref} if the plan changes this session's goal or its done criteria"
+- goal_set {goal, done_criteria, issue_ref} if the plan changes this session's goal or its done criteria
+- knowledge_store for a business rule the plan found: only if \`kg query\` shows it is new and the user confirmed it"
 jq -n -c --arg t "$TEXT" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $t}}'
 exit 0
 HOOKEOF
@@ -894,12 +819,12 @@ HOOKEOF
 # Hook 18: kg-nudge-subagent-learning.sh — two deliveries (workflow-tools spec 4.3, WT-4)
 #   PostToolUse Agent/Task: to the LEAD, only for a finished foreground call (status
 #     "completed"); a background launch ("async_launched") has learned nothing yet.
-#   SubagentStop: to the SUBAGENT itself, once (silent when stop_hook_active is true).
+#   SubagentStart: to the SUBAGENT itself, at its start, so it costs no extra request.
 # Always exit 0, nothing on stderr.
 # --------------------------------------------------------------------------
 cat > "$HOOKS_DIR/kg-nudge-subagent-learning.sh" <<'HOOKEOF'
 #!/bin/bash
-# Subagent learning nudge (PostToolUse Agent/Task + SubagentStop) — exit 0, non-blocking.
+# Subagent learning nudge (PostToolUse Agent/Task + SubagentStart) — exit 0, non-blocking.
 INPUT=$(cat)
 EVENT=$(echo "$INPUT" | jq -r '.hook_event_name // ""' 2>/dev/null)
 LIFE='life_store {content, metadata: {summary, keywords, domain, category: "fact", importance: "medium", tags: ["life:gotcha"]}}'
@@ -909,10 +834,8 @@ case "$EVENT" in
     [ "$STATUS" = "completed" ] || exit 0
     TEXT="[KG] A subagent returned. If its report holds something reusable, record it now: $LIFE for a coding gotcha or workaround; decision_record {content, summary, domain, keywords, work} for a design decision it settled (work: [\"<bead ref>\"] or [\"none\"])."
     ;;
-  SubagentStop)
-    ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)
-    [ "$ACTIVE" = "true" ] && exit 0
-    TEXT="[KG] Before you finish: if this task taught you a reusable coding gotcha or settled a design decision, record it now with $LIFE or decision_record {content, summary, domain, keywords, work}. Then end your turn by repeating your full final report unchanged: your caller sees only your last message."
+  SubagentStart)
+    TEXT="[KG] A reusable coding gotcha or workaround is stored with $LIFE. A design decision a task settles is stored with decision_record {content, summary, domain, keywords, work}."
     ;;
   *) exit 0 ;;
 esac
@@ -1179,8 +1102,6 @@ add_hook "PreToolUse" "Bash" ".claude/hooks/kg-pr-gate.sh"
 # The start mark of each Bash call, read by `kg goal post-shell` (knowle-qvvk5bf)
 add_hook "PreToolUse" "Bash" ".claude/hooks/kg-shell-start.sh"
 
-# --- Plan exit gate (review plan findings before implementation) ---
-add_hook "PreToolUse" "ExitPlanMode" ".claude/hooks/kg-collect-plan-findings.sh"
 
 # --- Goal north-star: inject the session goal + anti-drift reminder before edits ---
 # Non-blocking: the goal block, the step and no-packet lines, then the KG block of the file (consult-push).
@@ -1191,9 +1112,6 @@ add_hook "PostToolUse" "Bash" "kg goal post-shell"
 
 # --- PostToolUse hooks (KG-specific markers) ---
 add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_list" ".claude/hooks/kg-mark-domains-checked.sh"
-
-# --- Plan gate cleanup (successful ExitPlanMode re-arms next plan) ---
-add_hook "PostToolUse" "ExitPlanMode" ".claude/hooks/kg-clear-plan-reviewed-after-exit.sh"
 
 # --- Plan capture nudge (after a plan is finalized — save_plan + decision_record) ---
 add_hook "PostToolUse" "ExitPlanMode" ".claude/hooks/kg-nudge-plan-capture.sh"
@@ -1242,8 +1160,8 @@ add_hook "SessionEnd" "" ".claude/hooks/kg-session-end-cleanup.sh"
 # board-approvals: a pending owner question with no `kg change wait` running blocks the stop once with a reminder
 add_hook "Stop" "" "kg goal stop"
 
-# --- SubagentStop (harvest learnings when a subagent returns) ---
-add_hook "SubagentStop" "" ".claude/hooks/kg-nudge-subagent-learning.sh"
+# --- SubagentStart (tell the helper how to store what it learns) ---
+add_hook "SubagentStart" "" ".claude/hooks/kg-nudge-subagent-learning.sh"
 # --- SubagentStop: remove that subagent's markers (actor-keyed, C1)
 add_hook "SubagentStop" "" ".claude/hooks/kg-session-end-cleanup.sh"
 # --- The same nudge to the LEAD after a finished foreground subagent (the script is silent for a
@@ -1282,7 +1200,8 @@ SETTINGS=$(echo "$SETTINGS" | jq '
     .value |= map(
       (.matcher // "") as $m |
       .hooks |= map(select(
-        ((.command // "") | test("(^|[ /\"])(kg-require-consult-before-edit|kg-mark-consulted|kg-mark-consulted-bash|kg-clear-consulted-after-edit|kg-learning-capture-check|kg-mark-tool-used|kg-mark-state-used|kg-track-code-edits)\\.sh([\" ]|$)") | not)
+        ((.command // "") | test("(^|[ /\"])(kg-require-consult-before-edit|kg-mark-consulted|kg-mark-consulted-bash|kg-clear-consulted-after-edit|kg-learning-capture-check|kg-mark-tool-used|kg-mark-state-used|kg-track-code-edits|kg-collect-plan-findings|kg-clear-plan-reviewed-after-exit)\\.sh([\" ]|$)") | not)
+        and (($ev == "SubagentStop" and ((.command // "") | test("(^|[ /\"])kg-nudge-subagent-learning\\.sh([\" ]|$)"))) | not)
         and (($ev == "PostToolUseFailure" and $m == "Bash" and ((.command // "") | test("(^|[ /\"'"'"'])kg-tool-failure\\.sh([\"'"'"' ]|$)"))) | not)
       ))
     ) |
@@ -1300,22 +1219,20 @@ echo "$SETTINGS" | jq '.' > "$SETTINGS_FILE"
 info "Hooks installed to $HOOKS_DIR"
 info "Settings merged into $SETTINGS_FILE"
 echo ""
-echo "Hooks installed (18 scripts + kg prime + kg context, 10 events):"
+echo "Hooks installed (16 scripts + kg prime + kg context, 10 events):"
 echo "  [PreToolUse]          kg-tag-actor.sh (actor-keyed KG tools: adds a subagent's agent_id via updatedInput, no permissionDecision; strips a forged one)"
 echo "  [PostToolUse]         kg-nudge-plan-capture.sh (ExitPlanMode → ready capture calls, additionalContext)"
-echo "  [SubagentStop]        kg-nudge-subagent-learning.sh (to the subagent once; also PostToolUse Agent/Task to the lead when completed)"
+echo "  [SubagentStart]       kg-nudge-subagent-learning.sh (to the subagent at its start; also PostToolUse Agent/Task to the lead when completed)"
 echo "  [PreToolUse]          kg-require-domain-check.sh"
 echo "  [PreToolUse]          kg-source-category-check.sh (evolve: category only, no source)"
 echo "  [PreToolUse]          kg-entity-decomposition-check.sh (2+ entities → require relations)"
 echo "  [PreToolUse]          kg-require-golden-evidence.sh"
 echo "  [PreToolUse]          kg-require-validate-evidence.sh"
-echo "  [PreToolUse]          kg-collect-plan-findings.sh (gate ExitPlanMode until KG review)"
 echo "  [PreToolUse]          kg-pr-gate.sh (Bash: opening / readying a change, or pushing one handed over as ready -> kg pr gate --hook)"
 echo "  [PreToolUse]          kg-shell-start.sh (Bash: leaves the start mark that tells kg goal post-shell which files the command wrote)"
 echo "  [wrapper]             kg-run.sh (shared registrations run kg through it; exits 0 when kg is missing)"
 echo "  [Stop]                kg goal stop (a pending owner approval question with no running kg change wait: one reminder, then the turn ends)"
 echo "  [PreToolUse]          kg goal pre-edit (session goal + anti-drift, then the KG block of the file, before Edit/Write)"
-echo "  [PostToolUse]         kg-clear-plan-reviewed-after-exit.sh (re-arm plan gate after success)"
 echo "  [PostToolUse]         kg-mark-domains-checked.sh"
 echo "  [PostToolUse]         kg-activity-tracker.sh (ALL tools → session analytics)"
 echo "  [PostToolUse]         kg goal bind (goal_set/goal_clear → write or archive the root's goal; refuses a subagent or teammate)"

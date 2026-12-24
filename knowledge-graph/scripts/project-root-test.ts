@@ -332,7 +332,6 @@ const SILENT_PREFIXES = ['smbase', 'sprel', 'spabs', 'spnone', 'pcw', 'real', 'l
 const FIVE_HOOKS = [
   'kg-sync-conflict-check.sh',
   'kg-activity-tracker.sh',
-  'kg-collect-plan-findings.sh',
 ];
 
 async function partA(): Promise<void> {
@@ -493,22 +492,11 @@ function partB(): void {
       `B: ${h} without kg-lib.sh exits 0 and prints the missing-helper line`, `status ${r.status}, stderr ${(r.stderr ?? '').slice(0, 120)}`);
   }
 
-  // The plan gate allows with one line when no `kg` is on its PATH (a teammate without kg), so a stub kg stands in: the
-  // cases below judge the project walk, not the machine they run on (a CI runner has no kg).
-  const stubBin = join(root, 'stub-bin');
-  mkdirSync(stubBin, { recursive: true });
-  writeExe(join(stubBin, 'kg'), '#!/bin/sh\nexit 0\n');
-  let gateN = 0;
-  const gate = (cwd: string, projectDir?: string): number | null => {
-    const e: Record<string, string> = { ...env, PWD: cwd, KG_RUN_EXTRA_PATH: stubBin };
-    if (projectDir) e.CLAUDE_PROJECT_DIR = projectDir;
-    return spawnSync('bash', [join(hooks, 'kg-collect-plan-findings.sh')], {
-      cwd, env: e, encoding: 'utf-8',
-      input: JSON.stringify({ session_id: `pr-root-gate-${process.pid}-${gateN++}`, tool_name: 'ExitPlanMode', tool_input: {} }),
-    }).status;
-  };
-  assert(gate(join(c, 'd'), repo) === 2, 'B: plan gate with CLAUDE_PROJECT_DIR=repo blocks ExitPlanMode after a cd into repo/c/d');
-  assert(gate(join(c, 'd')) === 0, 'B: plan gate without CLAUDE_PROJECT_DIR in repo/c/d allows (no project below the .git of c)');
+  spawnSync('bash', [join(hooks, 'kg-activity-tracker.sh')], {
+    cwd: join(c, 'd'), env: { ...env, PWD: join(c, 'd') }, encoding: 'utf-8',
+    input: JSON.stringify({ session_id: 'pr-root-below-git', tool_name: 'Grep', tool_input: { pattern: 'p', path: '.' } }),
+  });
+  assert(!existsSync(join(repo, '.knowledge-graph', 'activity.log')), 'B: without CLAUDE_PROJECT_DIR a hook in repo/c/d finds no project below the .git of c');
 
   spawnSync('bash', [join(hooks, 'kg-activity-tracker.sh')], {
     cwd: join(sub, 'x'), env: { ...env, PWD: join(sub, 'x'), CLAUDE_PROJECT_DIR: repo }, encoding: 'utf-8',

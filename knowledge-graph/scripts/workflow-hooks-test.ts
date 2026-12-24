@@ -69,6 +69,15 @@ function partNudges(proj: string, tmp: string): void {
   r = runHook(proj, 'kg-nudge-plan-capture.sh', { session_id: 'N1', hook_event_name: 'PostToolUse', tool_name: 'ExitPlanMode', tool_input: { planFilePath: '/tmp/in-input.md' }, tool_response: {} }, tmp);
   assert((contextOf(r.out, 'PostToolUse') ?? '').includes('source_path: "/tmp/in-input.md"'), 'plan nudge: falls back to tool_input.planFilePath');
 
+  r = runHook(proj, 'kg-nudge-plan-capture.sh', { session_id: 'N1', hook_event_name: 'PostToolUse', tool_name: 'ExitPlanMode', tool_response: { filePath: '/tmp/p.md' } }, tmp);
+  const reminder = contextOf(r.out, 'PostToolUse') ?? '';
+  const calls = ['state_save_plan', 'decision_record', 'state_task_upsert', 'goal_set', 'knowledge_store'];
+  assert(calls.every((c) => reminder.includes(c)) && reminder.length <= 653, 'R-6: the reminder after a plan holds its five calls within 653 characters', `${reminder.length}: ${reminder}`);
+  const extra = reminder.split('\n').find((l) => l.includes('knowledge_store')) ?? '';
+  assert(extra.length <= 130 && extra.includes('kg query') && extra.includes('confirmed'), 'R-6: the knowledge_store line: at most 130 characters, only a new rule the user confirmed', extra);
+  const settings = JSON.parse(readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8'));
+  assert(!(settings.hooks.PreToolUse ?? []).some((e: { matcher?: string }) => (e.matcher ?? '').includes('ExitPlanMode')), 'R-6: nothing is registered before leaving planning, so the first try passes');
+
   for (const tool of ['Agent', 'Task']) {
     r = runHook(proj, 'kg-nudge-subagent-learning.sh', { session_id: 'N1', hook_event_name: 'PostToolUse', tool_name: tool, tool_response: { status: 'completed', content: [] } }, tmp);
     ctx = contextOf(r.out, 'PostToolUse');
@@ -76,12 +85,12 @@ function partNudges(proj: string, tmp: string): void {
     r = runHook(proj, 'kg-nudge-subagent-learning.sh', { session_id: 'N1', hook_event_name: 'PostToolUse', tool_name: tool, tool_response: { status: 'async_launched', agentId: 'a1' } }, tmp);
     assert(r.code === 0 && r.out === '' && r.err === '', `WT-4: PostToolUse ${tool} async_launched -> silent`);
   }
+  r = runHook(proj, 'kg-nudge-subagent-learning.sh', { session_id: 'N1', hook_event_name: 'SubagentStart', agent_id: 'a1' }, tmp);
+  ctx = contextOf(r.out, 'SubagentStart');
+  assert(r.code === 0 && r.err === '' && !!ctx && ctx.length <= 380, 'R-7: SubagentStart -> the helper gets at most 380 characters', `${ctx?.length}: ${ctx}`);
+  assert(!!ctx && ctx.includes('life_store {content, metadata:') && ctx.includes('decision_record {content, summary, domain, keywords, work}') && !/repeat|final report/i.test(ctx), 'R-7: it names both calls with their fields and asks for no repeated report', ctx ?? '');
   r = runHook(proj, 'kg-nudge-subagent-learning.sh', { session_id: 'N1', hook_event_name: 'SubagentStop', agent_id: 'a1', stop_hook_active: false }, tmp);
-  ctx = contextOf(r.out, 'SubagentStop');
-  assert(r.code === 0 && r.err === '' && !!ctx && ctx.includes('life_store'), 'WT-4: SubagentStop -> the subagent gets the nudge');
-  assert(!!ctx && ctx.includes('repeating your full final report unchanged') && !ctx.includes('just end'), 'MED-2: SubagentStop text makes the subagent repeat its full final report, no "just end" invitation', ctx ?? '');
-  r = runHook(proj, 'kg-nudge-subagent-learning.sh', { session_id: 'N1', hook_event_name: 'SubagentStop', agent_id: 'a1', stop_hook_active: true }, tmp);
-  assert(r.code === 0 && r.out === '' && r.err === '', 'WT-4: SubagentStop with stop_hook_active -> nothing (once only)');
+  assert(r.code === 0 && r.out === '' && r.err === '', 'R-7: a SubagentStop input gives no output');
   r = runHook(proj, 'kg-nudge-subagent-learning.sh', 'not json', tmp);
   assert(r.code === 0 && r.out === '' && r.err === '', 'subagent nudge: garbage input -> silent exit 0');
 }
@@ -124,13 +133,13 @@ function partActor(proj: string, tmp: string): void {
   assert(k.out === 'S\n', 'a) a null agent_id (the lead) -> S', JSON.stringify(k));
 
   // g) SubagentStop(A) removes only the *-S-A markers
-  for (const name of ['domains-checked', 'plan-reviewed', 'pushed', 'shell-pushed', 'modules-seen']) {
+  for (const name of ['domains-checked', 'pushed', 'shell-pushed', 'modules-seen']) {
     writeFileSync(m(name, 'S-A'), 'x\n');
     writeFileSync(m(name, 'S'), 'x\n');
   }
   runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', agent_id: 'A', hook_event_name: 'SubagentStop' }, tmp);
-  const names = ['domains-checked', 'plan-reviewed', 'pushed', 'shell-pushed', 'modules-seen'];
-  assert(names.every((n) => !existsSync(m(n, 'S-A'))) && names.every((n) => existsSync(m(n, 'S'))), 'g) SubagentStop(A) removes the 5 *-S-A markers and none of the lead\'s');
+  const names = ['domains-checked', 'pushed', 'shell-pushed', 'modules-seen'];
+  assert(names.every((n) => !existsSync(m(n, 'S-A'))) && names.every((n) => existsSync(m(n, 'S'))), 'g) SubagentStop(A) removes the 4 *-S-A markers and none of the lead\'s');
   runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SubagentStop' }, tmp);
   assert(names.every((n) => existsSync(m(n, 'S'))), 'g) a SubagentStop without agent_id removes nothing');
 
@@ -163,7 +172,7 @@ const W1_REGS: Array<{ event: string; matcher: string; cmd: string }> = [
   { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__state_set_context', cmd: 'kg goal on-anchor' },
   { event: 'PostToolUse', matcher: 'Agent', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
   { event: 'PostToolUse', matcher: 'Task', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
-  { event: 'SubagentStop', matcher: '', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+  { event: 'SubagentStart', matcher: '', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
   { event: 'PostToolUse', matcher: 'ExitPlanMode', cmd: '.claude/hooks/kg-nudge-plan-capture.sh' },
   // F2 (C1): actor-keyed marker cleanup on three events
   { event: 'SessionEnd', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },

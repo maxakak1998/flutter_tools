@@ -638,8 +638,6 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       }
 
       const expectedGateHooks: { event: string; matcher: string; command: string }[] = [
-        { event: 'PreToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-collect-plan-findings.sh' },
-        { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-clear-plan-reviewed-after-exit.sh' },
         // Goal (per-session north star) hooks
         { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
         { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
@@ -652,7 +650,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-nudge-plan-capture.sh' },
         { event: 'PostToolUse', matcher: 'Agent', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
         { event: 'PostToolUse', matcher: 'Task', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
-        { event: 'SubagentStop', matcher: '', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+        { event: 'SubagentStart', matcher: '', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg session audit' },
         // PR-flow gate (PR spec 9.4)
         { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-pr-gate.sh' },
@@ -670,7 +668,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         );
       });
       if (registeredGateHooks.length === expectedGateHooks.length) {
-        checks.push({ name: 'Gate hooks', status: 'ok', detail: `${registeredGateHooks.length}/${expectedGateHooks.length} registered (plan gate, goal and KG block before edits)` });
+        checks.push({ name: 'Gate hooks', status: 'ok', detail: `${registeredGateHooks.length}/${expectedGateHooks.length} registered (goal and KG block before edits)` });
       } else if (registeredGateHooks.length === 0) {
         checks.push({ name: 'Gate hooks', status: 'warn', detail: `not registered — run: kg setup-hooks` });
       } else {
