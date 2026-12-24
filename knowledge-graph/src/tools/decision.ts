@@ -62,6 +62,8 @@ export async function handleDecisionRecord(
     canonicalDomains,
     entityRegistry,
     true, // skipDedup
+    undefined, // issueFields
+    supersedes_id, // left out of `near`
   );
 
   // Link the new decision to the one it supersedes (queryable lineage).
