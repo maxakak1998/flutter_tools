@@ -2,7 +2,8 @@ import { createHash } from 'crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { ALL_ITEMS, type IStorage } from '../storage/interface.js';
 import { log, type StoredChunk } from '../types.js';
-import { canonicalSyncFile, extrasJson, stableStringify, type RawSyncChunk } from './format.js';
+import { canonicalSyncFile, extrasJson, parseExtras, stableStringify, type RawSyncChunk } from './format.js';
+import { mergeVerdicts } from '../verdicts.js';
 import { exportChunk } from './export.js';
 
 /**
@@ -16,7 +17,7 @@ import { exportChunk } from './export.js';
 const EXCLUDED_LAYERS = ['operational', 'entity-index'];
 
 /** Fields that merge by their own rule (R1); a difference only in them is never a conflict. */
-export const MERGE_FIELDS = ['attachment_refs', 'blocked_by', 'bead_links'] as const;
+export const MERGE_FIELDS = ['attachment_refs', 'blocked_by', 'bead_links', 'verdicts'] as const;
 
 /** Outside the projection: the time stamp, the version every edit raises (decision 2), the merge fields. */
 const NOT_PROJECTED = new Set<string>(['updated_at', 'version', ...MERGE_FIELDS]);
@@ -98,6 +99,7 @@ export function chunkFromSyncFile(file: RawSyncChunk): StoredChunk {
     attachment_refs: c.attachment_refs ?? [],
     issue_approval: c.issue_approval ?? '',
     bead_links: c.bead_links ?? [],
+    verdicts: c.verdicts ?? [],
     sync_extra: extrasJson(file),
   } as StoredChunk;
 }
@@ -158,4 +160,33 @@ export async function loadSyncBase(storage: IStorage): Promise<SyncBase> {
   }
   base.save();
   return base;
+}
+
+/** What a build that did not know `verdicts` hashed for this unchanged chunk: the field was an unknown one, so it was hashed. */
+function hashWithVerdictsAsExtra(chunk: StoredChunk, verdicts: unknown): string {
+  const p = { ...projection(exportChunk(chunk) as RawSyncChunk), verdicts };
+  return createHash('sha256').update(stableStringify(p)).digest('hex').slice(0, 16);
+}
+
+/**
+ * The upgrade (knowle-d129tsb): an older kg kept a `verdicts` it received in sync_extra. Move it into the column, and
+ * where this database still agreed with the file as that build counted it, record the new hash, so the next remote
+ * change is no conflict. A second run finds nothing to move.
+ */
+export async function adoptKnownExtras(storage: IStorage): Promise<void> {
+  let base: SyncBase | undefined;
+  for (const c of await storage.listChunks({}, ALL_ITEMS)) {
+    const extras = parseExtras(c.sync_extra);
+    const held = extras.verdicts;
+    if (!Array.isArray(held)) continue;
+    base ??= await loadSyncBase(storage);
+    const agreed = base.get(c.sync_id)?.h === hashWithVerdictsAsExtra(c, held);
+    delete extras.verdicts;
+    await storage.updateChunk(c.id, {
+      verdicts: mergeVerdicts(c.verdicts, held as string[], c.content),
+      sync_extra: Object.keys(extras).length > 0 ? stableStringify(extras) : '',
+    });
+    if (agreed) base.setFrom((await storage.getChunk(c.id))!);
+  }
+  base?.save();
 }

@@ -204,7 +204,7 @@ Ollama with the `bge-m3` model. See [Install](#install).
 | `knowledge_link` | Link two chunks | `source_id`, `target_id`, `relation` (15 types: relates_to, depends_on, contradicts, supersedes, triggers, requires, produces, is_part_of, constrains, precedes, is_true, is_false, transitions_to, mutates, governed_by), `reason` (supersedes only: newer note to older) |
 | `knowledge_evolve` | Update chunk with versioning | `id`, `new_content`, `reason`, optional `new_metadata` |
 | `knowledge_delete` | Delete chunk + relationships | `id` |
-| `knowledge_validate` | Confirm or refute knowledge | `id`, `action` (confirm/refute), optional `evidence`, `context` |
+| `knowledge_validate` | Confirm or refute knowledge | `id`, `action` (confirm/refute), `evidence_kind` (reality/owner/reasoning, required for a refute), `evidence`, optional `context` |
 | `knowledge_promote` | Graduate lifecycle status | `id`, `reason`, optional `new_category`, `new_importance` |
 
 ## Usage Examples
@@ -316,7 +316,7 @@ All settings live in `~/.knowledge-graph/knowledge.json`. Run `knowledge-graph s
 | `learning` | `autoPromoteConfidence` | `0.85` | Min confidence for auto-promotion |
 | `learning` | `autoPromoteValidations` | `3` | Min validations for auto-promotion |
 | `learning` | `confirmationBoost` | `0.25` | Base boost per confirmation (diminishing) |
-| `learning` | `refutationPenalty` | `0.15` | Base penalty per refutation (amplifying) |
+| `learning` | `refutationPenalty` | `0.15` | Not used by `knowledge_validate` any more |
 | `learning` | `confidenceSearchWeight` | `0.1` | Weight of confidence in search scoring |
 | `learning` | `hypothesisInitialConfidence` | `0.3` | Starting confidence for insights/questions |
 | `learning` | `decayRates.*` | `0.95` (default) | Monthly confidence decay rate per category |

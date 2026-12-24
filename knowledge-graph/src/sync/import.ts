@@ -18,6 +18,7 @@ import {
   sameFileIgnoringUpdatedAt,
 } from './format.js';
 import { mergeBlockedBy } from './merge.js';
+import { mergeVerdicts } from '../verdicts.js';
 import {
   chunkFromSyncFile,
   chunkHash,
@@ -165,11 +166,12 @@ export async function importPulled(
 
 type RelinkList = Array<{ id: string; embedding: number[]; domain: string; layer: string | null; bead: boolean }>;
 
-interface Merged { attachment_refs: string[]; bead_links: string[]; blocked_by: string[] }
+interface Merged { attachment_refs: string[]; bead_links: string[]; blocked_by: string[]; verdicts: string[] }
 
-/** R1: each merge field by its own rule, whichever side is kept. */
-function mergeFields(local: StoredChunk, remote: RawSyncChunk, entry: BaseEntry | undefined): Merged {
+/** R1: each merge field by its own rule, whichever side is kept. `content` is the text that stands after the merge. */
+function mergeFields(local: StoredChunk, remote: RawSyncChunk, entry: BaseEntry | undefined, content: string): Merged {
   return {
+    verdicts: mergeVerdicts(local.verdicts, remote.verdicts, content),
     attachment_refs: unionAttachmentRefs(local.attachment_refs, remote.attachment_refs ?? []),
     bead_links: mergeBeadLinks(local.bead_links, remote.bead_links ?? []),
     blocked_by: mergeBlockedBy(entry?.blocked_by, local.blocked_by ?? [], remote.blocked_by ?? []),
@@ -181,7 +183,7 @@ const sortedJson = (a: string[] = []): string => JSON.stringify([...a].sort());
 function sameFileModuloMergeOrder(a: RawSyncChunk, b: RawSyncChunk): boolean {
   const norm = (x: RawSyncChunk): RawSyncChunk => {
     const c: Record<string, unknown> = { ...canonicalSyncFile(x) };
-    for (const k of ['attachment_refs', 'bead_links', 'blocked_by']) {
+    for (const k of ['attachment_refs', 'bead_links', 'blocked_by', 'verdicts']) {
       if (Array.isArray(c[k])) c[k] = [...(c[k] as string[])].sort();
     }
     return c as unknown as RawSyncChunk;
@@ -192,7 +194,8 @@ function sameFileModuloMergeOrder(a: RawSyncChunk, b: RawSyncChunk): boolean {
 function sameMerged(local: StoredChunk, m: Merged): boolean {
   return sortedJson(local.attachment_refs) === sortedJson(m.attachment_refs)
     && sameBeadLinks(local.bead_links, m.bead_links)
-    && sortedJson(local.blocked_by) === sortedJson(m.blocked_by);
+    && sortedJson(local.blocked_by) === sortedJson(m.blocked_by)
+    && sortedJson(local.verdicts) === sortedJson(m.verdicts);
 }
 
 // ============================================================
@@ -360,7 +363,7 @@ async function importOneFile(remote: RawSyncChunk, run: Run, storage: IStorage, 
     return;
   }
 
-  const merged = mergeFields(local, remote, entry);
+  const merged = mergeFields(local, remote, entry, outcome === 'remote' ? remote.content : local.content);
   if (outcome === 'remote') {
     // R8: deferred -> nothing changed, the base map keeps the old entry, so the retry sees 'remote' again
     if (!(await applyRemote(remote, local, merged, storage, embedder, run.relink, run.deferral))) return;
@@ -786,7 +789,7 @@ export async function resolveConflict(
     if (!local) throw new Error(`Cannot keep-local: ${sid} is not in the local database`);
     let chunk = local;
     if (file) {
-      await storage.updateChunk(local.id, { ...mergeFields(local, file, base.get(sid)) });
+      await storage.updateChunk(local.id, { ...mergeFields(local, file, base.get(sid), local.content) });
       chunk = (await storage.getChunk(local.id))!;
     }
     await write(chunk);
@@ -800,7 +803,7 @@ export async function resolveConflict(
   } else {
     if (!file) throw new Error(`Cannot accept-remote: chunks/${sid}.json is missing or does not parse`);
     const relink: RelinkList = [];
-    if (local) await applyRemote(file, local, mergeFields(local, file, base.get(sid)), storage, embedder, relink);
+    if (local) await applyRemote(file, local, mergeFields(local, file, base.get(sid), file.content), storage, embedder, relink);
     else await importNewChunk(file, storage, embedder, relink);
     for (const c of relink) {
       try { await linker.relinkChunk(c.id, c.embedding, undefined, c.layer ?? undefined, c.domain, c.bead); } catch (e) { log('resolveConflict: relink failed', e); }
@@ -1004,7 +1007,7 @@ async function importNewChunk(
   // Built from the canonical form so chunkHash(stored) === fileHash(file) (R0 round trip); learning
   // fields start at local defaults, unknown fields land in sync_extra (R9).
   const stored = chunkFromSyncFile(remote);
-  await storage.createChunk({ ...stored, id: localId, embedding, bead_links: mergeBeadLinks([], stored.bead_links) });
+  await storage.createChunk({ ...stored, id: localId, embedding, bead_links: mergeBeadLinks([], stored.bead_links), verdicts: mergeVerdicts([], stored.verdicts, stored.content) });
 
   if (!step) chunksToRelink.push({ id: localId, embedding, domain: remote.domain, layer: remote.layer, bead: !!remote.issue_ref });
   log(`importAll: created new chunk ${localId} (sync_id: ${remote.sync_id})`);

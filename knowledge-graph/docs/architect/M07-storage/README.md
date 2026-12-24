@@ -16,6 +16,7 @@ Does:
 - Search embeddings with a vector index
 - Save, update and delete chunks with their links
 - Hold session state and attachment rows
+- Rebuild the database file to give back freed space
 - Define the shared types and schemas
 
 Does not:
@@ -27,8 +28,10 @@ Does not:
 
 - `src/storage/interface.ts`
 - `src/storage/kuzu.ts`
+- `src/storage/compact.ts`
 - `src/storage/surreal.ts`
 - `src/types.ts`
+- `src/verdicts.ts`
 - `src/kuzu.d.ts`
 
 ## Inputs

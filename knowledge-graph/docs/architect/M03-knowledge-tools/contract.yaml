@@ -10,13 +10,16 @@ lifecycle:
     - {from: new_chunk, to: hypothesis, event: "insight stored"}
     - {from: new_chunk, to: active, event: "fact or rule stored"}
     - {from: hypothesis, to: validated, event: "three confirmations"}
-    - {from: hypothesis, to: refuted, event: "confidence falls low"}
+    - {from: hypothesis, to: refuted, event: "refuted on evidence"}
+    - {from: active, to: refuted, event: "refuted on evidence"}
+    - {from: validated, to: refuted, event: "refuted on evidence"}
     - {from: validated, to: promoted, event: "promote with evidence"}
     - {from: active, to: promoted, event: "promoted directly"}
     - {from: promoted, to: canonical, event: "confidence reaches 0.9"}
-    - {from: promoted, to: refuted, event: "confidence falls low"}
-    - {from: canonical, to: refuted, event: "confidence falls low"}
+    - {from: promoted, to: refuted, event: "refuted on evidence"}
+    - {from: canonical, to: refuted, event: "refuted on evidence"}
     - {from: refuted, to: hypothesis, event: "confirmed again"}
+    - {from: refuted, to: active, event: "text corrected"}
 inputs:
   - id: briefing_query
     from: M02

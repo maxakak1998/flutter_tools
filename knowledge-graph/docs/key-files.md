@@ -18,6 +18,8 @@ Moved word for word from the package CLAUDE.md.
 | `src/rpc.ts` | JSON-RPC 2.0 request/response utilities |
 | `src/import-progress.ts` | Pure helpers of "importing N of M": `LONG_IMPORT_MIN_CHUNKS`, `importingLine`, `startupAnswer`, `isImportingMessage` (daemon, client and `kg prime` share the wording) |
 | `src/types.ts` | All shared types, relation maps, constants |
+| `src/verdicts.ts` | The `verdicts` element model: parse/format, merge, doubt line, refusal texts (pure) |
+| `scripts/evidence-doubt-test.ts`, `scripts/evidence-doubt-sync-test.ts` | Evidence kinds and the doubt line: model, handler, storage, tool and hook texts; two-machine merge and the upgrade |
 | `src/config.ts` | Config loading, defaults, env/CLI override resolution |
 | `src/storage/interface.ts` | IStorage abstraction + `createStorage()` backend factory |
 | `src/storage/compact.ts` | `kg compact` (item 56): the compaction mark `compact.lock` (`compactMarkLine`, `writeCompactMark`, `CompactionRunningError`), `compactDatabase` (export, import into `<db>.compact-new`, row counts, hard-link backup, one rename), `countTableRows`, the doctor's `databaseCheck` and its two limits; kuzu is loaded only inside `compactDatabase` |

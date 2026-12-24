@@ -13,6 +13,7 @@ This project has a knowledge graph (MCP server `knowledge-graph`, CLI `kg`). Use
 | | after a break, catch up | `state_resume` |
 | Before an edit (hook) | read the KG block the hook shows for the file; query when it is not enough | `knowledge_query` or `kg query '<topic>'` |
 | While working | a design decision you committed to (`work: ["<bead ref>"]` names the bead that will do its work, `["none"]` if none; `kg promises` lists the unkept ones) | `decision_record` |
+| | a stored note looks wrong or outdated: check it, then fix or refute it | `knowledge_validate` |
 | | a coding gotcha you hit and solved | `life_store` (tag `life:*`) |
 | | a business rule the user confirmed (ask before storing an inference) | `knowledge_store` |
 | | `near` in a store result: an older note replaced, or a part changed | `knowledge_link` supersedes, `knowledge_evolve` |

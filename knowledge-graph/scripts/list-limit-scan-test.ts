@@ -20,7 +20,6 @@ const ALLOWED: Allowed[] = [
   { file: 'src/daemon.ts', limit: '1000', reason: 'the refuted-operational sweep looks at the first 1000 only' },
   { file: 'src/tools/life-draft-skill.ts', limit: '1000', reason: 'a skill draft reads the first 1000 learnings of the domain' },
   { file: 'src/tools/list.ts', limit: 'limit', reason: 'the caller of knowledge_list chooses the limit' },
-  { file: 'src/tools/state-checkpoint.ts', limit: 'limit', reason: 'the caller chooses how many decisions a checkpoint holds' },
 ];
 /** Reads below 1000 that also keep a reason comment (a small limit is part of what the read means). */
 const COMMENT_ONLY: CommentOnly[] = [

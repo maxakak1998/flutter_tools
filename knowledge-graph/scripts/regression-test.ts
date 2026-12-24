@@ -246,7 +246,7 @@ async function testRefute(questionId: string) {
   let result;
   for (let i = 1; i <= 3; i++) {
     result = await handleValidate(storage, questionId, 'refute', config.learning,
-      'User research shows fixed timeout is preferred', 'Regression test');
+      'User research shows fixed timeout is preferred', 'Regression test', { kind: 'reality' });
     console.error(`  Refute #${i}: confidence=${result.confidence}, lifecycle=${result.lifecycle}`);
   }
 

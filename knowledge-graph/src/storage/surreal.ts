@@ -121,6 +121,9 @@ export class SurrealStorage implements IStorage {
     // Links between beads (links spec 6.2)
     await db.query(`DEFINE FIELD IF NOT EXISTS bead_links ON chunk TYPE array DEFAULT []`);
     await db.query(`DEFINE FIELD IF NOT EXISTS bead_links.* ON chunk TYPE string`);
+    // Verdicts with their evidence (knowle-d129tsb)
+    await db.query(`DEFINE FIELD IF NOT EXISTS verdicts ON chunk TYPE array DEFAULT []`);
+    await db.query(`DEFINE FIELD IF NOT EXISTS verdicts.* ON chunk TYPE string`);
     // Unknown sync fields (team readiness R9) — JSON, '' = none
     await db.query(`DEFINE FIELD IF NOT EXISTS sync_extra ON chunk TYPE string DEFAULT ''`);
 
@@ -185,7 +188,7 @@ export class SurrealStorage implements IStorage {
   // Chunk CRUD
   // ============================================================
 
-  async createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links'>>): Promise<string> {
+  async createChunk(chunk: Omit<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links' | 'verdicts'> & Partial<Pick<StoredChunk, 'created_at' | 'updated_at' | 'issue_ref' | 'issue_status' | 'issue_priority' | 'blocked_by' | 'attachment_refs' | 'issue_approval' | 'bead_links' | 'verdicts'>>): Promise<string> {
     const db = this.getDb();
     const now = new Date().toISOString();
     const createdAt = chunk.created_at ?? now;
@@ -221,6 +224,7 @@ export class SurrealStorage implements IStorage {
         attachment_refs: $attachment_refs,
         issue_approval: $issue_approval,
         bead_links: $bead_links,
+        verdicts: $verdicts,
         sync_extra: $sync_extra
       }`,
       {
@@ -253,6 +257,7 @@ export class SurrealStorage implements IStorage {
         attachment_refs: chunk.attachment_refs ?? [],
         issue_approval: chunk.issue_approval ?? '',
         bead_links: chunk.bead_links ?? [],
+        verdicts: chunk.verdicts ?? [],
         sync_extra: chunk.sync_extra ?? '',
       },
     );
@@ -291,6 +296,7 @@ export class SurrealStorage implements IStorage {
       ['attachment_refs', 'attachment_refs'],
       ['issue_approval', 'issue_approval'],
       ['bead_links', 'bead_links'],
+      ['verdicts', 'verdicts'],
       ['sync_extra', 'sync_extra'],
     ];
 
@@ -792,6 +798,7 @@ export class SurrealStorage implements IStorage {
       attachment_refs: (row.attachment_refs ?? []) as string[],
       issue_approval: (row.issue_approval ?? '') as string,
       bead_links: (row.bead_links ?? []) as string[],
+      verdicts: (row.verdicts ?? []) as string[],
       sync_extra: (row.sync_extra ?? '') as string,
     };
   }

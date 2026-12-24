@@ -43,6 +43,9 @@ export interface SyncChunkFile {
   // Links between beads (links spec 6.2): "<other>|<relation>|<by>|<at>|<note>". MUST be listed here or
   // it is dropped on export. Merged latest-wins per other ref on import, not set-unioned.
   bead_links?: string[];
+  // Verdicts with their evidence: "<kind>|<action>|<by>|<at>|<mark>|<evidence>" (src/verdicts.ts). MUST be listed
+  // here or it is dropped on export. Merged per (kind, action) on import.
+  verdicts?: string[];
 }
 
 /**
@@ -158,7 +161,7 @@ export function stableStringify(obj: unknown): string {
 export const KNOWN_SYNC_FIELDS: ReadonlySet<string> = new Set([
   'sync_id', 'version', 'content_hash', 'content', 'summary', 'domain', 'category', 'importance', 'layer',
   'keywords', 'entities', 'tags', 'lifecycle', 'source', 'created_at', 'updated_at',
-  'issue_ref', 'issue_status', 'issue_priority', 'blocked_by', 'attachment_refs', 'issue_approval', 'bead_links',
+  'issue_ref', 'issue_status', 'issue_priority', 'blocked_by', 'attachment_refs', 'issue_approval', 'bead_links', 'verdicts',
 ]);
 
 /** A chunk sync file as read from disk: the known fields plus any field a newer kg wrote. */
@@ -221,6 +224,7 @@ export function canonicalSyncFile(x: RawSyncChunk): RawSyncChunk {
     attachment_refs: x.attachment_refs ?? [],
     issue_approval: x.issue_approval ?? '',
     bead_links: x.bead_links ?? [],
+    verdicts: x.verdicts ?? [],
   };
 }
 

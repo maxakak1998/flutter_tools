@@ -120,6 +120,10 @@ export interface StoredChunk {
   // ref sorts first. Written only by the daemon method issue_relate; merged latest-wins on import.
   bead_links: string[];
 
+  // === Verdicts (knowle-d129tsb) ===
+  // "<kind>|<action>|<by>|<at>|<mark>|<evidence>", one per (kind, action); src/verdicts.ts. Synced, merged on import.
+  verdicts: string[];
+
   // === Unknown sync fields (team readiness R9) ===
   // JSON object of the fields a newer kg wrote into this chunk's sync file, '' when none. Kept so an
   // import + export round trip never drops a field this build does not know. Never written as a key.
@@ -193,6 +197,8 @@ export interface GoverningRule {
   updated_at: string;
   content: string;
   governs: string[];
+  /** `in doubt <date>: <reason>` when the note's present text is doubted (src/verdicts.ts); absent otherwise. */
+  doubt?: string;
 }
 
 export interface QueryResult {
@@ -227,6 +233,8 @@ export interface QueryChunk {
   similarity?: number;
   /** Ids of the decisions this chunk supersedes (SUPERSEDES edges to chunks that are not evolve archives); absent when none. */
   supersedes?: string[];
+  /** `in doubt <date>: <reason>` when the note's present text is doubted (src/verdicts.ts); absent otherwise. */
+  doubt?: string;
 }
 
 export interface StoreResult {
@@ -274,13 +282,15 @@ export interface EvolveResult {
 
 export interface ValidateResult {
   id: string;
-  action: 'confirmed' | 'refuted';
+  action: 'confirmed' | 'refuted' | 'doubted';
   confidence: number;
   validation_count: number;
   refutation_count: number;
   lifecycle: string;
   auto_promoted: boolean;
   promotion_details?: { reason: string };
+  /** After a doubt: what to do next. */
+  next_step?: string;
 }
 
 export interface DeleteResult {
@@ -319,6 +329,7 @@ export interface ListResult {
     validation_count: number;
     access_count: number;
     last_validated_at: string;
+    doubt?: string;
   }>;
   total: number;
 }
@@ -385,6 +396,7 @@ export interface LifeStoreResult {
   similarity?: number;
   existing_summary?: string;
   existing_content?: string;
+  action_hint?: string;
 }
 
 export interface LifeFeedbackResult {

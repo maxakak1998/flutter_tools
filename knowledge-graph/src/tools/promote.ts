@@ -12,6 +12,10 @@ export async function handlePromote(
   if (!chunk) throw new Error(`Chunk not found: ${id}`);
 
   // Guards
+  // A refute received by sync keeps the local confidence, so the lifecycle is checked too.
+  if (chunk.lifecycle === 'refuted') {
+    throw new Error('Cannot promote refuted chunk (lifecycle: refuted). Confirm it with evidence first.');
+  }
   if (chunk.confidence < 0.2) {
     throw new Error(`Cannot promote refuted chunk (confidence: ${chunk.confidence}). Confirm it first.`);
   }

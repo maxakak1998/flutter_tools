@@ -25,9 +25,9 @@ description: "Use when about to act on KG lookup results: before editing a domai
 
 ## When results disagree
 
-1. Prefer the higher lifecycle (canonical > promoted > validated > active > hypothesis), then the higher effective confidence, then the newer one.
-2. Still unclear: ask the user which holds; do not pick silently.
-3. Then record it: `knowledge_validate` with `action: refute` and evidence on the wrong one, `action: confirm` on the right one.
+1. Look for evidence first: check the code, a test or a run, or the owner's own words.
+2. Nothing to check: prefer the higher lifecycle (canonical > promoted > validated > active > hypothesis), then the higher effective confidence, then the newer one; still unclear, ask the user which holds.
+3. Then record it (skill `kg-lifecycle`): evolve or supersede the wrong one, or `knowledge_validate {action: "refute", evidence_kind, evidence}`; `action: "confirm"` on the right one.
 
 ## Filter Tips
 

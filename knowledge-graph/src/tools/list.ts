@@ -2,6 +2,7 @@ import { IStorage } from '../storage/interface.js';
 import { ListFilters, ListResult, StoredChunk } from '../types.js';
 import { isStepBead } from './step-ref.js';
 import { computeDecay } from '../engine/confidence.js';
+import { doubtField } from '../verdicts.js';
 
 export async function handleList(
   storage: IStorage,
@@ -57,6 +58,7 @@ export async function handleList(
       validation_count: c.validation_count,
       access_count: c.access_count,
       last_validated_at: c.last_validated_at,
+      ...doubtField(c),
     })),
     total: filtered.length,
   };

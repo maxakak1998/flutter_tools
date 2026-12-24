@@ -664,10 +664,11 @@ export async function clientMain(
 
   proxyTool(
     'knowledge_validate',
-    'Confirm or refute a knowledge chunk. Always include evidence. See CLAUDE.md Validation Policy for golden evidence framework.',
+    'Confirm or refute a knowledge chunk. A refute needs evidence_kind and evidence: reality or owner hides the chunk, reasoning only marks it in doubt (then ask the owner). See CLAUDE.md Validation Policy.',
     {
       id: z.string().describe(CHUNK_ID_DESCRIBE),
       action: z.enum(['confirm', 'refute']),
+      evidence_kind: z.enum(['reality', 'owner', 'reasoning']).optional().describe('How you know: reality (checked code, test or run), owner (the owner said so), reasoning (you only think so; refute only)'),
       evidence: z.string().optional(),
       context: z.string().optional(),
     },

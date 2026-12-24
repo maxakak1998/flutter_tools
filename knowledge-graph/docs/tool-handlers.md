@@ -123,27 +123,20 @@ Note: `hypothesis`, `active`, and `refuted` chunks can be deleted without a reas
 
 **Purpose**: Confirm or refute a knowledge chunk, driving the lifecycle state machine.
 
-**Parameters**: `id`, `action` (`confirm` | `refute`), optional `evidence`, optional `context`
+**Parameters**: `id`, `action` (`confirm` | `refute`), `evidence_kind` (`reality` | `owner` | `reasoning`; required for a refute), `evidence`, optional `context`; the daemon adds the session as `by` (the dashboard trigger: `dashboard`)
 
 **Flow**:
 1. Fetch existing chunk — throw if not found
-2. If `action === 'confirm'`:
-   - Compute new confidence: `min(1.0, old + boost * (1 / (1 + 0.3 * validation_count)))`
-   - Increment `validation_count`
-   - Update `last_validated_at` to now
-   - Auto-promote hypothesis → validated if `validation_count >= 3` AND `confidence >= 0.85`
-   - Revive refuted → hypothesis if `confidence >= 0.2`
-3. If `action === 'refute'`:
-   - Compute new confidence: `max(0.0, old - penalty * (1 + 0.1 * refutation_count))`
-   - Increment `refutation_count`
-   - Update `last_validated_at` to now
-   - Set lifecycle to `refuted` if `confidence < 0.2`
-4. Update chunk in storage
-5. Return `{ id, action, confidence, validation_count, refutation_count, lifecycle, auto_promoted, promotion_details? }`
+2. Refuse (nothing written): refute without a known kind, refute of a bead, confirm with `reasoning` or an unknown kind, empty evidence where a kind is named or on a refute
+3. Build the verdict (`src/verdicts.ts`): `at` is the later of now and the latest kept `at` + 1 ms; it replaces the element of the same (kind, action)
+4. `confirm`: `min(1.0, old + boost * (1 / (1 + 0.3 * validation_count)))`, `validation_count` + 1, auto-promote hypothesis → validated; a refuted chunk becomes hypothesis (with a kind: in one call, confidence at least `hypothesisInitialConfidence`; without: once `confidence >= 0.2`)
+5. `refute` with `reality` or `owner`: lifecycle `refuted`, confidence 0.05, `refutation_count` + 1
+6. `refute` with `reasoning`: only the verdict is stored
+7. Return `{ id, action, confidence, validation_count, refutation_count, lifecycle, auto_promoted, promotion_details?, next_step? }`
 
-Note: The `action` field in the response returns the past tense form: `'confirmed'` or `'refuted'` (not the input values `'confirm'`/`'refute'`).
+`knowledge_evolve` on a refuted chunk with different content sets lifecycle `active` and confidence 0.5. A duplicate answer of `knowledge_store` or `life_store` that hits a refuted chunk says so in `action_hint`.
 
-**Result type**: `ValidateResult` — `{ id, action: 'confirmed' | 'refuted', confidence, validation_count, refutation_count, lifecycle, auto_promoted: boolean, promotion_details?: { reason } }`
+**Result type**: `ValidateResult` — `action: 'confirmed' | 'refuted' | 'doubted'`, plus `next_step` after a doubt.
 
 ---
 
@@ -155,13 +148,13 @@ Note: The `action` field in the response returns the past tense form: `'confirme
 
 **Flow**:
 1. Fetch existing chunk — throw if not found
-2. Guard: cannot promote refuted chunks (`confidence < 0.2`)
+2. Guard: cannot promote refuted chunks (lifecycle `refuted`, or `confidence < 0.2`)
 3. Guard: cannot promote low-confidence chunks (`confidence < 0.5`)
 4. Guard: cannot promote already-canonical chunks
 5. Caller-side policy: Claude should verify golden evidence before calling; the handler does not inspect evidence sources itself.
 6. Determine next lifecycle: hypothesis → validated → promoted → canonical. Also supports `active` → `promoted` directly.
 
-Note: The "cannot promote refuted" guard checks confidence (< 0.2), not lifecycle. A chunk with lifecycle `refuted` but confidence >= 0.5 (partially revived via confirmations) passes all guards, but the lifecycle switch has no `refuted` case — so the lifecycle remains unchanged.
+Note: the lifecycle is checked too because a refute received by sync keeps the local confidence.
 7. Guard: canonical requires `confidence >= 0.9`
 8. Update lifecycle, optionally update category and importance
 9. Return `{ id, previous_category, new_category, previous_lifecycle, new_lifecycle, confidence, reason }`
@@ -276,7 +269,7 @@ All session-state handlers read/write the `SessionState` table (volatile, no emb
 | `QueryChunk` | Enriched chunk with score, confidence, lifecycle |
 | `LinkResult` | Link response: created, source_id, target_id, relation |
 | `EvolveResult` | Evolve response: id, version, reason, superseded_id, note |
-| `ValidateResult` | Validate response: id, action, confidence, validation_count, refutation_count, lifecycle, auto_promoted |
+| `ValidateResult` | Validate response: id, action, confidence, validation_count, refutation_count, lifecycle, auto_promoted, next_step |
 | `PromoteResult` | Promote response: id, previous/new category, previous/new lifecycle, confidence, reason |
 | `ListResult` | List response: chunks[] (summary view with effective_confidence), total |
 | `DeleteResult` | Delete response: { deleted, id, snapshot?, reason? } |

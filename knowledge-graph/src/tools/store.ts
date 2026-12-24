@@ -292,7 +292,9 @@ export async function handleStore(
           similarity,
           existing_summary: topHit.chunk.summary,
           existing_content: topHit.chunk.content,
-          action_hint: 'Content overlaps with existing chunk. Use knowledge_evolve to merge new information into the existing chunk, or make your content more distinct.',
+          action_hint: topHit.chunk.lifecycle === 'refuted'
+            ? 'The existing chunk was refuted. If yours is the right text, knowledge_evolve it with your text to bring it back.'
+            : 'Content overlaps with existing chunk. Use knowledge_evolve to merge new information into the existing chunk, or make your content more distinct.',
         };
       }
     }

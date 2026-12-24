@@ -45,7 +45,7 @@ diagrams:
   - dir: state/01-lifecycle
     title: "lifecycle"
     shows: []
-    source_sha256: a6308b39176e72f2f1da6af0556fe8ced13094cb77beb4cb713080cacda7e71f
+    source_sha256: b92e44b1c067c0f5628a73bead3781b02fe45cc35a0a597698f68bb50303eac5
   - dir: flow/01-main-path
     title: "main path"
     shows: []

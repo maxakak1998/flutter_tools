@@ -52,7 +52,8 @@ export class Linker {
         if (hit.chunk.id === chunkId) continue;
         if (isArchived(hit.chunk)) continue; // an evolve snapshot is history, not a neighbour
         // Links 4.3: a bead never gets an automatic edge to another bead (meaning is a hint, not a fact).
-        if (excludeBeads && hit.chunk.issue_ref) continue;
+        // Nor to a note found wrong.
+        if (excludeBeads && (hit.chunk.issue_ref || hit.chunk.lifecycle === 'refuted')) continue;
         // Cross-layer isolation: only link within same layer when sourceLayer is specified
         if (sourceLayer && hit.chunk.layer !== sourceLayer) continue;
         const similarity = 1 - hit.distance;
