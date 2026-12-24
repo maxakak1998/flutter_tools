@@ -197,6 +197,9 @@ export function classifyError(e: unknown): EnvelopeError {
 }
 
 function classifyCode(e: unknown, message: string): ErrorCode {
+  // A rule refusal (tools/guards.ts) is caller-fixable whatever it quotes: a source such as `observed:embedding notes`
+  // must not read as an Ollama fault.
+  if (message.startsWith('BLOCKED: ')) return 'validation';
   if (e instanceof DaemonUnreachableError) return 'daemon_unreachable';
   // Backstop for the same failures arriving as plain errors (startup timeout thrown
   // by ensureDaemon, a shutting-down daemon's JSON-RPC error).
@@ -495,6 +498,9 @@ export async function clientMain(
     return withNotice(r, lines.length ? lines.join('\n') : null);
   };
 
+  // Server rule BR-1: a store needs a successful knowledge_list in this session part (src/tools/guards.ts). A restart forgets.
+  let topicsListed = false;
+
   // Helper: proxy tool call to daemon
   function proxyTool(
     name: string,
@@ -527,7 +533,10 @@ export async function clientMain(
           root_session_id: root,
           actor_id: actor,
           client_session_id: sessionId,
+          // Set after the caller's fields, so a caller cannot set it.
+          ...(name === 'knowledge_store' ? { topics_listed: topicsListed } : {}),
         });
+        if (name === 'knowledge_list') topicsListed = true;
         // Success envelope: { ok:true, data }. See "Unified response envelope".
         return noticed({ content: [{ type: 'text' as const, text: JSON.stringify(wrapSuccess(result), null, 2) }] });
       } catch (e) {

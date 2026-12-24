@@ -4,8 +4,9 @@
  *
  * Run: npx tsx scripts/server-guards-test.ts   (after npm run build)
  */
-import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { makePrProject } from './fixtures/pr-fixture.js';
@@ -82,6 +83,60 @@ function meta(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { summary: `guard note ${++seq}`, keywords: ['guard', `n${seq}`], domain: 'guards', category: 'fact', importance: 'medium', ...extra };
 }
 const note = (extra: Record<string, unknown> = {}) => ({ content: `A distinct guard statement number ${seq + 1}.`, metadata: meta(extra) });
+
+// ---------------------------------------------------------------- the server's words against the generated kg-tool-guard.sh
+/** The cases of tool-guard-test.ts: the script's refusal lines (stderr) equal the server's refusal text. */
+async function parity(): Promise<void> {
+  const { guardRefusal } = await import('../src/tools/guards.js');
+  const root = mkdtempSync(join(tmpdir(), 'kg-guards-parity-'));
+  const proj = join(root, 'proj');
+  const marks = join(root, 'tmp');
+  mkdirSync(join(proj, '.knowledge-graph'), { recursive: true });
+  mkdirSync(marks);
+  writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'g', project_name: 'g' }));
+  const env = { ...process.env, TMPDIR: marks, CLAUDE_PROJECT_DIR: proj };
+  const setup = spawnSync('bash', [join(REPO, 'scripts', 'setup-hooks.sh')], { cwd: proj, env, encoding: 'utf-8' });
+  assert(setup.status === 0, 'setup-hooks.sh runs', (setup.stderr || '').slice(-300));
+  const script = join(proj, '.claude', 'hooks', 'kg-tool-guard.sh');
+  const markDir = join(marks, `claude-kg-hooks-${process.getuid!()}`);
+  mkdirSync(markDir, { recursive: true });
+  writeFileSync(join(markDir, 'kg-domains-checked-S'), '');
+
+  /** `listed` false: a session without the knowledge_list mark, which the server hears as topics_listed: false. */
+  const same = (name: string, tool: string, input: Record<string, unknown>, refuses: boolean, listed = true) => {
+    const r = spawnSync('/bin/bash', [script], {
+      input: JSON.stringify({ session_id: listed ? 'S' : 'N', tool_name: `mcp__knowledge-graph__${tool}`, tool_input: input }), env, encoding: 'utf-8',
+    });
+    const script_says = (r.stderr || '').replace(/\n$/, '');
+    const server_says = guardRefusal(tool, { ...input, ...(tool === 'knowledge_store' ? { topics_listed: listed } : {}) }) ?? '';
+    assert(r.status === (refuses ? 2 : 0), `${name}: the script answers ${refuses ? 2 : 0}`, `${r.status} ${r.stderr}`);
+    assert(server_says === script_says, `${name}: same text`, `script ${JSON.stringify(script_says)}\n     server ${JSON.stringify(server_says)}`);
+  };
+  const m = (metadata: Record<string, unknown>) => ({ content: 'c', metadata });
+  const good = m({ category: 'fact', entities: ['A'] });
+  same('store, knowledge_list never ran', 'knowledge_store', good, true, false);
+  same('store, knowledge_list ran', 'knowledge_store', good, false);
+  same('insight without source', 'knowledge_store', m({ category: 'insight' }), true);
+  same('insight with a bad source', 'knowledge_store', m({ category: 'insight', source: 'guess' }), true);
+  same('question without source', 'knowledge_store', m({ category: 'question' }), true);
+  same('insight with a good source', 'knowledge_store', m({ category: 'insight', source: 'observed:x' }), false);
+  same('rule from observed', 'knowledge_store', m({ category: 'rule', source: 'observed:x' }), true);
+  same('fact from code-review', 'knowledge_store', m({ category: 'fact', source: 'code-review:x' }), true);
+  same('evolve to insight', 'knowledge_evolve', { new_metadata: { category: 'insight' } }, true);
+  same('evolve to rule', 'knowledge_evolve', { new_metadata: { category: 'rule', source: 'observed:x' } }, false);
+  same('evolve without metadata', 'knowledge_evolve', { new_content: 'n' }, false);
+  same('two entities, no relation', 'knowledge_store', m({ category: 'fact', entities: ['A', 'B'] }), true);
+  same('two entities with a relation', 'knowledge_store', m({ category: 'fact', entities: ['A', 'B'], relations: [{ from_entity: 'A', to_entity: 'B', relation: 'requires' }] }), false);
+  same('promote with partial evidence', 'knowledge_promote', { reason: '[docs:a]' }, true);
+  same('promote with all evidence', 'knowledge_promote', { reason: '[docs:a] [code:b:1] [tests:c] [task:d]' }, false);
+  same('validate without evidence', 'knowledge_validate', { action: 'confirm' }, true);
+  same('validate with evidence', 'knowledge_validate', { action: 'confirm', evidence: 'code:a:1' }, false);
+  same('a store with three faults', 'knowledge_store', m({ category: 'insight', source: 'guess', entities: ['A', 'B'] }), true, false);
+  // E-4, the one difference: evidence of only spaces passes the script and is refused by the server.
+  const spaces = spawnSync('/bin/bash', [script], { input: JSON.stringify({ session_id: 'S', tool_name: 'mcp__knowledge-graph__knowledge_validate', tool_input: { evidence: '   ' } }), env, encoding: 'utf-8' });
+  assert(spaces.status === 0 && (guardRefusal('knowledge_validate', { evidence: '   ' }) ?? '').startsWith(EVIDENCE), 'E-4: blank evidence: the script passes it, the server refuses it', `${spaces.status}`);
+  rmSync(root, { recursive: true, force: true });
+}
 
 async function main(): Promise<void> {
   const fx = makePrProject({ prefix: 'kg-guards-' });
@@ -244,6 +299,7 @@ async function main(): Promise<void> {
         other.cleanup();
       }
     });
+    await block('same words as the guard script (R-8, E-4)', async () => parity());
   } finally {
     for (const s of sessions) s.stop();
     await d.stop();
