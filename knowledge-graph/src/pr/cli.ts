@@ -1,16 +1,14 @@
 /**
- * `kg pr ...` and `kg settings ...`: argument parsing and dispatch (spec 4.1).
- * The ONLY file under src/pr that writes to stdout / stderr. Every other module
- * returns data. Exit codes (spec 4.1): 0 ok, 1 negative result, 2 usage / config /
- * not adopted, 3 needs-review, 4 a template or a tool failed.
+ * `kg pr ...` and `kg settings ...`: the routing table (spec 4.1). Each command, with its help line, lives in a file of commands/;
+ * the helpers they share are in commands/shared.ts, which also names the exit codes.
  */
 import { discoverProject, type ProjectInfo } from '../project.js';
-import { loadSettings, projectSettingsRoots, SettingsError, SOURCE_OF, type LoadedSettings } from './settings.js';
+import { projectSettingsRoots, SettingsError, SOURCE_OF } from './settings.js';
 import { setSetting, unsetSetting, SettingsWriteError, WRITE_LAYERS, type WriteLayer } from './settings-write.js';
 import { setupSettings, setupCheck, setupInstructionFiles, formatCheckLine } from './setup.js';
 import { cpSync, existsSync, readFileSync, renameSync } from 'fs';
 import { join, resolve, basename, relative } from 'path';
-import { fileDeclaring, activeTemplateSet, checkTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
+import { fileDeclaring, activeTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
 import { createPacket, currentBranch, findPacket, isTargetBranch, PacketLookupError, listPackets, rebindPacket, refreshBead } from './packet-store.js';
 import { diffHash, diffRange, packetDiffHash, changedPaths, git } from './diff-hash.js';
@@ -26,7 +24,7 @@ import { captureRun, recordManual, syncEvidence, evidenceShowLines, attachFile, 
 import { openPacket, OpenError, type Opened } from './packet-store.js';
 import { readBead } from './bead.js';
 import { applyEpicGoal } from './epic-goal.js';
-import { cliSessionId, resolveRoot } from '../session-store.js';
+import { cliSessionId } from '../session-store.js';
 import { latestUrgent, readPersonPrompts } from './person-prompt.js';
 import { consentFor, consentRefusal } from './consent.js';
 import { briefsFromSync } from '../links/bead-links.js';
@@ -39,13 +37,17 @@ import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, abandonPacket, abandonEpic, tickTask } from './steps.js';
 import { runValidate, verdictLine } from './validate.js';
 import { checkCoverage, coverageFrame, decisionsFromDaemon, decisionsFromSync, runCoverageReview } from './coverage.js';
-import { runReview, currentRecord, currentEpicRecord, missingRecordLine, REVIEW_FIX, type ReviewKind } from './agent-review.js';
+import { runReview, currentEpicRecord, missingRecordLine, REVIEW_FIX, type ReviewKind } from './agent-review.js';
 import { runFeedback } from './feedback.js';
 import { listRows, formatRow } from './pr-list.js';
 import { runGate, hookDecision } from './gate.js';
 import { runBeadWrite, BEAD_WRITE_USAGE } from './bead-write.js';
 import { homedir } from 'os';
 import { approvalHandlers } from '../approvals/cli.js';
+import { EXIT, out, err, startDir, UsageError, parseFlags, type ProjectContext, loadProjectSettings, requireAdopted, open, openParsed, stepsAfter, rootSessionOf, readTextFile, takeAnswers, type Handler } from './commands/shared.js';
+
+export { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted } from './commands/shared.js';
+export type { FlagKind, ParsedFlags, ProjectContext } from './commands/shared.js';
 
 /** The options of a refused `kg change new`, re-rendered in a fixed order for the hint's command (a value is quoted only when it needs it). */
 function newHintOptions(flags: Record<string, string | boolean>): string {
@@ -57,12 +59,6 @@ function newHintOptions(flags: Record<string, string | boolean>): string {
   if (typeof flags.review === 'string') out += ` --review ${q(flags.review)}`;
   if (typeof flags['author-model'] === 'string') out += ` --author-model ${q(flags['author-model'])}`;
   return out;
-}
-
-/** The root of a session through the dictionary; the id itself when the dictionary cannot say. */
-function rootSessionOf(sessionId: string): string {
-  if (!sessionId) return '';
-  try { return resolveRoot(sessionId); } catch { return sessionId; }
 }
 
 /**
@@ -78,88 +74,15 @@ function dropRefusal(kgDir: string, ref: string, sessionFlag: unknown): string |
   return consentRefusal('drop', ref, c);
 }
 
-export const EXIT ={ OK: 0, NEGATIVE: 1, USAGE: 2, NEEDS_REVIEW: 3, TOOL: 4 } as const;
-
-export function out(line = ''): void { process.stdout.write(`${line}\n`); }
-export function err(line: string): void { process.stderr.write(`${line}\n`); }
-
-/**
- * The folder project discovery starts from for a command typed in a shell: the current folder (dogfood item 46). Claude Code sets
- * CLAUDE_PROJECT_DIR for hook processes only, at the session's start folder; a shell that exports or inherits it would bind
- * `kg pr new` in a worktree to the main checkout's branch. The hook entry (`gate --hook`) uses its input `cwd` (see hookStartDir).
- */
-export function startDir(): string {
-  return process.cwd();
-}
-
 /** The hook entry's fallback when its input holds no `cwd`: the session's project dir, else the cwd. */
 function hookStartDir(): string {
   return process.env.CLAUDE_PROJECT_DIR || process.cwd();
-}
-
-/** A caller mistake: printed as one line, exit 2. */
-export class UsageError extends Error {}
-
-export type FlagKind = 'bool' | 'string';
-export interface ParsedFlags {
-  flags: Record<string, string | boolean>;
-  positional: string[];
-  /** Everything after a bare `--` (the command of `kg pr evidence run -- CMD...`). */
-  rest: string[];
-}
-
-/** Parse `--name value` / `--name` flags by spec; unknown flags are a UsageError. */
-export function parseFlags(args: string[], spec: Record<string, FlagKind>): ParsedFlags {
-  const flags: Record<string, string | boolean> = {};
-  const positional: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === '--') return { flags, positional, rest: args.slice(i + 1) };
-    if (a.startsWith('--')) {
-      const name = a.slice(2);
-      const kind = spec[name];
-      if (!kind) throw new UsageError(`unknown flag ${a}`);
-      if (kind === 'bool') { flags[name] = true; continue; }
-      const v = args[i + 1];
-      if (v === undefined) throw new UsageError(`${a} needs a value`);
-      flags[name] = v;
-      i++;
-      continue;
-    }
-    positional.push(a);
-  }
-  return { flags, positional, rest: [] };
 }
 
 function valueAt(values: Record<string, unknown>, key: string): unknown {
   let cur: unknown = values;
   for (const p of key.split('.')) { if (typeof cur !== 'object' || cur === null) return undefined; cur = (cur as Record<string, unknown>)[p]; }
   return cur;
-}
-
-export interface ProjectContext { project: ProjectInfo; settings: LoadedSettings }
-
-/** Load the settings of the project found from the cwd; print F lines; F1/F3 or a parse error -> UsageError (exit 2). */
-export function loadProjectSettings(flags?: Record<string, unknown>): { project: ProjectInfo | null; settings: LoadedSettings } {
-  const project = discoverProject(startDir());
-  let settings: LoadedSettings;
-  try {
-    settings = loadSettings({ ...(project ? projectSettingsRoots(project) : { projectRoot: null }), flags });
-  } catch (e) {
-    if (e instanceof SettingsError) throw new UsageError(e.message);
-    throw e;
-  }
-  for (const f of settings.findings) err(f.message);
-  if (settings.findings.some(f => f.fatal)) throw new UsageError('settings refused (see the F lines above)');
-  return { project, settings };
-}
-
-/** Spec 5 "Adoption": every kg pr command except setup needs a project whose shared file has a pr section. */
-export function requireAdopted(flags?: Record<string, unknown>): ProjectContext {
-  const { project, settings } = loadProjectSettings(flags);
-  if (!project) throw new UsageError('no .knowledge-graph/ up to the git top level | fix: kg init');
-  if (!settings.adopted) throw new UsageError('this project has not adopted the change flow (no pr section in .knowledge-graph/settings.json) | fix: kg init');
-  return { project, settings };
 }
 
 /** The packet's target when the current branch has one packet, else pr.target_branch. */
@@ -171,18 +94,6 @@ function targetOf(ctx: ProjectContext): string {
   }
 }
 
-/** openPacket for the cwd; prints notes; OpenError -> its lines and exit code. */
-async function open(flags: Record<string, string | boolean>): Promise<Opened | number> {
-  try {
-    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined });
-    for (const n of o.notes) err(n);
-    return o;
-  } catch (e) {
-    if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
-    throw e;
-  }
-}
-
 /** `open`, and when `--row` is given the packet parsed and every id checked: a refused id is a UsageError before anything runs or is recorded. */
 async function openChecked(flags: Record<string, string | boolean>): Promise<Opened | number> {
   if (typeof flags.row !== 'string') return open(flags);
@@ -191,29 +102,6 @@ async function openChecked(flags: Record<string, string | boolean>): Promise<Ope
   if (problem) throw new UsageError(problem);
   return o;
 }
-
-/** openPacket with the parsed model (the step beads need the tasks). */
-async function openParsed(flags: Record<string, string | boolean>, sessionId: string): Promise<Opened | number> {
-  try {
-    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId });
-    for (const n of o.notes) err(n);
-    return o;
-  } catch (e) {
-    if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
-    throw e;
-  }
-}
-
-/** After lint and evidence sync (decision 6c0e065f): project the tasks into step beads; stderr only, the exit code is the command's. */
-async function stepsAfter(flags: Record<string, string | boolean>): Promise<void> {
-  const sid = cliSessionId();
-  try {
-    const o = await openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId: sid });
-    const r = await syncSteps(o, sid);
-    for (const l of [...r.lines, ...r.info]) err(l);
-  } catch { /* the command itself already said why the packet cannot be read */ }
-}
-
 
 /** Epic knowle-mpwa6d9 BR-5: an urgent packet's hotfix goes on whatever the review did; say so after a review that did not finish. */
 function urgentReviewNote(ctx: ProjectContext, exitCode: number): void {
@@ -230,34 +118,6 @@ async function beadEpicText(ctx: ProjectContext, ref: string): Promise<{ text: s
   for (const l of info) err(l);
   if (!bead) { out(`B1 bead ${ref}: not found | fix: create it with issue_create`); return EXIT.NEGATIVE; }
   return { text: epicText(active.set.roles[active.set.set.bead], bead.title, bead.description), label: `bead ${ref}` };
-}
-
-function readTextFile(file: string): string {
-  const path = resolve(process.cwd(), file);
-  if (!existsSync(path)) throw new UsageError(`${file} does not exist`);
-  return readFileSync(path, 'utf-8');
-}
-
-/**
- * Epic knowle-t9aqmft BR-6: every `--answer P<n>=<text>` and, since the review rulings, every `--rule P<n>=<decision id>` (both repeatable,
- * so taken out before the flag parser, which keeps the last value of a flag).
- */
-function takeAnswers(args: string[]): { rest: string[]; answers: Record<string, string>; rulings: Record<string, string> } {
-  const rest: string[] = [];
-  const answers: Record<string, string> = {};
-  const rulings: Record<string, string> = {};
-  for (let i = 0; i < args.length; i++) {
-    const flag = args[i];
-    if (flag !== '--answer' && flag !== '--rule') { rest.push(flag); continue; }
-    const v = args[++i];
-    const m = v === undefined ? null : /^(P\d+)=([\s\S]*)$/.exec(v);
-    const into = flag === '--answer' ? answers : rulings;
-    if (!m) throw new UsageError(flag === '--answer' ? '--answer takes P<n>=<text>, for example --answer P2="the term is defined above"' : '--rule takes P<n>=<decision id>, for example --rule P2=1a2b3c4d');
-    if (!m[2].trim()) throw new UsageError(`${flag} ${m[1]} has no ${flag === '--answer' ? 'text' : 'decision id'}`);
-    if (into[m[1]] !== undefined) throw new UsageError(`${flag} ${m[1]} is given twice | fix: one ${flag === '--answer' ? 'answer' : 'ruling'} per finding`);
-    into[m[1]] = flag === '--answer' ? m[2] : m[2].trim();
-  }
-  return { rest, answers, rulings };
 }
 
 /** The decisions a `--rule` may name: the KG service's list, else the sync folder; read only when a ruling is given. */
@@ -332,7 +192,6 @@ async function reviewOutput(args: string[]): Promise<number> {
   return runReviewCommand(ctx, 'output', text, epic, source, typeof flags.runner === 'string' ? flags.runner : undefined, answers, rulings);
 }
 
-
 const COVERAGE_USAGE = 'usage: kg change coverage check|review --umbrella REF --file TABLE --commit SHA --ci FILE [--runner NAME] [--answer P<n>=TEXT]... [--rule P<n>=<decision id>]... (review only: --runner, --answer, --rule) | kg change coverage new --umbrella REF (prints a table frame, one fixed row per child)';
 
 /** `kg change coverage check|review` (Epic knowle-quswalr): the checks U1 to U8 on a coverage table; `review` then asks the output reviewer. */
@@ -368,11 +227,7 @@ function coverageNew(args: string[]): number {
   return f.code ? EXIT.NEGATIVE : EXIT.OK;
 }
 
-type Handler = (args: string[]) => Promise<number>;
-
-// Each task of sub-project 2 adds its handlers inside these blocks (take /tmp/kg-prcli.lock).
 const PR_COMMANDS: Record<string, Handler> = {
-  // <pr-commands>
   setup: async (args) => {
     const { flags } = parseFlags(args, { check: 'bool' });
     const project = discoverProject(startDir());
@@ -757,7 +612,6 @@ const PR_COMMANDS: Record<string, Handler> = {
       throw e;
     }
   },
-  // <bead-commands>
   /** `kg change bead <sub>`: commands that act on the bead a packet follows (Epic knowle-d3z4522). */
   bead: async (args) => {
     const [sub, ...rest] = args;
@@ -791,7 +645,6 @@ const PR_COMMANDS: Record<string, Handler> = {
     }
     throw new UsageError(`usage: kg change bead refresh [--packet ID] | ${BEAD_WRITE_USAGE.replace('usage: ', '')}`);
   },
-  // </bead-commands>
   gate: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', branch: 'string', hook: 'bool', json: 'bool', 'no-handoff': 'bool' });
     if (flags.hook) {
@@ -1015,7 +868,6 @@ const PR_COMMANDS: Record<string, Handler> = {
     return EXIT.OK;
   },
   ...approvalHandlers({ out, err, UsageError, parseFlags, requireAdopted, open, cliSessionId, rootSessionOf }),
-  // </pr-commands>
 };
 /** The layer flag (default --local), the project (null outside one) and the positional words of `kg settings set|unset`. */
 function settingsTarget(args: string[]): { layer: WriteLayer; project: ProjectInfo | null; positional: string[] } {
@@ -1026,7 +878,6 @@ function settingsTarget(args: string[]): { layer: WriteLayer; project: ProjectIn
 }
 
 const SETTINGS_COMMANDS: Record<string, Handler> = {
-  // <settings-commands>
   show: async (args) => {
     const { flags } = parseFlags(args, { json: 'bool' });
     const { settings } = loadProjectSettings();
@@ -1058,7 +909,6 @@ const SETTINGS_COMMANDS: Record<string, Handler> = {
     } catch (e) { if (e instanceof SettingsWriteError || e instanceof SettingsError) throw new UsageError(e.message); throw e; }
     return EXIT.OK;
   },
-  // </settings-commands>
 };
 
 /**

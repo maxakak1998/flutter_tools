@@ -152,7 +152,7 @@ async function partB(): Promise<void> {
 function partC(): void {
   console.error('\n📋 Part C: only runner.ts starts a process from runner settings (task B4)');
   const dir = join(REPO, 'src', 'pr');
-  const srcs = readdirSync(dir).filter(f => f.endsWith('.ts'));
+  const srcs = [...readdirSync(dir), ...readdirSync(join(dir, 'commands')).map(f => `commands/${f}`)].filter(f => f.endsWith('.ts'));
   const text = (f: string) => readFileSync(join(dir, f), 'utf-8');
   const starters = srcs.filter(f => /from 'child_process'/.test(text(f))).sort();
   assert(starters.join() === 'diff-hash.ts,evidence.ts,runner.ts,sealed-copy.ts', 'processes are started only by runner.ts, diff-hash.ts and sealed-copy.ts (git, a fixed program) and evidence.ts (the captured command)', starters.join());

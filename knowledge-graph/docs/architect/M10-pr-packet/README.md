@@ -38,6 +38,7 @@ Does not:
 ## Owns
 
 - `src/pr/cli.ts`
+- `src/pr/commands/**`
 - `src/pr/diff-hash.ts`
 - `src/pr/config.ts`
 - `src/pr/settings.ts`
