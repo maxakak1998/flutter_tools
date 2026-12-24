@@ -248,19 +248,23 @@ Confirm or refute a knowledge chunk. Drives the lifecycle state machine.
 |-------|------|----------|-------------|
 | `id` | string | yes | Chunk ID to validate |
 | `action` | enum | yes | `confirm` or `refute` |
-| `evidence` | string | no | Citation or proof (strongly recommended — see golden evidence) |
+| `evidence_kind` | enum | refute: yes | `reality` (checked the code, a test or a run), `owner` (the owner said so), `reasoning` (only a thought; refute only) |
+| `evidence` | string | refute, or a confirm with a kind: yes | Citation or proof, kept with the chunk, cut to 200 characters |
 | `context` | string | no | Additional context for the validation |
 
-**Returns**: `{ id, action, confidence, validation_count, refutation_count, lifecycle, auto_promoted, promotion_details? }`
+**Returns**: `{ id, action, confidence, validation_count, refutation_count, lifecycle, auto_promoted, promotion_details?, next_step? }`
 
-Note: The `action` field in the response returns the past tense form: `'confirmed'` or `'refuted'` (not the input values `'confirm'`/`'refute'`).
+Note: The `action` field in the response returns the past tense form: `'confirmed'`, `'refuted'` or `'doubted'` (not the input values `'confirm'`/`'refute'`).
 
 **Behavior**:
 - **Confirm**: boosts confidence (diminishing returns), increments `validation_count`
-- **Refute**: reduces confidence (amplifying impact), increments `refutation_count`
+- **Refute with `reality` or `owner`**: one call sets `lifecycle=refuted`, confidence 0.05, `refutation_count` + 1
+- **Refute with `reasoning`**: stores the verdict only (lifecycle, confidence, counts and `last_validated_at` stay); the result is `doubted` with a `next_step` that says to ask the owner
 - Auto-promotes `hypothesis` → `validated` when `validation_count >= 3` AND `confidence >= 0.85`
-- Auto-sets `lifecycle=refuted` when `confidence < 0.2`
-- Revives `refuted` → `hypothesis` when confirmed and `confidence >= 0.2`
+- Revives `refuted` → `hypothesis` on a confirm with `reality` or `owner` (confidence at least `hypothesisInitialConfidence`), or on a confirm without a kind once `confidence >= 0.2`
+- Refused with a `validation` error and nothing written: a refute with no or an unknown kind or with empty evidence, a confirm with `reasoning` or an unknown kind, a confirm with a kind and empty evidence, a refute of a bead
+- **Verdicts**: the newest element per (kind, action) is kept in `verdicts` (six at most) and synced; `issue_related {chunk_id}` returns them as `subject.chunk.evidence` (`about`: `present text` or `earlier text`)
+- **Doubt line**: a chunk with a `reasoning` doubt about its present text, not refuted and not confirmed since, carries `doubt: "in doubt <date>: <reason>"` (at most 80 characters) on `knowledge_query` chunks and `governing_rules`, `knowledge_list` rows, `issue_show` / `issue_briefs` linked rows and `recent_decisions`; hook and terminal texts append ` | <line>`
 
 **Golden evidence guidance**: Always include `evidence` citing the specific source. Golden sources (docs, code, tests, task tracking) count toward promotion readiness. Weak sources (user prompt, LLM inference) adjust confidence but cannot satisfy golden evidence requirements. See CLAUDE.md Validation Policy.
 
@@ -284,7 +288,7 @@ Promote a knowledge chunk to a higher lifecycle status. Caller should verify all
 **Lifecycle transitions**: hypothesis → validated → promoted → canonical (requires conf >= 0.9). Also supports `active` → `promoted` directly.
 
 **Guards**:
-- Cannot promote refuted chunks (confidence < 0.2)
+- Cannot promote refuted chunks (lifecycle `refuted`, or confidence < 0.2)
 - Cannot promote low-confidence chunks (confidence < 0.5)
 - Cannot promote already-canonical chunks
 
@@ -611,12 +615,12 @@ Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are 
 
 ```typescript
 // Input
-{ id: string, action: 'confirm' | 'refute', evidence?: string, context?: string }
+{ id: string, action: 'confirm' | 'refute', evidence_kind?: 'reality' | 'owner' | 'reasoning', evidence?: string, context?: string }
 // Output (note: action returns past tense 'confirmed' | 'refuted')
-{ id, action: 'confirmed' | 'refuted', confidence, validation_count, refutation_count, lifecycle, auto_promoted, promotion_details? }
+{ id, action: 'confirmed' | 'refuted' | 'doubted', confidence, validation_count, refutation_count, lifecycle, auto_promoted, promotion_details?, next_step? }
 ```
 
-Auto-promotes hypothesis → validated when `validation_count >= 3` AND `confidence >= 0.85`. Refuted when `confidence < 0.2`. Revives refuted → hypothesis when confirmed and `confidence >= 0.2`.
+Auto-promotes hypothesis → validated when `validation_count >= 3` AND `confidence >= 0.85`. A refute with `reality` or `owner` refutes in one call; `reasoning` only marks a doubt. A confirm with a kind revives a refuted chunk to hypothesis.
 
 **Golden evidence**: Always include `evidence` citing the specific source. Weak evidence (user prompt, LLM inference) adjusts confidence but cannot trigger promotion. See [Validation Policy](engine.md#validation-policy-golden-evidence).
 

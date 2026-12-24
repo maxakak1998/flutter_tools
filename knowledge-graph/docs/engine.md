@@ -185,7 +185,7 @@ Where `validation_count` is the count **before** the current action. With the de
 
 ### Refutation (Amplifying Impact)
 
-Each refutation reduces confidence, and successive refutations hit harder:
+`knowledge_validate` no longer uses this: a refute with `reality` or `owner` sets confidence 0.05 at once. `life_feedback` keeps its own score rule. The pure function:
 
 ```
 amplify_factor = 1 + 0.1 * refutation_count
@@ -233,16 +233,17 @@ Per-category decay rates (configurable via `learning.decayRates`):
 ```
   hypothesis ──[confirm x3 + conf≥0.85]──> validated ──[promote]──> promoted ──[conf≥0.9]──> canonical
        │                                                                │                        │
-       └────[refute + conf<0.2]─────────> refuted <─────────────────────┘────[refute + conf<0.2]─┘
+       └────[one refute: reality/owner]──> refuted <─────────────────────┘─────────────────────────┘
                                              │
-                                             └──[confirm + conf≥0.2]──> hypothesis
+                                             └──[confirm: reality/owner]──> hypothesis
 
   active ──[promote]──> promoted   (direct path for fact/rule/workflow chunks)
 ```
 
 - `active` = default for `fact`, `rule`, `workflow` chunks. Can be promoted directly to `promoted` via `knowledge_promote`.
 - `hypothesis` = auto-set for `insight` and `question` chunks (confidence starts at 0.3)
-- `refuted` = chunks hidden from search by default (unless `lifecycle: 'refuted'` filter is explicit)
+- `refuted` = chunks hidden from search by default (unless `lifecycle: 'refuted'` filter is explicit), and left out of `recent_decisions`, `issue_orphans`, the `issue_create` back-scan and the close confirm list
+- A refute with `reasoning` changes no state: the chunk carries a doubt line until a confirm or a new text (`src/verdicts.ts`)
 
 ### Validation Policy (Golden Evidence)
 
@@ -281,7 +282,7 @@ Promotion from `validated` → `promoted` requires verification against **all 4 
        │                                        ALL 4 sources verified:          │                        │
        │                                        docs + code + tests + task       │                        │
        │                                                                         │                        │
-       └────[refute + conf<0.2]─────────> refuted <──────────────────────────────┘────[refute + conf<0.2]─┘
+       └────[one refute: reality/owner]──> refuted <──────────────────────────────┘─────────────────────────┘
 
   active ──[promote]──> promoted   (direct path for fact/rule/workflow chunks)
 ```

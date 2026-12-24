@@ -34,6 +34,7 @@ owns:
   - "src/storage/compact.ts"
   - "src/storage/surreal.ts"
   - "src/types.ts"
+  - "src/verdicts.ts"
   - "src/kuzu.d.ts"
 diagrams:
   - dir: sequence/01-system-steps-0-1
@@ -67,4 +68,4 @@ diagrams:
       - {id: edge_row, from: "examples/chunk_row.schema.yaml#edge_row"}
     relations:
       - {from: chunk_row, to: edge_row, kind: many, label: "links"}
-    source_sha256: 5308d0acfa3c06e6a987574756583f895209f691310ac7e77a80204c6f491f76
+    source_sha256: 58905d410b26f0303c7a04380c91322a54af54216ea003fbfcee41cc756cf057

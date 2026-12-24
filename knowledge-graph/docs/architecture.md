@@ -347,6 +347,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 
 | Constraint | Value | Source |
 |---|---|---|
+| Doubt line / stored evidence / refuted confidence | 80 characters / 200 characters / 0.05 | `src/verdicts.ts`, `src/tools/validate.ts` |
 | Max content | 1–5000 chars (Zod hard limit in `client.ts`); per-category size warnings in `store.ts` | `client.ts` / `store.ts` |
 | Max summary | 200 chars | `client.ts` zod |
 | Keywords per chunk | 1–15, each 2+ chars | `client.ts` zod |

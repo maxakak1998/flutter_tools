@@ -69,6 +69,7 @@ Does not:
 |---|---|---|---|
 | [D001](decisions/D001-image-linkage-lives-on-the-chunk.yaml) | Image linkage lives on the chunk | PROPOSED |  |
 | [D002](decisions/D002-changed-here-since-the-last-sync-is-decided-by-content.yaml) | Changed here since the last sync is decided by content | PROPOSED |  |
+| [D003](decisions/D003-verdicts-merge-per-kind-and-action.yaml) | Verdicts merge per kind and action | PROPOSED |  |
 
 ## Diagrams
 

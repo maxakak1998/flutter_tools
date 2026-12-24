@@ -1,0 +1,15 @@
+id: D003
+title: "Verdicts merge per kind and action"
+status: PROPOSED
+date: null
+decided_by: null
+global_ref: null
+context: "A note keeps the verdicts of its confirms and refutes, and two machines may judge the same note before they sync. A doubt must not erase an owner's answer, and a cleared doubt must not come back from an older copy."
+options:
+  - {id: A, summary: "One list column, one element per kind and action, merged by its own rule; the doubt is derived", pros: ["no conflict for a person","a confirm element is the proof that a doubt is over"], cons: ["six short strings per note at most"]}
+  - {id: B, summary: "A tag or a single latest verdict", pros: ["no new column"], cons: ["tags are hashed, so a doubt and an edit become a conflict","a later doubt erases the owner's answer"]}
+chosen: A
+consequences: ["Differences only in verdicts are never a conflict","An older build keeps the field in sync_extra until it is updated"]
+evidence: ["scripts/evidence-doubt-sync-test.ts"]
+supersedes: null
+superseded_by: null

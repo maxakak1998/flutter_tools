@@ -52,7 +52,17 @@
   {
    "from": "hypothesis",
    "to": "refuted",
-   "event": "confidence falls low"
+   "event": "refuted on evidence"
+  },
+  {
+   "from": "active",
+   "to": "refuted",
+   "event": "refuted on evidence"
+  },
+  {
+   "from": "validated",
+   "to": "refuted",
+   "event": "refuted on evidence"
   },
   {
    "from": "validated",
@@ -72,17 +82,22 @@
   {
    "from": "promoted",
    "to": "refuted",
-   "event": "confidence falls low"
+   "event": "refuted on evidence"
   },
   {
    "from": "canonical",
    "to": "refuted",
-   "event": "confidence falls low"
+   "event": "refuted on evidence"
   },
   {
    "from": "refuted",
    "to": "hypothesis",
    "event": "confirmed again"
+  },
+  {
+   "from": "refuted",
+   "to": "active",
+   "event": "text corrected"
   }
  ]
 }

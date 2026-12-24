@@ -501,16 +501,16 @@ How knowledge chunks evolve over time through Claude's interactions.
     │ conf=0.3 │       │  conf≥0.85   │  gate     │            │
     └────┬─────┘       └──────────────┘           └─────┬──────┘
          │                                          │
-         │              refute                      │ conf ≥ 0.9
-         │           (conf < 0.2)                   │
+         │        one refute: reality/owner         │ conf ≥ 0.9
+         │                                          │
          │                │                         ▼
          │                ▼                   ┌───────────┐
          │          ┌──────────┐              │ canonical │
          └─────────►│ refuted  │◄─────────────│ conf≥0.9  │
-         refute     │ conf<0.2 │  refute      └───────────┘
+         refute     │ conf=0.05│  refute      └───────────┘
                     └────┬─────┘
                          │
-                         │ confirm (conf ≥ 0.2)
+                         │ confirm: reality/owner
                          ▼
                     ┌──────────┐
                     │hypothesis│  (revived)
@@ -534,9 +534,8 @@ How knowledge chunks evolve over time through Claude's interactions.
    decay = 1 / (1 + 0.3 × validation_count)
    new_conf = min(1.0, old + 0.25 × decay)
 
- Refutation formula (amplifying impact):
-   amplify = 1 + 0.1 × refutation_count
-   new_conf = max(0.0, old - 0.15 × amplify)
+ Refute: reality or owner → refuted, conf 0.05, in one call;
+   reasoning → same state, marked "in doubt" (ask the owner)
 ```
 
 ---
@@ -813,7 +812,7 @@ Confirm or refute a knowledge chunk, driving the lifecycle state machine.
 Confirmation boosts confidence with diminishing returns and increments
 validation count. Refutation reduces confidence with amplifying impact.
 Auto-promotes hypothesis to validated when 3+ confirmations reach >= 0.85
-confidence. Refutes chunks when confidence drops below 0.2. Revives refuted
+confidence. A refute on evidence refutes at once; reasoning only marks doubt. Revives refuted
 chunks back to hypothesis on confirmation if confidence recovers to >= 0.2.
 
 ```
