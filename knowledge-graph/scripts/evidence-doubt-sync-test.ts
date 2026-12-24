@@ -326,6 +326,18 @@ async function main(): Promise<void> {
     await A.flush();
     assert(A.conflicts().length === 1 && (await A.byS('x')).summary === EDIT && A.rawFile('x') === before, 'E-5: guard: the entry stays, the note keeps the edit, the file stays byte-identical', JSON.stringify(A.conflicts()));
   });
+  await run('K2 E-5 listed clashes with no readable file', async (top, bare, keep) => {
+    const [A] = await pair(top, bare, keep);
+    const list = join(A.syncDir, '.conflicts.json');
+    writeFileSync(A.filePath('x'), '{ not json');
+    writeFileSync(list, JSON.stringify([{ sync_id: 'x', kind: 'edit' }, { sync_id: 'gone', kind: 'delete' }]) + '\n');
+    const before = readFileSync(list, 'utf-8');
+    await adopt(A);
+    assert(readFileSync(list, 'utf-8') === before && A.rawFile('x') === '{ not json', 'E-5: guard: a listed entry with a missing or broken file: no throw, nothing changes');
+    writeFileSync(list, '{ not json');
+    await adopt(A);
+    assert(readFileSync(list, 'utf-8') === '{ not json', 'E-5: guard: a list that is not JSON: no throw, nothing changes');
+  });
   const broken: Array<[string, (m: Machine) => void]> = [
     ['missing', (m) => rmSync(m.filePath('x'))],
     ['not JSON', (m) => writeFileSync(m.filePath('x'), '{ not json')],
