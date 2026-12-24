@@ -1,11 +1,12 @@
 import { createHash } from 'crypto';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { ALL_ITEMS, type IStorage } from '../storage/interface.js';
 import { log, type StoredChunk } from '../types.js';
 import { canonicalSyncFile, extrasJson, parseExtras, stableStringify, type RawSyncChunk } from './format.js';
 import { mergeVerdicts } from '../verdicts.js';
 import { exportChunk } from './export.js';
+import { readConflictIds } from './merge.js';
 
 /**
  * The base map (spec R0, TR-1): for each sync_id, what this DATABASE last agreed with its sync file on,
@@ -179,7 +180,8 @@ function hashWithVerdictsAsExtra(file: RawSyncChunk, verdicts: unknown): string 
  * where this database still agreed with the file as that build counted it, record the new hash, so the next remote
  * change is no conflict. For a chunk edited here since, the file is asked instead: when it is what was agreed (with the
  * held verdicts, whatever verdicts it has now), its hash is recorded, so the import sees one side changed and keeps the
- * edit. A second run finds nothing to move.
+ * edit; a clash the older build already listed for it is judged again by touching the file, since the usual import
+ * reads only when a file is newer than the last one. A second run finds nothing to move.
  */
 export async function adoptKnownExtras(storage: IStorage, syncDir: string): Promise<void> {
   let base: SyncBase | undefined;
@@ -198,8 +200,11 @@ export async function adoptKnownExtras(storage: IStorage, syncDir: string): Prom
     if (agreed) base.setFrom((await storage.getChunk(c.id))!);
     else if (baseHash !== undefined) {
       try {
-        const file = JSON.parse(readFileSync(join(syncDir, 'chunks', `${c.sync_id}.json`), 'utf-8')) as RawSyncChunk;
-        if (hashWithVerdictsAsExtra(file, held) === baseHash) base.setHash(c.sync_id, fileHash(file));
+        const path = join(syncDir, 'chunks', `${c.sync_id}.json`);
+        const file = JSON.parse(readFileSync(path, 'utf-8')) as RawSyncChunk;
+        if (hashWithVerdictsAsExtra(file, held) !== baseHash) continue;
+        base.setHash(c.sync_id, fileHash(file));
+        if (readConflictIds(syncDir).has(c.sync_id)) utimesSync(path, new Date(), new Date());
       } catch { /* a missing or unreadable file: the mark stays */ }
     }
   }
