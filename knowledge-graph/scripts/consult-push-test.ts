@@ -20,7 +20,7 @@ import { fileURLToPath } from 'url';
 import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
-import { artifactsDir, artifactsHash, contentVersion, RETIRED_GATE_SCRIPTS } from '../src/artifacts.js';
+import { artifactsDir, artifactsHash, contentVersion } from '../src/artifacts.js';
 import { buildPush, consultPush, PUSH_BUDGET_MS } from '../src/consult-push.js';
 import { HOOK_KILL_MS, clockLine, clockPath, judgeClock, preloadEnv, readClock, readTimeline, timelineEnv, type TimelineEvent } from './fixtures/hook-clock.js';
 import { discoverProject } from '../src/project.js';
@@ -31,6 +31,8 @@ import { endInput } from './fixtures/child-input.js';
 import { tempDir } from './fixtures/test-cleanup.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** The four consult-gate scripts (consult-push R-5); the installer's retired list holds these and later retirements. */
+const GATE_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh'];
 const CLI = join(ROOT, 'dist', 'cli.js');
 let passed = 0;
 let failed = 0;
@@ -660,7 +662,7 @@ function partRetire(): void {
   const hooksDir = join(proj, '.claude', 'hooks');
   mkdirSync(hooksDir, { recursive: true });
   const recorded: Record<string, string> = {};
-  for (const n of RETIRED_GATE_SCRIPTS) {
+  for (const n of GATE_SCRIPTS) {
     const text = `#!/bin/bash\n# old ${n}\nexit 0\n`;
     writeFileSync(join(hooksDir, n), text);
     recorded[`.claude/hooks/${n}`] = contentVersion(text);
@@ -690,16 +692,16 @@ function partRetire(): void {
   const initOut = `${init.stdout}${init.stderr}`;
   assert(init.status === 0, 'kg init runs on the old-gate project', initOut.slice(-400));
 
-  for (const n of RETIRED_GATE_SCRIPTS.filter(x => x !== edited)) assert(!existsSync(join(hooksDir, n)), `EV-5: the unedited ${n} is deleted`);
+  for (const n of GATE_SCRIPTS.filter(x => x !== edited)) assert(!existsSync(join(hooksDir, n)), `EV-5: the unedited ${n} is deleted`);
   assert(existsSync(join(hooksDir, edited)) && initOut.includes(`kept: locally modified .claude/hooks/${edited}`), 'EV-5: an edited script is kept with its line', initOut.slice(-500));
   const installed = JSON.parse(readFileSync(join(kg, 'installed.json'), 'utf-8')).artifacts as Record<string, string>;
-  assert(!Object.keys(installed).some(k => RETIRED_GATE_SCRIPTS.some(n => k.includes(n))), 'EV-5: their installed.json entries are gone', JSON.stringify(Object.keys(installed)));
+  assert(!Object.keys(installed).some(k => GATE_SCRIPTS.some(n => k.includes(n))), 'EV-5: their installed.json entries are gone', JSON.stringify(Object.keys(installed)));
 
   const sharedText = readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8');
   const localText = readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8');
   const shared = JSON.parse(sharedText);
-  assert(![...RETIRED_GATE_SCRIPTS].some(n => sharedText.includes(n) && n !== 'kg-mark-consulted-bash.sh') && !sharedText.includes('kg-mark-consulted-bash.sh'), 'EV-5: .claude/settings.json holds no registration of the four scripts (none was moved there)');
-  assert(!RETIRED_GATE_SCRIPTS.some(n => localText.includes(n)), 'EV-5: .claude/settings.local.json holds none either');
+  assert(![...GATE_SCRIPTS].some(n => sharedText.includes(n) && n !== 'kg-mark-consulted-bash.sh') && !sharedText.includes('kg-mark-consulted-bash.sh'), 'EV-5: .claude/settings.json holds no registration of the four scripts (none was moved there)');
+  assert(!GATE_SCRIPTS.some(n => localText.includes(n)), 'EV-5: .claude/settings.local.json holds none either');
   const failureBash = (shared.hooks?.PostToolUseFailure ?? []).filter((e: any) => e.matcher === 'Bash');
   assert(failureBash.length === 0, 'EV-5: the Bash failure registration of kg-tool-failure.sh is gone');
   const mcpFailure = (shared.hooks?.PostToolUseFailure ?? []).find((e: any) => e.matcher === 'mcp__knowledge-graph__.*' && (e.hooks ?? []).some((h: any) => String(h.command).includes('kg-tool-failure.sh')));
@@ -746,7 +748,7 @@ function partRetireForms(): void {
     const hooksDir = join(proj, '.claude', 'hooks');
     mkdirSync(hooksDir, { recursive: true });
     const recorded: Record<string, string> = {};
-    for (const n of RETIRED_GATE_SCRIPTS) {
+    for (const n of GATE_SCRIPTS) {
       const text = `#!/bin/bash\n# old ${n}\nexit 0\n`;
       writeFileSync(join(hooksDir, n), text);
       recorded[`.claude/hooks/${n}`] = contentVersion(text);
@@ -777,7 +779,7 @@ function partRetireForms(): void {
     const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: proj, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, OLLAMA_URL: 'http://127.0.0.1:9', PATH: `${bin}:${process.env.PATH}` };
     return { proj, kg, hooksDir, env };
   };
-  const gateLeft = (text: string): string[] => RETIRED_GATE_SCRIPTS.filter(n => text.includes(n));
+  const gateLeft = (text: string): string[] => GATE_SCRIPTS.filter(n => text.includes(n));
   const failureEntries = (text: string): Array<{ matcher: string }> => (JSON.parse(text).hooks?.PostToolUseFailure ?? []).filter((e: any) => (e.hooks ?? []).some((h: any) => String(h.command).includes('kg-tool-failure.sh')));
   const settingsOf = (proj: string) => ({
     shared: existsSync(join(proj, '.claude', 'settings.json')) ? readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8') : '{}',
@@ -804,9 +806,9 @@ function partRetireForms(): void {
   assert(loc.status === 0, 'kg setup-hooks --local runs', `${loc.stdout}${loc.stderr}`.slice(-300));
   s = settingsOf(b.proj);
   assert(gateLeft(s.local).length === 0 && failureEntries(s.local).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*', 'H1: --local leaves no gate registration and keeps the MCP failure one', gateLeft(s.local).join());
-  assert(RETIRED_GATE_SCRIPTS.every(n => !existsSync(join(b.hooksDir, n))), 'H1: --local deletes the unedited gate scripts');
+  assert(GATE_SCRIPTS.every(n => !existsSync(join(b.hooksDir, n))), 'H1: --local deletes the unedited gate scripts');
   assert(JSON.parse(readFileSync(join(b.kg, 'config.json'), 'utf-8')).kg_format === KG_FORMAT, 'L6: --local raises kg_format like kg init', readFileSync(join(b.kg, 'config.json'), 'utf-8'));
-  assert(!Object.keys(JSON.parse(readFileSync(join(b.kg, 'installed.json'), 'utf-8')).artifacts).some(k => RETIRED_GATE_SCRIPTS.some(n => k.includes(n))), 'H1: and drops their installed.json entries');
+  assert(!Object.keys(JSON.parse(readFileSync(join(b.kg, 'installed.json'), 'utf-8')).artifacts).some(k => GATE_SCRIPTS.some(n => k.includes(n))), 'H1: and drops their installed.json entries');
   assert(s.local.includes('echo mine'), "H1: a person's own hook stays");
 
   // 3: the generator run by hand
@@ -827,13 +829,13 @@ function partRetireForms(): void {
   const d = mkOld('nofile');
   rmSync(join(d.kg, 'installed.json'));
   const fx = join(ROOT, 'scripts', 'fixtures', 'consult-gate');
-  for (const n of RETIRED_GATE_SCRIPTS) writeFileSync(join(d.hooksDir, n), readFileSync(join(fx, n)));
+  for (const n of GATE_SCRIPTS) writeFileSync(join(d.hooksDir, n), readFileSync(join(fx, n)));
   const editedD = 'kg-mark-consulted.sh';
   writeFileSync(join(d.hooksDir, editedD), '#!/bin/bash\n# edited by a person\nexit 0\n');
   const noFile = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: d.proj, env: d.env, encoding: 'utf-8', timeout: 60_000 });
   const noFileOut = `${noFile.stdout}${noFile.stderr}`;
   assert(noFile.status === 0, 'kg setup-hooks --local runs on a project with no installed.json', noFileOut.slice(-300));
-  assert(RETIRED_GATE_SCRIPTS.filter(n => n !== editedD).every(n => !existsSync(join(d.hooksDir, n))), 'MED-1: unedited gate scripts are deleted by their shipped content version, with no installed.json', noFileOut.slice(-400));
+  assert(GATE_SCRIPTS.filter(n => n !== editedD).every(n => !existsSync(join(d.hooksDir, n))), 'MED-1: unedited gate scripts are deleted by their shipped content version, with no installed.json', noFileOut.slice(-400));
   assert(existsSync(join(d.hooksDir, editedD)) && noFileOut.includes(`kept: locally modified .claude/hooks/${editedD}`), 'MED-1: an edited gate script is kept, with the kept line', noFileOut.slice(-400));
   assert(!existsSync(join(d.kg, 'installed.json')), 'MED-1: --local does not create installed.json', '');
 
@@ -842,7 +844,7 @@ function partRetireForms(): void {
   writeFileSync(join(e.kg, 'config.json'), JSON.stringify({ version: 1, project_id: 'forms-newer', project_name: 'forms-newer', kg_format: KG_FORMAT + 1 }));
   const settingsBefore = readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8');
   const newer = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: e.proj, env: e.env, encoding: 'utf-8', timeout: 60_000 });
-  assert(newer.status === 1 && readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8') === settingsBefore && !existsSync(join(e.hooksDir, 'kg-prime.sh')) && readdirSync(e.hooksDir).sort().join() === [...RETIRED_GATE_SCRIPTS].sort().join(),
+  assert(newer.status === 1 && readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8') === settingsBefore && !existsSync(join(e.hooksDir, 'kg-prime.sh')) && readdirSync(e.hooksDir).sort().join() === [...GATE_SCRIPTS].sort().join(),
     'L6: --local on a newer kg_format exits 1 and writes nothing (no hook scripts, settings untouched)', `${newer.status} ${readdirSync(e.hooksDir)}`);
 }
 
