@@ -216,6 +216,19 @@ const CASES: Case[] = [
     code: 'validation',
     retryable: false,
   },
+  // Server guard refusals (src/tools/guards.ts): caller-fixable, decided before every other word of the message.
+  ...([
+    ['topics', 'BLOCKED: Call knowledge_list first to check existing domains before storing.'],
+    ['source', "BLOCKED: Category 'insight' requires a source field."],
+    ['relations', 'BLOCKED: Chunk has 2 entities but no relations.'],
+    ['category', "BLOCKED: Cannot evolve category to 'insight'. Store as 'insight' first via knowledge_store with proper source."],
+    ['golden evidence', 'BLOCKED: Golden evidence incomplete. Missing: [docs:]'],
+    ['evidence', "BLOCKED: knowledge_validate requires 'evidence' field."],
+    ['a quoted source with "embedding"', "BLOCKED: Category 'fact' cannot use source 'observed:embedding notes'."],
+    ['a quoted source with "not found"', "BLOCKED: Category 'fact' cannot use source 'observed:ollama not found'."],
+  ] as const).map(([rule, message]): Case => ({
+    name: `guard refusal (${rule}) → validation/no-retry`, error: new Error(message), code: 'validation', retryable: false,
+  })),
 ];
 
 async function main(): Promise<void> {
