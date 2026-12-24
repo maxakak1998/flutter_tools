@@ -392,7 +392,7 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
     }
     const onTarget = isTargetBranch(branch, String(getSetting(settings, 'pr.target_branch')), packet?.target);
     if (packet && !onTarget) return null;
-    return 'No packet on ' + branch + ': a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.';
+    return 'No packet on ' + branch + ': a work request goes through kg-work first (branch, bead, the reviews of the Epic and output contract) before any code edit.';
   } catch { return null; }
 }
 

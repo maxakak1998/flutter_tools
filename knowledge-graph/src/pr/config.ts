@@ -24,7 +24,7 @@ export const PR_DEFAULTS = {
   hosts: { github: [] as string[], gitlab: [] as string[] },
   grounding: { min_confidence: 0.5, architect_docs: [] as string[] },
   runners: {} as Record<string, unknown>,
-  /** Owner approval points (board-approvals): `agent` keeps today's checks, `owner` needs an approved record. */
+  /** Owner approval points (board-approvals): `owner` (unset epic, output, handover) needs an approved record, `agent` (unset release) none. */
   approvals: { epic: 'owner', output: 'owner', handover: 'owner', release: 'agent' } as Record<ApprovalPoint, ApprovalWho>,
 };
 

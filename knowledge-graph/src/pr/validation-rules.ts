@@ -74,7 +74,7 @@ export function rulesV(o: Opened, diff: DiffHash | null, beadSha: string | null)
   return out;
 }
 
-/** V5 (Epic knowle-mpwa6d9, BR-6): in autonomy mode the agent review stands in for the person's, so the Epic and the output contract each need a current record that says pass. */
+/** V5 (Epic knowle-mpwa6d9, BR-6): in autonomy mode the Epic and the output contract each need a current record that says pass. */
 export async function rulesAgentReview(o: Opened, sessionId: string | undefined): Promise<Violation[]> {
   if (o.packet.review_mode !== 'agent') return [];
   const out: Violation[] = [];

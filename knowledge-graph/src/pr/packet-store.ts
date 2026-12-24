@@ -34,8 +34,8 @@ export interface PacketJson {
   /** The person's declaration (Epic knowle-0579qjm): set by `kg pr new --urgent` from the hook's record, never by hand. */
   urgent?: PersonWords;
   /**
-   * Autonomy mode (Epic knowle-mpwa6d9, BR-6): `kg pr new --review agent` records that the agent review stands in for the
-   * person's, with the model that writes the code (`author_model`, a name such as `sonnet`) so V4 can compare it with the validator's.
+   * Autonomy mode (Epic knowle-mpwa6d9, BR-6): `kg pr new --review agent` adds the checks V1 to V5 (pr.approvals decides the stops),
+   * with the model that writes the code (`author_model`, a name such as `sonnet`) so V4 can compare it with the validator's.
    */
   review_mode?: 'agent';
   author_model?: string;
@@ -151,7 +151,7 @@ export interface NewPacketInput {
   short?: boolean;
   /** The person's urgent declaration to record in packet.json. */
   urgent?: PersonWords;
-  /** Autonomy mode: the agent review stands in for the person's; the author's model for rule V4. */
+  /** Autonomy mode: the checks V1 to V5; the author's model for rule V4. */
   reviewMode?: 'agent';
   authorModel?: string;
   /** For a refusal's hint: the folder whose local git branches a free branch name must avoid, and the given options as `kg change new` takes them (`--bead B ...`). */
