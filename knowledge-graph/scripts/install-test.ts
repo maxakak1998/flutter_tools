@@ -207,14 +207,14 @@ function d2(): void {
   assert(existsSync(STATE), 'D2: the fake claude already holds a knowledge-graph registration (from D1)');
   const k2 = join(BASE, 'kg-home-2');
   const out = tmp('outside-'); git(out, 'init', '-q');
-  // R-4: a project on this machine (in this HOME's project list) that lacks kg-shell-start.sh is named by the install
+  // R-4: a project on this machine (in this HOME's project list) that lacks kg-nudge-plan-capture.sh is named by the install
   const env2 = installEnv(k2, path);
   const regProj = tmp('registered-');
   const initEnv: NodeJS.ProcessEnv = { ...process.env, HOME: env2.HOME, KG_SESSIONS_DIR: env2.KG_SESSIONS_DIR, OLLAMA_URL: 'http://127.0.0.1:9' };
   delete initEnv.CLAUDE_PROJECT_DIR;
   const ini = spawnSync(join(ROOT, 'node_modules', '.bin', 'tsx'), [join(ROOT, 'src', 'cli.ts'), 'init'], { cwd: regProj, env: initEnv, encoding: 'utf-8', timeout: 120_000 });
   assert(ini.status === 0, 'D2 setup: kg init in the registered project', `${ini.stdout}${ini.stderr}`.slice(-300));
-  rmSync(join(regProj, '.claude', 'hooks', 'kg-shell-start.sh'));
+  rmSync(join(regProj, '.claude', 'hooks', 'kg-nudge-plan-capture.sh'));
   const r = install('local', out, env2, join(FIX, 'knowledge-graph', 'install.sh'));
   assert(r.code === 0, 'D2: the install exits 0', tail(r.all));
   const at = (t: string): number => r.out.indexOf(t);

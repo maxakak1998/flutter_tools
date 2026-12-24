@@ -48,14 +48,11 @@ async function main(): Promise<void> {
   const statusPath = join(syncDir, '.status.json');
   mkdirSync(chunksDir, { recursive: true });
   writeFileSync(join(kgDir, 'config.json'), cfg('vis-daemon'));
-  // The prompt hook, installed in a separate folder and pointed at proj through CLAUDE_PROJECT_DIR.
-  const hp = join(root, 'hooks');
-  mkdirSync(join(hp, '.knowledge-graph'), { recursive: true });
-  writeFileSync(join(hp, '.knowledge-graph', 'config.json'), cfg('vis-hooks'));
-  const setup = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: hp, encoding: 'utf-8', env: { ...process.env, HOME: home } });
-  assert(setup.status === 0, 'setup-hooks.sh installs the prompt hook', setup.stderr);
+  // What the prompt hook (`kg context`) shows for proj.
   const hookContext = (): string => {
-    const r = spawnSync('bash', [join(hp, '.claude', 'hooks', 'kg-sync-conflict-check.sh')], { cwd: proj, input: '{}', encoding: 'utf-8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: proj } });
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, OLLAMA_URL: 'http://127.0.0.1:9' };
+    delete env.CLAUDE_PROJECT_DIR;
+    const r = spawnSync('npx', ['tsx', join(ROOT, 'src', 'cli.ts'), 'context'], { cwd: proj, input: JSON.stringify({ session_id: 'vis-daemon', prompt: '' }), encoding: 'utf-8', env });
     try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext as string; } catch { return r.stdout ?? ''; }
   };
   const syncStatus = (): string => {

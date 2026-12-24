@@ -20,7 +20,7 @@ import { fileURLToPath } from 'url';
 import { makeRepo, gitc, GIT_ENV } from './fixtures/pr-git.js';
 import { startTempDaemon } from './fixtures/pr-daemon.js';
 import type { FakeOllamaControl } from './fake-ollama.js';
-import { artifactsDir, artifactsHash, contentVersion, RETIRED_GATE_SCRIPTS } from '../src/artifacts.js';
+import { artifactsDir, artifactsHash, contentVersion } from '../src/artifacts.js';
 import { buildPush, consultPush, PUSH_BUDGET_MS } from '../src/consult-push.js';
 import { HOOK_KILL_MS, clockLine, clockPath, judgeClock, preloadEnv, readClock, readTimeline, timelineEnv, type TimelineEvent } from './fixtures/hook-clock.js';
 import { discoverProject } from '../src/project.js';
@@ -31,6 +31,8 @@ import { endInput } from './fixtures/child-input.js';
 import { tempDir } from './fixtures/test-cleanup.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** The four consult-gate scripts (consult-push R-5); the installer's retired list holds these and later retirements. */
+const GATE_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh'];
 const CLI = join(ROOT, 'dist', 'cli.js');
 let passed = 0;
 let failed = 0;
@@ -181,6 +183,44 @@ const waitFor = async (cond: () => boolean, ms = 20_000): Promise<boolean> => {
   return cond();
 };
 
+// ---------------------------------------------------------------- the session-start clean-up of kg prime (hook-dead-chain R-16)
+function partPrimeMarks(): void {
+  console.error('\n📋 R-16: kg prime removes exactly the marks of its source (no daemon)');
+  const p = makeProject('marks');
+  const tmp = join(TMP, 'marks-tmp');
+  const dir = join(tmp, `claude-kg-hooks-${process.getuid!()}`);
+  const shown = ['kg-pushed-X', 'kg-pushed-X-a1', 'kg-shell-pushed-X', 'kg-shell-pushed-X-a1', 'kg-modules-seen-X', 'kg-modules-seen-X-a1'];
+  const rest = ['kg-domains-checked-X', 'kg-session-reminder-X', 'kg-domains-checked-X-a1', 'kg-shell-start-X-t1'];
+  const others = ['kg-pushed-Y', 'kg-domains-checked-Y', 'kg-shell-start-Y-t1'];
+  const all = [...shown, ...rest, ...others];
+  const prime = (source: string): { code: number | null; left: string; err: string } => {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    for (const m of all) writeFileSync(join(dir, m), '{}');
+    const r = spawnSync(process.execPath, [CLI, 'prime'], {
+      cwd: p.root, input: JSON.stringify({ session_id: 'X', source }), encoding: 'utf-8',
+      env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: p.root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: tmp },
+    });
+    return { code: r.status, left: readdirSync(dir).sort().join(' '), err: r.stderr };
+  };
+  const without = (gone: string[]): string => all.filter(m => !gone.includes(m)).sort().join(' ');
+  const cases: Array<[string, string[]]> = [
+    ['startup', [...shown, ...rest]],
+    ['resume', [...shown, ...rest]],
+    ['compact', shown],
+    ['clear', ['kg-domains-checked-X']],
+  ];
+  for (const [source, gone] of cases) {
+    const r = prime(source);
+    assert(r.code === 0 && r.left === without(gone), `R-16: ${source} removes exactly its marks`, `exit ${r.code} left: ${r.left} ${r.err.slice(-200)}`);
+  }
+  // the clean-up comes first: it has happened even when the rest of kg prime fails
+  put(p.root, '.knowledge-graph/state/goals/X.json', JSON.stringify({ goal: 'g', issue_ref: 1, session_id: 'X' })); // prime throws on it
+  const broken = prime('startup');
+  assert(broken.code !== 0 && broken.left === without([...shown, ...rest]), 'R-16: a kg prime that fails after reading its input has still removed the marks', `exit ${broken.code} left: ${broken.left}`);
+  p.cleanup();
+}
+
 // ---------------------------------------------------------------- Part A + B + keyword/hang cases: real daemon
 async function partDaemon(): Promise<void> {
   console.error('\n📋 Part A/B: block, silences, dedupe, cleanup (temp daemon + fake Ollama)');
@@ -315,35 +355,39 @@ async function partDaemon(): Promise<void> {
       c.on('close', status => done({ status, text }));
     });
     assert(inst.status === 0, 'setup-hooks.sh installs the hooks into a temp project', inst.text.slice(-300));
-    const cleanup = (payload: Record<string, string>) => spawnSync('bash', [join(hp, '.claude', 'hooks', 'kg-session-end-cleanup.sh')], {
-      cwd: hp, input: JSON.stringify(payload), encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: hp, TMPDIR: HOOK_TMP },
-    });
+    // a session start is `kg prime`'s clean-up (hook-dead-chain R-16); the other two events are the script's
+    const cleanup = (payload: Record<string, string>) => {
+      const start = payload.hook_event_name === 'SessionStart';
+      return spawnSync(start ? process.execPath : 'bash', start ? [CLI, 'prime'] : [join(hp, '.claude', 'hooks', 'kg-session-end-cleanup.sh')], {
+        cwd: hp, input: JSON.stringify(payload), encoding: 'utf-8', env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: hp, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP },
+      });
+    };
     const mk = (name: string) => writeFileSync(join(markDir, name), '{}');
     const has = (name: string) => existsSync(join(markDir, name));
-    mk('kg-pushed-X'); mk('kg-pushed-X-a1'); mk('kg-pushed-Y'); mk('kg-tool-used-X');
+    mk('kg-pushed-X'); mk('kg-pushed-X-a1'); mk('kg-pushed-Y'); mk('kg-domains-checked-X');
     cleanup({ hook_event_name: 'SubagentStop', session_id: 'X', agent_id: 'a1' });
     assert(!has('kg-pushed-X-a1') && has('kg-pushed-X') && has('kg-pushed-Y'), 'EV-3: SubagentStop removes that agent\'s record only');
     mk('kg-pushed-X-a1');
     cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'compact' });
     assert(!has('kg-pushed-X') && !has('kg-pushed-X-a1'), 'EV-3: a compact start removes the session\'s records (lead and agents)');
-    assert(has('kg-tool-used-X') && has('kg-pushed-Y'), 'EV-3: and keeps every other mark, and other sessions\' records');
+    assert(has('kg-domains-checked-X') && has('kg-pushed-Y'), 'EV-3: and keeps every other mark, and other sessions\' records');
     mk('kg-pushed-X'); mk('kg-pushed-X-a1');
     cleanup({ hook_event_name: 'SessionEnd', session_id: 'X' });
-    assert(!has('kg-pushed-X') && !has('kg-pushed-X-a1') && !has('kg-tool-used-X'), 'EV-3: SessionEnd removes the record with the other marks');
-    mk('kg-pushed-X'); mk('kg-tool-used-X');
+    assert(!has('kg-pushed-X') && !has('kg-pushed-X-a1') && !has('kg-domains-checked-X'), 'EV-3: SessionEnd removes the record with the other marks');
+    mk('kg-pushed-X'); mk('kg-domains-checked-X');
     cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'startup' });
-    assert(!has('kg-pushed-X') && !has('kg-tool-used-X') && has('kg-pushed-Y'), 'EV-3: a startup start removes the record with the other marks');
+    assert(!has('kg-pushed-X') && !has('kg-domains-checked-X') && has('kg-pushed-Y'), 'EV-3: a startup start removes the record with the other marks');
     mk('kg-pushed-X');
     cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'clear' });
     assert(has('kg-pushed-X'), 'EV-3: a clear start leaves it (a new session id starts with an empty record anyway)');
 
     // knowle-qvvk5bf R-9, E-8: the shell hook's own record and its leftover start marks
-    mk('kg-shell-pushed-X'); mk('kg-shell-pushed-X-ag1'); mk('kg-shell-pushed-Y'); mk('kg-shell-start-X-t1'); mk('kg-shell-start-Y-t1'); mk('kg-tool-used-X');
+    mk('kg-shell-pushed-X'); mk('kg-shell-pushed-X-ag1'); mk('kg-shell-pushed-Y'); mk('kg-shell-start-X-t1'); mk('kg-shell-start-Y-t1'); mk('kg-domains-checked-X');
     cleanup({ hook_event_name: 'SubagentStop', session_id: 'X', agent_id: 'ag1' });
     assert(!has('kg-shell-pushed-X-ag1') && has('kg-shell-pushed-X') && has('kg-shell-pushed-Y') && has('kg-shell-start-X-t1'), 'E-8: SubagentStop of ag1 removes kg-shell-pushed-X-ag1 only');
     mk('kg-shell-pushed-X-ag1');
     cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'compact' });
-    assert(!has('kg-shell-pushed-X') && !has('kg-shell-pushed-X-ag1') && has('kg-shell-pushed-Y') && has('kg-tool-used-X'), 'R-9: a compact start removes the session\'s shell records (lead and agents) and keeps the other marks');
+    assert(!has('kg-shell-pushed-X') && !has('kg-shell-pushed-X-ag1') && has('kg-shell-pushed-Y') && has('kg-domains-checked-X'), 'R-9: a compact start removes the session\'s shell records (lead and agents) and keeps the other marks');
     mk('kg-shell-pushed-X'); mk('kg-shell-pushed-X-ag1');
     cleanup({ hook_event_name: 'SessionEnd', session_id: 'X' });
     assert(!has('kg-shell-pushed-X') && !has('kg-shell-pushed-X-ag1') && !has('kg-shell-start-X-t1'), 'E-8: SessionEnd of X removes its shell records and a leftover start mark');
@@ -660,7 +704,7 @@ function partRetire(): void {
   const hooksDir = join(proj, '.claude', 'hooks');
   mkdirSync(hooksDir, { recursive: true });
   const recorded: Record<string, string> = {};
-  for (const n of RETIRED_GATE_SCRIPTS) {
+  for (const n of GATE_SCRIPTS) {
     const text = `#!/bin/bash\n# old ${n}\nexit 0\n`;
     writeFileSync(join(hooksDir, n), text);
     recorded[`.claude/hooks/${n}`] = contentVersion(text);
@@ -690,16 +734,16 @@ function partRetire(): void {
   const initOut = `${init.stdout}${init.stderr}`;
   assert(init.status === 0, 'kg init runs on the old-gate project', initOut.slice(-400));
 
-  for (const n of RETIRED_GATE_SCRIPTS.filter(x => x !== edited)) assert(!existsSync(join(hooksDir, n)), `EV-5: the unedited ${n} is deleted`);
+  for (const n of GATE_SCRIPTS.filter(x => x !== edited)) assert(!existsSync(join(hooksDir, n)), `EV-5: the unedited ${n} is deleted`);
   assert(existsSync(join(hooksDir, edited)) && initOut.includes(`kept: locally modified .claude/hooks/${edited}`), 'EV-5: an edited script is kept with its line', initOut.slice(-500));
   const installed = JSON.parse(readFileSync(join(kg, 'installed.json'), 'utf-8')).artifacts as Record<string, string>;
-  assert(!Object.keys(installed).some(k => RETIRED_GATE_SCRIPTS.some(n => k.includes(n))), 'EV-5: their installed.json entries are gone', JSON.stringify(Object.keys(installed)));
+  assert(!Object.keys(installed).some(k => GATE_SCRIPTS.some(n => k.includes(n))), 'EV-5: their installed.json entries are gone', JSON.stringify(Object.keys(installed)));
 
   const sharedText = readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8');
   const localText = readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8');
   const shared = JSON.parse(sharedText);
-  assert(![...RETIRED_GATE_SCRIPTS].some(n => sharedText.includes(n) && n !== 'kg-mark-consulted-bash.sh') && !sharedText.includes('kg-mark-consulted-bash.sh'), 'EV-5: .claude/settings.json holds no registration of the four scripts (none was moved there)');
-  assert(!RETIRED_GATE_SCRIPTS.some(n => localText.includes(n)), 'EV-5: .claude/settings.local.json holds none either');
+  assert(![...GATE_SCRIPTS].some(n => sharedText.includes(n) && n !== 'kg-mark-consulted-bash.sh') && !sharedText.includes('kg-mark-consulted-bash.sh'), 'EV-5: .claude/settings.json holds no registration of the four scripts (none was moved there)');
+  assert(!GATE_SCRIPTS.some(n => localText.includes(n)), 'EV-5: .claude/settings.local.json holds none either');
   const failureBash = (shared.hooks?.PostToolUseFailure ?? []).filter((e: any) => e.matcher === 'Bash');
   assert(failureBash.length === 0, 'EV-5: the Bash failure registration of kg-tool-failure.sh is gone');
   const mcpFailure = (shared.hooks?.PostToolUseFailure ?? []).find((e: any) => e.matcher === 'mcp__knowledge-graph__.*' && (e.hooks ?? []).some((h: any) => String(h.command).includes('kg-tool-failure.sh')));
@@ -708,7 +752,7 @@ function partRetire(): void {
 
   // every PreToolUse Edit and Write hook still registered exits 0 for an Edit and a Write input
   const cmds: string[] = [];
-  for (const e of shared.hooks?.PreToolUse ?? []) if (e.matcher === 'Edit' || e.matcher === 'Write') for (const h of e.hooks ?? []) cmds.push(h.command);
+  for (const e of shared.hooks?.PreToolUse ?? []) if (e.matcher === 'Edit|Write') for (const h of e.hooks ?? []) cmds.push(h.command);
   assert(cmds.length >= 1 && cmds.every(c => !c.includes('consult')), 'EV-5: the Edit and Write hooks left in the shared settings', cmds.join(' | '));
   const codes = cmds.flatMap(c => ['Edit', 'Write'].map(tool => spawnSync('bash', ['-c', c], {
     cwd: proj, env, encoding: 'utf-8', timeout: 30_000,
@@ -722,9 +766,10 @@ function partRetire(): void {
   });
   assert(fail.status === 0 && fail.stdout === '' && fail.stderr === '', 'EV-5: a failed Bash input to kg-tool-failure.sh prints nothing');
 
-  const doctor = (spawnSync(process.execPath, [CLI, 'doctor'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 }).stdout ?? '').replace(/\x1b\[[0-9;]*m/g, '');
+  const run = spawnSync(process.execPath, [CLI, 'doctor'], { cwd: proj, env, encoding: 'utf-8', timeout: 60_000 });
+  const doctor = (run.stdout ?? '').replace(/\x1b\[[0-9;]*m/g, '');
   const hooks = /Hooks: (\d+)\/(\d+) scripts installed/.exec(doctor);
-  assert(!!hooks && hooks[1] === hooks[2] && Number(hooks[2]) > 0, 'EV-5: kg doctor reports every hook installed', doctor.split('\n').filter(l => l.includes('Hooks')).join(' | '));
+  assert(!!hooks && hooks[1] === hooks[2] && Number(hooks[2]) > 0, 'EV-5: kg doctor reports every hook installed', `exit=${run.status} signal=${run.signal} ${run.error?.message ?? ''} ${doctor.split('\n').filter(l => l.includes('Hooks')).join(' | ')}`);
   assert(!/Hooks:.*missing/.test(doctor) && !/Gate hooks:.*missing/.test(doctor), 'EV-5: and none missing');
 
   assert(JSON.parse(readFileSync(join(kg, 'config.json'), 'utf-8')).kg_format === KG_FORMAT, 'EV-5: config.json says the current kg_format');
@@ -746,7 +791,7 @@ function partRetireForms(): void {
     const hooksDir = join(proj, '.claude', 'hooks');
     mkdirSync(hooksDir, { recursive: true });
     const recorded: Record<string, string> = {};
-    for (const n of RETIRED_GATE_SCRIPTS) {
+    for (const n of GATE_SCRIPTS) {
       const text = `#!/bin/bash\n# old ${n}\nexit 0\n`;
       writeFileSync(join(hooksDir, n), text);
       recorded[`.claude/hooks/${n}`] = contentVersion(text);
@@ -777,7 +822,7 @@ function partRetireForms(): void {
     const env = { ...process.env, HOME, CLAUDE_PROJECT_DIR: proj, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP, OLLAMA_URL: 'http://127.0.0.1:9', PATH: `${bin}:${process.env.PATH}` };
     return { proj, kg, hooksDir, env };
   };
-  const gateLeft = (text: string): string[] => RETIRED_GATE_SCRIPTS.filter(n => text.includes(n));
+  const gateLeft = (text: string): string[] => GATE_SCRIPTS.filter(n => text.includes(n));
   const failureEntries = (text: string): Array<{ matcher: string }> => (JSON.parse(text).hooks?.PostToolUseFailure ?? []).filter((e: any) => (e.hooks ?? []).some((h: any) => String(h.command).includes('kg-tool-failure.sh')));
   const settingsOf = (proj: string) => ({
     shared: existsSync(join(proj, '.claude', 'settings.json')) ? readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8') : '{}',
@@ -804,9 +849,9 @@ function partRetireForms(): void {
   assert(loc.status === 0, 'kg setup-hooks --local runs', `${loc.stdout}${loc.stderr}`.slice(-300));
   s = settingsOf(b.proj);
   assert(gateLeft(s.local).length === 0 && failureEntries(s.local).map(e => e.matcher).join() === 'mcp__knowledge-graph__.*', 'H1: --local leaves no gate registration and keeps the MCP failure one', gateLeft(s.local).join());
-  assert(RETIRED_GATE_SCRIPTS.every(n => !existsSync(join(b.hooksDir, n))), 'H1: --local deletes the unedited gate scripts');
+  assert(GATE_SCRIPTS.every(n => !existsSync(join(b.hooksDir, n))), 'H1: --local deletes the unedited gate scripts');
   assert(JSON.parse(readFileSync(join(b.kg, 'config.json'), 'utf-8')).kg_format === KG_FORMAT, 'L6: --local raises kg_format like kg init', readFileSync(join(b.kg, 'config.json'), 'utf-8'));
-  assert(!Object.keys(JSON.parse(readFileSync(join(b.kg, 'installed.json'), 'utf-8')).artifacts).some(k => RETIRED_GATE_SCRIPTS.some(n => k.includes(n))), 'H1: and drops their installed.json entries');
+  assert(!Object.keys(JSON.parse(readFileSync(join(b.kg, 'installed.json'), 'utf-8')).artifacts).some(k => GATE_SCRIPTS.some(n => k.includes(n))), 'H1: and drops their installed.json entries');
   assert(s.local.includes('echo mine'), "H1: a person's own hook stays");
 
   // 3: the generator run by hand
@@ -827,13 +872,13 @@ function partRetireForms(): void {
   const d = mkOld('nofile');
   rmSync(join(d.kg, 'installed.json'));
   const fx = join(ROOT, 'scripts', 'fixtures', 'consult-gate');
-  for (const n of RETIRED_GATE_SCRIPTS) writeFileSync(join(d.hooksDir, n), readFileSync(join(fx, n)));
+  for (const n of GATE_SCRIPTS) writeFileSync(join(d.hooksDir, n), readFileSync(join(fx, n)));
   const editedD = 'kg-mark-consulted.sh';
   writeFileSync(join(d.hooksDir, editedD), '#!/bin/bash\n# edited by a person\nexit 0\n');
   const noFile = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: d.proj, env: d.env, encoding: 'utf-8', timeout: 60_000 });
   const noFileOut = `${noFile.stdout}${noFile.stderr}`;
   assert(noFile.status === 0, 'kg setup-hooks --local runs on a project with no installed.json', noFileOut.slice(-300));
-  assert(RETIRED_GATE_SCRIPTS.filter(n => n !== editedD).every(n => !existsSync(join(d.hooksDir, n))), 'MED-1: unedited gate scripts are deleted by their shipped content version, with no installed.json', noFileOut.slice(-400));
+  assert(GATE_SCRIPTS.filter(n => n !== editedD).every(n => !existsSync(join(d.hooksDir, n))), 'MED-1: unedited gate scripts are deleted by their shipped content version, with no installed.json', noFileOut.slice(-400));
   assert(existsSync(join(d.hooksDir, editedD)) && noFileOut.includes(`kept: locally modified .claude/hooks/${editedD}`), 'MED-1: an edited gate script is kept, with the kept line', noFileOut.slice(-400));
   assert(!existsSync(join(d.kg, 'installed.json')), 'MED-1: --local does not create installed.json', '');
 
@@ -842,7 +887,7 @@ function partRetireForms(): void {
   writeFileSync(join(e.kg, 'config.json'), JSON.stringify({ version: 1, project_id: 'forms-newer', project_name: 'forms-newer', kg_format: KG_FORMAT + 1 }));
   const settingsBefore = readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8');
   const newer = spawnSync(process.execPath, [CLI, 'setup-hooks', '--local'], { cwd: e.proj, env: e.env, encoding: 'utf-8', timeout: 60_000 });
-  assert(newer.status === 1 && readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8') === settingsBefore && !existsSync(join(e.hooksDir, 'kg-prime.sh')) && readdirSync(e.hooksDir).sort().join() === [...RETIRED_GATE_SCRIPTS].sort().join(),
+  assert(newer.status === 1 && readFileSync(join(e.proj, '.claude', 'settings.local.json'), 'utf-8') === settingsBefore && !existsSync(join(e.hooksDir, 'kg-prime.sh')) && readdirSync(e.hooksDir).sort().join() === [...GATE_SCRIPTS].sort().join(),
     'L6: --local on a newer kg_format exits 1 and writes nothing (no hook scripts, settings untouched)', `${newer.status} ${readdirSync(e.hooksDir)}`);
 }
 
@@ -1014,6 +1059,7 @@ if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build');
 try {
   const rec: HookRun = { code: 0, text: 'x', ms: 0, out: '', verdict: null, clockMs: 9999, spawnedAt: 1000, delayMs: 0, timeline: [{ at: 1700, kind: 'spawn', rest: 'start git -C x' }] };
   assert(clockDetail(rec).includes('hook clock 9999') && clockDetail(rec).includes('timeline: 700 spawn start git -C x'), 'R-5: a failing EV-4 check prints the hook clock and the timeline (a recorded run with a 9,999 ms clock)', clockDetail(rec));
+  partPrimeMarks();
   await partDaemon();
   await partFailures();
   await partWorktree();

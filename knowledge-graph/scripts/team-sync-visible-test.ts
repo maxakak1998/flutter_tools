@@ -49,20 +49,14 @@ async function pair(top: string, bare: string, keep: (m: Machine) => Machine, si
 }
 async function ship(m: Machine, msg: string): Promise<void> { await m.flush(); m.commit(msg); m.push(); }
 
-/** The prompt hook, installed in its own folder; run with CLAUDE_PROJECT_DIR = a machine's root. */
-function installHooks(top: string, home: string): string {
-  const hp = join(top, 'hooks');
-  mkdirSync(join(hp, '.knowledge-graph'), { recursive: true });
+/** What the prompt hook (`kg context`) shows on a machine. */
+function hookContext(projectRoot: string, home: string): string {
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(hp, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 2, project_id: 'hooks', project_name: 'hooks', kg_format: 1 }));
-  const r = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: hp, encoding: 'utf-8', env: { ...process.env, HOME: home } });
-  if (r.status !== 0) throw new Error(`setup-hooks.sh failed: ${r.stderr}`);
-  return hp;
-}
-function hookContext(projectRoot: string, home: string, hp: string): string {
-  const r = spawnSync('bash', [join(hp, '.claude', 'hooks', 'kg-sync-conflict-check.sh')], { cwd: projectRoot, input: '{}', encoding: 'utf-8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: projectRoot } });
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, KG_SESSIONS_DIR: join(home, 'sessions'), OLLAMA_URL: 'http://127.0.0.1:9' };
+  delete env.CLAUDE_PROJECT_DIR;
+  const r = spawnSync('npx', ['tsx', join(ROOT, 'src', 'cli.ts'), 'context'], { cwd: projectRoot, input: JSON.stringify({ session_id: 'team', prompt: '' }), encoding: 'utf-8', env });
   const out = (r.stdout ?? '').trim();
-  if (!out) return '';
+  if (!out) return r.status === 0 ? '' : `exit ${r.status}: ${r.stderr}`;
   try { return JSON.parse(out).hookSpecificOutput.additionalContext as string; } catch { return out; }
 }
 function syncStatus(projectRoot: string, home: string): string {
@@ -79,7 +73,6 @@ async function main(): Promise<void> {
     if (process.getuid?.() === 0) { console.error('  ⏭️  running as root: chmod cannot force a write failure, T-8 skipped'); return; }
     const [A, B] = await pair(top, bare, keep, ['o']);
     const home = join(top, 'home');
-    const hp = installHooks(top, home);
     const chunks = join(B.syncDir, 'chunks');
     chmodSync(chunks, 0o555);
     try {
@@ -87,7 +80,7 @@ async function main(): Promise<void> {
       await B.flush();
       let st = B.status();
       assert(st?.export_failed?.[0]?.sync_id === 'n8' && st.export_failed[0].attempts === 1, 'T-8: the failed export is listed in export_failed', JSON.stringify(st));
-      const ctx = hookContext(B.root, home, hp);
+      const ctx = hookContext(B.root, home);
       assert(ctx.includes('KG sync problem: 1 chunk(s) not exported') && ctx.includes('n8'), "T-8: the next prompt's hook output shows it", ctx.slice(0, 600));
       const out = syncStatus(B.root, home);
       assert(out.includes('Not exported: 1 chunk(s)') && out.includes('n8'), 'T-8: kg sync status shows it', out.slice(-800));
@@ -99,7 +92,7 @@ async function main(): Promise<void> {
     await B.flush();
     assert(B.fileOf('n8')?.summary === 'summary n8', 'T-8: written after the fix');
     assert(B.status() === null, 'T-8: the status file is gone', JSON.stringify(B.status()));
-    assert(hookContext(B.root, home, hp) === '', 'T-8: the hook is silent again');
+    assert(hookContext(B.root, home) === '', 'T-8: the hook is silent again');
     await ship(B, 'B stores n8');
     A.pull();
     await A.sync();

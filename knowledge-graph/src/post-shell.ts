@@ -2,7 +2,7 @@
  * The KG note after a shell command (Epic knowle-qvvk5bf; first made by knowle-p4knd8w, dogfood item 6): `kg goal pre-edit`
  * watches Edit and Write only, so a `sed -i`, a formatter or a generator that rewrites a tracked file got no block. `kg goal
  * post-shell` (PostToolUse on Bash) names the beads of the tracked files THIS command wrote:
- *   - the pre hook `kg-shell-start.sh` leaves a start mark per call; only a dirty tracked file whose time is at or after the mark
+ *   - the pre hook `kg-pr-gate.sh` leaves a start mark per call; only a dirty tracked file whose time is at or after the mark
  *     (rounded down to an even second, the coarsest disk clock: FAT and exFAT keep 2 s) is a candidate; with no mark there is no note;
  *   - a note is the file's path and its first 3 beads (the edit hook's ranking and cache) with their sync-folder titles: no request
  *     to the KG server, no decision line, no hit line;

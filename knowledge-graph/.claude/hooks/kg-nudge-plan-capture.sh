@@ -7,6 +7,7 @@ TEXT="[KG] Plan finalized. Capture it now:
 - state_save_plan {source_path: \"$PLAN_PATH\"}
 - decision_record {content, summary, domain, keywords, work} for each design decision the plan commits to (work: [\"<bead ref>\"] names the bead that will do its work, [\"none\"] when it promises none)
 - state_task_upsert {title, status: \"pending\"} for each plan step, only outside a work packet (inside one, its TODO.md is the task ledger)
-- goal_set {goal, done_criteria, issue_ref} if the plan changes this session's goal or its done criteria"
+- goal_set {goal, done_criteria, issue_ref} if the plan changes this session's goal or its done criteria
+- knowledge_store for a business rule the plan found: only if \`kg query\` shows it is new and the user confirmed it"
 jq -n -c --arg t "$TEXT" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $t}}'
 exit 0

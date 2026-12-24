@@ -373,9 +373,9 @@ async function partE1(): Promise<void> {
   const total = scriptCount();
   let d = cli(['doctor'], p, { KG_ARTIFACTS_DIR: fx }).out;
   assert(d.includes(`Hooks: ${total}/${total} scripts installed`), `E1: doctor counts ${total} generated scripts`, d.split('\n').filter((l) => l.includes('Hooks')).join(' '));
-  for (const f of ['kg-mark-state-used.sh', 'kg-sync-conflict-check.sh']) rmSync(join(p, '.claude', 'hooks', f));
+  for (const f of ['kg-activity-tracker.sh', 'kg-tool-guard.sh']) rmSync(join(p, '.claude', 'hooks', f));
   d = cli(['doctor'], p, { KG_ARTIFACTS_DIR: fx }).out;
-  assert(d.includes(`Hooks: ${total - 2}/${total} scripts installed`) && d.includes('.claude/hooks/kg-mark-state-used.sh') && d.includes('.claude/hooks/kg-sync-conflict-check.sh'),
+  assert(d.includes(`Hooks: ${total - 2}/${total} scripts installed`) && d.includes('.claude/hooks/kg-activity-tracker.sh') && d.includes('.claude/hooks/kg-tool-guard.sh'),
     'E1: the two hooks the old doctor list missed are checked', d.split('\n').filter((l) => l.includes('Hooks')).join(' '));
 }
 
@@ -415,23 +415,15 @@ async function partB(): Promise<void> {
   const jq = jqBin();
   const noKg = `${jq}:/usr/bin:/bin`;
   assert(spawnSync('bash', ['-c', 'command -v kg'], { env: baseEnv({ PATH: noKg }) }).status !== 0, 'B: the clone\'s PATH has no kg');
-  // The table of expected codes: 0 for the plan gate (a teammate without kg is never blocked, it
-  // prints one line), 0 for every kg-run.sh registration (spec 7.1: no kg -> exit 0), and for every other shell hook the
+  // The table of expected codes: 0 for every kg-run.sh registration (spec 7.1: no kg -> exit 0), and for every other shell hook the
   // code it gives with kg on PATH (this build through a shim): a missing kg must change nothing for them.
   const expected = runAll(p, `${kgShimBin()}:${jq}:/usr/bin:/bin`);
   const got = runAll(c, noKg);
   assert(got.size > 0 && got.size === expected.size, 'B: every shared registration was run', `${got.size} vs ${expected.size}`);
   for (const [key, g] of got) {
-    const isGate = key.includes('kg-collect-plan-findings.sh');
-    const want = isGate || key.includes('kg-run.sh') ? 0 : expected.get(key)?.code;
+    const want = key.includes('kg-run.sh') ? 0 : expected.get(key)?.code;
     assert(g.code === want, `B: exit ${want}: ${key}`, `got ${g.code}: ${g.text.slice(0, 200)}`);
     assert(!/command not found|No such file or directory/.test(g.text), `B: no "command not found": ${key}`, g.text.slice(0, 200));
-  }
-  for (const gate of ['kg-collect-plan-findings.sh']) {
-    const keys = [...got.keys()].filter((k) => k.includes(gate));
-    assert(keys.length >= 1 && keys.every((k) => got.get(k)!.code === 0 && got.get(k)!.text.includes('kg not installed: KG gates skipped; install:')), `B: ${gate} without kg exits 0 and says so`, keys.map((k) => got.get(k)!.text.slice(0, 120)).join(' | '));
-    const wk = [...expected.keys()].filter((k) => k.includes(gate));
-    assert(wk.length >= 1 && wk.every((k) => expected.get(k)!.code === 2), `B: ${gate} with kg on PATH still blocks (exit 2)`, wk.map((k) => String(expected.get(k)!.code)).join(','));
   }
   const prime = [...got.entries()].find(([k]) => k.startsWith('SessionStart|') && k.endsWith('kg-run.sh prime'));
   assert(!!prime && prime[1].code === 0 && prime[1].text.includes('KG not installed on this machine'), 'B: kg-run.sh prime prints the install line', prime?.[1].text);

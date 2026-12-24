@@ -339,7 +339,7 @@ Append a working-context entry (append-only trail). Call when starting or pivoti
 
 **Returns**: `{ id, session_id, focus, next_step, refs, created_at }`. Opportunistically triggers `state_compact` when the session runs far over the keep-recent window.
 
-**Per actor (F3)**: the row is written under the caller's *actor* (`session_id` in the result): the root for the lead, the teammate's own id for a pane teammate, `<root>/<agent_id>` for a subagent. A subagent's anchor (`current_issue`) therefore never moves the lead's. `agent_id` is set by the `kg-tag-actor.sh` PreToolUse hook; never pass it yourself. The same applies to `state_get_context`, `state_checkpoint`, `knowledge_store`, `life_store`, `decision_record`, `issue_close`, `issue_related` and `state_projection`.
+**Per actor (F3)**: the row is written under the caller's *actor* (`session_id` in the result): the root for the lead, the teammate's own id for a pane teammate, `<root>/<agent_id>` for a subagent. A subagent's anchor (`current_issue`) therefore never moves the lead's. `agent_id` is set by the `kg-tool-guard.sh` PreToolUse hook; never pass it yourself. The same applies to `state_get_context`, `state_checkpoint`, `knowledge_store`, `life_store`, `decision_record`, `issue_close`, `issue_related` and `state_projection`.
 
 ### state_get_context
 
@@ -503,7 +503,7 @@ Handled **client-side** in `client.ts` (machine-wide data at `~/.knowledge-graph
 |-------|------|----------|-------------|
 | `reason` | string | yes | Why the goal ends, e.g. `"done"` or `"objective changed"` |
 
-**Returns**: `{ ok: true, reason, note }`. The `kg goal bind` hook archives the goal with this reason; a subagent's or teammate's call is refused.
+**Returns**: `{ ok: true, reason, note }`. The `kg goal bind` job (run by `kg hook post-tool`) archives the goal with this reason; a subagent's or teammate's call is refused.
 
 ---
 

@@ -1,12 +1,10 @@
 #!/bin/bash
 # remove-hooks.sh — Remove KG domain-knowledge enforcement hooks
-# Restores original hooks and cleans up .claude/settings.json and .claude/settings.local.json
+# Deletes the KG hook scripts, of this and of older hook sets, and cleans up .claude/settings.json and .claude/settings.local.json
 #
 # This is the reverse of setup-hooks.sh. It:
-# 1. Removes 6 new hook scripts from .claude/hooks/
-# 2. Restores 2 existing hooks to their original version (without $MARKER_DIR)
-# 3. Removes KG hook registrations from .claude/settings.json and .claude/settings.local.json
-# 4. Reverts hook paths from .claude/hooks/kg-* to ./hooks/kg-*
+# 1. Removes the KG hook scripts from .claude/hooks/
+# 2. Removes KG hook registrations from .claude/settings.json and .claude/settings.local.json
 set -euo pipefail
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[0;33m'; BOLD='\033[1m'; NC='\033[0m'
@@ -21,9 +19,14 @@ SETTINGS_FILE="$PWD/.claude/settings.local.json"
 
 [ -d "$PWD/.claude" ] || error "No .claude/ directory found in $PWD. Run from the project root."
 
-# ─── Step 1: Remove 6 new hook scripts ─────────────────────────────────────────
+# ─── Step 1: Remove the KG hook scripts ──────────────────────────────────────────
 
-NEW_HOOKS=(
+KG_HOOKS=(
+  "kg-tool-guard.sh"
+  "kg-entity-decomposition-check.sh"
+  "kg-require-golden-evidence.sh"
+  "kg-require-domain-check.sh"
+  "kg-mark-domains-checked.sh"
   "kg-source-category-check.sh"
   "kg-require-validate-evidence.sh"
   "kg-session-query-reminder.sh"
@@ -52,9 +55,9 @@ NEW_HOOKS=(
   "kg-run.sh"
 )
 
-info "Removing new hook scripts..."
+info "Removing KG hook scripts..."
 removed_count=0
-for hook in "${NEW_HOOKS[@]}"; do
+for hook in "${KG_HOOKS[@]}"; do
   hook_path="$HOOKS_DIR/$hook"
   if [ -f "$hook_path" ]; then
     rm "$hook_path"
@@ -66,43 +69,7 @@ for hook in "${NEW_HOOKS[@]}"; do
 done
 echo "  $removed_count hook script(s) removed."
 
-# ─── Step 2: Restore 2 existing hooks to original version ──────────────────────
-
-info "Restoring original hook scripts..."
-
-cat > "$HOOKS_DIR/kg-require-domain-check.sh" << 'HOOK_EOF'
-#!/bin/bash
-# PreToolUse hook for knowledge_store
-# Blocks store if knowledge_list was not called first in this session.
-INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
-MARKER="/tmp/kg-domains-checked-${SESSION_ID}"
-
-if [ -f "$MARKER" ]; then
-  exit 0
-fi
-
-echo "BLOCKED: Call knowledge_list first to check existing domains before storing." >&2
-echo "This prevents domain fragmentation (e.g., 'di' vs 'dependency-injection')." >&2
-echo "Run knowledge_list, scan the returned domains, reuse a matching one, then retry." >&2
-exit 2
-HOOK_EOF
-chmod +x "$HOOKS_DIR/kg-require-domain-check.sh"
-echo "  Restored: kg-require-domain-check.sh"
-
-cat > "$HOOKS_DIR/kg-mark-domains-checked.sh" << 'HOOK_EOF'
-#!/bin/bash
-# PostToolUse hook for knowledge_list
-# Marks that domain reuse check was performed in this session.
-INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
-touch "/tmp/kg-domains-checked-${SESSION_ID}"
-exit 0
-HOOK_EOF
-chmod +x "$HOOKS_DIR/kg-mark-domains-checked.sh"
-echo "  Restored: kg-mark-domains-checked.sh"
-
-# ─── Step 3: Clean up the KG registrations in both settings files ─────────────
+# ─── Step 2: Clean up the KG registrations in both settings files ─────────────
 # Since team readiness TR4 `kg init` / `kg setup-hooks` write them to the shared .claude/settings.json;
 # older setups (and `kg setup-hooks --local`) have them in .claude/settings.local.json.
 BACKUP_FILE=""
@@ -279,25 +246,6 @@ SETTINGS=$(echo "$SETTINGS" | jq '
 ')
 echo "  Removed every remaining KG registration"
 
-# Revert hook paths: .claude/hooks/kg-* -> ./hooks/kg-* for the 3 original hooks
-SETTINGS=$(echo "$SETTINGS" | jq '
-  def revert_path:
-    if type == "string" and startswith(".claude/hooks/kg-") then
-      "./hooks/kg-" + ltrimstr(".claude/hooks/kg-")
-    else . end;
-
-  if .hooks then
-    .hooks |= with_entries(
-      .value |= map(
-        .hooks |= map(
-          .command |= revert_path
-        )
-      )
-    )
-  else . end
-')
-echo "  Reverted hook paths: .claude/hooks/kg-* -> ./hooks/kg-*"
-
 # Remove empty event arrays (cosmetic cleanup)
 SETTINGS=$(echo "$SETTINGS" | jq '
   if .hooks then
@@ -348,11 +296,8 @@ fi
 
 echo ""
 info "Removal complete."
-echo "  - Removed $removed_count new hook scripts from .claude/hooks/"
-echo "  - Restored kg-require-domain-check.sh (original, /tmp markers)"
-echo "  - Restored kg-mark-domains-checked.sh (original, /tmp markers)"
+echo "  - Removed $removed_count KG hook scripts from .claude/hooks/"
 echo "  - Cleaned KG registrations from .claude/settings.json and .claude/settings.local.json"
-echo "  - Reverted hook paths to ./hooks/kg-* prefix"
 [ -n "$BACKUP_FILE" ] && echo "  - Last backup: $(basename "$BACKUP_FILE")"
 echo ""
 echo "  Remaining hooks in .claude/hooks/:"

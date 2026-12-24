@@ -183,17 +183,17 @@ async function partE(): Promise<void> {
     r = cli(['doctor'], repo, home);
     assert(!r.out.includes('git rm --cached .knowledge-graph/sync/manifest.json'), 'no line once it is untracked');
 
-    // The conflict hook prints kind and fields (R3), never the old lifecycle keys.
+    // `kg context` prints kind and fields of a held conflict (R3), never the old lifecycle keys.
     const hp = join(dir, 'hookproj');
     mkdirSync(join(hp, '.knowledge-graph', 'sync'), { recursive: true });
     writeFileSync(join(hp, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'h', project_name: 'h' }));
-    const setup = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: hp, encoding: 'utf-8', env: { ...process.env, HOME: home } });
-    assert(setup.status === 0, 'setup-hooks.sh installs into a temp project', setup.stderr);
     writeFileSync(join(hp, '.knowledge-graph', 'sync', '.conflicts.json'), JSON.stringify([
       { sync_id: 'abcdef1234567', kind: 'edit', summary: 'rule one', fields: ['summary', 'lifecycle'], local_updated: '2026-12-09T01:00:00Z', remote_updated: '2026-12-09T02:00:00Z', detected_at: '2026-12-09T03:00:00Z' },
       { sync_id: '9876543210ab', kind: 'delete', summary: 'rule two', fields: [], local_updated: '2026-12-09T01:00:00Z', remote_updated: '', detected_at: '2026-12-09T03:00:00Z' },
     ]));
-    const hook = spawnSync('bash', [join(hp, '.claude', 'hooks', 'kg-sync-conflict-check.sh')], { cwd: hp, input: '{}', encoding: 'utf-8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: hp } });
+    const hookEnv: NodeJS.ProcessEnv = { ...process.env, HOME: home, KG_SESSIONS_DIR: join(home, 'sessions') };
+    delete hookEnv.CLAUDE_PROJECT_DIR;
+    const hook = spawnSync('npx', ['tsx', join(ROOT, 'src', 'cli.ts'), 'context'], { cwd: hp, input: JSON.stringify({ session_id: 'base', prompt: '' }), encoding: 'utf-8', env: hookEnv });
     const text = `${hook.stdout}${hook.stderr}`;
     assert(text.includes('SYNC CONFLICTS DETECTED') && text.includes('edit') && text.includes('summary, lifecycle') && text.includes('delete') && text.includes('kg sync resolve abcdef12 keep-local'), 'hook: kind, fields and the resolve commands', text.slice(0, 1500));
     assert(!text.includes('null') && !text.includes('lifecycle states between local DB'), 'hook: no old lifecycle wording, no null', text.slice(0, 1500));

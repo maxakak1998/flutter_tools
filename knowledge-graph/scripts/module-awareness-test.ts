@@ -252,25 +252,29 @@ function partD(): void {
   writeFileSync(join(hp, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 1, project_id: 'ma-hooks', project_name: 'ma-hooks' }) + '\n');
   const inst = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: hp, encoding: 'utf-8' });
   assert(inst.status === 0, 'setup-hooks.sh installs the hooks into a temp project', (inst.stderr || inst.stdout).slice(-300));
-  const cleanup = (payload: Record<string, string>) => spawnSync('bash', [join(hp, '.claude', 'hooks', 'kg-session-end-cleanup.sh')], {
-    cwd: hp, input: JSON.stringify(payload), encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: hp, TMPDIR: HOOK_TMP },
-  });
+  // a session start is `kg prime`'s clean-up (hook-dead-chain R-16); the other two events are the script's
+  const cleanup = (payload: Record<string, string>) => {
+    const start = payload.hook_event_name === 'SessionStart';
+    return spawnSync(start ? process.execPath : 'bash', start ? [CLI, 'prime'] : [join(hp, '.claude', 'hooks', 'kg-session-end-cleanup.sh')], {
+      cwd: hp, input: JSON.stringify(payload), encoding: 'utf-8', env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: hp, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP },
+    });
+  };
   mkdirSync(markDir, { recursive: true });
   const mk = (name: string) => writeFileSync(join(markDir, name), '{}');
   const has = (name: string) => existsSync(join(markDir, name));
-  mk('kg-modules-seen-X'); mk('kg-modules-seen-X-a1'); mk('kg-modules-seen-Y'); mk('kg-tool-used-X');
+  mk('kg-modules-seen-X'); mk('kg-modules-seen-X-a1'); mk('kg-modules-seen-Y'); mk('kg-domains-checked-X');
   cleanup({ hook_event_name: 'SubagentStop', session_id: 'X', agent_id: 'a1' });
   assert(!has('kg-modules-seen-X-a1') && has('kg-modules-seen-X') && has('kg-modules-seen-Y'), 'SubagentStop removes that agent\'s record only');
   mk('kg-modules-seen-X-a1');
   cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'compact' });
   assert(!has('kg-modules-seen-X') && !has('kg-modules-seen-X-a1'), 'AC-2: a compact start removes the session\'s records (the card shows again)');
-  assert(has('kg-tool-used-X') && has('kg-modules-seen-Y'), 'and keeps every other mark, and other sessions\' records');
+  assert(has('kg-domains-checked-X') && has('kg-modules-seen-Y'), 'and keeps every other mark, and other sessions\' records');
   mk('kg-modules-seen-X'); mk('kg-modules-seen-X-a1');
   cleanup({ hook_event_name: 'SessionEnd', session_id: 'X' });
-  assert(!has('kg-modules-seen-X') && !has('kg-modules-seen-X-a1') && !has('kg-tool-used-X'), 'SessionEnd removes the record with the other marks');
-  mk('kg-modules-seen-X'); mk('kg-tool-used-X');
+  assert(!has('kg-modules-seen-X') && !has('kg-modules-seen-X-a1') && !has('kg-domains-checked-X'), 'SessionEnd removes the record with the other marks');
+  mk('kg-modules-seen-X'); mk('kg-domains-checked-X');
   cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'startup' });
-  assert(!has('kg-modules-seen-X') && !has('kg-tool-used-X') && has('kg-modules-seen-Y'), 'a startup start removes the record with the other marks');
+  assert(!has('kg-modules-seen-X') && !has('kg-domains-checked-X') && has('kg-modules-seen-Y'), 'a startup start removes the record with the other marks');
   mk('kg-modules-seen-X');
   cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'clear' });
   assert(has('kg-modules-seen-X'), 'a clear start leaves it (a new session id starts with an empty record anyway)');

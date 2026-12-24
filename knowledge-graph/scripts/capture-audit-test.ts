@@ -53,7 +53,8 @@ put(join(kg, 'activity.log'), [
   act('2026-12-10T00:00:00Z', 's3', 'session_stop', 1),
   '{bad',
 ].join('\n'));
-put(join(kg, 'activity.log.1'), act('2026-12-09T05:00:00Z', 's2', 'turn_stop', 3));
+put(join(kg, 'activity.log.1'), [act('2026-12-09T05:00:00Z', 's2', 'turn_stop', 3),
+  JSON.stringify({ ts: '2026-12-10T00:00:00Z', session: 's4', event: 'turn_stop', edits: 5, kg_consulted: false, areas: 'x' })].join('\n'));
 
 // --- Sessions: records and audit logs ---
 put(join(sessions, 'root1.json'), JSON.stringify({ id: 'root1', project_dir: PROJ }));
@@ -148,6 +149,7 @@ async function main(): Promise<void> {
   assert(report.includes('Not found by tool: decision_record 1.'), 'a missing id is listed apart, not as an orphan');
   assert(report.includes('decision_record: 3, life_store: 2, knowledge_store: 0, issue_close: 1'), 'call totals for this project only');
   assert(report.includes('2 over 2 sessions'), 'turn_stop with edits since the start, both activity files');
+  assert(report.includes('lines written the old way, not turns (they marked every later turn of a session with an edit): 1'), 'R-5: a line of the removed Stop hook is shown apart, not counted as a turn');
   assert(report.includes('chunks 1, edges 0, audit lines 1, activity lines 1'), 'unparseable files and lines are counted, not fatal');
   assert(asked.length > 0 && asked.every(m => m === 'issue_show' || m === 'knowledge_list'), 'only read methods are called', [...new Set(asked)].join(','));
   assert(!report.includes(root), 'the report holds no fixture path');

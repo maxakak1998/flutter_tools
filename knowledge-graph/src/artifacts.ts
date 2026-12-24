@@ -34,35 +34,73 @@ export const LEGACY_SKILLS_REL = '.claude/skills/knowledge-graph';
 export const PR_SKILL_DIR = '.claude/skills/kg-pr-flow';
 /** Every version of the retired kg-pr-flow skill that shipped (git log -- skills/kg-pr-flow/SKILL.md, through contentVersion). */
 export const RETIRED_PR_SKILL_VERSIONS = ['d36258261ee8', 'b166beca8eb2', '40b10cc1f51c', '1fb684b50dbf'];
-/** Retired by consult-push (R-5): the four consult-gate hook scripts and where each was registered (kg-tool-failure.sh only on Bash). */
-export const RETIRED_GATE_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh'];
+/** Retired hooks: scripts no build generates any more (consult-push R-5: the four consult-gate scripts; hook-dead-chain: the start-mark script, and the hooks a new one replaced). `kg init` removes them. */
+export const RETIRED_HOOK_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh', 'kg-learning-capture-check.sh', 'kg-mark-tool-used.sh', 'kg-mark-state-used.sh', 'kg-track-code-edits.sh', 'kg-collect-plan-findings.sh', 'kg-clear-plan-reviewed-after-exit.sh', 'kg-mark-domains-checked.sh', 'kg-require-domain-check.sh', 'kg-source-category-check.sh', 'kg-entity-decomposition-check.sh', 'kg-require-golden-evidence.sh', 'kg-require-validate-evidence.sh', 'kg-tag-actor.sh', 'kg-shell-start.sh', 'kg-sync-conflict-check.sh'];
 /**
- * Every version of each gate script that the generator shipped (setup-hooks.sh at each commit that changed it before 250b4ba,
- * run in a scratch project, through contentVersion). A project with no installed.json (`kg setup-hooks --local`) still
- * has its unedited copy removed.
+ * Every version of each retired script that the generator shipped (setup-hooks.sh at each commit that changed it while it
+ * shipped, run in a scratch project, through contentVersion). A project with no installed.json (`kg setup-hooks --local`)
+ * still has its unedited copy removed.
  */
-export const RETIRED_GATE_VERSIONS: Record<string, string[]> = {
+export const RETIRED_HOOK_VERSIONS: Record<string, string[]> = {
   'kg-require-consult-before-edit.sh': ['2907f0b136d9', '3ace516b9604', '653cdc241371', 'aa5bc3d820c9', 'bd08985f03d9', 'cd4be357ff68'],
   'kg-mark-consulted.sh': ['b76fbe81c0b2', 'ebb5cb78cfaa'],
   'kg-mark-consulted-bash.sh': ['240e7ce76dd8', '45f113768a88', '7f1672fa155e'],
   'kg-clear-consulted-after-edit.sh': ['658e2f3e43f1', 'f6b226033d82'],
+  'kg-learning-capture-check.sh': ['35dc13fec8e7', '63e0ac1c88bb', '6d74553ca3a7', '8093cc92db70', '87a40aba77b2', 'cc652c562505', 'cd84ab1d4997', 'd66aa07bb47a', 'dc19387c668e', 'fd63a320205a'],
+  'kg-mark-tool-used.sh': ['6255a98a879e', 'b519a0a41674'],
+  'kg-mark-state-used.sh': ['2fe857481ed5', '864e88bb6c99'],
+  'kg-track-code-edits.sh': ['0376c334624a', '627a1db59957'],
+  'kg-collect-plan-findings.sh': ['1b3d869fc96c', '59b560f96e81', '7dbf18262591', 'b573dbfb2dfb', 'bef5b99b2ffd'],
+  'kg-clear-plan-reviewed-after-exit.sh': ['942a9af7bb85', 'ffb7a9fad783'],
+  'kg-mark-domains-checked.sh': ['ebcf866729b0', '446c939474dc'],
+  'kg-require-domain-check.sh': ['0eec3a21ca6e', '238ab924d745'],
+  'kg-source-category-check.sh': ['0a2e39ddb4cd'],
+  'kg-entity-decomposition-check.sh': ['dedae700e2a4'],
+  'kg-require-golden-evidence.sh': ['935cd848ebe9'],
+  'kg-require-validate-evidence.sh': ['1367f6dc64bc'],
+  'kg-tag-actor.sh': ['7a1904b87890'],
+  'kg-shell-start.sh': ['a7e2a52911e3', 'd6441f18a3e5'],
+  'kg-sync-conflict-check.sh': ['7ef8e5fddf18', '91d2e1e273eb', 'c95a2d275abb', 'f7436450a92e'],
 };
 /** A script that is not retired but whose registration under one event and matcher is (the MCP registration of it stays). */
-export const RETIRED_GATE_REGISTRATIONS: Array<{ event: string; matcher: string; script: string }> = [
+export const RETIRED_HOOK_REGISTRATIONS: Array<{ event: string; matcher: string; script: string }> = [
   { event: 'PostToolUseFailure', matcher: 'Bash', script: 'kg-tool-failure.sh' },
+  { event: 'SubagentStop', matcher: '', script: 'kg-nudge-subagent-learning.sh' }, // the helper is told at its start instead
+  // Replaced by the one `Agent|Task` registration.
+  { event: 'PostToolUse', matcher: 'Agent', script: 'kg-nudge-subagent-learning.sh' },
+  { event: 'PostToolUse', matcher: 'Task', script: 'kg-nudge-subagent-learning.sh' },
+  // Replaced by the one `Edit|Write` registration. Only the bare form of a --local file (`kg init` would move it beside the new
+  // one): the shared `kg-run.sh goal pre-edit` is the installer's own and leaves when the new registrations are written.
+  { event: 'PreToolUse', matcher: 'Edit', script: 'kg goal pre-edit' },
+  { event: 'PreToolUse', matcher: 'Write', script: 'kg goal pre-edit' },
+  { event: 'SessionStart', matcher: '', script: 'kg-session-end-cleanup.sh' }, // `kg prime` does the clean-up of a session start
 ];
 
 const namesScript = (command: string, script: string): boolean => new RegExp(`(^|[\\s/"'])${script.replace(/\./g, '\\.')}(["']|\\s|$)`).test(command);
 
 /**
- * A registration of the retired gate: any of the four gate scripts under ANY event and matcher, in any command form
- * (bare path, `"$CLAUDE_PROJECT_DIR"/...`, absolute path, through kg-run.sh); kg-tool-failure.sh only on PostToolUseFailure + Bash.
+ * A retired registration: a retired script under ANY event and matcher, in any command form (bare path,
+ * `"$CLAUDE_PROJECT_DIR"/...`, absolute path, through kg-run.sh), or a retired (event, matcher) of a script that stays.
  */
-export function isRetiredGateRegistration(event: string, matcher: string, command: unknown): boolean {
+export function isRetiredHookRegistration(event: string, matcher: string, command: unknown): boolean {
   if (typeof command !== 'string') return false;
-  return RETIRED_GATE_SCRIPTS.some((s) => namesScript(command, s))
-    || RETIRED_GATE_REGISTRATIONS.some((r) => r.event === event && r.matcher === matcher && namesScript(command, r.script));
+  return RETIRED_HOOK_SCRIPTS.some((s) => namesScript(command, s))
+    || runsRetiredKgCommand(command)
+    || RETIRED_HOOK_REGISTRATIONS.some((r) => r.event === event && r.matcher === matcher && namesScript(command, r.script));
 }
+
+/** `kg` subcommands no registration runs any more (`kg hook post-tool` does their work), bare or through kg-run.sh. */
+export const RETIRED_KG_COMMANDS = ['goal bind', 'goal on-close', 'goal on-anchor', 'session audit'];
+const runsRetiredKgCommand = (command: string): boolean => RETIRED_KG_COMMANDS.some((c) => new RegExp(`(?:^kg|kg-run\\.sh["']?) ${c}$`).test(command));
+
+/**
+ * Retired hooks whose work a new hook took over. They leave only when the new registrations are written: in a project
+ * whose registrations a person edited (kept as they are) they stay, so no check or record is lost.
+ */
+const REPLACED_SCRIPTS = ['kg-mark-domains-checked.sh', 'kg-require-domain-check.sh', 'kg-source-category-check.sh', 'kg-entity-decomposition-check.sh', 'kg-require-golden-evidence.sh', 'kg-require-validate-evidence.sh', 'kg-tag-actor.sh', 'kg-shell-start.sh', 'kg-sync-conflict-check.sh'];
+const isReplaced = (event: string, matcher: string, command: string): boolean =>
+  REPLACED_SCRIPTS.some((s) => namesScript(command, s)) || runsRetiredKgCommand(command)
+  || RETIRED_HOOK_REGISTRATIONS.some((r) => r.event === event && r.matcher === matcher && namesScript(command, r.script) && r.event !== 'PostToolUseFailure');
 export const RUN_WRAPPER = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh';
 const SKILL_TARGET = /^\.claude\/skills\/[^/]+\/SKILL\.md$/;
 
@@ -278,7 +316,9 @@ function readSettings(path: string): Settings | null {
 function currentVersion(root: string, t: ShippedTarget): string | null {
   if (t.kind === 'registrations') {
     const shipped = new Set((t.triples ?? []).map(line));
-    const triples = kgTriples(readSettings(join(root, SHARED_SETTINGS_REL))).filter((x) => shipped.has(line(x)) || isOwnedCommand(x.command));
+    // A retired registration is the installer's own: an untouched older project reads as old, not as edited.
+    const triples = kgTriples(readSettings(join(root, SHARED_SETTINGS_REL)))
+      .filter((x) => shipped.has(line(x)) || isOwnedCommand(x.command) || isRetiredHookRegistration(x.event, x.matcher, x.command));
     return triples.length > 0 ? registrationsVersion(triples) : null;
   }
   const p = join(root, t.target);
@@ -333,7 +373,7 @@ function moveLocalRegistrations(root: string, shipped: Triple[]): InstallLine | 
   let moved = 0;
   for (const [event, entries] of Object.entries(local.hooks ?? {})) {
     for (const entry of Array.isArray(entries) ? entries : []) for (const h of entry.hooks ?? []) {
-      if (!isKgCommand(h?.command) || isRetiredGateRegistration(event, entry.matcher ?? '', h.command)) continue;
+      if (!isKgCommand(h?.command) || isRetiredHookRegistration(event, entry.matcher ?? '', h.command)) continue;
       const t = { event, matcher: entry.matcher ?? '', command: toSharedCommand(h.command as string) };
       if (keep.has(line(t))) continue;
       addHook(shared, event, t.matcher, { ...h, command: t.command });
@@ -348,15 +388,15 @@ function moveLocalRegistrations(root: string, shipped: Triple[]): InstallLine | 
 }
 
 /**
- * consult-push R-5: retire the consult gate. Always runs (whatever the other registrations are judged to be): removes the
- * gate's registrations (matched by event, matcher and command) from the shared and the local settings, never moving them,
- * deletes each of the four scripts when it equals the version installed.json recorded (else keeps it), and drops their
- * installed.json entries. The MCP registration of kg-tool-failure.sh is not in the list and stays.
+ * Retired hooks. Always runs (whatever the other registrations are judged to be): removes the retired
+ * registrations (matched by event, matcher and command) from the shared and the local settings, never moving them,
+ * deletes each retired script when it equals the version installed.json recorded (else keeps it), and drops their
+ * installed.json entries. A registration of a script that stays is removed only where RETIRED_HOOK_REGISTRATIONS names it.
  */
-export function retireConsultGate(root: string, recorded: Record<string, string>, overwrite: boolean): { lines: InstallLine[]; changed: boolean } {
+export function retireHooks(root: string, recorded: Record<string, string>, overwrite: boolean, keepReplaced = false, keepShared = false): { lines: InstallLine[]; changed: boolean } {
   const lines: InstallLine[] = [];
   let changed = false;
-  for (const rel of [SHARED_SETTINGS_REL, LOCAL_SETTINGS_REL]) {
+  for (const rel of keepShared ? [LOCAL_SETTINGS_REL] : [SHARED_SETTINGS_REL, LOCAL_SETTINGS_REL]) {
     const p = join(root, rel);
     const settings = readSettings(p);
     if (!settings?.hooks || typeof settings.hooks !== 'object') continue;
@@ -364,7 +404,8 @@ export function retireConsultGate(root: string, recorded: Record<string, string>
     for (const [event, entries] of Object.entries(settings.hooks)) {
       if (!Array.isArray(entries)) continue;
       const kept = entries.map((entry) => {
-        const hooks = (entry.hooks ?? []).filter((h) => !isRetiredGateRegistration(event, entry.matcher ?? '', h?.command));
+        const hooks = (entry.hooks ?? []).filter((h) => !isRetiredHookRegistration(event, entry.matcher ?? '', h?.command)
+          || (keepReplaced && isReplaced(event, entry.matcher ?? '', h.command as string)));
         removed += (entry.hooks ?? []).length - hooks.length;
         return { ...entry, hooks };
       }).filter((entry) => (entry.hooks ?? []).length > 0);
@@ -372,15 +413,18 @@ export function retireConsultGate(root: string, recorded: Record<string, string>
     }
     if (removed === 0) continue;
     writeFileSync(p, `${JSON.stringify(settings, null, 2)}\n`);
-    lines.push({ action: 'removed legacy', target: rel, detail: `${removed} consult-gate registration(s)` });
+    lines.push({ action: 'removed legacy', target: rel, detail: `${removed} retired hook registration(s)` });
     changed = true;
   }
-  for (const name of RETIRED_GATE_SCRIPTS) {
+  const sharedCommands = keepShared ? kgTriples(readSettings(join(root, SHARED_SETTINGS_REL))).map((t) => t.command) : [];
+  for (const name of RETIRED_HOOK_SCRIPTS) {
+    if (keepReplaced && REPLACED_SCRIPTS.includes(name)) continue;
+    if (keepShared && sharedCommands.some((c) => namesScript(c, name))) continue; // the shared file still runs it
     const target = `.claude/hooks/${name}`;
     const p = join(root, target);
     if (existsSync(p)) {
       const v = contentVersion(readFileSync(p, 'utf-8'));
-      if (overwrite || recorded[target] === v || (RETIRED_GATE_VERSIONS[name] ?? []).includes(v)) { rmSync(p); lines.push({ action: 'removed legacy', target }); changed = true; }
+      if (overwrite || recorded[target] === v || (RETIRED_HOOK_VERSIONS[name] ?? []).includes(v)) { rmSync(p); lines.push({ action: 'removed legacy', target }); changed = true; }
       else lines.push({ action: 'kept', target });
     }
     delete recorded[target];
@@ -388,12 +432,18 @@ export function retireConsultGate(root: string, recorded: Record<string, string>
   return { lines, changed };
 }
 
-/** The retirement alone, for `kg setup-hooks --local` (which runs setup-hooks.sh, not the installer): reads and rewrites installed.json. */
-export function retireConsultGateInProject(root: string, overwrite = false): InstallLine[] {
+/**
+ * The retirement alone, for `kg setup-hooks --local` (which runs setup-hooks.sh, not the installer): reads and rewrites
+ * installed.json. In a project whose hooks are shared it leaves the committed file and the scripts that file runs as they
+ * are: the new registrations are only local, so teammates would lose their guards, and `kg init` would read the edited file
+ * as a person's.
+ */
+export function retireHooksInProject(root: string, overwrite = false): InstallLine[] {
   const refusal = formatRefusal(readProjectFormat(join(root, '.knowledge-graph', 'config.json')));
   if (refusal) throw new Error(refusal);
   const recorded = readInstalled(root);
-  const retired = retireConsultGate(root, recorded, overwrite);
+  const shared = kgTriples(readSettings(join(root, SHARED_SETTINGS_REL))).length > 0;
+  const retired = retireHooks(root, recorded, overwrite, false, shared);
   if (existsSync(join(root, INSTALLED_REL))) writeInstalled(root, recorded); // a --local project has none: never create one
   return retired.lines;
 }
@@ -463,14 +513,20 @@ export function installArtifacts(root: string, o: { dir?: string; only?: Artifac
   const recorded = readInstalled(root);
   const lines: InstallLine[] = [];
   let changed = false;
+  const judge = (t: ShippedTarget) => {
+    const file = currentVersion(root, t);
+    return { file, state: artifactState({ kind: t.kind, file, recorded: recordedFor(t, file, recorded), shipped: t.version }) };
+  };
+  // The registrations are judged before the retired ones leave: without them the rest would read as a person's edit.
+  const registrations = targets.find((t) => t.kind === 'registrations');
+  const judged = registrations && judge(registrations);
   if (!o.only || o.only === 'hooks') {
-    const retired = retireConsultGate(root, recorded, !!o.overwrite);
+    const retired = retireHooks(root, recorded, !!o.overwrite, judged?.state === 'modified' && !o.overwrite);
     lines.push(...retired.lines);
     if (retired.changed) changed = true;
   }
   for (const t of targets) {
-    const file = currentVersion(root, t);
-    const state = artifactState({ kind: t.kind, file, recorded: recordedFor(t, file, recorded), shipped: t.version });
+    const { file, state } = t === registrations ? judged! : judge(t);
     if (state === 'ok') { recorded[t.target] = t.version; lines.push({ action: 'unchanged', target: t.target }); continue; }
     if (state === 'modified' && !o.overwrite) { lines.push({ action: 'kept', target: t.target }); continue; }
     writeTarget(root, t);
@@ -526,7 +582,7 @@ function overwriteCommand(target: string): string {
 
 export function formatInstallLine(l: InstallLine): string {
   switch (l.action) {
-    case 'kept': return `kept: locally modified ${l.target} (${overwriteCommand(l.target)} --overwrite ${RETIRED_GATE_SCRIPTS.some((s) => l.target.endsWith(`/${s}`)) ? 'deletes' : 'replaces'} it)`;
+    case 'kept': return `kept: locally modified ${l.target} (${overwriteCommand(l.target)} --overwrite ${RETIRED_HOOK_SCRIPTS.some((s) => l.target.endsWith(`/${s}`)) ? 'deletes' : 'replaces'} it)`;
     case 'kept legacy': return `kept legacy ${l.target} (differs from every shipped version)`;
     case 'moved': return `moved ${l.detail} out of ${l.target} (backup ${l.backup ?? `${l.target}.bak`})`;
     case 'not managed': return `not managed: ${l.target}${l.detail ? ` (${l.detail})` : ''}`;

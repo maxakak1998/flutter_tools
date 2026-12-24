@@ -77,7 +77,7 @@ bash scripts/stress-repeat.sh scripts/list-total-test.ts 10
 bash scripts/two-flakes-check.sh
 
 # activity.log test — size-based rotation (src/activity-log.ts) + the generated
-# hook scripts (setup-hooks.sh into a temp project; rotation + turn_stop). Needs jq.
+# hook scripts (setup-hooks.sh into a temp project; rotation under the lock file + turn_stop). Needs jq.
 npx tsx scripts/activity-log-test.ts
 
 # Goal test — per-session anti-drift north star. Part A pure; Part B/W against dist/
@@ -96,13 +96,22 @@ npx tsx scripts/session-pointer-test.ts
 npx tsx scripts/hook-block-test.ts
 npx tsx scripts/hook-robust-test.ts
 npx tsx scripts/hook-size-test.ts
-# The shell note (knowle-qvvk5bf): the real kg-shell-start.sh then `kg goal post-shell` over a scratch repository; the time promise uses the hook clock and a logging git. Needs npm run build, bash, jq and perl. Its run() drops EPIPE, so a child that ends without reading its input (even 1 MiB of it) does not end the test.
+# The shell note (knowle-qvvk5bf): the start mark of the real kg-pr-gate.sh then `kg goal post-shell` over a scratch repository; the time promise uses the hook clock and a logging git. Needs npm run build, bash, jq and perl. Its run() drops EPIPE, so a child that ends without reading its input (even 1 MiB of it) does not end the test.
 npx tsx scripts/shell-edit-hook-test.ts
 
 # W1 hooks: nudges reach the model (additionalContext), subagent nudge completed vs async_launched,
-# SubagentStop once, Stop guard, the retired consult scripts and a silent tool-failure hook, actor-keyed markers (partActor), registrations once, removal, doctor
+# the helper text at SubagentStart, no refusal on leaving planning, the retired consult scripts and a silent tool-failure hook, actor-keyed markers (partActor), registrations once, removal, doctor
 # (needs npm run build). bash + jq, temp project.
 npx tsx scripts/workflow-hooks-test.ts
+
+# Hook set (needs npm run build, bash, jq). hook-upgrade-test: older installs upgraded by kg init, shared and --local, edited
+# and own hooks kept (an argument runs one part). hook-post-tool-test: `kg hook post-tool` vs the four old
+# subcommands. tool-guard-test: kg-tool-guard.sh vs the frozen old guard scripts. hook-count-test: registrations, scripts and
+# processes per event, no `async` on the log writer (argument `docs`: no doc presents a removed script as present).
+npx tsx scripts/hook-upgrade-test.ts [installer|local|upgrade|remove]
+npx tsx scripts/hook-post-tool-test.ts
+npx tsx scripts/tool-guard-test.ts
+npx tsx scripts/hook-count-test.ts [docs]
 
 # Links L1 anchor edge — autoLinkToIssue writes a manual (synced, relink-proof) edge; backfill dry-run
 # selection + guards. Source, temp KuzuDB, no Ollama; case 9 uses a temp dist daemon +
@@ -113,7 +122,7 @@ npx tsx scripts/links-anchor-test.ts
 npx tsx scripts/links-format-test.ts
 
 # F3 + F4 (concurrency C2, C5): anchor and focus trail per actor, board per actor grouped by root. Part A source (temp
-# database, temp KG_SESSIONS_DIR; argument `surreal` runs SurrealDB with the same row checks); B, C, D (kuzu only) temp dist daemon + fake Ollama, the generated kg-tag-actor.sh and an MCP
+# database, temp KG_SESSIONS_DIR; argument `surreal` runs SurrealDB with the same row checks); B, C, D (kuzu only) temp dist daemon + fake Ollama, the generated kg-tool-guard.sh and an MCP
 # stdio client. Run `npm run build` first.
 npx tsx scripts/actor-state-test.ts [kuzu|surreal]
 

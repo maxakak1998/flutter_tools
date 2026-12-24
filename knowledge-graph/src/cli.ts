@@ -13,6 +13,7 @@ import {
   statSync,
   readdirSync,
   realpathSync,
+  rmSync,
   constants,
 } from 'fs';
 import { fileURLToPath } from 'url';
@@ -23,9 +24,10 @@ import { ensureDaemon } from './daemon-manager.js';
 import { CompactionRunningError, compactDatabase, compactMarkLine, databaseCheck, removeCompactLeftovers, removeCompactMark, writeCompactMark } from './storage/compact.js';
 import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
-import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireConsultGateInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
+import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireHooksInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
-import { appendActivity } from './activity-log.js';
+import { syncConflictText } from './sync/conflict-text.js';
+import { appendActivity, logTurnStop } from './activity-log.js';
 import {
   loadConfig,
   applyOverrides,
@@ -47,7 +49,7 @@ import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format
 import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
-import { consultPush } from './consult-push.js';
+import { consultPush, markerDir } from './consult-push.js';
 import { doubtSuffix } from './verdicts.js';
 import { moduleItems, primeModulesLine, noMapItem, moduleMapSummary } from './module-awareness.js';
 import { coverageOn } from './pr/module-coverage.js';
@@ -610,32 +612,6 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
   }
   const hasSettings = settingsFiles.length > 0;
 
-  // 6b. Life Knowledge tool registrations
-  if (hasSettings) {
-    try {
-      const postToolUse = settings?.hooks?.PostToolUse ?? [];
-      const lifeMatchers = ['life_store', 'life_feedback', 'life_draft_skill'];
-      const registeredLifeTools = lifeMatchers.filter(tool =>
-        postToolUse.some((entry: { matcher?: string }) =>
-          entry.matcher?.includes(tool)
-        )
-      );
-      if (registeredLifeTools.length === lifeMatchers.length) {
-        checks.push({ name: 'Life tools', status: 'ok', detail: `${registeredLifeTools.length}/${lifeMatchers.length} registered (audit hooks)` });
-      } else if (registeredLifeTools.length === 0) {
-        checks.push({ name: 'Life tools', status: 'warn', detail: `not registered — run: kg setup-hooks` });
-      } else {
-        const missing = lifeMatchers.filter(t => !registeredLifeTools.includes(t));
-        checks.push({ name: 'Life tools', status: 'warn', detail: `${registeredLifeTools.length}/${lifeMatchers.length} — missing: ${missing.join(', ')}. Run: kg setup-hooks` });
-      }
-    } catch {
-      checks.push({ name: 'Life tools', status: 'warn', detail: 'could not read the settings files' });
-    }
-  } else if (existsSync(hooksDir)) {
-    // Hooks exist but no settings file — unusual
-    checks.push({ name: 'Life tools', status: 'warn', detail: 'no .claude/settings.json or settings.local.json — run: kg init' });
-  }
-
   // 6c. CLI hook registrations (kg prime on SessionStart, kg context on UserPromptSubmit)
   // NOTE: PreCompact is intentionally NOT wired — a PreCompact hook's output never
   // reaches the model (the AI has stopped). Compaction recovery happens at
@@ -664,26 +640,16 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       }
 
       const expectedGateHooks: { event: string; matcher: string; command: string }[] = [
-        { event: 'PreToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-collect-plan-findings.sh' },
-        { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-clear-plan-reviewed-after-exit.sh' },
         // Goal (per-session north star) hooks
-        { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
-        { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
+        { event: 'PreToolUse', matcher: 'Edit|Write', command: 'kg goal pre-edit' },
         { event: 'PostToolUse', matcher: 'Bash', command: 'kg goal post-shell' },
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_set', command: 'kg goal bind' },
-        // W1 (workflow-tools spec 4.3): goal lifecycle hooks and the visible nudges
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_clear', command: 'kg goal bind' },
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__issue_close', command: 'kg goal on-close' },
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__state_set_context', command: 'kg goal on-anchor' },
         { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-nudge-plan-capture.sh' },
-        { event: 'PostToolUse', matcher: 'Agent', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
-        { event: 'PostToolUse', matcher: 'Task', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
-        { event: 'SubagentStop', matcher: '', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg session audit' },
+        { event: 'PostToolUse', matcher: 'Agent|Task', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+        { event: 'SubagentStart', matcher: '', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+        // session audit and the goal jobs (bind, on-close, on-anchor), one registration
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg hook post-tool' },
         // PR-flow gate (PR spec 9.4)
         { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-pr-gate.sh' },
-        // Shell note (knowle-qvvk5bf): the start mark `kg goal post-shell` compares file times with
-        { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-shell-start.sh' },
       ];
       // Match by suffix so a command resolves whether it is bare
       // (".claude/hooks/x.sh") or CWD-anchored ("\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/x.sh").
@@ -696,7 +662,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         );
       });
       if (registeredGateHooks.length === expectedGateHooks.length) {
-        checks.push({ name: 'Gate hooks', status: 'ok', detail: `${registeredGateHooks.length}/${expectedGateHooks.length} registered (plan gate, goal and KG block before edits)` });
+        checks.push({ name: 'Gate hooks', status: 'ok', detail: `${registeredGateHooks.length}/${expectedGateHooks.length} registered (goal and KG block before edits)` });
       } else if (registeredGateHooks.length === 0) {
         checks.push({ name: 'Gate hooks', status: 'warn', detail: `not registered — run: kg setup-hooks` });
       } else {
@@ -1588,11 +1554,11 @@ async function runSetupHooks(parsed: ParsedArgs): Promise<void> {
       console.error('Hook setup failed.');
       process.exit(1);
     }
-    // consult-push R-5: the script does not know the retired gate; a --local project keeps none of it either.
+    // The script does not delete retired hook files; a --local project keeps none of them either.
     try {
-      for (const l of retireConsultGateInProject(root, !!parsed.overwrite)) console.log(formatInstallLine(l));
+      for (const l of retireHooksInProject(root, !!parsed.overwrite)) console.log(formatInstallLine(l));
     } catch (e) {
-      console.error(`Retiring the consult gate failed: ${(e as Error).message}`);
+      console.error(`Retiring old hooks failed: ${(e as Error).message}`);
       process.exit(1);
     }
   } else {
@@ -1969,6 +1935,29 @@ function endedText(e: { end_reason: string; rules?: string }): string {
   return goalEndedLine(m ? `${m[1]} closed` : e.end_reason, e.rules);
 }
 
+/** The records of what an agent was already shown before an edit or after a shell command: gone after a compaction. */
+const SHOWN_MARKS = ['pushed', 'shell-pushed', 'modules-seen'];
+
+/**
+ * The session's hook marks, `kg-<name>-<session_id>[-<agent_id>]`, at a session start. startup and resume: all of them,
+ * so a resumed session never inherits stale marks. compact: the "already shown" records. clear: the topics mark.
+ */
+function clearSessionMarks(source: string, sid: string): void {
+  const dir = markerDir();
+  if (!existsSync(dir)) return;
+  const own = (name: string): string => `kg-${name}-${sid}`;
+  let gone: (file: string) => boolean;
+  if (source === 'startup' || source === 'resume') {
+    const lead = new Set([...SHOWN_MARKS, 'domains-checked', 'session-reminder'].map(own));
+    gone = (f) => lead.has(f) || (f.startsWith('kg-') && f.includes(`-${sid}-`)); // and every subagent's marks
+  } else if (source === 'compact') {
+    gone = (f) => SHOWN_MARKS.some((n) => f === own(n) || f.startsWith(`${own(n)}-`));
+  } else if (source === 'clear') {
+    gone = (f) => f === own('domains-checked');
+  } else return;
+  for (const f of readdirSync(dir).filter(gone)) rmSync(join(dir, f), { force: true });
+}
+
 async function runPrime(): Promise<void> {
   // Read stdin for hook input JSON
   let source = 'startup';
@@ -1993,23 +1982,8 @@ async function runPrime(): Promise<void> {
     // No stdin or invalid JSON — falls through to the missing-session error below
   }
   requireHookSession(sessionId, 'prime');
-
-  // Handle clear: cleanup marker files
-  if (source === 'clear') {
-    const tmpDir = process.env.TMPDIR || '/tmp';
-    const markerDir = join(tmpDir, `claude-kg-hooks-${process.getuid?.() ?? 0}`);
-    if (sessionId && existsSync(markerDir)) {
-      const { unlinkSync } = await import('fs');
-      const markers = [
-        `kg-domains-checked-${sessionId}`,
-        `kg-tool-used-${sessionId}`,
-        `kg-code-edits-${sessionId}`,
-      ];
-      for (const m of markers) {
-        try { unlinkSync(join(markerDir, m)); } catch { /* ignore */ }
-      }
-    }
-  }
+  // first, so it also happens when the rest of prime fails or no daemon answers
+  clearSessionMarks(source, sessionId);
 
   // Discover project early — needed for briefing + activity log
   const project = discoverProject(cliStartDir());
@@ -2218,6 +2192,10 @@ function promptHits(chunks: ContextChunkResult[], meaningFloor: number): string[
     .map((c) => `${c.id.slice(0, 8)} ${cutChars(oneLine(c.metadata?.summary ?? ''), 100)}${doubtSuffix(c.doubt)}`);
 }
 
+/** The sync notice of this prompt, kept outside runContext: a failure in the rest of it still answers with the notice. */
+let promptNotice = '';
+const promptAnswer = (text: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } });
+
 async function runContext(): Promise<void> {
   // 1. Read stdin for hook input JSON (prompt + session_id)
   let promptText = '';
@@ -2248,6 +2226,9 @@ async function runContext(): Promise<void> {
     process.exit(0);
     return;
   }
+
+  // The sync conflict notice goes in front of the block, in the same answer; files only, so no daemon and any prompt.
+  try { promptNotice = syncConflictText(join(project.kgDir, 'sync')); } catch { /* the block below still goes out */ }
 
   // 3. Per-session GOAL (north star) — the mid-session anti-drift path. The full goal is printed only when the
   //    injection ledger says so (goal changed, context shrank or grew by KG_GOAL_REFRESH_TOKENS, or size
@@ -2284,9 +2265,9 @@ async function runContext(): Promise<void> {
   // 4. Hits (BR-11): not for a system message nor a short reply; best-effort daemon search, the goal part above
   //    does not depend on it.
   const emit = (): void => {
-    const text = hookBlock('prompt', items);
+    const text = [promptNotice, hookBlock('prompt', items)].filter(Boolean).join('\n\n');
     if (!text) { process.exit(0); return; }
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }));
+    console.log(promptAnswer(text));
   };
   if (isSystemMessage(promptText) || shouldSkipPrompt(promptText)) { emit(); return; }
   const daemonUrl = await getDaemonUrl(project);
@@ -2432,6 +2413,97 @@ function parseGoalFlags(args: string[]): { session?: string; done?: string; nonG
   return { session, done, nonGoals, rules, reason, rest };
 }
 
+/** `goal_set` / `goal_clear` (spec 5.6). Root only (WT-1); origin always agent (WT-2). */
+function goalBindJob(hook: Record<string, any>): void {
+  const sessionId: string = hook.session_id || '';
+  const ti = hook.tool_input || {};
+  const isClear = String(hook.tool_name || '').endsWith('__goal_clear');
+  if (sessionId && (isClear || ti.goal)) {
+    const project = discoverProject(cliStartDir());
+    if (project) {
+      if (isNonRootCaller(sessionId, hook.agent_id)) {
+        emitBlock('PostToolUse', 'goal', [['Check', GOAL_NOT_CHANGED_CHECK]]);
+      } else if (isClear) {
+        const ended = archiveGoal(project.kgDir, rootOf(sessionId), String(ti.reason || '').trim() || 'cleared');
+        if (ended?.rules) emitBlock('PostToolUse', 'goal', [['Check', `goal cleared. Its rules: ${ended.rules}`]]);
+      } else {
+        // Any origin in tool_input is ignored: the MCP path always writes `agent`.
+        writeGoal(project.kgDir, rootOf(sessionId), {
+          goal: ti.goal,
+          done_criteria: ti.done_criteria,
+          non_goals: ti.non_goals,
+          rules: typeof ti.rules === 'string' ? ti.rules : undefined,
+          issue_ref: ti.issue_ref,
+        }, { kind: 'agent' });
+      }
+    }
+  }
+}
+
+/** `issue_close` (on-close) and `state_set_context` (on-anchor): the W1 goal lifecycle (spec 5.2, 5.3). */
+function goalLifecycleJob(hook: Record<string, any>, sub: 'on-close' | 'on-anchor'): void {
+  const sessionId: string = hook.session_id || '';
+  const env = readEnvelope(hook.tool_response);
+  const project = env?.ok === true ? discoverProject(cliStartDir()) : null;
+  if (project && env) {
+    const ti = hook.tool_input || {};
+    const root = goalKeyFor(project.kgDir, sessionId, rootOf(sessionId)); // BR-4: the caller's own goal first, then its root's
+    const goal = readGoal(project.kgDir, root);
+    if (sub === 'on-close') {
+      const ref = String(ti.issue_ref || '').trim();
+      // the anchor went with the closed bead, so the local step marker of this actor goes too
+      if (env.data?.anchor_cleared === true) clearStepMarker(project.kgDir, sessionId, typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined);
+      if (goal && ref && goal.issue_ref === ref) {
+        // mech 1: the close of ITS bead ends the goal, whoever closed it (a closed bead is a fact).
+        archiveGoal(project.kgDir, root, `bead ${ref} closed`);
+        emitBlock('PostToolUse', 'close', [['Check', goalEndedLine(`${ref} closed`, goal.rules)]]);
+      } else if (goal && !goal.issue_ref && ref && !isNonRootCaller(sessionId, hook.agent_id)) {
+        // BR-4: the lead's close of a named bead of an umbrella goal; the bead being closed counts as closed
+        // whatever the sync folder says yet. Others' status comes from the sync folder. Unknown status: no line.
+        const named = namedBeads(goal, project.kgDir);
+        if (named && named.some((n) => n.ref === ref)) {
+          const counted = named.map((n) => (n.ref === ref ? { ...n, closed: true } : n));
+          emitBlock('PostToolUse', 'close', [['Check', closeCountLine(goal, counted, Date.now())]]);
+        }
+      }
+      // item 39: every other goal file of a closed bead ends too (a teammate's session is gone); prints nothing
+      if (ref) endClosedBeadGoals(project.kgDir, ref);
+    } else {
+      const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
+      const agentId = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
+      const items: HookItem[] = [];
+      // U2: every caller's step anchor is remembered locally for the pre-edit hook; any other anchor clears it.
+      // A call that does not set current_issue leaves the marker alone.
+      if (typeof ti.current_issue === 'string') {
+        pruneStepMarkers(project.kgDir);
+        if (parseStepRef(ref)) {
+          writeStepMarker(project.kgDir, sessionId, agentId, ref);
+          const v = stepViewOfRef(project.kgDir, project.projectDir, ref);
+          const warn = v ? blockedWarning(v) : null;
+          if (warn) items.push(['Step', warn]);
+        } else clearStepMarker(project.kgDir, sessionId, agentId);
+      }
+      // A cleared or absent anchor changes nothing; a subagent's or teammate's anchor never
+      // touches the goal and gets no goal line (WT-1).
+      if (ref && !isNonRootCaller(sessionId, hook.agent_id)) {
+        const fam = beadFamily(ref);
+        if (!goal) {
+          // a step anchor proposes the goal for its EPIC (one goal per epic, not per step)
+          const bead = readBeadsFromSync(project.kgDir, [fam])?.get(fam);
+          if (!bead || bead.status !== 'closed') items.push(['Check', noGoalOffer(fam, bead?.title)]);
+        } else if (goal.issue_ref) {
+          if (beadFamily(goal.issue_ref) !== fam) items.push(['Check', goalMismatchLine(goal.issue_ref, ref)]);
+        } else {
+          // an umbrella goal that names at least one bead and not this one (BR-3)
+          const named = namedBeads(goal, project.kgDir);
+          if (named && named.length > 0 && !named.some((n) => beadFamily(n.ref) === fam)) items.push(['Check', goalDriftLine(fam)]);
+        }
+      }
+      emitBlock('PostToolUse', 'anchor', items);
+    }
+  }
+}
+
 async function runGoal(): Promise<void> {
   const raw = process.argv.slice(2);
   const gi = raw.indexOf('goal');
@@ -2440,33 +2512,11 @@ async function runGoal(): Promise<void> {
 
   // --- Hook subcommands: must NEVER break the tool flow → always exit 0. ---
   if (sub === 'bind') {
-    // PostToolUse on goal_set AND goal_clear (spec 5.6). Root only (WT-1); origin always agent (WT-2).
+    // PostToolUse on goal_set AND goal_clear. A project that has not run `kg init` still registers this.
     try {
       const hook = await readHookStdin();
-      const sessionId: string = hook.session_id || '';
-      requireHookSession(sessionId, 'goal bind');
-      const ti = hook.tool_input || {};
-      const isClear = String(hook.tool_name || '').endsWith('__goal_clear');
-      if (sessionId && (isClear || ti.goal)) {
-        const project = discoverProject(cliStartDir());
-        if (project) {
-          if (isNonRootCaller(sessionId, hook.agent_id)) {
-            emitBlock('PostToolUse', 'goal', [['Check', GOAL_NOT_CHANGED_CHECK]]);
-          } else if (isClear) {
-            const ended = archiveGoal(project.kgDir, rootOf(sessionId), String(ti.reason || '').trim() || 'cleared');
-            if (ended?.rules) emitBlock('PostToolUse', 'goal', [['Check', `goal cleared. Its rules: ${ended.rules}`]]);
-          } else {
-            // Any origin in tool_input is ignored: the MCP path always writes `agent`.
-            writeGoal(project.kgDir, rootOf(sessionId), {
-              goal: ti.goal,
-              done_criteria: ti.done_criteria,
-              non_goals: ti.non_goals,
-              rules: typeof ti.rules === 'string' ? ti.rules : undefined,
-              issue_ref: ti.issue_ref,
-            }, { kind: 'agent' });
-          }
-        }
-      }
+      requireHookSession(hook.session_id || '', 'goal bind');
+      goalBindJob(hook);
     } catch { /* never break the tool */ }
     process.exit(0);
     return;
@@ -2478,6 +2528,9 @@ async function runGoal(): Promise<void> {
       const hook = await readHookStdin();
       const sessionId: string = hook.session_id || '';
       const project = sessionId ? discoverProject(cliStartDir()) : null;
+      if (project && !hook.stop_hook_active) {
+        try { logTurnStop(join(project.kgDir, 'activity.log'), sessionId); } catch { /* the reminder below still runs */ }
+      }
       const answer = project ? stopAnswer(project.kgDir, rootOf(sessionId), hook) : null;
       if (answer) console.log(answer);
     } catch { /* never break the turn */ }
@@ -2563,67 +2616,8 @@ async function runGoal(): Promise<void> {
   if (sub === 'on-close' || sub === 'on-anchor') {
     try {
       const hook = await readHookStdin();
-      const sessionId: string = hook.session_id || '';
-      requireHookSession(sessionId, `goal ${sub}`);
-      const env = readEnvelope(hook.tool_response);
-      const project = env?.ok === true ? discoverProject(cliStartDir()) : null;
-      if (project && env) {
-        const ti = hook.tool_input || {};
-        const root = goalKeyFor(project.kgDir, sessionId, rootOf(sessionId)); // BR-4: the caller's own goal first, then its root's
-        const goal = readGoal(project.kgDir, root);
-        if (sub === 'on-close') {
-          const ref = String(ti.issue_ref || '').trim();
-          // the anchor went with the closed bead, so the local step marker of this actor goes too
-          if (env.data?.anchor_cleared === true) clearStepMarker(project.kgDir, sessionId, typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined);
-          if (goal && ref && goal.issue_ref === ref) {
-            // mech 1: the close of ITS bead ends the goal, whoever closed it (a closed bead is a fact).
-            archiveGoal(project.kgDir, root, `bead ${ref} closed`);
-            emitBlock('PostToolUse', 'close', [['Check', goalEndedLine(`${ref} closed`, goal.rules)]]);
-          } else if (goal && !goal.issue_ref && ref && !isNonRootCaller(sessionId, hook.agent_id)) {
-            // BR-4: the lead's close of a named bead of an umbrella goal; the bead being closed counts as closed
-            // whatever the sync folder says yet. Others' status comes from the sync folder. Unknown status: no line.
-            const named = namedBeads(goal, project.kgDir);
-            if (named && named.some((n) => n.ref === ref)) {
-              const counted = named.map((n) => (n.ref === ref ? { ...n, closed: true } : n));
-              emitBlock('PostToolUse', 'close', [['Check', closeCountLine(goal, counted, Date.now())]]);
-            }
-          }
-          // item 39: every other goal file of a closed bead ends too (a teammate's session is gone); prints nothing
-          if (ref) endClosedBeadGoals(project.kgDir, ref);
-        } else {
-          const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
-          const agentId = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
-          const items: HookItem[] = [];
-          // U2: every caller's step anchor is remembered locally for the pre-edit hook; any other anchor clears it.
-          // A call that does not set current_issue leaves the marker alone.
-          if (typeof ti.current_issue === 'string') {
-            pruneStepMarkers(project.kgDir);
-            if (parseStepRef(ref)) {
-              writeStepMarker(project.kgDir, sessionId, agentId, ref);
-              const v = stepViewOfRef(project.kgDir, project.projectDir, ref);
-              const warn = v ? blockedWarning(v) : null;
-              if (warn) items.push(['Step', warn]);
-            } else clearStepMarker(project.kgDir, sessionId, agentId);
-          }
-          // A cleared or absent anchor changes nothing; a subagent's or teammate's anchor never
-          // touches the goal and gets no goal line (WT-1).
-          if (ref && !isNonRootCaller(sessionId, hook.agent_id)) {
-            const fam = beadFamily(ref);
-            if (!goal) {
-              // a step anchor proposes the goal for its EPIC (one goal per epic, not per step)
-              const bead = readBeadsFromSync(project.kgDir, [fam])?.get(fam);
-              if (!bead || bead.status !== 'closed') items.push(['Check', noGoalOffer(fam, bead?.title)]);
-            } else if (goal.issue_ref) {
-              if (beadFamily(goal.issue_ref) !== fam) items.push(['Check', goalMismatchLine(goal.issue_ref, ref)]);
-            } else {
-              // an umbrella goal that names at least one bead and not this one (BR-3)
-              const named = namedBeads(goal, project.kgDir);
-              if (named && named.length > 0 && !named.some((n) => beadFamily(n.ref) === fam)) items.push(['Check', goalDriftLine(fam)]);
-            }
-          }
-          emitBlock('PostToolUse', 'anchor', items);
-        }
-      }
+      requireHookSession(hook.session_id || '', `goal ${sub}`);
+      goalLifecycleJob(hook, sub);
     } catch { /* never break the tool */ }
     process.exit(0);
     return;
@@ -2739,6 +2733,33 @@ function formatSessionRow(r: Record<string, unknown> & { id: string }): string {
   return `- ${bits.join('  ')}`;
 }
 
+/** One line per KG tool call in the root session's audit file. */
+function sessionAuditJob(hook: Record<string, any>): void {
+  const sid: string = hook.session_id || '';
+  const toolName: string = hook.tool_name || '';
+  const prefix = 'mcp__knowledge-graph__';
+  if (sid && toolName.startsWith(prefix)) {
+    let ok = true;
+    let data: unknown = null;
+    try {
+      const env = JSON.parse(extractText(hook.tool_response));
+      if (env && typeof env === 'object' && 'ok' in env) { ok = env.ok === true; data = env.data; }
+    } catch { /* non-envelope response (e.g. SDK validation error) */
+      if (hook.tool_response?.is_error || hook.tool_response?.isError) ok = false;
+    }
+    appendAudit({
+      ts: new Date().toISOString(),
+      session_id: sid,
+      root_id: rootOf(sid),
+      agent_id: hook.agent_id ?? null,
+      agent_type: hook.agent_type ?? null,
+      tool: toolName.slice(prefix.length),
+      ok,
+      refs: collectRefs(hook.tool_input, data),
+    });
+  }
+}
+
 async function runSession(): Promise<void> {
   const raw = process.argv.slice(2);
   const si = raw.indexOf('session');
@@ -2753,30 +2774,8 @@ async function runSession(): Promise<void> {
   if (sub === 'audit') {
     try {
       const hook = await readHookStdin();
-      const sid: string = hook.session_id || '';
-      requireHookSession(sid, 'session audit');
-      const toolName: string = hook.tool_name || '';
-      const prefix = 'mcp__knowledge-graph__';
-      if (sid && toolName.startsWith(prefix)) {
-        let ok = true;
-        let data: unknown = null;
-        try {
-          const env = JSON.parse(extractText(hook.tool_response));
-          if (env && typeof env === 'object' && 'ok' in env) { ok = env.ok === true; data = env.data; }
-        } catch { /* non-envelope response (e.g. SDK validation error) */
-          if (hook.tool_response?.is_error || hook.tool_response?.isError) ok = false;
-        }
-        appendAudit({
-          ts: new Date().toISOString(),
-          session_id: sid,
-          root_id: rootOf(sid),
-          agent_id: hook.agent_id ?? null,
-          agent_type: hook.agent_type ?? null,
-          tool: toolName.slice(prefix.length),
-          ok,
-          refs: collectRefs(hook.tool_input, data),
-        });
-      }
+      requireHookSession(hook.session_id || '', 'session audit');
+      sessionAuditJob(hook);
     } catch (e) {
       log('session audit hook failed (non-fatal):', e);
     }
@@ -2830,6 +2829,29 @@ async function runSession(): Promise<void> {
       console.error('Usage: kg session <list|show|set|repair|audit> [options]');
       process.exit(1);
   }
+}
+
+// ============================================================
+// kg hook post-tool — the one PostToolUse registration for mcp__knowledge-graph__.* (through kg-run.sh).
+// The goal job of the tool that ran, then the audit line; each is caught on its own. Always exit 0.
+// ============================================================
+
+async function runHook(sub: string): Promise<void> {
+  if (sub !== 'post-tool') { console.error('Usage: kg hook post-tool'); process.exit(1); return; }
+  try {
+    const hook = await readHookStdin();
+    requireHookSession(hook.session_id || '', 'hook post-tool');
+    const tool = String(hook.tool_name || '').replace(/^mcp__knowledge-graph__/, '');
+    const jobs: Array<() => void> = [];
+    if (tool === 'goal_set' || tool === 'goal_clear') jobs.push(() => goalBindJob(hook));
+    if (tool === 'issue_close') jobs.push(() => goalLifecycleJob(hook, 'on-close'));
+    if (tool === 'state_set_context') jobs.push(() => goalLifecycleJob(hook, 'on-anchor'));
+    jobs.push(() => sessionAuditJob(hook));
+    for (const job of jobs) {
+      try { job(); } catch (e) { log(`hook post-tool: a job of ${tool} failed (non-fatal):`, e); }
+    }
+  } catch { /* unreadable input: never break the tool */ }
+  process.exit(0);
 }
 
 // ============================================================
@@ -3673,7 +3695,10 @@ switch (parsed.command) {
     break;
 
   case 'context':
-    runContext().catch(() => process.exit(0));
+    runContext().catch(() => {
+      if (!promptNotice) process.exit(0);
+      process.stdout.write(`${promptAnswer(promptNotice)}\n`, () => process.exit(0));
+    });
     break;
 
   case 'pr':
@@ -3713,6 +3738,10 @@ switch (parsed.command) {
   case 'goal':
     // Hook subcommands (bind/pre-edit) self-exit 0; manual subcommands exit 1 on error.
     runGoal().catch(() => process.exit(1));
+    break;
+
+  case 'hook':
+    runHook(parsed.positionalArgs[0] || '').catch(() => process.exit(1));
     break;
 
   case 'session':

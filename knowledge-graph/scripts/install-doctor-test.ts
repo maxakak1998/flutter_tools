@@ -122,7 +122,7 @@ function partB(): void {
   const rec = JSON.parse(read(join(behind, INSTALLED_REL)));
   rec.artifacts[oldSkill] = contentVersion('old\n');
   writeFileSync(join(behind, INSTALLED_REL), `${JSON.stringify(rec, null, 2)}\n`);
-  rmSync(join(behind, '.claude', 'hooks', 'kg-shell-start.sh'));
+  rmSync(join(behind, '.claude', 'hooks', 'kg-nudge-plan-capture.sh'));
   // edited: the protocol rule differs from what was installed
   writeFileSync(join(edited, '.claude', 'rules', 'knowledge-graph.md'), '# my own rule\n');
   // newer: a higher format number

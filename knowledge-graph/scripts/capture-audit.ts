@@ -141,13 +141,16 @@ export async function buildReport(opts: AuditOptions, rpc: ReadRpc | null): Prom
 
   // --- activity.log: turns that ended with edits ---
   let turns = 0;
+  let oldTurns = 0; // lines of the removed Stop hook (they hold kg_consulted): their count was the session's edits so far
   const turnSessions = new Set<string>();
   let activitySkipped = 0;
   for (const name of ['activity.log.1', 'activity.log']) {
     const { lines, skipped } = readJsonLines(join(opts.kg, name));
     activitySkipped += skipped;
     for (const l of lines) {
-      if (l.event === 'turn_stop' && Number(l.edits) > 0 && (l.ts ?? '') >= since) { turns++; turnSessions.add(l.session); }
+      if (l.event !== 'turn_stop' || !(Number(l.edits) > 0) || (l.ts ?? '') < since) continue;
+      if ('kg_consulted' in l) oldTurns++;
+      else { turns++; turnSessions.add(l.session); }
     }
   }
 
@@ -214,6 +217,7 @@ export async function buildReport(opts: AuditOptions, rpc: ReadRpc | null): Prom
   out.push('Source: the audit lines of this project\'s sessions (successful calls) and the `turn_stop` lines of activity.log.', '');
   out.push(`- decision_record: ${calls.decision_record}, life_store: ${calls.life_store}, knowledge_store: ${calls.knowledge_store}, issue_close: ${calls.issue_close}`);
   out.push(`- turns that ended with edits (turn_stop, edits > 0): ${turns} over ${turnSessions.size} sessions`);
+  out.push(`- lines written the old way, not turns (they marked every later turn of a session with an edit): ${oldTurns}`);
   out.push(`- skipped (unparseable): chunks ${chunks.skipped}, edges ${edges.skipped}, audit lines ${auditSkipped}, activity lines ${activitySkipped}`, '');
   return out.join('\n');
 }

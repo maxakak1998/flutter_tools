@@ -54,6 +54,10 @@ const HOOKS: Array<{ name: string; args: string[]; payload: Record<string, unkno
   { name: 'anchor', args: ['goal', 'on-anchor'], payload: { session_id: 'RB1', tool_input: { current_issue: 'kgt-aaaaaaa' }, tool_response: [{ type: 'text', text: JSON.stringify({ ok: true, data: {} }) }] } },
   { name: 'close', args: ['goal', 'on-close'], payload: { session_id: 'RB1', tool_input: { issue_ref: 'kgt-aaaaaaa' }, tool_response: [{ type: 'text', text: JSON.stringify({ ok: true, data: {} }) }] } },
   { name: 'goal', args: ['goal', 'bind'], payload: { session_id: 'RB1', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'g' } } },
+  // the registered form of the three rows above (hook-dead-chain R-8)
+  { name: 'post-tool anchor', args: ['hook', 'post-tool'], payload: { session_id: 'RB1', tool_name: 'mcp__knowledge-graph__state_set_context', tool_input: { current_issue: 'kgt-aaaaaaa' }, tool_response: [{ type: 'text', text: JSON.stringify({ ok: true, data: {} }) }] } },
+  { name: 'post-tool close', args: ['hook', 'post-tool'], payload: { session_id: 'RB1', tool_name: 'mcp__knowledge-graph__issue_close', tool_input: { issue_ref: 'kgt-aaaaaaa' }, tool_response: [{ type: 'text', text: JSON.stringify({ ok: true, data: {} }) }] } },
+  { name: 'post-tool goal', args: ['hook', 'post-tool'], payload: { session_id: 'RB1', tool_name: 'mcp__knowledge-graph__goal_set', tool_input: { goal: 'g' } } },
 ];
 
 console.error('\nBroken stdin (E-20)');
