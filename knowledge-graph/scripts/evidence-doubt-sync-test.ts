@@ -6,7 +6,7 @@
  * Run one case by name: npx tsx scripts/evidence-doubt-sync-test.ts P-1
  */
 import { createHash } from 'crypto';
-import { rmSync, readFileSync, writeFileSync } from 'fs';
+import { rmSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { newTop, firstMachine, cloneMachine, chunkInput, type Machine } from './fixtures/team-sync.js';
 import { exportChunk } from '../src/sync/export.js';
@@ -313,6 +313,19 @@ async function main(): Promise<void> {
         `R-5: guard: ${label}: one conflict entry, the note keeps the edit, the file stays byte-identical`, JSON.stringify(A.conflicts()));
     });
   }
+  await run('K2 E-5 a listed clash of a note both sides changed', async (top, bare, keep) => {
+    const [A] = await pair(top, bare, keep);
+    await editedHere(A);
+    changeFile(A, { domain: 'other' });
+    writeFileSync(join(A.syncDir, '.conflicts.json'), JSON.stringify([{ sync_id: 'x', kind: 'edit', summary: EDIT, fields: ['domain', 'summary'] }]) + '\n');
+    const before = A.rawFile('x');
+    const mtime = statSync(A.filePath('x')).mtimeMs;
+    await adopt(A);
+    assert(statSync(A.filePath('x')).mtimeMs === mtime, 'E-5: guard: the file of a two-sided clash is not touched');
+    await A.sync();
+    await A.flush();
+    assert(A.conflicts().length === 1 && (await A.byS('x')).summary === EDIT && A.rawFile('x') === before, 'E-5: guard: the entry stays, the note keeps the edit, the file stays byte-identical', JSON.stringify(A.conflicts()));
+  });
   const broken: Array<[string, (m: Machine) => void]> = [
     ['missing', (m) => rmSync(m.filePath('x'))],
     ['not JSON', (m) => writeFileSync(m.filePath('x'), '{ not json')],

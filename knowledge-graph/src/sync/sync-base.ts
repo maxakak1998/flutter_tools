@@ -180,8 +180,8 @@ function hashWithVerdictsAsExtra(file: RawSyncChunk, verdicts: unknown): string 
  * where this database still agreed with the file as that build counted it, record the new hash, so the next remote
  * change is no conflict. For a chunk edited here since, the file is asked instead: when it is what was agreed (with the
  * held verdicts, whatever verdicts it has now), its hash is recorded, so the import sees one side changed and keeps the
- * edit; a clash the older build already listed for it is judged again by touching the file, since the usual import
- * reads only when a file is newer than the last one. A second run finds nothing to move.
+ * edit. A second run finds nothing to move. Last, a listed clash whose file is what was agreed (the older build listed
+ * it because it hashed the verdicts) is judged again, see rejudgeListed.
  */
 export async function adoptKnownExtras(storage: IStorage, syncDir: string): Promise<void> {
   let base: SyncBase | undefined;
@@ -202,11 +202,26 @@ export async function adoptKnownExtras(storage: IStorage, syncDir: string): Prom
       try {
         const path = join(syncDir, 'chunks', `${c.sync_id}.json`);
         const file = JSON.parse(readFileSync(path, 'utf-8')) as RawSyncChunk;
-        if (hashWithVerdictsAsExtra(file, held) !== baseHash) continue;
-        base.setHash(c.sync_id, fileHash(file));
-        if (readConflictIds(syncDir).has(c.sync_id)) utimesSync(path, new Date(), new Date());
+        if (hashWithVerdictsAsExtra(file, held) === baseHash) base.setHash(c.sync_id, fileHash(file));
       } catch { /* a missing or unreadable file: the mark stays */ }
     }
   }
   base?.save();
+  await rejudgeListed(storage, syncDir);
+}
+
+/**
+ * A listed clash whose sync file still equals the agreed mark has one changed side only: touch the file (content as it
+ * is), because the usual import reads only when a file is newer than the last one.
+ */
+async function rejudgeListed(storage: IStorage, syncDir: string): Promise<void> {
+  const listed = readConflictIds(syncDir);
+  if (listed.size === 0) return;
+  const base = await loadSyncBase(storage);
+  for (const syncId of listed) {
+    try {
+      const path = join(syncDir, 'chunks', `${syncId}.json`);
+      if (fileHash(JSON.parse(readFileSync(path, 'utf-8')) as RawSyncChunk) === base.get(syncId)?.h) utimesSync(path, new Date(), new Date());
+    } catch { /* no file (a clash about a removal) or an unreadable one: it stays listed */ }
+  }
 }
