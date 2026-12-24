@@ -183,6 +183,44 @@ const waitFor = async (cond: () => boolean, ms = 20_000): Promise<boolean> => {
   return cond();
 };
 
+// ---------------------------------------------------------------- the session-start clean-up of kg prime (hook-dead-chain R-16)
+function partPrimeMarks(): void {
+  console.error('\n📋 R-16: kg prime removes exactly the marks of its source (no daemon)');
+  const p = makeProject('marks');
+  const tmp = join(TMP, 'marks-tmp');
+  const dir = join(tmp, `claude-kg-hooks-${process.getuid!()}`);
+  const shown = ['kg-pushed-X', 'kg-pushed-X-a1', 'kg-shell-pushed-X', 'kg-shell-pushed-X-a1', 'kg-modules-seen-X', 'kg-modules-seen-X-a1'];
+  const rest = ['kg-domains-checked-X', 'kg-session-reminder-X', 'kg-domains-checked-X-a1', 'kg-shell-start-X-t1'];
+  const others = ['kg-pushed-Y', 'kg-domains-checked-Y', 'kg-shell-start-Y-t1'];
+  const all = [...shown, ...rest, ...others];
+  const prime = (source: string): { code: number | null; left: string; err: string } => {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    for (const m of all) writeFileSync(join(dir, m), '{}');
+    const r = spawnSync(process.execPath, [CLI, 'prime'], {
+      cwd: p.root, input: JSON.stringify({ session_id: 'X', source }), encoding: 'utf-8',
+      env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: p.root, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: tmp },
+    });
+    return { code: r.status, left: readdirSync(dir).sort().join(' '), err: r.stderr };
+  };
+  const without = (gone: string[]): string => all.filter(m => !gone.includes(m)).sort().join(' ');
+  const cases: Array<[string, string[]]> = [
+    ['startup', [...shown, ...rest]],
+    ['resume', [...shown, ...rest]],
+    ['compact', shown],
+    ['clear', ['kg-domains-checked-X']],
+  ];
+  for (const [source, gone] of cases) {
+    const r = prime(source);
+    assert(r.code === 0 && r.left === without(gone), `R-16: ${source} removes exactly its marks`, `exit ${r.code} left: ${r.left} ${r.err.slice(-200)}`);
+  }
+  // the clean-up comes first: it has happened even when the rest of kg prime fails
+  put(p.root, '.knowledge-graph/state/goals/X.json', JSON.stringify({ goal: 'g', issue_ref: 1, session_id: 'X' })); // prime throws on it
+  const broken = prime('startup');
+  assert(broken.code !== 0 && broken.left === without([...shown, ...rest]), 'R-16: a kg prime that fails after reading its input has still removed the marks', `exit ${broken.code} left: ${broken.left}`);
+  p.cleanup();
+}
+
 // ---------------------------------------------------------------- Part A + B + keyword/hang cases: real daemon
 async function partDaemon(): Promise<void> {
   console.error('\n📋 Part A/B: block, silences, dedupe, cleanup (temp daemon + fake Ollama)');
@@ -317,9 +355,13 @@ async function partDaemon(): Promise<void> {
       c.on('close', status => done({ status, text }));
     });
     assert(inst.status === 0, 'setup-hooks.sh installs the hooks into a temp project', inst.text.slice(-300));
-    const cleanup = (payload: Record<string, string>) => spawnSync('bash', [join(hp, '.claude', 'hooks', 'kg-session-end-cleanup.sh')], {
-      cwd: hp, input: JSON.stringify(payload), encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: hp, TMPDIR: HOOK_TMP },
-    });
+    // a session start is `kg prime`'s clean-up (hook-dead-chain R-16); the other two events are the script's
+    const cleanup = (payload: Record<string, string>) => {
+      const start = payload.hook_event_name === 'SessionStart';
+      return spawnSync(start ? process.execPath : 'bash', start ? [CLI, 'prime'] : [join(hp, '.claude', 'hooks', 'kg-session-end-cleanup.sh')], {
+        cwd: hp, input: JSON.stringify(payload), encoding: 'utf-8', env: { ...process.env, HOME, CLAUDE_PROJECT_DIR: hp, KG_SESSIONS_DIR: join(TMP, 'sessions'), TMPDIR: HOOK_TMP },
+      });
+    };
     const mk = (name: string) => writeFileSync(join(markDir, name), '{}');
     const has = (name: string) => existsSync(join(markDir, name));
     mk('kg-pushed-X'); mk('kg-pushed-X-a1'); mk('kg-pushed-Y'); mk('kg-domains-checked-X');
@@ -1017,6 +1059,7 @@ if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build');
 try {
   const rec: HookRun = { code: 0, text: 'x', ms: 0, out: '', verdict: null, clockMs: 9999, spawnedAt: 1000, delayMs: 0, timeline: [{ at: 1700, kind: 'spawn', rest: 'start git -C x' }] };
   assert(clockDetail(rec).includes('hook clock 9999') && clockDetail(rec).includes('timeline: 700 spawn start git -C x'), 'R-5: a failing EV-4 check prints the hook clock and the timeline (a recorded run with a 9,999 ms clock)', clockDetail(rec));
+  partPrimeMarks();
   await partDaemon();
   await partFailures();
   await partWorktree();

@@ -13,6 +13,7 @@ import {
   statSync,
   readdirSync,
   realpathSync,
+  rmSync,
   constants,
 } from 'fs';
 import { fileURLToPath } from 'url';
@@ -48,7 +49,7 @@ import { refsPrimeLine, filesPrimeLine, fullListPrimeLine } from './links/format
 import { primeRelatedBlock } from './links/cache.js';
 import { beadFiles } from './links/related.js';
 import { linksSettings } from './links/config.js';
-import { consultPush } from './consult-push.js';
+import { consultPush, markerDir } from './consult-push.js';
 import { doubtSuffix } from './verdicts.js';
 import { moduleItems, primeModulesLine, noMapItem, moduleMapSummary } from './module-awareness.js';
 import { coverageOn } from './pr/module-coverage.js';
@@ -1934,6 +1935,29 @@ function endedText(e: { end_reason: string; rules?: string }): string {
   return goalEndedLine(m ? `${m[1]} closed` : e.end_reason, e.rules);
 }
 
+/** The records of what an agent was already shown before an edit or after a shell command: gone after a compaction. */
+const SHOWN_MARKS = ['pushed', 'shell-pushed', 'modules-seen'];
+
+/**
+ * The session's hook marks, `kg-<name>-<session_id>[-<agent_id>]`, at a session start. startup and resume: all of them,
+ * so a resumed session never inherits stale marks. compact: the "already shown" records. clear: the topics mark.
+ */
+function clearSessionMarks(source: string, sid: string): void {
+  const dir = markerDir();
+  if (!existsSync(dir)) return;
+  const own = (name: string): string => `kg-${name}-${sid}`;
+  let gone: (file: string) => boolean;
+  if (source === 'startup' || source === 'resume') {
+    const lead = new Set([...SHOWN_MARKS, 'domains-checked', 'session-reminder'].map(own));
+    gone = (f) => lead.has(f) || (f.startsWith('kg-') && f.includes(`-${sid}-`)); // and every subagent's marks
+  } else if (source === 'compact') {
+    gone = (f) => SHOWN_MARKS.some((n) => f === own(n) || f.startsWith(`${own(n)}-`));
+  } else if (source === 'clear') {
+    gone = (f) => f === own('domains-checked');
+  } else return;
+  for (const f of readdirSync(dir).filter(gone)) rmSync(join(dir, f), { force: true });
+}
+
 async function runPrime(): Promise<void> {
   // Read stdin for hook input JSON
   let source = 'startup';
@@ -1958,21 +1982,8 @@ async function runPrime(): Promise<void> {
     // No stdin or invalid JSON — falls through to the missing-session error below
   }
   requireHookSession(sessionId, 'prime');
-
-  // Handle clear: cleanup marker files
-  if (source === 'clear') {
-    const tmpDir = process.env.TMPDIR || '/tmp';
-    const markerDir = join(tmpDir, `claude-kg-hooks-${process.getuid?.() ?? 0}`);
-    if (sessionId && existsSync(markerDir)) {
-      const { unlinkSync } = await import('fs');
-      const markers = [
-        `kg-domains-checked-${sessionId}`,
-      ];
-      for (const m of markers) {
-        try { unlinkSync(join(markerDir, m)); } catch { /* ignore */ }
-      }
-    }
-  }
+  // first, so it also happens when the rest of prime fails or no daemon answers
+  clearSessionMarks(source, sessionId);
 
   // Discover project early — needed for briefing + activity log
   const project = discoverProject(cliStartDir());

@@ -45,7 +45,7 @@ function changedSet(): string {
     lines.splice(from, lines.indexOf('HOOKEOF', from) - from + 1);
   }
   return lines
-    .filter((l) => !(l.startsWith('add_hook ') && (gone.some((n) => l.includes(n)) || l.startsWith('add_hook "PostToolUse" "Task"'))))
+    .filter((l) => !(l.startsWith('add_hook ') && (gone.some((n) => l.includes(n)) || l.startsWith('add_hook "PostToolUse" "Task"') || (l.startsWith('add_hook "SessionStart"') && l.includes('kg-session-end-cleanup.sh')))))
     .map((l) => l.startsWith('add_hook "PostToolUse" "Agent"') ? l.replace('"Agent"', '"Agent|Task"') : l)
     .map((l) => l.startsWith('add_hook "SubagentStop"') && l.includes('kg-nudge-subagent-learning.sh') ? l.replace('"SubagentStop"', '"SubagentStart"') : l)
     .join('\n');

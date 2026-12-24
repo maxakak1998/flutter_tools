@@ -7,6 +7,7 @@
  */
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'fs';
+import { isRetiredHookRegistration } from '../src/artifacts.js';
 import { execSync, spawnSync } from 'child_process';
 import { dirname, join, resolve } from 'path';
 import { tmpdir } from 'os';
@@ -150,15 +151,10 @@ function partActor(proj: string, tmp: string): void {
   assert(names.every((n) => !existsSync(m(n, 'S')) && !existsSync(m(n, 'S-B'))), 'h) SessionEnd(S) removes kg-*-S and kg-*-S-*');
   assert(names.every((n) => existsSync(m(n, 'T')) && existsSync(m(n, 'T-A'))), 'h) SessionEnd(S) keeps session T');
 
-  // i) SessionStart: resume and startup clear S; compact keeps it
+  // i) a session start is not the script's job: `kg prime` cleans up there (hook-dead-chain R-16, consult-push-test)
   writeFileSync(m('domains-checked', 'S'), 'x\n');
-  runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source: 'compact' }, tmp);
-  assert(existsSync(m('domains-checked', 'S')), 'i) SessionStart(compact) keeps the markers');
-  runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source: 'resume' }, tmp);
-  assert(!existsSync(m('domains-checked', 'S')), 'i) SessionStart(resume) clears S');
-  writeFileSync(m('domains-checked', 'S'), 'x\n');
-  runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source: 'startup' }, tmp);
-  assert(!existsSync(m('domains-checked', 'S')), 'i) SessionStart(startup) clears S');
+  for (const source of ['startup', 'resume', 'compact', 'clear']) runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source }, tmp);
+  assert(existsSync(m('domains-checked', 'S')), 'i) SessionStart: the cleanup script removes nothing');
 
   // fail-open: no session_id -> every marker hook exits 0 and writes nothing
   const before = existsSync(dir) ? readdirSync(dir).length : 0;
@@ -180,7 +176,6 @@ const W1_REGS: Array<{ event: string; matcher: string; cmd: string }> = [
   // F2 (C1): actor-keyed marker cleanup on three events
   { event: 'SessionEnd', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
   { event: 'SubagentStop', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
-  { event: 'SessionStart', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
   // the change check, which also leaves the start mark of each Bash call (knowle-qvvk5bf) read by `kg goal post-shell`
   { event: 'PreToolUse', matcher: 'Bash', cmd: '.claude/hooks/kg-pr-gate.sh' },
 ];
@@ -204,6 +199,16 @@ function partRegistrations(proj: string): void {
     const n = countReg(settings, reg.event, reg.matcher, reg.cmd);
     assert(n === 1, `registered exactly once: ${reg.cmd} @ ${reg.event}:${reg.matcher || '(all)'}`, `count ${n}`);
   }
+  // hook-dead-chain R-16: session start is one process; an older registration of the cleanup script there is retired
+  const cleanupCmd = '.claude/hooks/kg-session-end-cleanup.sh';
+  assert(countReg(settings, 'SessionStart', '', cleanupCmd) === 0, 'R-16: no SessionStart registration of the cleanup script');
+  settings.hooks.SessionStart.push({ matcher: '', hooks: [{ type: 'command', command: cleanupCmd }] });
+  writeFileSync(settingsFile, JSON.stringify(settings));
+  spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: proj, encoding: 'utf-8' });
+  const upgraded = JSON.parse(readFileSync(settingsFile, 'utf-8'));
+  assert(countReg(upgraded, 'SessionStart', '', cleanupCmd) === 0, 'R-16: setup-hooks.sh removes the old SessionStart registration');
+  assert(countReg(upgraded, 'SessionEnd', '', cleanupCmd) === 1 && countReg(upgraded, 'SubagentStop', '', cleanupCmd) === 1, 'R-16: SessionEnd and SubagentStop keep it');
+  assert(isRetiredHookRegistration('SessionStart', '', `"$CLAUDE_PROJECT_DIR"/${cleanupCmd}`) && !isRetiredHookRegistration('SessionEnd', '', cleanupCmd) && !isRetiredHookRegistration('SubagentStop', '', cleanupCmd), 'R-16: kg init retires the SessionStart registration only');
   const rm = spawnSync('bash', [join(ROOT, 'scripts', 'remove-hooks.sh')], { cwd: proj, encoding: 'utf-8' });
   assert(rm.status === 0, 'remove-hooks.sh succeeds', (rm.stderr || rm.stdout).slice(-300));
   const after = JSON.parse(readFileSync(settingsFile, 'utf-8'));

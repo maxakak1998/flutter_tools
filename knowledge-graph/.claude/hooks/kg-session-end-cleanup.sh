@@ -1,14 +1,13 @@
 #!/bin/bash
-# Marker cleanup, three events (C1, S4). Markers are keyed by actor: kg-<name>-<session_id>[-<agent_id>].
+# Marker cleanup, two events (C1, S4). Markers are keyed by actor: kg-<name>-<session_id>[-<agent_id>].
 #   SubagentStop with agent_id: remove that agent's markers (fires twice per agent; deleting twice is harmless).
-#   SessionEnd: remove the session's markers and every actor's (kg-*-<sid>-*).
-#   SessionStart startup|resume: the same wipe, so a resumed session never inherits stale markers
-#   (clear keeps theirs; compact removes only kg-pushed-<sid>*, kg-shell-pushed-<sid>* and kg-modules-seen-<sid>*, the records of what was shown before an edit
-#   or after a shell command; a leftover start mark kg-shell-start-<sid>-<id> goes with the SessionEnd glob kg-*-<sid>-*).
+#   SessionEnd: remove the session's markers and every actor's (kg-*-<sid>-*); a leftover start mark
+#   kg-shell-start-<sid>-<id> goes with that glob.
+#   SessionStart: nothing, `kg prime` cleans up there.
 # SessionEnd has a 1.5 s timeout: one jq call, direct paths plus one glob.
 INPUT=$(cat)
-{ read -r EVENT; read -r SID; read -r AID; read -r SRC; } <<EOF
-$(printf '%s' "$INPUT" | jq -r '(.hook_event_name // ""), (.session_id // ""), (.agent_id // ""), (.source // "")' 2>/dev/null)
+{ read -r EVENT; read -r SID; read -r AID; } <<EOF
+$(printf '%s' "$INPUT" | jq -r '(.hook_event_name // ""), (.session_id // ""), (.agent_id // "")' 2>/dev/null)
 EOF
 [ -n "$SID" ] || exit 0
 
@@ -22,19 +21,7 @@ case "$EVENT" in
     done
     exit 0
     ;;
-  SessionStart)
-    case "$SRC" in
-      startup|resume) ;;
-      compact)
-        # The agent no longer holds the pushed KG text or the module cards: forget what was shown (this session's agents), keep every other mark.
-        rm -f "$MARKER_DIR/kg-pushed-${SID}" "$MARKER_DIR"/kg-pushed-"${SID}"-* 2>/dev/null
-        rm -f "$MARKER_DIR/kg-shell-pushed-${SID}" "$MARKER_DIR"/kg-shell-pushed-"${SID}"-* 2>/dev/null
-        rm -f "$MARKER_DIR/kg-modules-seen-${SID}" "$MARKER_DIR"/kg-modules-seen-"${SID}"-* 2>/dev/null
-        exit 0
-        ;;
-      *) exit 0 ;;
-    esac
-    ;;
+  SessionStart) exit 0 ;; # a registration a person changed: falling through would remove every mark at a compact or clear
 esac
 
 rm -f "$MARKER_DIR/kg-pushed-${SID}" 2>/dev/null

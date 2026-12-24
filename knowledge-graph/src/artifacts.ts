@@ -73,6 +73,7 @@ export const RETIRED_HOOK_REGISTRATIONS: Array<{ event: string; matcher: string;
   // one): the shared `kg-run.sh goal pre-edit` is the installer's own and leaves when the new registrations are written.
   { event: 'PreToolUse', matcher: 'Edit', script: 'kg goal pre-edit' },
   { event: 'PreToolUse', matcher: 'Write', script: 'kg goal pre-edit' },
+  { event: 'SessionStart', matcher: '', script: 'kg-session-end-cleanup.sh' }, // `kg prime` does the clean-up of a session start
 ];
 
 const namesScript = (command: string, script: string): boolean => new RegExp(`(^|[\\s/"'])${script.replace(/\./g, '\\.')}(["']|\\s|$)`).test(command);

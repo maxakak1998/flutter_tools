@@ -603,16 +603,15 @@ HOOKEOF
 # --------------------------------------------------------------------------
 cat > "$HOOKS_DIR/kg-session-end-cleanup.sh" <<'HOOKEOF'
 #!/bin/bash
-# Marker cleanup, three events (C1, S4). Markers are keyed by actor: kg-<name>-<session_id>[-<agent_id>].
+# Marker cleanup, two events (C1, S4). Markers are keyed by actor: kg-<name>-<session_id>[-<agent_id>].
 #   SubagentStop with agent_id: remove that agent's markers (fires twice per agent; deleting twice is harmless).
-#   SessionEnd: remove the session's markers and every actor's (kg-*-<sid>-*).
-#   SessionStart startup|resume: the same wipe, so a resumed session never inherits stale markers
-#   (clear keeps theirs; compact removes only kg-pushed-<sid>*, kg-shell-pushed-<sid>* and kg-modules-seen-<sid>*, the records of what was shown before an edit
-#   or after a shell command; a leftover start mark kg-shell-start-<sid>-<id> goes with the SessionEnd glob kg-*-<sid>-*).
+#   SessionEnd: remove the session's markers and every actor's (kg-*-<sid>-*); a leftover start mark
+#   kg-shell-start-<sid>-<id> goes with that glob.
+#   SessionStart: nothing, `kg prime` cleans up there.
 # SessionEnd has a 1.5 s timeout: one jq call, direct paths plus one glob.
 INPUT=$(cat)
-{ read -r EVENT; read -r SID; read -r AID; read -r SRC; } <<EOF
-$(printf '%s' "$INPUT" | jq -r '(.hook_event_name // ""), (.session_id // ""), (.agent_id // ""), (.source // "")' 2>/dev/null)
+{ read -r EVENT; read -r SID; read -r AID; } <<EOF
+$(printf '%s' "$INPUT" | jq -r '(.hook_event_name // ""), (.session_id // ""), (.agent_id // "")' 2>/dev/null)
 EOF
 [ -n "$SID" ] || exit 0
 
@@ -626,19 +625,7 @@ case "$EVENT" in
     done
     exit 0
     ;;
-  SessionStart)
-    case "$SRC" in
-      startup|resume) ;;
-      compact)
-        # The agent no longer holds the pushed KG text or the module cards: forget what was shown (this session's agents), keep every other mark.
-        rm -f "$MARKER_DIR/kg-pushed-${SID}" "$MARKER_DIR"/kg-pushed-"${SID}"-* 2>/dev/null
-        rm -f "$MARKER_DIR/kg-shell-pushed-${SID}" "$MARKER_DIR"/kg-shell-pushed-"${SID}"-* 2>/dev/null
-        rm -f "$MARKER_DIR/kg-modules-seen-${SID}" "$MARKER_DIR"/kg-modules-seen-"${SID}"-* 2>/dev/null
-        exit 0
-        ;;
-      *) exit 0 ;;
-    esac
-    ;;
+  SessionStart) exit 0 ;; # a registration a person changed: falling through would remove every mark at a compact or clear
 esac
 
 rm -f "$MARKER_DIR/kg-pushed-${SID}" 2>/dev/null
@@ -976,8 +963,6 @@ add_hook "PostToolUseFailure" "" ".claude/hooks/kg-activity-tracker.sh"
 
 # --- SessionStart (kg prime replaces kg-session-start.sh) ---
 add_hook "SessionStart" "" "kg prime"
-# --- SessionStart startup|resume: clear this session's stale markers (the script filters on .source itself)
-add_hook "SessionStart" "" ".claude/hooks/kg-session-end-cleanup.sh"
 
 # --- PreCompact: intentionally NO AI-facing hook ---
 # PreCompact is observe-only — the AI has stopped, so anything emitted here never
@@ -1017,6 +1002,13 @@ SETTINGS=$(echo "$SETTINGS" | jq '
   if .hooks.SessionStart then
     .hooks.SessionStart |= map(
       .hooks |= map(select(.command != ".claude/hooks/kg-session-start.sh"))
+    ) |
+    .hooks.SessionStart |= map(select(.hooks | length > 0))
+  else . end |
+  # The session-start clean-up of marks is done by kg prime
+  if .hooks.SessionStart then
+    .hooks.SessionStart |= map(
+      .hooks |= map(select((.command // "") | test("(^|[ /\"])kg-session-end-cleanup\\.sh([\" ]|$)") | not))
     ) |
     .hooks.SessionStart |= map(select(.hooks | length > 0))
   else . end |
@@ -1070,6 +1062,6 @@ echo "  [PostToolUse]         kg hook post-tool (every KG tool call: session aud
 echo "  [PostToolUseFailure]  kg-tool-failure.sh"
 echo "  [SessionStart]        kg prime (injects full skill context; restores goal + context after compaction)"
 echo "  [UserPromptSubmit]    kg context (unresolved sync conflicts and sync problems first, then auto-query KG with the prompt)"
-echo "  [SessionEnd]          kg-session-end-cleanup.sh (also SubagentStop: that agent's markers; SessionStart startup|resume: stale markers)"
+echo "  [SessionEnd]          kg-session-end-cleanup.sh (also SubagentStop: that agent's markers)"
 echo ""
 echo "Restart Claude Code to activate hooks."
