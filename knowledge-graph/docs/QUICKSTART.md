@@ -35,7 +35,7 @@ knowledge-graph doctor
   ✓ Node.js: v24.6.0
   ✓ Ollama: http://localhost:11434
   ✓ bge-m3 model: installed
-  ✓ Hooks: 22/22 scripts installed
+  ✓ Hooks: 9/9 scripts installed
   ✓ Skills: 9/9 installed
   ✓ Installed from: env/live @ <commit> (https://github.com/maxakak1998/flutter_tools.git)
 

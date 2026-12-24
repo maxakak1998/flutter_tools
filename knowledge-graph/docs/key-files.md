@@ -140,7 +140,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/tools/chunk-id.ts` | Chunk-id prefix resolution (unique ≥8-hex-char prefix → full id) applied to every chunk-id RPC param |
 | `src/activity-log.ts` | `.knowledge-graph/activity.log` append + size-based rotation (5 MB, `KG_ACTIVITY_LOG_MAX_BYTES`, keeps one `.1`) |
 | `scripts/chunk-id-test.ts` | Prefix-resolution tests: storage + resolver (temp KuzuDB), daemon RPC end-to-end |
-| `scripts/activity-log-test.ts` | activity.log rotation + hook `turn_stop` event tests |
+| `scripts/activity-log-test.ts` | activity.log rotation under the lock file + `kg goal stop`'s `turn_stop` line tests |
 | `src/session-store.ts` | Machine-wide session dictionary (`~/.knowledge-graph/sessions/<id>.json`): read/write/fill-empty/resolveRoot/audit/teammate+continuation detection — shared by client, CLI, hooks |
 | `scripts/session-test.ts` | Session dictionary tests: Part A pure store, Part B built-CLI (set/list/show, audit hook, prime clear chaining) |
 | `src/goal-store.ts` | Per-session goal file store (read/write/archive/list; goal item builders, rules, named beads, stale line; origin, issue_ref, source/mismatch/goal_set lines, bead status from sync/chunks, re-check throttle, `decideEpicGoal`, the replaced reason) — shared by handler, hooks, injectors |
@@ -274,8 +274,12 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/approval-words-test.ts` | The owner's words: `duyet`, a plain reply to a release question line, the ask line, a refusal that names the answered line and the start block's pending records |
 | `scripts/coverage-rows-test.ts` | The coverage table rows: moved rows, proof-cell faults, EV ids against packets, the converged close and `kg change coverage new` |
 | `scripts/approvals-settings-test.ts`, `approvals-store-test.ts`, `approvals-gate-test.ts`, `approvals-hooks-test.ts`, `approvals-chat-test.ts`, `approvals-docs-test.ts`, `fixtures/approval-answer.ts` | Owner approval points: the setting and F6; records, ask, wait, the answer race and terminal words (child processes); plain chat replies to `Approve <point> <id>?` and the board row; the amended spec and docs text; the commit gate, A1 to A3, urgent and the rebase case; the start line, the Stop hook and the repository registration |
-| `scripts/shell-edit-hook-test.ts` | Knowle-qvvk5bf: the shell note over a scratch repository and the real generated `kg-shell-start.sh` (read-only command, rewritten file, cap, skipped line, record, cuts, worktree, time promise on the stand-in clock, one `rev-parse` and one `for-each-ref` per command) |
+| `scripts/shell-edit-hook-test.ts` | Knowle-qvvk5bf: the shell note over a scratch repository and the start mark of the real generated `kg-pr-gate.sh` (read-only command, rewritten file, cap, skipped line, record, cuts, worktree, time promise on the stand-in clock, one `rev-parse` and one `for-each-ref` per command) |
 | `scripts/remove-hooks.sh` | Removes KG enforcement hooks from `.claude/hooks/` |
+| `scripts/hook-upgrade-test.ts`, `scripts/fixtures/hook-sets/` | Older hook installs upgraded by `kg init` / `kg setup-hooks`; the frozen old sets |
+| `scripts/hook-post-tool-test.ts` | `kg hook post-tool` gives the output and files of the four old subcommands |
+| `scripts/tool-guard-test.ts`, `scripts/fixtures/hook-guards/` | `kg-tool-guard.sh` refuses as the frozen old guard scripts did |
+| `scripts/hook-count-test.ts` | Registrations, scripts and processes per event; `docs`: no doc presents a removed script |
 | `docs/architecture.md` | 4-layer architecture overview, data flows, config, limitations |
 | `docs/mcp-server.md` | Layer 1: CLI, transport, startup, shutdown lifecycle |
 | `docs/tool-handlers.md` | Layer 2: Each tool handler's internal flow and parameters |
