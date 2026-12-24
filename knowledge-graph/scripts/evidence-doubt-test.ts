@@ -321,6 +321,8 @@ async function partC(): Promise<void> {
   for (const backend of ['kuzu', 'surreal'] as const) {
     await check(`R-13: ${backend} round trip`, async () => {
       const dir = realpathSync(mkdtempSync(join(tmpdir(), `kg-doubt-c-${backend}-`)));
+      const tmpWas = process.env.TMPDIR;
+      process.env.TMPDIR = dir; // the embedded SurrealDB engine keeps a `surrealdb` folder in TMPDIR: one that goes away with this case
       const S = await createStorage(backend, join(dir, 'db', 'knowledge'));
       try {
         await mk(S, 'c1', { embedding: Q, verdicts: list });
@@ -341,7 +343,11 @@ async function partC(): Promise<void> {
         await S.updateChunk('c1', { embedding: vec(4, 0.8), summary: 'again' } as any);
         await same(list, 'after a new embedding that does not name it');
         assert(JSON.stringify(((await S.getChunk('c2')) as any).verdicts) === '[]', `R-13: ${backend} a chunk without verdicts reads an empty list`);
-      } finally { await S.close(); rmSync(dir, { recursive: true, force: true }); }
+      } finally {
+        await S.close();
+        if (tmpWas === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = tmpWas;
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
   }
   await check('R-13: a Kuzu database made before this change opens', async () => {
