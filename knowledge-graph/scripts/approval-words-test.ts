@@ -91,6 +91,26 @@ try {
     assert(second.status === 1 && second.text.includes(`answered "Approve release ${c}?" but its words settle nothing`), 'E-3: a second message after the same line counts as no reply, and the refusal does not quote the line against itself', second.text);
   }
 
+  console.error('\n📋 pr-frictions R-8: the small words merge, it, looks, fine');
+  {
+    assert(replyAnswer('ok, merge it') === 'approve', 'R-8: "ok, merge it" is a yes');
+    assert(replyAnswer('looks fine') === null && replyAnswer('merge it') === null, 'R-8: "looks fine" and "merge it" alone settle nothing', `${replyAnswer('looks fine')} ${replyAnswer('merge it')}`);
+    assert(replyAnswer('không merge') === 'reject', 'R-8: "không merge" rejects');
+    const reply = (words: string): { status: number | null; after: string | undefined; text: string } => {
+      const sess = `w-merge-${++n}`;
+      const id = record('release', sess);
+      say(sess, words, transcript(sess, `Done.\nApprove release ${id}?`));
+      const r = kg(sess, ['change', 'approve', id]);
+      return { status: r.status, after: readApproval(fx.kgDir, id)?.status, text: r.text };
+    };
+    const yes = reply('ok, merge it');
+    assert(yes.status === 0 && yes.after === 'approved', 'R-8: the reply "ok, merge it" approves its record', yes.text);
+    for (const w of ['looks fine', 'merge it']) {
+      const x = reply(w);
+      assert(x.status === 1 && x.after === 'pending', `R-8: the reply "${w}" settles nothing`, x.text);
+    }
+  }
+
   console.error('\n📋 R-3: ask names the question line and the accepted replies, for every point');
   {
     writeBead(fx.kgDir, 'knowle-words1', 'Words approval', 'Body of the epic.');

@@ -165,6 +165,22 @@ console.error('\n📋 Part C: kg pr review --person and the gate (T-3.1)');
     assert(r.status === 0 && readPacket(g.dir).handed_over.at !== '', 'a ready export works before the review (the gate there skips U1)', r.out + r.err);
     r = kg(['pr', 'review', '--person']);
     assert(r.status === 2 && /no prompt of the person after the hand-over/.test(r.out + r.err) && !readPacket(g.dir).review, 'no person prompt after the export: refused (E-4)', r.out + r.err);
+    // pr-frictions R-6, E-1, E-2: a reply that is not a plain yes saves nothing
+    const packetBytes = () => readFileSync(join(g.dir, 'packet.json'));
+    let turn = 0;
+    const refused = (name: string, words: string[], shown: string) => {
+      for (const w of words) recordPersonPrompt('lead-c', w, later(++turn / 100), env);
+      const before = packetBytes();
+      const x = kg(['pr', 'review', '--person']);
+      const line = `the person's newest message after the hand-over is not a plain yes: "${shown}" | fix: after a no or a wish for changes, change the work and run kg change export again; after an unclear answer, ask the person for a plain "ok", then run kg change review --person`;
+      assert(x.status === 2 && (x.out + x.err).includes(line) && packetBytes().equals(before), `${name}: refused with their words, packet.json unchanged`, `${x.status} ${x.out}${x.err}`);
+      const gate = kg(['pr', 'gate']);
+      assert(gate.status === 1 && /^U1 packet: /m.test(gate.out), `${name}: the gate still gives U1`, gate.out + gate.err);
+    };
+    for (const w of ['no, fix the total first', 'fix the total first', 'ok?', 'looks fine', 'merge it']) refused(`R-6: "${w}"`, [w], w);
+    refused('R-6, E-1: an older "ok" does not count', ['ok', 'wait, what about the total?'], 'wait, what about the total?');
+    const long = 'no, please do not merge this yet\n\nthe total on the invoice   screen is still wrong\nand the date is too';
+    refused('R-6, E-2: several lines, more than 80 characters', [long], long.replace(/\s+/g, ' ').slice(0, 80));
     recordPersonPrompt('lead-c', 'ok, merge it', later(1), env);
     r = kg(['pr', 'review', '--person'], 'stranger');
     assert(r.status === 2 && !readPacket(g.dir).review, 'another session cannot record the review (E-3)', r.out + r.err);
@@ -183,6 +199,9 @@ console.error('\n📋 Part C: kg pr review --person and the gate (T-3.1)');
     recordPersonPrompt('lead-c', 'looks fine, go', later(2), env);
     r = kg(['pr', 'review', '--person']);
     assert(r.status === 0 && readPacket(g.dir).review?.words === 'looks fine, go' && kg(['pr', 'gate']).status === 0, 'export again, a new person prompt, a new review: the gate passes (E-5)', r.out + r.err);
+    recordPersonPrompt('lead-c', 'ok', later(3), env);
+    r = kg(['pr', 'review', '--person']);
+    assert(r.status === 0 && readPacket(g.dir).review?.words === 'ok' && kg(['pr', 'gate']).status === 0, 'R-7: the plain "ok" is saved and the gate passes', r.out + r.err);
   } finally { g.cleanup(); }
 }
 
