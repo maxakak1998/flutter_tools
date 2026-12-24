@@ -278,13 +278,15 @@ export interface EvolveResult {
 
 export interface ValidateResult {
   id: string;
-  action: 'confirmed' | 'refuted';
+  action: 'confirmed' | 'refuted' | 'doubted';
   confidence: number;
   validation_count: number;
   refutation_count: number;
   lifecycle: string;
   auto_promoted: boolean;
   promotion_details?: { reason: string };
+  /** After a doubt: what to do next. */
+  next_step?: string;
 }
 
 export interface DeleteResult {
@@ -389,6 +391,7 @@ export interface LifeStoreResult {
   similarity?: number;
   existing_summary?: string;
   existing_content?: string;
+  action_hint?: string;
 }
 
 export interface LifeFeedbackResult {

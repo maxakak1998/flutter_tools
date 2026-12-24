@@ -246,6 +246,8 @@ export async function handleEvolve(
     entities: resolvedEntities,
     tags: resolvedTags,
     version: newVersion,
+    // A refuted note corrected with a different text is a new claim: searchable again (the evidence stays, marked as earlier text).
+    ...(existing.lifecycle === 'refuted' && newContent !== existing.content ? { lifecycle: 'active', confidence: 0.5 } : {}),
   });
   onStep?.('update_done', `Updated to v${newVersion}`);
 

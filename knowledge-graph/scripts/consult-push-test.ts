@@ -268,8 +268,7 @@ async function partDaemon(): Promise<void> {
 
     // refuted and archived decisions linked to the top bead are left out; a newer valid one still shows (T-3.7)
     const dRef = await decide('A refuted decision', 'refuted decision text'); await sleep(15);
-    await call('knowledge_validate', { id: dRef.id, action: 'refute', evidence: 'test' });
-    await call('knowledge_validate', { id: dRef.id, action: 'refute', evidence: 'test' });
+    await call('knowledge_validate', { id: dRef.id, action: 'refute', evidence: 'test', evidence_kind: 'reality' });
     const dArc = await call('knowledge_store', { content: 'archived rule text', metadata: { summary: 'An archived rule', keywords: ['cp', 'test'], domain: 'cp-test', category: 'rule', importance: 'medium', tags: ['archived'] } }); await sleep(15);
     const dNew = await decide('A newer valid decision', 'newer valid decision text');
     const shownA = (await call('issue_show', { issue_ref: beads.A })).linked as any[];

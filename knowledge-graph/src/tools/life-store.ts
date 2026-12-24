@@ -101,6 +101,7 @@ export async function handleLifeStore(
         similarity,
         existing_summary: hit.chunk.summary,
         existing_content: hit.chunk.content,
+        ...(hit.chunk.lifecycle === 'refuted' ? { action_hint: 'The existing chunk was refuted. If yours is the right text, knowledge_evolve it with your text to bring it back.' } : {}),
       };
     }
   }

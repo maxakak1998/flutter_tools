@@ -303,8 +303,12 @@ async function partB(): Promise<void> {
       await trigger({ id: a.id, action: 'refute', evidence: 'the dashboard says so', evidence_kind: 'reality' });
       assert(await until(() => readFileSync(file, 'utf-8').includes('reality|refute|dashboard|')), 'R-16: a refute with a kind stores by `dashboard` and the sync file holds it', readFileSync(file, 'utf-8'));
       await d.rpc('knowledge_validate', { id: l.id, action: 'refute', evidence: 'no', evidence_kind: 'owner' });
-      const shown = await d.rpc('issue_related', { chunk_id: l.id }) as any;
-      assert((shown.subject?.chunk?.evidence ?? []).some((e: any) => e.kind === 'owner' && e.by === 'agent:pr-daemon-test-session') && !existsSync(join(chunkDir, `${l.id}.json`)), 'E-4: a learning keeps its verdict here, by the session, and writes no sync file', JSON.stringify(shown.subject));
+      await d.stop();
+      const S = await createStorage('kuzu', join(repo.root, '.knowledge-graph', 'data', 'knowledge'));
+      try {
+        const kept = ((await S.getChunk(l.id)) as any).verdicts ?? [];
+        assert(kept.some((x: string) => x.startsWith('owner|refute|agent:pr-daemon-test-session|')) && !existsSync(join(chunkDir, `${l.id}.json`)), 'E-4: a learning keeps its verdict here, by the session, and writes no sync file', JSON.stringify(kept));
+      } finally { await S.close(); }
     } finally { await d.stop(); repo.cleanup(); }
   });
 }

@@ -66,6 +66,8 @@ export function exportChunk(chunk: StoredChunk): SyncChunkFile {
     issue_approval: chunk.issue_approval,
     // Links between beads — carried like blocked_by (links spec 6.2).
     bead_links: chunk.bead_links,
+    // Verdicts and their evidence — carried like bead_links.
+    verdicts: chunk.verdicts,
   };
 }
 

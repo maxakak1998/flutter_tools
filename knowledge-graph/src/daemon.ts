@@ -56,6 +56,7 @@ import { handleStateProjection, invalidateProjection } from './engine/projection
 import { createAutoExporter, drainAndFlush, queueEvolveExports } from './sync/auto-export.js';
 import { migrateV1toV2 } from './sync/migrate.js';
 import { DEFERRED_RETRY_MS, DeferredRetry, importAllFlushed, importIfNewer, importPulled, ollamaProbe, resolveConflict } from './sync/import.js';
+import { adoptKnownExtras } from './sync/sync-base.js';
 import { exportAll } from './sync/export.js';
 import { formatConflictReport } from './sync/merge.js';
 import { raiseProjectFormat, writeGuardFor } from './sync/kg-format.js';
@@ -124,6 +125,13 @@ async function daemonMain(): Promise<void> {
 
   const cacheManager = createCacheManager(kgDir);
   cacheManager.ensureDir();
+
+  // Upgrade: fields an older build kept in sync_extra move into their columns, before any request or import reads them.
+  try {
+    await adoptKnownExtras(storage);
+  } catch (e) {
+    log('Sync field adoption failed (non-fatal):', e);
+  }
 
   // Startup purge: delete expired refuted operational chunks (TTL-based garbage collection)
   try {
@@ -369,9 +377,10 @@ async function daemonMain(): Promise<void> {
   });
 
   dashboard.registerTrigger('validate', async (params) => {
-    const { id, action, evidence, context } = params as { id: string; action: 'confirm' | 'refute'; evidence?: string; context?: string };
-    const result = await handleValidate(storage, id, action, config.learning, evidence, context);
+    const { id, action, evidence, context, evidence_kind } = params as { id: string; action: 'confirm' | 'refute'; evidence?: string; context?: string; evidence_kind?: string };
+    const result = await handleValidate(storage, id, action, config.learning, evidence, context, { kind: evidence_kind, by: 'dashboard' });
     scheduleCacheRegen();
+    autoExporter.queueChunkExport(result.id);
     return result;
   });
 
@@ -691,7 +700,7 @@ async function daemonMain(): Promise<void> {
           break;
         }
         case 'knowledge_validate': {
-          const vResult = await handleValidate(storage, params.id, params.action, config.learning, params.evidence, params.context);
+          const vResult = await handleValidate(storage, params.id, params.action, config.learning, params.evidence, params.context, { kind: params.evidence_kind, by: params.client_session_id });
           scheduleCacheRegen();
           // Auto-export: lifecycle may have changed (e.g., hypothesis -> validated)
           autoExporter.queueChunkExport(vResult.id);
