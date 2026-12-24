@@ -6,7 +6,7 @@ description: Use when the person asks for any work (a bug, a feature, a fix, a r
 # kg-work: every task ends in the packet
 
 ```
-request -> 1 Understand -> 2 Locate -> 3 Classify -> 4 Plan -> agent review; a person stop where `pr.approvals` says `owner`
+request -> 1 Understand -> 2 Locate -> 3 Classify -> 4 Plan -> agent review; a person stop where pr.approvals says owner
         -> per task [ 5 Do + commit -> 6 Prove -> 7 Tick + commit ] -> 9 Hand over -> 10 Learn
         any problem, at any block -> 8 Write back first, then resume
 ```
