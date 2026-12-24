@@ -331,7 +331,6 @@ const SILENT_PREFIXES = ['smbase', 'sprel', 'spabs', 'spnone', 'pcw', 'real', 'l
 
 const FIVE_HOOKS = [
   'kg-sync-conflict-check.sh',
-  'kg-learning-capture-check.sh',
   'kg-activity-tracker.sh',
   'kg-collect-plan-findings.sh',
 ];

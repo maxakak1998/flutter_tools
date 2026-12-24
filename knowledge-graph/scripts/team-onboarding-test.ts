@@ -373,9 +373,9 @@ async function partE1(): Promise<void> {
   const total = scriptCount();
   let d = cli(['doctor'], p, { KG_ARTIFACTS_DIR: fx }).out;
   assert(d.includes(`Hooks: ${total}/${total} scripts installed`), `E1: doctor counts ${total} generated scripts`, d.split('\n').filter((l) => l.includes('Hooks')).join(' '));
-  for (const f of ['kg-mark-state-used.sh', 'kg-sync-conflict-check.sh']) rmSync(join(p, '.claude', 'hooks', f));
+  for (const f of ['kg-activity-tracker.sh', 'kg-sync-conflict-check.sh']) rmSync(join(p, '.claude', 'hooks', f));
   d = cli(['doctor'], p, { KG_ARTIFACTS_DIR: fx }).out;
-  assert(d.includes(`Hooks: ${total - 2}/${total} scripts installed`) && d.includes('.claude/hooks/kg-mark-state-used.sh') && d.includes('.claude/hooks/kg-sync-conflict-check.sh'),
+  assert(d.includes(`Hooks: ${total - 2}/${total} scripts installed`) && d.includes('.claude/hooks/kg-activity-tracker.sh') && d.includes('.claude/hooks/kg-sync-conflict-check.sh'),
     'E1: the two hooks the old doctor list missed are checked', d.split('\n').filter((l) => l.includes('Hooks')).join(' '));
 }
 

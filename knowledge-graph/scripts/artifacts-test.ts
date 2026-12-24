@@ -130,7 +130,7 @@ function partB(): void {
   const scriptLines = readFileSync(join(ROOT, 'scripts', 'setup-hooks.sh'), 'utf-8').split('\n').filter((l) => l.startsWith('cat > "$HOOKS_DIR/')).length;
   const g = A.generateHooks(join(ROOT, 'scripts', 'setup-hooks.sh'));
   assert(g.files.size === scriptLines, 'generateHooks: one file per generated script', `${g.files.size} vs ${scriptLines}`);
-  for (const n of ['kg-lib.sh', 'kg-run.sh', 'kg-pr-gate.sh', 'kg-sync-conflict-check.sh', 'kg-mark-state-used.sh']) assert(g.files.has(`.claude/hooks/${n}`), `generateHooks: ${n}`);
+  for (const n of ['kg-lib.sh', 'kg-run.sh', 'kg-pr-gate.sh', 'kg-sync-conflict-check.sh', 'kg-activity-tracker.sh']) assert(g.files.has(`.claude/hooks/${n}`), `generateHooks: ${n}`);
   assert(g.triples.some((t) => t.event === 'SessionStart' && t.command === `${A.RUN_WRAPPER} prime`), 'generateHooks: prime goes through kg-run.sh');
   assert(g.triples.every((t) => !/^kg\s/.test(t.command)), 'generateHooks: no bare kg command in shared registrations');
 

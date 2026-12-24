@@ -37,7 +37,7 @@ An error whose text is not this envelope comes from the parameter schema: fix th
 
 ## Health Check
 
-Run `kg doctor` — checks Node, config, Ollama, model, DB, hooks, life tools, skills.
+Run `kg doctor` — checks Node, config, Ollama, model, DB, hooks, skills.
 
 ## Common Scenarios
 

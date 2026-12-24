@@ -20,15 +20,6 @@
         ]
       },
       {
-        "matcher": "Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-track-code-edits.sh"
-          }
-        ]
-      },
-      {
         "matcher": "ExitPlanMode",
         "hooks": [
           {
@@ -51,29 +42,11 @@
         ]
       },
       {
-        "matcher": "Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-track-code-edits.sh"
-          }
-        ]
-      },
-      {
         "matcher": "mcp__knowledge-graph__.*",
         "hooks": [
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh session audit"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__decision_record",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-state-used.sh"
           }
         ]
       },
@@ -105,123 +78,11 @@
         ]
       },
       {
-        "matcher": "mcp__knowledge-graph__knowledge_delete",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__knowledge_evolve",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__knowledge_link",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
         "matcher": "mcp__knowledge-graph__knowledge_list",
         "hooks": [
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-domains-checked.sh"
-          },
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__knowledge_promote",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__knowledge_query",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__knowledge_store",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__knowledge_validate",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__life_draft_skill",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__life_feedback",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__life_store",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-tool-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__state_checkpoint",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-state-used.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__state_save_plan",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-state-used.sh"
           }
         ]
       },
@@ -230,20 +91,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-state-used.sh"
-          },
-          {
-            "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh goal on-anchor"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__state_task_upsert",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-state-used.sh"
           }
         ]
       },
@@ -402,10 +250,6 @@
       {
         "matcher": "",
         "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-learning-capture-check.sh"
-          },
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh goal stop"

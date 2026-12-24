@@ -49,8 +49,9 @@ case "$TOOL" in
     elif [[ "$FILE" =~ test/([^/]+)/ ]]; then AREA="test/${BASH_REMATCH[1]}"
     elif [[ "$FILE" =~ docs/ ]]; then AREA="docs"
     fi
-    jq -n -c --arg ts "$TS" --arg sid "$SID" --arg tool "$TOOL" --arg file "$FILE" --arg area "$AREA" \
-      '{ts:$ts,session:$sid,event:"tool",tool:$tool,file:$file,area:$area}' >> "$ACTIVITY_LOG"
+    AGENT=$(echo "$INPUT" | jq -r '.agent_id // ""')
+    jq -n -c --arg ts "$TS" --arg sid "$SID" --arg tool "$TOOL" --arg file "$FILE" --arg area "$AREA" --arg agent "$AGENT" \
+      '{ts:$ts,session:$sid,event:"tool",tool:$tool,file:$file,area:$area} + (if $agent == "" then {} else {agent:$agent} end)' >> "$ACTIVITY_LOG"
     ;;
 
   Bash)

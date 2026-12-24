@@ -86,34 +86,6 @@ function partNudges(proj: string, tmp: string): void {
   assert(r.code === 0 && r.out === '' && r.err === '', 'subagent nudge: garbage input -> silent exit 0');
 }
 
-// ---------------------------------------------------------------- Stop hook (F2, 11.4)
-function partStop(proj: string, tmp: string): void {
-  console.error('\n[stop] stop_hook_active guard; stays silent to the model; names state_set_context');
-  mkdirSync(markerDir(tmp), { recursive: true });
-  writeFileSync(join(markerDir(tmp), 'kg-code-edits-ST1'), 'lib/a\nlib/b\nlib/c\n');
-  let r = runHook(proj, 'kg-learning-capture-check.sh', { session_id: 'ST1', hook_event_name: 'Stop', stop_hook_active: true }, tmp);
-  assert(r.code === 0 && r.out === '' && r.err === '', 'Stop hook with stop_hook_active:true prints nothing');
-  r = runHook(proj, 'kg-learning-capture-check.sh', { session_id: 'ST1', hook_event_name: 'Stop', stop_hook_active: false }, tmp);
-  assert(r.code === 0 && r.out === '', 'Stop hook stays silent to the model (no stdout)');
-  assert(r.err.includes('state_set_context {focus, next_step}') && !r.err.includes('state_checkpoint'), 'Stop texts name state_set_context, not state_checkpoint', r.err.slice(0, 400));
-  assert(r.err.includes('[KG Nudge] Edited 3 file(s)'), 'Stop with edits and no KG use keeps the KG nudge', r.err.slice(0, 400));
-
-  // knowle-jt539zw R-2: activity lines but no edits -> no shell error, no "Edited 0 file(s)" line
-  const log = join(proj, '.knowledge-graph', 'activity.log');
-  const lines = (sid: string, n: number) => Array.from({ length: n }, () => JSON.stringify({ ts: '2026-12-15T00:00:00Z', session: sid, tool: 'Read' })).join('\n') + '\n';
-  const stop = (sid: string) => runHook(proj, 'kg-learning-capture-check.sh', { session_id: sid, hook_event_name: 'Stop', stop_hook_active: false }, tmp);
-  rmSync(log, { force: true });
-  r = stop('ST2');
-  assert(r.code === 0 && r.err === '' && r.out === '', 'Stop with no activity log at all is silent', r.err);
-  writeFileSync(log, lines('ST3', 3) + lines('OTHER', 20));
-  r = stop('ST3');
-  assert(r.code === 0 && r.err === '' && r.out === '', 'Stop with a few activity lines and no edits is silent (no integer expression error, no nudge)', r.err.slice(0, 300));
-  writeFileSync(log, lines('ST4', 12));
-  r = stop('ST4');
-  assert(r.code === 0 && r.err.includes('research-heavy turn (12 tool calls') && !r.err.includes('Edited 0 file') && !r.err.includes('integer expression'), 'Stop with 12 activity lines and no edits keeps the Session-State research nudge only', r.err.slice(0, 400));
-  rmSync(log, { force: true });
-}
-
 // ---------------------------------------------------------------- the consult gate is gone (consult-push R-5)
 function partRetired(proj: string, tmp: string): void {
   console.error('\n[retired] no consult gate script is written; a failed Bash command prints nothing');
@@ -151,20 +123,13 @@ function partActor(proj: string, tmp: string): void {
   k = key({ session_id: 'S', agent_id: null });
   assert(k.out === 'S\n', 'a) a null agent_id (the lead) -> S', JSON.stringify(k));
 
-  // f) a tracked edit goes to code-edits-S-A; Stop counts none for the lead
-  rmSync(m('code-edits', 'S'), { force: true });
-  runHook(proj, 'kg-track-code-edits.sh', { session_id: 'S', agent_id: 'A', hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: join(proj, 'lib', 'features', 'x', 'a.dart') } }, tmp);
-  assert(existsSync(m('code-edits', 'S-A')) && !existsSync(m('code-edits', 'S')), 'f) A\'s tracked edit lands in kg-code-edits-S-A, not the lead\'s file');
-  const stop = runHook(proj, 'kg-learning-capture-check.sh', { session_id: 'S', hook_event_name: 'Stop', stop_hook_active: false }, tmp);
-  assert(stop.code === 0 && !/Edited [1-9]/.test(stop.err), 'f) Stop counts 0 edits for the lead', stop.err.slice(0, 200));
-
   // g) SubagentStop(A) removes only the *-S-A markers
-  for (const name of ['domains-checked', 'plan-reviewed', 'tool-used', 'code-edits', 'state-used']) {
+  for (const name of ['domains-checked', 'plan-reviewed', 'pushed', 'shell-pushed', 'modules-seen']) {
     writeFileSync(m(name, 'S-A'), 'x\n');
     writeFileSync(m(name, 'S'), 'x\n');
   }
   runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', agent_id: 'A', hook_event_name: 'SubagentStop' }, tmp);
-  const names = ['domains-checked', 'plan-reviewed', 'tool-used', 'code-edits', 'state-used'];
+  const names = ['domains-checked', 'plan-reviewed', 'pushed', 'shell-pushed', 'modules-seen'];
   assert(names.every((n) => !existsSync(m(n, 'S-A'))) && names.every((n) => existsSync(m(n, 'S'))), 'g) SubagentStop(A) removes the 5 *-S-A markers and none of the lead\'s');
   runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SubagentStop' }, tmp);
   assert(names.every((n) => existsSync(m(n, 'S'))), 'g) a SubagentStop without agent_id removes nothing');
@@ -176,18 +141,18 @@ function partActor(proj: string, tmp: string): void {
   assert(names.every((n) => existsSync(m(n, 'T')) && existsSync(m(n, 'T-A'))), 'h) SessionEnd(S) keeps session T');
 
   // i) SessionStart: resume and startup clear S; compact keeps it
-  writeFileSync(m('tool-used', 'S'), 'x\n');
+  writeFileSync(m('domains-checked', 'S'), 'x\n');
   runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source: 'compact' }, tmp);
-  assert(existsSync(m('tool-used', 'S')), 'i) SessionStart(compact) keeps the markers');
+  assert(existsSync(m('domains-checked', 'S')), 'i) SessionStart(compact) keeps the markers');
   runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source: 'resume' }, tmp);
-  assert(!existsSync(m('tool-used', 'S')), 'i) SessionStart(resume) clears S');
-  writeFileSync(m('tool-used', 'S'), 'x\n');
+  assert(!existsSync(m('domains-checked', 'S')), 'i) SessionStart(resume) clears S');
+  writeFileSync(m('domains-checked', 'S'), 'x\n');
   runHook(proj, 'kg-session-end-cleanup.sh', { session_id: 'S', hook_event_name: 'SessionStart', source: 'startup' }, tmp);
-  assert(!existsSync(m('tool-used', 'S')), 'i) SessionStart(startup) clears S');
+  assert(!existsSync(m('domains-checked', 'S')), 'i) SessionStart(startup) clears S');
 
   // fail-open: no session_id -> every marker hook exits 0 and writes nothing
   const before = existsSync(dir) ? readdirSync(dir).length : 0;
-  const r = runHook(proj, 'kg-mark-tool-used.sh', { hook_event_name: 'PostToolUse' }, tmp);
+  const r = runHook(proj, 'kg-mark-domains-checked.sh', { hook_event_name: 'PostToolUse' }, tmp);
   assert(r.code === 0 && (existsSync(dir) ? readdirSync(dir).length : 0) === before, 'no session_id: the marker hook exits 0 and writes nothing');
 }
 
@@ -319,7 +284,6 @@ function main(): void {
     const tmp = mkdtempSync(join(tmpdir(), 'kg-wf-markers-'));
     try {
       partNudges(proj, tmp);
-      partStop(proj, tmp);
       partRetired(proj, tmp);
       partActor(proj, tmp);
       partShellStart(proj, tmp);

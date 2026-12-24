@@ -25,7 +25,7 @@ import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireHooksInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
-import { appendActivity } from './activity-log.js';
+import { appendActivity, logTurnStop } from './activity-log.js';
 import {
   loadConfig,
   applyOverrides,
@@ -609,32 +609,6 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
     }
   }
   const hasSettings = settingsFiles.length > 0;
-
-  // 6b. Life Knowledge tool registrations
-  if (hasSettings) {
-    try {
-      const postToolUse = settings?.hooks?.PostToolUse ?? [];
-      const lifeMatchers = ['life_store', 'life_feedback', 'life_draft_skill'];
-      const registeredLifeTools = lifeMatchers.filter(tool =>
-        postToolUse.some((entry: { matcher?: string }) =>
-          entry.matcher?.includes(tool)
-        )
-      );
-      if (registeredLifeTools.length === lifeMatchers.length) {
-        checks.push({ name: 'Life tools', status: 'ok', detail: `${registeredLifeTools.length}/${lifeMatchers.length} registered (audit hooks)` });
-      } else if (registeredLifeTools.length === 0) {
-        checks.push({ name: 'Life tools', status: 'warn', detail: `not registered — run: kg setup-hooks` });
-      } else {
-        const missing = lifeMatchers.filter(t => !registeredLifeTools.includes(t));
-        checks.push({ name: 'Life tools', status: 'warn', detail: `${registeredLifeTools.length}/${lifeMatchers.length} — missing: ${missing.join(', ')}. Run: kg setup-hooks` });
-      }
-    } catch {
-      checks.push({ name: 'Life tools', status: 'warn', detail: 'could not read the settings files' });
-    }
-  } else if (existsSync(hooksDir)) {
-    // Hooks exist but no settings file — unusual
-    checks.push({ name: 'Life tools', status: 'warn', detail: 'no .claude/settings.json or settings.local.json — run: kg init' });
-  }
 
   // 6c. CLI hook registrations (kg prime on SessionStart, kg context on UserPromptSubmit)
   // NOTE: PreCompact is intentionally NOT wired — a PreCompact hook's output never
@@ -2002,8 +1976,6 @@ async function runPrime(): Promise<void> {
       const { unlinkSync } = await import('fs');
       const markers = [
         `kg-domains-checked-${sessionId}`,
-        `kg-tool-used-${sessionId}`,
-        `kg-code-edits-${sessionId}`,
       ];
       for (const m of markers) {
         try { unlinkSync(join(markerDir, m)); } catch { /* ignore */ }
@@ -2478,6 +2450,9 @@ async function runGoal(): Promise<void> {
       const hook = await readHookStdin();
       const sessionId: string = hook.session_id || '';
       const project = sessionId ? discoverProject(cliStartDir()) : null;
+      if (project && !hook.stop_hook_active) {
+        try { logTurnStop(join(project.kgDir, 'activity.log'), sessionId); } catch { /* the reminder below still runs */ }
+      }
       const answer = project ? stopAnswer(project.kgDir, rootOf(sessionId), hook) : null;
       if (answer) console.log(answer);
     } catch { /* never break the turn */ }

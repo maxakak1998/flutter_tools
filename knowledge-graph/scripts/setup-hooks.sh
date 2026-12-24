@@ -445,120 +445,6 @@ HOOKEOF
 # --------------------------------------------------------------------------
 
 # --------------------------------------------------------------------------
-# Hook 4: kg-learning-capture-check.sh (NEW)
-# Stop — gentle reminder (NEVER blocks, always exit 0)
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-learning-capture-check.sh" <<'HOOKEOF'
-#!/bin/bash
-# Stop hook — context-aware reminder about KG usage.
-# Checks if code was edited without KG consultation.
-# NEVER blocks (always exit 0).
-INPUT=$(cat)
-SESSION_ID=$(echo "$INPUT" | jq -r '.session_id')
-
-# Prevent a loop: Claude Code sets stop_hook_active when a Stop hook already continued this turn.
-STOP_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)
-[ "$STOP_ACTIVE" = "true" ] && exit 0
-
-# Markers are keyed by actor (kg_marker_key); a Stop has no agent_id, so this reads the lead's own files only.
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null || echo "[KG] kg-lib.sh missing: run kg setup-hooks" >&2
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-TOOL_MARKER="$MARKER_DIR/kg-tool-used-${KEY}"
-EDITS_FILE="$MARKER_DIR/kg-code-edits-${KEY}"
-
-# Locate the .knowledge-graph dir (needed for activity log + research signal; kg-lib.sh rule).
-KG_ROOT=$(kg_find_dir 2>/dev/null)
-KG_DIR=""
-[ -n "$KG_ROOT" ] && KG_DIR="$KG_ROOT/.knowledge-graph"
-
-# Edit signal (may be zero for a pure research/investigation session).
-EDIT_COUNT=0
-AREA_LIST=""
-if [ -f "$EDITS_FILE" ]; then
-  EDIT_COUNT=$(wc -l < "$EDITS_FILE" | tr -d ' ')
-  AREA_LIST=$(sort -u "$EDITS_FILE" | head -5 | tr '\n' ', ' | sed 's/,$//')
-fi
-
-# Research signal: how many tool calls this session logged (Read/Grep/Bash/query/
-# etc.). A high-activity, zero-edit turn is exactly an investigation session whose
-# findings deserve capture — the previous edit-only gate silently missed these.
-RESEARCH_ACTIVITY=0
-if [ -n "$KG_DIR" ] && [ -f "$KG_DIR/activity.log" ]; then
-  RESEARCH_ACTIVITY=$(tail -c 200000 "$KG_DIR/activity.log" 2>/dev/null | grep -c "\"session\":\"${SESSION_ID}\"" 2>/dev/null || true)
-fi
-
-KG_USED="false"
-[ -f "$TOOL_MARKER" ] && KG_USED="true"
-
-# Nothing happened at all this turn — no edits, no tracked activity. Stay silent.
-if [ "$EDIT_COUNT" -eq 0 ] && [ "$RESEARCH_ACTIVITY" -eq 0 ]; then
-  exit 0
-fi
-
-# Log a turn summary to activity.log (always). Event is `turn_stop`: the Stop hook
-# fires after EVERY assistant turn, not once per session (logs before 2026-10-27
-# carry the same per-turn line under the misleading name `session_stop`; nothing
-# reads either name). Rotation is done by kg-activity-tracker.sh, the main writer.
-if [ -n "$KG_DIR" ]; then
-  TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-  jq -n -c \
-    --arg ts "$TIMESTAMP" --arg sid "$SESSION_ID" \
-    --arg edits "${EDIT_COUNT:-0}" --argjson kg_used "$KG_USED" \
-    --arg areas "${AREA_LIST:-}" \
-    '{ts:$ts,session:$sid,event:"turn_stop",edits:($edits|tonumber),kg_consulted:$kg_used,areas:$areas}' \
-    >> "$KG_DIR/activity.log"
-fi
-
-# Session-state nudge (independent of KG-knowledge usage): if meaningful work
-# happened this turn, suggest capturing working memory so the next session can
-# resume. SUGGESTION only — the AI decides. Two triggers so we never miss a
-# capture-worthy turn: (a) code work (>=3 files edited), OR (b) a research/
-# investigation turn (zero edits but heavy tool activity — the finding-rich case
-# the user most wants tracked). Suppressed once state was already captured.
-STATE_USED="false"
-[ -f "$MARKER_DIR/kg-state-used-${KEY}" ] && STATE_USED="true"
-if [ "$STATE_USED" = "false" ]; then
-  if [ "${EDIT_COUNT:-0}" -ge 3 ]; then
-    echo "" >&2
-    echo "[Session-State] Wrapping up after editing ${EDIT_COUNT} file(s) in: ${AREA_LIST}." >&2
-    echo "  If this work is worth resuming later, consider (your call — skip if trivial):" >&2
-    echo "    state_set_context {focus, next_step} — the hand-over note a future session resumes from" >&2
-    echo "    state_task_upsert — mark finished tasks done / note what's left" >&2
-  elif [ "${EDIT_COUNT:-0}" -eq 0 ] && [ "${RESEARCH_ACTIVITY:-0}" -ge 12 ]; then
-    echo "" >&2
-    echo "[Session-State] That was a research-heavy turn (${RESEARCH_ACTIVITY} tool calls, no edits)." >&2
-    echo "  If you uncovered findings worth keeping, consider (your call):" >&2
-    echo "    state_set_context {focus, next_step} — what you learned + the next step, so it isn't lost" >&2
-    echo "    decision_record {..., work} — a design decision the investigation settled (work: ["<bead ref>"] or ["none"])" >&2
-    echo "    knowledge_store / life_store — a durable business rule or reusable gotcha you found" >&2
-  fi
-fi
-
-# KG was used — no knowledge nudge needed
-if [ "$KG_USED" = "true" ]; then
-  exit 0
-fi
-
-# Nothing was edited: the "Edited N file(s)" nudge has nothing to say (the research nudge above covers this case)
-[ "${EDIT_COUNT:-0}" -eq 0 ] && exit 0
-
-# Files edited but KG not consulted — give specific nudge
-echo "" >&2
-echo "[KG Nudge] Edited ${EDIT_COUNT} file(s) in: ${AREA_LIST} — without consulting the knowledge graph." >&2
-echo "" >&2
-echo "SESSION START (missed):" >&2
-echo "  knowledge_list + knowledge_query('<topic>') — check existing domain knowledge" >&2
-echo "" >&2
-echo "SESSION END (still possible):" >&2
-echo "  life_store — store coding gotchas/patterns discovered during this session" >&2
-echo "  knowledge_store — store business rules confirmed by user" >&2
-echo "  state_set_context {focus, next_step} — where you are, for the next session" >&2
-
-exit 0
-HOOKEOF
-
-# --------------------------------------------------------------------------
 # Hook 5a: kg-activity-tracker.sh (NEW)
 # PostToolUse + PostToolUseFailure on ALL tools — broad session analytics
 # --------------------------------------------------------------------------
@@ -614,8 +500,9 @@ case "$TOOL" in
     elif [[ "$FILE" =~ test/([^/]+)/ ]]; then AREA="test/${BASH_REMATCH[1]}"
     elif [[ "$FILE" =~ docs/ ]]; then AREA="docs"
     fi
-    jq -n -c --arg ts "$TS" --arg sid "$SID" --arg tool "$TOOL" --arg file "$FILE" --arg area "$AREA" \
-      '{ts:$ts,session:$sid,event:"tool",tool:$tool,file:$file,area:$area}' >> "$ACTIVITY_LOG"
+    AGENT=$(echo "$INPUT" | jq -r '.agent_id // ""')
+    jq -n -c --arg ts "$TS" --arg sid "$SID" --arg tool "$TOOL" --arg file "$FILE" --arg area "$AREA" --arg agent "$AGENT" \
+      '{ts:$ts,session:$sid,event:"tool",tool:$tool,file:$file,area:$area} + (if $agent == "" then {} else {agent:$agent} end)' >> "$ACTIVITY_LOG"
     ;;
 
   Bash)
@@ -733,71 +620,6 @@ case "$TOOL" in
       '{ts:$ts,session:$sid,event:"tool",tool:$tool}' >> "$ACTIVITY_LOG"
     ;;
 esac
-
-exit 0
-HOOKEOF
-
-# --------------------------------------------------------------------------
-# Hook 5b: kg-track-code-edits.sh (NEW)
-# PostToolUse on Edit and Write — records feature areas for Stop nudge
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-track-code-edits.sh" <<'HOOKEOF'
-#!/bin/bash
-# PostToolUse hook for Edit and Write — tracks file edits per session.
-# Skips non-code files (markers, logs, lock files). No blocking, no output.
-INPUT=$(cat)
-
-FILE_PATH=$(echo "$INPUT" | jq -r '.tool_input.file_path // ""')
-[ -z "$FILE_PATH" ] && exit 0
-
-# Skip files that are clearly not code/config worth tracking
-case "$FILE_PATH" in
-  */daemon.port|*/daemon.pid|*.log|*.lock) exit 0 ;;
-esac
-
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-
-EDITS_FILE="$MARKER_DIR/kg-code-edits-${KEY}"
-
-# Extract area from path
-AREA=""
-if [[ "$FILE_PATH" =~ lib/features/([^/]+)/ ]]; then
-  AREA="${BASH_REMATCH[1]}"
-elif [[ "$FILE_PATH" =~ lib/core/([^/]+)/ ]]; then
-  AREA="core/${BASH_REMATCH[1]}"
-elif [[ "$FILE_PATH" =~ src/([^/]+)/ ]]; then
-  AREA="src/${BASH_REMATCH[1]}"
-elif [[ "$FILE_PATH" =~ test/([^/]+)/ ]]; then
-  AREA="test/${BASH_REMATCH[1]}"
-elif [[ "$FILE_PATH" =~ docs/ ]]; then
-  AREA="docs"
-else
-  # Use filename for top-level files
-  AREA=$(basename "$FILE_PATH")
-fi
-
-echo "$AREA" >> "$EDITS_FILE"
-
-exit 0
-HOOKEOF
-
-# --------------------------------------------------------------------------
-# Hook 6: kg-mark-tool-used.sh (NEW)
-# PostToolUse on all KG tools — marks KG was used in this session
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-mark-tool-used.sh" <<'HOOKEOF'
-#!/bin/bash
-# PostToolUse hook for all KG tools — marks that KG was used in this session.
-INPUT=$(cat)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-tool-used-${KEY}"
 
 exit 0
 HOOKEOF
@@ -940,7 +762,7 @@ MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
 case "$EVENT" in
   SubagentStop)
     [ -n "$AID" ] || exit 0
-    for NAME in domains-checked plan-reviewed tool-used code-edits state-used pushed shell-pushed modules-seen; do
+    for NAME in domains-checked plan-reviewed pushed shell-pushed modules-seen; do
       rm -f "$MARKER_DIR/kg-${NAME}-${SID}-${AID}" 2>/dev/null
     done
     exit 0
@@ -964,11 +786,8 @@ rm -f "$MARKER_DIR/kg-pushed-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-shell-pushed-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-modules-seen-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-domains-checked-${SID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-tool-used-${SID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-code-edits-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-session-reminder-${SID}" 2>/dev/null
 rm -f "$MARKER_DIR/kg-plan-reviewed-${SID}" 2>/dev/null
-rm -f "$MARKER_DIR/kg-state-used-${SID}" 2>/dev/null
 # Every subagent's markers of this session
 rm -f "$MARKER_DIR"/kg-*-"${SID}"-* 2>/dev/null
 
@@ -1098,25 +917,6 @@ case "$EVENT" in
   *) exit 0 ;;
 esac
 jq -n -c --arg e "$EVENT" --arg t "$TEXT" '{hookSpecificOutput: {hookEventName: $e, additionalContext: $t}}'
-exit 0
-HOOKEOF
-
-# --------------------------------------------------------------------------
-# Hook 19: kg-mark-state-used.sh (NEW)
-# PostToolUse on state_*/decision_record — CREATES the kg-state-used marker the
-# Stop hook checks, so the checkpoint nudge is suppressed once state was captured.
-# (Completes the marker triad: this creates, Stop checks, SessionEnd cleans.)
-# --------------------------------------------------------------------------
-cat > "$HOOKS_DIR/kg-mark-state-used.sh" <<'HOOKEOF'
-#!/bin/bash
-# PostToolUse hook for session-state tools — marks that working memory was captured.
-INPUT=$(cat)
-. "$(dirname "$0")/kg-lib.sh" 2>/dev/null
-KEY=$(kg_marker_key "$INPUT" 2>/dev/null) || exit 0
-
-MARKER_DIR="${TMPDIR:-/tmp}/claude-kg-hooks-$(id -u)"
-mkdir -m 700 -p "$MARKER_DIR" 2>/dev/null
-touch "$MARKER_DIR/kg-state-used-${KEY}"
 exit 0
 HOOKEOF
 
@@ -1391,30 +1191,12 @@ add_hook "PostToolUse" "Bash" "kg goal post-shell"
 
 # --- PostToolUse hooks (KG-specific markers) ---
 add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_list" ".claude/hooks/kg-mark-domains-checked.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_list" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_store" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_evolve" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_query" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_validate" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_promote" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_link" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__knowledge_delete" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__life_store" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__life_feedback" ".claude/hooks/kg-mark-tool-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__life_draft_skill" ".claude/hooks/kg-mark-tool-used.sh"
 
 # --- Plan gate cleanup (successful ExitPlanMode re-arms next plan) ---
 add_hook "PostToolUse" "ExitPlanMode" ".claude/hooks/kg-clear-plan-reviewed-after-exit.sh"
 
 # --- Plan capture nudge (after a plan is finalized — save_plan + decision_record) ---
 add_hook "PostToolUse" "ExitPlanMode" ".claude/hooks/kg-nudge-plan-capture.sh"
-
-# --- State-captured marker creator (feeds the Stop checkpoint-nudge suppression) ---
-add_hook "PostToolUse" "mcp__knowledge-graph__state_set_context" ".claude/hooks/kg-mark-state-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__state_checkpoint" ".claude/hooks/kg-mark-state-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__state_task_upsert" ".claude/hooks/kg-mark-state-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__state_save_plan" ".claude/hooks/kg-mark-state-used.sh"
-add_hook "PostToolUse" "mcp__knowledge-graph__decision_record" ".claude/hooks/kg-mark-state-used.sh"
 
 # --- Goal bind: persist the session goal keyed by the CC session_id (bridges the ---
 # --- session_id gap — an MCP tool handler cannot know its own session_id). ---
@@ -1428,10 +1210,6 @@ add_hook "PostToolUse" "mcp__knowledge-graph__state_set_context" "kg goal on-anc
 # --- Session audit: one line per KG tool call in ~/.knowledge-graph/sessions/<root>.audit.jsonl ---
 # Attribution to the root (parent) session; non-blocking, always exits 0.
 add_hook "PostToolUse" "mcp__knowledge-graph__.*" "kg session audit"
-
-# --- Code edit tracking (for Stop nudge) ---
-add_hook "PostToolUse" "Edit" ".claude/hooks/kg-track-code-edits.sh"
-add_hook "PostToolUse" "Write" ".claude/hooks/kg-track-code-edits.sh"
 
 # --- Broad activity tracking (all tools) ---
 add_hook "PostToolUse" "" ".claude/hooks/kg-activity-tracker.sh"
@@ -1461,7 +1239,6 @@ add_hook "UserPromptSubmit" "" "kg context"
 add_hook "SessionEnd" "" ".claude/hooks/kg-session-end-cleanup.sh"
 
 # --- Stop ---
-add_hook "Stop" "" ".claude/hooks/kg-learning-capture-check.sh"
 # board-approvals: a pending owner question with no `kg change wait` running blocks the stop once with a reminder
 add_hook "Stop" "" "kg goal stop"
 
@@ -1498,14 +1275,14 @@ SETTINGS=$(echo "$SETTINGS" | jq '
     ) |
     .value |= map(select(.hooks | length > 0))
   ) | from_entries) |
-  # Remove the retired consult gate (consult-push R-5): its four scripts under ANY event and matcher, in any
-  # command form; kg-tool-failure.sh only on PostToolUseFailure + Bash (its MCP registration stays)
+  # Remove the retired hook scripts (the consult gate, consult-push R-5; the Stop reminder and its collectors)
+  # under ANY event and matcher, in any command form; kg-tool-failure.sh only on PostToolUseFailure + Bash (its MCP registration stays)
   .hooks |= (to_entries | map(
     .key as $ev |
     .value |= map(
       (.matcher // "") as $m |
       .hooks |= map(select(
-        ((.command // "") | test("(^|[ /\"])(kg-require-consult-before-edit|kg-mark-consulted|kg-mark-consulted-bash|kg-clear-consulted-after-edit)\\.sh([\" ]|$)") | not)
+        ((.command // "") | test("(^|[ /\"])(kg-require-consult-before-edit|kg-mark-consulted|kg-mark-consulted-bash|kg-clear-consulted-after-edit|kg-learning-capture-check|kg-mark-tool-used|kg-mark-state-used|kg-track-code-edits)\\.sh([\" ]|$)") | not)
         and (($ev == "PostToolUseFailure" and $m == "Bash" and ((.command // "") | test("(^|[ /\"'"'"'])kg-tool-failure\\.sh([\"'"'"' ]|$)"))) | not)
       ))
     ) |
@@ -1523,10 +1300,9 @@ echo "$SETTINGS" | jq '.' > "$SETTINGS_FILE"
 info "Hooks installed to $HOOKS_DIR"
 info "Settings merged into $SETTINGS_FILE"
 echo ""
-echo "Hooks installed (22 scripts + kg prime + kg context, 10 events):"
+echo "Hooks installed (18 scripts + kg prime + kg context, 10 events):"
 echo "  [PreToolUse]          kg-tag-actor.sh (actor-keyed KG tools: adds a subagent's agent_id via updatedInput, no permissionDecision; strips a forged one)"
 echo "  [PostToolUse]         kg-nudge-plan-capture.sh (ExitPlanMode → ready capture calls, additionalContext)"
-echo "  [PostToolUse]         kg-mark-state-used.sh (state_*/decision → suppress Stop checkpoint nudge)"
 echo "  [SubagentStop]        kg-nudge-subagent-learning.sh (to the subagent once; also PostToolUse Agent/Task to the lead when completed)"
 echo "  [PreToolUse]          kg-require-domain-check.sh"
 echo "  [PreToolUse]          kg-source-category-check.sh (evolve: category only, no source)"
@@ -1542,8 +1318,6 @@ echo "  [PreToolUse]          kg goal pre-edit (session goal + anti-drift, then 
 echo "  [PostToolUse]         kg-clear-plan-reviewed-after-exit.sh (re-arm plan gate after success)"
 echo "  [PostToolUse]         kg-mark-domains-checked.sh"
 echo "  [PostToolUse]         kg-activity-tracker.sh (ALL tools → session analytics)"
-echo "  [PostToolUse]         kg-track-code-edits.sh (Edit/Write → area tracker for Stop nudge)"
-echo "  [PostToolUse]         kg-mark-tool-used.sh"
 echo "  [PostToolUse]         kg goal bind (goal_set/goal_clear → write or archive the root's goal; refuses a subagent or teammate)"
 echo "  [PostToolUse]         kg goal on-close (issue_close ok → the goal of that bead ends)"
 echo "  [PostToolUse]         kg goal on-anchor (state_set_context ok → ready goal_set call, or the mismatch line)"
@@ -1553,6 +1327,5 @@ echo "  [SessionStart]        kg prime (injects full skill context; restores goa
 echo "  [UserPromptSubmit]    kg-sync-conflict-check.sh (blocks on unresolved sync conflicts)"
 echo "  [UserPromptSubmit]    kg context (auto-query KG with user prompt)"
 echo "  [SessionEnd]          kg-session-end-cleanup.sh (also SubagentStop: that agent's markers; SessionStart startup|resume: stale markers)"
-echo "  [Stop]                kg-learning-capture-check.sh"
 echo ""
 echo "Restart Claude Code to activate hooks."

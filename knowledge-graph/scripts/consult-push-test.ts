@@ -322,30 +322,30 @@ async function partDaemon(): Promise<void> {
     });
     const mk = (name: string) => writeFileSync(join(markDir, name), '{}');
     const has = (name: string) => existsSync(join(markDir, name));
-    mk('kg-pushed-X'); mk('kg-pushed-X-a1'); mk('kg-pushed-Y'); mk('kg-tool-used-X');
+    mk('kg-pushed-X'); mk('kg-pushed-X-a1'); mk('kg-pushed-Y'); mk('kg-domains-checked-X');
     cleanup({ hook_event_name: 'SubagentStop', session_id: 'X', agent_id: 'a1' });
     assert(!has('kg-pushed-X-a1') && has('kg-pushed-X') && has('kg-pushed-Y'), 'EV-3: SubagentStop removes that agent\'s record only');
     mk('kg-pushed-X-a1');
     cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'compact' });
     assert(!has('kg-pushed-X') && !has('kg-pushed-X-a1'), 'EV-3: a compact start removes the session\'s records (lead and agents)');
-    assert(has('kg-tool-used-X') && has('kg-pushed-Y'), 'EV-3: and keeps every other mark, and other sessions\' records');
+    assert(has('kg-domains-checked-X') && has('kg-pushed-Y'), 'EV-3: and keeps every other mark, and other sessions\' records');
     mk('kg-pushed-X'); mk('kg-pushed-X-a1');
     cleanup({ hook_event_name: 'SessionEnd', session_id: 'X' });
-    assert(!has('kg-pushed-X') && !has('kg-pushed-X-a1') && !has('kg-tool-used-X'), 'EV-3: SessionEnd removes the record with the other marks');
-    mk('kg-pushed-X'); mk('kg-tool-used-X');
+    assert(!has('kg-pushed-X') && !has('kg-pushed-X-a1') && !has('kg-domains-checked-X'), 'EV-3: SessionEnd removes the record with the other marks');
+    mk('kg-pushed-X'); mk('kg-domains-checked-X');
     cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'startup' });
-    assert(!has('kg-pushed-X') && !has('kg-tool-used-X') && has('kg-pushed-Y'), 'EV-3: a startup start removes the record with the other marks');
+    assert(!has('kg-pushed-X') && !has('kg-domains-checked-X') && has('kg-pushed-Y'), 'EV-3: a startup start removes the record with the other marks');
     mk('kg-pushed-X');
     cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'clear' });
     assert(has('kg-pushed-X'), 'EV-3: a clear start leaves it (a new session id starts with an empty record anyway)');
 
     // knowle-qvvk5bf R-9, E-8: the shell hook's own record and its leftover start marks
-    mk('kg-shell-pushed-X'); mk('kg-shell-pushed-X-ag1'); mk('kg-shell-pushed-Y'); mk('kg-shell-start-X-t1'); mk('kg-shell-start-Y-t1'); mk('kg-tool-used-X');
+    mk('kg-shell-pushed-X'); mk('kg-shell-pushed-X-ag1'); mk('kg-shell-pushed-Y'); mk('kg-shell-start-X-t1'); mk('kg-shell-start-Y-t1'); mk('kg-domains-checked-X');
     cleanup({ hook_event_name: 'SubagentStop', session_id: 'X', agent_id: 'ag1' });
     assert(!has('kg-shell-pushed-X-ag1') && has('kg-shell-pushed-X') && has('kg-shell-pushed-Y') && has('kg-shell-start-X-t1'), 'E-8: SubagentStop of ag1 removes kg-shell-pushed-X-ag1 only');
     mk('kg-shell-pushed-X-ag1');
     cleanup({ hook_event_name: 'SessionStart', session_id: 'X', source: 'compact' });
-    assert(!has('kg-shell-pushed-X') && !has('kg-shell-pushed-X-ag1') && has('kg-shell-pushed-Y') && has('kg-tool-used-X'), 'R-9: a compact start removes the session\'s shell records (lead and agents) and keeps the other marks');
+    assert(!has('kg-shell-pushed-X') && !has('kg-shell-pushed-X-ag1') && has('kg-shell-pushed-Y') && has('kg-domains-checked-X'), 'R-9: a compact start removes the session\'s shell records (lead and agents) and keeps the other marks');
     mk('kg-shell-pushed-X'); mk('kg-shell-pushed-X-ag1');
     cleanup({ hook_event_name: 'SessionEnd', session_id: 'X' });
     assert(!has('kg-shell-pushed-X') && !has('kg-shell-pushed-X-ag1') && !has('kg-shell-start-X-t1'), 'E-8: SessionEnd of X removes its shell records and a leftover start mark');

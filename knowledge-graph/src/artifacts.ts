@@ -35,7 +35,7 @@ export const PR_SKILL_DIR = '.claude/skills/kg-pr-flow';
 /** Every version of the retired kg-pr-flow skill that shipped (git log -- skills/kg-pr-flow/SKILL.md, through contentVersion). */
 export const RETIRED_PR_SKILL_VERSIONS = ['d36258261ee8', 'b166beca8eb2', '40b10cc1f51c', '1fb684b50dbf'];
 /** Retired hooks: scripts no build generates any more (consult-push R-5: the four consult-gate scripts). `kg init` removes them. */
-export const RETIRED_HOOK_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh'];
+export const RETIRED_HOOK_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh', 'kg-learning-capture-check.sh', 'kg-mark-tool-used.sh', 'kg-mark-state-used.sh', 'kg-track-code-edits.sh'];
 /**
  * Every version of each retired script that the generator shipped (setup-hooks.sh at each commit that changed it while it
  * shipped, run in a scratch project, through contentVersion). A project with no installed.json (`kg setup-hooks --local`)
@@ -46,6 +46,10 @@ export const RETIRED_HOOK_VERSIONS: Record<string, string[]> = {
   'kg-mark-consulted.sh': ['b76fbe81c0b2', 'ebb5cb78cfaa'],
   'kg-mark-consulted-bash.sh': ['240e7ce76dd8', '45f113768a88', '7f1672fa155e'],
   'kg-clear-consulted-after-edit.sh': ['658e2f3e43f1', 'f6b226033d82'],
+  'kg-learning-capture-check.sh': ['35dc13fec8e7', '63e0ac1c88bb', '6d74553ca3a7', '8093cc92db70', '87a40aba77b2', 'cc652c562505', 'cd84ab1d4997', 'd66aa07bb47a', 'dc19387c668e', 'fd63a320205a'],
+  'kg-mark-tool-used.sh': ['6255a98a879e', 'b519a0a41674'],
+  'kg-mark-state-used.sh': ['2fe857481ed5', '864e88bb6c99'],
+  'kg-track-code-edits.sh': ['0376c334624a', '627a1db59957'],
 };
 /** A script that is not retired but whose registration under one event and matcher is (the MCP registration of it stays). */
 export const RETIRED_HOOK_REGISTRATIONS: Array<{ event: string; matcher: string; script: string }> = [
