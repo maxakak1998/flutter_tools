@@ -29,4 +29,8 @@ grep -q 'view.ts' docs/key-files.md
 grep -q 'markdown.ts' docs/key-files.md
 grep -q 'board-view-test' docs/testing.md
 grep -q 'board-markdown-test' docs/testing.md
+# the approval panel's Files list (bead knowle-e55s9ob)
+grep -q 'approval panel shows that bead.s `Files` list' docs/cli.md
+grep -q "also opens the set's account file" docs/cli.md
+grep -q 'the bead.s `files` and `notes`' docs/key-files.md
 npx tsx scripts/change-flow-words-test.ts
