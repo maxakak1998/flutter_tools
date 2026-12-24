@@ -7,7 +7,7 @@
     ".claude/hooks/kg-pr-gate.sh": "2a0274a2118e",
     ".claude/hooks/kg-run.sh": "b0acbacf05dc",
     ".claude/hooks/kg-session-end-cleanup.sh": "c60ceb04477b",
-    ".claude/hooks/kg-tool-failure.sh": "964323deda9e",
+    ".claude/hooks/kg-tool-failure.sh": "c427a46d5c18",
     ".claude/hooks/kg-tool-guard.sh": "27ee25372bf7",
     ".claude/rules/knowledge-graph.md": "fa769e904f4e",
     ".claude/settings.json#hooks": "484f9c9166e8",
