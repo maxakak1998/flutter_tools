@@ -8,10 +8,11 @@ import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { TSX, CLI, makeGoodPacketCopy } from './fixtures/pr-fixture.js';
 import { gitc } from './fixtures/pr-git.js';
-import { readPacket, writePacket } from '../src/pr/packet-store.js';
+import { openPacket, readPacket, writePacket } from '../src/pr/packet-store.js';
 import { hookDecision } from '../src/pr/gate.js';
 import { recordPersonPrompt } from '../src/pr/person-prompt.js';
-import { answerApproval, readApproval, listApprovals } from '../src/approvals/store.js';
+import { answerApproval, createApproval, readApproval, listApprovals } from '../src/approvals/store.js';
+import { packetSubject } from '../src/approvals/subject.js';
 import { approvalCheck, approvalLine } from '../src/approvals/check.js';
 
 let passed = 0;
@@ -42,6 +43,13 @@ try {
   };
   const answer = (id: string, status: 'approved' | 'rejected', reason = ''): void => { answerApproval(g.kgDir, id, { status, via: 'board', reason }); };
   const userFile = join(g.home, '.knowledge-graph', 'knowledge.json');
+  /** A record under an `agent` point: `ask` writes none there, so the records that must block nothing are made directly. */
+  const seed = async (point: 'epic' | 'output' | 'handover'): Promise<string> => {
+    const o = await openPacket({ root: g.root, packetId: g.id, sessionId: '', userFile, env: {} });
+    const a = await packetSubject(o, point, '');
+    if (!a) throw new Error(`no subject for ${point}`);
+    return createApproval(g.kgDir, { kind: point, work: a.work, subject: a.subject, bead: a.bead, packet: a.packet, askedBy: 'lead-g' }).id;
+  };
 
   console.error('\n📋 E-1 and R-6: with every point agent, nothing changes');
   assert(kg(['change', 'gate']).status === 0, 'baseline: the good packet passes the gate with no record');
@@ -49,7 +57,7 @@ try {
 
   console.error('\n📋 R-10: every point agent: a pending or rejected record blocks nothing');
   for (const point of ['epic', 'output', 'handover']) {
-    const idP = ask(point);
+    const idP = await seed(point);
     assert(kg(['change', 'gate']).status === 0, `agent ${point}: a pending record does not make the gate refuse`, kg(['change', 'gate']).all);
     answer(idP, 'rejected', 'split it');
     const rr = kg(['change', 'gate']);
@@ -160,8 +168,8 @@ try {
   assert(listApprovals(g.kgDir).length >= 6 && approvalLine('epic', approvalCheck(g.kgDir, 'epic', 'none', 'sha256:0')) !== null, 'the check function reports missing for unknown work');
   console.error('\n📋 R-10: every point agent at the commit gate: pending and rejected epic and output records');
   setWho({});
-  const pe = ask('epic');
-  const po = ask('output');
+  const pe = await seed('epic');
+  const po = await seed('output');
   d = await decide();
   assert(!d.lines.join('\n').includes('commit: epic') && !d.lines.join('\n').includes('commit: output'), 'agent: pending epic and output records do not refuse the commit', d.lines.join('\n'));
   answer(pe, 'rejected', 'x');

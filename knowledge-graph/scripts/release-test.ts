@@ -151,6 +151,14 @@ function main(): void {
     writeFileSync(local, JSON.stringify({ pr: { approvals: { release: 'agent' } } }));
     r = release('dev');
     assert(r.code === 0 && remoteRef('refs/heads/env/dev') === c6, 'release agent: as before, no record needed', r.all);
+    commit(); git(WORK, 'push', '-q', 'origin', 'main');                   // something to release, so --ask reaches the question
+    for (const [label, approvals] of [['agent', { release: 'agent' }], ['unset', {}]] as const) {
+      writeFileSync(local, JSON.stringify({ pr: { approvals } }));
+      const count = listApprovals(KGFX.kgDir).length;
+      before = remoteRefs();
+      r = release('dev', '--ask');
+      assert(r.code === 0 && r.all.includes('release: the agent decides here; no approval needed') && listApprovals(KGFX.kgDir).length === count && remoteRefs() === before, `--ask with release ${label}: the agent line, no record, nothing released`, r.all);
+    }
     unlinkSync(join(PKG, 'dist'));
     git(WORK, 'checkout', '-q', 'main');
     commit(); git(WORK, 'push', '-q', 'origin', 'main');

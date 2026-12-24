@@ -21,7 +21,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
 
-const fx = makePrProject({ prefix: 'kg-approvals-chat-' });
+const fx = makePrProject({ prefix: 'kg-approvals-chat-', shared: { approvals: { epic: 'owner', output: 'owner', handover: 'owner', release: 'owner' } } });
 const marks = mkdtempSync('/tmp/kgm-');
 const sessions = join(fx.repo.tmp, 'sessions');
 mkdirSync(sessions, { recursive: true });

@@ -71,14 +71,26 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
     return a;
   }
 
+  /** Who answers `point` now; the hand-over of an urgent packet is the owner's whatever the setting says, so its packet is read. */
+  async function whoAnswers(settings: LoadedSettings, point: ApprovalPoint, flags: Flags): Promise<'agent' | 'owner' | number> {
+    const who = approvalWho(settings, point);
+    if (who === 'owner' || point !== 'handover') return who;
+    const o = await d.open(flags);
+    return typeof o === 'number' ? o : approvalWho(settings, point, !!o.packet.urgent);
+  }
+  const noStop = (point: ApprovalPoint): number => { d.out(`${point}: the agent decides here; no approval needed`); return 0; };
+
   return {
     ask: async (args) => {
       const { flags, positional } = d.parseFlags(args, { packet: 'string', bead: 'string', subject: 'string', 'view-file': 'string' });
       const point = pointArg(positional, 'usage: kg change ask <epic|output|handover|release> [--packet ID] [--bead REF] [--subject S --view-file F]');
+      const { project, settings } = d.requireAdopted();
+      const who = await whoAnswers(settings, point, flags);
+      if (typeof who === 'number') return who;
+      if (who === 'agent') return noStop(point);
       const sid = d.cliSessionId();
       const a = await asked(point, flags, sid);
       if (typeof a === 'number') return a;
-      const { project } = d.requireAdopted();
       const rec = createApproval(project.kgDir, { kind: point, work: a.work, subject: a.subject, bead: a.bead, packet: a.packet, askedBy: d.rootSessionOf(sid) });
       d.out(`asked ${rec.id}: ${point} for ${a.work} | next: start kg change wait ${rec.id} as a background command, end your message with the line "Approve ${point} ${rec.id}?", then end the turn | accepted replies: a first reply to that line holding only yes words (ok, yes, approve, duyệt, duyet), or "approve ${rec.id}" / "duyệt ${rec.id}" / "duyet ${rec.id}" at any time; "reject ${rec.id}" rejects`);
       return 0;
@@ -95,16 +107,11 @@ export function approvalHandlers(d: CliDeps): Record<string, Handler> {
       const { flags, positional } = d.parseFlags(args, { packet: 'string', subject: 'string' });
       const point = pointArg(positional, 'usage: kg change approved <epic|output|handover|release> [--packet ID | --subject S]');
       const { project, settings } = d.requireAdopted();
-      const sid = d.cliSessionId();
-      let who = approvalWho(settings, point);
-      if (who === 'agent' && point !== 'handover') { d.out(`${point}: the agent decides here; no approval needed`); return 0; }
-      const a = await asked(point, flags, sid);
+      const who = await whoAnswers(settings, point, flags);
+      if (typeof who === 'number') return who;
+      if (who === 'agent') return noStop(point);
+      const a = await asked(point, flags, d.cliSessionId());
       if (typeof a === 'number') return a;
-      if (who === 'agent' && point === 'handover') { // an urgent packet's hand-over is the owner's whatever the setting says
-        const o = await d.open(flags);
-        if (typeof o !== 'number') who = approvalWho(settings, point, !!o.packet.urgent);
-      }
-      if (who === 'agent') { d.out(`${point}: the agent decides here; no approval needed`); return 0; }
       const line = approvalLine(point, approvalCheck(project.kgDir, point, a.work, a.subject.hash));
       if (line) { d.out(line); return 1; }
       d.out(`${point}: approved`);
