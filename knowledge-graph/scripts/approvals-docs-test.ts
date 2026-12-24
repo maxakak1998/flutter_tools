@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * The text of the approval design and docs after "ask at every person stop" (Epic knowle-d0n51rt, R-12): the amended spec
+ * The text of the approval design and docs (Epic knowle-d0n51rt, R-12; the stop rule amended by knowle-9xbm4fb): the amended spec
  * sections 1, 3 and 4, and the docs that describe the changed commands and the new test files.
  */
 import { readFileSync } from 'fs';
@@ -25,7 +25,7 @@ const section = (n: number): string => {
 console.error('\n📋 R-12: the design spec');
 assert(section(1).includes('no approved record is needed for the step to pass'), 'section 1 defines agent as "no approved record is needed for the step to pass"');
 assert(!section(1).includes('the agent approves itself'), 'section 1 no longer says "the agent approves itself"');
-assert(section(3).includes('whatever `pr.approvals` says'), 'section 3 holds the person-stop rule');
+assert(section(3).includes('`owner` means stop and record') && section(3).includes('knowle-9xbm4fb on 2026-12-24'), 'section 3 holds the person-stop rule, amended by knowle-9xbm4fb');
 assert(section(4).includes('Approve <point> <id>?'), 'section 4 holds the plain reply to the question line');
 
 console.error('\n📋 R-12: the docs');
