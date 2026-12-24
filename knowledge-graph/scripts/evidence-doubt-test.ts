@@ -25,6 +25,7 @@ import { handleList } from '../src/tools/list.js';
 import { handleIssueShow, handleIssueBriefs, handleIssueCreate, handleIssueOrphans, handleIssueRelatedBase } from '../src/tools/issue.js';
 import { handleStateCheckpoint, handleStateResume } from '../src/tools/state-checkpoint.js';
 import { Retriever } from '../src/engine/retriever.js';
+import { Linker } from '../src/engine/linker.js';
 import { computeConfirmation } from '../src/engine/confidence.js';
 import { classifyError } from '../src/client.js';
 import { startTempDaemon, type TempDaemon } from './fixtures/pr-daemon.js';
@@ -456,11 +457,14 @@ async function partD(): Promise<void> {
       await mk(S, 'near', { embedding: vec(8, 0.62) });
       await mk(S, 'nearno', { embedding: vec(9, 0.62) });
       await validate(S, 'nearno', 'refute', 'owner', 'gone');
-      const created = await handleIssueCreate(S, embedder, linker, { title: 'A new bead', description: 'text' } as any) as any;
+      const created = await handleIssueCreate(S, embedder, new Linker(S, embedder), { title: 'A new bead', description: 'text' } as any) as any; // the real linker: it makes edges too
       const ids = [...(created.auto_linked_chunks ?? []), ...(created.candidate_orphans ?? [])].map((c: any) => c.id);
       assert(ids.includes('near') && !ids.includes('no') && !ids.includes('nearno'), 'R-2: the back-scan of issue_create names neither the auto-band nor the border refuted chunk', JSON.stringify(created));
       const bead = (await S.listChunks({ category: 'issue' }, 10)).find(c => c.issue_ref === created.issue_ref)!;
-      assert(!(await S.getRelatedChunks(bead.id, 1)).some(c => c.id === 'no'), 'R-2: and makes no edge to it');
+      assert(!(await S.getRelatedChunks(bead.id, 1)).some(c => c.id === 'no'), 'R-2: and makes no edge to it', JSON.stringify(created.auto_links));
+      await handleEvolve(S, embedder, linker, 'ok11', 'A corrected decision', undefined, 'corrected');
+      const after = (await handleStateCheckpoint(S, 's', 'p')).recent_decisions;
+      assert(after.length === limit && !/ARCHIVED/.test(JSON.stringify(after)), 'R-2: the archived old text of an evolved decision is not a recent decision', JSON.stringify(after.slice(0, 2)));
       const listed = (await handleList(S, { category: 'decision' })).chunks.find(c => c.id === 'no');
       assert(listed?.lifecycle === 'refuted', 'R-2: knowledge_list still shows it with its lifecycle');
     });
