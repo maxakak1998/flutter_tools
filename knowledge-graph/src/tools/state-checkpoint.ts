@@ -1,6 +1,6 @@
 import { doubtField, doubtSuffix } from '../verdicts.js';
 import { IStorage, ALL_ITEMS } from '../storage/interface.js';
-import { SessionStateRow, StoredChunk, log } from '../types.js';
+import { SessionStateRow, StoredChunk, isArchived, log } from '../types.js';
 import { findOrphans, rowToOrphan, OrphanEntry } from './state-prune.js';
 
 // === Result types ===
@@ -180,9 +180,9 @@ function byNewest<T>(rows: T[], key: (r: T) => string): T[] {
 
 /** Fetch recent decision chunks (category='decision'), newest first, capped. */
 async function fetchRecentDecisions(storage: IStorage, limit: number): Promise<ResumeDecisionEntry[]> {
-  // Every decision: the list comes in no order, so dropping the refuted ones and sorting have to happen before the cut.
+  // Every decision: the list comes in no order, so dropping the refuted ones and the archived old texts, and sorting, happen before the cut.
   const chunks = await storage.listChunks({ category: 'decision' }, ALL_ITEMS);
-  return byNewest(chunks.filter((c) => c.lifecycle !== 'refuted'), (c) => c.created_at)
+  return byNewest(chunks.filter((c) => c.lifecycle !== 'refuted' && !isArchived(c)), (c) => c.created_at)
     .slice(0, limit)
     .map(decisionChunkToEntry);
 }

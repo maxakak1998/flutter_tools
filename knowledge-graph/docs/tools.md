@@ -616,7 +616,7 @@ Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are 
 ```typescript
 // Input
 { id: string, action: 'confirm' | 'refute', evidence_kind?: 'reality' | 'owner' | 'reasoning', evidence?: string, context?: string }
-// Output (note: action returns past tense 'confirmed' | 'refuted')
+// Output (note: action returns past tense 'confirmed' | 'refuted' | 'doubted')
 { id, action: 'confirmed' | 'refuted' | 'doubted', confidence, validation_count, refutation_count, lifecycle, auto_promoted, promotion_details?, next_step? }
 ```
 

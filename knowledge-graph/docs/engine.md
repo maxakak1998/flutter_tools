@@ -217,7 +217,7 @@ Per-category decay rates (configurable via `learning.decayRates`):
 
 | Consumer | Function Used | When |
 |----------|--------------|------|
-| `validate.ts` | `computeConfirmation`, `computeRefutation` | On confirm/refute action |
+| `validate.ts` | `computeConfirmation` | On confirm |
 | `retriever.ts` | `computeDecay` | Confidence boost during search scoring |
 | `list.ts` | `computeDecay` | Effective confidence in list results |
 
@@ -242,7 +242,7 @@ Per-category decay rates (configurable via `learning.decayRates`):
 
 - `active` = default for `fact`, `rule`, `workflow` chunks. Can be promoted directly to `promoted` via `knowledge_promote`.
 - `hypothesis` = auto-set for `insight` and `question` chunks (confidence starts at 0.3)
-- `refuted` = chunks hidden from search by default (unless `lifecycle: 'refuted'` filter is explicit), and left out of `recent_decisions`, `issue_orphans`, the `issue_create` back-scan and the close confirm list
+- `refuted` = chunks hidden from search by default (unless `lifecycle: 'refuted'` filter is explicit), and left out of `recent_decisions`, `issue_orphans`, the `issue_create` back-scan, the auto-link of a bead and the close confirm list
 - A refute with `reasoning` changes no state: the chunk carries a doubt line until a confirm or a new text (`src/verdicts.ts`)
 
 ### Validation Policy (Golden Evidence)
@@ -296,11 +296,7 @@ new_confidence = min(1.0, old + boost * decay_factor)
 ```
 Where `validation_count` is the count **before** the current action. With `boost: 0.25`: 1st confirm +0.25, 5th +0.11, 10th +0.07.
 
-**On refutation** (amplifying impact):
-```
-amplify_factor = 1 + 0.1 * refutation_count
-new_confidence = max(0.0, old - penalty * amplify_factor)
-```
+**On refutation**: `reality` or `owner` sets confidence 0.05 and lifecycle `refuted` in one call; `reasoning` changes no number and marks a doubt.
 
 **Temporal decay** (computed at query/list time, NOT stored):
 ```

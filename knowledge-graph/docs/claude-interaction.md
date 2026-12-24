@@ -810,10 +810,10 @@ the chunk's trust history survives content updates.
 
 Confirm or refute a knowledge chunk, driving the lifecycle state machine.
 Confirmation boosts confidence with diminishing returns and increments
-validation count. Refutation reduces confidence with amplifying impact.
+validation count. A refute needs an evidence_kind and evidence.
 Auto-promotes hypothesis to validated when 3+ confirmations reach >= 0.85
 confidence. A refute on evidence refutes at once; reasoning only marks doubt. Revives refuted
-chunks back to hypothesis on confirmation if confidence recovers to >= 0.2.
+chunks back to hypothesis on a confirm with reality or owner.
 
 ```
  ┌──────────┐    ┌───────────┐    ┌──────────────────────────────────────────┐
@@ -841,16 +841,16 @@ chunks back to hypothesis on confirmation if confidence recovers to >= 0.2.
        │               │           │  (auto-promote) │
        │               │           │                 │
        │               │           │  if refuted     │
-       │               │           │  + conf≥0.2:    │
+       │               │           │  + reality/owner│
        │               │           │  → hypothesis   │
        │               │           │  (revive)       │
        │               │           ├── refute ───────┤
-       │               │           │  conf -= penalty│
-       │               │           │  × amplify      │
+       │               │           │  reality/owner: │
+       │               │           │  conf = 0.05    │
        │               │           │  ref_count++    │
-       │               │           │                 │
-       │               │           │  if conf<0.2:   │
        │               │           │  → refuted      │
+       │               │           │  reasoning:     │
+       │               │           │  mark doubt only│
        │               │           └─────────────────┤
        │               │                             │
        │               │           3. updateChunk    │──► KuzuDB
@@ -891,7 +891,7 @@ Per the golden evidence policy, Claude should verify all 4 evidence sources
        │               │           1. getChunk(id)   │──► KuzuDB
        │               │                             │
        │               │           2. guard checks   │
-       │               │              conf < 0.2?    │──► Error: refuted
+       │               │              refuted?       │──► Error: refuted
        │               │              conf < 0.5?    │──► Error: low confidence
        │               │              canonical?     │──► Error: already canonical
        │               │                             │
