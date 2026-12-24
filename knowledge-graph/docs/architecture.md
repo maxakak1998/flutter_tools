@@ -139,8 +139,8 @@ Layer 4 (Storage)
 Claude calls knowledge_store(content, metadata)
   │
   ├─ 1. embedder.embed(content) → DOUBLE[1024]
-  ├─ 2. vectorSearchUnfiltered(embedding, 1) → similarity ≥ 0.88? return existing ID + duplicate_of
-  ├─ 3. vectorSearchUnfiltered(embedding, 5) → proactive surfacing (validated/canonical/promoted, sim 0.60–0.88)
+  ├─ 2. vectorSearchUnfiltered(embedding, 50) + getSupersessionEdges → closest note live and ≥ 0.88? return existing ID + duplicate_of
+  ├─ 3. same hits → near: up to 3 older decisions/rules/facts, sim ≥ 0.5 (new decision, rule or fact)
   ├─ 4. Normalize metadata, infer layer, set learning defaults
   ├─ 5. storage.createChunk(UUID, content, embedding, metadata)
   ├─ 6. linker.autoLink(chunkId, embedding, suggested_relations)
@@ -148,7 +148,7 @@ Claude calls knowledge_store(content, metadata)
   │     │   (default: autoLinkTopK=5, so 6 candidates to exclude self-match)
   │     └─ For each suggested_relation:
   │           findBestMatch(concept) → domain/keyword/embedding → create edge
-  └─ 7. Return { id, auto_links[], warnings[], related_knowledge[]? }
+  └─ 7. Return { id, auto_links[], warnings[], near? }
 ```
 
 ### Query Flow
@@ -352,7 +352,7 @@ File: `~/.knowledge-graph/knowledge.json` (created by `knowledge-graph setup`)
 | Keywords per chunk | 1–15, each 2+ chars | `client.ts` zod |
 | Domain max length | 50 chars (no min — empty string passes) | `client.ts` zod |
 | Embedding dimensions | 1024, fixed | `types.ts` |
-| Proactive surfacing candidates | 5 (hardcoded) | `store.ts` |
+| `near` notes / similarity floor | 3 / 0.5 (hardcoded) | `store.ts` |
 | Dedup threshold | 0.88 | `config.ts` |
 | Auto-link threshold | 0.82 | `config.ts` |
 | Auto-link max per chunk | 5 | `config.ts` |

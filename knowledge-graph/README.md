@@ -168,7 +168,7 @@ knowledge-graph/
 │   ├── storage/
 │   │   └── kuzu.ts          # KuzuDB schema, CRUD, vector search, indices
 │   ├── tools/
-│   │   ├── store.ts         # Store handler (dedup, embed, create, link, proactive surfacing)
+│   │   ├── store.ts         # Store handler (dedup, embed, create, link, near notes)
 │   │   ├── query.ts         # Query passthrough to retriever
 │   │   ├── evolve.ts        # Evolve handler (archive, re-embed, relink, preserve learning)
 │   │   ├── link.ts          # Manual chunk-to-chunk linking
@@ -201,7 +201,7 @@ Ollama with the `bge-m3` model. See [Install](#install).
 | `knowledge_store` | Store a knowledge chunk | `content` (max 5000), `metadata` (summary, keywords, domain, category, importance, entities?, suggested_relations?, tags?, source?) |
 | `knowledge_query` | Semantic + graph search | `query`, optional `filters` (domain, category, importance, tags, layer, min_confidence, lifecycle, since) |
 | `knowledge_list` | Browse chunks by filters | optional `filters` (domain, category, importance, tags, source, layer, min_confidence, lifecycle, since), `limit` (default 50) |
-| `knowledge_link` | Link two chunks | `source_id`, `target_id`, `relation` (15 types: relates_to, depends_on, contradicts, supersedes, triggers, requires, produces, is_part_of, constrains, precedes, is_true, is_false, transitions_to, mutates, governed_by) |
+| `knowledge_link` | Link two chunks | `source_id`, `target_id`, `relation` (15 types: relates_to, depends_on, contradicts, supersedes, triggers, requires, produces, is_part_of, constrains, precedes, is_true, is_false, transitions_to, mutates, governed_by), `reason` (supersedes only: newer note to older) |
 | `knowledge_evolve` | Update chunk with versioning | `id`, `new_content`, `reason`, optional `new_metadata` |
 | `knowledge_delete` | Delete chunk + relationships | `id` |
 | `knowledge_validate` | Confirm or refute knowledge | `id`, `action` (confirm/refute), optional `evidence`, `context` |

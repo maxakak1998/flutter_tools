@@ -13,6 +13,14 @@ description: "Use when about to call knowledge_store or decision_record, or righ
 4. Interview user to confirm → `knowledge_evolve` to `fact`/`rule`
 5. Store it with `knowledge_store` (a business rule, fact or workflow). A design decision you committed to goes to `decision_record` instead: it is your own decision, so no interview, and it links to the anchored bead. Every `decision_record` carries `work: ["<bead ref>"]` (the bead that will do the work it promises) or `work: ["none"]` (it promises no work); a call without it is refused, and `open_bead {title, description}` creates the bead in the same call.
 
+## After the store: `near`
+
+A new decision, rule or fact returns up to three older notes under `near`. Read them; open one if its line is not enough.
+
+- Replaced as a whole: `knowledge_link {source_id: <new id>, target_id: <old id>, relation: "supersedes", reason}`. The old note leaves search.
+- A part changed: `knowledge_evolve` the old note; name the new id in the reason.
+- All still true: do nothing.
+
 ## Category Decision
 
 | Situation | Category | Source |

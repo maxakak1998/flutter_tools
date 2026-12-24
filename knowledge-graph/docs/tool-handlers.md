@@ -6,22 +6,22 @@ Each handler lives in `src/tools/` and receives injected dependencies (storage, 
 
 ## knowledge_store (`store.ts`)
 
-**Purpose**: Store a new knowledge chunk with embedding, dedup, auto-linking, and proactive surfacing.
+**Purpose**: Store a new knowledge chunk with embedding, dedup, auto-linking, and the `near` list.
 
 **Parameters**: `content` (string, max 5000 Zod hard limit), `metadata` (ChunkMetadata)
 
 **Flow**:
 1. Embed content via Ollama
-2. Semantic dedup: `vectorSearchUnfiltered(embedding, 1)` — if top hit similarity >= threshold (default 0.88), return existing ID with `duplicate_of`, `similarity`, `existing_content`, `existing_summary`, `action_hint`
-3. Proactive surfacing: `vectorSearchUnfiltered(embedding, 5)` — find validated/canonical/promoted chunks with similarity 0.60 to < dedup threshold (default 0.88)
-4. Normalize metadata (keywords, tags, entities, domain, source)
+2. One `vectorSearchUnfiltered(embedding, 50)` and one `getSupersessionEdges` of its hits serve steps 3 and 4. A bead runs neither. A failed search fails the dedup check; for a decision it only drops `near`
+3. Semantic dedup (not for decisions and beads): the closest note that is not a coding lesson, entity entry or archive decides; if it is replaced there is no duplicate. Similarity >= threshold (default 0.88) returns the existing ID with `duplicate_of`, `similarity`, `existing_content`, `existing_summary`, `action_hint`
+4. `near: { notes, ask }` for a new decision, rule or fact: up to three older decisions, rules and facts among the 50 closest entries with similarity 0.5 or more, closest first, one line each (`<short id> <category> <date> <summary, at most 100 characters>`); beads, archives, coding lessons, entity entries, refuted and replaced notes and the one in `supersedes_id` are left out. Absent when there is none, or when the search or the replacement links fail. Then normalize metadata (keywords, tags, entities, domain, source)
 5. Infer layer from category if not provided (`inferLayer()`)
 6. Set learning defaults: insights/questions get `lifecycle=hypothesis`, `confidence=0.3`; others get `lifecycle=active`, `confidence=0.5`
 7. Create chunk in KuzuDB with UUID
 8. Run `linker.autoLink()` (vector similarity + suggested_relations)
-9. Return `{ id, auto_links[], warnings[], related_knowledge[] }`
+9. Return `{ id, auto_links[], warnings[], near? }`
 
-**Result type**: `StoreResult` — `{ id, auto_links: AutoLink[], warnings: string[], duplicate_of?: string, similarity?: number, existing_content?: string, existing_summary?: string, action_hint?: string, related_knowledge?: Array<{ id, summary, confidence, lifecycle, similarity, relation_hint }> }`
+**Result type**: `StoreResult` — `{ id, auto_links: AutoLink[], warnings: string[], duplicate_of?: string, similarity?: number, existing_content?: string, existing_summary?: string, action_hint?: string, near?: { notes: string[], ask: string } }`
 
 ---
 
@@ -70,16 +70,16 @@ Note: The `note` field is always returned unconditionally with the message "Cont
 
 **Purpose**: Manually create a relationship between two chunks.
 
-**Parameters**: `source_id`, `target_id`, `relation` (one of 15 relation types — see `RELATION_TABLE_MAP` in `types.ts`)
+**Parameters**: `source_id`, `target_id`, `relation` (one of 15 relation types — see `RELATION_TABLE_MAP` in `types.ts`), `reason` (`supersedes` only)
 
 **Flow**:
 1. Validate relation type against `RELATION_TABLE_MAP`
-2. Verify source chunk exists
-3. Verify target chunk exists
+2. For `supersedes`: the replacement checks (`supersede`, see `docs/tools.md` section 4), then the edge with `{ reason }`
+3. Otherwise: refuse a `reason`, verify both chunks exist and the layer rule
 4. Create relationship in KuzuDB
 5. Return `{ created: true, source_id, target_id, relation }`
 
-Note: Manual links created via `knowledge_link` do not set any edge properties (no `description`, no `auto_created`). Edge properties are only set by the auto-linker (`auto_created: 'true'` on RELATES_TO) and by `knowledge_evolve` (`reason` on SUPERSEDES). The `current_issue` anchor edge (`autoLinkToIssue`) and `issue_link` set `auto_created: 'false'`, so both sync and survive relink.
+Note: Manual links created via `knowledge_link` set no edge property except `reason` on SUPERSEDES (no `description`, no `auto_created`). Edge properties are only set by the auto-linker (`auto_created: 'true'` on RELATES_TO) and by `knowledge_evolve` (`reason` on SUPERSEDES). The `current_issue` anchor edge (`autoLinkToIssue`) and `issue_link` set `auto_created: 'false'`, so both sync and survive relink.
 
 **Result type**: `LinkResult` — `{ created, source_id, target_id, relation }`
 
@@ -270,7 +270,7 @@ All session-state handlers read/write the `SessionState` table (volatile, no emb
 
 | Interface | Purpose |
 |-----------|---------|
-| `StoreResult` | Store response: `{ id, auto_links[], warnings[], duplicate_of?, related_knowledge? }` |
+| `StoreResult` | Store response: `{ id, auto_links[], warnings[], duplicate_of?, near? }` |
 | `AutoLink` | Auto-created link: target_id, relation, score |
 | `QueryResult` | Search response: `{ chunks: QueryChunk[], total }` |
 | `QueryChunk` | Enriched chunk with score, confidence, lifecycle |

@@ -432,6 +432,11 @@ npx tsx scripts/governing-rules-test.ts
 
 # Live-check findings (knowle-cwu6t2g): A `kg sync status` lists held conflicts, B change dirty check ignores KG-owned files, D archives are never auto-link sources, E evolve writes nothing when the re-embedding fails. Temp KuzuDB / git repo, fake embedder, no Ollama.
 npx tsx scripts/live-findings-test.ts
+
+# Near notes (knowle-aut3ugg): A the `near` list, B a replaced note is no duplicate, C knowledge_link supersedes and its refusals, D a temp daemon (needs `npm run build`), E the rule, skill and schema texts. Fake embedders, no Ollama.
+npx tsx scripts/near-at-store-test.ts [A|B|C|D|E]
+# By hand (not in the suite; real Ollama with bge-m3): replay of recorded stores, counts only.
+npx tsx scripts/near-replay.ts <data folder>
 ```
 
 **Prerequisites**: Node.js >= 18, Ollama running (`ollama serve`), bge-m3 model (`ollama pull bge-m3`)

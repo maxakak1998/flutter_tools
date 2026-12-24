@@ -87,13 +87,13 @@ Store a single knowledge chunk. Embeds content, creates graph node, auto-links t
 | `metadata.source` | string | no | Origin file path or identifier |
 | `metadata.layer` | string | no | Auto-inferred from category if omitted |
 
-**Returns**: `{ id, auto_links[], warnings[], duplicate_of?, similarity?, existing_content?, existing_summary?, action_hint?, related_knowledge? }`
+**Returns**: `{ id, auto_links[], warnings[], duplicate_of?, similarity?, existing_content?, existing_summary?, action_hint?, near? }`
 
 **Behavior**:
-- Semantic dedup: near-identical content (>= dedup threshold, default 0.88) returns existing chunk ID with `duplicate_of` and `action_hint` suggesting `knowledge_evolve`
+- Semantic dedup: near-identical content (>= dedup threshold, default 0.88) returns existing chunk ID with `duplicate_of` and `action_hint` suggesting `knowledge_evolve`. A replaced note is no duplicate; on a tie (4 decimals) a live note goes before a replaced one
 - Embeds via Ollama (1 API call)
 - Auto-links to similar chunks above similarity threshold (default 0.82)
-- Proactive surfacing: searches top 5 candidates (hardcoded) and returns validated/canonical/promoted chunks with similarity 0.60 to < dedup threshold (default 0.88) as `related_knowledge`
+- `near: { notes, ask }` for a new decision, rule or fact: up to three older decisions, rules and facts among the 50 closest entries with similarity 0.5 or more, closest first, one line each (`<short id> <category> <date> <summary, at most 100 characters>`); beads, archives, coding lessons, entity entries, refuted and replaced notes and the one in `supersedes_id` are left out. Absent when there is none, or when the search or the replacement links fail
 - Learning defaults: `insight`/`question` start at lifecycle `hypothesis` with confidence 0.3; others start at `active` with confidence 0.5
 
 ---
@@ -179,12 +179,14 @@ Create a manual relationship between two knowledge chunks.
 | `source_id` | string | yes | Source chunk ID |
 | `target_id` | string | yes | Target chunk ID |
 | `relation` | enum | yes | `relates_to` `depends_on` `contradicts` `supersedes` `triggers` `requires` `produces` `is_part_of` `constrains` `precedes` `transitions_to` `governed_by` |
+| `reason` | string | for `supersedes` only | What changed; stored on the edge. Refused with any other relation |
 
 **Returns**: `{ created, source_id, target_id, relation }`
 
 **Behavior**:
 - Validates both chunks exist
 - Creates a directed edge in the graph
+- `supersedes` goes from the newer note (source) to the older one (target), which then leaves search. Refused (`Cannot link: ...`, code `validation`), in this order: no or blank reason; same note; a note missing; either note not a decision, rule or fact, or a bead, archive, coding lesson or entity entry; older note already replaced; newer note already replaced; newer note refuted; source stored before target (`created_at`, which an edit does not change; equal times pass)
 
 ---
 
@@ -573,7 +575,7 @@ Step beads (decision 6c0e065f, tag `pr-step`, ref `<epic>/<packet>/<T-id>`) are 
 
 | Tool | Purpose |
 |------|---------|
-| `knowledge_store` | Store chunk with learning-aware defaults + proactive surfacing |
+| `knowledge_store` | Store chunk with learning-aware defaults + older notes under `near` |
 | `knowledge_query` | Confidence-boosted semantic search with lifecycle filters |
 | `knowledge_list` | Browse with lifecycle/confidence/time filters, effective confidence |
 | `knowledge_link` | Create chunk→chunk relationships |

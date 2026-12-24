@@ -31,6 +31,34 @@ const CONTENT_SIZE_TARGETS: Record<string, number> = {
   fact: 500, rule: 800, insight: 600, question: 400, workflow: 800, decision: 1500, issue: 2000,
 };
 
+// `near`: the older notes a new decision, rule or fact may have made wrong. The floor sits under the lowest similarity
+// measured for a replaced note (0.52).
+const NEAR_CATEGORIES = new Set(['decision', 'rule', 'fact']);
+const NEAR_FLOOR = 0.5;
+const NEAR_MAX = 3;
+const NEAR_ASK = 'Does the new note change one? Replaced whole: knowledge_link new to old, relation supersedes, with reason. A part changed: knowledge_evolve the old one, reason names the new id. All still true: nothing.';
+
+type VectorHits = Awaited<ReturnType<IStorage['vectorSearchUnfiltered']>>;
+
+/** A hit that stands for a note of its own: not a coding lesson, an entity entry or an evolve archive. */
+function isNote(h: VectorHits[number]): boolean {
+  return h.chunk.layer !== 'operational' && h.chunk.layer !== 'entity-index' && !isArchived(h.chunk);
+}
+
+/** The closest note, a live one before a replaced one when their scores are equal at 4 decimals. */
+function closestNote(hits: VectorHits, replaced: Set<string>): VectorHits[number] | undefined {
+  const notes = hits.filter(isNote);
+  const score = (h: VectorHits[number]) => Math.round((1 - h.distance) * 1e4);
+  return notes.find(h => score(h) === score(notes[0]) && !replaced.has(h.chunk.id)) ?? notes[0];
+}
+
+/** One line per note: short id, category, date stored, summary on one line and at most 100 characters. */
+function nearLine({ chunk }: VectorHits[number]): string {
+  const flat = chunk.summary.replace(/\s*[\r\n]+\s*/g, ' ');
+  const summary = flat.length > 100 ? `${flat.slice(0, 99)}…` : flat;
+  return `${chunk.id.slice(0, 8)} ${chunk.category} ${chunk.created_at.slice(0, 10)} ${summary}`;
+}
+
 /**
  * Resolve entities from mixed (string | EntityObject)[] input.
  * Returns canonical names and registers any new aliases.
@@ -210,6 +238,7 @@ export async function handleStore(
   entityRegistry?: EntityAliasRegistry,
   skipDedup = false,
   issueFields?: { issue_ref: string; issue_status: string; issue_priority: string; blocked_by: string[] },
+  supersedesId?: string,
 ): Promise<StoreResult> {
   // Generate embedding first (needed for both dedup check and storage)
   onStep?.('embedding', 'Generating embedding via Ollama');
@@ -221,12 +250,32 @@ export async function handleStore(
   // persist as distinct chunks, so the dedup check is bypassed entirely for them.
   const bypassDedup = skipDedup || metadata.category === 'decision' || metadata.category === 'issue';
 
-  // Semantic deduplication check (k=50 + post-filter to exclude operational/entity-index layer)
+  // One search and one read of the replacement links serve both the duplicate check and `near`.
+  const forNear = NEAR_CATEGORIES.has(metadata.category);
+  let hits: VectorHits = [];
+  // Ids of the hits another note supersedes; null when the links could not be read.
+  let replaced: Set<string> | null = null;
+  if (!bypassDedup || forNear) {
+    if (!bypassDedup) onStep?.('dedup_check', 'Checking for semantic duplicates');
+    try {
+      hits = await storage.vectorSearchUnfiltered(embedding, 50);
+    } catch (e) {
+      if (!bypassDedup) throw e; // without the search there is no duplicate check
+      log('near: search failed:', e);
+    }
+    if (hits.length > 0) {
+      try {
+        replaced = new Set((await storage.getSupersessionEdges(hits.map(h => h.chunk.id))).map(e => e.older));
+      } catch (e) {
+        log('supersession lookup failed:', e);
+      }
+    }
+  }
+
+  // Semantic deduplication: the closest note decides; a replaced one is no duplicate.
   if (!bypassDedup) {
-    onStep?.('dedup_check', 'Checking for semantic duplicates');
-    const dedupCandidates = await storage.vectorSearchUnfiltered(embedding, 50);
-    const topHit = dedupCandidates.find(h => h.chunk.layer !== 'operational' && h.chunk.layer !== 'entity-index' && !isArchived(h.chunk));
-    if (topHit) {
+    const topHit = closestNote(hits, replaced ?? new Set());
+    if (topHit && !replaced?.has(topHit.chunk.id)) {
       const similarity = 1 - topHit.distance;
       if (similarity >= dedupThreshold) {
         onStep?.('dedup_hit', 'Semantic duplicate detected', {
@@ -249,26 +298,17 @@ export async function handleStore(
     }
   }
 
-  // Proactive surfacing: find related validated/canonical knowledge (exclude operational/entity-index layer)
-  const relatedKnowledge: StoreResult['related_knowledge'] = [];
-  try {
-    const surfaceCandidates = await storage.vectorSearchUnfiltered(embedding, 50);
-    for (const hit of surfaceCandidates) {
-      if (hit.chunk.layer === 'operational' || hit.chunk.layer === 'entity-index' || isArchived(hit.chunk)) continue;
-      const sim = 1 - hit.distance;
-      if (sim >= 0.6 && sim < dedupThreshold &&
-          (hit.chunk.lifecycle === 'validated' || hit.chunk.lifecycle === 'canonical' || hit.chunk.lifecycle === 'promoted')) {
-        relatedKnowledge.push({
-          id: hit.chunk.id,
-          summary: hit.chunk.summary,
-          confidence: hit.chunk.confidence,
-          lifecycle: hit.chunk.lifecycle,
-          similarity: Math.round(sim * 1000) / 1000,
-          relation_hint: sim >= 0.75 ? 'similar' : 'loosely_related' as const,
-        });
-      }
-    }
-  } catch { /* ignore surfacing failures */ }
+  const near = forNear && replaced
+    ? hits.filter(h => isNote(h)
+        && NEAR_CATEGORIES.has(h.chunk.category)
+        && !h.chunk.issue_ref
+        && h.chunk.lifecycle !== 'refuted'
+        && !replaced.has(h.chunk.id)
+        && h.chunk.id !== supersedesId
+        && 1 - h.distance >= NEAR_FLOOR)
+      .slice(0, NEAR_MAX)
+      .map(nearLine)
+    : [];
 
   // Normalize metadata before storage
   const warnings: string[] = [];
@@ -410,8 +450,8 @@ export async function handleStore(
   log('Stored chunk:', id, 'with', autoLinks.length, 'auto-links');
 
   const result: StoreResult = { id, auto_links: autoLinks, warnings };
-  if (relatedKnowledge.length > 0) {
-    result.related_knowledge = relatedKnowledge;
+  if (near.length > 0) {
+    result.near = { notes: near, ask: NEAR_ASK };
   }
   if (entityChunksCreated.length > 0) {
     result.entity_chunks_created = entityChunksCreated;

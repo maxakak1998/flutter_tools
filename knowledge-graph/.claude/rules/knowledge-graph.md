@@ -15,6 +15,7 @@ This project has a knowledge graph (MCP server `knowledge-graph`, CLI `kg`). Use
 | While working | a design decision you committed to (`work: ["<bead ref>"]` names the bead that will do its work, `["none"]` if none; `kg promises` lists the unkept ones) | `decision_record` |
 | | a coding gotcha you hit and solved | `life_store` (tag `life:*`) |
 | | a business rule the user confirmed (ask before storing an inference) | `knowledge_store` |
+| | `near` in a store result: an older note replaced, or a part changed | `knowledge_link` supersedes, `knowledge_evolve` |
 | | a plan finalized | `state_save_plan {source_path}` |
 | | a screenshot that proves something about the bead | `attachment_add {source, issue_ref}` |
 | | every commit made for a bead (this also links its files to the bead) | trailer `Refs: <bead ref>` |

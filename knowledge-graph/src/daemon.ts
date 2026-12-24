@@ -645,7 +645,7 @@ async function daemonMain(): Promise<void> {
           break;
         }
         case 'knowledge_link':
-          result = await handleLink(storage, params.source_id, params.target_id, params.relation);
+          result = await handleLink(storage, params.source_id, params.target_id, params.relation, params.reason);
           // Auto-export: manual edge created, refresh edge files
           autoExporter.queueEdgeRefresh();
           break;

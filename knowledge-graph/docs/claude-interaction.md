@@ -214,7 +214,7 @@ What happens when Claude calls `knowledge_store`.
  │                                    Return: {                      │
  │                                      id,                          │
  │                                      auto_links: [...],           │
- │                                      related_knowledge: [...]     │
+ │                                      near: { notes, ask }         │
  │                                    }                              │
  └───────────────────────────────────────────────────────────────────┘
 ```
@@ -647,8 +647,8 @@ Below are the internal flows for each major tool.
 
 Store a single knowledge chunk. Embeds content via Ollama, checks for semantic
 duplicates (>= 0.88 similarity), creates the node in KuzuDB, auto-links to
-similar chunks (>= 0.82 similarity), and surfaces related validated/canonical
-chunks (0.60-0.88 similarity) as proactive suggestions.
+similar chunks (>= 0.82 similarity). For a decision, rule or fact the answer also
+lists up to three older notes under `near` (similarity 0.5 or more).
 
 ```
  ┌──────────┐    ┌───────────┐    ┌───────────┐    ┌─────────────────┐
@@ -676,12 +676,11 @@ chunks (0.60-0.88 similarity) as proactive suggestions.
        │               │               │  2. dedup check    │
        │               │               │◄───────────────────┤──► KuzuDB
        │               │               │                    │
-       │               │               │  3. proactive      │
-       │               │               │     surface        │
+       │               │               │  3. near list      │
+       │               │               │  (same search plus │
+       │               │               │   the replacement  │
+       │               │               │   links, sim >= 0.5)│
        │               │               │◄───────────────────┤──► KuzuDB
-       │               │               │  (find validated/  │
-       │               │               │   canonical/promoted│
-       │               │               │   sim 0.60-0.88)   │
        │               │               │                    │
        │               │               │  4. createChunk()  │
        │               │               │◄───────────────────┤──► KuzuDB
@@ -934,7 +933,9 @@ Per the golden evidence policy, Claude should verify all 4 evidence sources
 Create a manual directed edge between two chunks using one of 15 relation types
 (e.g., `depends_on`, `contradicts`, `requires`). Auto-linking only creates
 `RELATES_TO` edges — this tool lets Claude express specific semantic
-relationships. Validates both chunks exist before creating the edge.
+relationships. Validates both chunks exist before creating the edge. `supersedes`
+goes from the newer note to the older one, needs a `reason` and is checked first
+(`docs/tools.md` section 4).
 
 ```
  ┌──────────┐    ┌───────────┐    ┌──────────────────────────────────────────┐

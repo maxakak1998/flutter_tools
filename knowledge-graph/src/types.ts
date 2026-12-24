@@ -245,14 +245,8 @@ export interface StoreResult {
   existing_summary?: string;
   existing_content?: string;
   action_hint?: string;
-  related_knowledge?: Array<{
-    id: string;
-    summary: string;
-    confidence: number;
-    lifecycle: string;
-    similarity: number;
-    relation_hint: 'similar' | 'loosely_related';
-  }>;
+  /** Up to three older decisions, rules and facts closest to a new one, and what to do if it changes one. */
+  near?: { notes: string[]; ask: string };
   entity_chunks_created?: string[];
   superseded_id?: string;
 }

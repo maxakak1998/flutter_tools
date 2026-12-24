@@ -192,10 +192,10 @@ async function testStoreWorkflow() {
 }
 
 // ========================================================
-// Test 6: Proactive surfacing — store similar fact, check related_knowledge
+// Test 6: the older notes shown at store time (`near`)
 // ========================================================
 async function testProactiveSurfacing(factId: string) {
-  console.error('\n📋 Test 6: Proactive surfacing');
+  console.error('\n📋 Test 6: near at store time');
   const result = await handleStore(storage, embedder, linker,
     'The betslip component displays all pending bet selections along with stake input and payout calculation.',
     {
@@ -210,16 +210,9 @@ async function testProactiveSurfacing(factId: string) {
     config.learning.hypothesisInitialConfidence,
   );
 
-  // May or may not have related_knowledge depending on similarity
-  // The point is it doesn't crash and returns valid structure
   assert(!!result.id, 'Similar fact stored');
-  if (result.related_knowledge && result.related_knowledge.length > 0) {
-    assert(true, `Proactive surfacing returned ${result.related_knowledge.length} related chunks`);
-    assert(result.related_knowledge[0].relation_hint === 'similar' || result.related_knowledge[0].relation_hint === 'loosely_related',
-      `Relation hint is valid`, `got: ${result.related_knowledge[0].relation_hint}`);
-  } else {
-    console.error('  ⚠️  No related_knowledge returned (similarity may be too low — not a failure)');
-  }
+  assert(!!result.near && result.near.notes.length >= 1 && result.near.notes.length <= 3, 'near lists 1 to 3 older notes', JSON.stringify(result.near));
+  assert(!!result.near?.notes.some(n => n.startsWith(factId.slice(0, 8))), 'near lists the older betslip fact', JSON.stringify(result.near));
   return result.id;
 }
 
