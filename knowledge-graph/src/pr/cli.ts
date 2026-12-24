@@ -14,7 +14,6 @@ import { findPacket, PacketLookupError } from './packet-store.js';
 import { diffHash, diffRange, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, formatViolation, importGraphSetting, fileAtRev } from './lint.js';
 import { runBoundaries, writeBaselines, shrinkBaselines } from './boundaries.js';
-import { openPacket, OpenError } from './packet-store.js';
 import { cliSessionId } from '../session-store.js';
 import { recordReview, ReviewRefusal } from './review.js';
 import { runExport } from './export.js';
@@ -22,7 +21,6 @@ import { architectDocFolders, readModules, mapPaths } from './modules.js';
 import { writeImpact } from './module-impact.js';
 import { judgePaths, judgedPaths, o0Line } from './module-coverage.js';
 import { stampSlot, StampError } from './stamp.js';
-import { syncSteps, tickTask } from './steps.js';
 import { runValidate } from './validate.js';
 import { runFeedback } from './feedback.js';
 import { runGate, hookDecision } from './gate.js';
@@ -31,10 +29,11 @@ import { approvalHandlers } from '../approvals/cli.js';
 import * as packet from './commands/packet.js';
 import * as status from './commands/status.js';
 import * as bead from './commands/bead.js';
+import * as tasks from './commands/tasks.js';
 import * as evidence from './commands/evidence.js';
 import * as reviews from './commands/reviews.js';
 import * as coverage from './commands/coverage.js';
-import { EXIT, out, err, startDir, UsageError, parseFlags, type ProjectContext, loadProjectSettings, requireAdopted, open, openParsed, stepsAfter, rootSessionOf, type Handler } from './commands/shared.js';
+import { EXIT, out, err, startDir, UsageError, parseFlags, type ProjectContext, loadProjectSettings, requireAdopted, open, stepsAfter, rootSessionOf, type Handler } from './commands/shared.js';
 
 export { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted } from './commands/shared.js';
 export type { FlagKind, ParsedFlags, ProjectContext } from './commands/shared.js';
@@ -63,6 +62,7 @@ const PR_COMMANDS: Record<string, Handler> = {
   ...packet.commands,
   ...status.commands,
   ...bead.commands,
+  ...tasks.commands,
   ...evidence.commands,
   ...reviews.commands,
   ...coverage.commands,
@@ -306,34 +306,6 @@ const PR_COMMANDS: Record<string, Handler> = {
     for (const l of r.info) err(l);
     return r.exitCode;
   },
-  todo: async (args) => {
-    const [sub, ...rest] = args;
-    if (sub !== 'sync') throw new UsageError('usage: kg change todo sync [--packet ID] [--session ID]');
-    const { flags } = parseFlags(rest, { packet: 'string', session: 'string' });
-    const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
-    const o = await openParsed(flags, sid); if (typeof o === 'number') return o;
-    const r = await syncSteps(o, sid);
-    for (const l of r.lines) out(l);
-    for (const l of r.info) err(l);
-    return r.synced ? EXIT.OK : EXIT.USAGE;
-  },
-  tick: async (args) => {
-    const { flags, positional } = parseFlags(args, { packet: 'string', session: 'string', undo: 'bool' });
-    if (positional.length !== 1) throw new UsageError('usage: kg change tick <T-id> [--undo] [--packet ID] [--session ID]');
-    const sid = cliSessionId(typeof flags.session === 'string' ? flags.session : undefined);
-    try {
-      const r = await tickTask(
-        () => openPacket({ check: fullTemplateCheck, root: startDir(), packetId: typeof flags.packet === 'string' ? flags.packet : undefined, parse: true, sessionId: sid }),
-        { tid: positional[0], undo: flags.undo === true, sessionId: sid },
-      );
-      for (const l of r.lines) out(l);
-      for (const l of r.info) err(l);
-      return r.exitCode;
-    } catch (e) {
-      if (e instanceof OpenError) { for (const l of e.lines) out(l); return e.exitCode; }
-      throw e;
-    }
-  },
   validate: async (args) => {
     const { flags } = parseFlags(args, { packet: 'string', runner: 'string', base: 'string', 'print-prompt': 'string' });
     const r = await runValidate({
@@ -412,6 +384,7 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     ...packet.usage,
     ...status.usage,
     ...bead.usage,
+    ...tasks.usage,
     ...evidence.usage,
     ...reviews.usage,
     ...coverage.usage,
@@ -425,8 +398,6 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     setup: 'usage: kg change setup [--check]',
     stamp: 'usage: kg change stamp <SLOT> [--producer person] [--model M] [--packet ID]',
     templates: 'usage: kg change templates init [--force] | check [--dir D] | show [<FILE> | --json | --short]',
-    tick: 'usage: kg change tick <T-id> [--undo] [--packet ID] [--session ID]',
-    todo: 'usage: kg change todo sync [--packet ID] [--session ID]',
     validate: 'usage: kg change validate [--packet ID] [--runner NAME] [--base REF] [--print-prompt FILE]',
   },
   settings: {
