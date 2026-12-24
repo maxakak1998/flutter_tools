@@ -51,7 +51,7 @@ It is silent without a `pr` section unless the change flow is required. `KG_PR_G
 
 ## Guards: `kg-tool-guard.sh`
 
-One PreToolUse registration for the KG calls with a rule or an agent id. A call that breaks a rule exits 2 with the reason on stderr; a store that breaks several rules gets the reasons of all of them in one refusal.
+One PreToolUse registration for the KG calls with a rule or an agent id. A call that breaks a rule exits 2 with the reason on stderr; a store that breaks several rules gets the reasons of all of them in one refusal. The server checks the same six rules in the same words (`src/tools/guards.ts`), so they also hold without the hooks. The script still adds the per-helper-agent topics check, the agent id, and a refusal before the call leaves Claude Code. The server's differences: blank evidence (only spaces) is refused, and the topics list is judged per session part, which forgets it on restart.
 
 | Call | Rule |
 |---|---|
@@ -94,7 +94,7 @@ State between hooks lives in `${TMPDIR:-/tmp}/claude-kg-hooks-<uid>` (mode 700, 
 
 ## Failed KG calls: `kg-tool-failure.sh`
 
-Matches the error text to a likely cause (daemon down, project not initialised, Ollama unavailable, database locked, lifecycle guard) and returns the fix as `additionalContext`. It does not block: the call has already failed.
+Matches the error text to a likely cause (daemon down, project not initialised, Ollama unavailable, database locked, lifecycle guard) and returns the fix as `additionalContext`. It does not block: the call has already failed. It prints nothing for a rule refusal of the server (`"message": "BLOCKED: ..."`), which already says what to do. A project that has not run `kg init` since this change keeps the old script: there a server refusal is followed by the wrong advice about a locked database (`BLOCKED` holds `lock`); `kg init` ends it.
 
 ## Upgrading an older project
 

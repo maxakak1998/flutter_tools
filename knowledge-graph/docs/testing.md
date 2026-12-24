@@ -27,6 +27,10 @@ npx tsx scripts/build-artifact-test.ts
 # Pure (no daemon, no Ollama). Runs against source via tsx.
 npx tsx scripts/envelope-test.ts
 
+# Server guards test (needs npm run build, bash, jq) — a project with no hooks: a temp daemon and real `kg serve` parts refuse
+# the six store / evolve / promote / validate rules; the texts equal the lines of kg-tool-guard.sh.
+npx tsx scripts/server-guards-test.ts
+
 # Chunk-id prefix test — storage prefix lookup + resolver (temp KuzuDB), then a
 # daemon RPC with an 8-char prefix. Part B uses dist/ — run `npm run build` first.
 npx tsx scripts/chunk-id-test.ts

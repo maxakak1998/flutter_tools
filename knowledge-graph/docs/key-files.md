@@ -37,6 +37,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/tools/validate.ts` | Validate handler — confirm/refute lifecycle state machine |
 | `src/tools/promote.ts` | Promote handler — lifecycle graduation |
 | `src/tools/link.ts` | Link handler — create chunk→chunk edges; guards `supersedes` |
+| `src/tools/guards.ts` | `guardRefusal`: the server's check of the six store / evolve / promote / validate rules, same words as `kg-tool-guard.sh`; called by `dispatchRpc` |
 | `scripts/near-at-store-test.ts` | `near` at store time, replaced notes, `knowledge_link` `supersedes`, the words for the agent |
 | `scripts/near-replay.ts` | Replays recorded stores and counts how often `near` holds the replaced note (data folder on the command line; real Ollama) |
 | `src/tools/delete.ts` | Delete handler — remove chunk + all edges |
@@ -279,6 +280,7 @@ Moved word for word from the package CLAUDE.md.
 | `scripts/hook-upgrade-test.ts`, `scripts/fixtures/hook-sets/` | Older hook installs upgraded by `kg init` / `kg setup-hooks`; the frozen old sets |
 | `scripts/hook-post-tool-test.ts` | `kg hook post-tool` gives the output and files of the four old subcommands |
 | `scripts/tool-guard-test.ts`, `scripts/fixtures/hook-guards/` | `kg-tool-guard.sh` refuses as the frozen old guard scripts did |
+| `scripts/server-guards-test.ts` | The server refuses the six rules with no hook installed (real session part, temp daemon); parity of its texts with `kg-tool-guard.sh` |
 | `scripts/hook-count-test.ts` | Registrations, scripts and processes per event; `docs`: no doc presents a removed script |
 | `docs/architecture.md` | 4-layer architecture overview, data flows, config, limitations |
 | `docs/mcp-server.md` | Layer 1: CLI, transport, startup, shutdown lifecycle |

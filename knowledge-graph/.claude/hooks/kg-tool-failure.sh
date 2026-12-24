@@ -9,6 +9,9 @@ TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // ""')
 
 ERROR=$(echo "$INPUT" | jq -r '.error // ""')
 
+# A rule refusal of the server already says what to do, and "BLOCKED" holds the word "lock": print nothing.
+echo "$ERROR" | grep -q '"message": *"BLOCKED: ' && exit 0
+
 # Classify likely root cause
 if echo "$ERROR" | grep -qi 'ECONNREFUSED\|fetch failed\|daemon.*not.*running\|connection refused'; then
   HINT="KG daemon is not running. Try: kg doctor, then kg serve"

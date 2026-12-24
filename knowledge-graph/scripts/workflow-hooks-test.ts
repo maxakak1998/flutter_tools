@@ -111,6 +111,14 @@ function partRetired(proj: string, tmp: string): void {
   }
   const mcp = fail('mcp__knowledge-graph__knowledge_query');
   assert(mcp.code === 0 && mcp.out.includes('[KG Recovery]'), 'an MCP tool failure still gets the recovery text');
+  // server-guards R-13: a server refusal already says what to do; another failed call keeps its advice.
+  const failMcp = (error: string) =>
+    runHook(proj, 'kg-tool-failure.sh', { session_id: 'B1', hook_event_name: 'PostToolUseFailure', tool_name: 'mcp__knowledge-graph__knowledge_store', tool_input: {}, error }, tmp);
+  const envelope = (code: string, message: string) => JSON.stringify({ ok: false, error: { code, message, retryable: false } }, null, 2);
+  const refusal = failMcp(envelope('validation', 'BLOCKED: Call knowledge_list first to check existing domains before storing.'));
+  assert(refusal.code === 0 && refusal.out === '' && refusal.err === '', 'a server refusal prints nothing', refusal.out + refusal.err);
+  const locked = failMcp(envelope('internal', 'the database is locked (BLOCKED by another process)'));
+  assert(locked.code === 0 && locked.out.includes('Database may be locked'), 'another failure that names a locked database keeps its advice', locked.out);
   assert(!existsSync(join(markerDir(tmp), 'kg-consult-failed-B1')), 'no consult-failed mark is written');
 }
 

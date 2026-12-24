@@ -71,6 +71,8 @@ Every tool response is wrapped in a **unified envelope** at a single chokepoint 
 
 The envelope lives **only inside the MCP `text` content**. The daemon `/rpc` contract and all handlers are untouched — this is client-side, at the MCP boundary, and does NOT change the internal JSON-RPC shape (`body.result`) that CLI hooks and tests read. On the error path `isError: true` stays (MCP standard); the `{ok:false}` sits inside the text.
 
+**Server rules**: `dispatchRpc` (daemon) calls `guardRefusal` (`src/tools/guards.ts`) after the chunk ids are resolved and throws its text; the handlers, the sync import and `/api/trigger/...` do not call it. `proxyTool` sends `topics_listed` with each `knowledge_store`, set after the caller's fields: true once a `knowledge_list` succeeded in this process. Only `false` breaks the topics rule, so a session part from before this change, or a direct RPC, is not judged by it.
+
 **Error codes** (`classifyError`, ordered — first match wins):
 
 | code | retryable | when |
@@ -80,7 +82,7 @@ The envelope lives **only inside the MCP `text` content**. The daemon `/rpc` con
 | `version_conflict` | true | optimistic-concurrency `expected_version` mismatch — re-read, then retry |
 | `ollama_failed` | true | embedding backend down/5xx (checked **before** `not_found` — embedder throws "Model … not found. Run: ollama pull") |
 | `not_found` | false | target id/ref does not exist |
-| `validation` | false | caller-fixable precondition/arg error (Cannot promote/delete/link, requires …, across layers, ambiguous chunk-id prefix, …) |
+| `validation` | false | a rule refusal of the server (message starts with `BLOCKED: `, checked first, whatever it quotes), or a caller-fixable precondition/arg error (Cannot promote/delete/link, requires …, across layers, ambiguous chunk-id prefix, …) |
 | `internal` | false | anything unrecognized — do not blindly retry |
 
 **Two boundary limits Claude must know** (cannot be fixed in code — they are architectural):

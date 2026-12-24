@@ -21,6 +21,7 @@ import { createCacheManager } from './cache.js';
 import { DashboardServer } from './dashboard/server.js';
 import { handleQuery } from './tools/query.js';
 import { handleStore } from './tools/store.js';
+import { guardRefusal } from './tools/guards.js';
 import { applyLocalhostCors, isHttpRequestError, readRequestBody } from './http-utils.js';
 import { AsyncMutex } from './async-mutex.js';
 import { compactMarkLine } from './storage/compact.js';
@@ -604,6 +605,10 @@ async function daemonMain(): Promise<void> {
 
     // Short chunk ids (unique >= 8-hex-char prefix) → full id, before any handler sees them.
     params = await resolveChunkIdParams(storage, method, params);
+
+    // The KG rules of a store, new version, promotion and validation: a refused call reaches no handler and saves nothing.
+    const refusal = guardRefusal(method, params);
+    if (refusal) throw new Error(refusal);
 
     const requestId = randomUUID();
     const onStep = eventBus.makeStepEmitter(requestId, method);
