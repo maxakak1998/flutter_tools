@@ -3,6 +3,8 @@
  * The shipped plan-review prompt (assets/pr/templates/REVIEW_PROMPT.md), rule 5: two HIGH cases are named, with their exceptions.
  *   (a) a proof that is the change flow's own merge check (kg change gate / kg change validate);
  *   (b) a fixed value that depends on which other change merges first (the rule is "one above the base's value at merge time").
+ * Rule 2: an Epic that changes what an existing setting value means quotes the person's own words, else HIGH (the exact
+ * wording, in no other rule), and the three doc files name it and the information line of `kg change setup --check`.
  * Also pins that rules 1 to 8 keep their numbers (the re-review text and .claude/rules/pr-flow.md name rules 6 to 8) and that the
  * fixture Epic scripts/fixtures/review-merge-epic.md holds the cases the live review capture (EV-3) uses.
  * Usage: npx tsx scripts/review-prompt-rules-test.ts
@@ -44,6 +46,21 @@ for (const phrase of [
   'the lead runs that check at merge is not a finding', 'a value no other change can move is not a finding',
 ]) assert(r5.includes(phrase), `rule 5 holds "${phrase}"`);
 assert(!PROMPT.slice(PROMPT.indexOf('## Required Output')).includes('merges first'), 'the phrases sit in rule 5, not in the answer form');
+
+console.error('\n📋 Rule 2: a changed meaning of a setting value');
+const WORDING = "Normally, when the Epic changes what an existing value of a setting means, or makes a command act the same for every value of a setting that says who decides, it quotes the person's own words asking for that change (words that only report a problem do not ask for it); without them the change is HIGH. A new setting, a new value and a fix that makes the code match the documented meaning are not such a change.";
+assert(ruleText(2).trimEnd().endsWith(` ${WORDING}`), 'rule 2 ends with the wording, on the same line');
+assert(PROMPT.split(WORDING).length === 2, 'the wording stands once, so in no other rule');
+
+console.error('\n📋 Docs name the rule and the information line');
+const doc = (p: string) => readFileSync(join(REPO, p), 'utf-8');
+const flow = doc('.claude/rules/pr-flow.md');
+assert(flow.includes('changes what an existing value of a setting means'), 'pr-flow.md describes the rule 2 sentence');
+assert(flow.includes('differs from the shipped text'), 'pr-flow.md describes the information line');
+const testBlock = doc('docs/testing.md').split('\n\n').find(b => b.includes('npx tsx scripts/review-prompt-rules-test.ts')) ?? '';
+assert(/[Rr]ules? 2\b/.test(testBlock), 'testing.md says the test covers rule 2', testBlock);
+const keyRow = doc('docs/key-files.md').split('\n').find(l => l.includes('scripts/review-prompt-rules-test.ts')) ?? '';
+assert(/[Rr]ules? 2\b/.test(keyRow), 'key-files.md says the test covers rule 2', keyRow);
 
 console.error('\n📋 Fixture Epic');
 const fx = join(REPO, 'scripts', 'fixtures', 'review-merge-epic.md');

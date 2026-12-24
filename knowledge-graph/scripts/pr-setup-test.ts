@@ -3,7 +3,7 @@
  * `kg pr setup` (settings, --check; the skill copy went in U6) and the cut of `kg pr remove` (spec 4.2, tests 14.5 "setup").
  * A scratch repo with a temp HOME; setup-hooks.sh needs jq.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { makeRepo, commitAll, gitc, GIT_ENV } from './fixtures/pr-git.js';
@@ -69,6 +69,61 @@ try {
   gitc(root, 'commit', '-q', '-m', 'templates');
   c = check();
   assert(c.status === 0, '--check passes once the template folder is committed', c.out);
+
+  console.error('\n📋 --check names a review text of the project copy that differs from the shipped one (knowle-ktyjo2w)');
+  const copyRel = '.knowledge-graph/pr-templates';
+  const copy = join(root, copyRel);
+  const review = join(copy, 'REVIEW_PROMPT.md');
+  const base = gitc(root, 'rev-parse', 'HEAD').trim();
+  const info = (name: string) => `info: ${copyRel}/${name} differs from the shipped text, so this project may miss newer review rules | fix: kg change templates init --force (replaces every file of the copy, keeps the old copy aside), put your own edits back, commit`;
+  const named = (out: string) => out.split('\n').filter(l => l.includes('differs from the shipped text'));
+  const edit = (f: string) => writeFileSync(f, `${readFileSync(f, 'utf-8')}\nOur own note.\n`);
+  const commitCopy = () => { gitc(root, 'add', '-A', copyRel); gitc(root, 'commit', '-q', '-m', 'copy'); };
+  const restore = () => { gitc(root, 'rm', '-rqf', '--ignore-unmatch', copyRel); rmSync(copy, { recursive: true, force: true }); gitc(root, 'checkout', base, '--', copyRel); gitc(root, 'commit', '-q', '--allow-empty', '-m', 'restore'); };
+  assert(named(c.out).length === 0, 'E-2: a copy equal to the shipped set: no information line', c.out);
+
+  edit(review); commitCopy();
+  c = check();
+  const out = c.out.split('\n');
+  const at = out.findIndex(l => l.startsWith('ok: template set '));
+  assert(at >= 0 && out[at + 1] === info('REVIEW_PROMPT.md') && named(c.out).length === 1, 'R-6: a differing review text: one information line after the template set line', c.out);
+  assert(c.status === 0 && c.fails.length === 0, 'R-6: the information line leaves the exit code at 0', c.out);
+
+  rmSync(geminiMd);
+  c = check();
+  assert(c.status === 1 && named(c.out)[0] === info('REVIEW_PROMPT.md') && c.fails.some(l => l.includes('GEMINI.md')), 'E-5: another check fails: the line and the failure are both printed, exit 1', c.out);
+  kg(['pr', 'setup']);
+
+  restore(); edit(join(copy, 'EPIC.md')); commitCopy();
+  c = check();
+  assert(c.status === 0 && named(c.out).length === 0, 'E-3: only another file differs: no information line', c.out);
+
+  const k1 = (what: string) => {
+    c = check();
+    assert(c.status === 1 && c.fails.some(l => l.includes('K1 template')) && named(c.out).length === 0, `E-4: ${what}: the K1 line and no information line`, c.out);
+  };
+  restore(); edit(review);
+  k1('an uncommitted edit of the review text');
+  restore(); rmSync(review);
+  k1('a missing review text');
+  gitc(root, 'rm', '-rqf', copyRel); gitc(root, 'commit', '-q', '-m', 'no copy');
+  c = check();
+  assert(c.status === 0 && named(c.out).length === 0, 'E-1: no project copy: no information line', c.out);
+  kg(['pr', 'templates', 'init']); edit(review);
+  k1('a copy that was never committed');
+  rmSync(copy, { recursive: true, force: true });
+
+  restore();
+  renameSync(review, join(copy, 'MY_REVIEW.md'));
+  renameSync(join(copy, 'REVIEW_PROMPT.roles.json'), join(copy, 'MY_REVIEW.roles.json'));
+  for (const f of ['set.json', 'MY_REVIEW.roles.json']) writeFileSync(join(copy, f), readFileSync(join(copy, f), 'utf-8').replace(/"REVIEW_PROMPT"/g, '"MY_REVIEW"'));
+  commitCopy();
+  c = check();
+  assert(c.status === 0 && named(c.out).length === 0, 'E-6: a renamed review text with the shipped words: no information line', c.out);
+  edit(join(copy, 'MY_REVIEW.md')); commitCopy();
+  c = check();
+  assert(c.status === 0 && named(c.out)[0] === info('MY_REVIEW.md'), 'E-6: a renamed review text that differs: the line prints the copy\'s own name', c.out);
+  restore();
 
   console.error('\n📋 the instruction blocks of AGENTS.md and GEMINI.md (Epic knowle-uwl16pz R-7, R-8)');
   const block = instructionBlock();
