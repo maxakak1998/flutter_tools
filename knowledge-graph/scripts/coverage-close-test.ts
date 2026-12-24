@@ -244,8 +244,7 @@ async function partC(): Promise<void> {
   const CALL = /method:\s*['"](issue_close|issue_update)['"]/;
   const IMPORT = /from\s+['"][^'"]*(close-gate|tools\/issue)(\.js)?['"]/;
   const coverage = read('src/pr/coverage.ts');
-  const cli = read('src/pr/cli.ts');
-  const handler = cli.slice(cli.indexOf('async function coverageCommand'), cli.indexOf('type Handler ='));
+  const handler = read('src/pr/commands/coverage.ts'); // the whole command file, imports included
   assert(handler.length > 200 && !CALL.test(coverage) && !IMPORT.test(coverage) && !CALL.test(handler) && !IMPORT.test(handler), 'R-11: src/pr/coverage.ts and the coverage command call no issue_close or issue_update and import neither close-gate nor tools/issue');
   assert(coverage.includes('next: issue_close on') && !CALL.test(coverage), 'R-11: the next: message string is no call (the pattern looks for a daemon request, not the bare word)');
   assert(CALL.test("body: { method: 'issue_close', params }") && IMPORT.test("import { handleIssueClose } from '../tools/issue.js';"), 'R-11: the pattern does match a request naming the method and an import of tools/issue');
