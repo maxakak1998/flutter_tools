@@ -138,6 +138,14 @@ export function rowIdProblem(o: Pick<Opened, 'set'>, model: PacketModel | null, 
   if (ev.length === 0) return 'cannot check --row: the packet has no readable evidence items | fix: kg change lint';
   for (const id of ids) {
     if (ev.includes(id)) continue;
+    const task = (model?.byRole.tasks ?? []).find(t => t.id === id);
+    if (model && (task || (model.byRole.edge_cases ?? []).some(e => e.id === id))) {
+      // a task's own proofs, else those of the requirements and edge cases it names; an edge case's are the proofs that list it
+      const own = task ? ev.filter(x => task.refs.includes(x)) : [];
+      const reached = new Set((task ? task.refs : [id]).flatMap(r => evidenceFor(r, model).map(e => e.id)));
+      const leads = own.length > 0 ? own : ev.filter(x => reached.has(x));
+      if (leads.length > 0) return `${id} is ${task ? 'a task' : 'an edge case'}, proven through ${leads.join(', ')} | fix: --row ${leads.join(',')}${leads.length > 1 ? ' (keep only those this command proves)' : ''}`;
+    }
     const req = (model?.byRole.requirements ?? []).find(r => r.id === id);
     const through = req && model ? evidenceFor(id, model).map(e => e.id) : [];
     if (through.length > 0) return `${id} is a requirement, proven through ${through.join(', ')} | fix: --row ${through.join(',')}`;
