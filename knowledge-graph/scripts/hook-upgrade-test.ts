@@ -290,6 +290,19 @@ function partUpgrade(): void {
     assert(after === before, 'a second run leaves .claude/ and installed.json byte-equal', after.split('\n').filter((l) => !before.includes(l)).join(' | '));
   }
 
+  // `--local` on a project whose hooks are shared: the committed file and the scripts it runs stay, so nobody loses a guard.
+  for (const c of OLD) {
+    console.error(`\n[Part upgrade] ${c} shared, kg setup-hooks --local, then kg init`);
+    const root = oldInstall(c, 'shared');
+    const shared = readFileSync(fileOf(root, 'shared'), 'utf-8');
+    must(kg(local, root), 'kg setup-hooks --local');
+    assert(readFileSync(fileOf(root, 'shared'), 'utf-8') === shared, 'the shared settings file is unchanged');
+    const gone = allRegs(root).map((r) => /\.claude\/hooks\/(kg-[a-z-]+\.sh)/.exec(r.command)?.[1]).filter((n) => n && !existsSync(hookFile(root, n)));
+    assert(gone.length === 0, 'every script a registration names is there', [...new Set(gone)].join(' '));
+    must(kg(init, root), 'kg init');
+    assert(kgLines(root).join('\n') === kgLines(newInstall(init)).join('\n'), 'then kg init brings it to the registrations of a new install', kgLines(root).join(' | '));
+  }
+
   console.error('\n[Part upgrade] a kg with a lower format');
   const root = oldInstall('3865837', 'shared');
   must(kg(init, root), 'kg init');

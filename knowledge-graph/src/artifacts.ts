@@ -393,10 +393,10 @@ function moveLocalRegistrations(root: string, shipped: Triple[]): InstallLine | 
  * deletes each retired script when it equals the version installed.json recorded (else keeps it), and drops their
  * installed.json entries. A registration of a script that stays is removed only where RETIRED_HOOK_REGISTRATIONS names it.
  */
-export function retireHooks(root: string, recorded: Record<string, string>, overwrite: boolean, keepReplaced = false): { lines: InstallLine[]; changed: boolean } {
+export function retireHooks(root: string, recorded: Record<string, string>, overwrite: boolean, keepReplaced = false, keepShared = false): { lines: InstallLine[]; changed: boolean } {
   const lines: InstallLine[] = [];
   let changed = false;
-  for (const rel of [SHARED_SETTINGS_REL, LOCAL_SETTINGS_REL]) {
+  for (const rel of keepShared ? [LOCAL_SETTINGS_REL] : [SHARED_SETTINGS_REL, LOCAL_SETTINGS_REL]) {
     const p = join(root, rel);
     const settings = readSettings(p);
     if (!settings?.hooks || typeof settings.hooks !== 'object') continue;
@@ -416,8 +416,10 @@ export function retireHooks(root: string, recorded: Record<string, string>, over
     lines.push({ action: 'removed legacy', target: rel, detail: `${removed} retired hook registration(s)` });
     changed = true;
   }
+  const sharedCommands = keepShared ? kgTriples(readSettings(join(root, SHARED_SETTINGS_REL))).map((t) => t.command) : [];
   for (const name of RETIRED_HOOK_SCRIPTS) {
     if (keepReplaced && REPLACED_SCRIPTS.includes(name)) continue;
+    if (keepShared && sharedCommands.some((c) => namesScript(c, name))) continue; // the shared file still runs it
     const target = `.claude/hooks/${name}`;
     const p = join(root, target);
     if (existsSync(p)) {
@@ -430,12 +432,18 @@ export function retireHooks(root: string, recorded: Record<string, string>, over
   return { lines, changed };
 }
 
-/** The retirement alone, for `kg setup-hooks --local` (which runs setup-hooks.sh, not the installer): reads and rewrites installed.json. */
+/**
+ * The retirement alone, for `kg setup-hooks --local` (which runs setup-hooks.sh, not the installer): reads and rewrites
+ * installed.json. In a project whose hooks are shared it leaves the committed file and the scripts that file runs as they
+ * are: the new registrations are only local, so teammates would lose their guards, and `kg init` would read the edited file
+ * as a person's.
+ */
 export function retireHooksInProject(root: string, overwrite = false): InstallLine[] {
   const refusal = formatRefusal(readProjectFormat(join(root, '.knowledge-graph', 'config.json')));
   if (refusal) throw new Error(refusal);
   const recorded = readInstalled(root);
-  const retired = retireHooks(root, recorded, overwrite);
+  const shared = kgTriples(readSettings(join(root, SHARED_SETTINGS_REL))).length > 0;
+  const retired = retireHooks(root, recorded, overwrite, false, shared);
   if (existsSync(join(root, INSTALLED_REL))) writeInstalled(root, recorded); // a --local project has none: never create one
   return retired.lines;
 }

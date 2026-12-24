@@ -21,6 +21,7 @@ Does:
 - Copy image evidence by content hash
 - Remove orphaned image bytes
 - Merge bead links latest-wins on import and re-export
+- Write the sync conflict and sync problem notice that the prompt hook shows
 
 Does not:
 
@@ -31,6 +32,7 @@ Does not:
 
 - `src/sync/attachment-sync.ts`
 - `src/sync/auto-export.ts`
+- `src/sync/conflict-text.ts`
 - `src/sync/export.ts`
 - `src/sync/format.ts`
 - `src/sync/import.ts`
