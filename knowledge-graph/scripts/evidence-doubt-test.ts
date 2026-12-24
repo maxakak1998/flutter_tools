@@ -177,11 +177,11 @@ async function partB(): Promise<void> {
     const retriever = new Retriever(S, embedder, { confidenceSearchWeight: learning.confidenceSearchWeight, decayRates: learning.decayRates });
     const found = async (id: string): Promise<any> => (await retriever.search('ed', { limit: 50 })).chunks.find(c => c.id === id);
     const keywordOnly = new Retriever(S, { embed: async () => { throw new Error('down'); } } as any);
-    const foundByWord = async (id: string): Promise<boolean> => (await keywordOnly.search('ed', { limit: 50 })).chunks.some(c => c.id === id);
+    const foundByWord = async (id: string): Promise<boolean> => (await keywordOnly.search('withdrawal', { limit: 50 })).chunks.some(c => c.id === id);
     for (const kind of ['reality', 'owner']) {
       const id = `hide-${kind}`;
       await check(`R-2: one refute with ${kind} hides`, async () => {
-        await mk(S, id, { confidence: 0.95, validation_count: 5, lifecycle: 'validated' });
+        await mk(S, id, { content: `withdrawal note ${id}`, confidence: 0.95, validation_count: 5, lifecycle: 'validated' });
         assert(!!(await found(id)) && await foundByWord(id), `R-7: guard: before the ${kind} refute both searches find the note`);
         const r = await validate(S, id, 'refute', kind, 'the code shows two steps');
         assert(!(await found(id)), `R-7: guard: after a ${kind} refute the vector search does not return it`);
