@@ -1,5 +1,5 @@
 /**
- * `kg change ask|wait|approve|reject|approved` (board-approvals). The handlers take their helpers from `src/pr/cli.ts`
+ * `kg change ask|wait|approve|reject|approved` (board-approvals). The handlers take their helpers from `src/pr/commands/shared.ts`, handed in by `src/pr/cli.ts`
  * (output, flag parsing, packet opening, session ids) so this folder holds no copy of them.
  */
 import { existsSync, readFileSync } from 'fs';

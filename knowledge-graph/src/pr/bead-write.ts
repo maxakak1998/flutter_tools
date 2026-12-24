@@ -1,7 +1,7 @@
 /**
  * `kg change bead write <ref>|--new --file F [--priority p0..p3]` (Epic knowle-qhvtilb): an Epic file goes whole into its bead
  * through the daemon's own issue_create / issue_update, so nothing is spilled into OUTPUT and no raw daemon call is needed.
- * Returns lines; src/pr/cli.ts prints them. Exit codes: 0 written; 1 the daemon refused or could not be reached; 2 a file or
+ * Returns lines; src/pr/commands/bead.ts prints them. Exit codes: 0 written; 1 the daemon refused or could not be reached; 2 a file or
  * option fault (nothing written, the daemon not called).
  */
 import { readFileSync } from 'fs';
