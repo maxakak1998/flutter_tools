@@ -283,6 +283,15 @@ async function main(): Promise<void> {
     assert(A.conflicts().length === 1 && (await A.byS('x')).summary === EDIT && (await A.byS('x')).lifecycle === 'hypothesis' && A.rawFile('x') === before,
       'R-5: guard: a confirm that moved the note to validated: one conflict entry, both versions kept', JSON.stringify(A.conflicts()));
   });
+  await run('K2 R-5 the file got a confirm that brought a hidden note back', async (top, bare, keep) => {
+    const [A] = await pair(top, bare, keep, { lifecycle: 'refuted' });
+    await editedHere(A);
+    changeFile(A, { lifecycle: 'hypothesis', verdicts: [older, added('owner', 'confirm')] });
+    const before = A.rawFile('x');
+    await upgrade(A);
+    assert(A.conflicts().length === 1 && (await A.byS('x')).summary === EDIT && (await A.byS('x')).lifecycle === 'refuted' && A.rawFile('x') === before,
+      'R-5: guard: a confirm that brought the note back to hypothesis: one conflict entry, both versions kept', JSON.stringify(A.conflicts()));
+  });
   // What the older build leaves: the clash listed, and an import time later than every sync file, so only the upgrade can ask for one.
   const listed: Array<[string, (m: Machine) => Promise<void>, string[]]> = [
     ['R-4 the older build already listed the clash', editedHere, [older, added('owner', 'confirm')]],
