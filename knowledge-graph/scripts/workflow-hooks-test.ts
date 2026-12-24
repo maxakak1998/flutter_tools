@@ -7,7 +7,7 @@
  */
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { spawnSync } from 'child_process';
+import { execSync, spawnSync } from 'child_process';
 import { dirname, join, resolve } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
@@ -161,15 +161,17 @@ function partActor(proj: string, tmp: string): void {
 
   // fail-open: no session_id -> every marker hook exits 0 and writes nothing
   const before = existsSync(dir) ? readdirSync(dir).length : 0;
-  const r = runHook(proj, 'kg-mark-domains-checked.sh', { hook_event_name: 'PostToolUse' }, tmp);
-  assert(r.code === 0 && (existsSync(dir) ? readdirSync(dir).length : 0) === before, 'no session_id: the marker hook exits 0 and writes nothing');
+  // The mark is written before kg is looked for, so a PATH without kg judges the mark alone.
+  const r = spawnSync('bash', [join(proj, '.claude', 'hooks', 'kg-run.sh'), 'hook', 'post-tool'], {
+    cwd: proj, encoding: 'utf-8', input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'mcp__knowledge-graph__knowledge_list' }),
+    env: { ...process.env, CLAUDE_PROJECT_DIR: proj, TMPDIR: tmp, PATH: `${dirname(execSync('command -v jq', { encoding: 'utf-8' }).trim())}:/usr/bin:/bin`, KG_RUN_EXTRA_PATH: '' },
+  });
+  assert(r.status === 0 && (existsSync(dir) ? readdirSync(dir).length : 0) === before, 'no session_id: the marker hook exits 0 and writes nothing');
 }
 
 // ---------------------------------------------------------------- registrations + removal
 const W1_REGS: Array<{ event: string; matcher: string; cmd: string }> = [
-  { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_clear', cmd: 'kg goal bind' },
-  { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__issue_close', cmd: 'kg goal on-close' },
-  { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__state_set_context', cmd: 'kg goal on-anchor' },
+  { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', cmd: '.claude/hooks/kg-run.sh hook post-tool' },
   { event: 'PostToolUse', matcher: 'Agent', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
   { event: 'PostToolUse', matcher: 'Task', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
   { event: 'SubagentStart', matcher: '', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
@@ -268,7 +270,7 @@ function partDoctor(): void {
     }).stdout ?? '';
     const out = doctor().replace(/\x1b\[[0-9;]*m/g, '');
     const gate = out.match(/Gate hooks: (\d+)\/(\d+) registered/);
-    assert(!!gate && gate[1] === gate[2] && Number(gate[2]) >= 14, 'doctor: every gate hook registered, W1 ones included', out.split('\n').filter((l) => l.includes('Gate hooks')).join(' '));
+    assert(!!gate && gate[1] === gate[2] && Number(gate[2]) === 10, 'doctor: every gate hook registered, W1 ones included', out.split('\n').filter((l) => l.includes('Gate hooks')).join(' '));
     assert(/Nudges: reach the model/.test(out), 'doctor: installed nudges reach the model');
     writeFileSync(join(proj, '.claude', 'hooks', 'kg-nudge-plan-capture.sh'), '#!/bin/bash\necho "[Session-State] save the plan" >&2\nexit 0\n');
     const out2 = doctor().replace(/\x1b\[[0-9;]*m/g, '');

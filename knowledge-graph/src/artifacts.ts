@@ -35,7 +35,7 @@ export const PR_SKILL_DIR = '.claude/skills/kg-pr-flow';
 /** Every version of the retired kg-pr-flow skill that shipped (git log -- skills/kg-pr-flow/SKILL.md, through contentVersion). */
 export const RETIRED_PR_SKILL_VERSIONS = ['d36258261ee8', 'b166beca8eb2', '40b10cc1f51c', '1fb684b50dbf'];
 /** Retired hooks: scripts no build generates any more (consult-push R-5: the four consult-gate scripts). `kg init` removes them. */
-export const RETIRED_HOOK_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh', 'kg-learning-capture-check.sh', 'kg-mark-tool-used.sh', 'kg-mark-state-used.sh', 'kg-track-code-edits.sh', 'kg-collect-plan-findings.sh', 'kg-clear-plan-reviewed-after-exit.sh'];
+export const RETIRED_HOOK_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh', 'kg-learning-capture-check.sh', 'kg-mark-tool-used.sh', 'kg-mark-state-used.sh', 'kg-track-code-edits.sh', 'kg-collect-plan-findings.sh', 'kg-clear-plan-reviewed-after-exit.sh', 'kg-mark-domains-checked.sh'];
 /**
  * Every version of each retired script that the generator shipped (setup-hooks.sh at each commit that changed it while it
  * shipped, run in a scratch project, through contentVersion). A project with no installed.json (`kg setup-hooks --local`)
@@ -52,6 +52,7 @@ export const RETIRED_HOOK_VERSIONS: Record<string, string[]> = {
   'kg-track-code-edits.sh': ['0376c334624a', '627a1db59957'],
   'kg-collect-plan-findings.sh': ['1b3d869fc96c', '59b560f96e81', '7dbf18262591', 'b573dbfb2dfb', 'bef5b99b2ffd'],
   'kg-clear-plan-reviewed-after-exit.sh': ['942a9af7bb85', 'ffb7a9fad783'],
+  'kg-mark-domains-checked.sh': ['ebcf866729b0', '446c939474dc'],
 };
 /** A script that is not retired but whose registration under one event and matcher is (the MCP registration of it stays). */
 export const RETIRED_HOOK_REGISTRATIONS: Array<{ event: string; matcher: string; script: string }> = [
@@ -68,8 +69,22 @@ const namesScript = (command: string, script: string): boolean => new RegExp(`(^
 export function isRetiredHookRegistration(event: string, matcher: string, command: unknown): boolean {
   if (typeof command !== 'string') return false;
   return RETIRED_HOOK_SCRIPTS.some((s) => namesScript(command, s))
+    || runsRetiredKgCommand(command)
     || RETIRED_HOOK_REGISTRATIONS.some((r) => r.event === event && r.matcher === matcher && namesScript(command, r.script));
 }
+
+/** `kg` subcommands no registration runs any more (`kg hook post-tool` does their work), bare or through kg-run.sh. */
+export const RETIRED_KG_COMMANDS = ['goal bind', 'goal on-close', 'goal on-anchor', 'session audit'];
+const runsRetiredKgCommand = (command: string): boolean => RETIRED_KG_COMMANDS.some((c) => new RegExp(`(?:^kg|kg-run\\.sh["']?) ${c}$`).test(command));
+
+/**
+ * Retired hooks whose work a new hook took over. They leave only when the new registrations are written: in a project
+ * whose registrations a person edited (kept as they are) they stay, so no check or record is lost.
+ */
+const REPLACED_SCRIPTS = ['kg-mark-domains-checked.sh'];
+const isReplaced = (event: string, matcher: string, command: string): boolean =>
+  REPLACED_SCRIPTS.some((s) => namesScript(command, s)) || runsRetiredKgCommand(command)
+  || RETIRED_HOOK_REGISTRATIONS.some((r) => r.event === event && r.matcher === matcher && namesScript(command, r.script) && r.event === 'SubagentStop');
 export const RUN_WRAPPER = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/kg-run.sh';
 const SKILL_TARGET = /^\.claude\/skills\/[^/]+\/SKILL\.md$/;
 
@@ -362,7 +377,7 @@ function moveLocalRegistrations(root: string, shipped: Triple[]): InstallLine | 
  * deletes each retired script when it equals the version installed.json recorded (else keeps it), and drops their
  * installed.json entries. A registration of a script that stays is removed only where RETIRED_HOOK_REGISTRATIONS names it.
  */
-export function retireHooks(root: string, recorded: Record<string, string>, overwrite: boolean): { lines: InstallLine[]; changed: boolean } {
+export function retireHooks(root: string, recorded: Record<string, string>, overwrite: boolean, keepReplaced = false): { lines: InstallLine[]; changed: boolean } {
   const lines: InstallLine[] = [];
   let changed = false;
   for (const rel of [SHARED_SETTINGS_REL, LOCAL_SETTINGS_REL]) {
@@ -373,7 +388,8 @@ export function retireHooks(root: string, recorded: Record<string, string>, over
     for (const [event, entries] of Object.entries(settings.hooks)) {
       if (!Array.isArray(entries)) continue;
       const kept = entries.map((entry) => {
-        const hooks = (entry.hooks ?? []).filter((h) => !isRetiredHookRegistration(event, entry.matcher ?? '', h?.command));
+        const hooks = (entry.hooks ?? []).filter((h) => !isRetiredHookRegistration(event, entry.matcher ?? '', h?.command)
+          || (keepReplaced && isReplaced(event, entry.matcher ?? '', h.command as string)));
         removed += (entry.hooks ?? []).length - hooks.length;
         return { ...entry, hooks };
       }).filter((entry) => (entry.hooks ?? []).length > 0);
@@ -385,6 +401,7 @@ export function retireHooks(root: string, recorded: Record<string, string>, over
     changed = true;
   }
   for (const name of RETIRED_HOOK_SCRIPTS) {
+    if (keepReplaced && REPLACED_SCRIPTS.includes(name)) continue;
     const target = `.claude/hooks/${name}`;
     const p = join(root, target);
     if (existsSync(p)) {
@@ -480,7 +497,7 @@ export function installArtifacts(root: string, o: { dir?: string; only?: Artifac
   const registrations = targets.find((t) => t.kind === 'registrations');
   const judged = registrations && judge(registrations);
   if (!o.only || o.only === 'hooks') {
-    const retired = retireHooks(root, recorded, !!o.overwrite);
+    const retired = retireHooks(root, recorded, !!o.overwrite, judged?.state === 'modified' && !o.overwrite);
     lines.push(...retired.lines);
     if (retired.changed) changed = true;
   }

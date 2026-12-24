@@ -38,65 +38,20 @@
         ]
       },
       {
-        "matcher": "mcp__knowledge-graph__.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh session audit"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__goal_clear",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh goal bind"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__goal_set",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh goal bind"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__issue_close",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh goal on-close"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__knowledge_list",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-mark-domains-checked.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__knowledge-graph__state_set_context",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh goal on-anchor"
-          }
-        ]
-      },
-      {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh goal post-shell"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__knowledge-graph__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/kg-run.sh hook post-tool"
           }
         ]
       }

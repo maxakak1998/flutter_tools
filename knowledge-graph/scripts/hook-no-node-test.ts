@@ -40,6 +40,7 @@ try {
   const cases: Array<[string, string, string[], string]> = [
     ['kg-run.sh prime', 'kg-run.sh', ['prime'], JSON.stringify({ session_id: 'NN1', source: 'startup' })],
     ['kg-run.sh goal pre-edit', 'kg-run.sh', ['goal', 'pre-edit'], JSON.stringify({ session_id: 'NN1', tool_name: 'Edit', tool_input: { file_path: join(proj, 'a.ts') } })],
+    ['kg-run.sh hook post-tool', 'kg-run.sh', ['hook', 'post-tool'], JSON.stringify({ session_id: 'NN1', tool_name: 'mcp__knowledge-graph__knowledge_list', tool_input: {} })],
     ['kg-run.sh context', 'kg-run.sh', ['context'], JSON.stringify({ session_id: 'NN1', prompt: 'hello' })],
     ['kg-pr-gate.sh', 'kg-pr-gate.sh', [], gateInput],
   ];

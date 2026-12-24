@@ -642,16 +642,12 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
         { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
         { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
         { event: 'PostToolUse', matcher: 'Bash', command: 'kg goal post-shell' },
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_set', command: 'kg goal bind' },
-        // W1 (workflow-tools spec 4.3): goal lifecycle hooks and the visible nudges
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__goal_clear', command: 'kg goal bind' },
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__issue_close', command: 'kg goal on-close' },
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__state_set_context', command: 'kg goal on-anchor' },
         { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-nudge-plan-capture.sh' },
         { event: 'PostToolUse', matcher: 'Agent', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
         { event: 'PostToolUse', matcher: 'Task', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
         { event: 'SubagentStart', matcher: '', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
-        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg session audit' },
+        // session audit and the goal jobs (bind, on-close, on-anchor), one registration
+        { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg hook post-tool' },
         // PR-flow gate (PR spec 9.4)
         { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-pr-gate.sh' },
         // Shell note (knowle-qvvk5bf): the start mark `kg goal post-shell` compares file times with
@@ -2402,6 +2398,97 @@ function parseGoalFlags(args: string[]): { session?: string; done?: string; nonG
   return { session, done, nonGoals, rules, reason, rest };
 }
 
+/** `goal_set` / `goal_clear` (spec 5.6). Root only (WT-1); origin always agent (WT-2). */
+function goalBindJob(hook: Record<string, any>): void {
+  const sessionId: string = hook.session_id || '';
+  const ti = hook.tool_input || {};
+  const isClear = String(hook.tool_name || '').endsWith('__goal_clear');
+  if (sessionId && (isClear || ti.goal)) {
+    const project = discoverProject(cliStartDir());
+    if (project) {
+      if (isNonRootCaller(sessionId, hook.agent_id)) {
+        emitBlock('PostToolUse', 'goal', [['Check', GOAL_NOT_CHANGED_CHECK]]);
+      } else if (isClear) {
+        const ended = archiveGoal(project.kgDir, rootOf(sessionId), String(ti.reason || '').trim() || 'cleared');
+        if (ended?.rules) emitBlock('PostToolUse', 'goal', [['Check', `goal cleared. Its rules: ${ended.rules}`]]);
+      } else {
+        // Any origin in tool_input is ignored: the MCP path always writes `agent`.
+        writeGoal(project.kgDir, rootOf(sessionId), {
+          goal: ti.goal,
+          done_criteria: ti.done_criteria,
+          non_goals: ti.non_goals,
+          rules: typeof ti.rules === 'string' ? ti.rules : undefined,
+          issue_ref: ti.issue_ref,
+        }, { kind: 'agent' });
+      }
+    }
+  }
+}
+
+/** `issue_close` (on-close) and `state_set_context` (on-anchor): the W1 goal lifecycle (spec 5.2, 5.3). */
+function goalLifecycleJob(hook: Record<string, any>, sub: 'on-close' | 'on-anchor'): void {
+  const sessionId: string = hook.session_id || '';
+  const env = readEnvelope(hook.tool_response);
+  const project = env?.ok === true ? discoverProject(cliStartDir()) : null;
+  if (project && env) {
+    const ti = hook.tool_input || {};
+    const root = goalKeyFor(project.kgDir, sessionId, rootOf(sessionId)); // BR-4: the caller's own goal first, then its root's
+    const goal = readGoal(project.kgDir, root);
+    if (sub === 'on-close') {
+      const ref = String(ti.issue_ref || '').trim();
+      // the anchor went with the closed bead, so the local step marker of this actor goes too
+      if (env.data?.anchor_cleared === true) clearStepMarker(project.kgDir, sessionId, typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined);
+      if (goal && ref && goal.issue_ref === ref) {
+        // mech 1: the close of ITS bead ends the goal, whoever closed it (a closed bead is a fact).
+        archiveGoal(project.kgDir, root, `bead ${ref} closed`);
+        emitBlock('PostToolUse', 'close', [['Check', goalEndedLine(`${ref} closed`, goal.rules)]]);
+      } else if (goal && !goal.issue_ref && ref && !isNonRootCaller(sessionId, hook.agent_id)) {
+        // BR-4: the lead's close of a named bead of an umbrella goal; the bead being closed counts as closed
+        // whatever the sync folder says yet. Others' status comes from the sync folder. Unknown status: no line.
+        const named = namedBeads(goal, project.kgDir);
+        if (named && named.some((n) => n.ref === ref)) {
+          const counted = named.map((n) => (n.ref === ref ? { ...n, closed: true } : n));
+          emitBlock('PostToolUse', 'close', [['Check', closeCountLine(goal, counted, Date.now())]]);
+        }
+      }
+      // item 39: every other goal file of a closed bead ends too (a teammate's session is gone); prints nothing
+      if (ref) endClosedBeadGoals(project.kgDir, ref);
+    } else {
+      const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
+      const agentId = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
+      const items: HookItem[] = [];
+      // U2: every caller's step anchor is remembered locally for the pre-edit hook; any other anchor clears it.
+      // A call that does not set current_issue leaves the marker alone.
+      if (typeof ti.current_issue === 'string') {
+        pruneStepMarkers(project.kgDir);
+        if (parseStepRef(ref)) {
+          writeStepMarker(project.kgDir, sessionId, agentId, ref);
+          const v = stepViewOfRef(project.kgDir, project.projectDir, ref);
+          const warn = v ? blockedWarning(v) : null;
+          if (warn) items.push(['Step', warn]);
+        } else clearStepMarker(project.kgDir, sessionId, agentId);
+      }
+      // A cleared or absent anchor changes nothing; a subagent's or teammate's anchor never
+      // touches the goal and gets no goal line (WT-1).
+      if (ref && !isNonRootCaller(sessionId, hook.agent_id)) {
+        const fam = beadFamily(ref);
+        if (!goal) {
+          // a step anchor proposes the goal for its EPIC (one goal per epic, not per step)
+          const bead = readBeadsFromSync(project.kgDir, [fam])?.get(fam);
+          if (!bead || bead.status !== 'closed') items.push(['Check', noGoalOffer(fam, bead?.title)]);
+        } else if (goal.issue_ref) {
+          if (beadFamily(goal.issue_ref) !== fam) items.push(['Check', goalMismatchLine(goal.issue_ref, ref)]);
+        } else {
+          // an umbrella goal that names at least one bead and not this one (BR-3)
+          const named = namedBeads(goal, project.kgDir);
+          if (named && named.length > 0 && !named.some((n) => beadFamily(n.ref) === fam)) items.push(['Check', goalDriftLine(fam)]);
+        }
+      }
+      emitBlock('PostToolUse', 'anchor', items);
+    }
+  }
+}
+
 async function runGoal(): Promise<void> {
   const raw = process.argv.slice(2);
   const gi = raw.indexOf('goal');
@@ -2410,33 +2497,11 @@ async function runGoal(): Promise<void> {
 
   // --- Hook subcommands: must NEVER break the tool flow → always exit 0. ---
   if (sub === 'bind') {
-    // PostToolUse on goal_set AND goal_clear (spec 5.6). Root only (WT-1); origin always agent (WT-2).
+    // PostToolUse on goal_set AND goal_clear. A project that has not run `kg init` still registers this.
     try {
       const hook = await readHookStdin();
-      const sessionId: string = hook.session_id || '';
-      requireHookSession(sessionId, 'goal bind');
-      const ti = hook.tool_input || {};
-      const isClear = String(hook.tool_name || '').endsWith('__goal_clear');
-      if (sessionId && (isClear || ti.goal)) {
-        const project = discoverProject(cliStartDir());
-        if (project) {
-          if (isNonRootCaller(sessionId, hook.agent_id)) {
-            emitBlock('PostToolUse', 'goal', [['Check', GOAL_NOT_CHANGED_CHECK]]);
-          } else if (isClear) {
-            const ended = archiveGoal(project.kgDir, rootOf(sessionId), String(ti.reason || '').trim() || 'cleared');
-            if (ended?.rules) emitBlock('PostToolUse', 'goal', [['Check', `goal cleared. Its rules: ${ended.rules}`]]);
-          } else {
-            // Any origin in tool_input is ignored: the MCP path always writes `agent`.
-            writeGoal(project.kgDir, rootOf(sessionId), {
-              goal: ti.goal,
-              done_criteria: ti.done_criteria,
-              non_goals: ti.non_goals,
-              rules: typeof ti.rules === 'string' ? ti.rules : undefined,
-              issue_ref: ti.issue_ref,
-            }, { kind: 'agent' });
-          }
-        }
-      }
+      requireHookSession(hook.session_id || '', 'goal bind');
+      goalBindJob(hook);
     } catch { /* never break the tool */ }
     process.exit(0);
     return;
@@ -2536,67 +2601,8 @@ async function runGoal(): Promise<void> {
   if (sub === 'on-close' || sub === 'on-anchor') {
     try {
       const hook = await readHookStdin();
-      const sessionId: string = hook.session_id || '';
-      requireHookSession(sessionId, `goal ${sub}`);
-      const env = readEnvelope(hook.tool_response);
-      const project = env?.ok === true ? discoverProject(cliStartDir()) : null;
-      if (project && env) {
-        const ti = hook.tool_input || {};
-        const root = goalKeyFor(project.kgDir, sessionId, rootOf(sessionId)); // BR-4: the caller's own goal first, then its root's
-        const goal = readGoal(project.kgDir, root);
-        if (sub === 'on-close') {
-          const ref = String(ti.issue_ref || '').trim();
-          // the anchor went with the closed bead, so the local step marker of this actor goes too
-          if (env.data?.anchor_cleared === true) clearStepMarker(project.kgDir, sessionId, typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined);
-          if (goal && ref && goal.issue_ref === ref) {
-            // mech 1: the close of ITS bead ends the goal, whoever closed it (a closed bead is a fact).
-            archiveGoal(project.kgDir, root, `bead ${ref} closed`);
-            emitBlock('PostToolUse', 'close', [['Check', goalEndedLine(`${ref} closed`, goal.rules)]]);
-          } else if (goal && !goal.issue_ref && ref && !isNonRootCaller(sessionId, hook.agent_id)) {
-            // BR-4: the lead's close of a named bead of an umbrella goal; the bead being closed counts as closed
-            // whatever the sync folder says yet. Others' status comes from the sync folder. Unknown status: no line.
-            const named = namedBeads(goal, project.kgDir);
-            if (named && named.some((n) => n.ref === ref)) {
-              const counted = named.map((n) => (n.ref === ref ? { ...n, closed: true } : n));
-              emitBlock('PostToolUse', 'close', [['Check', closeCountLine(goal, counted, Date.now())]]);
-            }
-          }
-          // item 39: every other goal file of a closed bead ends too (a teammate's session is gone); prints nothing
-          if (ref) endClosedBeadGoals(project.kgDir, ref);
-        } else {
-          const ref = typeof ti.current_issue === 'string' ? ti.current_issue.trim() : '';
-          const agentId = typeof hook.agent_id === 'string' && hook.agent_id ? hook.agent_id : undefined;
-          const items: HookItem[] = [];
-          // U2: every caller's step anchor is remembered locally for the pre-edit hook; any other anchor clears it.
-          // A call that does not set current_issue leaves the marker alone.
-          if (typeof ti.current_issue === 'string') {
-            pruneStepMarkers(project.kgDir);
-            if (parseStepRef(ref)) {
-              writeStepMarker(project.kgDir, sessionId, agentId, ref);
-              const v = stepViewOfRef(project.kgDir, project.projectDir, ref);
-              const warn = v ? blockedWarning(v) : null;
-              if (warn) items.push(['Step', warn]);
-            } else clearStepMarker(project.kgDir, sessionId, agentId);
-          }
-          // A cleared or absent anchor changes nothing; a subagent's or teammate's anchor never
-          // touches the goal and gets no goal line (WT-1).
-          if (ref && !isNonRootCaller(sessionId, hook.agent_id)) {
-            const fam = beadFamily(ref);
-            if (!goal) {
-              // a step anchor proposes the goal for its EPIC (one goal per epic, not per step)
-              const bead = readBeadsFromSync(project.kgDir, [fam])?.get(fam);
-              if (!bead || bead.status !== 'closed') items.push(['Check', noGoalOffer(fam, bead?.title)]);
-            } else if (goal.issue_ref) {
-              if (beadFamily(goal.issue_ref) !== fam) items.push(['Check', goalMismatchLine(goal.issue_ref, ref)]);
-            } else {
-              // an umbrella goal that names at least one bead and not this one (BR-3)
-              const named = namedBeads(goal, project.kgDir);
-              if (named && named.length > 0 && !named.some((n) => beadFamily(n.ref) === fam)) items.push(['Check', goalDriftLine(fam)]);
-            }
-          }
-          emitBlock('PostToolUse', 'anchor', items);
-        }
-      }
+      requireHookSession(hook.session_id || '', `goal ${sub}`);
+      goalLifecycleJob(hook, sub);
     } catch { /* never break the tool */ }
     process.exit(0);
     return;
@@ -2712,6 +2718,33 @@ function formatSessionRow(r: Record<string, unknown> & { id: string }): string {
   return `- ${bits.join('  ')}`;
 }
 
+/** One line per KG tool call in the root session's audit file. */
+function sessionAuditJob(hook: Record<string, any>): void {
+  const sid: string = hook.session_id || '';
+  const toolName: string = hook.tool_name || '';
+  const prefix = 'mcp__knowledge-graph__';
+  if (sid && toolName.startsWith(prefix)) {
+    let ok = true;
+    let data: unknown = null;
+    try {
+      const env = JSON.parse(extractText(hook.tool_response));
+      if (env && typeof env === 'object' && 'ok' in env) { ok = env.ok === true; data = env.data; }
+    } catch { /* non-envelope response (e.g. SDK validation error) */
+      if (hook.tool_response?.is_error || hook.tool_response?.isError) ok = false;
+    }
+    appendAudit({
+      ts: new Date().toISOString(),
+      session_id: sid,
+      root_id: rootOf(sid),
+      agent_id: hook.agent_id ?? null,
+      agent_type: hook.agent_type ?? null,
+      tool: toolName.slice(prefix.length),
+      ok,
+      refs: collectRefs(hook.tool_input, data),
+    });
+  }
+}
+
 async function runSession(): Promise<void> {
   const raw = process.argv.slice(2);
   const si = raw.indexOf('session');
@@ -2726,30 +2759,8 @@ async function runSession(): Promise<void> {
   if (sub === 'audit') {
     try {
       const hook = await readHookStdin();
-      const sid: string = hook.session_id || '';
-      requireHookSession(sid, 'session audit');
-      const toolName: string = hook.tool_name || '';
-      const prefix = 'mcp__knowledge-graph__';
-      if (sid && toolName.startsWith(prefix)) {
-        let ok = true;
-        let data: unknown = null;
-        try {
-          const env = JSON.parse(extractText(hook.tool_response));
-          if (env && typeof env === 'object' && 'ok' in env) { ok = env.ok === true; data = env.data; }
-        } catch { /* non-envelope response (e.g. SDK validation error) */
-          if (hook.tool_response?.is_error || hook.tool_response?.isError) ok = false;
-        }
-        appendAudit({
-          ts: new Date().toISOString(),
-          session_id: sid,
-          root_id: rootOf(sid),
-          agent_id: hook.agent_id ?? null,
-          agent_type: hook.agent_type ?? null,
-          tool: toolName.slice(prefix.length),
-          ok,
-          refs: collectRefs(hook.tool_input, data),
-        });
-      }
+      requireHookSession(hook.session_id || '', 'session audit');
+      sessionAuditJob(hook);
     } catch (e) {
       log('session audit hook failed (non-fatal):', e);
     }
@@ -2803,6 +2814,29 @@ async function runSession(): Promise<void> {
       console.error('Usage: kg session <list|show|set|repair|audit> [options]');
       process.exit(1);
   }
+}
+
+// ============================================================
+// kg hook post-tool — the one PostToolUse registration for mcp__knowledge-graph__.* (through kg-run.sh).
+// The goal job of the tool that ran, then the audit line; each is caught on its own. Always exit 0.
+// ============================================================
+
+async function runHook(sub: string): Promise<void> {
+  if (sub !== 'post-tool') { console.error('Usage: kg hook post-tool'); process.exit(1); return; }
+  try {
+    const hook = await readHookStdin();
+    requireHookSession(hook.session_id || '', 'hook post-tool');
+    const tool = String(hook.tool_name || '').replace(/^mcp__knowledge-graph__/, '');
+    const jobs: Array<() => void> = [];
+    if (tool === 'goal_set' || tool === 'goal_clear') jobs.push(() => goalBindJob(hook));
+    if (tool === 'issue_close') jobs.push(() => goalLifecycleJob(hook, 'on-close'));
+    if (tool === 'state_set_context') jobs.push(() => goalLifecycleJob(hook, 'on-anchor'));
+    jobs.push(() => sessionAuditJob(hook));
+    for (const job of jobs) {
+      try { job(); } catch (e) { log(`hook post-tool: a job of ${tool} failed (non-fatal):`, e); }
+    }
+  } catch { /* unreadable input: never break the tool */ }
+  process.exit(0);
 }
 
 // ============================================================
@@ -3686,6 +3720,10 @@ switch (parsed.command) {
   case 'goal':
     // Hook subcommands (bind/pre-edit) self-exit 0; manual subcommands exit 1 on error.
     runGoal().catch(() => process.exit(1));
+    break;
+
+  case 'hook':
+    runHook(parsed.positionalArgs[0] || '').catch(() => process.exit(1));
     break;
 
   case 'session':

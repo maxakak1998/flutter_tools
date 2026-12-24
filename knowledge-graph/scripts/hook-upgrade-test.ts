@@ -4,8 +4,10 @@
  * The older sets are setup-hooks.sh frozen at c6e8854 (the first shared install) and 3865837 (before the hook reduction).
  * Part installer: the installer itself, against the current set and against a small changed set that retires a script,
  * retires one registration of a script that stays, and adds a registration.
- * Run: npx tsx scripts/hook-upgrade-test.ts [installer]. Needs bash + jq.
+ * Part local: an older `kg setup-hooks --local` project, brought up by the current generator and by the installer.
+ * Run: npx tsx scripts/hook-upgrade-test.ts [installer|local]. Needs bash + jq.
  */
+import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
@@ -80,9 +82,13 @@ function partInstaller(): void {
   const current = artifacts(readFileSync(join(ROOT, 'scripts', 'setup-hooks.sh'), 'utf-8'));
   for (const c of ['c6e8854', '3865837']) upgrade(c, current, `${c} -> current`);
 
-  // The changed set retires what the installer's lists name; on an installer without these lists nothing is added to them.
-  (A as any).RETIRED_HOOK_SCRIPTS?.push('kg-mark-tool-used.sh');
+  // The changed set is built from an old set, so the lists keep only what that set no longer generates (the real ones
+  // also name hooks it still ships); on an installer without these lists nothing is added to them.
+  const stillShipped = (name: string): boolean => frozen('3865837').includes(`cat > "$HOOKS_DIR/${name}"`);
+  const scripts: string[] = (A as any).RETIRED_HOOK_SCRIPTS ?? [];
+  scripts.splice(0, Infinity, ...scripts.filter((n) => !stillShipped(n)), 'kg-mark-tool-used.sh');
   (A as any).RETIRED_HOOK_REGISTRATIONS?.push({ event: 'SubagentStop', matcher: '', script: 'kg-nudge-subagent-learning.sh' });
+  (A as any).RETIRED_KG_COMMANDS?.splice(0);
   const changed = artifacts(changedSet());
   for (const c of ['c6e8854', '3865837']) {
     const root = upgrade(c, changed, `${c} -> changed`);
@@ -102,10 +108,43 @@ function partInstaller(): void {
   const mine = oldProject('3865837', (s) => { delete s.hooks.UserPromptSubmit; });
   const kept = A.installArtifacts(mine, { dir: changed }).lines.map(A.formatInstallLine);
   assert(kept.some((l) => l.startsWith(`kept: locally modified ${A.REGISTRATIONS_TARGET}`)), "registrations a person edited are kept", kept.join(' | '));
+
+  // In an edited project nothing adds the new hooks, so a hook that has a replacement stays with its script.
+  const own = oldProject('3865837', (s) => { delete s.hooks.UserPromptSubmit; });
+  const before = A.kgTriples(settingsOf(own));
+  A.installArtifacts(own, { dir: current });
+  const gone = before.filter((x) => /goal (bind|on-)|session audit|kg-mark-domains-checked/.test(x.command) && !A.kgTriples(settingsOf(own)).some((y) => y.event === x.event && y.matcher === x.matcher && y.command === x.command));
+  assert(gone.length === 0 && existsSync(hookFile(own, 'kg-mark-domains-checked.sh')), 'edited registrations: a hook with a replacement stays, script included', gone.map((x) => `${x.matcher} ${x.command}`).join(' | '));
+}
+
+/** `kg setup-hooks --local` of one set: its generator run in the project, which writes settings.local.json. */
+const runLocal = (script: string, root: string): void => { execFileSync('bash', [join(artifacts(script), 'scripts', 'setup-hooks.sh')], { cwd: root, stdio: 'pipe' }); };
+const localTriples = (root: string) => A.kgTriples(JSON.parse(readFileSync(join(root, A.LOCAL_SETTINGS_REL), 'utf-8')));
+
+function partLocal(): void {
+  console.error('\n[Part local] older --local projects');
+  const script = readFileSync(join(ROOT, 'scripts', 'setup-hooks.sh'), 'utf-8');
+  const fresh = tmp('kg-hu-fresh-');
+  runLocal(script, fresh);
+  const want = A.registrationsVersion(localTriples(fresh));
+  const current = artifacts(script);
+  for (const c of ['c6e8854', '3865837']) {
+    const root = tmp('kg-hu-local-');
+    runLocal(frozen(c), root);
+    runLocal(script, root);
+    const extra = localTriples(root).filter((x) => !localTriples(fresh).some((y) => y.event === x.event && y.matcher === x.matcher && y.command === x.command));
+    assert(A.registrationsVersion(localTriples(root)) === want, `${c} --local: the generator leaves the registrations of a new install`, extra.map((x) => `${x.event} ${x.matcher} ${x.command}`).join(' | '));
+
+    const moved = tmp('kg-hu-moved-');
+    runLocal(frozen(c), moved);
+    A.installArtifacts(moved, { dir: current });
+    assert(triplesOf(moved) === shippedVersion(current) && localTriples(moved).length === 0, `${c} --local: the installer moves nothing retired into the shared file`, A.kgTriples(settingsOf(moved)).map((x) => x.command).filter((cmd) => /goal (bind|on-)|session audit/.test(cmd)).join(' | '));
+  }
 }
 
 const part = process.argv[2];
 try {
+  if (!part || part === 'local') partLocal();
   if (!part || part === 'installer') partInstaller();
 } finally {
   for (const d of tmps) rmSync(d, { recursive: true, force: true });
