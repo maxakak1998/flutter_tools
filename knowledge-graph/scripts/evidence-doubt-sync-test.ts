@@ -274,22 +274,29 @@ async function main(): Promise<void> {
       await stands(A, [older, added(kind, action)], `R-4: one more ${kind} ${action} in the file: no conflict, the edit stands, both verdicts in note and file`);
     });
   }
-  await run('K2 R-4 the older build already listed the clash', async (top, bare, keep) => {
-    const [A] = await pair(top, bare, keep);
-    await editedHere(A);
-    changeFile(A, { verdicts: [older, added('owner', 'confirm')] });
-    // What the older build left: the clash listed, and an import time later than every sync file, so only the upgrade can ask for one.
-    writeFileSync(join(A.syncDir, '.conflicts.json'), JSON.stringify([{ sync_id: 'x', kind: 'edit', summary: EDIT, fields: ['summary'] }]) + '\n');
-    await new Promise(r => setTimeout(r, 20));
-    const importedAt = new Date().toISOString();
-    writeFileSync(join(A.syncDir, 'manifest.json'), JSON.stringify({ last_import_at: importedAt }) + '\n');
-    assert(!checkForNewerSyncFiles(A.syncDir, importedAt), 'R-4: before the upgrade the usual import has nothing to do');
-    await new Promise(r => setTimeout(r, 20));
-    await adopt(A);
-    await A.sync();
-    await A.flush();
-    await stands(A, [older, added('owner', 'confirm')], 'R-4: a clash the older build listed for one side only is gone after the usual startup import');
-  });
+  // What the older build leaves: the clash listed, and an import time later than every sync file, so only the upgrade can ask for one.
+  const listed: Array<[string, (m: Machine) => Promise<void>, string[]]> = [
+    ['R-4 the older build already listed the clash', editedHere, [older, added('owner', 'confirm')]],
+    ['E-4 no verdict held and the older build already listed the clash', editSummary, [added('owner', 'confirm')]],
+  ];
+  for (const [label, edit, verdictsInFile] of listed) {
+    const id = label.split(' ')[0];
+    await run(`K2 ${label}`, async (top, bare, keep) => {
+      const [A] = await pair(top, bare, keep);
+      await edit(A);
+      changeFile(A, { verdicts: verdictsInFile });
+      writeFileSync(join(A.syncDir, '.conflicts.json'), JSON.stringify([{ sync_id: 'x', kind: 'edit', summary: EDIT, fields: ['summary'] }]) + '\n');
+      await new Promise(r => setTimeout(r, 20));
+      const importedAt = new Date().toISOString();
+      writeFileSync(join(A.syncDir, 'manifest.json'), JSON.stringify({ last_import_at: importedAt }) + '\n');
+      assert(!checkForNewerSyncFiles(A.syncDir, importedAt), `${id}: before the upgrade the usual import has nothing to do`);
+      await new Promise(r => setTimeout(r, 20));
+      await adopt(A);
+      await A.sync();
+      await A.flush();
+      await stands(A, verdictsInFile, `${id}: a clash the older build listed for one side only is gone after the usual startup import`);
+    });
+  }
   const changes: Array<[string, Record<string, unknown>]> = [
     ['another domain', { domain: 'other' }],
     ['a reality refute that hides it', { lifecycle: 'refuted', verdicts: [older, added('reality', 'refute')] }],
