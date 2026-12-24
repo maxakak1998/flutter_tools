@@ -21,7 +21,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
 
-const fx = makePrProject({ prefix: 'kg-approvals-chat-' });
+const fx = makePrProject({ prefix: 'kg-approvals-chat-', shared: { approvals: { epic: 'owner', output: 'owner', handover: 'owner', release: 'owner' } } });
 const marks = mkdtempSync('/tmp/kgm-');
 const sessions = join(fx.repo.tmp, 'sessions');
 mkdirSync(sessions, { recursive: true });
@@ -178,7 +178,7 @@ try {
     writeFileSync(join(home, '.knowledge-graph', 'registry.json'), JSON.stringify({ version: 1, projects: { [fx.root]: { name: 'fx', path: fx.root, id: 'p-fx' } } }));
     let d = await readBoard({ home, now: new Date() });
     const row = d.waiting.find(x => x.kind === 'approval' && x.id === rid);
-    assert(!!row && row.label === 'Approve epic' && row.ref === 'knowle-chat1', 'R-8: the board lists the record (a project without pr.approvals)', JSON.stringify(d.waiting));
+    assert(!!row && row.label === 'Approve epic' && row.ref === 'knowle-chat1', 'R-8: the board lists the record (a project with the four points owner)', JSON.stringify(d.waiting));
     say(sess, 'ok', transcript('chat-board', `Epic.\nApprove epic ${rid}?`));
     const a = kg(sess, ['change', 'approve', rid]);
     d = await readBoard({ home, now: new Date() });

@@ -42,6 +42,9 @@
       "timeout_seconds": 600
     },
     "approvals": {
+      "epic": "agent",
+      "output": "agent",
+      "handover": "agent",
       "release": "owner"
     }
   },

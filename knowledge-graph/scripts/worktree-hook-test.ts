@@ -29,7 +29,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
 }
 if (!existsSync(CLI)) { console.error('dist/cli.js missing: run npm run build'); process.exit(1); }
 
-const nudge = (b: string): string => `Packet: No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`;
+const nudge = (b: string): string => `Packet: No packet on ${b}: a work request goes through kg-work first (branch, bead, the reviews of the Epic and output contract) before any code edit.`;
 
 const fx = makePrProject({ prefix: 'kg-wt-hook-' });
 const { root, kgDir } = fx;

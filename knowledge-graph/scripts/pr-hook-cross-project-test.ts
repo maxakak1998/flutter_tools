@@ -23,7 +23,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
 
-const NOPKT = (b: string): string => `commit: ${b} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg change new <slug> --bead <ref>) before committing code`;
+const NOPKT = (b: string): string => `commit: ${b} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed, kg change new <slug> --bead <ref>) before committing code`;
 const HEAD = (dir: string): string => `kg-pr-gate: judged by the KG project at ${dir}; run each fix there`;
 const KG_WORK = JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } });
 

@@ -43,12 +43,12 @@ export function makePrProject(opts: ProjectOptions = {}): PrProjectFixture {
   mkdirSync(kgDir, { recursive: true });
   writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ project_id: 'fixture', project_name: 'fixture' }));
   setupSettings(root);
-  if (opts.shared) {
-    const path = join(kgDir, 'settings.json');
-    const s = JSON.parse(readFileSync(path, 'utf-8'));
-    Object.assign(s.pr, opts.shared);
-    writeFileSync(path, JSON.stringify(s, null, 2));
-  }
+  const path = join(kgDir, 'settings.json');
+  const s = JSON.parse(readFileSync(path, 'utf-8'));
+  // the built-in points stop for the owner; the fixture's users test the gate, not approvals, so their project says `agent`
+  s.pr.approvals = { epic: 'agent', output: 'agent', handover: 'agent', release: 'agent' };
+  Object.assign(s.pr, opts.shared);
+  writeFileSync(path, JSON.stringify(s, null, 2));
   if (opts.editTemplates) {
     const dir = join(kgDir, 'pr-templates');
     cpSync(shippedTemplatesDir(), dir, { recursive: true });

@@ -66,7 +66,7 @@ export function urgentLine(packet: Pick<PacketJson, 'urgent' | 'review'>): strin
 
 /** AC-6 (Epic knowle-mpwa6d9): the one line of an autonomy packet in `kg pr status`, `kg prime` and `kg pr export`; null for any other packet. */
 export function reviewLine(packet: Pick<PacketJson, 'review_mode'>): string | null {
-  return packet.review_mode === 'agent' ? 'Review: agent (the agent review stands in for the person\'s; validation is required, rules V4 and V5)' : null;
+  return packet.review_mode === 'agent' ? 'Review: agent (extra checks: validation is required, rules V4 and V5)' : null;
 }
 
 export interface PrimeBlock { lines: string[]; beadRef: string | null; packetId?: string }

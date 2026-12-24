@@ -273,7 +273,8 @@ export function loadSettings(opts: LoadOptions): LoadedSettings {
       if (!maps[l].has(key)) continue;
       const v = maps[l].get(key);
       if (l === 'default' || l === 'shared') {
-        if ((policy === 'stricter_only' || policy === 'owner_only') && value === strictest) continue; // never lowered by the team value
+        // never lowered by the team value; a built-in `owner` is only a default, which the shared file replaces
+        if ((policy === 'stricter_only' || policy === 'owner_only') && value === strictest && winner !== 'default') continue;
         winner = l; value = v;
         continue;
       }

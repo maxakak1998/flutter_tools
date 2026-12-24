@@ -17,7 +17,7 @@ function assert(condition: boolean, name: string, detail?: string): void {
   else { console.error(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`); failed++; }
 }
 
-const fx = makePrProject({ prefix: 'kg-approvals-store-' });
+const fx = makePrProject({ prefix: 'kg-approvals-store-', shared: { approvals: { epic: 'owner', output: 'owner', handover: 'owner', release: 'owner' } } });
 // a short path: tsx puts a unix socket under TMPDIR, and a socket path has a length limit
 const marks = mkdtempSync('/tmp/kgm-');
 const sessions = join(fx.repo.tmp, 'sessions');

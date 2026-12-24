@@ -33,20 +33,22 @@ value says who approves it.
 
 ```json
 "approvals": {
-  "epic":     "agent",
-  "output":   "agent",
+  "epic":     "owner",
+  "output":   "owner",
   "handover": "owner",
   "release":  "owner"
 }
 ```
 
-- `agent`: no approved record is needed for the step to pass (amended by knowle-d0n51rt on 2026-12-21; it replaces the earlier self-approval meaning). Whether the agent stops for the person comes from the kg-work flow (section 3), not from this setting.
+- The setting is the one switch for the stops (amended by knowle-9xbm4fb on 2026-12-24, which replaces the knowle-d0n51rt rule of 2026-12-21): `owner` means stop and record, `agent` means no stop and no record.
+- `agent`: no approved record is needed for the step to pass, the agent does not stop for the person, and `kg change ask` writes nothing.
 - `owner`: the owner must answer; the gate refuses the step that needs it until an `approved` record matches.
 - Some points are locked to `owner` by the KG whatever the file says (the hand-over of an urgent packet, as today).
 - A new point is one new key plus the place where the gate checks it. Policy (locked, stricter-only) follows the
   existing settings policy rules: another layer may turn a point to `owner`, never back to `agent`.
-- Defaults: decided by the plan; proposal: this repository `agent` for epic/output, `owner` for release; upcoz-mobile
-  decides its own in its settings file.
+- Defaults (knowle-9xbm4fb, 2026-12-24): unset `epic`, `output` and `handover` are `owner`, unset `release` is `agent`.
+  This repository sets `epic`, `output`, `handover` to `agent` and `release` to `owner`. The shared file replaces a
+  built-in value in both directions; another layer may only raise a point to `owner`.
 
 ## 2. Approval record (one shape for every kind)
 
@@ -73,7 +75,7 @@ Stored under the project's `.knowledge-graph/state/approvals/<id>.json` (machine
 - The gate enforces the ask: a step that needs an `owner` point with no record refuses with the line that names
   `kg change ask <kind>`.
 - The agent then starts `kg change wait <id>` as a background command and ends its turn.
-- Person stops (amended by knowle-d0n51rt on 2026-12-21): at the Epic, output contract and hand-over stops the agent runs `kg change ask <point>` whatever `pr.approvals` says (the Epic: `bead write` first, then `ask epic --bead`), and ends its message with the line `Approve <point> <id>?`. With `owner` the gate also refuses without an approved record. In automated mode there is no stop and no record.
+- Person stops (amended by knowle-9xbm4fb on 2026-12-24): `pr.approvals.<point>` decides. `owner` means stop and record: at the Epic, output contract, hand-over and release the agent runs `kg change ask <point>` (the Epic: `bead write` first, then `ask epic --bead`) and ends its message with the line `Approve <point> <id>?`. `agent` means no stop and no record: `ask` prints `<point>: the agent decides here; no approval needed`, exits 0 and writes nothing. The hand-over of an urgent packet is the owner's whatever the setting says. `--review agent` adds the checks V1 to V5 and decides no stop.
 
 ## 4. Answering
 

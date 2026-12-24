@@ -739,13 +739,13 @@ function partN(): void {
   sh('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
   const preRaw = (file: string, sid = 'N1') => hookText(runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: file } }), proj).out);
   const pre =(file: string, sid = 'N1') => ownText(runCliRaw(['goal', 'pre-edit'], JSON.stringify({ session_id: sid, tool_input: { file_path: file } }), proj).out);
-  const nudge = (b: string) => blk('edit', `Packet: No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`);
+  const nudge = (b: string) => blk('edit', `Packet: No packet on ${b}: a work request goes through kg-work first (branch, bead, the reviews of the Epic and output contract) before any code edit.`);
   assert(pre('lib/x.dart') === '', 'D5: flow not required (no kg-work record): silent');
   writeFileSync(join(kgDir, 'installed.json'), JSON.stringify({ artifacts: { '.claude/skills/kg-work/SKILL.md': 'abc123abc123' } }));
   assert(pre('lib/x.dart') === nudge('main'), 'D5: required, on the target branch, no packet: the nudge', pre('lib/x.dart'));
   // the same nudge; an absolute path inside the project also gets the one-time `KG push:` line (no daemon here)
   const abs = preRaw(join(proj, 'lib/x.dart'), 'N-abs');
-  assert(abs === blk('edit', `Packet: No packet on main: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`, 'Push: lib/x.dart', '  no KG daemon running'), 'D5: an absolute path inside the project is judged the same', abs);
+  assert(abs === blk('edit', `Packet: No packet on main: a work request goes through kg-work first (branch, bead, the reviews of the Epic and output contract) before any code edit.`, 'Push: lib/x.dart', '  no KG daemon running'), 'D5: an absolute path inside the project is judged the same', abs);
   assert(pre(join(kgDir, 'notes.md')) === '' && pre(join(proj, '.claude/skills/kg-work/SKILL.md')) === '', 'D5: a KG-owned file: silent');
   sh('checkout', '-q', '-b', 'feat/x');
   assert(pre('lib/x.dart') === nudge('feat/x'), 'D5: a feature branch with no packet: the nudge');
@@ -803,7 +803,7 @@ function partN(): void {
 // An absolute path to the real binary, never the plain name `git` (a wrapper that execs `git` finds itself first on PATH and loops: Linux CI,
 // where gitBin() answers `git`). On macOS gitBin() skips the /usr/bin/git Xcode shim, whose start-up a loaded machine stretches past the note's 500 ms limit.
 const REAL_GIT = isAbsolute(gitBin()) ? gitBin() : spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).stdout.trim();
-const NOTE = (b: string): string => blk('edit', `Packet: No packet on ${b}: a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.`);
+const NOTE = (b: string): string => blk('edit', `Packet: No packet on ${b}: a work request goes through kg-work first (branch, bead, the reviews of the Epic and output contract) before any code edit.`);
 
 function gitIn(cwd: string, ...a: string[]): string {
   const r = spawnSync(REAL_GIT, ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'protocol.file.allow=always', ...a], { encoding: 'utf-8' });

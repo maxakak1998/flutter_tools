@@ -270,9 +270,9 @@ async function commitCheck(c: CommitCtx): Promise<Outcome[]> {
   if (!current) return block('commit: HEAD is detached, so no packet applies | fix: check out the branch of your packet (for a rebase, KG_PR_GATE_SKIP="<reason>")');
   // D2 (review MED 1): the target branch itself takes no code commit, whatever the packet lookup would say below
   const settingsTarget = String(getSetting(c.settings, 'pr.target_branch'));
-  const onTargetLine = `commit: ${current} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed by the person, kg change new), or move an existing packet with kg change rebind --branch <that branch>`;
+  const onTargetLine = `commit: ${current} is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed, kg change new), or move an existing packet with kg change rebind --branch <that branch>`;
   if (isTargetBranch(current, settingsTarget)) return block(onTargetLine);
-  const noPacket = `commit: ${current} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg change new <slug> --bead <ref>) before committing code`;
+  const noPacket = `commit: ${current} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed, kg change new <slug> --bead <ref>) before committing code`;
   const tryOpen = async (root: string): Promise<Opened> => {
     let timer: NodeJS.Timeout | undefined;
     const slow = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('reading the packet took too long')), COMMIT_READ_MS); });
@@ -392,7 +392,7 @@ export function noPacketNudge(project: ProjectInfo, filePath: string, deps: { us
     }
     const onTarget = isTargetBranch(branch, String(getSetting(settings, 'pr.target_branch')), packet?.target);
     if (packet && !onTarget) return null;
-    return 'No packet on ' + branch + ': a work request goes through kg-work first (branch, bead, the person reviews the Epic and output contract) before any code edit.';
+    return 'No packet on ' + branch + ': a work request goes through kg-work first (branch, bead, the reviews of the Epic and output contract) before any code edit.';
   } catch { return null; }
 }
 

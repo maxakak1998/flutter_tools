@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * `pr.approvals` (board-approvals R-1; E-1, E-2, E-3): the four owner approval points, their built-in `agent` value,
+ * `pr.approvals` (board-approvals R-1; E-1, E-2, E-3): the four owner approval points, their built-in values,
  * the stricter-only policy, F6 findings, and this repository's own release setting. Temp project and HOME; no daemon.
  */
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, readFileSync } from 'fs';
@@ -35,10 +35,10 @@ const A = (o: Record<string, string>) => ({ pr: { approvals: o } });
 
 const fx = makePrProject({ prefix: 'kg-approvals-settings-fx-' });
 try {
-  console.error('\n📋 E-1: nothing set, the four points are agent');
+  console.error('\n📋 E-1: nothing set, epic, output and handover are owner, release is agent');
   files({});
   let s = load();
-  for (const p of POINTS) assert(getSetting(s, `pr.approvals.${p}`) === 'agent', `${p} is agent by default`);
+  for (const p of POINTS) { const want = p === 'release' ? 'agent' : 'owner'; assert(getSetting(s, `pr.approvals.${p}`) === want, `${p} is ${want} by default`); }
   assert(s.findings.length === 0, 'no finding for the defaults', s.findings.map(f => f.message).join('; '));
 
   console.error('\n📋 E-2: the stricter value wins, never the other way');
@@ -52,7 +52,9 @@ try {
   files({ user: A({ epic: 'owner' }), shared: A({ epic: 'agent' }) });
   assert(getSetting(load(), 'pr.approvals.epic') === 'owner', 'user owner is not lowered by the team agent');
   files({ shared: A({ release: 'owner' }) });
-  assert(getSetting(load(), 'pr.approvals.release') === 'owner' && getSetting(load(), 'pr.approvals.epic') === 'agent', 'one point owner leaves the others agent');
+  assert(getSetting(load(), 'pr.approvals.release') === 'owner' && getSetting(load(), 'pr.approvals.epic') === 'owner', 'one point set leaves the others at their built-in value');
+  files({ shared: A({ epic: 'agent' }) });
+  assert(getSetting(load(), 'pr.approvals.epic') === 'agent', 'the shared agent replaces the built-in owner');
 
   let r = fx.kg(['settings', 'set', 'pr.approvals.handover', '"owner"', '--shared']);
   assert(r.status === 0, 'set owner in the shared file works', r.out + r.errOut);
@@ -77,11 +79,10 @@ try {
   r = fx.kg(['settings', 'set', 'pr.approvals.handover', '"yes"', '--shared']);
   assert(r.status === 2 && (r.out + r.errOut).includes('F6 .knowledge-graph/settings.json'), 'set of a bad value in the shared file is refused with F6', r.out + r.errOut);
 
-  console.error('\n📋 this repository sets release owner and nothing else');
+  console.error('\n📋 this repository: epic, output and handover agent, release owner');
   const repoRoot = new URL('..', import.meta.url).pathname;
   const mine = JSON.parse(readFileSync(join(repoRoot, '.knowledge-graph', 'settings.json'), 'utf-8'));
-  assert(mine.pr?.approvals?.release === 'owner', 'release is owner in .knowledge-graph/settings.json');
-  assert(JSON.stringify(Object.keys(mine.pr.approvals)) === '["release"]', 'epic, output and handover are left to the default');
+  assert(JSON.stringify(mine.pr?.approvals) === JSON.stringify({ epic: 'agent', output: 'agent', handover: 'agent', release: 'owner' }), 'the four points of .knowledge-graph/settings.json', JSON.stringify(mine.pr?.approvals));
 } finally {
   fx.cleanup();
   rmSync(tmp, { recursive: true, force: true });
