@@ -25,8 +25,11 @@ const pause = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
 /** Waits (at most `ms`) until `cond` holds: the system reaps a killed process a moment after the kill, so "gone" is an event, not an instant. */
 async function until(cond: () => boolean, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
-  while (!cond() && Date.now() < end) await pause(25);
-  return cond();
+  for (;;) {
+    if (cond()) return true;
+    if (Date.now() >= end) return false;
+    await pause(25);
+  }
 }
 const TMP = mkdtempSync(join(tmpdir(), 'kg-cleanup-test-'));
 const pids: number[] = []; // every pid this test started and must not leave behind, whatever happens
