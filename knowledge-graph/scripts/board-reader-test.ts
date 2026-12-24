@@ -742,7 +742,7 @@ async function main(): Promise<void> {
     eq(d.waiting.slice(0, 3).map(r => r.kind), ['approval', 'approval', 'approval'], 'E-1: approval rows come before the other rows');
     const a = rows.find(r => r.id === 'aaaaaaaa')!;
     eq([a.label, a.ref, a.title, a.time, a.age], ['Approve handover', 'a-1', 'Approve me', ago(2 * HOUR), '2h'], 'E-1: label, bead, bead title, time and age');
-    eq(a.approval, { point: 'handover', packet: 'pk-1', text: 'Hello <script>x</script>', url: 'https://example.com/pr/1', file: null }, 'E-1: the approval part');
+    eq(a.approval, { point: 'handover', packet: 'pk-1', text: 'Hello <script>x</script>', url: 'https://example.com/pr/1', files: [{ name: 'EPIC', label: 'Epic', present: true }], notes: ['No packet yet.'] }, 'E-1: the approval part');
     const rel = rows.find(r => r.id === 'eeeeeeee')!;
     eq([rel.label, rel.ref, rel.title], ['Approve release', null, 'dev 1a2b3c4'], 'E-1: a release record has no bead and reads <channel> <short sha>');
     const out = rows.find(r => r.id === '11111111')!;
@@ -752,53 +752,58 @@ async function main(): Promise<void> {
     assert(d.waiting.every(r => 'approval' in r), 'E-1: every waiting row has an approval field (null off the approval kind)');
   }
 
-  console.error('approval-link: approval.file per point (packet board-approval-link)');
+  console.error('approval-link: the Files list of an approval question (packet board-approval-link)');
   {
     const w = world();
     const p = w.project('alpha');
-    const epicFile = { name: 'EPIC', label: 'Epic' };
-    const outputFile = { name: 'OUTPUT', label: 'Output contract' };
-    const accountFile = { name: 'ACCOUNT', label: 'Account' };
-    w.bead(p, 'f-1'); w.bead(p, 'f-two'); w.bead(p, 'f-bare');
+    type F = { name: string; label: string; present: boolean };
+    const f = (name: string, label: string, present = true): F => ({ name, label, present });
+    const EPIC = f('EPIC', 'Epic');
+    const account = (present = true): F => f('ACCOUNT', 'Account', present);
+    const other = (id: string): string => `Packet ${id}: this board opens the files of another packet of this bead.`;
+    w.bead(p, 'f-1'); w.bead(p, 'f-two'); w.bead(p, 'f-bare'); w.bead(p, 'f-away');
     writeFileSync(join(w.packet(p, 'pk-f1', { bead: 'f-1' }), 'ACCOUNT.md'), '# Account\n');
     w.approval(p, '00000001', { kind: 'epic', bead: 'f-1' });
     w.approval(p, '00000002', { kind: 'output', bead: 'f-1', packet: 'pk-f1' });
     w.approval(p, '00000003', { kind: 'handover', bead: 'f-1', packet: 'pk-f1' });
     w.approval(p, '00000004', { kind: 'release', work: 'dev:1a2b3c4d' });
     w.approval(p, '00000005', { kind: 'epic', bead: 'f-gone' });
-    for (const [id, pkt, updated] of [['pk-old', 'pk-old', ago(5 * DAY)], ['pk-new', 'pk-new', ago(HOUR)]]) writeFileSync(join(w.packet(p, id, { bead: 'f-two', updated_at: updated }), 'ACCOUNT.md'), `# Account of ${pkt}\n`);
+    for (const [id, updated] of [['pk-old', ago(5 * DAY)], ['pk-new', ago(HOUR)]]) writeFileSync(join(w.packet(p, id, { bead: 'f-two', updated_at: updated }), 'ACCOUNT.md'), `# Account of ${id}\n`);
     w.approval(p, '00000006', { kind: 'output', bead: 'f-two', packet: 'pk-old' });
     w.approval(p, '00000007', { kind: 'handover', bead: 'f-two', packet: 'pk-old' });
-    w.approval(p, '00000008', { kind: 'output', bead: 'f-two', packet: 'pk-new' });
+    w.approval(p, '00000008', { kind: 'handover', bead: 'f-two', packet: 'pk-new' });
     const bare = w.packet(p, 'pk-bare', { bead: 'f-bare' });
-    rmSync(join(bare, 'OUTPUT.md'));
-    w.approval(p, '00000009', { kind: 'output', bead: 'f-bare', packet: 'pk-bare' });
-    w.approval(p, '0000000a', { kind: 'handover', bead: 'f-bare', packet: 'pk-bare' });
-    w.approval(p, '0000000b', { kind: 'output', bead: 'f-1', packet: 'pk-absent' });
+    w.approval(p, '00000009', { kind: 'handover', bead: 'f-bare', packet: 'pk-bare' });
+    w.step(p, 'f-away', 'T-1');
+    w.approval(p, '0000000a', { kind: 'handover', bead: 'f-away', packet: 'pk-f-away' });
 
-    const fileOf = (d: BoardData, id: string): unknown => (d.waiting.find(x => x.id === id)?.approval as { file?: unknown } | null | undefined)?.file;
+    const listOf = (d: BoardData, id: string): { files?: F[]; notes?: string[] } => (d.waiting.find(x => x.id === id)?.approval ?? {}) as { files?: F[]; notes?: string[] };
     const d = await read(w);
-    eq(fileOf(d, '00000001'), epicFile, 'approval-link R-1: an epic question gives the bead file');
-    eq(fileOf(d, '00000002'), outputFile, 'approval-link R-2: an output question gives the output contract');
-    eq(fileOf(d, '00000003'), accountFile, 'approval-link R-2: a handover question gives the account');
-    eq(fileOf(d, '00000004'), null, 'approval-link R-3: a release question gives no file');
-    eq(fileOf(d, '00000005'), null, 'approval-link E-7: an epic question of a bead not in the sync files gives no file');
-    eq([fileOf(d, '00000006'), fileOf(d, '00000007')], [null, null], 'approval-link E-3: a question naming the older packet gives no file');
-    eq(fileOf(d, '00000008'), outputFile, 'approval-link E-3: a question naming the newer packet gives the file');
-    eq([fileOf(d, '00000009'), fileOf(d, '0000000a')], [null, null], 'approval-link E-4: a packet folder without the file gives no file');
-    eq(fileOf(d, '0000000b'), null, 'approval-link R-4: a packet the bead does not show gives no file');
+    const sameAsBead = (id: string, ref: string, check: string, more: F[] = []): void =>
+      eq([listOf(d, id).files, listOf(d, id).notes], [[...bead(d, ref).files, ...more], bead(d, ref).packet_notes], check);
+    sameAsBead('00000001', 'f-1', 'approval-link R-1: an epic question lists what the bead panel lists');
+    sameAsBead('00000002', 'f-1', 'approval-link R-1: an output question lists what the bead panel lists');
+    assert((listOf(d, '00000002').files ?? []).some(x => !x.present), 'approval-link R-1: a file that is not written is listed as not there');
+    sameAsBead('00000003', 'f-1', 'approval-link R-2: a handover question ends with the account', [account()]);
+    eq([listOf(d, '00000004').files, listOf(d, '00000004').notes], [[], []], 'approval-link R-3: a release question lists nothing');
+    eq([listOf(d, '00000005').files, listOf(d, '00000005').notes], [[f('EPIC', 'Epic', false)], ['No packet yet.']], 'approval-link E-7: a bead that is nowhere on this machine');
+    for (const id of ['00000006', '00000007']) eq([listOf(d, id).files, listOf(d, id).notes], [[EPIC], [other('pk-old')]], `approval-link E-3: ${id}, a question naming the older packet lists the Epic and the line`);
+    sameAsBead('00000008', 'f-two', 'approval-link E-3: a question naming the newer packet lists everything', [account()]);
+    sameAsBead('00000009', 'f-bare', 'approval-link E-4: an account that is not written is listed as not there', [account(false)]);
+    sameAsBead('0000000a', 'f-away', 'approval-link E-11: a packet that is not on this machine gives the Epic and the bead panel line');
+    eq(listOf(d, '0000000a').notes, ['Packet pk-f-away: its files are on the machine that built it.'], 'approval-link E-11: the line');
     writeFileSync(join(bare, 'ACCOUNT.md'), '# Account\n');
-    eq(fileOf(await read(w), '0000000a'), accountFile, 'approval-link E-4: once the account is written the next answer has it');
+    eq((listOf(await read(w), '00000009').files ?? []).at(-1), account(), 'approval-link E-4: once the account is written the next answer has it');
 
     const own = w.project('own');
     const tpl = join(w.kg(own), 'pr-templates');
     cpSync(shippedTemplatesDir(), tpl, { recursive: true });
     renameSync(join(tpl, 'OUTPUT.md'), join(tpl, 'SPEC.md')); renameSync(join(tpl, 'OUTPUT.roles.json'), join(tpl, 'SPEC.roles.json'));
-    for (const f of ['set.json', 'SPEC.roles.json', 'PR_BODY.roles.json']) writeFileSync(join(tpl, f), readFileSync(join(tpl, f), 'utf-8').replace(/"OUTPUT"/g, '"SPEC"'));
+    for (const name of ['set.json', 'SPEC.roles.json', 'PR_BODY.roles.json']) writeFileSync(join(tpl, name), readFileSync(join(tpl, name), 'utf-8').replace(/"OUTPUT"/g, '"SPEC"'));
     w.bead(own, 'o-1');
     writeFileSync(join(w.packet(own, 'pk-o', { bead: 'o-1' }), 'SPEC.md'), '# Spec\n');
     w.approval(own, '000000e5', { kind: 'output', bead: 'o-1', packet: 'pk-o' });
-    eq(fileOf(await read(w), '000000e5'), { name: 'SPEC', label: 'SPEC.md' }, 'approval-link E-5: an own set names its own output file');
+    eq((listOf(await read(w), '000000e5').files ?? []).find(x => x.name === 'SPEC'), f('SPEC', 'SPEC.md'), 'approval-link E-5: an own set lists its own names');
 
     const noAccount = w.project('noaccount');
     const tpl2 = join(w.kg(noAccount), 'pr-templates');
@@ -809,18 +814,16 @@ async function main(): Promise<void> {
     w.bead(noAccount, 'n-1');
     writeFileSync(join(w.packet(noAccount, 'pk-n', { bead: 'n-1' }), 'ACCOUNT.md'), '# Account\n');
     w.approval(noAccount, '000000a0', { kind: 'handover', bead: 'n-1', packet: 'pk-n' });
-    eq(fileOf(await read(w), '000000a0'), null, 'approval-link R-4: a set with no account gives no file for a handover');
+    const na = listOf(await read(w), '000000a0').files;
+    assert(!!na && !na.some(x => x.name === 'ACCOUNT'), 'approval-link R-2: a set with no account adds no account entry');
 
     const broken = w.project('broken');
     mkdirSync(join(w.kg(broken), 'pr-templates'), { recursive: true });
     writeFileSync(join(w.kg(broken), 'pr-templates', 'set.json'), '{ not json');
     w.bead(broken, 'b-1');
     writeFileSync(join(w.packet(broken, 'pk-b', { bead: 'b-1' }), 'ACCOUNT.md'), '# Account\n');
-    w.approval(broken, '000000b1', { kind: 'epic', bead: 'b-1' });
-    w.approval(broken, '000000b2', { kind: 'output', bead: 'b-1', packet: 'pk-b' });
     w.approval(broken, '000000b3', { kind: 'handover', bead: 'b-1', packet: 'pk-b' });
-    const db = await read(w);
-    eq([fileOf(db, '000000b1'), fileOf(db, '000000b2'), fileOf(db, '000000b3')], [epicFile, null, null], 'approval-link E-6: a broken set gives the Epic only');
+    eq(listOf(await read(w), '000000b3').files, [EPIC], 'approval-link E-6: a broken set lists the Epic only');
   }
 
   console.error('R-11 source scan');

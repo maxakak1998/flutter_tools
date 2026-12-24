@@ -306,25 +306,27 @@ async function run(): Promise<void> {
     const badOrigin = await get(port, `/view?${new URLSearchParams({ folder: main, ref: 'm-change', file: 'OUTPUT' })}`, { Origin: 'http://evil.example' });
     assert(badOrigin.status === 403 && !badOrigin.body.includes('Expected Behavior'), 'a foreign Origin gets 403 and no file');
 
-    console.error('approval-link: each row opens its file (packet board-approval-link)');
+    console.error('approval-link: each row opens its files (packet board-approval-link)');
     const rows = (await readBoard({ home, now: NOW })).waiting.filter(r => r.kind === 'approval');
     const row = (id: string): (typeof rows)[number] => rows.find(r => r.id === id)!;
-    const openRow = async (id: string): Promise<{ status: number; body: string }> => {
+    const namesIn = (id: string): string[] => ((row(id).approval as { files?: { name: string; present: boolean }[] }).files ?? []).filter(x => x.present).map(x => x.name);
+    /** Open every entry with a file of a row; `want` is the text each page must hold, by file name. */
+    const opens = async (id: string, check: string, want: Record<string, string>): Promise<void> => {
       const r = row(id);
-      const name = (r.approval as { file?: { name: string } | null } | null)?.file?.name;
-      return name ? view(port, r.folder, r.ref!, name) : { status: 0, body: 'the row has no file' };
-    };
-    const page = async (id: string, check: string, ...want: string[]): Promise<void> => {
-      const x = await openRow(id);
-      assert(x.status === 200 && want.every(t => x.body.includes(t)), check, `${x.status} ${x.body.slice(0, 200)}`);
+      const bad: string[] = [];
+      for (const name of namesIn(id)) {
+        const x = await view(port, r.folder, r.ref!, name);
+        if (x.status !== 200 || !x.body.includes(want[name] ?? 'NO-SUCH-TEXT')) bad.push(`${name} ${x.status}`);
+      }
+      assert(JSON.stringify(namesIn(id)) === JSON.stringify(Object.keys(want)) && bad.length === 0, check, `entries ${namesIn(id).join()} | bad: ${bad.join()}`);
     };
     assert(!row('0000a001').approval!.text.includes('LAST-LINE-OF-THE-LONG-EPIC'), 'approval-link E-1: the record text of the long Epic is cut');
-    await page('0000a001', 'approval-link E-1: the page of the long Epic holds its last line', 'LAST-LINE-OF-THE-LONG-EPIC');
-    await page('0000a002', 'approval-link E-2: the page shows the edited text', 'Text after the edit');
+    await opens('0000a001', 'approval-link E-1: the Epic page of the long Epic holds its last line', { EPIC: 'LAST-LINE-OF-THE-LONG-EPIC' });
+    await opens('0000a002', 'approval-link E-2: the page shows the edited text', { EPIC: 'Text after the edit' });
     assert(row('0000a002').approval!.text === 'Text before the edit', 'approval-link E-2: the row keeps the text of the question');
-    await page('0000a003', 'approval-link R-2: the output row opens the output contract', 'Output of appr');
-    await page('0000a004', 'approval-link R-2: the handover row opens the account', 'Account of appr');
-    await page('0000a005', 'approval-link E-9: the row of the second project shows its own text', 'Output of appr2');
+    await opens('0000a003', 'approval-link R-7: each entry of the output row opens', { EPIC: 'Body of a-pkt', OUTPUT: 'Output of appr' });
+    await opens('0000a004', 'approval-link R-7: each entry of the handover row opens, the account included', { EPIC: 'Body of a-pkt', OUTPUT: 'Output of appr', ACCOUNT: 'Account of appr' });
+    await opens('0000a005', 'approval-link E-9: the row of the second project shows its own text', { EPIC: 'Body of a-pkt', OUTPUT: 'Output of appr2' });
 
     console.error('approval-link: the account page and its refusals');
     const acc = await view(port, appr, 'a-pkt', 'ACCOUNT');
