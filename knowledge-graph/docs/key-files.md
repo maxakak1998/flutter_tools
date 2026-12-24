@@ -28,13 +28,15 @@ Moved word for word from the package CLAUDE.md.
 | `src/engine/linker.ts` | Auto-linking + suggested relation matching |
 | `src/engine/confidence.ts` | Confidence scoring formulas + temporal decay |
 | `src/engine/projection.ts` | Cross-session focus/task board projection (`state_projection`) |
-| `src/tools/store.ts` | Store handler — dedup, learning defaults, proactive surfacing |
+| `src/tools/store.ts` | Store handler — dedup, learning defaults, `near` notes |
 | `src/tools/query.ts` | Query handler — delegates to retriever |
 | `src/tools/list.ts` | List handler — effective confidence with decay |
 | `src/tools/evolve.ts` | Evolve handler — content update with confidence preservation |
 | `src/tools/validate.ts` | Validate handler — confirm/refute lifecycle state machine |
 | `src/tools/promote.ts` | Promote handler — lifecycle graduation |
-| `src/tools/link.ts` | Link handler — create chunk→chunk edges |
+| `src/tools/link.ts` | Link handler — create chunk→chunk edges; guards `supersedes` |
+| `scripts/near-at-store-test.ts` | `near` at store time, replaced notes, `knowledge_link` `supersedes`, the words for the agent |
+| `scripts/near-replay.ts` | Replays recorded stores and counts how often `near` holds the replaced note (data folder on the command line; real Ollama) |
 | `src/tools/delete.ts` | Delete handler — remove chunk + all edges |
 | `src/sync/self-writes.ts` | Self-write ledger (mtimes of sync files this daemon wrote) so the import gate ignores its own exports |
 | `src/sync/sync-base.ts` | Per-database base map `<dbPath>.synced.json` (projection hashes, bead `blocked_by`), `decide`, `diffFields`, `chunkFromSyncFile`, `loadSyncBase` |

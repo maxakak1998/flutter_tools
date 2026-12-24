@@ -312,9 +312,9 @@ Only applied when `last_validated_at` is set. Per-category decay rates:
 - `question`: 0.90/month
 - `workflow`: 0.98/month
 
-### Proactive Surfacing
+### Near notes at store time
 
-When storing a new chunk (after dedup check, before chunk creation), the system searches top 5 candidates (hardcoded) via `vectorSearchUnfiltered(embedding, 5)` for similar validated/canonical/promoted chunks (similarity 0.6 to < dedup threshold, default 0.88) and returns them as `related_knowledge` with a `relation_hint` of `similar` (≥0.75) or `loosely_related` (<0.75).
+`near: { notes, ask }` for a new decision, rule or fact: up to three older decisions, rules and facts among the 50 closest entries with similarity 0.5 or more, closest first, one line each (`<short id> <category> <date> <summary, at most 100 characters>`); beads, archives, coding lessons, entity entries, refuted and replaced notes and the one in `supersedes_id` are left out. Absent when there is none, or when the search or the replacement links fail (`tools/store.ts`). The store runs one 50-nearest search and one read of the replacement links for this and the dedup check.
 
 ### Access Tracking
 
@@ -324,9 +324,9 @@ Every query increments `access_count` for all returned chunks. This is tracked b
 
 1. Embed query → 2. Vector search (HNSW, 50 candidates, applies filters on raw confidence) → 3. Extract terms → 4. Graph expansion (depth 1 from top 3 hits) → 5. Merge & score (vector 0.55 + keyword 0.2 + graph 0.2/0.15 + confidence boost) → 6. Sort, filter refuted + post-filters (min_confidence on effective/decayed confidence) → 7. cap to top-N (`filters.limit`, default 25) → track access. The cap is applied AFTER sort+filter so it always keeps the highest-scoring chunks. Falls back to keyword-only if embedding fails (fallback honors `limit` too).
 
-**Archived versions are hidden** (`isArchived` in `types.ts`: tag `archived`, which `knowledge_evolve` puts on its snapshot; ids are re-minted per machine, so never the `archive-` id prefix): the retriever (vector hits, graph-expansion candidates, keyword fallback), store dedup and proactive surfacing, life_store dedup, the linker (auto-link and suggested-relation match), the issue backward scan and bead meaning hints, and ingest all skip them. `knowledge_list` still lists them.
+**Archived versions are hidden** (`isArchived` in `types.ts`: tag `archived`, which `knowledge_evolve` puts on its snapshot; ids are re-minted per machine, so never the `archive-` id prefix): the retriever (vector hits, graph-expansion candidates, keyword fallback), store dedup and `near`, life_store dedup, the linker (auto-link and suggested-relation match), the issue backward scan and bead meaning hints, and ingest all skip them. `knowledge_list` still lists them.
 
-**Superseded decisions are hidden** (knowle-jt539zw): a chunk named by another chunk's `SUPERSEDES` edge (`decision_record` `supersedes_id`) is left out of `knowledge_query` (so `kg query` and `kg context`): vector hits, graph-expansion candidates, the keyword fallback and `governing_rules`, through `IStorage.getSupersessionEdges(ids)` (both backends; `Retriever.supersession`). A returned successor carries `supersedes: [<id>]` in its hit (evolve archives left out, they are hidden by tag; absent when it supersedes nothing). `knowledge_list` and the edges are unchanged; `issue_show` marks such a linked chunk `superseded: true` and the consult-push block (`src/consult-push.ts`) does not show it. Test: `scripts/governing-rules-test.ts` Part E, `scripts/consult-push-test.ts` EV-10.
+**Superseded decisions are hidden** (knowle-jt539zw): a chunk named by another chunk's `SUPERSEDES` edge (`decision_record` `supersedes_id`, or `knowledge_link` `supersedes`) is left out of `knowledge_query` (so `kg query` and `kg context`): vector hits, graph-expansion candidates, the keyword fallback and `governing_rules`, through `IStorage.getSupersessionEdges(ids)` (both backends; `Retriever.supersession`). A returned successor carries `supersedes: [<id>]` in its hit (evolve archives left out, they are hidden by tag; absent when it supersedes nothing). `knowledge_list` and the edges are unchanged; `issue_show` marks such a linked chunk `superseded: true` and the consult-push block (`src/consult-push.ts`) does not show it. Test: `scripts/governing-rules-test.ts` Part E, `scripts/consult-push-test.ts` EV-10.
 
 **Governing rules**: `knowledge_query` returns `{ chunks, total, governing_rules }`. `governing_rules` are chunks of category `rule` or `decision`, not refuted, not archived, joined by a `CONSTRAINS` or `GOVERNED_BY` edge (either direction, `IStorage.getGoverningNeighbors`) to a chunk in the post-limit result and not already in it; at most 3, by confidence then `updated_at` desc; outside `filters.limit`, always an array. `kg query` prints them in a "Governing rules:" block; `kg context` (a different printer) does not. Test: `scripts/governing-rules-test.ts`.
 
@@ -369,7 +369,7 @@ Before storing, the system checks for semantic duplicates:
 |---|---|---|
 | Dedup similarity threshold | 0.88 | `config.ts` → `dedup.similarityThreshold` |
 
-When a duplicate is detected (similarity >= 0.88), the store returns the existing chunk ID with `duplicate_of`, `similarity`, `existing_content`, `existing_summary`, and `action_hint` fields. No new chunk is created. The hint suggests using `knowledge_evolve` to merge new information into the existing chunk.
+When a duplicate is detected (similarity >= 0.88), the store returns the existing chunk ID with `duplicate_of`, `similarity`, `existing_content`, `existing_summary`, and `action_hint` fields. No new chunk is created. The hint suggests using `knowledge_evolve` to merge new information into the existing chunk. A replaced note is no duplicate, so a text hidden by a mistaken replacement comes back by storing it again; on a tie (similarity equal at 4 decimals) a live note goes before a replaced one; when the replacement links cannot be read, no note counts as replaced.
 
 ## Query Philosophy: Network, Not RAG
 

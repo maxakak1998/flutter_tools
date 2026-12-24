@@ -77,7 +77,7 @@ Nested object within `metadata.suggested_relations[]`. Hints at connections to o
 | `concept` | string | YES | name or description of the related concept |
 | `relation` | enum | YES | `relates_to` \| `depends_on` \| `contradicts` \| `triggers` \| `requires` \| `produces` \| `is_part_of` \| `constrains` \| `precedes` \| `transitions_to` \| `governed_by` |
 
-Note: `supersedes` is intentionally excluded from suggested relations. Supersedes edges are system-managed — created automatically by `knowledge_evolve` when archiving old versions. Use `knowledge_link` to create manual `supersedes` edges.
+Note: `supersedes` is intentionally excluded from suggested relations. Supersedes edges are created by `knowledge_evolve` when archiving old versions, by `decision_record` `supersedes_id`, or by `knowledge_link` from the newer note to the older one with a `reason`.
 
 The linker attempts to match the `concept` string to existing chunks using:
 1. Domain match (score 0.9)

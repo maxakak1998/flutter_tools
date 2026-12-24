@@ -206,7 +206,7 @@ Note: Hierarchical domain matching (`domain STARTS WITH $domainPrefix`) is avail
 
 ## Semantic Deduplication
 
-Before every store operation, the embedding is computed and a `vectorSearchUnfiltered(embedding, 1)` is run. If the nearest existing chunk has cosine similarity >= the configured threshold (default 0.88), the store returns the existing chunk ID along with `duplicate_of`, `similarity`, and `existing_summary` fields. This catches reformatted, paraphrased, or slightly edited content that SHA256 hashing would miss.
+Before a store (not of a decision or a bead), the embedding is computed and `vectorSearchUnfiltered(embedding, 50)` is run. If the closest note (no coding lesson, entity entry or archive) is not replaced and has cosine similarity >= the configured threshold (default 0.88), the store returns the existing chunk ID along with `duplicate_of`, `similarity`, and `existing_summary` fields. This catches reformatted, paraphrased, or slightly edited content that SHA256 hashing would miss.
 
 ---
 
@@ -395,7 +395,7 @@ Chunk→Chunk only (12 relation types, focused on domain/business relationships)
 
 Properties: `RELATES_TO` has `auto_created`. `DEPENDS_ON`, `CONTRADICTS` have `auto_created`. `SUPERSEDES` has `reason`. All others have `description` + `auto_created`.
 
-All 12 relations are available via `knowledge_link`. However, `suggested_relations` in metadata accepts only 11 — `supersedes` is excluded because it is system-managed (created automatically by `knowledge_evolve` when archiving old versions; never for beads, which `knowledge_evolve` refuses).
+All 12 relations are available via `knowledge_link`. However, `suggested_relations` in metadata accepts only 11 — `supersedes` is excluded: it is made by `knowledge_evolve` (archiving old versions; never for beads, which it refuses), `decision_record` `supersedes_id`, or the guarded `knowledge_link`.
 
 Relation mappings defined in `types.ts`: `RELATION_TABLE_MAP`.
 

@@ -282,9 +282,10 @@ async function partA(): Promise<void> {
 
   const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
     .flatMap(e => e.isDirectory() ? sources(join(dir, e.name)) : [join(dir, e.name)]);
-  const left = [...sources(join(ROOT, 'src')), join(ROOT, 'scripts', 'regression-test.ts')]
+  const docs = readdirSync(join(ROOT, 'docs')).filter(f => f.endsWith('.md')).map(f => join(ROOT, 'docs', f));
+  const left = [...sources(join(ROOT, 'src')), ...docs, join(ROOT, 'scripts', 'regression-test.ts')]
     .filter(f => readFileSync(f, 'utf-8').includes('related_knowledge'));
-  assert(left.length === 0, 'R-8 related_knowledge is gone from src/ and scripts/regression-test.ts', left.join(', '));
+  assert(left.length === 0, 'R-8 related_knowledge is gone from src/, docs/*.md and scripts/regression-test.ts', left.join(', '));
 }
 
 async function partB(): Promise<void> {
