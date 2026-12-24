@@ -68,7 +68,7 @@ console.error('\n📋 Part B: no restore from an old tracked folder (R-3, E-1)')
     writeFileSync(join(g.root, 'lib', 'new.dart'), 'void n() {}\n');
     gitc(g.root, 'add', 'lib/new.dart');
     const r = await hookDecision({ command: 'git commit -m x', cwd: g.root, sessionId: '' }, { userFile: userFileOf(g), env: {} });
-    const want = `commit: ${g.branch} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed by the person, kg change new <slug> --bead <ref>) before committing code`;
+    const want = `commit: ${g.branch} has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed, kg change new <slug> --bead <ref>) before committing code`;
     assert(r.code === 2 && r.lines[0] === want, 'the commit gate blocks with the no-packet line', `${r.code}: ${r.lines.join('\n')}`);
     assert(!existsSync(g.dir), 'nothing restored into state/pr/<id>/');
   } finally { g.cleanup(); }

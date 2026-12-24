@@ -154,6 +154,12 @@ function main(): void {
     commit(); git(WORK, 'push', '-q', 'origin', 'main');                   // something to release, so --ask reaches the question
     for (const [label, approvals] of [['agent', { release: 'agent' }], ['unset', {}]] as const) {
       writeFileSync(local, JSON.stringify({ pr: { approvals } }));
+      if (label === 'unset') {                                              // the fixture's shared file says agent: take the line out
+        const file = join(KGFX.kgDir, 'settings.json');
+        const shared = JSON.parse(readFileSync(file, 'utf-8'));
+        delete shared.pr.approvals.release;
+        writeFileSync(file, JSON.stringify(shared, null, 2));
+      }
       const count = listApprovals(KGFX.kgDir).length;
       before = remoteRefs();
       r = release('dev', '--ask');

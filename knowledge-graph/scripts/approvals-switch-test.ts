@@ -312,6 +312,9 @@ function partF(): void {
   for (const [name, t] of texts) {
     assert(t.includes('`owner` means stop and record') && t.includes('`agent` means no stop and no record'), `R-12: ${name} says what owner and agent mean`);
     assert(!t.includes('whatever `pr.approvals` says'), `R-12: ${name} does not say to ask whatever pr.approvals says`);
+    // the one true use of "whatever the setting says" is the exception for an urgent packet's hand-over
+    const anyway = t.split(/(?<=[.;])\s+/).filter(x => x.includes('whatever the setting says') && !/urgent/i.test(x));
+    assert(anyway.length === 0, `R-12: ${name} says "whatever the setting says" only of an urgent packet`, anyway.join(' | '));
   }
   const skill = texts[0][1];
   assert(!skill.includes('No exception.'), 'R-12: the skill no longer says "No exception."');
