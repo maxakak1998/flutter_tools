@@ -11,11 +11,9 @@ import { join, resolve, relative } from 'path';
 import { activeTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
 import { findPacket, PacketLookupError, refreshBead } from './packet-store.js';
-import { diffHash, diffRange, packetDiffHash, changedPaths, git } from './diff-hash.js';
+import { diffHash, diffRange, changedPaths, git } from './diff-hash.js';
 import { runLint, fullTemplateCheck, shortCheckProblems, formatViolation, importGraphSetting, fileAtRev } from './lint.js';
 import { runBoundaries, writeBaselines, shrinkBaselines } from './boundaries.js';
-import { slotStates, urgentLine, reviewLine, settingsSourceLine } from './status.js';
-import { resumeList, resumeLine, resumeHeader } from './resume.js';
 import { openPacket, OpenError } from './packet-store.js';
 import { readBead } from './bead.js';
 import { cliSessionId } from '../session-store.js';
@@ -26,14 +24,14 @@ import { writeImpact } from './module-impact.js';
 import { judgePaths, judgedPaths, o0Line } from './module-coverage.js';
 import { stampSlot, StampError } from './stamp.js';
 import { syncSteps, tickTask } from './steps.js';
-import { runValidate, verdictLine } from './validate.js';
+import { runValidate } from './validate.js';
 import { runFeedback } from './feedback.js';
-import { listRows, formatRow } from './pr-list.js';
 import { runGate, hookDecision } from './gate.js';
 import { runBeadWrite, BEAD_WRITE_USAGE } from './bead-write.js';
 import { homedir } from 'os';
 import { approvalHandlers } from '../approvals/cli.js';
 import * as packet from './commands/packet.js';
+import * as status from './commands/status.js';
 import * as evidence from './commands/evidence.js';
 import * as reviews from './commands/reviews.js';
 import * as coverage from './commands/coverage.js';
@@ -64,6 +62,7 @@ function targetOf(ctx: ProjectContext): string {
 
 const PR_COMMANDS: Record<string, Handler> = {
   ...packet.commands,
+  ...status.commands,
   ...evidence.commands,
   ...reviews.commands,
   ...coverage.commands,
@@ -329,51 +328,6 @@ const PR_COMMANDS: Record<string, Handler> = {
     }
     return r.exitCode;
   },
-  status: async (args) => {
-    const { flags } = parseFlags(args, { packet: 'string', json: 'bool', resume: 'bool' });
-    const packetId = typeof flags.packet === 'string' ? flags.packet : undefined;
-    // In a linked worktree: which settings file is read (JSON output keeps stdout clean, so the line goes to stderr there)
-    const here = discoverProject(startDir(), true);
-    const sourceLine = here ? settingsSourceLine(here) : null;
-    if (sourceLine) (flags.json ? err : out)(sourceLine);
-    if (flags.resume) {
-      // BR-2: after a restart, list the ticked tasks that no longer hold; nothing is unticked or written
-      const o = await openParsed(flags, '');
-      if (typeof o === 'number') return o;
-      let rd: ReturnType<typeof packetDiffHash> | null = null;
-      try { rd = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet); } catch { /* W4 staleness is then skipped */ }
-      const list = resumeList(o, rd);
-      if (flags.json) out(JSON.stringify({ packet: o.packet.id, resume: list }, null, 2));
-      else if (!list.length) out(`resume: every ticked task of ${o.packet.id} still holds`);
-      else { out(resumeHeader(list.length, o.packet.id)); for (const i of list) out(resumeLine(i)); }
-      return EXIT.OK;
-    }
-    const r = await runLint({ root: startDir(), packetId, complete: true });
-    // a branch with no packet yet is the normal first state, not a failure (Epic knowle-8fcunma): same line, exit 0
-    if (r.exitCode === 2 && r.lookup === 'none' && !packetId) { for (const l of r.lines) out(l); return EXIT.OK; }
-    if (r.exitCode === 2 || r.exitCode === 4) { for (const l of r.lines) out(l); return r.exitCode; }
-    const o = await openPacket({ root: startDir(), packetId, check: fullTemplateCheck });
-    const { slots, other } = slotStates(o, r.violations);
-    if (flags.json) {
-      out(JSON.stringify({ packet: o.packet.id, mode: o.packet.mode, branch: o.packet.branch, target: o.packet.target, bead: o.packet.bead, slots, other, info: r.info }, null, 2));
-      return r.exitCode;
-    }
-    out(`Branch ${o.packet.branch} -> packet ${o.packet.id}, bead ${o.packet.bead.ref}`);
-    const urgent = urgentLine(o.packet);
-    if (urgent) out(urgent);
-    const rl = reviewLine(o.packet);
-    if (rl) out(rl);
-    const width = Math.max(...slots.map(s => s.name.length)) + 2;
-    for (const s of slots) out(`  ${s.n} ${s.name.padEnd(width)}${s.state}`);
-    if (other) out(`  other: ${other} problems`);
-    let sd: ReturnType<typeof packetDiffHash> | null = null;
-    try { sd = packetDiffHash(o.project.workDir, String(getSetting(o.settings, 'pr.remote')), o.packet); } catch { /* lint reported X0 */ }
-    const vl = verdictLine(o, sd, (await readBead(o.project, o.packet.bead.ref)).bead?.contentSha256 ?? null);
-    if (vl) out(vl);
-    out('Next: kg change lint --complete (lists each problem with its fix).');
-    for (const l of r.info) err(l);
-    return r.exitCode;
-  },
   export: async (args) => {
     const { flags } = parseFlags(args, { url: 'string', draft: 'bool', uploads: 'string' });
     const r = await runExport({
@@ -438,16 +392,6 @@ const PR_COMMANDS: Record<string, Handler> = {
     for (const l of r.info) err(l);
     return r.exitCode;
   },
-  list: async (args) => {
-    const { flags } = parseFlags(args, { bead: 'string', json: 'bool' });
-    const { project, settings } = requireAdopted();
-    const a = activeTemplateSet(project.projectDir, getSetting(settings, 'pr.gate.modes'), fullTemplateCheck);
-    const rows = listRows(project.kgDir, { beadSlot: a.set?.set.bead ?? null, bead: typeof flags.bead === 'string' ? flags.bead : undefined });
-    if (flags.json) { out(JSON.stringify({ packets: rows }, null, 2)); return EXIT.OK; }
-    if (!rows.length) { out('no packets on this machine'); return EXIT.OK; }
-    for (const r of rows) out(formatRow(r));
-    return EXIT.OK;
-  },
   ...approvalHandlers({ out, err, UsageError, parseFlags, requireAdopted, open, cliSessionId, rootSessionOf }),
 };
 /** The layer flag (default --local), the project (null outside one) and the positional words of `kg settings set|unset`. */
@@ -499,6 +443,7 @@ const SETTINGS_COMMANDS: Record<string, Handler> = {
 const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
   change: {
     ...packet.usage,
+    ...status.usage,
     ...evidence.usage,
     ...reviews.usage,
     ...coverage.usage,
@@ -508,12 +453,10 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
     gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook [--no-handoff]] [--json]',
     lint: 'usage: kg change lint [--packet ID] [--complete | --planning] [--json]',
-    list: 'usage: kg change list [--bead REF] [--json]',
     modules: 'usage: kg change modules --diff | --paths P... [--json]',
     review: "usage: kg change review --person [--packet ID]  (records the person's one review of an urgent packet)",
     setup: 'usage: kg change setup [--check]',
     stamp: 'usage: kg change stamp <SLOT> [--producer person] [--model M] [--packet ID]',
-    status: 'usage: kg change status [--packet ID] [--json] [--resume]',
     templates: 'usage: kg change templates init [--force] | check [--dir D] | show [<FILE> | --json | --short]',
     tick: 'usage: kg change tick <T-id> [--undo] [--packet ID] [--session ID]',
     todo: 'usage: kg change todo sync [--packet ID] [--session ID]',
