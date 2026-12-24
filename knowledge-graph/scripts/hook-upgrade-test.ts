@@ -5,10 +5,12 @@
  * Part installer: the installer itself, against the current set and against a small changed set that retires a script,
  * retires one registration of a script that stays, and adds a registration.
  * Part local: an older `kg setup-hooks --local` project, brought up by the current generator and by the installer.
- * Run: npx tsx scripts/hook-upgrade-test.ts [installer|local]. Needs bash + jq.
+ * Part upgrade (EV-2): the real `kg init` and `kg setup-hooks --local` on both old sets, in the shared and the --local form.
+ * Part remove: `kg remove-hooks` on an old and on an upgraded project.
+ * Run: npm run build && npx tsx scripts/hook-upgrade-test.ts [installer|local|upgrade|remove]. Needs bash + jq + git.
  */
-import { execFileSync } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { execFileSync, spawnSync } from 'child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -149,9 +151,185 @@ function partLocal(): void {
   }
 }
 
+// ---------------------------------------------------------------- the real commands (EV-2)
+const CLI = join(ROOT, 'dist', 'cli.js');
+const MINE = 'kg-mine.sh';
+const MINE_BODY = '#!/bin/bash\n# a person wrote this\nexit 0\n';
+const EDITED = 'kg-mark-tool-used.sh';
+const EDITED_BODY = '#!/bin/bash\n# edited by a person\nexit 0\n';
+const OLD = ['c6e8854', '3865837'];
+type Form = 'shared' | 'local';
+
+function run(cmd: string, args: string[], cwd: string): { code: number | null; out: string } {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith('CLAUDE') && k !== 'KG_ARTIFACTS_DIR') env[k] = v;
+  const home = tmp('kg-hu-home-');
+  const r = spawnSync(cmd, args, { cwd, env: { ...env, PWD: cwd, HOME: home, KG_SESSIONS_DIR: join(home, 'sessions') }, encoding: 'utf-8' });
+  return { code: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.replace(/\x1b\[[0-9;]*m/g, '') };
+}
+const kg = (args: string[], cwd: string) => run(process.execPath, [CLI, ...args], cwd);
+function must(r: { code: number | null; out: string }, what: string): string {
+  if (r.code !== 0) throw new Error(`${what} failed (${r.code}): ${r.out.slice(-600)}`);
+  return r.out;
+}
+
+function kgProject(): string {
+  const root = realpathSync(tmp('kg-hu-kg-'));
+  must(run('git', ['init', '-q'], root), 'git init');
+  mkdirSync(join(root, '.knowledge-graph'), { recursive: true });
+  writeFileSync(join(root, '.knowledge-graph', 'config.json'), `${JSON.stringify({ version: 1, kg_format: 1, project_id: 'hu', project_name: 'hu' })}\n`);
+  return root;
+}
+const fileOf = (root: string, form: Form) => join(root, form === 'shared' ? A.SHARED_SETTINGS_REL : A.LOCAL_SETTINGS_REL);
+const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf-8'));
+const writeJson = (p: string, v: unknown) => writeFileSync(p, `${JSON.stringify(v, null, 2)}\n`);
+
+/** A project as an old kg left it: shared = installed by the installer, --local = the frozen script alone (no installed.json). */
+function oldInstall(commit: string, form: Form): string {
+  const root = kgProject();
+  if (form === 'shared') A.installArtifacts(root, { dir: artifacts(frozen(commit)) });
+  else must(run('bash', [join(SETS, `setup-hooks-${commit}.sh`)], root), `frozen setup of ${commit}`);
+  return root;
+}
+
+const mineCommand = (form: Form) => `${form === 'shared' ? '"$CLAUDE_PROJECT_DIR"/' : ''}.claude/hooks/${MINE}`;
+const OTHER = './scripts/mine.sh';
+/** A person's own hooks: a script named kg-*.sh and a hook that is not the KG's. */
+function addPersonHooks(root: string, form: Form): void {
+  writeFileSync(hookFile(root, MINE), MINE_BODY, { mode: 0o755 });
+  const s = readJson(fileOf(root, form));
+  (s.hooks.Notification ??= []).push({ matcher: '', hooks: [{ type: 'command', command: mineCommand(form), timeout: 5 }, { type: 'command', command: OTHER }] });
+  writeJson(fileOf(root, form), s);
+}
+
+function allRegs(root: string): { event: string; matcher: string; command: string; hook: any }[] {
+  const out: { event: string; matcher: string; command: string; hook: any }[] = [];
+  for (const form of ['shared', 'local'] as const) {
+    if (!existsSync(fileOf(root, form))) continue;
+    for (const [event, entries] of Object.entries((readJson(fileOf(root, form)).hooks ?? {}) as Record<string, any[]>)) {
+      for (const e of entries) for (const h of e.hooks) out.push({ event, matcher: e.matcher ?? '', command: h.command, hook: h });
+    }
+  }
+  return out;
+}
+/** The KG registrations of both settings files, without the person's own. */
+const kgLines = (root: string): string[] => allRegs(root)
+  .filter((r) => A.isKgCommand(r.command) && !r.command.includes(MINE))
+  .map((r) => `${r.event} [${r.matcher}] ${r.command}`).sort();
+const hookNames = (root: string): string[] => (existsSync(join(root, '.claude', 'hooks')) ? readdirSync(join(root, '.claude', 'hooks')).sort() : []);
+
+function snapshot(root: string): string {
+  const out: string[] = [];
+  const walk = (rel: string) => {
+    for (const e of readdirSync(join(root, rel)).sort()) {
+      const r = `${rel}/${e}`;
+      if (statSync(join(root, r)).isDirectory()) walk(r); else out.push(`${r} ${A.contentVersion(readFileSync(join(root, r), 'utf-8'))}`);
+    }
+  };
+  if (existsSync(join(root, '.claude'))) walk('.claude');
+  const installed = join(root, A.INSTALLED_REL);
+  if (existsSync(installed)) out.push(`installed.json ${A.contentVersion(readFileSync(installed, 'utf-8'))}`);
+  return out.join('\n');
+}
+
+/** The scripts the measurement record keeps. */
+function keptScripts(): string[] {
+  const record = readFileSync(join(ROOT, 'docs', 'superpowers', 'specs', '2026-12-24-hook-dead-chain-measurements.md'), 'utf-8');
+  return [...(/^Scripts \(\d+\):(.*)$/m.exec(record)?.[1] ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+}
+
+function partUpgrade(): void {
+  const init = ['init']; const local = ['setup-hooks', '--local'];
+  const fresh = new Map<string, string>();
+  const newInstall = (cmd: string[]): string => {
+    const key = cmd.join(' ');
+    if (!fresh.has(key)) { const p = kgProject(); must(kg(cmd, p), `kg ${key}`); fresh.set(key, p); }
+    return fresh.get(key)!;
+  };
+  const cases: [Form, string[]][] = [['shared', init], ['local', init], ['local', local]];
+  for (const c of OLD) for (const [form, cmd] of cases) {
+    const label = `${c} ${form}, kg ${cmd.join(' ')}`;
+    console.error(`\n[Part upgrade] ${label}`);
+    const root = oldInstall(c, form);
+    if (form === 'local') assert(!existsSync(join(root, A.INSTALLED_REL)), 'the old --local project has no installed.json');
+    addPersonHooks(root, form);
+    writeFileSync(hookFile(root, EDITED), EDITED_BODY);
+    const s = readJson(fileOf(root, form));
+    hookObject(s, 'PostToolUse', 'kg-activity-tracker.sh').timeout = 77;
+    hookObject(s, 'PostToolUse', EDITED).timeout = 9;
+    writeJson(fileOf(root, form), s);
+
+    const out = must(kg(cmd, root), label);
+    const want = kgLines(newInstall(cmd));
+    const got = kgLines(root);
+    const extra = got.filter((x) => !want.includes(x)); const missing = want.filter((x) => !got.includes(x));
+    assert(got.join('\n') === want.join('\n'), 'the KG registrations equal those of a new install', `${got.length} against ${want.length}; extra: ${extra.join('; ')} | missing: ${missing.join('; ')}`);
+
+    const scripts = hookNames(root).filter((f) => f !== MINE && f !== EDITED);
+    const shipped = hookNames(newInstall(cmd));
+    assert(scripts.join() === shipped.join(), 'the hook scripts are those of a new install', `extra: ${scripts.filter((x) => !shipped.includes(x)).join(' ')} | missing: ${shipped.filter((x) => !scripts.includes(x)).join(' ')}`);
+    const kept = keptScripts();
+    assert(kept.length === 9 && scripts.every((f) => kept.includes(f)), 'no unedited retired script is left', scripts.filter((f) => !kept.includes(f)).join(' '));
+
+    assert(existsSync(hookFile(root, EDITED)) && readFileSync(hookFile(root, EDITED), 'utf-8') === EDITED_BODY, 'the edited retired script stays byte-equal');
+    assert(out.includes(`kept: locally modified .claude/hooks/${EDITED}`), 'and the installer names it', out.split('\n').filter((l) => l.includes(EDITED)).join(' | ') || 'no line names it');
+    assert(!allRegs(root).some((r) => r.command.includes(EDITED)), 'and no registration runs it (its changed time limit does not keep it)');
+
+    assert(readFileSync(hookFile(root, MINE), 'utf-8') === MINE_BODY, `the person's ${MINE} is unchanged`);
+    const mine = allRegs(root).filter((r) => r.command.includes(MINE));
+    assert(mine.length === 1 && mine[0].event === 'Notification' && mine[0].hook.timeout === 5, `and its registration is kept once, with its time limit`, JSON.stringify(mine));
+    const other = allRegs(root).filter((r) => r.command === OTHER);
+    assert(other.length === 1 && other[0].event === 'Notification', "the person's non-KG hook is kept once", JSON.stringify(other));
+    const tracker = allRegs(root).find((r) => r.event === 'PostToolUse' && r.command.includes('kg-activity-tracker.sh'));
+    assert(tracker?.hook.timeout === 77, 'a time limit on a registration that stays is kept', JSON.stringify(tracker?.hook));
+
+    const before = snapshot(root);
+    must(kg(cmd, root), `second ${label}`);
+    const after = snapshot(root);
+    assert(after === before, 'a second run leaves .claude/ and installed.json byte-equal', after.split('\n').filter((l) => !before.includes(l)).join(' | '));
+  }
+
+  console.error('\n[Part upgrade] a kg with a lower format');
+  const root = oldInstall('3865837', 'shared');
+  must(kg(init, root), 'kg init');
+  const cfg = join(root, '.knowledge-graph', 'config.json');
+  const json = readJson(cfg);
+  writeJson(cfg, { ...json, kg_format: json.kg_format + 1 });   // the project is now newer than this kg
+  const config = readFileSync(cfg, 'utf-8');
+  const before = snapshot(root);
+  for (const cmd of [init, ['setup-hooks'], local]) {
+    const r = kg(cmd, root);
+    assert(r.code !== 0 && snapshot(root) === before && readFileSync(cfg, 'utf-8') === config, `kg ${cmd.join(' ')} refuses and changes no file`, `exit ${r.code}: ${r.out.slice(-200)}`);
+  }
+}
+
+function partRemove(): void {
+  const cases: [string, Form, boolean][] = OLD.flatMap((c) => (['shared', 'local'] as const).flatMap((f) => [[c, f, false], [c, f, true]] as [string, Form, boolean][]));
+  for (const [c, form, upgraded] of cases) {
+    console.error(`\n[Part remove] ${c} ${form}, ${upgraded ? 'upgraded' : 'old'}`);
+    const root = oldInstall(c, form);
+    addPersonHooks(root, form);
+    if (upgraded) {
+      must(kg(form === 'shared' ? ['init'] : ['setup-hooks', '--local'], root), 'upgrade');
+      // The end state has this script; a build that does not generate it yet gets it by hand.
+      writeFileSync(hookFile(root, 'kg-tool-guard.sh'), '#!/bin/bash\nexit 0\n');
+    }
+    const r = kg(['remove-hooks'], root);
+    assert(r.code === 0, 'kg remove-hooks succeeds', r.out.slice(-400));
+    assert(kgLines(root).length === 0, 'no KG registration is left', kgLines(root).join(' | '));
+    const left = hookNames(root).filter((f) => f !== MINE);
+    assert(left.length === 0, 'no KG hook script is left', left.join(' '));
+    assert(existsSync(hookFile(root, MINE)) && readFileSync(hookFile(root, MINE), 'utf-8') === MINE_BODY, `the person's ${MINE} file stays`);
+    assert(allRegs(root).some((x) => x.command === OTHER), "the person's non-KG hook stays");
+  }
+}
+
 const part = process.argv[2];
 try {
   if (!part || part === 'local') partLocal();
+  if (!part || part === 'upgrade') partUpgrade();
+  if (!part || part === 'remove') partRemove();
+  // last: it replaces the retired lists in this process
   if (!part || part === 'installer') partInstaller();
 } finally {
   for (const d of tmps) rmSync(d, { recursive: true, force: true });
