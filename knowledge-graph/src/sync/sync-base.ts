@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { join } from 'path';
 import { ALL_ITEMS, type IStorage } from '../storage/interface.js';
 import { log, type StoredChunk } from '../types.js';
 import { canonicalSyncFile, extrasJson, parseExtras, stableStringify, type RawSyncChunk } from './format.js';
@@ -118,6 +119,11 @@ export class SyncBase {
     this.entries[chunk.sync_id] = e;
     this.dirty = true;
   }
+  /** Record a new hash for an entry there is; its blocked_by stays. */
+  setHash(syncId: string, h: string): void {
+    this.entries[syncId] = { ...this.entries[syncId], h };
+    this.dirty = true;
+  }
   drop(syncId: string): void {
     if (this.entries[syncId]) { delete this.entries[syncId]; this.dirty = true; }
   }
@@ -162,31 +168,40 @@ export async function loadSyncBase(storage: IStorage): Promise<SyncBase> {
   return base;
 }
 
-/** What a build that did not know `verdicts` hashed for this unchanged chunk: the field was an unknown one, so it was hashed. */
-function hashWithVerdictsAsExtra(chunk: StoredChunk, verdicts: unknown): string {
-  const p = { ...projection(exportChunk(chunk) as RawSyncChunk), verdicts };
+/** What a build that did not know `verdicts` hashed for a file that held them: the field was an unknown one, so it was hashed. */
+function hashWithVerdictsAsExtra(file: RawSyncChunk, verdicts: unknown): string {
+  const p = { ...projection(file), verdicts };
   return createHash('sha256').update(stableStringify(p)).digest('hex').slice(0, 16);
 }
 
 /**
  * The upgrade (knowle-d129tsb): an older kg kept a `verdicts` it received in sync_extra. Move it into the column, and
  * where this database still agreed with the file as that build counted it, record the new hash, so the next remote
- * change is no conflict. A second run finds nothing to move.
+ * change is no conflict. For a chunk edited here since, the file is asked instead: when it is what was agreed (with the
+ * held verdicts, whatever verdicts it has now), its hash is recorded, so the import sees one side changed and keeps the
+ * edit. A second run finds nothing to move.
  */
-export async function adoptKnownExtras(storage: IStorage): Promise<void> {
+export async function adoptKnownExtras(storage: IStorage, syncDir: string): Promise<void> {
   let base: SyncBase | undefined;
   for (const c of await storage.listChunks({}, ALL_ITEMS)) {
     const extras = parseExtras(c.sync_extra);
     const held = extras.verdicts;
     if (!Array.isArray(held)) continue;
     base ??= await loadSyncBase(storage);
-    const agreed = base.get(c.sync_id)?.h === hashWithVerdictsAsExtra(c, held);
+    const baseHash = base.get(c.sync_id)?.h;
+    const agreed = baseHash === hashWithVerdictsAsExtra(exportChunk(c) as RawSyncChunk, held);
     delete extras.verdicts;
     await storage.updateChunk(c.id, {
       verdicts: mergeVerdicts(c.verdicts, held as string[], c.content),
       sync_extra: Object.keys(extras).length > 0 ? stableStringify(extras) : '',
     });
     if (agreed) base.setFrom((await storage.getChunk(c.id))!);
+    else if (baseHash !== undefined) {
+      try {
+        const file = JSON.parse(readFileSync(join(syncDir, 'chunks', `${c.sync_id}.json`), 'utf-8')) as RawSyncChunk;
+        if (hashWithVerdictsAsExtra(file, held) === baseHash) base.setHash(c.sync_id, fileHash(file));
+      } catch { /* a missing or unreadable file: the mark stays */ }
+    }
   }
   base?.save();
 }
