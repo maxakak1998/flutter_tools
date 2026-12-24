@@ -128,7 +128,8 @@ console.error('\n== item 29: E1 judges facts (R-1, R-2, R-3, E-1, E-2) ==');
     assert(extraId.table, 'R-2: a requirement row naming an extra proof row gives E1', extraId.text);
     const extraRun = await withEdit(g, t => t.replace(/(\| \[EV-3\][^\n]*, exit 0)( \| PASS \|)/, `$1; run:${olderRec.id} make older, exit 0$2`));
     assert(extraRun.table, 'R-2: an extra run id in a cell gives E1', extraRun.text);
-    const missRun = await withEdit(g, t => t.replace(/; run:r-[0-9a-f]{8} make gate TEST=old, exit 1(, old code at c{7})?/, ''));
+    // the old run sits before or after the fixture's own run, which carries the wall clock: drop it from either place
+    const missRun = await withEdit(g, t => t.replace(/(; )?run:r-[0-9a-f]{8} make gate TEST=old, exit 1(, old code at c{7})?(; )?/, ''));
     assert(missRun.table, 'R-2: a missing run id in a cell gives E1', missRun.text);
     const e1 = flags(g);
     assert(!e1.table && !e1.section && read(g).includes('echo done, exit 3, exit 0'), 'E-1: the cell with a command holding ", exit 3" passes', e1.text);
