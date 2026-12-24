@@ -13,7 +13,7 @@ import { CHECKER_ROLES, OLD_NAMES, PR_DEFAULTS, roleKey } from './config.js';
 import { git } from './diff-hash.js';
 import { launcherReport } from './runner.js';
 import { loadSettings, getSetting, SOURCE_OF, type LoadedSettings } from './settings.js';
-import { activeTemplateSet } from './templates.js';
+import { activeTemplateSet, loadTemplateSet, shippedTemplatesDir, PROJECT_TEMPLATES_REL, type TemplateSet } from './templates.js';
 import { fullTemplateCheck } from './lint.js';
 
 export interface SetupResult {
@@ -257,6 +257,14 @@ function hookCheck(projectRoot: string): CheckLine {
     : { status: 'fail', text: `${GATE_HOOK_REL} is not registered for Bash in .claude/settings.local.json | fix: kg setup-hooks` };
 }
 
+/** A project's own copy keeps its review text when the shipped one gains a rule: name that difference (information only). */
+function reviewTextLine(own: TemplateSet): CheckLine | null {
+  const shipped = loadTemplateSet(shippedTemplatesDir(), 'shipped').set;
+  const name = own.set.step_prompts.review;
+  if (!shipped || own.texts[name] === shipped.texts[shipped.set.step_prompts.review]) return null;
+  return { status: 'info', text: `${PROJECT_TEMPLATES_REL}/${name}.md differs from the shipped text, so this project may miss newer review rules | fix: kg change templates init --force (replaces every file of the copy, keeps the old copy aside), put your own edits back, commit` };
+}
+
 /** `kg pr setup --check` (spec 4.2): verify without writing. */
 export function setupCheck(projectRoot: string, o: { userFile?: string; env?: NodeJS.ProcessEnv } = {}): CheckLine[] {
   const lines: CheckLine[] = [];
@@ -286,6 +294,8 @@ export function setupCheck(projectRoot: string, o: { userFile?: string; env?: No
     const a = activeTemplateSet(projectRoot, getSetting(settings, 'pr.gate.modes'), fullTemplateCheck);
     if (a.set) {
       lines.push({ status: 'ok', text: `template set ${a.set.set.name} v${a.set.set.version} (${a.source}) is valid and tracked` });
+      const review = a.source === 'project' ? reviewTextLine(a.set) : null;
+      if (review) lines.push(review);
       for (const l of a.info.filter(x => x.startsWith('info: pr.gate.modes'))) lines.push({ status: 'info', text: l });
     } else for (const l of a.k1) lines.push({ status: 'fail', text: l });
   }
