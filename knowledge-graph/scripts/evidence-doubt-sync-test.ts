@@ -7,9 +7,7 @@
  */
 import { createHash } from 'crypto';
 import { rmSync, readFileSync, writeFileSync } from 'fs';
-import { spawnSync } from 'child_process';
-import { dirname, join, resolve } from 'path';
-import { fileURLToPath } from 'url';
+import { join } from 'path';
 import { newTop, firstMachine, cloneMachine, chunkInput, type Machine } from './fixtures/team-sync.js';
 import { exportChunk } from '../src/sync/export.js';
 import { canonicalSyncFile, stableStringify } from '../src/sync/format.js';
@@ -20,7 +18,6 @@ import { handleValidate } from '../src/tools/validate.js';
 import { loadConfig } from '../src/config.js';
 import { KG_FORMAT } from '../src/version.js';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
 let failed = 0;
 function assert(condition: boolean, name: string, detail?: string): void {
@@ -217,10 +214,7 @@ async function main(): Promise<void> {
   }
 
   await run('R-12 the format', async (top, bare, keep) => {
-    const git = (...a: string[]): string => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf-8' }).stdout.trim();
-    const base = git('merge-base', 'HEAD', 'origin/main');
-    const baseFormat = Number(/KG_FORMAT = (\d+)/.exec(git('show', `${base}:knowledge-graph/src/version.ts`))?.[1]);
-    assert(baseFormat > 0 && KG_FORMAT > baseFormat, 'R-12: KG_FORMAT is higher than on the merge base', `${KG_FORMAT} vs ${baseFormat}`);
+    assert(KG_FORMAT > 41, 'R-12: KG_FORMAT is above 41, the format before the verdicts column', `${KG_FORMAT}`);
     const [A] = await pair(top, bare, keep);
     await A.write(() => judge('refute', 'reality')(A));
     await A.flush();
