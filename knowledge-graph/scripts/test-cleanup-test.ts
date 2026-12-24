@@ -61,6 +61,15 @@ async function runChild(mode: string, signals: string[]): Promise<{ code: number
   return { code, dir, sleepPid: pid };
 }
 
+/** R-6: the waiting helper gives the answer it saw. */
+async function waiting(): Promise<void> {
+  console.error('R-6: until');
+  let calls = 0;
+  const seen = await until(() => ++calls === 2, 1000);
+  assert(seen && calls === 2, 'R-6: a question that holds on its second call: true after exactly two calls', `${seen} after ${calls} calls`);
+  assert(!(await until(() => false, 100)), 'R-6: a question that never holds: false');
+}
+
 async function fixture(): Promise<void> {
   console.error('R-9, E-7: the fixture');
   const cases: Array<[string, string, string[], number, number | null]> = [
@@ -107,6 +116,7 @@ async function boardServer(): Promise<void> {
 }
 
 try {
+  await waiting();
   await fixture();
   await boardServer();
 } finally {

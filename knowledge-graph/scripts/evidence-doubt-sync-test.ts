@@ -175,12 +175,12 @@ async function main(): Promise<void> {
   // ---------------- R-12: the upgrade from sync_extra
   const kept = 'owner|confirm|agent:old|2026-12-01T00:00:00.000Z|12345678|kept by the old build';
   /** A database the older build left: `verdicts` as an unknown field, and the base hash that build computed. */
-  async function oldBuild(m: Machine, withBase: boolean): Promise<void> {
+  async function oldBuild(m: Machine, withBase: boolean, held: string[] = [kept]): Promise<void> {
     const c = await m.byS('x');
-    const file: Record<string, unknown> = { ...exportChunk(c), verdicts: [kept] };
+    const file: Record<string, unknown> = { ...exportChunk(c), verdicts: held };
     writeFileSync(m.filePath('x'), stableStringify(file) + '\n');
-    await m.storage.updateChunk(c.id, { sync_extra: JSON.stringify({ verdicts: [kept] }) });
-    const projected: Record<string, unknown> = { ...canonicalSyncFile(file as any), verdicts: [kept] };
+    await m.storage.updateChunk(c.id, { sync_extra: JSON.stringify({ verdicts: held }) });
+    const projected: Record<string, unknown> = { ...canonicalSyncFile(file as any), verdicts: held };
     for (const k of ['updated_at', 'version', 'attachment_refs', 'blocked_by', 'bead_links']) delete projected[k];
     const path = syncBasePath(m.storage);
     if (!withBase) { rmSync(path, { force: true }); return; }
@@ -188,7 +188,7 @@ async function main(): Promise<void> {
     map.x = { h: createHash('sha256').update(stableStringify(projected)).digest('hex').slice(0, 16) };
     writeFileSync(path, JSON.stringify(map) + '\n');
   }
-  const adopt = async (m: Machine): Promise<void> => (await import('../src/sync/sync-base.js') as any).adoptKnownExtras(m.storage);
+  const adopt = async (m: Machine): Promise<void> => (await import('../src/sync/sync-base.js') as any).adoptKnownExtras(m.storage, m.syncDir);
   for (const withBase of [true, false]) {
     const id = withBase ? 'R-12' : 'E-7';
     await run(`${id} adoption${withBase ? '' : ' with no base map'}`, async (top, bare, keep) => {
@@ -240,6 +240,93 @@ async function main(): Promise<void> {
     writeFileSync(A.filePath('x'), stableStringify({ ...A.fileOf('x'), verdicts: ['garbage', 'a|b|c', good] }) + '\n');
     await A.sync();
     assert(JSON.stringify(await verdicts(A)) === JSON.stringify([good]) && A.conflicts().length === 0, 'E-2: the malformed elements are dropped on import, no throw, no conflict', JSON.stringify(await verdicts(A)));
+  });
+
+  // ---------------- K2 (knowle-1urqg80): a note edited here on the older build, then the upgrade
+  const older = 'unstated|confirm|agent:old|2026-12-01T00:00:00.000Z|12345678|kept by the old build';
+  const added = (kind: string, action: string): string => `${kind}|${action}|agent:other|2026-12-02T00:00:00.000Z|12345678|from another machine`;
+  const EDIT = 'edited here on the older build';
+  const editSummary = async (m: Machine): Promise<void> => { await m.storage.updateChunk((await m.byS('x')).id, { summary: EDIT }); };
+  const editedHere = async (m: Machine): Promise<void> => { await oldBuild(m, true, [older]); await editSummary(m); };
+  const changeFile = (m: Machine, patch: Record<string, unknown>): void => writeFileSync(m.filePath('x'), stableStringify({ ...m.fileOf('x'), ...patch, updated_at: new Date().toISOString() }) + '\n');
+  const upgrade = async (m: Machine): Promise<void> => { await adopt(m); await m.importNow(); await m.flush(); };
+  /** The edit stands, no clash, and note and file hold every verdict in `held`. */
+  const stands = async (m: Machine, held: string[], name: string): Promise<void> => {
+    const c = (await m.byS('x')) as any;
+    const f = m.fileOf('x');
+    assert(m.conflicts().length === 0 && c.summary === EDIT && f.summary === EDIT && held.every(v => (c.verdicts ?? []).includes(v) && (f.verdicts ?? []).includes(v)),
+      name, JSON.stringify([m.conflicts().map((x: any) => x.fields), c.summary, f.summary, c.verdicts, f.verdicts]));
+  };
+
+  await run('K2 R-3 edited only here', async (top, bare, keep) => {
+    const [A] = await pair(top, bare, keep);
+    await editedHere(A);
+    await upgrade(A);
+    await stands(A, [older], 'R-3: the edit stands, no conflict, and the file gets the edit and the held verdicts');
+  });
+  for (const [kind, action] of [['owner', 'confirm'], ['reasoning', 'refute']]) {
+    await run(`K2 R-4 the file got a ${kind} ${action}`, async (top, bare, keep) => {
+      const [A] = await pair(top, bare, keep);
+      await editedHere(A);
+      changeFile(A, { verdicts: [older, added(kind, action)] });
+      await upgrade(A);
+      await stands(A, [older, added(kind, action)], `R-4: one more ${kind} ${action} in the file: no conflict, the edit stands, both verdicts in note and file`);
+    });
+  }
+  const changes: Array<[string, Record<string, unknown>]> = [
+    ['another domain', { domain: 'other' }],
+    ['a reality refute that hides it', { lifecycle: 'refuted', verdicts: [older, added('reality', 'refute')] }],
+    ['an owner refute that hides it', { lifecycle: 'refuted', verdicts: [older, added('owner', 'refute')] }],
+  ];
+  for (const [label, patch] of changes) {
+    await run(`K2 R-5 the file got ${label}`, async (top, bare, keep) => {
+      const [A] = await pair(top, bare, keep);
+      await editedHere(A);
+      changeFile(A, patch);
+      const before = A.rawFile('x');
+      await upgrade(A);
+      assert(A.conflicts().length === 1 && (await A.byS('x')).summary === EDIT && A.rawFile('x') === before,
+        `R-5: guard: ${label}: one conflict entry, the note keeps the edit, the file stays byte-identical`, JSON.stringify(A.conflicts()));
+    });
+  }
+  const broken: Array<[string, (m: Machine) => void]> = [
+    ['missing', (m) => rmSync(m.filePath('x'))],
+    ['not JSON', (m) => writeFileSync(m.filePath('x'), '{ not json')],
+  ];
+  for (const [label, spoil] of broken) {
+    await run(`K2 E-2 the sync file is ${label}`, async (top, bare, keep) => {
+      const [A] = await pair(top, bare, keep);
+      await editedHere(A);
+      spoil(A);
+      const base = readFileSync(syncBasePath(A.storage), 'utf-8');
+      await adopt(A);
+      const c = (await A.byS('x')) as any;
+      assert(JSON.stringify(c.verdicts) === JSON.stringify([older]) && !/verdicts/.test(c.sync_extra ?? '') && readFileSync(syncBasePath(A.storage), 'utf-8') === base,
+        `E-2: guard: a sync file that is ${label}: no throw, the verdicts move into the column, the base mark is unchanged`, JSON.stringify([c.verdicts, c.sync_extra]));
+    });
+  }
+  await run('K2 E-3 a second adoption', async (top, bare, keep) => {
+    const [A] = await pair(top, bare, keep);
+    await editedHere(A);
+    await adopt(A);
+    const snap = async (): Promise<string> => { const c = (await A.byS('x')) as any; return JSON.stringify([c.summary, c.verdicts, c.sync_extra, readFileSync(syncBasePath(A.storage), 'utf-8'), A.rawFile('x')]); };
+    const first = await snap();
+    await adopt(A);
+    assert(await snap() === first, 'E-3: guard: a second adoption changes nothing in the note, the base map or the file');
+  });
+  for (const [kind, action] of [['owner', 'confirm'], ['reasoning', 'refute']]) {
+    await run(`K2 E-4 no verdict held, the file got a ${kind} ${action}`, async (top, bare, keep) => {
+      const [A] = await pair(top, bare, keep);
+      await editSummary(A);
+      changeFile(A, { verdicts: [added(kind, action)] });
+      await upgrade(A);
+      await stands(A, [added(kind, action)], `E-4: guard: a note with no held verdict and a first ${kind} ${action} in the file: no conflict, the edit stands`);
+    });
+  }
+  await run('K2 R-9 the sync rule', async () => {
+    const rule = readFileSync(join(import.meta.dirname, '..', '.claude', 'rules', 'sync.md'), 'utf-8');
+    const l = rule.split('\n').find(x => x.includes('adoptKnownExtras')) ?? '';
+    assert(/\bedited\b/.test(l), 'R-9: the adoptKnownExtras line of .claude/rules/sync.md says what happens to an edited note', l.slice(-200));
   });
 
   console.error(`\n📊 Results: ${passed} passed, ${failed} failed`);
