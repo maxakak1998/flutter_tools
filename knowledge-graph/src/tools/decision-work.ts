@@ -121,7 +121,7 @@ const NO_ANCHOR_AFTER_WORK = 'No current_issue anchor set: knowledge_store and l
 
 /**
  * Where a just-recorded decision is linked (closed loop). Each work bead is linked (a recorded fact, so the edge
- * syncs); a ref that is not an open bead adds a warning naming it. The session anchor takes over only when the work
+ * syncs), open or closed; a closed one adds a warning, as does a ref that could not be linked. The session anchor takes over only when the work
  * field is `none`. The orphan warning appears only when nothing was linked. With work beads and no anchor, one more
  * line says so. `anchored_issue` is the session's anchor (null with none), and `linked_issues` the beads the decision
  * joined: the work beads linked, or, for `work: ["none"]`, the anchor when its link was made.
@@ -141,8 +141,10 @@ export async function linkDecisionToBeads(
   for (const ref of refs) {
     const bead = await findByRef(storage, ref);
     if (!bead) { warnings.push(`work bead ${ref} does not exist; the decision is not linked to it`); continue; }
-    if (await autoLinkToIssue(storage, d.id, ref)) linkedRefs.push(ref);
-    else warnings.push(`work bead ${ref} is ${bead.issue_status === 'closed' ? 'closed' : 'not linkable'}; the decision is not linked to it`);
+    if (await autoLinkToIssue(storage, d.id, ref, true)) {
+      linkedRefs.push(ref);
+      if (bead.issue_status === 'closed') warnings.push(`work bead ${ref} is closed; the decision is linked to it`);
+    } else warnings.push(`work bead ${ref} is not linkable; the decision is not linked to it`);
   }
   if (refs.length > 0) {
     if (linkedRefs.length === 0) warnings.push(`this decision is not linked to any issue (orphan): none of its work beads could be linked`);
