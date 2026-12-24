@@ -515,7 +515,7 @@ export async function runReview(o: ReviewOptions): Promise<ReviewRun> {
     const keptVerdict = !parsed && !!existing && existing.status !== 'error';
     if (!keptVerdict) writeRecord(o.kgDir, record);
     const label = LABEL[o.kind];
-    const head = `${label} review ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened)` : ''}, round ${round} of ${cap}: runner ${record.runner} via ${record.launcher}, model ${record.model}, ${Math.round(run.durationMs / 1000)} s`;
+    const head = `${label} review ${status}${parsed && status !== parsed.model_status ? ` (the model said ${parsed.model_status}; tightened)` : ''}, round ${round}${round > cap ? `, past the cap of ${cap}` : ` of ${cap}`}: runner ${record.runner} via ${record.launcher}, model ${record.model}, ${Math.round(run.durationMs / 1000)} s`;
     const mark = (f: ReviewFinding): string => {
       if (f.carried) return `${f.id} [${f.severity}, ${f.ruled ? `ruled by decision ${decisionWord(f.ruled)}` : disputes.has(f) ? 'disputed, not asked again' : 'still open'}]`;
       const rep = repeats.get(f);
