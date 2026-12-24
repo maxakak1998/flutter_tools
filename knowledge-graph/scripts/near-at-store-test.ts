@@ -5,10 +5,11 @@
  *   Part A: the `near` list, its size and its failures.
  *   Part B: a replaced note is not a duplicate.
  *   Part C: knowledge_link with supersedes, and each refusal.
+ *   Part D: the same through a temporary daemon with scripts/fake-ollama.ts (needs `npm run build`).
  * A to C: temp KuzuDB, fake deterministic embedder, no Ollama, no daemon.
- * Run: npx tsx scripts/near-at-store-test.ts [A|B|C ...]   (no argument: every part)
+ * Run: npx tsx scripts/near-at-store-test.ts [A|B|C|D ...]   (no argument: every part)
  */
-import { rmSync, realpathSync, readFileSync, readdirSync } from 'fs';
+import { rmSync, realpathSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
@@ -24,6 +25,7 @@ import { handleEvolve } from '../src/tools/evolve.js';
 import { handleLink } from '../src/tools/link.js';
 import { classifyError } from '../src/client.js';
 import { tempDir } from './fixtures/test-cleanup.js';
+import { startTempDaemon } from './fixtures/pr-daemon.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ASK = 'Does the new note change one? Replaced whole: knowledge_link new to old, relation supersedes, with reason. A part changed: knowledge_evolve the old one, reason names the new id. All still true: nothing.';
@@ -419,8 +421,49 @@ async function partC(): Promise<void> {
   });
 }
 
+async function partD(): Promise<void> {
+  console.error('\n📋 Part D: through the daemon');
+  const root = realpathSync(tempDir('kg-near-d-'));
+  const project = join(root, 'project');
+  const kgDir = join(project, '.knowledge-graph');
+  mkdirSync(join(kgDir, 'data'), { recursive: true });
+  writeFileSync(join(kgDir, 'config.json'), JSON.stringify({ project_id: randomUUID(), project_name: 'kgnear' }) + '\n');
+  const daemon = await startTempDaemon(project, { vectorFor: t => vec(angleOf(t)) });
+  let older = '';
+  let newer = '';
+  try {
+    const put = (content: string, category: ChunkCategory) =>
+      daemon.rpc('knowledge_store', { content, metadata: meta(category, content) }) as Promise<StoreResult & { near?: Near }>;
+    older = (await put('exports run at once @30', 'rule')).id;
+    await new Promise(r => setTimeout(r, 5));
+    const second = await put('exports run at night @-20', 'fact');
+    newer = second.id;
+    assert(same(listed(second), short(older)), 'R-1 through the daemon: near lists the older note', JSON.stringify(second.near));
+
+    const args = { source_id: newer.slice(0, 8), target_id: older.slice(0, 8), relation: 'supersedes', reason: 'exports moved to the night' };
+    const linked = await daemon.rpc('knowledge_link', args) as { source_id: string; target_id: string };
+    assert(linked.source_id === newer && linked.target_id === older, 'R-10 short ids work', JSON.stringify(linked));
+
+    const found = await daemon.rpc('knowledge_query', { query: 'query' }) as { chunks: Array<{ id: string }> };
+    const ids = found.chunks.map(c => c.id);
+    assert(ids.includes(newer) && !ids.includes(older), 'R-10 knowledge_query returns the newer note and not the older', JSON.stringify(ids));
+
+    let error: unknown;
+    try { await daemon.rpc('knowledge_link', args); } catch (e) { error = e; }
+    assert(!!error && classifyError(error).code === 'validation' && classifyError(error).message.includes('already replaced'),
+      'R-11 a refusal through the daemon is a validation error', error ? JSON.stringify(classifyError(error)) : 'accepted');
+  } finally {
+    await daemon.stop(); // flushes the exporter
+  }
+  const dir = join(kgDir, 'sync', 'edges');
+  const files = readdirSync(dir, { recursive: true, encoding: 'utf-8' }).filter(f => f.endsWith('.json'));
+  const texts = files.map(f => readFileSync(join(dir, f), 'utf-8').toLowerCase());
+  assert(texts.some(t => t.includes('supersedes') && t.includes(newer) && t.includes(older)), 'R-10 the edge file is in sync/edges', files.join(', '));
+  rmSync(root, { recursive: true, force: true });
+}
+
 async function main(): Promise<void> {
-  const parts: Record<string, () => Promise<void>> = { A: partA, B: partB, C: partC };
+  const parts: Record<string, () => Promise<void>> = { A: partA, B: partB, C: partC, D: partD };
   const wanted = process.argv.slice(2);
   for (const [name, part] of Object.entries(parts)) {
     if (wanted.length === 0 || wanted.includes(name)) await part();
