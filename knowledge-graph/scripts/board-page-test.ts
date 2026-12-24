@@ -235,6 +235,26 @@ async function main(): Promise<void> {
   assert(!js.includes('<a href=') && !js.includes('href="javascript'), 'E-2: a url of javascript: shows no link');
   assert(!P.renderBoard(board([bead()], [arow()]), ui0({ selected: { folder: '/w/alpha', approvalId: 'zzzzzzzz' }, token: TOKEN })).includes('class="panel'), 'E-2: a selection naming no record opens no panel');
 
+  console.error('approval-link: the panel link (packet board-approval-link)');
+  {
+    const open = (o: Record<string, unknown>, file: unknown, id = 'aaaaaaaa'): string => {
+      const row = arow({ ...o, id, approval: { point: 'handover', packet: 'pk-1', text: 'the text', url: 'https://example.com/pr/1', file } });
+      return P.renderBoard(board([bead()], [row]), ui0({ selected: { folder: row.folder, approvalId: id }, token: TOKEN }));
+    };
+    const lnk = (folder: string, ref: string, file: string, text: string): string => `<a href="/view?folder=${encodeURIComponent(folder)}&amp;ref=${encodeURIComponent(ref)}&amp;file=${encodeURIComponent(file)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+    const account = { name: 'ACCOUNT', label: 'Account' };
+    const on = open({}, account);
+    assert(on.includes(`<h3>Files</h3><p>${lnk('/w/alpha', 'a-1', 'ACCOUNT', 'Account')}</p><h3>Text</h3>`), 'approval-link R-5: Files with one link, directly above Text');
+    eq(count(on, '/view?'), 1, 'approval-link R-5: one link only');
+    assert(on.includes('<pre class="atext">the text</pre>') && on.includes('href="https://example.com/pr/1"') && on.includes('data-answer="approve"') && on.includes('data-reject-open'), 'approval-link R-5: the text box, change address and buttons are drawn as before');
+    const off = open({}, null);
+    assert(!off.includes('<h3>Files</h3>') && !off.includes('/view?') && off.includes('<pre class="atext">the text</pre>'), 'approval-link R-5: with no file there is no heading and no link');
+    const odd = open({ folder: '/w/<a "b" & c', ref: 'x<1 "q" & y' }, { name: 'SP <EC>', label: '<b>SP</b>.md' });
+    assert(odd.includes(lnk('/w/<a "b" & c', 'x<1 "q" & y', 'SP <EC>', '&lt;b&gt;SP&lt;/b&gt;.md')) && !odd.includes('<b>SP'), 'approval-link E-8: the address is encoded and escaped, the label escaped');
+    const other = open({ folder: '/w/beta', project: 'beta' }, account, 'bbbbbbbb');
+    assert(other.includes(lnk('/w/beta', 'a-1', 'ACCOUNT', 'Account')) && !other.includes(encodeURIComponent('/w/alpha')), 'approval-link R-6: the link carries the folder of the question\'s own project');
+  }
+
   console.error('approvals E-3 buttons and token');
   assert(aopen.includes('data-answer="approve"') && aopen.includes('>Accept<') && aopen.includes('data-reject-open') && aopen.includes('>Reject<'), 'E-3: with a board token, Accept and Reject buttons are shown');
   assert(!aopen.includes('data-send') && !aopen.includes('<textarea'), 'E-3: no reason box until Reject is pressed');
