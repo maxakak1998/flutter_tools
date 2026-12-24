@@ -175,7 +175,7 @@ async function daemonParts(): Promise<void> {
     writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'h', project_name: 'h' }));
     const setup = spawnSync('bash', [join(REPO, 'scripts', 'setup-hooks.sh')], { cwd: proj, encoding: 'utf-8' });
     assert(setup.status === 0, 'setup-hooks.sh installs kg-tool-guard.sh', (setup.stderr || '').slice(-200));
-    const hook = (input: unknown) => spawnSync('bash', [join(proj, '.claude', 'hooks', 'kg-tool-guard.sh')], { input: JSON.stringify({ tool_name: 'mcp__knowledge-graph__state_set_context', ...(input as object) }), encoding: 'utf-8' });
+    const hook = (input: unknown) => spawnSync('bash', [join(proj, '.claude', 'hooks', 'kg-tool-guard.sh')], { input: JSON.stringify({ tool_name: 'mcp__knowledge-graph__state_set_context', ...(input as object) }), encoding: 'utf-8', env: { ...process.env, TMPDIR: proj } });
     let h = hook({ session_id: 'L', agent_id: 'A', tool_input: { focus: 'f', current_issue: 'x' } });
     let out = h.stdout ? JSON.parse(h.stdout) : null;
     assert(h.status === 0 && out?.hookSpecificOutput?.hookEventName === 'PreToolUse' && out.hookSpecificOutput.updatedInput.agent_id === 'A' && out.hookSpecificOutput.updatedInput.focus === 'f', 'hook: a subagent call gets agent_id in updatedInput', h.stdout);

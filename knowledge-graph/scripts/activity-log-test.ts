@@ -19,6 +19,7 @@ import { spawn, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { rotateIfLarge, appendActivity } from '../src/activity-log.js';
 import { writeExe } from './fixtures/exe.js';
+import { endInput } from './fixtures/child-input.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -185,7 +186,7 @@ async function partD(): Promise<void> {
     const run = (command: string, extra: Record<string, string> = {}): Promise<number | null> => new Promise((done) => {
       const child = spawn('bash', [tracker], { cwd: proj, env: { ...env, ...extra }, stdio: ['pipe', 'ignore', 'inherit'] });
       child.on('close', done);
-      child.stdin!.end(JSON.stringify({ session_id: 's', tool_name: 'Bash', tool_input: { command } }));
+      endInput(child, JSON.stringify({ session_id: 's', tool_name: 'Bash', tool_input: { command } }));
     });
     const old = Array.from({ length: 200 }, (_, i) => `old-${i} ${'x'.repeat(60)}`);
     const reset = (): void => {

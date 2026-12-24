@@ -28,6 +28,7 @@ icon: null
 owns:
   - "src/sync/attachment-sync.ts"
   - "src/sync/auto-export.ts"
+  - "src/sync/conflict-text.ts"
   - "src/sync/export.ts"
   - "src/sync/format.ts"
   - "src/sync/import.ts"

@@ -98,6 +98,7 @@ console.error('\n📋 E-6: a helper calls goal_set');
 console.error('\n📋 E-5: the goal file cannot be written');
 {
   const p = project();
+  const goalsMode = statSync(p.goals).mode;
   chmodSync(p.goals, 0o500);
   try {
     const r = run(p, ['hook', 'post-tool'], { session_id: 'PT5', tool_name: tool('goal_set'), tool_input: { goal: 'g' }, tool_response: ok() });
@@ -105,7 +106,7 @@ console.error('\n📋 E-5: the goal file cannot be written');
     assert(readdirSync(p.goals).length === 0, 'setup: no goal file could be written');
     const audit = join(p.sessions, 'PT5.audit.jsonl');
     assert(existsSync(audit) && readFileSync(audit, 'utf-8').includes('"tool":"goal_set"'), "the call is still in the session's audit file");
-  } finally { chmodSync(p.goals, 0o700); }
+  } finally { chmodSync(p.goals, goalsMode); }
 }
 
 console.error('\n📋 R-9, E-7: kg-run.sh leaves the topics mark before it looks for kg and node');

@@ -15,6 +15,7 @@ import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import * as A from '../src/artifacts.js';
+import { writeExe } from './fixtures/exe.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SETS = join(ROOT, 'scripts', 'fixtures', 'hook-sets');
@@ -196,7 +197,7 @@ const mineCommand = (form: Form) => `${form === 'shared' ? '"$CLAUDE_PROJECT_DIR
 const OTHER = './scripts/mine.sh';
 /** A person's own hooks: a script named kg-*.sh and a hook that is not the KG's. */
 function addPersonHooks(root: string, form: Form): void {
-  writeFileSync(hookFile(root, MINE), MINE_BODY, { mode: 0o755 });
+  writeExe(hookFile(root, MINE), MINE_BODY);
   const s = readJson(fileOf(root, form));
   (s.hooks.Notification ??= []).push({ matcher: '', hooks: [{ type: 'command', command: mineCommand(form), timeout: 5 }, { type: 'command', command: OTHER }] });
   writeJson(fileOf(root, form), s);
