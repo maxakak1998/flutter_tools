@@ -25,6 +25,7 @@ import { getRuntimeVersion, KG_FORMAT } from './version.js';
 import { formatRefusal, initFormatRefusal, raiseProjectFormat, readProjectFormat } from './sync/kg-format.js';
 import { artifactsDir, formatInstallLine, inspectProject, installArtifacts, normalizeKgCommand, readArtifactList, retireHooksInProject, INSTALLED_REL, type ArtifactKind, type TargetReport } from './artifacts.js';
 import { manifestTrackedLine, readStatus, formatStatusLines, formatConflictLines } from './sync/status.js';
+import { syncConflictText } from './sync/conflict-text.js';
 import { appendActivity, logTurnStop } from './activity-log.js';
 import {
   loadConfig,
@@ -2180,6 +2181,10 @@ function promptHits(chunks: ContextChunkResult[], meaningFloor: number): string[
     .map((c) => `${c.id.slice(0, 8)} ${cutChars(oneLine(c.metadata?.summary ?? ''), 100)}${doubtSuffix(c.doubt)}`);
 }
 
+/** The sync notice of this prompt, kept outside runContext: a failure in the rest of it still answers with the notice. */
+let promptNotice = '';
+const promptAnswer = (text: string): string => JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } });
+
 async function runContext(): Promise<void> {
   // 1. Read stdin for hook input JSON (prompt + session_id)
   let promptText = '';
@@ -2210,6 +2215,9 @@ async function runContext(): Promise<void> {
     process.exit(0);
     return;
   }
+
+  // The sync conflict notice goes in front of the block, in the same answer; files only, so no daemon and any prompt.
+  try { promptNotice = syncConflictText(join(project.kgDir, 'sync')); } catch { /* the block below still goes out */ }
 
   // 3. Per-session GOAL (north star) — the mid-session anti-drift path. The full goal is printed only when the
   //    injection ledger says so (goal changed, context shrank or grew by KG_GOAL_REFRESH_TOKENS, or size
@@ -2246,9 +2254,9 @@ async function runContext(): Promise<void> {
   // 4. Hits (BR-11): not for a system message nor a short reply; best-effort daemon search, the goal part above
   //    does not depend on it.
   const emit = (): void => {
-    const text = hookBlock('prompt', items);
+    const text = [promptNotice, hookBlock('prompt', items)].filter(Boolean).join('\n\n');
     if (!text) { process.exit(0); return; }
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } }));
+    console.log(promptAnswer(text));
   };
   if (isSystemMessage(promptText) || shouldSkipPrompt(promptText)) { emit(); return; }
   const daemonUrl = await getDaemonUrl(project);
@@ -3676,7 +3684,10 @@ switch (parsed.command) {
     break;
 
   case 'context':
-    runContext().catch(() => process.exit(0));
+    runContext().catch(() => {
+      if (!promptNotice) process.exit(0);
+      process.stdout.write(`${promptAnswer(promptNotice)}\n`, () => process.exit(0));
+    });
     break;
 
   case 'pr':

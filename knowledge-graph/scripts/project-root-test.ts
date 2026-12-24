@@ -330,7 +330,6 @@ const noise = (err: string): string => err.split('\n').filter((l) => l.trim() &&
 const SILENT_PREFIXES = ['smbase', 'sprel', 'spabs', 'spnone', 'pcw', 'real', 'link'].map((n) => join(root, n));
 
 const FIVE_HOOKS = [
-  'kg-sync-conflict-check.sh',
   'kg-activity-tracker.sh',
 ];
 

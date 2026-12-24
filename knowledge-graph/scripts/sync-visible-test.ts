@@ -3,7 +3,7 @@
  * Sync problems are visible (team readiness sub-project 3, lane export). Source, temp folders, fake embedder, no Ollama.
  *   A  status helpers: refreshStatus keys, deferredIds, formatStatusLines, atomic write   (task V1)
  *   B  the exporter keeps a failed chunk queued, the shutdown record, the deferred hold  (task V2)
- *   D  the prompt hook's "KG sync problem" lines and kg sync status                      (task V4)
+ *   D  the "KG sync problem" lines of `kg context` (no daemon) and kg sync status        (task V4)
  * Run one part: npx tsx scripts/sync-visible-test.ts B
  */
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, realpathSync, chmodSync } from 'fs';
@@ -170,15 +170,15 @@ async function partB(): Promise<void> {
 }
 
 // ---------------------------------------------------------------- Part D (V4)
-function cli(args: string[], cwd: string, home: string): { code: number; out: string } {
+function cli(args: string[], cwd: string, home: string, input?: string): { code: number; out: string; stdout: string } {
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, KG_SESSIONS_DIR: join(home, 'sessions'), OLLAMA_URL: 'http://127.0.0.1:9' };
   delete env.CLAUDE_PROJECT_DIR; // the CLI starts its project walk at $CLAUDE_PROJECT_DIR when set; here it must start at cwd
-  const r = spawnSync('npx', ['tsx', join(ROOT, 'src', 'cli.ts'), ...args], { cwd, encoding: 'utf-8', env });
-  return { code: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
+  const r = spawnSync('npx', ['tsx', join(ROOT, 'src', 'cli.ts'), ...args], { cwd, encoding: 'utf-8', env, input });
+  return { code: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}`, stdout: r.stdout ?? '' };
 }
 
 async function partD(): Promise<void> {
-  console.error('\n📋 Part D: the prompt hook lines and kg sync status (V4)');
+  console.error('\n📋 Part D: the kg context lines and kg sync status (V4)');
   const dir = tmp('kg-vis-d-');
   const home = join(dir, 'home');
   mkdirSync(home, { recursive: true });
@@ -187,16 +187,14 @@ async function partD(): Promise<void> {
     const syncDir = join(hp, '.knowledge-graph', 'sync');
     mkdirSync(join(syncDir, 'chunks'), { recursive: true });
     writeFileSync(join(hp, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 2, project_id: 'v', project_name: 'v', kg_format: 1 }));
-    const setup = spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: hp, encoding: 'utf-8', env: { ...process.env, HOME: home } });
-    assert(setup.status === 0, 'setup-hooks.sh installs into a temp project', setup.stderr);
-    const hook = (): { code: number; out: string } => {
-      const r = spawnSync('bash', [join(hp, '.claude', 'hooks', 'kg-sync-conflict-check.sh')], { cwd: hp, input: '{}', encoding: 'utf-8', env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: hp } });
-      return { code: r.status ?? 1, out: r.stdout ?? '' };
+    const hook = (prompt = ''): { code: number; out: string } => {
+      const r = cli(['context'], hp, home, JSON.stringify({ session_id: 'vis-d', prompt }));
+      return { code: r.code, out: r.stdout };
     };
     const contextOf = (out: string): string => { try { return JSON.parse(out).hookSpecificOutput.additionalContext as string; } catch { return ''; } };
 
     let h = hook();
-    assert(h.code === 0 && h.out.trim() === '', 'no status file, no conflicts: the hook prints nothing', h.out);
+    assert(h.code === 0 && h.out.trim() === '', 'no status file, no conflicts: kg context prints nothing', h.out);
     let r = cli(['sync', 'status'], hp, home);
     assert(r.code === 0 && r.out.includes('Problems:       none'), 'kg sync status: Problems none', r.out);
 
@@ -216,6 +214,30 @@ async function partD(): Promise<void> {
     writeFileSync(join(syncDir, '.conflicts.json'), JSON.stringify([{ sync_id: 'cccccccc3333', kind: 'edit', summary: 'rule', fields: ['summary'], local_updated: '2026-12-09T01:00:00Z', remote_updated: '2026-12-09T02:00:00Z', detected_at: '2026-12-09T03:00:00Z' }]));
     ctx = contextOf(hook().out);
     assert(ctx.includes('SYNC CONFLICTS DETECTED') && ctx.includes('kg sync resolve cccccccc keep-local') && ctx.includes('KG sync problem: 1 chunk(s) not exported'), 'hook: conflicts and status problems together', ctx);
+
+    // EV-9: no daemon, one JSON answer, the conflict text first and then the block (a standing rule gives a Check line).
+    h = hook('from now on always write the failing test first');
+    ctx = contextOf(h.out);
+    assert(h.out.trim().split('\n').length === 1 && ctx.startsWith('SYNC CONFLICTS DETECTED') && ctx.indexOf('<kg hook="prompt">') > ctx.indexOf('KG sync problem') && ctx.endsWith('</kg>'), 'EV-9: conflict text first, then the block, one JSON answer', ctx || h.out);
+
+    // E-17: a git conflict, a held chunk and a failed export at the same time: all three, conflict first.
+    mkdirSync(join(syncDir, 'edges'), { recursive: true });
+    writeFileSync(join(syncDir, 'chunks', 'marked.json'), '<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> other\n');
+    ctx = contextOf(hook().out);
+    const at = ['GIT MERGE CONFLICTS in knowledge-graph sync files (1 file(s)):\n  - marked.json\n\n', 'KG SYNC CONFLICTS (1 chunk(s) held back', 'KG sync problem: 1 chunk(s) not exported'].map((t) => ctx.indexOf(t));
+    assert(at[0] >= 0 && at[0] < at[1] && at[1] < at[2], 'E-17: all three texts, git conflict first', `${at} ${ctx}`);
+    assert(!ctx.includes('\\n'), 'real line breaks, no literal backslash-n', ctx);
+    rmSync(join(syncDir, 'chunks', 'marked.json'));
+
+    // R-15: a failure after the notice keeps it. The mark of a dead `kg compact` cannot be removed from a read-only folder.
+    const kgDir = join(hp, '.knowledge-graph');
+    writeFileSync(join(kgDir, 'compact.lock'), JSON.stringify({ pid: 2 ** 30, started_at: '2026-12-01T00:00:00.000Z' }));
+    chmodSync(kgDir, 0o500);
+    try {
+      h = hook('why does the export of the sync folder fail on this machine');
+      ctx = contextOf(h.out);
+      assert(h.code === 0 && ctx.startsWith('SYNC CONFLICTS DETECTED') && existsSync(join(kgDir, 'compact.lock')), 'a failure after the notice: the answer still carries the notice', `${h.code} ${h.out}`);
+    } finally { chmodSync(kgDir, 0o700); rmSync(join(kgDir, 'compact.lock'), { force: true }); }
 
     r = cli(['sync', 'status'], hp, home);
     assert(r.out.includes('Not exported: 1 chunk(s)') && r.out.includes('aaaaaaaa') && r.out.includes('Not imported yet: 1 pulled chunk(s)') && r.out.includes('Export refused:') && r.out.includes('Import failed: boom'), 'kg sync status lists every problem', r.out);

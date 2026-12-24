@@ -35,7 +35,7 @@ export const PR_SKILL_DIR = '.claude/skills/kg-pr-flow';
 /** Every version of the retired kg-pr-flow skill that shipped (git log -- skills/kg-pr-flow/SKILL.md, through contentVersion). */
 export const RETIRED_PR_SKILL_VERSIONS = ['d36258261ee8', 'b166beca8eb2', '40b10cc1f51c', '1fb684b50dbf'];
 /** Retired hooks: scripts no build generates any more (consult-push R-5: the four consult-gate scripts; hook-dead-chain: the start-mark script, and the hooks a new one replaced). `kg init` removes them. */
-export const RETIRED_HOOK_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh', 'kg-learning-capture-check.sh', 'kg-mark-tool-used.sh', 'kg-mark-state-used.sh', 'kg-track-code-edits.sh', 'kg-collect-plan-findings.sh', 'kg-clear-plan-reviewed-after-exit.sh', 'kg-mark-domains-checked.sh', 'kg-require-domain-check.sh', 'kg-source-category-check.sh', 'kg-entity-decomposition-check.sh', 'kg-require-golden-evidence.sh', 'kg-require-validate-evidence.sh', 'kg-tag-actor.sh', 'kg-shell-start.sh'];
+export const RETIRED_HOOK_SCRIPTS = ['kg-require-consult-before-edit.sh', 'kg-mark-consulted.sh', 'kg-mark-consulted-bash.sh', 'kg-clear-consulted-after-edit.sh', 'kg-learning-capture-check.sh', 'kg-mark-tool-used.sh', 'kg-mark-state-used.sh', 'kg-track-code-edits.sh', 'kg-collect-plan-findings.sh', 'kg-clear-plan-reviewed-after-exit.sh', 'kg-mark-domains-checked.sh', 'kg-require-domain-check.sh', 'kg-source-category-check.sh', 'kg-entity-decomposition-check.sh', 'kg-require-golden-evidence.sh', 'kg-require-validate-evidence.sh', 'kg-tag-actor.sh', 'kg-shell-start.sh', 'kg-sync-conflict-check.sh'];
 /**
  * Every version of each retired script that the generator shipped (setup-hooks.sh at each commit that changed it while it
  * shipped, run in a scratch project, through contentVersion). A project with no installed.json (`kg setup-hooks --local`)
@@ -60,6 +60,7 @@ export const RETIRED_HOOK_VERSIONS: Record<string, string[]> = {
   'kg-require-validate-evidence.sh': ['1367f6dc64bc'],
   'kg-tag-actor.sh': ['7a1904b87890'],
   'kg-shell-start.sh': ['a7e2a52911e3', 'd6441f18a3e5'],
+  'kg-sync-conflict-check.sh': ['7ef8e5fddf18', '91d2e1e273eb', 'c95a2d275abb', 'f7436450a92e'],
 };
 /** A script that is not retired but whose registration under one event and matcher is (the MCP registration of it stays). */
 export const RETIRED_HOOK_REGISTRATIONS: Array<{ event: string; matcher: string; script: string }> = [
@@ -95,7 +96,7 @@ const runsRetiredKgCommand = (command: string): boolean => RETIRED_KG_COMMANDS.s
  * Retired hooks whose work a new hook took over. They leave only when the new registrations are written: in a project
  * whose registrations a person edited (kept as they are) they stay, so no check or record is lost.
  */
-const REPLACED_SCRIPTS = ['kg-mark-domains-checked.sh', 'kg-require-domain-check.sh', 'kg-source-category-check.sh', 'kg-entity-decomposition-check.sh', 'kg-require-golden-evidence.sh', 'kg-require-validate-evidence.sh', 'kg-tag-actor.sh', 'kg-shell-start.sh'];
+const REPLACED_SCRIPTS = ['kg-mark-domains-checked.sh', 'kg-require-domain-check.sh', 'kg-source-category-check.sh', 'kg-entity-decomposition-check.sh', 'kg-require-golden-evidence.sh', 'kg-require-validate-evidence.sh', 'kg-tag-actor.sh', 'kg-shell-start.sh', 'kg-sync-conflict-check.sh'];
 const isReplaced = (event: string, matcher: string, command: string): boolean =>
   REPLACED_SCRIPTS.some((s) => namesScript(command, s)) || runsRetiredKgCommand(command)
   || RETIRED_HOOK_REGISTRATIONS.some((r) => r.event === event && r.matcher === matcher && namesScript(command, r.script) && r.event !== 'PostToolUseFailure');

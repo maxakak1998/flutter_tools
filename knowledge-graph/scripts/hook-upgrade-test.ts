@@ -120,7 +120,7 @@ function partInstaller(): void {
   const own = oldProject('3865837', (s) => { delete s.hooks.UserPromptSubmit; });
   const before = A.kgTriples(settingsOf(own));
   A.installArtifacts(own, { dir: current });
-  const gone = before.filter((x) => /goal (bind|on-)|session audit|kg-mark-domains-checked|kg-require-|kg-source-category|kg-entity-|kg-tag-actor/.test(x.command) && !A.kgTriples(settingsOf(own)).some((y) => y.event === x.event && y.matcher === x.matcher && y.command === x.command));
+  const gone = before.filter((x) => /goal (bind|on-)|session audit|kg-mark-domains-checked|kg-require-|kg-source-category|kg-entity-|kg-tag-actor|kg-sync-conflict/.test(x.command) && !A.kgTriples(settingsOf(own)).some((y) => y.event === x.event && y.matcher === x.matcher && y.command === x.command));
   assert(gone.length === 0 && ['kg-mark-domains-checked.sh', 'kg-require-domain-check.sh', 'kg-require-validate-evidence.sh'].every((n) => existsSync(hookFile(own, n))), 'edited registrations: a hook with a replacement stays, script included', gone.map((x) => `${x.matcher} ${x.command}`).join(' | '));
 }
 

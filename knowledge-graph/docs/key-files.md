@@ -43,6 +43,7 @@ Moved word for word from the package CLAUDE.md.
 | `src/sync/self-writes.ts` | Self-write ledger (mtimes of sync files this daemon wrote) so the import gate ignores its own exports |
 | `src/sync/sync-base.ts` | Per-database base map `<dbPath>.synced.json` (projection hashes, bead `blocked_by`), `decide`, `diffFields`, `chunkFromSyncFile`, `loadSyncBase` |
 | `src/sync/status.ts` | `sync/.status.json` (`git_conflict`, `export_refused`, `export_failed`, `import_deferred`, `import_failed`; atomic write, deleted when clear), `deferredIds`, `formatStatusLines` (`kg sync status`), doctor's tracked-manifest line |
+| `src/sync/conflict-text.ts` | `syncConflictText(syncDir)`: the git-conflict, held-conflict and sync-problem text `kg context` prints in front of its block; files only, no daemon |
 | `scripts/sync-visible-test.ts` | Team readiness 3 parts A, B, D, E (E: a broken link file through `readStatus`; the `Unreadable sync files` heading): status helpers, exporter failure map + shutdown record + deferred hold, hook "KG sync problem" lines and `kg sync status` (source, temp KuzuDB) |
 | `scripts/sync-defer-test.ts` | Team readiness 3 R8: deferral per chunk, `retryDeferred`, `DeferredRetry` + Ollama probe, `import_failed` (parts A-D, P; source, fake embedders) |
 | `scripts/import-relink-note-test.ts` | The import relink note (stopped import, next import relinks, dropped id, broken note, unwritable folder) and the removal check past 10,000 chunks (Part B, about 4 minutes) |
