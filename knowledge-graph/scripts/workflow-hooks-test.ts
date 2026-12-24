@@ -6,11 +6,12 @@
  * Marker files go to a temp TMPDIR, never the real one. The doctor part (plan task A6) needs `npm run build`.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'fs';
 import { execSync, spawnSync } from 'child_process';
 import { dirname, join, resolve } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
+import { installArtifacts, retireHooksInProject } from '../src/artifacts.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0;
@@ -172,16 +173,16 @@ function partActor(proj: string, tmp: string): void {
 // ---------------------------------------------------------------- registrations + removal
 const W1_REGS: Array<{ event: string; matcher: string; cmd: string }> = [
   { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', cmd: '.claude/hooks/kg-run.sh hook post-tool' },
-  { event: 'PostToolUse', matcher: 'Agent', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
-  { event: 'PostToolUse', matcher: 'Task', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
   { event: 'SubagentStart', matcher: '', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+  { event: 'PostToolUse', matcher: 'Agent|Task', cmd: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+  { event: 'PreToolUse', matcher: 'Edit|Write', cmd: 'kg goal pre-edit' },
   { event: 'PostToolUse', matcher: 'ExitPlanMode', cmd: '.claude/hooks/kg-nudge-plan-capture.sh' },
   // F2 (C1): actor-keyed marker cleanup on three events
   { event: 'SessionEnd', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
   { event: 'SubagentStop', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
   { event: 'SessionStart', matcher: '', cmd: '.claude/hooks/kg-session-end-cleanup.sh' },
-  // knowle-qvvk5bf: the start mark of each Bash call, read by `kg goal post-shell`
-  { event: 'PreToolUse', matcher: 'Bash', cmd: '.claude/hooks/kg-shell-start.sh' },
+  // the change check, which also leaves the start mark of each Bash call (knowle-qvvk5bf) read by `kg goal post-shell`
+  { event: 'PreToolUse', matcher: 'Bash', cmd: '.claude/hooks/kg-pr-gate.sh' },
 ];
 
 function countReg(settings: any, event: string, matcher: string, cmd: string): number {
@@ -214,29 +215,30 @@ function partRegistrations(proj: string): void {
 
 // ---------------------------------------------------------------- the shell start mark (knowle-qvvk5bf)
 function partShellStart(proj: string, tmp: string): void {
-  console.error('\n[shell start] kg-shell-start.sh leaves one mark per call, silent, exit 0 in every case');
+  console.error('\n[shell start] kg-pr-gate.sh leaves one mark per call, silent, exit 0 for a command it does not judge');
   const marks = markerDir(tmp);
   const listed = (): string[] => (existsSync(marks) ? readdirSync(marks) : []);
-  assert(existsSync(join(proj, '.claude', 'hooks', 'kg-shell-start.sh')), 'setup-hooks.sh writes kg-shell-start.sh');
-  let r = runHook(proj, 'kg-shell-start.sh', { session_id: 'SS1', tool_use_id: 'toolu_abc' }, tmp);
+  assert(!existsSync(join(proj, '.claude', 'hooks', 'kg-shell-start.sh')), 'R-13: setup-hooks.sh writes no kg-shell-start.sh');
+  let r = runHook(proj, 'kg-pr-gate.sh', { session_id: 'SS1', tool_use_id: 'toolu_abc' }, tmp);
   assert(r.code === 0 && r.out === '' && r.err === '' && listed().includes('kg-shell-start-SS1-toolu_abc'), 'one empty mark kg-shell-start-<session>-<tool_use_id>, no output', JSON.stringify({ r, files: listed() }));
-  r = runHook(proj, 'kg-shell-start.sh', { session_id: 'SS2', tool_use_id: 'a/b"c' }, tmp);
+  r = runHook(proj, 'kg-pr-gate.sh', { session_id: 'SS2', tool_use_id: 'a/b"c' }, tmp);
   assert(r.code === 0 && r.out === '' && listed().includes('kg-shell-start-SS2-abc'), 'a slash and a quote are cleaned out of the name', JSON.stringify(listed()));
   const before = listed().length;
   for (const payload of [{ session_id: 'SS3' }, { tool_use_id: 'toolu_x' }, { session_id: 'SS3', tool_use_id: '///' }, 'not json']) {
-    r = runHook(proj, 'kg-shell-start.sh', payload, tmp);
+    r = runHook(proj, 'kg-pr-gate.sh', payload, tmp);
     assert(r.code === 0 && r.out === '' && r.err === '', `no usable id (${typeof payload === 'string' ? payload : JSON.stringify(payload)}): exit 0, silent`);
   }
   assert(listed().length === before, 'and no mark is written for them', JSON.stringify(listed()));
   const emptyBin = join(tmp, 'emptybin');
   mkdirSync(emptyBin, { recursive: true });
-  const nj = spawnSync('/bin/bash', [join(proj, '.claude', 'hooks', 'kg-shell-start.sh')], { cwd: proj, input: JSON.stringify({ session_id: 'SS4', tool_use_id: 'toolu_nojq' }), encoding: 'utf-8', env: { ...process.env, PATH: emptyBin, TMPDIR: tmp } });
+  symlinkSync('/bin/cat', join(emptyBin, 'cat'));
+  const nj = spawnSync('/bin/bash', [join(proj, '.claude', 'hooks', 'kg-pr-gate.sh')], { cwd: proj, input: JSON.stringify({ session_id: 'SS4', tool_use_id: 'toolu_nojq' }), encoding: 'utf-8', env: { ...process.env, PATH: emptyBin, TMPDIR: tmp } });
   assert(nj.status === 0 && nj.stdout === '' && nj.stderr === '' && !listed().some((n) => n.includes('SS4')), 'no jq on PATH: exit 0, silent, no mark');
 }
 
 // ---------------------------------------------------------------- kg init installs it (a project still at kg_format 29)
 function partInit(): void {
-  console.error('\n[init] kg init on a kg_format 29 project installs and registers kg-shell-start.sh');
+  console.error('\n[init] kg init on a kg_format 29 project installs and registers kg-pr-gate.sh');
   const cliJs = join(ROOT, 'dist', 'cli.js');
   if (!existsSync(cliJs)) { assert(false, 'dist/cli.js exists (run npm run build)'); return; }
   const proj = mkdtempSync(join(tmpdir(), 'kg-wf-init-'));
@@ -247,13 +249,58 @@ function partInit(): void {
     writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 1, kg_format: 29, project_id: 'wf-init', project_name: 'wf-init' }) + '\n');
     const r = spawnSync(process.execPath, [cliJs, 'init'], { cwd: proj, encoding: 'utf-8', env: { ...process.env, HOME: home, OLLAMA_URL: 'http://127.0.0.1:9', CLAUDE_PROJECT_DIR: proj } });
     assert(r.status === 0, 'kg init succeeds', (r.stderr + r.stdout).slice(-300));
-    assert(existsSync(join(proj, '.claude', 'hooks', 'kg-shell-start.sh')), 'the script is installed');
+    assert(existsSync(join(proj, '.claude', 'hooks', 'kg-pr-gate.sh')) && !existsSync(join(proj, '.claude', 'hooks', 'kg-shell-start.sh')), 'the change check is installed, the old start-mark script is not');
     const shared = JSON.parse(readFileSync(join(proj, '.claude', 'settings.json'), 'utf-8'));
-    assert(countReg(shared, 'PreToolUse', 'Bash', '.claude/hooks/kg-shell-start.sh') === 1, 'and registered once under PreToolUse Bash');
+    assert(countReg(shared, 'PreToolUse', 'Bash', '.claude/hooks/kg-pr-gate.sh') === 1, 'and registered once under PreToolUse Bash');
   } finally {
     rmSync(proj, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
   }
+}
+
+// ---------------------------------------------------------------- merged registrations (hook-dead-chain R-13, R-17)
+/** A project of 3865837, shared and --local, ends with one registration for each pair and no start-mark script. */
+function partMerged(): void {
+  console.error('\n[merged] an older project gets one registration for Agent|Task and Edit|Write, and loses kg-shell-start.sh');
+  const old = join(ROOT, 'scripts', 'fixtures', 'hook-sets', 'setup-hooks-3865837.sh');
+  const regs = (s: any, event: string, part: string): string[] => (s.hooks?.[event] ?? [])
+    .flatMap((e: any) => e.hooks.filter((h: any) => String(h.command).includes(part)).map(() => e.matcher)).sort();
+  const check = (proj: string, file: string, label: string): void => {
+    const s = JSON.parse(readFileSync(join(proj, '.claude', file), 'utf-8'));
+    const got = JSON.stringify([regs(s, 'PreToolUse', 'goal pre-edit'), regs(s, 'PostToolUse', 'kg-nudge-subagent-learning.sh'), regs(s, 'PreToolUse', 'kg-shell-start.sh')]);
+    assert(got === JSON.stringify([['Edit|Write'], ['Agent|Task'], []]), `${label}: each merged pair is registered once, no start-mark registration`, got);
+    assert(!existsSync(join(proj, '.claude', 'hooks', 'kg-shell-start.sh')), `${label}: the unedited kg-shell-start.sh is deleted`);
+  };
+  const project = (): string => {
+    const proj = mkdtempSync(join(tmpdir(), 'kg-wf-merged-'));
+    mkdirSync(join(proj, '.knowledge-graph'), { recursive: true });
+    writeFileSync(join(proj, '.knowledge-graph', 'config.json'), JSON.stringify({ version: 1, project_id: 'wf-merged', project_name: 'wf-merged' }) + '\n');
+    const r = spawnSync('bash', [old], { cwd: proj, encoding: 'utf-8' });
+    assert(r.status === 0 && existsSync(join(proj, '.claude', 'hooks', 'kg-shell-start.sh')), 'setup: the set of 3865837 is installed', r.stderr);
+    return proj;
+  };
+
+  // --local: `kg setup-hooks --local` runs the script, then retires
+  const local = project();
+  spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: local, encoding: 'utf-8' });
+  retireHooksInProject(local);
+  check(local, 'settings.local.json', '--local');
+
+  // --local project made shared by `kg init`: the old local registrations are not moved beside the new ones
+  const moved = project();
+  installArtifacts(moved, { dir: ROOT });
+  check(moved, 'settings.json', '--local then kg init');
+
+  // shared: an untouched install of the old set
+  const set = mkdtempSync(join(tmpdir(), 'kg-wf-oldset-'));
+  mkdirSync(join(set, 'scripts'));
+  copyFileSync(old, join(set, 'scripts', 'setup-hooks.sh'));
+  writeFileSync(join(set, 'artifacts.json'), JSON.stringify({ artifacts: [{ kind: 'hooks', source: 'scripts/setup-hooks.sh', target: '.claude/hooks/' }] }));
+  const shared = mkdtempSync(join(tmpdir(), 'kg-wf-shared-'));
+  installArtifacts(shared, { dir: set });
+  installArtifacts(shared, { dir: ROOT, only: 'hooks' });
+  check(shared, 'settings.json', 'shared');
+  for (const d of [local, moved, set, shared]) rmSync(d, { recursive: true, force: true });
 }
 
 // ---------------------------------------------------------------- doctor (A6)
@@ -270,17 +317,17 @@ function partDoctor(): void {
     }).stdout ?? '';
     const out = doctor().replace(/\x1b\[[0-9;]*m/g, '');
     const gate = out.match(/Gate hooks: (\d+)\/(\d+) registered/);
-    assert(!!gate && gate[1] === gate[2] && Number(gate[2]) === 10, 'doctor: every gate hook registered, W1 ones included', out.split('\n').filter((l) => l.includes('Gate hooks')).join(' '));
+    assert(!!gate && gate[1] === gate[2] && Number(gate[2]) === 7, 'doctor: every gate hook registered, W1 ones included', out.split('\n').filter((l) => l.includes('Gate hooks')).join(' '));
     assert(/Nudges: reach the model/.test(out), 'doctor: installed nudges reach the model');
     writeFileSync(join(proj, '.claude', 'hooks', 'kg-nudge-plan-capture.sh'), '#!/bin/bash\necho "[Session-State] save the plan" >&2\nexit 0\n');
     const out2 = doctor().replace(/\x1b\[[0-9;]*m/g, '');
     assert(out2.includes('nudge invisible: kg-nudge-plan-capture.sh'), 'doctor flags a nudge without additionalContext');
-    // knowle-qvvk5bf: the start mark hook is an expected gate hook
+    // R-13: the merged registration is the expected one
     const localFile = join(proj, '.claude', 'settings.local.json');
     const local = JSON.parse(readFileSync(localFile, 'utf-8'));
-    for (const e of local.hooks.PreToolUse) e.hooks = e.hooks.filter((h: { command: string }) => !String(h.command).endsWith('kg-shell-start.sh'));
+    for (const e of local.hooks.PreToolUse) e.hooks = e.hooks.filter((h: { command: string }) => h.command !== 'kg goal pre-edit');
     writeFileSync(localFile, JSON.stringify(local));
-    assert(doctor().replace(/\x1b\[[0-9;]*m/g, '').includes('kg-shell-start.sh'), 'doctor names the missing kg-shell-start.sh registration');
+    assert(doctor().replace(/\x1b\[[0-9;]*m/g, '').includes('kg goal pre-edit@PreToolUse:Edit|Write'), 'doctor names the missing Edit|Write registration');
   } finally {
     rmSync(proj, { recursive: true, force: true });
   }
@@ -299,6 +346,7 @@ function main(): void {
       partActor(proj, tmp);
       partShellStart(proj, tmp);
       partRegistrations(proj);
+      partMerged();
     } catch (e) {
       console.error(`  CRASH ${e instanceof Error ? e.stack : e}`);
       failed++;

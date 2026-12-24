@@ -8,9 +8,9 @@
  */
 import { analyzeCommand, isDraftTitle, answerAddressRefusal, type HookAction } from '../src/pr/hook-commands.js';
 import { splitSegments } from '../src/pr/gate-hook.js';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, realpathSync, unlinkSync, readdirSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, realpathSync, unlinkSync, readdirSync, symlinkSync } from 'fs';
 import { spawnSync } from 'child_process';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { cpSync } from 'fs';
 import { makeGoodPacketCopy, withRefs, TSX, CLI, type GoodPacket } from './fixtures/pr-fixture.js';
@@ -239,6 +239,8 @@ function partB(): void {
     r = run('gh pr ready', 2, '/usr/bin:/bin');
     assert(r.status === 0 && r.stderr.includes('kg-pr-gate: not gated: kg is not on PATH'), 'no kg on PATH: exit 0 with one line');
 
+    answerAndMark(proj, hook);
+
     spawnSync('bash', [join(ROOT, 'scripts', 'setup-hooks.sh')], { cwd: proj, encoding: 'utf-8' });
     const settings = JSON.parse(readFileSync(join(proj, '.claude', 'settings.local.json'), 'utf-8'));
     const regs = (settings.hooks?.PreToolUse ?? []).filter((e: any) => e.matcher === 'Bash').flatMap((e: any) => e.hooks).filter((h: any) => String(h.command).endsWith('.claude/hooks/kg-pr-gate.sh'));
@@ -265,6 +267,58 @@ function partB(): void {
   } finally {
     rmSync(proj, { recursive: true, force: true });
     rmSync(bin, { recursive: true, force: true });
+  }
+}
+
+/**
+ * hook-dead-chain R-13, R-14 (E-15, E-16): a passing check's lines reach the model as additionalContext, a refusal is unchanged,
+ * and the script itself leaves the shell start mark before it looks for a trigger word.
+ */
+function answerAndMark(proj: string, hook: string): void {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kg-pr-hook-say-')));
+  const say = join(dir, 'say');
+  const log = join(dir, 'calls.log');
+  writeExe(join(dir, 'kg'), `#!/bin/bash\ncat >/dev/null\necho "$*" >> "${log}"\ncat "${say}" >&2\nexit "\${FAKE_KG_EXIT:-0}"\n`);
+  // a PATH with what the script itself calls and nothing else: no jq, no node
+  const bare = join(dir, 'bare');
+  mkdirSync(bare);
+  for (const t of ['bash', 'cat', 'head', 'grep', 'mkdir', 'id']) symlinkSync(spawnSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf-8' }).stdout.trim(), join(bare, t));
+  const marks = join(dir, `claude-kg-hooks-${process.getuid!()}`);
+  const hookRun = (command: string, text: string, exit = 0, path = `${dir}:${process.env.PATH}`, ids: Record<string, string> = {}) => {
+    writeFileSync(say, text);
+    return spawnSync('/bin/bash', [hook], { cwd: proj, encoding: 'utf-8', input: JSON.stringify({ session_id: 'H2', tool_use_id: 'toolu_1', ...ids, cwd: proj, tool_input: { command } }), env: { ...process.env, PATH: path, TMPDIR: dir, FAKE_KG_EXIT: String(exit), CLAUDE_PROJECT_DIR: proj } });
+  };
+  const answer = (stdout: string): { hookEventName?: string; additionalContext?: string; permissionDecision?: string } | null => { try { return JSON.parse(stdout).hookSpecificOutput; } catch { return null; } };
+  try {
+    console.error('\n📋 R-14: the answer of the change check');
+    const text = 'kg-pr-gate: say "x" \\ and \\n\tafter a tab\r\nsecond line: $HOME `id` %s & * ü — end';
+    for (const [label, path] of [['with jq', `${dir}:${process.env.PATH}`], ['without jq and node', `${dir}:${bare}`]]) {
+      const r = hookRun('git push', `${text}\n`, 0, path);
+      const a = answer(r.stdout);
+      assert(r.status === 0 && a?.hookEventName === 'PreToolUse' && a.additionalContext === text && a.permissionDecision === undefined && r.stderr === '', `EV-8 (${label}): a passing check with a message: exit 0, that message as additionalContext, nothing on stderr, no permission decision`, `${r.status} out=${r.stdout} err=${r.stderr}`);
+    }
+    let r = hookRun('git push', 'a\u0001b\u001bc\n', 0, `${dir}:${bare}`);
+    assert(answer(r.stdout)?.additionalContext === 'a b c', 'other control characters become a space: the JSON stays valid', r.stdout);
+    r = hookRun('git push', '');
+    assert(r.status === 0 && r.stdout === '' && r.stderr === '', 'a passing check with no message: no output at all', r.stdout + r.stderr);
+    r = hookRun('git push', 'S2 nope | fix: it\nkg-pr-gate: blocked\n', 2);
+    assert(r.status === 2 && r.stdout === '' && r.stderr === 'S2 nope | fix: it\nkg-pr-gate: blocked\n', 'EV-8: a refusal: exit 2, the same stderr, stdout empty', `${r.status} out=${r.stdout} err=${r.stderr}`);
+    r = hookRun('git push', 'unknown command\n', 2);
+    assert(r.status === 0 && r.stdout === '' && r.stderr === 'unknown command\n', 'E-16: an older kg (exit 2, no marker) refuses nothing and hands the model nothing', `${r.status} out=${r.stdout} err=${r.stderr}`);
+    r = hookRun('git push', '', 0, bare);
+    assert(r.status === 0 && r.stdout === '' && r.stderr === 'kg-pr-gate: not gated: kg is not on PATH\n', 'EV-8: a missing kg leaves its line on stderr, stdout empty', `${r.status} out=${r.stdout} err=${r.stderr}`);
+
+    console.error('\n📋 R-13: the start mark of every shell command');
+    const marked = (tid: string) => existsSync(join(marks, `kg-shell-start-H2-${tid}`));
+    rmSync(log, { force: true });
+    r = hookRun('ls -la', '', 0, undefined, { tool_use_id: 'toolu_plain' });
+    assert(r.status === 0 && marked('toolu_plain') && !existsSync(log) && r.stdout === '' && r.stderr === '', 'E-15: a command without a trigger word leaves the mark and does not start kg', `${r.stdout}${r.stderr}`);
+    hookRun('git push', 'kg-pr-gate: blocked\n', 2, undefined, { tool_use_id: 'toolu_refused' });
+    assert(marked('toolu_refused'), 'a refused command leaves its mark too');
+    hookRun('git push', '', 0, `${bare}:${dirname(spawnSync('sh', ['-c', 'command -v jq'], { encoding: 'utf-8' }).stdout.trim())}:/nonexistent`, { tool_use_id: 'toolu_nokg' });
+    assert(marked('toolu_nokg'), 'with kg missing the mark is still written');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

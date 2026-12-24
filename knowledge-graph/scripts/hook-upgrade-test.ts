@@ -33,13 +33,20 @@ function artifacts(script: string): string {
 }
 const frozen = (commit: string): string => readFileSync(join(SETS, `setup-hooks-${commit}.sh`), 'utf-8');
 
-/** 3865837 without kg-mark-tool-used.sh, with the helper reminder moved from SubagentStop to SubagentStart. */
+/**
+ * 3865837 without kg-mark-tool-used.sh, with the helper reminder moved from SubagentStop to SubagentStart. A set that ships ships
+ * nothing this build retires: no kg-shell-start.sh, and one `Agent|Task` registration (hook-dead-chain R-13).
+ */
 function changedSet(): string {
   const lines = frozen('3865837').split('\n');
-  const from = lines.findIndex((l) => l.startsWith('cat > "$HOOKS_DIR/kg-mark-tool-used.sh"'));
-  lines.splice(from, lines.indexOf('HOOKEOF', from) - from + 1);
+  const gone = ['kg-mark-tool-used.sh', 'kg-shell-start.sh'];
+  for (const name of gone) {
+    const from = lines.findIndex((l) => l.startsWith(`cat > "$HOOKS_DIR/${name}"`));
+    lines.splice(from, lines.indexOf('HOOKEOF', from) - from + 1);
+  }
   return lines
-    .filter((l) => !(l.startsWith('add_hook ') && l.includes('kg-mark-tool-used.sh')))
+    .filter((l) => !(l.startsWith('add_hook ') && (gone.some((n) => l.includes(n)) || l.startsWith('add_hook "PostToolUse" "Task"'))))
+    .map((l) => l.startsWith('add_hook "PostToolUse" "Agent"') ? l.replace('"Agent"', '"Agent|Task"') : l)
     .map((l) => l.startsWith('add_hook "SubagentStop"') && l.includes('kg-nudge-subagent-learning.sh') ? l.replace('"SubagentStop"', '"SubagentStart"') : l)
     .join('\n');
 }
@@ -84,7 +91,7 @@ function partInstaller(): void {
 
   // The changed set is built from an old set, so the lists keep only what that set no longer generates (the real ones
   // also name hooks it still ships); on an installer without these lists nothing is added to them.
-  const stillShipped = (name: string): boolean => frozen('3865837').includes(`cat > "$HOOKS_DIR/${name}"`);
+  const stillShipped = (name: string): boolean => changedSet().includes(`cat > "$HOOKS_DIR/${name}"`);
   const scripts: string[] = (A as any).RETIRED_HOOK_SCRIPTS ?? [];
   scripts.splice(0, Infinity, ...scripts.filter((n) => !stillShipped(n)), 'kg-mark-tool-used.sh');
   (A as any).RETIRED_HOOK_REGISTRATIONS?.push({ event: 'SubagentStop', matcher: '', script: 'kg-nudge-subagent-learning.sh' });

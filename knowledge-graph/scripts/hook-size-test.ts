@@ -74,7 +74,7 @@ commitAll(root, 'chore: b');
 writeFileSync(join(root, 'lib', 'b.dart'), 'b0\nb1\nb2\n');
 for (const f of ['c', 'd', 'e', 'f']) writeFileSync(join(root, 'lib', `${f}.dart`), `${f}0\n${f}1\n`); // the shell rows: five tracked files changed since HEAD
 const SHELL_FILES = ['b', 'c', 'd', 'e', 'f'].map((f) => `lib/${f}.dart`);
-const START_HOOK = join(home, 'hooks-proj', '.claude', 'hooks', 'kg-shell-start.sh'); // the real generated pre hook (made in main)
+const START_HOOK = join(home, 'hooks-proj', '.claude', 'hooks', 'kg-pr-gate.sh'); // the real generated pre hook (made in main)
 const hasBeadOnB = (): void => { /* lib/b.dart is changed since HEAD; its bead is the third one (the last commit touching b names none) */ };
 void hasBeadOnB;
 

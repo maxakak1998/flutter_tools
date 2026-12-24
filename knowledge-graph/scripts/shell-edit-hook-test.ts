@@ -2,11 +2,11 @@
 /**
  * The KG note after a shell command (Epic knowle-p4knd8w, then knowle-qvvk5bf): `kg goal post-shell` (PostToolUse on Bash) names
  * the beads of the tracked files THIS command wrote, in a few lines, within one 2,000 ms budget, and never asks the KG server.
- * The pre hook `kg-shell-start.sh` (PreToolUse on Bash) leaves the start mark the post hook compares file times with. Built CLI,
+ * The pre hook `kg-pr-gate.sh` (PreToolUse on Bash) leaves the start mark the post hook compares file times with. Built CLI,
  * the real generated start hook (setup-hooks.sh), a scratch repository with beads that have commits on lib/*.dart.
  * Usage: npx tsx scripts/shell-edit-hook-test.ts  (needs npm run build)
  */
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync, symlinkSync } from 'fs';
 import { createServer } from 'http';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -80,8 +80,8 @@ async function main(): Promise<void> {
   mkdirSync(join(hooksProj, '.knowledge-graph'), { recursive: true });
   writeFileSync(join(hooksProj, '.knowledge-graph', 'config.json'), JSON.stringify({ project_id: 'hp', project_name: 'hp' }));
   spawnSync('bash', [join(HERE, 'setup-hooks.sh')], { cwd: hooksProj, encoding: 'utf-8' });
-  const START = join(hooksProj, '.claude', 'hooks', 'kg-shell-start.sh');
-  assert(existsSync(START), 'setup-hooks.sh writes .claude/hooks/kg-shell-start.sh');
+  const START = join(hooksProj, '.claude', 'hooks', 'kg-pr-gate.sh');
+  assert(existsSync(START), 'setup-hooks.sh writes .claude/hooks/kg-pr-gate.sh, which leaves the start mark');
 
   // A fake KG server that counts every request: the shell note must make none.
   let requests = 0;
@@ -230,6 +230,7 @@ async function main(): Promise<void> {
   console.error('\n📋 E-3: no jq, the start hook is silent and writes nothing');
   const emptyBin = join(tmp, 'emptybin');
   mkdirSync(emptyBin);
+  symlinkSync('/bin/cat', join(emptyBin, 'cat')); // the change check reads its input with cat before it looks for jq
   if (existsSync(START)) {
     const nj = await run('/bin/bash', [START], { cwd: root, env: { ...baseEnv(tmp), PATH: emptyBin }, input: JSON.stringify({ session_id: 'NOJQ', tool_use_id: 'toolu_nojq' }) });
     assert(nj.code === 0 && nj.stdout === '' && nj.stderr === '', 'exit 0 and no output with no jq', JSON.stringify(nj));

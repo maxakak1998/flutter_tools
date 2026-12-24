@@ -710,7 +710,7 @@ function partRetire(): void {
 
   // every PreToolUse Edit and Write hook still registered exits 0 for an Edit and a Write input
   const cmds: string[] = [];
-  for (const e of shared.hooks?.PreToolUse ?? []) if (e.matcher === 'Edit' || e.matcher === 'Write') for (const h of e.hooks ?? []) cmds.push(h.command);
+  for (const e of shared.hooks?.PreToolUse ?? []) if (e.matcher === 'Edit|Write') for (const h of e.hooks ?? []) cmds.push(h.command);
   assert(cmds.length >= 1 && cmds.every(c => !c.includes('consult')), 'EV-5: the Edit and Write hooks left in the shared settings', cmds.join(' | '));
   const codes = cmds.flatMap(c => ['Edit', 'Write'].map(tool => spawnSync('bash', ['-c', c], {
     cwd: proj, env, encoding: 'utf-8', timeout: 30_000,

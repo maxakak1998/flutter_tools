@@ -639,19 +639,15 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
 
       const expectedGateHooks: { event: string; matcher: string; command: string }[] = [
         // Goal (per-session north star) hooks
-        { event: 'PreToolUse', matcher: 'Edit', command: 'kg goal pre-edit' },
-        { event: 'PreToolUse', matcher: 'Write', command: 'kg goal pre-edit' },
+        { event: 'PreToolUse', matcher: 'Edit|Write', command: 'kg goal pre-edit' },
         { event: 'PostToolUse', matcher: 'Bash', command: 'kg goal post-shell' },
         { event: 'PostToolUse', matcher: 'ExitPlanMode', command: '.claude/hooks/kg-nudge-plan-capture.sh' },
-        { event: 'PostToolUse', matcher: 'Agent', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
-        { event: 'PostToolUse', matcher: 'Task', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
+        { event: 'PostToolUse', matcher: 'Agent|Task', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
         { event: 'SubagentStart', matcher: '', command: '.claude/hooks/kg-nudge-subagent-learning.sh' },
         // session audit and the goal jobs (bind, on-close, on-anchor), one registration
         { event: 'PostToolUse', matcher: 'mcp__knowledge-graph__.*', command: 'kg hook post-tool' },
         // PR-flow gate (PR spec 9.4)
         { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-pr-gate.sh' },
-        // Shell note (knowle-qvvk5bf): the start mark `kg goal post-shell` compares file times with
-        { event: 'PreToolUse', matcher: 'Bash', command: '.claude/hooks/kg-shell-start.sh' },
       ];
       // Match by suffix so a command resolves whether it is bare
       // (".claude/hooks/x.sh") or CWD-anchored ("\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/x.sh").
