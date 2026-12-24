@@ -10,7 +10,6 @@ interface LearningConfig {
   autoPromoteConfidence: number;
   autoPromoteValidations: number;
   confirmationBoost: number;
-  refutationPenalty: number;
   hypothesisInitialConfidence: number;
 }
 
