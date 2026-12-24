@@ -120,6 +120,10 @@ export interface StoredChunk {
   // ref sorts first. Written only by the daemon method issue_relate; merged latest-wins on import.
   bead_links: string[];
 
+  // === Verdicts (knowle-d129tsb) ===
+  // "<kind>|<action>|<by>|<at>|<mark>|<evidence>", one per (kind, action); src/verdicts.ts. Synced, merged on import.
+  verdicts: string[];
+
   // === Unknown sync fields (team readiness R9) ===
   // JSON object of the fields a newer kg wrote into this chunk's sync file, '' when none. Kept so an
   // import + export round trip never drops a field this build does not know. Never written as a key.

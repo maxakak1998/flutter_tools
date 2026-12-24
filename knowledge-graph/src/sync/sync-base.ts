@@ -98,6 +98,7 @@ export function chunkFromSyncFile(file: RawSyncChunk): StoredChunk {
     attachment_refs: c.attachment_refs ?? [],
     issue_approval: c.issue_approval ?? '',
     bead_links: c.bead_links ?? [],
+    verdicts: [],
     sync_extra: extrasJson(file),
   } as StoredChunk;
 }
