@@ -599,11 +599,12 @@ export async function clientMain(
 
   proxyTool(
     'knowledge_link',
-    'Create a relationship between two knowledge chunks.',
+    'Create a relationship between two knowledge chunks. supersedes goes from the newer note (source) to the older one (target), needs a reason, and takes the older one out of search.',
     {
       source_id: z.string().describe(CHUNK_ID_DESCRIBE),
       target_id: z.string().describe(CHUNK_ID_DESCRIBE),
       relation: relationEnum,
+      reason: z.string().optional().describe('Only for supersedes, and then required: what changed.'),
     },
     'knowledge_link',
   );
