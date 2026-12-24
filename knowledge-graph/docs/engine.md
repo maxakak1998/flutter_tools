@@ -247,7 +247,7 @@ Per-category decay rates (configurable via `learning.decayRates`):
 
 ### Validation Policy (Golden Evidence)
 
-Promotion from `validated` → `promoted` requires verification against **all 4 golden evidence sources**. This is a behavioral policy — Claude follows these rules when deciding whether to call `knowledge_promote`.
+Promotion from `validated` → `promoted` requires verification against **all 4 golden evidence sources**. Verifying the sources is a behavioral policy — Claude follows these rules when deciding whether to call `knowledge_promote`. The server (`src/tools/guards.ts`) and `kg-tool-guard.sh` refuse a `reason` without the four tags `[docs:]`, `[code:]`, `[tests:]`, `[task:]`.
 
 **Evidence Tiers**:
 

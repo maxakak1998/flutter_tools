@@ -21,7 +21,7 @@
 | 5 | `knowledge_evolve` | Update chunk | New content, re-embed, version bump, re-link |
 | 6 | `knowledge_delete` | Delete chunk | Remove chunk and all its relationships |
 | 7 | `knowledge_validate` | Confirm/refute | Drive lifecycle via evidence-backed validation |
-| 8 | `knowledge_promote` | Graduate chunk | Promote lifecycle status (caller should verify golden evidence) |
+| 8 | `knowledge_promote` | Graduate chunk | Promote lifecycle status (the reason cites golden evidence; caller verifies it) |
 | 9 | `knowledge_briefing` | Domain overview | Session-start briefing: summaries, open questions, stale knowledge |
 | 10 | `knowledge_export` | Export graph | Markdown/JSON dump grouped by domain/category/lifecycle |
 | 11 | `knowledge_ingest` | Chunk raw text | Turn raw text into review candidates (does NOT auto-store) |
@@ -272,7 +272,9 @@ Note: The `action` field in the response returns the past tense form: `'confirme
 
 ## 8. knowledge_promote
 
-Promote a knowledge chunk to a higher lifecycle status. Caller should verify all 4 golden evidence sources before use.
+Promote a knowledge chunk to a higher lifecycle status. The server refuses a `reason` that lacks `[docs:]`, `[code:]`, `[tests:]` or `[task:]`; verifying that the four sources hold stays the caller's job.
+
+**Server rules** (`src/tools/guards.ts`): the server checks six rules on an agent's `knowledge_store` (topics list read first; source fits the category; 2+ entities have relations), `knowledge_evolve` (no change to `insight` or `question`), `knowledge_promote` (the four proofs) and `knowledge_validate` (evidence not blank). A broken call is refused with a `validation` error that starts with `BLOCKED: `, nothing written. The hook script `kg-tool-guard.sh` gives the same words before the call; it also judges the topics list per helper agent.
 
 **Parameters**:
 
@@ -292,7 +294,7 @@ Promote a knowledge chunk to a higher lifecycle status. Caller should verify all
 - Cannot promote low-confidence chunks (confidence < 0.5)
 - Cannot promote already-canonical chunks
 
-**Golden evidence guidance**: Before calling, verify ALL 4 golden evidence sources. This is caller-side policy; the handler itself only enforces lifecycle and confidence guards:
+**Golden evidence guidance**: Before calling, verify ALL 4 golden evidence sources. The server checks that the reason names each of the four tags, not that they are true:
 1. Documentation — `docs/` or `CLAUDE.md` confirms the knowledge
 2. Code — `src/` or `lib/` proves it
 3. Tests — `test/` or `scripts/` verifies it
@@ -635,7 +637,7 @@ Auto-promotes hypothesis → validated when `validation_count >= 3` AND `confide
 
 Lifecycle transitions: hypothesis → validated → promoted → canonical (requires conf ≥ 0.9). Also supports `active` → `promoted` directly. Guards: cannot promote chunks with confidence < 0.2 (typically refuted), cannot promote low-confidence chunks (confidence < 0.5), cannot promote already-canonical chunks. Note: The promote handler has no case for `refuted` lifecycle. In practice, `knowledge_validate` always revives refuted chunks to `hypothesis` before confidence can reach the 0.5 promotion threshold.
 
-**Golden evidence**: Caller should verify ALL 4 golden evidence sources before calling. This is a behavioral policy documented in CLAUDE.md, not a runtime check enforced by the handler. Use `reason` format: `Golden Evidence: [docs:path] [code:path:line] [tests:path] [task:issue-id]`. See [Validation Policy](engine.md#validation-policy-golden-evidence).
+**Golden evidence**: Caller should verify ALL 4 golden evidence sources before calling. The server refuses a reason that lacks one of the four tags (`src/tools/guards.ts`); whether the sources hold is not checked. Use `reason` format: `Golden Evidence: [docs:path] [code:path:line] [tests:path] [task:issue-id]`. See [Validation Policy](engine.md#validation-policy-golden-evidence).
 
 ### knowledge_list (enhanced)
 

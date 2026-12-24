@@ -27,8 +27,8 @@ export async function handlePromote(
   const previousLifecycle = chunk.lifecycle;
   let newLifecycle = chunk.lifecycle;
 
-  // Golden evidence is a caller-side policy documented in CLAUDE.md.
-  // This handler applies lifecycle/confidence guards only and does not verify evidence sources itself.
+  // The reason's four golden evidence tags are checked before this handler (tools/guards.ts); whether the sources hold is
+  // the caller's job. This handler applies lifecycle/confidence guards only.
   // Lifecycle promotion
   if (newLifecycle === 'canonical') {
     throw new Error('Chunk is already canonical — highest lifecycle state.');
