@@ -10,16 +10,10 @@ import { cpSync, existsSync, renameSync } from 'fs';
 import { join, resolve, relative } from 'path';
 import { activeTemplateSet, effectiveModes, ignoredModesInfo, formatProblem, loadTemplateSet, rolesHash, shippedTemplatesDir, PROJECT_TEMPLATES_REL } from './templates.js';
 import { getSetting } from './settings.js';
-import { findPacket, PacketLookupError } from './packet-store.js';
-import { diffHash, diffRange, changedPaths, git } from './diff-hash.js';
-import { runLint, fullTemplateCheck, shortCheckProblems, formatViolation, importGraphSetting, fileAtRev } from './lint.js';
-import { runBoundaries, writeBaselines, shrinkBaselines } from './boundaries.js';
+import { runLint, fullTemplateCheck, shortCheckProblems } from './lint.js';
 import { cliSessionId } from '../session-store.js';
 import { recordReview, ReviewRefusal } from './review.js';
 import { runExport } from './export.js';
-import { architectDocFolders, readModules, mapPaths } from './modules.js';
-import { writeImpact } from './module-impact.js';
-import { judgePaths, judgedPaths, o0Line } from './module-coverage.js';
 import { stampSlot, StampError } from './stamp.js';
 import { runValidate } from './validate.js';
 import { runFeedback } from './feedback.js';
@@ -31,9 +25,10 @@ import * as status from './commands/status.js';
 import * as bead from './commands/bead.js';
 import * as tasks from './commands/tasks.js';
 import * as evidence from './commands/evidence.js';
+import * as modules from './commands/modules.js';
 import * as reviews from './commands/reviews.js';
 import * as coverage from './commands/coverage.js';
-import { EXIT, out, err, startDir, UsageError, parseFlags, type ProjectContext, loadProjectSettings, requireAdopted, open, stepsAfter, rootSessionOf, type Handler } from './commands/shared.js';
+import { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted, open, stepsAfter, rootSessionOf, type Handler } from './commands/shared.js';
 
 export { EXIT, out, err, startDir, UsageError, parseFlags, loadProjectSettings, requireAdopted } from './commands/shared.js';
 export type { FlagKind, ParsedFlags, ProjectContext } from './commands/shared.js';
@@ -49,21 +44,13 @@ function valueAt(values: Record<string, unknown>, key: string): unknown {
   return cur;
 }
 
-/** The packet's target when the current branch has one packet, else pr.target_branch. */
-function targetOf(ctx: ProjectContext): string {
-  try { return findPacket(ctx.project.kgDir, ctx.project.workDir, {}).packet.target; }
-  catch (e) {
-    if (e instanceof PacketLookupError && e.kind === 'none') return String(getSetting(ctx.settings, 'pr.target_branch'));
-    throw new UsageError((e as Error).message);
-  }
-}
-
 const PR_COMMANDS: Record<string, Handler> = {
   ...packet.commands,
   ...status.commands,
   ...bead.commands,
   ...tasks.commands,
   ...evidence.commands,
+  ...modules.commands,
   ...reviews.commands,
   ...coverage.commands,
   setup: async (args) => {
@@ -163,78 +150,6 @@ const PR_COMMANDS: Record<string, Handler> = {
       return EXIT.OK;
     }
     throw new UsageError('usage: kg change templates init | check [--dir D] | show [<FILE> | --json | --short]');
-  },
-  'diff-hash': async (args) => {
-    const { flags } = parseFlags(args, { base: 'string', head: 'string' });
-    const ctx = requireAdopted();
-    const d = diffHash(ctx.project.workDir, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx), { // plain-diff-hash: prints git's hash for any range
-      base: typeof flags.base === 'string' ? flags.base : undefined, head: typeof flags.head === 'string' ? flags.head : undefined,
-    });
-    out(d.hash);
-    err(`base ${d.range.targetRef} ${d.range.base} head ${d.range.head}`);
-    return EXIT.OK;
-  },
-  modules: async (args) => {
-    const { flags, positional } = parseFlags(args, { diff: 'bool', paths: 'bool', json: 'bool', check: 'bool', base: 'string', 'write-baseline': 'bool', 'shrink-baseline': 'bool', write: 'bool', packet: 'string' });
-    const ctx = requireAdopted();
-    // the map and the files are the WORK folder's: in a linked worktree the branch's module files, not the main checkout's
-    const root = ctx.project.workDir;
-    const folders = architectDocFolders(root, (getSetting(ctx.settings, 'pr.grounding.architect_docs') as string[]) ?? []);
-    if (flags.check) {
-      if (flags.paths || flags.json || flags.diff) throw new UsageError('kg change modules --check cannot be combined with --paths, --diff or --json');
-      let range;
-      try { range = diffRange(root, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx), { base: typeof flags.base === 'string' ? flags.base : undefined }); }
-      catch (e) { if (e instanceof UsageError) throw e; throw new UsageError(`kg change modules --check: ${(e as Error).message.split('\n')[0]} | fix: fetch the target branch, or name the base with --base <ref>`); }
-      // gate 2 (boundaries): D1 to D7 over every module, when the shared settings name an import graph; the command is named, never run
-      const setting = importGraphSetting(ctx.settings);
-      const boundaries = setting
-        ? runBoundaries({ root, folders, setting, candidates: git(root, ['ls-files', '--', '.']).stdout.split('\n').filter(Boolean), baseText: p => fileAtRev(root, p, range.base) })
-        : null;
-      if (flags['write-baseline'] || flags['shrink-baseline']) {
-        if (flags['write-baseline'] && flags['shrink-baseline']) throw new UsageError('use --write-baseline or --shrink-baseline, not both');
-        if (!boundaries) throw new UsageError('no modules.import_graph setting in .knowledge-graph/settings.json: nothing to baseline');
-        const r = flags['write-baseline'] ? writeBaselines(root, boundaries, new Date().toISOString().slice(0, 10)) : shrinkBaselines(root, boundaries);
-        if (r.error) { err(r.error); for (const f of boundaries.faults.filter(x => x.rule === 'D3' || x.rule === 'D6' || x.rule === 'D7')) out(formatViolation(f)); return EXIT.NEGATIVE; }
-        for (const w of r.written) out(`wrote ${w}`);
-        return EXIT.OK;
-      }
-      const j = judgePaths(root, folders, judgedPaths(root, range.base, range.head));
-      for (const l of j.info) err(l);
-      for (const l of boundaries?.info ?? []) err(l);
-      const lines = [...(j.declared === 0 ? [o0Line(true)] : j.faults), ...(boundaries?.faults ?? []).map(f => ({ rule: f.rule, file: f.file, line: f.line, reason: f.reason, fix: f.fix }))];
-      for (const l of lines) out(formatViolation(l));
-      if (lines.length) return EXIT.NEGATIVE;
-      out(`ok: ${j.judged} changed source files, each owned by one module${boundaries ? '; module dependencies match the docs' : ''}`);
-      return EXIT.OK;
-    }
-    if (flags['write-baseline'] || flags['shrink-baseline']) throw new UsageError('--write-baseline and --shrink-baseline are --check options');
-    if (typeof flags.base === 'string') throw new UsageError('--base is a --check option');
-    if (flags.write || typeof flags.packet === 'string') {
-      // gate 3 (knowle-qmv1pu3): write the module verdict record of the packet from the diff
-      if (!flags.write || !flags.diff || flags.paths || flags.json) throw new UsageError('usage: kg change modules --diff --write [--packet ID]');
-      const o = await open(flags); if (typeof o === 'number') return o;
-      const w = writeImpact(o);
-      for (const l of w.lines) out(l);
-      return w.exitCode;
-    }
-    let paths: string[];
-    if (flags.diff) {
-      const d = diffHash(root, String(getSetting(ctx.settings, 'pr.remote')), targetOf(ctx)); // plain-diff-hash: needs the git range of the changed paths
-      paths = changedPaths(root, d.range.base, d.range.head);
-    } else if (flags.paths) paths = positional;
-    else throw new UsageError('usage: kg change modules --diff [--write [--packet ID]] | --paths P... [--json] | --check [--base REF] [--write-baseline | --shrink-baseline]');
-    const m = mapPaths(readModules(root, folders), paths);
-    if (flags.json) {
-      out(JSON.stringify({ modules: m.modules.map(x => ({ id: x.module.id, name: x.module.name, module_yaml: x.module.moduleYaml, contract_yaml: x.module.contractYaml, decisions: x.module.decisionsDir, paths: x.paths })), unowned: m.unowned }, null, 2));
-      return EXIT.OK;
-    }
-    for (const x of m.modules) {
-      out(`${x.module.id} ${x.module.name}`);
-      out(`  ${x.module.moduleYaml}`); out(`  ${x.module.contractYaml}`); out(`  ${x.module.decisionsDir}`);
-      out(`  paths: ${x.paths.join(', ')}`);
-    }
-    if (m.unowned.length) out(`unowned: ${m.unowned.join(', ')}`);
-    return EXIT.OK;
   },
   stamp: async (args) => {
     const { flags, positional } = parseFlags(args, { producer: 'string', model: 'string', packet: 'string' });
@@ -386,14 +301,13 @@ const SUBCOMMAND_USAGE: Record<string, Record<string, string>> = {
     ...bead.usage,
     ...tasks.usage,
     ...evidence.usage,
+    ...modules.usage,
     ...reviews.usage,
     ...coverage.usage,
-    'diff-hash': 'usage: kg change diff-hash [--base REF] [--head REF]',
     export: 'usage: kg change export [--url ADDRESS] [--draft]',
     feedback: 'usage: kg change feedback <file> [--mark KEYS] [--json] [--packet ID]',
     gate: 'usage: kg change gate [--packet ID] [--branch B] [--hook [--no-handoff]] [--json]',
     lint: 'usage: kg change lint [--packet ID] [--complete | --planning] [--json]',
-    modules: 'usage: kg change modules --diff | --paths P... [--json]',
     review: "usage: kg change review --person [--packet ID]  (records the person's one review of an urgent packet)",
     setup: 'usage: kg change setup [--check]',
     stamp: 'usage: kg change stamp <SLOT> [--producer person] [--model M] [--packet ID]',
