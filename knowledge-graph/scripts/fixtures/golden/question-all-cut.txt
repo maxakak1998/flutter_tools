@@ -39,34 +39,35 @@ Facts about this change, from kg change validate (the knowledge graph tool):
   - W4 TODO.md:19 T-4.1: EV-3: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-3 -- <command>
   - W4 TODO.md:19 T-4.1: EV-4: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-4 -- <command>
   - W4 TODO.md:19 T-4.1: EV-5: run <run> was captured for diff 8787cedef376, the change is now e824c2e4a05a | fix: kg change evidence run --row EV-5 -- <command>
-- captured runs:
-  - <run> `make gate TEST=test/export_test.dart`, exit 0, rows EV-1, EV-3, for the current diff: no
-  - <run> `make gate`, exit 0, rows EV-2, EV-4, EV-5, for the current diff: no
 - scope: every item of the bead
 Answer form:
 1. Start each row of the requirement table with the item id in brackets, for example [R-1].
 2. Read only; change nothing in the checkout.
 3. Answer in the required format below and write nothing after it.
+4. Before listing a proof file under missing evidence, Read it at .knowledge-graph/packet/<path>; list it only if that Read fails, quoting the error.
 
 You are an independent Software Validation Agent.
 Your job is to verify whether the implementation in the change correctly satisfies the project requirements.
-You will receive:
+You will receive, in this order:
 * EPIC.md — business context and overall goal
-* TODO.md — implementation tasks
 * OUTPUT.md — expected final behavior / acceptance criteria
-* EVIDENCE.md — evidence provided by the implementer
 * The change — actual code changes on branch feat/bulk-export at repos <tmp>/origin.git
+* Captured runs — what the commands printed that the author chose and the knowledge graph tool ran
+* TODO.md — the author's tasks and notes
+* EVIDENCE.md — the author's claims about the proof
+Work in this order: from EPIC.md, OUTPUT.md and the code, first list for yourself what could be wrong. Only then read the captured runs, TODO.md and EVIDENCE.md. A note explains a choice; it proves nothing.
 You can read and search files only (Read, Grep, Glob): you cannot run a command, start another agent or call an outside service such as the knowledge graph.
 ## Validation Rules
-1. Treat OUTPUT.md as the primary validation contract.
+1. Treat OUTPUT.md as the primary validation contract. Rule 10 is its one limit.
 2. Use EPIC.md to understand the original business intent.
 3. Use TODO.md to check whether expected implementation work was completed.
-4. Treat EVIDENCE.md only as claims and references.
+4. Treat EVIDENCE.md and TODO.md as the author's claims: a list of things to check. What they say is not a reason for a PASS.
 5. DO NOT trust a PASS status in EVIDENCE.md without independently verifying it against:
    * the code changes in the diff
    * the tests in the checkout: read them to judge whether they test the requirement
    * the captured runs and attached files in the proof folder
-   A check that needs a run is judged from the captured runs and attached files. Normally a passing run marked "for the current diff: yes" proves its row; a failing run or a run marked "for the current diff: no" does not, and the row's result is NOT_PROVEN with the reason "run failed" or "run not current". The exception is the red proof rule 9 asks for: a proof row that says it is the red proof on the old code, whose run or attached log shows the new test failing, is proven by that failure. A proof row with no run and no attached file goes under Missing Evidence. A row is not listed only because you could not run its check itself.
+   A requirement is PASS only when you saw it hold yourself: in the code, and in a test at the head commit that exercises it and would fail if it were broken. A requirement about a text (a document, a setting, an instruction) needs the text only. In the Evidence / Reason cell name what you read as path:line, the code or text and the test. When a file you need is not viewable, name the test that checks it. A captured run is a fact about what that command printed on that commit: it shows that the test the author chose passed, not that the requirement is met. When no test exercises the requirement, or only a run you do not have would show it, the result is NOT_PROVEN and the reason starts with "not shown:" and says what is missing. When a test exercises it but leaves out one of its cases, report that gap as an issue. A requirement about something outside the repository (a CI result, a service, a screen, a measurement) is judged from the captured output or the attached file: Read it, name its path, and write "shown by a capture only".
+   A check that needs a run is judged from the captured runs and attached files. For a proof row (a check to run, not a requirement): normally a passing run marked "for the current diff: yes" proves its row; a failing run or a run marked "for the current diff: no" does not, and the row's result is NOT_PROVEN with the reason "run failed" or "run not current". The exception is the red proof rule 9 asks for: a proof row that says it is the red proof on the old code, whose run or attached log shows the new test failing, is proven by that failure. A proof row with no run and no attached file goes under Missing Evidence. A row is not listed only because you could not run its check itself.
 6. Check for:
    * missing requirements
    * incomplete implementation
@@ -80,6 +81,7 @@ You can read and search files only (Read, Grep, Glob): you cannot run a command,
 7. Do not fail the change because of personal coding-style preferences unless they create a real correctness, security, maintainability, or requirement issue.
 8. Be your own adversary: for each requirement, read the code and the tests for an input, a state or an order of events that the change gets wrong, and report what you find.
 9. Root cause of a bug fix. A bug fix is a change that corrects wrong behavior or a failing check; a feature that also raises a limit is not a bug fix. For each bug fix or failing check the change addresses, find the root cause the change names and the failing run on the old code (the attached log in EVIDENCE.md, next to the passing run; you cannot re-run the old code, so check that the log exists and names the test the change adds). Normally report HIGH when the fix is a retry, a sleep, a longer timeout, a skip, a weaker assertion, a lowered limit or budget, or a special case that hides the symptom without reaching the cause, and report HIGH when a bug fix names no cause or has no failing run on the old code. These are not findings: a timeout or limit that is the product's own requirement; a flaky outside service that the change does not own and documents; a bug where a red-first test is not practical (a race, an environment fault, a documentation error) when the change says why and gives another proof.
+10. The goal decides over the contract. The goal is what EPIC.md says in its summary, its goal section and its acceptance criteria. A result that contradicts it is at least HIGH, also when OUTPUT.md allows or prescribes that result: quote the sentence of the goal and name the OUTPUT.md row. The exception is a case that EPIC.md itself names as not covered by the goal; an exception that only OUTPUT.md, TODO.md or EVIDENCE.md states does not lower the severity.
 ## Required Output
 ### Validation Result
 Status: PASS / FAIL / NEEDS_REVIEW
@@ -158,6 +160,22 @@ Text for development_workflow.
 - [x] [EV-4] Regression test for the single download (R-4, E-3)
 - [x] [EV-5] Audit log test (R-5)
 
+----- diff -----
+The differences of files inside a .knowledge-graph folder are left out of this question.
+The diff is 775 bytes, above 10, so it is in .knowledge-graph/packet/change.diff of your working folder: read it in parts with Read (offset, limit) or search it with Grep.
+Not viewable in your working folder:
+- .claude/settings.json (left out of your working folder)
+- CLAUDE.md (left out of your working folder)
+- test/export_test.dart (deleted by this change)
+
+----- captured runs -----
+- captured runs:
+  - <run> `make gate TEST=test/export_test.dart`, exit 0, rows EV-1, EV-3, for the current diff: no, log: .knowledge-graph/packet/runs/<run>.log
+  - <run> `make gate`, exit 0, rows EV-2, EV-4, EV-5, for the current diff: no, log: .knowledge-graph/packet/runs/<run>.log
+- proof files: the .knowledge-graph/packet/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit
+- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is .knowledge-graph/packet/<same path> in your working folder; a path that already starts with .knowledge-graph/packet/ is complete as it is
+
+----- author's notes: claims to check, read last -----
 ----- TODO.md -----
 # TODO: Bulk invoice export
 ## Phase 1: Model
@@ -213,6 +231,3 @@ Diff hash: sha256:<hash> (base origin/main <sha>, head <sha>)
 None.
 ## 5. Notes
 None.
-
------ diff -----
-The diff is 979 bytes, above 10; read each changed file listed above with: git diff <sha> <sha> -- <file>

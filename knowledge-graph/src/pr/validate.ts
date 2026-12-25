@@ -93,7 +93,19 @@ function runLine(r: RunRecord, hash: string, note: string | undefined): string {
   return `  - ${r.id} ${what}, exit ${r.exit_code}, rows ${r.rows.join(', ')}, ${forDiff}`;
 }
 
-/** Spec 10 step 3: (a) facts and the answer's form, (b) the step prompt, slots filled, (c) the Epic and the files, (d) the diff. */
+/**
+ * A file of the set is the author's notes when it holds the task sections or the evidence table and no requirements
+ * (knowle-nj1tn3i): the question gives such files last, as claims to check. Found by role, so no file name stands in code.
+ */
+function isAuthorNotes(o: Opened, name: string): boolean {
+  const roles = (o.set.roles[name]?.sections ?? []).flatMap(s => [s.role, ...(s.parts ?? []).map(p => p.role)]);
+  return (roles.includes('phases') || roles.includes('evidence_table')) && !roles.includes('requirements');
+}
+
+/**
+ * Spec 10 step 3, in the order of knowle-nj1tn3i: the facts and the answer's form, the step prompt with its slots filled,
+ * the Epic and the files that are no author notes, the diff, the captured runs, and last the author's notes.
+ */
 export function buildPrompt(i: PromptInput): string {
   const { o, diff } = i;
   const p = o.packet;
@@ -116,12 +128,8 @@ export function buildPrompt(i: PromptInput): string {
     '- mode: full',
     '- changed files:', ...(files.length ? files : ['  - none']),
     `- lint (kg change lint --complete): ${i.lintLines.length ? `${i.lintLines.length} problem(s)` : 'clean'}`, ...i.lintLines.map(l => `  - ${l}`),
-    '- captured runs:', ...(runs.length ? runs : ['  - none']),
-    `- proof files: the ${PROOF_DIR}/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit`,
-    `- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is ${PROOF_DIR}/<same path> in your working folder; a path that already starts with ${PROOF_DIR}/ is complete as it is`,
     `- scope: ${p.scope.length ? p.scope.join(', ') : 'every item of the bead'}`,
     ...p.related.filter(r => r.carries.length).map(r => `- related change ${r.ref} (${r.relation}) carries ${r.carries.join(', ')}`),
-    ...verdictFacts,
     'Answer form:',
     '1. Start each row of the requirement table with the item id in brackets, for example [R-1].',
     '2. Read only; change nothing in the checkout.',
@@ -135,14 +143,17 @@ export function buildPrompt(i: PromptInput): string {
   const values: Record<string, string> = { branch: p.branch, repo: i.repo }; // keys = FILLED_SLOTS (templates.ts, rule T7)
   for (const [slot, token] of Object.entries(set.roles[name]?.slots ?? {})) prompt = prompt.split(token).join(values[slot] ?? '');
   const parts = [facts.join('\n'), '', prompt.trimEnd(), ''];
-  for (const f of o.modeFiles) {
+  const packetFile = (f: string): void => {
+    const path = join(o.dir, `${f}.md`);
+    parts.push(`----- ${f}.md -----`, existsSync(path) ? readFileSync(path, 'utf-8').trimEnd() : '(missing)', '');
+  };
+  for (const f of o.modeFiles.filter(n => !isAuthorNotes(o, n))) {
     if (f === set.set.bead) {
       const bead = o.model?.bead;
       if (bead) parts.push(`----- ${f}.md -----`, renderEpicFile(set.roles[f], bead, p, relatedBeadsLine(bead.ref, briefsFromSync(o.project.kgDir))).trimEnd(), '');
       continue;
     }
-    const path = join(o.dir, `${f}.md`);
-    parts.push(`----- ${f}.md -----`, existsSync(path) ? readFileSync(path, 'utf-8').trimEnd() : '(missing)', '');
+    packetFile(f);
   }
   // R-24: the differences of files inside a `.knowledge-graph` folder are not in the question (the copy leaves that folder out); one line says so
   const changes = git(root, ['-c', 'core.quotepath=off', 'diff', '--name-status', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
@@ -151,17 +162,25 @@ export function buildPrompt(i: PromptInput): string {
   const d = git(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', ...range, ':(exclude,glob)**/.knowledge-graph/**']).stdout;
   parts.push('----- diff -----');
   if (changes.some(c => inKg(c.path))) parts.push(KG_DIFF_LINE);
-  if (Buffer.byteLength(d) <= i.maxDiffBytes) { parts.push(d.trimEnd()); return `${parts.join('\n')}\n`; }
-  if (i.copyDir) {
-    mkdirSync(join(i.copyDir, PROOF_DIR), { recursive: true });
-    writeFileSync(join(i.copyDir, DIFF_FILE), d.trimEnd());
+  if (Buffer.byteLength(d) <= i.maxDiffBytes) parts.push(d.trimEnd());
+  else {
+    if (i.copyDir) {
+      mkdirSync(join(i.copyDir, PROOF_DIR), { recursive: true });
+      writeFileSync(join(i.copyDir, DIFF_FILE), d.trimEnd());
+    }
+    parts.push(`The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is in ${DIFF_FILE} of your working folder: read it in parts with Read (offset, limit) or search it with Grep.`);
+    // R-23: a deleted file, and a changed file under a left-out path, are not in the copy, so the question says so
+    const missing = changes.filter(c => !inKg(c.path) && (c.status === 'D' || isLeftOut(c.path)))
+      .map(c => `- ${c.path} (${c.status === 'D' ? 'deleted by this change' : 'left out of your working folder'})`);
+    if (missing.length) parts.push('Not viewable in your working folder:', ...missing);
   }
-  parts.push(`The diff is ${Buffer.byteLength(d)} bytes, above ${i.maxDiffBytes}, so it is in ${DIFF_FILE} of your working folder: read it in parts with Read (offset, limit) or search it with Grep.`);
-  // R-23: a deleted file, and a changed file under a left-out path, are not in the copy, so the question says so
-  const missing = changes.filter(c => !inKg(c.path) && (c.status === 'D' || isLeftOut(c.path)))
-    .map(c => `- ${c.path} (${c.status === 'D' ? 'deleted by this change' : 'left out of your working folder'})`);
-  if (missing.length) parts.push('Not viewable in your working folder:', ...missing);
-  return `${parts.join('\n')}\n`;
+  parts.push('', '----- captured runs -----',
+    '- captured runs:', ...(runs.length ? runs : ['  - none']),
+    `- proof files: the ${PROOF_DIR}/ folder of your working folder holds the logs and attached files named in the runs above; it is not part of the commit`,
+    `- proof paths: a path evidence/<name> or runs/<id>.log in the packet files is ${PROOF_DIR}/<same path> in your working folder; a path that already starts with ${PROOF_DIR}/ is complete as it is`,
+    '', "----- author's notes: claims to check, read last -----", ...verdictFacts);
+  for (const f of o.modeFiles.filter(n => isAuthorNotes(o, n))) packetFile(f);
+  return `${parts.join('\n').trimEnd()}\n`;
 }
 
 /** One line per CI row (its text holds `gh run view`) with no proof, or whose newest CI proof tested a commit other than the head. */
