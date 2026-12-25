@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-10"
+  ],
+  "steps": "Run: npx tsx ~/.claude/handoffs/knowledge-graph/night-20261224/flow-faults-torn-read.mts <dir holding src/>. First dir: git archive e1899b3 src plus a link to node_modules; second: the branch worktree knowledge-graph folder. Script text is at the end of the file.",
+  "by": "session:7a2c5d2a-c75f-4d78-adcd-ef49ec89e574",
+  "file_name": "evidence/e0318bc9-flow-faults-EV-10-torn-read.txt",
+  "file_kind": "log",
+  "file_sha256": "e0318bc98418f190140f249f5b334297525a8e4382e719ebbcb714bfc171b4f1",
+  "file_bytes": 1465,
+  "exit_code": 0,
+  "started_at": "2026-12-25T03:25:10.053Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:e3bf9c650ec4b7ed8d31364f06fd7d54745f31a425d0e17173efe34840dee119",
+  "head_sha": "f616614ab9f0571940a43af54e93edef21c607a2",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-cbb46f39"
+}

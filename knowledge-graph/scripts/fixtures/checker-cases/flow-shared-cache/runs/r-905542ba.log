@@ -1,0 +1,201 @@
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-NdVN7G/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-NdVN7G/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-DK5Nbi/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-DK5Nbi/work
+  ✅ LOW-6: make -C is not decided
+  ✅ LOW-6: make -C is not decided gives an info line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-dPAkNj/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-dPAkNj/work
+  ✅ LOW-6: make -f is not decided
+  ✅ LOW-6: make -f is not decided gives an info line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-THNLn8/work
+  ✅ LOW-6: a Makefile with include is not decided
+  ✅ LOW-6: a Makefile with include is not decided gives an info line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-CB6rij/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-CB6rij/work
+  ✅ LOW-6: an absolute command path is an X4 violation
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-gUSG1k/work
+  ✅ LOW-6: `lint gate:` counts as the gate target
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-pdWExp/work
+  ✅ LOW-6: a missing plain target is still X4
+[... 182 lines cut from this case ...]
+  ✅ E-6: --planning refuses the planned command env -- sh -c x
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning refuses the planned command env -i sh -c x
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning refuses the planned command env sh -c x
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning refuses the planned command env -S 'sh -c x'
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning refuses the planned command env --split-string='sh -c x'
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning refuses the planned command "bash" -c x
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning refuses the planned command kg change gate
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning refuses the planned command node dist/cli.js change validate
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning passes `npx tsx scripts/new-test.ts`
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: plain lint passes a command naming a file not yet committed
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning passes `bash -- -c`
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning passes `bash scripts/x.sh -c ci`
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning passes `python3 -c 'print(1)'`
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: --planning passes `make gate` then `a | b`
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-E6SoGc/work
+  ✅ E-6: a proof line with no backticked text is skipped
+  ✅ E-6, R-8: evidence run -- bash -c is refused as shell code with the runner fix line
+  ✅ R-6: the Epic check names an uncommitted file present on disk
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-HVaQkH/work
+  ✅ R-6: the plan check says the same, with the fix
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-HVaQkH/work
+  ✅ E-6: a path present nowhere keeps "does not exist"
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-HVaQkH/work
+  ✅ R-7: a file name span first, the spaced command second: the command is judged
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-HVaQkH/work
+  ✅ R-7: a file name span first and a clean command second passes
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-HVaQkH/work
+  ✅ plan-checks R-10: a row whose only span is one word names a file, so no X4 (evidence run still judges a one-word command)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-HVaQkH/work
+  ✅ plan-checks R-10: no span holds white space: nothing is judged
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-HVaQkH/work
+  ✅ R-8: a separate <id> word is no shell code in a plan
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-HVaQkH/work
+  ✅ E-8: kg change evidence run --row EV-1 -- cat <id>.log stays shell code in a plan
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-HVaQkH/work
+  ✅ E-8: kg change evidence run --row EV-1 -- tool --id=<id> stays shell code in a plan
+  ✅ E-8: without the plan flag, <id> is shell code in lint and record mode
+  ✅ E-8: a recorded run with <id> is refused as shell code
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-QL9b5k/work
+  ✅ R-1: a placeholder of several words passes the plan check: gh run view <run id> --exit-status
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-QL9b5k/work
+  ✅ R-1: a placeholder of several words passes the plan check: kg change evidence attach --row EV-2 --steps "<replay steps>" scripts/x.log
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-QL9b5k/work
+  ✅ R-1: a placeholder of several words passes the plan check: kg change evidence attach --row EV-2 --steps <replay steps> scripts/x.log
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-QL9b5k/work
+  ✅ E-1: <run id>.log stays shell code in a plan, quoted as written
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-QL9b5k/work
+  ✅ E-1: --id=<run id> stays shell code in a plan, quoted as written
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-QL9b5k/work
+  ✅ E-1: < run id > stays shell code in a plan, quoted as written
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-QL9b5k/work
+  ✅ E-1: <run  id> stays shell code in a plan, quoted as written
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-QL9b5k/work
+  ✅ E-2: <id> keeps passing in a plan
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-QL9b5k/work
+  ✅ E-2: <id>.log stays shell code in a plan
+  ✅ R-2: without the plan flag, <run id> is shell code in lint and record mode
+  ✅ R-2: a recorded run with ["<run id>"] is refused as shell code
+  ✅ R-2: a recorded run with ["<run","id>"] is refused as shell code
+  ✅ R-8: bash -c 'make a' with the runner script at head: the runner fix line
+  ✅ R-8: sh -c 'make a && make b' with the runner script at head: the runner fix line
+  ✅ R-8: another shell-code problem keeps the general fix
+  ✅ R-8: bash -c 'make a' with no runner script: the general words
+  ✅ R-8: sh -c 'make a && make b' with no runner script: the general words
+  ✅ R-8: another shell-code problem keeps the general fix
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: npm test --prefix sub: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: npm test --prefix=sub: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: npm test --prefix ./sub: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: npm -C sub test: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: npm run test -C sub: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: pnpm -C sub test: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: pnpm --dir sub run test: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: pnpm --dir=sub test: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: yarn --cwd sub test: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: yarn --cwd=sub run test: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: pnpm test --filter x: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: npm test -- --prefix sub: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: npm start: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: yarn workspace app test: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ✅ R-7: npm t: no X4 line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-7 / E-10: npm --prefix sub run build: sub/package.json has no script "build" — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-7 / E-10: npm test --prefix noscript: noscript/package.json has no script "test" — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-7 / E-10: npm test --prefix bare: no bare/package.json at the head — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-7 / E-10: pnpm -C bare test: no bare/package.json at the head — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: npm test -w app: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: npm test --workspaces: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: npm -ws test: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: pnpm -r test: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: pnpm --filter app test: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: npm run --silent test: the "not checked" line, no violation — {"v":["package.json has no script \"--silent\""],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: npm --loglevel silent test: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: npm --prefix sub --prefix noscript test: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: pnpm test --dir sub: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: yarn test --cwd sub: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: npm test --prefix /tmp: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: npm test --prefix link: the "not checked" line, no violation — {"v":[],"info":[]}
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-pr-fx-9UMnrC/work
+  ❌ R-8: yarn --cwd bare test: the "not checked" line, no violation — {"v":[],"info":[]}
+  ❌ E-11: proj/sub/package.json is read
+  ❌ E-11: the top sub/ does not count
+  ❌ E-11: a folder missing under the project is not looked up at the top
+
+📊 Results: 177 passed, 20 failed

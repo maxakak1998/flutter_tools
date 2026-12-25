@@ -1,0 +1,21 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "file",
+  "rows": [
+    "EV-6"
+  ],
+  "steps": "In knowledge-graph/ of the packet worktree at the final commit: npm run arch:graph, then kg change modules --check",
+  "by": "session:fd488e75-e0f1-4244-bd30-48a40d093ebc",
+  "file_name": "evidence/2052696a-bd-ev6.txt",
+  "file_kind": "log",
+  "file_sha256": "2052696a25dcf8b1789864fe557d1c889a739e8e44b09c530ac7ad0e78eed89b",
+  "file_bytes": 142,
+  "exit_code": 0,
+  "started_at": "2026-12-25T02:21:14.813Z",
+  "duration_ms": 0,
+  "diff_hash": "sha256:71106b80b557408f5070daf561771a91a96741e916068802d746e85a2d22182c",
+  "head_sha": "df00b5293f2ec52bae95085ee1596fddbffe9338",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-6f4b3210"
+}

@@ -1,0 +1,201 @@
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-rItPPD/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-rItPPD/work
+
+📋 E-1, E-2, E-4: commits into another KG project
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-2TPFXx/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-2TPFXx/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-zskS7j/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-zskS7j/work
+  ✅ baseline: a session in B blocks its own commit
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-zskS7j/work
+  ✅ E-1 / AC-1: git -C <B> commit is blocked by B with the head line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-zskS7j/work
+  ✅ E-1: cd <B> && git commit gives the same answer
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-zskS7j/work
+  ✅ E-2: with a filled packet on fix/b the same commit passes with no line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-4: a plain repository passes with today's note and no head line
+[... 25 lines cut from this case ...]
+📋 E-5, E-6: B's settings and flow-required mark
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-5: no pr section and no kg-work entry: no line at all
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-5 / R-3: with the kg-work entry and no pr section: change flow missing after the head line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-EzZMmq/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-6 / R-3: a settings error is B's own line after the head line
+
+📋 E-7: a line that mixes A and B
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-5cVdz4/work
+  ✅ E-7: B's block shows although A's push passes
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-5cVdz4/work
+  ✅ E-7: both groups' block lines show, A first
+
+📋 E-8, E-12: the bypass is written in B, nothing in A, no daemon
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-8: the bypass answer comes after the head line
+  ✅ E-8 / R-6: the bypass is recorded in B's packet
+  ✅ E-8: B's activity.log holds the bypass with the session id
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-j1xz3c/work
+  ✅ E-8 / E-12: A's .knowledge-graph file list and contents are unchanged
+  ✅ E-12: B holds no daemon.port or daemon.pid
+
+📋 E-9: B's own target branch
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-9: a code commit into B on its target branch is blocked
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-9: a commit of KG data only into B on its target branch passes with no line
+
+📋 E-10: B's push gate
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-10: a push with the handed-over diff passes
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-10: a new commit after the hand-over is blocked by B's S3 line
+
+📋 E-11, E-14, E-15: nested clone, same-repository sub-project, linked worktree
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work/nested
+  ✅ E-11: a nested clone with its own KG project is judged by that project
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-14: a sub-folder project of A's repository gets A's answer, no head line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-4CqrtX/work
+  ✅ E-15: a linked worktree of B is judged by B and named by its own folder
+
+📋 flow-faults: the shared settings of the working copy a command acts on decide, not the session folder's
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-BZfH1U/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-BZfH1U/work
+  ✅ R-1 / AC-1: baseline from inside the worktree (agent)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-axspTz/work
+  ✅ R-1 / AC-1: main says owner, worktree agent: git -C from main answers as inside
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-axspTz/work
+  ✅ R-1 / AC-1: cd <worktree> && git commit from main answers as inside
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-axspTz/work
+  ✅ E-2: a subfolder of the worktree gets the worktree's answer
+  ✅ E-1: from another linked worktree the target worktree's settings decide
+  ✅ R-1 / AC-2: baseline from inside the worktree (owner)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-GJcobo/work
+  ✅ R-1 / AC-2: main says agent, worktree owner: git -C from main answers as inside
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-GJcobo/work
+  ✅ R-1 / AC-2: cd <worktree> && git commit from main answers as inside
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-GJcobo/work
+  ✅ E-2: a subfolder of the worktree gets the worktree's answer
+  ✅ E-1: from another linked worktree the target worktree's settings decide
+
+📋 R-2: the personal settings raise a point and never lower it
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-L6RNYQ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-L6RNYQ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-VLTt4h/work
+  ✅ R-2 / AC-10: shared agent, personal owner: refused from the main copy
+  ✅ R-2 / AC-10: shared agent, personal owner: refused from the worktree
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-zQb3U2/work
+  ✅ R-2 / AC-10: shared owner, personal agent: refused from the main copy
+  ✅ R-2 / AC-10: shared owner, personal agent: refused from the worktree
+
+📋 R-3, E-5: a worktree without a kg project of its own is judged by the session's
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-jtStPA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-jtStPA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-37tJo2/work
+[knowledge-graph] Warning: could not parse $TMPDIR/kg-wc3-37tJo2/wt/.knowledge-graph/config.json: SyntaxError: Expected property name or '}' in JSON at position 2 (line 1 column 3)
+    at JSON.parse (<anonymous>)
+    at discoverProject (<home>/flutter_tools/.claude/worktrees/kg-flow-faults/knowledge-graph/src/project.ts:88:29)
+    at projectInCopy (<home>/flutter_tools/.claude/worktrees/kg-flow-faults/knowledge-graph/src/pr/gate.ts:514:17)
+    at hookDecision (<home>/flutter_tools/.claude/worktrees/kg-flow-faults/knowledge-graph/src/pr/gate.ts:431:71)
+    at <anonymous> (<home>/flutter_tools/.claude/worktrees/kg-flow-faults/knowledge-graph/scripts/pr-hook-cross-project-test.ts:35:3)
+    at Object.at (<home>/flutter_tools/.claude/worktrees/kg-flow-faults/knowledge-graph/scripts/pr-hook-cross-project-test.ts:104:54)
+    at workingCopies (<home>/flutter_tools/.claude/worktrees/kg-flow-faults/knowledge-graph/scripts/pr-hook-cross-project-test.ts:150:21)
+    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    at async main (<home>/flutter_tools/.claude/worktrees/kg-flow-faults/knowledge-graph/scripts/pr-hook-cross-project-test.ts:459:3)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-37tJo2/work
+  ✅ E-5: config.json that cannot be read: the main copy's owner stop holds
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-37tJo2/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-37tJo2/work
+  ✅ R-3 / AC-3: no kg folder in the worktree: the main copy's owner stop holds
+
+📋 R-15, E-26: a worktree with no branch checked out keeps the session's project
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc16-rPoUnw/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc16-rPoUnw/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc16-JJKdS1/work
+  ✅ R-15 / E-26: main agent, detached worktree owner: passes with the note, as before
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc16-d7Tj79/work
+  ✅ R-15 / E-26: main owner, detached worktree agent: passes with the note, as before
+
+📋 E-3, E-4: the worktree's settings without a pr section, and ones that do not parse
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-SfGgAA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-SfGgAA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-dABuRu/work
+  ✅ E-3: no pr section: the same line as from inside the worktree
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-9N0DRl/work
+  ✅ E-4: not JSON: the same line as from inside the worktree
+
+📋 E-2: the project in a subfolder of the repository
+[knowledge-graph] Discovered project "sub" at $TMPDIR/kg-wc5-DyFhLG/work/proj
+  ✅ E-2: the worktree's proj/ settings decide
+
+📋 R-6: the parts of one line in two working copies
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-QcgVhA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-QcgVhA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-fzREME/work
+  ✅ E-6 baseline: a push after a ready hand-over is blocked
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-fzREME/work
+  ✅ E-6 / AC-4: mark-draft in the main copy frees the push from the worktree
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-fzREME/work
+  ✅ E-6: a push before mark-ready gives no never-pushed line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc7-yhQcHA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc7-yhQcHA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc7-s3mSmM/work
+  ✅ E-7 / AC-4: refused with the worktree's lines
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc8-IuMzTH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc8-IuMzTH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc8-PZz3k7/work
+  ✅ E-8: one bypass line, a skip record on each packet
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc9-tEJ6p3/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc9-tEJ6p3/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc9-gIosRy/work
+  ✅ E-23: the block lines of both working copies, no newer build
+
+📋 R-13, E-19, E-20: push, ready and merge with no number from the main copy into the worktree
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc10-31ZjVt/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc10-31ZjVt/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc10-0dKohP/work
+  ✅ R-13 / E-19: the never-pushed line names the worktree's remote
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc11-ETkMCk/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc11-ETkMCk/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc11-H0jOLA/work
+  ✅ R-13 / E-20: git push with the switch off in the worktree answers as inside
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc11-H0jOLA/work
+  ✅ R-13 / E-20: gh pr merge with the switch off in the worktree answers as inside
+
+📋 R-4, R-14, E-21, E-25: a change named by its number
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc12-UQ3uWy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc12-UQ3uWy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc12-CJ5eB9/work
+  ✅ R-4 / AC-11: main agent, the branch's worktree owner: the worktree's hand-over setting decides
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc12-WUubRY/work
+  ✅ R-4 / AC-11: main owner, the branch's worktree agent: the worktree's hand-over setting decides
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc13-HmWsj3/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc13-HmWsj3/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc13-nDaVdl/work
+  ✅ E-21 / R-14: the main copy's switch decides
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc14-wFPVlQ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc14-wFPVlQ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc14-ZtgbFI/work
+  ✅ E-25 / R-14: the never-pushed line names the main copy's remote
+
+📋 R-5: a session in a folder with no kg project
+  ✅ R-5 / AC-12: not checked
+
+📋 R-8: the docs name the rule
+  ✅ EV-5: pr-flow.md holds the head line text
+  ✅ EV-5: pr-flow.md names both out-of-scope cases
+
+66 passed, 0 failed

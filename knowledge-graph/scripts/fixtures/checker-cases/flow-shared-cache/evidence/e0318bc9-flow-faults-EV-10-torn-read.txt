@@ -1,0 +1,20 @@
+one program saves a chunk in a loop while a second one reads it for six seconds
+--- old code (src at e1899b3)
+reads 208087 torn 20942 Unexpected end of JSON input
+writes 31500
+exit=0
+--- new code (src at 5f93ed7)
+reads 257422 torn 0 
+writes 15400
+exit=0
+--- script
+import { mkdtempSync, writeFileSync } from 'fs'; import { join } from 'path'; import { tmpdir } from 'os'; import { spawn } from 'child_process';
+const { exportChunkToFile } = await import(process.argv[2] + '/src/sync/export.ts');
+const d = mkdtempSync(join(tmpdir(), 'ff3-'));
+const mk = (v: number) => ({ id:'i', sync_id:'s1', version:v, content:'x'.repeat(4000)+v, summary:'', domain:'d', category:'issue', importance:'high', layer:'l', keywords:[], entities:[], tags:[], lifecycle:'active', source:'s', created_at:'a', updated_at:String(v), blocked_by:[], attachment_refs:[] });
+await exportChunkToFile(mk(0) as any, d);
+const f = join(d,'chunks','s1.json');
+const reader = `const fs=require('fs');let n=0,bad=0,msg='';const end=Date.now()+6000;while(Date.now()<end){n++;try{JSON.parse(fs.readFileSync(${JSON.stringify(f)},'utf-8'))}catch(e){bad++;msg=e.message}}console.log('reads '+n+' torn '+bad+' '+msg)`;
+const c = spawn(process.execPath, ['-e', reader], { stdio: 'inherit' }); let done = false; c.on('close', () => { done = true; });
+let v = 1; while (!done) { await exportChunkToFile(mk(v++) as any, d); if (v % 50 === 0) await new Promise(r => setTimeout(r)); }
+console.log('writes', v);

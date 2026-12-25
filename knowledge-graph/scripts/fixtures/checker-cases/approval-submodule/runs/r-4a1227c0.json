@@ -1,0 +1,20 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-1"
+  ],
+  "command": "npx tsx scripts/approvals-switch-test.ts",
+  "exit_code": 1,
+  "started_at": "2026-12-25T01:39:52.130Z",
+  "duration_ms": 72859,
+  "output_sha256": "c2b61f0adba61e90aad35d5609081cf8e7c2b27cbd653a3200fd2edd7d987342",
+  "output_bytes": 13355,
+  "tail": "  ❌ R-1: nothing set: epic and handover are owner, output and release are agent — owner,owner,owner,agent\n  ❌ R-1: one point set keeps its value, the others are the built-in ones — owner,owner,agent,agent\n  ❌ R-2: with the points unset the commit is refused for epic and not for output — commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn\n  ❌ R-2: the Epic approved once and no output question: two later code commits pass — commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn\n  ❌ R-5: a new project gets owner, agent, owner, agent — {\"epic\":\"owner\",\"output\":\"owner\",\"handover\":\"owner\",\"release\":\"agent\"}\n📋 E-5, E-16: the function itself\n  ❌ R-10: E-5: a question answered before the lock keeps its answer\n  ❌ R-17: E-16: a working copy on a disk that is not attached keeps a question without a packet open\n  ❌ R-17: E-16 (packet): the packet's branch on a disk that is not attached keeps the question open\n\n📋 E-6: the user file of this computer\n  ❌ R-6: E-6: the user file raises output to owner: the question stays open — usage: kg projects prune | kg projects check\n\n\n📋 R-11: a closed question is not an approval\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-g-r11-QGKwXM/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-g-r11-QGKwXM/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-g-r11-aPEX8W/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-switch-g-r11-aPEX8W/work\n  ❌ R-11: after the close and output owner again the commit is refused with none is asked — usage: kg projects prune | kg projects check\n\ncommit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn\ncommit: output ef90f5e6 waits for the owner | fix: kg change wait ef90f5e6 in the background\n\n66 passed, 40 failed",
+  "diff_hash": "sha256:1de9c24d8aeb0448047dfc54e6cef83f1a567530144bb919e24d7da92ba0bb02",
+  "head_sha": "519cc6bda4c7effa9c963cf5b65ac73c8b25a16f",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "old_code": true,
+  "id": "r-4a1227c0"
+}

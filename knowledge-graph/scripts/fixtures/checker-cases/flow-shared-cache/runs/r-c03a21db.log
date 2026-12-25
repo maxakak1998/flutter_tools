@@ -1,0 +1,201 @@
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-DhtdGx/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-DhtdGx/work
+
+📋 E-1, E-2, E-4: commits into another KG project
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-87BTzZ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-87BTzZ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-oHZinJ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-oHZinJ/work
+  ✅ baseline: a session in B blocks its own commit
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-oHZinJ/work
+  ✅ E-1 / AC-1: git -C <B> commit is blocked by B with the head line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-oHZinJ/work
+  ✅ E-1: cd <B> && git commit gives the same answer
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-oHZinJ/work
+  ✅ E-2: with a filled packet on fix/b the same commit passes with no line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-4: a plain repository passes with today's note and no head line
+[... 20 lines cut from this case ...]
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-PUGCbX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-PUGCbX/work
+  ✅ E-3: glab mr create passes once the branch is pushed to upstream only (the hook may only add the marked-ready line)
+
+📋 E-5, E-6: B's settings and flow-required mark
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-5: no pr section and no kg-work entry: no line at all
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-5 / R-3: with the kg-work entry and no pr section: change flow missing after the head line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-Fl1nTa/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-6 / R-3: a settings error is B's own line after the head line
+
+📋 E-7: a line that mixes A and B
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-1v1NCA/work
+  ✅ E-7: B's block shows although A's push passes
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-1v1NCA/work
+  ✅ E-7: both groups' block lines show, A first
+
+📋 E-8, E-12: the bypass is written in B, nothing in A, no daemon
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-8: the bypass answer comes after the head line
+  ✅ E-8 / R-6: the bypass is recorded in B's packet
+  ✅ E-8: B's activity.log holds the bypass with the session id
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xb-83UoeL/work
+  ✅ E-8 / E-12: A's .knowledge-graph file list and contents are unchanged
+  ✅ E-12: B holds no daemon.port or daemon.pid
+
+📋 E-9: B's own target branch
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-9: a code commit into B on its target branch is blocked
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-9: a commit of KG data only into B on its target branch passes with no line
+
+📋 E-10: B's push gate
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-10: a push with the handed-over diff passes
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-10: a new commit after the hand-over is blocked by B's S3 line
+
+📋 E-11, E-14, E-15: nested clone, same-repository sub-project, linked worktree
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work/nested
+  ✅ E-11: a nested clone with its own KG project is judged by that project
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-14: a sub-folder project of A's repository gets A's answer, no head line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-xa-gcJuPH/work
+  ✅ E-15: a linked worktree of B is judged by B and named by its own folder
+
+📋 flow-faults: the shared settings of the working copy a command acts on decide, not the session folder's
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-9r7rCX/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-9r7rCX/work
+  ✅ R-1 / AC-1: baseline from inside the worktree (agent)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-r9JToG/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-r9JToG/work
+  ❌ R-1 / AC-1: main says owner, worktree agent: git -C from main answers as inside — 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn want 0|
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-r9JToG/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-r9JToG/work
+  ❌ R-1 / AC-1: cd <worktree> && git commit from main answers as inside — 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn want 0|
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-r9JToG/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-r9JToG/work
+  ❌ E-2: a subfolder of the worktree gets the worktree's answer — 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn want 0|
+  ❌ E-1: from another linked worktree the target worktree's settings decide — 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn want 0|
+  ✅ R-1 / AC-2: baseline from inside the worktree (owner)
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-pFBRE2/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-pFBRE2/work
+  ❌ R-1 / AC-2: main says agent, worktree owner: git -C from main answers as inside — 0| want 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-pFBRE2/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-pFBRE2/work
+  ❌ R-1 / AC-2: cd <worktree> && git commit from main answers as inside — 0| want 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-pFBRE2/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc1-pFBRE2/work
+  ❌ E-2: a subfolder of the worktree gets the worktree's answer — 0| want 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn
+  ❌ E-1: from another linked worktree the target worktree's settings decide — 0| want 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn
+
+📋 R-2: the personal settings raise a point and never lower it
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-6lfYWd/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-6lfYWd/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-eupx9t/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-eupx9t/work
+  ✅ R-2 / AC-10: shared agent, personal owner: refused from the main copy
+  ✅ R-2 / AC-10: shared agent, personal owner: refused from the worktree
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-ZWpRzE/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc2-ZWpRzE/work
+  ❌ R-2 / AC-10: shared owner, personal agent: refused from the main copy — 0|
+  ✅ R-2 / AC-10: shared owner, personal agent: refused from the worktree
+
+📋 R-3, E-5: a worktree without a kg project of its own is judged by the session's
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-bumk9D/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-bumk9D/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-zmzqk8/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-zmzqk8/work
+  ✅ E-5: config.json that cannot be read: the main copy's owner stop holds
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-zmzqk8/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc3-zmzqk8/work
+  ✅ R-3 / AC-3: no kg folder in the worktree: the main copy's owner stop holds
+
+📋 E-3, E-4: the worktree's settings without a pr section, and ones that do not parse
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-JWrmNy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-JWrmNy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-iEGzFs/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-iEGzFs/work
+  ❌ E-3: no pr section: the same line as from inside the worktree — 0| want 2|change flow missing on feat/bulk-export: the branch was made before .knowledge-graph/settings.json held the change-flow section | fix: merge or rebase main into it
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-RlMKAF/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc4-RlMKAF/work
+  ❌ E-4: not JSON: the same line as from inside the worktree — 0| want 0|kg-pr-gate: not gated: .knowledge-graph/settings.json: does not parse: Expected property name or '}' in JSON at position 2 (line 1 column 3)
+
+📋 E-2: the project in a subfolder of the repository
+[knowledge-graph] Discovered project "sub" at $TMPDIR/kg-wc5-LCvqLy/work/proj
+[knowledge-graph] Discovered project "sub" at $TMPDIR/kg-wc5-LCvqLy/work/proj
+  ❌ E-2: the worktree's proj/ settings decide — 2|commit: fix/w has no packet | fix: load the kg-work skill (branch, bead, Epic reviewed, kg change new <slug> --bead <ref>) before committing code want 2|change flow missing on fix/w: the branch was made before .knowledge-graph/settings.json held the change-flow section | fix: merge or rebase main into it
+
+📋 R-6: the parts of one line in two working copies
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-fflGig/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-fflGig/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-rPtsnC/work
+  ✅ E-6 baseline: a push after a ready hand-over is blocked
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-rPtsnC/work
+  ✅ E-6 / AC-4: mark-draft in the main copy frees the push from the worktree
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc6-rPtsnC/work
+  ✅ E-6: a push before mark-ready gives no never-pushed line
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc7-kBIFjl/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc7-kBIFjl/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc7-8rWD5K/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc7-8rWD5K/work
+  ❌ E-7 / AC-4: refused with the worktree's lines — 0| want 2|commit: epic needs the owner's approval; none is asked | fix: kg change ask epic, then start kg change wait <id> in the background and end the turn / commit: output needs the owner's approval; none is asked | fix: kg change ask output, then start kg change wait <id> in the background and end the turn
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc8-pYnecY/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc8-pYnecY/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc8-aQxDZM/work
+  ✅ E-8: one bypass line, a skip record on each packet
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc9-Fq0wHy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc9-Fq0wHy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc9-ol6s38/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc9-ol6s38/work
+  ❌ E-23: the block lines of both working copies, no newer build — 2|commit: main is the target branch | fix: git switch -c <type>/<slug>, then load the kg-work skill (bead, Epic reviewed, kg change new), or move an existing packet with kg change rebind --branch <that branch>
+
+📋 R-13, E-19, E-20: push, ready and merge with no number from the main copy into the worktree
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc10-U2IOjy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc10-U2IOjy/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc10-j1cH5g/work
+  ❌ R-13 / E-19: the never-pushed line names the worktree's remote — 2|S2 branch feat/bulk-export: never pushed | fix: push first (git push -u origin feat/bulk-export), then run the command again want 2|S2 branch feat/bulk-export: never pushed | fix: push first (git push -u upstream feat/bulk-export), then run the command again
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc11-f1z6rG/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc11-f1z6rG/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc11-9ipquh/work
+  ❌ R-13 / E-20: git push with the switch off in the worktree answers as inside — 2|S3 push: feat/bulk-export was handed over for diff old, this push makes it 8787cedef376 | fix: kg change evidence run ..., kg change evidence sync, kg change export --url <address>, then push and replace the attached files; or, when a proof needs the pushed commit (CI): gh pr ready --undo <n> && git push (when gh answers that the change is already a draft, the ready record is dropped all the same: git push again), then after the proofs kg change export --url <address> and gh pr ready <n>, each as its own call want 2|change flow missing on feat/bulk-export: the branch was made before .knowledge-graph/settings.json held the change-flow section | fix: merge or rebase main into it
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc11-9ipquh/work
+  ❌ R-13 / E-20: gh pr merge with the switch off in the worktree answers as inside — 2|this project has not adopted the change flow (no pr section in .knowledge-graph/settings.json) | fix: kg init / S2 branch feat/bulk-export: never pushed | fix: push first (git push -u origin feat/bulk-export), then run the command again want 2|change flow missing on feat/bulk-export: the branch was made before .knowledge-graph/settings.json held the change-flow section | fix: merge or rebase main into it
+
+📋 R-4, R-14, E-21, E-25: a change named by its number
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc12-llDUDQ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc12-llDUDQ/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc12-vKq4S0/work
+  ✅ R-4 / AC-11: main agent, the branch's worktree owner: the worktree's hand-over setting decides
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc12-zB2ncw/work
+  ✅ R-4 / AC-11: main owner, the branch's worktree agent: the worktree's hand-over setting decides
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc13-GohgAP/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc13-GohgAP/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc13-5qXTaB/work
+  ✅ E-21 / R-14: the main copy's switch decides
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc14-ZuWbAK/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc14-ZuWbAK/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-wc14-dhnjni/work
+  ✅ E-25 / R-14: the never-pushed line names the main copy's remote
+
+📋 R-5: a session in a folder with no kg project
+  ✅ R-5 / AC-12: not checked
+
+📋 R-8: the docs name the rule
+  ✅ EV-5: pr-flow.md holds the head line text
+  ✅ EV-5: pr-flow.md names both out-of-scope cases
+
+47 passed, 17 failed

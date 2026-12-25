@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-2"
+  ],
+  "command": "npx tsx scripts/pr-hook-cross-project-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-25T03:07:04.294Z",
+  "duration_ms": 127199,
+  "output_sha256": "e50b4574dd21980390cb89db921c668d9bcdb8a445ad24d7e33e461c4ec30dbb",
+  "output_bytes": 13690,
+  "tail": "  ✅ R-4 / AC-11: main agent, the branch's worktree owner: the worktree's hand-over setting decides\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc12-WUubRY/work\n  ✅ R-4 / AC-11: main owner, the branch's worktree agent: the worktree's hand-over setting decides\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc13-HmWsj3/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc13-HmWsj3/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc13-nDaVdl/work\n  ✅ E-21 / R-14: the main copy's switch decides\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc14-wFPVlQ/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc14-wFPVlQ/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-wc14-ZtgbFI/work\n  ✅ E-25 / R-14: the never-pushed line names the main copy's remote\n\n📋 R-5: a session in a folder with no kg project\n  ✅ R-5 / AC-12: not checked\n\n📋 R-8: the docs name the rule\n  ✅ EV-5: pr-flow.md holds the head line text\n  ✅ EV-5: pr-flow.md names both out-of-scope cases\n\n66 passed, 0 failed",
+  "diff_hash": "sha256:e3bf9c650ec4b7ed8d31364f06fd7d54745f31a425d0e17173efe34840dee119",
+  "head_sha": "f616614ab9f0571940a43af54e93edef21c607a2",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-89a8655d"
+}

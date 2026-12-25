@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-4"
+  ],
+  "command": "npx tsx scripts/pr-lint-proof-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-25T03:09:12.246Z",
+  "duration_ms": 176825,
+  "output_sha256": "0f32e654c590fac96ae4299153baa458747dc0a7c1de173cb61499a6d57ba1bc",
+  "output_bytes": 14437,
+  "tail": "[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n  ✅ R-8: pnpm test --dir sub: the \"not checked\" line, no violation\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n  ✅ R-8: yarn test --cwd sub: the \"not checked\" line, no violation\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n  ✅ R-8: npm test --prefix /tmp: the \"not checked\" line, no violation\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n  ✅ R-8: npm test --prefix link: the \"not checked\" line, no violation\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-pr-fx-sfGYp1/work\n  ✅ R-8: yarn --cwd bare test: the \"not checked\" line, no violation\n  ✅ E-11: proj/sub/package.json is read\n  ✅ E-11: the top sub/ does not count\n  ✅ E-11: a folder missing under the project is not looked up at the top\n\n📊 Results: 197 passed, 0 failed",
+  "diff_hash": "sha256:e3bf9c650ec4b7ed8d31364f06fd7d54745f31a425d0e17173efe34840dee119",
+  "head_sha": "f616614ab9f0571940a43af54e93edef21c607a2",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-6ba0ba09"
+}

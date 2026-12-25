@@ -1,0 +1,55 @@
+install test (spec 8.3 Part D, TR5)
+  ok   guard: install.sh honours KG_REPO_URL, KG_BIN_DIR, KG_INSTALL_SKIP_OLLAMA and restarts only KG_HOME daemons (else no install runs)
+
+[Part D1] curl -fsSL file://.../install.sh | bash in a KG project: clone, build, link, jq by brew, MCP at user scope, kg doctor
+  ok   D1: kg is not on the test PATH
+  ok   D1: knowledge-graph is not on the test PATH
+  ok   D1: ccs is not on the test PATH
+  ok   D1: claude on the test PATH is the fake one or none
+  ok   D1: git runs on the test PATH
+  ok   D1: the install exits 0
+  ok   D1: jq missing on macOS with Homebrew: brew install jq ran
+  ok   D1: the remote form cloned KG_REPO_URL into KG_HOME/repo
+  ok   D1: no KG_REF installs env/live; .install-source.json names the remote, ref, kind, commit and time
+  ok   D1 (E-13): ownCommit of the remote install gives the installed commit
+  ok   D1: the installer's last line names the source
+  ok   D1: the clone's knowledge-graph/ was copied to KG_HOME/src and built there
+  ok   D1: KG_BIN_DIR/kg links to KG_HOME/src/dist/cli.js
+  ok   D1: the linked kg runs
+  ok   D1: hook scripts and skills copied into KG_HOME
+  ok   D1: asked claude whether knowledge-graph is registered
+  ok   D1: registered the MCP server at user scope
+  ok   D1: the Ollama step is skipped by KG_INSTALL_SKIP_OLLAMA=1
+  ok   D1: the whole script ran (a stdin-draining npm, brew and claude did not swallow it)
+  ok   D1: started inside a KG project, the install ends with kg doctor
+  ok   D1: doctor checked the project the install started in
+  ok   D1: the package .mcp.json (a project-scope server) is not copied into KG_HOME/src
+  ok   D1: on a fresh machine mcp add ran (project scope did not fool mcp get)
+  ok   D1: no "command not found"
+  ok   D1: the real /usr/local/bin/kg is untouched
+
+[Part D2] bash <source>/install.sh outside a project: copy, build, an existing registration left alone, no doctor
+  ok   D2: kg is not on the test PATH
+  ok   D2: knowledge-graph is not on the test PATH
+  ok   D2: ccs is not on the test PATH
+  ok   D2: claude on the test PATH is the fake one or none
+  ok   D2: git runs on the test PATH
+  ok   D2: the fake claude already holds a knowledge-graph registration (from D1)
+  ok   D2 setup: kg init in the registered project
+  ok   D2: the install exits 0
+  ok   D2 (R-4): the install prints the behind project after its check line and before the Installed from line
+  ok   D2 (R-13): the install closes the open output question, after the check and before the Installed from line
+  ok   D2 (R-13): the open Epic question is left byte for byte
+  ok   D2: the local form records the folder, its HEAD and dirty=false
+  ok   D2 (E-13): ownCommit of the clean local install gives its commit
+  ok   D2 (E-13): ownCommit of a local install from a folder with an edited file is unusable, with the dirty reason
+  ok   D2: the last line says the install is not a release
+  ok   D2: the local copy leaves the package .mcp.json out too
+  ok   D2: the local form copies the source folder (no clone) and builds it
+  ok   D2: already registered: nothing added
+  ok   D2: it says the registration was left as is
+  ok   D2: jq on PATH: Homebrew not called
+  ok   D2: started outside a KG project: no doctor page
+
+Results: 47 passed, 0 failed
+

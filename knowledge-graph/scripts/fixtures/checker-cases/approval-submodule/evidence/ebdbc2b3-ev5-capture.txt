@@ -1,0 +1,32 @@
+$ kg change wait abcd1234   (base commit d52846c, in the background)
+$ kg projects close-asks   (new code)
+closed output abcd1234 in /private/tmp/bd-ev5/run.7ehC/proj: the agent decides output here
+1 closed
+exit 0
+old wait stdout: stale abcd1234
+old wait exit: 1
+
+--- replay.sh ---
+#!/bin/bash
+# EV-5 replay: the base commit's `kg change wait` is closed by the new `kg projects close-asks`. Run from knowledge-graph/ of the packet's worktree.
+set -u
+NEW=$PWD
+T=$(mktemp -d /tmp/bd-ev5/run.XXXX); T=$(cd "$T" && pwd -P)
+B=$T/base; mkdir -p "$B" "$T<home>" "$T/proj/.knowledge-graph/state/approvals"
+git -C "$NEW/.." archive d52846c knowledge-graph | tar -x -C "$B"; ln -s "$NEW/node_modules" "$B/knowledge-graph/node_modules"
+export HOME="$T/home" KG_SETTINGS= CLAUDE_PROJECT_DIR= KG_SESSIONS_DIR="$T/sessions"
+P=$T/proj
+printf '{"project_id":"ev5","project_name":"ev5"}' > "$P/.knowledge-graph/config.json"
+printf '{"pr":{"version":1}}' > "$P/.knowledge-graph/settings.json"
+printf '{"version":1,"projects":{"%s":{"id":"ev5","name":"ev5","path":"%s","last_accessed":""}}}' "$P" "$P" > "$HOME/.knowledge-graph/registry.json"
+git -C "$P" init -q; git -C "$P" add .knowledge-graph/config.json .knowledge-graph/settings.json; git -C "$P" -c user.name=t -c user.email=t@t commit -q -m init
+printf '{"schema":"kg-approval/1","id":"abcd1234","kind":"output","work":"w","subject":{"hash":"sha256:x"},"bead":"","packet":"","asked_by":"s","asked_at":"2026-12-25T00:00:00Z","status":"pending","reason":"","via":"","answered_at":"","replaced_by":""}' > "$P/.knowledge-graph/state/approvals/abcd1234.json"
+TSX=$NEW/node_modules/.bin/tsx
+echo "\$ kg change wait abcd1234   (base commit d52846c, in the background)"
+(cd "$P" && "$TSX" "$B/knowledge-graph/src/cli.ts" change wait abcd1234 > "$T/wait.out" 2> "$T/wait.err"; echo $? > "$T/wait.code") &
+until ls "$P/.knowledge-graph/state/approvals/" | grep -q 'abcd1234.wait-' || [ -f "$T/wait.code" ]; do sleep 0.1; done
+echo "\$ kg projects close-asks   (new code)"
+(cd "$HOME" && "$TSX" "$NEW/src/cli.ts" projects close-asks 2>/dev/null); echo "exit $?"
+wait
+echo "old wait stdout: $(cat "$T/wait.out")"
+echo "old wait exit: $(cat "$T/wait.code")"

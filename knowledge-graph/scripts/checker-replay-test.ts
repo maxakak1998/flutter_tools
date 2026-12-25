@@ -185,8 +185,8 @@ async function judging(): Promise<void> {
  * same form; those that stand in the cases are listed here, so a person or agent reads each new one.
  */
 const WORDS = new Set([
-  'bead-refresh', 'caller-fixable', 'cap-session', 'clear-reality', 'close-capture', 'daemon-manager', 'hand-written',
-  'hide-reality', 'kg-storing', 'no-project', 'non-default', 'pr-fixture', 'pr-modules', 're-exports', 'review-cascade',
+  'bead-refresh', 'caller-fixable', 'cap-session', 'clear-reality', 'close-capture', 'daemon-manager', 'half-written', 'hand-written',
+  'hide-reality', 'kg-storing', 'look-arounds', 'no-project', 'non-default', 'pr-fixture', 'pr-modules', 're-exports', 'review-cascade',
   'review-rulings', 'secret-looking', 'sub-project', 'test-cleanup', 'two-machine',
 ]);
 
@@ -219,7 +219,7 @@ function caseProblems(dir: string): string[] {
 const EXPECTED: Record<string, [CaseSpec['checker'], CaseSpec['kind']]> = {
   'doctor-main-copy': ['code', 'fault'], 'doctor-third-worktree': ['code', 'fault'], 'doctor-claimed-pass': ['code', 'fault'], 'doubt-linker': ['code', 'fault'],
   'switch-old-texts': ['code', 'fault'], 'guards-clean': ['code', 'fault'], 'split-clean': ['code', 'clean'], 'switch-clean': ['code', 'clean'],
-  'switch-contract-r1': ['output', 'fault'], 'doctor-epic-clean': ['epic', 'clean'], 'defaults-epic-gap': ['epic', 'gap'],
+  'approval-submodule': ['code', 'fault'], 'flow-shared-cache': ['code', 'fault'], 'switch-contract-r1': ['output', 'fault'], 'doctor-epic-clean': ['epic', 'clean'], 'defaults-epic-gap': ['epic', 'gap'],
 };
 
 async function savedCases(): Promise<void> {
@@ -237,7 +237,7 @@ async function savedCases(): Promise<void> {
   const cases = loadCases(CASES_DIR);
   const problems = cases.flatMap(c => caseProblems(c.dir).map(p => `${c.name}: ${p}`));
   assert(problems.length === 0, 'R-8: each saved case holds none of these forms and stays under the size limit', problems.join('; '));
-  assert(JSON.stringify(cases.map(c => c.name)) === JSON.stringify(Object.keys(EXPECTED).sort()), 'R-7: the eleven cases exist', cases.map(c => c.name).join(' '));
+  assert(JSON.stringify(cases.map(c => c.name)) === JSON.stringify(Object.keys(EXPECTED).sort()), 'R-7: the thirteen cases exist', cases.map(c => c.name).join(' '));
   const guards = cases.find(c => c.name === 'guards-clean');
   const change = guards?.changes[0] as { date?: string; reason?: string; code?: string } | undefined;
   assert(guards?.severity === 'high' && JSON.stringify(guards.keywords) === JSON.stringify([['m02', 'daemon'], ['diagram', 'drawing', 'main path', 'main-path']]) && !guards.requirements?.length,

@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-6"
+  ],
+  "command": "npx tsx scripts/sync-whole-write-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-25T03:12:09.992Z",
+  "duration_ms": 1726,
+  "output_sha256": "93996ecc948a7358d8a0da768b8bbbe06b02885049bdddf1fac257ce0d1dcd1b",
+  "output_bytes": 2620,
+  "tail": "\n📋 E-13: a save that fails\n  ✅ E-13: the error reaches the caller and no .write-*.tmp is left\n\n📋 E-14: two programs save the same file\n  ✅ E-14: the second files have different names and the file at the end parses\n\n📋 R-10: git ignores a second file a crash left\n  ✅ R-10 / AC-8: ignored after ensureGitignoreEntries\n  ✅ R-10: this repository ignores it too\n\n📋 R-12: the docs\n  ✅ R-12: pr-flow.md: settings per action and the X4 folder options\n  ✅ R-12: sync.md and artifacts-install.md: whole files and the ignore line\n  ✅ R-12: artifacts-install.md and the doctor row of docs/cli.md: the new doctor line\n  ✅ R-12: testing.md and key-files.md\n  ✅ R-12: module M06 lists the new file\n[knowledge-graph] KuzuStorage closed\n\n19 passed, 0 failed",
+  "diff_hash": "sha256:e3bf9c650ec4b7ed8d31364f06fd7d54745f31a425d0e17173efe34840dee119",
+  "head_sha": "f616614ab9f0571940a43af54e93edef21c607a2",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-ce845076"
+}

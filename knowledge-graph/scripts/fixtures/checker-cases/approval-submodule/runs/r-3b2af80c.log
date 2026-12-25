@@ -1,0 +1,160 @@
+
+📋 A: kg change ask
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-mXljJN/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-mXljJN/work
+  ✅ R-1: ask epic with agent prints the agent line, exit 0, writes nothing
+  ✅ R-1: ask output with agent prints the agent line, exit 0, writes nothing
+  ✅ R-1: ask handover with agent prints the agent line, exit 0, writes nothing
+  ✅ R-2: ask epic with owner writes one pending record
+  ✅ R-2: ask output with owner writes one pending record
+  ✅ R-2: ask handover with owner writes one pending record
+  ✅ R-9: ask release with agent prints the agent line and writes no record
+  ✅ R-9: ask release with unset prints the agent line and writes no record
+  ✅ R-9: ask release with owner writes one pending record
+
+📋 E-2, E-3, E-4, E-5
+  ✅ E-2: ask handover with no packet on the branch refuses as before, no record
+  ✅ E-3: an unknown point is the usage error, exit 2
+  ✅ E-4: an old pending record stays byte for byte when the point is agent
+  ✅ E-5: the local file raises a shared agent to owner: ask writes the record
+
+📋 R-14: a rejected hand-over of a packet that is not urgent, then handover agent
+  ✅ R-14: setup: with owner the rejected record gives A3
+  ✅ R-14: with handover agent the gate gives no A1, A2 or A3 line
+
+📋 R-6: urgent packet with handover agent
+  ✅ R-6: nothing asked: U1
+  ✅ R-6: ask handover writes a pending record although handover is agent
+  ✅ R-6: the record pending: U1
+  ✅ R-6: the record rejected: U1
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-a-BEho8u/work
+  ✅ R-6: rejected record and a saved review of the same change: no U1
+  ✅ R-6: the change edited after the saved review: U2
+  ✅ R-6: the record approved: no U1
+  ✅ R-6: the change edited after the approval: U1
+
+📋 B: settings layers
+  ✅ R-1: nothing set: epic and handover are owner, output and release are agent
+  ✅ R-1: owner in the shared file replaces the built-in agent
+  ✅ R-5: agent in the shared file is the effective value
+  ✅ R-5: owner in the user file is not lowered by the shared agent
+  ✅ R-5: agent in the user layer with the shared file silent leaves owner and names it once (F2)
+  ✅ R-5: agent in the local layer with the shared file silent leaves owner and names it once (F2)
+  ✅ R-5: agent in the env layer with the shared file silent leaves owner and names it once (F2)
+  ✅ R-1: one point set keeps its value, the others are the built-in ones
+  ✅ E-6: the same set with --local is refused
+  ✅ E-6: after the shared set, ask epic prints the agent line
+
+📋 C: the gates
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-ZrXAiL/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-ZrXAiL/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+  ✅ R-2: with the points unset the commit is refused for epic and not for output
+  ✅ R-2: kg change gate gives A1 for handover
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+  ✅ R-3: output owner in the shared file refuses the commit until it is approved
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+  ✅ R-2: the Epic approved once and no output question: two later code commits pass
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+  ✅ R-4: output agent and a text with no current agent review is refused
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+  ✅ R-8: a --review agent packet with epic owner is refused at the commit
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-c-CLOTQa/work
+  ✅ R-7: an urgent packet is not refused for a missing epic or output approval
+
+📋 D: kg init and this repository
+  ✅ R-5: a new project gets owner, agent, owner, agent
+  ✅ R-5: a project that already has a pr section gets no approval lines
+  ✅ R-5: a shared file with no pr section gets the whole section
+  ✅ R-11: this repository's file holds agent, agent, agent, owner
+
+📋 E: short texts
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-n-LRFk9p/work
+  ✅ R-13: the no-packet reminder does not say the person reviews
+  ✅ R-13: the Review: agent line names the extra checks
+
+📋 F: skill, spec and docs
+  ✅ R-12: skill says what owner and agent mean
+  ✅ R-12: skill does not say to ask whatever pr.approvals says
+  ✅ R-12: skill says "whatever the setting says" only of an urgent packet
+  ✅ R-12: spec section 1 says what owner and agent mean
+  ✅ R-12: spec section 1 does not say to ask whatever pr.approvals says
+  ✅ R-12: spec section 1 says "whatever the setting says" only of an urgent packet
+  ✅ R-12: spec section 3 says what owner and agent mean
+  ✅ R-12: spec section 3 does not say to ask whatever pr.approvals says
+  ✅ R-12: spec section 3 says "whatever the setting says" only of an urgent packet
+  ✅ R-12: docs/cli.md change ask row says what owner and agent mean
+  ✅ R-12: docs/cli.md change ask row does not say to ask whatever pr.approvals says
+  ✅ R-12: docs/cli.md change ask row says "whatever the setting says" only of an urgent packet
+  ✅ R-12: .claude/rules/pr-flow.md says what owner and agent mean
+  ✅ R-12: .claude/rules/pr-flow.md does not say to ask whatever pr.approvals says
+  ✅ R-12: .claude/rules/pr-flow.md says "whatever the setting says" only of an urgent packet
+  ✅ R-14: spec section 1 names the built-in values
+  ✅ R-14: spec section 1 says the install closes questions the agent now decides
+  ✅ R-14: docs/cli.md change ask row names the built-in values
+  ✅ R-14: docs/cli.md change ask row says the install closes questions the agent now decides
+  ✅ R-14: .claude/rules/pr-flow.md names the built-in values
+  ✅ R-14: .claude/rules/pr-flow.md says the install closes questions the agent now decides
+  ✅ R-14: docs/cli.md has a projects close-asks row
+  ✅ R-12: the skill no longer says "No exception."
+  ✅ R-12: the skill says "`--review agent` decides no stop"
+  ✅ R-12: the skill says "only on the person's words"
+  ✅ R-12: the skill says "no waiver for one piece of work"
+
+📋 G: kg projects close-asks
+  ✅ R-6: E-3: a missing project list: 0 closed, exit 0
+  ✅ R-6: E-7: an extra argument is the usage line, exit 2
+  ✅ R-12: the run exits 0 with projects it cannot read
+  ✅ R-6: the open output question of a project that sets nothing is closed
+  ✅ R-6: its Epic question is left byte for byte
+  ✅ R-10: approved and rejected records are byte for byte the same
+  ✅ R-6: the board, the Approvals line and the Stop reminder name the Epic question only
+  ✅ R-7: epic agent in the shared file: the question is closed, the record kept with the reason
+  ✅ R-7: E-9: an open release question at release agent is closed
+  ✅ R-9: the urgent hand-over stays open byte for byte, the other one is closed
+  ✅ R-6: a question at an owner point stays open with no line
+  ✅ R-6: E-6: the local file raises output to owner: the question stays open
+  ✅ R-12: E-1, E-2: no line for unreadable settings with no question, or a folder that is gone
+  ✅ R-12: unreadable settings: the line, the question left open
+  ✅ R-12: an unreadable record: the line
+  ✅ R-19: a packet that cannot be read: the line, the question left open
+  ✅ R-12: E-10: a record that cannot be written: the line, the question left open
+  ✅ R-12: E-15: a folder outside git: the question stays open with the line
+  ✅ R-16: E-12: the packet's working copy says owner: open, although the main folder says agent
+  ✅ R-16: the packet's working copy says agent: closed, although the main folder says owner
+  ✅ R-18: no working copy has the branch: open, with the line
+  ✅ R-17: no packet, every working copy says agent: closed
+  ✅ R-17: E-13: the working copies differ: open, the line names the one that says owner
+  ✅ R-17: E-14: a deleted worktree and one with no kg folder are left out
+  ✅ R-6: the last line counts the closed questions
+  ✅ R-12: E-11: once the obstacle is gone the next run closes the question
+  ✅ R-6: E-4: a run with nothing left says 0 closed and changes no file
+
+📋 R-8: a running wait ends when its question is closed
+  ✅ R-8: the wait prints the reason and exits 1
+  ✅ R-8: E-8: a replaced question ends with replaced by, as before
+
+📋 E-5, E-16: the function itself
+  ✅ R-10: E-5: a question answered before the lock keeps its answer
+  ✅ R-17: E-16: a working copy on a disk that is not attached keeps a question without a packet open
+  ✅ R-17: E-16 (packet): the packet's branch on a disk that is not attached keeps the question open
+
+📋 E-6: the user file of this computer
+  ✅ R-6: E-6: the user file raises output to owner: the question stays open
+
+📋 R-11: a closed question is not an approval
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-g-r11-I71zEA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-g-r11-I71zEA/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-g-r11-OpvAmC/work
+[knowledge-graph] Discovered project "fixture" at $TMPDIR/kg-switch-g-r11-OpvAmC/work
+  ✅ R-11: after the close and output owner again the commit is refused with none is asked
+
+106 passed, 0 failed

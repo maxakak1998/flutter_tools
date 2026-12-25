@@ -1,0 +1,2 @@
+info: boundaries: 26 faults accepted by the baseline
+ok: 6 changed source files, each owned by one module; module dependencies match the docs

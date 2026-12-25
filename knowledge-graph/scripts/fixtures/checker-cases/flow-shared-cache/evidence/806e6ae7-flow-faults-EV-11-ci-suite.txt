@@ -1,0 +1,7 @@
+PR 138, head f616614ab9f0571940a43af54e93edef21c607a2
+{"conclusion":"success","databaseId":51716830974,"headSha":"f616614ab9f0571940a43af54e93edef21c607a2","jobs":[{"conclusion":"success","name":"suite"}],"name":"kg-ci","status":"completed","url":"https://github.com/example-owner/flutter_tools/actions/runs/51716830974"}
+suite	Run the suite	2026-12-25T03:41:16.5997596Z WALL 896s
+suite	Job summary	2026-12-25T03:41:16.6041657Z ^[[36;1melif grep -qE '^(FLAKY|REAL) ' "$out"; then^[[0m
+suite	Job summary	2026-12-25T03:41:16.6041992Z ^[[36;1m  { echo '```'; grep -E '^(FLAKY|REAL) ' "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"^[[0m
+suite	Flaky first attempts	2026-12-25T03:41:16.6172612Z ^[[36;1mgrep -E '^FLAKY ' "$out" | while read -r _ name; do^[[0m
+suite	Flaky first attempts	2026-12-25T03:41:16.6172949Z ^[[36;1m  echo "=== FLAKY $name: last 80 lines of its FAILED FIRST ATTEMPT ==="^[[0m

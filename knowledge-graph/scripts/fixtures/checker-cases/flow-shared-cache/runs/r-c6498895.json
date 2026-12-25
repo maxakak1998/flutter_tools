@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-8"
+  ],
+  "command": "npx tsx scripts/doctor-worktree-link-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-25T03:12:12.343Z",
+  "duration_ms": 69961,
+  "output_sha256": "4071cce176ede31539cf54e893541ec382043dffdd6f618dfecef4e607616cf4",
+  "output_bytes": 2855,
+  "tail": "\n📋 flow-faults E-17: the main copy holds the project\n  ✅ E-17: the new line for B, the linked line for C, no delete command\n\n📋 flow-faults E-18: the main copy's own data folder is a link to B's\n  ✅ E-18: the new line names the main copy\n\n📋 R-5: the no-project line and the supported way\n  ✅ the no-project line\n  ✅ a new worktree has no kg folder\n  ✅ doctor in the worktree uses the main checkout database\n  ✅ the shared setting is read from the copy\n  ✅ git lists nothing and the folder holds only the two copies\n\n📋 R-7: the docs\n  ✅ docs/cli.md doctor row: both lines and the no-project text\n  ✅ artifacts-install.md names the supported way\n  ✅ testing.md and key-files.md name this test\n\n📊 Results: 35 passed, 0 failed",
+  "diff_hash": "sha256:e3bf9c650ec4b7ed8d31364f06fd7d54745f31a425d0e17173efe34840dee119",
+  "head_sha": "f616614ab9f0571940a43af54e93edef21c607a2",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-c6498895"
+}

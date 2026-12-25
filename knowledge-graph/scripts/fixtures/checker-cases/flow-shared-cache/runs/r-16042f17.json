@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-12"
+  ],
+  "command": "npx tsx scripts/pr-newer-build-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-25T03:13:23.382Z",
+  "duration_ms": 126271,
+  "output_sha256": "d89ab3aa626f99761b364b658e839b242bc575c4c04109315a97c7a83aa358fc",
+  "output_bytes": 15852,
+  "tail": "[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-newer-build-pts2dX/work\n  ✅ E-10 exit3: today's refusal plus one \"gave no answer\" text\n  ✅ E-10 exit3: no newer-build record\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-newer-build-0z6HvW/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-newer-build-0z6HvW/work\n  ✅ E-10 block: today's refusal plus one \"gave no answer\" text\n  ✅ E-10 block: no newer-build record\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-newer-build-0M3NTw/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-newer-build-0M3NTw/work\n  ✅ E-10 sleep: today's refusal plus one \"gave no answer\" text\n  ✅ E-10 sleep: no newer-build record\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-newer-build-3Yia8W/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-newer-build-3Yia8W/work\n  ✅ E-10 signal: today's refusal plus one \"gave no answer\" text\n  ✅ E-10 signal: no newer-build record\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-newer-build-26JyyV/work\n[knowledge-graph] Discovered project \"fixture\" at $TMPDIR/kg-newer-build-26JyyV/work\n  ✅ E-10: the installed lint passes and a qualifying candidate exists: the close goes ahead, no child run, nothing recorded\n\n99 passed, 0 failed",
+  "diff_hash": "sha256:e3bf9c650ec4b7ed8d31364f06fd7d54745f31a425d0e17173efe34840dee119",
+  "head_sha": "f616614ab9f0571940a43af54e93edef21c607a2",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-16042f17"
+}

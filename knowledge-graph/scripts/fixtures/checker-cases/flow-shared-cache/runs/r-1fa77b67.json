@@ -1,0 +1,19 @@
+{
+  "schema": "kg-pr-run/1",
+  "kind": "run",
+  "rows": [
+    "EV-9"
+  ],
+  "command": "bash scripts/run-suite-parallel.sh scripts/pr-hook-test.ts scripts/pr-hook-parse-test.ts scripts/pr-handover-cycle-test.ts scripts/pr-gate-hook-holes-test.ts scripts/sync-gate-test.ts scripts/sync-self-write-race-test.ts scripts/init-gitignore-test.ts scripts/newcomer-cli-test.ts scripts/close-gate-test.ts scripts/arch-map-test.ts",
+  "exit_code": 0,
+  "started_at": "2026-12-25T03:15:30.858Z",
+  "duration_ms": 549992,
+  "output_sha256": "11b90cfeae00280bb680de13a88cfd2537e6a4896a49263388f3c3fb0ab4f3f6",
+  "output_bytes": 467,
+  "tail": "logs: $TMPDIR//kg-suite.Baayrs\nPASS scripts/pr-hook-parse-test.ts 58s -\nPASS scripts/sync-gate-test.ts 2s 20/0\nPASS scripts/sync-self-write-race-test.ts 1s 17/0\nPASS scripts/init-gitignore-test.ts 2s 16/0\nPASS scripts/newcomer-cli-test.ts 20s 27/0\nPASS scripts/pr-handover-cycle-test.ts 133s -\nPASS scripts/arch-map-test.ts 2s 5/0\nPASS scripts/pr-gate-hook-holes-test.ts 161s -\nPASS scripts/close-gate-test.ts 129s -\nPASS scripts/pr-hook-test.ts 547s 405/0\nWALL 550s",
+  "diff_hash": "sha256:e3bf9c650ec4b7ed8d31364f06fd7d54745f31a425d0e17173efe34840dee119",
+  "head_sha": "f616614ab9f0571940a43af54e93edef21c607a2",
+  "dirty": false,
+  "kg_version": "1.0.0",
+  "id": "r-1fa77b67"
+}

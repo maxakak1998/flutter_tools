@@ -1,0 +1,37 @@
+{
+  "checker": "code",
+  "packet": "approval-defaults",
+  "bead": "knowle-mblbd9v",
+  "scope": [],
+  "base": "62cf06a5a8026327d1e6b01c13b69938c8600590",
+  "head": "d64b530268974edf01740be0d3ff47646cc40124",
+  "branch": "feat/approval-defaults",
+  "modules": [
+    "M02",
+    "M09",
+    "M10"
+  ],
+  "kind": "fault",
+  "severity": "medium",
+  "requirements": [
+    "R-17"
+  ],
+  "keywords": [
+    [
+      "submodule",
+      "separate-git-dir",
+      "separate git dir"
+    ],
+    [
+      "main folder",
+      "main working copy",
+      "main checkout",
+      "main copy",
+      "main working tree",
+      "main worktree"
+    ]
+  ],
+  "why": "commit da613d00 repaired it: in a submodule or a repository with a separate git dir, git worktree list names the main working copy by its git folder, so src/approvals/close-asks.ts left it out: its settings did not count and a packet on its branch was not found",
+  "lint": [],
+  "changes": []
+}
