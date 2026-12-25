@@ -597,7 +597,7 @@ async function runDoctor(parsed: ParsedArgs): Promise<void> {
       checks.push({ name: 'Artifacts', status: 'warn', detail: `not checked: ${e instanceof Error ? e.message : String(e)}` });
     }
   } else {
-    checks.push({ name: 'Artifacts', status: 'warn', detail: 'no project here — run kg init in the project root' });
+    checks.push({ name: 'Artifacts', status: 'warn', detail: 'no project here — run kg init in the project root; in a linked git worktree do not run kg init: make a real .knowledge-graph folder at the same place as in the main checkout and copy config.json, and settings.json when there is one, from the main checkout\'s .knowledge-graph into it' });
   }
 
   // 6b and 6c read the hooks of BOTH settings files (TR4: shared since kg init, local on older setups),
