@@ -71,16 +71,27 @@ export async function copyProofFiles(copyDir: string, plan: ProofFile[], o: { be
   }
 }
 
-/** What the place check reads (verdict.ts checkPlaces), taken from the sealed copy while it exists. */
+/** A file inside a `.knowledge-graph` folder: its differences are not in the question. */
+const inKg = (path: string): boolean => path.split('/').includes('.knowledge-graph');
+
+/**
+ * What the place check reads (verdict.ts checkPlaces), taken from the sealed copy while it exists. A changed file that the
+ * copy leaves out is given too, as its differences stand in the question; its lines are counted at the head commit.
+ */
 function placesOf(o: Opened, diff: DiffHash, copy: SealedCopy, proof: ProofFile[], captureWords: string): Places {
   const range = [diff.range.base, diff.range.head];
-  const lines = (path: string): number => {
-    const t = readFileSync(join(copy.dir, path), 'utf-8').split('\n');
+  const count = (text: string): number => {
+    const t = text.split('\n');
     return t.length - (t[t.length - 1] === '' ? 1 : 0);
   };
+  const leftOut = git(o.project.workDir, ['-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', '--diff-filter=d', ...range, '--', '.', ...KG_DATA_EXCLUDES]).stdout
+    .split('\n').filter(f => isLeftOut(f) && !inKg(f));
   return {
     captureWords,
-    files: new Map(copy.files.map(f => [f, () => lines(f)])),
+    files: new Map([
+      ...copy.files.map((f): [string, () => number] => [f, () => count(readFileSync(join(copy.dir, f), 'utf-8'))]),
+      ...leftOut.map((f): [string, () => number] => [f, () => count(git(o.project.workDir, ['show', `${diff.range.head}:${f}`]).stdout)]),
+    ]),
     deleted: git(o.project.workDir, ['-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', '--diff-filter=D', ...range]).stdout.split('\n').filter(Boolean),
     captures: proof.filter(f => f.state === 'ok').map(f => `${PROOF_DIR}/${f.rel}`),
     packetNames: [...o.set.set.files.map(n => `${n}.md`), 'modules.md'],
@@ -176,7 +187,6 @@ export function buildPrompt(i: PromptInput): string {
   // R-24: the differences of files inside a `.knowledge-graph` folder are not in the question (the copy leaves that folder out); one line says so
   const changes = git(root, ['-c', 'core.quotepath=off', 'diff', '--name-status', '--no-renames', ...range]).stdout.split('\n').filter(Boolean)
     .map(l => { const t = l.indexOf('\t'); return { status: l.slice(0, t), path: l.slice(t + 1) }; });
-  const inKg = (path: string): boolean => path.split('/').includes('.knowledge-graph');
   const d = git(root, ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=3', ...range, ':(exclude,glob)**/.knowledge-graph/**']).stdout;
   parts.push('----- diff -----');
   if (changes.some(c => inKg(c.path))) parts.push(KG_DIFF_LINE);
